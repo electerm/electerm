@@ -3,11 +3,18 @@
  */
 
 const createChildServer = require('../server/child-process')
+const { createDesktopSessionHost } = require('./desktop-session-host')
 const globalState = require('./glob-state')
 
 module.exports = async (config, env, sysLocale) => {
   return new Promise((resolve, reject) => {
-    const child = createChildServer(config, env, sysLocale)
+    const child = createChildServer(config, env, sysLocale, (backend, workerEnv) => {
+      const attach = createDesktopSessionHost(backend, workerEnv, require('electron'))
+      globalState.set('attachTerminalPort', attach)
+      backend.once('disconnect', () => {
+        if (globalState.get('attachTerminalPort') === attach) globalState.set('attachTerminalPort', null)
+      })
+    })
     const port = `${config.host}:${config.port}`
     let settled = false
     // only the first outcome counts: the caller must not wait forever when the

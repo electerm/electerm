@@ -1,0 +1,119 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { EventEmitter } = require('node:events')
+const { sessionWorkerParent } = require('../../app/server/session-worker-parent')
+const { TerminalPortSocket } = require('../../app/server/terminal-port-socket')
+
+// Electron wraps the transferred port in MessagePortMain in the utility
+// process. Its message event carries { data }, unlike Node's MessagePort.
+class Port extends EventEmitter {
+  sent = []
+  start () { this.started = true }
+  postMessage (frame) { this.sent.push(frame) }
+  receive (frame) { this.emit('message', { data: frame }) }
+  close () { this.emit('close') }
+}
+
+test('port handshake precedes output and preserves binary boundaries and control strings', () => {
+  let opens = 0
+  const socket = new TerminalPortSocket(() => { opens++ })
+  const port = new Port()
+  socket.send(Buffer.from('xhello!').subarray(1, 6))
+  socket.attach(port)
+  const received = []
+  socket.on('message', data => received.push(data))
+  port.receive({ type: 'data', data: 'early' })
+  assert.deepEqual(port.sent, [])
+  assert.equal(port.started, true)
+  port.receive({ type: 'open' })
+  port.receive({ type: 'open' })
+  assert.equal(opens, 1)
+  assert.equal(port.sent[0].type, 'open')
+  assert.equal(Buffer.from(port.sent[1].data).toString(), 'hello')
+  socket.send('{"action":"session-exit"}')
+  assert.equal(port.sent[2].data, '{"action":"session-exit"}')
+  port.receive({ type: 'data', data: 'ls' })
+  port.receive({ type: 'data', data: Uint8Array.from([0, 128, 255]).buffer })
+  port.receive({ type: 'data', data: Uint8Array.from([5, 6, 7]).subarray(1) })
+  assert.deepEqual(received, ['ls', Buffer.from([0, 128, 255]), Buffer.from([6, 7])])
+  socket.close()
+})
+
+test('endpoint loss allows reattachment with bounded replay and stale-port events have no effect', () => {
+  const socket = new TerminalPortSocket(() => {})
+  const first = new Port()
+  const second = new Port()
+  const received = []
+  let closes = 0
+  socket.on('message', data => received.push(data))
+  socket.on('close', () => { closes++ })
+  socket.attach(first)
+  first.receive({ type: 'open' })
+  first.close()
+  socket.send(Buffer.alloc(1024 * 1024))
+  socket.send(Buffer.from('new output'))
+  socket.attach(second)
+  first.receive({ type: 'close' })
+  first.receive({ type: 'data', data: 'old' })
+  first.close()
+  second.receive({ type: 'open' })
+  second.receive({ type: 'data', data: 'current' })
+  assert.equal(closes, 0)
+  assert.deepEqual(received, ['current'])
+  assert.equal(second.sent.length, 3)
+  assert.equal(second.sent[0].type, 'open')
+  assert.match(Buffer.from(second.sent[1].data).toString(), /earlier output was lost/)
+  assert.equal(Buffer.from(second.sent[2].data).toString(), 'new output')
+  second.receive({ type: 'close' })
+  assert.equal(closes, 1)
+  assert.equal(second.sent[3].type, 'close')
+})
+
+test('replacing a live port ends the old attachment and explicit close before open ends the session', () => {
+  const socket = new TerminalPortSocket(() => {})
+  const first = new Port()
+  const second = new Port()
+  socket.attach(first)
+  first.receive({ type: 'open' })
+  socket.attach(second)
+  assert.equal(first.sent[1].type, 'close')
+  first.receive({ type: 'close' })
+  assert.equal(socket.readyState, 1)
+  second.receive({ type: 'close' })
+  assert.equal(socket.readyState, 3)
+  assert.deepEqual(second.sent, [{ type: 'close' }])
+})
+
+test('unrecovered endpoint loss expires and explicit session end during detach wins immediately', async () => {
+  for (const ended of [false, true]) {
+    const socket = new TerminalPortSocket(() => {}, 5)
+    const port = new Port()
+    let closes = 0
+    socket.on('close', () => { closes++ })
+    socket.attach(port)
+    port.receive({ type: 'open' })
+    port.close()
+    assert.equal(closes, 0)
+    if (ended) {
+      socket.close()
+      assert.equal(closes, 1)
+    }
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(closes, 1)
+  }
+})
+
+test('worker parent delivers utility messages and transferred ports through the common RPC interface', () => {
+  const parentPort = new Port()
+  const parent = sessionWorkerParent({ parentPort })
+  const terminal = new Port()
+  const request = { type: 'attach-terminal-port', pid: 'tab' }
+  let received
+  parent.on('message', (...args) => { received = args })
+  parentPort.emit('message', { data: request, ports: [terminal] })
+  assert.deepEqual(received, [request, [terminal]])
+  parent.send({ serverInited: true })
+  assert.deepEqual(parentPort.sent, [{ serverInited: true }])
+  const nodeFork = new EventEmitter()
+  assert.equal(sessionWorkerParent(nodeFork), nodeFork)
+})

@@ -2,6 +2,11 @@ const { fork } = require('child_process')
 const path = require('path')
 const log = require('../common/log')
 const { getFreePort } = require('../lib/free-port')
+const { createDesktopSessionProxy } = require('./desktop-session-proxy')
+// Only the desktop backend whose parent supervises utility processes sets this.
+const createDesktopSession = process.env.ELECTERM_DESKTOP_SESSION_PORT === '1' && process.send
+  ? createDesktopSessionProxy(process)
+  : null
 
 // Map to store active terminal processes (pid -> {child, port, ws})
 const activeTerminals = new Map()
@@ -53,42 +58,44 @@ function getPort (fromPort = MIN_PORT) {
     })
 }
 
-async function runSessionServer (type, port) {
-  return new Promise((resolve, reject) => {
-    const cleanEnv = Object.assign({}, process.env)
-    delete cleanEnv.ELECTRON_RUN_AS_NODE
-    const child = fork(path.resolve(__dirname, './session-server.js'), {
-      env: Object.assign(
-        {
-          wsPort: port,
-          type
-        },
-        cleanEnv
-      ),
+function runSessionServer (type, port, desktopPid) {
+  let child
+  if (desktopPid !== undefined) {
+    child = createDesktopSession(desktopPid, port)
+  } else {
+    const env = { ...process.env }
+    delete env.ELECTRON_RUN_AS_NODE
+    child = fork(path.resolve(__dirname, './session-server.js'), {
+      env: { wsPort: String(port), type, ...env },
       cwd: process.cwd()
-    }, (error, stdout, stderr) => {
-      if (error || stderr) {
-        console.error('Error in session server:', error || stderr)
-        throw error || stderr
-      }
     })
-    // a server that cannot bind used to leave this promise pending forever, so
-    // the tab just hung with no message -- surface it as a failed connection
-    child.on('message', (m) => {
-      if (!m) {
-        return
-      }
-      if (m.serverInited) {
-        resolve(child)
-      } else if (m.serverInited === false) {
-        reject(new Error(
-          `session server cannot listen on ${port}: ${m.error?.message || 'unknown error'}`
-        ))
-      }
-    })
-    child.once('exit', (code) => {
+  }
+  return new Promise((resolve, reject) => {
+    const onExit = code => {
+      cleanup()
       reject(new Error(`session server exited before it was ready (code ${code})`))
-    })
+    }
+    const onError = err => {
+      cleanup()
+      child.kill()
+      reject(err)
+    }
+    const onReady = m => {
+      if (m?.serverInited === true) {
+        cleanup()
+        resolve(child)
+      } else if (m?.serverInited === false) {
+        onError(new Error(`session server cannot listen on ${port}: ${m.error?.message || 'unknown error'}`))
+      }
+    }
+    function cleanup () {
+      child.removeListener('message', onReady)
+      child.removeListener('exit', onExit)
+      child.removeListener('error', onError)
+    }
+    child.on('message', onReady)
+    child.once('exit', onExit)
+    child.once('error', onError)
   })
 }
 
@@ -203,33 +210,45 @@ function onChildExit (child) {
  * `child.send` throws once the IPC channel is closed.
  */
 function forwardInteractive (child, ws) {
+  const prompts = new Map()
+  child.once('exit', () => {
+    for (const dispose of prompts.values()) dispose()
+    prompts.clear()
+  })
   return (m) => {
     const { type, data } = m
     if (type !== 'common') {
       return
     }
     ws.s(data)
-    if (data?.action !== 'session-interactive') {
+    if (data?.action === 'session-interactive-close') {
+      prompts.get(data.id)?.()
+      prompts.delete(data.id)
       return
     }
-    ws.once((reply) => {
+    if (data?.action !== 'session-interactive') return
+    const dispose = ws.once(({ results }) => {
+      prompts.delete(data.id)
       if (!child.connected) {
         return
       }
       try {
-        child.send(reply)
+        child.send({ id: data.id, results })
       } catch (err) {
         log.warn('send interactive reply to session process failed', err.message)
       }
     }, data.id)
+    if (dispose) prompts.set(data.id, dispose)
   }
 }
 
 exports.terminal = async function (initOptions, ws, uid) {
   const type = initOptions.termType || initOptions.type || 'terminal'
   const port = await getPort()
-  const child = await runSessionServer(type, port)
   const pid = initOptions.uid
+  const useDesktopPort = createDesktopSession && initOptions.terminalTransport === 'messagePort' &&
+    initOptions.enableSsh !== false && initOptions.host && (type === 'ssh' || type === 'remote')
+  const child = await runSessionServer(type, port, useDesktopPort ? pid : undefined)
   const isSsh = ![
     'telnet',
     'serial',
@@ -277,7 +296,8 @@ exports.terminal = async function (initOptions, ws, uid) {
 
   return {
     pid,
-    port
+    port,
+    ...(child.attachToken && { attachToken: child.attachToken })
   }
 }
 

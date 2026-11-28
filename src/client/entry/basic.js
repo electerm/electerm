@@ -4,7 +4,9 @@
 import '../css/basic.styl'
 import '../css/mobile.styl'
 import '../common/pre'
+import { installSshTerminalPort } from './ssh-terminal-port.js'
 
+installSshTerminalPort(window)
 const { isDev } = window.et
 const { version } = window.pre.packInfo
 

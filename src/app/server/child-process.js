@@ -38,7 +38,7 @@ function serverEnv (config, env, sysLocale, extraCaFile) {
   }
 }
 
-module.exports = (config, env, sysLocale) => {
+module.exports = (config, env, sysLocale, superviseSessions) => {
   let extraCaFile
   const systemCAs = !env.NODE_EXTRA_CA_CERTS &&
     needsExport({ platform: process.platform, nodeVersion: process.versions.node }) &&
@@ -48,8 +48,10 @@ module.exports = (config, env, sysLocale) => {
     writeFileSync(extraCaFile, systemCAs)
   }
 
+  const childEnv = serverEnv(config, env, sysLocale, extraCaFile)
+  childEnv.ELECTERM_DESKTOP_SESSION_PORT = superviseSessions ? '1' : '0'
   const child = fork(resolve(__dirname, './server.js'), {
-    env: serverEnv(config, env, sysLocale, extraCaFile),
+    env: childEnv,
     cwd: process.cwd()
   }, (error, stdout, stderr) => {
     if (error || stderr) {
@@ -57,6 +59,8 @@ module.exports = (config, env, sysLocale) => {
     }
     log.info(stdout)
   })
+
+  if (superviseSessions) superviseSessions(child, childEnv)
 
   if (extraCaFile) {
     child.on('exit', () => {

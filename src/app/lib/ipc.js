@@ -262,6 +262,14 @@ function initIpc () {
     return globs
   }
 
+  ipcMain.handle('attach-terminal-port', (event, request) => {
+    const attach = globalState.get('attachTerminalPort')
+    if (!isTrustedIpcSender(event) || event.senderFrame !== event.sender.mainFrame || !attach) {
+      throw new Error('Terminal session unavailable')
+    }
+    return attach(event, request)
+  })
+
   ipcMain.on('sync-func', (event, { name, args }) => {
     if (!isTrustedIpcSender(event) || !isExportedIpcFunc(ipcSyncFuncs, name)) {
       console.error('[security] blocked IPC call: ' + name)

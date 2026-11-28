@@ -4,8 +4,15 @@
 
 const { ipcRenderer, contextBridge, webFrame, webUtils } = require('electron')
 
+ipcRenderer.on('terminal-port', (event, { requestId }) => {
+  window.postMessage({ type: 'electerm-terminal-port', requestId }, window.location.origin, event.ports)
+})
+
 contextBridge.exposeInMainWorld(
   'api', {
+    requestTerminalPort: (pid, attachToken, requestId) => {
+      return ipcRenderer.invoke('attach-terminal-port', { pid, attachToken, requestId })
+    },
     getZoomFactor: () => webFrame.getZoomFactor(),
     setZoomFactor: (nl) => webFrame.setZoomFactor(nl),
     getPathForFile: (file) => {
