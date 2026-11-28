@@ -40,12 +40,10 @@
  * and the explicit ELECTERM_E2E_NO_SANDBOX opt-out.
  */
 const { mkdtempSync, mkdirSync, rmSync, existsSync } = require('fs')
-const { DatabaseSync } = require('node:sqlite')
 const { tmpdir } = require('os')
 const { dirname, join, resolve } = require('path')
 const base = require('./app-options-webgl')
-const { userNoEncryptConfigId } = require('../../../app/common/constants')
-const defaultUserName = require('../../../app/common/default-user-name')
+const { seedIsolatedData } = require('./isolated-app-options')
 
 const ROOT_PREFIX = 'electerm-webgl-e2e-'
 const ownedRoots = new Set()
@@ -69,27 +67,6 @@ const INHERITED_INSTANCE_ENV_KEYS = [
   'wsPort',
   'type'
 ]
-
-/**
- * Seed the isolated database with the app's own no-encrypt config row.
- *
- * Same shape src/app/lib/sqlite.js creates: the `data` table lives in
- * electerm_data.db, and `allowMultiInstance` is one of the
- * configNoEncryptFields from src/app/lib/user-config-controller.js.
- */
-function seedIsolatedData (dataPath) {
-  const dbFolder = join(dataPath, 'users', defaultUserName)
-  mkdirSync(dbFolder, { recursive: true })
-  const db = new DatabaseSync(join(dbFolder, 'electerm_data.db'))
-  try {
-    db.exec('CREATE TABLE IF NOT EXISTS data (_id TEXT PRIMARY KEY, data TEXT)')
-    db
-      .prepare('INSERT OR REPLACE INTO data (_id, data) VALUES (?, ?)')
-      .run(userNoEncryptConfigId, JSON.stringify({ allowMultiInstance: true }))
-  } finally {
-    db.close()
-  }
-}
 
 /**
  * Launch options for one Electron launch.

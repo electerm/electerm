@@ -206,9 +206,6 @@ class Term extends Component {
       console.error(e)
       this.handleError({ message: e.message })
     })
-    if (this.props.tab.enableSsh === false) {
-      this.props.tab.pane = paneMap.fileManager
-    }
   }
 
   componentDidUpdate (prevProps, prevState) {
@@ -276,6 +273,7 @@ class Term extends Component {
   }
 
   componentWillUnmount () {
+    this.fileSessionLifetime?.abort()
     // Renderer lifecycle first: it must stop reacting (and stop holding the
     // GPU context) before the terminal and socket it only borrows go away.
     // Only renderer resources are released here: socket.close() and

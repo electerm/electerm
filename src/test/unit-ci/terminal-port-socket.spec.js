@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
 const { sessionWorkerParent } = require('../../app/server/session-worker-parent')
 const { TerminalPortSocket } = require('../../app/server/terminal-port-socket')
+const { SessionPortSocket } = require('../../app/server/session-port-socket')
 
 // Electron wraps the transferred port in MessagePortMain in the utility
 // process. Its message event carries { data }, unlike Node's MessagePort.
@@ -107,7 +108,7 @@ test('worker parent delivers utility messages and transferred ports through the 
   const parentPort = new Port()
   const parent = sessionWorkerParent({ parentPort })
   const terminal = new Port()
-  const request = { type: 'attach-terminal-port', pid: 'tab' }
+  const request = { type: 'attach-session-port', pid: 'tab', route: 'terminals', id: 'tab' }
   let received
   parent.on('message', (...args) => { received = args })
   parentPort.emit('message', { data: request, ports: [terminal] })
@@ -116,4 +117,45 @@ test('worker parent delivers utility messages and transferred ports through the 
   assert.deepEqual(parentPort.sent, [{ serverInited: true }])
   const nodeFork = new EventEmitter()
   assert.equal(sessionWorkerParent(nodeFork), nodeFork)
+})
+
+test('graphical channels negotiate a protocol, deliver binary frames, and preserve close reasons', () => {
+  const port = new Port()
+  const received = []
+  const socket = new SessionPortSocket(port, 'binary', true, ws => {
+    ws.on('message', bytes => received.push(bytes))
+    ws.send(Buffer.from('xRFB!').subarray(1, 4))
+  })
+  port.receive({ type: 'open' })
+  assert.deepEqual(port.sent[0], { type: 'open', protocol: 'binary' })
+  assert.equal(Buffer.from(port.sent[1].data).toString(), 'RFB')
+  assert.equal(socket.bufferedAmount, 3)
+  port.receive({ type: 'ack', bytes: 3 })
+  assert.equal(socket.bufferedAmount, 0)
+  port.receive({ type: 'data', data: Uint8Array.from([0, 255]) })
+  assert.deepEqual(received, [Buffer.from([0, 255])])
+  socket.close(4000, 'target refused the connection')
+  assert.deepEqual(port.sent[2], { type: 'close', code: 4000, reason: 'target refused the connection' })
+  assert.equal(socket.readyState, socket.CLOSED)
+})
+
+test('native endpoint loss closes only that stream and slow graphics consumers apply backpressure', () => {
+  const first = new Port()
+  const second = new Port()
+  const a = new SessionPortSocket(first, '', true, () => {})
+  const b = new SessionPortSocket(second, '', true, () => {})
+  let paused = false
+  a.setReadStream({ pause () { paused = true }, resume () { paused = false } })
+  first.receive({ type: 'open' })
+  second.receive({ type: 'open' })
+  a.send(Buffer.alloc(4 * 1024 * 1024 + 1))
+  assert.equal(paused, true)
+  first.receive({ type: 'ack', bytes: a.bufferedAmount })
+  assert.equal(paused, false)
+  let code
+  a.on('close', n => { code = n })
+  first.close()
+  assert.equal(code, 1006)
+  assert.equal(b.readyState, 1)
+  b.close()
 })

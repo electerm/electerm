@@ -37,7 +37,7 @@ function fixture (t) {
     port1 = { close () {} }
     port2 = { close () {} }
   }
-  const attach = createDesktopSessionHost(main, { tokenElecterm: 'desktop', unset: undefined }, {
+  const { attach, release } = createDesktopSessionHost(main, { tokenElecterm: 'desktop', unset: undefined }, {
     app, utilityProcess, MessageChannelMain
   })
   const spawn = createDesktopSessionProxy(backend)
@@ -48,7 +48,7 @@ function fixture (t) {
     }
   }
   t.after(disconnect)
-  return { attach, spawn, workers, app, disconnect, utilityProcess }
+  return { attach, release, spawn, workers, app, disconnect, utilityProcess }
 }
 
 function electronWindow () {
@@ -60,8 +60,8 @@ function electronWindow () {
 
 test('backend control messages, including an SSH prompt and reply, go only to the right worker', async t => {
   const { spawn, workers } = fixture(t)
-  const first = spawn('one', 35501)
-  const second = spawn('two', 35502)
+  const first = spawn('one', 'ssh')
+  const second = spawn('two', 'ssh')
   await setImmediate()
   assert.notEqual(first.attachToken, second.attachToken)
   const prompt = { type: 'common', data: { id: 'question', action: 'session-interactive' } }
@@ -73,17 +73,18 @@ test('backend control messages, including an SSH prompt and reply, go only to th
   assert.deepEqual(workers[0].messages, [])
   assert.deepEqual(workers[1].messages, [{ msg: { id: 'question', results: ['answer'] }, ports: undefined }])
   assert.match(workers[1].entry, /[\\/]server[\\/]session-server\.js$/)
-  assert.equal(workers[1].options.env.wsPort, '35502')
+  assert.equal(workers[1].options.env.electermSessionId, 'two')
+  assert.equal(workers[1].options.env.type, 'ssh')
   assert.equal(workers[1].options.env.tokenElecterm, 'desktop')
   assert.equal(Object.hasOwn(workers[1].options.env, 'unset'), false)
 })
 
 test('a capability binds a session to its first window and supports replacement ports', async t => {
   const { attach, spawn, workers } = fixture(t)
-  const proxy = spawn('one', 35501)
+  const proxy = spawn('one', 'ssh')
   const owner = electronWindow()
   const other = electronWindow()
-  const request = { pid: 'one', attachToken: proxy.attachToken, requestId: 'first' }
+  const request = { pid: 'one', attachToken: proxy.attachToken, requestId: 'first', channel: { route: 'terminals', id: 'one' } }
   await setImmediate()
   assert.throws(() => attach(other, { ...request, attachToken: 'unknown' }), /unavailable/)
   assert.throws(() => attach(other, { ...request, pid: 'two' }), /unavailable/)
@@ -91,11 +92,10 @@ test('a capability binds a session to its first window and supports replacement 
   assert.throws(() => attach(other, request), /unavailable/)
   attach(owner, { ...request, requestId: 'second' })
   assert.deepEqual(owner.replies.map(([name, data]) => [name, data.requestId]), [
-    ['terminal-port', 'first'], ['terminal-port', 'second']
+    ['session-port', 'first'], ['session-port', 'second']
   ])
-  assert.deepEqual(workers[0].messages.map(({ msg }) => msg), [
-    { type: 'attach-terminal-port', pid: 'one' }, { type: 'attach-terminal-port', pid: 'one' }
-  ])
+  const expected = { type: 'attach-session-port', pid: 'one', route: 'terminals', id: 'one', query: {}, protocols: [] }
+  assert.deepEqual(workers[0].messages.map(({ msg }) => msg), [expected, expected])
   assert.notEqual(workers[0].messages[0].ports[0], owner.replies[0][2][0])
   assert.notEqual(owner.replies[0][2][0], owner.replies[1][2][0])
 
@@ -108,10 +108,10 @@ test('a capability binds a session to its first window and supports replacement 
 test('backend or app shutdown cleans up sessions and owner listeners', async t => {
   for (const reason of ['backend', 'app']) {
     const { attach, spawn, workers, disconnect, app } = fixture(t)
-    const proxy = spawn('one', 35501)
-    spawn('not-yet-attached', 35502)
+    const proxy = spawn('one', 'ssh')
+    spawn('not-yet-attached', 'local')
     const owner = electronWindow()
-    const request = { pid: 'one', attachToken: proxy.attachToken, requestId: 'req' }
+    const request = { pid: 'one', attachToken: proxy.attachToken, requestId: 'req', channel: { route: 'terminals', id: 'one' } }
     await setImmediate()
     attach(owner, request)
     if (reason === 'backend') disconnect()
@@ -125,7 +125,7 @@ test('backend or app shutdown cleans up sessions and owner listeners', async t =
 
 test('spawn and IPC delivery failures settle the proxy and invalidate its capability', async t => {
   const { attach, spawn, workers, utilityProcess } = fixture(t)
-  const proxy = spawn('one', 35501)
+  const proxy = spawn('one', 'ssh')
   await setImmediate()
   const firstExit = once(proxy, 'exit')
   workers[0].postMessage = () => { throw new Error('Worker gone') }
@@ -134,8 +134,36 @@ test('spawn and IPC delivery failures settle the proxy and invalidate its capabi
   assert.deepEqual(await firstExit, [1])
   assert.throws(() => attach(electronWindow(), { pid: 'one', attachToken: proxy.attachToken, requestId: 'r' }), /unavailable/)
   utilityProcess.fork = () => { throw new Error('Unable to fork') }
-  const failed = spawn('two', 35502)
+  const failed = spawn('two', 'ssh')
   const [ready, exit] = await Promise.all([once(failed, 'message'), once(failed, 'exit')])
   assert.deepEqual(ready, [{ serverInited: false, error: { message: 'Unable to fork' } }])
   assert.deepEqual(exit, [1])
+})
+
+test('routes multiple channels to the owning protocol worker and releases the whole session', async t => {
+  const { spawn, attach, release, workers } = fixture(t)
+  for (const [type, routes] of [
+    ['local', ['terminals']], ['telnet', ['terminals']], ['serial', ['terminals']],
+    ['ssh', ['terminals', 'sftp', 'transfer']], ['ftp', ['sftp', 'transfer']],
+    ['spice', ['spice', 'spice']], ['rdp', ['rdp']], ['vnc', ['vnc']]
+  ]) {
+    const pid = type + '-tab'
+    const { attachToken } = spawn(pid, type)
+    const owner = electronWindow()
+    const other = electronWindow()
+    await setImmediate()
+    const worker = workers.at(-1)
+    for (const route of routes) {
+      const id = ['sftp', 'transfer'].includes(route) ? 'file-channel' : pid
+      attach(owner, { pid, attachToken, requestId: 'open', channel: { route, id } })
+    }
+    assert.deepEqual(worker.messages.map(({ msg }) => msg.route), routes)
+    assert.equal(worker.options.env.type, type)
+    assert.throws(() => attach(owner, { pid, attachToken, requestId: 'unknown', channel: { route: 'other', id: pid } }))
+    assert.throws(() => release(other, { pid, attachToken }))
+    release(owner, { pid, attachToken })
+    await setImmediate()
+    release(owner, { pid, attachToken })
+    assert.ok(worker.killed)
+  }
 })

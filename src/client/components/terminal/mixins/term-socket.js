@@ -18,7 +18,7 @@ import { ZmodemClient } from '../zmodem-client.js'
 import { TrzszClient } from '../trzsz-client.js'
 import { XmodemClient } from '../xmodem-client.js'
 import { loadAttachAddon, loadWebLinksAddon } from '../xterm-loader.js'
-import { configureTerminalTransport, openTerminalSocket } from '../terminal-transport.js'
+import { openTerminalSocket, releaseSession } from '../terminal-transport.js'
 import { KeywordHighlighterAddon } from '../highlight-addon.js'
 import {
   createTerminalReloadState,
@@ -186,13 +186,14 @@ export const socketMixin = {
       Object.assign(opts, credentialOptions(this.credentials, tab.type))
     }
     const isAutoReconnect = !!(tab.autoReConnect && this.props.config.autoReconnectTerminal)
-    const openDesktopSocket = configureTerminalTransport(opts, window.et)
+    const desktop = !!window.et.openSessionSocket
     // Port output can follow the open acknowledgement immediately. Have
     // xterm's lazy attach dependency ready before starting the session.
-    if (openDesktopSocket) await loadAttachAddon()
+    if (desktop && opts.enableSsh !== false) await loadAttachAddon()
     if (this.onClose) return
-    const openSocket = session => openTerminalSocket(session, openDesktopSocket, port => this.buildWsUrl(port))
-    const r = await createTerm(opts)
+    const openSocket = session => openTerminalSocket(session, window.et, port => this.buildWsUrl(port))
+    if (desktop && opts.enableSsh === false) this.fileSessionLifetime = new AbortController()
+    const r = await createTerm(opts, this.fileSessionLifetime?.signal)
       .catch(err => {
         if (!isAutoReconnect) {
           const text = err.message
@@ -202,7 +203,9 @@ export const socketMixin = {
     // Guard: component was unmounted while createTerm was pending.
     // The child process is already running; connect briefly to trigger its cleanup.
     if (this.onClose) {
-      if (r && (r.port || r.attachToken)) {
+      if (r?.attachToken) {
+        releaseSession(r)
+      } else if (r?.port) {
         try {
           const tmpSock = openSocket(r)
           tmpSock.onopen = () => tmpSock.close()
@@ -234,9 +237,10 @@ export const socketMixin = {
     this.port = r.port
     this.setStatus(statusMap.success)
     connectedToProvider(tab, this.credentials)
-    refs.get('sftp-' + id)?.initData(id, r.port)
+    refs.get('sftp-' + id)?.initData(id, r.port, r)
     term.pid = id
     this.pid = id
+    if (desktop && opts.enableSsh === false) return
     // A reused component (reload / auto reconnect) must not decide on the
     // previous session's exit status or the previous session's input line.
     this.clearUserTypeExit()
@@ -249,7 +253,7 @@ export const socketMixin = {
     this.initSocketEvents()
     this.trackSessionExit(socket)
     this.term = term
-    if (openDesktopSocket && r.attachToken) {
+    if (desktop) {
       socket.addEventListener('reattaching', () => this.setState({ loading: true }))
       socket.addEventListener('reattached', () => this.setState({ loading: false }))
     }
@@ -320,6 +324,9 @@ export const socketMixin = {
 
   initSocketEvents () {
     const originalSend = this.socket.send
+    // Serial control commands address a single device, even with broadcast
+    // input enabled. Preserve the transport's own sender for that path.
+    this.sendControl = originalSend.bind(this.socket)
     this.socket.send = (data) => {
       // Call original send first
       if (originalSend.call(this.socket, data) === false) return

@@ -1,7 +1,7 @@
 const { EventEmitter } = require('events')
 
 // Node forks deliver the message directly. Electron utility processes deliver
-// a MessageEvent which can also carry a port for the terminal renderer.
+// a MessageEvent which can also carry a renderer's session port.
 function sessionWorkerParent (worker) {
   if (!worker.parentPort) return worker
   const parent = new EventEmitter()

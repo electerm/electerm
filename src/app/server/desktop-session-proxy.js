@@ -1,8 +1,8 @@
 const { EventEmitter } = require('node:events')
 const { randomUUID } = require('node:crypto')
 
-// Only session control (resize, SSH prompts, etc.) travels through the backend.
-// The terminal's data port goes directly from the renderer to the utility process.
+// Session control (resize, SSH prompts, etc.) travels through the backend.
+// Session data goes directly between the renderer and the utility process.
 function createDesktopSessionProxy (parent) {
   const sessions = new Map()
 
@@ -24,7 +24,7 @@ function createDesktopSessionProxy (parent) {
     for (const child of sessions.values()) exited(child, 1)
   })
 
-  return (pid, port) => {
+  return (pid, sessionType) => {
     if (!parent.connected) throw new Error('Desktop session supervisor disconnected')
     const child = new EventEmitter()
     const token = randomUUID()
@@ -51,7 +51,7 @@ function createDesktopSessionProxy (parent) {
         // The main process disconnected before the kill could be delivered.
       }
     }
-    send('spawn', { pid, port })
+    send('spawn', { pid, sessionType })
     return child
   }
 }

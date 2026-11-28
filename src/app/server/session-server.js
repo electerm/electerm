@@ -1,4 +1,3 @@
-const express = require('express')
 const { Sftp } = require('./session-sftp')
 const { instSftpKeys } = require('../common/constants')
 const { Ftp } = require('./session-ftp')
@@ -12,9 +11,8 @@ const {
 } = require('./remote-common')
 const { Transfer, transferKeys } = require('./transfer')
 const { Transfer: FtpTransfer } = require('./ftp-transfer')
-const app = express()
+const app = process.parentPort ? null : require('express')()
 const log = require('../common/log')
-const appDec = require('./app-wrap')
 const {
   createTerm,
   testTerm,
@@ -34,11 +32,13 @@ const { trzszManager } = require('./trzsz')
 const { xmodemManager } = require('./xmodem')
 const { sessionWorkerParent } = require('./session-worker-parent')
 const { TerminalPortSocket } = require('./terminal-port-socket')
+const { SessionPortSocket } = require('./session-port-socket')
 const parent = sessionWorkerParent(process)
 
 const {
   tokenElecterm,
   electermHost,
+  electermSessionId,
   wsPort,
   type
 } = process.env
@@ -49,6 +49,11 @@ function markConnected () {
 }
 
 let bindTerminalPort
+let terminalSocket
+let fileOnly = type === 'ftp'
+const portRoutes = new Map()
+const channels = new Set()
+let idleTimer
 
 function verify (req) {
   const { token: to } = req.query
@@ -94,17 +99,26 @@ function hasIncompleteTrailingUtf8 (bufs) {
   return cont < needed
 }
 
-appDec(app)
+if (app) require('./app-wrap')(app)
+
+function route (name, handler) {
+  if (!app) {
+    portRoutes.set(name, handler)
+    return
+  }
+  app.ws('/' + name + '/:id', (ws, req) => {
+    verify(req)
+    handler(ws, req.params.id, req.query)
+  })
+}
 
 if (type === 'rdp') {
-  app.ws('/rdp/:pid', function (ws, req) {
-    const { width, height } = req.query
-    verify(req)
+  route('rdp', function (ws, pid, { width, height }) {
     markConnected()
-    const term = terminals(req.params.pid)
+    const term = terminals(pid)
     term.ws = ws
     log.debug('ws: connected to rdp session ->', term.pid, 'width=', width, 'height=', height)
-    term.start(width, height)
+    term.start(width, height).catch(err => ws.close(1011, err.message.slice(0, 100)))
     ws.on('error', (err) => {
       log.error('rdp ws error:', err)
     })
@@ -114,14 +128,11 @@ if (type === 'rdp') {
     })
   })
 } else if (type === 'vnc') {
-  app.ws('/vnc/:pid', function (ws, req) {
-    const { query } = req
-    verify(req)
+  route('vnc', function (ws, pid, query) {
     markConnected()
-    const { pid } = req.params
     const term = terminals(pid)
     term.ws = ws
-    term.start(query)
+    term.start(query.width, query.height).catch(err => ws.close(1011, err.message.slice(0, 100)))
     log.debug('ws: connected to vnc session ->', pid)
     ws.on('error', (err) => {
       log.error(err)
@@ -131,14 +142,11 @@ if (type === 'rdp') {
     })
   })
 } else if (type === 'spice') {
-  app.ws('/spice/:pid', function (ws, req) {
-    const { query } = req
-    verify(req)
+  route('spice', function (ws, pid, query) {
     markConnected()
-    const { pid } = req.params
     const term = terminals(pid)
     log.debug('ws: connected to spice session ->', pid)
-    term.start(query, ws)
+    term.start(query, ws).catch(err => ws.close(1011, err.message.slice(0, 100)))
     ws.on('error', (err) => {
       log.error(err)
     })
@@ -535,37 +543,22 @@ if (type === 'rdp') {
   }
 
   if (process.parentPort) {
-    let sessionId
-    let socket
-    bindTerminalPort = pid => {
-      sessionId = pid
-      socket = new TerminalPortSocket(markConnected)
-      attachTerminal(socket, terminals(pid))
+    bindTerminalPort = (pid, options) => {
+      fileOnly = options.enableSsh === false
+      if (fileOnly) return
+      terminalSocket = new TerminalPortSocket(markConnected)
+      attachTerminal(terminalSocket, terminals(pid))
     }
-    parent.on('message', (message, ports) => {
-      if (message?.type !== 'attach-terminal-port') return
-      const port = ports?.[0]
-      if (!port) return
-      if (!socket || message.pid !== sessionId || cleanupCalled) {
-        port.postMessage({ type: 'close' })
-        port.close()
-        return
-      }
-      socket.attach(port)
-    })
   } else {
-    app.ws('/terminals/:pid', (ws, req) => {
-      verify(req)
+    route('terminals', (ws, pid) => {
       markConnected()
-      attachTerminal(ws, terminals(req.params.pid))
+      attachTerminal(ws, terminals(pid))
     })
   }
 
   // sftp function
-  app.ws('/sftp/:id', (ws, req) => {
-    verify(req)
+  route('sftp', (ws, id) => {
     wsDec(ws)
-    const { id } = req.params
     ws.on('close', () => {
       onDestroySftp(id)
     })
@@ -622,11 +615,8 @@ if (type === 'rdp') {
   })
 
   // transfer function
-  app.ws('/transfer/:id', (ws, req) => {
-    verify(req)
+  route('transfer', (ws, id, { sftpId }) => {
     wsDec(ws)
-    const { id } = req.params
-    const { sftpId } = req.query
 
     ws.on('close', () => {
       onDestroyTransfer(id, sftpId)
@@ -669,6 +659,47 @@ if (type === 'rdp') {
   })
 }
 
+if (process.parentPort) {
+  parent.on('message', (message, ports) => {
+    if (message?.type !== 'attach-session-port') return
+    const port = ports?.[0]
+    if (!port) return
+    const { pid, route, id, query = {}, protocols = [] } = message
+    if (pid === electermSessionId && !cleanupCalled) {
+      if (route === 'terminals' && terminalSocket && id === pid) {
+        terminalSocket.attach(port)
+        return
+      }
+      const open = portRoutes.get(route)
+      const graphics = route === 'rdp' || route === 'vnc' || route === 'spice'
+      // Each SPICE connection represents a different protocol channel. VNC
+      // and RDP each own one upstream connection in their session object.
+      const available = route === 'spice' || channels.size === 0
+      if (open && (!graphics || (id === pid && terminals(pid) && available))) {
+        clearTimeout(idleTimer)
+        const channel = new SessionPortSocket(port, protocols?.[0], graphics, ws => {
+          if (fileOnly) markConnected()
+          open(ws, id, query)
+        })
+        channels.add(channel)
+        channel.once('close', () => {
+          channels.delete(channel)
+          if (channels.size || cleanupCalled) return
+          if (graphics) cleanup()
+          else if (fileOnly) {
+            // SFTP reload replaces its file channel in the same session.
+            idleTimer = setTimeout(cleanup, 120000)
+            idleTimer.unref()
+          }
+        })
+        return
+      }
+    }
+    port.postMessage({ type: 'close', code: 1008, reason: 'Session channel unavailable' })
+    port.close()
+  })
+}
+
 // Add a process message handler instead
 parent.on('message', async (message) => {
   if (message.type === 'common') {
@@ -702,7 +733,7 @@ parent.on('message', async (message) => {
       promise = createTerm(body, ws)
       if (bindTerminalPort) {
         promise = promise.then(pid => {
-          bindTerminalPort(pid)
+          bindTerminalPort(pid, body)
           return pid
         })
       }
@@ -770,7 +801,7 @@ const runServer = function () {
 
 async function main () {
   try {
-    await runServer()
+    if (app) await runServer()
   } catch (err) {
     log.error('session server', 'failed to listen on', `${electermHost}:${wsPort}`, err.message)
     try {
@@ -791,10 +822,14 @@ let cleanupCalled = false
 function cleanup () {
   if (cleanupCalled) return
   cleanupCalled = true
-  cleanAllSessions()
-  setTimeout(() => {
-    process.exit(0)
-  }, 2000)
+  clearTimeout(idleTimer)
+  try {
+    for (const channel of channels) channel.close()
+    terminalSocket?.close()
+    cleanAllSessions()
+  } finally {
+    setTimeout(() => process.exit(0), 2000)
+  }
 }
 
 // A Node worker receives disconnect when its parent's IPC channel disappears.

@@ -12,7 +12,10 @@ window.et.wsOpened = false
 let opening
 
 async function openCommonSocket () {
-  const ws = await initWs('common', id, undefined, true)
+  const openDesktop = window.et.openCommonChannel
+  const ws = await (openDesktop
+    ? openDesktop(window.store.config.tokenElecterm)
+    : initWs('common', id, undefined, true))
   if (!ws) {
     return
   }
@@ -46,8 +49,10 @@ const wsFetch = async (data, options = {}) => {
     await initWsCommon()
   }
   const id = generate()
-  return new NewPromise((resolve, reject) => {
-    window.et.commonWs.once((arg) => {
+  const socket = window.et.commonWs
+  let dispose
+  const request = new NewPromise((resolve, reject) => {
+    dispose = socket.once((arg) => {
       if (arg.error) {
         // Rejections are propagated to the caller via the returned promise, so
         // callers decide severity. Many fetches (shell detection, owner lookup,
@@ -59,15 +64,21 @@ const wsFetch = async (data, options = {}) => {
         if (!silent) {
           console.warn('fetch error:', arg.error.message || arg.error)
         }
-        return reject(new Error(arg.error.message))
+        return reject(new Error(arg.error.message || arg.error))
       }
       resolve(arg.data)
-    }, id)
-    window.et.commonWs.s({
+    }, id, reject)
+    socket.s({
       id,
       ...data
     })
   })
+  try {
+    return await request
+  } finally {
+    // The desktop peer returns a disposer for requests that time out.
+    if (typeof dispose === 'function') dispose()
+  }
 }
 window.wsFetch = wsFetch
 export default wsFetch

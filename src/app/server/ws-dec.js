@@ -18,17 +18,17 @@ const wsDec = (ws) => {
   // Returns a disposer: a prompt can be taken back before it is ever answered,
   // and the listener would otherwise sit on the long-lived ws forever.
   ws.once = (callack, id) => {
-    const func = (evt) => {
-      const arg = JSON.parse(evt.data)
+    const func = (message) => {
+      const arg = JSON.parse(message)
       if (id === arg.id) {
         callack(arg)
-        ws.removeEventListener('message', func)
+        ws.removeListener('message', func)
       }
     }
-    ws.addEventListener('message', func)
-    return () => ws.removeEventListener('message', func)
+    ws.on('message', func)
+    return () => ws.removeListener('message', func)
   }
-  ws._socket.setKeepAlive(true, 30 * 1000)
+  ws._socket?.setKeepAlive(true, 30 * 1000)
 }
 
 module.exports = wsDec

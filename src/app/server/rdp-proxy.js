@@ -1038,6 +1038,10 @@ function handleConnection (ws, options = {}, bufferedMessages = []) {
         request.x224ConnectionRequest,
         options
       )
+      if (ws.readyState !== 1) {
+        transport.destroy()
+        return
+      }
 
       // Step 6: Build and send RDCleanPath response
       const serverAddr = `${host}:${port}`

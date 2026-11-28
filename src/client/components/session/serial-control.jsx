@@ -161,10 +161,7 @@ export default function SerialControl ({ tabId, compact }) {
   function send (msg) {
     const s = getSocket()
     if (s?.readyState === 1) {
-      // the socket's own send also broadcasts typed input to other tabs
-      window.WebSocket.prototype.send.call(
-        s, JSON.stringify({ action: 'serial-event', ...msg })
-      )
+      refs.get('term-' + tabId).sendControl(JSON.stringify({ action: 'serial-event', ...msg }))
     }
   }
 

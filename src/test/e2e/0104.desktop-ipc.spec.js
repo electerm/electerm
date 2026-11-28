@@ -4,12 +4,16 @@ const { once } = require('node:events')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const appOptions = require('./common/app-options')
+const { isolatedAppOptions } = require('./common/isolated-app-options')
+const { attachSftp } = require('../integration/lib/ssh-test-server')
 
-test('desktop SSH tabs use independent ports and reattach to the same shell', async () => {
+test('desktop control, shells, SFTP and downloads work with network WebSockets blocked', async () => {
   test.setTimeout(90000)
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-ssh-port-'))
-  fs.mkdirSync(path.join(root, 'home'))
+  const remote = path.join(root, 'remote')
+  fs.mkdirSync(remote)
+  const contents = Buffer.from([0, 255, 19, 127, 128])
+  fs.writeFileSync(path.join(remote, 'sample.bin'), contents)
   const clients = new Set()
   const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').private] }, client => {
     let username
@@ -23,6 +27,7 @@ test('desktop SSH tabs use independent ports and reattach to the same shell', as
     client.on('ready', () => client.on('session', accept => {
       const session = accept()
       session.on('pty', accept => accept?.())
+      session.on('sftp', accept => attachSftp(accept(), remote))
       session.on('shell', accept => {
         const channel = accept()
         channel.write(`ready-${username}\r\n`)
@@ -34,28 +39,40 @@ test('desktop SSH tabs use independent ports and reattach to the same shell', as
   await once(server, 'listening')
   let app
   try {
-    app = await electron.launch({
-      ...appOptions,
-      env: { ...appOptions.env, HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home'), DATA_PATH: path.join(root, 'data') }
-    })
+    app = await electron.launch(isolatedAppOptions(root))
     const page = await app.firstWindow()
-    const open = username => page.evaluate(({ username, port }) => {
-      window.store.addTab({ type: 'ssh', host: '127.0.0.1', username, port, password: 'test', enableSftp: false })
+    const open = (username, fileOnly = false) => page.evaluate(({ username, port, fileOnly }) => {
+      window.store.addTab({
+        type: 'ssh', host: '127.0.0.1', username, port, password: 'test', startDirectory: '/', enableSftp: fileOnly, enableSsh: !fileOnly
+      })
       return window.store.activeTabId
-    }, { username, port: server.address().port })
+    }, { username, fileOnly, port: server.address().port })
     const screen = id => page.evaluate(id => {
       const buffer = window.refs.get('term-' + id)?.term?.buffer.active
       if (!buffer) return ''
       return Array.from({ length: buffer.length }, (_, i) => buffer.getLine(i)?.translateToString(true)).join('\n')
     }, id)
-    await page.waitForFunction(() => window.store?.configLoaded && window.store.activeTabId)
+    // Exercise startup as well as new sessions with real network WebSockets
+    // disabled in Chromium, including requests made by the web worker.
+    await page.waitForFunction(() => window.store?.configLoaded)
+    await app.evaluate(({ BrowserWindow }) => {
+      global.sessionWebSockets = []
+      const { session } = BrowserWindow.getAllWindows()[0].webContents
+      session.webRequest.onBeforeRequest((details, respond) => {
+        const block = details.resourceType === 'webSocket'
+        if (block) global.sessionWebSockets.push(new URL(details.url).pathname)
+        respond({ cancel: block })
+      })
+    })
+    await page.reload()
+    await page.waitForFunction(() => window.refs?.get('term-' + window.store?.activeTabId)?.socket?.readyState === WebSocket.OPEN)
     // Interpose a real channel on the first attachment so both peers observe
     // an unexpected port close, independently of the tab's explicit close.
     await app.evaluate(({ BrowserWindow, MessageChannelMain }) => {
       const frame = BrowserWindow.getAllWindows()[0].webContents.mainFrame
       const postMessage = frame.postMessage
       frame.postMessage = function (name, message, ports) {
-        if (name !== 'terminal-port') return postMessage.call(this, name, message, ports)
+        if (name !== 'session-port') return postMessage.call(this, name, message, ports)
         frame.postMessage = postMessage
         const [worker] = ports
         const { port1, port2 } = new MessageChannelMain()
@@ -75,10 +92,12 @@ test('desktop SSH tabs use independent ports and reattach to the same shell', as
     await expect.poll(() => screen(first), { timeout: 15000 }).toContain('ready-first')
     const second = await open('second')
     await expect.poll(() => screen(second)).toContain('ready-second')
-    expect(await page.evaluate(ids => ids.map(id => {
-      const socket = window.refs.get('term-' + id).socket
-      return socket.readyState === WebSocket.OPEN && !(socket instanceof WebSocket)
-    }), [first, second])).toEqual([true, true])
+    // Exercise the application's wake handler while the SSH shells are live.
+    await page.evaluate(() => window.et.commonWs.close())
+    await app.evaluate(({ powerMonitor }) => powerMonitor.emit('resume'))
+    await page.waitForFunction(() => window.et.wsOpened)
+    expect(await page.evaluate(id =>
+      window.wsFetch({ action: 'resize-terminal', pid: id, cols: 99, rows: 33 }), first)).toBe('ok')
 
     await page.evaluate(id => {
       window.attachmentRestored = new Promise(resolve => {
@@ -94,6 +113,16 @@ test('desktop SSH tabs use independent ports and reattach to the same shell', as
     await expect.poll(() => clients.size).toBe(1)
     await page.evaluate(id => window.refs.get('term-' + id).socket.send('still-running\r\n'), second)
     await expect.poll(() => screen(second)).toContain('still-running')
+
+    const files = await open('files', true)
+    await expect(page.locator('.session-current .file-list.remote [title="sample.bin"]').first()).toBeVisible({ timeout: 15000 })
+    const localPath = path.join(root, 'download.bin')
+    await page.evaluate(({ tabId, localPath }) =>
+      window.store.mcpSftpDownload({ tabId, remotePath: '/sample.bin', localPath }), { tabId: files, localPath })
+    await expect.poll(() => fs.existsSync(localPath) && fs.readFileSync(localPath).equals(contents)).toBe(true)
+    await page.evaluate(id => window.store.delTab(id), files)
+    await expect.poll(() => clients.size).toBe(1)
+    expect(await app.evaluate(() => global.sessionWebSockets)).toEqual([])
   } finally {
     await app?.close()
     for (const client of clients) client.end()

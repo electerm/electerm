@@ -12,6 +12,7 @@ class Transfer {
     onData,
     onEnd,
     onError,
+    session,
     ...rest
   }) {
     const id = generate()
@@ -22,7 +23,7 @@ class Transfer {
       isFtp,
       port
     } = rest
-    const ws = await initWs('transfer', id, sftpId, undefined, port)
+    const ws = await initWs('transfer', id, sftpId, undefined, port, session)
     ws.s({
       action: 'transfer-new',
       ...rest,

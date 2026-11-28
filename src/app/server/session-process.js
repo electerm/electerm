@@ -2,6 +2,7 @@ const { fork } = require('child_process')
 const path = require('path')
 const log = require('../common/log')
 const { getFreePort } = require('../lib/free-port')
+const { sessionType } = require('./session')
 const { createDesktopSessionProxy } = require('./desktop-session-proxy')
 // Only the desktop backend whose parent supervises utility processes sets this.
 const createDesktopSession = process.env.ELECTERM_DESKTOP_SESSION_PORT === '1' && process.send
@@ -60,8 +61,9 @@ function getPort (fromPort = MIN_PORT) {
 
 function runSessionServer (type, port, desktopPid) {
   let child
-  if (desktopPid !== undefined) {
-    child = createDesktopSession(desktopPid, port)
+  if (port === undefined) {
+    if (!createDesktopSession) throw new Error('Desktop session supervisor unavailable')
+    child = createDesktopSession(desktopPid, type)
   } else {
     const env = { ...process.env }
     delete env.ELECTRON_RUN_AS_NODE
@@ -85,7 +87,7 @@ function runSessionServer (type, port, desktopPid) {
         cleanup()
         resolve(child)
       } else if (m?.serverInited === false) {
-        onError(new Error(`session server cannot listen on ${port}: ${m.error?.message || 'unknown error'}`))
+        onError(new Error(m.error?.message || 'Session worker failed to start'))
       }
     }
     function cleanup () {
@@ -243,22 +245,12 @@ function forwardInteractive (child, ws) {
 }
 
 exports.terminal = async function (initOptions, ws, uid) {
-  const type = initOptions.termType || initOptions.type || 'terminal'
-  const port = await getPort()
+  const type = sessionType(initOptions)
   const pid = initOptions.uid
-  const useDesktopPort = createDesktopSession && initOptions.terminalTransport === 'messagePort' &&
-    initOptions.enableSsh !== false && initOptions.host && (type === 'ssh' || type === 'remote')
-  const child = await runSessionServer(type, port, useDesktopPort ? pid : undefined)
-  const isSsh = ![
-    'telnet',
-    'serial',
-    'local',
-    'rdp',
-    'vnc',
-    'spice',
-    'ftp'
-  ].includes(type)
-  if (isSsh) {
+  const desktop = ws?.isDesktop === true
+  const port = desktop ? undefined : await getPort()
+  const child = await runSessionServer(type, port, pid)
+  if (type === 'ssh') {
     child.on('message', forwardInteractive(child, ws))
   }
   child.on('exit', () => {
@@ -294,28 +286,16 @@ exports.terminal = async function (initOptions, ws, uid) {
     ws
   })
 
-  return {
-    pid,
-    port,
-    ...(child.attachToken && { attachToken: child.attachToken })
-  }
+  return desktop ? { pid, attachToken: child.attachToken } : { pid, port }
 }
 
 exports.testConnection = async function (initOptions, ws, uid) {
-  const type = initOptions.termType || initOptions.type || 'terminal'
-  const port = await getPort()
-  const child = await runSessionServer(type, port)
+  const type = sessionType(initOptions)
+  const desktop = ws?.isDesktop === true
+  const port = desktop ? undefined : await getPort()
+  const child = await runSessionServer(type, port, uid)
 
-  const isSsh = ![
-    'telnet',
-    'serial',
-    'local',
-    'rdp',
-    'vnc',
-    'spice',
-    'ftp'
-  ].includes(type)
-  if (isSsh && ws) {
+  if (type === 'ssh' && ws) {
     child.on('message', forwardInteractive(child, ws))
   }
 

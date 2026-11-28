@@ -4,15 +4,21 @@
 
 const { ipcRenderer, contextBridge, webFrame, webUtils } = require('electron')
 
-ipcRenderer.on('terminal-port', (event, { requestId }) => {
-  window.postMessage({ type: 'electerm-terminal-port', requestId }, window.location.origin, event.ports)
+ipcRenderer.on('session-port', (event, { requestId }) => {
+  window.postMessage({ type: 'electerm-session-port', requestId }, window.location.origin, event.ports)
 })
 
 contextBridge.exposeInMainWorld(
   'api', {
-    requestTerminalPort: (pid, attachToken, requestId) => {
-      return ipcRenderer.invoke('attach-terminal-port', { pid, attachToken, requestId })
+    requestCommonChannel: (requestId, token) => {
+      const { port1, port2 } = new window.MessageChannel()
+      ipcRenderer.postMessage('open-common-channel', token, [port1])
+      window.postMessage({ type: 'electerm-common-channel', requestId }, window.location.origin, [port2])
     },
+    requestSessionPort: (pid, attachToken, requestId, channel) => {
+      return ipcRenderer.invoke('attach-session-port', { pid, attachToken, requestId, channel })
+    },
+    releaseSession: (pid, attachToken) => ipcRenderer.invoke('release-session', { pid, attachToken }),
     getZoomFactor: () => webFrame.getZoomFactor(),
     setZoomFactor: (nl) => webFrame.setZoomFactor(nl),
     getPathForFile: (file) => {

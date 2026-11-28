@@ -1,7 +1,22 @@
 const path = require('node:path')
 
-// The authenticated backend owns SSH creation and control. Main owns the utility
-// processes so it can transfer a MessagePort directly between a window and SSH.
+// Each tab owns a utility process. Some protocols open several simultaneous
+// channels, such as SFTP transfers and SPICE display, cursor, and inputs.
+const sessionRoutes = new Map([
+  ['ssh', ['terminals', 'sftp', 'transfer']],
+  ['telnet', ['terminals']],
+  ['local', ['terminals']],
+  ['serial', ['terminals']],
+  ['ftp', ['sftp', 'transfer']],
+  ['vnc', ['vnc']],
+  ['rdp', ['rdp']],
+  ['spice', ['spice']]
+])
+
+function validId (id) {
+  return typeof id === 'string' && id.length > 0 && id.length <= 256
+}
+
 function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageChannelMain }) {
   const sessions = new Map()
   const owners = new Map()
@@ -33,22 +48,21 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     reply(token, 'exit', { code: 1 })
   }
 
-  function start (token, pid, port) {
+  function start (token, pid, sessionType) {
     if (sessions.has(token)) return
     try {
-      if (typeof pid !== 'string' || !pid.length || pid.length > 256 ||
-        !Number.isInteger(port) || port < 1024 || port > 65535) {
-        throw new Error('Invalid terminal session')
+      if (!validId(pid) || !sessionRoutes.has(sessionType)) {
+        throw new Error('Invalid desktop session')
       }
-      // Only the id and SFTP listener port come from the backend request. Keep
+      // Only the session type and id come from the backend request. Keep
       // the executable, entry point, cwd and inherited environment main-owned.
       const child = utilityProcess.fork(modulePath, [], {
         cwd: process.cwd(),
         execArgv: [],
-        env: { ...workerEnv, type: 'ssh', wsPort: String(port) },
-        serviceName: 'Electerm SSH session'
+        env: { ...workerEnv, type: sessionType, electermSessionId: pid },
+        serviceName: `Electerm ${sessionType} session`
       })
-      const session = { child, pid }
+      const session = { child, pid, sessionType }
       sessions.set(token, session)
       // UtilityProcess emits exit after a fatal V8 error. Let it settle the
       // backend requests without forwarding a diagnostic report to the UI.
@@ -70,7 +84,7 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     if (msg?.type !== 'desktop-session' || typeof msg.token !== 'string') return
     const { token, action } = msg
     if (action === 'spawn') {
-      start(token, msg.pid, msg.port)
+      start(token, msg.pid, msg.sessionType)
       return
     }
     const session = sessions.get(token)
@@ -122,16 +136,33 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
   backend.once('disconnect', shutdown)
   app.once('will-quit', shutdown)
 
-  return function attach (event, { pid, attachToken, requestId } = {}) {
-    const session = sessions.get(attachToken)
-    if (!session || session.stopping || pid !== session.pid || (session.owner && session.owner !== event.sender) ||
-      typeof requestId !== 'string' || !requestId.length || requestId.length > 256) {
-      throw new Error('Terminal session unavailable')
+  function ownedSession (event, pid, token) {
+    const session = sessions.get(token)
+    if (session && (pid !== session.pid || (session.owner && session.owner !== event.sender))) {
+      throw new Error('Desktop session unavailable')
+    }
+    return session
+  }
+
+  function release (event, { pid, attachToken }) {
+    const session = ownedSession(event, pid, attachToken)
+    if (session) stop(attachToken, session)
+  }
+
+  function attach (event, { pid, attachToken, requestId, channel } = {}) {
+    const session = ownedSession(event, pid, attachToken)
+    if (!session || session.stopping || !validId(requestId) ||
+        !sessionRoutes.get(session.sessionType).includes(channel?.route) || !validId(channel.id)) {
+      throw new Error('Desktop session unavailable')
+    }
+    const { route, id, query = {}, protocols = [] } = channel
+    if (route !== 'sftp' && route !== 'transfer' && id !== pid) {
+      throw new Error('Invalid session channel id')
     }
     const { port1, port2 } = new MessageChannelMain()
     try {
-      session.child.postMessage({ type: 'attach-terminal-port', pid }, [port1])
-      event.senderFrame.postMessage('terminal-port', { requestId }, [port2])
+      session.child.postMessage({ type: 'attach-session-port', pid, route, id, query, protocols }, [port1])
+      event.senderFrame.postMessage('session-port', { requestId }, [port2])
     } catch (err) {
       port1.close()
       port2.close()
@@ -143,6 +174,8 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     session.owner = event.sender
     watchOwner(event.sender)
   }
+
+  return { attach, release }
 }
 
 module.exports = { createDesktopSessionHost }

@@ -4,15 +4,19 @@
 
 const createChildServer = require('../server/child-process')
 const { createDesktopSessionHost } = require('./desktop-session-host')
+const { createDesktopCommonHost } = require('./desktop-common-host')
 const globalState = require('./glob-state')
 
 module.exports = async (config, env, sysLocale) => {
   return new Promise((resolve, reject) => {
     const child = createChildServer(config, env, sysLocale, (backend, workerEnv) => {
-      const attach = createDesktopSessionHost(backend, workerEnv, require('electron'))
-      globalState.set('attachTerminalPort', attach)
+      const openCommon = createDesktopCommonHost(backend)
+      globalState.set('openCommonChannel', openCommon)
+      const host = createDesktopSessionHost(backend, workerEnv, require('electron'))
+      globalState.set('desktopSessions', host)
       backend.once('disconnect', () => {
-        if (globalState.get('attachTerminalPort') === attach) globalState.set('attachTerminalPort', null)
+        if (globalState.get('openCommonChannel') === openCommon) globalState.set('openCommonChannel', null)
+        if (globalState.get('desktopSessions') === host) globalState.set('desktopSessions', null)
       })
     })
     const port = `${config.host}:${config.port}`

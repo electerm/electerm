@@ -3,7 +3,8 @@ const express = require('express')
 const globalState = require('./global-state')
 const app = express()
 const log = require('../common/log')
-const { initWs } = require('./dispatch-center')
+const { initWs, dispatchCommon, verifyWs } = require('./dispatch-center')
+const { initDesktopCommon } = require('./desktop-common')
 const {
   isDev
 } = require('../common/runtime-constants')
@@ -27,6 +28,9 @@ if (!isDev) {
   initFileServer(app)
 }
 initWs(app)
+if (process.send && process.env.ELECTERM_DESKTOP_SESSION_PORT === '1') {
+  initDesktopCommon(process, verifyWs, dispatchCommon)
+}
 
 const runServer = function () {
   const { electermPort, electermHost } = process.env

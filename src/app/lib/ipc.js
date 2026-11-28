@@ -262,13 +262,27 @@ function initIpc () {
     return globs
   }
 
-  ipcMain.handle('attach-terminal-port', (event, request) => {
-    const attach = globalState.get('attachTerminalPort')
-    if (!isTrustedIpcSender(event) || event.senderFrame !== event.sender.mainFrame || !attach) {
-      throw new Error('Terminal session unavailable')
+  ipcMain.on('open-common-channel', (event, token) => {
+    const [port] = event.ports
+    if (!port) return
+    const open = globalState.get('openCommonChannel')
+    if (!isTrustedIpcSender(event) || event.senderFrame !== event.sender.mainFrame || !open) {
+      port.postMessage({ action: 'close', error: 'Common channel unavailable' })
+      port.close()
+      return
     }
-    return attach(event, request)
+    open(port, token)
   })
+
+  function sessionHost (event) {
+    const host = globalState.get('desktopSessions')
+    if (!isTrustedIpcSender(event) || event.senderFrame !== event.sender.mainFrame || !host) {
+      throw new Error('Desktop session unavailable')
+    }
+    return host
+  }
+  ipcMain.handle('attach-session-port', (event, request) => sessionHost(event).attach(event, request))
+  ipcMain.handle('release-session', (event, request) => sessionHost(event).release(event, request))
 
   ipcMain.on('sync-func', (event, { name, args }) => {
     if (!isTrustedIpcSender(event) || !isExportedIpcFunc(ipcSyncFuncs, name)) {
