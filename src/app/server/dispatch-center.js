@@ -29,11 +29,9 @@ function verify (req) {
   if (to !== tokenElecterm) {
     throw new Error('not valid request')
   }
-  // The desktop backend receives the stored password hash, which /auth
-  // validates. Standalone servers use the existing literal 'yes' flag.
-  const locked = process.env.ELECTERM_DESKTOP_SESSION_PORT === '1'
-    ? !!process.env.requireAuth
-    : process.env.requireAuth === 'yes'
+  // Desktop /auth checks a password hash. Standalone servers use 'yes'.
+  // Both incoming transports pass through the same lock.
+  const locked = process.env.desktopAuthLocked === '1' || process.env.requireAuth === 'yes'
   if (locked && !globalState.authed) {
     throw new Error('auth required')
   }

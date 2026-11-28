@@ -45,6 +45,10 @@ export function installSessionPort (win) {
     graphics.set(hostname, { session, channel })
     return 'wss://' + hostname + '/' + route
   }
+  // Install before either graphics library is imported. A library can retain
+  // this constructor and use it later for asynchronous SPICE subchannels.
+  // Both clients use socket methods and events directly. An IPC socket has
+  // its own prototype and fails instanceof WebSocket and native brand checks.
   win.WebSocket = new Proxy(win.WebSocket, {
     construct (NativeSocket, args, newTarget) {
       if (!String(args[0]).includes(suffix)) return Reflect.construct(NativeSocket, args, newTarget)

@@ -22,6 +22,7 @@ test('a password-protected desktop unlocks common IPC after relaunch', async () 
     const password = page.locator('.login-wrap input')
     await expect(password).toBeVisible()
     await page.waitForFunction(() => window.et?.globs?.config?.tokenElecterm)
+    expect(await page.evaluate(() => window.et.globs.config.requireAuth)).toBe(true)
     const error = await page.evaluate(async () => {
       try {
         await window.et.openCommonChannel(window.et.globs.config.tokenElecterm)

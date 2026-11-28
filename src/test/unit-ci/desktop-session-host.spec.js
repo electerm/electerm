@@ -48,7 +48,7 @@ function fixture (t) {
     }
   }
   t.after(disconnect)
-  return { attach, release, spawn, workers, app, disconnect, utilityProcess }
+  return { attach, release, spawn, workers, backend, app, disconnect, utilityProcess }
 }
 
 function electronWindow () {
@@ -116,11 +116,65 @@ test('backend or app shutdown cleans up sessions and owner listeners', async t =
     attach(owner, request)
     if (reason === 'backend') disconnect()
     else app.emit('will-quit')
+    await setImmediate()
     assert.ok(workers.every(worker => worker.killed))
+    assert.equal(proxy.connected, false)
+    assert.ok(workers.every(worker => worker.listenerCount('message') === 0))
     assert.equal(owner.sender.listenerCount('destroyed'), 0)
     assert.equal(owner.sender.listenerCount('render-process-gone'), 0)
     assert.throws(() => attach(owner, request), /unavailable/)
   }
+})
+
+test('a missing exit notification times out after window destruction and drops late worker events', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { spawn, attach, release, workers, backend } = fixture(t)
+  const proxy = spawn('one', 'ssh')
+  const request = { pid: 'one', attachToken: proxy.attachToken, requestId: 'initial', channel: { route: 'terminals', id: 'one' } }
+  const replies = []
+  backend.on('message', msg => replies.push(msg))
+  await setImmediate()
+  const [worker] = workers
+  const kill = t.mock.method(worker, 'kill', () => true)
+  const owner = electronWindow()
+  attach(owner, request)
+  owner.sender.emit('destroyed')
+  assert.equal(owner.sender.listenerCount('render-process-gone'), 0)
+  assert.equal(owner.sender.listenerCount('destroyed'), 0)
+  release(owner, request)
+  assert.equal(kill.mock.callCount(), 1)
+  assert.throws(() => attach(owner, request), /unavailable/)
+
+  t.mock.timers.tick(2999)
+  await setImmediate()
+  assert.equal(proxy.connected, true)
+  t.mock.timers.tick(1)
+  await setImmediate()
+  assert.equal(proxy.connected, false)
+  assert.equal(worker.listenerCount('message'), 0)
+  assert.equal(worker.listenerCount('exit'), 0)
+  worker.emit('message', 'stale')
+  worker.emit('exit', 0)
+  await setImmediate()
+  assert.deepEqual(replies.map(m => [m.action, m.code]), [['exit', 1]])
+})
+
+test('a synchronous exit wins over kill failure and the shutdown timeout', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { spawn, workers, backend } = fixture(t)
+  const proxy = spawn('one', 'ssh')
+  const replies = []
+  backend.on('message', msg => replies.push(msg))
+  await setImmediate()
+  workers[0].kill = () => {
+    workers[0].emit('exit', 42)
+    return false
+  }
+  proxy.kill()
+  await setImmediate()
+  t.mock.timers.tick(3000)
+  await setImmediate()
+  assert.deepEqual(replies.map(m => [m.action, m.code]), [['exit', 42]])
 })
 
 test('spawn and IPC delivery failures settle the proxy and invalidate its capability', async t => {

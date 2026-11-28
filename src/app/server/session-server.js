@@ -50,7 +50,6 @@ function markConnected () {
 
 let bindTerminalPort
 let terminalSocket
-let fileOnly = type === 'ftp'
 const portRoutes = new Map()
 const channels = new Set()
 let idleTimer
@@ -543,11 +542,13 @@ if (type === 'rdp') {
   }
 
   if (process.parentPort) {
-    bindTerminalPort = (pid, options) => {
-      fileOnly = options.enableSsh === false
-      if (fileOnly) return
-      terminalSocket = new TerminalPortSocket(markConnected)
-      attachTerminal(terminalSocket, terminals(pid))
+    bindTerminalPort = pid => {
+      const term = terminals(pid)
+      if (term.initOptions.enableSsh !== false) {
+        terminalSocket = new TerminalPortSocket(markConnected)
+        attachTerminal(terminalSocket, term)
+      }
+      return pid
     }
   } else {
     route('terminals', (ws, pid) => {
@@ -671,11 +672,15 @@ if (process.parentPort) {
         return
       }
       const open = portRoutes.get(route)
+      const term = terminals(pid)
       const graphics = route === 'rdp' || route === 'vnc' || route === 'spice'
-      // Each SPICE connection represents a different protocol channel. VNC
-      // and RDP each own one upstream connection in their session object.
+      // A VNC or RDP client's close tears down its upstream and this worker.
+      // Reconnect starts a new handshake in a fresh worker. SPICE opens
+      // several independent channels for one desktop session.
       const available = route === 'spice' || channels.size === 0
-      if (open && (!graphics || (id === pid && terminals(pid) && available))) {
+      if (open && (!graphics || (id === pid && term && available))) {
+        // FTP creates its connection on the file channel and has no terminal.
+        const fileOnly = type === 'ftp' || term?.initOptions?.enableSsh === false
         clearTimeout(idleTimer)
         const channel = new SessionPortSocket(port, protocols?.[0], graphics, ws => {
           if (fileOnly) markConnected()
@@ -732,10 +737,7 @@ parent.on('message', async (message) => {
     if (action === 'create-terminal') {
       promise = createTerm(body, ws)
       if (bindTerminalPort) {
-        promise = promise.then(pid => {
-          bindTerminalPort(pid, body)
-          return pid
-        })
+        promise = promise.then(bindTerminalPort)
       }
     } else if (action === 'test-terminal') {
       promise = testTerm(body, ws)

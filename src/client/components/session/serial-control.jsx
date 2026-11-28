@@ -156,12 +156,12 @@ export default function SerialControl ({ tabId, compact }) {
   const bound = useRef(null)
   const brkTimer = useRef(null)
 
-  const getSocket = () => refs.get('term-' + tabId)?.socket
+  const getTerminal = () => refs.get('term-' + tabId)
 
   function send (msg) {
-    const s = getSocket()
-    if (s?.readyState === 1) {
-      refs.get('term-' + tabId).sendControl(JSON.stringify({ action: 'serial-event', ...msg }))
+    const term = getTerminal()
+    if (term?.socket?.readyState === 1) {
+      term.sendControl?.(JSON.stringify({ action: 'serial-event', ...msg }))
     }
   }
 
@@ -179,7 +179,7 @@ export default function SerialControl ({ tabId, compact }) {
     }
     const tick = () => {
       // the socket is replaced on reconnect
-      const s = getSocket()
+      const s = getTerminal()?.socket
       if (s !== bound.current) {
         bound.current?.removeEventListener('message', onMsg)
         s?.addEventListener('message', onMsg)

@@ -204,7 +204,8 @@ async function initAppServer () {
     })
     globalState.set('serverInited', true)
   }
-  globalState.set('config', config)
+  // The renderer needs the lock state. Only the backend needs the /auth credential.
+  globalState.set('config', { ...config, requireAuth: !!config.requireAuth })
 }
 
 // The app renderer is a plain window on http://127.0.0.1:<port>; devtools, the

@@ -1,6 +1,19 @@
-const { test } = require('node:test')
+const { after, before, test } = require('node:test')
 const assert = require('node:assert/strict')
 const { once } = require('node:events')
+
+// Give the Node 22 renderer fixture the CloseEvent fields that Chromium emits.
+if (typeof globalThis.CloseEvent === 'undefined') {
+  before(() => {
+    globalThis.CloseEvent = class extends Event {
+      constructor (type, init) {
+        super(type)
+        Object.assign(this, init)
+      }
+    }
+  })
+  after(() => { delete globalThis.CloseEvent })
+}
 
 async function desktop (route = 'terminals') {
   const { installSessionPort } = await import('../../client/entry/session-port.js')
@@ -180,6 +193,7 @@ test('failed attachment reports error then close, and a backend close never retr
 
 test('noVNC gets its raw channel and the graphics libraries open isolated binary streams', async () => {
   const { win, session, requests, attach } = await desktop(null)
+  const Socket = win.WebSocket // A lazy-loaded vendor can retain this before it gets its URL.
   const size = { width: 800, height: 600 }
   const vnc = win.et.graphicsTarget(session, 'vnc', size)
   // noVNC Websock.attach requires these properties on the object or its
@@ -189,8 +203,8 @@ test('noVNC gets its raw channel and the graphics libraries open isolated binary
     assert.ok(props.includes(key), key)
   }
   const spiceUrl = win.et.graphicsTarget(session, 'spice', size)
-  const spice = new win.WebSocket(spiceUrl, 'binary')
-  const display = new win.WebSocket(spice.url, 'binary')
+  const spice = new Socket(spiceUrl, 'binary')
+  const display = new Socket(spice.url, 'binary')
   assert.ok(!spice.url.includes(session.attachToken))
   const rdpUrl = new URL(win.et.graphicsTarget(session, 'rdp', size))
   rdpUrl.searchParams.set('token', 'none')
@@ -230,7 +244,7 @@ test('noVNC gets its raw channel and the graphics libraries open isolated binary
   }
   assert.equal(requests.length, 4, 'graphics channels never replay a partially consumed frame')
   await win.et.releaseSession(session)
-  assert.throws(() => new win.WebSocket(spiceUrl), /ended/)
+  assert.throws(() => new Socket(spiceUrl), /ended/)
 })
 
 test('SFTP, FTP and file transfers bypass the desktop WebSocket worker and route replies by id', async t => {

@@ -30,6 +30,7 @@ function serverEnv (config, env, sysLocale, extraCaFile) {
     electermPort: config.port,
     electermHost: config.host,
     requireAuth: config.requireAuth || '',
+    desktopAuthLocked: config.requireAuth ? '1' : '0',
     tokenElecterm: config.tokenElecterm,
     ELECTERM_DEBUG: config.debug ? '1' : '',
     ELECTERM_SHELL_USE_SYSTEM_CA: env.NODE_USE_SYSTEM_CA,

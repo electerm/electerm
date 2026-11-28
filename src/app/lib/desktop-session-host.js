@@ -1,5 +1,9 @@
 const path = require('node:path')
 
+// Electron follows a fatal utility-process error with an exit event. Keep
+// the error listener independent of the session, even after a stop times out.
+function ignoreWorkerError () {}
+
 // Each tab owns a utility process. Some protocols open several simultaneous
 // channels, such as SFTP transfers and SPICE display, cursor, and inputs.
 const sessionRoutes = new Map([
@@ -36,16 +40,18 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     }
   }
 
-  function stop (token, session) {
-    if (session.stopping) return
-    session.stopping = true
+  function stop (session) {
+    if (session.stopTimer) return
+    // Electron handles OS process reaping. Bound how long the backend waits
+    // for an exit notification after a tab or window has released its worker.
+    session.stopTimer = setTimeout(session.finish, 3000, 1)
+    session.stopTimer.unref()
     try {
-      if (session.child.kill()) return // The exit event settles pending control requests.
+      if (session.child.kill()) return
     } catch {
       // It can already be gone when this window or backend shuts down.
     }
-    sessions.delete(token)
-    reply(token, 'exit', { code: 1 })
+    session.finish(1)
   }
 
   function start (token, pid, sessionType) {
@@ -62,18 +68,20 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
         env: { ...workerEnv, type: sessionType, electermSessionId: pid },
         serviceName: `Electerm ${sessionType} session`
       })
-      const session = { child, pid, sessionType }
+      const onMessage = data => reply(token, 'message', { data })
+      function finish (code) {
+        if (sessions.get(token) !== session) return
+        sessions.delete(token)
+        clearTimeout(session.stopTimer)
+        child.removeListener('message', onMessage)
+        child.removeListener('exit', finish)
+        reply(token, 'exit', { code })
+      }
+      const session = { child, pid, sessionType, finish }
       sessions.set(token, session)
-      // UtilityProcess emits exit after a fatal V8 error. Let it settle the
-      // backend requests without forwarding a diagnostic report to the UI.
-      child.once('error', () => {})
-      child.on('message', data => reply(token, 'message', { data }))
-      child.once('exit', code => {
-        if (sessions.get(token) === session) {
-          sessions.delete(token)
-          reply(token, 'exit', { code })
-        }
-      })
+      child.once('error', ignoreWorkerError)
+      child.on('message', onMessage)
+      child.once('exit', finish)
     } catch (err) {
       reply(token, 'message', { data: { serverInited: false, error: { message: err.message } } })
       reply(token, 'exit', { code: 1 })
@@ -88,15 +96,15 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
       return
     }
     const session = sessions.get(token)
-    if (!session || session.stopping) return
+    if (!session || session.stopTimer) return
     if (action === 'kill') {
-      stop(token, session)
+      stop(session)
     } else if (action === 'message') {
       try {
         session.child.postMessage(msg.data)
       } catch {
         // Exit settles every pending RPC and invalidates the attachment.
-        stop(token, session)
+        stop(session)
       }
     }
   }
@@ -104,20 +112,22 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
   function watchOwner (owner) {
     if (owners.has(owner)) return
     const killSessions = () => {
-      for (const [token, session] of sessions) {
-        if (session.owner === owner) stop(token, session)
+      for (const session of sessions.values()) {
+        if (session.owner === owner) stop(session)
       }
     }
     function destroyed () {
       killSessions()
-      owners.delete(owner)
+      removeListeners()
     }
     owner.on('render-process-gone', killSessions)
     owner.once('destroyed', destroyed)
-    owners.set(owner, () => {
+    function removeListeners () {
       owner.removeListener('render-process-gone', killSessions)
       owner.removeListener('destroyed', destroyed)
-    })
+      owners.delete(owner)
+    }
+    owners.set(owner, removeListeners)
   }
 
   let closed = false
@@ -127,10 +137,11 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     backend.removeListener('message', onMessage)
     backend.removeListener('disconnect', shutdown)
     app.removeListener('will-quit', shutdown)
-    for (const [token, session] of sessions) stop(token, session)
-    sessions.clear()
+    for (const session of sessions.values()) {
+      stop(session)
+      session.finish(1)
+    }
     for (const removeListeners of owners.values()) removeListeners()
-    owners.clear()
   }
   backend.on('message', onMessage)
   backend.once('disconnect', shutdown)
@@ -146,12 +157,12 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
 
   function release (event, { pid, attachToken }) {
     const session = ownedSession(event, pid, attachToken)
-    if (session) stop(attachToken, session)
+    if (session) stop(session)
   }
 
   function attach (event, { pid, attachToken, requestId, channel } = {}) {
     const session = ownedSession(event, pid, attachToken)
-    if (!session || session.stopping || !validId(requestId) ||
+    if (!session || session.stopTimer || !validId(requestId) ||
         !sessionRoutes.get(session.sessionType).includes(channel?.route) || !validId(channel.id)) {
       throw new Error('Desktop session unavailable')
     }
@@ -168,7 +179,7 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
       port2.close()
       // A renderer which vanished before receiving its first endpoint cannot
       // release this new session. Previously attached sessions have a grace period.
-      if (!session.owner) stop(attachToken, session)
+      if (!session.owner) stop(session)
       throw err
     }
     session.owner = event.sender

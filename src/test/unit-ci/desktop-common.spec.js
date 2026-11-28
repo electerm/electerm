@@ -7,6 +7,7 @@ const { MessageChannel } = require('node:worker_threads')
 const { randomUUID } = require('node:crypto')
 const { createDesktopCommonHost } = require('../../app/lib/desktop-common-host')
 const { initDesktopCommon } = require('../../app/server/desktop-common')
+const { serverEnv } = require('../../app/server/child-process')
 const { dispatchCommon, verifyWs } = require('../../app/server/dispatch-center')
 const state = require('../../app/server/global-state')
 
@@ -65,12 +66,12 @@ async function fixture (t, dispatch = dispatchCommon) {
 
 test('desktop common rejects an invalid token and a locked backend, then opens after login', async t => {
   const { createWindow } = await fixture(t)
-  process.env.ELECTERM_DESKTOP_SESSION_PORT = '1'
-  process.env.requireAuth = 'stored-password-hash'
+  const { desktopAuthLocked, requireAuth } = serverEnv({ requireAuth: 'stored-password-hash' }, {}, 'en-US')
+  Object.assign(process.env, { desktopAuthLocked, requireAuth })
   state.authed = false
   t.after(() => {
     delete process.env.requireAuth
-    delete process.env.ELECTERM_DESKTOP_SESSION_PORT
+    delete process.env.desktopAuthLocked
     state.authed = false
   })
   const win = createWindow()
@@ -95,6 +96,24 @@ test('standalone common websocket keeps its original auth setting', t => {
   }
   process.env.requireAuth = 'yes'
   assert.throws(() => verifyWs(req), /auth required/)
+})
+
+test('the desktop password lock follows configuration with either session transport', t => {
+  t.after(() => {
+    delete process.env.desktopAuthLocked
+    delete process.env.requireAuth
+    delete process.env.ELECTERM_DESKTOP_SESSION_PORT
+  })
+  const req = { query: { token: 'fixture-token' } }
+  for (const enabled of ['0', '1']) {
+    process.env.ELECTERM_DESKTOP_SESSION_PORT = enabled
+    for (const hash of ['', 'stored-password-hash']) {
+      const { desktopAuthLocked, requireAuth } = serverEnv({ requireAuth: hash }, {}, 'en-US')
+      Object.assign(process.env, { desktopAuthLocked, requireAuth })
+      if (hash) assert.throws(() => verifyWs(req), /auth required/)
+      else assert.doesNotThrow(() => verifyWs(req))
+    }
+  }
 })
 
 test('two windows can have the same prompt id and only their own replies are delivered', async t => {
