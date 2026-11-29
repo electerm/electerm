@@ -130,7 +130,7 @@ function TreeListItem (props) {
     onDrop
   }
   const titleProps = {
-    className: 'tree-item-title elli',
+    className: 'tree-item-title',
     onClick: onSelect,
     'data-item-id': item.id,
     'data-is-group': isGroup ? 'true' : 'false',
@@ -145,7 +145,8 @@ function TreeListItem (props) {
       <div
         {...titleProps}
       >
-        {depthMark}{isGroup ? groupTag : tag}{titleHighlight}
+        {depthMark}{isGroup ? groupTag : tag}
+        <span className='elli'>{titleHighlight}</span>
       </div>
     </div>
   )

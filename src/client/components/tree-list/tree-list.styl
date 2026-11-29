@@ -26,10 +26,12 @@
     border 2px solid var(--primary)
 .tree-item-title
   flex-grow 1
+  display flex
+  align-items center
+  min-width 0
   line-height 26px
-  overflow hidden
-  white-space nowrap
-  text-overflow ellipsis
+  > :not(.elli)
+    flex-shrink 0
 
 // rows the indent cap stopped moving right (see tree-list-layout.js): a small
 // chevron so depth-6 and depth-9 do not read as siblings

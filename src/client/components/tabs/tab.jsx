@@ -583,7 +583,7 @@ class Tab extends Component {
                     )
                   : null}
                 {tab.isPinned && <PushpinFilled className='tab-pin' />}
-                {(tab.color || tab.icon) && <span className='mg1r'>{createTitleTag(tab)}</span>}
+                {tab.icon && createTitleTag(tab)}
                 {
                   runningQm && (
                     <LoadingOutlined
