@@ -41,11 +41,29 @@
   z-index 3
   width max-content
 .tabs-row
+  --tab-curve 6px
   width max-content
+  padding-left var(--tab-curve)
   white-space nowrap
   // Reserve the inline add button's width when it moves to the toolbar.
   &.overflow
     padding-right 22px
+  .tab.active
+    z-index 1
+    border-radius var(--tab-curve) var(--tab-curve) 0 0
+    // Keep ::after available for the drag insertion marker.
+    &::before
+      content ''
+      position absolute
+      pointer-events none
+      bottom 0
+      left calc(0px - var(--tab-curve))
+      right calc(0px - var(--tab-curve))
+      height var(--tab-curve)
+      background-image radial-gradient(circle at top left, transparent calc(var(--tab-curve) - 0.5px), var(--main) var(--tab-curve)), radial-gradient(circle at top right, transparent calc(var(--tab-curve) - 0.5px), var(--main) var(--tab-curve))
+      background-position left bottom, right bottom
+      background-size var(--tab-curve) 100%
+      background-repeat no-repeat
 .tab
   display inline-block
   vertical-align middle
