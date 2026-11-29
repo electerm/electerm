@@ -23,9 +23,10 @@ function fixture (t) {
   const utilityProcess = {
     fork (entry, args, options) {
       const worker = new EventEmitter()
-      Object.assign(worker, { entry, options, messages: [] })
+      Object.assign(worker, { entry, options, messages: [], pid: 100 + workers.length })
       worker.postMessage = (msg, ports) => worker.messages.push({ msg, ports })
       worker.kill = () => {
+        if (worker.pid === undefined) return false
         worker.killed = true
         queueMicrotask(() => worker.emit('exit', 0))
         return true
@@ -211,6 +212,82 @@ test('a synchronous exit wins over kill failure and the shutdown timeout', async
   t.mock.timers.tick(3000)
   await setImmediate()
   assert.deepEqual(replies.map(m => [m.action, m.code]), [['exit', 42]])
+})
+
+test('a document revoked before spawn stops its worker once a PID exists', async t => {
+  const { spawn, owner, workers } = fixture(t)
+  const proxy = spawn('one', 'ssh')
+  await setImmediate()
+  const [worker] = workers
+  worker.pid = undefined
+  owner.sender.emit('did-navigate')
+  await setImmediate()
+  assert.equal(proxy.connected, true)
+  const exited = once(proxy, 'exit')
+  worker.pid = 101
+  worker.emit('spawn')
+  assert.ok(worker.killed)
+  assert.deepEqual(await exited, [0])
+  assert.equal(worker.listenerCount('spawn'), 0)
+  assert.equal(worker.listenerCount('exit'), 0)
+})
+
+test('a pending stop follows its worker past timeout or host shutdown', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const reason of ['timeout', 'shutdown']) {
+    const { spawn, documents, owner, workers, backend, app } = fixture(t)
+    const proxy = spawn('one', 'ssh')
+    await setImmediate()
+    const [worker] = workers
+    worker.pid = undefined
+    const exited = once(proxy, 'exit')
+    const replies = []
+    backend.on('message', msg => replies.push(msg.action))
+    owner.sender.emit('did-navigate')
+    if (reason === 'shutdown') app.emit('will-quit')
+    else t.mock.timers.tick(3000)
+    assert.deepEqual(await exited, [1])
+    if (reason === 'timeout') {
+      // The token can be reused after its deadline. A late spawn from the
+      // retired worker must only signal that original process.
+      backend.send({
+        type: 'desktop-session',
+        action: 'spawn',
+        token: proxy.attachToken,
+        pid: 'replacement',
+        sessionType: 'ssh',
+        documentId: documents.current(owner.sender)
+      }, () => {})
+      await setImmediate()
+      assert.equal(workers.length, 2)
+    }
+    worker.pid = 102
+    const kill = t.mock.method(worker, 'kill')
+    worker.emit('spawn')
+    worker.emit('spawn')
+    worker.emit('message', { serverInited: true })
+    await setImmediate()
+    assert.equal(kill.mock.callCount(), 1)
+    assert.ok(worker.killed)
+    assert.ok(!workers[1]?.killed)
+    assert.deepEqual(replies, ['exit'])
+    assert.equal(worker.listenerCount('spawn'), 0)
+    assert.equal(worker.listenerCount('exit'), 0)
+  }
+})
+
+test('exiting before spawn removes a pending stop', async t => {
+  const { spawn, workers, owner } = fixture(t)
+  const proxy = spawn('one', 'ssh')
+  await setImmediate()
+  const [worker] = workers
+  worker.pid = undefined
+  const exited = once(proxy, 'exit')
+  owner.sender.emit('did-navigate')
+  worker.emit('exit', 23)
+  assert.deepEqual(await exited, [23])
+  assert.equal(worker.listenerCount('spawn'), 0)
+  assert.equal(worker.listenerCount('exit'), 0)
 })
 
 test('spawn and IPC delivery failures settle the proxy and invalidate its capability', async t => {

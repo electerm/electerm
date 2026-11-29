@@ -4,6 +4,30 @@ const path = require('node:path')
 // the error listener independent of the session, even after a stop times out.
 function ignoreWorkerError () {}
 
+function requestWorkerStop (child) {
+  function kill () {
+    try {
+      return child.kill()
+    } catch {
+      return false
+    }
+  }
+  if (child.pid !== undefined) return kill()
+
+  // Electron assigns the PID on spawn. Keep this stop bound to the child
+  // even if shutdown or the backend deadline retires its session first.
+  function onSpawn () {
+    child.removeListener('exit', onExit)
+    kill()
+  }
+  function onExit () {
+    child.removeListener('spawn', onSpawn)
+  }
+  child.once('spawn', onSpawn)
+  child.once('exit', onExit)
+  return true
+}
+
 // Each tab owns a utility process. Some protocols open several simultaneous
 // channels, such as SFTP transfers and SPICE display, cursor, and inputs.
 const sessionRoutes = new Map([
@@ -45,12 +69,7 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     // for an exit notification after a tab or window has released its worker.
     session.stopTimer = setTimeout(session.finish, 3000, 1)
     session.stopTimer.unref()
-    try {
-      if (session.child.kill()) return
-    } catch {
-      // It can already be gone when this window or backend shuts down.
-    }
-    session.finish(1)
+    if (!requestWorkerStop(session.child)) session.finish(1)
   }
 
   function start (token, pid, sessionType, documentId) {
