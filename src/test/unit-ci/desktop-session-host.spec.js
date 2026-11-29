@@ -130,6 +130,7 @@ test('document replacement releases attached and pending workers and rejects sta
   owner.sender.emit('did-navigate', {}, 'http://localhost/', 200, 'OK')
   assert.ok(workers[0].killed && workers[1].killed)
   assert.ok(!workers[2].killed)
+  assert.deepEqual(workers.map(w => w.messages.some(m => m.msg.type === 'stop-session')), [true, true, false])
   assert.throws(() => attach(owner, request), /unavailable/)
   const late = spawnForDocument('late', 'ssh', oldId)
   const [ready, exit] = await Promise.all([once(late, 'message'), once(late, 'exit')])
@@ -141,6 +142,27 @@ test('document replacement releases attached and pending workers and rejects sta
   await setImmediate()
   attach(owner, { ...request, attachToken: replacement.attachToken })
   assert.notEqual(documents.current(owner.sender), oldId)
+})
+
+test('shutdown broadcasts before reaping, including workers already stopping', async t => {
+  const { release, spawn, workers, app, owner } = fixture(t)
+  const pending = spawn('stopping', 'local')
+  spawn('closed-port', 'local')
+  spawn('active', 'local')
+  await setImmediate()
+  const pendingKill = t.mock.method(workers[0], 'kill', () => true)
+  release(owner, { pid: 'stopping', attachToken: pending.attachToken })
+  workers[1].postMessage = () => { throw new Error('Port closed') }
+  let messagesAtFirstKill
+  const firstKill = workers[1].kill
+  workers[1].kill = () => {
+    messagesAtFirstKill = workers.map(w => w.messages.map(m => m.msg.type))
+    return firstKill()
+  }
+  app.emit('will-quit')
+  assert.deepEqual(messagesAtFirstKill, [['stop-session'], [], ['stop-session']])
+  assert.equal(pendingKill.mock.callCount(), 1)
+  assert.ok(workers[1].killed && workers[2].killed)
 })
 
 test('backend or app shutdown cleans up sessions and the document revocation listener', async t => {

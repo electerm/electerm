@@ -663,6 +663,7 @@ if (type === 'rdp') {
 
 if (process.parentPort) {
   parent.on('message', (message, ports) => {
+    if (message?.type === 'stop-session') return stopWorker()
     if (message?.type !== 'attach-session-port') return
     const port = ports?.[0]
     if (!port) return
@@ -858,6 +859,9 @@ function stopWorker () {
     for (const client of app.getWss().clients) client.terminate()
   }
   cleanup()
+  // A tab release or backend kill can deliver SIGTERM before the host's
+  // stop-session broadcast. Both end ownership of the desktop worker.
+  if (process.parentPort) process.exit(0)
 }
 
 // A Node worker receives disconnect when its parent's IPC channel disappears.

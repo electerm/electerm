@@ -128,12 +128,24 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     }
   }
 
+  function requestCleanup (workers) {
+    // On macOS child.kill() can block main until the worker exits. Start
+    // every worker's graceful cleanup before the host reaps the first one.
+    for (const { child } of workers) {
+      try {
+        child.postMessage({ type: 'stop-session' })
+      } catch {
+        // The normal stop path also covers closed IPC and pending spawns.
+      }
+    }
+  }
+
   // Tie even connecting workers to the document that requested their creation.
   // A local port can be replaced while that document is still current.
   function revoke (documentId) {
-    for (const session of sessions.values()) {
-      if (session.documentId === documentId) stop(session)
-    }
+    const owned = [...sessions.values()].filter(session => session.documentId === documentId)
+    requestCleanup(owned)
+    for (const session of owned) stop(session)
   }
   documents.on('revoke', revoke)
 
@@ -144,6 +156,7 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     backend.removeListener('message', onMessage)
     backend.removeListener('disconnect', shutdown)
     app.removeListener('will-quit', shutdown)
+    requestCleanup(sessions.values())
     for (const session of sessions.values()) {
       stop(session)
       session.finish(1)
