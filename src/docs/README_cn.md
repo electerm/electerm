@@ -40,6 +40,16 @@
 ## 赞助商
 
 <div align="center">
+  <a href="https://console.x6.ai/register?code=5LRJSi67">
+    <img src="https://github.com/electerm/electerm-resource/blob/master/static/images/x6-ai.png?raw=true" alt="x6.ai" width="210" height="84" />
+  </a>
+</div>
+
+x6.ai 一个 Key 直连 Claude、GPT、Gemini、Grok 及国产主流模型等 100+ 模型，缓存命中保底 91%。客户端一键下载登录、免配置，会员 $5/月起，支持支付宝、Visa、万事达。通过[专属链接](https://console.x6.ai/register?code=5LRJSi67)注册，送 8 折、9 折优惠券。
+
+----
+
+<div align="center">
   <a href="https://www.shengsuanyun.com/zh/?from=Electerm">
     <img src="https://github.com/electerm/electerm-resource/blob/master/static/images/shengsuanyun.png?raw=true" alt="胜算云" width="210" />
   </a>

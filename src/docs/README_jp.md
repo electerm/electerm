@@ -39,6 +39,16 @@
 ## スポンサー
 
 <div align="center">
+  <a href="https://console.x6.ai/register?code=5LRJSi67">
+    <img src="https://github.com/electerm/electerm-resource/blob/master/static/images/x6-ai.png?raw=true" alt="x6.ai" width="210" height="84" />
+  </a>
+</div>
+
+x6.ai では、1 つの API キーで Claude、GPT、Gemini、Grok、中国の主要モデルを含む 100 種類以上のモデルを利用できます。キャッシュヒット率は 91% 以上を保証しています。クライアントをダウンロードしてログインするだけで、設定は不要です。会員プランは月額 5 米ドルからで、Alipay、Visa、Mastercard に対応しています。[専用リンク](https://console.x6.ai/register?code=5LRJSi67)から登録すると、20% オフと 10% オフのクーポンがもらえます。
+
+----
+
+<div align="center">
   <a href="https://www.shengsuanyun.com/zh/?from=Electerm">
     <img src="https://github.com/electerm/electerm-resource/blob/master/static/images/shengsuanyun.png?raw=true" alt="胜算云" width="210" />
   </a>

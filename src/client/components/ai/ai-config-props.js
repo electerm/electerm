@@ -1,6 +1,6 @@
 import { defaultAIPresets, requiresAIKey } from './ai-presets.js'
 
-const { nameAI, baseURLAI, modelAI, apiPathAI, authHeaderNameAI } = defaultAIPresets[0]
+const { nameAI, baseURLAI, modelAI, apiPathAI, authHeaderNameAI } = defaultAIPresets.find(preset => preset.id === 'shengsuanyun')
 
 // The renderer and the Electron backend also ship as standalone packages.
 export const aiConfigDefaults = {
