@@ -342,6 +342,7 @@ export const sshSettings = [
     label: () => e('ignoreKeyboardInteractive'),
     valuePropName: 'checked'
   },
+  commonFields.interactiveValues,
   commonFields.enableTerminalImage,
   ...getTerminalSettings(commonFields.proxyCommand),
   commonFields.x11,
@@ -379,7 +380,6 @@ export const sshAuthFields = [
   commonFields.setEnv,
   commonFields.startDirectoryLocal,
   commonFields.startDirectory,
-  commonFields.interactiveValues,
   commonFields.envLang,
   commonFields.encode,
   commonFields.type
