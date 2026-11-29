@@ -4,6 +4,7 @@ const globalState = require('./global-state')
 const app = express()
 const log = require('../common/log')
 const { initWs } = require('./dispatch-center')
+const authorization = require('./desktop-authorization')
 const {
   isDev
 } = require('../common/runtime-constants')
@@ -16,13 +17,14 @@ require('../widgets/client-assets').mountWidgetAssets(app, process.env.widgetRoo
 app.get('/run', function (req, res) {
   res.send('ok')
 })
-app.post('/auth', function (req, res) {
-  const { token } = req.body
-  if (token === process.env.requireAuth) {
-    globalState.authed = true
-  }
-  res.send('ok')
-})
+if (process.env.desktopDocumentAuth === '1') {
+  authorization.listen(process)
+} else {
+  app.post('/auth', function (req, res) {
+    if (req.body.token === process.env.requireAuth) globalState.authed = true
+    res.send('ok')
+  })
+}
 if (!isDev) {
   initFileServer(app)
 }

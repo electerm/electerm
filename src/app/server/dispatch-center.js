@@ -20,12 +20,17 @@ const {
   startTerminalLogFile
 } = require('./terminal-api')
 const globalState = require('./global-state')
+const authorization = require('./desktop-authorization')
 const wsDec = require('./ws-dec')
 
 const { tokenElecterm } = process.env
 
 function verify (req) {
   const { token: to } = req.query
+  if (process.env.desktopDocumentAuth === '1') {
+    if (!authorization.isAuthorized(to)) throw new Error('auth required')
+    return to
+  }
   if (to !== tokenElecterm) {
     throw new Error('not valid request')
   }
@@ -35,9 +40,23 @@ function verify (req) {
 }
 
 const initWs = function (app) {
-  // common functions
+  const sockets = new Set()
+  authorization.on('revoke', id => {
+    for (const ws of sockets) {
+      if (ws.documentId === id) ws.terminate()
+    }
+  })
   app.ws('/common/s', (ws, req) => {
-    verify(req)
+    try {
+      ws.documentId = verify(req)
+    } catch (err) {
+      ws.close(1008, err.message)
+      return
+    }
+    if (ws.documentId) {
+      sockets.add(ws)
+      ws.once('close', () => sockets.delete(ws))
+    }
     wsDec(ws)
     ws.on('message', async (message) => {
       try {

@@ -715,9 +715,10 @@ process.on('message', async (message) => {
   }
 })
 
+let server
 const runServer = function () {
   return new Promise((resolve, reject) => {
-    const server = app.listen(wsPort, electermHost, () => {
+    server = app.listen(wsPort, electermHost, () => {
       log.info('session server', 'runs on', electermHost, wsPort)
       resolve()
     })
@@ -763,11 +764,20 @@ function cleanup () {
   }, 2000)
 }
 
+function stopWorker () {
+  // Revoke native sockets immediately while the worker finishes cleaning up.
+  if (server) {
+    server.close()
+    for (const client of app.getWss().clients) client.terminate()
+  }
+  cleanup()
+}
+
 // Self-terminate if the parent process IPC channel disconnects (e.g. Electron crashes/restarts)
 // Without this, child processes become orphans and accumulate in memory
 process.on('disconnect', () => {
   log.warn('session-server: parent IPC disconnected, terminating')
-  cleanup()
+  stopWorker()
 })
 
 // Self-terminate if no WebSocket connects within 2 minutes of server start
@@ -789,4 +799,4 @@ process.on('unhandledRejection', (err) => {
   cleanup()
 })
 
-process.on('SIGTERM', cleanup)
+process.on('SIGTERM', stopWorker)

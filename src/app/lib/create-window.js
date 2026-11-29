@@ -42,7 +42,6 @@ function safeSend (win, channel, data) {
 
 exports.createWindow = async function (userConfig) {
   globalState.set('closeAction', 'closeApp')
-  globalState.set('requireAuth', !!userConfig.hashedPassword)
   const { width, height, x, y } = await getWindowSize()
   const { useSystemTitleBar = defaults.useSystemTitleBar } = userConfig
   // Windows always keeps the native frame (window controls overlay, see

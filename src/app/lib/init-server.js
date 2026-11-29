@@ -3,11 +3,18 @@
  */
 
 const createChildServer = require('../server/child-process')
+const { createDesktopDocuments } = require('./desktop-documents')
 const globalState = require('./glob-state')
 
 module.exports = async (config, env, sysLocale) => {
   return new Promise((resolve, reject) => {
     const child = createChildServer(config, env, sysLocale)
+    const documents = createDesktopDocuments(child)
+    globalState.set('desktopDocuments', documents)
+    child.once('disconnect', () => {
+      documents.close()
+      if (globalState.get('desktopDocuments') === documents) globalState.set('desktopDocuments', null)
+    })
     const port = `${config.host}:${config.port}`
     let settled = false
     // only the first outcome counts: the caller must not wait forever when the
