@@ -257,7 +257,6 @@ export default auto(function Index (props) {
   const infoModalProps = {
     ...pick(store, [
       'infoModalTab',
-      'showInfoModal',
       'commandLineHelp'
     ]),
     installSrc,
