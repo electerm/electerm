@@ -8,10 +8,9 @@
  * Why it is not in the source tree: this is a workaround for the IBM ppc64le
  * Electron builds (see README.md), and none of it belongs in electerm itself.
  * The only caller is src/build/bin/build-linux-ppc64le.sh, which applies it to
- * work/app -- the tree electron-builder packs, filled by src/build/bin/prepare.js
- * with a byte-for-byte copy of src/app -- so a ppc64le build never touches a
- * tracked file, and nothing has to be reverted. Pass another directory to try
- * it against src/app; `revert` then restores those files exactly.
+ * work/app, where build-app.js copies the files this patch edits verbatim.
+ * A ppc64le build never touches a tracked file. Pass another directory to try
+ * the patch against src/app; `revert` then restores those files exactly.
  *
  * What it does, all of it additive and idempotent:
  *

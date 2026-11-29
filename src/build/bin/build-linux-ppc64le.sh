@@ -27,11 +27,8 @@
 #
 # ppc64le-only font workaround, deliberately kept out of the source tree:
 #   src/build/ppc64le/ holds the fallback fontconfig file and the code that uses it,
-#   and this script injects it into work/app -- which src/build/bin/prepare.js fills
-#   with a byte-for-byte copy of src/app and electron-builder packs verbatim --
-#   right before packing. Nothing in src/app and nothing in
-#   src/build/electron-builder.json changes, so the branch stays easy to rebase and
-#   every other build is unaffected. See src/build/ppc64le/README.md.
+#   and this script injects it into the staged work/app tree right before packing.
+#   The patch targets stay byte-for-byte copies of their sources. See src/build/ppc64le/README.md.
 #
 # Env:
 #   ELECTRON_VERSION=<ver>        (default: 41.0.3)
@@ -266,8 +263,8 @@ install_prerequisites() {
 # ============================================================================
 #
 # electron-builder packs work/app ("directories.app" in src/build/electron-builder.json),
-# and src/build/bin/prepare.js fills that with `cp -r src/app work/` -- so patching
-# it is the same bytes as patching src/app, without touching one tracked file,
+# and build-app.js copies the patch targets there verbatim. The patch operates
+# on the same bytes as src/app, without touching one tracked file,
 # and with nothing to revert if the build dies half way. write_install_src()
 # below works the same way for install-src.js.
 #

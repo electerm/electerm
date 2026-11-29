@@ -1,9 +1,8 @@
 /**
  * Inject Electron-version-specific shims into the packaged tree (work/app).
  *
- * Called from prepare.js right after `src/app` is copied there, i.e. once the
- * tree exists and before electron-builder turns it into an asar. The target
- * Electron version is the one pinned in package.json: the legacy workflows
+ * Called after build-app.js stages the app and before electron-builder packs it.
+ * The target Electron version is the one pinned in package.json: the legacy workflows
  * (linux-legacy, linux-arm-legacy, linux-arm, linux-loong64-legacy, mac-10,
  * win7-tar) rewrite `devDependencies.electron` to 22.3.27 before installing, so
  * a version check here is enough and no workflow has to know about this step.
@@ -181,7 +180,5 @@ module.exports = {
   POLYFILLS,
   electronMajorVersion,
   applyPolyfills,
-  // prepare.js calls this; keep it exported or the build dies with
-  // "require(...).main is not a function".
   main
 }
