@@ -139,7 +139,7 @@ export default auto(function SettingModalWrap (props) {
       onChange: store.handleChangeSettingTab,
       destroyOnHidden: true,
       className: 'setting-tabs',
-      type: 'card',
+      type: 'line',
       // the panel turns into a phone style drill-down at 800px (same
       // breakpoint as the media query in setting-wrap.styl), collapse the tab
       // bar there too instead of letting antd hide the overflow tabs
