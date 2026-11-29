@@ -49,7 +49,7 @@ const {
 } = require('../migrate/migrate-1-to-2')
 const {
   setPassword,
-  setPasswordHash,
+  initPassword,
   requiresPassword,
   checkPassword
 } = require('./auth')
@@ -176,7 +176,7 @@ const dialogLastDir = createDialogLastDir({
 
 async function initAppServer () {
   const {
-    config
+    credentials, config
   } = await getConfig(globalState.get('serverInited'))
   // must happen before the server child is forked: it opens its own log level
   // from the inherited ELECTERM_DEBUG (see ../server/child-process.js)
@@ -190,7 +190,7 @@ async function initAppServer () {
   config.language = language
   globalState.set('langMap', langMap)
   if (!globalState.get('serverInited')) {
-    setPasswordHash(config.requireAuth)
+    initPassword(credentials)
     const child = await initServer(config, {
       ...process.env,
       widgetRoot: getUserWidgetDir(),
@@ -207,8 +207,7 @@ async function initAppServer () {
     })
     globalState.set('serverInited', true)
   }
-  // Renderers only receive the lock state.
-  globalState.set('config', { ...config, requireAuth: !!config.requireAuth })
+  globalState.set('config', config)
 }
 
 // The app renderer is a plain window on http://127.0.0.1:<port>; devtools, the
@@ -453,7 +452,7 @@ function initIpc () {
   }
   const documentGlobals = {
     init,
-    checkPassword: async (common, id, password) => await checkPassword(password) && common.authorize(id),
+    checkPassword: (common, id, password) => checkPassword(password) && common.authorize(id),
     setPassword: (common, id, password) => {
       if (!common.isAuthorized(id)) return false
       return setPassword(password)
@@ -465,7 +464,6 @@ function initIpc () {
       if (isExportedIpcFunc(documentGlobals, name) && event.senderFrame === event.sender.mainFrame) {
         const common = globalState.get('desktopCommon')
         if (!common) throw new Error('Desktop backend unavailable')
-        // Capture the document before awaiting password verification.
         return documentGlobals[name](common, common.documentId(event.sender), ...args)
       }
     }
