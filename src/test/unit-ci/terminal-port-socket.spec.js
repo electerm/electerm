@@ -10,7 +10,11 @@ const { SessionPortSocket } = require('../../app/server/session-port-socket')
 class Port extends EventEmitter {
   sent = []
   start () { this.started = true }
-  postMessage (frame) { this.sent.push(frame) }
+  postMessage (frame) {
+    if (this.fails?.(frame)) throw new Error('Port closed before close event')
+    this.sent.push(frame)
+  }
+
   receive (frame) { this.emit('message', { data: frame }) }
   close () { this.emit('close') }
 }
@@ -68,6 +72,63 @@ test('endpoint loss allows reattachment with bounded replay and stale-port event
   second.receive({ type: 'close' })
   assert.equal(closes, 1)
   assert.equal(second.sent[3].type, 'close')
+})
+
+test('a failed terminal write detaches, retains the failed bytes and resumes after a partial replay', () => {
+  const socket = new TerminalPortSocket(() => {})
+  const live = new Port()
+  socket.attach(live)
+  live.receive({ type: 'open' })
+  live.fails = () => true
+  const output = Uint8Array.of(1, 2, 3)
+  socket.send(output)
+  output.fill(9)
+  assert.equal(socket.port, null)
+  assert.equal(socket.readyState, 1)
+  socket.send('exit status')
+  socket.end()
+
+  const unavailable = new Port()
+  unavailable.fails = () => true
+  socket.attach(unavailable)
+  unavailable.receive({ type: 'open' })
+  assert.equal(socket.port, null)
+
+  const partial = new Port()
+  partial.fails = frame => frame.data === 'exit status'
+  socket.attach(partial)
+  partial.receive({ type: 'open' })
+  assert.deepEqual(partial.sent.map(frame => frame.type), ['open', 'data'])
+  assert.deepEqual(new Uint8Array(partial.sent[1].data), Uint8Array.of(1, 2, 3))
+  assert.equal(socket.readyState, 2)
+  assert.equal(socket.replayBytes, Buffer.byteLength('exit status'))
+
+  const recovered = new Port()
+  socket.attach(recovered)
+  live.receive({ type: 'close' })
+  recovered.receive({ type: 'open' })
+  assert.deepEqual(recovered.sent, [{ type: 'open' }, { type: 'data', data: 'exit status' }, { type: 'close' }])
+  assert.equal(socket.readyState, 3)
+})
+
+test('oversized detached frames mark an ordered gap and preserve the surrounding output', () => {
+  const limit = 1024 * 1024
+  for (const size of [limit, limit - 10]) {
+    const socket = new TerminalPortSocket(() => {})
+    socket.send(Buffer.alloc(size, 7))
+    socket.send(Buffer.alloc(limit + 1))
+    socket.send('x'.repeat(limit + 1))
+    if (size < limit) socket.send('later')
+    const port = new Port()
+    socket.attach(port)
+    port.receive({ type: 'open' })
+    const [, before, gap, ...after] = port.sent
+    assert.equal(before.data.byteLength, size)
+    assert.ok(Buffer.from(before.data).equals(Buffer.alloc(size, 7)))
+    assert.match(Buffer.from(gap.data).toString(), /earlier output was lost/)
+    assert.deepEqual(after.map(frame => frame.data), size < limit ? ['later'] : [])
+    socket.close()
+  }
 })
 
 test('replacing a live port ends the old attachment and explicit close before open ends the session', () => {
@@ -207,4 +268,43 @@ test('native endpoint loss closes only that stream and slow graphics consumers a
   assert.equal(code, 1006)
   assert.equal(b.readyState, 1)
   b.close()
+})
+
+test('a failed session port post completes file or graphics cleanup once', () => {
+  for (const graphics of [false, true]) {
+    for (const failure of ['open', 'data', 'close']) {
+      const port = new Port()
+      port.fails = frame => frame.type === failure
+      let opens = 0
+      const closed = []
+      const ws = new SessionPortSocket(port, '', graphics, () => { opens++ })
+      ws.on('close', code => closed.push(code))
+      port.receive({ type: 'open' })
+      ws.send(Buffer.alloc(128))
+      ws.close()
+      port.close()
+      assert.equal(opens, failure === 'open' ? 0 : 1)
+      assert.deepEqual(closed, [failure === 'close' ? 1000 : 1006])
+      assert.equal(ws.readyState, ws.CLOSED)
+      assert.equal(ws.bufferedAmount, 0)
+    }
+  }
+})
+
+test('terminal handoff and explicit close still finish when the close frame cannot be posted', () => {
+  const socket = new TerminalPortSocket(() => {})
+  const first = new Port()
+  first.fails = frame => frame.type === 'close'
+  socket.attach(first)
+  first.receive({ type: 'open' })
+  const second = new Port()
+  second.fails = first.fails
+  socket.attach(second)
+  second.receive({ type: 'open' })
+  assert.equal(socket.opened, true)
+  let closes = 0
+  socket.on('close', () => { closes++ })
+  socket.close()
+  assert.equal(socket.port, null)
+  assert.equal(closes, 1)
 })

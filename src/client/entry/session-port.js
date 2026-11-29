@@ -79,7 +79,6 @@ class SessionPortSocket extends EventTarget {
   protocol = ''
   port = null
   attached = false
-  lastRetry = -Infinity
 
   constructor (requestPort, route, url) {
     super()
@@ -106,14 +105,14 @@ class SessionPortSocket extends EventTarget {
       port.addEventListener('close', () => {
         if (this.port !== port) return
         port.onmessage = port.onmessageerror = null
+        const wasAttached = this.attached
         this.port = null
         this.attached = false
         clearTimeout(this.timer)
         // Retry the same worker once per interruption, only after a working
         // attachment. Repeated losses during recovery fall through to the
         // terminal's normal disconnect UI and its configured reload policy.
-        if (this.route === 'terminals' && this.readyState === WebSocket.OPEN && Date.now() - this.lastRetry >= attachTimeout) {
-          this.lastRetry = Date.now()
+        if (this.route === 'terminals' && this.readyState === WebSocket.OPEN && wasAttached) {
           this.attach()
           this.dispatchEvent(new Event('reattaching'))
         } else {
@@ -135,10 +134,10 @@ class SessionPortSocket extends EventTarget {
     } else if (message.type === 'close') {
       this.finish(false, message.code, message.reason)
     } else if (message.type === 'data' && this.attached) {
-      const bytes = message.data
-      const chunk = ArrayBuffer.isView(bytes)
-        ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-        : bytes
+      const payload = message.data
+      const chunk = ArrayBuffer.isView(payload)
+        ? payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength)
+        : payload
       const data = this.binaryType === 'blob' && chunk instanceof ArrayBuffer ? new Blob([chunk]) : chunk
       this.dispatchEvent(new MessageEvent('message', { data }))
       if (this.graphics) {

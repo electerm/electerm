@@ -166,11 +166,15 @@ test('a dropped port reattaches the same socket and discards input typed in the 
   const input = once(second, 'message')
   socket.send('after resume')
   assert.deepEqual(await input, [{ type: 'data', data: 'after resume' }])
-  // A second failure in the same recovery window must not spin.
-  const ended = new Promise(resolve => { socket.onclose = resolve })
+  const retryAgain = once(socket, 'reattaching')
   second.close()
+  await retryAgain
+  const third = await attach(2)
+  const ended = new Promise(resolve => { socket.onclose = resolve })
+  // Losing the replacement before its open acknowledgement ends this attempt.
+  third.close()
   assert.equal((await ended).code, 1006)
-  assert.equal(requests.length, 2)
+  assert.equal(requests.length, 3)
 })
 
 test('failed attachment reports error then close, and a backend close never retries', async () => {

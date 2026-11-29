@@ -1,4 +1,5 @@
 const { EventEmitter } = require('events')
+const { postPortFrame, portData } = require('./session-port-frame')
 
 // File RPCs and graphical protocols each have a separate, ordered connection.
 // These streams are closed on endpoint loss: a new RFB/SPICE/RDP client must
@@ -22,7 +23,7 @@ class SessionPortSocket extends EventEmitter {
       } else if (frame.type === 'open' && this.readyState === 0) {
         clearTimeout(this.openTimer)
         this.readyState = 1
-        port.postMessage({ type: 'open', protocol: this.protocol })
+        if (!this.post({ type: 'open', protocol: this.protocol })) return
         try {
           onOpen(this)
         } catch (err) {
@@ -51,12 +52,8 @@ class SessionPortSocket extends EventEmitter {
 
   send (chunk) {
     if (this.readyState !== 1) return
-    let data = chunk
-    if (ArrayBuffer.isView(chunk)) {
-      const { buffer, byteOffset, byteLength } = chunk
-      data = byteLength === buffer.byteLength ? buffer : buffer.slice(byteOffset, byteOffset + byteLength)
-    }
-    this.port.postMessage({ type: 'data', data })
+    const data = portData(chunk)
+    if (!this.post({ type: 'data', data })) return
     if (this.graphics) {
       this.bufferedAmount += typeof data === 'string' ? Buffer.byteLength(data) : data.byteLength
       if (this.readStream && !this.readPaused && this.bufferedAmount > 4 * 1024 * 1024) {
@@ -64,6 +61,12 @@ class SessionPortSocket extends EventEmitter {
         this.readPaused = true
       }
     }
+  }
+
+  post (frame) {
+    if (postPortFrame(this.port, frame)) return true
+    this.finish(1006, 'Channel disconnected', false)
+    return false
   }
 
   close (code = 1000, reason = '') {
@@ -74,8 +77,10 @@ class SessionPortSocket extends EventEmitter {
     if (this.readyState === 3) return
     this.readyState = 3
     clearTimeout(this.openTimer)
-    if (notify) this.port.postMessage({ type: 'close', code, reason })
+    if (notify) postPortFrame(this.port, { type: 'close', code, reason })
     this.port.close()
+    this.bufferedAmount = 0
+    this.readPaused = false
     this.readStream = null
     this.emit('close', code, reason)
   }

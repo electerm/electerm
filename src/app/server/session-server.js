@@ -33,6 +33,7 @@ const { xmodemManager } = require('./xmodem')
 const { sessionWorkerParent } = require('./session-worker-parent')
 const { TerminalPortSocket } = require('./terminal-port-socket')
 const { SessionPortSocket } = require('./session-port-socket')
+const { postPortFrame } = require('./session-port-frame')
 const parent = sessionWorkerParent(process)
 
 const {
@@ -702,7 +703,7 @@ if (process.parentPort) {
         return
       }
     }
-    port.postMessage({ type: 'close', code: 1008, reason: 'Session channel unavailable' })
+    postPortFrame(port, { type: 'close', code: 1008, reason: 'Session channel unavailable' })
     port.close()
   })
 }
