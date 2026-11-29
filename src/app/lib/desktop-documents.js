@@ -4,10 +4,26 @@ const { EventEmitter } = require('node:events')
 // A reload can reuse both the WebContents and the renderer process. did-navigate
 // is a committed main-frame document navigation. Hash/history changes use a
 // different event and keep the document's channels and workers.
-function createDesktopDocuments () {
+function createDesktopDocuments (backend) {
   const documents = new EventEmitter()
   const byOwner = new Map()
   const byId = new Map()
+  const authorized = new Set()
+  function send (action, documentId) {
+    if (!backend.connected) return false
+    try {
+      backend.send({ type: 'desktop-authorization', action, documentId }, () => {})
+      return true
+    } catch {
+      return false
+    }
+  }
+  documents.isAuthorized = id => authorized.has(id)
+  documents.authorize = id => {
+    if (!byId.has(id) || !send('authorize', id)) return false
+    authorized.add(id)
+    return true
+  }
   documents.current = owner => {
     if (byOwner.has(owner)) return byOwner.get(owner).id
     const id = randomUUID()
@@ -17,6 +33,7 @@ function createDesktopDocuments () {
       owner.removeListener('did-navigate', revoke)
       owner.removeListener('render-process-gone', revoke)
       owner.removeListener('destroyed', revoke)
+      if (authorized.delete(id)) send('revoke', id)
       documents.emit('revoke', id)
     }
     byOwner.set(owner, { id, revoke })

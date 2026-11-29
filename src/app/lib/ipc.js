@@ -50,7 +50,7 @@ const {
 const {
   setPassword,
   initPassword,
-  requiresPassword,
+  getPasswordState,
   checkPassword
 } = require('./auth')
 const initServer = require('./init-server')
@@ -190,7 +190,7 @@ async function initAppServer () {
   config.language = language
   globalState.set('langMap', langMap)
   if (!globalState.get('serverInited')) {
-    initPassword(credentials)
+    await initPassword(credentials)
     const child = await initServer(config, {
       ...process.env,
       widgetRoot: getUserWidgetDir(),
@@ -242,15 +242,16 @@ function initIpc () {
   powerMonitor.on('resume', () => {
     globalState.get('win').webContents.send('power-resume', null)
   })
-  async function init (common, documentId) {
+  async function init (documents, documentId) {
     const {
       langs,
       langMap
     } = await loadLocales()
     const config = globalState.get('config')
-    const locked = requiresPassword()
-    if (!locked && !common.authorize(documentId)) throw new Error('Desktop document unavailable')
+    const { required: locked, recoveryFile } = getPasswordState()
+    if (!locked && !documents.authorize(documentId)) throw new Error('Desktop document unavailable')
     const globs = {
+      passwordRecoveryFile: recoveryFile,
       config: { ...config, requireAuth: locked, tokenElecterm: documentId },
       langs,
       langMap,
@@ -452,9 +453,9 @@ function initIpc () {
   }
   const documentGlobals = {
     init,
-    checkPassword: (common, id, password) => checkPassword(password) && common.authorize(id),
-    setPassword: (common, id, password) => {
-      if (!common.isAuthorized(id)) return false
+    checkPassword: (documents, id, password) => checkPassword(password) && documents.authorize(id),
+    setPassword: (documents, id, password) => {
+      if (!documents.isAuthorized(id)) return false
       return setPassword(password)
     }
   }
@@ -462,9 +463,9 @@ function initIpc () {
     if (isTrustedIpcSender(event)) {
       if (isExportedIpcFunc(asyncGlobals, name)) return asyncGlobals[name](...args)
       if (isExportedIpcFunc(documentGlobals, name) && event.senderFrame === event.sender.mainFrame) {
-        const common = globalState.get('desktopCommon')
-        if (!common) throw new Error('Desktop backend unavailable')
-        return documentGlobals[name](common, common.documentId(event.sender), ...args)
+        const documents = globalState.get('desktopDocuments')
+        if (!documents) throw new Error('Desktop backend unavailable')
+        return documentGlobals[name](documents, documents.current(event.sender), ...args)
       }
     }
     console.error('[security] blocked IPC call: ' + name)

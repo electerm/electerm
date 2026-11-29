@@ -12,4 +12,17 @@ authorization.clear = () => {
   for (const id of authorized) authorization.revoke(id)
 }
 
+authorization.listen = parent => {
+  const onMessage = msg => {
+    if (msg?.type !== 'desktop-authorization') return
+    if (msg.action === 'authorize') authorization.authorize(msg.documentId)
+    else if (msg.action === 'revoke') authorization.revoke(msg.documentId)
+  }
+  parent.on('message', onMessage)
+  parent.once('disconnect', () => {
+    parent.removeListener('message', onMessage)
+    authorization.clear()
+  })
+}
+
 module.exports = authorization

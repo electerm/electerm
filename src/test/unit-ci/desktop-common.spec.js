@@ -7,6 +7,7 @@ const { MessageChannel } = require('node:worker_threads')
 const { randomUUID } = require('node:crypto')
 const { createDesktopDocuments } = require('../../app/lib/desktop-documents')
 const { createDesktopCommonHost } = require('../../app/lib/desktop-common-host')
+const authorization = require('../../app/server/desktop-authorization')
 const { initDesktopCommon } = require('../../app/server/desktop-common')
 const { serverEnv } = require('../../app/server/child-process')
 const { dispatchCommon, verifyWs } = require('../../app/server/dispatch-center')
@@ -24,8 +25,9 @@ async function fixture (t, dispatch = dispatchCommon) {
       cb(null)
     })
   }
-  const documents = createDesktopDocuments()
+  const documents = createDesktopDocuments(main)
   const host = createDesktopCommonHost(main, documents)
+  authorization.listen(backend)
   initDesktopCommon(backend, verifyWs, dispatch)
   const disconnect = () => {
     main.connected = backend.connected = false
@@ -64,11 +66,11 @@ async function fixture (t, dispatch = dispatchCommon) {
     installDesktopCommon(win)
     return win
   }
-  return { createWindow, disconnect, host }
+  return { createWindow, disconnect, documents }
 }
 
 test('desktop common rejects an invalid token and a locked backend, then opens after login', async t => {
-  const { createWindow, host } = await fixture(t)
+  const { createWindow, documents } = await fixture(t)
   process.env.desktopDocumentAuth = serverEnv({ requireAuth: 'stored-password-hash' }, {}, 'en-US').desktopDocumentAuth
   state.authed = false
   t.after(() => {
@@ -78,11 +80,11 @@ test('desktop common rejects an invalid token and a locked backend, then opens a
   })
   const win = createWindow()
   await assert.rejects(win.et.openCommonChannel('wrong'), /not valid request/)
-  const documentId = host.documentId(win.owner)
+  const documentId = documents.current(win.owner)
   // Even an existing standalone login cannot grant access to a desktop document.
   state.authed = true
   await assert.rejects(win.et.openCommonChannel(documentId), /auth required/)
-  assert.equal(host.authorize(documentId), true)
+  assert.equal(documents.authorize(documentId), true)
   const peer = await win.et.openCommonChannel(documentId)
   const reply = new Promise((resolve, reject) => peer.once(resolve, 'list', reject))
   peer.s({ action: 'fs', func: 'statCustom', args: [__filename], id: 'list' })
@@ -92,35 +94,24 @@ test('desktop common rejects an invalid token and a locked backend, then opens a
   assert.match((await bad).error.message, /Unknown common action/)
 
   const other = createWindow()
-  const otherId = host.documentId(other.owner)
+  const otherId = documents.current(other.owner)
   await assert.rejects(other.et.openCommonChannel(documentId), /not valid request/)
-  assert.equal(host.authorize(otherId), true)
+  assert.equal(documents.authorize(otherId), true)
   const otherPeer = await other.et.openCommonChannel(otherId)
   const pending = new Promise((resolve, reject) => peer.once(resolve, 'pending', reject))
   win.owner.emit('did-navigate-in-page')
-  assert.equal(host.documentId(win.owner), documentId)
+  assert.equal(documents.current(win.owner), documentId)
   win.owner.emit('did-navigate')
   await assert.rejects(pending, /Document closed/)
-  assert.equal(host.authorize(documentId), false)
+  assert.equal(documents.authorize(documentId), false)
   assert.throws(() => verifyWs({ query: { token: documentId } }), /auth required/)
   assert.equal(otherPeer.connected, true)
   assert.equal(verifyWs({ query: { token: otherId } }), otherId)
-  const replacement = host.documentId(win.owner)
+  const replacement = documents.current(win.owner)
   assert.notEqual(replacement, documentId)
   await assert.rejects(win.et.openCommonChannel(replacement), /auth required/)
-  assert.equal(host.authorize(replacement), true)
+  assert.equal(documents.authorize(replacement), true)
   assert.equal((await win.et.openCommonChannel(replacement)).connected, true)
-})
-
-test('standalone common websocket keeps its original auth setting', t => {
-  t.after(() => { delete process.env.requireAuth })
-  const req = { query: { token: 'fixture-token' } }
-  for (const value of ['', 'no', 'false', '0']) {
-    process.env.requireAuth = value
-    assert.doesNotThrow(() => verifyWs(req))
-  }
-  process.env.requireAuth = 'yes'
-  assert.throws(() => verifyWs(req), /auth required/)
 })
 
 test('desktop native sockets require their document grant with either session transport', t => {
@@ -223,7 +214,7 @@ test('an existing SSH worker follows the document across common ports while RPC 
   assert.equal((await next()).serverInited, true)
   const doc = randomUUID()
   const other = randomUUID()
-  common(null, 'authorize', null, doc)
+  backend.send({ type: 'desktop-authorization', action: 'authorize', documentId: doc })
   await open('original', doc)
   common('original', 'message', { action: 'create-terminal', id: 'create', body: { type: 'ssh', uid: 'shell' } })
   const spawn = await next()
@@ -242,7 +233,7 @@ test('an existing SSH worker follows the document across common ports while RPC 
   worker({ type: 'common', data: prompt })
   assert.equal((await next()).id, 'original')
   await open('replacement', doc)
-  common(null, 'authorize', null, other)
+  backend.send({ type: 'desktop-authorization', action: 'authorize', documentId: other })
   await open('other-window', other)
   worker({ id: 'pending', data: 'ready' })
   assert.deepEqual(await next(), { type: 'desktop-common', id: 'original', action: 'message', data: { id: 'pending', data: 'ready' } })

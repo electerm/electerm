@@ -11,7 +11,8 @@ const globalState = require('./glob-state')
 module.exports = async (config, env, sysLocale) => {
   return new Promise((resolve, reject) => {
     const child = createChildServer(config, env, sysLocale, (backend, workerEnv) => {
-      const documents = createDesktopDocuments()
+      const documents = createDesktopDocuments(backend)
+      globalState.set('desktopDocuments', documents)
       const common = createDesktopCommonHost(backend, documents)
       globalState.set('desktopCommon', common)
       const { app, utilityProcess, MessageChannelMain } = require('electron')
@@ -19,6 +20,7 @@ module.exports = async (config, env, sysLocale) => {
       globalState.set('desktopSessions', host)
       backend.once('disconnect', () => {
         documents.close()
+        if (globalState.get('desktopDocuments') === documents) globalState.set('desktopDocuments', null)
         if (globalState.get('desktopCommon') === common) globalState.set('desktopCommon', null)
         if (globalState.get('desktopSessions') === host) globalState.set('desktopSessions', null)
       })

@@ -66,20 +66,20 @@ function initDesktopCommon (parent, verify, dispatch) {
     documentPeers.set(documentId, peer)
     send(id, 'open')
   }
+  function revoke (documentId) {
+    for (const peer of peers.values()) {
+      if (peer.documentId === documentId) peer.close()
+    }
+  }
+  authorization.on('revoke', revoke)
   parent.on('message', msg => {
     if (msg?.type !== 'desktop-common') return
-    if (msg.action === 'authorize') authorization.authorize(msg.documentId)
-    else if (msg.action === 'revoke') {
-      authorization.revoke(msg.documentId)
-      for (const peer of peers.values()) {
-        if (peer.documentId === msg.documentId) peer.close()
-      }
-    } else if (msg.action === 'open') open(msg.id, msg.data, msg.documentId)
+    if (msg.action === 'open') open(msg.id, msg.data, msg.documentId)
     else if (msg.action === 'message') peers.get(msg.id)?.message(msg.data)
     else if (msg.action === 'close') peers.get(msg.id)?.close()
   })
   parent.once('disconnect', () => {
-    authorization.clear()
+    authorization.removeListener('revoke', revoke)
     for (const peer of peers.values()) peer.close()
   })
 }

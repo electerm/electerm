@@ -9,37 +9,74 @@ const { safeEncrypt, safeDecrypt } = require('./safe-storage')
 
 const profile = path.resolve(process.env.DATA_PATH || path.join(appPath, 'electerm'), 'users', defaultUserName)
 const verifierFile = path.join(profile, 'desktop-password.enc')
+const managedFile = path.join(profile, 'desktop-password.managed')
 let legacyCredentials
-let hasProfileVerifier = false
 
-// Profiles from earlier versions only have the encrypted userConfig row.
-// Snapshot it once. Only the authorized Settings action publishes a replacement,
-// so two instances starting together cannot overwrite an intervening change.
-exports.initPassword = credentials => { legacyCredentials = credentials }
+function markManaged () {
+  if (!fs.existsSync(managedFile)) fs.closeSync(fs.openSync(managedFile, 'a', 0o600))
+}
 
-function readCredentials () {
-  try {
-    const stored = fs.readFileSync(verifierFile, 'utf8')
-    hasProfileVerifier = true
-    const credentials = JSON.parse(safeDecrypt(stored))
-    if (typeof credentials?.hashedPassword !== 'string' || typeof credentials.salt !== 'string' ||
-      !!credentials.hashedPassword !== !!credentials.salt) {
-      throw new Error('Invalid verifier format')
+exports.initPassword = async credentials => {
+  legacyCredentials = credentials
+  // Older file-based profiles already have a verifier and can be read-only.
+  if (fs.existsSync(verifierFile)) {
+    try {
+      markManaged()
+    } catch (err) {
+      legacyCredentials = null
+      log.warn('Could not mark the desktop password profile at', managedFile, err.code)
     }
-    return credentials
-  } catch (err) {
-    if (err.code === 'ENOENT' && !hasProfileVerifier) return legacyCredentials
-    // Unreadable credentials keep the login screen locked, including when
-    // shouldAuth is servicing a synchronous preload request.
-    log.error('Could not read the desktop password verifier:', err.code || err.name)
-    return null
+  }
+
+  // Only the OS launch arguments of a new main process can request recovery.
+  // A second-instance message or a renderer login cannot select this path.
+  if (process.argv.includes('--reset-app-password') && !readCredentials()) {
+    try {
+      await setPassword('')
+    } catch (err) {
+      log.warn('Could not reset the desktop password verifier at', verifierFile, err.code)
+    }
   }
 }
 
-exports.requiresPassword = () => {
-  const credentials = readCredentials()
-  return !credentials || !!credentials.hashedPassword
+function recoveryRequired (reason) {
+  log.warn('Could not read the desktop password verifier at', verifierFile, reason,
+    'Restore the file and reload, or quit all instances and launch Electerm with --reset-app-password.')
+  return null
 }
+
+function readCredentials () {
+  let stored
+  try {
+    stored = fs.readFileSync(verifierFile, 'utf8')
+  } catch (err) {
+    // Only pre-migration profiles can use their startup DB credentials.
+    // Once managed, a missing verifier has the same meaning across restarts.
+    if (err.code === 'ENOENT' && legacyCredentials && !fs.existsSync(managedFile)) return legacyCredentials
+    return recoveryRequired(err.code)
+  }
+  const plain = safeDecrypt(stored)
+  if (plain.startsWith('v2:safe:')) return recoveryRequired('OS key storage could not decrypt the file')
+  let credentials
+  try {
+    credentials = JSON.parse(plain)
+  } catch {
+    // A parser error can quote part of the verifier.
+    return recoveryRequired('Invalid JSON')
+  }
+  if (credentials?.hashedPassword === '' && credentials.salt === '') return credentials
+  if (typeof credentials?.hashedPassword !== 'string' || !/^[0-9a-f]{128}$/.test(credentials.hashedPassword) ||
+    typeof credentials.salt !== 'string' || !/^[0-9a-f]{32}$/.test(credentials.salt)) {
+    return recoveryRequired('Invalid verifier format')
+  }
+  return credentials
+}
+
+exports.getPasswordState = () => {
+  const credentials = readCredentials()
+  return { required: !credentials || !!credentials.hashedPassword, recoveryFile: credentials ? undefined : verifierFile }
+}
+exports.requiresPassword = () => exports.getPasswordState().required
 
 function hash (password, salt) {
   return pbkdf2Sync(password, salt, 1000, 64, 'sha512').toString('hex')
@@ -51,14 +88,14 @@ exports.checkPassword = function checkPassword (password) {
   return !!credentials?.salt && hash(password, credentials.salt) === credentials.hashedPassword
 }
 
-exports.setPassword = async function setPassword (password) {
+async function setPassword (password) {
   const salt = password === '' ? '' : randomBytes(16).toString('hex')
   const credentials = { salt, hashedPassword: salt ? hash(password, salt) : '' }
   const tmp = verifierFile + '.' + randomUUID()
   try {
     fs.writeFileSync(tmp, safeEncrypt(JSON.stringify(credentials)), { mode: 0o600, flag: 'wx' })
+    markManaged()
     fs.renameSync(tmp, verifierFile)
-    hasProfileVerifier = true
   } finally {
     fs.rmSync(tmp, { force: true })
   }
@@ -75,3 +112,5 @@ exports.setPassword = async function setPassword (password) {
   }
   return true
 }
+
+exports.setPassword = setPassword

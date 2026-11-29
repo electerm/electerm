@@ -30,21 +30,29 @@ test('a protected desktop requires a new login when its document reloads on the 
     async function expectLocked () {
       await expect(password).toBeVisible()
       await page.waitForFunction(() => window.et?.globs?.config?.tokenElecterm)
-      const result = await page.evaluate(async () => {
+      const result = await page.evaluate(() => {
         const { requireAuth, tokenElecterm, port } = window.et.globs.config
-        try {
-          await window.et.openCommonChannel(tokenElecterm)
-        } catch (err) {
-          return { requireAuth, tokenElecterm, port, error: err.message }
-        }
+        return { requireAuth, tokenElecterm, port }
       })
-      expect(result).toMatchObject({ requireAuth: true, error: 'auth required' })
+      const ipcError = await page.evaluate(async token => {
+        try {
+          await window.et.openCommonChannel(token)
+        } catch (err) {
+          return err.message
+        }
+      }, result.tokenElecterm)
+      expect(ipcError).toBe('auth required')
+      expect(result.requireAuth).toBe(true)
+      const probe = new WebSocket(`ws://127.0.0.1:${result.port}/common/s?token=${result.tokenElecterm}`)
+      const [code, reason] = await once(probe, 'close')
+      expect(code).toBe(1008)
+      expect(reason.toString()).toBe('auth required')
       return result
     }
     async function login () {
       await password.fill('fixture-password')
       await password.press('Enter')
-      await page.waitForFunction(() => window.store?.configLoaded && window.et.commonWs?.connected)
+      await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
       const stat = await page.evaluate(dir => window.wsFetch({ action: 'fs', func: 'statCustom', args: [dir] }), home)
       expect(stat.isD).toBe(true)
     }
@@ -91,7 +99,7 @@ test('a protected desktop requires a new login when its document reloads on the 
     await login()
     expect(await page.evaluate(() => window.pre.runGlobalAsync('setPassword', ''))).toBe(true)
     await page.reload()
-    await page.waitForFunction(() => window.store?.configLoaded && window.et.commonWs?.connected)
+    await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
     await expect(password).toHaveCount(0)
     expect(await backendPid()).toBe(pid)
   } finally {

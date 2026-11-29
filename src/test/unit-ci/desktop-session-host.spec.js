@@ -39,7 +39,7 @@ function fixture (t) {
     port1 = { close () {} }
     port2 = { close () {} }
   }
-  const documents = createDesktopDocuments()
+  const documents = createDesktopDocuments(main)
   const owner = electronWindow()
   t.after(() => documents.close())
   const { attach, release } = createDesktopSessionHost(main, { tokenElecterm: 'desktop', unset: undefined }, {

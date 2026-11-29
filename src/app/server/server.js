@@ -4,6 +4,7 @@ const globalState = require('./global-state')
 const app = express()
 const log = require('../common/log')
 const { initWs, dispatchCommon, verifyWs } = require('./dispatch-center')
+const authorization = require('./desktop-authorization')
 const { initDesktopCommon } = require('./desktop-common')
 const {
   isDev
@@ -18,6 +19,7 @@ app.get('/run', function (req, res) {
   res.send('ok')
 })
 if (process.env.desktopDocumentAuth === '1') {
+  authorization.listen(process)
   initDesktopCommon(process, verifyWs, dispatchCommon)
 } else {
   app.post('/auth', function (req, res) {

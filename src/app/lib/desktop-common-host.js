@@ -4,7 +4,6 @@ const { randomUUID } = require('node:crypto')
 // terminal and file session data have their own connections.
 function createDesktopCommonHost (backend, documents) {
   const channels = new Map()
-  const authorized = new Set()
   function send (message) {
     if (!backend.connected) return false
     try {
@@ -36,8 +35,6 @@ function createDesktopCommonHost (backend, documents) {
     }
   }
   function revoke (documentId) {
-    authorized.delete(documentId)
-    send({ action: 'revoke', documentId })
     for (const [id, channel] of channels) {
       if (channel.documentId === documentId) close(id, 'Document closed')
     }
@@ -47,7 +44,6 @@ function createDesktopCommonHost (backend, documents) {
   backend.once('disconnect', () => {
     backend.removeListener('message', onBackend)
     documents.removeListener('revoke', revoke)
-    authorized.clear()
     for (const id of channels.keys()) close(id, 'Backend disconnected')
   })
 
@@ -62,12 +58,7 @@ function createDesktopCommonHost (backend, documents) {
     port.start()
     if (!send({ id, action: 'open', data: token, documentId })) close(id, 'Backend disconnected')
   }
-  function authorize (id) {
-    if (!documents.owner(id) || !send({ action: 'authorize', documentId: id })) return false
-    authorized.add(id)
-    return true
-  }
-  return { open, authorize, isAuthorized: id => authorized.has(id), documentId: documents.current }
+  return { open }
 }
 
 module.exports = { createDesktopCommonHost }

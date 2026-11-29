@@ -13,8 +13,8 @@ const createDesktopSession = process.env.ELECTERM_DESKTOP_SESSION_PORT === '1' &
 // Map to store active terminal processes (pid -> {child, port, ws})
 const activeTerminals = new Map()
 
-// A desktop can also open a native WebSocket. Its TCP worker
-// belongs to the document even while it starts or tests a connection.
+// A native desktop session belongs to its document even while its worker
+// starts or tests a connection.
 const nativeDocumentWorkers = new Map()
 authorization.on('revoke', documentId => {
   for (const [child, owner] of nativeDocumentWorkers) {

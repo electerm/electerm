@@ -20,6 +20,7 @@ window.store = store
 
 export default function Login () {
   const [pass, setPass] = useState('')
+  const [recoveryFile, setRecoveryFile] = useState('')
   const [logined, setLogined] = useState(!window.pre.requireAuth)
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -34,6 +35,7 @@ export default function Login () {
     }
     const globs = await window.pre.runGlobalAsync('init')
     window.et.globs = globs
+    setRecoveryFile(globs.passwordRecoveryFile)
   }
 
   const handlePassChange = e => {
@@ -80,6 +82,13 @@ export default function Login () {
         />
         <div className='pd3 aligncenter'>
           <LogoElem />
+          {recoveryFile && (
+            <div role='alert' className='pd2'>
+              Electerm could not read the app password file <code>{recoveryFile}</code>.
+              {' '}Restore the file from a backup and reload, or quit all Electerm instances
+              and launch Electerm with <code>--reset-app-password</code> to clear the local app password.
+            </div>
+          )}
           <div className='pd3 aligncenter'>
             <Password
               value={pass}
