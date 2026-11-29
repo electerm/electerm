@@ -10,21 +10,19 @@
   width 0
   overflow-y scroll
   background var(--main)
+  display flex
+  flex-direction column
   .item-list-unit:hover
     .list-item-remove
       display none !important
-.sidebar-panel
-  top 36px
-  display flex
-  flex-direction column
 .sidebar
   position absolute
   left 0
-  top 0
+  top var(--tabs-height)
   width 36px
   z-index 100
   bottom 0
-  background var(--main-dark)
+  background var(--main)
   display flex
   flex-direction column
 
@@ -89,9 +87,6 @@
     flex 1
     overflow-y auto
     overflow-x hidden
-.not-system-ui.is-mac
-  .sidebar-bar
-    margin-top 20px
 .type-bookmarks
   .bookmarks-panel
     width 100%
@@ -141,10 +136,6 @@
     display none
 
 .pinned
-  .sidebar-list
-    top 0
-    .sidebar-panel
-      top 0
   .drag-handle
     display block
   .sidebar-panel
@@ -152,7 +143,6 @@
       color var(--success)
 //btns
 .btns
-  background var(--main-dark)
   border-color var(--primary)
   .open-about-icon
     color var(--text-dark)

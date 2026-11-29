@@ -138,7 +138,8 @@ export default auto(function FooterEntry (props) {
   function renderEncodingInfo () {
     const selectProps = {
       style: {
-        minWidth: 30
+        minWidth: 30,
+        fontSize: 12
       },
       placeholder: e('encode'),
       defaultValue: props.store.currentTab?.encode,
