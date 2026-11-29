@@ -4,18 +4,24 @@ const assert = require('node:assert/strict')
 const presetsModule = import('../../client/components/ai/ai-presets.js')
 const defaults = require('../../app/common/ai-config-defaults.json')
 
-describe('Shengsuanyun default AI provider', () => {
-  it('is the first preset and matches the shipped default settings', async () => {
+describe('x6.ai preset', () => {
+  it('is the first pinned preset and uses DeepSeek Flash', async () => {
     const { defaultAIPresets } = await presetsModule
     const preset = defaultAIPresets[0]
-    assert.equal(preset.id, 'shengsuanyun')
+    assert.equal(preset.id, 'x6')
     assert.equal(preset.pinned, true)
-    assert.equal(preset.baseURLAI, 'https://router.shengsuanyun.com/api/v1')
-    assert.equal(preset.modelAI, 'deepseek/deepseek-v4.1-flash')
+    assert.equal(preset.baseURLAI, 'https://api.x6.ai/v1')
+    assert.equal(preset.modelAI, 'deepseek/deepseek-flash-discount')
     assert.equal(preset.apiPathAI, '/chat/completions')
     assert.equal(preset.authHeaderNameAI, 'Authorization: Bearer')
-    assert.equal(preset.siteUrl, 'https://www.shengsuanyun.com/zh/?from=Electerm')
+    assert.equal(preset.siteUrl, 'https://console.x6.ai/register?code=5LRJSi67')
+  })
+})
 
+describe('Shengsuanyun default AI provider', () => {
+  it('matches the shipped settings independently of preset order', async () => {
+    const { defaultAIPresets } = await presetsModule
+    const preset = defaultAIPresets.find(p => p.id === 'shengsuanyun')
     const { aiConfigDefaults } = await import('../../client/components/ai/ai-config-props.js')
     assert.deepEqual(aiConfigDefaults, defaults)
     assert.equal(defaults.nameAI, preset.nameAI)

@@ -39,6 +39,16 @@ Besides mainstream Windows/macOS/Linux/Android, electerm also supports HarmonyOS
 ## Sponsors
 
 <div align="center">
+  <a href="https://console.x6.ai/register?code=5LRJSi67">
+    <img src="https://github.com/electerm/electerm-resource/blob/master/static/images/x6-ai.png?raw=true" alt="x6.ai" width="210" height="84" />
+  </a>
+</div>
+
+x6.ai gives you access to 100+ models with one API key, including Claude, GPT, Gemini, Grok, and leading Chinese models. It guarantees a cache hit rate of at least 91%. Download the client and sign in to get started with no configuration. Membership starts at $5 per month, and you can pay with Alipay, Visa, or Mastercard. [Sign up through this link](https://console.x6.ai/register?code=5LRJSi67) to get coupons for 20% off and 10% off.
+
+----
+
+<div align="center">
   <a href="https://www.shengsuanyun.com/zh/?from=Electerm">
     <img src="https://github.com/electerm/electerm-resource/blob/master/static/images/shengsuanyun.png?raw=true" alt="Shengsuanyun" width="210" />
   </a>

@@ -1,5 +1,19 @@
 export const defaultAIPresets = [
   {
+    id: 'x6',
+    nameAI: 'x6.ai',
+    baseURLAI: 'https://api.x6.ai/v1',
+    apiPathAI: '/chat/completions',
+    modelAI: 'deepseek/deepseek-flash-discount',
+    pinned: true,
+    authHeaderNameAI: 'Authorization: Bearer',
+    siteUrl: 'https://console.x6.ai/register?code=5LRJSi67',
+    modelAIs: [
+      { value: 'deepseek/deepseek-flash-discount' },
+      { value: 'deepseek/deepseek-v4-pro-discount' }
+    ]
+  },
+  {
     id: 'shengsuanyun',
     nameAI: 'Shengsuanyun',
     baseURLAI: 'https://router.shengsuanyun.com/api/v1',
