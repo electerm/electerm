@@ -190,7 +190,7 @@ class MenuBtn extends PureComponent {
       content: this.renderMenu(),
       open: this.state.opened,
       onOpenChange: this.setOpened,
-      placement: 'right',
+      placement: 'rightTop',
       arrow: false,
       destroyOnHidden: true,
       classNames: { container: 'system-menu-panel' },

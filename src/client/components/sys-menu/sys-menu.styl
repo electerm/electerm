@@ -5,20 +5,22 @@
   background var(--main)
   color var(--text)
 
+  .context-menu-inner, .sub-context-menu
+    max-width calc(100vw - 32px)
+    overflow-y auto
+
   .context-menu-inner
     width 264px
+    // Leave room for the tab strip, the icon's top padding and the panel border.
+    max-height calc(100vh - 64px)
 
   .sub-context-menu
     width 224px
+    max-height calc(100vh - 32px)
 
   .bookmarks-sub-context-menu
     width 360px
     padding 6px
-
-  .context-menu-inner, .sub-context-menu
-    max-width calc(100vw - 32px)
-    max-height calc(100vh - 32px)
-    overflow-y auto
 
   .context-item, .sub-context-menu-item
     display block

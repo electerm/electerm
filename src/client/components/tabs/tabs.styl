@@ -1,7 +1,7 @@
 
 .tabs
   position relative
-  height 36px
+  height var(--tabs-height)
   overflow hidden
   background var(--main-dark)
   z-index 12
@@ -13,9 +13,6 @@
 .not-system-ui.is-mac.not-webapp .layout-item.v1
   .tabs-inner
     margin-left 72px
-.not-system-ui.is-mac.not-webapp.pinned .layout-item.v1
-  .tabs-inner
-    margin-left 0
 .not-system-ui.not-mac.not-webapp
   .tabs-extra
     right 96px
@@ -36,7 +33,7 @@
   padding 0
   margin-top 0
   display inline-block
-  height 36px
+  height var(--tabs-height)
   overflow-x scroll
   overflow-y hidden
 

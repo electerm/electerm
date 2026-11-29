@@ -97,6 +97,28 @@ test('panel pin and drawer behaviour follow isMobile', async () => {
       panelBottom: document.querySelector('.right-side-panel').getBoundingClientRect().bottom
     }))
 
+    const checkTabClearance = async () => {
+      const bounds = await page.evaluate(() => {
+        const tabs = document.querySelector('.layout-item.v1 .tabs')
+        const bar = tabs.getBoundingClientRect()
+        const sidebar = document.querySelector('.sidebar')
+        return {
+          tabLeft: bar.left,
+          tabBottom: bar.bottom,
+          sidebarTop: sidebar.getBoundingClientRect().top,
+          panelTop: sidebar.querySelector('.sidebar-panel').getBoundingClientRect().top,
+          aboveSidebar: tabs.contains(document.elementFromPoint(10, bar.bottom - 1)),
+          sidebarColor: window.getComputedStyle(sidebar).backgroundColor,
+          mainColor: window.getComputedStyle(tabs.closest('.layout-item')).backgroundColor
+        }
+      })
+      assert.equal(bounds.tabLeft, 0)
+      assert.equal(bounds.sidebarTop, bounds.tabBottom)
+      assert.equal(bounds.panelTop, bounds.tabBottom)
+      assert.equal(bounds.aboveSidebar, true)
+      assert.equal(bounds.sidebarColor, bounds.mainColor)
+    }
+
     // --- desktop: both pins present, panels behave as overlay then dock
     await page.setViewportSize({ width: 1200, height: 800 })
     await page.waitForFunction(() => window.store.width === 1200)
@@ -112,7 +134,7 @@ test('panel pin and drawer behaviour follow isMobile', async () => {
     // stops above the 36px footer
     assert.deepEqual(await drawer(), {
       viewport: 1200,
-      left: { left: 43, top: 0, width: 300, height: 800 },
+      left: { left: 43, top: 36, width: 300, height: 764 },
       right: { left: 700, top: 36, width: 500, height: 728 },
       leftHandle: 1,
       rightHandle: 1
@@ -120,6 +142,7 @@ test('panel pin and drawer behaviour follow isMobile', async () => {
     // unpinned: the overlay clears the footer, the open left panel pushes the
     // footer to 43 + 300 (footer-entry.jsx sets that inline)
     assert.deepEqual(await geometry(), { footerLeft: 343, panelBottom: 764 })
+    await checkTabClearance()
 
     await page.evaluate(() => {
       window.store.setRightPanelPinned(true)
@@ -129,6 +152,7 @@ test('panel pin and drawer behaviour follow isMobile', async () => {
     await page.waitForFunction(() => document.querySelector('.is-desktop').classList.contains('pinned'))
     // pinned: the right panel becomes a full-height dock
     assert.equal((await geometry()).panelBottom, 800)
+    await checkTabClearance()
 
     // --- mobile: no pin in either panel, and the dock mode is inert
     await page.setViewportSize({ width: 375, height: 800 })
@@ -144,11 +168,12 @@ test('panel pin and drawer behaviour follow isMobile', async () => {
     // to the bottom edge (footer included) and render no resize handle
     assert.deepEqual(await drawer(), {
       viewport: 375,
-      left: { left: 0, top: 0, width: 375, height: 800 },
+      left: { left: 0, top: 36, width: 375, height: 764 },
       right: { left: 0, top: 36, width: 375, height: 764 },
       leftHandle: 0,
       rightHandle: 0
     })
+    await checkTabClearance()
     // ... and they really paint over the footer, which is what the extra
     // z-index is for. Probed one drawer at a time: they overlap when both are
     // open, and the right one wins there.
@@ -224,7 +249,7 @@ test('panel pin and drawer behaviour follow isMobile', async () => {
     assert.ok(back.rootClasses.includes('pinned'))
     assert.deepEqual(await drawer(), {
       viewport: 1200,
-      left: { left: 43, top: 0, width: 300, height: 800 },
+      left: { left: 43, top: 36, width: 300, height: 764 },
       right: { left: 700, top: 0, width: 500, height: 800 },
       leftHandle: 1,
       rightHandle: 1

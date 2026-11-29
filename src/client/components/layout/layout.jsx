@@ -78,7 +78,7 @@ export default auto(function Layout (props) {
   const layoutProps = {
     layout,
     ...styles,
-    layoutStyle: pixedLayoutStyle,
+    layoutStyle: { ...pixedLayoutStyle, '--sidebar-inset': pixedLayoutStyle.left },
     handleMousedown
   }
   const sizes = calcSessionSize(layout, width, height)

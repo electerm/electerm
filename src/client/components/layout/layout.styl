@@ -2,6 +2,13 @@
 .layout-item
   position absolute
   background var(--main)
-  overflow hidden
   &.drag-over
     border 2px solid var(--primary)
+.layout-item
+  overflow hidden
+// Extend the top-left tab strip to the window edge. Its empty-session page
+// still starts beside the sidebar, aligned with occupied sessions.
+.layout-item.v1
+  margin-left calc(0px - var(--sidebar-inset))
+  .no-sessions
+    left var(--sidebar-inset)
