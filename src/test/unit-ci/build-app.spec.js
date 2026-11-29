@@ -5,9 +5,16 @@ const os = require('node:os')
 const path = require('node:path')
 const { buildApp } = require('../../build/bin/build-app')
 
-test('the app build folds eager helpers and preserves deferred loads and shared exports', async t => {
+test('the app build folds eager helpers and preserves deferred loads and shared exports', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-build-app-'))
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  try {
+    await checkBundledImports(dir)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+async function checkBundledImports (dir) {
   const source = path.join(dir, 'source')
   const output = path.join(dir, 'app')
   const lib = path.join(source, 'lib')
@@ -46,4 +53,4 @@ test('the app build folds eager helpers and preserves deferred loads and shared 
   await buildApp(source, output)
   assert.ok(fs.existsSync(file('ai')))
   assert.equal(fs.existsSync(file('ipc') + '.map'), false)
-})
+}

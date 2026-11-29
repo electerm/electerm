@@ -92,6 +92,10 @@ jobs:
         npm list serialport --depth=0
         npm list vite --depth=0
 
+    - name: Test app bundling on Node 16 with native addons disabled
+      working-directory: /tmp/electerm_build
+      run: node --no-addons --test src/test/unit-ci/build-app.spec.js
+
     - name: Build application
       working-directory: /tmp/electerm_build
       run: npm run b
