@@ -23,11 +23,14 @@ class Transfer {
       port
     } = rest
     const ws = await initWs('transfer', id, sftpId, undefined, port, session)
-    ws.s({
-      action: 'transfer-new',
-      ...rest,
-      id
-    })
+    // A web worker can report close before it has acknowledged socket creation.
+    if (!ws) throw new Error('Unable to open transfer channel')
+    try {
+      ws.s({ action: 'transfer-new', ...rest, id })
+    } catch (error) {
+      ws.close()
+      throw error
+    }
     const did = 'transfer:data:' + id
     const reportProgress = (evt) => {
       const arg = JSON.parse(evt.data)

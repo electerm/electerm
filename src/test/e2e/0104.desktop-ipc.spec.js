@@ -9,7 +9,7 @@ const { attachSftp } = require('../integration/lib/ssh-test-server')
 
 // Proxy one attachment so the test can interrupt the port independently of
 // an explicit close from the terminal or transfer UI.
-function interposeSessionPort ({ BrowserWindow, MessageChannelMain }, dropTransfer) {
+function interposeSessionPort ({ BrowserWindow, MessageChannelMain }, dropAt) {
   const frame = BrowserWindow.getAllWindows()[0].webContents.mainFrame
   const postMessage = frame.postMessage
   frame.postMessage = function (name, message, ports) {
@@ -23,8 +23,9 @@ function interposeSessionPort ({ BrowserWindow, MessageChannelMain }, dropTransf
     }
     worker.on('message', e => port1.postMessage(e.data))
     port1.on('message', e => {
+      if (dropAt === 'open' && e.data.type === 'open') return global.dropTestAttachment()
       worker.postMessage(e.data)
-      if (dropTransfer && e.data.type === 'data' && JSON.parse(e.data.data).action === 'transfer-new') {
+      if (dropAt === 'transfer-new' && e.data.type === 'data' && JSON.parse(e.data.data).action === 'transfer-new') {
         global.dropTestAttachment()
       }
     })
@@ -128,13 +129,18 @@ test('desktop control, shells, SFTP and downloads work with network WebSockets b
       window.store.mcpSftpDownload({ tabId, remotePath: '/sample.bin', localPath }), { tabId: files, localPath })
     await expect.poll(() => fs.existsSync(localPath) && fs.readFileSync(localPath).equals(contents)).toBe(true)
     await expect.poll(() => page.evaluate(() => window.store.fileTransfers.length)).toBe(0)
-    await app.evaluate(interposeSessionPort, true)
-    await page.evaluate(({ tabId, localPath }) =>
-      window.store.mcpSftpDownload({ tabId, remotePath: '/sample.bin', localPath }), {
-      tabId: files, localPath: path.join(root, 'interrupted.bin')
-    })
-    await expect(page.getByText('Connection lost', { exact: true })).toBeVisible()
-    await expect.poll(() => page.evaluate(() => window.store.fileTransfers.length)).toBe(0)
+    const pageErrors = []
+    page.on('pageerror', error => pageErrors.push(error.message))
+    for (const [stage, error] of [['open', 'Unable to open session channel'], ['transfer-new', 'Connection lost']]) {
+      await app.evaluate(interposeSessionPort, stage)
+      await page.evaluate(({ tabId, localPath }) =>
+        window.store.mcpSftpDownload({ tabId, remotePath: '/sample.bin', localPath }), {
+        tabId: files, localPath: path.join(root, stage + '.bin')
+      })
+      await expect(page.getByText(error, { exact: true })).toBeVisible()
+      await expect.poll(() => page.evaluate(() => window.store.fileTransfers.length)).toBe(0)
+    }
+    expect(pageErrors).toEqual([])
     await page.evaluate(id => window.store.delTab(id), files)
     await expect.poll(() => clients.size).toBe(1)
     expect(await app.evaluate(() => global.sessionWebSockets)).toEqual([])

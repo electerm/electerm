@@ -66,6 +66,24 @@ const start = async () => {
 const dropSocket = id => deliver({ data: { id, action: 'close' } })
 
 describe('transfer socket teardown', () => {
+  test('rejects a transfer when the web worker reports close before open', async () => {
+    frames.length = 0
+    const opening = createTransfer({ sftpId: 'files' })
+    const create = frames.find(f => f.action === 'create')
+    dropSocket(create.id)
+    await assert.rejects(opening, /Unable to open transfer channel/)
+    assert.equal(frames.some(f => f.args?.[0]?.action === 'transfer-new'), false)
+  })
+
+  test('closes an opened channel when the first transfer request fails', async t => {
+    const error = new Error('Transfer channel closed during setup')
+    const close = t.mock.fn()
+    window.et = { openFileSocket: async () => ({ s: () => { throw error }, close }) }
+    t.after(() => { delete window.et })
+    await assert.rejects(createTransfer({ session: { attachToken: 'test' } }), err => err === error)
+    assert.equal(close.mock.callCount(), 1)
+  })
+
   test('reports an error when the socket dies mid-transfer', async () => {
     const { id, events } = await start()
     dropSocket(id)

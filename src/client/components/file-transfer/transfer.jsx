@@ -60,6 +60,7 @@ export default class TransportAction extends Component {
   }
 
   componentWillUnmount () {
+    this.onCancel = true
     this.transport && this.transport.destroy()
     this.transport = null
     this.fromFile = null
@@ -285,7 +286,7 @@ export default class TransportAction extends Component {
       : toPath
     const mode = toFile.mode || fromMode
     const sftp = refs.get('sftp-' + this.tabId).sftp
-    this.transport = await sftp[transferType]({
+    const transport = await sftp[transferType]({
       remotePath,
       localPath,
       isDirectory: !!fromFile.isDirectory,
@@ -294,6 +295,8 @@ export default class TransportAction extends Component {
       onError: this.onError,
       onEnd
     })
+    if (this.onCancel) transport.destroy()
+    else this.transport = transport
   }
 
   isTransferAction = (action) => {
@@ -415,21 +418,20 @@ export default class TransportAction extends Component {
 
   startTransfer = async () => {
     const { fromFile = this.fromFile } = this.props.transfer
-    if (!fromFile) {
+    if (!fromFile || this.onCancel) {
       return
     }
-    if (!fromFile.isDirectory) {
-      return this.transferFile()
+    try {
+      if (this.isFtp && fromFile.isDirectory) {
+        await this.transferFolderRecursive()
+        this.onEnd({ transferred: this.transferred, size: this.total })
+      } else {
+        await this.transferFile()
+      }
+    } catch (error) {
+      // Opening the channel can fail before a transfer has callbacks.
+      if (!this.onCancel) this.onError(error)
     }
-    if (!this.isFtp) {
-      return this.transferFile()
-    } else {
-      await this.transferFolderRecursive()
-    }
-    this.onEnd({
-      transferred: this.transferred,
-      size: this.total
-    })
   }
 
   list = async (type, path, tabId) => {
