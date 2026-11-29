@@ -4,6 +4,7 @@ const authorization = require('./desktop-authorization')
 // answers are scoped to the window that issued the corresponding request.
 function initDesktopCommon (parent, verify, dispatch) {
   const peers = new Map()
+  const documentPeers = new Map()
 
   function send (id, action, data) {
     if (parent.connected) {
@@ -25,6 +26,9 @@ function initDesktopCommon (parent, verify, dispatch) {
     const peer = {
       isDesktop: true,
       documentId,
+      // Workers survive a common-port interruption. RPC replies still use
+      // this peer's s(), even if a replacement port opens before they finish.
+      currentSessionPeer: () => documentPeers.get(documentId),
       s: msg => {
         if (!closed) send(id, 'message', msg)
       },
@@ -52,12 +56,14 @@ function initDesktopCommon (parent, verify, dispatch) {
       },
       close: () => {
         closed = true
+        if (documentPeers.get(documentId) === peer) documentPeers.delete(documentId)
         for (const [id, answerPrompt] of prompts) answerPrompt({ id, results: [] })
         prompts.clear()
         peers.delete(id)
       }
     }
     peers.set(id, peer)
+    documentPeers.set(documentId, peer)
     send(id, 'open')
   }
   parent.on('message', msg => {

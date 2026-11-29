@@ -200,3 +200,71 @@ test('closed common rejects outstanding requests, cancels open prompts and reope
   f.disconnect()
   await assert.rejects(pending, /disconnected/i)
 })
+
+test('an existing SSH worker follows the document across common ports while RPC replies stay on their initiating port', { timeout: 15000 }, async t => {
+  const { fork } = require('node:child_process')
+  const { on } = require('node:events')
+  const backend = fork(require.resolve('../../app/server/server.js'), {
+    env: { ...process.env, desktopDocumentAuth: '1', ELECTERM_DESKTOP_SESSION_PORT: '1', electermHost: '127.0.0.1', electermPort: '0' },
+    execArgv: [],
+    stdio: ['ignore', 'ignore', 'inherit', 'ipc']
+  })
+  const messages = on(backend, 'message')
+  t.after(() => {
+    messages.return()
+    backend.kill()
+  })
+  const next = async () => (await messages.next()).value[0]
+  const common = (id, action, data, documentId) => backend.send({ type: 'desktop-common', id, action, data, documentId })
+  async function open (id, doc) {
+    common(id, 'open', doc, doc)
+    assert.deepEqual(await next(), { type: 'desktop-common', id, action: 'open' })
+  }
+  assert.equal((await next()).serverInited, true)
+  const doc = randomUUID()
+  const other = randomUUID()
+  common(null, 'authorize', null, doc)
+  await open('original', doc)
+  common('original', 'message', { action: 'create-terminal', id: 'create', body: { type: 'ssh', uid: 'shell' } })
+  const spawn = await next()
+  assert.equal(spawn.action, 'spawn')
+  const worker = data => backend.send({ type: 'desktop-session', token: spawn.token, action: 'message', data })
+  worker({ serverInited: true })
+  assert.equal((await next()).data.data.action, 'create-terminal')
+  worker({ id: 'create', data: 'shell' })
+  assert.equal((await next()).data.data.pid, 'shell')
+
+  // Hold an RPC response across the handoff. Another open document must
+  // never receive either the session's notifications or the old RPC reply.
+  common('original', 'message', { action: 'exec-cmd', id: 'pending', pid: 'shell', cmd: 'echo ready' })
+  assert.equal((await next()).data.data.id, 'pending')
+  const prompt = { action: 'session-interactive', tabId: 'shell', id: 'prompt' }
+  worker({ type: 'common', data: prompt })
+  assert.equal((await next()).id, 'original')
+  await open('replacement', doc)
+  common(null, 'authorize', null, other)
+  await open('other-window', other)
+  worker({ id: 'pending', data: 'ready' })
+  assert.deepEqual(await next(), { type: 'desktop-common', id: 'original', action: 'message', data: { id: 'pending', data: 'ready' } })
+  worker({ type: 'common', data: { ...prompt, action: 'session-interactive-close' } })
+  assert.equal((await next()).id, 'original')
+  common('original', 'close')
+  const warning = { action: 'x11-warning', tabId: 'shell', message: 'Display unavailable' }
+  worker({ type: 'common', data: warning })
+  // An acknowledged request also serves as a barrier if the warning is lost.
+  common('replacement', 'message', { action: 'resize-terminal', id: 'resize' })
+  assert.deepEqual(await next(), { type: 'desktop-common', id: 'replacement', action: 'message', data: warning })
+  assert.equal((await next()).data.id, 'resize')
+
+  worker({ type: 'common', data: prompt })
+  assert.deepEqual((await next()).data, prompt)
+  common('other-window', 'message', { id: 'prompt', results: ['wrong window'] })
+  common('replacement', 'message', { id: 'prompt', results: ['confirmed'] })
+  assert.deepEqual((await next()).data, { id: 'prompt', results: ['confirmed'] })
+  common('replacement', 'close')
+  worker({ type: 'common', data: { ...prompt, id: 'detached' } })
+  assert.deepEqual((await next()).data, { id: 'detached', results: [] })
+  await open('restored', doc)
+  worker({ type: 'common', data: warning })
+  assert.deepEqual(await next(), { type: 'desktop-common', id: 'restored', action: 'message', data: warning })
+})

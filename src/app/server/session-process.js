@@ -233,7 +233,7 @@ function onChildExit (child) {
 function forwardInteractive (child, ws) {
   const prompts = new Map()
   child.once('exit', () => {
-    for (const dispose of prompts.values()) dispose()
+    for (const prompt of prompts.values()) prompt.dispose()
     prompts.clear()
   })
   return (m) => {
@@ -241,14 +241,20 @@ function forwardInteractive (child, ws) {
     if (type !== 'common') {
       return
     }
-    ws.s(data)
+    const peer = ws.currentSessionPeer ? ws.currentSessionPeer() : ws
     if (data?.action === 'session-interactive-close') {
-      prompts.get(data.id)?.()
+      const prompt = prompts.get(data.id)
+      // A prompt belongs to the port that displayed it, including when
+      // two ports briefly overlap during a handoff.
+      const recipient = prompt?.peer || peer
+      recipient?.s(data)
+      prompt?.dispose()
       prompts.delete(data.id)
       return
     }
+    peer?.s(data)
     if (data?.action !== 'session-interactive') return
-    const dispose = ws.once(({ results }) => {
+    const answer = ({ results }) => {
       prompts.delete(data.id)
       if (!child.connected) {
         return
@@ -258,8 +264,10 @@ function forwardInteractive (child, ws) {
       } catch (err) {
         log.warn('send interactive reply to session process failed', err.message)
       }
-    }, data.id)
-    if (dispose) prompts.set(data.id, dispose)
+    }
+    if (!peer) return answer({ results: [] })
+    const dispose = peer.once(answer, data.id)
+    if (dispose) prompts.set(data.id, { peer, dispose })
   }
 }
 
