@@ -12,13 +12,13 @@ import {
 } from '@ant-design/icons'
 import { Tabs, Button } from 'antd'
 import Modal from '../common/modal'
-import LogoElem from '../common/logo-elem'
-import Placeholder from '../common/placeholder'
+import ExternalLink from '../common/external-link'
 import RunningTime from './app-running-time'
 import { auto } from 'manate/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import {
+  logoPath2,
   packInfo,
   infoTabs
 } from '../../common/constants'
@@ -27,135 +27,45 @@ import './info.styl'
 
 const e = window.translate
 
-const stripProto = url => (url || '').replace(/^https?:\/\//, '').replace(/\/+$/, '')
-
-// One settings style row: name over a muted address. The address is its own
-// line because a url inside a sentence wraps three times on a phone; `.elli`
-// keeps it one line on both form factors, so no per-breakpoint rules are
-// needed anywhere in this page.
-function AboutRow (props) {
-  const {
-    icon,
-    title,
-    sub,
-    to
-  } = props
-  const attrs = to
-    ? {
-        href: to,
-        onClick: ev => {
-          ev.preventDefault()
-          window.pre.openExternal(to)
-        }
-      }
-    : {}
+function Details ({ entries }) {
   return (
-    <a className='about-row' {...attrs}>
-      {icon}
-      <span className='about-row-text'>
-        <span className='block elli'>{title}</span>
-        {sub && <span className='block elli font12 about-row-sub'>{sub}</span>}
-      </span>
-    </a>
+    <dl className='info-details'>
+      {entries.map(([key, value]) => (
+        <div key={key}>
+          <dt>{key}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 
-export default auto(function InfoModal (props) {
-  const [runtimeEnv, setRuntimeEnv] = useState(null)
+function Environment () {
+  const [env, setEnv] = useState({})
+  useEffect(() => {
+    window.pre.runGlobalAsync('getEnv').then(setEnv)
+  }, [])
+  return <Details entries={Object.entries({ ...window.pre.versions, ...env })} />
+}
 
-  const handleChangeTab = key => {
-    window.store.infoModalTab = key
-    if (key === infoTabs.env && !runtimeEnv) {
-      window.pre.runGlobalAsync('getEnv').then(env => setRuntimeEnv(env))
-    }
+function formatOSValue (value) {
+  try {
+    const parsed = JSON.parse(value)
+    return typeof parsed === 'object' ? JSON.stringify(parsed, null, 2) : String(parsed)
+  } catch {
+    return value
   }
+}
 
-  const renderCheckUpdate = () => {
-    if (window.et.disableUpgradeCheck || checkSkipSrc(props.installSrc)) {
-      return null
-    }
-    const {
-      onCheckUpdate
-    } = window.store
-    const {
-      upgradeInfo
-    } = props
-    const onCheckUpdating = upgradeInfo.checkingRemoteVersion || upgradeInfo.upgrading
-    const { noUpdateMessage, noUpdateMessageExpires } = upgradeInfo
-    const showMessage = noUpdateMessage && noUpdateMessageExpires && Date.now() < noUpdateMessageExpires
-    return (
-      <div className='mg1b mg2t'>
-        <Button
-          type='primary'
-          loading={onCheckUpdating}
-          onClick={() => onCheckUpdate(true)}
-        >
-          {e('checkForUpdate')}
-        </Button>
-        {showMessage && (
-          <span className='mg1l update-msg'>{noUpdateMessage}</span>
-        )}
-      </div>
-    )
-  }
+function OSInfo () {
+  const [entries] = useState(() => window.pre.osInfo().map(({ k, v }) => [k, formatOSValue(v)]))
+  return <Details entries={entries} />
+}
 
-  const renderParsed = (obj, depth = 0) => {
-    if (Array.isArray(obj)) {
-      return (
-        <ul className='pd2l'>
-          {obj.map((item, i) => (
-            <li key={i}>{renderParsed(item, depth + 1)}</li>
-          ))}
-        </ul>
-      )
-    } else if (typeof obj === 'object' && obj !== null) {
-      return (
-        <div className={depth > 0 ? 'pd2l' : ''}>
-          {Object.entries(obj).map(([k, v]) => (
-            <div key={k} className='pd1b'>
-              <b>{k}:</b> {renderParsed(v, depth + 1)}
-            </div>
-          ))}
-        </div>
-      )
-    } else {
-      return <span>{String(obj)}</span>
-    }
-  }
-
-  const renderValue = (v) => {
-    try {
-      const parsed = JSON.parse(v)
-      return renderParsed(parsed)
-    } catch {
-      return <span>{v}</span>
-    }
-  }
-
-  const renderOSInfo = () => {
-    return window.pre.osInfo().map(({ k, v }, i) => (
-      <div className='pd1b' key={i + '_os_' + k}>
-        <b className='bold'>{k}:</b>
-        <span className='mg1l'>
-          {renderValue(v)}
-        </span>
-      </div>
-    ))
-  }
-
-  const { infoModalTab, commandLineHelp } = props
-  const {
-    showInfoModal
-  } = window.store
-  function onCloseAbout () {
-    window.store.showInfoModal = false
-  }
-  if (!showInfoModal) {
-    return null
-  }
+export default auto(function InfoModal ({ installSrc, upgradeInfo, infoModalTab, commandLineHelp }) {
   const {
     name,
-    // description,
+    version,
     devDependencies,
     dependencies,
     languageRepo,
@@ -175,15 +85,6 @@ export default auto(function InfoModal (props) {
   } = packInfo
   const electermOnline = 'https://cloud.electerm.org'
   const link = releaseLink.replace('/releases', '')
-  const { versions } = window.pre
-  const deps = {
-    ...devDependencies,
-    ...dependencies
-  }
-  const envs = {
-    ...versions,
-    ...(runtimeEnv || {})
-  }
   const aboutRows = [
     { icon: <HomeOutlined />, title: e('homepage'), to: homepage },
     { icon: <GithubOutlined />, title: 'GitHub', to: link },
@@ -196,82 +97,68 @@ export default auto(function InfoModal (props) {
     { icon: <UserOutlined />, title: authorName, sub: email, to: authorUrl },
     { icon: <InfoCircleOutlined />, title: e('privacyNotice'), to: privacyNoticeLink }
   ]
-  const title = (
-    <div className='custom-modal-close-confirm-title font16'>
-      <InfoCircleOutlined className='font20 mg1r' /> {e('about')} {name}
-    </div>
-  )
-  const attrs = {
-    title,
-    width: 720,
-    maskClosable: true,
-    onCancel: onCloseAbout,
-    open: true,
-    wrapClassName: 'info-modal'
-  }
+  const { checkingRemoteVersion, upgrading, noUpdateMessage, noUpdateMessageExpires } = upgradeInfo
   const items = [
     {
       key: infoTabs.info,
       label: e('about'),
       children: (
         <>
-          <LogoElem />
-          <p className='mg2b'>{e('desc')}</p>
-          <RunningTime />
-          <div className='about-list'>
-            {aboutRows.map(({ icon, title, sub, to }, i) => (
-              <AboutRow
-                key={i}
-                icon={icon}
-                title={title}
-                sub={sub || stripProto(to)}
-                to={to}
-              />
+          <header className='info-hero'>
+            <div className='info-brand'>
+              <span className='info-logo'>
+                <span role='img' aria-label={name} style={{ maskImage: `url("${logoPath2}")` }} />
+              </span>
+              <small>{version}</small>
+            </div>
+            <p>{e('desc')}</p>
+            <div className='info-meta'>
+              <RunningTime />
+              {installSrc && <span><InfoCircleOutlined /> {installSrc}</span>}
+            </div>
+          </header>
+          <div className='info-links'>
+            {aboutRows.map(({ icon, title, sub, to }) => (
+              <ExternalLink key={to} to={to}>
+                {icon}
+                <span className='info-link-label'>
+                  <strong>{title}</strong>
+                  <small className='block elli'>{sub || to.replace(/^https?:\/\//, '').replace(/\/+$/, '')}</small>
+                </span>
+              </ExternalLink>
             ))}
-            <AboutRow
-              icon={<InfoCircleOutlined />}
-              title={window.store.installSrc}
-            />
           </div>
-          {renderCheckUpdate()}
-          <Placeholder />
+          {!window.et.disableUpgradeCheck && !checkSkipSrc(installSrc) && (
+            <div className='info-update'>
+              <Button
+                type='primary'
+                loading={checkingRemoteVersion || upgrading}
+                onClick={() => window.store.onCheckUpdate(true)}
+              >
+                {e('checkForUpdate')}
+              </Button>
+              {noUpdateMessage && Date.now() < noUpdateMessageExpires && (
+                <span role='status' className='update-msg'>{noUpdateMessage}</span>
+              )}
+            </div>
+          )}
         </>
       )
     },
     {
       key: infoTabs.deps,
       label: e('dependencies'),
-      children: Object.keys(deps).map((k, i) => {
-        const v = deps[k]
-        return (
-          <div className='pd1b' key={i + '_dp_' + k}>
-            <b className='bold'>{k}</b>:
-            <span className='mg1l'>
-              {v}
-            </span>
-          </div>
-        )
-      })
+      children: <Details entries={Object.entries({ ...devDependencies, ...dependencies })} />
     },
     {
       key: infoTabs.env,
       label: e('env'),
-      children: Object.keys(envs).map((k, i) => {
-        const v = envs[k]
-        return (
-          <div className='pd1b' key={i + '_env_' + k}>
-            <b className='bold'>{k}</b>:
-            <span className='mg1l'>
-              {v}
-            </span>
-          </div>
-        )
-      })
+      children: <Environment />
     },
     {
       key: infoTabs.os,
       label: e('os'),
-      children: <div>{renderOSInfo()}</div>
+      children: <OSInfo />
     }
   ]
 
@@ -289,15 +176,18 @@ export default auto(function InfoModal (props) {
 
   return (
     <Modal
-      {...attrs}
+      open
+      title={`${e('about')} ${name}`}
+      width={720}
+      wrapClassName='info-modal'
+      onCancel={() => { window.store.showInfoModal = false }}
     >
-      <div className='about-wrap'>
-        <Tabs
-          activeKey={infoModalTab}
-          onChange={handleChangeTab}
-          items={items}
-        />
-      </div>
+      <Tabs
+        className='about-wrap'
+        activeKey={infoModalTab}
+        onChange={key => { window.store.infoModalTab = key }}
+        items={items}
+      />
     </Modal>
   )
 })
