@@ -23,7 +23,7 @@ exports.getConfig = async (inited) => {
   const userConfig = await dbAction('data', 'findOne', {
     _id: userConfigId
   }) || {}
-  const requireAuth = userConfig.hashedPassword
+  const credentials = { salt: userConfig.salt, hashedPassword: userConfig.hashedPassword }
   delete userConfig._id
   delete userConfig.host
   delete userConfig.terminalTypes
@@ -37,12 +37,12 @@ exports.getConfig = async (inited) => {
   const config = {
     ...defaultSetting,
     ...userConfig,
-    requireAuth,
     port,
     tokenElecterm: inited ? globalState.get('config').tokenElecterm : generate()
   }
   return {
     userConfig,
+    credentials,
     config
   }
 }

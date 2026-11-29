@@ -49,6 +49,8 @@ const {
 } = require('../migrate/migrate-1-to-2')
 const {
   setPassword,
+  initPassword,
+  getPasswordState,
   checkPassword
 } = require('./auth')
 const initServer = require('./init-server')
@@ -174,7 +176,7 @@ const dialogLastDir = createDialogLastDir({
 
 async function initAppServer () {
   const {
-    config
+    credentials, config
   } = await getConfig(globalState.get('serverInited'))
   // must happen before the server child is forked: it opens its own log level
   // from the inherited ELECTERM_DEBUG (see ../server/child-process.js)
@@ -188,6 +190,7 @@ async function initAppServer () {
   config.language = language
   globalState.set('langMap', langMap)
   if (!globalState.get('serverInited')) {
+    await initPassword(credentials)
     const child = await initServer(config, {
       ...process.env,
       widgetRoot: getUserWidgetDir(),
@@ -239,14 +242,17 @@ function initIpc () {
   powerMonitor.on('resume', () => {
     globalState.get('win').webContents.send('power-resume', null)
   })
-  async function init () {
+  async function init (documents, documentId) {
     const {
       langs,
       langMap
     } = await loadLocales()
     const config = globalState.get('config')
+    const { required: locked, recoveryFile } = getPasswordState()
+    if (!locked && !documents.authorize(documentId)) throw new Error('Desktop document unavailable')
     const globs = {
-      config,
+      passwordRecoveryFile: recoveryFile,
+      config: { ...config, requireAuth: locked, tokenElecterm: documentId },
       langs,
       langMap,
       installSrc,
@@ -297,11 +303,8 @@ function initIpc () {
     confirmExit: () => {
       globalState.set('confirmExit', true)
     },
-    setPassword,
-    checkPassword,
     lookup,
     loadSshConfig,
-    init,
     listSerialPorts,
     loadFontList,
     doUpgrade: (...args) => upgrade().doUpgrade(...args),
@@ -426,12 +429,24 @@ function initIpc () {
       )
     }
   }
-  ipcMain.handle('async', (event, { name, args }) => {
-    if (!isTrustedIpcSender(event) || !isExportedIpcFunc(asyncGlobals, name)) {
-      console.error('[security] blocked IPC call: ' + name)
-      return
+  const documentGlobals = {
+    init,
+    checkPassword: (documents, id, password) => checkPassword(password) && documents.authorize(id),
+    setPassword: (documents, id, password) => {
+      if (!documents.isAuthorized(id)) return false
+      return setPassword(password)
     }
-    return asyncGlobals[name](...args)
+  }
+  ipcMain.handle('async', (event, { name, args }) => {
+    if (isTrustedIpcSender(event)) {
+      if (isExportedIpcFunc(asyncGlobals, name)) return asyncGlobals[name](...args)
+      if (isExportedIpcFunc(documentGlobals, name) && event.senderFrame === event.sender.mainFrame) {
+        const documents = globalState.get('desktopDocuments')
+        if (!documents) throw new Error('Desktop backend unavailable')
+        return documentGlobals[name](documents, documents.current(event.sender), ...args)
+      }
+    }
+    console.error('[security] blocked IPC call: ' + name)
   })
   ipcMain.handle('show-open-dialog-sync', async (event, ...args) => {
     if (!isTrustedIpcSender(event)) {

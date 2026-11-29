@@ -3,8 +3,19 @@ const path = require('path')
 const log = require('../common/log')
 const { getFreePort } = require('../lib/free-port')
 
+const authorization = require('./desktop-authorization')
+
 // Map to store active terminal processes (pid -> {child, port, ws})
 const activeTerminals = new Map()
+
+// A native desktop session belongs to its document even while its worker
+// starts or tests a connection.
+const nativeDocumentWorkers = new Map()
+authorization.on('revoke', documentId => {
+  for (const [child, owner] of nativeDocumentWorkers) {
+    if (owner === documentId) child.kill()
+  }
+})
 
 // Track the last port assigned
 let lastPort = 30975
@@ -53,9 +64,14 @@ function getPort (fromPort = MIN_PORT) {
     })
 }
 
-async function runSessionServer (type, port) {
+async function runSessionServer (type, port, documentId) {
   return new Promise((resolve, reject) => {
     const cleanEnv = Object.assign({}, process.env)
+    if (documentId) {
+      // A navigation may have committed while getPort() was waiting.
+      if (!authorization.isAuthorized(documentId)) throw new Error('auth required')
+      cleanEnv.tokenElecterm = documentId
+    }
     delete cleanEnv.ELECTRON_RUN_AS_NODE
     const child = fork(path.resolve(__dirname, './session-server.js'), {
       env: Object.assign(
@@ -72,6 +88,10 @@ async function runSessionServer (type, port) {
         throw error || stderr
       }
     })
+    if (documentId) {
+      nativeDocumentWorkers.set(child, documentId)
+      child.once('close', () => nativeDocumentWorkers.delete(child))
+    }
     // a server that cannot bind used to leave this promise pending forever, so
     // the tab just hung with no message -- surface it as a failed connection
     child.on('message', (m) => {
@@ -228,7 +248,7 @@ function forwardInteractive (child, ws) {
 exports.terminal = async function (initOptions, ws, uid) {
   const type = initOptions.termType || initOptions.type || 'terminal'
   const port = await getPort()
-  const child = await runSessionServer(type, port)
+  const child = await runSessionServer(type, port, ws?.documentId)
   const pid = initOptions.uid
   const isSsh = ![
     'telnet',
@@ -260,6 +280,13 @@ exports.terminal = async function (initOptions, ws, uid) {
     }
   }
 
+  // A slow connection from a previous document must never replace a new
+  // session that has already reopened the same tab.
+  if (ws?.documentId && !authorization.isAuthorized(ws.documentId)) {
+    child.kill()
+    throw new Error('Desktop document unavailable')
+  }
+
   // Kill any existing child process for this pid before overwriting.
   // This can happen on reconnects where a new process is spawned for the same tab id.
   const existingEntry = activeTerminals.get(pid)
@@ -284,7 +311,7 @@ exports.terminal = async function (initOptions, ws, uid) {
 exports.testConnection = async function (initOptions, ws, uid) {
   const type = initOptions.termType || initOptions.type || 'terminal'
   const port = await getPort()
-  const child = await runSessionServer(type, port)
+  const child = await runSessionServer(type, port, ws?.documentId)
 
   const isSsh = ![
     'telnet',
