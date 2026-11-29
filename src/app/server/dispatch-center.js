@@ -25,9 +25,10 @@ const wsDec = require('./ws-dec')
 
 const { tokenElecterm } = process.env
 
-function verify (req) {
+function verify (req, documentId) {
   const { token: to } = req.query
   if (process.env.desktopDocumentAuth === '1') {
+    if (documentId && to !== documentId) throw new Error('not valid request')
     if (!authorization.isAuthorized(to)) throw new Error('auth required')
     return to
   }
@@ -36,6 +37,35 @@ function verify (req) {
   }
   if (process.env.requireAuth === 'yes' && !globalState.authed) {
     throw new Error('auth required')
+  }
+}
+
+const handlers = new Map(Object.entries({
+  fetch,
+  sync,
+  fs,
+  'create-terminal': createTerm,
+  'test-terminal': testTerm,
+  'manage-ssh-tunnel': manageTunnel,
+  'resize-terminal': resize,
+  'toggle-terminal-log': toggleTerminalLog,
+  'toggle-terminal-log-timestamp': toggleTerminalLogTimestamp,
+  'set-terminal-log-path': setTerminalLogPath,
+  'start-terminal-log-file': startTerminalLogFile,
+  'run-cmd': runCmd,
+  'exec-cmd': execCmd
+}))
+
+async function dispatchCommon (peer, msg) {
+  // A host-key or MFA reply has no action and belongs to the peer's
+  // one-shot prompt listener.
+  if (!msg?.action) return
+  try {
+    const handle = handlers.get(msg.action)
+    if (!handle) throw new Error('Unknown common action')
+    await handle(peer, msg)
+  } catch (err) {
+    peer.s({ id: msg.id, error: { message: err.message } })
   }
 }
 
@@ -58,44 +88,16 @@ const initWs = function (app) {
       ws.once('close', () => sockets.delete(ws))
     }
     wsDec(ws)
-    ws.on('message', async (message) => {
+    ws.on('message', message => {
       try {
-        const msg = JSON.parse(message)
-        const { action } = msg
-        if (action === 'fetch') {
-          fetch(ws, msg)
-        } else if (action === 'sync') {
-          sync(ws, msg)
-        } else if (action === 'fs') {
-          fs(ws, msg)
-        } else if (action === 'create-terminal') {
-          createTerm(ws, msg)
-        } else if (action === 'test-terminal') {
-          testTerm(ws, msg)
-        } else if (action === 'manage-ssh-tunnel') {
-          manageTunnel(ws, msg)
-        } else if (action === 'resize-terminal') {
-          resize(ws, msg)
-        } else if (action === 'toggle-terminal-log') {
-          toggleTerminalLog(ws, msg)
-        } else if (action === 'toggle-terminal-log-timestamp') {
-          toggleTerminalLogTimestamp(ws, msg)
-        } else if (action === 'set-terminal-log-path') {
-          setTerminalLogPath(ws, msg)
-        } else if (action === 'start-terminal-log-file') {
-          startTerminalLogFile(ws, msg)
-        } else if (action === 'run-cmd') {
-          runCmd(ws, msg)
-        } else if (action === 'exec-cmd') {
-          execCmd(ws, msg)
-        }
+        dispatchCommon(ws, JSON.parse(message))
       } catch (err) {
         log.error('common ws error', err)
       }
     })
   })
-  // end
 }
 
 exports.verifyWs = verify
 exports.initWs = initWs
+exports.dispatchCommon = dispatchCommon

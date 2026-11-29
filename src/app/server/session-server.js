@@ -1,4 +1,3 @@
-const express = require('express')
 const { Sftp } = require('./session-sftp')
 const { instSftpKeys } = require('../common/constants')
 const { Ftp } = require('./session-ftp')
@@ -12,9 +11,8 @@ const {
 } = require('./remote-common')
 const { Transfer, transferKeys } = require('./transfer')
 const { Transfer: FtpTransfer } = require('./ftp-transfer')
-const app = express()
+const app = process.parentPort ? null : require('express')()
 const log = require('../common/log')
-const appDec = require('./app-wrap')
 const {
   createTerm,
   testTerm,
@@ -32,19 +30,30 @@ const wsDec = require('./ws-dec')
 const { zmodemManager } = require('./zmodem')
 const { trzszManager } = require('./trzsz')
 const { xmodemManager } = require('./xmodem')
+const { sessionWorkerParent } = require('./session-worker-parent')
+const { TerminalPortSocket } = require('./terminal-port-socket')
+const { SessionPortSocket } = require('./session-port-socket')
+const { postPortFrame } = require('./session-port-frame')
+const parent = sessionWorkerParent(process)
 
 const {
   tokenElecterm,
   electermHost,
+  electermSessionId,
   wsPort,
   type
 } = process.env
 
-// Track whether any WebSocket has connected to detect orphaned processes
-let firstWsConnected = false
+let terminalAttached = false
 function markConnected () {
-  firstWsConnected = true
+  terminalAttached = true
 }
+
+let bindTerminalPort
+let terminalSocket
+const portRoutes = new Map()
+const channels = new Set()
+let idleTimer
 
 function verify (req) {
   const { token: to } = req.query
@@ -90,17 +99,26 @@ function hasIncompleteTrailingUtf8 (bufs) {
   return cont < needed
 }
 
-appDec(app)
+if (app) require('./app-wrap')(app)
+
+function route (name, handler) {
+  if (!app) {
+    portRoutes.set(name, handler)
+    return
+  }
+  app.ws('/' + name + '/:id', (ws, req) => {
+    verify(req)
+    handler(ws, req.params.id, req.query)
+  })
+}
 
 if (type === 'rdp') {
-  app.ws('/rdp/:pid', function (ws, req) {
-    const { width, height } = req.query
-    verify(req)
+  route('rdp', function (ws, pid, { width, height }) {
     markConnected()
-    const term = terminals(req.params.pid)
+    const term = terminals(pid)
     term.ws = ws
     log.debug('ws: connected to rdp session ->', term.pid, 'width=', width, 'height=', height)
-    term.start(width, height)
+    term.start(width, height).catch(err => ws.close(1011, err.message.slice(0, 100)))
     ws.on('error', (err) => {
       log.error('rdp ws error:', err)
     })
@@ -110,14 +128,11 @@ if (type === 'rdp') {
     })
   })
 } else if (type === 'vnc') {
-  app.ws('/vnc/:pid', function (ws, req) {
-    const { query } = req
-    verify(req)
+  route('vnc', function (ws, pid, query) {
     markConnected()
-    const { pid } = req.params
     const term = terminals(pid)
     term.ws = ws
-    term.start(query)
+    term.start(query.width, query.height).catch(err => ws.close(1011, err.message.slice(0, 100)))
     log.debug('ws: connected to vnc session ->', pid)
     ws.on('error', (err) => {
       log.error(err)
@@ -127,25 +142,19 @@ if (type === 'rdp') {
     })
   })
 } else if (type === 'spice') {
-  app.ws('/spice/:pid', function (ws, req) {
-    const { query } = req
-    verify(req)
+  route('spice', function (ws, pid, query) {
     markConnected()
-    const { pid } = req.params
     const term = terminals(pid)
     log.debug('ws: connected to spice session ->', pid)
-    term.start(query, ws)
+    term.start(query, ws).catch(err => ws.close(1011, err.message.slice(0, 100)))
     ws.on('error', (err) => {
       log.error(err)
     })
   })
 } else {
-  app.ws('/terminals/:pid', function (ws, req) {
-    verify(req)
-    markConnected()
-    const term = terminals(req.params.pid)
+  function attachTerminal (ws, term) {
     const { pid } = term
-    log.debug('ws: connected to terminal ->', pid)
+    log.debug('attached to terminal ->', pid)
 
     const dataBuffer = []
     let sendTimeout = null
@@ -396,16 +405,9 @@ if (type === 'rdp') {
     function onClose () {
       if (onCloseCalled) return
       onCloseCalled = true
-      // Report the exit status while the socket can still carry it. The
-      // tab decides between "the user ended this session" and "the
-      // connection dropped" from this, not from the keystrokes it saw.
-      if (typeof ws.s === 'function' && ws.readyState === 1) {
-        try {
-          clearTimeout(sendTimeout)
-          flushBufferedData()
-          ws.s(Object.assign({ action: 'session-exit' },
-            exitStatus || normalizeExitStatus(null, null)))
-        } catch (_) {}
+      if (ws.readyState === 1) {
+        clearTimeout(sendTimeout)
+        try { flushBufferedData() } catch (_) {}
       }
       // Detach this connection's listeners so a reconnect does not stack
       // duplicates on the reused term instance.
@@ -452,11 +454,18 @@ if (type === 'rdp') {
       trzszManager.destroySession(pid)
       // Clean up xmodem session
       xmodemManager.destroySession(pid)
+      // Transfer teardown can send control frames. The exit status belongs
+      // after all output and control frames and immediately before close.
+      if (typeof ws.s === 'function' && ws.readyState === 1) {
+        try {
+          ws.s(Object.assign({ action: 'session-exit' },
+            exitStatus || normalizeExitStatus(null, null)))
+        } catch (_) {}
+      }
       term.kill()
       log.debug('Closed terminal ' + pid)
-      // Clean things up
-      ws.close && ws.close()
-      cleanup()
+      if (ws !== terminalSocket) ws.close?.()
+      cleanup(ws === terminalSocket && ws.readyState === 1)
     }
 
     term._wsCloseHandler = onClose
@@ -531,13 +540,27 @@ if (type === 'rdp') {
     })
 
     ws.on('close', onClose)
-  })
+  }
+
+  if (process.parentPort) {
+    bindTerminalPort = pid => {
+      const term = terminals(pid)
+      if (term.initOptions.enableSsh !== false) {
+        terminalSocket = new TerminalPortSocket(markConnected)
+        attachTerminal(terminalSocket, term)
+      }
+      return pid
+    }
+  } else {
+    route('terminals', (ws, pid) => {
+      markConnected()
+      attachTerminal(ws, terminals(pid))
+    })
+  }
 
   // sftp function
-  app.ws('/sftp/:id', (ws, req) => {
-    verify(req)
+  route('sftp', (ws, id) => {
     wsDec(ws)
-    const { id } = req.params
     ws.on('close', () => {
       onDestroySftp(id)
     })
@@ -594,11 +617,8 @@ if (type === 'rdp') {
   })
 
   // transfer function
-  app.ws('/transfer/:id', (ws, req) => {
-    verify(req)
+  route('transfer', (ws, id, { sftpId }) => {
     wsDec(ws)
-    const { id } = req.params
-    const { sftpId } = req.query
 
     ws.on('close', () => {
       onDestroyTransfer(id, sftpId)
@@ -641,8 +661,55 @@ if (type === 'rdp') {
   })
 }
 
+if (process.parentPort) {
+  parent.on('message', (message, ports) => {
+    if (message?.type !== 'attach-session-port') return
+    const port = ports?.[0]
+    if (!port) return
+    const { pid, route, id, query = {}, protocols = [] } = message
+    // A finished terminal can still have final frames for a late attachment.
+    if (pid === electermSessionId && route === 'terminals' && id === pid &&
+      terminalSocket && terminalSocket.readyState !== 3) {
+      terminalSocket.attach(port)
+      return
+    }
+    if (pid === electermSessionId && !cleanupCalled) {
+      const open = portRoutes.get(route)
+      const term = terminals(pid)
+      const graphics = route === 'rdp' || route === 'vnc' || route === 'spice'
+      // A VNC or RDP client's close tears down its upstream and this worker.
+      // Reconnect starts a new handshake in a fresh worker. SPICE opens
+      // several independent channels for one desktop session.
+      const available = route === 'spice' || channels.size === 0
+      if (open && (!graphics || (id === pid && term && available))) {
+        // FTP creates its connection on the file channel and has no terminal.
+        const fileOnly = type === 'ftp' || term?.initOptions?.enableSsh === false
+        clearTimeout(idleTimer)
+        const channel = new SessionPortSocket(port, protocols?.[0], graphics, ws => {
+          if (fileOnly) markConnected()
+          open(ws, id, query)
+        })
+        channels.add(channel)
+        channel.once('close', () => {
+          channels.delete(channel)
+          if (channels.size || cleanupCalled) return
+          if (graphics) cleanup()
+          else if (fileOnly) {
+            // SFTP reload replaces its file channel in the same session.
+            idleTimer = setTimeout(cleanup, 120000)
+            idleTimer.unref()
+          }
+        })
+        return
+      }
+    }
+    postPortFrame(port, { type: 'close', code: 1008, reason: 'Session channel unavailable' })
+    port.close()
+  })
+}
+
 // Add a process message handler instead
-process.on('message', async (message) => {
+parent.on('message', async (message) => {
   if (message.type === 'common') {
     const msg = message.data
     const { action, id, body } = msg
@@ -651,7 +718,7 @@ process.on('message', async (message) => {
 
     const ws = {
       s: (data) => {
-        process.send({
+        parent.send({
           type: 'common',
           data
         })
@@ -660,18 +727,21 @@ process.on('message', async (message) => {
         const func = (arg) => {
           if (id === arg.id) {
             callack(arg)
-            process.removeListener('message', func)
+            parent.removeListener('message', func)
           }
         }
-        process.on('message', func)
+        parent.on('message', func)
         // a prompt can be taken back before it is answered; without this the
         // listener (and the session object it closes over) would stay forever
-        return () => process.removeListener('message', func)
+        return () => parent.removeListener('message', func)
       }
     }
 
     if (action === 'create-terminal') {
       promise = createTerm(body, ws)
+      if (bindTerminalPort) {
+        promise = promise.then(bindTerminalPort)
+      }
     } else if (action === 'test-terminal') {
       promise = testTerm(body, ws)
     } else if (action === 'manage-ssh-tunnel') {
@@ -711,7 +781,7 @@ process.on('message', async (message) => {
       })
 
     // Send the result back to the parent process
-    process.send(result)
+    parent.send(result)
   }
 })
 
@@ -737,11 +807,11 @@ const runServer = function () {
 
 async function main () {
   try {
-    await runServer()
+    if (app) await runServer()
   } catch (err) {
     log.error('session server', 'failed to listen on', `${electermHost}:${wsPort}`, err.message)
     try {
-      process.send({
+      parent.send({
         serverInited: false,
         error: { message: err.message, code: err.code }
       })
@@ -749,19 +819,36 @@ async function main () {
     setTimeout(() => process.exit(1), 100)
     return
   }
-  process.send({ serverInited: true })
+  parent.send({ serverInited: true })
 }
 
 main()
 
 let cleanupCalled = false
-function cleanup () {
-  if (cleanupCalled) return
+function exitSoon () {
+  setTimeout(() => process.exit(0), 2000)
+}
+
+function cleanup (retainFinalFrames = false) {
+  if (cleanupCalled) {
+    if (terminalSocket?.readyState === 2) terminalSocket.close()
+    return
+  }
   cleanupCalled = true
-  cleanAllSessions()
-  setTimeout(() => {
-    process.exit(0)
-  }, 2000)
+  clearTimeout(idleTimer)
+  clearTimeout(noConnectionTimer)
+  try {
+    for (const channel of channels) channel.close()
+    cleanAllSessions()
+  } finally {
+    if (retainFinalFrames) {
+      terminalSocket.once('close', exitSoon)
+      terminalSocket.end()
+    } else {
+      terminalSocket?.close()
+      exitSoon()
+    }
+  }
 }
 
 function stopWorker () {
@@ -773,18 +860,18 @@ function stopWorker () {
   cleanup()
 }
 
-// Self-terminate if the parent process IPC channel disconnects (e.g. Electron crashes/restarts)
-// Without this, child processes become orphans and accumulate in memory
-process.on('disconnect', () => {
+// A Node worker receives disconnect when its parent's IPC channel disappears.
+// Electron main owns the utility workers and terminates them on backend exit.
+parent.on('disconnect', () => {
   log.warn('session-server: parent IPC disconnected, terminating')
   stopWorker()
 })
 
-// Self-terminate if no WebSocket connects within 2 minutes of server start
+// Self-terminate if no terminal transport connects within 2 minutes of server start
 // This handles the case where the frontend unmounts before the WebSocket is established
 const noConnectionTimer = setTimeout(() => {
-  if (!firstWsConnected) {
-    log.warn('session-server: no WS connection within 2min timeout, terminating')
+  if (!terminalAttached) {
+    log.warn('session-server: no terminal connection within 2min timeout, terminating')
     cleanup()
   }
 }, 120000)

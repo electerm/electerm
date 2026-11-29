@@ -34,6 +34,14 @@ test('a protected desktop requires a new login when its document reloads on the 
         const { requireAuth, tokenElecterm, port } = window.et.globs.config
         return { requireAuth, tokenElecterm, port }
       })
+      const ipcError = await page.evaluate(async token => {
+        try {
+          await window.et.openCommonChannel(token)
+        } catch (err) {
+          return err.message
+        }
+      }, result.tokenElecterm)
+      expect(ipcError).toBe('auth required')
       expect(result.requireAuth).toBe(true)
       const probe = new WebSocket(`ws://127.0.0.1:${result.port}/common/s?token=${result.tokenElecterm}`)
       const [code, reason] = await once(probe, 'close')

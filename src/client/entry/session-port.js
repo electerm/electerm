@@ -1,0 +1,213 @@
+import { openJsonSocket } from './desktop-rpc-socket.js'
+
+// The main process transfers a DOM MessagePort to the isolated preload. Its
+// window message transfers ownership into this world; contextBridge cannot
+// carry the port itself. Only the one window/origin and pending nonce match.
+export function installSessionPort (win) {
+  if (typeof win.api?.requestSessionPort !== 'function') return
+  const waiting = new Map()
+  const origin = win.location.origin
+  win.addEventListener('message', event => {
+    if (event.source !== win || event.origin !== origin ||
+        event.data?.type !== 'electerm-session-port' || event.ports.length !== 1) return
+    const request = waiting.get(event.data.requestId)
+    const [port] = event.ports
+    if (request) {
+      waiting.delete(event.data.requestId)
+      request(port)
+    } else {
+      // The tab closed or the attach timed out before delivery.
+      port.postMessage({ type: 'close' })
+      port.close()
+    }
+  })
+
+  win.et.openSessionSocket = ({ pid, attachToken }, channel, url = '') => new SessionPortSocket((accept, reject) => {
+    const requestId = win.crypto.randomUUID()
+    waiting.set(requestId, accept)
+    Promise.resolve().then(() => win.api.requestSessionPort(pid, attachToken, requestId, channel)).catch(error => {
+      if (waiting.delete(requestId)) reject(error)
+    })
+    return () => waiting.delete(requestId)
+  }, channel.route, url)
+  win.et.openFileSocket = (session, channel) => openJsonSocket(win.et.openSessionSocket(session, channel))
+
+  // IronRDP's WASM bindings and spice-client construct their own WebSockets.
+  // SPICE also opens child channels using its original socket.url. Give each
+  // session an opaque hostname that these libraries can use and pass all other
+  // URLs directly to Chromium. The capability never enters a URL or a log.
+  const graphics = new Map()
+  const suffix = '.electerm-session.invalid'
+  win.et.graphicsTarget = (session, route, query) => {
+    const channel = { route, id: session.pid, query, protocols: [] }
+    if (route === 'vnc') return win.et.openSessionSocket(session, channel)
+    const hostname = win.crypto.randomUUID() + suffix
+    graphics.set(hostname, { session, channel })
+    return 'wss://' + hostname + '/' + route
+  }
+  // Install before either graphics library is imported. A library can retain
+  // this constructor and use it later for asynchronous SPICE subchannels.
+  // Both clients use socket methods and events directly. An IPC socket has
+  // its own prototype and fails instanceof WebSocket and native brand checks.
+  win.WebSocket = new Proxy(win.WebSocket, {
+    construct (NativeSocket, args, newTarget) {
+      if (!String(args[0]).includes(suffix)) return Reflect.construct(NativeSocket, args, newTarget)
+      const url = new URL(args[0], win.location.href)
+      if (!url.hostname.endsWith(suffix)) return Reflect.construct(NativeSocket, args, newTarget)
+      const endpoint = graphics.get(url.hostname)
+      if (!endpoint) throw new Error('Desktop session has ended')
+      const protocols = [].concat(args[1] || [])
+      return win.et.openSessionSocket(endpoint.session, { ...endpoint.channel, protocols }, url.href)
+    }
+  })
+  win.et.releaseSession = session => {
+    for (const [key, { session: owner }] of graphics) {
+      if (owner === session) graphics.delete(key)
+    }
+    return win.api.releaseSession(session.pid, session.attachToken)
+  }
+}
+
+const attachTimeout = 10000
+
+class SessionPortSocket extends EventTarget {
+  readyState = WebSocket.CONNECTING
+  onopen = null
+  onmessage = null
+  onerror = null
+  onclose = null
+  protocol = ''
+  port = null
+  attached = false
+
+  constructor (requestPort, route, url) {
+    super()
+    this.requestPort = requestPort
+    this.route = route
+    this.url = url
+    this.binaryType = route === 'terminals' ? 'arraybuffer' : 'blob'
+    this.graphics = ['vnc', 'rdp', 'spice'].includes(route)
+    for (const type of ['open', 'message', 'close', 'error']) {
+      this.addEventListener(type, event => this['on' + type]?.(event))
+    }
+    this.attach()
+  }
+
+  attach () {
+    this.timer = setTimeout(() => this.finish(true), attachTimeout)
+    this.cancelRequest = this.requestPort(port => {
+      this.port = port
+      if (this.readyState === WebSocket.CLOSING) {
+        return this.closePort(port)
+      }
+      port.onmessage = event => this.receive(event.data)
+      port.onmessageerror = () => this.finish(true)
+      port.addEventListener('close', () => {
+        if (this.port !== port) return
+        port.onmessage = port.onmessageerror = null
+        const wasAttached = this.attached
+        this.port = null
+        this.attached = false
+        clearTimeout(this.timer)
+        // Retry the same worker once per interruption, only after a working
+        // attachment. Repeated losses during recovery fall through to the
+        // terminal's normal disconnect UI and its configured reload policy.
+        if (this.route === 'terminals' && this.readyState === WebSocket.OPEN && wasAttached) {
+          this.attach()
+          this.dispatchEvent(new Event('reattaching'))
+        } else {
+          this.finish(true)
+        }
+      }, { once: true })
+      port.postMessage({ type: 'open' })
+    }, () => this.finish(true))
+  }
+
+  receive (message) {
+    if (message.type === 'open' && !this.attached) {
+      clearTimeout(this.timer)
+      this.attached = true
+      this.protocol = message.protocol || ''
+      const first = this.readyState === WebSocket.CONNECTING
+      this.readyState = WebSocket.OPEN
+      this.dispatchEvent(new Event(first ? 'open' : 'reattached'))
+    } else if (message.type === 'close') {
+      this.finish(false, message.code, message.reason)
+    } else if (message.type === 'data' && this.attached) {
+      const payload = message.data
+      const chunk = ArrayBuffer.isView(payload)
+        ? payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength)
+        : payload
+      const data = this.binaryType === 'blob' && chunk instanceof ArrayBuffer ? new Blob([chunk]) : chunk
+      this.dispatchEvent(new MessageEvent('message', { data }))
+      if (this.graphics) {
+        const bytes = typeof chunk === 'string' ? new TextEncoder().encode(chunk).byteLength : chunk.byteLength
+        this.port?.postMessage({ type: 'ack', bytes })
+      }
+    }
+  }
+
+  send (data) {
+    if (this.readyState === WebSocket.CONNECTING) {
+      throw new DOMException('Terminal is connecting', 'InvalidStateError')
+    }
+    // Input typed while detached must never run later against a different
+    // prompt. Returning false also keeps it out of the terminal broadcast.
+    if (!this.attached || this.readyState !== WebSocket.OPEN) return false
+    if (ArrayBuffer.isView(data)) {
+      const { buffer, byteOffset, byteLength } = data
+      data = byteLength === buffer.byteLength ? buffer : buffer.slice(byteOffset, byteOffset + byteLength)
+    }
+    if (!(data instanceof Blob) && !this.pendingWrite) {
+      this.port.postMessage({ type: 'data', data })
+      return
+    }
+    // IronRDP wraps its outbound packets in Blobs. A utility process cannot
+    // receive DOM Blobs, and their asynchronous conversion must not let a
+    // later packet overtake them. Snapshot mutable buffers at send() time.
+    const port = this.port
+    const frame = data instanceof ArrayBuffer ? data.slice(0) : data
+    const next = (this.pendingWrite || Promise.resolve()).then(async () => {
+      const bytes = frame instanceof Blob ? await frame.arrayBuffer() : frame
+      if (this.port === port && this.attached) port.postMessage({ type: 'data', data: bytes })
+    }).catch(() => {
+      if (this.port === port) this.finish(true)
+    }).finally(() => {
+      if (this.pendingWrite === next) this.pendingWrite = null
+    })
+    this.pendingWrite = next
+  }
+
+  closePort (port) {
+    if (this.port !== port) return
+    port.postMessage(this.closeFrame)
+    this.finish(false, this.closeFrame.code, this.closeFrame.reason)
+  }
+
+  close (code, reason) {
+    if (this.readyState >= WebSocket.CLOSING) return
+    this.closeFrame = code === undefined ? { type: 'close' } : { type: 'close', code, reason: reason || '' }
+    this.readyState = WebSocket.CLOSING
+    // A port still in transit must receive the explicit close as soon as it
+    // arrives. Otherwise the worker holds an intentionally closed tab open.
+    const port = this.port
+    if (!port) return
+    if (this.pendingWrite) this.pendingWrite.then(() => this.closePort(port))
+    else this.closePort(port)
+  }
+
+  finish (failed, code = failed ? 1006 : 1000, reason = '') {
+    if (this.readyState === WebSocket.CLOSED) return
+    this.readyState = WebSocket.CLOSED
+    this.attached = false
+    clearTimeout(this.timer)
+    this.cancelRequest?.()
+    if (this.port) {
+      this.port.onmessage = this.port.onmessageerror = null
+      this.port.close()
+      this.port = null
+    }
+    if (failed) this.dispatchEvent(new Event('error'))
+    this.dispatchEvent(new globalThis.CloseEvent('close', { code, reason, wasClean: !failed }))
+  }
+}

@@ -3,17 +3,27 @@
  */
 
 const createChildServer = require('../server/child-process')
+const { createDesktopSessionHost } = require('./desktop-session-host')
+const { createDesktopCommonHost } = require('./desktop-common-host')
 const { createDesktopDocuments } = require('./desktop-documents')
 const globalState = require('./glob-state')
 
 module.exports = async (config, env, sysLocale) => {
   return new Promise((resolve, reject) => {
-    const child = createChildServer(config, env, sysLocale)
-    const documents = createDesktopDocuments(child)
-    globalState.set('desktopDocuments', documents)
-    child.once('disconnect', () => {
-      documents.close()
-      if (globalState.get('desktopDocuments') === documents) globalState.set('desktopDocuments', null)
+    const child = createChildServer(config, env, sysLocale, (backend, workerEnv) => {
+      const documents = createDesktopDocuments(backend)
+      globalState.set('desktopDocuments', documents)
+      const common = createDesktopCommonHost(backend, documents)
+      globalState.set('desktopCommon', common)
+      const { app, utilityProcess, MessageChannelMain } = require('electron')
+      const host = createDesktopSessionHost(backend, workerEnv, { app, utilityProcess, MessageChannelMain, documents })
+      globalState.set('desktopSessions', host)
+      backend.once('disconnect', () => {
+        documents.close()
+        if (globalState.get('desktopDocuments') === documents) globalState.set('desktopDocuments', null)
+        if (globalState.get('desktopCommon') === common) globalState.set('desktopCommon', null)
+        if (globalState.get('desktopSessions') === host) globalState.set('desktopSessions', null)
+      })
     })
     const port = `${config.host}:${config.port}`
     let settled = false

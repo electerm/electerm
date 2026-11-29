@@ -17,7 +17,8 @@ import { createTerm, resizeTerm } from '../terminal-apis.js'
 import { ZmodemClient } from '../zmodem-client.js'
 import { TrzszClient } from '../trzsz-client.js'
 import { XmodemClient } from '../xmodem-client.js'
-import { loadWebLinksAddon } from '../xterm-loader.js'
+import { loadAttachAddon, loadWebLinksAddon } from '../xterm-loader.js'
+import { openTerminalSocket, releaseSession } from '../terminal-transport.js'
 import { KeywordHighlighterAddon } from '../highlight-addon.js'
 import {
   createTerminalReloadState,
@@ -185,7 +186,14 @@ export const socketMixin = {
       Object.assign(opts, credentialOptions(this.credentials, tab.type))
     }
     const isAutoReconnect = !!(tab.autoReConnect && this.props.config.autoReconnectTerminal)
-    const r = await createTerm(opts)
+    const desktop = !!window.et.openSessionSocket
+    // Port output can follow the open acknowledgement immediately. Have
+    // xterm's lazy attach dependency ready before starting the session.
+    if (desktop && opts.enableSsh !== false) await loadAttachAddon()
+    if (this.onClose) return
+    const openSocket = session => openTerminalSocket(session, window.et, port => this.buildWsUrl(port))
+    if (desktop && opts.enableSsh === false) this.fileSessionLifetime = new AbortController()
+    const r = await createTerm(opts, this.fileSessionLifetime?.signal)
       .catch(err => {
         if (!isAutoReconnect) {
           const text = err.message
@@ -195,9 +203,11 @@ export const socketMixin = {
     // Guard: component was unmounted while createTerm was pending.
     // The child process is already running; connect briefly to trigger its cleanup.
     if (this.onClose) {
-      if (r && r.port) {
+      if (r?.attachToken) {
+        releaseSession(r)
+      } else if (r?.port) {
         try {
-          const tmpSock = new WebSocket(this.buildWsUrl(r.port))
+          const tmpSock = openSocket(r)
           tmpSock.onopen = () => tmpSock.close()
         } catch (_e) {}
       }
@@ -209,10 +219,8 @@ export const socketMixin = {
     if (savePassword) {
       window.store.editItem(srcId, extra, from)
     }
-    this.setState({
-      loading: false
-    })
     if (!r) {
+      this.setState({ loading: false })
       if (isAutoReconnect && !needsInteractiveInput(id)) {
         this.scheduleAutoReconnect(3000)
         return
@@ -225,33 +233,49 @@ export const socketMixin = {
       return
     }
     this.port = r.port
-    this.setStatus(statusMap.success)
     connectedToProvider(tab, this.credentials)
-    refs.get('sftp-' + id)?.initData(id, r.port)
+    refs.get('sftp-' + id)?.initData(id, r.port, r)
     term.pid = id
     this.pid = id
-    const wsUrl = this.buildWsUrl(r.port)
+    if (opts.enableSsh === false) {
+      this.setState({ loading: false })
+      this.setStatus(statusMap.success)
+      if (desktop) return
+    }
     // A reused component (reload / auto reconnect) must not decide on the
     // previous session's exit status or the previous session's input line.
     this.clearUserTypeExit()
     this.resetTypedLine()
     this.sessionExit = null
-    const socket = new WebSocket(wsUrl)
+    const socket = openSocket(r)
     socket.onclose = this.oncloseSocket
     socket.onerror = this.onerrorSocket
     this.socket = socket
     this.initSocketEvents()
     this.trackSessionExit(socket)
     this.term = term
+    if (desktop) {
+      socket.addEventListener('reattaching', () => this.setState({ reattaching: true }))
+      socket.addEventListener('reattached', () => this.setState({ reattaching: false }))
+    }
     socket.onopen = async () => {
       // attach addon is a dynamic import too — report a failed chunk fetch
       // instead of leaving an unhandled rejection behind
       try {
         await this.initAttachAddon()
+        if (this.onClose || this.socket !== socket || socket.readyState !== WebSocket.OPEN) return
         this.startupQueue.runInitScript(opts[execPropName])
+        if (opts.enableSsh !== false) {
+          this.setStatus(statusMap.success)
+          // First focus follows the React commit that enables xterm input.
+          this.setState({ loading: false }, () => {
+            if (this.isActiveTerminal() && socket.readyState === WebSocket.OPEN) term.focus()
+          })
+        }
       } catch (e) {
         console.error(e)
         this.handleError({ message: e.message })
+        socket.close()
       }
     }
     // term.onRrefresh(this.onRefresh)
@@ -259,16 +283,15 @@ export const socketMixin = {
     // xterm 6.x exposes buffer change as a public event (IBufferNamespace.onBufferChange).
     // Previously this reached into the private _onBufferChange._listeners array.
     term.buffer.onBufferChange(this.onBufferChange)
-    const WebLinksAddon = await loadWebLinksAddon()
-    term.loadAddon(new WebLinksAddon(this.webLinkHandler))
-    await this.initLocalPathLinks(term)
-    term.focus()
     this.zmodemClient = new ZmodemClient(this)
     this.zmodemClient.init(socket)
     this.trzszClient = new TrzszClient(this)
     this.trzszClient.init(socket)
     this.xmodemClient = new XmodemClient(this)
     this.xmodemClient.init(socket)
+    const WebLinksAddon = await loadWebLinksAddon()
+    term.loadAddon(new WebLinksAddon(this.webLinkHandler))
+    await this.initLocalPathLinks(term)
     // 仅在可见时 fit，隐藏标签跳过，避免 0 列损坏提示符。
     if (this.isElementVisible()) {
       this.fitAddon.fit()
@@ -292,6 +315,7 @@ export const socketMixin = {
 
   handleError ({ message: errorMessage, from, srcId }) {
     this.setState({
+      loading: false,
       terminalError: {
         message: errorMessage || 'Failed to create terminal session',
         from,
@@ -310,9 +334,12 @@ export const socketMixin = {
 
   initSocketEvents () {
     const originalSend = this.socket.send
+    // Serial control commands address a single device, even with broadcast
+    // input enabled. Preserve the transport's own sender for that path.
+    this.sendControl = originalSend.bind(this.socket)
     this.socket.send = (data) => {
       // Call original send first
-      originalSend.call(this.socket, data)
+      if (originalSend.call(this.socket, data) === false) return
 
       // Broadcast to other terminals
       this.broadcastSocketData(data)
@@ -397,7 +424,7 @@ export const socketMixin = {
     if (this.sessionEndDecision().close) {
       return this.props.delTab(this.props.tab.id)
     }
-    this.setState({ sessionStopped: true, viewPaused: false })
+    this.setState({ sessionStopped: true, viewPaused: false, loading: false, reattaching: false })
     const { autoReconnectTerminal } = this.props.config
     // A session that ended waiting for an interactive prompt can not come back
     // by itself: the retry would ask for the code again and time out again,

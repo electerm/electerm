@@ -363,6 +363,11 @@ async function handleConnection (ws, options = {}) {
       ca,
       hostSubject
     })
+    if (wsClosed) {
+      tcpSocket.destroy()
+      return
+    }
+    ws.setReadStream?.(tcpSocket)
     log.debug(`${LOG_PREFIX}[${id}] Connected to SPICE server at ${host}:${port}`)
 
     tcpSocket.on('data', (data) => {

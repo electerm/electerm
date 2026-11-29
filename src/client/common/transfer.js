@@ -12,86 +12,71 @@ class Transfer {
     onData,
     onEnd,
     onError,
+    session,
     ...rest
   }) {
     const id = generate()
     this.id = id
-    const th = this
     const {
       sftpId,
       isFtp,
       port
     } = rest
-    const ws = await initWs('transfer', id, sftpId, undefined, port)
-    ws.s({
-      action: 'transfer-new',
-      ...rest,
-      id
-    })
-    keys.forEach(func => {
-      th[func] = (...args) => {
-        ws.s({
-          action: 'transfer-func',
-          id: th.id,
-          isFtp,
-          func,
-          sftpId,
-          args
-        })
-        if (func === 'destroy') {
-          th.onDestroy(ws)
-        }
-      }
-    })
-
+    const ws = await initWs('transfer', id, sftpId, undefined, port, session)
+    // A web worker can report close before it has acknowledged socket creation.
+    if (!ws) throw new Error('Unable to open transfer channel')
+    try {
+      ws.s({ action: 'transfer-new', ...rest, id })
+    } catch (error) {
+      ws.close()
+      throw error
+    }
     const did = 'transfer:data:' + id
-    this.onData = (evt) => {
+    const reportProgress = (evt) => {
       const arg = JSON.parse(evt.data)
       if (did === arg.id) {
         onData(arg.data)
       }
     }
-    ws.addEventListener('message', this.onData)
-    // A transfer socket is not persistent. When it drops, the server has
-    // already torn the transfer down (session-server.js destroys it on the
-    // socket's close event), so the only truthful outcome is an error: without
-    // `onClose` the pending `transfer:end`/`transfer:err` entries are dropped
-    // by clearOnces() and the panel shows a running transfer forever.
-    // `finished` keeps that from firing on the three deliberate teardowns --
-    // `transfer:end`, `transfer:err` and destroy()/cancel, all of which close
-    // the socket themselves.
-    const onClose = () => {
-      if (th.finished) {
-        return
+    ws.addEventListener('message', reportProgress)
+
+    // Both the file panel and its subtransfers call destroy() inside their
+    // end/error callbacks. Claim completion before handing control to them.
+    const finish = (notify) => {
+      if (this.finished) return
+      this.finished = true
+      try {
+        notify()
+      } finally {
+        ws.removeEventListener('message', reportProgress)
+        ws.close()
       }
-      th.finished = true
-      onError(new Error('Connection lost'))
-      th.onDestroy(ws)
     }
-    ws.once((arg) => {
-      if (th.finished) {
-        return
+    keys.forEach(func => {
+      const send = args => ws.s({ action: 'transfer-func', id, isFtp, func, sftpId, args })
+      if (func === 'destroy') {
+        this.destroy = (...args) => finish(() => {
+          if (ws.connected === false) return
+          try {
+            send(args)
+          } catch {
+            // A port can fail before its close event. Closing the channel
+            // also destroys the remote transfer and lets cancellation finish.
+          }
+        })
+      } else {
+        this[func] = (...args) => {
+          if (!this.finished) send(args)
+        }
       }
-      th.finished = true
-      onEnd(arg)
-      th.onDestroy(ws)
-    }, 'transfer:end:' + id, onClose)
-    ws.once((arg) => {
-      if (th.finished) {
-        return
-      }
-      th.finished = true
+    })
+    const onClose = () => finish(() => onError(new Error('Connection lost')))
+    ws.once(arg => finish(() => onEnd(arg)), 'transfer:end:' + id, onClose)
+    ws.once(arg => finish(() => {
       console.debug('sftp transfer error')
       console.debug(arg.error.stack)
       onError(new Error(arg.error.message))
-      th.onDestroy(ws)
-    }, 'transfer:err:' + id, onClose)
-  }
-
-  onDestroy (ws) {
-    this.finished = true
-    ws.removeEventListener('message', this.onData)
-    ws.close()
+    }), 'transfer:err:' + id, onClose)
   }
 }
 

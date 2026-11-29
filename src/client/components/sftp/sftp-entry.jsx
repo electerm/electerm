@@ -109,6 +109,7 @@ export default class Sftp extends Component {
   }
 
   componentWillUnmount () {
+    this.ftpLifetime?.abort()
     refs.remove(this.id)
     this.sftp && this.sftp.destroy()
     this.sftp = null
@@ -124,6 +125,7 @@ export default class Sftp extends Component {
   }
 
   initFtpData = async () => {
+    this.ftpLifetime = new AbortController()
     this.type = 'ftp'
     const { tab } = this.props
     const { id } = tab
@@ -137,7 +139,8 @@ export default class Sftp extends Component {
     // a bookmark that asks a password manager for its password, when it has
     // none saved: ftp keeps the user name in `user`
     Object.assign(opts, credentialOptions(await credentialsFromProvider(tab), 'ftp'))
-    const r = await createTerm(opts)
+    if (this.ftpLifetime.signal.aborted) return
+    const r = await createTerm(opts, this.ftpLifetime.signal)
       .catch(err => {
         const text = err.message
         handleErr({ message: text })
@@ -148,7 +151,7 @@ export default class Sftp extends Component {
     const {
       port
     } = r
-    this.initData(undefined, port)
+    this.initData(undefined, port, r)
   }
 
   directions = [
@@ -363,7 +366,7 @@ export default class Sftp extends Component {
           !this.state.loadingSftp &&
           !this.state.remoteLoading
         ) {
-          this.initData(this.terminalId, this.port)
+          this.initData()
         }
         return
       }
@@ -617,9 +620,10 @@ export default class Sftp extends Component {
     this[type + 'Dom'].onPaste()
   }
 
-  initData = (terminalId, port) => {
+  initData = (terminalId = this.terminalId, port = this.port, session = this.sessionEndpoint) => {
     this.terminalId = terminalId
     this.port = port
+    this.sessionEndpoint = session
     if (this.shouldRenderRemote()) {
       this.initRemoteAll()
     }
@@ -772,6 +776,7 @@ export default class Sftp extends Component {
     remotePathReal,
     oldPath
   ) => {
+    if (window.et.openFileSocket && !this.sessionEndpoint) return
     const { tab, sessionOptions } = this.props
     const { username, startDirectory } = tab
     let remotePath
@@ -790,7 +795,7 @@ export default class Sftp extends Component {
     let sftp = this.sftp
     try {
       if (!this.sftp) {
-        sftp = await Client(this.terminalId, this.type, this.port)
+        sftp = await Client(this.terminalId, this.type, this.port, this.sessionEndpoint)
         if (!sftp) {
           return
         }
@@ -815,9 +820,7 @@ export default class Sftp extends Component {
               e.message.includes(unexpectedPacketErrorDesc) && this.retryCount
             ) {
               this.retryHandler = setTimeout(
-                () => this.initData(
-                  true
-                ),
+                () => this.initData(),
                 sftpRetryInterval
               )
               this.retryCount++
@@ -1096,7 +1099,7 @@ export default class Sftp extends Component {
   onGoto = async (type, e) => {
     e && e.preventDefault()
     if (type === typeMap.remote && !this.sftp) {
-      return this.initData(true)
+      return this.initData()
     }
     const n = `${type}Path`
     const nt = n + 'Temp'

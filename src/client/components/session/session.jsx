@@ -53,6 +53,9 @@ export default class SessionWrapper extends Component {
       broadcastInput: false,
       wrapDisabled: false
     }
+    // File-only sessions have no terminal attachment to trigger a later render.
+    // Select the pane before passing it to the file manager for the first time.
+    if (props.tab.enableSsh === false) props.tab.pane = paneMap.fileManager
     if (props.tab.sshSftpSplitView === undefined) {
       props.tab.sshSftpSplitView = !!props.config.sshSftpSplitView
     }

@@ -268,6 +268,28 @@ function initIpc () {
     return globs
   }
 
+  ipcMain.on('open-common-channel', (event, token) => {
+    const [port] = event.ports
+    if (!port) return
+    const common = globalState.get('desktopCommon')
+    if (!isTrustedIpcSender(event) || event.senderFrame !== event.sender.mainFrame || !common) {
+      port.postMessage({ action: 'close', error: 'Common channel unavailable' })
+      port.close()
+      return
+    }
+    common.open(event.sender, port, token)
+  })
+
+  function sessionHost (event) {
+    const host = globalState.get('desktopSessions')
+    if (!isTrustedIpcSender(event) || event.senderFrame !== event.sender.mainFrame || !host) {
+      throw new Error('Desktop session unavailable')
+    }
+    return host
+  }
+  ipcMain.handle('attach-session-port', (event, request) => sessionHost(event).attach(event, request))
+  ipcMain.handle('release-session', (event, request) => sessionHost(event).release(event, request))
+
   ipcMain.on('sync-func', (event, { name, args }) => {
     if (!isTrustedIpcSender(event) || !isExportedIpcFunc(ipcSyncFuncs, name)) {
       console.error('[security] blocked IPC call: ' + name)

@@ -4,12 +4,11 @@ const { once } = require('node:events')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const appOptions = require('./common/app-options')
+const { isolatedAppOptions } = require('./common/isolated-app-options')
 
 test('Enter retries a failed SSH connection and reconnects after a network drop', async () => {
   test.setTimeout(90000)
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-enter-'))
-  fs.mkdirSync(path.join(root, 'home'))
   const connections = []
   const server = new Server({
     hostKeys: [utils.generateKeyPairSync('ed25519').private]
@@ -32,10 +31,7 @@ test('Enter retries a failed SSH connection and reconnects after a network drop'
   const { port } = server.address()
   await new Promise(resolve => server.close(resolve))
 
-  const app = await electron.launch({
-    ...appOptions,
-    env: { ...appOptions.env, DATA_PATH: path.join(root, 'data'), HOME: path.join(root, 'home') }
-  })
+  const app = await electron.launch(isolatedAppOptions(root))
   try {
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.store?.configLoaded)
@@ -61,21 +57,40 @@ test('Enter retries a failed SSH connection and reconnects after a network drop'
     expect(await page.evaluate(() => window.store.activeTabId)).toBe(failedTab)
     // Press the key wherever the failed connection naturally left focus.
     await page.keyboard.press('Enter')
-    await page.getByRole('button', { name: 'Trust and Save' }).click({ timeout: 15000 })
+    const trust = page.getByRole('button', { name: 'Trust and Save' })
+    await expect(trust).toBeVisible({ timeout: 15000 })
+    // Keep the SSH shell running while the first renderer attachment is pending.
+    await app.evaluate(({ BrowserWindow }) => {
+      const frame = BrowserWindow.getAllWindows()[0].webContents.mainFrame
+      const postMessage = frame.postMessage
+      frame.postMessage = function (name, message, ports) {
+        if (name !== 'session-port') return postMessage.call(this, name, message, ports)
+        frame.postMessage = postMessage
+        global.releaseTerminalPort = () => postMessage.call(this, name, message, ports)
+      }
+    })
+    await trust.click()
     await expect(stopped).toHaveCount(0)
     await expect.poll(() => connections.length).toBe(1)
-    await expect(pane.locator('.xterm-helper-textarea')).toBeFocused()
+    await expect.poll(() => app.evaluate(() => !!global.releaseTerminalPort)).toBe(true)
+    const input = pane.locator('.xterm-helper-textarea')
+    await expect(pane.locator('.loading-wrapper')).toBeVisible()
+    expect(await page.evaluate(() => window.store.tabs.find(t => t.id === window.store.activeTabId).status)).not.toBe('success')
+    await input.evaluate(el => el.focus())
+    await expect(input).not.toBeFocused()
+    await app.evaluate(() => global.releaseTerminalPort())
+    await expect(input).toBeFocused()
     await page.keyboard.type('before-drop')
-    await expect.poll(() => connections[0].input).toContain('before-drop')
+    await expect.poll(() => connections[0].input).toBe('before-drop')
 
     connections[0].client.end()
     await expect(stopped).toBeVisible({ timeout: 15000 })
     await page.keyboard.press('Enter')
     await expect.poll(() => connections.length, { timeout: 10000 }).toBe(2)
     await expect(stopped).toHaveCount(0)
-    await expect(pane.locator('.xterm-helper-textarea')).toBeFocused()
+    await expect(input).toBeFocused()
     await page.keyboard.type('after-drop')
-    await expect.poll(() => connections[1].input).toContain('after-drop')
+    await expect.poll(() => connections[1].input).toBe('after-drop')
 
     // Enter on the overlay's Close button must still close this tab.
     connections[1].client.end()

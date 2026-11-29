@@ -66,6 +66,24 @@ const start = async () => {
 const dropSocket = id => deliver({ data: { id, action: 'close' } })
 
 describe('transfer socket teardown', () => {
+  test('rejects a transfer when the web worker reports close before open', async () => {
+    frames.length = 0
+    const opening = createTransfer({ sftpId: 'files' })
+    const create = frames.find(f => f.action === 'create')
+    dropSocket(create.id)
+    await assert.rejects(opening, /Unable to open transfer channel/)
+    assert.equal(frames.some(f => f.args?.[0]?.action === 'transfer-new'), false)
+  })
+
+  test('closes an opened channel when the first transfer request fails', async t => {
+    const error = new Error('Transfer channel closed during setup')
+    const close = t.mock.fn()
+    window.et = { openFileSocket: async () => ({ s: () => { throw error }, close }) }
+    t.after(() => { delete window.et })
+    await assert.rejects(createTransfer({ session: { attachToken: 'test' } }), err => err === error)
+    assert.equal(close.mock.callCount(), 1)
+  })
+
   test('reports an error when the socket dies mid-transfer', async () => {
     const { id, events } = await start()
     dropSocket(id)
@@ -92,7 +110,7 @@ describe('transfer socket teardown', () => {
     deliver({ data: { id: 'transfer:end:' + id, data: { size: 1024 } } })
     assert.equal(events.end.length, 1)
     assert.deepEqual(events.end[0], { size: 1024 })
-    // onDestroy closes the socket right after transfer:end, which rejects the
+    // Completing the transfer closes the socket, which rejects the
     // still-pending err callback -- that must not surface as a lost connection
     assert.equal(events.error.length, 0)
   })
@@ -111,9 +129,52 @@ describe('transfer socket teardown', () => {
   })
 
   test('stays quiet when the user cancels', async () => {
-    const { transfer, events } = await start()
+    const { transfer, id, events } = await start()
+    transfer.destroy()
     transfer.destroy()
     assert.equal(events.end.length, 0)
     assert.equal(events.error.length, 0)
+    assert.equal(frames.filter(f => f.wsId === id && f.args?.[0]?.func === 'destroy').length, 1)
+    assert.equal(frames.filter(f => f.wsId === id && f.action === 'close').length, 1)
+  })
+
+  test('a desktop port drop allows the error handler to destroy the transfer exactly once', async t => {
+    const { DesktopRpcSocket } = await import('../../client/entry/desktop-rpc-socket.js')
+    const send = t.mock.fn()
+    const close = t.mock.fn()
+    const peer = new DesktopRpcSocket(send, close)
+    peer.connected = true
+    window.et = { openFileSocket: async () => peer }
+    t.after(() => { delete window.et })
+    const errors = []
+    const transfer = await createTransfer({
+      session: { attachToken: 'test' },
+      onError: err => {
+        // The transfer panel cancels synchronously before removing its row.
+        transfer.destroy()
+        errors.push(err.message)
+      }
+    })
+    peer.disconnected(new Error('Connection closed before the request completed'))
+    transfer.destroy()
+    assert.deepEqual(errors, ['Connection lost'])
+    assert.deepEqual(send.mock.calls.map(call => call.arguments[0].action), ['transfer-new'])
+    assert.equal(close.mock.callCount(), 1)
+    assert.equal(peer.pending.size, 0)
+  })
+
+  test('cancellation still finishes when sending destroy fails before the close event', async t => {
+    const { DesktopRpcSocket } = await import('../../client/entry/desktop-rpc-socket.js')
+    const close = t.mock.fn()
+    const peer = new DesktopRpcSocket(msg => {
+      if (msg.func === 'destroy') throw new Error('Port closed')
+    }, close)
+    peer.connected = true
+    window.et = { openFileSocket: async () => peer }
+    t.after(() => { delete window.et })
+    const transfer = await createTransfer({ session: { attachToken: 'test' } })
+    transfer.destroy()
+    transfer.destroy()
+    assert.equal(close.mock.callCount(), 1)
   })
 })
