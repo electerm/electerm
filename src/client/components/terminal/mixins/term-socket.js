@@ -219,10 +219,8 @@ export const socketMixin = {
     if (savePassword) {
       window.store.editItem(srcId, extra, from)
     }
-    this.setState({
-      loading: false
-    })
     if (!r) {
+      this.setState({ loading: false })
       if (isAutoReconnect && !needsInteractiveInput(id)) {
         this.scheduleAutoReconnect(3000)
         return
@@ -235,12 +233,15 @@ export const socketMixin = {
       return
     }
     this.port = r.port
-    this.setStatus(statusMap.success)
     connectedToProvider(tab, this.credentials)
     refs.get('sftp-' + id)?.initData(id, r.port, r)
     term.pid = id
     this.pid = id
-    if (desktop && opts.enableSsh === false) return
+    if (opts.enableSsh === false) {
+      this.setState({ loading: false })
+      this.setStatus(statusMap.success)
+      if (desktop) return
+    }
     // A reused component (reload / auto reconnect) must not decide on the
     // previous session's exit status or the previous session's input line.
     this.clearUserTypeExit()
@@ -254,18 +255,27 @@ export const socketMixin = {
     this.trackSessionExit(socket)
     this.term = term
     if (desktop) {
-      socket.addEventListener('reattaching', () => this.setState({ loading: true }))
-      socket.addEventListener('reattached', () => this.setState({ loading: false }))
+      socket.addEventListener('reattaching', () => this.setState({ reattaching: true }))
+      socket.addEventListener('reattached', () => this.setState({ reattaching: false }))
     }
     socket.onopen = async () => {
       // attach addon is a dynamic import too — report a failed chunk fetch
       // instead of leaving an unhandled rejection behind
       try {
         await this.initAttachAddon()
+        if (this.onClose || this.socket !== socket || socket.readyState !== WebSocket.OPEN) return
         this.startupQueue.runInitScript(opts[execPropName])
+        if (opts.enableSsh !== false) {
+          this.setStatus(statusMap.success)
+          // First focus follows the React commit that enables xterm input.
+          this.setState({ loading: false }, () => {
+            if (this.isActiveTerminal() && socket.readyState === WebSocket.OPEN) term.focus()
+          })
+        }
       } catch (e) {
         console.error(e)
         this.handleError({ message: e.message })
+        socket.close()
       }
     }
     // term.onRrefresh(this.onRefresh)
@@ -282,7 +292,6 @@ export const socketMixin = {
     const WebLinksAddon = await loadWebLinksAddon()
     term.loadAddon(new WebLinksAddon(this.webLinkHandler))
     await this.initLocalPathLinks(term)
-    term.focus()
     // 仅在可见时 fit，隐藏标签跳过，避免 0 列损坏提示符。
     if (this.isElementVisible()) {
       this.fitAddon.fit()
@@ -306,6 +315,7 @@ export const socketMixin = {
 
   handleError ({ message: errorMessage, from, srcId }) {
     this.setState({
+      loading: false,
       terminalError: {
         message: errorMessage || 'Failed to create terminal session',
         from,
@@ -414,7 +424,7 @@ export const socketMixin = {
     if (this.sessionEndDecision().close) {
       return this.props.delTab(this.props.tab.id)
     }
-    this.setState({ sessionStopped: true, viewPaused: false, loading: false })
+    this.setState({ sessionStopped: true, viewPaused: false, loading: false, reattaching: false })
     const { autoReconnectTerminal } = this.props.config
     // A session that ended waiting for an interactive prompt can not come back
     // by itself: the retry would ask for the code again and time out again,
