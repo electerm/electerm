@@ -11,6 +11,7 @@ import {
   FlagFilled
 } from '@ant-design/icons'
 import getBrand from './get-brand'
+import { findAIPreset, getAIPresets } from './ai-presets'
 import CopyIcon from './copy-icon'
 
 const e = window.translate
@@ -118,13 +119,16 @@ export default function AIOutput ({ item, response }) {
   }
 
   function renderBrand () {
-    if (!brand) {
+    const preset = findAIPreset(baseURLAI, getAIPresets())
+    const providerUrl = preset?.siteUrl || brandUrl
+    const providerName = brand || preset?.nameAI
+    if (!providerUrl || !providerName) {
       return null
     }
     const nameLabel = nameAI || modelAI
-    const label = nameLabel ? `${brand} · ${nameLabel}` : brand
+    const label = nameLabel ? `${providerName} · ${nameLabel}` : providerName
     return (
-      <Link className='ai-answer-provider' to={brandUrl}>{label}</Link>
+      <Link className='ai-answer-provider' to={providerUrl}>{label}</Link>
     )
   }
 
