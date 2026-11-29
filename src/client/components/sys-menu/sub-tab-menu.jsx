@@ -15,14 +15,14 @@ export default class TabsSubMenuChild extends PureComponent {
     const { item } = this.props
     const title = createTitle(item)
     return (
-      <div
+      <button
+        type='button'
         className='sub-context-menu-item'
         title={title}
-        key={item.id}
         onClick={this.handleClick}
       >
         {title}
-      </div>
+      </button>
     )
   }
 }
