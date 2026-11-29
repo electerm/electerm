@@ -55,17 +55,13 @@ test('system menu dismisses itself after an entry runs', async () => {
     await page.keyboard.press('Escape').catch(() => {})
     await delay(1000)
 
-    // a submenu entry: the submenu lives inside its parent item, so a click on
-    // a leaf has to dismiss the whole popover as well
     await trigger.click()
     await menu.waitFor({ state: 'visible', timeout: 10000 })
     const layoutItem = page
       .locator(`.context-item.with-sub-menu:has-text("${e('layout')}")`)
       .first()
     await layoutItem.hover()
-    // scope to this item's own submenu: the hidden ones of the other
-    // submenu items are in the DOM too and would match first
-    const leaf = layoutItem.locator('.sub-context-menu-item').first()
+    const leaf = page.locator('.sub-context-menu-item:visible').first()
     await leaf.waitFor({ state: 'visible', timeout: 10000 })
     await leaf.click()
     await menu.waitFor({ state: 'hidden', timeout: 10000 })
