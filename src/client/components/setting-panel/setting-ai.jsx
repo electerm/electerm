@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { Button, Flex } from 'antd'
 import { getAIConfigsLabel } from '../../common/ai-feature'
+import AiCache from '../ai/ai-cache'
 import AgentApprovalModeSelect from '../ai/agent-approval-mode-select'
 import ActiveAIConfigSelect from '../ai/active-ai-config-select'
 import { agentCommandLimit, parseAgentCommandLines } from '../ai/agent-permissions'
@@ -63,6 +64,7 @@ export default function SettingAI ({ autoCompress }) {
           }}
         />
       </div>
+      <AiCache />
     </div>
   )
 }

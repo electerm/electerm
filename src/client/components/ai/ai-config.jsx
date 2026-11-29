@@ -12,7 +12,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircleOutlined, ReloadOutlined } from '@ant-design/icons'
 import equal from 'fast-deep-equal'
 import Link from '../common/external-link'
-import AiCache from './ai-cache'
 import {
   aiConfigWikiLink
 } from '../../common/constants'
@@ -473,7 +472,6 @@ export default function AIConfigForm ({ initialValues, onSubmit, onApply, applie
           </Space>
         </Form.Item>
       </Form>
-      <AiCache />
     </>
   )
 }
