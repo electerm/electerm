@@ -4,11 +4,15 @@
 
 const pack = require('../../../package.json')
 const os = require('os')
+const { copyFileSync, existsSync, writeFileSync } = require('fs')
+const { execFileSync, execSync } = require('child_process')
 const { resolve } = require('path')
 const { version } = pack
 const { mkdir, rm, exec, echo, cp } = require('shelljs')
 const dir = 'dist/v' + version
-const cwd = process.cwd()
+const appDir = resolve(__dirname, '../../../work/app')
+const stagedManifest = resolve(appDir, 'package.json')
+const lockfile = resolve(__dirname, '../../../package-lock.json')
 
 const platform = os.platform()
 const isWin = platform === 'win32'
@@ -35,7 +39,7 @@ rm('-rf', 'dist/latest')
 
 mkdir('-p', dir)
 mkdir('-p', 'dist/latest')
-require('child_process').execFileSync(process.execPath, [resolve(__dirname, 'build-app.js')], { stdio: 'inherit' })
+execFileSync(process.execPath, [resolve(__dirname, 'build-app.js')], { stdio: 'inherit' })
 rm('-rf', 'work/app/user-config.json')
 rm('-rf', 'work/app/localstorage.json')
 rm('-rf', 'work/app/nohup.out')
@@ -43,14 +47,19 @@ rm('-rf', 'work/app/assets/js/index*')
 rm('-rf', 'work/app/assets/js/*.txt')
 rm('-rf', 'node_modules/cpu-features')
 
-require('fs').writeFileSync(
-  resolve(__dirname, '../../../work/app/package.json'),
-  JSON.stringify(
-    pack, null, 2
-  )
-)
-
-exec(`cd work/app && npm i --omit=dev && cd ${cwd}`)
+// npm resolves devDependencies even with --omit=dev when starting without a
+// lockfile. Give it the runtime manifest and reuse the checkout's resolutions.
+writeFileSync(stagedManifest, JSON.stringify({ ...pack, devDependencies: undefined }, null, 2))
+if (existsSync(lockfile)) {
+  copyFileSync(lockfile, resolve(appDir, 'package-lock.json'))
+}
+echo('Installing packaged runtime dependencies')
+execSync('npm install --omit=dev --prefer-offline --no-audit --no-fund --foreground-scripts', {
+  cwd: appDir,
+  stdio: 'inherit'
+})
+// The About dialog displays the development dependency versions as well.
+writeFileSync(stagedManifest, JSON.stringify(pack, null, 2))
 rm('-rf', 'work/app/node_modules/.bin')
 // Remove axios browser/ESM builds and unnecessary files (keep only lib/ and node CJS)
 rm('-rf', 'work/app/node_modules/axios/dist/esm')
@@ -101,7 +110,7 @@ rm('-rf', 'work/app/node_modules/node-pty/lib/testUtils.test.js.map')
 
 // yarn auto clean
 cp('-r', 'src/build/bin/.yarnclean', 'work/app/')
-exec(`cd work/app && yarn generate-lock-entry > yarn.lock && yarn autoclean --force && cd ${cwd}`)
+exec('yarn generate-lock-entry > yarn.lock && yarn autoclean --force', { cwd: appDir })
 rm('-rf', 'work/app/.yarnclean')
 rm('-rf', 'work/app/package-lock.json')
 rm('-rf', 'work/app/yarn.lock')
