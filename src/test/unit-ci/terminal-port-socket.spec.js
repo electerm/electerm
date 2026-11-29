@@ -85,6 +85,55 @@ test('replacing a live port ends the old attachment and explicit close before op
   assert.deepEqual(second.sent, [{ type: 'close' }])
 })
 
+test('an exited shell delivers its final output and status on first attach or reattach, then closes', () => {
+  for (const reattach of [false, true]) {
+    const socket = new TerminalPortSocket(() => {})
+    if (reattach) {
+      const previous = new Port()
+      socket.attach(previous)
+      previous.receive({ type: 'open' })
+      previous.close()
+    }
+    const status = JSON.stringify({ action: 'session-exit', code: 1 })
+    socket.send(Buffer.from('final line'))
+    socket.send(status)
+    socket.end()
+    socket.send('after exit')
+    assert.equal(socket.readyState, 2)
+    const port = new Port()
+    socket.attach(port)
+    assert.deepEqual(port.sent, [])
+    port.receive({ type: 'open' })
+    assert.deepEqual(port.sent.map(frame => frame.type), ['open', 'data', 'data', 'close'])
+    assert.equal(Buffer.from(port.sent[1].data).toString(), 'final line')
+    assert.equal(port.sent[2].data, status)
+    assert.equal(socket.readyState, 3)
+    assert.equal(socket.replay.length, 0)
+  }
+})
+
+test('unclaimed final frames expire or can be discarded by explicit close', async () => {
+  for (const cancel of [false, true]) {
+    const socket = new TerminalPortSocket(() => {}, 5)
+    const closed = new Promise(resolve => socket.on('close', resolve))
+    socket.send('queued')
+    socket.end()
+    const port = new Port()
+    socket.attach(port)
+    if (cancel) {
+      port.receive({ type: 'close' })
+      assert.equal(socket.readyState, 3)
+    } else {
+      // The production timer is unref'd so keep the test process alive.
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    await closed
+    assert.equal(socket.readyState, 3)
+    assert.deepEqual(port.sent, [{ type: 'close' }])
+    assert.equal(socket.replay.length, 0)
+  }
+})
+
 test('unrecovered endpoint loss expires and explicit session end during detach wins immediately', async () => {
   for (const ended of [false, true]) {
     const socket = new TerminalPortSocket(() => {}, 5)

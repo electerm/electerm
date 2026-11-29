@@ -4,6 +4,7 @@ const log = require('../common/log')
 const { getFreePort } = require('../lib/free-port')
 const { sessionType } = require('./session')
 const { createDesktopSessionProxy } = require('./desktop-session-proxy')
+const authorization = require('./desktop-authorization')
 // Only the desktop backend whose parent supervises utility processes sets this.
 const createDesktopSession = process.env.ELECTERM_DESKTOP_SESSION_PORT === '1' && process.send
   ? createDesktopSessionProxy(process)
@@ -11,6 +12,15 @@ const createDesktopSession = process.env.ELECTERM_DESKTOP_SESSION_PORT === '1' &
 
 // Map to store active terminal processes (pid -> {child, port, ws})
 const activeTerminals = new Map()
+
+// A desktop can also open a native WebSocket. Its TCP worker
+// belongs to the document even while it starts or tests a connection.
+const nativeDocumentWorkers = new Map()
+authorization.on('revoke', documentId => {
+  for (const [child, owner] of nativeDocumentWorkers) {
+    if (owner === documentId) child.kill()
+  }
+})
 
 // Track the last port assigned
 let lastPort = 30975
@@ -59,18 +69,27 @@ function getPort (fromPort = MIN_PORT) {
     })
 }
 
-function runSessionServer (type, port, desktopPid) {
+function runSessionServer (type, port, desktopPid, documentId) {
   let child
   if (port === undefined) {
     if (!createDesktopSession) throw new Error('Desktop session supervisor unavailable')
-    child = createDesktopSession(desktopPid, type)
+    child = createDesktopSession(desktopPid, type, documentId)
   } else {
     const env = { ...process.env }
+    if (documentId) {
+      // A navigation may have committed while getPort() was waiting.
+      if (!authorization.isAuthorized(documentId)) throw new Error('auth required')
+      env.tokenElecterm = documentId
+    }
     delete env.ELECTRON_RUN_AS_NODE
     child = fork(path.resolve(__dirname, './session-server.js'), {
       env: { wsPort: String(port), type, ...env },
       cwd: process.cwd()
     })
+    if (documentId) {
+      nativeDocumentWorkers.set(child, documentId)
+      child.once('close', () => nativeDocumentWorkers.delete(child))
+    }
   }
   return new Promise((resolve, reject) => {
     const onExit = code => {
@@ -249,7 +268,7 @@ exports.terminal = async function (initOptions, ws, uid) {
   const pid = initOptions.uid
   const desktop = ws?.isDesktop === true
   const port = desktop ? undefined : await getPort()
-  const child = await runSessionServer(type, port, pid)
+  const child = await runSessionServer(type, port, pid, ws?.documentId)
   if (type === 'ssh') {
     child.on('message', forwardInteractive(child, ws))
   }
@@ -269,6 +288,13 @@ exports.terminal = async function (initOptions, ws, uid) {
       child.kill()
       throw err
     }
+  }
+
+  // A slow connection from a previous document must never replace a new
+  // session that has already reopened the same tab.
+  if (ws?.documentId && !authorization.isAuthorized(ws.documentId)) {
+    child.kill()
+    throw new Error('Desktop document unavailable')
   }
 
   // Kill any existing child process for this pid before overwriting.
@@ -293,7 +319,7 @@ exports.testConnection = async function (initOptions, ws, uid) {
   const type = sessionType(initOptions)
   const desktop = ws?.isDesktop === true
   const port = desktop ? undefined : await getPort()
-  const child = await runSessionServer(type, port, uid)
+  const child = await runSessionServer(type, port, uid, ws?.documentId)
 
   if (type === 'ssh' && ws) {
     child.on('message', forwardInteractive(child, ws))

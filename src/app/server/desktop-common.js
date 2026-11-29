@@ -1,3 +1,5 @@
+const authorization = require('./desktop-authorization')
+
 // A virtual peer on the existing backend control pipe. Prompts and their
 // answers are scoped to the window that issued the corresponding request.
 function initDesktopCommon (parent, verify, dispatch) {
@@ -8,10 +10,11 @@ function initDesktopCommon (parent, verify, dispatch) {
       parent.send({ type: 'desktop-common', id, action, data }, () => {})
     }
   }
-  function open (id, token) {
+  function open (id, token, documentId) {
     if (peers.has(id)) return
     try {
-      verify({ query: { token } })
+      if (!documentId) throw new Error('Desktop document unavailable')
+      verify({ query: { token } }, documentId)
     } catch (err) {
       send(id, 'close', err.message)
       return
@@ -21,6 +24,7 @@ function initDesktopCommon (parent, verify, dispatch) {
     let closed = false
     const peer = {
       isDesktop: true,
+      documentId,
       s: msg => {
         if (!closed) send(id, 'message', msg)
       },
@@ -58,11 +62,18 @@ function initDesktopCommon (parent, verify, dispatch) {
   }
   parent.on('message', msg => {
     if (msg?.type !== 'desktop-common') return
-    if (msg.action === 'open') open(msg.id, msg.data)
+    if (msg.action === 'authorize') authorization.authorize(msg.documentId)
+    else if (msg.action === 'revoke') {
+      authorization.revoke(msg.documentId)
+      for (const peer of peers.values()) {
+        if (peer.documentId === msg.documentId) peer.close()
+      }
+    } else if (msg.action === 'open') open(msg.id, msg.data, msg.documentId)
     else if (msg.action === 'message') peers.get(msg.id)?.message(msg.data)
     else if (msg.action === 'close') peers.get(msg.id)?.close()
   })
   parent.once('disconnect', () => {
+    authorization.clear()
     for (const peer of peers.values()) peer.close()
   })
 }

@@ -49,6 +49,8 @@ const {
 } = require('../migrate/migrate-1-to-2')
 const {
   setPassword,
+  setPasswordHash,
+  requiresPassword,
   checkPassword
 } = require('./auth')
 const initServer = require('./init-server')
@@ -188,6 +190,7 @@ async function initAppServer () {
   config.language = language
   globalState.set('langMap', langMap)
   if (!globalState.get('serverInited')) {
+    setPasswordHash(config.requireAuth)
     const child = await initServer(config, {
       ...process.env,
       widgetRoot: getUserWidgetDir(),
@@ -204,7 +207,7 @@ async function initAppServer () {
     })
     globalState.set('serverInited', true)
   }
-  // The renderer needs the lock state. Only the backend needs the /auth credential.
+  // Renderers only receive the lock state.
   globalState.set('config', { ...config, requireAuth: !!config.requireAuth })
 }
 
@@ -240,14 +243,16 @@ function initIpc () {
   powerMonitor.on('resume', () => {
     globalState.get('win').webContents.send('power-resume', null)
   })
-  async function init () {
+  async function init (common, documentId) {
     const {
       langs,
       langMap
     } = await loadLocales()
     const config = globalState.get('config')
+    const locked = requiresPassword()
+    if (!locked && !common.authorize(documentId)) throw new Error('Desktop document unavailable')
     const globs = {
-      config,
+      config: { ...config, requireAuth: locked, tokenElecterm: documentId },
       langs,
       langMap,
       installSrc,
@@ -266,13 +271,13 @@ function initIpc () {
   ipcMain.on('open-common-channel', (event, token) => {
     const [port] = event.ports
     if (!port) return
-    const open = globalState.get('openCommonChannel')
-    if (!isTrustedIpcSender(event) || event.senderFrame !== event.sender.mainFrame || !open) {
+    const common = globalState.get('desktopCommon')
+    if (!isTrustedIpcSender(event) || event.senderFrame !== event.sender.mainFrame || !common) {
       port.postMessage({ action: 'close', error: 'Common channel unavailable' })
       port.close()
       return
     }
-    open(port, token)
+    common.open(event.sender, port, token)
   })
 
   function sessionHost (event) {
@@ -320,11 +325,8 @@ function initIpc () {
     confirmExit: () => {
       globalState.set('confirmExit', true)
     },
-    setPassword,
-    checkPassword,
     lookup,
     loadSshConfig,
-    init,
     listSerialPorts,
     loadFontList,
     doUpgrade: (...args) => upgrade().doUpgrade(...args),
@@ -449,12 +451,25 @@ function initIpc () {
       )
     }
   }
-  ipcMain.handle('async', (event, { name, args }) => {
-    if (!isTrustedIpcSender(event) || !isExportedIpcFunc(asyncGlobals, name)) {
-      console.error('[security] blocked IPC call: ' + name)
-      return
+  const documentGlobals = {
+    init,
+    checkPassword: async (common, id, password) => await checkPassword(password) && common.authorize(id),
+    setPassword: (common, id, password) => {
+      if (!common.isAuthorized(id)) return false
+      return setPassword(password)
     }
-    return asyncGlobals[name](...args)
+  }
+  ipcMain.handle('async', (event, { name, args }) => {
+    if (isTrustedIpcSender(event)) {
+      if (isExportedIpcFunc(asyncGlobals, name)) return asyncGlobals[name](...args)
+      if (isExportedIpcFunc(documentGlobals, name) && event.senderFrame === event.sender.mainFrame) {
+        const common = globalState.get('desktopCommon')
+        if (!common) throw new Error('Desktop backend unavailable')
+        // Capture the document before awaiting password verification.
+        return documentGlobals[name](common, common.documentId(event.sender), ...args)
+      }
+    }
+    console.error('[security] blocked IPC call: ' + name)
   })
   ipcMain.handle('show-open-dialog-sync', async (event, ...args) => {
     if (!isTrustedIpcSender(event)) {

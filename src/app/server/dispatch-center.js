@@ -20,19 +20,22 @@ const {
   startTerminalLogFile
 } = require('./terminal-api')
 const globalState = require('./global-state')
+const authorization = require('./desktop-authorization')
 const wsDec = require('./ws-dec')
 
 const { tokenElecterm } = process.env
 
-function verify (req) {
+function verify (req, documentId) {
   const { token: to } = req.query
+  if (process.env.desktopDocumentAuth === '1') {
+    if (documentId && to !== documentId) throw new Error('not valid request')
+    if (!authorization.isAuthorized(to)) throw new Error('auth required')
+    return to
+  }
   if (to !== tokenElecterm) {
     throw new Error('not valid request')
   }
-  // Desktop /auth checks a password hash. Standalone servers use 'yes'.
-  // Both incoming transports pass through the same lock.
-  const locked = process.env.desktopAuthLocked === '1' || process.env.requireAuth === 'yes'
-  if (locked && !globalState.authed) {
+  if (process.env.requireAuth === 'yes' && !globalState.authed) {
     throw new Error('auth required')
   }
 }
@@ -67,8 +70,23 @@ async function dispatchCommon (peer, msg) {
 }
 
 const initWs = function (app) {
+  const sockets = new Set()
+  authorization.on('revoke', id => {
+    for (const ws of sockets) {
+      if (ws.documentId === id) ws.terminate()
+    }
+  })
   app.ws('/common/s', (ws, req) => {
-    verify(req)
+    try {
+      ws.documentId = verify(req)
+    } catch (err) {
+      ws.close(1008, err.message)
+      return
+    }
+    if (ws.documentId) {
+      sockets.add(ws)
+      ws.once('close', () => sockets.delete(ws))
+    }
     wsDec(ws)
     ws.on('message', message => {
       try {

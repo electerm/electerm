@@ -24,7 +24,7 @@ class TerminalPortSocket extends EventEmitter {
   }
 
   attach (port) {
-    if (this.readyState !== 1) {
+    if (this.readyState === 3) {
       port.close()
       return
     }
@@ -56,6 +56,7 @@ class TerminalPortSocket extends EventEmitter {
         this.replay = []
         this.replayBytes = 0
         this.truncated = false
+        if (this.readyState === 2) this.close()
       } else if (frame.type === 'data' && this.opened) {
         const { data } = frame
         if (typeof data === 'string') {
@@ -118,10 +119,20 @@ class TerminalPortSocket extends EventEmitter {
     this.replayBytes += size
   }
 
-  close () {
+  // The shell has exited. Give an absent renderer the rest of its grace
+  // period to collect the queued output and exit status.
+  end () {
     if (this.readyState !== 1) return
+    if (this.opened) return this.close()
+    this.readyState = 2
+    this.waitForRenderer()
+  }
+
+  close () {
+    if (this.readyState === 3) return
     this.readyState = 3
     clearTimeout(this.expiry)
+    this.expiry = null
     this.releasePort()
     this.replay = []
     this.replayBytes = 0

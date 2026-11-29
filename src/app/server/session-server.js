@@ -404,16 +404,9 @@ if (type === 'rdp') {
     function onClose () {
       if (onCloseCalled) return
       onCloseCalled = true
-      // Report the exit status while the socket can still carry it. The
-      // tab decides between "the user ended this session" and "the
-      // connection dropped" from this, not from the keystrokes it saw.
-      if (typeof ws.s === 'function' && ws.readyState === 1) {
-        try {
-          clearTimeout(sendTimeout)
-          flushBufferedData()
-          ws.s(Object.assign({ action: 'session-exit' },
-            exitStatus || normalizeExitStatus(null, null)))
-        } catch (_) {}
+      if (ws.readyState === 1) {
+        clearTimeout(sendTimeout)
+        try { flushBufferedData() } catch (_) {}
       }
       // Detach this connection's listeners so a reconnect does not stack
       // duplicates on the reused term instance.
@@ -460,11 +453,18 @@ if (type === 'rdp') {
       trzszManager.destroySession(pid)
       // Clean up xmodem session
       xmodemManager.destroySession(pid)
+      // Transfer teardown can send control frames. The exit status belongs
+      // after all output and control frames and immediately before close.
+      if (typeof ws.s === 'function' && ws.readyState === 1) {
+        try {
+          ws.s(Object.assign({ action: 'session-exit' },
+            exitStatus || normalizeExitStatus(null, null)))
+        } catch (_) {}
+      }
       term.kill()
       log.debug('Closed terminal ' + pid)
-      // Clean things up
-      ws.close && ws.close()
-      cleanup()
+      if (ws !== terminalSocket) ws.close?.()
+      cleanup(ws === terminalSocket && ws.readyState === 1)
     }
 
     term._wsCloseHandler = onClose
@@ -666,11 +666,13 @@ if (process.parentPort) {
     const port = ports?.[0]
     if (!port) return
     const { pid, route, id, query = {}, protocols = [] } = message
+    // A finished terminal can still have final frames for a late attachment.
+    if (pid === electermSessionId && route === 'terminals' && id === pid &&
+      terminalSocket && terminalSocket.readyState !== 3) {
+      terminalSocket.attach(port)
+      return
+    }
     if (pid === electermSessionId && !cleanupCalled) {
-      if (route === 'terminals' && terminalSocket && id === pid) {
-        terminalSocket.attach(port)
-        return
-      }
       const open = portRoutes.get(route)
       const term = terminals(pid)
       const graphics = route === 'rdp' || route === 'vnc' || route === 'spice'
@@ -782,9 +784,10 @@ parent.on('message', async (message) => {
   }
 })
 
+let server
 const runServer = function () {
   return new Promise((resolve, reject) => {
-    const server = app.listen(wsPort, electermHost, () => {
+    server = app.listen(wsPort, electermHost, () => {
       log.info('session server', 'runs on', electermHost, wsPort)
       resolve()
     })
@@ -821,24 +824,46 @@ async function main () {
 main()
 
 let cleanupCalled = false
-function cleanup () {
-  if (cleanupCalled) return
+function exitSoon () {
+  setTimeout(() => process.exit(0), 2000)
+}
+
+function cleanup (retainFinalFrames = false) {
+  if (cleanupCalled) {
+    if (terminalSocket?.readyState === 2) terminalSocket.close()
+    return
+  }
   cleanupCalled = true
   clearTimeout(idleTimer)
+  clearTimeout(noConnectionTimer)
   try {
     for (const channel of channels) channel.close()
-    terminalSocket?.close()
     cleanAllSessions()
   } finally {
-    setTimeout(() => process.exit(0), 2000)
+    if (retainFinalFrames) {
+      terminalSocket.once('close', exitSoon)
+      terminalSocket.end()
+    } else {
+      terminalSocket?.close()
+      exitSoon()
+    }
   }
+}
+
+function stopWorker () {
+  // Revoke native sockets immediately while the worker finishes cleaning up.
+  if (server) {
+    server.close()
+    for (const client of app.getWss().clients) client.terminate()
+  }
+  cleanup()
 }
 
 // A Node worker receives disconnect when its parent's IPC channel disappears.
 // Electron main owns the utility workers and terminates them on backend exit.
 parent.on('disconnect', () => {
   log.warn('session-server: parent IPC disconnected, terminating')
-  cleanup()
+  stopWorker()
 })
 
 // Self-terminate if no terminal transport connects within 2 minutes of server start
@@ -860,4 +885,4 @@ process.on('unhandledRejection', (err) => {
   cleanup()
 })
 
-process.on('SIGTERM', cleanup)
+process.on('SIGTERM', stopWorker)

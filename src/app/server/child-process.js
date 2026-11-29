@@ -29,8 +29,9 @@ function serverEnv (config, env, sysLocale, extraCaFile) {
     LANG: env.LANG ?? `${sysLocale.replace(/-/, '_')}.UTF-8`,
     electermPort: config.port,
     electermHost: config.host,
-    requireAuth: config.requireAuth || '',
-    desktopAuthLocked: config.requireAuth ? '1' : '0',
+    // Main checks the password and grants each document on its private pipe.
+    // This applies to native WebSockets as well as supervised session ports.
+    desktopDocumentAuth: '1',
     tokenElecterm: config.tokenElecterm,
     ELECTERM_DEBUG: config.debug ? '1' : '',
     ELECTERM_SHELL_USE_SYSTEM_CA: env.NODE_USE_SYSTEM_CA,

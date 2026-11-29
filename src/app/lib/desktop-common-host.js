@@ -2,52 +2,72 @@ const { randomUUID } = require('node:crypto')
 
 // The backend is a Node fork. Only common RPC envelopes pass through main;
 // terminal and file session data have their own connections.
-function createDesktopCommonHost (backend) {
+function createDesktopCommonHost (backend, documents) {
   const channels = new Map()
-  function send (id, action, data) {
-    if (!backend.connected) return close(id, 'Backend disconnected')
+  const authorized = new Set()
+  function send (message) {
+    if (!backend.connected) return false
     try {
-      backend.send({ type: 'desktop-common', id, action, data }, err => {
-        if (err) close(id, 'Backend disconnected')
+      backend.send({ type: 'desktop-common', ...message }, err => {
+        if (err) close(message.id, 'Backend disconnected')
       })
+      return true
     } catch {
-      close(id, 'Backend disconnected')
+      close(message.id, 'Backend disconnected')
+      return false
     }
   }
   function close (id, reason) {
-    const port = channels.get(id)
-    if (!port) return
+    const channel = channels.get(id)
+    if (!channel) return
     channels.delete(id)
-    if (reason) port.postMessage({ action: 'close', error: reason })
-    port.close()
-    if (backend.connected) send(id, 'close')
+    if (reason) channel.port.postMessage({ action: 'close', error: reason })
+    channel.port.close()
+    send({ id, action: 'close' })
   }
   function onBackend (msg) {
     if (msg?.type !== 'desktop-common') return
-    const port = channels.get(msg.id)
-    if (!port) return
+    const channel = channels.get(msg.id)
+    if (!channel) return
     if (msg.action === 'close') {
       close(msg.id, msg.data)
     } else {
-      port.postMessage({ action: msg.action, data: msg.data })
+      channel.port.postMessage({ action: msg.action, data: msg.data })
     }
   }
+  function revoke (documentId) {
+    authorized.delete(documentId)
+    send({ action: 'revoke', documentId })
+    for (const [id, channel] of channels) {
+      if (channel.documentId === documentId) close(id, 'Document closed')
+    }
+  }
+  documents.on('revoke', revoke)
   backend.on('message', onBackend)
   backend.once('disconnect', () => {
     backend.removeListener('message', onBackend)
+    documents.removeListener('revoke', revoke)
+    authorized.clear()
     for (const id of channels.keys()) close(id, 'Backend disconnected')
   })
 
-  return (port, token) => {
-    // Each port is delivered by a trusted main frame. The id is main-owned
-    // so another frame cannot select this connection or answer its prompts.
+  function open (owner, port, token) {
     const id = randomUUID()
-    channels.set(id, port)
+    const documentId = documents.current(owner)
+    channels.set(id, { port, documentId })
     port.once('close', () => close(id))
-    port.on('message', event => send(id, 'message', event.data))
+    port.on('message', event => {
+      if (channels.has(id)) send({ id, action: 'message', data: event.data })
+    })
     port.start()
-    send(id, 'open', token)
+    if (!send({ id, action: 'open', data: token, documentId })) close(id, 'Backend disconnected')
   }
+  function authorize (id) {
+    if (!documents.owner(id) || !send({ action: 'authorize', documentId: id })) return false
+    authorized.add(id)
+    return true
+  }
+  return { open, authorize, isAuthorized: id => authorized.has(id), documentId: documents.current }
 }
 
 module.exports = { createDesktopCommonHost }

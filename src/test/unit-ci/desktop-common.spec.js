@@ -5,6 +5,7 @@ const assert = require('node:assert/strict')
 const { EventEmitter, once } = require('node:events')
 const { MessageChannel } = require('node:worker_threads')
 const { randomUUID } = require('node:crypto')
+const { createDesktopDocuments } = require('../../app/lib/desktop-documents')
 const { createDesktopCommonHost } = require('../../app/lib/desktop-common-host')
 const { initDesktopCommon } = require('../../app/server/desktop-common')
 const { serverEnv } = require('../../app/server/child-process')
@@ -23,7 +24,8 @@ async function fixture (t, dispatch = dispatchCommon) {
       cb(null)
     })
   }
-  const attach = createDesktopCommonHost(main)
+  const documents = createDesktopDocuments()
+  const host = createDesktopCommonHost(main, documents)
   initDesktopCommon(backend, verifyWs, dispatch)
   const disconnect = () => {
     main.connected = backend.connected = false
@@ -33,6 +35,7 @@ async function fixture (t, dispatch = dispatchCommon) {
   t.after(disconnect)
   function createWindow () {
     const win = new EventTarget()
+    win.owner = new EventEmitter()
     win.et = {}
     win.location = { origin: 'http://127.0.0.1:30000' }
     win.crypto = { randomUUID }
@@ -46,7 +49,7 @@ async function fixture (t, dispatch = dispatchCommon) {
         mainPort.postMessage = data => port1.postMessage(data)
         port1.on('message', data => mainPort.emit('message', { data }))
         port1.on('close', () => mainPort.emit('close'))
-        attach(mainPort, token)
+        host.open(win.owner, mainPort, token)
 
         const event = new Event('message')
         Object.assign(event, {
@@ -61,30 +64,52 @@ async function fixture (t, dispatch = dispatchCommon) {
     installDesktopCommon(win)
     return win
   }
-  return { createWindow, disconnect }
+  return { createWindow, disconnect, host }
 }
 
 test('desktop common rejects an invalid token and a locked backend, then opens after login', async t => {
-  const { createWindow } = await fixture(t)
-  const { desktopAuthLocked, requireAuth } = serverEnv({ requireAuth: 'stored-password-hash' }, {}, 'en-US')
-  Object.assign(process.env, { desktopAuthLocked, requireAuth })
+  const { createWindow, host } = await fixture(t)
+  process.env.desktopDocumentAuth = serverEnv({ requireAuth: 'stored-password-hash' }, {}, 'en-US').desktopDocumentAuth
   state.authed = false
   t.after(() => {
     delete process.env.requireAuth
-    delete process.env.desktopAuthLocked
+    delete process.env.desktopDocumentAuth
     state.authed = false
   })
   const win = createWindow()
   await assert.rejects(win.et.openCommonChannel('wrong'), /not valid request/)
-  await assert.rejects(win.et.openCommonChannel('fixture-token'), /auth required/)
+  const documentId = host.documentId(win.owner)
+  // Even an existing standalone login cannot grant access to a desktop document.
   state.authed = true
-  const peer = await win.et.openCommonChannel('fixture-token')
+  await assert.rejects(win.et.openCommonChannel(documentId), /auth required/)
+  assert.equal(host.authorize(documentId), true)
+  const peer = await win.et.openCommonChannel(documentId)
   const reply = new Promise((resolve, reject) => peer.once(resolve, 'list', reject))
   peer.s({ action: 'fs', func: 'statCustom', args: [__filename], id: 'list' })
   assert.equal((await reply).data.isF, true)
   const bad = new Promise((resolve, reject) => peer.once(resolve, 'bad', reject))
   peer.s({ action: 'unknown', id: 'bad' })
   assert.match((await bad).error.message, /Unknown common action/)
+
+  const other = createWindow()
+  const otherId = host.documentId(other.owner)
+  await assert.rejects(other.et.openCommonChannel(documentId), /not valid request/)
+  assert.equal(host.authorize(otherId), true)
+  const otherPeer = await other.et.openCommonChannel(otherId)
+  const pending = new Promise((resolve, reject) => peer.once(resolve, 'pending', reject))
+  win.owner.emit('did-navigate-in-page')
+  assert.equal(host.documentId(win.owner), documentId)
+  win.owner.emit('did-navigate')
+  await assert.rejects(pending, /Document closed/)
+  assert.equal(host.authorize(documentId), false)
+  assert.throws(() => verifyWs({ query: { token: documentId } }), /auth required/)
+  assert.equal(otherPeer.connected, true)
+  assert.equal(verifyWs({ query: { token: otherId } }), otherId)
+  const replacement = host.documentId(win.owner)
+  assert.notEqual(replacement, documentId)
+  await assert.rejects(win.et.openCommonChannel(replacement), /auth required/)
+  assert.equal(host.authorize(replacement), true)
+  assert.equal((await win.et.openCommonChannel(replacement)).connected, true)
 })
 
 test('standalone common websocket keeps its original auth setting', t => {
@@ -98,21 +123,22 @@ test('standalone common websocket keeps its original auth setting', t => {
   assert.throws(() => verifyWs(req), /auth required/)
 })
 
-test('the desktop password lock follows configuration with either session transport', t => {
+test('desktop native sockets require their document grant with either session transport', t => {
+  const authorization = require('../../app/server/desktop-authorization')
+  t.after(() => authorization.clear())
   t.after(() => {
-    delete process.env.desktopAuthLocked
+    delete process.env.desktopDocumentAuth
     delete process.env.requireAuth
     delete process.env.ELECTERM_DESKTOP_SESSION_PORT
   })
   const req = { query: { token: 'fixture-token' } }
   for (const enabled of ['0', '1']) {
     process.env.ELECTERM_DESKTOP_SESSION_PORT = enabled
-    for (const hash of ['', 'stored-password-hash']) {
-      const { desktopAuthLocked, requireAuth } = serverEnv({ requireAuth: hash }, {}, 'en-US')
-      Object.assign(process.env, { desktopAuthLocked, requireAuth })
-      if (hash) assert.throws(() => verifyWs(req), /auth required/)
-      else assert.doesNotThrow(() => verifyWs(req))
-    }
+    process.env.desktopDocumentAuth = serverEnv({}, {}, 'en-US').desktopDocumentAuth
+    assert.throws(() => verifyWs(req), /auth required/)
+    authorization.authorize(req.query.token)
+    assert.equal(verifyWs(req), req.query.token)
+    authorization.revoke(req.query.token)
   }
 })
 

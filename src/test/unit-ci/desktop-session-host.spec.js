@@ -2,6 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { EventEmitter, once } = require('node:events')
 const { setImmediate } = require('node:timers/promises')
+const { createDesktopDocuments } = require('../../app/lib/desktop-documents')
 const { createDesktopSessionHost } = require('../../app/lib/desktop-session-host')
 const { createDesktopSessionProxy } = require('../../app/server/desktop-session-proxy')
 
@@ -37,10 +38,14 @@ function fixture (t) {
     port1 = { close () {} }
     port2 = { close () {} }
   }
+  const documents = createDesktopDocuments()
+  const owner = electronWindow()
+  t.after(() => documents.close())
   const { attach, release } = createDesktopSessionHost(main, { tokenElecterm: 'desktop', unset: undefined }, {
-    app, utilityProcess, MessageChannelMain
+    app, utilityProcess, MessageChannelMain, documents
   })
-  const spawn = createDesktopSessionProxy(backend)
+  const spawnForDocument = createDesktopSessionProxy(backend)
+  const spawn = (pid, type, event = owner) => spawnForDocument(pid, type, documents.current(event.sender))
   const disconnect = () => {
     for (const side of [backend, main]) {
       side.connected = false
@@ -48,13 +53,14 @@ function fixture (t) {
     }
   }
   t.after(disconnect)
-  return { attach, release, spawn, workers, backend, app, disconnect, utilityProcess }
+  return { attach, release, spawn, spawnForDocument, documents, owner, workers, backend, app, disconnect, utilityProcess }
 }
 
 function electronWindow () {
   const sender = new EventEmitter()
   const replies = []
   const senderFrame = { postMessage: (...args) => replies.push(args) }
+  sender.mainFrame = senderFrame
   return { sender, senderFrame, replies }
 }
 
@@ -79,15 +85,15 @@ test('backend control messages, including an SSH prompt and reply, go only to th
   assert.equal(Object.hasOwn(workers[1].options.env, 'unset'), false)
 })
 
-test('a capability binds a session to its first window and supports replacement ports', async t => {
-  const { attach, spawn, workers } = fixture(t)
+test('a capability belongs to the creating document and supports replacement ports', async t => {
+  const { attach, spawn, workers, owner } = fixture(t)
   const proxy = spawn('one', 'ssh')
-  const owner = electronWindow()
   const other = electronWindow()
   const request = { pid: 'one', attachToken: proxy.attachToken, requestId: 'first', channel: { route: 'terminals', id: 'one' } }
   await setImmediate()
   assert.throws(() => attach(other, { ...request, attachToken: 'unknown' }), /unavailable/)
   assert.throws(() => attach(other, { ...request, pid: 'two' }), /unavailable/)
+  assert.throws(() => attach(other, request), /unavailable/)
   attach(owner, request)
   assert.throws(() => attach(other, request), /unavailable/)
   attach(owner, { ...request, requestId: 'second' })
@@ -105,12 +111,42 @@ test('a capability binds a session to its first window and supports replacement 
   assert.deepEqual(await exited, [0])
 })
 
-test('backend or app shutdown cleans up sessions and owner listeners', async t => {
+test('document replacement releases attached and pending workers and rejects stale spawn requests', async t => {
+  const { attach, spawn, spawnForDocument, documents, owner, workers } = fixture(t)
+  const oldId = documents.current(owner.sender)
+  const active = spawn('attached', 'local')
+  spawn('pending', 'serial')
+  const other = electronWindow()
+  spawn('other', 'ssh', other)
+  await setImmediate()
+  const request = { pid: 'attached', attachToken: active.attachToken, requestId: 'first', channel: { route: 'terminals', id: 'attached' } }
+  attach(owner, request)
+  owner.sender.emit('did-navigate-in-page', {}, 'http://localhost/#settings', true)
+  owner.sender.emit('did-frame-navigate', {}, 'http://localhost/child', 200, 'OK', false)
+  owner.sender.emit('did-start-navigation', {}, 'http://localhost/', false, true)
+  assert.ok(workers.every(worker => !worker.killed))
+
+  owner.sender.emit('did-navigate', {}, 'http://localhost/', 200, 'OK')
+  assert.ok(workers[0].killed && workers[1].killed)
+  assert.ok(!workers[2].killed)
+  assert.throws(() => attach(owner, request), /unavailable/)
+  const late = spawnForDocument('late', 'ssh', oldId)
+  const [ready, exit] = await Promise.all([once(late, 'message'), once(late, 'exit')])
+  assert.equal(ready[0].serverInited, false)
+  assert.deepEqual(exit, [1])
+  assert.equal(workers.length, 3)
+
+  const replacement = spawn('attached', 'local')
+  await setImmediate()
+  attach(owner, { ...request, attachToken: replacement.attachToken })
+  assert.notEqual(documents.current(owner.sender), oldId)
+})
+
+test('backend or app shutdown cleans up sessions and the document revocation listener', async t => {
   for (const reason of ['backend', 'app']) {
-    const { attach, spawn, workers, disconnect, app } = fixture(t)
+    const { attach, spawn, workers, disconnect, app, owner, documents } = fixture(t)
     const proxy = spawn('one', 'ssh')
     spawn('not-yet-attached', 'local')
-    const owner = electronWindow()
     const request = { pid: 'one', attachToken: proxy.attachToken, requestId: 'req', channel: { route: 'terminals', id: 'one' } }
     await setImmediate()
     attach(owner, request)
@@ -120,15 +156,14 @@ test('backend or app shutdown cleans up sessions and owner listeners', async t =
     assert.ok(workers.every(worker => worker.killed))
     assert.equal(proxy.connected, false)
     assert.ok(workers.every(worker => worker.listenerCount('message') === 0))
-    assert.equal(owner.sender.listenerCount('destroyed'), 0)
-    assert.equal(owner.sender.listenerCount('render-process-gone'), 0)
+    assert.equal(documents.listenerCount('revoke'), 0)
     assert.throws(() => attach(owner, request), /unavailable/)
   }
 })
 
 test('a missing exit notification times out after window destruction and drops late worker events', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const { spawn, attach, release, workers, backend } = fixture(t)
+  const { spawn, attach, release, workers, backend, owner } = fixture(t)
   const proxy = spawn('one', 'ssh')
   const request = { pid: 'one', attachToken: proxy.attachToken, requestId: 'initial', channel: { route: 'terminals', id: 'one' } }
   const replies = []
@@ -136,13 +171,14 @@ test('a missing exit notification times out after window destruction and drops l
   await setImmediate()
   const [worker] = workers
   const kill = t.mock.method(worker, 'kill', () => true)
-  const owner = electronWindow()
   attach(owner, request)
+  release(owner, request)
   owner.sender.emit('destroyed')
   assert.equal(owner.sender.listenerCount('render-process-gone'), 0)
   assert.equal(owner.sender.listenerCount('destroyed'), 0)
-  release(owner, request)
+  assert.throws(() => release(owner, request), /unavailable/)
   assert.equal(kill.mock.callCount(), 1)
+  worker.emit('message', 'stopping')
   assert.throws(() => attach(owner, request), /unavailable/)
 
   t.mock.timers.tick(2999)
@@ -202,8 +238,8 @@ test('routes multiple channels to the owning protocol worker and releases the wh
     ['spice', ['spice', 'spice']], ['rdp', ['rdp']], ['vnc', ['vnc']]
   ]) {
     const pid = type + '-tab'
-    const { attachToken } = spawn(pid, type)
     const owner = electronWindow()
+    const { attachToken } = spawn(pid, type, owner)
     const other = electronWindow()
     await setImmediate()
     const worker = workers.at(-1)

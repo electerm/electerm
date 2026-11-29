@@ -18,6 +18,7 @@ const {
   getScreenSize
 } = require('./window-control')
 const _ = require('./lodash.js')
+const { requiresPassword } = require('./auth')
 const { getStorageKey } = require('./storage-key')
 const widgetLoader = require('../widgets/load-widget')
 
@@ -71,7 +72,7 @@ module.exports = {
   getArgs: () => {
     return globalState.get('rawArgs')
   },
-  shouldAuth: () => globalState.get('requireAuth'),
+  shouldAuth: requiresPassword,
   getLoadTime: () => {
     return globalState.get('loadTime')
       ? { loadTime: globalState.get('loadTime') }

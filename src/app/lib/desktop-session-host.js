@@ -21,9 +21,8 @@ function validId (id) {
   return typeof id === 'string' && id.length > 0 && id.length <= 256
 }
 
-function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageChannelMain }) {
+function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageChannelMain, documents }) {
   const sessions = new Map()
-  const owners = new Map()
   const workerEnv = Object.fromEntries(Object.entries(env)
     .filter(([, value]) => value != null)
     .map(([key, value]) => [key, String(value)]))
@@ -54,21 +53,22 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     session.finish(1)
   }
 
-  function start (token, pid, sessionType) {
+  function start (token, pid, sessionType, documentId) {
     if (sessions.has(token)) return
     try {
-      if (!validId(pid) || !sessionRoutes.has(sessionType)) {
+      if (!documents.owner(documentId) || !validId(pid) || !sessionRoutes.has(sessionType)) {
         throw new Error('Invalid desktop session')
       }
-      // Only the session type and id come from the backend request. Keep
-      // the executable, entry point, cwd and inherited environment main-owned.
+      // Keep the executable, entry point, cwd and inherited environment main-owned.
       const child = utilityProcess.fork(modulePath, [], {
         cwd: process.cwd(),
         execArgv: [],
         env: { ...workerEnv, type: sessionType, electermSessionId: pid },
         serviceName: `Electerm ${sessionType} session`
       })
-      const onMessage = data => reply(token, 'message', { data })
+      const onMessage = data => {
+        if (!session.stopTimer) reply(token, 'message', { data })
+      }
       function finish (code) {
         if (sessions.get(token) !== session) return
         sessions.delete(token)
@@ -77,7 +77,7 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
         child.removeListener('exit', finish)
         reply(token, 'exit', { code })
       }
-      const session = { child, pid, sessionType, finish }
+      const session = { child, pid, sessionType, documentId, finish }
       sessions.set(token, session)
       child.once('error', ignoreWorkerError)
       child.on('message', onMessage)
@@ -92,7 +92,7 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     if (msg?.type !== 'desktop-session' || typeof msg.token !== 'string') return
     const { token, action } = msg
     if (action === 'spawn') {
-      start(token, msg.pid, msg.sessionType)
+      start(token, msg.pid, msg.sessionType, msg.documentId)
       return
     }
     const session = sessions.get(token)
@@ -109,26 +109,14 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     }
   }
 
-  function watchOwner (owner) {
-    if (owners.has(owner)) return
-    const killSessions = () => {
-      for (const session of sessions.values()) {
-        if (session.owner === owner) stop(session)
-      }
+  // Tie even connecting workers to the document that requested their creation.
+  // A local port can be replaced while that document is still current.
+  function revoke (documentId) {
+    for (const session of sessions.values()) {
+      if (session.documentId === documentId) stop(session)
     }
-    function destroyed () {
-      killSessions()
-      removeListeners()
-    }
-    owner.on('render-process-gone', killSessions)
-    owner.once('destroyed', destroyed)
-    function removeListeners () {
-      owner.removeListener('render-process-gone', killSessions)
-      owner.removeListener('destroyed', destroyed)
-      owners.delete(owner)
-    }
-    owners.set(owner, removeListeners)
   }
+  documents.on('revoke', revoke)
 
   let closed = false
   function shutdown () {
@@ -141,7 +129,7 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
       stop(session)
       session.finish(1)
     }
-    for (const removeListeners of owners.values()) removeListeners()
+    documents.removeListener('revoke', revoke)
   }
   backend.on('message', onMessage)
   backend.once('disconnect', shutdown)
@@ -149,7 +137,7 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
 
   function ownedSession (event, pid, token) {
     const session = sessions.get(token)
-    if (session && (pid !== session.pid || (session.owner && session.owner !== event.sender))) {
+    if (session && (pid !== session.pid || documents.owner(session.documentId) !== event.sender)) {
       throw new Error('Desktop session unavailable')
     }
     return session
@@ -177,13 +165,10 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     } catch (err) {
       port1.close()
       port2.close()
-      // A renderer which vanished before receiving its first endpoint cannot
-      // release this new session. Previously attached sessions have a grace period.
-      if (!session.owner) stop(session)
+      if (!session.attached) stop(session)
       throw err
     }
-    session.owner = event.sender
-    watchOwner(event.sender)
+    session.attached = true
   }
 
   return { attach, release }

@@ -24,7 +24,7 @@ function createDesktopSessionProxy (parent) {
     for (const child of sessions.values()) exited(child, 1)
   })
 
-  return (pid, sessionType) => {
+  return (pid, sessionType, documentId) => {
     if (!parent.connected) throw new Error('Desktop session supervisor disconnected')
     const child = new EventEmitter()
     const token = randomUUID()
@@ -51,7 +51,7 @@ function createDesktopSessionProxy (parent) {
         // The main process disconnected before the kill could be delivered.
       }
     }
-    send('spawn', { pid, sessionType })
+    send('spawn', { pid, sessionType, documentId })
     return child
   }
 }

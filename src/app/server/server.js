@@ -17,20 +17,18 @@ require('../widgets/client-assets').mountWidgetAssets(app, process.env.widgetRoo
 app.get('/run', function (req, res) {
   res.send('ok')
 })
-app.post('/auth', function (req, res) {
-  const { token } = req.body
-  if (token === process.env.requireAuth) {
-    globalState.authed = true
-  }
-  res.send('ok')
-})
+if (process.env.desktopDocumentAuth === '1') {
+  initDesktopCommon(process, verifyWs, dispatchCommon)
+} else {
+  app.post('/auth', function (req, res) {
+    if (req.body.token === process.env.requireAuth) globalState.authed = true
+    res.send('ok')
+  })
+}
 if (!isDev) {
   initFileServer(app)
 }
 initWs(app)
-if (process.send && process.env.ELECTERM_DESKTOP_SESSION_PORT === '1') {
-  initDesktopCommon(process, verifyWs, dispatchCommon)
-}
 
 const runServer = function () {
   const { electermPort, electermHost } = process.env

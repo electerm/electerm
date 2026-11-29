@@ -7,6 +7,33 @@ const path = require('node:path')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
 const { attachSftp } = require('../integration/lib/ssh-test-server')
 
+// Proxy one attachment so the test can interrupt the port independently of
+// an explicit close from the terminal or transfer UI.
+function interposeSessionPort ({ BrowserWindow, MessageChannelMain }, dropTransfer) {
+  const frame = BrowserWindow.getAllWindows()[0].webContents.mainFrame
+  const postMessage = frame.postMessage
+  frame.postMessage = function (name, message, ports) {
+    if (name !== 'session-port') return postMessage.call(this, name, message, ports)
+    frame.postMessage = postMessage
+    const [worker] = ports
+    const { port1, port2 } = new MessageChannelMain()
+    global.dropTestAttachment = () => {
+      worker.close()
+      port1.close()
+    }
+    worker.on('message', e => port1.postMessage(e.data))
+    port1.on('message', e => {
+      worker.postMessage(e.data)
+      if (dropTransfer && e.data.type === 'data' && JSON.parse(e.data.data).action === 'transfer-new') {
+        global.dropTestAttachment()
+      }
+    })
+    worker.start()
+    port1.start()
+    postMessage.call(this, name, message, [port2])
+  }
+}
+
 test('desktop control, shells, SFTP and downloads work with network WebSockets blocked', async () => {
   test.setTimeout(90000)
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-ssh-port-'))
@@ -66,27 +93,7 @@ test('desktop control, shells, SFTP and downloads work with network WebSockets b
     })
     await page.reload()
     await page.waitForFunction(() => window.refs?.get('term-' + window.store?.activeTabId)?.socket?.readyState === WebSocket.OPEN)
-    // Interpose a real channel on the first attachment so both peers observe
-    // an unexpected port close, independently of the tab's explicit close.
-    await app.evaluate(({ BrowserWindow, MessageChannelMain }) => {
-      const frame = BrowserWindow.getAllWindows()[0].webContents.mainFrame
-      const postMessage = frame.postMessage
-      frame.postMessage = function (name, message, ports) {
-        if (name !== 'session-port') return postMessage.call(this, name, message, ports)
-        frame.postMessage = postMessage
-        const [worker] = ports
-        const { port1, port2 } = new MessageChannelMain()
-        worker.on('message', e => port1.postMessage(e.data))
-        port1.on('message', e => worker.postMessage(e.data))
-        worker.start()
-        port1.start()
-        global.dropTestAttachment = () => {
-          worker.close()
-          port1.close()
-        }
-        postMessage.call(this, name, message, [port2])
-      }
-    })
+    await app.evaluate(interposeSessionPort)
     const first = await open('first')
     await page.getByRole('button', { name: 'Trust and Save' }).click({ timeout: 15000 })
     await expect.poll(() => screen(first), { timeout: 15000 }).toContain('ready-first')
@@ -120,6 +127,14 @@ test('desktop control, shells, SFTP and downloads work with network WebSockets b
     await page.evaluate(({ tabId, localPath }) =>
       window.store.mcpSftpDownload({ tabId, remotePath: '/sample.bin', localPath }), { tabId: files, localPath })
     await expect.poll(() => fs.existsSync(localPath) && fs.readFileSync(localPath).equals(contents)).toBe(true)
+    await expect.poll(() => page.evaluate(() => window.store.fileTransfers.length)).toBe(0)
+    await app.evaluate(interposeSessionPort, true)
+    await page.evaluate(({ tabId, localPath }) =>
+      window.store.mcpSftpDownload({ tabId, remotePath: '/sample.bin', localPath }), {
+      tabId: files, localPath: path.join(root, 'interrupted.bin')
+    })
+    await expect(page.getByText('Connection lost', { exact: true })).toBeVisible()
+    await expect.poll(() => page.evaluate(() => window.store.fileTransfers.length)).toBe(0)
     await page.evaluate(id => window.store.delTab(id), files)
     await expect.poll(() => clients.size).toBe(1)
     expect(await app.evaluate(() => global.sessionWebSockets)).toEqual([])
