@@ -1,5 +1,5 @@
 import { useState, memo } from 'react'
-import { Button, Popover, Tag } from 'antd'
+import { Button, Popover } from 'antd'
 import {
   CopyOutlined,
   DeleteOutlined,
@@ -74,16 +74,16 @@ export default memo(function AIChatHistoryItem ({ item, isAgent, retryDisabled }
         <Popover content={renderPromptMenu} trigger='click' placement='bottomRight'>
           <Button type='text' size='small' icon={<EllipsisOutlined />} aria-label='Message options' />
         </Popover>
-        <div className='ai-prompt-bubble'>
-          {prompt && <div className='ai-prompt-text'>{prompt}</div>}
+        <div className='ai-user-message-body'>
+          {prompt?.trim() && <div className='ai-prompt-bubble ai-prompt-text'>{prompt}</div>}
           {attachments?.length > 0 && (
-            <div className='ai-chat-item-attachments'>
+            <ul className='ai-chat-item-attachments' aria-label='Attachments'>
               {attachments.map(a => (
-                <Tag key={a.name + a.size} title={`${a.name} (${formatSize(a.size)})`}>
-                  <PaperClipOutlined /> {a.name}
-                </Tag>
+                <li key={a.name + a.size} title={`${a.name} (${formatSize(a.size)})`}>
+                  <PaperClipOutlined aria-hidden='true' /><span>{a.name}</span>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </div>
       </div>

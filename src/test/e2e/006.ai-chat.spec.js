@@ -69,7 +69,12 @@ describe('AI Config and Suggestions', function () {
       await chat.getByRole('button', { name: 'Send message' }).click()
       const turn = chat.locator('.chat-history-item').filter({ hasText: 'Explain this screenshot' })
       await expect(turn.getByRole('alert')).toContainText('Image input is unsupported')
-      await expect(turn).toContainText('terminal.png')
+      const promptBubble = turn.locator('.ai-prompt-bubble')
+      const attachments = turn.getByRole('list', { name: 'Attachments' })
+      await expect(promptBubble).toHaveText('Explain this screenshot')
+      await expect(attachments.getByRole('listitem')).toHaveText(['terminal.png', 'notes.txt'])
+      const bubbleBox = await promptBubble.boundingBox()
+      expect((await attachments.boundingBox()).y).toBeGreaterThanOrEqual(bubbleBox.y + bubbleBox.height)
       const persisted = await client.evaluate(async () => {
         const { store } = window
         const entry = store.aiChatHistory.at(-1)
@@ -190,16 +195,16 @@ describe('AI Config and Suggestions', function () {
     await chat.locator('input[type=file]').setInputFiles({
       name: 'current.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3])
     })
-    await chat.getByRole('textbox', { name: 'Chat message' }).fill('Current question')
     await chat.getByRole('button', { name: 'Send message' }).click()
     const turn = chat.locator('.chat-history-item').last()
     await expect(turn.getByRole('alert')).toContainText('exceed 20 MiB')
+    await expect(turn.locator('.ai-prompt-bubble')).toHaveCount(0)
+    await expect(turn.getByRole('list', { name: 'Attachments' })).toHaveText('current.png')
     await turn.getByRole('button', { name: 'Retry without earlier images' }).click()
     await expect(turn.locator('.ai-answer-text')).toContainText('Earlier message 0')
     const reply = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).response))
     expect(reply.slice(0, 4)).toEqual(Array.from({ length: 4 }, (_, i) => 'Earlier message ' + i))
     expect(reply.at(-1)).toEqual([
-      { type: 'text', text: 'Current question' },
       { type: 'image_url', image_url: { url: 'data:image/png;base64,AQID' } }
     ])
   })
