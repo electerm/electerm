@@ -57,7 +57,12 @@ export const suggestionsMixin = {
     }
   },
 
+  canShowSuggestions () {
+    return this.props.config.showCmdSuggestions && this.props.tab.id === this.props.activeTabId
+  },
+
   closeSuggestions () {
+    if (this.props.tab.id !== this.props.activeTabId) return
     refsStatic
       .get('terminal-suggestions')
       ?.closeSuggestions()
@@ -187,7 +192,7 @@ export const suggestionsMixin = {
       }
       return
     }
-    if (this.props.config.showCmdSuggestions) {
+    if (this.canShowSuggestions()) {
       if (d === '\r' || d === '\n') {
         this.closeSuggestions()
         return
@@ -208,7 +213,7 @@ export const suggestionsMixin = {
    * server-side echo to update the buffer.
    */
   onTerminalWrite () {
-    if (!this.props.config.showCmdSuggestions) {
+    if (!this.canShowSuggestions()) {
       return
     }
     const suggestions = refsStatic.get('terminal-suggestions')
@@ -222,6 +227,7 @@ export const suggestionsMixin = {
   _debouncedOpenSuggestions () {
     if (!this._openSuggestionsDebounced) {
       this._openSuggestionsDebounced = debounce(() => {
+        if (!this.canShowSuggestions()) return
         const data = this.getCurrentInput()
         if (!data) {
           this.closeSuggestions()
@@ -236,7 +242,7 @@ export const suggestionsMixin = {
 
   onPasswordPromptDetected () {
     window.store.notifyTabPasswordPrompt(this.props.tab.id)
-    if (!this.props.config.showCmdSuggestions) {
+    if (!this.canShowSuggestions()) {
       return
     }
     const cursorPos = this.getCursorPosition()
@@ -251,7 +257,7 @@ export const suggestionsMixin = {
     window.store.clearTabPasswordPrompt(this.props.tab.id)
     const suggestions = refsStatic.get('terminal-suggestions')
     if (suggestions?.state?.passwordMode) {
-      suggestions.closeSuggestions()
+      this.closeSuggestions()
     }
   },
 

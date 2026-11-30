@@ -23,8 +23,14 @@
 .session-menu-settings
   display grid
   gap 6px
-  .ant-checkbox-wrapper
-    margin-bottom 4px
+  max-width 80vw
+  max-height 60vh
+  overflow-y auto
+  .session-setting-row
+    display flex
+    align-items center
+    justify-content space-between
+    gap 8px
 
 .mobile-control-icons:not(:empty) + .session-menu-settings
   margin-top 8px

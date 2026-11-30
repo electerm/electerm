@@ -52,7 +52,7 @@ export default class SessionWrapper extends Component {
       sessionOptions: null,
       broadcastInput: false,
       wrapDisabled: false,
-      backspaceMode: ''
+      terminalOverrides: {}
     }
     // File-only sessions have no terminal attachment to trigger a later render.
     // Select the pane before passing it to the file manager for the first time.
@@ -337,7 +337,11 @@ export default class SessionWrapper extends Component {
       ...this.props,
       sftpPathFollowSsh,
       themeConfig,
-      backspaceMode: this.state.backspaceMode || this.props.config.backspaceMode,
+      config: {
+        ...this.props.config,
+        mouseEventsRequireAlt: !!this.props.config.mouseEventsRequireAlt,
+        ...this.state.terminalOverrides
+      },
       broadcastInput,
       pane,
       ...pick(
@@ -513,8 +517,16 @@ export default class SessionWrapper extends Component {
     term.term.focus()
   }
 
-  handleBackspaceModeChange = (backspaceMode) => {
-    this.setState({ backspaceMode }, () => {
+  handleTerminalSettingChange = (name, value) => {
+    this.setState(prev => {
+      const terminalOverrides = { ...prev.terminalOverrides }
+      if (value === undefined) {
+        delete terminalOverrides[name]
+      } else {
+        terminalOverrides[name] = value
+      }
+      return { terminalOverrides }
+    }, () => {
       refs.get('term-' + this.props.tab.id)?.term?.focus()
     })
   }
@@ -655,9 +667,9 @@ export default class SessionWrapper extends Component {
           keepaliveEnabled={!!this.props.tab.keepaliveEnabled}
           broadcastInput={this.state.broadcastInput}
           wrapDisabled={this.state.wrapDisabled}
-          backspaceMode={this.state.backspaceMode}
-          defaultBackspaceMode={this.props.config.backspaceMode ?? '^?'}
-          onBackspaceModeChange={this.handleBackspaceModeChange}
+          config={this.props.config}
+          terminalOverrides={this.state.terminalOverrides}
+          onTerminalSettingChange={this.handleTerminalSettingChange}
           rightClickBehavior={getRightClickBehavior(this.props.config)}
           onChangePane={(pane) => this.onChangePane(pane)}
           toggleCheckSftpPathFollowSsh={this.toggleCheckSftpPathFollowSsh}

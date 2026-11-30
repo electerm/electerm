@@ -4,6 +4,26 @@ const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
 
+async function readKeys (page, ...keys) {
+  // Capture the bytes where they leave the terminal, before the shell
+  // interprets them.
+  const capture = await page.evaluateHandle(() => {
+    const { term, socket } = window.refs.get('term-' + window.store.activeTabId)
+    const bytes = []
+    const send = socket.send
+    socket.send = data => bytes.push(data)
+    term.focus()
+    return { bytes, restore: () => { socket.send = send } }
+  })
+  try {
+    for (const key of keys) await page.keyboard.press(key)
+    return await capture.evaluate(c => c.bytes)
+  } finally {
+    await capture.evaluate(c => c.restore())
+    await capture.dispose()
+  }
+}
+
 test('the session menu changes Backspace locally and restores the global default', async () => {
   const root = mkdtempSync(join(tmpdir(), 'electerm-backspace-'))
   let app
@@ -14,56 +34,99 @@ test('the session menu changes Backspace locally and restores the global default
     await page.waitForFunction(() => window.refs?.get('term-' + window.store?.activeTabId)?.socket)
     await page.setViewportSize({ width: 1200, height: 800 })
     const firstTab = await page.evaluate(() => window.store.activeTabId)
-    async function readBackspace () {
-      // Capture the bytes where they leave the terminal, before the shell
-      // interprets them according to its own erase setting.
-      const capture = await page.evaluateHandle(() => {
-        const { term, socket } = window.refs.get('term-' + window.store.activeTabId)
-        const bytes = []
-        const send = socket.send
-        socket.send = data => bytes.push(data)
-        term.focus()
-        return { bytes, restore: () => { socket.send = send } }
-      })
-      try {
-        await page.keyboard.press('Backspace')
-        await page.keyboard.press('Shift+Backspace')
-        return await capture.evaluate(c => c.bytes)
-      } finally {
-        await capture.evaluate(c => c.restore())
-        await capture.dispose()
-      }
-    }
-
     await more.click()
-    await page.getByRole('radio', { name: /^BS / }).click()
-    expect(await readBackspace()).toEqual(['\x08', '\x7f'])
+    const backspace = page.getByRole('radiogroup', { name: /backspace/i })
+    await expect(backspace.getByRole('radio')).toHaveCount(2)
+    await expect(backspace.getByRole('radio', { name: /^DEL .*default/i })).toBeChecked()
+    await backspace.getByRole('radio', { name: /^BS / }).click()
+    expect(await readKeys(page, 'Backspace', 'Shift+Backspace')).toEqual(['\x08', '\x7f'])
     expect(await page.evaluate(() => window.store.config.backspaceMode)).toBe('^?')
 
     await page.evaluate(() => window.store.addTab())
     await page.waitForFunction(id => id !== window.store.activeTabId &&
       !!window.refs.get('term-' + window.store.activeTabId)?.socket, firstTab)
-    expect(await readBackspace()).toEqual(['\x7f', '\x08'])
+    expect(await readKeys(page, 'Backspace', 'Shift+Backspace')).toEqual(['\x7f', '\x08'])
 
     await page.locator(`.tabs .tab[data-id="${firstTab}"]`).click()
     await page.setViewportSize({ width: 375, height: 800 })
     await expect(more).toHaveClass(/mobile-control-toggle/)
     await more.click()
     await expect(page.getByRole('radio', { name: /^BS / })).toBeChecked()
-    await page.locator('.session-menu-settings').getByRole('checkbox').click()
+    await page.getByRole('checkbox', { name: /disable wrap/i }).click()
     await expect.poll(() => page.evaluate(() =>
       window.refs.get('term-' + window.store.activeTabId).term.modes.wraparoundMode
     )).toBe(false)
 
     await more.click()
-    await page.getByRole('radio', { name: /\(\^\?\)/ }).click()
-    expect(await readBackspace()).toEqual(['\x7f', '\x08'])
+    await page.getByRole('radio', { name: /^DEL .*default/i }).click()
+    expect(await readKeys(page, 'Backspace', 'Shift+Backspace')).toEqual(['\x7f', '\x08'])
     await page.evaluate(() => window.store.setConfig({ backspaceMode: '^H' }))
     await more.click()
-    await expect(page.getByRole('radio', { name: /\(\^H\)/ })).toBeChecked()
+    await expect(page.getByRole('radio', { name: /^BS .*default/i })).toBeChecked()
     await page.getByRole('radio', { name: /^DEL / }).click()
-    expect(await readBackspace()).toEqual(['\x7f', '\x08'])
+    expect(await readKeys(page, 'Backspace', 'Shift+Backspace')).toEqual(['\x7f', '\x08'])
     expect(await page.evaluate(() => window.store.config.backspaceMode)).toBe('^H')
+  } finally {
+    await app?.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('mouse, suggestions and Shift+Enter follow each session’s choices', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'electerm-session-settings-'))
+  let app
+  try {
+    app = await electron.launch(isolatedAppOptions(root))
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.refs?.get('term-' + window.store?.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    const firstTab = await page.evaluate(() => window.store.activeTabId)
+    const more = page.locator('.session-current .session-more-toggle')
+    const mouse = page.getByRole('checkbox', { name: /mouse.*alt/i })
+    const suggestions = page.getByRole('checkbox', { name: /command suggestions/i })
+    const shiftEnter = page.getByRole('radiogroup', { name: 'Shift+Enter' })
+    const mouseRequiresAlt = () => page.evaluate(() =>
+      window.refs.get('term-' + window.store.activeTabId).term.options.mouseEventsRequireAlt
+    )
+
+    await more.click()
+    await mouse.click()
+    await expect.poll(mouseRequiresAlt).toBe(true)
+    await more.click()
+    await suggestions.click()
+    await page.keyboard.type('electerm-session-test')
+    await expect(page.locator('.terminal-suggestions-wrap')).toBeVisible()
+    await more.click()
+    await suggestions.click()
+    await expect(page.locator('.terminal-suggestions-wrap')).toBeHidden()
+
+    await more.click()
+    await expect(shiftEnter.getByRole('radio')).toHaveCount(3)
+    await shiftEnter.getByRole('radio', { name: 'CRLF', exact: true }).click()
+    expect(await readKeys(page, 'Shift+Enter')).toEqual(['\r\n'])
+    await more.click()
+    await suggestions.click()
+    await page.keyboard.type('device')
+    await expect(page.locator('.terminal-suggestions-wrap')).toBeVisible()
+    await page.evaluate(() => window.store.addTab())
+    await page.waitForFunction(id => id !== window.store.activeTabId &&
+      !!window.refs.get('term-' + window.store.activeTabId)?.socket, firstTab)
+    await expect(page.locator('.terminal-suggestions-wrap')).toBeHidden()
+    expect(await mouseRequiresAlt()).toBe(false)
+    expect(await readKeys(page, 'Shift+Enter')).toEqual(['\n'])
+
+    await page.evaluate(() => window.store.setConfig({ shiftEnterMode: '\\t!', mouseEventsRequireAlt: true }))
+    await expect.poll(mouseRequiresAlt).toBe(true)
+    expect(await readKeys(page, 'Shift+Enter')).toEqual(['\t!'])
+    await page.locator('.tabs .tab[data-id="' + firstTab + '"]').click()
+    expect(await readKeys(page, 'Shift+Enter')).toEqual(['\r\n'])
+    await more.click()
+    await shiftEnter.getByRole('radio', { name: /^default$/i }).click()
+    expect(await readKeys(page, 'Shift+Enter')).toEqual(['\t!'])
+    await more.click()
+    await page.getByRole('button', { name: /reset.*mouse/i }).click()
+    await page.evaluate(() => window.store.setConfig({ mouseEventsRequireAlt: false, shiftEnterMode: '\\r' }))
+    await expect.poll(mouseRequiresAlt).toBe(false)
+    expect(await readKeys(page, 'Shift+Enter')).toEqual(['\r'])
   } finally {
     await app?.close()
     rmSync(root, { recursive: true, force: true })

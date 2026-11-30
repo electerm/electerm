@@ -25,6 +25,12 @@ export default class TerminalCmdSuggestions extends Component {
     refsStatic.add('terminal-suggestions', this)
   }
 
+  componentDidUpdate (prevProps) {
+    if (this.state.showSuggestions && prevProps.activeTabId !== this.props.activeTabId) {
+      this.closeSuggestions()
+    }
+  }
+
   componentWillUnmount () {
     refsStatic.remove('terminal-suggestions')
   }

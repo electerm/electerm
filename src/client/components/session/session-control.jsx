@@ -14,7 +14,7 @@ import {
   PlusOutlined,
   MinusOutlined
 } from '@ant-design/icons'
-import { Checkbox, Popover, Radio, Tooltip } from 'antd'
+import { Popover, Tooltip } from 'antd'
 import { auto } from 'manate/react'
 import classnames from 'classnames'
 import {
@@ -23,7 +23,7 @@ import {
   statusMap,
   terminalSerialType
 } from '../../common/constants'
-import { backspaceModes } from '../../common/setting-options'
+import SessionMenuSettings from './session-menu-settings'
 import { SplitViewIcon } from '../icons/split-view'
 import { HeartbeatIcon } from '../icons/heartbeat'
 import { rightClickBehaviors } from '../../common/right-click-behavior'
@@ -46,9 +46,9 @@ export default auto(function SessionControl (props) {
     keepaliveEnabled,
     broadcastInput,
     wrapDisabled,
-    backspaceMode,
-    defaultBackspaceMode,
-    onBackspaceModeChange,
+    config,
+    terminalOverrides,
+    onTerminalSettingChange,
     rightClickBehavior,
     onChangePane,
     toggleCheckSftpPathFollowSsh,
@@ -353,34 +353,19 @@ export default auto(function SessionControl (props) {
       </div>
     )
     const settings = showSettings && (
-      <div className='session-menu-settings'>
-        <Checkbox
-          checked={wrapDisabled}
-          onChange={() => {
-            setMenuOpen(false)
-            toggleWrap()
-          }}
-        >
-          {e('disableWrap')}
-        </Checkbox>
-        <span>{e('terminalBackSpaceMode')}</span>
-        <Radio.Group
-          aria-label={e('terminalBackSpaceMode')}
-          orientation='vertical'
-          value={backspaceMode}
-          onChange={event => {
-            setMenuOpen(false)
-            onBackspaceModeChange(event.target.value)
-          }}
-        >
-          <Radio value=''>{e('default')} ({defaultBackspaceMode})</Radio>
-          {backspaceModes.map(mode => (
-            <Radio key={mode} value={mode}>
-              {mode === '^H' ? 'BS (0x08 / ^H)' : 'DEL (0x7F / ^?)'}
-            </Radio>
-          ))}
-        </Radio.Group>
-      </div>
+      <SessionMenuSettings
+        config={config}
+        overrides={terminalOverrides}
+        wrapDisabled={wrapDisabled}
+        toggleWrap={() => {
+          setMenuOpen(false)
+          toggleWrap()
+        }}
+        onChange={(name, value) => {
+          setMenuOpen(false)
+          onTerminalSettingChange(name, value)
+        }}
+      />
     )
     return (
       <Popover
