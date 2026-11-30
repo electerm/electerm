@@ -99,7 +99,7 @@ const { listSerialPorts } = require('./serial-port')
 const initApp = require('./init-app')
 const { encryptAsync, decryptAsync } = require('./enc')
 const { safeEncrypt, safeDecrypt } = require('./safe-storage')
-const { initCommandLine, takeMcpLaunchConfig } = require('./command-line')
+const { initCommandLine, startPendingMcp, relaunch } = require('./command-line')
 const {
   getCommandStatus,
   installCommand,
@@ -358,7 +358,7 @@ function initIpc () {
     restart: (closeAction = '') => {
       globalState.set('closeAction', '')
       globalState.get('win').close()
-      app.relaunch()
+      relaunch()
     },
     setCloseAction: (closeAction = '') => {
       globalState.set('closeAction', closeAction)
@@ -414,12 +414,6 @@ function initIpc () {
     // open an RDP bookmark with the local Windows client, see ./native-rdp-win.js
     launchNativeRdp,
     listWidgets,
-    // the panel mirrors this instead of remembering each run result, so a
-    // reloaded renderer still knows what is running
-    listWidgetInstances,
-    runWidget,
-    stopWidget,
-    runWidgetFunc,
     // user widgets: main-process functions their own UI calls, install and
     // uninstall of a widget folder
     callWidgetFunc,
@@ -453,12 +447,18 @@ function initIpc () {
       )
     }
   }
+  // Widget results can contain credentials, including the full MCP URL.
+  const authorizedWidgetAction = action => (documents, id, ...args) => {
+    if (!documents.isAuthorized(id)) throw new Error('auth required')
+    return action(...args)
+  }
   const documentGlobals = {
     init,
-    takeMcpLaunchConfig: (documents, id) => {
-      if (!documents.isAuthorized(id)) throw new Error('auth required')
-      return takeMcpLaunchConfig()
-    },
+    listWidgetInstances: authorizedWidgetAction(listWidgetInstances),
+    runWidget: authorizedWidgetAction(runWidget),
+    stopWidget: authorizedWidgetAction(stopWidget),
+    runWidgetFunc: authorizedWidgetAction(runWidgetFunc),
+    startPendingMcp: authorizedWidgetAction(key => startPendingMcp(key, runWidget)),
     checkPassword: (documents, id, password) => checkPassword(password) && documents.authorize(id),
     setPassword: (documents, id, password) => {
       if (!documents.isAuthorized(id)) return false

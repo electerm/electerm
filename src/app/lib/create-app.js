@@ -5,7 +5,7 @@ const { createWindow } = require('./create-window')
 const {
   packInfo
 } = require('../common/runtime-constants')
-const { initCommandLine, prepareMcpLaunch } = require('./command-line')
+const { initCommandLine, prepareMcpLaunch, withoutMcpLaunchArgs } = require('./command-line')
 const globalState = require('./glob-state')
 const { getUserConfigNoEnc, getDbConfig } = require('./get-config')
 const {
@@ -55,8 +55,7 @@ exports.createApp = async function () {
     // where additionalData doesn't work in the second-instance event
     const isPrimaryInstance = await handleSingleInstance(progs)
 
-    // Electron's lock also covers a launch where the socket was unavailable.
-    if (!isPrimaryInstance || !app.requestSingleInstanceLock()) {
+    if (!isPrimaryInstance) {
       if (opts?.mcp) {
         console.error('--mcp requires a fresh launch. Quit the running Electerm instance first.')
         app.exit(1)
@@ -76,6 +75,7 @@ exports.createApp = async function () {
   }
 
   app.on('second-instance', (event, commandLine) => {
+    if (withoutMcpLaunchArgs(commandLine).length !== commandLine.length) return
     const newWindowFlag = commandLine.includes('--new-window')
     if (newWindowFlag) {
       createWindow(conf)

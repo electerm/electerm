@@ -46,6 +46,7 @@ function startSocketServer (onSecondInstance) {
       data += chunk.toString()
     })
     socket.on('end', () => {
+      if (!data) return // A launch probe sends no command line.
       try {
         const parsed = JSON.parse(data)
         onSecondInstance(parsed)
@@ -78,8 +79,7 @@ function startSocketServer (onSecondInstance) {
 function sendToFirstInstance (data) {
   return new Promise((resolve) => {
     const client = net.createConnection(socketPath, () => {
-      client.write(JSON.stringify(data))
-      client.end()
+      client.end(JSON.stringify(data))
     })
 
     client.on('error', () => {
@@ -100,14 +100,14 @@ function sendToFirstInstance (data) {
  */
 async function handleSingleInstance (progs) {
   // Try to send to existing instance first via socket
-  const sent = await sendToFirstInstance(progs)
-  if (sent) {
-    // Successfully sent to primary instance, quit this one
-    return false
-  }
+  const sent = await sendToFirstInstance(progs?.options?.mcp ? undefined : progs)
+  // Claim the native lock before binding the socket. Two fresh launches
+  // racing to start must not remove each other's socket.
+  if (sent || !app.requestSingleInstanceLock()) return false
 
   // We are the primary instance, start socket server
   startSocketServer((data) => {
+    if (data?.options?.mcp) return
     const win = globalState.get('win')
     if (win) {
       if (win.isMinimized()) {

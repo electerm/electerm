@@ -115,7 +115,7 @@ For a custom launch, run `electerm --mcp --mcp-config-file ./mcp.json`. The file
 
 Omitted options use widget defaults. An omitted or blank `apiKey` reuses the widget's saved key or generates one on first use. For unattended clients, set `apiKey` in the file and configure the client to send it as a Bearer token. Restrict a file containing a key to your OS account (for example, `chmod 600 mcp.json` on macOS or Linux).
 
-CLI startup accepts loopback addresses and applies to one launch. It takes precedence over the widget's Auto Run settings for that launch. To apply another file, quit Electerm and launch it again. Use the widget UI for persistent Auto Run.
+CLI startup accepts loopback addresses and applies to one launch. It takes precedence over the widget's Auto Run settings for that launch. If the port is busy, free it and reload the window to retry. The Restart action launches Electerm with its saved Auto Run settings. To apply another file, quit Electerm and launch it again. Use the widget UI for persistent Auto Run.
 
 ## Install
 

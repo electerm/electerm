@@ -315,15 +315,12 @@ export default Store => {
     // them again would only raise "already has a running instance"
     const running = new Set(store.widgetInstances.map(i => i.widgetId))
     if (running.has('mcp-server')) store.initMcpHandler()
-    if (mcpLaunch) {
+    if (mcpLaunch && !running.has('mcp-server')) {
       try {
-        const config = await window.pre.runGlobalAsync('takeMcpLaunchConfig')
-        if (config && !running.has('mcp-server')) {
-          await store.runWidget('mcp-server', {
-            ...config,
-            apiKey: config.apiKey || getOrCreateApiKey('mcp-server', 'apiKey')
-          })
-        }
+        store.initMcpHandler()
+        const key = mcpLaunch.needsKey ? getOrCreateApiKey('mcp-server', 'apiKey') : undefined
+        await window.pre.runGlobalAsync('startPendingMcp', key)
+        await store.refreshWidgetInstances()
       } catch (err) {
         store.onError(err)
       }

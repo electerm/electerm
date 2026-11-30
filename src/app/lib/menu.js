@@ -133,7 +133,7 @@ function buildMenu () {
           label: e('restart'),
           click () {
             globalState.get('win').close()
-            app.relaunch()
+            require('./command-line').relaunch()
           }
         }
       ]

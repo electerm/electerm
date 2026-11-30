@@ -9,6 +9,7 @@ const { version } = packInfo
 let helpInfo
 let options
 let program
+let mcpStart
 let mcpLaunchConfig
 
 function parseCommandLine (argv, options) {
@@ -102,6 +103,7 @@ exports.initCommandLine = function () {
   }
   return {
     options,
+    mcpNeedsKey: !!mcpLaunchConfig && !mcpLaunchConfig.apiKey,
     argv: program.args,
     vvFile: findVvFile(program.args),
     helpInfo
@@ -117,8 +119,39 @@ exports.prepareMcpLaunch = async function () {
     : await require('./mcp-launch-config').readMcpConfig(options.mcpConfigFile)
 }
 
-exports.takeMcpLaunchConfig = function () {
-  const config = mcpLaunchConfig
-  mcpLaunchConfig = undefined
-  return config
+// Commit the one-launch request in the main process, even if the initiating
+// renderer reloads while the server is binding. A failed bind remains retryable.
+exports.startPendingMcp = async function (fallbackKey, runWidget) {
+  if (!mcpLaunchConfig) return
+  if (!mcpStart) {
+    const config = { ...mcpLaunchConfig, apiKey: mcpLaunchConfig.apiKey || fallbackKey }
+    mcpStart = runWidget('mcp-server', config).then(() => {
+      mcpLaunchConfig = undefined
+    }).finally(() => {
+      mcpStart = undefined
+    })
+  }
+  await mcpStart
+}
+
+exports.withoutMcpLaunchArgs = function (argv) {
+  const args = []
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]
+    if (arg === '--') return args.concat(argv.slice(i))
+    if (arg === '--mcp-config-file') {
+      i++
+    } else if (arg !== '--mcp' && !arg.startsWith('--mcp-config-file=')) {
+      args.push(arg)
+      // A required value can itself look like an MCP switch.
+      if (program?.options.some(opt => opt.required && opt.is(arg)) && i + 1 < argv.length) {
+        args.push(argv[++i])
+      }
+    }
+  }
+  return args
+}
+
+exports.relaunch = function () {
+  require('electron').app.relaunch({ args: exports.withoutMcpLaunchArgs(process.argv.slice(1)) })
 }

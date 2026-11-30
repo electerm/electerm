@@ -32,14 +32,31 @@ describe('MCP launch config', () => {
 
   after(async () => fs.rm(dir, { recursive: true, force: true }))
 
-  it('parses the real flags and delivers the config once, outside forwarded argv', async () => {
+  it('retains a failed launch and shares a successful retry across callers', async () => {
     const launch = cli.initCommandLine()
     assert.equal(launch.options.mcp, true)
     assert.deepEqual(launch.argv, [])
     await cli.prepareMcpLaunch()
     assert.ok(!JSON.stringify(cli.initCommandLine()).includes('fixture'))
-    assert.deepEqual(cli.takeMcpLaunchConfig(), { port: 31000, apiKey: 'fixture', enableTasks: false })
-    assert.equal(cli.takeMcpLaunchConfig(), undefined)
+    assert.equal(cli.initCommandLine().mcpNeedsKey, false)
+    const config = { port: 31000, apiKey: 'fixture', enableTasks: false }
+    let attempts = 0
+    const start = async (id, actual) => {
+      assert.equal(id, 'mcp-server')
+      assert.deepEqual(actual, config)
+      if (++attempts === 1) throw new Error('port occupied')
+    }
+    await assert.rejects(cli.startPendingMcp(undefined, start), /port occupied/)
+    await Promise.all([cli.startPendingMcp(undefined, start), cli.startPendingMcp(undefined, start)])
+    await cli.startPendingMcp(undefined, start)
+    assert.equal(attempts, 2)
+  })
+
+  it('drops launch flags on restart and preserves other options, values and operands', () => {
+    const keep = ['app', '--user', 'someone', '--password', '--mcp', '--', '--mcp']
+    for (const fileArgs of [['--mcp-config-file', 'config with spaces.json'], ['--mcp-config-file=config.json']]) {
+      assert.deepEqual(cli.withoutMcpLaunchArgs(['app', ...fileArgs, '--mcp', ...keep.slice(1)]), keep)
+    }
   })
 
   it('rejects malformed, unknown and unsafe options without quoting file content', async () => {
