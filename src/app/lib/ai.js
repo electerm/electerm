@@ -1,3 +1,4 @@
+const { resolveChatImages } = require('./ai-chat-files')
 const { StringDecoder } = require('string_decoder')
 const log = require('../common/log')
 const defaultSettings = require('../common/ai-config-defaults.json')
@@ -175,7 +176,7 @@ exports.AIchatWithTools = async (messages, model, baseURL, path, apiKey, proxy, 
     const client = createAIClient(baseURL, apiKey, proxy, authHeaderName, headersForFormat(fmt))
     const requestData = buildRequest(fmt, {
       model,
-      messages,
+      messages: await resolveChatImages(messages),
       tools,
       stream: false
     })
@@ -243,7 +244,7 @@ exports.AIchat = async (
 
     const requestData = buildRequest(fmt, {
       model,
-      messages: requestMessages,
+      messages: await resolveChatImages(requestMessages),
       stream: useStream
     })
 

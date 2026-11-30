@@ -55,9 +55,43 @@ describe('AI Config and Suggestions', function () {
       const composer = chat.getByRole('textbox', { name: 'Chat message' })
       await composer.fill('Explain this screenshot')
       await chat.getByRole('button', { name: 'Send message' }).click()
-      const turn = chat.locator('.chat-history-item').last()
+      const turn = chat.locator('.chat-history-item').filter({ hasText: 'Explain this screenshot' })
       await expect(turn.getByRole('alert')).toContainText('Image input is unsupported')
       await expect(turn).toContainText('terminal.png')
+      const persisted = await client.evaluate(async () => {
+        const { store } = window
+        const entry = store.aiChatHistory.at(-1)
+        // Reload only once both the reference and the provider error are durable.
+        const read = () => window.pre.runGlobalAsync('dbAction', 'aiChatHistory', 'findOne', { _id: entry.id })
+        return { id: entry.id, sessionId: entry.chatSessionId, attachment: (await read()).attachments[0] }
+      })
+      expect(persisted.attachment.imageFile).toBeTruthy()
+      expect(persisted.attachment).not.toHaveProperty('dataUrl')
+      await expect.poll(() => client.evaluate(async id => {
+        const row = await window.pre.runGlobalAsync('dbAction', 'aiChatHistory', 'findOne', { _id: id })
+        return Boolean(row?.requestError)
+      }, persisted.id)).toBe(true)
+      await client.reload()
+      await client.waitForFunction(() => window.store?.activeAIConfig)
+      if (!await chat.isVisible()) await client.click('.terminal-footer-ai .ai-icon')
+      await expect(turn.getByRole('alert')).toContainText('Image input is unsupported')
+      if (mode === 'Agent') {
+        await chat.locator('.ant-segmented').getByText('Ask', { exact: true }).click()
+        await expect(turn.getByRole('button', { name: 'Switch to Agent to retry' })).toBeDisabled()
+        await chat.locator('.ant-segmented').getByText('Agent', { exact: true }).click()
+      }
+      // A summary taken after this rejection could not have included the answer.
+      await client.evaluate(() => {
+        const { store } = window
+        store.aiChatHistory = [...store.aiChatHistory, {
+          id: 'summary-after-rejection',
+          chatSessionId: store.currentChatSessionId,
+          compressed: true,
+          prompt: 'Summary',
+          response: 'Previous turns',
+          timestamp: Date.now()
+        }]
+      })
       await composer.fill('A separate draft')
       await chat.locator('.ai-chat-config-select').click()
       await client.locator('.ant-select-item-option').getByText('Mock chat provider', { exact: true }).click()
@@ -74,6 +108,30 @@ describe('AI Config and Suggestions', function () {
         { type: 'text', text: 'Explain this screenshot\n\n<file name="notes.txt">\nexit 1\n</file>' },
         { type: 'image_url', image_url: { url: 'data:image/png;base64,' + png } }
       ]])
+      await composer.fill('Follow up')
+      await chat.getByRole('button', { name: 'Send message' }).click()
+      await expect(chat.locator('.chat-history-item').last().locator('.ai-answer-text')).toContainText(png)
+      const followUp = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).response))
+      expect(followUp.map(m => m.role)).toEqual(['user', 'assistant', 'user'])
+      expect(followUp[1].content).toBe(saved[0].response)
+      if (mode === 'Ask') {
+        await client.evaluate(() => window.store.deleteChatSession(window.store.currentChatSessionId))
+      } else {
+        // Fill the retention window with newer turns in another chat. The
+        // next send prunes the oldest image-bearing turn.
+        await client.evaluate(() => {
+          const { store } = window
+          store.aiChatHistory = [...store.aiChatHistory, ...Array.from({ length: 500 }, (_, i) => ({
+            id: 'retention-' + i, chatSessionId: 'other', timestamp: Date.now() + i, prompt: 'text'
+          }))]
+          store.startNewChat()
+        })
+        await composer.fill('New turn')
+        await chat.getByRole('button', { name: 'Send message' }).click()
+      }
+      const root = process.env.DATA_PATH || path.join(await electronApp.evaluate(({ app }) => app.getPath('appData')), 'electerm')
+      const file = path.join(root, 'ai-chat', persisted.sessionId, persisted.attachment.imageFile)
+      await expect.poll(() => require('fs').existsSync(file)).toBe(false)
     })
   }
 

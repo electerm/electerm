@@ -4,7 +4,7 @@
 
 import createTitle from '../common/create-title'
 import { autoRun } from 'manate'
-import { update, remove, insert, dbNamesForWatch, dbNamesForSync } from '../common/db'
+import { update, remove, insert, chatHistoryBaseline, dbNamesForWatch, dbNamesForSync } from '../common/db'
 import {
   sftpDefaultSortSettingKey,
   checkedKeysLsKey,
@@ -43,7 +43,7 @@ export default store => {
       }
       const old = refsStatic.get('oldState-' + name)
       const { updated, added, removed } = dataCompare(
-        old,
+        name === 'aiChatHistory' ? chatHistoryBaseline(old) : old,
         n
       )
       const newOrder = (n || []).map(d => d.id)

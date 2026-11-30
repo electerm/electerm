@@ -11,6 +11,7 @@ import SwitchLabel from '../common/switch'
 import { buildSessionMessages, summarizeContext, getUsageLevel } from './ai-context'
 import { appendMandatoryGuardrails } from './ai-guardrails'
 import uid from '../../common/uid'
+import { saveChatImageTurn } from '../../common/db'
 import { getAIHistoryConfig } from './ai-config-props'
 import {
   SettingOutlined,
@@ -43,13 +44,15 @@ const MAX_HISTORY = 500
 export default function AIChat (props) {
   const [prompt, setPrompt] = useState('')
   const [compressing, setCompressing] = useState(false)
+  const [savingImages, setSavingImages] = useState(false)
+  const savingRef = useRef(false)
   const [attachments, setAttachments] = useState([])
   const [dragOver, setDragOver] = useState(false)
   const fileInputRef = useRef(null)
   const [mode, setMode] = useState(() => getItem(aiChatModeLsKey) || 'ask')
   const isAgent = mode === 'agent'
   const autoCompress = !!props.aiAutoCompress
-  const submitDisabled = attachments.some(a => a.loading) || (isAgent && props.agentRunning)
+  const submitDisabled = savingImages || attachments.some(a => a.loading) || (isAgent && props.agentRunning)
 
   const currentChatSessionId = props.currentChatSessionId || ''
 
@@ -127,6 +130,7 @@ export default function AIChat (props) {
   const e = window.translate
 
   function handleFiles (files) {
+    if (savingRef.current) return
     const next = [...attachments]
     for (const file of Array.from(files)) {
       if (next.some(a => a.name === file.name && a.size === file.size)) continue
@@ -151,13 +155,13 @@ export default function AIChat (props) {
     if (added.length) setAttachments(arr => arr.concat(added))
   }
 
-  const handleSubmit = useCallback(function () {
+  const handleSubmit = useCallback(async function () {
     const { store } = window
     if (store.aiConfigMissing()) {
       store.toggleAIConfig()
       return
     }
-    if (submitDisabled || (isAgent && store.agentRunning)) return
+    if (savingRef.current || submitDisabled || (isAgent && store.agentRunning)) return
     if (!prompt.trim() && !attachments.length) return
 
     if (!store.currentChatSessionId) store.startNewChat()
@@ -168,7 +172,7 @@ export default function AIChat (props) {
     const promptWithAttachments = block
       ? (prompt.trim() ? prompt + '\n\n' + block : block)
       : prompt
-    const chatEntry = {
+    let chatEntry = {
       prompt,
       promptWithAttachments,
       attachments: attachments.map(({ name, size, truncated, dataUrl }) => ({
@@ -185,6 +189,23 @@ export default function AIChat (props) {
       id: chatId
     }
 
+    if (attachments.some(a => a.dataUrl)) {
+      savingRef.current = true
+      setSavingImages(true)
+      try {
+        chatEntry = await saveChatImageTurn(chatEntry)
+        if (chatEntry.chatSessionId !== store.currentChatSessionId || (isAgent && store.agentRunning)) {
+          await window.pre.runGlobalAsync('dbAction', 'aiChatHistory', 'remove', { _id: chatEntry.id })
+          return
+        }
+      } catch (error) {
+        store.onError(error)
+        return
+      } finally {
+        savingRef.current = false
+        setSavingImages(false)
+      }
+    }
     // Reassign rather than push: the store only notifies on a property write,
     // and the transcript is keyed off the array identity.
     store.aiChatHistory = [...store.aiChatHistory, chatEntry].slice(-MAX_HISTORY)
@@ -333,7 +354,7 @@ export default function AIChat (props) {
               {attachments.map(a => (
                 <Tag
                   key={a.id}
-                  closable
+                  closable={!savingImages}
                   onClose={() => setAttachments(arr => arr.filter(x => x.id !== a.id))}
                   title={`${a.name} (${formatSize(a.size)})`}
                 >
@@ -344,6 +365,7 @@ export default function AIChat (props) {
             </Flex>
           )}
           <TextArea
+            readOnly={savingImages}
             value={prompt}
             onChange={handlePromptChange}
             onPressEnter={handleKeyPress}
@@ -356,6 +378,7 @@ export default function AIChat (props) {
           <Flex className='ai-chat-terminals' align='flex-end' gap={8}>
             <Flex align='center' gap={4} wrap='wrap' className='ai-chat-controls'>
               <Segmented
+                disabled={savingImages}
                 options={['Ask', 'Agent']}
                 value={mode === 'ask' ? 'Ask' : 'Agent'}
                 onChange={handleModeChange}

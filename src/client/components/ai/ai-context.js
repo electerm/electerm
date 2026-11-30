@@ -196,11 +196,13 @@ export function buildSessionMessages ({
       })
     } else {
       const text = entry.promptWithAttachments || entry.prompt
-      const images = (entry.attachments || []).filter(a => a.dataUrl)
+      const images = (entry.attachments || []).filter(a => a.imageFile || a.dataUrl)
       const content = images.length
         ? [
             ...(text ? [{ type: 'text', text }] : []),
-            ...images.map(a => ({ type: 'image_url', image_url: { url: a.dataUrl } }))
+            ...images.map(a => a.imageFile
+              ? { type: 'image_url', imageRef: { sessionId: chatSessionId, file: a.imageFile, key: a.imageKey, mime: a.imageType } }
+              : { type: 'image_url', image_url: { url: a.dataUrl } })
           ]
         : text
       messages.push({ role: 'user', content })

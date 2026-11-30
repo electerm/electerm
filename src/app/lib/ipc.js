@@ -16,7 +16,8 @@ const globalState = require('./glob-state')
 const { isSameOrigin } = require('./nav-guard')
 const log = require('../common/log')
 const ipcSyncFuncs = require('./ipc-sync')
-const { dbAction, tables } = require('./db')
+const { dbAction: databaseAction, tables } = require('./db')
+const { dbAction, saveAIChatImageTurn } = require('./ai-chat-files').withChatFiles(databaseAction)
 const { createLoadInitData } = require('./init-data')
 // The upgrade module owns the "a brand new db has to be seeded before anyone
 // reads it" rule, so the batched read asks it first. Called (not required)
@@ -375,6 +376,7 @@ function initIpc () {
       lastStateManager.set('windowSize', update)
     },
     saveUserConfig,
+    saveAIChatImageTurn,
     AIchat,
     AIchatWithTools,
     AIlistModels,

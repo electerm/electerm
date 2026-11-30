@@ -51,6 +51,27 @@ export const dbNamesForWatch = [
   'autoRunWidgets'
 ]
 
+// The main process commits the initial row and its image files together,
+// before the renderer publishes the turn. Count that row in the next diff,
+// even if it was deleted or pruned before the debounced watcher saw it.
+const savedChatImageTurns = new Map()
+
+export async function saveChatImageTurn (entry) {
+  const { id, ...row } = entry
+  const saved = await window.pre.runGlobalAsync('saveAIChatImageTurn', { _id: id, ...row })
+  if (!saved) throw new Error('Could not save chat images')
+  const turn = { ...entry, attachments: saved.attachments }
+  savedChatImageTurns.set(id, turn)
+  return turn
+}
+
+export function chatHistoryBaseline (previous) {
+  if (!savedChatImageTurns.size) return previous
+  const baseline = [...(previous || []), ...savedChatImageTurns.values()]
+  savedChatImageTurns.clear()
+  return baseline
+}
+
 /**
  * db insert
  * @param {string} dbName

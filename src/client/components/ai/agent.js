@@ -243,6 +243,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
           response: finalText ? accumulatedContent + separator + finalText : accumulatedContent,
           finalResponseStart: finalText ? accumulatedContent.length + separator.length : 0
         })
+        abortRef?.onAnswered?.()
         return
       }
 

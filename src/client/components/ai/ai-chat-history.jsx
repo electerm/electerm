@@ -35,7 +35,8 @@ export default auto(function AIChatHistory ({ history, isAgent, agentRunning }) 
             <AIChatHistoryItem
               key={item.id}
               item={item}
-              retryDisabled={item.mode === 'agent' && agentRunning}
+              isAgent={isAgent}
+              retryDisabled={item.mode === 'agent' && (!isAgent || agentRunning)}
             />
           )
         })

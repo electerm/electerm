@@ -64,20 +64,21 @@ async function sendAskRequest (item, config, role, messages, run) {
   } else {
     return
   }
+  run.onAnswered?.()
   // Now the answer belongs to the stored context for the next turn.
   await autoCompressSession(item.chatSessionId, config)
 }
 
 // The submitter has already appended this turn and captured its provider
 // settings. Navigation can unmount any transcript while the request runs.
-export async function startChatRequest (item, config) {
+export async function startChatRequest (item, config, onAnswered) {
   const { store } = window
   if (!config) {
     store.onError(new Error('The AI configuration for this message is unavailable.'))
     return
   }
   if (liveRequests.has(item.id)) return
-  const run = { current: false, streaming: false }
+  const run = { current: false, streaming: false, onAnswered }
   liveRequests.set(item.id, run)
   let hasImages = false
   try {
@@ -112,9 +113,9 @@ export async function startChatRequest (item, config) {
   }
 }
 
-export function retryImageRequest (item) {
+export function retryImageRequest (item, isAgent) {
   const { store } = window
-  if (!item.requestError || liveRequests.has(item.id) || (item.mode === 'agent' && store.agentRunning)) return
+  if (!item.requestError || liveRequests.has(item.id) || (item.mode === 'agent' && (!isAgent || store.agentRunning))) return
   if (store.aiConfigMissing()) {
     store.toggleAIConfig()
     return
@@ -128,7 +129,18 @@ export function retryImageRequest (item) {
     autoCompressCount: 0
   }
   store.updateAiHistoryEntry(item.id, updates)
-  return startChatRequest({ ...item, ...updates }, config)
+  return startChatRequest({ ...item, ...updates }, config, () => {
+    // A summary taken after the failed turn omitted its answer. This also
+    // removes in-flight summary placeholders, whose late updates are ignored.
+    const history = store.aiChatHistory
+    const index = history.findIndex(entry => entry.id === item.id)
+    if (index < 0) return
+    const valid = history.filter((entry, i) => {
+      if (!entry.compressed || entry.chatSessionId !== item.chatSessionId) return true
+      return entry.timestamp < item.timestamp || (entry.timestamp === item.timestamp && i < index)
+    })
+    if (valid.length !== history.length) store.aiChatHistory = valid
+  })
 }
 
 export async function stopChatRequest (item) {

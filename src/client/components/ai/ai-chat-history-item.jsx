@@ -19,7 +19,7 @@ const e = window.translate
 
 // Draft changes re-render the panel. Entries are updated immutably, so memo
 // keeps typing from re-parsing the markdown of every answer in the transcript.
-export default memo(function AIChatHistoryItem ({ item, retryDisabled }) {
+export default memo(function AIChatHistoryItem ({ item, isAgent, retryDisabled }) {
   const [showOutput, setShowOutput] = useState(true)
   const isStreaming = isChatRequestStreaming(item)
   const { prompt, attachments, autoCompressCount, finalResponseStart = 0 } = item
@@ -95,8 +95,8 @@ export default memo(function AIChatHistoryItem ({ item, retryDisabled }) {
       {item.requestError && (
         <div role='alert'>
           <p>{item.requestError}</p>
-          <Button size='small' disabled={retryDisabled} onClick={() => retryImageRequest(item)}>
-            Retry with selected model
+          <Button size='small' disabled={retryDisabled} onClick={() => retryImageRequest(item, isAgent)}>
+            {item.mode === 'agent' && !isAgent ? 'Switch to Agent to retry' : 'Retry with selected model'}
           </Button>
         </div>
       )}
