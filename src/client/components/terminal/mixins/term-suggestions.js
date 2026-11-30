@@ -242,7 +242,16 @@ export const suggestionsMixin = {
 
   onPasswordPromptDetected () {
     window.store.notifyTabPasswordPrompt(this.props.tab.id)
-    if (!this.canShowSuggestions()) {
+    this.showPendingPasswordSuggestions()
+  },
+
+  showPendingPasswordSuggestions () {
+    if (
+      !this.attachAddon?._passwordPromptDetected ||
+      !this.canShowSuggestions() ||
+      this.state.sessionStopped ||
+      !this.isElementVisible()
+    ) {
       return
     }
     const cursorPos = this.getCursorPosition()

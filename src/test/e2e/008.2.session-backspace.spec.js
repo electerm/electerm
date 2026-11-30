@@ -179,3 +179,80 @@ test('each session setting opens its bilingual wiki page', async () => {
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('switching tabs from an open settings menu dismisses it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'electerm-settings-tab-switch-'))
+  let app
+  try {
+    app = await electron.launch(isolatedAppOptions(root))
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.refs?.get('term-' + window.store?.activeTabId)?.socket)
+    const tabA = await page.evaluate(() => window.store.activeTabId)
+    await page.evaluate(() => window.store.addTab())
+    await page.waitForFunction(id => window.store.activeTabId !== id &&
+      !!window.refs.get('term-' + window.store.activeTabId)?.socket, tabA)
+    const tabB = await page.evaluate(() => window.store.activeTabId)
+    await page.locator(`.tabs .tab[data-id="${tabA}"]`).click()
+    const more = page.locator('.session-current .session-more-toggle')
+    await more.click()
+    const bs = page.getByRole('radio', { name: /^BS / })
+    await expect(bs).toBeVisible()
+    await page.keyboard.press('Control+Tab')
+    await page.waitForFunction(id => window.store.activeTabId === id, tabB)
+    await expect(bs).toBeHidden()
+    await more.click()
+    await bs.click()
+    expect(await readKeys(page, 'Backspace')).toEqual(['\x08'])
+    expect(await page.evaluate(() => window.store.activeTabId)).toBe(tabB)
+    await page.locator(`.tabs .tab[data-id="${tabA}"]`).click()
+    await expect(bs).toBeHidden()
+    expect(await readKeys(page, 'Backspace')).toEqual(['\x7f'])
+  } finally {
+    await app?.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('returning to a tab restores its pending password picker', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'electerm-password-tab-switch-'))
+  let app
+  try {
+    app = await electron.launch(isolatedAppOptions(root))
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.refs?.get('term-' + window.store?.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    const tabA = await page.evaluate(() => {
+      window.store.bookmarks.push({ id: 'picker-fixture', host: 'fixture.example', username: 'tester', password: 'test-only' })
+      return window.store.activeTabId
+    })
+    const more = page.locator('.session-current .session-more-toggle')
+    await more.click()
+    await page.getByRole('checkbox', { name: /command suggestions/i }).click()
+    await page.evaluate(() => window.store.addTab())
+    await page.waitForFunction(id => window.store.activeTabId !== id &&
+      !!window.refs.get('term-' + window.store.activeTabId)?.socket, tabA)
+    const tabB = await page.evaluate(() => window.store.activeTabId)
+    const first = page.locator(`.tabs .tab[data-id="${tabA}"]`)
+    const second = page.locator(`.tabs .tab[data-id="${tabB}"]`)
+    const picker = page.locator('.terminal-suggestions-wrap .suggestion-hint').filter({ hasText: 'tester@fixture.example' })
+    await page.evaluate(id => window.refs.get('term-' + id).attachAddon.writeToTerminal('\r\nPassword: '), tabA)
+    await expect(first.locator('.tab-terminal-feed.password')).toBeVisible()
+    await expect(picker).toBeHidden()
+    await first.click()
+    await expect(picker).toBeVisible()
+    // B also has a pending prompt, but its suggestion setting is off.
+    await page.evaluate(id => window.refs.get('term-' + id).attachAddon.writeToTerminal('\r\nPassword: '), tabB)
+    await expect(second.locator('.tab-terminal-feed.password')).toBeVisible()
+    await second.click()
+    await expect(picker).toBeHidden()
+    await page.keyboard.press('Control+Tab')
+    await expect(picker).toBeVisible()
+    await page.locator('.session-current .xterm-helper-textarea').press('Control+c')
+    await expect(first.locator('.tab-terminal-feed.password')).toBeHidden()
+    await second.click()
+    await first.click()
+    await expect(picker).toBeHidden()
+  } finally {
+    await app?.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})

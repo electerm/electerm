@@ -657,6 +657,7 @@ export default class SessionWrapper extends Component {
       >
         <SessionControl
           tab={this.props.tab}
+          isActive={this.props.tab.id === this.props.activeTabId}
           isMobile={window.store.isMobile}
           isTouchDevice={window.store.isTouchDevice}
           isDisabled={this.isDisabled()}

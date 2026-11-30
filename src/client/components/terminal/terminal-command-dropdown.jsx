@@ -26,12 +26,20 @@ export default class TerminalCmdSuggestions extends Component {
   }
 
   componentDidUpdate (prevProps) {
-    if (this.state.showSuggestions && prevProps.activeTabId !== this.props.activeTabId) {
-      this.closeSuggestions()
-    }
+    const { activeTabId } = this.props
+    if (prevProps.activeTabId === activeTabId) return
+    if (this.state.showSuggestions) this.closeSuggestions()
+
+    // Wait for the destination pane to be visible and the activating click
+    // to finish before positioning the picker and listening for outside clicks.
+    window.cancelAnimationFrame(this.restorePickerFrame)
+    this.restorePickerFrame = window.requestAnimationFrame(() => {
+      refs.get('term-' + activeTabId)?.showPendingPasswordSuggestions()
+    })
   }
 
   componentWillUnmount () {
+    window.cancelAnimationFrame(this.restorePickerFrame)
     refsStatic.remove('terminal-suggestions')
   }
 

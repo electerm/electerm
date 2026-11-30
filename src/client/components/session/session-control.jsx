@@ -2,7 +2,7 @@
  * Session control bar — pane tabs and action icons.
  * On mobile a menu icon is shown; clicking it toggles the control icons.
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   SearchOutlined,
   FullscreenOutlined,
@@ -36,6 +36,7 @@ const e = window.translate
 export default auto(function SessionControl (props) {
   const {
     tab,
+    isActive,
     isMobile,
     isTouchDevice,
     isDisabled,
@@ -64,6 +65,10 @@ export default auto(function SessionControl (props) {
   } = props
 
   const [menuOpen, setMenuOpen] = useState(false)
+
+  useEffect(() => {
+    if (!isActive) setMenuOpen(false)
+  }, [isActive])
 
   const isTelnet = tab.type === connectionMap.telnet
   if (isNotTerminalType && !isTelnet) {
@@ -341,7 +346,7 @@ export default auto(function SessionControl (props) {
   function renderMoreMenu () {
     const showSettings = !isSshDisabled && (tab.pane === paneMap.terminal || (canSplitView && tab.sshSftpSplitView))
     if (!isMobile && !showSettings) return null
-    const extraIcons = isMobile && (
+    const extraIcons = isActive && isMobile && (
       <div className='mobile-control-icons'>
         {renderSftpPathFollowControl()}
         {renderKeepaliveIcon()}
@@ -352,7 +357,7 @@ export default auto(function SessionControl (props) {
         {renderTermControls(true)}
       </div>
     )
-    const settings = showSettings && (
+    const settings = isActive && showSettings && (
       <SessionMenuSettings
         config={config}
         overrides={terminalOverrides}
@@ -369,17 +374,18 @@ export default auto(function SessionControl (props) {
     )
     return (
       <Popover
+        fresh
         content={<>{extraIcons}{settings}</>}
         trigger='click'
         placement={isMobile ? 'bottomRight' : 'bottomLeft'}
-        open={menuOpen}
+        open={isActive && menuOpen}
         onOpenChange={setMenuOpen}
       >
         <button
           type='button'
           className={classnames('session-more-toggle pointer', isMobile ? 'mobile-control-toggle' : 'sess-icon')}
           aria-label={e('settings')}
-          aria-expanded={menuOpen}
+          aria-expanded={isActive && menuOpen}
           title={e('settings')}
         >
           <MoreOutlined />
