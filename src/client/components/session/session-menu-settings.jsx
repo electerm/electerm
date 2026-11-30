@@ -38,13 +38,11 @@ export default function SessionMenuSettings ({ config, overrides, wrapDisabled, 
   }
 
   function settingRow (name, label, control = label) {
-    const language = config.language || window.initLanguage || 'en_us'
-    const section = language.startsWith('zh') ? '中文' : 'english'
     return (
       <div className='session-setting-row'>
         <div>
           {control}
-          <HelpIcon link={`${terminalSettingWikiLinks[name]}#${section}`} />
+          <HelpIcon link={terminalSettingWikiLinks[name]} />
         </div>
         {resetButton(name, label)}
       </div>

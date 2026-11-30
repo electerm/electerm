@@ -133,7 +133,7 @@ test('mouse, suggestions and Shift+Enter follow each session’s choices', async
   }
 })
 
-test('each session setting opens its wiki in the interface language', async () => {
+test('each session setting opens its bilingual wiki page', async () => {
   const root = mkdtempSync(join(tmpdir(), 'electerm-session-help-'))
   let app
   try {
@@ -153,11 +153,11 @@ test('each session setting opens its wiki in the interface language', async () =
       'Terminal-Shift-Enter-sequence'
     ]
     const menu = page.locator('.session-menu-settings:visible')
-    for (const [language, section, width] of [['en_us', 'english', 1200], ['zh_cn', '中文', 375]]) {
+    const urls = topics.map(topic => 'https://github.com/electerm/electerm/wiki/' + topic)
+    for (const [language, width] of [['en_us', 1200], ['zh_cn', 375]]) {
       await page.evaluate(language => window.store.setConfig({ language }), language)
       await page.setViewportSize({ width, height: 800 })
       if (!await menu.isVisible()) await page.locator('.session-current .session-more-toggle').click()
-      const urls = topics.map(topic => 'https://github.com/electerm/electerm/wiki/' + topic + '#' + section)
       const helpIcons = menu.getByRole('img', { name: 'question-circle' })
       await expect(helpIcons).toHaveCount(urls.length)
       const checked = await menu.locator('input:checked').count()
