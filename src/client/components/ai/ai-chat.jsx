@@ -11,6 +11,7 @@ import SwitchLabel from '../common/switch'
 import { buildSessionMessages, summarizeContext, getUsageLevel } from './ai-context'
 import { appendMandatoryGuardrails } from './ai-guardrails'
 import uid from '../../common/uid'
+import { saveChatImageTurn } from '../../common/db'
 import { getAIHistoryConfig } from './ai-config-props'
 import {
   SettingOutlined,
@@ -28,8 +29,10 @@ import { getItem, setItem } from '../../common/safe-local-storage.js'
 import HelpIcon from '../common/help-icon'
 import { refsStatic } from '../common/ref'
 import {
-  readTextAttachment,
-  validateAttachmentTotal,
+  readAttachment,
+  attachmentImageType,
+  MAX_ATTACHMENT_TOTAL_SIZE,
+  MAX_IMAGE_TOTAL_SIZE,
   buildAttachmentsBlock,
   formatSize
 } from './ai-attachments'
@@ -41,13 +44,15 @@ const MAX_HISTORY = 500
 export default function AIChat (props) {
   const [prompt, setPrompt] = useState('')
   const [compressing, setCompressing] = useState(false)
+  const [savingImages, setSavingImages] = useState(false)
+  const savingRef = useRef(false)
   const [attachments, setAttachments] = useState([])
   const [dragOver, setDragOver] = useState(false)
   const fileInputRef = useRef(null)
   const [mode, setMode] = useState(() => getItem(aiChatModeLsKey) || 'ask')
   const isAgent = mode === 'agent'
   const autoCompress = !!props.aiAutoCompress
-  const submitDisabled = isAgent && props.agentRunning
+  const submitDisabled = savingImages || attachments.some(a => a.loading) || (isAgent && props.agentRunning)
 
   const currentChatSessionId = props.currentChatSessionId || ''
 
@@ -124,43 +129,39 @@ export default function AIChat (props) {
 
   const e = window.translate
 
-  async function handleFiles (files) {
-    const notText = []
-    let totalTooLarge = false
+  function handleFiles (files) {
+    if (savingRef.current) return
     const next = [...attachments]
     for (const file of Array.from(files)) {
-      if (next.some(a => a.name === file.name && a.size === file.size)) {
+      if (next.some(a => a.name === file.name && a.size === file.size)) continue
+      const imageType = attachmentImageType(file)
+      const limit = imageType ? MAX_IMAGE_TOTAL_SIZE : MAX_ATTACHMENT_TOTAL_SIZE
+      const sameKind = next.filter(a => Boolean(a.imageType) === Boolean(imageType))
+      const total = sameKind.reduce((sum, a) => sum + a.size, file.size)
+      if (total > limit) {
+        message.error(`${imageType ? 'Image' : 'Text'} attachments can total up to ${formatSize(limit)} per message.`)
         continue
       }
-      if (!validateAttachmentTotal(next, file.size)) {
-        totalTooLarge = true
-        continue
-      }
-      const { attachment, error } = await readTextAttachment(file)
-      if (error === 'notTextFile') {
-        notText.push(file.name)
-        continue
-      }
-      if (attachment) {
-        next.push(attachment)
-      }
+      const item = { id: uid(), name: file.name, size: file.size, imageType, loading: true }
+      next.push(item)
+      readAttachment(file, imageType).then(data => {
+        setAttachments(arr => arr.map(a => a.id === item.id ? { ...a, ...data, loading: false } : a))
+      }).catch(error => {
+        setAttachments(arr => arr.filter(a => a.id !== item.id))
+        message.error(`${file.name}: ${error.message}`)
+      })
     }
-    setAttachments(next)
-    if (totalTooLarge) {
-      message.error('attachment too big')
-    }
-    if (notText.length) {
-      message.error(`attachment only support text files: ${notText.join(', ')}`)
-    }
+    const added = next.slice(attachments.length)
+    if (added.length) setAttachments(arr => arr.concat(added))
   }
 
-  const handleSubmit = useCallback(function () {
+  const handleSubmit = useCallback(async function () {
     const { store } = window
     if (store.aiConfigMissing()) {
       store.toggleAIConfig()
       return
     }
-    if (isAgent && store.agentRunning) return
+    if (savingRef.current || submitDisabled || (isAgent && store.agentRunning)) return
     if (!prompt.trim() && !attachments.length) return
 
     if (!store.currentChatSessionId) store.startNewChat()
@@ -171,11 +172,11 @@ export default function AIChat (props) {
     const promptWithAttachments = block
       ? (prompt.trim() ? prompt + '\n\n' + block : block)
       : prompt
-    const chatEntry = {
+    let chatEntry = {
       prompt,
       promptWithAttachments,
-      attachments: attachments.map(({ name, size, truncated }) => ({
-        name, size, truncated
+      attachments: attachments.map(({ name, size, truncated, dataUrl }) => ({
+        name, size, truncated, dataUrl
       })),
       response: '',
       isStreaming: false,
@@ -188,13 +189,30 @@ export default function AIChat (props) {
       id: chatId
     }
 
+    if (attachments.some(a => a.dataUrl)) {
+      savingRef.current = true
+      setSavingImages(true)
+      try {
+        chatEntry = await saveChatImageTurn(chatEntry)
+        if (chatEntry.chatSessionId !== store.currentChatSessionId || (isAgent && store.agentRunning)) {
+          await window.pre.runGlobalAsync('dbAction', 'aiChatHistory', 'remove', { _id: chatEntry.id })
+          return
+        }
+      } catch (error) {
+        store.onError(error)
+        return
+      } finally {
+        savingRef.current = false
+        setSavingImages(false)
+      }
+    }
     // Reassign rather than push: the store only notifies on a property write,
     // and the transcript is keyed off the array identity.
     store.aiChatHistory = [...store.aiChatHistory, chatEntry].slice(-MAX_HISTORY)
     setPrompt('')
     setAttachments([])
     startChatRequest(chatEntry, requestConfig)
-  }, [prompt, attachments, mode])
+  }, [prompt, attachments, mode, submitDisabled])
 
   function renderHistory () {
     if (props.showChatSessions) {
@@ -212,6 +230,7 @@ export default function AIChat (props) {
       <AiChatHistory
         history={sessionHistory}
         isAgent={isAgent}
+        agentRunning={props.agentRunning}
       />
     )
   }
@@ -335,7 +354,7 @@ export default function AIChat (props) {
               {attachments.map(a => (
                 <Tag
                   key={a.id}
-                  closable
+                  closable={!savingImages}
                   onClose={() => setAttachments(arr => arr.filter(x => x.id !== a.id))}
                   title={`${a.name} (${formatSize(a.size)})`}
                 >
@@ -346,6 +365,7 @@ export default function AIChat (props) {
             </Flex>
           )}
           <TextArea
+            readOnly={savingImages}
             value={prompt}
             onChange={handlePromptChange}
             onPressEnter={handleKeyPress}
@@ -358,6 +378,7 @@ export default function AIChat (props) {
           <Flex className='ai-chat-terminals' align='flex-end' gap={8}>
             <Flex align='center' gap={4} wrap='wrap' className='ai-chat-controls'>
               <Segmented
+                disabled={savingImages}
                 options={['Ask', 'Agent']}
                 value={mode === 'ask' ? 'Ask' : 'Agent'}
                 onChange={handleModeChange}
@@ -368,8 +389,8 @@ export default function AIChat (props) {
               <Button
                 type='text'
                 size='small'
-                aria-label='Attach text files'
-                title='Attach text files'
+                aria-label='Attach images or text files'
+                title='Attach images or text files'
                 icon={<PaperClipOutlined />}
                 onClick={() => fileInputRef.current?.click()}
               />
@@ -378,7 +399,7 @@ export default function AIChat (props) {
               type='primary'
               shape='circle'
               aria-label='Send message'
-              title={submitDisabled ? 'Agent is running, please wait' : 'Enter to send, Shift+Enter for new line'}
+              title={isAgent && props.agentRunning ? 'Agent is running, please wait' : 'Enter to send, Shift+Enter for new line'}
               icon={<SendOutlined />}
               disabled={submitDisabled}
               onClick={handleSubmit}

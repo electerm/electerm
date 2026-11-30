@@ -24,6 +24,22 @@ function runStream (format, chunks) {
   return parser
 }
 
+describe('image attachment requests', () => {
+  it('preserves the text and image bytes for each protocol with a custom model', () => {
+    const url = 'data:image/webp;base64,AQID'
+    const content = [{ type: 'text', text: 'Explain this' }, { type: 'image_url', image_url: { url } }]
+    const request = { model: 'private-model', messages: [{ role: 'user', content }] }
+    assert.deepEqual(buildRequest(FORMAT_OPENAI_CHAT, request).messages[0].content, content)
+    assert.deepEqual(buildRequest(FORMAT_OPENAI_RESPONSES, request).input[0].content, [
+      { type: 'input_text', text: 'Explain this' }, { type: 'input_image', image_url: url }
+    ])
+    assert.deepEqual(buildRequest(FORMAT_ANTHROPIC, request).messages[0].content, [
+      { type: 'text', text: 'Explain this' },
+      { type: 'image', source: { type: 'base64', media_type: 'image/webp', data: 'AQID' } }
+    ])
+  })
+})
+
 describe('detectFormat', () => {
   it('detects openai chat completions', () => {
     assert.equal(detectFormat('/chat/completions'), FORMAT_OPENAI_CHAT)

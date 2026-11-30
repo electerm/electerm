@@ -154,9 +154,15 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
       const grewEnough = info &&
         info.tokens - autoCompressAttemptTokens >=
           (info.windowSize || 0) * growthPercent / 100
+      // The first request must carry the actual image even if older turns
+      // need summarizing before the agent can answer.
+      const pendingImage = iteration === 0 && Array.isArray(messages.at(-1)?.content)
+        ? messages.at(-1)
+        : null
+      const context = pendingImage ? messages.slice(0, -1) : messages
       if (
         autoCompressEnabled() &&
-        canCompact(messages) &&
+        canCompact(context) &&
         shouldAutoCompress(info) &&
         grewEnough
       ) {
@@ -165,13 +171,14 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
         // window takes a while, and this badge is the only sign of why the run
         // is waiting. Taken back if the summary comes back unusable.
         updateChatEntry(chatEntry, { autoCompressCount: autoCompressCount + 1 })
-        const summary = await summarizeMessages(messages, config)
+        const summary = await summarizeMessages(context, config)
         if (isAborted()) {
           markStopped()
           return
         }
         if (summary) {
           applySummary(messages, summary)
+          if (pendingImage) messages.push(pendingImage)
           autoCompressCount++
           lastUsage = null
           publishContext(messages, config, null)
@@ -203,6 +210,9 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
 
       if (result.error) {
         runErrored = true
+        if (!iteration && (chatEntry.requestError || conversationMessages?.some(m => Array.isArray(m.content)))) {
+          throw new Error(result.error)
+        }
         setIsStreaming(false)
         updateChatEntry(chatEntry, {
           response: accumulatedContent + `\n\n**Error:** ${result.error}`
@@ -228,11 +238,16 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
         // Keep the full text for conversation context. The transcript folds the
         // earlier narration only when the provider actually sends a final answer.
         const finalText = assistantMessage.content
+        if (abortRef?.onAnswered && !finalText?.trim()) {
+          runErrored = true
+          throw new Error('The provider finished without an answer.')
+        }
         setIsStreaming(false)
         updateChatEntry(chatEntry, {
           response: finalText ? accumulatedContent + separator + finalText : accumulatedContent,
           finalResponseStart: finalText ? accumulatedContent.length + separator.length : 0
         })
+        abortRef?.onAnswered?.()
         return
       }
 
@@ -253,7 +268,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
         // A fresh object lets the memoized card see each status change.
         const record = (status, result = null) => {
           toolCallsLog[index] = { id: toolCall.id, name, args, status, result }
-          updateChatEntry(chatEntry, { toolCalls: [...toolCallsLog] })
+          updateChatEntry(chatEntry, { toolCalls: [...toolCallsLog], requestError: '' })
         }
         try {
           args = JSON.parse(toolCall.function.arguments || '{}')

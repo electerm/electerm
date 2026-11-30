@@ -26,6 +26,19 @@ function entry (over = {}) {
   }
 }
 
+it('replays image-only messages and omits rejected turns from subsequent requests', () => {
+  const url = 'data:image/png;base64,AQID'
+  const history = [
+    entry({ id: 'failed', requestError: 'Unsupported image' }),
+    entry({ prompt: '', attachments: [{ name: 'terminal.png', dataUrl: url }] })
+  ]
+  const messages = m.buildSessionMessages({ history, chatSessionId: 's1' })
+  assert.deepEqual(messages.slice(1), [
+    { role: 'user', content: [{ type: 'image_url', image_url: { url } }] },
+    { role: 'assistant', content: 'hi' }
+  ])
+})
+
 describe('estimateTokens', () => {
   it('is 0 for empty input', () => {
     assert.equal(m.estimateTokens(''), 0)
@@ -352,4 +365,22 @@ describe('formatting', () => {
     assert.equal(m.getUsageLevel(140), 'danger')
     assert.equal(m.getUsageLevel(null), 'unknown')
   })
+})
+
+it('can retry a failed turn with only its images while retaining earlier text', () => {
+  const image = { name: 'example.png', imageFile: 'ref' }
+  const history = [
+    entry({ id: 'old', prompt: 'earlier', attachments: [image] }),
+    entry({ id: 'skip', requestError: 'other failure' }),
+    entry({ id: 'retry', prompt: 'current', attachments: [image], requestError: 'limit', omitEarlierImages: true }),
+    entry({ id: 'summary', compressed: true, response: 'later summary with same timestamp' })
+  ]
+  const build = () => m.buildSessionMessages({ history, chatSessionId: 's1', excludeId: 'retry' })
+  const messages = build()
+  assert.deepEqual(messages.map(m => m.role), ['system', 'user', 'assistant', 'user'])
+  assert.equal(messages[1].content, 'earlier')
+  assert.equal(messages[3].content[0].text, 'current')
+  assert.equal(messages[3].content[1].imageRef.file, 'ref')
+  delete history[2].omitEarlierImages
+  assert.equal(build()[1].content[1].imageRef.file, 'ref')
 })
