@@ -9,14 +9,23 @@ const originalLoad = Module._load
 let cli
 const argv = process.argv
 let dir
+let file
+const dialogs = []
+const exits = []
 
 describe('MCP launch config', () => {
   before(async () => {
     dir = await fs.mkdtemp(path.join(os.tmpdir(), 'electerm-mcp-'))
-    const file = path.join(dir, 'settings with spaces.json')
+    file = path.join(dir, 'settings with spaces.vv')
     process.argv = [process.execPath, 'electerm', '--mcp', '--mcp-config-file', file]
     Module._load = function (id, ...args) {
-      if (id === 'electron') return { ipcMain: {} }
+      if (id === 'electron') {
+        return {
+          ipcMain: {},
+          app: { exit: code => exits.push(code) },
+          dialog: { showErrorBox: (title, message) => dialogs.push(message) }
+        }
+      }
       if (id === '../common/app-props') return { packInfo: { version: '1' } }
       return originalLoad.call(this, id, ...args)
     }
@@ -36,9 +45,10 @@ describe('MCP launch config', () => {
     const launch = cli.initCommandLine()
     assert.equal(launch.options.mcp, true)
     assert.deepEqual(launch.argv, [])
-    await cli.prepareMcpLaunch()
+    assert.equal(launch.vvFile, null)
+    cli.configureMcpLaunch(false)
+    assert.deepEqual(await cli.prepareMcpLaunch(false), { needsKey: false })
     assert.ok(!JSON.stringify(cli.initCommandLine()).includes('fixture'))
-    assert.equal(cli.initCommandLine().mcpNeedsKey, false)
     const config = { port: 31000, apiKey: 'fixture', enableTasks: false }
     let attempts = 0
     const start = async (id, actual) => {
@@ -50,6 +60,31 @@ describe('MCP launch config', () => {
     await Promise.all([cli.startPendingMcp(undefined, start), cli.startPendingMcp(undefined, start)])
     await cli.startPendingMcp(undefined, start)
     assert.equal(attempts, 2)
+  })
+
+  it('ignores the CLI file for multi-instance mode or effective Auto Run and reports the reason once', async () => {
+    await fs.unlink(file)
+    for (const multi of [true, false]) {
+      cli.configureMcpLaunch(multi)
+      const { notice } = await cli.prepareMcpLaunch(!multi)
+      assert.match(notice, multi ? /Multi-instance/ : /Auto Run/)
+      assert.equal(await cli.prepareMcpLaunch(false), undefined)
+      await cli.startPendingMcp(undefined, assert.fail)
+    }
+    assert.deepEqual(exits, [])
+  })
+
+  it('reports an actionable desktop error for missing or invalid files and exits with status 1', async () => {
+    await fs.rm(file, { force: true })
+    cli.configureMcpLaunch(false)
+    await cli.prepareMcpLaunch(false)
+    assert.match(dialogs.at(-1), /ENOENT/)
+    await fs.writeFile(file, '{"apiKey":"fixture", invalid}')
+    cli.configureMcpLaunch(false)
+    await cli.prepareMcpLaunch(false)
+    assert.match(dialogs.at(-1), /valid JSON/)
+    assert.ok(!dialogs.at(-1).includes('fixture'))
+    assert.deepEqual(exits, [1, 1])
   })
 
   it('drops launch flags on restart and preserves other options, values and operands', () => {

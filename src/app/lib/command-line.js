@@ -2,6 +2,7 @@
  * command line support
  */
 
+const { app, dialog } = require('electron')
 const { packInfo, isTest } = require('../common/app-props')
 const { findVvFile } = require('../common/vv-file')
 const { version } = packInfo
@@ -10,7 +11,17 @@ let helpInfo
 let options
 let program
 let mcpStart
-let mcpLaunchConfig
+let mcpLaunch
+
+function exitWithMcpError (message) {
+  console.error(message)
+  try {
+    dialog.showErrorBox('Electerm — MCP', message)
+  } finally {
+    app.exit(1)
+  }
+}
+exports.exitWithMcpError = exitWithMcpError
 
 function parseCommandLine (argv, options) {
   const { Command } = require('commander')
@@ -82,7 +93,7 @@ PROXY_SERVER="socks5://127.0.0.1:1080" electerm
     prog.parse(argv, options)
   } catch (err) {
     if (err.code === 'commander.optionMissingArgument' && err.message.includes('--mcp-config-file')) {
-      process.exit(1)
+      exitWithMcpError(err.message)
     }
     if (err.message.includes('outputHelp')) {
       process.exit(0)
@@ -103,7 +114,6 @@ exports.initCommandLine = function () {
   }
   return {
     options,
-    mcpNeedsKey: !!mcpLaunchConfig && !mcpLaunchConfig.apiKey,
     argv: program.args,
     vvFile: findVvFile(program.args),
     helpInfo
@@ -112,21 +122,46 @@ exports.initCommandLine = function () {
 
 // Only the primary process's own startup arguments can select the file.
 // The single-instance socket and renderer IPC never supply this path.
-exports.prepareMcpLaunch = async function () {
-  if (!options?.mcp) return
-  mcpLaunchConfig = options.mcpConfigFile === undefined
-    ? {}
-    : await require('./mcp-launch-config').readMcpConfig(options.mcpConfigFile)
+exports.configureMcpLaunch = function (allowMultiInstance) {
+  if (options?.mcp) mcpLaunch = { allowMultiInstance }
+}
+
+// The renderer resolves Auto Run from its database entry and saved form
+// settings after unlock. Only open the CLI file if that launch will use it.
+exports.prepareMcpLaunch = async function (hasMcpAutoRun) {
+  const launch = mcpLaunch
+  if (!launch) return
+  if (launch.allowMultiInstance || hasMcpAutoRun) {
+    mcpLaunch = undefined
+    const notice = launch.allowMultiInstance
+      ? 'Multi-instance mode is enabled. Electerm ignored --mcp and will use the usual widget Auto Run settings.'
+      : 'MCP Server Auto Run is enabled. Electerm will use its saved settings and ignore --mcp for this launch.'
+    console.warn(notice)
+    return { notice }
+  }
+  try {
+    launch.configPromise ??= options.mcpConfigFile === undefined
+      ? Promise.resolve({})
+      : require('./mcp-launch-config').readMcpConfig(options.mcpConfigFile)
+    const config = await launch.configPromise
+    if (mcpLaunch === launch) return { needsKey: !config.apiKey }
+  } catch (err) {
+    if (mcpLaunch !== launch) return
+    mcpLaunch = undefined
+    exitWithMcpError('Invalid MCP startup configuration: ' + err.message)
+  }
 }
 
 // Commit the one-launch request in the main process, even if the initiating
 // renderer reloads while the server is binding. A failed bind remains retryable.
 exports.startPendingMcp = async function (fallbackKey, runWidget) {
-  if (!mcpLaunchConfig) return
+  const launch = mcpLaunch
+  if (!launch?.configPromise) return
   if (!mcpStart) {
-    const config = { ...mcpLaunchConfig, apiKey: mcpLaunchConfig.apiKey || fallbackKey }
-    mcpStart = runWidget('mcp-server', config).then(() => {
-      mcpLaunchConfig = undefined
+    mcpStart = launch.configPromise.then(config => {
+      if (mcpLaunch === launch) return runWidget('mcp-server', { ...config, apiKey: config.apiKey || fallbackKey })
+    }).then(() => {
+      mcpLaunch = undefined
     }).finally(() => {
       mcpStart = undefined
     })
@@ -153,5 +188,5 @@ exports.withoutMcpLaunchArgs = function (argv) {
 }
 
 exports.relaunch = function () {
-  require('electron').app.relaunch({ args: exports.withoutMcpLaunchArgs(process.argv.slice(1)) })
+  app.relaunch({ args: exports.withoutMcpLaunchArgs(process.argv.slice(1)) })
 }

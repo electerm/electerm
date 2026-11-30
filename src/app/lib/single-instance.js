@@ -107,6 +107,7 @@ async function handleSingleInstance (progs) {
 
   // We are the primary instance, start socket server
   startSocketServer((data) => {
+    // Older launchers can still send the full payload instead of an empty probe.
     if (data?.options?.mcp) return
     const win = globalState.get('win')
     if (win) {

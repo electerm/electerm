@@ -39,6 +39,10 @@ function savedWidgetConfig (widgetId) {
   return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
 }
 
+function autoRunConfig (item) {
+  return { ...deepCopy(item.config || {}), ...savedWidgetConfig(item.widgetId) }
+}
+
 export default Store => {
   Store.prototype.listWidgets = async () => {
     const widgets = await window.pre.runGlobalAsync('listWidgets')
@@ -315,25 +319,30 @@ export default Store => {
     // them again would only raise "already has a running instance"
     const running = new Set(store.widgetInstances.map(i => i.widgetId))
     if (running.has('mcp-server')) store.initMcpHandler()
-    if (mcpLaunch && !running.has('mcp-server')) {
+    if (mcpLaunch) {
       try {
-        store.initMcpHandler()
-        const key = mcpLaunch.needsKey ? getOrCreateApiKey('mcp-server', 'apiKey') : undefined
-        await window.pre.runGlobalAsync('startPendingMcp', key)
-        await store.refreshWidgetInstances()
+        const hasMcpAutoRun = items.some(item =>
+          item.widgetId === 'mcp-server' && autoRunConfig(item).autoRun !== false
+        )
+        const launch = await window.pre.runGlobalAsync('prepareMcpLaunch', hasMcpAutoRun)
+        if (launch?.notice) {
+          message.warning(launch.notice, 10)
+        } else if (launch && !running.has('mcp-server')) {
+          store.initMcpHandler()
+          const key = launch.needsKey ? getOrCreateApiKey('mcp-server', 'apiKey') : undefined
+          await window.pre.runGlobalAsync('startPendingMcp', key)
+          await store.refreshWidgetInstances()
+        }
       } catch (err) {
         store.onError(err)
       }
     }
     for (const item of items) {
-      if (running.has(item.widgetId) || (mcpLaunch && item.widgetId === 'mcp-server')) {
+      if (running.has(item.widgetId)) {
         continue
       }
       try {
-        const runConfig = {
-          ...deepCopy(item.config),
-          ...savedWidgetConfig(item.widgetId)
-        }
+        const runConfig = autoRunConfig(item)
         // The widget's own switch can turn autorun off without the list being
         // rewritten (older saved entries, or a config restored from backup).
         if (runConfig.autoRun === false) {

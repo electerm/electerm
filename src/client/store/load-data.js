@@ -358,7 +358,7 @@ export default (Store) => {
   Store.prototype.initCommandLine = async function () {
     const opts = await window.pre.runGlobalAsync('initCommandLine')
     addTabFromCommandLine(window.store, opts).catch(window.store.onError)
-    return opts?.options?.mcp && { needsKey: opts.mcpNeedsKey }
+    return opts?.options?.mcp
   }
   Store.prototype.addTabFromCommandLine = (event, opts) => {
     addTabFromCommandLine(window.store, opts)

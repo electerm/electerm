@@ -5,7 +5,7 @@ const { createWindow } = require('./create-window')
 const {
   packInfo
 } = require('../common/runtime-constants')
-const { initCommandLine, prepareMcpLaunch, withoutMcpLaunchArgs } = require('./command-line')
+const { initCommandLine, configureMcpLaunch, exitWithMcpError, withoutMcpLaunchArgs } = require('./command-line')
 const globalState = require('./glob-state')
 const { getUserConfigNoEnc, getDbConfig } = require('./get-config')
 const {
@@ -36,8 +36,7 @@ exports.createApp = async function () {
   const progs = initCommandLine()
   const opts = progs?.options
   if (opts?.mcpConfigFile !== undefined && !opts.mcp) {
-    console.error('--mcp-config-file requires --mcp')
-    app.exit(1)
+    exitWithMcpError('--mcp-config-file requires --mcp')
     return app
   }
   globalState.set('serverPort', opts?.serverPort)
@@ -64,14 +63,6 @@ exports.createApp = async function () {
       app.quit()
       return app
     }
-  }
-
-  try {
-    await prepareMcpLaunch()
-  } catch (err) {
-    console.error('Invalid MCP startup configuration:', err.message)
-    app.exit(1)
-    return app
   }
 
   app.on('second-instance', (event, commandLine) => {
@@ -102,6 +93,7 @@ exports.createApp = async function () {
       win.focus()
     }
   })
+  configureMcpLaunch(allowMultiInstance)
   app.whenReady().then(async () => {
     conf = await getDbConfig()
     initWidgetProtocol()

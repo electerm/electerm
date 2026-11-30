@@ -99,7 +99,7 @@ const { listSerialPorts } = require('./serial-port')
 const initApp = require('./init-app')
 const { encryptAsync, decryptAsync } = require('./enc')
 const { safeEncrypt, safeDecrypt } = require('./safe-storage')
-const { initCommandLine, startPendingMcp, relaunch } = require('./command-line')
+const { initCommandLine, prepareMcpLaunch, startPendingMcp, relaunch } = require('./command-line')
 const {
   getCommandStatus,
   installCommand,
@@ -458,6 +458,7 @@ function initIpc () {
     runWidget: authorizedWidgetAction(runWidget),
     stopWidget: authorizedWidgetAction(stopWidget),
     runWidgetFunc: authorizedWidgetAction(runWidgetFunc),
+    prepareMcpLaunch: authorizedWidgetAction(prepareMcpLaunch),
     startPendingMcp: authorizedWidgetAction(key => startPendingMcp(key, runWidget)),
     checkPassword: (documents, id, password) => checkPassword(password) && documents.authorize(id),
     setPassword: (documents, id, password) => {
