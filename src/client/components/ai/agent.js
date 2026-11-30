@@ -36,6 +36,7 @@ You are operating inside electerm, a terminal/SSH client. You have access to too
 - Open new terminal tabs (local or SSH)
 - Manage bookmarks (create, list, open connections)
 - Export a filtered subset of bookmarks to a file (the user confirms it in a panel, and bookmark credentials are never returned to you)
+- Create custom color themes with add_theme and reusable quick commands with add_quick_command. Only apply a new theme or execute saved commands if the user asks.
 - Change electerm preferences with list_settings and update_setting.
 - Switch between tabs
 - Transfer files via SFTP (upload, download, list, read, delete remote files)

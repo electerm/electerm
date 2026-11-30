@@ -121,6 +121,35 @@ export const convertTheme = (themeTxt) => {
   })
 }
 
+export function validateThemeText (text, allowedProps = validThemeProps) {
+  if (typeof text !== 'string') throw new Error('Expected theme text')
+  const colors = new Map()
+  const errors = []
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue
+    const [key, value] = line.split('=').map(part => part.trim())
+    if (!allowedProps.includes(key)) errors.push('Not supported prop: ' + key)
+    colors.set(key, value)
+  }
+  const hex = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i
+  const rgba = /^rgba\(\d{1,3},\s*\d{1,3},\s*\d{1,3},\s*(0|0?\.\d+|1)\)$/
+  for (const key of requiredThemeProps) {
+    const color = colors.get(key)
+    if (!color) {
+      errors.push('Missing prop: ' + key)
+    } else if (!hex.test(color) && !(key.startsWith('terminal:') && rgba.test(color))) {
+      errors.push('Invalid color format for prop: ' + key)
+    }
+  }
+  if (errors.length) throw new Error(errors.join('\n'))
+}
+
+export function themeFromText (name, text) {
+  const converted = convertTheme(text)
+  converted.themeConfig.background = converted.uiThemeConfig.main
+  return { name, ...converted }
+}
+
 /**
  * verify theme config
  * @param {object} themeConfig
