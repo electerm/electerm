@@ -9,7 +9,7 @@ import Password from '../../common/password.jsx'
 import SwitchLabel from '../../common/switch.jsx'
 import InputAutoFocus from '../../common/input-auto-focus.jsx'
 import ProxyField from './proxy.jsx'
-import X11Field from './x11.jsx'
+import SshAlgorithms from './ssh-algorithms.jsx'
 import SshTunnels from './ssh-tunnels.jsx'
 import SshAgent from './ssh-agent.jsx'
 import ConnectionHopping from './connection-hopping.jsx'
@@ -158,8 +158,8 @@ export function renderFormItem (item, formItemLayout, form, ctxProps, index) {
       return <VvFileField key={name} form={form} />
     case 'hostCheck':
       return <HostCheck key={name} form={form} />
-    case 'x11':
-      return <X11Field key={name} form={form} />
+    case 'sshAlgorithms':
+      return <SshAlgorithms key={name} />
     case 'sshTunnels':
       return <SshTunnels key={name} form={form} formData={ctxProps.formData} />
     case 'sshAgent':

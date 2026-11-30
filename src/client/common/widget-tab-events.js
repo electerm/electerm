@@ -32,7 +32,7 @@ function publicTab (tab) {
       result[key] = value
     }
   }
-  for (const key of ['serverHostKey', 'cipher', 'compress']) {
+  for (const key of ['kex', 'serverHostKey', 'cipher', 'hmac', 'compress']) {
     const value = tab[key]
     if (Array.isArray(value) && value.every(item => typeof item === 'string')) {
       result[key] = [...value]

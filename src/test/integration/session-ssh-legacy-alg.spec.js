@@ -8,14 +8,12 @@
  * Two layers:
  *   1. in-process @electerm/ssh2 servers pinned to one algorithm set each
  *      (no external dependency, always runs)
- *   2. the real-OpenSSH docker rig in temp/dockers/legacy-ssh, which covers
+ *   2. the real OpenSSH Docker fixture in src/test/fixtures/legacy-ssh, which covers
  *      what the ssh2 server cannot serve (ssh2 has no group-exchange server
  *      side) and a full "old device" sshd_config. Self-skips without docker.
  *
  * Setup for layer 2:
- *   cd temp/dockers/legacy-ssh && docker build -t electerm-legacy-ssh .
- *   docker run -d --name electerm-legacy-ssh -p 2201:2201 -p 2202:2202 \
- *     -p 2203:2203 -p 2204:2204 electerm-legacy-ssh
+ *   docker build -t electerm-ssh-algorithms src/test/fixtures/legacy-ssh
  *
  * Run: node --test src/test/integration/session-ssh-legacy-alg.spec.js
  */
@@ -24,12 +22,11 @@ process.env.NODE_ENV = 'development'
 
 const { describe, test, before, after } = require('node:test')
 const assert = require('node:assert/strict')
-const { execSync } = require('node:child_process')
+const { execFileSync } = require('node:child_process')
 const { setTimeout: delay } = require('node:timers/promises')
 const path = require('node:path')
 const os = require('node:os')
 const fs = require('node:fs')
-const net = require('node:net')
 
 // Required FIRST: ssh2-alg patches crypto.createDiffieHellman(Group) for the
 // DH groups, and ssh2 captures those function references when its protocol
@@ -61,26 +58,21 @@ process.env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-legacy-alg-')
 process.env.USERPROFILE = process.env.HOME
 
 // the docker CLI resolves its context from $HOME, so it must keep the real one
-function docker (command, options = {}) {
-  return execSync(`docker ${command}`, {
+function docker (...args) {
+  return execFileSync('docker', args, {
     encoding: 'utf8',
     stdio: 'pipe',
-    env: dockerEnv,
-    ...options
-  })
+    timeout: 30000,
+    env: dockerEnv
+  }).trim()
 }
 
-const RIG_DIR = path.resolve(__dirname, '../../../temp/dockers/legacy-ssh')
-const RIG_IMAGE = 'electerm-legacy-ssh'
-const RIG_CONTAINER = 'electerm-legacy-ssh'
+const RIG_IMAGE = 'electerm-ssh-algorithms'
 const RIG_GROUP1 = 2201
 const RIG_GROUP14 = 2202
 const RIG_GEX = 2203
 const RIG_OLD_DEVICE = 2204
-// credentials created by temp/dockers/legacy-ssh/Dockerfile
-const RIG_USER = 'tester'
-const RIG_PASSWORD = 'tester'
-const READY_TIMEOUT = 30000
+const RIG_MIXED = 2205
 
 // ─────────────────────────────────────────────────────────────────────────────
 // session() harness
@@ -119,14 +111,6 @@ function negotiated (termOrConn) {
   return (conn && conn._protocol && conn._protocol._kex
     ? conn._protocol._kex.negotiated
     : undefined) || {}
-}
-
-function connectRig (port, options = {}) {
-  return connect(port, {
-    username: RIG_USER,
-    password: RIG_PASSWORD,
-    ...options
-  })
 }
 
 /**
@@ -257,7 +241,7 @@ describe('legacy ssh algorithms — in-process server', () => {
   })
 
   test('falls back to CBC/hmac-sha1 for an old device (algAlt retry)', async () => {
-    // aes128-cbc/hmac-sha1 are only in algAlt(), never in algDefault(), so a
+    // aes128-cbc is only in algAlt(), so a
     // successful connect proves the legacy retry negotiated a usable cipher
     const port = await startPinned({
       kex: ['diffie-hellman-group14-sha1'],
@@ -274,6 +258,30 @@ describe('legacy ssh algorithms — in-process server', () => {
     } finally {
       closeSession(term)
     }
+  })
+
+  test('a CBC retry preserves the bookmark KEX and MAC priority', async () => {
+    const port = await startPinned({
+      kex: ['curve25519-sha256', 'diffie-hellman-group14-sha1'],
+      cipher: ['aes128-cbc'],
+      hmac: ['hmac-sha2-256', 'hmac-sha1']
+    })
+    const term = await connect(port, {
+      initOptions: {
+        kex: ['diffie-hellman-group14-sha1', 'curve25519-sha256'],
+        hmac: ['hmac-sha1', 'hmac-sha2-256']
+      }
+    })
+    try {
+      assert.ok(term.altAlg)
+      const alg = negotiated(term)
+      assert.equal(alg.kex, 'diffie-hellman-group14-sha1')
+      assert.equal(alg.cs.mac, 'hmac-sha1')
+    } finally {
+      closeSession(term)
+    }
+
+    await assert.rejects(connect(port, { initOptions: { cipher: ['aes128-ctr'] } }), /no matching .* cipher/)
   })
 
   test('runs a shell over a legacy connection', async () => {
@@ -303,103 +311,77 @@ describe('legacy ssh algorithms — in-process server', () => {
 // layer 2 — real OpenSSH docker rig, pinned per-port sshd profiles
 // ─────────────────────────────────────────────────────────────────────────────
 
-function dockerAvailable () {
-  try {
-    docker('info')
-    return true
-  } catch {
-    return false
-  }
-}
-
-function imageExists () {
-  try {
-    docker(`image inspect ${RIG_IMAGE}`)
-    return true
-  } catch {
-    return false
-  }
-}
-
-function containerRunning () {
-  try {
-    const out = docker(`inspect -f '{{.State.Running}}' ${RIG_CONTAINER}`)
-    return out.trim() === 'true'
-  } catch {
-    return false
-  }
-}
-
-function startRig () {
-  try {
-    docker(`rm -f ${RIG_CONTAINER}`)
-  } catch {
-    // not there, nothing to remove
-  }
-  docker(
-    `run -d --name ${RIG_CONTAINER}` +
-    ` -p ${RIG_GROUP1}:${RIG_GROUP1} -p ${RIG_GROUP14}:${RIG_GROUP14}` +
-    ` -p ${RIG_GEX}:${RIG_GEX} -p ${RIG_OLD_DEVICE}:${RIG_OLD_DEVICE}` +
-    ` ${RIG_IMAGE}`,
-    { timeout: 120000 }
-  )
-}
-
-function waitForPort (port, timeout = READY_TIMEOUT) {
-  const start = Date.now()
-  return new Promise((resolve, reject) => {
-    function tryConnect () {
-      if (Date.now() - start > timeout) {
-        return reject(new Error(`Timeout waiting for 127.0.0.1:${port}`))
-      }
-      const sock = net.connect(port, '127.0.0.1')
-      sock.setTimeout(2000)
-      sock.on('connect', () => {
-        sock.destroy()
-        resolve()
-      })
-      sock.on('error', () => {
-        sock.destroy()
-        setTimeout(tryConnect, 500)
-      })
-      sock.on('timeout', () => {
-        sock.destroy()
-        setTimeout(tryConnect, 500)
-      })
-    }
-    tryConnect()
-  })
-}
-
 describe('legacy ssh algorithms — real OpenSSH rig (docker)', () => {
-  let available = false
+  let container
+  let ports
+
+  function connectRig (profile, options = {}) {
+    const port = Number(ports[`${profile}/tcp`][0].HostPort)
+    return connect(port, { username: 'tester', password: 'tester', ...options })
+  }
 
   before(async () => {
-    if (!dockerAvailable()) {
-      console.log('Docker not available — skipping docker rig tests')
+    try {
+      docker('image', 'inspect', RIG_IMAGE)
+    } catch {
+      console.log(`To run the OpenSSH tests: docker build -t ${RIG_IMAGE} src/test/fixtures/legacy-ssh`)
       return
     }
-    if (!imageExists()) {
-      console.log(`Docker image ${RIG_IMAGE} missing — enable these tests with ` +
-        `"docker build -t ${RIG_IMAGE} ${path.relative(process.cwd(), RIG_DIR)}"`)
-      return
+    const profiles = [RIG_GROUP1, RIG_GROUP14, RIG_GEX, RIG_OLD_DEVICE, RIG_MIXED]
+    const publish = profiles.flatMap(port => ['-p', `127.0.0.1::${port}`])
+    container = docker('run', '-d', '--rm', ...publish, RIG_IMAGE)
+    const deadline = Date.now() + 30000
+    while (true) {
+      try {
+        docker('exec', container, 'test', '-s', `/tmp/sshd-${RIG_MIXED}.pid`)
+        break
+      } catch (err) {
+        if (Date.now() >= deadline) throw err
+        await delay(100)
+      }
     }
-    if (!containerRunning()) {
-      console.log('Starting legacy-ssh rig...')
-      startRig()
-    }
-    await waitForPort(RIG_GROUP1)
-    await waitForPort(RIG_OLD_DEVICE)
-    await delay(500)
-    available = true
+    ports = JSON.parse(docker('inspect', '-f', '{{json .NetworkSettings.Ports}}', container))
   })
 
   after(() => {
-    // rig is left running for debugging; `docker rm -f electerm-legacy-ssh` cleans up
+    if (container) docker('rm', '-f', container)
+  })
+
+  test('a round-tripped bookmark controls all four negotiated algorithms and opens a shell', async t => {
+    if (!ports) return t.skip('docker rig not available')
+    const { buildBookmarkExportPayload } = await import('../../client/common/bookmark-export-filter.js')
+    const { default: parseBookmarkImport } = await import('../../client/common/parse-bookmark-import.js')
+    const algorithms = {
+      kex: ['diffie-hellman-group14-sha1', 'curve25519-sha256'],
+      serverHostKey: ['ssh-rsa', 'rsa-sha2-512'],
+      cipher: ['aes256-ctr', 'aes128-ctr'],
+      hmac: ['hmac-sha1', 'hmac-sha2-256']
+    }
+    for (const reverse of [false, true]) {
+      const bookmark = { id: 'router', host: '127.0.0.1' }
+      for (const [name, list] of Object.entries(algorithms)) {
+        bookmark[name] = reverse ? [...list].reverse() : list
+      }
+      const exported = buildBookmarkExportPayload([bookmark], [], [bookmark.id])
+      const { bookmarks: [imported] } = parseBookmarkImport(JSON.parse(JSON.stringify(exported)))
+      const term = await connectRig(RIG_MIXED, { enableSsh: true, initOptions: imported })
+      try {
+        const alg = negotiated(term)
+        assert.equal(alg.kex, bookmark.kex[0])
+        assert.equal(alg.serverHostKey, bookmark.serverHostKey[0])
+        for (const direction of [alg.cs, alg.sc]) {
+          assert.equal(direction.cipher, bookmark.cipher[0])
+          assert.equal(direction.mac, bookmark.hmac[0])
+        }
+        assert.match(await waitForData(term, /Linux/, 'uname -s'), /Linux/)
+      } finally {
+        closeSession(term)
+      }
+    }
   })
 
   test('connects to sshd pinned to diffie-hellman-group1-sha1 + CBC', async (t) => {
-    if (!available) {
+    if (!ports) {
       return t.skip('docker rig not available')
     }
     const term = await connectRig(RIG_GROUP1)
@@ -415,7 +397,7 @@ describe('legacy ssh algorithms — real OpenSSH rig (docker)', () => {
   })
 
   test('connects to sshd pinned to diffie-hellman-group14-sha1', async (t) => {
-    if (!available) {
+    if (!ports) {
       return t.skip('docker rig not available')
     }
     const term = await connectRig(RIG_GROUP14)
@@ -427,7 +409,7 @@ describe('legacy ssh algorithms — real OpenSSH rig (docker)', () => {
   })
 
   test('connects to sshd pinned to diffie-hellman-group-exchange-sha1', async (t) => {
-    if (!available) {
+    if (!ports) {
       return t.skip('docker rig not available')
     }
     const term = await connectRig(RIG_GEX)
@@ -439,7 +421,7 @@ describe('legacy ssh algorithms — real OpenSSH rig (docker)', () => {
   })
 
   test('runs a shell on the old-device profile (legacy kex + CBC + hmac-sha1 + ssh-rsa)', async (t) => {
-    if (!available) {
+    if (!ports) {
       return t.skip('docker rig not available')
     }
     const term = await connectRig(RIG_OLD_DEVICE, { enableSsh: true })

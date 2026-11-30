@@ -23,6 +23,8 @@ const bookmarkSchema = {
     useSshAgent: 'boolean - use SSH agent, default is true',
     sshAgent: 'string - ssh agent path',
     agentForward: 'boolean - enable SSH agent forwarding (like ssh -A, needed to hop through a jump/bastion host), requires SSH agent, default is false',
+    kex: 'array - key exchange algorithms in preference order',
+    hmac: 'array - MAC algorithms in preference order',
     serverHostKey: 'array - server host key algorithms',
     cipher: 'array - cipher list',
     compress: 'array - compression algorithms (zlib@openssh.com, zlib, none)',

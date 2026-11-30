@@ -229,8 +229,9 @@ export const commonFields = {
   },
 
   x11: {
-    type: 'x11',
-    name: '__x11__',
+    type: 'switch',
+    name: 'x11',
+    valuePropName: 'checked',
     label: 'x11'
   },
   // this bookmark asks a password manager widget for its password; shown only
@@ -345,6 +346,7 @@ export const sshSettings = [
   commonFields.interactiveValues,
   commonFields.enableTerminalImage,
   ...getTerminalSettings(commonFields.proxyCommand),
+  { type: 'sshAlgorithms', name: '__sshAlgorithms__' },
   commonFields.x11,
   commonFields.terminalBackground
 ]
