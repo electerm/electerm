@@ -1,3 +1,4 @@
+import { listSettings, updateSetting, validateSetting } from './agent-settings'
 import { z } from '../../common/zod'
 import message from '../common/message'
 import { refs } from '../common/ref'
@@ -99,6 +100,53 @@ function buildExportBookmarkParameters () {
 }
 
 export const agentTools = [
+  {
+    type: 'function',
+    function: {
+      name: 'list_settings',
+      description: 'Discover editable electerm preferences. Omit key to list setting keys. Supply one key to get its type, constraints and live options with their stored values and display names. For themes, use query for a name and appearance for a light or dark interface. Each page contains up to 20 matches.',
+      parameters: {
+        type: 'object',
+        properties: {
+          key: { type: 'string', description: 'Setting key, e.g. language for the interface language.' },
+          query: { type: 'string', description: 'For theme, match part of a name or ID, case-insensitively.' },
+          appearance: { type: 'string', enum: ['dark', 'light'], description: 'For theme, filter by UI background brightness.' },
+          offset: { type: 'integer', minimum: 0, description: 'For theme, use nextOffset with the same filters for the next page.' }
+        },
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'update_setting',
+      description: 'Change one electerm preference requested by the user. Look up the key with list_settings first and use the exact option value and type.',
+      parameters: {
+        type: 'object',
+        properties: {
+          key: { type: 'string' },
+          value: {
+            anyOf: [
+              { type: 'string' }, { type: 'boolean' }, { type: 'number' },
+              { type: 'array', items: { type: 'string' } },
+              {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: { keyword: { type: 'string' }, color: { type: 'string' } },
+                  required: ['keyword', 'color'],
+                  additionalProperties: false
+                }
+              }
+            ]
+          }
+        },
+        required: ['key', 'value'],
+        additionalProperties: false
+      }
+    }
+  },
   {
     type: 'function',
     function: {
@@ -548,6 +596,7 @@ export const agentTools = [
 
 // New tools require review until their implementation has been classified.
 const readOnlyTools = new Set([
+  'list_settings',
   'list_tabs', 'get_active_tab', 'list_bookmarks',
   'get_terminal_output', 'get_terminal_status',
   'sftp_list', 'sftp_stat',
@@ -602,11 +651,16 @@ export async function executeToolCall (toolName, args, { signal, onStart }) {
   // Resolve an implicit target once. Switching tabs while a dialog is open
   // must not change which terminal or SFTP session receives the operation.
   const { properties, required } = tool.function.parameters
+  if (tool.function.parameters.additionalProperties === false &&
+      Object.keys(args).some(key => !Object.hasOwn(properties, key))) {
+    throw new Error('Unexpected tool argument')
+  }
   if (properties.tabId && !required?.includes('tabId') && !args.tabId) {
     if (!store.activeTabId) throw new Error('No active tab')
     args = { ...args, tabId: store.activeTabId }
   }
 
+  if (toolName === 'update_setting') validateSetting(args)
   const approved = await approveAgentTool(toolName, args, properties, signal)
   if (!approved || signal.aborted) return null
   onStart(args)
@@ -616,6 +670,10 @@ export async function executeToolCall (toolName, args, { signal, onStart }) {
 async function dispatchToolCall (toolName, args) {
   const store = window.store
   switch (toolName) {
+    case 'list_settings':
+      return JSON.stringify(listSettings(args))
+    case 'update_setting':
+      return JSON.stringify(await updateSetting(args))
     case 'send_terminal_command': {
       store.mcpSendTerminalCommand(args)
       const idleResult = await store.mcpWaitForTerminalIdle({

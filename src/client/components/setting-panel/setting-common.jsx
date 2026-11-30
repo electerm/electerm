@@ -1,3 +1,4 @@
+import { commonSettingToggles, isSettingAvailable, uiThemes } from '../../common/setting-options'
 import React, { Component } from 'react'
 import {
   ArrowRightOutlined,
@@ -6,7 +7,7 @@ import {
   MoonOutlined
 } from '@ant-design/icons'
 import message from '../common/message'
-import { notification } from '../common/notification'
+import { saveLanguage } from './save-language'
 import SwitchLabel from '../common/switch'
 import {
   Select,
@@ -20,12 +21,7 @@ import InputConfirm from '../common/input-confirm'
 import InputNumberConfirm from '../common/input-number-confirm'
 import TextareaConfirm from '../common/textarea-confirm'
 import { resetAgentPermissions } from '../ai/agent-permission-preferences'
-import {
-  settingMap,
-  proxyHelpLink,
-  webAppHiddenSettings,
-  isWin
-} from '../../common/constants'
+import { proxyHelpLink } from '../../common/constants'
 import defaultSettings from '../../common/default-setting'
 import Link from '../common/external-link'
 import { isNumber, isNaN } from 'lodash-es'
@@ -132,26 +128,6 @@ export default class SettingCommon extends Component {
   onChangeTimeout = sshReadyTimeout => {
     return this.saveConfig({
       sshReadyTimeout
-    })
-  }
-
-  handleChangeLang = async language => {
-    await this.saveConfig({
-      language
-    })
-    notification.info({
-      message: (
-        <div>
-          {e('saveLang')}
-          <Button
-            onClick={() => window.location.reload()}
-            className='mg1l'
-            size='small'
-          >
-            {e('restartNow')}
-          </Button>
-        </div>
-      )
     })
   }
 
@@ -418,7 +394,7 @@ export default class SettingCommon extends Component {
       langs = []
     } = window.et
     const isWebApp = !!window.et.isWebApp
-    const terminalThemes = props.store.getSidebarList(settingMap.terminalThemes)
+    const terminalThemes = uiThemes(props.store)
     const pops = {
       onStartSessions: props.config.onStartSessions,
       bookmarks: props.bookmarks,
@@ -493,7 +469,6 @@ export default class SettingCommon extends Component {
           >
             {
               terminalThemes
-                .filter(d => d.id && d.name && d.uiThemeConfig)
                 .map(l => {
                   const { id, name, uiThemeConfig } = l
                   const { main, text } = uiThemeConfig
@@ -536,7 +511,7 @@ export default class SettingCommon extends Component {
         <div className='pd2b'>
           <span className='inline-title mg1r'>{e('language')}</span>
           <Select
-            onChange={this.handleChangeLang}
+            onChange={saveLanguage}
             value={language}
             popupMatchSelectWidth={false}
           >
@@ -568,28 +543,8 @@ export default class SettingCommon extends Component {
           this.renderText('keyword2FA')
         }
         {
-          [
-            'autoRefreshWhenSwitchToSftp',
-            'showHiddenFilesOnSftpStart',
-            'screenReaderMode',
-            'disableConnectionHistory',
-            'disableTransferHistory',
-            'checkUpdateOnStart',
-            'useSystemTitleBar',
-            'confirmBeforeExit',
-            'hideIP',
-            'allowMultiInstance',
-            'disableDeveloperTool',
-            'switchTabOnHover',
-            'doubleClickToOpenBookmark',
-            'disableTabIndex',
-            'onlyShowTitleInTab',
-            'disableShortcutBar',
-            'autoDistributeTabsWhenLayoutChange',
-            'debug'
-          ]
-            .filter(name => (!isWebApp || !webAppHiddenSettings.includes(name)) &&
-              !(isWin && name === 'useSystemTitleBar'))
+          commonSettingToggles
+            .filter(isSettingAvailable)
             .map(this.renderToggle)
         }
         {

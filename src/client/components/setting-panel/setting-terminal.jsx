@@ -1,3 +1,4 @@
+import { terminalSettingToggles, cursorStyles, backspaceModes } from '../../common/setting-options'
 import React, { Component } from 'react'
 import {
   CodeOutlined,
@@ -400,20 +401,6 @@ export default class SettingTerminal extends Component {
     const {
       cursorStyle = 'block'
     } = this.props.config
-    const sets = [
-      {
-        id: 'block',
-        title: '▊'
-      },
-      {
-        id: 'underline',
-        title: '_'
-      },
-      {
-        id: 'bar',
-        title: '|'
-      }
-    ]
     const props = {
       onChange: this.handleChangeCursorStyle,
       value: cursorStyle,
@@ -429,7 +416,7 @@ export default class SettingTerminal extends Component {
           showSearch
         >
           {
-            sets.map(f => {
+            cursorStyles.map(f => {
               return (
                 <Option value={f.id} key={f.id}>
                   <b>{f.title}</b>
@@ -581,19 +568,7 @@ export default class SettingTerminal extends Component {
         }
         {this.renderToggle('addTimeStampToTermLog')}
         {
-          [
-            'cursorBlink',
-            'rightClickSelectsWord',
-            'mouseEventsRequireAlt',
-            'copyWhenSelect',
-            'disableConfirmForLargeClipboardContent',
-            'ctrlOrMetaOpenTerminalLink',
-            'sftpPathFollowSsh',
-            'sshSftpSplitView',
-            'showCmdSuggestions',
-            'autoReconnectTerminal',
-            'restoreTerminalSessionOnReload'
-          ].map(d => this.renderToggle(d))
+          terminalSettingToggles.map(d => this.renderToggle(d))
         }
         {
           // label differs from the config key
@@ -627,7 +602,7 @@ export default class SettingTerminal extends Component {
           popupMatchSelectWidth={false}
         >
           {
-            ['^?', '^H'].map(id => {
+            backspaceModes.map(id => {
               return (
                 <Option key={id} value={id}>{id}</Option>
               )
