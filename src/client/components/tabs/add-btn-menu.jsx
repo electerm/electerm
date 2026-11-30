@@ -26,7 +26,8 @@ export default function AddBtnMenu ({
   onTabAdd,
   batch,
   addPanelWidth,
-  setAddPanelWidth
+  setAddPanelWidth,
+  onClose
 }) {
   const { onNewSsh, onNewSshAI } = window.store
   const [activeTab, setActiveTab] = useState('bookmarks')
@@ -76,7 +77,13 @@ export default function AddBtnMenu ({
 
   let listContent
   if (activeTab === 'bookmarks') {
-    listContent = <BookmarksList store={window.store} autoFocus />
+    listContent = (
+      <BookmarksList
+        store={window.store}
+        autoFocus
+        onClose={onClose}
+      />
+    )
   } else {
     listContent = <History store={window.store} />
   }

@@ -88,6 +88,10 @@ export default class AddBtn extends Component {
     e.stopPropagation()
   }
 
+  closeMenu = () => {
+    this.setState({ open: false })
+  }
+
   handleTabAdd = () => {
     if (!window.store.hasNodePty) {
       window.store.onNewSsh()
@@ -110,7 +114,8 @@ export default class AddBtn extends Component {
       onTabAdd: this.handleTabAdd,
       batch: this.props.batch,
       addPanelWidth: this.props.addPanelWidth,
-      setAddPanelWidth: window.store.setAddPanelWidth
+      setAddPanelWidth: window.store.setAddPanelWidth,
+      onClose: this.closeMenu
     }
 
     return (
