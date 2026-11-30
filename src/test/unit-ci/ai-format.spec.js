@@ -161,6 +161,13 @@ describe('buildRequest - openai responses', () => {
     ])
   })
 
+  it('preserves explicit non-strict Responses tools with optional discovery parameters', () => {
+    const parameters = { type: 'object', properties: { key: { type: 'string' } }, additionalProperties: false }
+    const tool = { type: 'function', function: { name: 'list_settings', strict: false, parameters } }
+    const body = buildRequest(FORMAT_OPENAI_RESPONSES, { model: 'm', messages: [], tools: [tool] })
+    assert.deepEqual(body.tools, [{ type: 'function', name: 'list_settings', strict: false, parameters }])
+  })
+
   it('converts assistant tool calls and tool results to items', () => {
     const body = buildRequest(FORMAT_OPENAI_RESPONSES, {
       model: 'm',

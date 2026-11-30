@@ -98,3 +98,19 @@ describe('isAltBufferPasteCombo', () => {
     assert.equal(isAltBufferPasteCombo('meta+v', 'meta+v', true), true)
   })
 })
+
+test('agent shortcut names round-trip through the keyboard handler', async () => {
+  const { normalizeShortcut } = await import('../../client/components/shortcuts/get-key-char.js')
+  const { getKeyCombo } = await load()
+  for (const [input, code] of [
+    ['ctrl+arrowleft', 'ArrowLeft'], ['Ctrl+←', 'ArrowLeft'], ['ctrl+KeyZ', 'KeyZ'],
+    ['ctrl+NumpadAdd', 'NumpadAdd'], ['ctrl++', 'NumpadAdd'], ['ctrl+F12', 'F12'],
+    ['ctrl+Digit1', 'Digit1'], ['ctrl+tab', 'Tab']
+  ]) {
+    assert.equal(normalizeShortcut(input), getKeyCombo(key({ code, ctrlKey: true })))
+  }
+  for (const input of ['ctrl+notakey', 'ctrl+comma', 'ctrl+,', 'alt+alt+a', 'hello']) {
+    assert.equal(normalizeShortcut(input), undefined)
+  }
+  assert.equal(normalizeShortcut(''), '')
+})

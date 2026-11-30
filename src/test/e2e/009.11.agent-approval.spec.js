@@ -120,6 +120,7 @@ test.describe('Agent tool approvals', () => {
       window.pre.runGlobalAsync = async (method, ...args) => {
         if (method !== 'AIchatWithTools') return run(method, ...args)
         const [messages] = args
+        window.discoveryStrict = args[6].find(tool => tool.function.name === 'list_settings').function.strict
         const last = messages.at(-1)
         let tool
         if (last.role === 'user') {
@@ -139,6 +140,7 @@ test.describe('Agent tool approvals', () => {
     await composer.fill('改为中文界面')
     await composer.press('Enter')
     await expect(dialog).toContainText('zh_cn')
+    expect(await client.evaluate(() => window.discoveryStrict)).toBe(false)
     await confirm()
     await client.waitForFunction(() => !window.store.agentRunning && window.store.config.language === 'zh_cn')
     expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).response)).toContain('reloadRequired')
@@ -154,7 +156,7 @@ test.describe('Agent tool approvals', () => {
   test('rejects invalid setting values, password fields and unknown keys without mutating configuration', async () => {
     const original = await client.evaluate(() => window.store.config.language)
     for (const [key, value] of [
-      ['language', 'unknown-locale'], ['cursorBlink', 'true'], ['opacity', 2],
+      ['language', 'unknown-locale'], ['cursorBlink', 'true'], ['opacity', 2], ['scrollback', 1200.5],
       ['loginPassword', 'blocked'], ['syncSetting', { webdavPassword: 'blocked' }],
       ['__proto__', {}], ['proxy', 'socks5://user:blocked@localhost:1080']
     ]) {
@@ -212,22 +214,90 @@ test.describe('Agent tool approvals', () => {
     expect(await client.evaluate(() => window.store.config.theme)).not.toBe(id)
   })
 
-  test('edits a sync preference without passing saved credentials to the provider or clearing the password', async () => {
+  test('limits sync tools to preferences and leaves the destination and credentials together', async () => {
     await client.evaluate(() => {
-      window.store.setConfig({ syncSetting: { githubSyncPassword: 'local-only-test-secret' } })
+      window.store.setConfig({ syncSetting: { webdavServerUrl: 'https://one.example/dav', webdavUsername: 'alice', webdavPassword: 'local-only-test-secret' } })
     })
-    await requestTool('list_settings', { key: 'autoSyncInterval' })
+    await requestTool('list_settings', {})
     await expectDispatched([])
-    const result = await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).result)
-    expect(result).not.toContain('local-only-test-secret')
-    expect(JSON.parse(result).options).toContainEqual(expect.objectContaining({ value: 5 }))
-    await requestTool('update_setting', { key: 'githubGistId', value: 'example-gist' })
+    const keys = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result))
+    for (const key of ['syncType', 'webdavServerUrl', 'customApiUrl', 'githubGistId', 'webdavSkipVerify', 'agentApprovalMode', 'agentCommandAllowlist']) {
+      expect(keys).not.toContain(key)
+    }
+    await requestTool('update_setting', { key: 'webdavServerUrl', value: 'https://two.example/dav' })
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
+    await requestTool('update_setting', { key: 'autoSyncInterval', value: 5 })
     await confirm()
     await expectDispatched([])
     expect(await client.evaluate(() => window.store.config.syncSetting)).toMatchObject({
-      githubSyncPassword: 'local-only-test-secret',
-      githubGistId: 'example-gist'
+      webdavServerUrl: 'https://one.example/dav',
+      webdavPassword: 'local-only-test-secret',
+      autoSyncInterval: 5
     })
+    await expect(client.evaluate(() => window.store.updateSyncSetting({ webdavServerUrl: 'https://two.example' }))).rejects.toThrow(/credentials/)
+    await expect(client.evaluate(() => window.store.updateSyncSetting({ webdavServerUrl: 'https://two.example' }, 'https://two.example'))).rejects.toThrow(/credentials/)
+    expect(await client.evaluate(() => window.store.config.syncSetting.webdavServerUrl)).toBe('https://one.example/dav')
+  })
+
+  test('requires fresh WebDAV credentials in the settings form before switching origins', async () => {
+    await client.evaluate(() => {
+      const s = window.store
+      s.setConfig({ syncSetting: { webdavServerUrl: 'https://one.example/dav', webdavUsername: 'alice', webdavPassword: 'old' } })
+      s.testSyncToken = async () => { window.checkedOrigin = s.config.syncSetting.webdavAuthOrigin }
+      s.openSettingSync()
+      s.syncType = 'webdav'
+    })
+    const url = client.locator('#sync-input-webdav-server-url')
+    const username = client.locator('#sync-input-webdav-username')
+    const password = client.locator('#sync-input-webdav-password')
+    const save = client.locator('.sync-btn-save')
+    await url.fill('https://one.example/other')
+    await expect(password).toHaveValue('old')
+    await url.fill('https://two.example/dav')
+    await expect(username).toBeEmpty()
+    await expect(password).toBeEmpty()
+    await save.click()
+    expect(await client.evaluate(() => window.store.config.syncSetting.webdavServerUrl)).toBe('https://one.example/dav')
+    await username.fill('bob')
+    await password.fill('new')
+    await save.click()
+    await client.waitForFunction(() => window.checkedOrigin === 'https://two.example')
+    expect(await client.evaluate(() => window.store.config.syncSetting)).toMatchObject({
+      webdavServerUrl: 'https://two.example/dav', webdavUsername: 'bob', webdavPassword: 'new'
+    })
+  })
+
+  test('saves a writable session log directory and integer scrollback', async () => {
+    for (const [key, value] of [['sessionLogPath', dataDir], ['scrollback', 1200]]) {
+      await requestTool('update_setting', { key, value })
+      await confirm()
+      await expectDispatched([])
+      expect(await client.evaluate(key => window.store.config[key], key)).toBe(value)
+    }
+  })
+
+  test('opens a terminal from a legacy fractional scrollback setting', async () => {
+    const id = await client.evaluate(() => {
+      window.store.setConfig({ scrollback: 1200.5 })
+      return window.store.mcpOpenLocalTerminal().tabId
+    })
+    await client.waitForFunction(id => window.refs.get('term-' + id)?.term?.options.scrollback === 1200, id)
+  })
+
+  test('saves a keyboard handler shortcut and preserves it when an unknown key is requested', async () => {
+    const key = 'shortcut.app_closeCurrentTab'
+    for (const [value, status] of [['ctrl+ArrowLeft', 'completed'], ['ctrl+notakey', 'error']]) {
+      await requestTool('update_setting', { key, value })
+      await confirm()
+      await expectDispatched([])
+      const result = await client.evaluate(() => ({
+        status: window.store.aiChatHistory.at(-1).toolCalls.at(-1).status,
+        values: Object.values(window.store.config.shortcuts)
+      }))
+      expect(result.status).toBe(status)
+      expect(result.values).toContain('ctrl+←')
+    }
   })
 
   test('groups AI preferences after Terminal and opens the active provider from that page', async () => {

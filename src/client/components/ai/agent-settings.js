@@ -1,4 +1,4 @@
-import { allowedSyncTypes, isMacJs, rendererTypes, syncDataMaps, terminalTypes } from '../../common/constants'
+import { isMacJs, rendererTypes, syncDataMaps, terminalTypes } from '../../common/constants'
 import {
   backspaceModes, backgroundOptions, commonSettingToggles, cursorStyles, isSettingAvailable,
   keywordColors, syncDirectionOptions, syncIntervalOptions, terminalSettingToggles, uiThemes
@@ -11,8 +11,7 @@ import { rightClickBehaviorList } from '../../common/right-click-behavior'
 import { saveLanguage } from '../setting-panel/save-language'
 import shortcutsDefaults from '../shortcuts/shortcuts-defaults'
 import { getKeysTakenData } from '../shortcuts/shortcut-utils'
-import { setAgentApprovalMode, setAgentCommandAllowlist, permissionSaveError } from './agent-permission-preferences'
-import { agentCommandLimit, canRememberAgentCommand } from './agent-permissions'
+import { normalizeShortcut } from '../shortcuts/get-key-char'
 
 const bool = { type: 'boolean' }
 const string = { type: 'string' }
@@ -40,16 +39,15 @@ function shortcutSettings (store) {
     const key = s.name + '_' + platform
     return ['shortcut.' + s.name, {
       ...string,
-      description: 'Use lowercase modifiers in ctrl, meta, shift, alt order, e.g. ctrl+shift+k. Empty string restores the default.',
+      description: 'Use a key combination such as ctrl+shift+k or ctrl+ArrowLeft. Empty string restores the default.',
       save (value) {
         const shortcuts = store.config.shortcuts || {}
-        if (value && value !== (shortcuts[key] || s[platform])) {
-          const combo = /^(?=.+\+)(?:ctrl\+)?(?:meta\+)?(?:shift\+)?(?:alt\+)?(?:[^\s,+]+|\+)$/.test(value)
-          if (!combo || value !== value.toLowerCase() || getKeysTakenData()[value]) {
-            throw new Error('Invalid shortcut or shortcut already in use')
-          }
+        const shortcut = normalizeShortcut(value)
+        if (shortcut === undefined) throw new Error('Unknown shortcut key or modifier')
+        if (shortcut && shortcut !== (shortcuts[key] || s[platform]) && getKeysTakenData()[shortcut]) {
+          throw new Error('Shortcut already in use')
         }
-        store.updateConfig({ shortcuts: { ...shortcuts, [key]: value } })
+        store.updateConfig({ shortcuts: { ...shortcuts, [key]: shortcut } })
       }
     }]
   }))
@@ -57,9 +55,7 @@ function shortcutSettings (store) {
 
 function syncSettings (store, e) {
   if (pendingTermOfUse('sync')) return {}
-  const types = allowedSyncTypes()
   const settings = {
-    syncType: { ...select(types), save: v => { store.syncType = v } },
     dataSyncSelected: {
       ...strings,
       options: Object.keys(syncDataMaps),
@@ -75,25 +71,6 @@ function syncSettings (store, e) {
       async save (value) {
         await store.updateSyncSetting({ [key]: value })
         if (store.config.syncSetting[key] !== value) throw new Error('Sync setting was not saved')
-      }
-    }
-  }
-  for (const provider of types) {
-    const fields = { Proxy: { ...string, credentialFreeUrl: true, maxLength: 200 } }
-    if (provider !== 'cloud' && provider !== 'webdav') fields.GistId = { ...string, maxLength: 100 }
-    if (provider === 'custom') fields.ApiUrl = { ...string, credentialFreeUrl: true, maxLength: 200 }
-    if (provider === 'webdav') {
-      fields.ServerUrl = { ...string, credentialFreeUrl: true, maxLength: 500 }
-      fields.Username = { ...string, maxLength: 200 }
-      fields.SkipVerify = bool
-    }
-    for (const [suffix, field] of Object.entries(fields)) {
-      const key = provider + suffix
-      settings[key] = {
-        ...field,
-        // The sync form submits credentials along with these fields. A single-field
-        // edit must preserve all existing credentials, including the gist password.
-        save: v => store.setConfig({ syncSetting: { ...store.config.syncSetting, [key]: v } })
       }
     }
   }
@@ -167,7 +144,7 @@ function editableSettings () {
     sshReadyTimeout: { ...number(100), description: 'SSH connection timeout in milliseconds' },
     keepaliveInterval: { ...number(0, 20000000), description: 'SSH keepalive interval in milliseconds' },
     opacity: number(0, 1),
-    scrollback: number(1000),
+    scrollback: { type: 'integer', min: 1000, max: 0xffffffff },
     fontSize: number(5),
     fontFamily: font,
     terminalType: { ...string, suggestions: terminalTypes },
@@ -223,19 +200,6 @@ function editableSettings () {
       save: v => store.applyAIConfig(v)
     },
     aiAutoCompress: { ...bool, save: v => store.setAiAutoCompress(v) },
-    agentApprovalMode: {
-      ...select(['manual', 'auto']),
-      description: 'manual asks for approval when a tool requires review. auto approves tool calls automatically.',
-      save (v) { if (!setAgentApprovalMode(v)) throw new Error(permissionSaveError) }
-    },
-    agentCommandAllowlist: {
-      ...strings,
-      description: 'Replace the list of exact shell commands allowed without review',
-      save (v) {
-        if (v.length > agentCommandLimit || !v.every(canRememberAgentCommand)) throw new Error('Invalid command list')
-        if (!setAgentCommandAllowlist(v)) throw new Error(permissionSaveError)
-      }
-    },
     ...shortcutSettings(store),
     ...syncSettings(store, e)
   }
@@ -287,12 +251,12 @@ export function validateSetting ({ key, value }) {
   const field = lookup(editableSettings(), key)
   const { type, min, max, maxLength, options } = field
   const isArray = type.startsWith('array')
-  const valueType = typeof value
+  const valueType = Number.isSafeInteger(value) && type === 'integer' ? 'integer' : typeof value
   const correctType = isArray
     ? Array.isArray(value) && (type !== strings.type || value.every(v => typeof v === 'string'))
     : valueType === type
   if (!correctType) throw new Error(`Expected ${type} for ${key}`)
-  if (type === 'number' && (!Number.isFinite(value) || value < min || value > max)) {
+  if ((type === 'number' || type === 'integer') && (!Number.isFinite(value) || value < min || value > max)) {
     throw new Error(`Number outside the allowed range for ${key}`)
   }
   if (maxLength && value.length > maxLength) throw new Error(`Maximum length for ${key} is ${maxLength}`)

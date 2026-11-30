@@ -16,6 +16,8 @@ const fs = fsFunctions.reduce((prev, func) => {
   return prev
 }, {})
 
+const hostAccess = fs.access
+
 // Encoding function
 fs.encodeUint8Array = (uint8Array) => {
   let str = ''
@@ -53,10 +55,9 @@ Object.assign(fs, {
       })
   },
   access: (...args) => {
+    if (typeof args.at(-1) !== 'function') return hostAccess(...args)
     const cb = args.pop()
-    window.fs.access(...args)
-      .then((data) => cb(undefined, data))
-      .catch((err) => cb(err))
+    return hostAccess(...args).then(data => cb(null, data), cb)
   },
   open: (...args) => {
     const cb = args.pop()
