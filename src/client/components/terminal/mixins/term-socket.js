@@ -529,7 +529,7 @@ export const socketMixin = {
     let screen = ''
     try {
       screen = this.serializeAddon?.serialize({
-        scrollback: this.props.config.scrollback,
+        scrollback: this.term?.options.scrollback,
         excludeAltBuffer: true,
         excludeModes: true
       }) || ''

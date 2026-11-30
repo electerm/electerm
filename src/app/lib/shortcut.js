@@ -31,21 +31,15 @@ exports.initShortCut = (globalShortcut, win, config) => {
 
 exports.changeHotkeyReg = (globalShortcut, win) => {
   return newHotkey => {
-    if (shortcut) {
-      globalShortcut.unregister(shortcut)
-    }
-    if (newHotkey) {
-      globalShortcut.register(newHotkey, () => {
-        win.show()
-      })
-      const ok = globalShortcut.isRegistered(newHotkey)
-      if (ok) {
-        shortcut = newHotkey
-      }
-      return ok
-    } else {
-      shortcut = ''
+    if (newHotkey === shortcut && (!shortcut || globalShortcut.isRegistered(shortcut))) {
       return true
     }
+    // Keep the working accelerator if Electron rejects the requested one.
+    if (newHotkey && !globalShortcut.register(newHotkey, () => win.show())) {
+      return false
+    }
+    if (shortcut && shortcut !== newHotkey) globalShortcut.unregister(shortcut)
+    shortcut = newHotkey
+    return true
   }
 }

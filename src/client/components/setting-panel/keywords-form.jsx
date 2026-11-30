@@ -1,3 +1,4 @@
+import { keywordColors } from '../../common/setting-options'
 import {
   Form,
   Select,
@@ -66,7 +67,6 @@ export default function KeywordForm (props) {
   }
 
   function renderBefore (name) {
-    const colors = ['red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white']
     const { themeConfig } = props
     return (
       <FormItem name={[name, 'color']} noStyle>
@@ -74,7 +74,7 @@ export default function KeywordForm (props) {
           onChange={handleTrigger}
         >
           {
-            colors.map(color => {
+            keywordColors.map(color => {
               const ps = {
                 className: 'color-picker-choose iblock',
                 style: {

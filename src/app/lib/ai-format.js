@@ -211,6 +211,7 @@ function buildResponsesBody ({ model, messages, tools, stream }) {
       if (fn.description) {
         out.description = fn.description
       }
+      if (typeof fn.strict === 'boolean') out.strict = fn.strict
       if (fn.parameters) {
         out.parameters = fn.parameters
       }

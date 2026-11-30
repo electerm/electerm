@@ -1,3 +1,4 @@
+import { backgroundOptions } from '../../common/setting-options'
 import React, { useState } from 'react'
 import {
   AutoComplete,
@@ -44,20 +45,7 @@ export default function TerminalBackgroundConfig ({
     </Upload>
   )
 
-  const dataSource = [
-    {
-      value: '',
-      desc: e('default')
-    },
-    {
-      value: noTerminalBgValue,
-      desc: e('noTerminalBg')
-    },
-    {
-      value: textTerminalBgValue,
-      desc: `📝 ${e('textBackground')}`
-    }
-  ]
+  const dataSource = backgroundOptions(e, isGlobal)
 
   // Add custom text background option if text is configured
   if (value === textTerminalBgValue && config.terminalBackgroundText) {
@@ -78,19 +66,6 @@ export default function TerminalBackgroundConfig ({
       value: textTerminalBgValue,
       desc: '📝 Click to configure text'
     }
-  }
-
-  if (isGlobal) {
-    dataSource.push(
-      {
-        value: 'index',
-        desc: e('index')
-      },
-      {
-        value: 'randomShape',
-        desc: `🎨 ${e('randomShape')}`
-      }
-    )
   }
 
   const handleTextBgClick = () => {

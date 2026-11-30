@@ -105,6 +105,201 @@ test.describe('Agent tool approvals', () => {
     await dialog.locator('button.ant-btn-primary').click()
   }
 
+  test('changes the interface language using options supplied to the agent and persists it on reload', async () => {
+    await client.evaluate(async () => {
+      window.store.setConfig({ language: 'en_us' })
+      await window.pre.runGlobalAsync('saveUserConfig', window.store.config)
+    })
+    await client.reload()
+    await client.waitForFunction(() => window.store?.activeTabId && !window.store.initLoadingData &&
+      window.store.config.language === 'en_us')
+    await client.evaluate(() => window.store.handleOpenAIPanel())
+    await client.locator('.ai-chat-controls .ant-segmented-item').filter({ hasText: 'Agent' }).click()
+    await client.evaluate(() => {
+      const run = window.pre.runGlobalAsync
+      window.pre.runGlobalAsync = async (method, ...args) => {
+        if (method !== 'AIchatWithTools') return run(method, ...args)
+        const [messages] = args
+        window.discoveryStrict = args[6].find(tool => tool.function.name === 'list_settings').function.strict
+        const last = messages.at(-1)
+        let tool
+        if (last.role === 'user') {
+          tool = { name: 'list_settings', arguments: JSON.stringify({ key: 'language' }) }
+        } else {
+          const result = JSON.parse(last.content)
+          if (result.updated) {
+            return { message: { role: 'assistant', content: JSON.stringify(result) } }
+          }
+          const option = result.options.find(o => o.label === '简体中文')
+          tool = { name: 'update_setting', arguments: JSON.stringify({ key: 'language', value: option.value }) }
+        }
+        return { message: { role: 'assistant', tool_calls: [{ id: tool.name, type: 'function', function: tool }] } }
+      }
+    })
+    const composer = client.locator('.ai-chat-textarea')
+    await composer.fill('改为中文界面')
+    await composer.press('Enter')
+    await expect(dialog).toContainText('zh_cn')
+    expect(await client.evaluate(() => window.discoveryStrict)).toBe(false)
+    await confirm()
+    await client.waitForFunction(() => !window.store.agentRunning && window.store.config.language === 'zh_cn')
+    expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).response)).toContain('reloadRequired')
+    const restartLabel = await client.evaluate(() => window.translate('restartNow'))
+    await Promise.all([
+      client.waitForEvent('load'),
+      client.getByRole('button', { name: restartLabel, exact: true }).click()
+    ])
+    await client.waitForFunction(() => window.store && !window.store.initLoadingData &&
+      window.store.config.language === 'zh_cn' && window.translate('settings') === '设置')
+  })
+
+  test('rejects invalid setting values, password fields and unknown keys without mutating configuration', async () => {
+    const original = await client.evaluate(() => window.store.config.language)
+    for (const [key, value] of [
+      ['language', 'unknown-locale'], ['cursorBlink', 'true'], ['opacity', 2], ['scrollback', 1200.5],
+      ['loginPassword', 'blocked'], ['syncSetting', { webdavPassword: 'blocked' }],
+      ['__proto__', {}], ['proxy', 'socks5://user:blocked@localhost:1080']
+    ]) {
+      await requestTool('update_setting', { key, value })
+      await expectDispatched([])
+      const call = await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1))
+      expect(call.status).toBe('error')
+    }
+    expect(await client.evaluate(() => window.store.config.language)).toBe(original)
+    await requestTool('list_settings', {})
+    await expectDispatched([])
+    const keys = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result))
+    expect(keys).toContain('theme')
+    expect(keys.join(' ')).not.toMatch(/password|accessToken|apiKey/i)
+  })
+
+  test('looks up a custom theme and rejects it if it disappears during review', async () => {
+    const id = 'agent-test-theme'
+    const label = 'Theme for agent test'
+    await client.evaluate(({ id, label }) => {
+      const template = window.store.getTerminalThemes()[0]
+      window.store.addTheme({ ...template, id, name: label })
+    }, { id, label })
+    async function themes (args = {}) {
+      await requestTool('list_settings', { key: 'theme', ...args })
+      await expectDispatched([])
+      return client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result))
+    }
+    await client.waitForFunction(() => window.store.itermThemes.length > 20)
+    const first = await themes()
+    expect(first.options).toHaveLength(20)
+    expect(first.nextOffset).toBe(20)
+    expect(first.total).toBeGreaterThan(20)
+    const second = await themes({ offset: first.nextOffset })
+    expect(second.options[0]).toBeDefined()
+    expect(first.options).not.toContainEqual(second.options[0])
+    const last = await themes({ offset: first.total - 1 })
+    expect(last.options).toHaveLength(1)
+    expect(last.nextOffset).toBeUndefined()
+    const match = await themes({ query: 'THEME FOR AGENT', appearance: 'dark' })
+    expect(match.options).toEqual([{ value: id, label, appearance: 'dark' }])
+    const light = await themes({ query: 'THEME FOR AGENT', appearance: 'light' })
+    expect(light.total).toBe(0)
+    const lightPage = await themes({ appearance: 'light' })
+    expect(lightPage.options.length).toBeGreaterThan(0)
+    expect(lightPage.options.every(o => o.appearance === 'light')).toBe(true)
+    expect(match.nextOffset).toBeUndefined()
+    await requestTool('update_setting', { key: 'theme', value: id })
+    await expect(dialog).toContainText(id)
+    await client.evaluate(id => window.store.delTheme({ id }), id)
+    await confirm()
+    await expectDispatched([])
+    const call = await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1))
+    expect(call.status).toBe('error')
+    expect(await client.evaluate(() => window.store.config.theme)).not.toBe(id)
+  })
+
+  test('limits sync tools to preferences and leaves the destination and credentials together', async () => {
+    await client.evaluate(() => {
+      window.store.setConfig({ syncSetting: { webdavServerUrl: 'https://one.example/dav', webdavUsername: 'alice', webdavPassword: 'local-only-test-secret' } })
+    })
+    await requestTool('list_settings', {})
+    await expectDispatched([])
+    const keys = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result))
+    for (const key of ['syncType', 'webdavServerUrl', 'customApiUrl', 'githubGistId', 'webdavSkipVerify', 'agentApprovalMode', 'agentCommandAllowlist']) {
+      expect(keys).not.toContain(key)
+    }
+    await requestTool('update_setting', { key: 'webdavServerUrl', value: 'https://two.example/dav' })
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
+    await requestTool('update_setting', { key: 'autoSyncInterval', value: 5 })
+    await confirm()
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.config.syncSetting)).toMatchObject({
+      webdavServerUrl: 'https://one.example/dav',
+      webdavPassword: 'local-only-test-secret',
+      autoSyncInterval: 5
+    })
+    await expect(client.evaluate(() => window.store.updateSyncSetting({ webdavServerUrl: 'https://two.example' }))).rejects.toThrow(/credentials/)
+    await expect(client.evaluate(() => window.store.updateSyncSetting({ webdavServerUrl: 'https://two.example' }, 'https://two.example'))).rejects.toThrow(/credentials/)
+    expect(await client.evaluate(() => window.store.config.syncSetting.webdavServerUrl)).toBe('https://one.example/dav')
+  })
+
+  test('requires fresh WebDAV credentials in the settings form before switching origins', async () => {
+    await client.evaluate(() => {
+      const s = window.store
+      s.setConfig({ syncSetting: { webdavServerUrl: 'https://one.example/dav', webdavUsername: 'alice', webdavPassword: 'old' } })
+      s.testSyncToken = async () => { window.checkedOrigin = s.config.syncSetting.webdavAuthOrigin }
+      s.openSettingSync()
+      s.syncType = 'webdav'
+    })
+    const url = client.locator('#sync-input-webdav-server-url')
+    const username = client.locator('#sync-input-webdav-username')
+    const password = client.locator('#sync-input-webdav-password')
+    const save = client.locator('.sync-btn-save')
+    await url.fill('https://one.example/other')
+    await expect(password).toHaveValue('old')
+    await url.fill('https://two.example/dav')
+    await expect(username).toBeEmpty()
+    await expect(password).toBeEmpty()
+    await save.click()
+    expect(await client.evaluate(() => window.store.config.syncSetting.webdavServerUrl)).toBe('https://one.example/dav')
+    await username.fill('bob')
+    await password.fill('new')
+    await save.click()
+    await client.waitForFunction(() => window.checkedOrigin === 'https://two.example')
+    expect(await client.evaluate(() => window.store.config.syncSetting)).toMatchObject({
+      webdavServerUrl: 'https://two.example/dav', webdavUsername: 'bob', webdavPassword: 'new'
+    })
+  })
+
+  test('saves a writable session log directory and integer scrollback', async () => {
+    for (const [key, value] of [['sessionLogPath', dataDir], ['scrollback', 1200]]) {
+      await requestTool('update_setting', { key, value })
+      await confirm()
+      await expectDispatched([])
+      expect(await client.evaluate(key => window.store.config[key], key)).toBe(value)
+    }
+  })
+
+  test('opens a terminal from a legacy fractional scrollback setting', async () => {
+    const id = await client.evaluate(() => {
+      window.store.setConfig({ scrollback: 1200.5 })
+      return window.store.mcpOpenLocalTerminal().tabId
+    })
+    await client.waitForFunction(id => window.refs.get('term-' + id)?.term?.options.scrollback === 1200, id)
+  })
+
+  test('saves a keyboard handler shortcut and preserves it when an unknown key is requested', async () => {
+    const key = 'shortcut.app_closeCurrentTab'
+    for (const [value, status] of [['ctrl+ArrowLeft', 'completed'], ['ctrl+notakey', 'error']]) {
+      await requestTool('update_setting', { key, value })
+      await confirm()
+      await expectDispatched([])
+      const result = await client.evaluate(() => ({
+        status: window.store.aiChatHistory.at(-1).toolCalls.at(-1).status,
+        values: Object.values(window.store.config.shortcuts)
+      }))
+      expect(result.status).toBe(status)
+      expect(result.values).toContain('ctrl+←')
+    }
+  })
+
   test('groups AI preferences after Terminal and opens the active provider from that page', async () => {
     const providerSettings = 'AI ' + e('settings')
     const providerPicker = client.getByRole('combobox', { name: providerSettings, exact: true })

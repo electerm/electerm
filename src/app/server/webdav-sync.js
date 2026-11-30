@@ -36,11 +36,17 @@ function createClient (serverUrl, username, password, proxy, skipVerify = false)
     conf = { proxy: false }
   }
 
+  const origin = new URL(serverUrl).origin
   const auth = Buffer.from(`${username}:${password}`).toString('base64')
 
   return rp.create({
     ...conf,
     baseURL: serverUrl,
+    beforeRedirect (target) {
+      if (new URL(target.href).origin !== origin) {
+        throw new Error('WebDAV redirects must stay on the configured server origin.')
+      }
+    },
     headers: {
       Authorization: `Basic ${auth}`,
       'Content-Type': 'application/json; charset=utf-8'
