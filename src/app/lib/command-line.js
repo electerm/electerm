@@ -46,6 +46,20 @@ electerm -bo "/home/root/works.json"
 - open a .vv connection file (virt-viewer / Proxmox SPICE), connecting at once:
 electerm /path/to/console.vv
 
+### Connect an MCP client
+For unattended setup, generate a random key and put it in a private mcp.json:
+  {"apiKey": "<replace with your random key>"}
+Quit Electerm, then start it with:
+  electerm --mcp --mcp-config-file ./mcp.json
+After unlock, connect the client to http://127.0.0.1:30837/mcp (default)
+using Streamable HTTP. Send the same key on each request:
+  Authorization: Bearer <apiKey>
+
+With electerm --mcp alone, Electerm reuses the saved key or generates one.
+For interactive setup, open Widgets, select the running MCP Server and use
+Copy URL to give the client the authenticated URL.
+MCP Auto Run uses its saved settings. Multi-instance mode skips CLI startup.
+
 ### other connection types
 - telnet:
 electerm -tp "telnet" -opts '{"host":"192.168.1.1","port":21","username":"root","password":"123456"}'
