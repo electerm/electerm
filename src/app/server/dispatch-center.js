@@ -46,6 +46,7 @@ const handlers = new Map(Object.entries({
   fs,
   'create-terminal': createTerm,
   'test-terminal': testTerm,
+  'ssh-algorithms': (peer, { id }) => peer.s({ id, data: require('./ssh2-supported').algorithmChoices() }),
   'manage-ssh-tunnel': manageTunnel,
   'resize-terminal': resize,
   'toggle-terminal-log': toggleTerminalLog,

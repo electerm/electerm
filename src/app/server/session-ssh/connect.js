@@ -1,7 +1,7 @@
 const fs = require('fs')
 const path = require('path')
 const log = require('../../common/log')
-const { algAlt, canRetryWithAltAlgorithms } = require('../ssh2-alg')
+const { bookmarkAlgorithms, canRetryWithAltAlgorithms } = require('../ssh2-alg')
 const { Client } = require('@electerm/ssh2')
 const proxySock = require('../socks')
 const { maybeProxyCommand } = require('../ssh-proxy-command')
@@ -78,7 +78,7 @@ async function connectWithCredentials (session, credentials, {
   const settings = { target, upstream, forwardX11, savedPassword: options.password, allowMfaRetry: !keyboardOnly }
   if (keyboardOnly) delete options.password
   if (!upstream) {
-    if (session.altAlg) options.algorithms = algAlt()
+    if (session.altAlg) options.algorithms = bookmarkAlgorithms(session.initOptions, true)
     session.connectOptions = options
   }
   let askedPassphrase = false
@@ -87,9 +87,9 @@ async function connectWithCredentials (session, credentials, {
       return await connectAttempt(session, options, settings)
     } catch (err) {
       if (session.prompts.aborted || typeof err?.message !== 'string') throw err
-      if (!upstream && !session.altAlg && canRetryWithAltAlgorithms(err)) {
+      if (!upstream && !session.altAlg && canRetryWithAltAlgorithms(err, session.initOptions)) {
         session.altAlg = true
-        options.algorithms = algAlt()
+        options.algorithms = bookmarkAlgorithms(session.initOptions, true)
       } else if (settings.allowMfaRetry && err.message === '2FA_RETRY') {
         settings.allowMfaRetry = false
         delete options.password

@@ -3,7 +3,7 @@ const os = require('os')
 const path = require('path')
 const { pick } = require('../../lib/lodash')
 const log = require('../../common/log')
-const { algDefault } = require('../ssh2-alg')
+const { bookmarkAlgorithms } = require('../ssh2-alg')
 
 const endpointFields = [
   'host', 'port', 'username', 'password', 'privateKey', 'privateKeyPath',
@@ -38,14 +38,10 @@ function getAgentOptions ({ useSshAgent, sshAgent, agentForward }) {
 }
 
 function getShareOptions (initOptions) {
-  const algorithms = algDefault()
-  for (const key of ['serverHostKey', 'cipher', 'compress']) {
-    if (initOptions[key]?.length) algorithms[key] = initOptions[key].slice()
-  }
   return {
     ...pick(initOptions, ['readyTimeout', 'keepaliveCountMax', 'keepaliveInterval']),
     tryKeyboard: true,
-    algorithms
+    algorithms: bookmarkAlgorithms(initOptions)
   }
 }
 

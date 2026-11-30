@@ -24,6 +24,8 @@ const sshConfig = {
       useSshAgent: true,
       sshAgent: '',
       agentForward: false,
+      kex: [],
+      hmac: [],
       serverHostKey: [],
       cipher: [],
       compress: [],
