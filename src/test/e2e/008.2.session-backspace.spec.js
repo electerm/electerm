@@ -158,11 +158,18 @@ test('each session setting opens its wiki in the interface language', async () =
       await page.setViewportSize({ width, height: 800 })
       if (!await menu.isVisible()) await page.locator('.session-current .session-more-toggle').click()
       const urls = topics.map(topic => 'https://github.com/electerm/electerm/wiki/' + topic + '#' + section)
-      const links = menu.getByRole('link', { name: language === 'zh_cn' ? /帮助/ : /help/i })
-      await expect(links).toHaveCount(urls.length)
+      const helpIcons = menu.getByRole('img', { name: 'question-circle' })
+      await expect(helpIcons).toHaveCount(urls.length)
       const checked = await menu.locator('input:checked').count()
-      for (const url of urls) {
-        await menu.locator('a[href="' + url + '"]').click()
+      for (const [i, url] of urls.entries()) {
+        const icon = helpIcons.nth(i)
+        if (width === 375) {
+          await icon.dispatchEvent('touchstart')
+          await icon.dispatchEvent('touchend')
+        } else {
+          await icon.hover()
+        }
+        await page.getByRole('tooltip').locator('a[href="' + url + '"]').click()
       }
       expect(await opened.evaluate(urls => urls.splice(0))).toEqual(urls)
       expect(await menu.locator('input:checked').count()).toBe(checked)

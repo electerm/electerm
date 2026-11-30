@@ -2,7 +2,7 @@ import { Button, Checkbox, Radio } from 'antd'
 import { UndoOutlined } from '@ant-design/icons'
 import { backspaceModes } from '../../common/setting-options'
 import { shiftEnterSequence } from '../../common/terminal-key-sequences'
-import Link from '../common/external-link'
+import HelpIcon from '../common/help-icon'
 import { terminalSettingWikiLinks } from '../../common/constants'
 import defaultSettings from '../../common/default-setting'
 
@@ -40,14 +40,13 @@ export default function SessionMenuSettings ({ config, overrides, wrapDisabled, 
   function settingRow (name, label, control = label) {
     const language = config.language || window.initLanguage || 'en_us'
     const section = language.startsWith('zh') ? '中文' : 'english'
-    const help = `${e('help')} (${label})`
     return (
       <div className='session-setting-row'>
-        {control}
-        <span className='session-setting-actions'>
-          {resetButton(name, label)}
-          <Link to={`${terminalSettingWikiLinks[name]}#${section}`} aria-label={help} title={help} />
-        </span>
+        <div>
+          {control}
+          <HelpIcon link={`${terminalSettingWikiLinks[name]}#${section}`} />
+        </div>
+        {resetButton(name, label)}
       </div>
     )
   }
