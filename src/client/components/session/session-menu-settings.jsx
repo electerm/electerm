@@ -49,14 +49,14 @@ export default function SessionMenuSettings ({ config, overrides, wrapDisabled, 
     )
   }
 
-  function renderToggle (name) {
+  function renderToggle (name, label = e(name)) {
     const globalValue = !!config[name]
-    return settingRow(name, e(name), (
+    return settingRow(name, label, (
       <Checkbox
         checked={overrides[name] ?? globalValue}
         onChange={({ target }) => changeSetting(name, target.checked, globalValue)}
       >
-        {e(name)}
+        {label}
       </Checkbox>
     ))
   }
@@ -91,6 +91,7 @@ export default function SessionMenuSettings ({ config, overrides, wrapDisabled, 
       {settingRow('disableWrap', e('disableWrap'), (
         <Checkbox checked={wrapDisabled} onChange={toggleWrap}>{e('disableWrap')}</Checkbox>
       ))}
+      {renderToggle('disableKeywordHighlight', `${e('turnOff')} ${e('keywordsHighlight')}`)}
       {renderToggle('showCmdSuggestions')}
       {renderToggle('mouseEventsRequireAlt')}
       {renderSequence('backspaceMode', e('terminalBackSpaceMode'), backspaceOptions, backspace)}
