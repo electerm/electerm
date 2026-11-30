@@ -2,6 +2,8 @@ import { Button, Checkbox, Radio } from 'antd'
 import { UndoOutlined } from '@ant-design/icons'
 import { backspaceModes } from '../../common/setting-options'
 import { shiftEnterSequence } from '../../common/terminal-key-sequences'
+import Link from '../common/external-link'
+import { terminalSettingWikiLinks } from '../../common/constants'
 import defaultSettings from '../../common/default-setting'
 
 const e = window.translate
@@ -35,28 +37,37 @@ export default function SessionMenuSettings ({ config, overrides, wrapDisabled, 
     )
   }
 
-  function renderToggle (name) {
-    const globalValue = !!config[name]
+  function settingRow (name, label, control = label) {
+    const language = config.language || window.initLanguage || 'en_us'
+    const section = language.startsWith('zh') ? '中文' : 'english'
+    const help = `${e('help')} (${label})`
     return (
       <div className='session-setting-row'>
-        <Checkbox
-          checked={overrides[name] ?? globalValue}
-          onChange={({ target }) => changeSetting(name, target.checked, globalValue)}
-        >
-          {e(name)}
-        </Checkbox>
-        {resetButton(name, e(name))}
+        {control}
+        <span className='session-setting-actions'>
+          {resetButton(name, label)}
+          <Link to={`${terminalSettingWikiLinks[name]}#${section}`} aria-label={help} title={help} />
+        </span>
       </div>
     )
+  }
+
+  function renderToggle (name) {
+    const globalValue = !!config[name]
+    return settingRow(name, e(name), (
+      <Checkbox
+        checked={overrides[name] ?? globalValue}
+        onChange={({ target }) => changeSetting(name, target.checked, globalValue)}
+      >
+        {e(name)}
+      </Checkbox>
+    ))
   }
 
   function renderSequence (name, label, options, globalValue) {
     return (
       <div>
-        <div className='session-setting-row'>
-          {label}
-          {resetButton(name, label)}
-        </div>
+        {settingRow(name, label)}
         <Radio.Group
           aria-label={label}
           orientation={name === 'backspaceMode' ? 'vertical' : 'horizontal'}
@@ -80,7 +91,9 @@ export default function SessionMenuSettings ({ config, overrides, wrapDisabled, 
     : [...shiftEnterOptions, { value: shiftEnter }]
   return (
     <div className='session-menu-settings'>
-      <Checkbox checked={wrapDisabled} onChange={toggleWrap}>{e('disableWrap')}</Checkbox>
+      {settingRow('disableWrap', e('disableWrap'), (
+        <Checkbox checked={wrapDisabled} onChange={toggleWrap}>{e('disableWrap')}</Checkbox>
+      ))}
       {renderToggle('showCmdSuggestions')}
       {renderToggle('mouseEventsRequireAlt')}
       {renderSequence('backspaceMode', e('terminalBackSpaceMode'), backspaceOptions, backspace)}

@@ -20,7 +20,7 @@ import {
   rendererTypes,
   regexHelpLink,
   terminalTypes,
-  toggleWikiMap
+  terminalSettingWikiLinks
 } from '../../common/constants'
 import { terminalDropOptions } from '../../common/terminal-drop-uploads'
 import defaultSettings from '../../common/default-setting'
@@ -129,8 +129,7 @@ export default class SettingTerminal extends Component {
   renderToggle = (name, cls = 'pd2b', label) => {
     const checked = !!this.props.config[name]
     const txt = label || e(name)
-    // only toggles listed in toggleWikiMap get a help icon
-    const wiki = toggleWikiMap[name]
+    const wiki = terminalSettingWikiLinks[name]
     return (
       <div className={cls} key={'rt' + name}>
         <SwitchLabel
@@ -553,7 +552,7 @@ export default class SettingTerminal extends Component {
         {
           this.renderText('terminalWordSeparator', e('terminalWordSeparator'))
         }
-        <div className='pd1b'>Shift+Enter</div>
+        <div className='pd1b'>Shift+Enter <HelpIcon link={terminalSettingWikiLinks.shiftEnterMode} /></div>
         {
           this.renderText('shiftEnterMode', 'Text to send on Shift+Enter. Use \\n for newline')
         }
@@ -595,7 +594,7 @@ export default class SettingTerminal extends Component {
             <Option key={value} value={value}>{label}</Option>
           ))}
         </Select>
-        <div className='pd1b'>{e('terminalBackSpaceMode')}</div>
+        <div className='pd1b'>{e('terminalBackSpaceMode')} <HelpIcon link={terminalSettingWikiLinks.backspaceMode} /></div>
         <Select
           onChange={this.handleChangeDelMode}
           value={backspaceMode}

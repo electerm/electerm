@@ -132,3 +132,43 @@ test('mouse, suggestions and Shift+Enter follow each session’s choices', async
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('each session setting opens its wiki in the interface language', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'electerm-session-help-'))
+  let app
+  try {
+    app = await electron.launch(isolatedAppOptions(root))
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded)
+    const opened = await page.evaluateHandle(() => {
+      const urls = []
+      window.pre.openExternal = url => urls.push(url)
+      return urls
+    })
+    const topics = [
+      'Disable-terminal-wrapping',
+      'Terminal-command-suggestions',
+      'Mouse-events-require-alt',
+      'Terminal-Backspace-sequence',
+      'Terminal-Shift-Enter-sequence'
+    ]
+    const menu = page.locator('.session-menu-settings:visible')
+    for (const [language, section, width] of [['en_us', 'english', 1200], ['zh_cn', '中文', 375]]) {
+      await page.evaluate(language => window.store.setConfig({ language }), language)
+      await page.setViewportSize({ width, height: 800 })
+      if (!await menu.isVisible()) await page.locator('.session-current .session-more-toggle').click()
+      const urls = topics.map(topic => 'https://github.com/electerm/electerm/wiki/' + topic + '#' + section)
+      const links = menu.getByRole('link', { name: language === 'zh_cn' ? /帮助/ : /help/i })
+      await expect(links).toHaveCount(urls.length)
+      const checked = await menu.locator('input:checked').count()
+      for (const url of urls) {
+        await menu.locator('a[href="' + url + '"]').click()
+      }
+      expect(await opened.evaluate(urls => urls.splice(0))).toEqual(urls)
+      expect(await menu.locator('input:checked').count()).toBe(checked)
+    }
+  } finally {
+    await app?.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
