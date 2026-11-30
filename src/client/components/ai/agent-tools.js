@@ -1,3 +1,4 @@
+import { addThemeTool, addQuickCommandTool, addTheme, addQuickCommand } from './agent-creators'
 import { listSettings, updateSetting, validateSetting } from './agent-settings'
 import { z } from '../../common/zod'
 import message from '../common/message'
@@ -100,6 +101,8 @@ function buildExportBookmarkParameters () {
 }
 
 export const agentTools = [
+  addThemeTool,
+  addQuickCommandTool,
   {
     type: 'function',
     function: {
@@ -671,6 +674,10 @@ export async function executeToolCall (toolName, args, { signal, onStart }) {
 async function dispatchToolCall (toolName, args) {
   const store = window.store
   switch (toolName) {
+    case 'add_theme':
+      return JSON.stringify(addTheme(args))
+    case 'add_quick_command':
+      return JSON.stringify(addQuickCommand(args))
     case 'list_settings':
       return JSON.stringify(listSettings(args))
     case 'update_setting':

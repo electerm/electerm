@@ -7,10 +7,11 @@ const examples = [
   'Write a script to clean up old log files'
 ]
 
-// Ask mode carries no tools, so an action example would dead-end there: the
-// model can only answer that it cannot touch bookmarks. Offer it to the agent.
+// These examples require tools available in Agent mode.
 const agentExamples = [
-  'Export all SSH bookmarks with a private key'
+  'Export all SSH bookmarks with a private key',
+  'Create a midnight-blue terminal theme',
+  'Create a quick command to show disk usage'
 ]
 
 function useExample (text) {

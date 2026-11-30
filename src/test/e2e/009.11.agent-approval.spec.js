@@ -173,6 +173,101 @@ test.describe('Agent tool approvals', () => {
     expect(keys.join(' ')).not.toMatch(/password|accessToken|apiKey/i)
   })
 
+  test('creates a custom theme after approval and returns its selectable ID', async () => {
+    const name = 'Agent midnight'
+    const original = await client.evaluate(() => window.store.config.theme)
+    const themeText = await client.evaluate(() => {
+      const { uiThemeConfig, themeConfig } = window.store.getTerminalThemes()[0]
+      return [
+        ...Object.entries({ ...uiThemeConfig, main: '#112233' }).map(([k, v]) => k + '=' + v),
+        ...Object.entries(themeConfig).map(([k, v]) => 'terminal:' + k + '=' + v)
+      ].join('\n')
+    })
+    await requestTool('add_theme', { name, themeText })
+    await expect(dialog).toContainText(name)
+    expect(await client.evaluate(name => window.store.terminalThemes.some(t => t.name === name), name)).toBe(false)
+    await confirm()
+    await expectDispatched([])
+    const theme = await client.evaluate(() => {
+      const { id } = JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result)
+      return window.store.terminalThemes.find(t => t.id === id)
+    })
+    expect(theme).toMatchObject({ name, uiThemeConfig: { main: '#112233' }, themeConfig: { background: '#112233' } })
+    expect(await client.evaluate(() => window.store.config.theme)).toBe(original)
+    await requestTool('update_setting', { key: 'theme', value: theme.id })
+    await confirm()
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.config.theme)).toBe(theme.id)
+  })
+
+  test('saves quick command steps with labels, delays and per-step Enter after approval', async () => {
+    const name = 'Disk usage'
+    const commands = [{ command: 'df -h' }, { name: 'Current directory'.padEnd(100, '.'), command: 'du -sh .', delay: 0, enter: false }]
+    await requestTool('add_quick_command', { name, commands, labels: ['disk'] })
+    await expect(dialog).toContainText('du -sh .')
+    expect(await client.evaluate(name => window.store.quickCommands.some(q => q.name === name), name)).toBe(false)
+    await confirm()
+    await expectDispatched([])
+    const saved = await client.evaluate(() => {
+      const { id } = JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result)
+      return window.store.quickCommands.find(q => q.id === id)
+    })
+    expect(saved).toMatchObject({
+      name,
+      labels: ['disk'],
+      commands: [
+        { type: 'command', command: 'df -h', delay: 100, enter: true },
+        { type: 'command', ...commands[1] }
+      ]
+    })
+  })
+
+  test('enforces the theme editor length limit on supplied and saved palettes', async () => {
+    const name = 'Length boundary'
+    const text = await client.evaluate(() => {
+      const { uiThemeConfig, themeConfig } = window.store.getTerminalThemes()[0]
+      const lines = [
+        ...Object.entries({ ...uiThemeConfig, main: '#112233' }).map(([k, v]) => k + '=' + v),
+        ...Object.keys(themeConfig).map(k => 'terminal:' + k + '=' + (k === 'background' ? '#112233' : '#456'))
+      ]
+      const base = lines.join('\n').replace('foreground=#456', 'foreground=rgba(1,2,3,1)')
+      return base.replace('1,2', '1,' + ' '.repeat(1000 - base.length) + '2')
+    })
+    const shortBackground = text.replace('background=#112233', 'background=#123')
+    for (const [themeText, expected] of [
+      [text + ' ', 'error'],
+      [shortBackground.replace('1,', '1,   '), 'error'],
+      [text, 'completed']
+    ]) {
+      await requestTool('add_theme', { name, themeText })
+      await confirm()
+      await expectDispatched([])
+      const { status, count } = await client.evaluate(name => ({
+        status: window.store.aiChatHistory.at(-1).toolCalls.at(-1).status,
+        count: window.store.terminalThemes.filter(t => t.name === name).length
+      }), name)
+      expect(status).toBe(expected)
+      expect(count).toBe(expected === 'completed' ? 1 : 0)
+    }
+  })
+
+  test('rejects incomplete themes and malformed quick commands without saving partial items', async () => {
+    for (const [tool, collection, args] of [
+      ['add_theme', 'terminalThemes', { themeText: 'main=#123456' }],
+      ['add_quick_command', 'quickCommands', { commands: [{ command: 'pwd' }, { command: '  ' }] }],
+      ['add_quick_command', 'quickCommands', { commands: [{ name: 'x'.repeat(101), command: 'pwd' }] }]
+    ]) {
+      await requestTool(tool, { name: 'Invalid agent item', ...args })
+      await confirm()
+      await expectDispatched([])
+      const state = await client.evaluate(collection => ({
+        status: window.store.aiChatHistory.at(-1).toolCalls.at(-1).status,
+        saved: window.store[collection].some(item => item.name === 'Invalid agent item')
+      }), collection)
+      expect(state).toEqual({ status: 'error', saved: false })
+    }
+  })
+
   test('looks up a custom theme and rejects it if it disappears during review', async () => {
     const id = 'agent-test-theme'
     const label = 'Theme for agent test'

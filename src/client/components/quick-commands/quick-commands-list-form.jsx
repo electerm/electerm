@@ -20,7 +20,7 @@ import HelpIcon from '../common/help-icon'
 import { isDropAfterHalf, setDropIndicator, clearDropIndicator } from '../../common/drop-position'
 import { keyOptions } from '../terminal/automation/key-sequences'
 import generate from '../../common/uid'
-import { defaultWaitTimeout } from '../../common/quick-command-steps'
+import { defaultWaitTimeout, maxStepNameLength } from '../../common/quick-command-steps'
 import { useRef } from 'react'
 
 const FormItem = Form.Item
@@ -207,12 +207,12 @@ function StepRow (props) {
       <FormItem
         name={[field.name, 'name']}
         noStyle
-        rules={[{ max: 100, message: '100 chars max' }]}
+        rules={[{ max: maxStepNameLength, message: maxStepNameLength + ' chars max' }]}
       >
         <Input
           placeholder={e('name')}
           className='qm-step-name'
-          maxLength={100}
+          maxLength={maxStepNameLength}
         />
       </FormItem>
       <div className='qm-step-value'>
