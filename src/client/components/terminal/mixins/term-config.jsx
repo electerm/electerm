@@ -22,9 +22,7 @@ export const configMixin = {
       const { name, type } = k
       const prev = this.getValue(prevProps, type, name)
       const curr = this.getValue(props, type, name)
-      if (
-        prev !== curr
-      ) {
+      if (this.term && prev !== curr) {
         this.term.options[name] = curr
         if (['fontFamily', 'fontSize'].includes(name)) {
           this.onResize()
@@ -74,6 +72,10 @@ export const configMixin = {
     const prevRestoreTerminal = prevProps.config.restoreTerminalSessionOnReload
     const currRestoreTerminal = props.config.restoreTerminalSessionOnReload
 
+    if (prevShowSuggestions && !currShowSuggestions) {
+      this._openSuggestionsDebounced?.cancel()
+      this.closeSuggestions()
+    }
     if (
       (!prevShowSuggestions && currShowSuggestions) ||
       (!prevSftpFollow && currSftpFollow) ||

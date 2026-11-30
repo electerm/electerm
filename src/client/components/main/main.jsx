@@ -303,6 +303,7 @@ export default auto(function Index (props) {
     showChatSessions: store.showChatSessions
   }
   const cmdSuggestionsProps = {
+    activeTabId: store.activeTabId,
     suggestions: store.terminalCommandSuggestions
   }
   return (

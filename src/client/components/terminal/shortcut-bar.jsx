@@ -27,6 +27,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { DownOutlined, EditOutlined } from '@ant-design/icons'
 import { refs } from '../common/ref'
+import { backspaceSequence } from '../../common/terminal-key-sequences.js'
 import { shortcutBarHeight } from '../../common/constants'
 import ShortcutBarEdit from './shortcut-bar-edit'
 import { KEYBOARD_MIN } from './shortcut-bar-entry'
@@ -57,10 +58,12 @@ function activeTerm () {
   return refs.get('term-' + store.activeTabId)
 }
 
-function sendToTerminal (data) {
+function sendToTerminal (button) {
   const term = activeTerm()
   if (term && typeof term.runQuickCommand === 'function') {
-    const resolved = resolveCursorMode(data, term)
+    const resolved = button.id === 'backspace'
+      ? backspaceSequence(term.props.config.backspaceMode)
+      : resolveCursorMode(button.data, term)
     term.runQuickCommand(resolved, true)
   }
 }
@@ -239,7 +242,7 @@ function ShortcutBar (props) {
     repeatRef.current = createKeyRepeat({
       send: b => {
         if (b) {
-          sendToTerminal(b.data)
+          sendToTerminal(b)
         }
       },
       onRepeatChange: b => setRepeatingId(b ? b.id : null)
@@ -311,7 +314,7 @@ function ShortcutBar (props) {
       swallowClickRef.current = false
       return
     }
-    sendToTerminal(b.data)
+    sendToTerminal(b)
   }
 
   function handlePointerDown (ev, b) {

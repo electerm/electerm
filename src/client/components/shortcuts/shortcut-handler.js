@@ -3,35 +3,12 @@ import {
   isAltBufferPasteCombo,
   matchesShortcut
 } from './terminal-key-combo.js'
+import { backspaceSequence, shiftEnterSequence } from '../../common/terminal-key-sequences.js'
 import shortcutsDefaultsGen from './shortcuts-defaults.js'
 import {
   isMacJs
 } from '../../common/constants'
 import keyControlPressed from '../../common/key-control-pressed.js'
-
-function processEscapeSequences (text) {
-  let result = ''
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === '\\' && i + 1 < text.length) {
-      const next = text[i + 1]
-      if (next === 'n') {
-        result += '\n'
-      } else if (next === 't') {
-        result += '\t'
-      } else if (next === 'r') {
-        result += '\r'
-      } else if (next === '\\') {
-        result += '\\'
-      } else {
-        result += '\\' + next
-      }
-      i++
-    } else {
-      result += text[i]
-    }
-  }
-  return result
-}
 
 // keys this handler sends itself never reach the terminal's onData, so pass
 // them to a quick command recording here
@@ -203,9 +180,7 @@ export function shortcutExtend (Cls) {
       !altKey &&
       !ctrlKey
     ) {
-      const delKey = this.props.config.backspaceMode === '^?' ? 8 : 127
-      const altDelDelKey = delKey === 8 ? 127 : 8
-      const char = String.fromCharCode(shiftKey ? delKey : altDelDelKey)
+      const char = backspaceSequence(this.props.config.backspaceMode, shiftKey)
       this.socket.send(char)
       recordInput(this, char)
       this.term.scrollToBottom()
@@ -221,7 +196,7 @@ export function shortcutExtend (Cls) {
     ) {
       event.preventDefault()
       event.stopPropagation()
-      const shiftEnterText = processEscapeSequences(this.props.config.shiftEnterMode || '\\n')
+      const shiftEnterText = shiftEnterSequence(this.props.config.shiftEnterMode)
       this.socket.send(shiftEnterText)
       recordInput(this, shiftEnterText)
       this.term.scrollToBottom()

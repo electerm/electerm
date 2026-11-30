@@ -329,11 +329,11 @@ export const aiConfigWikiLink = 'https://github.com/electerm/electerm/wiki/AI-mo
 export const installCommandHelpLink = 'https://github.com/electerm/electerm/wiki/Install-electerm-command'
 export const sshKeyContentOrPathHelpLink = 'https://github.com/electerm/electerm/wiki/SSH-Key-Content-vs-Key-Path'
 
-// Toggle options that have a wiki page explaining what they actually change.
-// renderToggle() looks the config key up here and renders a HelpIcon only for
-// the keys listed, so a toggle without an explanation stays clean. Add a page
-// under https://github.com/electerm/electerm/wiki first, then add its key here.
-export const toggleWikiMap = {
+export const terminalSettingWikiLinks = {
+  disableWrap: 'https://github.com/electerm/electerm/wiki/Disable-terminal-wrapping',
+  showCmdSuggestions: 'https://github.com/electerm/electerm/wiki/Terminal-command-suggestions',
+  backspaceMode: 'https://github.com/electerm/electerm/wiki/Terminal-Backspace-sequence',
+  shiftEnterMode: 'https://github.com/electerm/electerm/wiki/Terminal-Shift-Enter-sequence',
   mouseEventsRequireAlt:
     'https://github.com/electerm/electerm/wiki/Mouse-events-require-alt',
   sftpPathFollowSsh:

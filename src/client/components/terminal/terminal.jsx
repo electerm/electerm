@@ -275,6 +275,7 @@ class Term extends Component {
 
   componentWillUnmount () {
     this.fileSessionLifetime?.abort()
+    this._openSuggestionsDebounced?.cancel()
     // Renderer lifecycle first: it must stop reacting (and stop holding the
     // GPU context) before the terminal and socket it only borrows go away.
     // Only renderer resources are released here: socket.close() and

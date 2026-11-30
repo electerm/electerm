@@ -13,6 +13,28 @@
     align-items center
     flex 1
     min-width 0
+.session-more-toggle
+  border 0
+  padding 0
+  background transparent
+  color inherit
+  font inherit
+
+.session-menu-settings
+  display grid
+  gap 6px
+  max-width 80vw
+  max-height 60vh
+  overflow-y auto
+  .session-setting-row
+    display flex
+    align-items center
+    justify-content space-between
+    gap 8px
+
+.mobile-control-icons:not(:empty) + .session-menu-settings
+  margin-top 8px
+
 .mobile-control-toggle
 .mobile-context-menu-toggle
   font-size 16px
