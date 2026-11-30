@@ -1461,15 +1461,17 @@ class ElectermMCPServer {
           return
         }
 
+        const urlHost = require('net').isIPv6(host) ? `[${host}]` : host
+        const url = `http://${urlHost}:${port}/mcp`
         const serverInfo = {
           // the key rides in the URL so that "copy the URL" is the whole
           // client setup: paste it, done, no header to find a field for
-          url: `http://${host}:${port}/mcp?apiKey=${encodeURIComponent(self.config.apiKey)}`,
+          url: `${url}?apiKey=${encodeURIComponent(self.config.apiKey)}`,
           protocol: 'mcp',
           version: self.mcpServer.supportedProtocolVersions[0],
           apiKey: self.config.apiKey
         }
-        const msg = `MCP Server is running at http://${host}:${port}/mcp (API key required)`
+        const msg = `MCP Server is running at ${url} (API key required)`
         self.logLine('info', `API key required, ${Object.keys(self.config).length} config options applied`)
         resolve({
           serverInfo,

@@ -99,7 +99,7 @@ const { listSerialPorts } = require('./serial-port')
 const initApp = require('./init-app')
 const { encryptAsync, decryptAsync } = require('./enc')
 const { safeEncrypt, safeDecrypt } = require('./safe-storage')
-const { initCommandLine } = require('./command-line')
+const { initCommandLine, takeMcpLaunchConfig } = require('./command-line')
 const {
   getCommandStatus,
   installCommand,
@@ -455,6 +455,10 @@ function initIpc () {
   }
   const documentGlobals = {
     init,
+    takeMcpLaunchConfig: (documents, id) => {
+      if (!documents.isAuthorized(id)) throw new Error('auth required')
+      return takeMcpLaunchConfig()
+    },
     checkPassword: (documents, id, password) => checkPassword(password) && documents.authorize(id),
     setPassword: (documents, id, password) => {
       if (!documents.isAuthorized(id)) return false

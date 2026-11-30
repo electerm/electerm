@@ -5,7 +5,7 @@ const { createWindow } = require('./create-window')
 const {
   packInfo
 } = require('../common/runtime-constants')
-const { initCommandLine } = require('./command-line')
+const { initCommandLine, prepareMcpLaunch } = require('./command-line')
 const globalState = require('./glob-state')
 const { getUserConfigNoEnc, getDbConfig } = require('./get-config')
 const {
@@ -35,6 +35,11 @@ exports.createApp = async function () {
 
   const progs = initCommandLine()
   const opts = progs?.options
+  if (opts?.mcpConfigFile !== undefined && !opts.mcp) {
+    console.error('--mcp-config-file requires --mcp')
+    app.exit(1)
+    return app
+  }
   globalState.set('serverPort', opts?.serverPort)
 
   const { allowMultiInstance = false } = await getUserConfigNoEnc()
@@ -50,13 +55,24 @@ exports.createApp = async function () {
     // where additionalData doesn't work in the second-instance event
     const isPrimaryInstance = await handleSingleInstance(progs)
 
-    if (!isPrimaryInstance) {
+    // Electron's lock also covers a launch where the socket was unavailable.
+    if (!isPrimaryInstance || !app.requestSingleInstanceLock()) {
+      if (opts?.mcp) {
+        console.error('--mcp requires a fresh launch. Quit the running Electerm instance first.')
+        app.exit(1)
+        return app
+      }
       app.quit()
       return app
     }
+  }
 
-    // Also use Electron's built-in lock as a fallback
-    app.requestSingleInstanceLock()
+  try {
+    await prepareMcpLaunch()
+  } catch (err) {
+    console.error('Invalid MCP startup configuration:', err.message)
+    app.exit(1)
+    return app
   }
 
   app.on('second-instance', (event, commandLine) => {

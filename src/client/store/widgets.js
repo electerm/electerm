@@ -3,6 +3,7 @@
  */
 
 import { matchesWidgetAIConfig } from '../common/ai-feature'
+import { getOrCreateApiKey } from '../common/widget-api-key'
 import message from '../components/common/message'
 import {
   settingMap,
@@ -306,18 +307,29 @@ export default Store => {
     store.setWidgetAutoRun(id, true, instance ? instance.config : runConfig)
   }
 
-  Store.prototype.startAutoRunWidgets = async function () {
+  Store.prototype.startAutoRunWidgets = async function (mcpLaunch) {
     const { store } = window
-    const items = store.autoRunWidgets
-    if (!items || !items.length) {
-      return
-    }
+    const items = store.autoRunWidgets || []
     // A renderer that just loaded finds the instances still running in the main
     // process (refreshWidgetInstances runs first, see load-data.js): starting
     // them again would only raise "already has a running instance"
     const running = new Set(store.widgetInstances.map(i => i.widgetId))
+    if (running.has('mcp-server')) store.initMcpHandler()
+    if (mcpLaunch) {
+      try {
+        const config = await window.pre.runGlobalAsync('takeMcpLaunchConfig')
+        if (config && !running.has('mcp-server')) {
+          await store.runWidget('mcp-server', {
+            ...config,
+            apiKey: config.apiKey || getOrCreateApiKey('mcp-server', 'apiKey')
+          })
+        }
+      } catch (err) {
+        store.onError(err)
+      }
+    }
     for (const item of items) {
-      if (running.has(item.widgetId)) {
+      if (running.has(item.widgetId) || (mcpLaunch && item.widgetId === 'mcp-server')) {
         continue
       }
       try {

@@ -9,6 +9,7 @@ const { version } = packInfo
 let helpInfo
 let options
 let program
+let mcpLaunchConfig
 
 function parseCommandLine (argv, options) {
   const { Command } = require('commander')
@@ -61,6 +62,8 @@ PROXY_SERVER="socks5://127.0.0.1:1080" electerm
     .option('-l, --user <user>', 'specify a login name')
     .option('-P, --port <port>', 'specify ssh port')
     .option('-bo, --batch-op <batchOpFile>', 'load and run batch operation from json file')
+    .option('--mcp', 'start the MCP Server widget for this launch')
+    .option('--mcp-config-file <path>', 'read MCP widget options from a JSON file (requires --mcp)')
     .option('--reset-app-password', 'reset an unreadable local app password on startup')
     .option('-sp, --server-port <serverPort>', 'specify server port, default is')
     .option('-i, --private-key-path <path>', 'specify an SSH private key path')
@@ -77,6 +80,9 @@ PROXY_SERVER="socks5://127.0.0.1:1080" electerm
   try {
     prog.parse(argv, options)
   } catch (err) {
+    if (err.code === 'commander.optionMissingArgument' && err.message.includes('--mcp-config-file')) {
+      process.exit(1)
+    }
     if (err.message.includes('outputHelp')) {
       process.exit(0)
     }
@@ -97,7 +103,22 @@ exports.initCommandLine = function () {
   return {
     options,
     argv: program.args,
-    vvFile: findVvFile(process.argv),
+    vvFile: findVvFile(program.args),
     helpInfo
   }
+}
+
+// Only the primary process's own startup arguments can select the file.
+// The single-instance socket and renderer IPC never supply this path.
+exports.prepareMcpLaunch = async function () {
+  if (!options?.mcp) return
+  mcpLaunchConfig = options.mcpConfigFile === undefined
+    ? {}
+    : await require('./mcp-launch-config').readMcpConfig(options.mcpConfigFile)
+}
+
+exports.takeMcpLaunchConfig = function () {
+  const config = mcpLaunchConfig
+  mcpLaunchConfig = undefined
+  return config
 }

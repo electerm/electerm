@@ -98,6 +98,25 @@ Thank you to Shengsuanyun for sponsoring Electerm! Shengsuanyun gives AI-native 
 - Deep link support: Open connections with URLs like `telnet://192.168.2.31:34554` or `ssh://user@host:22` - see [Deep link support wiki](https://github.com/electerm/electerm/wiki/Deep-link-support)
 - Command line usage: check [wiki](https://github.com/electerm/electerm/wiki/Command-line-usage)
 
+### Start the MCP server from the command line
+
+Launch Electerm with `electerm --mcp` to start the MCP Server widget after unlock. The default endpoint is `http://127.0.0.1:30837/mcp`. In **Widgets**, select the running MCP Server and copy its URL to configure your client.
+
+For a custom launch, run `electerm --mcp --mcp-config-file ./mcp.json`. The file is a JSON object with the same option names and value types as the MCP Server widget. For example:
+
+```json
+{
+  "port": 30937,
+  "enableBookmarks": false,
+  "enableSftp": false,
+  "commandWhitelist": "^pwd$\n^whoami$"
+}
+```
+
+Omitted options use widget defaults. An omitted or blank `apiKey` reuses the widget's saved key or generates one on first use. For unattended clients, set `apiKey` in the file and configure the client to send it as a Bearer token. Restrict a file containing a key to your OS account (for example, `chmod 600 mcp.json` on macOS or Linux).
+
+CLI startup accepts loopback addresses and applies to one launch. It takes precedence over the widget's Auto Run settings for that launch. To apply another file, quit Electerm and launch it again. Use the widget UI for persistent Auto Run.
+
 ## Install
 
 - For Mac user: `brew install --cask electerm`
