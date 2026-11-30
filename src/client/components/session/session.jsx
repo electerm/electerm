@@ -51,7 +51,8 @@ export default class SessionWrapper extends Component {
       splitSize: [50, 50],
       sessionOptions: null,
       broadcastInput: false,
-      wrapDisabled: false
+      wrapDisabled: false,
+      backspaceMode: ''
     }
     // File-only sessions have no terminal attachment to trigger a later render.
     // Select the pane before passing it to the file manager for the first time.
@@ -336,6 +337,7 @@ export default class SessionWrapper extends Component {
       ...this.props,
       sftpPathFollowSsh,
       themeConfig,
+      backspaceMode: this.state.backspaceMode || this.props.config.backspaceMode,
       broadcastInput,
       pane,
       ...pick(
@@ -511,6 +513,12 @@ export default class SessionWrapper extends Component {
     term.term.focus()
   }
 
+  handleBackspaceModeChange = (backspaceMode) => {
+    this.setState({ backspaceMode }, () => {
+      refs.get('term-' + this.props.tab.id)?.term?.focus()
+    })
+  }
+
   toggleWrap = () => {
     const termRef = refs.get('term-' + this.props.tab.id)
     if (!termRef?.term) {
@@ -519,7 +527,7 @@ export default class SessionWrapper extends Component {
     const next = !this.state.wrapDisabled
     // DECAWM escape sequence: ?7l = disable wrap, ?7h = enable wrap
     termRef.term.write(next ? '\x1b[?7l' : '\x1b[?7h')
-    this.setState({ wrapDisabled: next })
+    this.setState({ wrapDisabled: next }, () => termRef.term.focus())
   }
 
   fullscreenIcon = () => {
@@ -647,6 +655,9 @@ export default class SessionWrapper extends Component {
           keepaliveEnabled={!!this.props.tab.keepaliveEnabled}
           broadcastInput={this.state.broadcastInput}
           wrapDisabled={this.state.wrapDisabled}
+          backspaceMode={this.state.backspaceMode}
+          defaultBackspaceMode={this.props.config.backspaceMode ?? '^?'}
+          onBackspaceModeChange={this.handleBackspaceModeChange}
           rightClickBehavior={getRightClickBehavior(this.props.config)}
           onChangePane={(pane) => this.onChangePane(pane)}
           toggleCheckSftpPathFollowSsh={this.toggleCheckSftpPathFollowSsh}

@@ -2,6 +2,7 @@
  * Session control bar — pane tabs and action icons.
  * On mobile a menu icon is shown; clicking it toggles the control icons.
  */
+import { useState } from 'react'
 import {
   SearchOutlined,
   FullscreenOutlined,
@@ -9,12 +10,11 @@ import {
   ApartmentOutlined,
   MoreOutlined,
   MenuOutlined,
-  ColumnWidthOutlined,
   LogoutOutlined,
   PlusOutlined,
   MinusOutlined
 } from '@ant-design/icons'
-import { Tooltip, Popover } from 'antd'
+import { Checkbox, Popover, Radio, Tooltip } from 'antd'
 import { auto } from 'manate/react'
 import classnames from 'classnames'
 import {
@@ -23,6 +23,7 @@ import {
   statusMap,
   terminalSerialType
 } from '../../common/constants'
+import { backspaceModes } from '../../common/setting-options'
 import { SplitViewIcon } from '../icons/split-view'
 import { HeartbeatIcon } from '../icons/heartbeat'
 import { rightClickBehaviors } from '../../common/right-click-behavior'
@@ -45,6 +46,9 @@ export default auto(function SessionControl (props) {
     keepaliveEnabled,
     broadcastInput,
     wrapDisabled,
+    backspaceMode,
+    defaultBackspaceMode,
+    onBackspaceModeChange,
     rightClickBehavior,
     onChangePane,
     toggleCheckSftpPathFollowSsh,
@@ -59,18 +63,21 @@ export default auto(function SessionControl (props) {
     onZoomFontSize
   } = props
 
-  if (isNotTerminalType) {
+  const [menuOpen, setMenuOpen] = useState(false)
+
+  const isTelnet = tab.type === connectionMap.telnet
+  if (isNotTerminalType && !isTelnet) {
     return null
   }
 
-  const isSsh = !!tab.authType
+  const isSsh = !isTelnet && !!tab.authType
   const isLocal = !isSsh && (tab.type === connectionMap.local || !tab.type)
   const showSshFeatures = isSsh || isLocal
 
   // ---- sub-renderers ----
 
   function renderPaneControl () {
-    if (isDisabled) {
+    if (isDisabled || isTelnet) {
       return null
     }
     const { sshSftpSplitView, pane } = tab
@@ -211,21 +218,6 @@ export default auto(function SessionControl (props) {
     )
   }
 
-  function renderWrapIcon () {
-    const title = e(wrapDisabled ? 'enableWrap' : 'disableWrap')
-    const iconProps = {
-      className: classnames('sess-icon pointer wrap-toggle-icon', {
-        active: wrapDisabled
-      }),
-      onClick: toggleWrap
-    }
-    return (
-      <Tooltip title={title}>
-        <ColumnWidthOutlined {...iconProps} />
-      </Tooltip>
-    )
-  }
-
   function renderExitGracefullyIcon () {
     if (tab.type !== terminalSerialType) {
       return null
@@ -346,32 +338,77 @@ export default auto(function SessionControl (props) {
     )
   }
 
-  // ---- mobile ----
-
-  if (isMobile) {
-    const extraIcons = (
+  function renderMoreMenu () {
+    const showSettings = !isSshDisabled && (tab.pane === paneMap.terminal || (canSplitView && tab.sshSftpSplitView))
+    if (!isMobile && !showSettings) return null
+    const extraIcons = isMobile && (
       <div className='mobile-control-icons'>
         {renderSftpPathFollowControl()}
         {renderKeepaliveIcon()}
         {renderBroadcastIcon()}
-        {renderWrapIcon()}
         {renderExitGracefullyIcon()}
         {renderSerialControl()}
         {renderSshTunnelControl()}
         {renderTermControls(true)}
       </div>
     )
+    const settings = showSettings && (
+      <div className='session-menu-settings'>
+        <Checkbox
+          checked={wrapDisabled}
+          onChange={() => {
+            setMenuOpen(false)
+            toggleWrap()
+          }}
+        >
+          {e('disableWrap')}
+        </Checkbox>
+        <span>{e('terminalBackSpaceMode')}</span>
+        <Radio.Group
+          aria-label={e('terminalBackSpaceMode')}
+          orientation='vertical'
+          value={backspaceMode}
+          onChange={event => {
+            setMenuOpen(false)
+            onBackspaceModeChange(event.target.value)
+          }}
+        >
+          <Radio value=''>{e('default')} ({defaultBackspaceMode})</Radio>
+          {backspaceModes.map(mode => (
+            <Radio key={mode} value={mode}>
+              {mode === '^H' ? 'BS (0x08 / ^H)' : 'DEL (0x7F / ^?)'}
+            </Radio>
+          ))}
+        </Radio.Group>
+      </div>
+    )
+    return (
+      <Popover
+        content={<>{extraIcons}{settings}</>}
+        trigger='click'
+        placement={isMobile ? 'bottomRight' : 'bottomLeft'}
+        open={menuOpen}
+        onOpenChange={setMenuOpen}
+      >
+        <button
+          type='button'
+          className={classnames('session-more-toggle pointer', isMobile ? 'mobile-control-toggle' : 'sess-icon')}
+          aria-label={e('settings')}
+          aria-expanded={menuOpen}
+          title={e('settings')}
+        >
+          <MoreOutlined />
+        </button>
+      </Popover>
+    )
+  }
+
+  if (isMobile) {
     return (
       <div className='terminal-control mobile-session-control'>
         {renderPaneControl()}
         {renderContextMenuIcon(true)}
-        <Popover
-          content={extraIcons}
-          trigger='click'
-          placement='bottomRight'
-        >
-          <MoreOutlined className='mobile-control-toggle pointer' />
-        </Popover>
+        {renderMoreMenu()}
       </div>
     )
   }
@@ -384,7 +421,7 @@ export default auto(function SessionControl (props) {
       {renderSplitToggle()}
       {renderKeepaliveIcon()}
       {renderBroadcastIcon()}
-      {renderWrapIcon()}
+      {renderMoreMenu()}
       {renderExitGracefullyIcon()}
       {renderSerialControl()}
       {renderSshTunnelControl()}

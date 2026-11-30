@@ -3,6 +3,7 @@ import {
   isAltBufferPasteCombo,
   matchesShortcut
 } from './terminal-key-combo.js'
+import { backspaceSequence } from '../../common/backspace-sequence.js'
 import shortcutsDefaultsGen from './shortcuts-defaults.js'
 import {
   isMacJs
@@ -203,9 +204,7 @@ export function shortcutExtend (Cls) {
       !altKey &&
       !ctrlKey
     ) {
-      const delKey = this.props.config.backspaceMode === '^?' ? 8 : 127
-      const altDelDelKey = delKey === 8 ? 127 : 8
-      const char = String.fromCharCode(shiftKey ? delKey : altDelDelKey)
+      const char = backspaceSequence(this.props.backspaceMode, shiftKey)
       this.socket.send(char)
       recordInput(this, char)
       this.term.scrollToBottom()
