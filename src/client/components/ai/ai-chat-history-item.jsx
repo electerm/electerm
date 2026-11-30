@@ -92,12 +92,22 @@ export default memo(function AIChatHistoryItem ({ item, isAgent, retryDisabled }
           <CompressOutlined /> {e('autoCompress')}{autoCompressCount > 1 ? ` ×${autoCompressCount}` : ''}
         </div>
       )}
-      {item.requestError && (
+      {item.requestError && !toolCalls.length && (
         <div role='alert'>
           <p>{item.requestError}</p>
-          <Button size='small' disabled={retryDisabled} onClick={() => retryImageRequest(item, isAgent)}>
+          <Button size='small' disabled={retryDisabled || isStreaming} onClick={() => retryImageRequest(item, isAgent)}>
             {item.mode === 'agent' && !isAgent ? 'Switch to Agent to retry' : 'Retry with selected model'}
           </Button>
+          {item.hasEarlierImages && !item.omitEarlierImages && (
+            <Button
+              size='small'
+              title='Keep earlier text and use images from this message onward.'
+              disabled={retryDisabled || isStreaming}
+              onClick={() => retryImageRequest(item, isAgent, true)}
+            >
+              Retry without earlier images
+            </Button>
+          )}
         </div>
       )}
       {renderActivity()}

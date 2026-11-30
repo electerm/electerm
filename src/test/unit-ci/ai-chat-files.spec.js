@@ -61,3 +61,38 @@ test('opening legacy history migrates inline images once and deletes files with 
   assert.equal(await db.dbAction(table, 'findOne', id), null)
   await assert.rejects(fs.stat(dir), { code: 'ENOENT' })
 })
+
+test('budgets all stored and inline image bytes before reading any payload', async t => {
+  const root = await tempDataFolder(t)
+  const dir = path.join(root, 'ai-chat', 'size-test')
+  await fs.mkdir(dir, { recursive: true })
+  const file = 'a'.repeat(36) + '.image'
+  const filename = path.join(dir, file)
+  await fs.writeFile(filename, '')
+  await fs.truncate(filename, 5 * 1024 * 1024 + 28)
+  const ref = { type: 'image_url', imageRef: { sessionId: 'size-test', file } }
+  const content = [
+    ...Array(4).fill(ref),
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,AQ==' } }
+  ]
+  const reads = t.mock.method(fs, 'readFile', () => { throw new Error('unexpected payload read') })
+  await assert.rejects(resolveChatImages([{ role: 'user', content }]), /exceed 20 MiB/)
+  assert.equal(reads.mock.callCount(), 0)
+})
+
+test('saving recreates the directory when the last image is deleted before open', async t => {
+  const root = await tempDataFolder(t)
+  const row = { chatSessionId: 'race', attachments: [{ dataUrl: 'data:image/png;base64,AQID' }] }
+  const previous = await saveChatImageTurn(row, () => {})
+  const open = fs.open.bind(fs)
+  let removed = false
+  t.mock.method(fs, 'open', async (...args) => {
+    if (!removed) {
+      removed = true
+      await removeChatImageFiles(previous)
+    }
+    return open(...args)
+  })
+  const saved = await saveChatImageTurn(row, () => {})
+  assert.deepEqual(await fs.readdir(path.join(root, 'ai-chat', 'race')), [saved.attachments[0].imageFile])
+})

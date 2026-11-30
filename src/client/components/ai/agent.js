@@ -210,7 +210,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
 
       if (result.error) {
         runErrored = true
-        if (!iteration && conversationMessages?.some(m => Array.isArray(m.content))) {
+        if (!iteration && (chatEntry.requestError || conversationMessages?.some(m => Array.isArray(m.content)))) {
           throw new Error(result.error)
         }
         setIsStreaming(false)
@@ -238,6 +238,10 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
         // Keep the full text for conversation context. The transcript folds the
         // earlier narration only when the provider actually sends a final answer.
         const finalText = assistantMessage.content
+        if (abortRef?.onAnswered && !finalText?.trim()) {
+          runErrored = true
+          throw new Error('The provider finished without an answer.')
+        }
         setIsStreaming(false)
         updateChatEntry(chatEntry, {
           response: finalText ? accumulatedContent + separator + finalText : accumulatedContent,
@@ -264,7 +268,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
         // A fresh object lets the memoized card see each status change.
         const record = (status, result = null) => {
           toolCallsLog[index] = { id: toolCall.id, name, args, status, result }
-          updateChatEntry(chatEntry, { toolCalls: [...toolCallsLog] })
+          updateChatEntry(chatEntry, { toolCalls: [...toolCallsLog], requestError: '' })
         }
         try {
           args = JSON.parse(toolCall.function.arguments || '{}')

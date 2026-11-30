@@ -172,10 +172,19 @@ export function buildSessionMessages ({
     .filter(h => h.chatSessionId === chatSessionId && h.timestamp <= upto)
     .sort((a, b) => a.timestamp - b.timestamp)
 
+  // The target is the final message even when later entries share its timestamp.
+  const target = excludeId === null ? -1 : entries.findIndex(entry => entry.id === excludeId)
+  if (target >= 0) entries.length = target + 1
+
   // A compressed entry replaces everything before it.
   let lastCompressIndex = -1
+  let firstImageIndex = -1
   for (let i = entries.length - 1; i >= 0; i--) {
-    if (entries[i].compressed) {
+    const entry = entries[i]
+    if (firstImageIndex < 0 && entry.omitEarlierImages && (!entry.requestError || i === target)) {
+      firstImageIndex = i
+    }
+    if (entry.compressed) {
       lastCompressIndex = i
       break
     }
@@ -188,7 +197,7 @@ export function buildSessionMessages ({
   const startIndex = lastCompressIndex >= 0 ? lastCompressIndex : 0
   for (let i = startIndex; i < entries.length; i++) {
     const entry = entries[i]
-    if (entry.requestError) continue
+    if (entry.requestError && i !== target) continue
     if (entry.compressed) {
       messages.push({
         role: 'user',
@@ -197,14 +206,15 @@ export function buildSessionMessages ({
     } else {
       const text = entry.promptWithAttachments || entry.prompt
       const images = (entry.attachments || []).filter(a => a.imageFile || a.dataUrl)
-      const content = images.length
+      const omitted = i < firstImageIndex && images.length > 0
+      const content = images.length && !omitted
         ? [
             ...(text ? [{ type: 'text', text }] : []),
             ...images.map(a => a.imageFile
               ? { type: 'image_url', imageRef: { sessionId: chatSessionId, file: a.imageFile, key: a.imageKey, mime: a.imageType } }
               : { type: 'image_url', image_url: { url: a.dataUrl } })
           ]
-        : text
+        : (omitted && !text ? '[Earlier image omitted]' : text)
       messages.push({ role: 'user', content })
       if (entry.response && entry.id !== excludeId) {
         messages.push({ role: 'assistant', content: entry.response })

@@ -366,3 +366,21 @@ describe('formatting', () => {
     assert.equal(m.getUsageLevel(null), 'unknown')
   })
 })
+
+it('can retry a failed turn with only its images while retaining earlier text', () => {
+  const image = { name: 'example.png', imageFile: 'ref' }
+  const history = [
+    entry({ id: 'old', prompt: 'earlier', attachments: [image] }),
+    entry({ id: 'skip', requestError: 'other failure' }),
+    entry({ id: 'retry', prompt: 'current', attachments: [image], requestError: 'limit', omitEarlierImages: true }),
+    entry({ id: 'summary', compressed: true, response: 'later summary with same timestamp' })
+  ]
+  const build = () => m.buildSessionMessages({ history, chatSessionId: 's1', excludeId: 'retry' })
+  const messages = build()
+  assert.deepEqual(messages.map(m => m.role), ['system', 'user', 'assistant', 'user'])
+  assert.equal(messages[1].content, 'earlier')
+  assert.equal(messages[3].content[0].text, 'current')
+  assert.equal(messages[3].content[1].imageRef.file, 'ref')
+  delete history[2].omitEarlierImages
+  assert.equal(build()[1].content[1].imageRef.file, 'ref')
+})

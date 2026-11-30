@@ -2,7 +2,9 @@ const { _electron: electron } = require('@playwright/test')
 const { test: it, expect } = require('@playwright/test')
 const { describe } = it
 const delay = require('./common/wait')
-const appOptions = require('./common/app-options')
+const { isolatedAppOptions } = require('./common/isolated-app-options')
+const { mkdir, mkdtemp, rm, writeFile, truncate } = require('node:fs/promises')
+const { tmpdir } = require('node:os')
 const extendClient = require('./common/client-extend')
 const configureMockAI = require('./common/configure-mock-ai')
 const { spawn } = require('child_process')
@@ -12,6 +14,8 @@ describe('AI Config and Suggestions', function () {
   let aiServer
   let electronApp
   let client
+  let testRoot
+  let dataPath
 
   // Start AI API server before all tests
   it.beforeAll(async () => {
@@ -28,14 +32,22 @@ describe('AI Config and Suggestions', function () {
   })
 
   it.beforeEach(async () => {
-    electronApp = await electron.launch(appOptions)
+    testRoot = await mkdtemp(path.join(tmpdir(), 'electerm-ai-chat-'))
+    const options = isolatedAppOptions(testRoot)
+    dataPath = options.env.DATA_PATH
+    electronApp = await electron.launch(options)
     client = await electronApp.firstWindow()
     extendClient(client, electronApp)
     await delay(4500)
   })
 
   it.afterEach(async () => {
-    await electronApp.close()
+    try {
+      await electronApp?.close()
+    } finally {
+      electronApp = null
+      if (testRoot) await rm(testRoot, { recursive: true, force: true })
+    }
   })
 
   for (const mode of ['Ask', 'Agent']) {
@@ -92,6 +104,25 @@ describe('AI Config and Suggestions', function () {
           timestamp: Date.now()
         }]
       })
+      if (mode === 'Ask') {
+        const retry = turn.getByRole('button', { name: 'Retry with selected model' })
+        await client.evaluate(configureMockAI, { id: 'pending', nameAI: 'Pending stream', apiPathAI, modelAI: 'pending-stream' })
+        await retry.click()
+        await turn.getByTitle('Stop this AI request').click()
+        await expect(retry).toBeEnabled()
+        await expect.poll(() => client.evaluate(async id => {
+          const row = await window.pre.runGlobalAsync('dbAction', 'aiChatHistory', 'findOne', { _id: id })
+          return row?.modelAI === 'pending-stream' && !row.isStreaming && !!row.requestError
+        }, persisted.id)).toBe(true)
+        await client.reload()
+        await client.waitForFunction(() => window.store?.activeAIConfig)
+        if (!await chat.isVisible()) await client.click('.terminal-footer-ai .ai-icon')
+        await expect(retry).toBeEnabled()
+        await client.evaluate(configureMockAI, { id: 'empty', nameAI: 'Empty stream', apiPathAI, modelAI: 'empty-stream' })
+        await retry.click()
+        await expect(turn.getByRole('alert')).toContainText('finished without an answer')
+        await expect(chat.locator('.chat-history-item').filter({ hasText: 'Previous turns' })).toBeVisible()
+      }
       await composer.fill('A separate draft')
       await chat.locator('.ai-chat-config-select').click()
       await client.locator('.ant-select-item-option').getByText('Mock chat provider', { exact: true }).click()
@@ -129,11 +160,49 @@ describe('AI Config and Suggestions', function () {
         await composer.fill('New turn')
         await chat.getByRole('button', { name: 'Send message' }).click()
       }
-      const root = process.env.DATA_PATH || path.join(await electronApp.evaluate(({ app }) => app.getPath('appData')), 'electerm')
-      const file = path.join(root, 'ai-chat', persisted.sessionId, persisted.attachment.imageFile)
+      const file = path.join(dataPath, 'ai-chat', persisted.sessionId, persisted.attachment.imageFile)
       await expect.poll(() => require('fs').existsSync(file)).toBe(false)
     })
   }
+
+  it('retries an oversized image context with the current attachment and earlier text', async () => {
+    await client.evaluate(configureMockAI, { apiPathAI: '/images/chat/completions' })
+    await client.click('.terminal-footer-ai .ai-icon')
+    const chat = client.locator('.ai-chat-container')
+    await chat.locator('.new-chat-btn').click()
+    const sessionId = await client.evaluate(() => window.store.currentChatSessionId)
+    const dir = path.join(dataPath, 'ai-chat', sessionId)
+    await mkdir(dir, { recursive: true })
+    const file = 'a'.repeat(36) + '.image'
+    await writeFile(path.join(dir, file), '')
+    await truncate(path.join(dir, file), 5 * 1024 * 1024 + 28)
+    await client.evaluate(({ sessionId, file }) => {
+      const { store } = window
+      store.aiChatHistory = Array.from({ length: 4 }, (_, i) => ({
+        id: 'older-' + i,
+        chatSessionId: sessionId,
+        timestamp: Date.now() - 10 + i,
+        prompt: 'Earlier message ' + i,
+        response: 'Earlier answer',
+        attachments: [{ name: 'old.png', size: 5 * 1024 * 1024, imageFile: file, imageType: 'image/png' }]
+      }))
+    }, { sessionId, file })
+    await chat.locator('input[type=file]').setInputFiles({
+      name: 'current.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3])
+    })
+    await chat.getByRole('textbox', { name: 'Chat message' }).fill('Current question')
+    await chat.getByRole('button', { name: 'Send message' }).click()
+    const turn = chat.locator('.chat-history-item').last()
+    await expect(turn.getByRole('alert')).toContainText('exceed 20 MiB')
+    await turn.getByRole('button', { name: 'Retry without earlier images' }).click()
+    await expect(turn.locator('.ai-answer-text')).toContainText('Earlier message 0')
+    const reply = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).response))
+    expect(reply.slice(0, 4)).toEqual(Array.from({ length: 4 }, (_, i) => 'Earlier message ' + i))
+    expect(reply.at(-1)).toEqual([
+      { type: 'text', text: 'Current question' },
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,AQID' } }
+    ])
+  })
 
   it('should verify AI functionality after configuration', async function () {
     const selectedId = await client.evaluate(configureMockAI)

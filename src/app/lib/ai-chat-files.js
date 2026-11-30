@@ -5,6 +5,7 @@ const { randomUUID, randomBytes, createCipheriv, createDecipheriv } = require('c
 const { getDataDir } = require('../widgets/paths')
 
 const MAX_BYTES = 5 * 1024 * 1024
+const MAX_REQUEST_IMAGE_BYTES = 20 * 1024 * 1024
 const IMAGE_PREFIX = /^data:(image\/(?:png|jpeg|gif|webp));base64,/
 const IV_SIZE = 12
 const TAG_SIZE = 16
@@ -31,6 +32,19 @@ async function removeFiles (sessionId, files) {
   }
 }
 
+// Another window may remove an empty session directory at any point until
+// the first exclusive open succeeds. Once the file exists rmdir cannot win.
+async function openImageFile (dir, filename) {
+  for (let attempt = 0; ; attempt++) {
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 })
+    try {
+      return await fs.open(filename, 'wx', 0o600)
+    } catch (error) {
+      if (error.code !== 'ENOENT' || attempt >= 3) throw error
+    }
+  }
+}
+
 // Commit files before publishing their references. A failed DB write leaves
 // the original row intact during migration and rolls back the new files.
 async function saveChatImageTurn (row, persist) {
@@ -40,7 +54,6 @@ async function saveChatImageTurn (row, persist) {
   const attachments = []
   let total = 0
   try {
-    await fs.mkdir(dir, { recursive: true, mode: 0o700 })
     for (const attachment of row.attachments) {
       if (!attachment.dataUrl) {
         attachments.push(attachment)
@@ -59,7 +72,7 @@ async function saveChatImageTurn (row, persist) {
       const cipher = createCipheriv('aes-256-gcm', key, iv)
       const bytes = cipher.update(dataUrl.slice(prefix[0].length), 'base64')
       const end = cipher.final()
-      const file = await fs.open(imagePath(chatSessionId, imageFile), 'wx', 0o600)
+      const file = await openImageFile(dir, imagePath(chatSessionId, imageFile))
       files.push(imageFile)
       try {
         await file.writeFile(Buffer.concat([iv, cipher.getAuthTag(), bytes, end]))
@@ -86,19 +99,44 @@ async function removeChatImageFiles (row) {
 // immediately before building the provider request.
 async function resolveChatImages (messages) {
   if (!messages) return messages
-  return Promise.all(messages.map(async message => {
-    if (!Array.isArray(message?.content)) return message
-    const content = await Promise.all(message.content.map(async part => {
-      if (message.role !== 'user' || part?.type !== 'image_url' || !part.imageRef) return part
-      const { sessionId, file, key, mime } = part.imageRef
-      const bytes = await fs.readFile(imagePath(sessionId, file))
-      const decipher = createDecipheriv('aes-256-gcm', Buffer.from(key, 'base64'), bytes.subarray(0, IV_SIZE))
-      decipher.setAuthTag(bytes.subarray(IV_SIZE, IV_SIZE + TAG_SIZE))
-      const image = Buffer.concat([decipher.update(bytes.subarray(IV_SIZE + TAG_SIZE)), decipher.final()])
-      return { type: 'image_url', image_url: { url: `data:${mime};base64,${image.toString('base64')}` } }
-    }))
-    return { ...message, content }
-  }))
+  let total = 0
+  const resolved = []
+  const files = []
+  for (const message of messages) {
+    if (message?.role !== 'user' || !Array.isArray(message.content)) {
+      resolved.push(message)
+      continue
+    }
+    const content = [...message.content]
+    resolved.push({ ...message, content })
+    for (const [index, part] of content.entries()) {
+      if (part?.type !== 'image_url') continue
+      if (part.imageRef) {
+        const { sessionId, file } = part.imageRef
+        const filename = imagePath(sessionId, file)
+        const { size } = await fs.stat(filename)
+        total += Math.max(0, size - IV_SIZE - TAG_SIZE)
+        files.push({ content, index, filename, ref: part.imageRef })
+      } else if (part.image_url?.url?.startsWith('data:')) {
+        const url = part.image_url.url
+        total += Buffer.byteLength(url.slice(url.indexOf(',') + 1), 'base64')
+      }
+      if (total > MAX_REQUEST_IMAGE_BYTES) {
+        throw new Error('Images in this request exceed 20 MiB. Retry without earlier images to keep the current message and its attachments.')
+      }
+    }
+  }
+
+  // Stored files are immutable. Preflight their actual sizes (including
+  // repeated references) before reading any payload, then decode one at a time.
+  for (const { content, index, filename, ref } of files) {
+    const bytes = await fs.readFile(filename)
+    const decipher = createDecipheriv('aes-256-gcm', Buffer.from(ref.key, 'base64'), bytes.subarray(0, IV_SIZE))
+    decipher.setAuthTag(bytes.subarray(IV_SIZE, IV_SIZE + TAG_SIZE))
+    const image = Buffer.concat([decipher.update(bytes.subarray(IV_SIZE + TAG_SIZE)), decipher.final()])
+    content[index] = { type: 'image_url', image_url: { url: `data:${ref.mime};base64,${image.toString('base64')}` } }
+  }
+  return resolved
 }
 
 // The normal history watcher still owns transcript writes. Persist the first

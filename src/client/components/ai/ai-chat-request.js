@@ -42,6 +42,7 @@ async function sendAskRequest (item, config, role, messages, run) {
     config.apiPathAI, config.apiKeyAI, config.proxyAI, true, config.authHeaderNameAI, messages
   )
   if (result?.error) throw new Error(result.error)
+  let answer = result?.response || ''
   if (result?.isStream && result.sessionId) {
     run.sessionId = result.sessionId
     setStreaming(item.id, run, true)
@@ -53,17 +54,17 @@ async function sendAskRequest (item, config, role, messages, run) {
       const stream = await window.pre.runGlobalAsync('getStreamContent', run.sessionId)
       if (run.current || stream.error === 'Session not found') return
       if (stream.error) throw new Error(stream.error)
-      window.store.updateAiHistoryEntry(item.id, { response: stream.content || '' })
+      answer = stream.content || ''
+      window.store.updateAiHistoryEntry(item.id, { response: answer })
       if (!stream.hasMore) break
       await wait(200)
     }
     if (run.current) return
     setStreaming(item.id, run, false)
-  } else if (result?.response) {
-    window.store.updateAiHistoryEntry(item.id, { response: result.response })
-  } else {
-    return
+  } else if (answer) {
+    window.store.updateAiHistoryEntry(item.id, { response: answer })
   }
+  if (!answer.trim()) throw new Error('The provider finished without an answer.')
   run.onAnswered?.()
   // Now the answer belongs to the stored context for the next turn.
   await autoCompressSession(item.chatSessionId, config)
@@ -81,6 +82,7 @@ export async function startChatRequest (item, config, onAnswered) {
   const run = { current: false, streaming: false, onAnswered }
   liveRequests.set(item.id, run)
   let hasImages = false
+  let hasEarlierImages = false
   try {
     const lang = config.languageAI || store.getLangName()
     const role = appendMandatoryGuardrails((config.roleAI || '') + `;用[${lang}]回复`)
@@ -91,7 +93,10 @@ export async function startChatRequest (item, config, onAnswered) {
       excludeId: item.id,
       role
     })
-    hasImages = messages?.some(m => Array.isArray(m.content) && m.content.some(p => p.type === 'image_url'))
+    const containsImage = m => Array.isArray(m.content) && m.content.some(p => p.type === 'image_url')
+    const imageMessages = messages?.filter(containsImage) || []
+    hasImages = imageMessages.length > 0
+    hasEarlierImages = imageMessages.some(m => m !== messages.at(-1))
     if (item.mode === 'agent') {
       await runAgentLoop(item, config, run, streaming => setStreaming(item.id, run, streaming), messages)
     } else {
@@ -100,8 +105,8 @@ export async function startChatRequest (item, config, onAnswered) {
   } catch (error) {
     if (!run.current) {
       const entry = store.aiChatHistory.find(h => h.id === item.id)
-      if (hasImages && entry && !entry.toolCalls?.length) {
-        store.updateAiHistoryEntry(item.id, { requestError: error.message || String(error) })
+      if ((hasImages || item.requestError) && entry && !entry.toolCalls?.length) {
+        store.updateAiHistoryEntry(item.id, { requestError: error.message || String(error), hasEarlierImages })
       } else {
         if (item.mode !== 'agent') store.removeAiHistory(item.id)
         store.onError(error)
@@ -113,9 +118,9 @@ export async function startChatRequest (item, config, onAnswered) {
   }
 }
 
-export function retryImageRequest (item, isAgent) {
+export function retryImageRequest (item, isAgent, omitEarlierImages = false) {
   const { store } = window
-  if (!item.requestError || liveRequests.has(item.id) || (item.mode === 'agent' && (!isAgent || store.agentRunning))) return
+  if (!item.requestError || item.toolCalls?.length || liveRequests.has(item.id) || (item.mode === 'agent' && (!isAgent || store.agentRunning))) return
   if (store.aiConfigMissing()) {
     store.toggleAIConfig()
     return
@@ -123,7 +128,7 @@ export function retryImageRequest (item, isAgent) {
   const config = { ...store.activeAIConfig }
   const updates = {
     ...getAIHistoryConfig(config),
-    requestError: '',
+    omitEarlierImages: omitEarlierImages || !!item.omitEarlierImages,
     response: '',
     sessionId: null,
     autoCompressCount: 0
@@ -139,7 +144,10 @@ export function retryImageRequest (item, isAgent) {
       if (!entry.compressed || entry.chatSessionId !== item.chatSessionId) return true
       return entry.timestamp < item.timestamp || (entry.timestamp === item.timestamp && i < index)
     })
-    if (valid.length !== history.length) store.aiChatHistory = valid
+    // Publish the answer as context and drop obsolete summaries together.
+    store.aiChatHistory = valid.map(entry => entry.id === item.id
+      ? { ...entry, requestError: '', hasEarlierImages: false }
+      : entry)
   })
 }
 
@@ -153,7 +161,6 @@ export async function stopChatRequest (item) {
     try {
       await window.pre.runGlobalAsync('stopStream', run.sessionId)
       run.current = true
-      setStreaming(item.id, run, false)
     } catch (error) {
       console.error('Error stopping stream:', error)
     }

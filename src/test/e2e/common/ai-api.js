@@ -62,6 +62,13 @@ app.post('/images/chat/completions', (req, res) => {
   if (model === 'text-only') {
     return res.status(400).json({ error: { message: 'Image input is unsupported' } })
   }
+  if (stream && model === 'pending-stream') {
+    res.type('text/event-stream').flushHeaders()
+    return
+  }
+  if (stream && model === 'empty-stream') {
+    return res.type('text/event-stream').end('data: {"choices":[{"delta":{},"finish_reason":"content_filter"}]}\n\ndata: [DONE]\n\n')
+  }
   const content = messages.at(-1).content === 'Follow up'
     ? JSON.stringify(messages.filter(m => m.role !== 'system'))
     : JSON.stringify(messages.filter(m => m.role === 'user').map(m => m.content))
