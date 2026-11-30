@@ -202,7 +202,7 @@ test.describe('Agent tool approvals', () => {
 
   test('saves quick command steps with labels, delays and per-step Enter after approval', async () => {
     const name = 'Disk usage'
-    const commands = [{ command: 'df -h' }, { name: 'Current directory', command: 'du -sh .', delay: 0, enter: false }]
+    const commands = [{ command: 'df -h' }, { name: 'Current directory'.padEnd(100, '.'), command: 'du -sh .', delay: 0, enter: false }]
     await requestTool('add_quick_command', { name, commands, labels: ['disk'] })
     await expect(dialog).toContainText('du -sh .')
     expect(await client.evaluate(name => window.store.quickCommands.some(q => q.name === name), name)).toBe(false)
@@ -222,10 +222,40 @@ test.describe('Agent tool approvals', () => {
     })
   })
 
+  test('enforces the theme editor length limit on supplied and saved palettes', async () => {
+    const name = 'Length boundary'
+    const text = await client.evaluate(() => {
+      const { uiThemeConfig, themeConfig } = window.store.getTerminalThemes()[0]
+      const lines = [
+        ...Object.entries({ ...uiThemeConfig, main: '#112233' }).map(([k, v]) => k + '=' + v),
+        ...Object.keys(themeConfig).map(k => 'terminal:' + k + '=' + (k === 'background' ? '#112233' : '#456'))
+      ]
+      const base = lines.join('\n').replace('foreground=#456', 'foreground=rgba(1,2,3,1)')
+      return base.replace('1,2', '1,' + ' '.repeat(1000 - base.length) + '2')
+    })
+    const shortBackground = text.replace('background=#112233', 'background=#123')
+    for (const [themeText, expected] of [
+      [text + ' ', 'error'],
+      [shortBackground.replace('1,', '1,   '), 'error'],
+      [text, 'completed']
+    ]) {
+      await requestTool('add_theme', { name, themeText })
+      await confirm()
+      await expectDispatched([])
+      const { status, count } = await client.evaluate(name => ({
+        status: window.store.aiChatHistory.at(-1).toolCalls.at(-1).status,
+        count: window.store.terminalThemes.filter(t => t.name === name).length
+      }), name)
+      expect(status).toBe(expected)
+      expect(count).toBe(expected === 'completed' ? 1 : 0)
+    }
+  })
+
   test('rejects incomplete themes and malformed quick commands without saving partial items', async () => {
     for (const [tool, collection, args] of [
       ['add_theme', 'terminalThemes', { themeText: 'main=#123456' }],
-      ['add_quick_command', 'quickCommands', { commands: [{ command: 'pwd' }, { command: '  ' }] }]
+      ['add_quick_command', 'quickCommands', { commands: [{ command: 'pwd' }, { command: '  ' }] }],
+      ['add_quick_command', 'quickCommands', { commands: [{ name: 'x'.repeat(101), command: 'pwd' }] }]
     ]) {
       await requestTool(tool, { name: 'Invalid agent item', ...args })
       await confirm()

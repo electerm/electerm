@@ -11,6 +11,7 @@
  * at that step (it is not a variable later steps can use).
  */
 
+export const maxStepNameLength = 100
 export const defaultStepDelay = 100
 export const defaultWaitTimeout = 10
 

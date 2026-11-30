@@ -58,7 +58,7 @@ export default function ThemeForm (props) {
       themeName,
       themeText
     } = res
-    const update = themeFromText(themeName, themeText)
+    const update = { name: themeName, ...themeFromText(themeText) }
     const update1 = {
       ...update,
       id: generate()
@@ -173,8 +173,6 @@ export default function ThemeForm (props) {
         name='themeText'
         hasFeedback
         rules={[{
-          max: 1000, message: '1000 chars max'
-        }, {
           required: true,
           message: 'theme config required'
         }, {
