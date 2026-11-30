@@ -15,6 +15,15 @@ const e = window.translate
 
 const shortcutsDefaults = shortcutsDefaultsGen()
 
+// language-neutral labels for the arrow-key aliases: the direction is the
+// description, so no new locale keys are needed
+const arrowLabels = {
+  arrowUp: '↑',
+  arrowDown: '↓',
+  arrowLeft: '←',
+  arrowRight: '→'
+}
+
 export default class Shortcuts extends PureComponent {
   handleResetAll = () => {
     window.store.updateConfig({
@@ -38,13 +47,17 @@ export default class Shortcuts extends PureComponent {
       .map((c, i) => {
         const propName = isMac ? 'shortcutMac' : 'shortcut'
         const name = c.name + '_' + propName
+        const configured = shortcuts[name]
         return {
           index: i + 1,
           name,
           readonly: c.readonly,
-          // shortcuts that are unbound by default can be cleared again
-          clearable: !c.readonly && !c[propName],
-          shortcut: c.readonly ? c[propName] : (shortcuts[name] || c[propName])
+          // shortcuts that are unbound by default can be cleared again, and a
+          // default can opt in with `clearable: true`
+          clearable: !c.readonly && (c.clearable || !c[propName]),
+          shortcut: c.readonly
+            ? c[propName]
+            : (configured === undefined ? c[propName] : configured)
         }
       })
   }
@@ -66,7 +79,7 @@ export default class Shortcuts extends PureComponent {
         render: (name) => {
           const [a, b] = name.split('_')
           const pre = a === 'terminal' ? `[${e('terminal')}] ` : ''
-          return pre + e(b)
+          return pre + (arrowLabels[b] || e(b))
         }
       },
       {

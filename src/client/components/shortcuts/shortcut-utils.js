@@ -17,7 +17,10 @@ export function getKeysTakenData () {
   const systemShortcuts = shortcutsDefaults.reduce((p, k) => {
     const propName = isMac ? 'shortcutMac' : 'shortcut'
     const name = k.name + '_' + propName
-    const vv = k.readonly ? k[propName] : (shortcuts[name] || k[propName])
+    const configured = shortcuts[name]
+    const vv = k.readonly
+      ? k[propName]
+      : (configured === undefined ? k[propName] : configured)
     if (!vv) return p
 
     const v = vv

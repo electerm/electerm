@@ -77,6 +77,37 @@ export default () => {
       shortcut: 'ctrl+tab',
       shortcutMac: 'ctrl+tab'
     },
+    // extra arrow keys, handled by the renderer and injected as real arrow
+    // keys through the main process; hidden from the terminal shortcut
+    // handler so it does not look for a callback for them
+    {
+      name: 'app_arrowUp',
+      clearable: true,
+      shortcut: 'alt+i',
+      shortcutMac: 'alt+i',
+      hidden: true
+    },
+    {
+      name: 'app_arrowDown',
+      clearable: true,
+      shortcut: 'alt+k',
+      shortcutMac: 'alt+k',
+      hidden: true
+    },
+    {
+      name: 'app_arrowLeft',
+      clearable: true,
+      shortcut: 'alt+j',
+      shortcutMac: 'alt+j',
+      hidden: true
+    },
+    {
+      name: 'app_arrowRight',
+      clearable: true,
+      shortcut: 'alt+l',
+      shortcutMac: 'alt+l',
+      hidden: true
+    },
     {
       name: 'terminal_clear',
       shortcut: 'ctrl+l,ctrl+shift+l',

@@ -19,6 +19,7 @@ import TerminalCmdSuggestions from '../terminal/terminal-command-dropdown'
 import TransportsActionStore from '../file-transfer/transports-action-store.jsx'
 import classnames from 'classnames'
 import ShortcutControl from '../shortcuts/shortcut-control.jsx'
+import useArrowKeyAliases from '../common/use-arrow-key-aliases'
 import {
   footerHeight,
   isMac,
@@ -64,6 +65,8 @@ const InfoModal = lazy(() => import('../sidebar/info-modal.jsx'))
 const Opacity = lazy(() => import('../common/opacity'))
 
 export default auto(function Index (props) {
+  useArrowKeyAliases()
+
   useEffect(() => {
     const { store } = props
     window.addEventListener('resize', store.onResize)
