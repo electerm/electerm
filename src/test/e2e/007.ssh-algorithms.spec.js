@@ -4,7 +4,7 @@ const os = require('node:os')
 const path = require('node:path')
 const appOptions = require('./common/app-options')
 
-test('reset malformed KEX entries and save an ordered MAC list on an SSH bookmark', async () => {
+test('reset, reorder and manually edit SSH algorithms on a bookmark', async () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-algorithms-'))
   const app = await electron.launch({
     ...appOptions,
@@ -19,7 +19,8 @@ test('reset malformed KEX entries and save an ordered MAC list on an SSH bookmar
         type: 'ssh',
         host: 'router.example',
         username: 'tester',
-        kex: [{ name: 'curve25519-sha256' }]
+        kex: [{ name: 'curve25519-sha256' }],
+        cipher: ['retired-cipher', 'aes256-ctr']
       }
       window.store.addItem(bookmark, 'bookmarks')
       window.store.openBookmarkEdit(bookmark)
@@ -31,7 +32,41 @@ test('reset malformed KEX entries and save an ordered MAC list on an SSH bookmar
     await kex.locator('summary').click()
     await kex.getByRole('button', { name: 'Reset' }).click()
     await expect(kex.locator('summary')).toHaveText('Default')
+    await kex.getByRole('button', { name: 'Text editor' }).click()
+    const kexDialog = page.getByRole('dialog', { name: 'Key exchange (KEX)', exact: true })
+    await kexDialog.getByRole('button', { name: 'Apply' }).click()
+    await expect(kex.locator('summary')).not.toHaveText('Default')
+    await kex.getByRole('button', { name: 'Reset' }).click()
     await kex.locator('summary').click()
+
+    const cipher = page.locator('#ssh-form_cipher')
+    await cipher.locator('summary').click()
+    const edit = cipher.getByRole('button', { name: 'Text editor' })
+    const dialog = page.getByRole('dialog', { name: 'Cipher', exact: true })
+    const textarea = dialog.getByRole('textbox')
+    const apply = dialog.getByRole('button', { name: 'Apply' })
+    await edit.click()
+    await expect(textarea).toBeFocused()
+    await expect(textarea).toHaveValue('retired-cipher\naes256-ctr')
+    await expect(apply).toBeEnabled()
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
+    await dialog.getByText('Supported algorithms', { exact: false }).click()
+    await expect(dialog.getByText('aes128-ctr', { exact: true })).toBeVisible()
+    await textarea.fill('aes256-ctr,unknown-cipher')
+    await expect(dialog.getByRole('alert')).toContainText('unknown-cipher')
+    await expect(apply).toBeDisabled()
+    await textarea.fill(' ,\n ')
+    await expect(apply).toBeDisabled()
+    await textarea.fill('aes256-ctr, aes128-ctr\naes256-ctr\nretired-cipher')
+    await apply.click()
+    await expect(cipher.locator('summary')).toHaveText('aes256-ctr (3)')
+    await cipher.getByRole('button', { name: 'Move aes128-ctr up' }).click()
+    await edit.click()
+    await expect(textarea).toHaveValue('aes128-ctr\naes256-ctr\nretired-cipher')
+    await textarea.fill('aes192-ctr')
+    await textarea.press('Escape')
+    await expect(edit).toBeFocused()
+    await cipher.locator('summary').click()
 
     const list = page.locator('#ssh-form_hmac')
     await list.locator('summary').click()
@@ -50,8 +85,8 @@ test('reset malformed KEX entries and save an ordered MAC list on an SSH bookmar
     await page.locator('#ssh-form').getByRole('button', { name: 'Save', exact: true }).click()
     await expect.poll(() => page.evaluate(() => {
       const bookmark = window.store.bookmarks.find(b => b.host === 'router.example')
-      return bookmark?.hmac && [bookmark.kex, bookmark.hmac[0], bookmark.hmac.includes('hmac-sha2-512')]
-    })).toEqual([[], preferred, false])
+      return bookmark?.hmac && [bookmark.kex, bookmark.cipher, bookmark.hmac[0], bookmark.hmac.includes('hmac-sha2-512')]
+    })).toEqual([[], ['aes128-ctr', 'aes256-ctr', 'retired-cipher'], preferred, false])
   } finally {
     await app.close()
     fs.rmSync(data, { recursive: true, force: true })
