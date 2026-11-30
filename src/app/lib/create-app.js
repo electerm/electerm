@@ -5,7 +5,7 @@ const { createWindow } = require('./create-window')
 const {
   packInfo
 } = require('../common/runtime-constants')
-const { initCommandLine } = require('./command-line')
+const { initCommandLine, configureMcpLaunch, exitWithMcpError, withoutMcpLaunchArgs } = require('./command-line')
 const globalState = require('./glob-state')
 const { getUserConfigNoEnc, getDbConfig } = require('./get-config')
 const {
@@ -35,6 +35,10 @@ exports.createApp = async function () {
 
   const progs = initCommandLine()
   const opts = progs?.options
+  if (opts?.mcpConfigFile !== undefined && !opts.mcp) {
+    exitWithMcpError('--mcp-config-file requires --mcp')
+    return app
+  }
   globalState.set('serverPort', opts?.serverPort)
 
   const { allowMultiInstance = false } = await getUserConfigNoEnc()
@@ -51,15 +55,18 @@ exports.createApp = async function () {
     const isPrimaryInstance = await handleSingleInstance(progs)
 
     if (!isPrimaryInstance) {
+      if (opts?.mcp) {
+        console.error('--mcp requires a fresh launch. Quit the running Electerm instance first.')
+        app.exit(1)
+        return app
+      }
       app.quit()
       return app
     }
-
-    // Also use Electron's built-in lock as a fallback
-    app.requestSingleInstanceLock()
   }
 
   app.on('second-instance', (event, commandLine) => {
+    if (withoutMcpLaunchArgs(commandLine).length !== commandLine.length) return
     const newWindowFlag = commandLine.includes('--new-window')
     if (newWindowFlag) {
       createWindow(conf)
@@ -86,6 +93,7 @@ exports.createApp = async function () {
       win.focus()
     }
   })
+  configureMcpLaunch(allowMultiInstance)
   app.whenReady().then(async () => {
     conf = await getDbConfig()
     initWidgetProtocol()

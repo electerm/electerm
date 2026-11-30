@@ -48,12 +48,9 @@ function resolveVvFile (value) {
 /**
  * Find a .vv file among argv.
  *
- * Scanned out of the raw argv rather than taken from commander's positional
- * args, because commander slices argv differently for `electron .`
- * (process.defaultApp is true, so it drops two entries) and for a packaged
- * build (it drops one). An argument ending in .vv means the same thing either
- * way, and going through argv keeps this working in both without touching how
- * `electerm user@host` is parsed.
+ * At initial launch, pass Commander's positional arguments so option values
+ * such as an MCP config path ending in .vv cannot open a connection. Electron's
+ * second-instance file association handler supplies its own event arguments.
  *
  * @param {string[]} argv
  * @returns {string|null} absolute path, or null when no .vv was given

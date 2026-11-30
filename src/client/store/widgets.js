@@ -3,6 +3,7 @@
  */
 
 import { matchesWidgetAIConfig } from '../common/ai-feature'
+import { getOrCreateApiKey } from '../common/widget-api-key'
 import message from '../components/common/message'
 import {
   settingMap,
@@ -36,6 +37,10 @@ function builtinName (widgetId, fallback) {
 function savedWidgetConfig (widgetId) {
   const stored = safeGetItemJSON(`widget-config-${widgetId}`, {})
   return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
+}
+
+function autoRunConfig (item) {
+  return { ...deepCopy(item.config || {}), ...savedWidgetConfig(item.widgetId) }
 }
 
 export default Store => {
@@ -306,25 +311,38 @@ export default Store => {
     store.setWidgetAutoRun(id, true, instance ? instance.config : runConfig)
   }
 
-  Store.prototype.startAutoRunWidgets = async function () {
+  Store.prototype.startAutoRunWidgets = async function (mcpLaunch) {
     const { store } = window
-    const items = store.autoRunWidgets
-    if (!items || !items.length) {
-      return
-    }
+    const items = store.autoRunWidgets || []
     // A renderer that just loaded finds the instances still running in the main
     // process (refreshWidgetInstances runs first, see load-data.js): starting
     // them again would only raise "already has a running instance"
     const running = new Set(store.widgetInstances.map(i => i.widgetId))
+    if (running.has('mcp-server')) store.initMcpHandler()
+    if (mcpLaunch) {
+      try {
+        const hasMcpAutoRun = items.some(item =>
+          item.widgetId === 'mcp-server' && autoRunConfig(item).autoRun !== false
+        )
+        const launch = await window.pre.runGlobalAsync('prepareMcpLaunch', hasMcpAutoRun)
+        if (launch?.notice) {
+          message.warning(launch.notice, 10)
+        } else if (launch && !running.has('mcp-server')) {
+          store.initMcpHandler()
+          const key = launch.needsKey ? getOrCreateApiKey('mcp-server', 'apiKey') : undefined
+          await window.pre.runGlobalAsync('startPendingMcp', key)
+          await store.refreshWidgetInstances()
+        }
+      } catch (err) {
+        store.onError(err)
+      }
+    }
     for (const item of items) {
       if (running.has(item.widgetId)) {
         continue
       }
       try {
-        const runConfig = {
-          ...deepCopy(item.config),
-          ...savedWidgetConfig(item.widgetId)
-        }
+        const runConfig = autoRunConfig(item)
         // The widget's own switch can turn autorun off without the list being
         // rewritten (older saved entries, or a config restored from backup).
         if (runConfig.autoRun === false) {

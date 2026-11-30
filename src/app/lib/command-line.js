@@ -2,6 +2,7 @@
  * command line support
  */
 
+const { app, dialog } = require('electron')
 const { packInfo, isTest } = require('../common/app-props')
 const { findVvFile } = require('../common/vv-file')
 const { version } = packInfo
@@ -9,6 +10,18 @@ const { version } = packInfo
 let helpInfo
 let options
 let program
+let mcpStart
+let mcpLaunch
+
+function exitWithMcpError (message) {
+  console.error(message)
+  try {
+    dialog.showErrorBox('Electerm — MCP', message)
+  } finally {
+    app.exit(1)
+  }
+}
+exports.exitWithMcpError = exitWithMcpError
 
 function parseCommandLine (argv, options) {
   const { Command } = require('commander')
@@ -32,6 +45,20 @@ electerm -sp 30976
 electerm -bo "/home/root/works.json"
 - open a .vv connection file (virt-viewer / Proxmox SPICE), connecting at once:
 electerm /path/to/console.vv
+
+### Connect an MCP client
+For unattended setup, generate a random key and put it in a private mcp.json:
+  {"apiKey": "<replace with your random key>"}
+Quit Electerm, then start it with:
+  electerm --mcp --mcp-config-file ./mcp.json
+After unlock, connect the client to http://127.0.0.1:30837/mcp (default)
+using Streamable HTTP. Send the same key on each request:
+  Authorization: Bearer <apiKey>
+
+With electerm --mcp alone, Electerm reuses the saved key or generates one.
+For interactive setup, open Widgets, select the running MCP Server and use
+Copy URL to give the client the authenticated URL.
+MCP Auto Run uses its saved settings. Multi-instance mode skips CLI startup.
 
 ### other connection types
 - telnet:
@@ -61,6 +88,8 @@ PROXY_SERVER="socks5://127.0.0.1:1080" electerm
     .option('-l, --user <user>', 'specify a login name')
     .option('-P, --port <port>', 'specify ssh port')
     .option('-bo, --batch-op <batchOpFile>', 'load and run batch operation from json file')
+    .option('--mcp', 'start the MCP Server widget for this launch')
+    .option('--mcp-config-file <path>', 'read MCP widget options from a JSON file (requires --mcp)')
     .option('--reset-app-password', 'reset an unreadable local app password on startup')
     .option('-sp, --server-port <serverPort>', 'specify server port, default is')
     .option('-i, --private-key-path <path>', 'specify an SSH private key path')
@@ -77,6 +106,9 @@ PROXY_SERVER="socks5://127.0.0.1:1080" electerm
   try {
     prog.parse(argv, options)
   } catch (err) {
+    if (err.code === 'commander.optionMissingArgument' && err.message.includes('--mcp-config-file')) {
+      exitWithMcpError(err.message)
+    }
     if (err.message.includes('outputHelp')) {
       process.exit(0)
     }
@@ -97,7 +129,78 @@ exports.initCommandLine = function () {
   return {
     options,
     argv: program.args,
-    vvFile: findVvFile(process.argv),
+    vvFile: findVvFile(program.args),
     helpInfo
   }
+}
+
+// Only the primary process's own startup arguments can select the file.
+// The single-instance socket and renderer IPC never supply this path.
+exports.configureMcpLaunch = function (allowMultiInstance) {
+  if (options?.mcp) mcpLaunch = { allowMultiInstance }
+}
+
+// The renderer resolves Auto Run from its database entry and saved form
+// settings after unlock. Only open the CLI file if that launch will use it.
+exports.prepareMcpLaunch = async function (hasMcpAutoRun) {
+  const launch = mcpLaunch
+  if (!launch) return
+  if (launch.allowMultiInstance || hasMcpAutoRun) {
+    mcpLaunch = undefined
+    const notice = launch.allowMultiInstance
+      ? 'Multi-instance mode is enabled. Electerm ignored --mcp and will use the usual widget Auto Run settings.'
+      : 'MCP Server Auto Run is enabled. Electerm will use its saved settings and ignore --mcp for this launch.'
+    console.warn(notice)
+    return { notice }
+  }
+  try {
+    launch.configPromise ??= options.mcpConfigFile === undefined
+      ? Promise.resolve({})
+      : require('./mcp-launch-config').readMcpConfig(options.mcpConfigFile)
+    const config = await launch.configPromise
+    if (mcpLaunch === launch) return { needsKey: !config.apiKey }
+  } catch (err) {
+    if (mcpLaunch !== launch) return
+    mcpLaunch = undefined
+    exitWithMcpError('Invalid MCP startup configuration: ' + err.message)
+  }
+}
+
+// Commit the one-launch request in the main process, even if the initiating
+// renderer reloads while the server is binding. A failed bind remains retryable.
+exports.startPendingMcp = async function (fallbackKey, runWidget) {
+  const launch = mcpLaunch
+  if (!launch?.configPromise) return
+  if (!mcpStart) {
+    mcpStart = launch.configPromise.then(config => {
+      if (mcpLaunch === launch) return runWidget('mcp-server', { ...config, apiKey: config.apiKey || fallbackKey })
+    }).then(() => {
+      mcpLaunch = undefined
+    }).finally(() => {
+      mcpStart = undefined
+    })
+  }
+  await mcpStart
+}
+
+exports.withoutMcpLaunchArgs = function (argv) {
+  const args = []
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]
+    if (arg === '--') return args.concat(argv.slice(i))
+    if (arg === '--mcp-config-file') {
+      i++
+    } else if (arg !== '--mcp' && !arg.startsWith('--mcp-config-file=')) {
+      args.push(arg)
+      // A required value can itself look like an MCP switch.
+      if (program?.options.some(opt => opt.required && opt.is(arg)) && i + 1 < argv.length) {
+        args.push(argv[++i])
+      }
+    }
+  }
+  return args
+}
+
+exports.relaunch = function () {
+  app.relaunch({ args: exports.withoutMcpLaunchArgs(process.argv.slice(1)) })
 }
