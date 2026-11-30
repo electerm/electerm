@@ -7,10 +7,8 @@
  * whole list (and, for the retry list, the whole fallback path) into a
  * hard failure.
  *
- * Regression this pins: algAlt() still listed blowfish-cbc / arcfour*, which
- * the ssh2 fork dropped, so the legacy retry (old devices that only offer
- * CBC ciphers + hmac-sha1) died with "Unsupported algorithm: blowfish-cbc"
- * before the handshake even started.
+ * Blowfish and ARCFOUR availability depends on the OpenSSL provider.
+ * The retry must include these candidates exactly when ssh2 supports them.
  *
  * Also pins the presence of the legacy kex names old routers still speak:
  * diffie-hellman-group1-sha1, diffie-hellman-group14-sha1 and
@@ -48,10 +46,11 @@ describe('ssh2 algorithm lists', () => {
   })
 
   test('older bookmarks keep their supported ciphers in order and cannot silently enable others', () => {
-    const cipher = ['blowfish-cbc', 'aes256-ctr', 'arcfour', 'aes128-ctr']
+    const unknown = 'unknown-test-cipher'
+    const cipher = ['aes256-ctr', unknown, 'aes128-ctr']
     for (const legacy of [false, true]) {
       assert.deepEqual(bookmarkAlgorithms({ cipher }, legacy).cipher, ['aes256-ctr', 'aes128-ctr'])
-      assert.throws(() => bookmarkAlgorithms({ cipher: ['blowfish-cbc'] }, legacy), /No supported SSH cipher/)
+      assert.throws(() => bookmarkAlgorithms({ cipher: [unknown] }, legacy), /No supported SSH cipher/)
       assert.deepEqual(bookmarkAlgorithms({ cipher: [], hmac: [] }, legacy), legacy ? algAlt() : algDefault())
     }
   })
@@ -96,6 +95,9 @@ describe('ssh2 algorithm lists', () => {
     assert.ok(alt.cipher.includes('aes128-ctr'))
     assert.ok(alt.cipher.includes('aes128-cbc'))
     assert.ok(alt.cipher.includes('3des-cbc'))
+    for (const cipher of ['blowfish-cbc', 'arcfour256', 'arcfour128', 'arcfour']) {
+      assert.equal(alt.cipher.includes(cipher), SUPPORTED_CIPHER.includes(cipher), cipher)
+    }
     assert.ok(alt.serverHostKey.includes('ssh-ed25519'))
     assert.ok(alt.serverHostKey.includes('ssh-rsa'))
     assert.ok(alt.serverHostKey.includes('ssh-dss'))

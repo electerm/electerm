@@ -158,9 +158,6 @@ describe('legacy ssh algorithms — in-process server', () => {
   }
 
   test('every algorithm list only contains names this ssh2 build implements', () => {
-    // regression: algAlt() used to list blowfish-cbc/arcfour, which the ssh2
-    // fork dropped, so the legacy retry threw "Unsupported algorithm:
-    // blowfish-cbc" before the handshake even started
     const lists = [
       ['kex', algDefault().kex, SUPPORTED_KEX],
       ['hmac', algDefault().hmac, SUPPORTED_MAC],
@@ -255,6 +252,20 @@ describe('legacy ssh algorithms — in-process server', () => {
       assert.equal(alg.cs.cipher, 'aes128-cbc')
       assert.equal(alg.cs.mac, 'hmac-sha1')
       assert.ok(term.altAlg, 'expected the alt algorithm retry to have run')
+    } finally {
+      closeSession(term)
+    }
+  })
+
+  test('retries a Blowfish-only server when the runtime supports it', async t => {
+    if (!SUPPORTED_CIPHER.includes('blowfish-cbc')) return t.skip('runtime does not offer Blowfish')
+    const port = await startPinned({ cipher: ['blowfish-cbc'] })
+    const term = await connect(port)
+    try {
+      assert.ok(term.altAlg)
+      const alg = negotiated(term)
+      assert.equal(alg.cs.cipher, 'blowfish-cbc')
+      assert.equal(alg.sc.cipher, 'blowfish-cbc')
     } finally {
       closeSession(term)
     }

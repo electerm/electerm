@@ -40,7 +40,11 @@ exports.algAlt = () => ({
     'aes256-cbc',
     'aes192-cbc',
     'aes128-cbc',
-    '3des-cbc'
+    'blowfish-cbc',
+    '3des-cbc',
+    'arcfour256',
+    'arcfour128',
+    'arcfour'
   ], supported.cipher),
   serverHostKey: onlySupported([
     'ssh-rsa',
@@ -59,8 +63,8 @@ exports.bookmarkAlgorithms = (bookmark, legacy = false) => {
   for (const [key, names] of Object.entries(supported)) {
     const preference = bookmark[key]
     if (preference == null || preference.length === 0) continue
-    // Older versions offered removed ciphers such as blowfish-cbc. Keep the
-    // usable subset in order, and never widen an explicit list to defaults.
+    // Imported bookmarks can come from a different runtime. Preserve the
+    // supported subset in order and never widen an explicit list to defaults.
     const usable = Array.isArray(preference) ? onlySupported(preference, names) : []
     if (!usable.length) throw new Error(`No supported SSH ${key} algorithm in bookmark: ${preference}`)
     algorithms[key] = usable
