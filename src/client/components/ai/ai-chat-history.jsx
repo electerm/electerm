@@ -4,7 +4,7 @@ import { auto } from 'manate/react'
 import AIChatHistoryItem from './ai-chat-history-item'
 import AiChatEmpty from './ai-chat-empty'
 
-export default auto(function AIChatHistory ({ history, isAgent }) {
+export default auto(function AIChatHistory ({ history, isAgent, agentRunning }) {
   const historyRef = useRef(null)
 
   const followStream = useRef(true)
@@ -35,6 +35,7 @@ export default auto(function AIChatHistory ({ history, isAgent }) {
             <AIChatHistoryItem
               key={item.id}
               item={item}
+              retryDisabled={item.mode === 'agent' && agentRunning}
             />
           )
         })

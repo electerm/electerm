@@ -38,6 +38,45 @@ describe('AI Config and Suggestions', function () {
     await electronApp.close()
   })
 
+  for (const mode of ['Ask', 'Agent']) {
+    it(`retries a rejected ${mode} image message with the selected model`, async () => {
+      const apiPathAI = '/images/chat/completions'
+      await client.evaluate(configureMockAI, { apiPathAI, modelAI: 'custom-vision' })
+      await client.evaluate(configureMockAI, { apiPathAI, id: 'reject-images', nameAI: 'Text only', modelAI: 'text-only' })
+      await client.click('.terminal-footer-ai .ai-icon')
+      const chat = client.locator('.ai-chat-container')
+      await chat.locator('.new-chat-btn').click()
+      await chat.locator('.ant-segmented').getByText(mode, { exact: true }).click()
+      const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jL1sAAAAASUVORK5CYII='
+      await chat.locator('input[type=file]').setInputFiles([
+        { name: 'terminal.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
+        { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('exit 1') }
+      ])
+      const composer = chat.getByRole('textbox', { name: 'Chat message' })
+      await composer.fill('Explain this screenshot')
+      await chat.getByRole('button', { name: 'Send message' }).click()
+      const turn = chat.locator('.chat-history-item').last()
+      await expect(turn.getByRole('alert')).toContainText('Image input is unsupported')
+      await expect(turn).toContainText('terminal.png')
+      await composer.fill('A separate draft')
+      await chat.locator('.ai-chat-config-select').click()
+      await client.locator('.ant-select-item-option').getByText('Mock chat provider', { exact: true }).click()
+      await turn.getByRole('button', { name: 'Retry with selected model' }).click()
+      await expect(turn.locator('.ai-answer-text')).toContainText('exit 1')
+      await expect(composer).toHaveValue('A separate draft')
+      const saved = await client.evaluate(() => {
+        const { aiChatHistory, currentChatSessionId } = window.store
+        return aiChatHistory.filter(h => h.chatSessionId === currentChatSessionId)
+      })
+      expect(saved).toHaveLength(1)
+      expect(saved[0].modelAI).toBe('custom-vision')
+      expect(JSON.parse(saved[0].response)).toEqual([[
+        { type: 'text', text: 'Explain this screenshot\n\n<file name="notes.txt">\nexit 1\n</file>' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,' + png } }
+      ]])
+    })
+  }
+
   it('should verify AI functionality after configuration', async function () {
     const selectedId = await client.evaluate(configureMockAI)
     await client.evaluate(configureMockAI, {

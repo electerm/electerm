@@ -198,7 +198,7 @@ exports.AIchatWithTools = async (messages, model, baseURL, path, apiKey, proxy, 
     if (controller && controller.signal.aborted) {
       return { aborted: true }
     }
-    log.error('AI chat with tools error', e)
+    log.error('AI chat with tools error', e.message)
     return { error: formatError(e) }
   } finally {
     if (requestId) {
@@ -288,8 +288,7 @@ exports.AIchat = async (
     }
   } catch (e) {
     await readErrorStream(e)
-    log.error('AI chat error')
-    log.error(e)
+    log.error('AI chat error', e.message)
     return {
       error: formatError(e),
       stack: e.stack

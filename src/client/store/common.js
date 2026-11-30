@@ -522,7 +522,7 @@ export default Store => {
       return
     }
     const sessionEntries = store.aiChatHistory
-      .filter(h => h.chatSessionId === sessionId)
+      .filter(h => h.chatSessionId === sessionId && !h.requestError)
       .sort((a, b) => a.timestamp - b.timestamp)
 
     // Find the last compress entry

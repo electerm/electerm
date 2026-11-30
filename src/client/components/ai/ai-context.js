@@ -51,7 +51,15 @@ export function estimateMessagesTokens (messages) {
       continue
     }
     total += PER_MESSAGE_OVERHEAD
-    total += estimateTokens(m.content)
+    if (Array.isArray(m.content)) {
+      // Image token cost varies by provider and resolution. Use a rough
+      // per-image allowance rather than counting encoded bytes as text.
+      for (const part of m.content) {
+        total += part.type === 'image_url' ? 1000 : estimateTokens(part.text)
+      }
+    } else {
+      total += estimateTokens(m.content)
+    }
     if (m.role) {
       total += estimateTokens(m.role)
     }
@@ -180,18 +188,22 @@ export function buildSessionMessages ({
   const startIndex = lastCompressIndex >= 0 ? lastCompressIndex : 0
   for (let i = startIndex; i < entries.length; i++) {
     const entry = entries[i]
+    if (entry.requestError) continue
     if (entry.compressed) {
       messages.push({
         role: 'user',
         content: `Here is a summary of our previous conversation for context:\n\n${entry.response}`
       })
     } else {
-      messages.push({
-        role: 'user',
-        // promptWithAttachments carries the inlined file blocks;
-        // falls back to the plain prompt for legacy entries
-        content: entry.promptWithAttachments || entry.prompt
-      })
+      const text = entry.promptWithAttachments || entry.prompt
+      const images = (entry.attachments || []).filter(a => a.dataUrl)
+      const content = images.length
+        ? [
+            ...(text ? [{ type: 'text', text }] : []),
+            ...images.map(a => ({ type: 'image_url', image_url: { url: a.dataUrl } }))
+          ]
+        : text
+      messages.push({ role: 'user', content })
       if (entry.response && entry.id !== excludeId) {
         messages.push({ role: 'assistant', content: entry.response })
       }

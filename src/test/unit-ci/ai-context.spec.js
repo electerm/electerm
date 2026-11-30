@@ -26,6 +26,19 @@ function entry (over = {}) {
   }
 }
 
+it('replays image-only messages and omits rejected turns from subsequent requests', () => {
+  const url = 'data:image/png;base64,AQID'
+  const history = [
+    entry({ id: 'failed', requestError: 'Unsupported image' }),
+    entry({ prompt: '', attachments: [{ name: 'terminal.png', dataUrl: url }] })
+  ]
+  const messages = m.buildSessionMessages({ history, chatSessionId: 's1' })
+  assert.deepEqual(messages.slice(1), [
+    { role: 'user', content: [{ type: 'image_url', image_url: { url } }] },
+    { role: 'assistant', content: 'hi' }
+  ])
+})
+
 describe('estimateTokens', () => {
   it('is 0 for empty input', () => {
     assert.equal(m.estimateTokens(''), 0)

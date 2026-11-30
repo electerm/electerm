@@ -11,7 +11,7 @@ import {
 import AIOutput from './ai-output'
 import AIStopIcon from './ai-stop-icon'
 import AgentToolCallCard from './agent-tool-call-card'
-import { isChatRequestStreaming, stopChatRequest } from './ai-chat-request'
+import { isChatRequestStreaming, retryImageRequest, stopChatRequest } from './ai-chat-request'
 import { copy } from '../../common/clipboard'
 import { formatSize } from './ai-attachments'
 
@@ -19,7 +19,7 @@ const e = window.translate
 
 // Draft changes re-render the panel. Entries are updated immutably, so memo
 // keeps typing from re-parsing the markdown of every answer in the transcript.
-export default memo(function AIChatHistoryItem ({ item }) {
+export default memo(function AIChatHistoryItem ({ item, retryDisabled }) {
   const [showOutput, setShowOutput] = useState(true)
   const isStreaming = isChatRequestStreaming(item)
   const { prompt, attachments, autoCompressCount, finalResponseStart = 0 } = item
@@ -90,6 +90,14 @@ export default memo(function AIChatHistoryItem ({ item }) {
       {!!autoCompressCount && (
         <div className='ai-auto-compress-badge' title='The context was summarized automatically'>
           <CompressOutlined /> {e('autoCompress')}{autoCompressCount > 1 ? ` ×${autoCompressCount}` : ''}
+        </div>
+      )}
+      {item.requestError && (
+        <div role='alert'>
+          <p>{item.requestError}</p>
+          <Button size='small' disabled={retryDisabled} onClick={() => retryImageRequest(item)}>
+            Retry with selected model
+          </Button>
         </div>
       )}
       {renderActivity()}

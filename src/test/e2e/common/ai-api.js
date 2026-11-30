@@ -56,6 +56,20 @@ function generateTestQuickCommand () {
   }
 }
 
+// Echo the received parts so retry tests can verify the actual HTTP payload.
+app.post('/images/chat/completions', (req, res) => {
+  const { messages, model, stream } = req.body
+  if (model === 'text-only') {
+    return res.status(400).json({ error: { message: 'Image input is unsupported' } })
+  }
+  const content = JSON.stringify(messages.filter(m => m.role === 'user').map(m => m.content))
+  if (stream) {
+    res.type('text/event-stream').end(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: [DONE]\n\n`)
+  } else {
+    res.json({ choices: [{ message: { role: 'assistant', content } }] })
+  }
+})
+
 // Chat completions endpoint
 app.post('/chat/completions', (req, res) => {
   const { messages, stream } = req.body

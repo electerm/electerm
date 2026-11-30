@@ -1,3 +1,4 @@
+import { getAIHistoryConfig } from './ai-config-props'
 import wait from '../../common/wait'
 import { runAgentLoop, stopAgentRun } from './agent'
 import { appendMandatoryGuardrails } from './ai-guardrails'
@@ -78,6 +79,7 @@ export async function startChatRequest (item, config) {
   if (liveRequests.has(item.id)) return
   const run = { current: false, streaming: false }
   liveRequests.set(item.id, run)
+  let hasImages = false
   try {
     const lang = config.languageAI || store.getLangName()
     const role = appendMandatoryGuardrails((config.roleAI || '') + `;用[${lang}]回复`)
@@ -88,6 +90,7 @@ export async function startChatRequest (item, config) {
       excludeId: item.id,
       role
     })
+    hasImages = messages?.some(m => Array.isArray(m.content) && m.content.some(p => p.type === 'image_url'))
     if (item.mode === 'agent') {
       await runAgentLoop(item, config, run, streaming => setStreaming(item.id, run, streaming), messages)
     } else {
@@ -95,13 +98,37 @@ export async function startChatRequest (item, config) {
     }
   } catch (error) {
     if (!run.current) {
-      if (item.mode !== 'agent') store.removeAiHistory(item.id)
-      store.onError(error)
+      const entry = store.aiChatHistory.find(h => h.id === item.id)
+      if (hasImages && entry && !entry.toolCalls?.length) {
+        store.updateAiHistoryEntry(item.id, { requestError: error.message || String(error) })
+      } else {
+        if (item.mode !== 'agent') store.removeAiHistory(item.id)
+        store.onError(error)
+      }
     }
   } finally {
     setStreaming(item.id, run, false)
     liveRequests.delete(item.id)
   }
+}
+
+export function retryImageRequest (item) {
+  const { store } = window
+  if (!item.requestError || liveRequests.has(item.id) || (item.mode === 'agent' && store.agentRunning)) return
+  if (store.aiConfigMissing()) {
+    store.toggleAIConfig()
+    return
+  }
+  const config = { ...store.activeAIConfig }
+  const updates = {
+    ...getAIHistoryConfig(config),
+    requestError: '',
+    response: '',
+    sessionId: null,
+    autoCompressCount: 0
+  }
+  store.updateAiHistoryEntry(item.id, updates)
+  return startChatRequest({ ...item, ...updates }, config)
 }
 
 export async function stopChatRequest (item) {

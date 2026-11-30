@@ -148,6 +148,33 @@ function buildOpenAIChatBody ({ model, messages, tools, stream }) {
   return body
 }
 
+// The renderer uses Chat Completions content parts for local attachments.
+function userContentForFormat (content, format) {
+  const responses = format === FORMAT_OPENAI_RESPONSES
+  if (!Array.isArray(content) || !content.some(part => part?.type === 'image_url')) {
+    const text = textFromContent(content)
+    return responses ? text : [{ type: 'text', text }]
+  }
+  return content.map(part => {
+    if (part?.type === 'image_url') {
+      const url = part.image_url.url
+      if (responses) {
+        return { type: 'input_image', image_url: url }
+      }
+      const prefix = /^data:(image\/[\w.+-]+);base64,/.exec(url)
+      if (!prefix) throw new Error('Expected a base64 image attachment.')
+      return {
+        type: 'image',
+        source: { type: 'base64', media_type: prefix[1], data: url.slice(prefix[0].length) }
+      }
+    }
+    return {
+      type: responses ? 'input_text' : 'text',
+      text: textFromContent([part])
+    }
+  })
+}
+
 // OpenAI Responses: system prompts go to `instructions`, tools are flattened.
 function buildResponsesBody ({ model, messages, tools, stream }) {
   const instructions = []
@@ -190,7 +217,9 @@ function buildResponsesBody ({ model, messages, tools, stream }) {
     }
     input.push({
       role,
-      content: textFromContent(m.content)
+      content: role === 'user'
+        ? userContentForFormat(m.content, FORMAT_OPENAI_RESPONSES)
+        : textFromContent(m.content)
     })
   }
   const body = {
@@ -279,10 +308,7 @@ function buildAnthropicBody ({ model, messages, tools, stream, maxTokens }) {
       continue
     }
     // user (default)
-    pushMessage('user', [{
-      type: 'text',
-      text: textFromContent(m.content)
-    }])
+    pushMessage('user', userContentForFormat(m.content, FORMAT_ANTHROPIC))
   }
 
   const body = {

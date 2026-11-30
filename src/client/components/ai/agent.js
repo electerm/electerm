@@ -154,9 +154,15 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
       const grewEnough = info &&
         info.tokens - autoCompressAttemptTokens >=
           (info.windowSize || 0) * growthPercent / 100
+      // The first request must carry the actual image even if older turns
+      // need summarizing before the agent can answer.
+      const pendingImage = iteration === 0 && Array.isArray(messages.at(-1)?.content)
+        ? messages.at(-1)
+        : null
+      const context = pendingImage ? messages.slice(0, -1) : messages
       if (
         autoCompressEnabled() &&
-        canCompact(messages) &&
+        canCompact(context) &&
         shouldAutoCompress(info) &&
         grewEnough
       ) {
@@ -165,13 +171,14 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
         // window takes a while, and this badge is the only sign of why the run
         // is waiting. Taken back if the summary comes back unusable.
         updateChatEntry(chatEntry, { autoCompressCount: autoCompressCount + 1 })
-        const summary = await summarizeMessages(messages, config)
+        const summary = await summarizeMessages(context, config)
         if (isAborted()) {
           markStopped()
           return
         }
         if (summary) {
           applySummary(messages, summary)
+          if (pendingImage) messages.push(pendingImage)
           autoCompressCount++
           lastUsage = null
           publishContext(messages, config, null)
@@ -203,6 +210,9 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
 
       if (result.error) {
         runErrored = true
+        if (!iteration && conversationMessages?.some(m => Array.isArray(m.content))) {
+          throw new Error(result.error)
+        }
         setIsStreaming(false)
         updateChatEntry(chatEntry, {
           response: accumulatedContent + `\n\n**Error:** ${result.error}`
