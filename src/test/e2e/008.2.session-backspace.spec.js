@@ -133,6 +133,53 @@ test('mouse, suggestions and Shift+Enter follow each session’s choices', async
   }
 })
 
+test('keyword highlighting can be turned off and restored for one terminal', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'electerm-highlight-'))
+  let app
+  try {
+    app = await electron.launch(isolatedAppOptions(root))
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded)
+    await page.evaluate(() => window.store.setConfig({ keywords: [{ keyword: 'MATCH', color: 'red' }] }))
+    async function openTerminal () {
+      const previous = await page.evaluate(() => window.store.activeTabId)
+      await page.evaluate(() => window.store.addTab())
+      await page.waitForFunction(id => id !== window.store.activeTabId &&
+        window.refs.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData, previous)
+      return page.evaluate(() => window.store.activeTabId)
+    }
+    async function checkOutput (id, line, highlighted) {
+      await page.evaluate(({ id, line }) => {
+        window.refs.get('term-' + id).term.write('\r\n\x1b[0m' + line + '\r\n')
+      }, { id, line })
+      await expect.poll(() => page.evaluate(({ id, line }) => {
+        const buffer = window.refs.get('term-' + id).term.buffer.active
+        for (let y = buffer.length - 1; y >= 0; y--) {
+          const row = buffer.getLine(y)
+          if (row.translateToString(true) === line) return !row.getCell(0).isFgDefault()
+        }
+      }, { id, line })).toBe(highlighted)
+    }
+    const first = await openTerminal()
+    const more = page.locator('.session-current .session-more-toggle')
+    const toggle = page.getByRole('checkbox', { name: /turn off keyword highlighting/i })
+    await checkOutput(first, 'MATCH initial', true)
+    await more.click()
+    await toggle.check()
+    await checkOutput(first, 'MATCH disabled', false)
+    const second = await openTerminal()
+    await checkOutput(second, 'MATCH other session', true)
+    await page.locator(`.tabs .tab[data-id="${first}"]`).click()
+    await more.click()
+    await expect(toggle).toBeChecked()
+    await toggle.uncheck()
+    await checkOutput(first, 'MATCH restored', true)
+  } finally {
+    await app?.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('each session setting opens its bilingual wiki page', async () => {
   const root = mkdtempSync(join(tmpdir(), 'electerm-session-help-'))
   let app
@@ -147,6 +194,7 @@ test('each session setting opens its bilingual wiki page', async () => {
     })
     const topics = [
       'Disable-terminal-wrapping',
+      'Terminal-keywords-highlight-regular-expression-exmaples',
       'Terminal-command-suggestions',
       'Mouse-events-require-alt',
       'Terminal-Backspace-sequence',

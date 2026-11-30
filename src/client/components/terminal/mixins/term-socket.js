@@ -309,7 +309,7 @@ export const socketMixin = {
     resizeTerm(this.pid, term.cols, term.rows)
     term.displayRaw = displayRaw
     term.loadAddon(
-      new KeywordHighlighterAddon(keywords)
+      new KeywordHighlighterAddon(keywords, () => this.props.config.disableKeywordHighlight)
     )
   },
 

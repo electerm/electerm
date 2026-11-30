@@ -1,6 +1,7 @@
 export class KeywordHighlighterAddon {
-  constructor (keywords) {
+  constructor (keywords, isHighlightDisabled = () => false) {
     this.keywords = keywords || []
+    this.isHighlightDisabled = isHighlightDisabled
     this.compiledPatterns = this.compilePatterns()
     // Lines longer than this are written without highlighting. Write coalescing
     // in the attach addon merges ordinary command output (e.g. `show running-config`)
@@ -176,7 +177,7 @@ export class KeywordHighlighterAddon {
       if (terminal.displayRaw) {
         return self.originalWrite(self.escape(data))
       }
-      self.originalWrite(self.highlightChunk(data))
+      self.originalWrite(self.isHighlightDisabled() ? data : self.highlightChunk(data))
     }
   }
 

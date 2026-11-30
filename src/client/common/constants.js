@@ -331,6 +331,7 @@ export const sshKeyContentOrPathHelpLink = 'https://github.com/electerm/electerm
 
 export const terminalSettingWikiLinks = {
   disableWrap: 'https://github.com/electerm/electerm/wiki/Disable-terminal-wrapping',
+  disableKeywordHighlight: regexHelpLink,
   showCmdSuggestions: 'https://github.com/electerm/electerm/wiki/Terminal-command-suggestions',
   backspaceMode: 'https://github.com/electerm/electerm/wiki/Terminal-Backspace-sequence',
   shiftEnterMode: 'https://github.com/electerm/electerm/wiki/Terminal-Shift-Enter-sequence',
