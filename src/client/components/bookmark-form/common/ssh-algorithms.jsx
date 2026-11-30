@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Checkbox, Form } from 'antd'
+import { Button, Checkbox, Form, Input, Modal } from 'antd'
 import { ArrowDownOutlined, ArrowUpOutlined, HolderOutlined } from '@ant-design/icons'
 import wsFetch from '../../../common/fetch-from-server'
 import { formItemLayout } from '../../../common/form-layout'
@@ -11,6 +11,42 @@ const labels = {
   cipher: 'Cipher',
   hmac: 'MAC',
   compress: 'Compression'
+}
+
+function AlgorithmTextEditor ({ selected, supported, label, onChange }) {
+  const [draft, setDraft] = useState(null)
+  const names = [...new Set((draft ?? '').split(/[\s,]+/).filter(Boolean))]
+  const unsupported = names.filter(name => !supported.includes(name))
+  const error = unsupported.length ? `Unsupported: ${unsupported.join(', ')}` : ''
+  return (
+    <>
+      <Button size='small' onClick={() => setDraft(selected.join('\n'))}>Edit as text</Button>
+      <Modal
+        open={draft !== null}
+        title={label}
+        okText='Apply'
+        okButtonProps={{ disabled: !names.length || !!error }}
+        onOk={() => {
+          onChange(names)
+          setDraft(null)
+        }}
+        onCancel={() => setDraft(null)}
+      >
+        <label>
+          Enter algorithm names in preference order, separated by commas or new lines.
+          <Input.TextArea
+            autoSize={{ minRows: 4, maxRows: 12 }}
+            spellCheck={false}
+            status={error ? 'error' : undefined}
+            aria-invalid={!!error}
+            value={draft ?? ''}
+            onChange={e => setDraft(e.target.value)}
+          />
+        </label>
+        {error && <div role='alert'>{error}</div>}
+      </Modal>
+    </>
+  )
 }
 
 function AlgorithmList ({ value, onChange, choices, name, id }) {
@@ -34,6 +70,7 @@ function AlgorithmList ({ value, onChange, choices, name, id }) {
   return (
     <details className='ssh-algorithms' id={id}>
       <summary>{custom ? customSummary : window.translate('default')}</summary>
+      <AlgorithmTextEditor selected={selected} supported={supported} label={labels[name]} onChange={onChange} />
       <div className='ssh-algorithm-list'>
         {rows.map((item, index) => {
           const enabled = index < selected.length
