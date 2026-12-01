@@ -36,6 +36,61 @@ const {
 const withOpts = opts =>
   'electerm://127.0.0.1:2222?opts=' + JSON.stringify(opts)
 
+describe('deep link opts encoding', function () {
+  const base = 'electerm://desktop.example?type=rdp'
+  const options = { nativeRdp: true, nla: false }
+  const expected = { type: 'rdp', host: 'desktop.example', port: 3389, ...options }
+
+  test('reads opts from a browser-serialized URL', () => {
+    const title = 'R&D + QA 100%'
+    const json = JSON.stringify({ ...options, title })
+    const link = new URL(base + '&opts=' + json)
+    assert.deepEqual(parseQuickConnect(link.href), { ...expected, title })
+  })
+
+  test('reads URLSearchParams-encoded opts once and preserves sibling parameters', () => {
+    const description = 'A+B & C %22'
+    const link = new URL(base)
+    link.searchParams.set('opts', JSON.stringify({ ...options, description, host: 'other.example' }))
+    link.searchParams.set('title', 'Test desktop')
+    assert.deepEqual(parseQuickConnect(link.href), { ...expected, description, title: 'Test desktop' })
+  })
+
+  test('filters dangerous fields after either form of URL decoding', () => {
+    const json = JSON.stringify({ nativeRdp: true, proxyCommand: 'filtered value' })
+    const params = new URLSearchParams({ opts: json })
+    for (const link of [new URL(base + '&opts=' + json).href, base + '&' + params]) {
+      const result = parseQuickConnect(link)
+      assert.equal(result.nativeRdp, true)
+      assert.ok(!Object.hasOwn(result, 'proxyCommand'))
+    }
+  })
+
+  test('keeps a JSON-looking sibling after nested opts in raw and browser links', () => {
+    const settings = { nested: [{ label: 'quoted "}&title={x}' }] }
+    const json = JSON.stringify({ ...options, settings })
+    const link = base + '&opts=' + json + '&title={"x"}'
+    for (const input of [link, new URL(link).href]) {
+      assert.deepEqual(parseQuickConnect(input), { ...expected, settings, title: '{"x"}' })
+    }
+  })
+
+  test('reads encoded JSON with leading whitespace and form-encoded plus signs', () => {
+    const json = ' ' + JSON.stringify({ ...options, description: 'A+B C' })
+    for (const query of ['opts=' + encodeURIComponent(json), new URLSearchParams({ opts: json }).toString()]) {
+      assert.deepEqual(parseQuickConnect(base + '&' + query), { ...expected, description: 'A+B C' })
+    }
+  })
+
+  test('keeps literal percent escapes in raw and quoted JSON', () => {
+    const title = 'R&D + QA %22'
+    const json = JSON.stringify({ ...options, title })
+    for (const value of [json, `' ${json} '`, `"${json}"`]) {
+      assert.deepEqual(parseQuickConnect(base + '&opts=' + value), { ...expected, title })
+    }
+  })
+})
+
 // every session field known to reach child_process.spawn / a shell / env / tty
 const EXEC_FIELDS = [
   'proxyCommand',
