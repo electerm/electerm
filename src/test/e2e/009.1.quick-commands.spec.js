@@ -13,6 +13,7 @@ const { expect } = require('./common/expect')
 const delay = require('./common/wait')
 const log = require('./common/log')
 const appOptions = require('./common/app-options')
+const { isolatedAppOptions } = require('./common/isolated-app-options')
 const extendClient = require('./common/client-extend')
 const e = require('./common/lang')
 
@@ -73,10 +74,8 @@ describe('quick commands', function () {
   })
 
   it('filters the terminal panel by a bookmark-only label', async () => {
-    const app = await electron.launch({
-      ...appOptions,
-      env: { ...appOptions.env, DATA_PATH: it.info().outputPath('data') }
-    })
+    // The label filter lives in Chromium storage, separately from DATA_PATH.
+    const app = await electron.launch(isolatedAppOptions(it.info().outputPath('profile')))
     try {
       const page = await app.firstWindow()
       await page.waitForFunction(() => window.store?.configLoaded && window.store.currentTab)

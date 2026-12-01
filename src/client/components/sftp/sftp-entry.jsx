@@ -1,18 +1,17 @@
 import { Component } from 'react'
 import { refs } from '../common/ref'
 import generate from '../../common/uid'
-import { compareModifyTimes, ftpListTimeSortKey } from '../../common/file-modify-time-sort'
-import runIdle from '../../common/run-idle'
+import { ftpListTimeSortKey } from '../../common/file-modify-time-sort'
+import { createDirectoryView, adjacentFile } from './directory-view'
+import { historyKey, createLocationHistory } from './location-history'
 import { Spin } from 'antd'
 import { notification } from '../common/notification'
 import Modal from '../common/modal'
 import clone from '../../common/to-simple-obj'
-import { isEqual, last, isNumber, some, isArray, pick, uniq, debounce } from 'lodash-es'
+import { some, pick, debounce } from 'lodash-es'
 import FileSection from './file-item'
 import resolve from '../../common/resolve'
 import wait from '../../common/wait'
-import classnames from 'classnames'
-import sorterIndex from '../../common/index-sorter'
 import { handleErr } from '../../common/fetch'
 import {
   getLocalFileInfo,
@@ -24,9 +23,7 @@ import {
   typeMap, maxSftpHistory, paneMap,
   fileTypeMap,
   terminalSerialType,
-  terminalFtpType,
-  unexpectedPacketErrorDesc,
-  sftpRetryInterval
+  terminalFtpType
 } from '../../common/constants'
 import { hasFileInClipboardText } from '../../common/clipboard'
 import { credentialsFromProvider } from '../../common/credential-provider.jsx'
@@ -60,7 +57,6 @@ export default class Sftp extends Component {
       inited: false,
       ready: false
     }
-    this.retryCount = 0
   }
 
   componentDidMount () {
@@ -76,30 +72,15 @@ export default class Sftp extends Component {
     }, 0)
   }
 
-  componentDidUpdate (prevProps, prevState) {
+  componentDidUpdate (prevProps) {
     if (
       this.props.config.autoRefreshWhenSwitchToSftp &&
       prevProps.pane !== this.props.pane &&
       this.props.pane === paneMap.fileManager &&
       this.state.inited
     ) {
-      this.onGoto(typeMap.local)
-      this.onGoto(typeMap.remote)
-    }
-    if (
-      prevState.remotePath !== this.state.remotePath &&
-      this.state.selectedType === typeMap.remote
-    ) {
-      this.setState({
-        selectedFiles: new Set()
-      })
-    } else if (
-      prevState.localPath !== this.state.localPath &&
-      this.state.selectedType === typeMap.local
-    ) {
-      this.setState({
-        selectedFiles: new Set()
-      })
+      this.localList()
+      if (this.shouldRenderRemote()) this.remoteList()
     }
     if (
       this.props.sftpPathFollowSsh &&
@@ -112,17 +93,11 @@ export default class Sftp extends Component {
   componentWillUnmount () {
     this.ftpLifetime?.abort()
     refs.remove(this.id)
-    this.sftp && this.sftp.destroy()
-    this.sftp = null
+    this.disposed = true
+    this.closeRemote()
+    this.localListDebounce.cancel()
+    this.remoteListDebounce.cancel()
     clearTimeout(this.timer)
-    this.timer = null
-    clearTimeout(this.timer4)
-    this.timer4 = null
-    clearTimeout(this.retryHandler)
-    this.retryHandler = null
-    // Clear sort cache to prevent memory leaks
-    this._sortCache?.clear()
-    this._lastSortArgs = null
   }
 
   initFtpData = async () => {
@@ -155,15 +130,6 @@ export default class Sftp extends Component {
     this.initData(undefined, port, r)
   }
 
-  directions = [
-    'desc',
-    'asc'
-  ]
-
-  defaultDirection = (i = 0) => {
-    return this.directions[i]
-  }
-
   getFileItemById = (id, type) => {
     if (type) {
       return this.state[`${type}FileTree`].get(id)
@@ -172,110 +138,31 @@ export default class Sftp extends Component {
       this.getFileItemById(id, typeMap.remote)
   }
 
+  views = { local: createDirectoryView(), remote: createDirectoryView() }
+  requests = {}
+  histories = {
+    local: createLocationHistory(historyKey(typeMap.local), maxSftpHistory),
+    remote: createLocationHistory(undefined, maxSftpHistory)
+  }
+
   defaultState = () => {
     const def = this.props.config.showHiddenFilesOnSftpStart
-    return Object.keys(typeMap).reduce((prev, k, i) => {
+    return Object.keys(typeMap).reduce((prev, k) => {
       Object.assign(prev, {
         [`sortProp.${k}`]: window.store.sftpSortSetting[k].prop,
         [`sortDirection.${k}`]: window.store.sftpSortSetting[k].direction,
         [k]: [],
         [`${k}FileTree`]: new Map(),
         [`${k}Loading`]: false,
-        [`${k}InputFocus`]: false,
         [`${k}ShowHiddenFile`]: def,
         [`${k}Path`]: '',
         [`${k}PathTemp`]: '',
-        [`${k}PathHistory`]: [],
         [`${k}GidTree`]: new Map(),
         [`${k}UidTree`]: new Map(),
         [`${k}Keyword`]: ''
       })
       return prev
     }, {})
-  }
-
-  // Cache for memoized sort results
-  _sortCache = new Map()
-  _lastSortArgs = null
-
-  sort = (list, type, sortDirection, sortProp) => {
-    // Create a cache key from the arguments
-    const cacheKey = JSON.stringify({
-      listLength: list?.length || 0,
-      listHash: this._hashList(list),
-      type,
-      sortDirection,
-      sortProp
-    })
-
-    // Check if we have a cached result and if args haven't changed
-    if (this._lastSortArgs && isEqual(this._lastSortArgs, [list, type, sortDirection, sortProp])) {
-      const cached = this._sortCache.get(cacheKey)
-      if (cached) {
-        return cached
-      }
-    }
-
-    // Compute the result
-    if (!list || !list.length) {
-      return []
-    }
-
-    const isDesc = sortDirection === 'desc'
-
-    const result = list.slice().sort((a, b) => {
-      // Handle items with no id first
-      if (!a.id && b.id) return -1
-      if (a.id && !b.id) return 1
-      if (!a.id && !b.id) return 0
-
-      // Sort directories before files
-      if (a.isDirectory !== b.isDirectory) {
-        return a.isDirectory ? -1 : 1
-      }
-
-      if (sortProp === 'modifyTime') {
-        return isDesc ? compareModifyTimes(b, a) : compareModifyTimes(a, b)
-      }
-
-      // Sort by the specified property
-      let aValue = a[sortProp]
-      let bValue = b[sortProp]
-
-      if (typeof aValue === 'string' && typeof bValue === 'string') {
-        aValue = aValue.toLowerCase()
-        bValue = bValue.toLowerCase()
-        return isDesc
-          ? bValue.localeCompare(aValue, { sensitivity: 'base' })
-          : aValue.localeCompare(bValue, { sensitivity: 'base' })
-      }
-
-      // For non-string values, use simple comparison
-      if (aValue < bValue) return isDesc ? 1 : -1
-      if (aValue > bValue) return isDesc ? -1 : 1
-      return 0
-    })
-
-    // Cache the result
-    this._lastSortArgs = [list, type, sortDirection, sortProp]
-    this._sortCache.set(cacheKey, result)
-
-    // Limit cache size to prevent memory leaks
-    if (this._sortCache.size > 10) {
-      const firstKey = this._sortCache.keys().next().value
-      this._sortCache.delete(firstKey)
-    }
-
-    return result
-  }
-
-  // Helper method to create a simple hash of the list for cache key
-  _hashList = (list) => {
-    if (!list || !list.length) return 0
-    return list.reduce((hash, item, index) => {
-      const str = `${item.id || ''}${item.name || ''}${item.modifyTime || ''}${index}`
-      return hash + str.length
-    }, 0)
   }
 
   isActive () {
@@ -351,147 +238,51 @@ export default class Sftp extends Component {
     }
   }
 
-  gotoHome = async (type) => {
-    const n = `${type}Path`
-    const nt = n + 'Temp'
-    let path
-
-    if (type === typeMap.remote) {
-      path = this.props.tab.startDirectory
-      if (!path && this.sftp) {
-        path = await this.getPwd(this.props.tab.username)
-      }
-      if (!path) {
-        // No sftp connection yet (still connecting, or the previous attempt
-        // failed). There is no remote home to resolve, and navigating to an
-        // unknown path would blank the panel, so (re)start the connection and
-        // let its own listing decide the path.
-        if (
-          !this.sftp &&
-          !this.state.loadingSftp &&
-          !this.state.remoteLoading
-        ) {
-          this.initData()
-        }
-        return
-      }
-      path = normalizeRemotePath(path)
-    } else {
-      path = this.getLocalHome()
-    }
-
-    if (typeof path !== 'string' || !path) {
-      return
-    }
-
-    this.setState({
-      [n]: path,
-      [nt]: path
-    }, () => this[`${type}List`]())
-  }
+  gotoHome = type => this.listDirectory(type, { home: true, activate: true })
 
   updateCwd = (cwd = this.props.cwd) => {
-    if (!this.state.inited) {
-      return
+    if (this.state.inited && cwd) {
+      this.listDirectory(this.shouldRenderRemote() ? typeMap.remote : typeMap.local, { path: cwd })
     }
-    const type = this.shouldRenderRemote()
-      ? typeMap.remote
-      : typeMap.local
-    // this.setState({
-    //   [`${type}PathTemp`]: cwd
-    // }, () => {
-    //   this.onGoto(
-    //     type
-    //   )
-    // })
-    const n = `${type}Path`
-    const nt = n + 'Temp'
-    this.setState({
-      [n]: cwd,
-      [nt]: cwd
-    }, () => this[`${type}List`]())
   }
 
-  getPwd = async (username) => {
+  getPwd = async (client) => {
     if (this.props.sftpPathFollowSsh && this.props.cwd) {
       return this.props.cwd
     }
-    const home = await this.sftp.getHomeDir()
+    const home = await client.getHomeDir()
     if (home) {
       return home.trim()
     } else {
-      return username === 'root'
+      return this.props.tab.username === 'root'
         ? '/root'
         : `/home/${this.props.tab.username}`
     }
   }
 
-  getIndex = (file) => {
-    const { type } = file
-    return this.getFileList(type).findIndex(f => f.id === file.id)
-  }
-
   selectAll = (type, e) => {
-    e && e.preventDefault && e.preventDefault()
+    e?.preventDefault?.()
     this.setState({
+      selectedType: type,
+      lastClickedFile: this.state.lastClickedFile?.type === type ? this.state.lastClickedFile : { type },
       selectedFiles: new Set(this.getFileList(type).map(f => f.id))
     })
   }
 
-  selectNext = type => {
-    const { selectedFiles } = this.state
-    const fileList = this.getFileList(type)
-    if (!fileList.length) {
-      return
-    }
-
-    // Convert Set of IDs to array of indices
-    const fileIndices = Array.from(selectedFiles)
-      .map(id => fileList.findIndex(f => f.id === id))
-      .filter(index => index !== -1)
-      .sort(sorterIndex)
-
-    const lastOne = last(fileIndices)
-    let next = 0
-    if (isNumber(lastOne)) {
-      next = (lastOne + 1) % fileList.length
-    }
-
-    const nextFile = fileList[next]
-    if (nextFile) {
-      this.setState({
-        selectedFiles: new Set([nextFile.id])
+  moveSelection = (type, step) => {
+    const file = adjacentFile(this.getFileList(type), this.state.selectedFiles, step)
+    if (file) {
+      this.modifier({
+        selectedFiles: new Set([file.id]),
+        selectedType: type,
+        lastClickedFile: file,
+        [`${type}Reveal`]: file
       })
     }
   }
 
-  selectPrev = type => {
-    const { selectedFiles } = this.state
-    const fileList = this.getFileList(type)
-    if (!fileList.length) {
-      return
-    }
-
-    // Convert Set of IDs to array of indices
-    const fileIndices = Array.from(selectedFiles)
-      .map(id => fileList.findIndex(f => f.id === id))
-      .filter(index => index !== -1)
-      .sort(sorterIndex)
-
-    const firstOne = fileIndices[0]
-    let next = 0
-    const len = fileList.length
-    if (isNumber(firstOne)) {
-      next = (firstOne - 1 + len) % len
-    }
-
-    const nextFile = fileList[next]
-    if (nextFile) {
-      this.setState({
-        selectedFiles: new Set([nextFile.id])
-      })
-    }
-  }
+  selectNext = type => this.moveSelection(type, 1)
+  selectPrev = type => this.moveSelection(type, -1)
 
   localDel = async (file) => {
     const { name, isDirectory, path } = file
@@ -592,22 +383,6 @@ export default class Sftp extends Component {
     }
   }
 
-  onInputFocus = (type) => {
-    this.setState({
-      [type + 'InputFocus']: true
-    })
-    this.inputFocus = true
-  }
-
-  onInputBlur = (type) => {
-    this.inputFocus = false
-    this.timer4 = setTimeout(() => {
-      this.setState({
-        [type + 'InputFocus']: false
-      })
-    }, 200)
-  }
-
   doCopy = (type, e) => {
     const selectedFiles = this.getSelectedFiles()
     this[type + 'Dom'].onCopy(selectedFiles)
@@ -626,10 +401,23 @@ export default class Sftp extends Component {
   }
 
   initData = (terminalId = this.terminalId, port = this.port, session = this.sessionEndpoint) => {
+    const reconnect = this.sessionEndpoint && session !== this.sessionEndpoint && this.shouldRenderRemote()
     this.terminalId = terminalId
     this.port = port
     this.sessionEndpoint = session
-    if (this.shouldRenderRemote()) {
+    if (reconnect) {
+      this.closeRemote()
+      this.setState(state => ({
+        remote: [],
+        remoteFileTree: new Map(),
+        remotePath: '',
+        remotePathTemp: '',
+        remoteReveal: undefined,
+        ...(state.selectedType === typeMap.remote && {
+          selectedType: '', selectedFiles: new Set(), lastClickedFile: null
+        })
+      }), this.initRemoteAll)
+    } else if (this.shouldRenderRemote()) {
       this.initRemoteAll()
     }
     this.initLocalAll()
@@ -652,67 +440,23 @@ export default class Sftp extends Component {
     ])
   }
 
-  modifier = (...args) => {
-    // Check if first argument is an object and contains path changes
-    if (args[0] && typeof args[0] === 'object') {
-      const updates = args[0]
-
-      // Clear respective keyword if path changes
-      if (updates.localPath !== undefined) {
-        updates.localKeyword = ''
-      }
-      if (updates.remotePath !== undefined) {
-        updates.remoteKeyword = ''
-      }
-
-      // For selectedFiles updates, call setState immediately for better responsiveness
-      if (updates.selectedFiles !== undefined) {
-        return this.setState(...args)
-      }
+  modifier = (update, callback) => {
+    const { lastClickedFile: file, selectedFiles } = update
+    if (file?.id && selectedFiles) {
+      const item = selectedFiles.has(file.id) ? file.name : undefined
+      this.histories[file.type].remember(this.state[file.type + 'Path'], item)
     }
-
-    // For other updates, use runIdle to avoid blocking the UI
-    runIdle(() => this.setState(...args))
+    this.setState(update, callback)
   }
 
   addTransferList = list => {
     window.store.addTransferList(list)
   }
 
-  onError = e => {
-    window.store.onError(e)
-    this.setState({
-      remoteLoading: false
-    })
-  }
-
-  getFileList = type => {
-    const showHide = this.state[`${type}ShowHiddenFile`]
-    const keyword = this.state[`${type}Keyword`]
-    let list = this.state[type]
-    list = isArray(list) ? list : []
-
-    // Combine filtering for showHide and keyword in one loop
-    if (!showHide || keyword) {
-      const lowerKeyword = keyword.toLowerCase()
-      list = list.filter(f => {
-        if (!showHide && f.name.startsWith('.')) {
-          return false
-        }
-        if (keyword && !f.name.toLowerCase().includes(lowerKeyword)) {
-          return false
-        }
-        return true
-      })
-    }
-
-    return this.sort(
-      list,
-      type,
-      this.state[`sortDirection.${type}`],
-      this.state[`sortProp.${type}`]
-    )
-  }
+  getFileList = (type, files = this.state[type], keyword = this.state[type + 'Keyword']) => this.views[type](
+    files, this.state[type + 'ShowHiddenFile'], keyword,
+    this.state['sortProp.' + type], this.state['sortDirection.' + type]
+  )
 
   toggleShowHiddenFile = type => {
     const prop = `${type}ShowHiddenFile`
@@ -722,8 +466,8 @@ export default class Sftp extends Component {
     })
   }
 
-  buildTree = (arr, type) => {
-    const parent = this.renderParentItem(type)
+  buildTree = (arr, type, path) => {
+    const parent = this.renderParentItem(type, path)
     const treeMap = new Map(arr.map(d => [d.id, d]))
 
     // Only add parent if it exists
@@ -777,170 +521,72 @@ export default class Sftp extends Component {
       })
   }
 
-  remoteList = async (
-    returnList = false,
-    remotePathReal,
-    oldPath
-  ) => {
-    if (window.et.openFileSocket && !this.sessionEndpoint) return
-    const { tab, sessionOptions } = this.props
-    const { username, startDirectory } = tab
-    let remotePath
-    const noPathInit = remotePathReal || this.state.remotePath
-    if (noPathInit) {
-      remotePath = noPathInit
-    }
-    if (!returnList) {
-      this.setState({
-        remoteLoading: true
-      })
-    }
-    const oldRemote = deepCopy(
-      this.state.remote
-    )
-    let sftp = this.sftp
-    try {
-      if (!this.sftp) {
-        sftp = await Client(this.terminalId, this.type, this.port, this.sessionEndpoint)
-        if (!sftp) {
-          return
-        }
-        const config = deepCopy(
-          this.props.config
-        )
-        this.setState({
-          loadingSftp: true
-        })
-        const opts = deepCopy({
+  closeRemote = () => {
+    this.connection = null
+    this.requests.remote = null
+    this.sftp?.destroy()
+    this.sftp = null
+    this.histories.remote = createLocationHistory(undefined, maxSftpHistory)
+  }
+
+  connectRemote = async () => {
+    if (this.sftp) return this.sftp
+    if (this.connection) return this.connection
+
+    const { tab, config, sessionOptions } = this.props
+    this.setState({ loadingSftp: true })
+    const connection = (async () => {
+      const client = await Client(this.terminalId, this.type, this.port, this.sessionEndpoint)
+      try {
+        if (this.connection !== connection) return
+        const connected = await client.connect(deepCopy({
           ...tab,
           readyTimeout: config.sshReadyTimeout,
           terminalId: this.terminalId,
           keepaliveInterval: config.keepaliveInterval,
           proxy: getProxy(tab, config),
           ...sessionOptions
-        })
-        const r = await sftp.connect(opts)
-          .catch(e => {
-            if (
-              e &&
-              e.message.includes(unexpectedPacketErrorDesc) && this.retryCount
-            ) {
-              this.retryHandler = setTimeout(
-                () => this.initData(),
-                sftpRetryInterval
-              )
-              this.retryCount++
-            } else {
-              throw e
-            }
-          })
-        this.setState(() => {
-          return {
-            loadingSftp: false
-          }
-        })
-        if (!r) {
-          sftp.destroy()
-          return this.props.editTab(tab.id, {
-            sftpCreated: false
-          })
-        } else {
-          this.sftp = sftp
+        }), { returnAccount: true })
+        if (this.connection !== connection) return
+        if (connected) {
+          this.sftp = client
+          // Older servers acknowledge with "ok". Keep their history in this
+          // pane until a server can identify the authenticated account.
+          this.histories.remote = createLocationHistory(historyKey(typeMap.remote, tab, connected.username), maxSftpHistory)
         }
+        this.props.editTab(tab.id, { sftpCreated: !!connected })
+        return this.sftp
+      } finally {
+        if (this.sftp !== client) client.destroy()
       }
-
-      if (!remotePath) {
-        if (startDirectory) {
-          remotePath = normalizeRemotePath(startDirectory)
-        } else {
-          remotePath = await this.getPwd(username)
-        }
+    })()
+    this.connection = connection
+    try {
+      return await connection
+    } finally {
+      if (this.connection === connection) {
+        this.connection = null
+        this.setState({ loadingSftp: false })
       }
-
-      const remote = await this.sftpList(sftp, remotePath)
-      this.sftp = sftp
-      const update = {
-        remote,
-        remoteFileTree: this.buildTree(remote, typeMap.remote),
-        inited: true,
-        remoteLoading: false
-      }
-      if (!noPathInit) {
-        update.remotePath = remotePath
-        update.remotePathTemp = remotePath
-      }
-      if (returnList) {
-        return remote
-      } else {
-        update.onEditFile = false
-      }
-      if (oldPath) {
-        update.remotePathHistory = uniq([
-          oldPath,
-          ...this.state.remotePathHistory
-        ]).slice(0, maxSftpHistory)
-      }
-      this.setState(update, () => {
-        if (this.type !== 'ftp') {
-          this.updateRemoteList(remote, remotePath, sftp)
-        }
-        this.props.editTab(tab.id, {
-          sftpCreated: true
-        })
-      })
-    } catch (e) {
-      const update = {
-        remoteLoading: false,
-        remote: oldRemote,
-        loadingSftp: false
-      }
-      if (oldPath) {
-        update.remotePath = oldPath
-        update.remotePathTemp = oldPath
-      }
-      this.setState(update)
-      this.onError(e)
     }
   }
 
-  updateRemoteList = async (
-    remotes,
-    remotePath,
-    sftp
-  ) => {
-    // Resolve all symlinks in parallel for faster updates.
-    // Use sftp.stat (which follows symlinks) directly on the link path
-    // instead of readlink + realpath + stat, reducing 2-3 SFTP round
-    // trips per symlink to just 1.
-    const results = await Promise.all(
-      remotes.map(async r => {
-        if (!r.isSymbol) {
-          r.isSymbolicLink = false
-          return r
-        }
-        const linkPath = resolve(remotePath, r.name)
-        const realFileInfo = await getRemoteFileInfo(
-          sftp,
-          linkPath
-        ).catch(e => {
-          console.debug('seems a bad symbolic link')
-          console.debug(e)
-          return null
-        })
-        if (!realFileInfo) {
-          return null
-        }
-        r.isSymbolicLink = true
-        r.isDirectory = realFileInfo.isDirectory
-        return r
-      })
-    )
-    const remote = results.filter(Boolean)
-    const update = {
-      remote,
-      remoteFileTree: this.buildTree(remote, typeMap.remote)
-    }
-    this.setState(update)
+  resolveLinks = async (files, path, client) => {
+    if (!files.some(file => file.isSymbol)) return
+    const remote = await Promise.all(files.map(async file => {
+      if (!file.isSymbol) return file
+      try {
+        const target = await getRemoteFileInfo(client, resolve(path, file.name))
+        return { ...file, isSymbolicLink: true, isDirectory: target.isDirectory }
+      } catch {
+        return null
+      }
+    }))
+    if (this.disposed || this.sftp !== client) return
+    const resolved = remote.filter(Boolean)
+    this.setState(state => state.remote === files
+      ? { remote: resolved, remoteFileTree: this.buildTree(resolved, typeMap.remote, path) }
+      : null)
   }
 
   getLocalHome = () => {
@@ -970,84 +616,99 @@ export default class Sftp extends Component {
     return results.filter(Boolean)
   }
 
-  localList = async (returnList = false, localPathReal, oldPath) => {
-    if (!window.fs) return
-    if (!returnList) {
-      this.setState({
-        localLoading: true
-      })
-    }
-    const oldLocal = deepCopy(
-      this.state.local
-    )
-    try {
-      const noPathInit = localPathReal || this.state.localPath
-      const localPath = noPathInit ||
-        this.getCwdLocal() ||
-        this.getLocalHome()
-      const local = await this.getLocalList(localPath)
-      const update = {
-        local,
-        inited: true,
-        localFileTree: this.buildTree(local, typeMap.local),
-        localLoading: false
-      }
-      if (!noPathInit) {
-        update.localPath = localPath
-        update.localPathTemp = localPath
-      }
-      if (returnList) {
-        return local
-      } else {
-        update.onEditFile = false
-      }
-      if (oldPath) {
-        update.localPathHistory = uniq([
-          oldPath,
-          ...this.state.localPathHistory
-        ]).slice(0, maxSftpHistory)
-      }
-      this.setState(update)
-    } catch (e) {
-      const update = {
-        localLoading: false,
-        local: oldLocal
-      }
-      if (oldPath) {
-        update.localPath = oldPath
-        update.localPathTemp = oldPath
-      }
-      this.setState(update)
-      this.onError(e)
-    }
-  }
-
+  localList = (returnList, path) => this.listDirectory(typeMap.local, { returnList, path })
+  remoteList = (returnList, path) => this.listDirectory(typeMap.remote, { returnList, path })
   remoteListDebounce = debounce(this.remoteList, 1000)
-
   localListDebounce = debounce(this.localList, 1000)
 
-  timers = {}
+  navigate = (type, path, item) => this.listDirectory(type, { path, item, activate: true })
 
-  onChange = (e, prop) => {
-    this.setState({
-      [prop]: e.target.value
-    })
+  listDirectory = async (type, { path, home, item, returnList, activate }) => {
+    const remote = type === typeMap.remote
+    if (remote ? window.et.openFileSocket && !this.sessionEndpoint : !window.fs) return
+    const current = this.state[type + 'Path']
+    const request = { path: home ? undefined : path || this.requests[type]?.path || current }
+    if (!returnList) {
+      this.requests[type] = request
+      this.setState({ [type + 'Loading']: true })
+    }
+    try {
+      let client
+      if (remote) {
+        client = await this.connectRemote()
+        if (!client) return
+        if (!returnList && this.requests[type] !== request) return
+        request.path = normalizeRemotePath(request.path || this.props.tab.startDirectory || await this.getPwd(client))
+      } else {
+        request.path ||= (!home && this.getCwdLocal()) || this.getLocalHome()
+      }
+      const files = remote ? await this.sftpList(client, request.path) : await this.getLocalList(request.path)
+      if (returnList) return files
+      if (this.disposed || this.requests[type] !== request) return
+
+      this.showDirectory(type, request.path, files, { navigate: !!(path || home), activate, item }, () => {
+        if (remote && this.type !== 'ftp') this.resolveLinks(files, request.path, client)
+      })
+    } catch (error) {
+      if (returnList) throw error
+      if (!this.disposed && this.requests[type] === request) {
+        request.path = current
+        this.setState({ [type + 'PathTemp']: current })
+        window.store.onError(error)
+      }
+    } finally {
+      if (!returnList && !this.disposed && this.requests[type] === request) {
+        this.setState({ [type + 'Loading']: false })
+      }
+    }
   }
 
-  onClickHistory = (type, path) => {
-    const n = `${type}Path`
-    const oldPath = this.state[type + 'Path']
-    this.setState({
-      [n]: path,
-      [`${n}Temp`]: path
-    }, () => this[`${type}List`](undefined, undefined, oldPath))
+  showDirectory = (type, path, files, { navigate, activate, item: requestedItem }, callback) => {
+    const pathKey = type + 'Path'
+    const current = this.state[pathKey]
+    const changed = current !== path
+    const history = this.histories[type].read()
+    const visit = history.find(entry => entry.path === path)
+    const item = requestedItem ?? visit?.item
+    const update = {
+      [type]: files,
+      [type + 'FileTree']: this.buildTree(files, type, path),
+      [pathKey]: path,
+      inited: true,
+      onEditFile: false
+    }
+    if (changed || navigate) {
+      update[pathKey + 'Temp'] = path
+      update[type + 'Keyword'] = ''
+    }
+    const visible = this.getFileList(type, files, update[type + 'Keyword'])
+    if ((current && changed) || requestedItem) {
+      const ownsSelection = this.state.selectedType === type
+      const file = (activate || ownsSelection) && visible.find(file => file.name === item)
+      if (file || ownsSelection) {
+        update.selectedFiles = new Set(file ? [file.id] : [])
+        update.selectedType = type
+        update.lastClickedFile = file || { type }
+      }
+      update[type + 'Reveal'] = file
+    } else if (this.state.selectedType === type) {
+      // Listings get fresh IDs on refresh. Keep only surviving selections.
+      const names = new Set(this.getSelectedFiles().map(f => f.name))
+      const selected = visible.filter(file => names.has(file.name))
+      update.selectedFiles = new Set(selected.map(file => file.id))
+      update.lastClickedFile = selected.find(f => f.name === this.state.lastClickedFile?.name) || selected[0] || { type }
+    }
+    const missingItem = item && !files.some(file => file.name === item)
+    if ((changed && (current || !visit)) || missingItem) {
+      this.histories[type].remember(path, missingItem ? undefined : item)
+    }
+    this.setState(update, callback)
   }
+
+  onChange = (e, prop) => this.setState({ [prop]: e.target.value })
 
   handleReloadRemoteSftp = async () => {
-    if (this.sftp) {
-      this.sftp.destroy()
-      this.sftp = null
-    }
+    this.closeRemote()
     this.setState({
       remoteLoading: true,
       remote: [],
@@ -1109,7 +770,6 @@ export default class Sftp extends Component {
     }
     const n = `${type}Path`
     const nt = n + 'Temp'
-    const oldPath = this.state[type + 'Path']
     let np = await this.parsePath(type, this.state[nt])
     if (type === typeMap.remote) {
       np = normalizeRemotePath(np)
@@ -1124,33 +784,14 @@ export default class Sftp extends Component {
         message: 'path not valid'
       })
     }
-    this.setState({
-      [n]: np,
-      [nt]: np,
-      [`${type}Keyword`]: ''
-    }, () => this[`${type}List`](undefined, undefined, oldPath))
+    return this.navigate(type, np)
   }
 
   goParent = (type) => {
-    const n = `${type}Path`
-    const p = this.state[n]
-    if (typeof p !== 'string' || !p) {
-      return
-    }
-    let np = resolve(p, '..')
-    if (type === typeMap.remote) {
-      np = normalizeRemotePath(np)
-    }
-    const op = this.state[n]
-    if (np !== p) {
-      this.setState({
-        [n]: np,
-        [n + 'Temp']: np
-      }, () => this[`${type}List`](
-        undefined,
-        undefined,
-        op
-      ))
+    const path = this.state[type + 'Path']
+    if (path) {
+      const parent = resolve(path, '..')
+      if (parent !== path) this.navigate(type, parent)
     }
   }
 
@@ -1167,7 +808,7 @@ export default class Sftp extends Component {
         'localDel',
         'remoteDel',
         'delFiles',
-        'getIndex',
+        'navigate',
         'selectAll',
         'getFileList',
         'onGoto',
@@ -1191,6 +832,7 @@ export default class Sftp extends Component {
         'lastMataKey',
         'targetTransferType',
         'selectedFiles',
+        'selectedType',
         'localGidTree',
         'remoteUidTree',
         'localUidTree',
@@ -1231,15 +873,13 @@ export default class Sftp extends Component {
     )
   }
 
-  getPathUid = (type, type1) => {
-    const currentPath = this.state[`${type}Path`]
+  getPathUid = (type, type1, currentPath = this.state[type + 'Path']) => {
     const parentPath = resolve(currentPath, '..')
     const { id } = this.props.tab
     return `${type1}-${parentPath}-${id}-${type}`
   }
 
-  renderParentItem = (type) => {
-    const currentPath = this.state[`${type}Path`]
+  renderParentItem = (type, currentPath = this.state[type + 'Path']) => {
     // The path can be momentarily unknown (e.g. the remote home while the sftp
     // client is still connecting). Show no parent item rather than throwing.
     if (typeof currentPath !== 'string') {
@@ -1251,7 +891,7 @@ export default class Sftp extends Component {
       return null
     }
 
-    const uniqueId = this.getPathUid(type, 'parent')
+    const uniqueId = this.getPathUid(type, 'parent', currentPath)
 
     return {
       type,
@@ -1266,40 +906,6 @@ export default class Sftp extends Component {
       group: '',
       isParent: true
     }
-  }
-
-  renderHistory = (type) => {
-    const currentPath = this.state[type + 'Path']
-    const options = this.state[type + 'PathHistory']
-      .filter(o => o !== currentPath)
-    const focused = this.state[type + 'InputFocus']
-    if (!options.length) {
-      return null
-    }
-    const cls = classnames(
-      'sftp-history',
-      `sftp-history-${type}`,
-      { focused }
-    )
-    return (
-      <div
-        className={cls}
-      >
-        {
-          options.map(o => {
-            return (
-              <div
-                key={o}
-                className='sftp-history-item'
-                onClick={() => this.onClickHistory(type, o)}
-              >
-                {o}
-              </div>
-            )
-          })
-        }
-      </div>
-    )
   }
 
   renderSftpPanelTitle (type, username, host) {
@@ -1337,22 +943,24 @@ export default class Sftp extends Component {
       ...pick(
         this,
         [
-          'directions',
           'renderEmptyFile',
           'getFileProps',
-          'defaultDirection',
-          'modifier',
-          'sort'
+          'modifier'
         ]
       ),
       sortProp: this.state[`sortProp.${type}`],
       sortDirection: this.state[`sortDirection.${type}`],
       width,
+      path: this.state[type + 'Path'],
+      keyword: this.state[type + 'Keyword'],
+      showHidden: this.state[type + 'ShowHiddenFile'],
+      reveal: this.state.selectedFiles.has(this.state[type + 'Reveal']?.id) ? this.state[type + 'Reveal'] : undefined,
       fileList: arr
     }
     const addrProps = {
       host,
       type,
+      history: this.histories[type],
       handleUploadFromBrowser: this.handleUploadFromBrowser,
       ...pick(
         this,
@@ -1360,22 +968,17 @@ export default class Sftp extends Component {
           'onChange',
           'onGoto',
           'gotoHome',
-          'onInputFocus',
-          'onInputBlur',
           'toggleShowHiddenFile',
           'goParent',
-          'onClickHistory'
+          'navigate'
         ]
       ),
       ...pick(
         this.state,
         [
           `${type}ShowHiddenFile`,
-          'onGoto',
           `${type}PathTemp`,
           `${type}Path`,
-          `${type}PathHistory`,
-          `${type}InputFocus`,
           'loadingSftp'
         ]
       )
@@ -1386,7 +989,6 @@ export default class Sftp extends Component {
         style={style}
         key={type}
         onMouseEnter={() => this.onMouseEnterSection(type)}
-        {...style}
       >
         <Spin spinning={loading}>
           <div className='pd1 sftp-panel'>

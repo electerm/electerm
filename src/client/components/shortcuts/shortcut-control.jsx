@@ -48,7 +48,7 @@ class ShortcutControl extends React.PureComponent {
   // SFTP shortcuts handler
   handleSftpKeyboardEvent = (e) => {
     const activeSftp = this.getActiveSftp()
-    if (!activeSftp || activeSftp.state.onDelete || isInputActive()) {
+    if (!activeSftp || activeSftp.onDelete || isInputActive() || e.target.closest?.('.sftp-title button')) {
       return
     }
 
@@ -56,33 +56,32 @@ class ShortcutControl extends React.PureComponent {
       type: typeMap.local
     }
     const { type } = lastClickedFile
-    const { inputFocus } = activeSftp
 
-    if (!inputFocus && activeSftp.handleTypeToFilter(e)) {
+    if (activeSftp.handleTypeToFilter(e)) {
       return
     }
-    if (keyControlPressed(e) && keyPressed(e, 'keyA') && !inputFocus) {
+    if (keyControlPressed(e) && keyPressed(e, 'keyA')) {
       e.stopPropagation()
       activeSftp.selectAll(type, e)
-    } else if (keyPressed(e, 'arrowdown') && !inputFocus) {
+    } else if (keyPressed(e, 'arrowdown')) {
       e.stopPropagation()
       activeSftp.selectNext(type)
-    } else if (keyPressed(e, 'arrowup') && !inputFocus) {
+    } else if (keyPressed(e, 'arrowup')) {
       e.stopPropagation()
       activeSftp.selectPrev(type)
-    } else if (keyPressed(e, 'delete') && !inputFocus && !activeSftp.state.onEditFile) {
+    } else if (keyPressed(e, 'delete') && !activeSftp.state.onEditFile) {
       e.stopPropagation()
       activeSftp.delFiles(type)
-    } else if (keyPressed(e, 'enter') && !inputFocus && !activeSftp.onDelete) {
+    } else if (keyPressed(e, 'enter') && !activeSftp.onDelete) {
       e.stopPropagation()
       activeSftp.enter(type, e)
-    } else if (keyControlPressed(e) && keyPressed(e, 'keyC') && !inputFocus) {
+    } else if (keyControlPressed(e) && keyPressed(e, 'keyC')) {
       e.stopPropagation()
       activeSftp.doCopy(type, e)
-    } else if (keyControlPressed(e) && keyPressed(e, 'keyX') && !inputFocus) {
+    } else if (keyControlPressed(e) && keyPressed(e, 'keyX')) {
       e.stopPropagation()
       activeSftp.doCut(type, e)
-    } else if (keyControlPressed(e) && keyPressed(e, 'keyV') && !inputFocus) {
+    } else if (keyControlPressed(e) && keyPressed(e, 'keyV')) {
       e.stopPropagation()
       activeSftp.doPaste(type, e)
     } else if (keyPressed(e, 'f5')) {
