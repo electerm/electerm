@@ -67,6 +67,48 @@ describe('shell detection', () => {
   })
 })
 
+describe('Bash prompt integration', { skip: process.platform === 'win32' }, () => {
+  const start = '\x1b]633;A\x07'
+  const end = '\x1b]633;B\x07'
+
+  async function runBash (...setup) {
+    const { execFileSync } = require('node:child_process')
+    const { getShellIntegrationCommand } = await load()
+    return execFileSync('bash', ['--noprofile', '--norc', '--noediting', '-i'], {
+      // Bash writes the prompt to stderr and the integration writes to stdout.
+      input: ['exec 2>&1', ...setup, getShellIntegrationCommand('bash').trimEnd(), 'false', 'exit 0'].join('\n'),
+      env: { PATH: process.env.PATH, TERM: 'dumb', PS1: 'build$ ', HISTFILE: '/dev/null' },
+      stdio: ['pipe', 'pipe', 'pipe'],
+      encoding: 'utf8'
+    })
+  }
+
+  test('marks a static prompt exactly once on each redraw', async () => {
+    const output = await runBash()
+    assert.equal(output.split(start + 'build$ ' + end).length - 1, 2)
+    assert.equal(output.split(end).length - 1, 2)
+  })
+
+  test('marks the prompt after the user hooks rebuild it', async () => {
+    const output = await runBash(
+      'set_prompt() { PS1="status=$?"; }',
+      'finish_prompt() { PS1+=" ready$ "; }',
+      // Modern Bash runs each array entry. Older versions take a command string.
+      'if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then PROMPT_COMMAND=(set_prompt finish_prompt); else PROMPT_COMMAND="set_prompt; finish_prompt;"; fi'
+    )
+    assert.ok(output.includes(start + 'status=1 ready$ ' + end), output)
+    assert.equal(output.split(end).length - 1, 2)
+  })
+
+  test('keeps reporting commands, exit status and cwd with a read-only PS1', async () => {
+    const output = await runBash('readonly PS1')
+    assert.ok(output.includes('\x1b]633;E;false\x07\x1b]633;C\x07'), output)
+    assert.ok(output.includes('\x1b]633;D;1\x07\x1b]633;P;Cwd='), output)
+    assert.ok(output.includes(start + 'build$ '), output)
+    assert.ok(!output.includes(end))
+  })
+})
+
 // #4737: PowerShell has no PROMPT_COMMAND, so the prompt function is wrapped.
 // It is what tells the app the live cwd a ctrl+clicked relative path is
 // resolved against. A Windows local pty gets the script as a spawn argument

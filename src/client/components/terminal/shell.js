@@ -33,10 +33,22 @@ function getBashInlineIntegration () {
     'if [[ $- == *i* ]] && [[ -z "${ELECTERM_SHELL_INTEGRATION:-}" ]]',
     'then export ELECTERM_SHELL_INTEGRATION=1',
     '__e_esc() { local v="$1"; v="${v//\\\\/\\\\\\\\}"; v="${v//;/\\\\x3b}"; printf \'%s\' "$v"; }',
-    '__e_pre() { local p; [[ "$BASH_COMMAND" == __e_* || "$BASH_COMMAND" == PROMPT_COMMAND=* ]] && return; [[ "$BASH_COMMAND" == "$PROMPT_COMMAND" ]] && return; if [[ -n "${PROMPT_COMMAND:-}" ]]; then local IFS=\';\'; for p in $PROMPT_COMMAND; do p="${p#"${p%%[! ]*}"}"; [[ "$BASH_COMMAND" == "$p" ]] && return; done; fi; [[ "${__e_in:-0}" == "0" ]] && { __e_in=1; printf \'\\e]633;E;%s\\a\\e]633;C\\a\' "$(__e_esc "$BASH_COMMAND")"; }; }',
+    '__e_pre() { local p; [[ "$BASH_COMMAND" == __e_* || "$BASH_COMMAND" == PROMPT_COMMAND=* ]] && return; [[ "$BASH_COMMAND" == "$PROMPT_COMMAND" ]] && return; if [[ -n "${PROMPT_COMMAND:-}" ]]; then local IFS=$\';\\n\'; for p in ${PROMPT_COMMAND[@]}; do p="${p#"${p%%[! ]*}"}"; [[ "$BASH_COMMAND" == "$p" ]] && return; done; fi; [[ "${__e_in:-0}" == "0" ]] && { __e_in=1; printf \'\\e]633;E;%s\\a\\e]633;C\\a\' "$(__e_esc "$BASH_COMMAND")"; }; }',
     '__e_cmd() { local c="$?"; [[ "${__e_in:-0}" == "1" ]] && { printf \'\\e]633;D;%s\\a\' "$c"; __e_in=0; }; printf \'\\e]633;P;Cwd=%s\\a\\e]633;A\\a\' "$(__e_esc "$PWD")"; return "$c"; }',
-    'trap \'__e_pre\' DEBUG',
+    // Run last because prompt hooks can replace PS1 on every draw. Readline
+    // treats the OSC marker as zero-width. Preserve the previous hook's status.
+    String.raw`__e_prompt_end() { local c=$? end='\[\e]633;B\a\]'; if [[ $PS1 != *"$end" ]]; then printf -v PS1 '%s%s' "$PS1" "$end" 2>/dev/null; fi; return "$c"; }`,
     'PROMPT_COMMAND="__e_cmd${PROMPT_COMMAND:+; $PROMPT_COMMAND}"',
+    // Probe in a subshell: assigning a readonly PS1 can abort the caller's eval.
+    'if (PS1=$PS1) 2>/dev/null',
+    'then if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) ))',
+    'then PROMPT_COMMAND+=(__e_prompt_end)',
+    // Older Bash only runs the scalar command. A newline also works when the
+    // user's command ends in a semicolon or comment.
+    String.raw`else PROMPT_COMMAND+=$'\n__e_prompt_end'`,
+    'fi',
+    'fi',
+    'trap \'__e_pre\' DEBUG',
     'fi'
   ].join('; ')
 }
