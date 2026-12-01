@@ -31,6 +31,7 @@ import {
 } from './ssh-reload-state.js'
 import { getPowerShellSpawnArgs } from '../../common/powershell-integration.js'
 import { isMac, isWin } from '../../common/platform.js'
+import { localShellAtPrompt } from './shell-prompt.js'
 
 // Pacing: `settleIdleMs` of silence counts as "the shell is done",
 // `settleTimeoutMs` caps the wait so a script that never returns can not
@@ -139,8 +140,8 @@ export class StartupQueue {
   }
 
   /**
-   * Wait for output followed by `quietMs` of silence. An SSH prompt may have
-   * arrived before shell detection finished or SFTP follow was enabled.
+   * Wait for output followed by `quietMs` of silence. The prompt can predate
+   * SSH shell detection or a request to enable path following in an open tab.
    *
    * Both halves matter. Silence alone is not "ready" - a shell that is still
    * booting (profile loading, conpty starting OpenConsole) is silent too, and
@@ -154,14 +155,14 @@ export class StartupQueue {
    * Returns false when the terminal went away or the shell never settled, in
    * which case the caller must not type anything at all.
    */
-  waitForFirstPrompt = (addon, { quietMs = this.promptReadyQuietMs, timeoutMs = this.promptReadyTimeoutMs } = {}) => {
+  waitForFirstPrompt = (addon, { quietMs = this.promptReadyQuietMs, timeoutMs = this.promptReadyTimeoutMs, useExistingOutput = this.isSsh() } = {}) => {
     if (this.isClosed() || !addon || addon.disposed) {
       return Promise.resolve(false)
     }
     return new Promise((resolve) => {
       const startedAt = Date.now()
       let last = addon.getLastOutputTime ? addon.getLastOutputTime() : startedAt
-      let sawOutput = this.isSsh() && addon.hasReceivedInitialData
+      let sawOutput = useExistingOutput && addon.hasReceivedInitialData
       let done = false
       const finish = (result) => {
         if (done) {
@@ -336,7 +337,7 @@ export class StartupQueue {
     this.queue.unshift({
       type: 'shell_integration',
       execute: async () => {
-        await this.injectShellIntegration()
+        await this.injectShellIntegration(sendEnter && this.isLocal())
         // A fresh prompt makes the shell emit OSC 633 ;P Cwd= right away, so
         // the file manager picks the current path up without waiting for the
         // user's next command.
@@ -490,7 +491,7 @@ export class StartupQueue {
    * hides the injection command. Resolves when injection is complete - or
    * when it is given up on, never hangs.
    */
-  injectShellIntegration = async () => {
+  injectShellIntegration = async (followLocalPath = false) => {
     if (this.shellInjected) {
       return
     }
@@ -617,7 +618,8 @@ export class StartupQueue {
         // trickles over the network, so its "quiet" has to be longer - typing
         // into a half-drawn login prompt is how a password ends up in a log.
         this.waitForFirstPrompt(addon, {
-          quietMs: this.isRemoteShell() ? 1500 : this.promptReadyQuietMs
+          quietMs: this.isRemoteShell() ? 1500 : this.promptReadyQuietMs,
+          useExistingOutput: this.isSsh() || followLocalPath
         }).then((ready) => {
           if (done || this.addon !== addon || addon.disposed) {
             return finish()
@@ -628,6 +630,9 @@ export class StartupQueue {
             // script.
             return finish()
           }
+          // Follow may be enabled long after the last prompt was drawn. Check
+          // the live input line after the quiet wait, immediately before writing.
+          if (followLocalPath && !localShellAtPrompt(this.term)) return finish()
           const startedAt = Date.now()
           // A remote shell answers across the network, so its silence is worth
           // more than a local one's: one slow round trip must not read as "the
