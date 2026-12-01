@@ -43,7 +43,7 @@ export default class FileMode extends React.PureComponent {
     return this.setState(state, cb)
   }
 
-  showFileInfoModal (data) {
+  showFileInfoModal (data, sftp) {
     if (data.pid !== this.remoteExecPid) {
       this.remoteExecPid = data.pid
       this.remoteExecPlatform = null
@@ -53,6 +53,15 @@ export default class FileMode extends React.PureComponent {
       ...data,
       size: 0,
       editPermission: false
+    }, () => {
+      const { file } = data
+      if (!file.rawModifyTime || !sftp) return
+      sftp.stat(resolve(file.path, file.name)).then(stat => {
+        if (!Number.isFinite(stat.modifyTime)) return
+        this.setState(current => current.visible && current.file === file
+          ? { file: { ...file, modifyTime: stat.modifyTime } }
+          : null)
+      }).catch(() => {}) // Keep the listing text if the server cannot provide a precise time.
     })
   }
 

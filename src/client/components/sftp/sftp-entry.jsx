@@ -1,6 +1,7 @@
 import { Component } from 'react'
 import { refs } from '../common/ref'
 import generate from '../../common/uid'
+import { compareModifyTimes, ftpListTimeSortKey } from '../../common/file-modify-time-sort'
 import runIdle from '../../common/run-idle'
 import { Spin } from 'antd'
 import { notification } from '../common/notification'
@@ -231,6 +232,10 @@ export default class Sftp extends Component {
       // Sort directories before files
       if (a.isDirectory !== b.isDirectory) {
         return a.isDirectory ? -1 : 1
+      }
+
+      if (sortProp === 'modifyTime') {
+        return isDesc ? compareModifyTimes(b, a) : compareModifyTimes(a, b)
       }
 
       // Sort by the specified property
@@ -761,6 +766,7 @@ export default class Sftp extends Component {
               item,
               ['name', 'size', 'accessTime', 'modifyTime', 'rawModifyTime', 'mode', 'owner', 'group']
             ),
+            modifyTimeSortKey: ftpListTimeSortKey(item.rawModifyTime),
             isDirectory: type === fileTypeMap.directory,
             type: typeMap.remote,
             path: remotePath,

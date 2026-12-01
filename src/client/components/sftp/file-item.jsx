@@ -420,7 +420,7 @@ export default class FileSection extends React.Component {
       pid: this.props.pid,
       uidTree: this.props[`${type}UidTree`],
       gidTree: this.props[`${type}GidTree`]
-    })
+    }, this.props.sftp)
   }
 
   getExt = (name = '') => {
