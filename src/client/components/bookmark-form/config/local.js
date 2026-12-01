@@ -41,7 +41,7 @@ const localConfig = {
     },
     {
       key: 'settings',
-      label: e('settings'),
+      label: e('advanced'),
       fields: [
         commonFields.terminalType,
         commonFields.displayRaw,

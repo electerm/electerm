@@ -25,7 +25,7 @@ test('reset, reorder and manually edit SSH algorithms on a bookmark', async () =
       window.store.addItem(bookmark, 'bookmarks')
       window.store.openBookmarkEdit(bookmark)
     })
-    await page.locator('#ssh-form').getByRole('tab', { name: 'Settings', exact: true }).click()
+    await page.locator('#ssh-form').getByRole('tab', { name: 'Advanced', exact: true }).click()
 
     const kex = page.locator('#ssh-form_kex')
     await expect(kex.locator('summary')).toHaveText('Invalid algorithm list')

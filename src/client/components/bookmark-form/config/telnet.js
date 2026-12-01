@@ -38,7 +38,7 @@ const telnetConfig = {
     },
     {
       key: 'settings',
-      label: e('settings'),
+      label: e('advanced'),
       // Line endings sit with the rest of the terminal behaviour, and the
       // background picker stays last - it is the one field that renders a
       // whole sub-form
