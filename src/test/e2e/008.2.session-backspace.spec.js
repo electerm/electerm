@@ -149,11 +149,12 @@ test('keyword highlighting can be turned off and restored for one terminal', asy
       return page.evaluate(() => window.store.activeTabId)
     }
     async function checkOutput (id, line, highlighted) {
-      await page.evaluate(({ id, line }) => {
-        window.refs.get('term-' + id).term.write('\r\n\x1b[0m' + line + '\r\n')
-      }, { id, line })
-      await expect.poll(() => page.evaluate(({ id, line }) => {
-        const buffer = window.refs.get('term-' + id).term.buffer.active
+      // The first PTY bytes can arrive before the highlighting addon loads.
+      // Check a newly parsed write on each attempt.
+      await expect.poll(() => page.evaluate(async ({ id, line }) => {
+        const { term } = window.refs.get('term-' + id)
+        await new Promise(resolve => term.write('\r\n\x1b[0m' + line + '\r\n', resolve))
+        const buffer = term.buffer.active
         for (let y = buffer.length - 1; y >= 0; y--) {
           const row = buffer.getLine(y)
           if (row.translateToString(true) === line) return !row.getCell(0).isFgDefault()
