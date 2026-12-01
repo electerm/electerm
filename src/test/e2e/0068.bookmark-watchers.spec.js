@@ -259,6 +259,10 @@ test('a bookmark can disable all monitor execs while the global bar is enabled',
     // Match the switch bookmark. SFTP has independent execs for file ownership.
     await form.locator('#ssh-form_enableSftp').click()
     const toggle = form.locator('#ssh-form_disableRemoteMonitoring')
+    assert.equal(
+      await form.locator('label[for="ssh-form_disableRemoteMonitoring"]').innerText(),
+      'Disable remote metrics and custom watchers for this SSH bookmark(some old device do no support)'
+    )
     assert.equal(await toggle.getAttribute('aria-checked'), 'false')
     await toggle.click()
     execCommands.length = 0
