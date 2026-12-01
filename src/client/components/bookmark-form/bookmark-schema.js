@@ -18,6 +18,7 @@ const bookmarkSchema = {
     startDirectoryLocal: 'string - local starting directory',
     enableSsh: 'boolean - enable ssh, default is true',
     enableSftp: 'boolean - enable sftp, default is true',
+    disableRemoteMonitoring: 'boolean - disable remote metrics and custom watchers for this SSH bookmark, default is false',
     sshTunnels: 'array - ssh tunnel definitions (see sshTunnels items)',
     connectionHoppings: 'array - connection hopping definitions',
     useSshAgent: 'boolean - use SSH agent, default is true',

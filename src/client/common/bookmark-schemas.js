@@ -64,6 +64,7 @@ export const sshBookmarkSchema = {
   certificatePath: z.string().optional().describe('Path of the certificate file to read, ignored when certificate content is set'),
   enableSsh: z.boolean().optional().describe('Enable ssh, default is true'),
   enableSftp: z.boolean().optional().describe('Enable sftp, default is true'),
+  disableRemoteMonitoring: z.boolean().optional().describe('Disable remote metrics and custom watchers for this SSH bookmark'),
   useSshAgent: z.boolean().optional().describe('Use SSH agent, default is true'),
   sshAgent: z.string().optional().describe('SSH agent path'),
   agentForward: z.boolean().optional().describe('Enable SSH agent forwarding (like ssh -A), requires SSH agent, default is false'),

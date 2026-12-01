@@ -178,11 +178,11 @@ export default class TerminalInfoBase extends Component {
               )
             : null
         }
-        <div className='terminal-info-filter-wrap'>
-          {
-            this.renderInfoFilter()
-          }
-        </div>
+        {this.props.showInfoFilter && (
+          <div className='terminal-info-filter-wrap'>
+            {this.renderInfoFilter()}
+          </div>
+        )}
 
       </div>
     )
