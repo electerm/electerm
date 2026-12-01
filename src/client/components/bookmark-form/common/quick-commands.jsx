@@ -1,83 +1,78 @@
-/**
- * quick commands forms render
- * // todo rerender check
- */
+import { useState } from 'react'
+import { Button, Modal, Space } from 'antd'
+import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
+import QuickCommandForm from '../../quick-commands/quick-commands-form-elem'
 
-/**
- * bookmark form
- */
-
-import {
-  Input,
-  Form,
-  Space,
-  Button
-} from 'antd'
-import { formItemLayout } from '../../../common/form-layout'
-import { MinusCircleOutlined, PlusOutlined } from '@ant-design/icons'
-
-const FormItem = Form.Item
-const FormList = Form.List
 const e = window.translate
 
-export default function useQuickCmds (form, formData) {
-  function renderItem (field, i, add, remove) {
-    const { key, ...rest } = field
-    return (
-      <Space
-        style={{ display: 'flex', marginBottom: '2px' }}
-        align='baseline'
-        key={field.key + 'quickCmd' + i}
-      >
-        <FormItem
-          {...rest}
-          name={[field.name, 'name']}
-          fieldKey={[field.fieldKey, 'first']}
-          rules={[{ required: true, max: 30 }]}
-        >
-          <Input placeholder={e('quickCommandName')} />
-        </FormItem>
-        <FormItem
-          {...rest}
-          name={[field.name, 'command']}
-          fieldKey={[field.fieldKey, 'second']}
-          rules={[{ required: true, max: 300 }]}
-        >
-          <Input placeholder={e('quickCommand')} />
-        </FormItem>
-        <MinusCircleOutlined onClick={() => remove(field.name)} />
-      </Space>
-    )
+function commandSummary (item) {
+  const steps = item.commands || []
+  if (steps.length > 1) {
+    return `${e('steps')} (${steps.length})`
   }
+  const [step] = steps
+  return step?.command || step?.key || step?.text || item.command
+}
+
+export default function BookmarkQuickCommands ({ value, onChange, quickCommandTags }) {
+  const commands = value || []
+  const [editingIndex, setEditingIndex] = useState(null)
+  const editing = commands[editingIndex]
+  const close = () => setEditingIndex(null)
+
+  function save (update) {
+    if (editing) {
+      const next = { ...editing, ...update }
+      delete next.command
+      onChange(commands.map((item, index) => index === editingIndex ? next : item))
+    } else {
+      onChange([...commands, update])
+    }
+    close()
+  }
+
   return (
-    <FormList
-      {...formItemLayout}
-      label={e('quickCommands')}
-      name='quickCommands'
-    >
-      {
-        (fields, { add, remove }, { errors }) => {
-          return (
-            <>
-              {
-                fields.map((field, i) => {
-                  return renderItem(field, i, add, remove)
-                })
-              }
-              <FormItem>
-                <Button
-                  type='dashed'
-                  onClick={() => add()}
-                  block
-                  icon={<PlusOutlined />}
-                >
-                  {e('newQuickCommand')}
-                </Button>
-              </FormItem>
-            </>
-          )
-        }
-      }
-    </FormList>
+    <>
+      {commands.map((item, index) => (
+        <div className='pd1b' key={item.id || index}>
+          <Space wrap>
+            <Button
+              icon={<EditOutlined />}
+              aria-label={`${e('edit')} ${item.name}`}
+              onClick={() => setEditingIndex(index)}
+            >
+              {item.name}
+            </Button>
+            <span className='wordbreak'>{commandSummary(item)}</span>
+            <Button
+              type='text'
+              danger
+              aria-label={`${e('del')} ${item.name}`}
+              icon={<DeleteOutlined />}
+              onClick={() => onChange(commands.filter((_, i) => i !== index))}
+            />
+          </Space>
+        </div>
+      ))}
+      <Button type='dashed' block icon={<PlusOutlined />} onClick={() => setEditingIndex(commands.length)}>
+        {e('newQuickCommand')}
+      </Button>
+      {editingIndex !== null && (
+        <Modal
+          open
+          title={editing ? editing.name : e('newQuickCommand')}
+          width={800}
+          footer={null}
+          onCancel={close}
+        >
+          <QuickCommandForm
+            formData={editing || {}}
+            quickCommandTags={quickCommandTags}
+            onSave={save}
+            requireCommand
+          />
+        </Modal>
+      )}
+    </>
   )
 }

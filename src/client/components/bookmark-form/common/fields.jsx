@@ -15,7 +15,7 @@ import SshAgent from './ssh-agent.jsx'
 import ConnectionHopping from './connection-hopping.jsx'
 import TerminalBackgroundField from './terminal-background.jsx'
 import ExecSettingsField from './exec-settings-field.jsx'
-import useQuickCmds from './quick-commands.jsx'
+import BookmarkQuickCommands from './quick-commands.jsx'
 import TriggersField from '../../triggers/triggers-field.jsx'
 import WatcherEditor from './watchers.jsx'
 import ProfileItem from './profile-item.jsx'
@@ -181,7 +181,11 @@ export function renderFormItem (item, formItemLayout, form, ctxProps, index) {
     case 'profileItem':
       return <ProfileItem key={name} store={ctxProps.store} form={form} profileFilter={item.profileFilter} />
     case 'quickCommands':
-      return <Fragment key={name}>{useQuickCmds(form, ctxProps.formData || {})}</Fragment>
+      return (
+        <FormItem key={name} name='quickCommands'>
+          <BookmarkQuickCommands quickCommandTags={ctxProps.store.quickCommandTags} />
+        </FormItem>
+      )
     case 'triggers':
       return <TriggersField key={name} />
     case 'watchers':
