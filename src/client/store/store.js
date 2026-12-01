@@ -31,7 +31,7 @@ import mcpHandlerExtend from './mcp-handler'
 import workspaceExtend from './workspace'
 import isColorDark from '../common/is-color-dark'
 import { getReverseColor } from '../common/reverse-color'
-import { uniq } from 'lodash-es'
+import { getQuickCommandTags } from '../common/quick-command-groups'
 import deepCopy from 'json-deep-copy'
 import getBrand from '../components/ai/get-brand'
 import {
@@ -218,15 +218,7 @@ class Store {
   }
 
   get quickCommandTags () {
-    const { quickCommands } = window.store
-    return uniq(
-      quickCommands.reduce((p, q) => {
-        return [
-          ...p,
-          ...(q.labels || [])
-        ]
-      }, [])
-    )
+    return getQuickCommandTags(window.store.quickCommands)
   }
 
   get isTransporting () {

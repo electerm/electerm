@@ -1,6 +1,27 @@
 import { PureComponent } from 'react'
 import QuickCommandForm from './quick-commands-form-elem'
+import { Form } from 'antd'
+import ShortcutEdit from '../shortcuts/shortcut-editor'
+import { getKeysTakenData } from '../shortcuts/shortcut-utils'
+import generate from '../../common/uid'
+import message from '../common/message'
 import { LoadingOutlined } from '@ant-design/icons'
+
+const e = window.translate
+
+function ShortcutField ({ initialShortcut, value, onChange }) {
+  const keysTaken = getKeysTakenData()
+  delete keysTaken[initialShortcut]
+  return (
+    <ShortcutEdit
+      data={{ name: 'shortcut', shortcut: value }}
+      keysTaken={keysTaken}
+      updateConfig={(_, shortcut) => onChange(shortcut)}
+      handleClear={() => onChange('')}
+      renderClear
+    />
+  )
+}
 
 export default class QuickCommandFormIndex extends PureComponent {
   state = {
@@ -19,6 +40,27 @@ export default class QuickCommandFormIndex extends PureComponent {
     clearTimeout(this.timer)
   }
 
+  handleSave = update => {
+    const { store, formData, onSaved } = this.props
+    if (formData.id) {
+      if (formData.command) {
+        update.command = ''
+      }
+      store.editQuickCommand(formData.id, update)
+    } else {
+      const command = { ...update, id: generate() }
+      if (formData.isRecorded) {
+        command.isRecorded = true
+      }
+      store.addQuickCommand(command)
+      if (!onSaved) {
+        store.setSettingItem({ id: '', name: e('newQuickCommand') })
+      }
+    }
+    message.success(e('saved'))
+    onSaved?.()
+  }
+
   render () {
     const { ready } = this.state
     if (!ready) {
@@ -28,6 +70,17 @@ export default class QuickCommandFormIndex extends PureComponent {
         </div>
       )
     }
-    return <QuickCommandForm {...this.props} />
+    const { formData, store } = this.props
+    return (
+      <QuickCommandForm
+        formData={formData}
+        quickCommandTags={store.quickCommandTags}
+        onSave={this.handleSave}
+      >
+        <Form.Item label={e('settingShortcuts')} name='shortcut'>
+          <ShortcutField initialShortcut={formData.shortcut} />
+        </Form.Item>
+      </QuickCommandForm>
+    )
   }
 }

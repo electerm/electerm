@@ -259,7 +259,7 @@ function StepRow (props) {
   )
 }
 
-export default function renderQm (form) {
+export default function QuickCommandSteps ({ form, requireCommand }) {
   const dragIndexRef = useRef(null)
 
   const drag = {
@@ -322,9 +322,22 @@ export default function renderQm (form) {
     <FormItem label={label}>
       <FormList
         name='commands'
+        rules={[{
+          async validator (_, steps = []) {
+            if (requireCommand && !steps.length) {
+              throw new Error(e('required'))
+            }
+            for (const step of steps) {
+              if ((step.type === 'wait' && !step.text?.trim()) ||
+                (requireCommand && step.type === 'command' && !step.command)) {
+                throw new Error(e('required'))
+              }
+            }
+          }
+        }]}
       >
         {
-          (fields, { add, remove }) => {
+          (fields, { add, remove }, { errors }) => {
             return (
               <div className='qm-steps'>
                 {
@@ -356,6 +369,7 @@ export default function renderQm (form) {
                     />
                   ))
                 }
+                <Form.ErrorList errors={errors} />
                 <FormItem className='qm-step-add'>
                   <Button
                     type='dashed'

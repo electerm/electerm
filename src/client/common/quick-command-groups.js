@@ -9,6 +9,10 @@ export const noLabel = ''
 
 const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
 
+export function getQuickCommandTags (commands) {
+  return [...new Set(commands.flatMap(command => command.labels || []))]
+}
+
 export function hasLabels (list) {
   return list.some(qm => (qm.labels || []).some(Boolean))
 }
