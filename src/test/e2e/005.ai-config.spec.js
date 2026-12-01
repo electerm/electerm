@@ -147,6 +147,17 @@ describe('AI Config and Suggestions', function () {
     await renamed.getByTitle(e('del')).click()
     await client.getByRole('button', { name: e('del'), exact: true }).click()
     await expect(list.locator('.current')).toHaveText('Updated local provider')
+    const original = list.locator('.current')
+    await original.hover()
+    await original.getByRole('button', { name: e('duplicate') }).click()
+    const copyName = `Updated local provider (${e('copy')})`
+    await expect(list.locator('.active')).toHaveText(copyName)
+    await expect(form.locator('#nameAI')).toHaveValue(copyName)
+    await expect(form.locator('#apiKeyAI')).toHaveValue('test-api-key')
+    await form.locator('#nameAI').fill('Edited copy')
+    await form.getByRole('button', { name: e('save'), exact: true }).click()
+    await expect(list.locator('.active')).toHaveText('Edited copy')
+    await expect(original).toHaveText('Updated local provider')
     expect(await client.evaluate(() => window.localStorage.getItem('ai_config_history'))).toBeNull()
   })
 
