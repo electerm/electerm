@@ -360,7 +360,6 @@ export default class AttachAddonCustom {
   }
 
   onMsg = (ev) => {
-    this._lastDataTime = Date.now()
     if (typeof ev.data === 'string') {
       try {
         const msg = JSON.parse(ev.data)
@@ -371,7 +370,8 @@ export default class AttachAddonCustom {
           // serial line status, see session/serial-control.jsx
           'serial-event',
           // how the pty ended, consumed by the terminal component
-          'session-exit'
+          'session-exit',
+          'local-cwd'
         ]
         if (controlActions.includes(msg.action)) {
           return
@@ -379,6 +379,7 @@ export default class AttachAddonCustom {
       } catch (e) {}
     }
 
+    this._lastDataTime = Date.now()
     this.writeToTerminal(ev.data)
   }
 

@@ -1,3 +1,4 @@
+const { supportsLocalCwd } = require('./local-cwd')
 const { fork } = require('child_process')
 const path = require('path')
 const log = require('../common/log')
@@ -320,7 +321,9 @@ exports.terminal = async function (initOptions, ws, uid) {
     ws
   })
 
-  return desktop ? { pid, attachToken: child.attachToken } : { pid, port }
+  const session = desktop ? { pid, attachToken: child.attachToken } : { pid, port }
+  if (type === 'local' && supportsLocalCwd) session.supportsLocalCwd = true
+  return session
 }
 
 exports.testConnection = async function (initOptions, ws, uid) {

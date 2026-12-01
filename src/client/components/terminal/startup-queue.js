@@ -466,7 +466,7 @@ export class StartupQueue {
     const { config, sftpPathFollowSsh } = this.term.props
     const wanted =
       config.showCmdSuggestions ||
-      sftpPathFollowSsh ||
+      (sftpPathFollowSsh && !this.term.supportsLocalCwd) ||
       (config.restoreTerminalSessionOnReload && this.isRestorable())
     if (this.isSsh()) {
       return !!wanted
