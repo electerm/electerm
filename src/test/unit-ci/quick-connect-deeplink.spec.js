@@ -36,6 +36,35 @@ const {
 const withOpts = opts =>
   'electerm://127.0.0.1:2222?opts=' + JSON.stringify(opts)
 
+describe('deep link opts encoding', function () {
+  const base = 'electerm://desktop.example?type=rdp'
+  const options = { nativeRdp: true, nla: false }
+  const expected = { type: 'rdp', host: 'desktop.example', port: 3389, ...options }
+
+  test('reads opts from a browser-serialized URL', () => {
+    const title = 'R&D + QA 100%'
+    const json = JSON.stringify({ ...options, title })
+    const link = new URL(base + '&opts=' + json)
+    assert.deepEqual(parseQuickConnect(link.href), { ...expected, title })
+  })
+
+  test('reads URLSearchParams-encoded opts once and preserves sibling parameters', () => {
+    const description = 'A+B & C %22'
+    const link = new URL(base)
+    link.searchParams.set('opts', JSON.stringify({ ...options, description, host: 'other.example' }))
+    link.searchParams.set('title', 'Test desktop')
+    assert.deepEqual(parseQuickConnect(link.href), { ...expected, description, title: 'Test desktop' })
+  })
+
+  test('keeps literal percent escapes in raw and quoted JSON', () => {
+    const title = 'R&D + QA %22'
+    const json = JSON.stringify({ ...options, title })
+    for (const value of [json, `' ${json} '`, `"${json}"`]) {
+      assert.deepEqual(parseQuickConnect(base + '&opts=' + value), { ...expected, title })
+    }
+  })
+})
+
 // every session field known to reach child_process.spawn / a shell / env / tty
 const EXEC_FIELDS = [
   'proxyCommand',

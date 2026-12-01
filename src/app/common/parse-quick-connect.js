@@ -190,27 +190,19 @@ function parseQuickConnect (str) {
       return null
     }
 
-    // Extract opts from the connection string before parsing
-    let optsStr = ''
-    const optsMatch = connectionString.match(/[?&]opts=('|")(.+?)('|")$/)
-    if (!optsMatch) {
-      // Try without quotes
-      const optsMatchNoQuote = connectionString.match(/[?&]opts=(\{.+?\})$/)
-      if (optsMatchNoQuote) {
-        optsStr = optsMatchNoQuote[1]
-        connectionString = connectionString.slice(0, optsMatchNoQuote.index)
-      }
-    } else {
-      optsStr = optsMatch[2]
-      connectionString = connectionString.slice(0, optsMatch.index)
-    }
-
-    // Extract query string for web type and electerm type
     let queryStr = ''
+    let optsStr = ''
     const queryMatch = connectionString.match(/\?(.+)$/)
     if (queryMatch) {
       queryStr = queryMatch[1]
       connectionString = connectionString.slice(0, queryMatch.index)
+
+      // Legacy links append raw JSON, which may itself contain ampersands.
+      const optsMatch = queryStr.match(/(?:^|&)opts=(["']|%22)?(\s*\{.*\}\s*|%7[bB][^&]*)\1(?=&|$)/)
+      if (optsMatch) {
+        optsStr = optsMatch[2].trim()
+        queryStr = queryStr.replace(optsMatch[0], '').replace(/^&/, '')
+      }
     }
 
     // Parse username:password@host:port
@@ -428,6 +420,12 @@ function parseQuickConnect (str) {
     // Parse opts JSON to extend params
     if (optsStr) {
       try {
+        if (/^%7b/i.test(optsStr)) {
+          optsStr = new URLSearchParams('opts=' + optsStr).get('opts')
+        } else if (/^\{\s*%/.test(optsStr)) {
+          // Browser URL serialization keeps literal braces, ampersands and plus signs.
+          optsStr = optsStr.replace(/(?:%[\da-f]{2})+/gi, decodeURIComponent)
+        }
         const extraOpts = JSON.parse(optsStr)
         if (
           extraOpts &&
