@@ -340,7 +340,7 @@ export const sshSettings = [
   {
     type: 'switch',
     name: 'disableRemoteMonitoring',
-    label: () => e('Disable remote metrics and custom watchers for this SSH bookmark(some old device do no support)'),
+    label: () => e('disable') + ' ' + e('monitorBar'),
     valuePropName: 'checked'
   },
   {
