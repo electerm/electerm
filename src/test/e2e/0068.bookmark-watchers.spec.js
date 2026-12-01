@@ -22,6 +22,7 @@ const {
   TEST_USERNAME
 } = require('../integration/lib/ssh-test-server')
 
+const execCommands = []
 let sshServer
 let fixtureRoot
 let profileRoot
@@ -34,7 +35,8 @@ test.beforeAll(async () => {
   profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-watcher-profile-'))
   sshServer = await startTestSshServer({
     port: TEST_PORT,
-    rootDir: fixtureRoot
+    rootDir: fixtureRoot,
+    onExec: command => execCommands.push(command)
   })
 })
 
@@ -233,6 +235,48 @@ test('watchers saved on a bookmark drive the monitor bar and info panel', async 
       0
     )
     assert.deepEqual(await savedEnabled(page), [true, false])
+  } finally {
+    await app.close().catch(() => {})
+  }
+})
+
+test('a bookmark can disable all monitor execs while the global bar is enabled', async () => {
+  const { app, page } = await launchApp()
+  try {
+    await page.evaluate(() => {
+      window.store.rightPanelVisible = false
+      window.store.setConfig({ remoteMonitorBarEnabled: true, terminalInfos: ['memory'] })
+      window.store.onNewSsh()
+    })
+    await page.fill('#ssh-form_host', '127.0.0.1')
+    await page.fill('#ssh-form_username', TEST_USERNAME)
+    await page.fill('#ssh-form_password', TEST_PASSWORD)
+    await page.fill('#ssh-form_port', String(TEST_PORT))
+    const form = page.locator('#ssh-form')
+    await form.getByRole('tab', { name: 'Watchers', exact: true }).click()
+    await addWatcher(page, { name: 'Uptime', command: 'echo watcher-uptime', interval: 1 })
+    await form.getByRole('tab', { name: 'Settings', exact: true }).click()
+    // Match the switch bookmark. SFTP has independent execs for file ownership.
+    await form.locator('#ssh-form_enableSftp').click()
+    const toggle = form.locator('#ssh-form_disableRemoteMonitoring')
+    assert.equal(await toggle.getAttribute('aria-checked'), 'false')
+    await toggle.click()
+    execCommands.length = 0
+    await form.locator('button[type=submit]').click()
+    await page.waitForFunction(() => {
+      const { currentTab, bookmarks } = window.store
+      const bookmark = bookmarks.find(item => item.id === currentTab?.srcId)
+      return currentTab?.status === 'success' && currentTab.disableRemoteMonitoring &&
+        bookmark?.disableRemoteMonitoring && bookmark.watchers[0]?.enabled
+    })
+    assert.equal(await page.locator('.remote-monitor-bar').count(), 0)
+    await page.evaluate(() => window.store.openInfoPanel())
+    await page.locator('.terminal-info-base').waitFor({ state: 'visible' })
+    assert.equal(await page.locator('.terminal-info-filter-wrap, [data-monitor-detail]').count(), 0)
+    // Give the shortest watcher interval time to elapse with the panel open.
+    await delay(1200)
+    assert.deepEqual(execCommands, [])
+    assert.equal(await page.evaluate(() => window.store.config.remoteMonitorBarEnabled), true)
   } finally {
     await app.close().catch(() => {})
   }

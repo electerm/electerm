@@ -339,6 +339,12 @@ export const sshSettings = [
   },
   {
     type: 'switch',
+    name: 'disableRemoteMonitoring',
+    label: () => e('disable') + ' ' + e('monitorBar'),
+    valuePropName: 'checked'
+  },
+  {
+    type: 'switch',
     name: 'ignoreKeyboardInteractive',
     label: () => e('ignoreKeyboardInteractive'),
     valuePropName: 'checked'
