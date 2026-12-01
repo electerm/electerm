@@ -1,4 +1,4 @@
-import { CheckCircleFilled, CheckCircleOutlined, PlusOutlined } from '@ant-design/icons'
+import { CheckCircleFilled, CheckCircleOutlined, CopyOutlined, PlusOutlined } from '@ant-design/icons'
 import classnames from 'classnames'
 import { getAIConfigName } from '../../common/ai-feature'
 import highlight from '../common/highlight'
@@ -8,6 +8,16 @@ import List from '../setting-panel/list'
 const e = window.translate
 
 export default class AIConfigList extends List {
+  duplicateItem = item => {
+    const { store, onClickItem } = this.props
+    const copy = store.saveAIConfig({
+      ...item,
+      id: undefined,
+      nameAI: `${getAIConfigName(item)} (${e('copy')})`
+    })
+    onClickItem(copy)
+  }
+
   del = (item, evt) => {
     evt.stopPropagation()
     const { store } = this.props
@@ -36,6 +46,11 @@ export default class AIConfigList extends List {
           {id && !applied && (
             <button type='button' title={e('apply')} onClick={() => store.applyAIConfig(id)}>
               <CheckCircleOutlined aria-hidden />
+            </button>
+          )}
+          {id && (
+            <button type='button' title={e('duplicate')} onClick={() => this.duplicateItem(item)}>
+              <CopyOutlined aria-hidden />
             </button>
           )}
           {this.renderDelBtn(item)}
