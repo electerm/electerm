@@ -29,11 +29,14 @@ test('local history restores a virtualized selection across visits and app launc
     await input.press('Enter')
     const content = pane.locator('.sftp-table-content')
     await expect(pane.locator('.real-file-item').first()).toHaveAttribute('title', /^\d{3}$/)
+    const firstRow = pane.locator('.real-file-item').first()
+    const initial = await firstRow.getAttribute('title')
     await content.evaluate(el => { el.scrollTop = el.scrollHeight / 2 })
-    const row = pane.locator('.real-file-item[title="075"]')
-    await row.click()
-    const name = '075'
-    await expect(row).toHaveClass(/selected/)
+    await expect(firstRow).not.toHaveAttribute('title', initial)
+    await pane.locator('.real-file-item').nth(8).click()
+    const selected = pane.locator('.real-file-item.selected')
+    await expect(selected).toBeInViewport()
+    const name = await selected.getAttribute('title')
     await pane.locator('.anticon-arrow-up').click()
     await expect(input).toHaveValue(root)
     async function revisit () {
