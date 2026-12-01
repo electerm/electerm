@@ -255,7 +255,7 @@ test('a bookmark can disable all monitor execs while the global bar is enabled',
     const form = page.locator('#ssh-form')
     await form.getByRole('tab', { name: 'Watchers', exact: true }).click()
     await addWatcher(page, { name: 'Uptime', command: 'echo watcher-uptime', interval: 1 })
-    await form.getByRole('tab', { name: 'Settings', exact: true }).click()
+    await form.getByRole('tab', { name: 'Advanced', exact: true }).click()
     // Match the switch bookmark. SFTP has independent execs for file ownership.
     await form.locator('#ssh-form_enableSftp').click()
     const toggle = form.locator('#ssh-form_disableRemoteMonitoring')
