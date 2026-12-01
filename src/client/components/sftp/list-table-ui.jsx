@@ -98,12 +98,16 @@ export default class FileListTable extends Component {
   }
 
   componentDidUpdate (prevProps) {
-    if (prevProps.reveal !== this.props.reveal || prevProps.path !== this.props.path) {
+    const { reveal, fileList, path } = this.props
+    if (prevProps.path !== path || (reveal && prevProps.reveal !== reveal)) {
       this.revealItem()
     } else if (prevProps.sortProp !== this.props.sortProp || prevProps.sortDirection !== this.props.sortDirection ||
       prevProps.keyword !== this.props.keyword || prevProps.showHidden !== this.props.showHidden ||
       (prevProps.fileList !== this.props.fileList && this.props.fileList[0]?.isEditing)) {
       this.containerRef.current.scrollTop = 0
+    } else if (reveal && prevProps.fileList !== fileList) {
+      // Resolving a directory symlink can move the restored row across the list.
+      this.revealItem()
     }
   }
 

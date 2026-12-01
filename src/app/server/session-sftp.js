@@ -18,8 +18,9 @@ const modeDirectoryValue = 0o040000
 const modeSymbolicValue = 0o120000
 
 class Sftp extends TerminalBase {
-  connect (initOptions) {
-    return this.remoteInitSftp(initOptions)
+  async connect (initOptions, { returnAccount } = {}) {
+    const result = await this.remoteInitSftp(initOptions)
+    return returnAccount ? { username: this.client.config.username } : result
   }
 
   applySshFsOverride = (sshFs) => {

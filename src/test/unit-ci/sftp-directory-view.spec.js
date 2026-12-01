@@ -58,18 +58,20 @@ test('arrow and shift selection wrap, extend and shrink from the visible selecti
 test('local and remote history keys separate protocols, bookmarks, users and ports', async () => {
   const { historyKey } = await locations
   const tab = { type: 'ssh', host: 'example', username: 'user', password: 'secret' }
-  const key = historyKey('remote', tab)
+  const key = historyKey('remote', tab, 'alice')
   assert.ok(!key.includes('secret'))
-  assert.equal(key, historyKey('remote', { ...tab, port: '22', id: 'another-session' }))
-  for (const change of [{ port: 23 }, { username: 'another' }, { host: 'other' }, { type: 'ftp' }, { srcId: 'bookmark' }]) {
-    assert.notEqual(key, historyKey('remote', { ...tab, ...change }))
+  assert.equal(key, historyKey('remote', { ...tab, port: '22', id: 'another-session' }, 'alice'))
+  for (const change of [{ port: 23 }, { host: 'other' }, { type: 'ftp' }, { srcId: 'bookmark' }]) {
+    assert.notEqual(key, historyKey('remote', { ...tab, ...change }, 'alice'))
   }
+  assert.notEqual(key, historyKey('remote', tab, 'bob'))
+  assert.equal(historyKey('remote', tab), undefined)
   assert.notEqual(key, historyKey('local', tab))
   assert.equal(historyKey('local', tab), historyKey('local', {}))
 })
 
-test('history merges tab visits, deduplicates, caps growth and tolerates unavailable storage', async t => {
-  const { readLocations, rememberLocation } = await locations
+test('open panes share bounded history, tolerate bad data and keep unidentified sessions private', async t => {
+  const { createLocationHistory } = await locations
   const data = new Map()
   const originalWindow = global.window
   t.after(() => { global.window = originalWindow })
@@ -77,15 +79,20 @@ test('history merges tab visits, deduplicates, caps growth and tolerates unavail
     et: { isWebApp: true },
     localStorage: { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value) }
   }
-  const visit = (path, item, previous = []) => rememberLocation('key', path, item, 2, previous)
-  const first = visit('/one', 'file')
-  visit('/two', 'second')
-  visit('/one', 'changed', first)
-  assert.deepEqual(readLocations('key'), [{ path: '/one', item: 'changed' }, { path: '/two', item: 'second' }])
-  visit('/three')
-  assert.deepEqual(readLocations('key').map(entry => entry.path), ['/three', '/one'])
+  const first = createLocationHistory('key', 2)
+  const other = createLocationHistory('key', 2)
+  first.remember('/one', 'file')
+  other.remember('/two', 'second')
+  first.remember('/one', 'changed')
+  assert.deepEqual(other.read(), [{ path: '/one', item: 'changed' }, { path: '/two', item: 'second' }])
+  other.remember('/three')
+  assert.deepEqual(first.read().map(entry => entry.path), ['/three', '/one'])
   data.set('key', '[null,3,{},{"path":"/good"},{"path":"bad","item":42}]')
-  assert.deepEqual(readLocations('key'), [{ path: '/good' }])
+  assert.deepEqual(first.read(), [{ path: '/good' }])
+  createLocationHistory(undefined, 2).remember('/private', 'name')
+  assert.deepEqual(createLocationHistory(undefined, 2).read(), [])
+  assert.equal(data.size, 1)
   delete global.window.localStorage
-  assert.deepEqual(visit('/next', 'item', first).map(entry => entry.path), ['/next', '/one'])
+  first.remember('/next', 'item')
+  assert.deepEqual(first.read().map(entry => entry.path), ['/next', '/good'])
 })

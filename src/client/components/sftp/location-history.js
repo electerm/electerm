@@ -1,37 +1,41 @@
 import { safeGetItemJSON, safeSetItemOnce } from '../../common/safe-local-storage.js'
 
-export function historyKey (type, tab) {
+export function historyKey (type, tab, account) {
+  if (type === 'local') return 'sftp-locations:["local"]'
+  if (!account) return
   const ftp = tab.type === 'ftp'
-  const scope = type === 'local'
-    ? ['local']
-    : [
-        ftp ? 'ftp' : 'sftp', tab.host, String(tab.port || (ftp ? 21 : 22)),
-        (ftp ? tab.user : tab.username) || '', tab.srcId || ''
-      ]
-  return 'sftp-locations:' + JSON.stringify(scope)
+  return 'sftp-locations:' + JSON.stringify([
+    ftp ? 'ftp' : 'sftp', tab.host, String(tab.port || (ftp ? 21 : 22)), account, tab.srcId || ''
+  ])
 }
 
-export function readLocations (key) {
-  try {
-    const stored = safeGetItemJSON(key, [])
-    if (Array.isArray(stored)) {
-      return stored.filter(entry => entry && typeof entry.path === 'string' && entry.path &&
-        (entry.item == null || typeof entry.item === 'string'))
+export function createLocationHistory (key, limit) {
+  let entries = []
+  function read () {
+    if (key) {
+      try {
+        const stored = safeGetItemJSON(key, [])
+        if (Array.isArray(stored)) {
+          entries = stored.filter(entry => entry && typeof entry.path === 'string' && entry.path &&
+            (entry.item == null || typeof entry.item === 'string')).slice(0, limit)
+        }
+      } catch {}
     }
-  } catch {}
-  return []
-}
-
-export function rememberLocation (key, path, item, limit, fallback) {
-  // Read on write so two tabs visiting different folders keep both visits.
-  const stored = readLocations(key)
-  const known = new Set(stored.map(entry => entry.path))
-  const previous = [...stored, ...fallback.filter(entry => !known.has(entry.path))]
-  const next = [{ path, item }, ...previous.filter(entry => entry.path !== path)].slice(0, limit)
-  try {
-    safeSetItemOnce(key, JSON.stringify(next))
-  } catch {
-    // Storage may be unavailable. The pane still keeps its session history.
+    return entries
   }
-  return next
+
+  function remember (path, item) {
+    const next = [{ path, item }, ...read().filter(entry => entry.path !== path)].slice(0, limit)
+    entries = next
+    if (key) {
+      try {
+        safeSetItemOnce(key, JSON.stringify(next))
+      } catch {
+        // Keep this pane usable if its storage is blocked or full.
+        key = undefined
+      }
+    }
+  }
+
+  return { read, remember }
 }

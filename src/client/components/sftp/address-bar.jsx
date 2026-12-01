@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   ArrowUpOutlined,
   EyeInvisibleFilled,
@@ -147,7 +147,9 @@ export default function AddressBar (props) {
     ? LoadingOutlined
     : (realPath === path ? ReloadOutlined : ArrowRightOutlined)
   const [historyOpen, setHistoryOpen] = useState(false)
-  const locations = props[type + 'PathHistory'].filter(entry => entry.path !== realPath || entry.item)
+  const locations = useMemo(() => historyOpen
+    ? props.history.read().filter(entry => entry.path !== realPath || entry.item)
+    : [], [historyOpen, props.history, realPath])
   const history = historyOpen && locations.map(({ path, item }) => (
     <Button
       key={path}
@@ -196,8 +198,7 @@ export default function AddressBar (props) {
               <Button
                 type='text' size='small'
                 aria-label={e('history')} title={e('history')}
-                aria-expanded={historyOpen && !!locations.length}
-                disabled={!locations.length}
+                aria-expanded={historyOpen}
                 icon={<HistoryOutlined />}
                 onClick={() => setHistoryOpen(open => !open)}
               />
@@ -205,7 +206,7 @@ export default function AddressBar (props) {
             </>
           }
         />
-        {historyOpen && !!locations.length && <div className='sftp-locations'>{history}</div>}
+        {historyOpen && <div className='sftp-locations'>{locations.length ? history : e('noData')}</div>}
       </div>
     </div>
   )

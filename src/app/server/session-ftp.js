@@ -69,14 +69,14 @@ class Ftp extends TerminalBase {
     return true
   }
 
-  async connect (initOptions) {
+  async connect (initOptions, { returnAccount } = {}) {
     this.initOptions = {
       ...this.initOptions,
       ...initOptions
     }
     await this.testConnection()
     globalState.setSession(this.pid, this)
-    return 'ok'
+    return returnAccount ? { username: this.initOptions.user ?? 'anonymous' } : 'ok'
   }
 
   kill () {
