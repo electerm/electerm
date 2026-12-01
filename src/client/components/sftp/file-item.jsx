@@ -31,7 +31,7 @@ import sorter from '../../common/index-sorter'
 import { getFolderFromFilePath, getLocalFileInfo } from './file-read'
 import { readClipboard, copy as copyToClipboard, hasFileInClipboardText } from '../../common/clipboard'
 import { getDropFileList } from '../../common/file-drop-utils'
-import time from '../../common/time'
+import { formatFileTime } from '../../common/time'
 import { filesize } from 'filesize'
 import { createTransferProps } from './transfer-common'
 import generate from '../../common/uid'
@@ -420,7 +420,7 @@ export default class FileSection extends React.Component {
       pid: this.props.pid,
       uidTree: this.props[`${type}UidTree`],
       gidTree: this.props[`${type}GidTree`]
-    })
+    }, this.props.sftp)
   }
 
   getExt = (name = '') => {
@@ -1338,7 +1338,7 @@ export default class FileSection extends React.Component {
     } else if (id === 'mode') {
       value = permission2mode(mode2permission(value))
     } else if (id.toLowerCase().includes('time')) {
-      value = time(value)
+      value = formatFileTime(value, id === 'modifyTime' && file.rawModifyTime)
     }
     const divProps = {
       className: `sftp-file-prop noise shi-${id}`,

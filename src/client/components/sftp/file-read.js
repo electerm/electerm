@@ -3,6 +3,7 @@
  */
 
 import generate from '../../common/uid'
+import { remoteStatTimes } from '../../common/time'
 import { isWin } from '../../common/constants'
 
 export const getFileExt = fileName => {
@@ -148,8 +149,7 @@ export const getRemoteFileInfo = async (sftp, filePath) => {
   const stat = await sftp.stat(filePath)
   return {
     size: stat.size,
-    accessTime: stat.atime,
-    modifyTime: stat.mtime,
+    ...remoteStatTimes(stat),
     mode: stat.mode,
     group: stat.gid,
     owner: stat.uid,

@@ -6,6 +6,13 @@ const { Readable, PassThrough } = require('stream')
 const { posix: path } = require('path')
 const globalState = require('./global-state')
 
+function getFileTimes (item, date = item.modifiedAt) {
+  const ms = date?.getTime()
+  return Number.isFinite(ms)
+    ? { modifyTime: ms }
+    : { rawModifyTime: item.rawModifiedAt || undefined }
+}
+
 class Ftp extends TerminalBase {
   constructor (initOptions) {
     super({
@@ -211,8 +218,7 @@ class Ftp extends TerminalBase {
       }
       return {
         size: item.size,
-        accessTime: new Date(item.modifiedAt).getTime(),
-        modifyTime: new Date(item.modifiedAt).getTime(),
+        ...getFileTimes(item, item.modifiedAt ?? await currentClient.lastMod(remotePath)),
         mode: 0o777, // Default permissions since FTP doesn't provide this
         isDirectory: item.type === 2
       }
@@ -260,24 +266,20 @@ class Ftp extends TerminalBase {
   async list (remotePath, client) {
     return this.withOperationClient(async currentClient => {
       const list = await currentClient.list(remotePath)
-      return list.map(item => {
-        const dt = new Date(item.rawModifiedAt).getTime()
-        return {
-          type: item.type === 2 ? 'd' : '-',
-          name: item.name,
-          size: item.size,
-          modifyTime: dt,
-          accessTime: dt,
-          mode: 0o777, // Default permissions since FTP doesn't provide this
-          rights: {
-            user: 'rwx',
-            group: 'rwx',
-            other: 'rwx'
-          },
-          owner: 'owner',
-          group: 'group'
-        }
-      })
+      return list.map(item => ({
+        type: item.type === 2 ? 'd' : '-',
+        name: item.name,
+        size: item.size,
+        ...getFileTimes(item),
+        mode: 0o777, // Default permissions since FTP doesn't provide this
+        rights: {
+          user: 'rwx',
+          group: 'rwx',
+          other: 'rwx'
+        },
+        owner: 'owner',
+        group: 'group'
+      }))
     }, client)
   }
 

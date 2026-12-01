@@ -7,7 +7,7 @@ import React, { lazy, Suspense } from 'react'
 import { Spin, Tabs } from 'antd'
 import Modal from '../common/modal'
 import resolve from '../../common/resolve'
-import time from '../../common/time'
+import { formatFileTime } from '../../common/time'
 import { mode2permission, permission2mode } from '../../common/mode2permission'
 import FileIcon from './file-icon'
 import { filesize } from 'filesize'
@@ -16,7 +16,6 @@ import LazyBoundary from '../common/lazy-boundary'
 import './file-compare-modal.styl'
 
 const e = window.translate
-const formatTime = time
 
 // lazy load the code compare component so it is only bundled when needed
 const CodeCompare = lazy(() => import('./code-compare'))
@@ -113,8 +112,8 @@ export default class FileCompareModal extends React.PureComponent {
       [e('fullPath'), ffp1, ffp2],
       [e('owner'), uidTree['' + file1.owner] || file1.owner, uidTree['' + file2.owner] || file2.owner],
       [e('group'), gidTree['' + file1.group] || file1.group, gidTree['' + file2.group] || file2.group],
-      [e('accessTime'), formatTime(file1.accessTime), formatTime(file2.accessTime)],
-      [e('modifyTime'), formatTime(file1.modifyTime), formatTime(file2.modifyTime)]
+      [e('accessTime'), formatFileTime(file1.accessTime), formatFileTime(file2.accessTime)],
+      [e('modifyTime'), formatFileTime(file1.modifyTime, file1.rawModifyTime), formatFileTime(file2.modifyTime, file2.rawModifyTime)]
     ]
 
     return (
