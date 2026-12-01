@@ -34,7 +34,7 @@ export default function RemoteFloatControl (props) {
   if (showExitFullscreen && isFullScreen) {
     items.push({
       key: 'exit-fullscreen',
-      label: e('exitFullscreen') || 'Exit Fullscreen',
+      label: e('togglefullscreen'),
       icon: <FullscreenExitOutlined />,
       onClick: onExitFullScreen
     })
