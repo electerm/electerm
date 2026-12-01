@@ -759,7 +759,7 @@ export default class Sftp extends Component {
           return {
             ...pick(
               item,
-              ['name', 'size', 'accessTime', 'modifyTime', 'mode', 'owner', 'group']
+              ['name', 'size', 'accessTime', 'modifyTime', 'rawModifyTime', 'mode', 'owner', 'group']
             ),
             isDirectory: type === fileTypeMap.directory,
             type: typeMap.remote,

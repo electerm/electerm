@@ -6,6 +6,14 @@ const { Readable, PassThrough } = require('stream')
 const { posix: path } = require('path')
 const globalState = require('./global-state')
 
+async function getFileTimes (client, remotePath, item, lookup) {
+  const date = item.modifiedAt ?? (lookup ? await client.lastMod(remotePath) : undefined)
+  const ms = date?.getTime()
+  return Number.isFinite(ms)
+    ? { modifyTime: ms }
+    : { rawModifyTime: item.rawModifiedAt || undefined }
+}
+
 class Ftp extends TerminalBase {
   constructor (initOptions) {
     super({
@@ -139,7 +147,7 @@ class Ftp extends TerminalBase {
 
   async copyDirectory (sourcePath, targetPath, sourceClient, targetClient) {
     await this.ensureDirSafe(targetPath, targetClient)
-    const list = await this.list(sourcePath, sourceClient)
+    const list = await this.list(sourcePath, sourceClient, false)
     for (const item of list) {
       const nextSourcePath = path.join(sourcePath, item.name)
       const nextTargetPath = path.join(targetPath, item.name)
@@ -168,7 +176,7 @@ class Ftp extends TerminalBase {
   }
 
   async removeDirectoryRecursively (remotePath, client) {
-    const contents = await this.list(remotePath, client)
+    const contents = await this.list(remotePath, client, false)
     for (const item of contents) {
       const itemPath = `${remotePath}/${item.name}`
       if (item.type === 'd') {
@@ -211,8 +219,7 @@ class Ftp extends TerminalBase {
       }
       return {
         size: item.size,
-        accessTime: new Date(item.modifiedAt).getTime(),
-        modifyTime: new Date(item.modifiedAt).getTime(),
+        ...await getFileTimes(currentClient, remotePath, item, true),
         mode: 0o777, // Default permissions since FTP doesn't provide this
         isDirectory: item.type === 2
       }
@@ -257,17 +264,17 @@ class Ftp extends TerminalBase {
     return 1
   }
 
-  async list (remotePath, client) {
+  async list (remotePath, client, lookupTimes = true) {
     return this.withOperationClient(async currentClient => {
       const list = await currentClient.list(remotePath)
-      return list.map(item => {
-        const dt = new Date(item.rawModifiedAt).getTime()
-        return {
+      const entries = []
+      for (const item of list) {
+        const times = await getFileTimes(currentClient, path.join(remotePath, item.name), item, lookupTimes)
+        entries.push({
           type: item.type === 2 ? 'd' : '-',
           name: item.name,
           size: item.size,
-          modifyTime: dt,
-          accessTime: dt,
+          ...times,
           mode: 0o777, // Default permissions since FTP doesn't provide this
           rights: {
             user: 'rwx',
@@ -276,8 +283,9 @@ class Ftp extends TerminalBase {
           },
           owner: 'owner',
           group: 'group'
-        }
-      })
+        })
+      }
+      return entries
     }, client)
   }
 
@@ -295,7 +303,7 @@ class Ftp extends TerminalBase {
     let size = 0
     let count = 0
     const processDir = async (dirPath) => {
-      const list = await this.list(dirPath, client)
+      const list = await this.list(dirPath, client, false)
       for (const item of list) {
         if (item.type === 'd') {
           await processDir(`${dirPath}/${item.name}`)
