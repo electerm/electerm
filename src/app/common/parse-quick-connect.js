@@ -126,6 +126,32 @@ const TYPE_DEFAULT_VALUES = {
   local: {}
 }
 
+// Electerm writes raw JSON in quick-connect strings. Its strings can contain
+// '&' and braces, so only the closing brace of the outer object ends opts.
+function rawOptsLength (value) {
+  const browserEncoded = /^\{\s*%/.test(value)
+  const tokens = browserEncoded ? /%([\da-f]{2})|./gi : /./g
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (const token of value.matchAll(tokens)) {
+    const char = token[1] ? String.fromCharCode(parseInt(token[1], 16)) : token[0]
+    if (escaped) {
+      escaped = false
+    } else if (char === '\\' && inString) {
+      escaped = true
+    } else if (char === '"') {
+      inString = !inString
+    } else if (!inString && char === '{') {
+      depth++
+    } else if (!inString && char === '}') {
+      depth--
+      if (depth === 0) return token.index + token[0].length
+    }
+  }
+  return 0
+}
+
 /**
  * Parse a quick connect string into connection options
  * @param {string} str - The connection string
@@ -197,11 +223,19 @@ function parseQuickConnect (str) {
       queryStr = queryMatch[1]
       connectionString = connectionString.slice(0, queryMatch.index)
 
-      // Legacy links append raw JSON, which may itself contain ampersands.
-      const optsMatch = queryStr.match(/(?:^|&)opts=(["']|%22)?(\s*\{.*\}\s*|%7[bB][^&]*)\1(?=&|$)/)
-      if (optsMatch) {
-        optsStr = optsMatch[2].trim()
-        queryStr = queryStr.replace(optsMatch[0], '').replace(/^&/, '')
+      const prefix = queryStr.match(/(?:^|&)opts=(["']|%22)?(?:\s|%20|\+)*(?=\{|%7[bB])/)
+      if (prefix) {
+        const value = queryStr.slice(prefix.index + prefix[0].length)
+        const quote = prefix[1] || ''
+        const rawLength = value.startsWith('{') ? rawOptsLength(value) : undefined
+        const separator = value.indexOf('&', rawLength)
+        const end = separator < 0 ? value.length : separator
+        const field = value.slice(0, end)
+        const json = field.slice(0, field.length - quote.length).trimEnd()
+        if (field.endsWith(quote) && (rawLength === undefined || rawLength === json.length)) {
+          optsStr = json
+          queryStr = (queryStr.slice(0, prefix.index) + value.slice(end)).replace(/^&/, '')
+        }
       }
     }
 
@@ -421,9 +455,11 @@ function parseQuickConnect (str) {
     if (optsStr) {
       try {
         if (/^%7b/i.test(optsStr)) {
+          // Form encoding uses '+' for a space and '%2B' for a literal plus.
           optsStr = new URLSearchParams('opts=' + optsStr).get('opts')
         } else if (/^\{\s*%/.test(optsStr)) {
-          // Browser URL serialization keeps literal braces, ampersands and plus signs.
+          // Browser serialization keeps '+' literal. An existing %xx sequence
+          // is indistinguishable from an escape introduced by the browser.
           optsStr = optsStr.replace(/(?:%[\da-f]{2})+/gi, decodeURIComponent)
         }
         const extraOpts = JSON.parse(optsStr)
