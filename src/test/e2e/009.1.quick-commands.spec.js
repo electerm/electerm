@@ -72,6 +72,34 @@ describe('quick commands', function () {
     await electronApp.close().catch(console.log)
   })
 
+  it('filters the terminal panel by a bookmark-only label', async () => {
+    const app = await electron.launch({
+      ...appOptions,
+      env: { ...appOptions.env, DATA_PATH: it.info().outputPath('data') }
+    })
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.store?.configLoaded && window.store.currentTab)
+      await page.evaluate(() => {
+        const { store } = window
+        store.setQuickCommandsInRightPanel(false)
+        store.updateTab(store.activeTabId, {
+          quickCommands: [
+            { name: 'Tagged bookmark command', command: 'pwd', labels: ['bookmark-only'] },
+            { name: 'Untagged bookmark command', command: 'ls' }
+          ]
+        })
+        store.openQuickCommandBar = true
+      })
+      const panel = page.locator('.qm-wrap-tooltip')
+      await panel.locator('.qm-label-select').click()
+      await page.locator('.ant-select-item-option').getByText('bookmark-only', { exact: true }).click()
+      await expect(panel.locator('.qm-item')).toHaveText(['Tagged bookmark command'])
+    } finally {
+      await app.close()
+    }
+  })
+
   it('stages multi-step edits to legacy commands in the bookmark form', async () => {
     const app = await electron.launch({
       ...appOptions,
@@ -85,23 +113,30 @@ describe('quick commands', function () {
           id: 'qm-test-bookmark',
           type: 'local',
           title: 'Command form test',
-          quickCommands: [{ name: 'Working directory', command: 'pwd', inputOnly: true }]
+          quickCommands: [{ name: 'Space', command: ' ', inputOnly: true }]
         }
         window.store.addItem(bookmark, 'bookmarks')
         window.store.openBookmarkEdit(bookmark)
       })
       const bookmark = page.locator('#local-form')
       await bookmark.getByRole('tab', { name: e('quickCommands') }).click()
-      const row = bookmark.getByRole('button', { name: `${e('edit')} Working directory`, exact: true })
+      const row = bookmark.getByRole('button', { name: `${e('edit')} Space`, exact: true })
       const editor = page.locator('.ant-modal:visible')
       await row.click()
-      expect(await editor.locator('#commands_0_command').inputValue()).equal('pwd')
+      expect(await editor.locator('#commands_0_command').inputValue()).equal(' ')
       expect(await editor.locator('#commands_0_enter').isChecked()).equal(false)
       await editor.locator('#commands_0_command').fill('discard this')
       await editor.locator('.ant-modal-close').click()
       await row.click()
-      expect(await editor.locator('#commands_0_command').inputValue()).equal('pwd')
+      expect(await editor.locator('#commands_0_command').inputValue()).equal(' ')
+      await editor.locator('#name').fill('Literal space')
+      await editor.locator('button[type=submit]').click()
+      await editor.waitFor({ state: 'hidden', timeout: 5000 })
+      await bookmark.getByRole('button', { name: `${e('edit')} Literal space`, exact: true }).click()
       await editor.locator('.qm-step-add').getByRole('button', { name: e('waitForText') }).click()
+      await editor.locator('button[type=submit]').click()
+      await editor.locator('.ant-form-item-explain-error').waitFor()
+      await editor.locator('#commands_1_text').fill('   ')
       await editor.locator('button[type=submit]').click()
       await editor.locator('.ant-form-item-explain-error').waitFor()
       await editor.locator('#commands_1_text').fill('ready')
@@ -110,6 +145,8 @@ describe('quick commands', function () {
 
       await bookmark.getByRole('button', { name: e('newQuickCommand') }).click()
       await editor.locator('#name').fill('Temporary command')
+      await editor.locator('button[type=submit]').click()
+      await editor.locator('.ant-form-item-explain-error').waitFor()
       await editor.locator('#commands_0_command').fill('ls')
       await editor.locator('button[type=submit]').click()
       await editor.waitFor({ state: 'hidden' })
@@ -125,12 +162,13 @@ describe('quick commands', function () {
       const commands = await readSaved()
       expect(commands.length).equal(1)
       const [saved] = commands
-      expect(saved.commands[0].command).equal('pwd')
+      expect(saved.name).equal('Literal space')
+      expect(saved.commands[0].command).equal(' ')
       expect(saved.commands[0].enter).equal(false)
       expect(saved.commands[1].text).equal('ready')
       expect(saved.command).equal(undefined)
       expect(await page.evaluate(() =>
-        window.store.quickCommands.some(q => q.name === 'Working directory')
+        window.store.quickCommands.some(q => q.name === 'Literal space')
       )).equal(false)
     } finally {
       await app.close()

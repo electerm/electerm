@@ -329,7 +329,7 @@ export default function QuickCommandSteps ({ form, requireCommand }) {
             }
             for (const step of steps) {
               if ((step.type === 'wait' && !step.text?.trim()) ||
-                (requireCommand && step.type === 'command' && !step.command?.trim())) {
+                (requireCommand && step.type === 'command' && !step.command)) {
                 throw new Error(e('required'))
               }
             }
