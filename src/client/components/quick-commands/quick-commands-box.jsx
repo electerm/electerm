@@ -87,6 +87,9 @@ export default auto(function QuickCommandsFooterBox (props) {
     if (id === addQuickCommands) {
       store.handleOpenQuickCommandsSetting()
     } else {
+      if (!inline && !pinnedQuickCommandBar) {
+        store.openQuickCommandBar = false
+      }
       store.runQuickCommandItem(id)
     }
   }
