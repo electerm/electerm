@@ -67,6 +67,19 @@ describe('shell detection', () => {
   })
 })
 
+test('Bash emits the input marker at the end of the visible prompt', { skip: process.platform === 'win32' }, async () => {
+  const { execFileSync } = require('node:child_process')
+  const { getShellIntegrationCommand } = await load()
+  const output = execFileSync('bash', ['--noprofile', '--norc', '--noediting', '-i'], {
+    // Bash writes the prompt to stderr and the integration writes to stdout.
+    input: ['exec 2>&1', getShellIntegrationCommand('bash').trimEnd(), 'exit'].join('\n'),
+    env: { PATH: process.env.PATH, TERM: 'dumb', PS1: 'build$ ', HISTFILE: '/dev/null' },
+    stdio: ['pipe', 'pipe', 'pipe'],
+    encoding: 'utf8'
+  })
+  assert.ok(output.includes('\x1b]633;A\x07build$ \x1b]633;B\x07'))
+})
+
 // #4737: PowerShell has no PROMPT_COMMAND, so the prompt function is wrapped.
 // It is what tells the app the live cwd a ctrl+clicked relative path is
 // resolved against. A Windows local pty gets the script as a spawn argument

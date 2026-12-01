@@ -17,6 +17,24 @@ function fakeTerminal () {
 }
 
 describe('keyword highlight addon', () => {
+  test('forwards the post-parse callback on every write path', async () => {
+    const { KeywordHighlighterAddon } = await loadAddon()
+    const pending = []
+    const term = { write: (data, callback) => pending.push(callback) }
+    let disabled = false
+    const addon = new KeywordHighlighterAddon([{ keyword: 'down' }], () => disabled)
+    addon.activate(term)
+    const afterParse = () => {}
+    term.write('down', afterParse)
+    disabled = true
+    term.write('plain', afterParse)
+    term.displayRaw = true
+    term.write('raw', afterParse)
+    term.write('\x1bPdata\x1b\\', afterParse)
+    term.write(Uint8Array.of(65), afterParse)
+    assert.deepEqual(pending, Array(5).fill(afterParse))
+  })
+
   test('highlights writes larger than the per-line limit line by line', async () => {
     const { KeywordHighlighterAddon } = await loadAddon()
     const addon = new KeywordHighlighterAddon([{ keyword: '\\bdown\\b', color: 'red' }])
