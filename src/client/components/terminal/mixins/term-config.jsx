@@ -72,19 +72,23 @@ export const configMixin = {
     const prevRestoreTerminal = prevProps.config.restoreTerminalSessionOnReload
     const currRestoreTerminal = props.config.restoreTerminalSessionOnReload
 
+    if (this.supportsLocalCwd && prevSftpFollow !== currSftpFollow) {
+      this.setLocalCwdFollow(currSftpFollow)
+    }
+    const followWithShellHook = currSftpFollow && !this.supportsLocalCwd
     if (prevShowSuggestions && !currShowSuggestions) {
       this._openSuggestionsDebounced?.cancel()
       this.closeSuggestions()
     }
     if (
       (!prevShowSuggestions && currShowSuggestions) ||
-      (!prevSftpFollow && currSftpFollow) ||
+      (!prevSftpFollow && followWithShellHook) ||
       (!prevRestoreTerminal && currRestoreTerminal)
     ) {
       // Config was toggled to true, try to inject shell integration if not already done
       if (this.startupQueue.canInjectShellIntegration() && !this.startupQueue.shellInjected) {
-        this.startupQueue.enqueueShellIntegration(currSftpFollow)
-      } else if (this.startupQueue.shellInjected && currSftpFollow) {
+        this.startupQueue.enqueueShellIntegration(followWithShellHook)
+      } else if (this.startupQueue.shellInjected && followWithShellHook) {
         this.getCwd()
       }
     }

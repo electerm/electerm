@@ -31,7 +31,6 @@ import {
 } from './ssh-reload-state.js'
 import { getPowerShellSpawnArgs } from '../../common/powershell-integration.js'
 import { isMac, isWin } from '../../common/platform.js'
-import { localShellAtPrompt } from './shell-prompt.js'
 
 // Pacing: `settleIdleMs` of silence counts as "the shell is done",
 // `settleTimeoutMs` caps the wait so a script that never returns can not
@@ -140,8 +139,8 @@ export class StartupQueue {
   }
 
   /**
-   * Wait for output followed by `quietMs` of silence. The prompt can predate
-   * SSH shell detection or a request to enable path following in an open tab.
+   * Wait for output followed by `quietMs` of silence. An SSH prompt may have
+   * arrived before shell detection finished or SFTP follow was enabled.
    *
    * Both halves matter. Silence alone is not "ready" - a shell that is still
    * booting (profile loading, conpty starting OpenConsole) is silent too, and
@@ -155,14 +154,14 @@ export class StartupQueue {
    * Returns false when the terminal went away or the shell never settled, in
    * which case the caller must not type anything at all.
    */
-  waitForFirstPrompt = (addon, { quietMs = this.promptReadyQuietMs, timeoutMs = this.promptReadyTimeoutMs, useExistingOutput = this.isSsh() } = {}) => {
+  waitForFirstPrompt = (addon, { quietMs = this.promptReadyQuietMs, timeoutMs = this.promptReadyTimeoutMs } = {}) => {
     if (this.isClosed() || !addon || addon.disposed) {
       return Promise.resolve(false)
     }
     return new Promise((resolve) => {
       const startedAt = Date.now()
       let last = addon.getLastOutputTime ? addon.getLastOutputTime() : startedAt
-      let sawOutput = useExistingOutput && addon.hasReceivedInitialData
+      let sawOutput = this.isSsh() && addon.hasReceivedInitialData
       let done = false
       const finish = (result) => {
         if (done) {
@@ -337,7 +336,7 @@ export class StartupQueue {
     this.queue.unshift({
       type: 'shell_integration',
       execute: async () => {
-        await this.injectShellIntegration(sendEnter && this.isLocal())
+        await this.injectShellIntegration()
         // A fresh prompt makes the shell emit OSC 633 ;P Cwd= right away, so
         // the file manager picks the current path up without waiting for the
         // user's next command.
@@ -467,7 +466,7 @@ export class StartupQueue {
     const { config, sftpPathFollowSsh } = this.term.props
     const wanted =
       config.showCmdSuggestions ||
-      sftpPathFollowSsh ||
+      (sftpPathFollowSsh && !this.term.supportsLocalCwd) ||
       (config.restoreTerminalSessionOnReload && this.isRestorable())
     if (this.isSsh()) {
       return !!wanted
@@ -491,7 +490,7 @@ export class StartupQueue {
    * hides the injection command. Resolves when injection is complete - or
    * when it is given up on, never hangs.
    */
-  injectShellIntegration = async (followLocalPath = false) => {
+  injectShellIntegration = async () => {
     if (this.shellInjected) {
       return
     }
@@ -618,8 +617,7 @@ export class StartupQueue {
         // trickles over the network, so its "quiet" has to be longer - typing
         // into a half-drawn login prompt is how a password ends up in a log.
         this.waitForFirstPrompt(addon, {
-          quietMs: this.isRemoteShell() ? 1500 : this.promptReadyQuietMs,
-          useExistingOutput: this.isSsh() || followLocalPath
+          quietMs: this.isRemoteShell() ? 1500 : this.promptReadyQuietMs
         }).then((ready) => {
           if (done || this.addon !== addon || addon.disposed) {
             return finish()
@@ -630,9 +628,6 @@ export class StartupQueue {
             // script.
             return finish()
           }
-          // Follow may be enabled long after the last prompt was drawn. Check
-          // the live input line after the quiet wait, immediately before writing.
-          if (followLocalPath && !localShellAtPrompt(this.term)) return finish()
           const startedAt = Date.now()
           // A remote shell answers across the network, so its silence is worth
           // more than a local one's: one slow round trip must not read as "the

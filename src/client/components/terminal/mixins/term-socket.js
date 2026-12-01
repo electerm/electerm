@@ -232,6 +232,7 @@ export const socketMixin = {
       this.setState({ sessionStopped: true })
       return
     }
+    this.supportsLocalCwd = r.supportsLocalCwd === true
     this.port = r.port
     connectedToProvider(tab, this.credentials)
     refs.get('sftp-' + id)?.initData(id, r.port, r)
@@ -252,11 +253,14 @@ export const socketMixin = {
     socket.onerror = this.onerrorSocket
     this.socket = socket
     this.initSocketEvents()
-    this.trackSessionExit(socket)
+    this.trackSessionStatus(socket)
     this.term = term
     if (desktop) {
       socket.addEventListener('reattaching', () => this.setState({ reattaching: true }))
-      socket.addEventListener('reattached', () => this.setState({ reattaching: false }))
+      socket.addEventListener('reattached', () => {
+        this.setState({ reattaching: false })
+        if (this.supportsLocalCwd) this.setLocalCwdFollow(this.props.sftpPathFollowSsh)
+      })
     }
     socket.onopen = async () => {
       // attach addon is a dynamic import too — report a failed chunk fetch
@@ -264,6 +268,7 @@ export const socketMixin = {
       try {
         await this.initAttachAddon()
         if (this.onClose || this.socket !== socket || socket.readyState !== WebSocket.OPEN) return
+        if (this.supportsLocalCwd && this.props.sftpPathFollowSsh) this.setLocalCwdFollow(true)
         this.startupQueue.runInitScript(opts[execPropName])
         if (opts.enableSsh !== false) {
           this.setStatus(statusMap.success)
@@ -346,10 +351,13 @@ export const socketMixin = {
     }
   },
 
-  /**
-   * Capture the backend exit status before the socket closes.
-   */
-  trackSessionExit (socket) {
+  setLocalCwdFollow (enabled) {
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify({ action: 'follow-local-cwd', enabled }))
+    }
+  },
+
+  trackSessionStatus (socket) {
     socket.addEventListener('message', (ev) => {
       if (typeof ev.data !== 'string') {
         return
@@ -358,6 +366,13 @@ export const socketMixin = {
       try {
         msg = JSON.parse(ev.data)
       } catch (_e) {
+        return
+      }
+      if (msg?.action === 'local-cwd') {
+        if (this.socket === socket && this.supportsLocalCwd && this.props.sftpPathFollowSsh &&
+            typeof msg.cwd === 'string' && msg.cwd.startsWith('/')) {
+          this.setCwd(msg.cwd)
+        }
         return
       }
       if (!msg || msg.action !== 'session-exit') {

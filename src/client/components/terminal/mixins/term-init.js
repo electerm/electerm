@@ -75,7 +75,7 @@ export const initMixin = {
       }
     })
     this.cmdAddon.onCwdChanged((cwd) => {
-      this.setCwd(cwd)
+      if (!this.supportsLocalCwd || !this.props.sftpPathFollowSsh) this.setCwd(cwd)
     })
     // A fresh prompt (OSC 633;A) proves the shell is still alive, so an
     // earlier `exit` only left a nested shell. Dropping the exit latch here
