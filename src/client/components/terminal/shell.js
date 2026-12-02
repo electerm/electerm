@@ -32,8 +32,8 @@ function getBashInlineIntegration () {
   // The guard checks the *hook*, not the exported marker: a child bash
   // inherits ELECTERM_SHELL_INTEGRATION=1 but not PROMPT_COMMAND or the DEBUG
   // trap, so a marker-only guard skipped the reinstall and the child never
-  // reported a cwd. The marker is exported last, so a half-installed script
-  // (e.g. a readonly PROMPT_COMMAND) leaves it empty and stays retryable.
+  // reported a cwd. Export after installing PROMPT_COMMAND so a readonly
+  // prompt hook leaves the marker empty.
   return [
     'if [[ $- == *i* ]] && [[ "${PROMPT_COMMAND[*]}" != *__e_cmd* ]]',
     'then __e_esc() { local v="$1"; v="${v//\\\\/\\\\\\\\}"; v="${v//;/\\\\x3b}"; printf \'%s\' "$v"; }',
@@ -52,8 +52,9 @@ function getBashInlineIntegration () {
     String.raw`else PROMPT_COMMAND+=$'\n__e_prompt_end'`,
     'fi',
     'fi',
-    'trap \'__e_pre\' DEBUG',
     'export ELECTERM_SHELL_INTEGRATION=1',
+    // Arm command tracking after the installer's last command.
+    'trap \'__e_pre\' DEBUG',
     'fi'
   ].join('; ')
 }

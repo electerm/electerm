@@ -195,15 +195,21 @@ describe('output suppression', () => {
     assert.deepEqual(endings, [true])
   })
 
-  test('a prompt marker without a cwd ends the window but does not confirm', async () => {
-    const { addon } = await makeAddon()
+  test('shows a prompt marker immediately and confirms a later split cwd', async () => {
+    const { addon, written } = await makeAddon()
     const endings = []
     const esc = String.fromCharCode(27)
     const bel = String.fromCharCode(7)
     addon.startOutputSuppression(10000, c => endings.push(c), true)
-    addon.writeToTerminal(`${esc}]633;A${bel}`)
-    assert.deepEqual(endings, [false], 'hook is talking, but no cwd was reported')
+    const start = `${esc}]633;A${bel}`
+    const cwd = `${esc}]633;P;Cwd=/home${bel}`
+    addon.writeToTerminal('hidden echo' + start + cwd.slice(0, 3))
+    assert.deepEqual(endings, [])
+    assert.equal(written.join(''), '\r\n' + start + cwd.slice(0, 3))
     assert.equal(addon.outputSuppressed, false)
+    addon.writeToTerminal(cwd.slice(3))
+    assert.deepEqual(endings, [true])
+    assert.equal(written.join(''), '\r\n' + start + cwd)
   })
 
   test('an empty cwd payload does not confirm', async () => {
@@ -211,9 +217,24 @@ describe('output suppression', () => {
     const endings = []
     const esc = String.fromCharCode(27)
     const bel = String.fromCharCode(7)
-    addon.startOutputSuppression(10000, c => endings.push(c), true)
+    addon.startOutputSuppression(50, c => endings.push(c), true)
     addon.writeToTerminal(`${esc}]633;P;Cwd=${bel}`)
+    assert.deepEqual(endings, [])
+    await new Promise(resolve => setTimeout(resolve, 100))
     assert.deepEqual(endings, [false])
+  })
+
+  test('an interrupted cwd cannot borrow the terminator of a title sequence', async () => {
+    for (const interrupt of ['\x1b]0;', '\x18', '\x1a']) {
+      const { addon } = await makeAddon()
+      const endings = []
+      addon.startOutputSuppression(10000, c => endings.push(c), true)
+      addon.writeToTerminal('\x1b]633;P;Cwd=')
+      addon.writeToTerminal(interrupt + 'title\x07')
+      assert.deepEqual(endings, [])
+      addon.writeToTerminal('\x1b]633;P;Cwd=/real\x07')
+      assert.deepEqual(endings, [true])
+    }
   })
 
   test('a new window does not inherit the previous partial frame', async () => {
@@ -239,7 +260,8 @@ describe('output suppression', () => {
     const endings = []
     addon.startOutputSuppression(10000, c => endings.push(c), true)
     addon.writeToTerminal('some buffered echo\n')
-    addon.writeToTerminal('Password: ')
+    addon.writeToTerminal('Pass')
+    addon.writeToTerminal('word: ')
     assert.deepEqual(endings, [false], 'no confirmation from a password prompt')
     assert.equal(addon.outputSuppressed, false)
     assert.equal(addon._passwordPromptDetected, true)

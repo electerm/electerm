@@ -81,7 +81,10 @@ export const initMixin = {
     // earlier `exit` only left a nested shell. Dropping the exit latch here
     // keeps the next real disconnect from closing the tab (#4629). Shells
     // without integration are covered by `exitCloseWindow` instead.
-    this.cmdAddon.onPrompt(() => this.clearUserTypeExit())
+    this.cmdAddon.onPrompt(() => {
+      this.clearUserTypeExit()
+      this.startupQueue.onShellPrompt()
+    })
     const SearchAddon = await loadSearchAddon()
     this.searchAddon = new SearchAddon({
       highlightLimit: termSearchHighlightLimit

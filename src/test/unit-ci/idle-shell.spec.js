@@ -46,6 +46,30 @@ function attach (shell, prompt, ssh = false) {
   return session
 }
 
+test('queued input resumes at a plain shell prompt after authentication', async () => {
+  const { getIdleShellType } = await moduleReady
+  const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
+  const session = attach('/bin/bash', 'Password: ', true)
+  const addon = session.attachAddon
+  window.probe = () => ({ exitCode: 0, stdout: '/bin/bash\n' })
+  session.props = { tab: { id: 'test' } }
+  const queue = new StartupQueue(session, { getIdleShellType })
+  session.startupQueue = queue
+  const sent = []
+  queue.queue.push({ type: 'delayed_script', isLast: true, execute: () => sent.push('command') })
+  addon._passwordPromptDetected = true
+  await queue.start(queue.token)
+  addon._passwordPromptDetected = false
+  session.term.buffer.active.row = 'OTP: '
+  await queue.onOutputParsed(addon)
+  assert.deepEqual(sent, [])
+  session.term.buffer.active.row = 'user@host:~$ '
+  session.term.buffer.active.cursorX = session.term.buffer.active.row.length
+  await queue.onOutputParsed(addon)
+  assert.deepEqual(sent, ['command'])
+  queue.dispose()
+})
+
 test('uses the actual local executable and common empty shell prompts', async () => {
   const { getIdleShellType } = await moduleReady
   for (const [executable, prompt, shell] of [

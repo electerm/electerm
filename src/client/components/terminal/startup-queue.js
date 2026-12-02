@@ -65,9 +65,11 @@ export class StartupQueue {
   constructor (term, deps = {}) {
     this.term = term
     this.detectRemoteShell = deps.detectRemoteShell || (() => Promise.resolve('sh'))
+    this.getIdleShellType = deps.getIdleShellType
     this.queue = []
     this.token = 0
     this.running = false
+    this.pausedForPassword = null
     this.shellInjected = false
     this.shellType = null
     this.timers = new Set()
@@ -78,6 +80,7 @@ export class StartupQueue {
   }
 
   dispose = () => {
+    this.pausedForPassword = null
     for (const t of this.timers) {
       clearTimeout(t)
     }
@@ -291,6 +294,7 @@ export class StartupQueue {
     }
 
     const token = ++this.token
+    this.pausedForPassword = null
     this.queue = []
     // A new connection is a new pty: whatever was injected into the previous
     // one did not survive it, so the "already injected" answer has to be
@@ -345,7 +349,7 @@ export class StartupQueue {
           sendEnter &&
           this.shellInjected &&
           this.addon &&
-          !this.addon._passwordPromptDetected &&
+          !this.pausedForPassword && !this.addon._passwordPromptDetected &&
           !this.addon._lineHasUnsubmittedInput?.()
         ) {
           this.addon._sendData('\r')
@@ -353,6 +357,32 @@ export class StartupQueue {
       }
     })
     this.start(this.token)
+  }
+
+  // Submitting a password clears the UI flag before authentication finishes.
+  // Hold queued input until this connection actually draws a shell prompt.
+  pauseForPassword = (addon) => {
+    if (addon === this.addon && (this.running || this.queue.length)) {
+      this.pausedForPassword = addon
+    }
+  }
+
+  onShellPrompt = () => {
+    const addon = this.pausedForPassword
+    if (addon && addon === this.addon && !addon.disposed && !addon._passwordPromptDetected) {
+      this.pausedForPassword = null
+      this.start(this.token)
+    }
+  }
+
+  // Authentication may have interrupted installation before any OSC hook
+  // was installed. Also check the rendered line using the idle-shell rules.
+  onOutputParsed = async (addon) => {
+    if (!addon || this.pausedForPassword !== addon || this.running ||
+        addon._passwordPromptDetected || !this.getIdleShellType) return
+    const token = this.token
+    const shell = await this.getIdleShellType(this.term.props.tab.id).catch(() => '')
+    if (shell && token === this.token && this.pausedForPassword === addon) this.onShellPrompt()
   }
 
   /**
@@ -370,6 +400,8 @@ export class StartupQueue {
         token === this.token &&
         this.queue.length > 0
       ) {
+        if (this.addon?._passwordPromptDetected) this.pauseForPassword(this.addon)
+        if (this.pausedForPassword) break
         const item = this.queue.shift()
         try {
           await this.runItem(item)
@@ -388,6 +420,8 @@ export class StartupQueue {
         this.queue.length > 0
       ) {
         this.start(this.token)
+      } else if (this.pausedForPassword) {
+        this.onOutputParsed(this.addon)
       }
     }
   }
@@ -598,7 +632,7 @@ export class StartupQueue {
           return
         }
         gaveUp = true
-        if (addon.outputSuppressed) {
+        if (addon.outputSuppressed || addon.onSuppressionEndCallback) {
           addon.stopOutputSuppression(true)
         }
         finish()
@@ -621,7 +655,7 @@ export class StartupQueue {
           if (done || this.addon !== addon || addon.disposed) {
             return finish()
           }
-          if (!ready || (this.isSsh() && addon._lineHasUnsubmittedInput?.())) {
+          if (!ready || this.pausedForPassword || (this.isSsh() && addon._lineHasUnsubmittedInput?.())) {
             // Booting shell, or one that never settles. Skip the injection:
             // a plain terminal is a far better outcome than a screen full of
             // script.
@@ -657,10 +691,6 @@ export class StartupQueue {
             if (last > lastSeen) {
               lastSeen = last
               sawOutput = true
-            }
-            // The addon ended the window itself - OSC 633 was seen.
-            if (!addon.outputSuppressed) {
-              return
             }
             if (!sawOutput) {
               if (now - startedAt >= injectionMaxWaitMs) {

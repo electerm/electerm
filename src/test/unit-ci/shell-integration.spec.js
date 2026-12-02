@@ -85,6 +85,7 @@ describe('Bash prompt integration', { skip: process.platform === 'win32' }, () =
 
   test('marks a static prompt exactly once on each redraw', async () => {
     const output = await runBash()
+    assert.ok(!output.includes('\x1b]633;E;export ELECTERM_SHELL_INTEGRATION=1\x07'))
     assert.equal(output.split(start + 'build$ ' + end).length - 1, 2)
     assert.equal(output.split(end).length - 1, 2)
   })
@@ -171,15 +172,14 @@ describe('Bash prompt integration', { skip: process.platform === 'win32' }, () =
 // The guards must key on the installed hook, not the exported marker, on
 // every shell: the marker survives into child shells that lost the hooks.
 describe('injection guards', () => {
-  test('bash guards on PROMPT_COMMAND and exports the marker last', async () => {
+  test('bash exports after installing PROMPT_COMMAND and before tracking commands', async () => {
     const { getInlineShellIntegration } = await load()
     const cmd = getInlineShellIntegration('bash')
     assert.match(cmd, /\[\[ "\$\{PROMPT_COMMAND\[\*\]\}" != \*__e_cmd\* \]\]/)
     assert.ok(!cmd.includes('-z "${ELECTERM_SHELL_INTEGRATION'), 'no marker-only guard')
-    assert.ok(
-      cmd.indexOf('export ELECTERM_SHELL_INTEGRATION=1') > cmd.indexOf("trap '__e_pre' DEBUG"),
-      'marker exported after the hooks'
-    )
+    const mark = cmd.indexOf('export ELECTERM_SHELL_INTEGRATION=1')
+    assert.ok(cmd.indexOf('PROMPT_COMMAND="__e_cmd') < mark)
+    assert.ok(mark < cmd.indexOf("trap '__e_pre' DEBUG"))
   })
 
   test('zsh guards on the precmd hook array and exports the marker last', async () => {
