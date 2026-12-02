@@ -35,26 +35,37 @@ function certificateIdentity (certificate, keys) {
 }
 
 class IdentityAgent extends BaseAgent {
-  constructor (socket, identities, restricted = true, certificate) {
+  constructor (socket, identities, selection, certificate, fileIdentities) {
     super()
     this.agent = createAgent(socket)
     this.identities = [...identities]
-    this.restricted = restricted
+    this.selection = selection
+    this.fileIdentities = fileIdentities
     this.certificate = certificate
+    this.available = new Set()
   }
 
   getIdentities (callback) {
     this.agent.getIdentities((err, keys) => {
+      this.available.clear()
       if (err) return callback(err)
       const remaining = new Map(keys.map(key => [fingerprint(key), key]))
       const certified = this.certificate && certificateIdentity(this.certificate, keys)
       const preferred = certified ? [certified] : []
       for (const id of this.identities) {
-        if (remaining.has(id)) preferred.push(remaining.get(id))
+        if (remaining.has(id)) {
+          preferred.push(remaining.get(id))
+          this.available.add(id)
+        }
         remaining.delete(id)
       }
-      callback(null, this.restricted ? preferred : [...preferred, ...remaining.values()])
+      if (this.selection === 'remaining') return callback(null, [...remaining.values()])
+      callback(null, this.selection === 'preferred' ? preferred : [...preferred, ...remaining.values()])
     })
+  }
+
+  alreadyOfferedFile (file) {
+    return this.available.has(this.fileIdentities?.get(file))
   }
 
   sign (...args) {

@@ -121,12 +121,18 @@ function * configuredCredentials (options, files = options.identityFiles) {
       // without retrying agent authentication after each rejected file.
       let candidate
       try {
+        // A rejected agent identity has the same public key on disk. Avoid
+        // unlocking it again before moving on to another available signer.
+        if (base.agent?.alreadyOfferedFile?.(file)) continue
         candidate = resolveKeyFiles({ ...base, privateKeyPath: file, skipAgentAuth: true, deferKeyboard: true })
       } catch (err) {
         log.warn('could not read configured SSH key', file, err.message)
         continue
       }
       yield { options: candidate, keyName: file, allowInvalidKey: true }
+    }
+    if (base.remainingAgent) {
+      yield { options: { ...base, agent: base.remainingAgent, deferKeyboard: true }, allowAgentFallback: true }
     }
     yield { options: { ...base, skipAgentAuth: true } }
     return
@@ -173,7 +179,13 @@ async function connectEndpoint (session, base, candidates, settings) {
       if (session.prompts.aborted || typeof err?.message !== 'string') throw err
       const invalidKey = err.message.startsWith('Cannot parse privateKey:') ||
         err.message === 'privateKey value does not contain a (valid) private key'
-      if ((allowAgentFallback && err.level === 'agent') || (allowInvalidKey && invalidKey)) {
+      if (allowAgentFallback && err.level === 'agent') {
+        // The agent may have disconnected before offering every listed key.
+        options.agent.available?.clear()
+        lastError = err
+        continue
+      }
+      if (allowInvalidKey && invalidKey) {
         lastError = err
         continue
       }

@@ -615,6 +615,42 @@ describe('SSH agent auth', () => {
     }
   })
 
+  test('an imported disk identity precedes unlisted agent keys even when the certificate is missing', async t => {
+    const preferred = generateKey({ dir: tmpDir, name: 'disk' })
+    const other = generateKey({ dir: tmpDir, name: 'agent-only' })
+    const agent = startAgent(other.keyPath)
+    t.after(() => agent.kill())
+    const configPath = path.join(tmpDir, 'disk-first-config')
+    fs.writeFileSync(configPath, [
+      'Host target', '  HostName 127.0.0.1', '  User ' + USERNAME,
+      '  IdentityAgent ' + agent.env.SSH_AUTH_SOCK, '  IdentityFile ' + preferred.keyPath,
+      '  CertificateFile ' + path.join(tmpDir, 'missing-cert.pub')
+    ].join('\n'))
+    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    assert.equal(bookmark.identitiesOnly, false)
+    for (const accepted of [preferred, other]) {
+      const offered = []
+      const server = await startServer(accepted.publicKey, {
+        onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offered.push(ctx.key.data) }
+      })
+      t.after(() => server.close())
+      const term = await session({ ...bookmark, port: server.port, enableSsh: false }, makeWs())
+      term.kill()
+      const expected = accepted === preferred ? [preferred] : [preferred, other]
+      assert.deepEqual(offered, expected.map(k => parseKey(k.publicKey).getPublicSSH()))
+    }
+    // Once the preferred key is loaded and rejected, do not prompt to unlock
+    // its identical disk copy before trying the remaining agent identities.
+    runCommand('ssh-add', [preferred.keyPath], { env: agent.env })
+    runCommand('ssh-keygen', ['-p', '-P', '', '-N', 'encrypted', '-f', preferred.keyPath])
+    const prompts = []
+    const server = await startServer(other.publicKey)
+    t.after(() => server.close())
+    const term = await session({ ...bookmark, port: server.port, enableSsh: false }, makeWs({ onPrompt: p => prompts.push(p) }))
+    term.kill()
+    assert.deepEqual(prompts, [])
+  })
+
   test('an empty agent after a password factor falls back to the configured signing key', async t => {
     const signingKey = generateKey({ dir: tmpDir, name: 'file-signing' })
     const agent = startAgent()

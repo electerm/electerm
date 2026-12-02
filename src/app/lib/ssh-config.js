@@ -1,3 +1,6 @@
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
 const uid = require('../common/uid')
 const { expandSshPath, sshPathTokens } = require('./ssh-config-path')
 const { readSshConfigSections, UnresolvedSshConfig } = require('./ssh-config-sections')
@@ -15,7 +18,6 @@ module.exports = function loadBookmarks (options = {}) {
     const tokens = sshPathTokens(alias, values, port, username, config.localUser)
     const rawFiles = values.identityfile || []
     const files = rawFiles.map(file => expandSshPath(file, tokens)).filter(file => file && file !== 'none')
-    const certificate = expandSshPath(values.certificatefile?.[0], tokens)
     const socket = values.identityagent
     // A bare agent variable (e.g. SSH_AUTH_SOCK) follows the live desktop session.
     const agent = socket && !/^\$(?:\w+|\{\w+\})$/.test(socket) ? expandSshPath(socket, tokens) || 'none' : socket
@@ -30,11 +32,23 @@ module.exports = function loadBookmarks (options = {}) {
       identityFileList: [],
       identitiesOnly: 'no',
       identityAgent: agent || '',
-      certificateFile: certificate || '',
+      certificateFile: '',
       proxyJumpList: []
     }
     const bookmark = sshConfigHostToBookmark(host, { hosts, defaults })
-    if (certificate && certificate !== 'none' && !bookmark.certificate) bookmark.certificatePath = certificate
+    // Imported certificates are snapshots. A missing optional certificate
+    // must leave the configured identities available for ordinary signing.
+    for (const raw of values.certificatefile || []) {
+      const file = expandSshPath(raw, tokens)
+      if (!file || file === 'none') continue
+      try {
+        const expanded = /^~(?:$|[/\\])/.test(file) ? path.resolve(os.homedir(), file.slice(2)) : file
+        bookmark.certificate = fs.readFileSync(expanded, 'utf8')
+        break
+      } catch (err) {
+        console.warn('could not import SSH certificate', file, err.message)
+      }
+    }
     if (restricted || rawFiles.length) {
       if (!restricted) bookmark.identitiesOnly = false
       bookmark.identityFiles = rawFiles.length ? files : defaultIdentities

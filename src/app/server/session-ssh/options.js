@@ -64,27 +64,38 @@ function agentSocket (setting) {
   return expandKeyPath(setting)
 }
 
-function getAgentOptions ({ useSshAgent, sshAgent, agentForward, authType, agentIdentity, identityFiles, identitiesOnly, certificate }) {
+function getAgentOptions ({ useSshAgent, sshAgent, agentForward, authType, agentIdentity, identityFiles, identitiesOnly, certificate, privateKey, privateKeyPath }) {
   const only = authType === 'agent'
   let agent = (only || useSshAgent !== false) && agentSocket(sshAgent)
   if (!agent && only) throw new Error('SSH agent socket is unavailable')
+  let remainingAgent
   if (agent && (only ? agentIdentity : identityFiles || certificate)) {
     const identities = new Set()
+    const fileIdentities = new Map()
     if (only && agentIdentity) {
       identities.add(identityFingerprint(agentIdentity.trim()))
     } else {
       for (const file of identityFiles || []) {
         try {
           const fingerprint = fileFingerprint(file)
-          if (fingerprint) identities.add(fingerprint)
+          if (fingerprint) {
+            identities.add(fingerprint)
+            fileIdentities.set(file, fingerprint)
+          }
         } catch (err) {
           log.warn('could not identify configured SSH key', file, err.message)
         }
       }
     }
-    agent = new IdentityAgent(agent, identities, only || (!!identityFiles && identitiesOnly !== false), certificate)
+    const restricted = only || (!!identityFiles && identitiesOnly !== false)
+    const hasFileCandidate = !privateKey && identityFiles && [privateKeyPath, ...identityFiles].some(file => file && file !== 'none' && !file.endsWith('.pub'))
+    if (!restricted && hasFileCandidate) remainingAgent = new IdentityAgent(agent, identities, 'remaining')
+    agent = new IdentityAgent(agent, identities, restricted || remainingAgent ? 'preferred' : 'all', certificate, fileIdentities)
   }
-  return agent && agentForward === true ? { agent, agentForward } : { agent: agent || undefined }
+  const options = { agent: agent || undefined }
+  if (remainingAgent) options.remainingAgent = remainingAgent
+  if (agent && agentForward === true) options.agentForward = true
+  return options
 }
 
 function getShareOptions (initOptions) {
