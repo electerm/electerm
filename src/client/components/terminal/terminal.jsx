@@ -25,7 +25,7 @@ import DropFileModal from './drop-file-modal.jsx'
 import TerminalSelectText from './terminal-select-text.jsx'
 import { StartupQueue } from './startup-queue.js'
 import { detectRemoteShell } from './shell-detect.js'
-import { getIdleShellType } from './idle-shell.js'
+import { hasStartupPrompt } from './idle-shell.js'
 import { shortcutExtend, shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
 import { applyMixins } from './mixins/index.js'
 import { initMixin } from './mixins/term-init.js'
@@ -107,7 +107,7 @@ class Term extends Component {
     refs.add(this.id, this)
     this.currentInput = ''
     // Owns the shell integration injection + cd + runScripts sequence.
-    this.startupQueue = new StartupQueue(this, { detectRemoteShell, getIdleShellType })
+    this.startupQueue = new StartupQueue(this, { detectRemoteShell, hasStartupPrompt })
   }
 
   domRef = createRef()

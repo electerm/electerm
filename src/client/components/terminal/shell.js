@@ -29,22 +29,23 @@ import { getPowerShellIntegrationScript } from '../../common/powershell-integrat
  */
 function getBashInlineIntegration () {
   // Each statement is complete and can be joined with semicolons.
-  // The guard checks the *hook*, not the exported marker: a child bash
-  // inherits ELECTERM_SHELL_INTEGRATION=1 but not PROMPT_COMMAND or the DEBUG
-  // trap, so a marker-only guard skipped the reinstall and the child never
-  // reported a cwd. Export after installing PROMPT_COMMAND so a readonly
-  // prompt hook leaves the marker empty.
+  // A child can inherit an exported scalar PROMPT_COMMAND without the
+  // functions it invokes. Restore those functions and reuse existing
+  // entries, including the newline-separated entries used by older Bash.
   return [
-    'if [[ $- == *i* ]] && [[ "${PROMPT_COMMAND[*]}" != *__e_cmd* ]]',
+    'if [[ $- == *i* ]]',
+    // Join array entries with the same separator used by scalar prompt lists.
+    'then __e_has_hook() { local IFS=";" sep=$\'[;\\n]\'; local re="(^|$sep)[[:blank:]]*$1[[:blank:]]*($sep|$)"; [[ "${PROMPT_COMMAND[*]}" =~ $re ]]; }',
+    'if ! declare -F __e_cmd >/dev/null || ! __e_has_hook __e_cmd',
     'then __e_esc() { local v="$1"; v="${v//\\\\/\\\\\\\\}"; v="${v//;/\\\\x3b}"; printf \'%s\' "$v"; }',
     '__e_pre() { local p; [[ "$BASH_COMMAND" == __e_* || "$BASH_COMMAND" == PROMPT_COMMAND=* ]] && return; [[ "$BASH_COMMAND" == "$PROMPT_COMMAND" ]] && return; if [[ -n "${PROMPT_COMMAND:-}" ]]; then local IFS=$\';\\n\'; for p in ${PROMPT_COMMAND[@]}; do p="${p#"${p%%[! ]*}"}"; [[ "$BASH_COMMAND" == "$p" ]] && return; done; fi; [[ "${__e_in:-0}" == "0" ]] && { __e_in=1; printf \'\\e]633;E;%s\\a\\e]633;C\\a\' "$(__e_esc "$BASH_COMMAND")"; }; }',
     '__e_cmd() { local c="$?"; [[ "${__e_in:-0}" == "1" ]] && { printf \'\\e]633;D;%s\\a\' "$c"; __e_in=0; }; printf \'\\e]633;P;Cwd=%s\\a\\e]633;A\\a\' "$(__e_esc "$PWD")"; return "$c"; }',
     // Run last because prompt hooks can replace PS1 on every draw. Readline
     // treats the OSC marker as zero-width. Preserve the previous hook's status.
     String.raw`__e_prompt_end() { local c=$? end='\[\e]633;B\a\]'; if [[ $PS1 != *"$end" ]]; then printf -v PS1 '%s%s' "$PS1" "$end" 2>/dev/null; fi; return "$c"; }`,
-    'PROMPT_COMMAND="__e_cmd${PROMPT_COMMAND:+; $PROMPT_COMMAND}"',
+    'if ! __e_has_hook __e_cmd; then PROMPT_COMMAND="__e_cmd${PROMPT_COMMAND:+; $PROMPT_COMMAND}"; fi',
     // Probe in a subshell: assigning a readonly PS1 can abort the caller's eval.
-    'if (PS1=$PS1) 2>/dev/null',
+    'if ! __e_has_hook __e_prompt_end && (PS1=$PS1) 2>/dev/null',
     'then if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) ))',
     'then PROMPT_COMMAND+=(__e_prompt_end)',
     // Older Bash only runs the scalar command. A newline also works when the
@@ -55,6 +56,7 @@ function getBashInlineIntegration () {
     'export ELECTERM_SHELL_INTEGRATION=1',
     // Arm command tracking after the installer's last command.
     'trap \'__e_pre\' DEBUG',
+    'fi',
     'fi'
   ].join('; ')
 }

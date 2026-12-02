@@ -82,3 +82,12 @@ export async function getIdleShellType (tabId) {
   }
   return isShellPrompt(session, line, shell) ? shell : ''
 }
+
+export async function hasStartupPrompt (session) {
+  if (session.isTelnet?.() || session.isSerial?.()) {
+    // Raw transports have no account-shell probe. A rendered POSIX prompt
+    // can resume the user's login scripts without inferring an executable.
+    return isShellPrompt(session, promptLine(session), 'sh')
+  }
+  return !!(await getIdleShellType(session.props.tab.id))
+}

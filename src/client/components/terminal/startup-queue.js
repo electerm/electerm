@@ -65,7 +65,7 @@ export class StartupQueue {
   constructor (term, deps = {}) {
     this.term = term
     this.detectRemoteShell = deps.detectRemoteShell || (() => Promise.resolve('sh'))
-    this.getIdleShellType = deps.getIdleShellType
+    this.hasStartupPrompt = deps.hasStartupPrompt
     this.queue = []
     this.token = 0
     this.running = false
@@ -80,6 +80,7 @@ export class StartupQueue {
   }
 
   dispose = () => {
+    this.token++
     this.pausedForPassword = null
     for (const t of this.timers) {
       clearTimeout(t)
@@ -304,12 +305,7 @@ export class StartupQueue {
     this.shellType = null
 
     if (this.canInjectShellIntegration()) {
-      this.queue.push({
-        type: 'shell_integration',
-        execute: async () => {
-          await this.injectShellIntegration()
-        }
-      })
+      this.queue.push({ type: 'shell_integration' })
     }
 
     scripts.forEach((script, i) => {
@@ -337,25 +333,7 @@ export class StartupQueue {
    * against anything still queued and guarantees a single drain loop.
    */
   enqueueShellIntegration = (sendEnter) => {
-    this.queue.unshift({
-      type: 'shell_integration',
-      execute: async () => {
-        await this.injectShellIntegration()
-        // A fresh prompt makes the shell emit OSC 633 ;P Cwd= right away, so
-        // the file manager picks the current path up without waiting for the
-        // user's next command. Never into a password prompt: an empty Enter
-        // there submits an empty password.
-        if (
-          sendEnter &&
-          this.shellInjected &&
-          this.addon &&
-          !this.pausedForPassword && !this.addon._passwordPromptDetected &&
-          !this.addon._lineHasUnsubmittedInput?.()
-        ) {
-          this.addon._sendData('\r')
-        }
-      }
-    })
+    this.queue.unshift({ type: 'shell_integration', sendEnter })
     this.start(this.token)
   }
 
@@ -379,10 +357,10 @@ export class StartupQueue {
   // was installed. Also check the rendered line using the idle-shell rules.
   onOutputParsed = async (addon) => {
     if (!addon || this.pausedForPassword !== addon || this.running ||
-        addon._passwordPromptDetected || !this.getIdleShellType) return
+        addon._passwordPromptDetected || !this.hasStartupPrompt) return
     const token = this.token
-    const shell = await this.getIdleShellType(this.term.props.tab.id).catch(() => '')
-    if (shell && token === this.token && this.pausedForPassword === addon) this.onShellPrompt()
+    const ready = await this.hasStartupPrompt(this.term).catch(() => false)
+    if (ready && token === this.token && this.pausedForPassword === addon) this.onShellPrompt()
   }
 
   /**
@@ -431,7 +409,19 @@ export class StartupQueue {
       return
     }
     if (item.type === 'shell_integration') {
-      await item.execute()
+      const addon = this.addon
+      const token = this.token
+      const result = await this.injectShellIntegration()
+      if (this.isClosed() || token !== this.token || addon !== this.addon || addon.disposed) return
+      if (result === 'waiting-for-password') {
+        this.queue.unshift(item)
+        return
+      }
+      // Request the cwd immediately when SFTP follow was toggled on.
+      if (item.sendEnter && this.shellInjected && !this.pausedForPassword &&
+          !addon._passwordPromptDetected && !addon._lineHasUnsubmittedInput?.()) {
+        addon._sendData('\r')
+      }
       // Give the freshly injected prompt a moment to finish drawing before
       // anything is typed into it.
       await this.waitForSettle({ usePrompt: false })
@@ -607,14 +597,14 @@ export class StartupQueue {
       let done = false
       let gaveUp = false
       let pollTimer = null
-      const finish = () => {
+      const finish = (result) => {
         if (done) {
           return
         }
         done = true
         clearInterval(pollTimer)
         pollTimer = null
-        resolve()
+        resolve(result)
       }
       // Stop hiding output *without* showing what was hidden: everything
       // buffered in this window is the echo of the injection itself, which is
@@ -655,7 +645,8 @@ export class StartupQueue {
           if (done || this.addon !== addon || addon.disposed) {
             return finish()
           }
-          if (!ready || this.pausedForPassword || (this.isSsh() && addon._lineHasUnsubmittedInput?.())) {
+          if (this.pausedForPassword === addon) return finish('waiting-for-password')
+          if (!ready || (this.isSsh() && addon._lineHasUnsubmittedInput?.())) {
             // Booting shell, or one that never settles. Skip the injection:
             // a plain terminal is a far better outcome than a screen full of
             // script.

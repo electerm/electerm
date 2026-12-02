@@ -146,6 +146,27 @@ describe('Bash prompt integration', { skip: process.platform === 'win32' }, () =
     assert.ok(output.includes('\x1b]633;P;Cwd=/tmp'), output)
   })
 
+  test('repairs functions referenced by an inherited scalar prompt without duplicating its entries', async () => {
+    const { execFileSync } = require('node:child_process')
+    const { getShellIntegrationCommand } = await load()
+    const inherited = '__e_cmd; PS1="child$ "\n__e_prompt_end'
+    const output = execFileSync('bash', ['--noprofile', '--norc', '--noediting', '-i'], {
+      input: [
+        getShellIntegrationCommand('bash').trimEnd(),
+        'cd /tmp',
+        'printf "\\x3centry>%s\\x3c/entry>" "${PROMPT_COMMAND[@]}"', // eslint-disable-line no-template-curly-in-string
+        'exit 0'
+      ].join('\n'),
+      env: { PATH: process.env.PATH, TERM: 'dumb', HISTFILE: '/dev/null', PROMPT_COMMAND: inherited },
+      stdio: ['pipe', 'pipe', 'pipe'],
+      encoding: 'utf8',
+      timeout: 15000
+    })
+    assert.ok(output.includes('\x1b]633;P;Cwd=/tmp\x07'), output)
+    assert.ok(output.includes('\x1b]633;E;cd /tmp\x07'), output)
+    assert.deepEqual([...output.matchAll(/<entry>([^<]*)<\/entry>/g)].map(match => match[1]), [inherited])
+  })
+
   // The marker is exported only after the hooks are in: when the install
   // fails halfway (a readonly PROMPT_COMMAND), it must stay empty so the next
   // attempt is not blocked by a stale "already injected" answer.
@@ -175,7 +196,7 @@ describe('injection guards', () => {
   test('bash exports after installing PROMPT_COMMAND and before tracking commands', async () => {
     const { getInlineShellIntegration } = await load()
     const cmd = getInlineShellIntegration('bash')
-    assert.match(cmd, /\[\[ "\$\{PROMPT_COMMAND\[\*\]\}" != \*__e_cmd\* \]\]/)
+    assert.ok(cmd.includes('! declare -F __e_cmd'))
     assert.ok(!cmd.includes('-z "${ELECTERM_SHELL_INTEGRATION'), 'no marker-only guard')
     const mark = cmd.indexOf('export ELECTERM_SHELL_INTEGRATION=1')
     assert.ok(cmd.indexOf('PROMPT_COMMAND="__e_cmd') < mark)

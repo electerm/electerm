@@ -235,6 +235,31 @@ describe('remote shell integration window', () => {
     assert.deepEqual(addon.sent.slice(1), [], 'no Enter into a password prompt')
   })
 
+  test('authentication before the injection write preserves its place ahead of startup scripts', async (t) => {
+    const { queue, addon } = await idleSshQueue(t)
+    queue.term.props.tab.runScripts = [{ script: 'echo ready' }]
+    let release
+    queue.waitForFirstPrompt = () => new Promise(resolve => { release = resolve })
+    queue.runInitScript()
+    await t.waitFor(() => assert.ok(release))
+    addon._passwordPromptDetected = true
+    queue.pauseForPassword(addon)
+    release(true)
+    await t.waitFor(() => assert.equal(queue.running, false))
+    assert.deepEqual(addon.sent, [])
+    assert.deepEqual(queue.queue.map(item => item.type), ['shell_integration', 'delayed_script'])
+
+    addon._passwordPromptDetected = false
+    queue.waitForFirstPrompt = async () => true
+    queue.onShellPrompt()
+    await t.waitFor(() => assert.equal(addon.sent.length, 1))
+    assert.match(addon.sent[0], /ELECTERM_SHELL_INTEGRATION/)
+    addon.stopOutputSuppression(true, true)
+    await t.waitFor(() => assert.equal(queue.running, false))
+    assert.equal(queue.shellInjected, true)
+    assert.deepEqual(addon.sent.slice(1), ['echo ready\r'])
+  })
+
   test('startup scripts wait through password submission until the shell prompt returns', async (t) => {
     const { StartupQueue } = await loadQueue()
     const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
