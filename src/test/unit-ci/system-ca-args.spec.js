@@ -131,6 +131,12 @@ describe('backend and local shell environments', () => {
   const { serverEnv } = require('../../app/server/child-process')
   const { localShellEnv } = require('../../app/server/session-local')
 
+  test('formats native locales for a UTF-8 shell', () => {
+    assert.equal(serverEnv({}, {}, 'en-US@posix').LANG, 'C.UTF-8')
+    assert.equal(serverEnv({}, { LC_MESSAGES: 'ca_ES@valencia' }, 'ca-ES@valencia').LANG, 'ca_ES.UTF-8@valencia')
+    assert.equal(serverEnv({}, { LANG: 'C' }, 'en-US@posix').LANG, 'C')
+  })
+
   for (const value of [undefined, '', '0', '1']) {
     test(`restores NODE_USE_SYSTEM_CA=${value} in the shell`, () => {
       const incoming = value === undefined ? {} : { NODE_USE_SYSTEM_CA: value }

@@ -43,7 +43,6 @@ jobs:
         pkg.dependencies.serialport = '13.0.0';
         pkg.devDependencies.vite = '4';
         pkg.devDependencies['@vitejs/plugin-react'] = '4.7.0';
-        pkg.dependencies['os-locale-s'] = '1.0.8';
         // Node 16 legacy build: these security updates require Node 18/20.
         pkg.devDependencies.glob = '^13.0.6';
         delete pkg.overrides['minimatch@10'];
