@@ -169,6 +169,7 @@ export default class BatchOpRunner extends Component {
       certificate: p.certificate || '',
       authType: inferSshAuthType(p),
       identityFiles: p.identityFiles,
+      identitiesOnly: p.identitiesOnly,
       privateKeyPath: p.privateKeyPath,
       agentIdentity: p.agentIdentity,
       profile: p.profile || '',

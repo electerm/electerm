@@ -27,7 +27,7 @@ module.exports = function loadBookmarks (options = {}) {
       hostName: tokens.h,
       port,
       user: username,
-      identityFileList: restricted ? [] : files,
+      identityFileList: [],
       identitiesOnly: 'no',
       identityAgent: agent || '',
       certificateFile: certificate || '',
@@ -35,7 +35,8 @@ module.exports = function loadBookmarks (options = {}) {
     }
     const bookmark = sshConfigHostToBookmark(host, { hosts, defaults })
     if (certificate && certificate !== 'none' && !bookmark.certificate) bookmark.certificatePath = certificate
-    if (restricted) {
+    if (restricted || rawFiles.length) {
+      if (!restricted) bookmark.identitiesOnly = false
       bookmark.identityFiles = rawFiles.length ? files : defaultIdentities
       const privateFile = files.find(file => !file.endsWith('.pub'))
       if (privateFile) bookmark.privateKeyPath = privateFile

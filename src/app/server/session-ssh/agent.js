@@ -15,16 +15,23 @@ function identityFingerprint (value) {
 }
 
 class IdentityAgent extends BaseAgent {
-  constructor (socket, identities) {
+  constructor (socket, identities, restricted = true) {
     super()
     this.agent = createAgent(socket)
-    this.identities = identities
+    this.identities = [...identities]
+    this.restricted = restricted
   }
 
   getIdentities (callback) {
     this.agent.getIdentities((err, keys) => {
       if (err) return callback(err)
-      callback(null, keys.filter(key => this.identities.has(fingerprint(key))))
+      const remaining = new Map(keys.map(key => [fingerprint(key), key]))
+      const preferred = []
+      for (const id of this.identities) {
+        if (remaining.has(id)) preferred.push(remaining.get(id))
+        remaining.delete(id)
+      }
+      callback(null, this.restricted ? preferred : [...preferred, ...remaining.values()])
     })
   }
 

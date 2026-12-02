@@ -60,6 +60,9 @@ test('editing an imported path replaces the old allowlist for save and test', as
   assert.deepEqual(savedSshAuthFields(original, original).identityFiles, ['A', 'other'])
   assert.deepEqual(savedSshAuthFields(original, { ...original, privateKeyPath: 'B' }).identityFiles, ['B'])
   assert.deepEqual(savedSshAuthFields(original, { ...original, privateKeyPath: '' }).identityFiles, [])
+  const unrestricted = { ...original, identitiesOnly: false }
+  assert.equal(savedSshAuthFields(unrestricted, { privateKeyPath: 'B' }).identitiesOnly, true)
+  assert.equal(savedSshAuthFields(unrestricted, { privateKey: 'pasted' }).identitiesOnly, true)
 })
 
 test('editing an explicit identity list drops removed keys and preserves every supplied file', async () => {

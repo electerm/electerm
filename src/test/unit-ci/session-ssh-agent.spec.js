@@ -406,7 +406,8 @@ describe('SSH agent auth', () => {
     for (const bookmark of bookmarks.slice(0, 2)) {
       assert.deepEqual(bookmark.identityFiles, ['global', 'group', 'personal', 'last'])
     }
-    assert.equal(bookmarks[2].identityFiles, undefined)
+    assert.deepEqual(bookmarks[2].identityFiles, ['global', 'last'])
+    assert.equal(bookmarks[2].identitiesOnly, false)
   })
 
   test('Match host and originalhost ignore case, while tagged matches the configured tag', () => {
@@ -419,6 +420,22 @@ describe('SSH agent auth', () => {
     ].join('\n'))
     const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     assert.deepEqual(bookmark.identityFiles, ['personal.pub'])
+  })
+
+  test('preserves quoted paths and evaluates every Match criterion on the appropriate pass', () => {
+    const configPath = path.join(tmpDir, 'final-pass-config')
+    fs.writeFileSync(configPath, [
+      'Host app', '  HostName %h.Example.Test',
+      'Match !final originalhost app', '  User first-pass',
+      'Match originalhost z* originalhost *pp', '  IdentityFile unrelated.pub',
+      'Match tagged "" originalhost app', '  IdentityFile untagged.pub',
+      'Match final', 'Host app.example.test', '  IdentitiesOnly yes',
+      "  IdentityFile 'dir with spaces/personal key.pub' # selected"
+    ].join('\n'))
+    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    assert.equal(bookmark.host, 'app.example.test')
+    assert.equal(bookmark.username, 'first-pass')
+    assert.deepEqual(bookmark.identityFiles, ['untagged.pub', 'dir with spaces/personal key.pub'])
   })
 
   test('tokenized key paths use each jump host’s alias, hostname, username and port', () => {
@@ -483,6 +500,33 @@ describe('SSH agent auth', () => {
     const term = await session({ ...bookmark, port: server.port, enableSsh: false }, makeWs({ answers: ['second factor'] }))
     term.kill()
     assert.deepEqual(methods, ['none', 'publickey', 'publickey', 'password'])
+  })
+
+  test('a public IdentityFile with IdentitiesOnly no prefers its agent key and permits others', async t => {
+    const other = generateKey({ dir: tmpDir, name: 'other' })
+    const preferred = generateKey({ dir: tmpDir, name: 'personal key' })
+    const agent = startAgent(other.keyPath)
+    t.after(() => agent.kill())
+    runCommand('ssh-add', [preferred.keyPath], { env: agent.env })
+    fs.unlinkSync(preferred.keyPath)
+    const configPath = path.join(tmpDir, 'prefer-config')
+    fs.writeFileSync(configPath, [
+      "IdentityFile '" + preferred.keyPath + ".pub'",
+      'IdentityAgent ' + agent.env.SSH_AUTH_SOCK, 'Host app', '  HostName 127.0.0.1', '  User ' + USERNAME
+    ].join('\n'))
+    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    assert.equal(bookmark.privateKey, undefined)
+    for (const accepted of [preferred, other]) {
+      const offered = []
+      const server = await startServer(accepted.publicKey, {
+        onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offered.push(ctx.key.data) }
+      })
+      t.after(() => server.close())
+      const term = await session({ ...bookmark, port: server.port, enableSsh: false }, makeWs())
+      term.kill()
+      const expected = accepted === preferred ? [preferred] : [preferred, other]
+      assert.deepEqual(offered, expected.map(key => parseKey(key.publicKey).getPublicSSH()))
+    }
   })
 
   test('an empty agent after a password factor falls back to the configured signing key', async t => {
@@ -624,6 +668,11 @@ describe('SSH agent auth', () => {
     }
     assert.ok(offered.length >= 4)
     assert.ok(offered.every(key => key.equals(parseKey(selected.publicKey).getPublicSSH())))
+    offered.length = 0
+    const unpinned = await session({
+      host: '127.0.0.1', port: server.port, username: 'admin', authType: 'agent', identityFiles: [], enableSsh: false
+    }, makeWs())
+    unpinned.kill()
     offered.length = 0
     const missing = generateKey({ dir: tmpDir, name: 'missing' })
     await assert.rejects(session({

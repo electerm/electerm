@@ -1,4 +1,4 @@
-const keyFields = ['privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath', 'identityFiles']
+const keyFields = ['privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath', 'identityFiles', 'identitiesOnly']
 
 // editItem merges updates, so explicitly clear saved fields on a mode change.
 export function sshAuthFields (tab, saving = false) {
@@ -10,7 +10,7 @@ export function sshAuthFields (tab, saving = false) {
   }[tab.authType]
   const result = { ...tab }
   for (const field of fields || []) {
-    if (saving && result[field] !== undefined) result[field] = field === 'identityFiles' ? null : ''
+    if (saving && result[field] !== undefined) result[field] = ['identityFiles', 'identitiesOnly'].includes(field) ? null : ''
     else delete result[field]
   }
   return result
@@ -31,7 +31,7 @@ export function resolveSshAuth (tab, profiles) {
     })
   }
   for (const field of ['username', 'password', ...keyFields]) {
-    if (profile[field]) options[field] = profile[field]
+    if (profile[field] || (field === 'identitiesOnly' && profile[field] === false)) options[field] = profile[field]
   }
   return options
 }
@@ -50,11 +50,13 @@ export function savedSshAuthFields (previous, values, { editIdentityFiles = fals
       result.privateKey && result.privateKey !== previous.privateKey) {
     result.privateKeyPath = ''
     result.identityFiles = []
+    if (result.identitiesOnly === false) result.identitiesOnly = true
     return result
   }
   if (result.authType === 'privateKey' && previous?.identityFiles &&
       (result.privateKeyPath || '') !== (previous.privateKeyPath || '')) {
     result.identityFiles = result.privateKeyPath ? [result.privateKeyPath] : []
+    if (result.identitiesOnly === false) result.identitiesOnly = true
     if (result.privateKey === previous.privateKey) result.privateKey = ''
   }
   return result

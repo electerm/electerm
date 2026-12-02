@@ -30,7 +30,8 @@ const sshTunnelSchema = z.object({
 const sshAgentFields = {
   useSshAgent: z.boolean().optional().describe('Use SSH agent, default is true'),
   agentIdentity: z.string().optional().describe('Agent public key or SHA256 fingerprint'),
-  identityFiles: z.array(z.string()).optional().describe('OpenSSH IdentitiesOnly paths'),
+  identityFiles: z.array(z.string()).optional().describe('OpenSSH IdentityFile paths in preference order'),
+  identitiesOnly: z.boolean().optional().describe('Limit the agent to identityFiles, default true when a list is supplied'),
   sshAgent: z.string().optional().describe('SSH agent path')
 }
 

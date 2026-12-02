@@ -9,7 +9,7 @@ const { IdentityAgent, identityFingerprint } = require('./agent')
 
 const endpointFields = [
   'host', 'port', 'username', 'password', 'privateKey', 'privateKeyPath',
-  'passphrase', 'certificate', 'certificatePath', 'authType', 'agentIdentity', 'identityFiles'
+  'passphrase', 'certificate', 'certificatePath', 'authType', 'agentIdentity', 'identityFiles', 'identitiesOnly'
 ]
 
 function isIdentityPublicKey (name) {
@@ -64,11 +64,11 @@ function agentSocket (setting) {
   return expandKeyPath(setting)
 }
 
-function getAgentOptions ({ useSshAgent, sshAgent, agentForward, authType, agentIdentity, identityFiles }) {
+function getAgentOptions ({ useSshAgent, sshAgent, agentForward, authType, agentIdentity, identityFiles, identitiesOnly }) {
   const only = authType === 'agent'
   let agent = (only || useSshAgent !== false) && agentSocket(sshAgent)
   if (!agent && only) throw new Error('SSH agent socket is unavailable')
-  if (agent && ((only && agentIdentity) || identityFiles)) {
+  if (agent && (only ? agentIdentity : identityFiles)) {
     const identities = new Set()
     if (only && agentIdentity) {
       identities.add(identityFingerprint(agentIdentity.trim()))
@@ -82,7 +82,7 @@ function getAgentOptions ({ useSshAgent, sshAgent, agentForward, authType, agent
         }
       }
     }
-    agent = new IdentityAgent(agent, identities)
+    agent = new IdentityAgent(agent, identities, only || identitiesOnly !== false)
   }
   return agent && agentForward === true ? { agent, agentForward } : { agent: agent || undefined }
 }

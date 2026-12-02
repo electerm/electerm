@@ -1,11 +1,15 @@
 const os = require('os')
 const { createHash } = require('crypto')
 
+function effectiveHostname (alias, hostname) {
+  return (hostname || alias).replace(/%[%h]/g, token => token === '%%' ? '%' : alias).toLowerCase()
+}
+
 // An imported bookmark captures the host, port and user resolved for this
 // endpoint, including user@host:port overrides on individual jump hosts.
 function sshPathTokens (alias, values, port, user, localUser) {
   const localHost = os.hostname()
-  const host = (values.hostname || alias).replace(/%[%h]/g, token => token === '%%' ? '%' : alias)
+  const host = effectiveHostname(alias, values.hostname)
   const jump = values.proxyjump === 'none' ? '' : values.proxyjump || ''
   return {
     '%': '%',
@@ -36,4 +40,4 @@ function expandSshPath (file, tokens) {
   return missing ? undefined : expanded
 }
 
-module.exports = { expandSshPath, sshPathTokens }
+module.exports = { effectiveHostname, expandSshPath, sshPathTokens }
