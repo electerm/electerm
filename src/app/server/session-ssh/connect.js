@@ -110,10 +110,12 @@ function * configuredCredentials (options) {
   if (options.identityFiles && !options.privateKey && !options.certificate && !options.certificatePath) {
     const base = { ...options }
     delete base.privateKeyPath
-    if (base.agent) yield { options: base }
+    if (base.agent) yield { options: base, allowAgentFallback: true }
     for (const file of new Set([options.privateKeyPath, ...options.identityFiles])) {
       if (!file || file === 'none' || file.endsWith('.pub') || !fs.existsSync(expandKeyPath(file))) continue
-      const candidate = resolveKeyFiles({ ...base, privateKeyPath: file })
+      // The agent already had its own attempt. Keep its forwarding socket
+      // without retrying agent authentication after each rejected file.
+      const candidate = resolveKeyFiles({ ...base, privateKeyPath: file, skipAgentAuth: true })
       yield { options: candidate, keyName: file }
     }
     if (!base.agent) yield { options: base }
@@ -147,11 +149,15 @@ function * localCredentials (options) {
 async function connectEndpoint (session, base, candidates, settings) {
   const { target, upstream } = settings
   let lastError
-  for await (const { options, keyName } of candidates) {
+  for await (const { options, keyName, allowAgentFallback } of candidates) {
     try {
       return await connectWithCredentials(session, options, { ...settings, keyName })
     } catch (err) {
       if (session.prompts.aborted || typeof err?.message !== 'string') throw err
+      if (allowAgentFallback && err.level === 'agent') {
+        lastError = err
+        continue
+      }
       if (options !== base && err.message.includes('passphrase')) continue
       if (!err.message.includes('All configured authentication methods failed')) throw err
       lastError = err

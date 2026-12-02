@@ -35,3 +35,29 @@ export function resolveSshAuth (tab, profiles) {
   }
   return options
 }
+
+export function savedSshAuthFields (previous, values) {
+  const result = sshAuthFields(values, true)
+  if (result.authType === 'privateKey' && previous?.identityFiles &&
+      (result.privateKeyPath || '') !== (previous.privateKeyPath || '')) {
+    result.identityFiles = result.privateKeyPath ? [result.privateKeyPath] : []
+    if (result.privateKey === previous.privateKey) result.privateKey = ''
+  }
+  return result
+}
+
+// Older MCP bookmarks defaulted to password even when their only credential
+// was a key. Repair persisted records before opening or editing them.
+export function upgradeSshBookmark (bookmark) {
+  if ((bookmark.type || 'ssh') === 'ssh' && bookmark.authType === 'password' &&
+      !bookmark.password && !bookmark.usePasswordManager && !bookmark.profile &&
+      (bookmark.privateKey || bookmark.privateKeyPath)) {
+    return { ...bookmark, authType: 'privateKey' }
+  }
+  return bookmark
+}
+
+export function cliSshAuthFields (values) {
+  const authType = values.authType || (values.privateKeyPath || values.privateKey ? 'privateKey' : 'password')
+  return sshAuthFields({ ...values, authType })
+}

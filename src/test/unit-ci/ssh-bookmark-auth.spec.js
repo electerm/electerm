@@ -50,3 +50,21 @@ test('bookmark import replaces matching IDs only when requested, including dupli
     assert.deepEqual(bookmarks, [overwrite ? corrected : old, { id: 'new', title: overwrite ? 'last' : 'first' }])
   }
 })
+
+test('editing an imported path replaces the old allowlist for save and test', async () => {
+  const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+  const original = { authType: 'privateKey', privateKeyPath: 'A', identityFiles: ['A', 'other'] }
+  assert.deepEqual(savedSshAuthFields(original, original).identityFiles, ['A', 'other'])
+  assert.deepEqual(savedSshAuthFields(original, { ...original, privateKeyPath: 'B' }).identityFiles, ['B'])
+  assert.deepEqual(savedSshAuthFields(original, { ...original, privateKeyPath: '' }).identityFiles, [])
+})
+
+test('upgrade preserves key-only password-mode bookmarks and existing password logins', async () => {
+  const { upgradeSshBookmark, resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
+  const legacy = { id: 'saved', type: 'ssh', authType: 'password', privateKeyPath: '/saved/key' }
+  assert.equal(resolveSshAuth(upgradeSshBookmark(legacy), []).privateKeyPath, legacy.privateKeyPath)
+  for (const fields of [{ password: 'saved' }, { usePasswordManager: true }, { type: 'telnet' }]) {
+    const bookmark = { ...legacy, ...fields }
+    assert.equal(upgradeSshBookmark(bookmark), bookmark)
+  }
+})

@@ -12,7 +12,12 @@ function firstHopOptions (options) {
     destination[field] = options[field]
     result[field] = first[field]
   }
-  result.connectionHoppings = [...rest, destination]
+  // Manually configured hops inherit the bookmark socket unless they specify
+  // their own. Preserve that default before selecting the first endpoint.
+  const agentDefaults = { useSshAgent: options.useSshAgent, sshAgent: options.sshAgent }
+  result.useSshAgent = first.useSshAgent ?? options.useSshAgent
+  result.sshAgent = first.sshAgent ?? options.sshAgent
+  result.connectionHoppings = [...rest, destination].map(hop => ({ ...agentDefaults, ...hop }))
   return result
 }
 

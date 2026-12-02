@@ -52,6 +52,38 @@ describe('ssh profile login', function () {
     }
   })
 
+  it('infers SSH key authentication after applying CLI JSON options', async function () {
+    const app = await electron.launch(appOptions)
+    try {
+      const client = await app.firstWindow()
+      await client.waitForFunction(() => window.store?.addTabFromCommandLine)
+      const results = await client.evaluate(async () => {
+        const store = window.store
+        const open = store.ipcOpenTab
+        const tabs = []
+        try {
+          store.ipcOpenTab = tab => tabs.push(store.applyProfile(tab))
+          for (const target of ['admin@example.test', 'admin@bastion', 'ssh://admin@example.test']) {
+            store.addTabFromCommandLine(null, { argv: [target], options: { opts: JSON.stringify({ privateKeyPath: '/key' }) } })
+          }
+          store.addTabFromCommandLine(null, {
+            argv: ['admin@example.test'],
+            options: { opts: JSON.stringify({ authType: 'password', privateKeyPath: '/unused', password: 'saved' }) }
+          })
+        } finally {
+          store.ipcOpenTab = open
+        }
+        return tabs.map(tab => [tab.host, tab.authType, tab.privateKeyPath || ''])
+      })
+      expect(results).deep.equal([
+        ['example.test', 'privateKey', '/key'], ['bastion', 'privateKey', '/key'],
+        ['example.test', 'privateKey', '/key'], ['example.test', 'password', '']
+      ])
+    } finally {
+      await closeApp(app, __filename)
+    }
+  })
+
   it('should create profile and login using it', async function () {
     const electronApp = await electron.launch(appOptions)
     const client = await electronApp.firstWindow()

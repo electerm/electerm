@@ -123,7 +123,7 @@ function startAgent (keyPath) {
  *
  * Returns { port, close }.
  */
-async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME] } = {}) {
+async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME], forwardPort } = {}) {
   const clients = new Set()
   const server = new Server({ hostKeys: [HOST_KEY.private] }, (client) => {
     clients.add(client)
@@ -155,6 +155,15 @@ async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}
     })
 
     client.on('ready', () => {
+      if (forwardPort) {
+        client.on('tcpip', (accept, reject, info) => {
+          if (info.destIP !== '127.0.0.1' || info.destPort !== forwardPort) return reject()
+          const socket = require('node:net').connect(forwardPort, '127.0.0.1')
+          const channel = accept()
+          channel.pipe(socket).pipe(channel)
+          channel.on('close', () => socket.destroy())
+        })
+      }
       client.on('session', (accept) => {
         const sess = accept()
         sess.on('env', (accept) => accept())
@@ -361,15 +370,53 @@ describe('SSH agent auth', () => {
     t.after(() => fileServer.close())
     const fileSession = await session({
       ...bookmark,
-      useSshAgent: false,
+      useSshAgent: true,
+      sshAgent: path.join(tmpDir, 'stale.sock'),
       privateKeyPath: '',
-      identityFiles: [path.join(tmpDir, 'absent'), fallback.keyPath],
+      identityFiles: [path.join(tmpDir, 'absent'), other.keyPath, fallback.keyPath],
       host: '127.0.0.1',
       port: fileServer.port,
       username: USERNAME,
       enableSsh: false
     }, makeWs())
     fileSession.kill()
+    const bastionKeys = []
+    const bastion = await startServer(other.publicKey, {
+      forwardPort: server.port,
+      onAuth: ctx => {
+        if (ctx.method === 'publickey') bastionKeys.push(ctx.key.data)
+      }
+    })
+    t.after(() => bastion.close())
+    const jumpConfig = path.join(tmpDir, 'jump-config')
+    fs.writeFileSync(jumpConfig, [
+      'Host bastion', '  HostName 127.0.0.1', '  Port ' + bastion.port,
+      '  User ' + USERNAME, '  IdentityFile ' + other.keyPath,
+      '  IdentityAgent ' + agent.env.SSH_AUTH_SOCK,
+      'Host target', '  HostName 127.0.0.1', '  Port ' + server.port,
+      '  User admin', '  ProxyJump bastion', '  IdentityFile ' + selected.keyPath,
+      'Host *', '  IdentitiesOnly yes'
+    ].join('\n'))
+    const imported = require('../../app/lib/ssh-config')({ configPath: jumpConfig, includeDefaultPaths: false })
+    const target = imported.find(b => b.title === 'target')
+    assert.deepEqual(target.connectionHoppings[0].identityFiles, [other.keyPath])
+    assert.equal(target.connectionHoppings[0].privateKey, undefined)
+    const hopped = await session({ ...target, enableSsh: false }, makeWs())
+    hopped.kill()
+    assert.ok(bastionKeys.length)
+    assert.ok(bastionKeys.every(key => key.equals(parseKey(other.publicKey).getPublicSSH())))
+    assert.ok(offered.length)
+    assert.ok(offered.every(key => key.equals(parseKey(selected.publicKey).getPublicSSH())))
+    offered.length = 0
+    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+    const edited = savedSshAuthFields(bookmark, { ...bookmark, privateKeyPath: other.keyPath })
+    bastionKeys.length = 0
+    const direct = await session({
+      ...edited, host: '127.0.0.1', port: bastion.port, username: USERNAME, enableSsh: false
+    }, makeWs())
+    direct.kill()
+    assert.ok(bastionKeys.length)
+    assert.ok(bastionKeys.every(key => key.equals(parseKey(other.publicKey).getPublicSSH())))
     const fingerprint = runCommand('ssh-keygen', ['-lf', selected.keyPath + '.pub']).split(' ')[1]
     fs.unlinkSync(selected.keyPath + '.pub')
     assert.equal(bookmark.privateKey, undefined)

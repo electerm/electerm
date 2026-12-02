@@ -7,7 +7,7 @@ function authOrder (options) {
   const methods = ['none']
   if (options.password !== undefined) methods.push('password')
   if (options.privateKey !== undefined) methods.push('publickey')
-  if (options.agent !== undefined) methods.push('agent')
+  if (options.agent !== undefined && !options.skipAgentAuth) methods.push('agent')
   if (options.tryKeyboard) methods.push('keyboard-interactive')
   if (options.privateKey !== undefined &&
       options.localHostname !== undefined && options.localUsername !== undefined) {

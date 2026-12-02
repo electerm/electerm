@@ -17,6 +17,7 @@ import initWatch from './watch'
 import { initWidgetAssets } from '../common/widget-assets.js'
 import { parseQuickConnect } from '../common/parse-quick-connect'
 import message from '../components/common/message'
+import { cliSshAuthFields, upgradeSshBookmark } from '../common/ssh-auth-fields.js'
 import fs from '../common/fs'
 import { parseVv, describeVv } from '../common/parse-vv'
 import { vvToTab } from '../common/vv-to-tab'
@@ -99,7 +100,7 @@ export async function addTabFromCommandLine (store, opts) {
   const {
     isHelp,
     helpInfo,
-    options,
+    options = {},
     argv
   } = opts
   if (helpInfo) {
@@ -114,6 +115,16 @@ export async function addTabFromCommandLine (store, opts) {
   if (opts.vvFile) {
     return openVvFile(store, opts.vvFile)
   }
+  const parsedOpts = options.opts && safeParse(options.opts)
+  const overrides = parsedOpts && typeof parsedOpts === 'object' ? parsedOpts : {}
+  function applyCliAuth (merged) {
+    if (merged.type !== 'ssh') return merged
+    if (options.privateKeyPath) merged.privateKeyPath = options.privateKeyPath
+    if (!overrides.authType && (options.privateKeyPath || overrides.privateKeyPath || overrides.privateKey)) {
+      delete merged.authType // the positional parser may have defaulted to password
+    }
+    return cliSshAuthFields(merged)
+  }
   // Check if argv contains a protocol URL (e.g., ssh://user@host)
   // and use parseQuickConnect for proper parsing
   if (argv && argv.length) {
@@ -123,7 +134,7 @@ export async function addTabFromCommandLine (store, opts) {
     if (protocolUrl) {
       const parsed = parseQuickConnect(protocolUrl)
       if (parsed) {
-        return store.ipcOpenTab(parsed)
+        return store.ipcOpenTab(applyCliAuth({ ...parsed, ...overrides }))
       }
     }
   }
@@ -139,7 +150,6 @@ export async function addTabFromCommandLine (store, opts) {
     encode: encodes[0],
     envLang: defaultEnvLang,
     enableSsh: !options.sftpOnly,
-    authType: options.privateKeyPath ? 'privateKey' : 'password',
     pane: options.type || 'terminal',
     term: defaultSettings.terminalType,
     startDirectoryLocal: options.initFolder
@@ -156,27 +166,21 @@ export async function addTabFromCommandLine (store, opts) {
   if (options.port && parseInt10(options.port)) {
     update.port = parseInt10(options.port)
   }
-  if (options.opts) {
-    const opts = safeParse(options.opts)
-    if (opts !== options.opts) {
-      Object.assign(update, opts)
-      update.fromCmdLine = true
-    }
+  if (parsedOpts && typeof parsedOpts === 'object') {
+    Object.assign(update, overrides)
+    update.fromCmdLine = true
   }
   if (options.tp) {
     update.type = options.tp
     update.fromCmdLine = true
   }
   Object.assign(conf, update)
-  if (options.privateKeyPath) {
-    conf.privateKey = await window.fs.readFile(options.privateKeyPath)
-  }
   console.debug('command line opts', conf)
   if (
     (conf.username && conf.host) ||
-    conf.fromCmdLine
+    (conf.fromCmdLine && (conf.host || conf.type !== 'ssh'))
   ) {
-    store.ipcOpenTab(conf)
+    store.ipcOpenTab(applyCliAuth(conf))
   } else {
     // getHost didn't find a match, try parseQuickConnect for shortcut formats
     // that getHost doesn't support (e.g., user:password@host)
@@ -201,22 +205,12 @@ export async function addTabFromCommandLine (store, opts) {
       if (options.setEnv) parsedFallback.setEnv = options.setEnv
       if (options.sftpOnly) parsedFallback.enableSsh = false
       if (options.initFolder) parsedFallback.startDirectoryLocal = options.initFolder
-      if (options.opts) {
-        const optsParsed = safeParse(options.opts)
-        if (optsParsed !== options.opts) {
-          Object.assign(parsedFallback, optsParsed)
-          parsedFallback.fromCmdLine = true
-        }
-      }
+      Object.assign(parsedFallback, overrides)
       if (options.tp) {
         parsedFallback.type = options.tp
         parsedFallback.fromCmdLine = true
       }
-      if (options.privateKeyPath) {
-        parsedFallback.authType = 'privateKey'
-        parsedFallback.privateKey = await window.fs.readFile(options.privateKeyPath)
-      }
-      store.ipcOpenTab(parsedFallback)
+      store.ipcOpenTab(applyCliAuth(parsedFallback))
     } else if (
       options.initFolder &&
       !store.config.restoreSessionOnStart &&
@@ -307,6 +301,7 @@ export default (Store) => {
         // no-change early-return would then skip DB writes forever
         refsStatic.add('oldState-' + name, deepCopy(ext[name]))
       }
+      ext.bookmarks = ext.bookmarks.map(upgradeSshBookmark)
       ext.bookmarksMap = new Map(
         ext.bookmarks.map(d => [d.id, d])
       )
