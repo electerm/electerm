@@ -64,16 +64,16 @@ function agentSocket (setting) {
   return expandKeyPath(setting)
 }
 
-function getAgentOptions ({ useSshAgent, sshAgent, agentForward, authType, agentIdentity, identityFiles, identitiesOnly }) {
+function getAgentOptions ({ useSshAgent, sshAgent, agentForward, authType, agentIdentity, identityFiles, identitiesOnly, certificate }) {
   const only = authType === 'agent'
   let agent = (only || useSshAgent !== false) && agentSocket(sshAgent)
   if (!agent && only) throw new Error('SSH agent socket is unavailable')
-  if (agent && (only ? agentIdentity : identityFiles)) {
+  if (agent && (only ? agentIdentity : identityFiles || certificate)) {
     const identities = new Set()
     if (only && agentIdentity) {
       identities.add(identityFingerprint(agentIdentity.trim()))
     } else {
-      for (const file of identityFiles) {
+      for (const file of identityFiles || []) {
         try {
           const fingerprint = fileFingerprint(file)
           if (fingerprint) identities.add(fingerprint)
@@ -82,7 +82,7 @@ function getAgentOptions ({ useSshAgent, sshAgent, agentForward, authType, agent
         }
       }
     }
-    agent = new IdentityAgent(agent, identities, only || identitiesOnly !== false)
+    agent = new IdentityAgent(agent, identities, only || (!!identityFiles && identitiesOnly !== false), certificate)
   }
   return agent && agentForward === true ? { agent, agentForward } : { agent: agent || undefined }
 }
@@ -98,7 +98,6 @@ function getShareOptions (initOptions) {
 function buildConnectOptions (initOptions) {
   const options = {
     ...getShareOptions(initOptions),
-    ...getAgentOptions(initOptions),
     ...pick(initOptions, [...endpointFields, 'encode'])
   }
   if (options.authType === 'agent') {
@@ -111,7 +110,8 @@ function buildConnectOptions (initOptions) {
   if (initOptions.debug) options.debug = log.log
   // Every discovered signing key needs the endpoint's certificate. Private
   // key paths can wait until after the agent has had its own attempt.
-  return resolveKeyFiles(options, ['certificate'])
+  resolveKeyFiles(options, ['certificate'])
+  return Object.assign(options, getAgentOptions({ ...initOptions, certificate: options.certificate }))
 }
 
 module.exports = { buildConnectOptions, endpointFields, expandKeyPath, isIdentityPublicKey, resolveKeyFiles }

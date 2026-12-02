@@ -108,10 +108,11 @@ async function connectWithCredentials (session, credentials, {
 }
 
 function * configuredCredentials (options, files = options.identityFiles) {
+  if (!files && options.certificate && options.privateKeyPath && options.agent) files = [options.privateKeyPath]
   if (files && !options.privateKey) {
     const base = { ...options }
     delete base.privateKeyPath
-    if (base.agent && !base.certificate) {
+    if (base.agent) {
       yield { options: { ...base, deferKeyboard: true }, allowAgentFallback: true }
     }
     for (const file of new Set([options.privateKeyPath, ...files])) {
@@ -127,7 +128,7 @@ function * configuredCredentials (options, files = options.identityFiles) {
       }
       yield { options: candidate, keyName: file, allowInvalidKey: true }
     }
-    yield { options: { ...base, skipAgentAuth: !base.certificate } }
+    yield { options: { ...base, skipAgentAuth: true } }
     return
   }
   yield { options: resolveKeyFiles(options), keyName: options.privateKeyPath }

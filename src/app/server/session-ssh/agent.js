@@ -14,19 +14,41 @@ function identityFingerprint (value) {
   return fingerprint(key)
 }
 
+// The certificate contains a nonce followed by the subject's public-key
+// fields. Offer it only with the agent key that can sign for that subject.
+function certificateIdentity (certificate, keys) {
+  const data = Buffer.isBuffer(certificate) && certificate[0] === 0
+    ? certificate
+    : Buffer.from(String(certificate).trim().split(/\s+/)[1] || '', 'base64')
+  if (data.length < 8) return
+  const typeEnd = 4 + data.readUInt32BE(0)
+  if (typeEnd + 4 > data.length) return
+  const type = data.toString('ascii', 4, typeEnd)
+  const start = typeEnd + 4 + data.readUInt32BE(typeEnd)
+  for (const key of keys) {
+    if (type !== key.type + '-cert-v01@openssh.com') continue
+    const publicData = key.getPublicSSH().subarray(4 + Buffer.byteLength(key.type))
+    if (!publicData.equals(data.subarray(start, start + publicData.length))) continue
+    // Preserve ssh2's parsed-key interface for signing with the raw agent key.
+    return Object.assign(Object.create(key), { certificate: true, getCertificateBuffer: () => data })
+  }
+}
+
 class IdentityAgent extends BaseAgent {
-  constructor (socket, identities, restricted = true) {
+  constructor (socket, identities, restricted = true, certificate) {
     super()
     this.agent = createAgent(socket)
     this.identities = [...identities]
     this.restricted = restricted
+    this.certificate = certificate
   }
 
   getIdentities (callback) {
     this.agent.getIdentities((err, keys) => {
       if (err) return callback(err)
       const remaining = new Map(keys.map(key => [fingerprint(key), key]))
-      const preferred = []
+      const certified = this.certificate && certificateIdentity(this.certificate, keys)
+      const preferred = certified ? [certified] : []
       for (const id of this.identities) {
         if (remaining.has(id)) preferred.push(remaining.get(id))
         remaining.delete(id)

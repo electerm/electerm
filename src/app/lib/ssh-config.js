@@ -1,6 +1,6 @@
 const uid = require('../common/uid')
 const { expandSshPath, sshPathTokens } = require('./ssh-config-path')
-const { readSshConfigSections } = require('./ssh-config-sections')
+const { readSshConfigSections, UnresolvedSshConfig } = require('./ssh-config-sections')
 const { loadSshConfig, sshConfigHostToBookmark } = require('ssh-config-loader')
 const defaultIdentities = require('../common/ssh-default-identities').map(name => '~/.ssh/' + name)
 
@@ -8,8 +8,8 @@ module.exports = function loadBookmarks (options = {}) {
   const { hosts, defaults } = loadSshConfig(options)
   const config = readSshConfigSections(options)
 
-  function resolveEndpoint (alias, user, portOverride) {
-    const { values, declared } = config.resolve(alias, user, portOverride)
+  function resolveEndpoint (alias, user, portOverride, sessionType = 'shell') {
+    const { values, declared } = config.resolve(alias, user, portOverride, sessionType)
     const port = Number(portOverride) || Number(values.port) || options.defaultPort || 22
     const username = values.user || options.defaultUsername || config.localUser
     const tokens = sshPathTokens(alias, values, port, username, config.localUser)
@@ -52,9 +52,17 @@ module.exports = function loadBookmarks (options = {}) {
     let jumps = first
     while (jumps && jumps !== 'none') {
       const route = jumps.split(',').map(target => {
-        const match = /^(?:(.+)@)?(\[[^\]]+\]|[^:]+)(?::(\d+))?$/.exec(target.trim())
-        const alias = match ? match[2].replace(/^\[|\]$/g, '') : target.trim()
-        const endpoint = resolveEndpoint(alias, match?.[1], match?.[3])
+        const address = target.trim()
+        const uri = /^ssh:\/\//i.test(address)
+        const authority = uri ? address.slice(6).replace(/\/$/, '') : address
+        const match = /^(?:(.+)@)?(\[[^\]]+\]|[^:/]+)(?::(\d+))?$/.exec(authority)
+        if (!match) throw new UnresolvedSshConfig('invalid ProxyJump ' + target)
+        const alias = match[2].replace(/^\[|\]$/g, '')
+        let user = match[1]
+        if (uri && user) {
+          try { user = decodeURIComponent(user) } catch { throw new UnresolvedSshConfig('invalid ProxyJump username') }
+        }
+        const endpoint = resolveEndpoint(alias, user, match[3], 'none')
         const hop = endpoint.bookmark
         return {
           jumps: endpoint.jumps,
@@ -78,7 +86,7 @@ module.exports = function loadBookmarks (options = {}) {
     return chain
   }
 
-  return [...config.aliases].flatMap(alias => {
+  function importAlias (alias) {
     const { bookmark, jumps, declared } = resolveEndpoint(alias)
     if (!declared || /[*?]/.test(bookmark.host)) return []
     if (jumps && jumps !== 'none') {
@@ -92,5 +100,14 @@ module.exports = function loadBookmarks (options = {}) {
       bookmark.connectionHoppings = chain
     }
     return bookmark
+  }
+  return [...config.aliases].flatMap(alias => {
+    try {
+      return importAlias(alias)
+    } catch (err) {
+      if (!(err instanceof UnresolvedSshConfig)) throw err
+      console.warn('skipping SSH bookmark', alias, err.message)
+      return []
+    }
   })
 }

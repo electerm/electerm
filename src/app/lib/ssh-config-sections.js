@@ -1,4 +1,6 @@
 const fs = require('fs')
+const { spawnSync } = require('child_process')
+const { isIP } = require('net')
 const os = require('os')
 const path = require('path')
 const { getDefaultConfigPath, resolveHost } = require('ssh-config-loader')
@@ -68,27 +70,73 @@ function matches (patterns, value) {
   return positive
 }
 
-function matchesCriteria (criteria, values, alias, localUser, final) {
+class UnresolvedSshConfig extends Error {}
+
+// Ask the installed client only about fixed, non-executable config options.
+// Never give ssh an imported file: even a config dump can run Match exec.
+function dumpOptions (host, input) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-ssh-config-'))
+  try {
+    const file = path.join(dir, 'config')
+    fs.writeFileSync(file, input + '\n', { mode: 0o600 })
+    const result = spawnSync('ssh', ['-G', '-F', file, '--', host], {
+      encoding: 'utf8', timeout: 3000, windowsHide: true
+    })
+    if (result.status === 0) return result.stdout
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+function canonicalHostname (alias, values) {
+  const hostname = effectiveHostname(alias, values.hostname)
+  const proxied = [values.proxycommand, values.proxyjump].some(v => v && v !== 'none')
+  if (isIP(hostname) || (proxied && values.canonicalizehostname.toLowerCase() !== 'always')) return hostname
+  const keys = ['canonicalizehostname', 'canonicaldomains', 'canonicalizemaxdots',
+    'canonicalizefallbacklocal', 'canonicalizepermittedcnames', 'addressfamily']
+  const input = keys.filter(k => values[k]).map(k => k + ' ' + values[k]).join('\n')
+  const resolved = dumpOptions(hostname, input)?.match(/^hostname (.+)$/m)?.[1]
+  if (!resolved) throw new UnresolvedSshConfig('cannot canonicalize ' + hostname)
+  return resolved
+}
+
+function matchesCriteria (criteria, values, alias, localUser, final, sessionType, nativeMatches) {
+  const configuredType = values.sessiontype?.toLowerCase()
   const fields = {
     host: effectiveHostname(alias, values.hostname),
     originalhost: alias,
     user: values.user || localUser,
     localuser: localUser,
-    tagged: values.tag || ''
+    tagged: values.tag || '',
+    command: '',
+    sessiontype: sessionType === 'shell' && ['none', 'subsystem'].includes(configuredType) ? configuredType : sessionType
   }
-  return criteria.every(({ key, negative, pattern }) => {
+  let unresolved = false
+  const passed = criteria.every(({ key, negative, pattern }) => {
     if (key === 'all') return !negative
     if (key === 'final' || key === 'canonical') return final !== negative
-    // Do not execute user commands while importing a configuration.
-    if (!Object.hasOwn(fields, key)) return false
+    if (key === 'localnetwork' || key === 'version') {
+      const condition = key + ' ' + pattern
+      if (!nativeMatches.has(condition)) {
+        const dump = /^[\w:./,*?!+-]+$/.test(pattern) && dumpOptions('localhost', 'Match ' + condition + '\n  Port 2022')
+        nativeMatches.set(condition, dump ? /^port 2022$/m.test(dump) : undefined)
+      }
+      const result = nativeMatches.get(condition)
+      if (result !== undefined) return result !== negative
+    }
+    if (!Object.hasOwn(fields, key)) {
+      unresolved = true
+      return true
+    }
     let field = fields[key]
     if (key === 'host' || key === 'originalhost') {
       field = field.toLowerCase()
       pattern = pattern.toLowerCase()
     }
-    if (key === 'tagged' && !field) return (pattern === '') !== negative
+    if ((key === 'tagged' || key === 'command') && !field) return (pattern === '') !== negative
     return matches(pattern.split(','), field) !== negative
   })
+  return passed && unresolved ? undefined : passed
 }
 
 function readSshConfigSections ({ configPath, includeDefaultPaths = true }) {
@@ -142,7 +190,8 @@ function readSshConfigSections ({ configPath, includeDefaultPaths = true }) {
 
   const files = new Set([configPath, includeDefaultPaths && getDefaultConfigPath()])
   const documents = [...files].filter(Boolean).map(file => load(file))
-  function resolve (alias, user, port) {
+  const nativeMatches = new Map()
+  function resolve (alias, user, port, sessionType) {
     const values = Object.create(null)
     if (user) values.user = user
     let declared = false
@@ -156,7 +205,12 @@ function readSshConfigSections ({ configPath, includeDefaultPaths = true }) {
           if (active && args.includes(alias)) declared = true
         } else if (key === 'match') {
           if (criteria.some(c => c.key === 'final' && !c.negative)) finalPass = true
-          active = matchesCriteria(criteria, values, alias, localUser, final)
+          active = matchesCriteria(criteria, values, alias, localUser, final, sessionType, nativeMatches)
+        } else if (active === undefined) {
+          const affectsEndpoint = /^(?:hostname|user|port|identitiesonly|identityagent|proxyjump|proxycommand|hostkeyalias|tag|sessiontype|canonical\w+|addressfamily)$/.test(key)
+          if (['include', 'identityfile', 'certificatefile'].includes(key) || (affectsEndpoint && values[key] === undefined)) {
+            throw new UnresolvedSshConfig('cannot evaluate SSH Match for ' + key + ' on ' + alias)
+          }
         } else if (!active) {
           continue
         } else if (key === 'include') {
@@ -175,6 +229,10 @@ function readSshConfigSections ({ configPath, includeDefaultPaths = true }) {
       }
     }
     for (const doc of documents) visit(doc, false)
+    if (['yes', 'always', 'true'].includes(values.canonicalizehostname?.toLowerCase())) {
+      values.hostname = canonicalHostname(alias, values)
+      finalPass = true
+    }
     if (finalPass) {
       for (const doc of documents) visit(doc, true)
     }
@@ -183,4 +241,4 @@ function readSshConfigSections ({ configPath, includeDefaultPaths = true }) {
   return { aliases, resolve, localUser }
 }
 
-module.exports = { readSshConfigSections }
+module.exports = { readSshConfigSections, UnresolvedSshConfig }

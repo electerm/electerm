@@ -54,13 +54,6 @@ function parseKey (key) {
   return parsed
 }
 
-function publicKeyMatchesCtx (ctx, publicKeyPem) {
-  return Buffer.compare(
-    parseKey(publicKeyPem).getPublicSSH(),
-    ctx.key.data
-  ) === 0
-}
-
 function runCommand (command, args, options = {}) {
   const result = spawnSync(command, args, { encoding: 'utf8', ...options })
   if (result.error) throw result.error
@@ -123,7 +116,7 @@ function startAgent (keyPath) {
  *
  * Returns { port, close }.
  */
-async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME], forwardPort, firstPassword, secondPassword, methods = ['publickey'] } = {}) {
+async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME], forwardPort, firstPassword, secondPassword, certificate, methods = ['publickey'] } = {}) {
   const clients = new Set()
   const server = new Server({ hostKeys: [HOST_KEY.private] }, (client) => {
     clients.add(client)
@@ -151,10 +144,21 @@ async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}
       if (
         ctx.method === 'publickey' &&
         users.includes(ctx.username) &&
-        publicKeyMatchesCtx(ctx, allowedPublicKey)
+        ctx.key.data.equals(certificate || parseKey(allowedPublicKey).getPublicSSH())
       ) {
-        if (ctx.signature && parseKey(allowedPublicKey).verify(ctx.blob, ctx.signature, ctx.hashAlgo) !== true) {
-          return ctx.reject(methods)
+        if (ctx.signature) {
+          let signature = ctx.signature
+          if (certificate) {
+            // ssh2 exposes the complete inner signature when the outer
+            // algorithm is a certificate. Check its type before verification.
+            const type = ctx.key.algo.replace('-cert-v01@openssh.com', '')
+            const offset = 4 + type.length
+            if (signature.readUInt32BE(0) !== type.length || signature.toString('ascii', 4, offset) !== type ||
+                signature.readUInt32BE(offset) !== signature.length - offset - 4) return ctx.reject(methods)
+            signature = signature.subarray(offset + 4)
+          }
+          const hash = certificate && /^rsa-sha2-(256|512)-cert-/.exec(ctx.key.algo)
+          if (parseKey(allowedPublicKey).verify(ctx.blob, signature, hash ? 'sha' + hash[1] : ctx.hashAlgo) !== true) return ctx.reject(methods)
         }
         if (ctx.signature && secondPassword) {
           keyAccepted = true
@@ -372,6 +376,41 @@ describe('SSH agent auth', () => {
     assert.equal(candidates[0].options.privateKey, signer.privateKey)
   })
 
+  for (const type of ['ed25519', 'rsa']) {
+    test('an agent signs for its configured ' + type + ' certificate before opening an encrypted key file', async t => {
+      const signer = generateKey({ dir: tmpDir, name: 'signer', type })
+      const agent = startAgent(signer.keyPath)
+      t.after(() => agent.kill())
+      const ca = generateKey({ dir: tmpDir, name: 'ca' })
+      runCommand('ssh-keygen', ['-s', ca.keyPath, '-I', 'fixture', signer.keyPath + '.pub'])
+      runCommand('ssh-keygen', ['-p', '-P', '', '-N', 'on-disk passphrase', '-f', signer.keyPath])
+      const certificatePath = signer.keyPath + '-cert.pub'
+      const certificate = Buffer.from(fs.readFileSync(certificatePath, 'utf8').split(/\s+/)[1], 'base64')
+      for (const requireCertificate of [true, false]) {
+        const offers = []
+        const server = await startServer(signer.publicKey, {
+          certificate: requireCertificate ? certificate : undefined,
+          onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offers.push(ctx.key.data) }
+        })
+        t.after(() => server.close())
+        const prompts = []
+        const term = await session({
+          host: '127.0.0.1',
+          port: server.port,
+          username: USERNAME,
+          enableSsh: false,
+          sshAgent: agent.env.SSH_AUTH_SOCK,
+          identityFiles: [signer.keyPath],
+          privateKeyPath: signer.keyPath,
+          certificatePath
+        }, makeWs({ onPrompt: prompt => prompts.push(prompt) }))
+        term.kill()
+        assert.deepEqual(prompts, [])
+        assert.deepEqual(offers, requireCertificate ? [certificate] : [certificate, parseKey(signer.publicKey).getPublicSSH()])
+      }
+    })
+  }
+
   test('an IdentityFile can complete publickey,password on the same connection', async t => {
     const signingKey = generateKey({ dir: tmpDir, name: 'signing' })
     const methods = []
@@ -436,6 +475,53 @@ describe('SSH agent auth', () => {
     assert.equal(bookmark.host, 'app.example.test')
     assert.equal(bookmark.username, 'first-pass')
     assert.deepEqual(bookmark.identityFiles, ['untagged.pub', 'dir with spaces/personal key.pub'])
+  })
+
+  test('evaluates canonical, shell and forwarding rules for each ProxyJump URI endpoint', () => {
+    const configPath = path.join(tmpDir, 'canonical-config')
+    fs.writeFileSync(configPath, [
+      'Host target', '  HostName 127.0.0.1', '  CanonicalizeHostname yes', '  ProxyJump ssh://alice%40domain@relay:2222/,ssh://[::1]:2201',
+      'Host relay', '  HostName localhost',
+      'Host 127.0.0.1', '  IdentitiesOnly yes', '  User remote',
+      'Match sessiontype shell !command rsync', '  IdentityFile shell.pub',
+      'Match sessiontype none', '  IdentitiesOnly yes', '  IdentityFile forwarding.pub'
+    ].join('\n'))
+    const [target] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    assert.equal(target.username, 'remote')
+    assert.deepEqual(target.identityFiles, ['shell.pub'])
+    assert.equal(target.identitiesOnly, undefined)
+    const [relay, ipv6] = target.connectionHoppings
+    assert.deepEqual([relay.host, relay.username, relay.port], ['localhost', 'alice@domain', 2222])
+    assert.deepEqual([ipv6.host, ipv6.port], ['::1', 2201])
+    for (const hop of [relay, ipv6]) assert.deepEqual(hop.identityFiles, ['forwarding.pub'])
+  })
+
+  test('imports localnetwork rules using the client network configuration', t => {
+    const configPath = path.join(tmpDir, 'network-config')
+    fs.writeFileSync(configPath, [
+      'Host app', '  HostName localhost', '  CanonicalizeHostname yes',
+      'Match localnetwork 127.0.0.0/8 originalhost app', '  IdentityFile loopback.pub', '  IdentitiesOnly yes'
+    ].join('\n'))
+    const native = spawnSync('ssh', ['-G', '-F', configPath, 'app'], { encoding: 'utf8' })
+    if (native.status !== 0) return t.skip('OpenSSH with Match localnetwork unavailable')
+    assert.match(native.stdout, /^identityfile loopback.pub$/m)
+    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    assert.equal(bookmark.host, 'localhost')
+    assert.deepEqual(bookmark.identityFiles, ['loopback.pub'])
+    assert.equal(bookmark.identitiesOnly, undefined)
+  })
+
+  test('a dynamic rule never imports an unrestricted identity or runs its command', () => {
+    const configPath = path.join(tmpDir, 'dynamic-config')
+    const marker = path.join(tmpDir, 'executed')
+    fs.writeFileSync(configPath, [
+      'Host static dynamic via-dynamic', 'Host static', '  IdentityFile static.pub',
+      'Host via-dynamic', '  ProxyJump dynamic',
+      'Match exec "touch ' + marker + '" originalhost dynamic', '  IdentitiesOnly yes', '  IdentityFile personal.pub'
+    ].join('\n'))
+    const bookmarks = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    assert.deepEqual(bookmarks.map(b => b.title), ['static'])
+    assert.equal(fs.existsSync(marker), false)
   })
 
   test('tokenized key paths use each jump host’s alias, hostname, username and port', () => {
