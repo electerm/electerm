@@ -1,5 +1,6 @@
 const fs = require('fs')
 const path = require('path')
+const defaultIdentities = require('../../common/ssh-default-identities')
 const log = require('../../common/log')
 const { bookmarkAlgorithms, canRetryWithAltAlgorithms } = require('../ssh2-alg')
 const { Client } = require('@electerm/ssh2')
@@ -106,15 +107,14 @@ async function connectWithCredentials (session, credentials, {
   }
 }
 
-function * configuredCredentials (options) {
-  if (options.identityFiles && !options.privateKey) {
+function * configuredCredentials (options, files = options.identityFiles) {
+  if (files && !options.privateKey) {
     const base = { ...options }
     delete base.privateKeyPath
-    resolveKeyFiles(base) // Load any certificate once for all candidate signing keys.
     if (base.agent && !base.certificate) {
       yield { options: { ...base, deferKeyboard: true }, allowAgentFallback: true }
     }
-    for (const file of new Set([options.privateKeyPath, ...options.identityFiles])) {
+    for (const file of new Set([options.privateKeyPath, ...files])) {
       if (!file || file === 'none' || file.endsWith('.pub') || !fs.existsSync(expandKeyPath(file))) continue
       // The agent already had its own attempt. Keep its forwarding socket
       // without retrying agent authentication after each rejected file.
@@ -135,7 +135,13 @@ function * configuredCredentials (options) {
 
 function * localCredentials (options) {
   const dir = process.env.sshKeysPath
-  if (dir && !options.agent && !options.identityFiles && !options.privateKeyPath && !options.privateKey && !options.password) {
+  if (dir && !options.identityFiles && !options.privateKeyPath && !options.privateKey && !options.password && options.authType !== 'agent') {
+    if (options.agent) {
+      // Conventional identity files still work when a desktop agent is empty.
+      // Never enumerate unrelated user-named keys after an agent attempt.
+      yield * configuredCredentials(options, defaultIdentities.map(name => path.join(dir, name)))
+      return
+    }
     let files = []
     try {
       files = fs.readdirSync(dir)

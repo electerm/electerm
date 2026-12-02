@@ -19,7 +19,7 @@
  * 192.168.1.100:22
  */
 
-import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields'
+import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields.js'
 
 const SUPPORTED_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', 'ftp', 'http', 'https', 'electerm']
 

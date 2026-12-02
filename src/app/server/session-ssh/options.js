@@ -21,8 +21,8 @@ function expandKeyPath (file) {
   return /^~(?:$|[/\\])/.test(file) ? path.resolve(os.homedir(), file.slice(2)) : file
 }
 
-function resolveKeyFiles (options) {
-  for (const key of ['privateKey', 'certificate']) {
+function resolveKeyFiles (options, fields = ['privateKey', 'certificate']) {
+  for (const key of fields) {
     const rawPath = options[key + 'Path']
     const file = typeof rawPath === 'string' ? rawPath.trim() : ''
     if (!file || options[key]) continue
@@ -109,7 +109,9 @@ function buildConnectOptions (initOptions) {
   if (!options.passphrase) delete options.passphrase
   if ('debug' in initOptions) log.setDebugMode(!!initOptions.debug)
   if (initOptions.debug) options.debug = log.log
-  return options
+  // Every discovered signing key needs the endpoint's certificate. Private
+  // key paths can wait until after the agent has had its own attempt.
+  return resolveKeyFiles(options, ['certificate'])
 }
 
 module.exports = { buildConnectOptions, endpointFields, expandKeyPath, isIdentityPublicKey, resolveKeyFiles }

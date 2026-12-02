@@ -1,6 +1,6 @@
 const { loadSshConfig, resolveHost, sshConfigHostToBookmark, sshConfigToBookmarks } = require('ssh-config-loader')
 
-const defaultIdentities = ['rsa', 'ecdsa', 'ecdsa_sk', 'ed25519', 'ed25519_sk'].map(type => '~/.ssh/id_' + type)
+const defaultIdentities = require('../common/ssh-default-identities').map(name => '~/.ssh/' + name)
 
 module.exports = function loadBookmarks (options) {
   const { hosts, defaults } = loadSshConfig(options)

@@ -66,7 +66,10 @@ function upgradeEndpoint (bookmark) {
 export function upgradeSshBookmark (bookmark) {
   const upgraded = (!bookmark.type || bookmark.type === 'ssh') ? upgradeEndpoint(bookmark) : bookmark
   if (!Array.isArray(bookmark.connectionHoppings)) return upgraded
-  return { ...upgraded, connectionHoppings: bookmark.connectionHoppings.map(upgradeEndpoint) }
+  const connectionHoppings = bookmark.connectionHoppings
+    .filter(hop => hop && typeof hop === 'object' && !Array.isArray(hop))
+    .map(upgradeEndpoint)
+  return { ...upgraded, connectionHoppings }
 }
 
 // With no explicit mode, a caller may supply both factors for one login.

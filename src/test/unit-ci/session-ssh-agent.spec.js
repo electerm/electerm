@@ -417,6 +417,12 @@ describe('SSH agent auth', () => {
       enableSsh: false
     }, makeWs())
     fileSession.kill()
+    const standardKey = path.join(process.env.sshKeysPath, 'id_ed25519')
+    fs.writeFileSync(standardKey, fallback.privateKey)
+    const viaDefaultKey = await session({
+      host: '127.0.0.1', port: fileServer.port, username: USERNAME, enableSsh: false
+    }, makeWs())
+    viaDefaultKey.kill()
     assert.deepEqual(interactiveAttempts, [])
     const bastionKeys = []
     const bastion = await startServer(other.publicKey, {

@@ -67,9 +67,10 @@ test('upgrade preserves key-only password-mode bookmarks and existing password l
   const [imported] = fixBookmarks([{ ...legacy }])
   assert.equal(resolveSshAuth(imported, []).privateKeyPath, legacy.privateKeyPath)
   const [untyped] = fixBookmarks([{
-    privateKey: 'saved', connectionHoppings: [{ host: 'bastion', privateKeyPath: 'saved-hop' }]
+    privateKey: 'saved', connectionHoppings: [null, false, [], { host: 'bastion', privateKeyPath: 'saved-hop' }]
   }])
   assert.equal(untyped.authType, 'privateKey')
+  assert.equal(untyped.connectionHoppings.length, 1)
   assert.equal(untyped.connectionHoppings[0].authType, 'privateKey')
   for (const fields of [{ password: 'saved' }, { usePasswordManager: true }, { type: 'telnet' }]) {
     const bookmark = { ...legacy, ...fields }

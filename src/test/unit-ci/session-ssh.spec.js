@@ -492,6 +492,22 @@ describe('session-ssh auth flows', () => {
     }
   })
 
+  test('attaches an explicit certificate path to an automatically discovered signing key', async t => {
+    const key = utils.generateKeyPairSync('ed25519')
+    const keyPath = path.join(process.env.sshKeysPath, 'selected')
+    const certificatePath = path.join(tmpDir, 'certificate.pub')
+    fs.writeFileSync(keyPath, key.private)
+    fs.writeFileSync(keyPath + '.pub', key.public)
+    fs.writeFileSync(certificatePath, 'certificate fixture')
+    const observed = new Error('captured ssh2 configuration')
+    const connect = t.mock.method(Client.prototype, 'connect', () => { throw observed })
+    await assert.rejects(session({
+      ...passwordSessionOptions(22), password: undefined, certificatePath
+    }), err => err === observed)
+    assert.equal(connect.mock.calls[0].arguments[0].privateKey, key.private)
+    assert.equal(connect.mock.calls[0].arguments[0].certificate, 'certificate fixture')
+  })
+
   test('connects with an rsa key protected by a passphrase', async () => {
     const keyPair = generateClientKey({
       dir: tmpDir,
