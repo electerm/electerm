@@ -258,10 +258,13 @@ describe('output suppression', () => {
   test('a password prompt inside the window is kept visible, unconfirmed', async () => {
     const { addon, written } = await makeAddon()
     const endings = []
+    const tap = []
+    addon.addDataTap(data => tap.push(data))
     addon.startOutputSuppression(10000, c => endings.push(c), true)
     addon.writeToTerminal('some buffered echo\n')
     addon.writeToTerminal('Pass')
     addon.writeToTerminal('word: ')
+    assert.deepEqual(tap, ['Password: '], 'only the released prompt reaches triggers')
     assert.deepEqual(endings, [false], 'no confirmation from a password prompt')
     assert.equal(addon.outputSuppressed, false)
     assert.equal(addon._passwordPromptDetected, true)

@@ -260,43 +260,70 @@ describe('remote shell integration window', () => {
     assert.deepEqual(addon.sent.slice(1), ['echo ready\r'])
   })
 
-  test('startup scripts wait through password submission until the shell prompt returns', async (t) => {
-    const { StartupQueue } = await loadQueue()
-    const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
-    global.document = { hidden: true }
-    const term = { write: () => {} }
-    const addon = new AttachAddon(term, {})
-    const host = {
-      attachAddon: addon,
-      notifyOnData: () => {},
-      props: {
-        tab: { type: 'ssh', runScripts: [{ script: 'echo ready' }] },
-        config: { showCmdSuggestions: true }
+  for (const response of ['keyboard', 'trigger']) {
+    test(`integration interrupted after the write retries after the ${response} response and shell prompt`, async (t) => {
+      const { StartupQueue } = await loadQueue()
+      const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+      const { createTriggerManager } = await import('../../client/components/terminal/automation/index.js')
+      global.document = { hidden: true }
+      const term = { write: () => {} }
+      const sent = []
+      const addon = new AttachAddon(term, { readyState: 1, send: data => sent.push(data) })
+      await addon._initBase()
+      const host = {
+        attachAddon: addon,
+        notifyOnData: () => {},
+        props: {
+          tab: { type: 'ssh', runScripts: [{ script: 'echo ready' }] },
+          config: { showCmdSuggestions: true }
+        }
       }
-    }
-    const queue = new StartupQueue(host, { detectRemoteShell: async () => 'bash' })
-    term.parent = host
-    host.startupQueue = queue
-    t.after(() => { queue.dispose(); addon.dispose() })
-    queue.waitForFirstPrompt = async () => true
-    addon.waitForOutputIdle = async () => true
-    const sent = []
-    addon._sendData = data => sent.push(data)
-    addon.writeToTerminal('shell$ ')
-    queue.runInitScript()
-    await t.waitFor(() => assert.equal(sent.length, 1))
-    addon.writeToTerminal('Pass')
-    addon.writeToTerminal('word: ')
-    await t.waitFor(() => assert.equal(queue.running, false))
-    queue.onShellPrompt()
-    assert.equal(sent.length, 1)
-    addon.sendToServer('\r')
-    await tick()
-    assert.deepEqual(sent.slice(1), ['\r'])
-    queue.onShellPrompt()
-    await t.waitFor(() => assert.equal(queue.running, false))
-    assert.deepEqual(sent.slice(1), ['\r', 'echo ready\r'])
-  })
+      const queue = new StartupQueue(host, { detectRemoteShell: async () => 'bash' })
+      term.parent = host
+      host.startupQueue = queue
+      t.after(() => { queue.dispose(); addon.dispose() })
+      queue.waitForFirstPrompt = async () => true
+      addon.waitForOutputIdle = async () => true
+      if (response === 'trigger') {
+        const manager = createTriggerManager({
+          attachAddon: addon,
+          send: payload => addon._sendData(payload),
+          getTriggers: () => [{
+            id: 'login',
+            match: { type: 'text', value: 'Password:' },
+            action: { type: 'send', value: 'test-response' },
+            sendEnter: true
+          }]
+        })
+        t.after(() => manager.dispose())
+      }
+      addon.writeToTerminal('shell$ ')
+      queue.runInitScript()
+      await t.waitFor(() => assert.equal(sent.length, 1))
+      addon.writeToTerminal('hidden script echo\r\n')
+      addon.writeToTerminal('Pass')
+      addon.writeToTerminal('word: ')
+      await t.waitFor(() => assert.equal(queue.running, false))
+      if (response === 'keyboard') {
+        queue.onShellPrompt()
+        assert.equal(sent.length, 1)
+        addon.sendToServer('test-response')
+        addon.sendToServer('\r')
+      }
+      assert.equal(addon._passwordPromptDetected, false)
+      assert.equal(queue.pausedForPassword, addon)
+      const responses = response === 'trigger' ? ['test-response\r'] : ['test-response', '\r']
+      await tick()
+      assert.deepEqual(sent.slice(1), responses)
+      queue.onShellPrompt()
+      await t.waitFor(() => assert.equal(sent.length, 2 + responses.length))
+      assert.equal(sent.at(-1), sent[0], 'retry the integration before the bookmark command')
+      addon.writeToTerminal('\x1b]633;P;Cwd=/home/user\x07')
+      await t.waitFor(() => assert.equal(queue.running, false))
+      assert.equal(queue.shellInjected, true)
+      assert.deepEqual(sent.slice(1), [...responses, sent[0], 'echo ready\r'])
+    })
+  }
 
   // A reconnect replaces the addon; a late confirmation from the old one says
   // nothing about the new pty and must not mark it injected (which would skip

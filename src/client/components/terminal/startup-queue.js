@@ -707,6 +707,9 @@ export class StartupQueue {
           // late frame from an addon a reconnect replaced says nothing about
           // the new pty, and must not mark it injected.
           addon.startOutputSuppression(injectionMaxWaitMs + 2000, (confirmed) => {
+            // Authentication can take over after the write, before the shell
+            // executes it. Keep the item queued until we have a prompt again.
+            if (!confirmed && this.pausedForPassword === addon) return finish('waiting-for-password')
             if (!gaveUp && !addon.disposed && confirmed && this.addon === addon) {
               this.shellInjected = true
             }

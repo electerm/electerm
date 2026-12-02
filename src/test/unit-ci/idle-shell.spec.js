@@ -47,33 +47,40 @@ function attach (shell, prompt, ssh = false) {
 }
 
 for (const transport of ['ssh', 'telnet', 'serial']) {
-  test(`queued ${transport} input resumes at a plain shell prompt after authentication`, async () => {
-    const { getIdleShellType, hasStartupPrompt } = await moduleReady
-    const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
-    const session = attach('/bin/bash', 'Password: ', true)
-    const addon = session.attachAddon
-    window.probe = () => ({ exitCode: 0, stdout: '/bin/bash\n' })
-    session.isSsh = () => transport === 'ssh'
-    session.isTelnet = () => transport === 'telnet'
-    session.isSerial = () => transport === 'serial'
-    session.props = { tab: { id: 'test', type: transport } }
-    const queue = new StartupQueue(session, { hasStartupPrompt })
-    session.startupQueue = queue
-    const sent = []
-    queue.queue.push({ type: 'delayed_script', isLast: true, execute: () => sent.push('command') })
-    addon._passwordPromptDetected = true
-    await queue.start(queue.token)
-    addon._passwordPromptDetected = false
-    session.term.buffer.active.row = 'OTP: '
-    await queue.onOutputParsed(addon)
-    assert.deepEqual(sent, [])
-    session.term.buffer.active.row = 'user@host:~$ '
-    session.term.buffer.active.cursorX = session.term.buffer.active.row.length
-    if (transport !== 'ssh') assert.equal(await getIdleShellType('test'), '')
-    await queue.onOutputParsed(addon)
-    assert.deepEqual(sent, ['command'])
-    queue.dispose()
-  })
+  const prompts = ['user@host:~$ ']
+  if (transport !== 'ssh') prompts.push('router#', 'switch>', '<HUAWEI>', 'router(config-if)#')
+  for (const prompt of prompts) {
+    test(`queued ${transport} input resumes at ${prompt.trim()} after authentication`, async () => {
+      const { getIdleShellType, hasStartupPrompt } = await moduleReady
+      const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
+      const session = attach('/bin/bash', 'Password: ', true)
+      const addon = session.attachAddon
+      window.probe = () => ({ exitCode: 0, stdout: '/bin/bash\n' })
+      session.isSsh = () => transport === 'ssh'
+      session.isTelnet = () => transport === 'telnet'
+      session.isSerial = () => transport === 'serial'
+      session.props = { tab: { id: 'test', type: transport } }
+      const queue = new StartupQueue(session, { hasStartupPrompt })
+      session.startupQueue = queue
+      const sent = []
+      queue.queue.push({ type: 'delayed_script', isLast: true, execute: () => sent.push('command') })
+      addon._passwordPromptDetected = true
+      await queue.start(queue.token)
+      addon._passwordPromptDetected = false
+      for (const challenge of ['OTP: ', 'OTP>', 'Username>', 'Passcode:', 'Press enter to continue']) {
+        session.term.buffer.active.row = challenge
+        session.term.buffer.active.cursorX = challenge.length
+        await queue.onOutputParsed(addon)
+        assert.deepEqual(sent, [], challenge)
+      }
+      session.term.buffer.active.row = prompt
+      session.term.buffer.active.cursorX = prompt.length
+      if (transport !== 'ssh') assert.equal(await getIdleShellType('test'), '')
+      await queue.onOutputParsed(addon)
+      assert.deepEqual(sent, ['command'])
+      queue.dispose()
+    })
+  }
 }
 
 test('uses the actual local executable and common empty shell prompts', async () => {

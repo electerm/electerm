@@ -246,8 +246,6 @@ export default class TerminalCmdSuggestions extends Component {
       try {
         // Send password + Enter directly, no backspace needed
         terminal.attachAddon._sendData(item.command + '\r')
-        terminal.attachAddon._passwordPromptDetected = false
-        terminal.attachAddon._lastOutputLine = ''
       } catch (e) {
         console.error('Failed to send password:', e)
       }

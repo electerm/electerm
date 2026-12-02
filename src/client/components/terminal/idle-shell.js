@@ -4,6 +4,8 @@ import { shellName } from './ssh-reload-state.js'
 
 const posixShells = new Set(['bash', 'zsh', 'sh', 'ash', 'dash', 'fish'])
 const accountShells = new WeakMap()
+const devicePrompt = /^(?:<[a-z\d][\w.-]*>|[a-z\d][\w.-]*(?:\([\w.-]+\))?[>#])$/i
+const loginChallenge = /^<?(?:login|username|password|passphrase|passcode|pin|otp|mfa|2fa|token)[>#]$/i
 
 const userHost = /^(?:\[[\p{L}\p{M}\p{N}_.-]+@[\p{L}\p{M}\p{N}_.-]+ [\p{L}\p{M}\p{N}_.~ /-]+\]|[\p{L}\p{M}\p{N}_.-]+@[\p{L}\p{M}\p{N}_.-]+(?:[ :][\p{L}\p{M}\p{N}_.~ /-]*)?)$/u
 
@@ -85,9 +87,9 @@ export async function getIdleShellType (tabId) {
 
 export async function hasStartupPrompt (session) {
   if (session.isTelnet?.() || session.isSerial?.()) {
-    // Raw transports have no account-shell probe. A rendered POSIX prompt
-    // can resume the user's login scripts without inferring an executable.
-    return isShellPrompt(session, promptLine(session), 'sh')
+    // Raw consoles can return to a device CLI or a shell after login.
+    const line = promptLine(session)
+    return isShellPrompt(session, line, 'sh') || (devicePrompt.test(line) && !loginChallenge.test(line))
   }
   return !!(await getIdleShellType(session.props.tab.id))
 }

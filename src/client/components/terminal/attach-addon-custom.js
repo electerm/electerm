@@ -27,6 +27,10 @@ const OSC633_PREFIX = ESC + ']633;'
 // cwd report; carrying it without limit would grow the buffer forever.
 const MAX_OSC633_CARRY = 8192
 
+function submitsInput (data) {
+  return typeof data === 'string' && (data.endsWith('\r') || data.endsWith('\n') || data.endsWith('\x03'))
+}
+
 function ansiSequenceEnd (str, start) {
   const type = str[start + 1]
   if (!type) {
@@ -246,7 +250,24 @@ export default class AttachAddonCustom {
   _initBase = async () => {
     const AttachAddon = await loadAttachAddon()
     const base = new AttachAddon(this._socket, { bidirectional: this._bidirectional })
-    this._sendData = base._sendData.bind(base)
+    this._sendData = (data) => {
+      base._sendData(data)
+      if (submitsInput(data)) {
+        // Keyboard, saved passwords and automation triggers share this write.
+        // A response with its own Enter submits the same line as a typed Enter.
+        if (this._passwordPromptDetected) {
+          this._lastInputTime = Date.now()
+          this._pendingInputLength = 0
+          this._pendingInputUnknown = false
+          this._passwordPromptDetected = false
+          this.term?.parent?.onPasswordPromptCancelled?.()
+        }
+        this._lastOutputLine = ''
+        this._pendingEchoCheck = null
+        clearTimeout(this._echoCheckTimer)
+        this._echoCheckTimer = null
+      }
+    }
   }
 
   onInitialData = (callback) => {
@@ -408,7 +429,7 @@ export default class AttachAddonCustom {
     /contraseña[:\]]\s*$/i
   ]
 
-  _checkPasswordPrompt = (str) => {
+  _passwordPromptLine = (str) => {
     // Extract last non-empty line from the output
     const lines = str.split(/\r?\n|\r/)
     lines[0] = this._lastOutputLine + lines[0]
@@ -418,10 +439,10 @@ export default class AttachAddonCustom {
     for (let i = lines.length - 1; i >= 0; i--) {
       const line = lines[i].trim()
       if (line) {
-        return AttachAddonCustom.passwordPromptPatterns.some(p => p.test(line))
+        return AttachAddonCustom.passwordPromptPatterns.some(p => p.test(line)) ? lines[i] : ''
       }
     }
-    return false
+    return ''
   }
 
   _onEchoCheckTimeout = () => {
@@ -554,16 +575,19 @@ export default class AttachAddonCustom {
     }
 
     if (!this.outputSuppressed) this._handleEchoDetection(str)
-    if (this._checkPasswordPrompt(str) && !this._passwordPromptDetected) {
+    let tapData = str
+    const passwordLine = this._passwordPromptLine(str)
+    if (passwordLine && !this._passwordPromptDetected) {
       this._passwordPromptDetected = true
       term.parent?.startupQueue?.pauseForPassword(this)
       setTimeout(() => {
-        this.term?.parent?.onPasswordPromptDetected?.()
+        if (this._passwordPromptDetected) this.term?.parent?.onPasswordPromptDetected?.()
       }, 100)
       if (this.suppressTimeout) {
+        // A trigger can answer a split prompt. Give it the complete prompt
+        // line while keeping earlier lines of suppressed script echo out.
+        if (this.outputSuppressed) tapData = passwordLine
         this.stopOutputSuppression(false)
-        this._enqueueWrite(str)
-        return
       }
     }
 
@@ -601,7 +625,7 @@ export default class AttachAddonCustom {
     if (this._dataTaps.size) {
       for (const fn of this._dataTaps) {
         try {
-          fn(str)
+          fn(tapData)
         } catch (e) {
           console.error('[dataTap]', e)
         }
@@ -732,21 +756,10 @@ export default class AttachAddonCustom {
     this._lastInputTime = Date.now()
     this._trackPendingInput(data)
     // Start echo detection when password prompt is suspected
-    if (this._passwordPromptDetected && !this._pendingEchoCheck && data !== '\r' && data !== '\n' && data !== '\x03') {
+    if (this._passwordPromptDetected && !this._pendingEchoCheck && !submitsInput(data)) {
       this._pendingEchoCheck = { char: data, time: Date.now() }
       clearTimeout(this._echoCheckTimer)
       this._echoCheckTimer = setTimeout(this._onEchoCheckTimeout, 200)
-    }
-    // Reset password state on Enter or Ctrl+C
-    if (data === '\r' || data === '\n' || data === '\x03') {
-      if (this._passwordPromptDetected) {
-        this.term?.parent?.onPasswordPromptCancelled?.()
-      }
-      this._passwordPromptDetected = false
-      this._lastOutputLine = ''
-      this._pendingEchoCheck = null
-      clearTimeout(this._echoCheckTimer)
-      this._echoCheckTimer = null
     }
     this._sendData(data)
   }
