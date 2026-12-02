@@ -36,7 +36,7 @@ const makeAddon = () => {
       addon.discardOnTimeout = discardOnTimeout
       addon.timeout = timeout
     },
-    stopOutputSuppression: (discard = true) => {
+    stopOutputSuppression: (discard = true, confirmed = false) => {
       if (!addon.outputSuppressed) {
         return
       }
@@ -44,7 +44,7 @@ const makeAddon = () => {
       addon.stoppedWith.push(discard)
       const cb = addon.onEnd
       addon.onEnd = null
-      cb?.()
+      cb?.(confirmed)
     },
     waitForOutputIdle: () => Promise.resolve(true)
   }
@@ -182,10 +182,32 @@ describe('remote shell integration window', () => {
     queue.enqueueShellIntegration(true)
     await t.waitFor(() => assert.ok(addon.sent.length))
     assert.match(addon.sent[0], /ELECTERM_SHELL_INTEGRATION/)
-    addon.stopOutputSuppression() // Simulate the shell confirming integration.
+    addon.stopOutputSuppression(true, true) // Simulate the shell confirming integration.
     await t.waitFor(() => assert.equal(queue.running, false))
     assert.equal(queue.shellInjected, true)
     assert.deepEqual(addon.sent.slice(1), ['\r'], 'request a fresh cwd from the prompt')
+  })
+
+  // The addon's backstop timer ends the suppression window even when no OSC
+  // 633 ever arrived (the script never ran: wrong shell, silent eval failure).
+  // That must not count as success - a stale "injected" flag makes every later
+  // SFTP-follow toggle skip the retry, and the file manager never follows.
+  test('a backstop timeout without OSC 633 stays retryable', async (t) => {
+    const { queue, addon } = await idleSshQueue(t)
+    queue.enqueueShellIntegration(true)
+    await t.waitFor(() => assert.ok(addon.sent.length))
+    addon.stopOutputSuppression(true, false) // backstop fired, no confirmation
+    await t.waitFor(() => assert.equal(queue.running, false))
+    assert.equal(queue.shellInjected, false, 'no confirmation, so not marked as injected')
+    assert.deepEqual(addon.sent.slice(1), [], 'no fresh-prompt Enter for a failed injection')
+
+    // Toggling SFTP follow again retries instead of reading the stale flag.
+    queue.enqueueShellIntegration(true)
+    await t.waitFor(() => assert.equal(addon.sent.length, 2))
+    assert.match(addon.sent[1], /ELECTERM_SHELL_INTEGRATION/)
+    addon.stopOutputSuppression(true, true) // this time the shell confirms
+    await t.waitFor(() => assert.equal(queue.running, false))
+    assert.equal(queue.shellInjected, true)
   })
 
   test('enabling SFTP follow leaves pending SSH input untouched', async (t) => {

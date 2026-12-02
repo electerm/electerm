@@ -323,7 +323,12 @@ export default class AttachAddonCustom {
     }, timeout)
   }
 
-  stopOutputSuppression = (discard = true) => {
+  // `confirmed` tells the end callback *why* the window closed: true only
+  // when OSC 633 output proved the shell integration is live. A timeout, a
+  // dispose or a replaced window passes false - the caller must not read
+  // those as "injection succeeded" (a failed injection marked successful is
+  // never retried, and SFTP follow stays dead for the whole session).
+  stopOutputSuppression = (discard = true, confirmed = false) => {
     if (this.suppressTimeout) {
       clearTimeout(this.suppressTimeout)
       this.suppressTimeout = null
@@ -342,7 +347,7 @@ export default class AttachAddonCustom {
     if (this.onSuppressionEndCallback) {
       const callback = this.onSuppressionEndCallback
       this.onSuppressionEndCallback = null
-      callback()
+      callback(confirmed)
     }
   }
 
@@ -492,7 +497,7 @@ export default class AttachAddonCustom {
         // into one chunk, so write only from the first OSC sequence on —
         // everything before it is echo and stays hidden. A leading newline
         // keeps the fresh prompt off the injection-time prompt line.
-        this.stopOutputSuppression(true)
+        this.stopOutputSuppression(true, true)
         this._enqueueWrite('\r\n' + str.slice(oscIdx))
         return
       }

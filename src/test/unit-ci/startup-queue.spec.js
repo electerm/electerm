@@ -30,7 +30,8 @@ const makeAddon = ({ holdInitialData = false, autoEndSuppression = true } = {}) 
       addon.endSuppression = () => {
         addon.outputSuppressed = false
         if (onEnd) {
-          onEnd()
+          // autoEndSuppression simulates the shell confirming via OSC 633
+          onEnd(true)
         }
       }
       if (autoEndSuppression) {

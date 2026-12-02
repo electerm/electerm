@@ -117,6 +117,33 @@ describe('output suppression', () => {
     assert.equal(addon.outputSuppressed, false)
   })
 
+  // The startup queue marks the injection successful only when the window
+  // ended because OSC 633 proved the integration is live - a timeout must
+  // stay distinguishable, or a failed injection is never retried.
+  test('the end callback is told when OSC 633 confirmed the window', async () => {
+    const { addon } = await makeAddon()
+    const endings = []
+    addon.startOutputSuppression(10000, confirmed => endings.push(confirmed), true)
+
+    const esc = String.fromCharCode(27)
+    const bel = String.fromCharCode(7)
+    addon.writeToTerminal(`${esc}]633;P;Cwd=/tmp${bel}`)
+
+    assert.deepEqual(endings, [true])
+    assert.equal(addon.outputSuppressed, false)
+  })
+
+  test('a timeout ends the window without confirming', async () => {
+    const { addon } = await makeAddon()
+    const endings = []
+    addon.startOutputSuppression(50, confirmed => endings.push(confirmed), true)
+
+    await new Promise(resolve => setTimeout(resolve, 150))
+
+    assert.deepEqual(endings, [false])
+    assert.equal(addon.outputSuppressed, false)
+  })
+
   test('onInitialData does not wait on a disposed addon', async () => {
     const { addon } = await makeAddon()
     let called = false

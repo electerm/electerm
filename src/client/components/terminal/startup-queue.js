@@ -677,8 +677,13 @@ export class StartupQueue {
           // Start suppressing output before sending the integration command.
           // This hides the command and its output until OSC 633 is detected.
           // The addon's own timer is only a backstop: the poll above decides.
-          addon.startOutputSuppression(injectionMaxWaitMs + 2000, () => {
-            if (!gaveUp && !addon.disposed) {
+          // The backstop firing is *not* a success: without an OSC 633
+          // confirmation the script may never have run (wrong shell, silent
+          // eval failure), so `shellInjected` must stay false - otherwise a
+          // later SFTP-follow toggle reads it as "already injected" and never
+          // retries, leaving the file manager stuck for the whole session.
+          addon.startOutputSuppression(injectionMaxWaitMs + 2000, (confirmed) => {
+            if (!gaveUp && !addon.disposed && confirmed) {
               this.shellInjected = true
             }
             finish()
