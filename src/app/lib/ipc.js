@@ -387,6 +387,20 @@ function initIpc () {
       const win = globalState.get('win')
       win && win.setTitle(packInfo.name + ' - ' + title)
     },
+    // the renderer maps user-defined alt+key aliases to real arrow keys, so
+    // native caret movement and xterm's application-cursor mode keep working
+    sendArrowKey: (keyCode) => {
+      const allowed = ['Up', 'Down', 'Left', 'Right']
+      if (!allowed.includes(keyCode)) {
+        return
+      }
+      const win = globalState.get('win')
+      if (!win || win.isDestroyed() || win.webContents.isDestroyed()) {
+        return
+      }
+      win.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers: [] })
+      win.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers: [] })
+    },
     setBackgroundColor: (color = '#33333300') => {
       const win = globalState.get('win')
       win && win.setBackgroundColor(color)
