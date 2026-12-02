@@ -131,6 +131,7 @@ export async function runImportTask (options) {
           // paint the last batch, then leave a real idle gap so the UI
           // can handle input/cursor events before the next batch
           await yieldToUI(batchIdle)
+          if (controller.cancelled) break
           const chunk = items.slice(i, i + batch)
           action(() => process(chunk, step))()
           done += chunk.length
@@ -138,6 +139,7 @@ export async function runImportTask (options) {
         }
       } else if (typeof run === 'function') {
         await yieldToUI()
+        if (controller.cancelled) break
         await run(step)
         done += step.weight || 1
         update({ label })

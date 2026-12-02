@@ -73,10 +73,10 @@ async function connectAttempt (session, options, settings) {
 }
 
 async function connectWithCredentials (session, credentials, {
-  target, upstream, keyName, forwardX11, keyboardOnly = false
+  target, upstream, keyName, forwardX11, passwordState = {}, keyboardOnly = false
 }) {
   const options = { ...credentials }
-  const settings = { target, upstream, forwardX11, savedPassword: options.password, allowMfaRetry: !keyboardOnly }
+  const settings = { target, upstream, forwardX11, passwordState, savedPassword: options.password, allowMfaRetry: !keyboardOnly }
   if (keyboardOnly) delete options.password
   if (!upstream) {
     if (session.altAlg) options.algorithms = bookmarkAlgorithms(session.initOptions, true)
@@ -163,10 +163,11 @@ function * localCredentials (options) {
 
 async function connectEndpoint (session, base, candidates, settings) {
   const { target, upstream } = settings
+  const passwordState = {}
   let lastError
   for await (const { options, keyName, allowAgentFallback, allowInvalidKey } of candidates) {
     try {
-      return await connectWithCredentials(session, options, { ...settings, keyName })
+      return await connectWithCredentials(session, options, { ...settings, keyName, passwordState })
     } catch (err) {
       if (session.prompts.aborted || typeof err?.message !== 'string') throw err
       const invalidKey = err.message.startsWith('Cannot parse privateKey:') ||

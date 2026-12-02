@@ -123,15 +123,17 @@ function startAgent (keyPath) {
  *
  * Returns { port, close }.
  */
-async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME], forwardPort, methods = ['publickey'] } = {}) {
+async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME], forwardPort, secondPassword, methods = ['publickey'] } = {}) {
   const clients = new Set()
   const server = new Server({ hostKeys: [HOST_KEY.private] }, (client) => {
     clients.add(client)
     client.on('close', () => clients.delete(client))
     client.on('end', () => clients.delete(client))
 
+    let keyAccepted = false
     client.on('authentication', (ctx) => {
       onAuth(ctx)
+      if (keyAccepted && ctx.method === 'password' && ctx.password === secondPassword) return ctx.accept()
       if (debug) {
         console.log('[server] auth method:', ctx.method, 'user:', ctx.username)
       }
@@ -145,6 +147,10 @@ async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}
       ) {
         if (ctx.signature && parseKey(allowedPublicKey).verify(ctx.blob, ctx.signature, ctx.hashAlgo) !== true) {
           return ctx.reject(methods)
+        }
+        if (ctx.signature && secondPassword) {
+          keyAccepted = true
+          return ctx.reject(['password'], true)
         }
         if (debug) console.log('[server] accepted publickey auth')
         return ctx.accept()
@@ -197,8 +203,7 @@ async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}
  * Any non-confirm interactive prompt rejects with an error so tests fail
  * loudly if an unexpected prompt appears.
  */
-function makeWs ({ allowNonConfirmPrompts = false, debug = false, onPrompt = () => {} } = {}) {
-  let pendingHandler = null
+function makeWs ({ answers = [], debug = false, onPrompt = () => {} } = {}) {
   let pendingOptions = null
   return {
     s (payload) {
@@ -220,14 +225,10 @@ function makeWs ({ allowNonConfirmPrompts = false, debug = false, onPrompt = () 
           // Auto-trust the host key
           if (debug) console.log('[ws] auto-trusting host key')
           handler({ results: ['trust'] })
-        } else if (allowNonConfirmPrompts) {
-          handler({ results: pendingHandler ? pendingHandler(opts) : [] })
         } else {
-          // Fail loudly – agent login should not need interactive prompts
-          handler({ results: [] }) // empty results → reject('User cancel')
+          handler({ results: answers.length ? [answers.shift()] : [] })
         }
       })
-      pendingHandler = null
     },
     close () {}
   }
@@ -363,6 +364,28 @@ describe('SSH agent auth', () => {
     assert.equal(candidates[0].options.privateKey, signer.privateKey)
   })
 
+  test('an IdentityFile can complete publickey,password on the same connection', async t => {
+    const signingKey = generateKey({ dir: tmpDir, name: 'signing' })
+    const methods = []
+    const server = await startServer(signingKey.publicKey, {
+      secondPassword: 'second factor',
+      onAuth: ctx => methods.push(ctx.method)
+    })
+    t.after(() => server.close())
+    const prompts = []
+    const term = await session({
+      host: '127.0.0.1',
+      port: server.port,
+      username: USERNAME,
+      identityFiles: [signingKey.keyPath],
+      useSshAgent: false,
+      enableSsh: false
+    }, makeWs({ answers: ['second factor'], onPrompt: prompt => prompts.push(prompt) }))
+    term.kill()
+    assert.deepEqual(methods, ['none', 'publickey', 'publickey', 'password'])
+    assert.equal(prompts.length, 1)
+  })
+
   test('restricted import and agent-only logins offer only the selected identity', async t => {
     let agent
     try {
@@ -396,9 +419,11 @@ describe('SSH agent auth', () => {
     t.after(() => server.close())
     const fallback = generateKey({ dir: tmpDir, name: 'fallback' })
     const interactiveAttempts = []
+    const passwords = []
     const fileServer = await startServer(fallback.publicKey, {
-      methods: ['publickey', 'keyboard-interactive'],
+      methods: ['publickey', 'password', 'keyboard-interactive'],
       onAuth: ctx => {
+        if (ctx.method === 'password') passwords.push(ctx.password)
         if (ctx.method === 'keyboard-interactive') interactiveAttempts.push(ctx.username)
       }
     })
@@ -409,6 +434,8 @@ describe('SSH agent auth', () => {
       ...bookmark,
       useSshAgent: true,
       sshAgent: path.join(tmpDir, 'stale.sock'),
+      authType: undefined,
+      password: 'expired',
       privateKeyPath: '',
       identityFiles: [tmpDir, path.join(tmpDir, 'absent'), publicOnly, other.keyPath, fallback.keyPath],
       host: '127.0.0.1',
@@ -417,6 +444,7 @@ describe('SSH agent auth', () => {
       enableSsh: false
     }, makeWs())
     fileSession.kill()
+    assert.deepEqual(passwords, ['expired'])
     const standardKey = path.join(process.env.sshKeysPath, 'id_ed25519')
     fs.writeFileSync(standardKey, fallback.privateKey)
     const viaDefaultKey = await session({

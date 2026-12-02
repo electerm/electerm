@@ -1,5 +1,5 @@
 const { createHostVerifier } = require('../ssh-known-hosts')
-const { isLikely2FAPrompts } = require('./prompts')
+const { credentialPrompt, isLikely2FAPrompts } = require('./prompts')
 const { enableX11Forwarding } = require('../x11')
 
 function authOrder (options) {
@@ -18,13 +18,18 @@ function authOrder (options) {
 
 // ssh2 asks for the next method after each rejection. Partial success starts a
 // new authentication stage, so methods already tried can be offered again.
-function authentication (options) {
+function authentication (options, passwordState, requestPassword) {
   const methods = authOrder(options)
   const attempted = new Set()
   let passwordAttempted = false
   let partiallyAuthenticated = false
+  let previousMethod
+  let prompted = false
   return {
-    nextMethod (allowed, partialSuccess) {
+    nextMethod (allowed, partialSuccess, send) {
+      if (previousMethod === 'password' && !partialSuccess && !partiallyAuthenticated) {
+        passwordState.rejected = true
+      }
       if (partialSuccess) {
         partiallyAuthenticated = true
         attempted.clear()
@@ -32,9 +37,18 @@ function authentication (options) {
       const offered = allowed?.length ? allowed : methods
       const next = methods.find(method =>
         !attempted.has(method) &&
+        (method !== 'password' || !passwordState.rejected || partiallyAuthenticated) &&
         (method !== 'keyboard-interactive' || !options.deferKeyboard || partiallyAuthenticated) &&
         (offered.includes(method) || (method === 'agent' && offered.includes('publickey')))
       )
+      previousMethod = next
+      if (!next && partiallyAuthenticated && options.authType !== 'agent' &&
+          offered.includes('password') && !prompted) {
+        // Keep the connection on which the server accepted the signing key.
+        prompted = true
+        requestPassword(send)
+        return
+      }
       if (!next) return false
       attempted.add(next)
       if (next === 'password') passwordAttempted = true
@@ -52,13 +66,12 @@ function authentication (options) {
 }
 
 function handshake (session, conn, connectOptions, target, {
-  forwardX11, savedPassword, skipHostVerification, allowMfaRetry
+  forwardX11, savedPassword, skipHostVerification, allowMfaRetry, passwordState = {}
 }) {
   const { ignoreKeyboardInteractive, keyword2FA, x11 } = session.initOptions
-  const auth = authentication(connectOptions)
-  const options = { ...connectOptions, authHandler: auth.nextMethod }
   let verificationError
   let disconnected = false
+  const options = { ...connectOptions }
   if (skipHostVerification && options.sock) {
     delete options.hostVerifier
   } else {
@@ -75,19 +88,6 @@ function handshake (session, conn, connectOptions, target, {
     })
   }
 
-  async function answerKeyboard (name, instructions, instructionsLang, prompts, finish) {
-    if (disconnected) return
-    if (ignoreKeyboardInteractive) {
-      return finish((prompts || []).map((_, i) => i === 0 ? (options.password || '') : ''))
-    }
-    if (allowMfaRetry && auth.shouldRetryWithoutPassword(prompts, keyword2FA)) {
-      throw new Error('2FA_RETRY')
-    }
-    const prompt = { name, instructions, instructionsLang, prompts }
-    const answers = await session.prompts.ask(prompt, savedPassword, conn)
-    if (!disconnected) finish(answers)
-  }
-
   return new Promise((resolve, reject) => {
     let ready = false
     function fail (err) {
@@ -96,6 +96,28 @@ function handshake (session, conn, connectOptions, target, {
       session.prompts.abort(conn, reason)
       reject(reason)
     }
+    const auth = authentication(connectOptions, passwordState, send => {
+      const username = options.username
+      const prompt = credentialPrompt(`password for ${username}@${target.host}`, 'password')
+      session.prompts.ask(prompt, null, conn).then(([password]) => {
+        if (!disconnected) send(password ? { type: 'password', username, password } : false)
+      }).catch(fail)
+    })
+    options.authHandler = auth.nextMethod
+
+    async function answerKeyboard (name, instructions, instructionsLang, prompts, finish) {
+      if (disconnected) return
+      if (ignoreKeyboardInteractive) {
+        return finish((prompts || []).map((_, i) => i === 0 ? (options.password || '') : ''))
+      }
+      if (allowMfaRetry && auth.shouldRetryWithoutPassword(prompts, keyword2FA)) {
+        throw new Error('2FA_RETRY')
+      }
+      const prompt = { name, instructions, instructionsLang, prompts }
+      const answers = await session.prompts.ask(prompt, savedPassword, conn)
+      if (!disconnected) finish(answers)
+    }
+
     conn.on('keyboard-interactive', (...args) => answerKeyboard(...args).catch(fail))
     if (forwardX11 && x11 === true) {
       enableX11Forwarding(session, conn)

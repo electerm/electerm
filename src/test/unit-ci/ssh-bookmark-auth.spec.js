@@ -43,11 +43,14 @@ test('bookmark import replaces matching IDs only when requested, including dupli
   for (const overwrite of [false, true]) {
     const old = { id: 'saved', privateKey: 'old' }
     const corrected = { id: 'saved', authType: 'profiles' }
-    const bookmarks = [old]
-    const add = importBookmarksById(bookmarks, overwrite)
-    add([corrected, { id: 'new', title: 'first' }])
-    add([{ id: 'new', title: 'last' }])
-    assert.deepEqual(bookmarks, [overwrite ? corrected : old, { id: 'new', title: overwrite ? 'last' : 'first' }])
+    const unrelated = { id: 'other' }
+    const current = [{ id: 'removed' }, old, unrelated]
+    const incoming = [corrected, { id: 'new', title: 'first' }]
+    current.shift()
+    incoming.push({ id: 'new', title: 'last' })
+    const bookmarks = importBookmarksById(current, incoming, overwrite)
+    assert.deepEqual(bookmarks, [overwrite ? corrected : old, unrelated, { id: 'new', title: overwrite ? 'last' : 'first' }])
+    assert.deepEqual(current, [old, unrelated])
   }
 })
 

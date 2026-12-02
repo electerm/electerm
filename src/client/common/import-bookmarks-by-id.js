@@ -1,16 +1,15 @@
-// Keep indices across import batches so repeated IDs within a file follow
-// the same policy as bookmarks that were present before the import.
-export function importBookmarksById (bookmarks, overwrite) {
+// Commit against the current order after preparing all incoming batches.
+export function importBookmarksById (current, incoming, overwrite) {
+  const bookmarks = [...current]
   const indices = new Map(bookmarks.map((bookmark, index) => [bookmark.id, index]))
-  return chunk => {
-    for (const bookmark of chunk) {
-      const index = indices.get(bookmark.id)
-      if (index === undefined) {
-        indices.set(bookmark.id, bookmarks.length)
-        bookmarks.push(bookmark)
-      } else if (overwrite) {
-        bookmarks[index] = bookmark
-      }
+  for (const bookmark of incoming) {
+    const index = indices.get(bookmark.id)
+    if (index === undefined) {
+      indices.set(bookmark.id, bookmarks.length)
+      bookmarks.push(bookmark)
+    } else if (overwrite) {
+      bookmarks[index] = bookmark
     }
   }
+  return bookmarks
 }

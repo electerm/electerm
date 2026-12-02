@@ -100,10 +100,7 @@ export default Store => {
     }
   })
 
-  Store.prototype.fixBookmarkGroups = function () {
-    const { store } = window
-    const { bookmarks, bookmarkGroups } = store
-
+  Store.prototype.fixBookmarkGroups = function ({ bookmarks, bookmarkGroups } = window.store) {
     // Create sets for quick lookup
     const bookmarkIds = new Set(bookmarks.map(b => b.id))
     const groupIds = new Set(bookmarkGroups.map(g => g.id))

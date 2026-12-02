@@ -82,45 +82,73 @@ async function seed (client, ids) {
 }
 
 describe('importAll does not wipe the table on abort (fix verification)', function () {
-  it('cancelling bookmark replacement restores matching rows in memory', async function () {
-    const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-review-'))))
-    try {
-      const client = await app.firstWindow()
-      await client.waitForFunction(() => window.store?.initLoadingData === false)
-      const id = 'cancel-replace-' + Date.now()
-      await client.evaluate(id => window.store.addItem({ id, host: 'original' }, 'bookmarks'), id)
-      await app.evaluate(({ ipcMain }, id) => {
-        const bookmarks = Array.from({ length: 5000 }, (_, index) => ({
-          id: index ? id + '-' + index : id,
-          host: 'replacement'
-        }))
-        ipcMain.removeHandler('show-open-dialog-sync')
-        ipcMain.handle('show-open-dialog-sync', () => ({ fileContent: JSON.stringify(bookmarks) }))
-      }, id)
-      await client.locator('.btns .anticon-setting').click()
-      await client.evaluate(() => window.store.handleChangeSettingTab('bookmarks'))
-      const toolbar = client.locator('.setting-tabs-bookmarks .upload-bookmark-icon').first()
-      await toolbar.waitFor({ timeout: 5000 })
-      const menu = toolbar.locator('xpath=../../..').locator('.ant-dropdown-trigger').first()
-      await menu.hover()
-      await client.getByText('Import and replace bookmarks with matching IDs', { exact: true }).click()
-      // Act in the same renderer frame that observes the first replacement,
-      // before later batches can finish and turn the button into "close".
-      await client.waitForFunction(id => {
-        if (window.store.bookmarks.find(b => b.id === id)?.host !== 'replacement') return false
-        const progress = document.querySelector('.custom-modal-content .ant-progress')
-        const cancel = progress?.closest('.custom-modal-content')?.querySelector('.custom-modal-cancel-btn')
-        if (!cancel) return false
-        cancel.click()
-        return true
-      }, id)
-      await client.waitForFunction(id => window.store.bookmarks.find(b => b.id === id)?.host === 'original', id, { timeout: 5000 })
-      const added = await client.evaluate(id => window.store.bookmarks.filter(b => b.id.startsWith(id + '-')).length, id)
-      expect(added).equal(0)
-    } finally {
-      await app.close()
-    }
-  })
+  for (const cancelImport of [true, false]) {
+    const outcome = cancelImport ? 'cancelling' : 'completing'
+    it(outcome + ' bookmark replacement preserves concurrent edits in memory and SQLite', async function () {
+      const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-review-'))))
+      try {
+        const client = await app.firstWindow()
+        await client.waitForFunction(() => window.watchbookmarks && window.store.initLoadingData === false)
+        const id = 'replace-fixture'
+        const size = 1600
+        await app.evaluate(({ ipcMain }, { id, size }) => {
+          const bookmarks = Array.from({ length: size }, (_, index) => ({
+            id: index === size - 1 ? id : id + '-' + index,
+            host: 'replacement'
+          }))
+          ipcMain.removeHandler('show-open-dialog-sync')
+          ipcMain.handle('show-open-dialog-sync', () => ({ fileContent: JSON.stringify(bookmarks) }))
+        }, { id, size })
+        await client.locator('.btns .anticon-setting').click()
+        await client.evaluate(() => window.store.handleChangeSettingTab('bookmarks'))
+        const toolbar = client.locator('.setting-tabs-bookmarks .upload-bookmark-icon').first()
+        await toolbar.waitFor({ timeout: 5000 })
+        await client.evaluate(id => window.store.addItems([
+          { id: id + '-deleted', host: 'deleted' },
+          { id, host: 'original', privateKeyPath: 'old-key' },
+          { id: id + '-untouched', host: 'untouched' }
+        ], 'bookmarks'), id)
+        await client.waitForFunction(async id => {
+          const rows = await window.pre.runGlobalAsync('dbAction', 'bookmarks', 'find', {})
+          return rows.some(b => b._id === id)
+        }, id)
+        await toolbar.locator('xpath=../../..').locator('.ant-dropdown-trigger').first().hover()
+        await client.getByText('Import and replace bookmarks with matching IDs', { exact: true }).click()
+        await client.waitForFunction(({ id, cancelImport }) => {
+          const progress = document.querySelector('.custom-modal-content .ant-progress')
+          if (!(Number(progress?.getAttribute('aria-valuenow')) > 0)) return false
+          const cancel = progress.closest('.custom-modal-content').querySelector('.custom-modal-cancel-btn')
+          if (!cancel) return false
+          // Shift the position of the bookmark whose replacement is in the last batch.
+          window.store.delItem({ id: id + '-deleted' }, 'bookmarks')
+          window.store.addItem({ id: id + '-concurrent', host: 'independent' }, 'bookmarks')
+          if (cancelImport) cancel.click()
+          return true
+        }, { id, cancelImport })
+        await client.locator('.custom-modal-content .ant-progress').waitFor({ state: 'hidden' })
+        const expectedHost = cancelImport ? 'original' : 'replacement'
+        const expectedCount = cancelImport ? 3 : size + 2
+        const expectedKey = cancelImport ? 'old-key' : undefined
+        const current = await client.evaluate(id => {
+          const rows = window.store.bookmarks.filter(b => b.id.startsWith(id))
+          const target = rows.find(b => b.id === id)
+          return [rows.length, target?.host, target?.privateKeyPath]
+        }, id)
+        expect(current).deep.equal([expectedCount, expectedHost, expectedKey])
+        await client.waitForFunction(async ({ id, expectedHost, expectedCount, expectedKey }) => {
+          const all = await window.pre.runGlobalAsync('dbAction', 'bookmarks', 'find', {})
+          const rows = all.filter(b => b._id.startsWith(id))
+          const target = rows.find(b => b._id === id)
+          return rows.length === expectedCount && target?.host === expectedHost &&
+            target.privateKeyPath === expectedKey &&
+            rows.some(b => b.host === 'independent') && rows.some(b => b.host === 'untouched') &&
+            !rows.some(b => b.host === 'deleted')
+        }, { id, expectedHost, expectedCount, expectedKey }, { timeout: 10000 })
+      } finally {
+        await app.close()
+      }
+    })
+  }
 
   it('a cancelled real importAll keeps every bookmark on disk', async function () {
     const ids = ['zz-fix1', 'zz-fix2', 'zz-fix3', 'zz-fix4', 'zz-fix5']
