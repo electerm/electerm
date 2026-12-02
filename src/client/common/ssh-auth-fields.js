@@ -37,7 +37,13 @@ export function resolveSshAuth (tab, profiles) {
 }
 
 export function savedSshAuthFields (previous, values) {
-  const result = sshAuthFields(values, true)
+  const result = sshAuthFields({ ...previous, ...values }, true)
+  if (result.authType === 'privateKey' && previous?.identityFiles &&
+      result.privateKey && result.privateKey !== previous.privateKey) {
+    result.privateKeyPath = ''
+    result.identityFiles = []
+    return result
+  }
   if (result.authType === 'privateKey' && previous?.identityFiles &&
       (result.privateKeyPath || '') !== (previous.privateKeyPath || '')) {
     result.identityFiles = result.privateKeyPath ? [result.privateKeyPath] : []

@@ -68,3 +68,15 @@ test('upgrade preserves key-only password-mode bookmarks and existing password l
     assert.equal(upgradeSshBookmark(bookmark), bookmark)
   }
 })
+
+test('editing a jump host keeps its agent settings and drops a replaced identity', async () => {
+  const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+  const hop = {
+    id: 'hop', authType: 'privateKey', identityFiles: ['A.pub'],
+    useSshAgent: true, sshAgent: '/agent', privateKeyPath: 'A'
+  }
+  assert.deepEqual(savedSshAuthFields(hop, { username: 'root' }), { ...hop, username: 'root' })
+  assert.deepEqual(savedSshAuthFields(hop, { privateKey: 'B' }), {
+    ...hop, privateKey: 'B', privateKeyPath: '', identityFiles: []
+  })
+})

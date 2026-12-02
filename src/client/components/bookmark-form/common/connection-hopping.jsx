@@ -11,6 +11,7 @@ import {
   EditOutlined,
   HolderOutlined
 } from '@ant-design/icons'
+import { savedSshAuthFields } from '../../../common/ssh-auth-fields.js'
 import uid from '../../../common/uid'
 import {
   authTypeMap,
@@ -137,7 +138,7 @@ export default function renderConnectionHopping (props) {
   }
 
   function openEdit (record) {
-    setEditingItem(record)
+    setEditingItem(list.find(hop => hop.id === record.id))
     setEditModalVisible(true)
     setTimeout(() => {
       editFormChild.setFieldsValue(record)
@@ -145,10 +146,7 @@ export default function renderConnectionHopping (props) {
   }
 
   function handleEditFinish (data) {
-    const updatedItem = {
-      ...data,
-      id: editingItem.id
-    }
+    const updatedItem = savedSshAuthFields(editingItem, data)
     setList(old => {
       return old.map(item => item.id === editingItem.id ? updatedItem : item)
     })

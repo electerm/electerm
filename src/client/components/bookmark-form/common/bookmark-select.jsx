@@ -18,6 +18,8 @@ const hoppingProps = [
   'certificatePath',
   'authType',
   'profile',
+  'sshAgent',
+  'useSshAgent',
   'agentIdentity',
   'identityFiles'
 ]
