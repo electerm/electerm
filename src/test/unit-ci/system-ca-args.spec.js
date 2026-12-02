@@ -133,7 +133,7 @@ describe('backend and local shell environments', () => {
 
   test('formats native locales for a UTF-8 shell', () => {
     assert.equal(serverEnv({}, {}, 'en-US@posix').LANG, 'C.UTF-8')
-    assert.equal(serverEnv({}, {}, 'ca-ES@valencia').LANG, 'ca_ES.UTF-8@valencia')
+    assert.equal(serverEnv({}, { LC_MESSAGES: 'ca_ES@valencia' }, 'ca-ES@valencia').LANG, 'ca_ES.UTF-8@valencia')
     assert.equal(serverEnv({}, { LANG: 'C' }, 'en-US@posix').LANG, 'C')
   })
 
