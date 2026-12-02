@@ -4,6 +4,7 @@ const { app } = require('electron')
 
 process.env.NODE_ENV = 'development'
 const { loadLocales, getLang } = require('../../app/lib/locales')
+const { serverEnv } = require('../../app/server/child-process')
 
 app.whenReady().then(async () => {
   Object.assign(process.env, {
@@ -28,7 +29,9 @@ app.whenReady().then(async () => {
   assert.ok(native)
   assert.equal(sysLocale, native)
   assert.equal(getLang({ language: 'en_us' }, sysLocale, langs), 'en_us')
-  console.log(`${process.platform} Electron ${process.versions.electron}: overrides passed, native locale ${native}`)
+  const { LANG } = serverEnv({}, process.env, sysLocale)
+  if (native === 'en-US@posix') assert.equal(LANG, 'C.UTF-8')
+  console.log(`${process.platform} Electron ${process.versions.electron}: overrides passed, native locale ${native}, backend LANG ${LANG}`)
   app.quit()
 }).catch(err => {
   console.error(err)

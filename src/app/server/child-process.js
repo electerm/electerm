@@ -19,6 +19,13 @@ function needsExport ({ platform, nodeVersion }) {
   return platform !== 'win32' || !supportsNativeCA
 }
 
+function utf8Locale (sysLocale) {
+  // Electron on Linux reports the C/POSIX locale using its ICU name.
+  if (sysLocale === 'en-US@posix') return 'C.UTF-8'
+  const [locale, modifier] = sysLocale.split('@')
+  return locale.replace('-', '_') + '.UTF-8' + (modifier ? '@' + modifier : '')
+}
+
 function serverEnv (config, env, sysLocale, extraCaFile) {
   // Clean Electron-specific env vars from child process environment
   const cleanEnv = Object.assign({}, env)
@@ -26,7 +33,7 @@ function serverEnv (config, env, sysLocale, extraCaFile) {
 
   return {
     ...cleanEnv,
-    LANG: env.LANG ?? `${sysLocale.replace(/-/, '_')}.UTF-8`,
+    LANG: env.LANG ?? utf8Locale(sysLocale),
     electermPort: config.port,
     electermHost: config.host,
     // Main checks the password and grants each document on its private pipe.
