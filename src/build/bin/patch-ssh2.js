@@ -13,7 +13,16 @@ module.exports = function patchSsh2 (nodeModules) {
             curAuthsLeft = authMethods;
             return tryNextAuth();
           }`
-  if (source.includes(patched)) return
-  if (!source.includes(handler)) throw new Error('Review ssh2 partial-authentication handling before packaging')
-  fs.writeFileSync(client, source.replace(handler, patched))
+  const dispatch = 'const auth = authHandler(curAuthsLeft, curPartial, doNextAuth);'
+  const consumePartial = `const partial = curPartial;
+      curPartial = false;
+      const auth = authHandler(curAuthsLeft, partial, doNextAuth);`
+  if (!source.includes(handler) || (!source.includes(dispatch) && !source.includes(consumePartial))) {
+    throw new Error('Review ssh2 partial-authentication handling before packaging')
+  }
+  // Exhausting an empty agent asks for another method without receiving a
+  // new server packet. Deliver a stage transition exactly once.
+  const updated = (source.includes(patched) ? source : source.replace(handler, patched))
+    .replace(dispatch, consumePartial)
+  if (updated !== source) fs.writeFileSync(client, updated)
 }

@@ -1,31 +1,14 @@
-const fs = require('fs')
 const uid = require('../common/uid')
-const SSHConfig = require('ssh-config')
-const { getDefaultConfigPath, loadSshConfig, sshConfigHostToBookmark } = require('ssh-config-loader')
+const { readSshConfigSections } = require('./ssh-config-sections')
+const { loadSshConfig, sshConfigHostToBookmark } = require('ssh-config-loader')
 const defaultIdentities = require('../common/ssh-default-identities').map(name => '~/.ssh/' + name)
 
 module.exports = function loadBookmarks (options = {}) {
   const { hosts, defaults } = loadSshConfig(options)
-  const paths = new Set([options.configPath])
-  if (options.includeDefaultPaths !== false) paths.add(getDefaultConfigPath())
-  const config = SSHConfig.parse('')
-  const aliases = new Set()
-  for (const path of paths) {
-    if (!path || !fs.statSync(path, { throwIfNoEntry: false })?.isFile()) continue
-    for (const line of SSHConfig.parse(fs.readFileSync(path, 'utf8'))) {
-      config.push(line)
-      if (line.param?.toLowerCase() !== 'host') continue
-      const names = Array.isArray(line.value) ? line.value.map(token => token.val) : [line.value]
-      for (const name of names) {
-        if (name && !name.startsWith('!') && !/[*?]/.test(name)) aliases.add(name)
-      }
-    }
-  }
+  const config = readSshConfigSections(options)
 
   function resolveEndpoint (alias, user) {
-    // Compute ordered, additive IdentityFiles and first-value scalar options
-    // for this alias. Inspecting a configuration must never run Match exec.
-    const values = config.compute({ Host: alias, User: user }, { ignoreCase: true, matchExec: false })
+    const { values, declared } = config.resolve(alias, user)
     const files = values.identityfile || []
     const restricted = /^(yes|true)$/i.test(values.identitiesonly)
     const source = hosts.find(host => host.host === alias)
@@ -49,26 +32,55 @@ module.exports = function loadBookmarks (options = {}) {
       bookmark.useSshAgent = true
     }
     if (bookmark.sshAgent === 'none') bookmark.useSshAgent = false
-    return { bookmark, jumps: values.proxyjump }
+    return { bookmark, jumps: values.proxyjump, declared }
   }
 
-  return Array.from(aliases, alias => {
-    const { bookmark, jumps } = resolveEndpoint(alias)
-    if (jumps && jumps !== 'none') {
-      bookmark.hasHopping = true
-      bookmark.connectionHoppings = jumps.split(',').map(target => {
+  function resolveJumps (first, destination) {
+    const chain = []
+    const seen = new Set([destination])
+    let jumps = first
+    while (jumps && jumps !== 'none') {
+      const route = jumps.split(',').map(target => {
         const match = /^(?:(.+)@)?(\[[^\]]+\]|[^:]+)(?::(\d+))?$/.exec(target.trim())
-        const host = match ? match[2].replace(/^\[|\]$/g, '') : target.trim()
-        const { bookmark: hop } = resolveEndpoint(host, match?.[1])
+        const alias = match ? match[2].replace(/^\[|\]$/g, '') : target.trim()
+        const endpoint = resolveEndpoint(alias, match?.[1])
+        const hop = endpoint.bookmark
         return {
-          ...hop,
-          id: uid(),
-          username: hop.username || bookmark.username,
-          port: Number(match?.[3]) || hop.port,
-          useSshAgent: hop.useSshAgent !== false,
-          sshAgent: hop.sshAgent || ''
+          jumps: endpoint.jumps,
+          hop: {
+            ...hop,
+            id: uid(),
+            username: hop.username || config.localUser,
+            port: Number(match?.[3]) || hop.port,
+            useSshAgent: hop.useSshAgent !== false,
+            sshAgent: hop.sshAgent || ''
+          }
         }
       })
+      // An explicit predecessor overrides a hop's own ProxyJump. Only the
+      // first endpoint of this list can introduce an earlier part of the route.
+      const next = route[0].hop
+      const nextId = JSON.stringify([next.title, next.username, next.port])
+      if (seen.has(nextId)) return
+      seen.add(nextId)
+      chain.unshift(...route.map(entry => entry.hop))
+      jumps = route[0].jumps
+    }
+    return chain
+  }
+
+  return [...config.aliases].flatMap(alias => {
+    const { bookmark, jumps, declared } = resolveEndpoint(alias)
+    if (!declared || /[*?]/.test(bookmark.host)) return []
+    if (jumps && jumps !== 'none') {
+      const id = JSON.stringify([alias, bookmark.username || config.localUser, bookmark.port])
+      const chain = resolveJumps(jumps, id)
+      if (!chain) {
+        console.warn('skipping recursive SSH ProxyJump route', alias)
+        return []
+      }
+      bookmark.hasHopping = true
+      bookmark.connectionHoppings = chain
     }
     return bookmark
   })

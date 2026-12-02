@@ -123,7 +123,7 @@ function startAgent (keyPath) {
  *
  * Returns { port, close }.
  */
-async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME], forwardPort, secondPassword, methods = ['publickey'] } = {}) {
+async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME], forwardPort, firstPassword, secondPassword, methods = ['publickey'] } = {}) {
   const clients = new Set()
   const server = new Server({ hostKeys: [HOST_KEY.private] }, (client) => {
     clients.add(client)
@@ -131,8 +131,16 @@ async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}
     client.on('end', () => clients.delete(client))
 
     let keyAccepted = false
+    let passwordAccepted = false
     client.on('authentication', (ctx) => {
       onAuth(ctx)
+      if (firstPassword && !passwordAccepted) {
+        if (ctx.method === 'password' && ctx.password === firstPassword) {
+          passwordAccepted = true
+          return ctx.reject(['publickey'], true)
+        }
+        return ctx.reject(['password'])
+      }
       if (keyAccepted && ctx.method === 'password' && ctx.password === secondPassword) return ctx.accept()
       if (debug) {
         console.log('[server] auth method:', ctx.method, 'user:', ctx.username)
@@ -401,6 +409,31 @@ describe('SSH agent auth', () => {
     assert.equal(bookmarks[2].identityFiles, undefined)
   })
 
+  test('imports scoped Include files and transitive jumps with the configured keys only', () => {
+    const sshDir = path.join(os.homedir(), '.ssh')
+    const fragments = path.join(sshDir, 'conf.d')
+    fs.mkdirSync(fragments, { recursive: true })
+    fs.writeFileSync(path.join(fragments, '10-keys'), [
+      'Host edge?', '  IdentityFile automation.pub',
+      'Host edge', '  IdentitiesOnly yes', '  IdentityFile personal.pub',
+      'Host inner', '  ProxyJump outer', '  User relay',
+      'Host outer', '  HostName 192.0.2.4', '  User bastion'
+    ].join('\n'))
+    fs.writeFileSync(path.join(fragments, '20-keys'), 'Host edge\n  IdentityFile second.pub')
+    fs.writeFileSync(path.join(sshDir, 'edge-only'), 'IdentityFile conditional.pub')
+    const configPath = path.join(sshDir, 'config')
+    fs.writeFileSync(configPath, [
+      'Include conf.d/*', 'Host edge', '  Include edge-only', '  ProxyJump inner',
+      'Host explicit', '  ProxyJump first,inner', 'Host cycle', '  ProxyJump cycle'
+    ].join('\n'))
+    const bookmarks = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const edge = bookmarks.find(b => b.title === 'edge')
+    assert.deepEqual(edge.identityFiles, ['personal.pub', 'second.pub', 'conditional.pub'])
+    assert.deepEqual(edge.connectionHoppings.map(h => [h.host, h.username]), [['192.0.2.4', 'bastion'], ['inner', 'relay']])
+    assert.deepEqual(bookmarks.find(b => b.title === 'explicit').connectionHoppings.map(h => h.host), ['first', 'inner'])
+    assert.equal(bookmarks.some(b => b.title === 'cycle'), false)
+  })
+
   test('an agent-selected public IdentityFile completes a password challenge on the same connection', async t => {
     const signingKey = generateKey({ dir: tmpDir, name: 'agent-signing' })
     const agent = startAgent(signingKey.keyPath)
@@ -423,6 +456,25 @@ describe('SSH agent auth', () => {
     const term = await session({ ...bookmark, port: server.port, enableSsh: false }, makeWs({ answers: ['second factor'] }))
     term.kill()
     assert.deepEqual(methods, ['none', 'publickey', 'publickey', 'password'])
+  })
+
+  test('an empty agent after a password factor falls back to the configured signing key', async t => {
+    const signingKey = generateKey({ dir: tmpDir, name: 'file-signing' })
+    const agent = startAgent()
+    t.after(() => agent.kill())
+    const server = await startServer(signingKey.publicKey, { firstPassword: 'first factor' })
+    t.after(() => server.close())
+    const term = await session({
+      host: '127.0.0.1',
+      port: server.port,
+      username: USERNAME,
+      password: 'first factor',
+      identityFiles: [signingKey.keyPath],
+      sshAgent: agent.env.SSH_AUTH_SOCK,
+      readyTimeout: 3000,
+      enableSsh: false
+    }, makeWs())
+    term.kill()
   })
 
   test('restricted import and agent-only logins offer only the selected identity', async t => {
