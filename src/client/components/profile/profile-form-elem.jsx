@@ -31,6 +31,9 @@ export default function ProfileFormElem (props) {
     return id
   }
   const handleSubmit = action(async function (res) {
+    if (res.agentOnly) {
+      for (const field of ['password', 'privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath']) res[field] = ''
+    }
     const { formData } = props
     const update1 = {
       ...res,

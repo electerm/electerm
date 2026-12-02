@@ -30,7 +30,7 @@ export default function SshAuthTypeSelector ({ handleChangeAuthType, filterAuthT
               : e(t)
             return (
               <RadioButton value={t} key={t}>
-                {str}
+                {t === 'agent' ? 'SSH agent' : str}
               </RadioButton>
             )
           })

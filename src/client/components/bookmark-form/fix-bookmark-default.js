@@ -74,6 +74,9 @@ export function fixBookmarkData (data) {
     fixed.type = type
   }
 
+  if (type === 'ssh' && !fixed.authType && (fixed.privateKey || fixed.privateKeyPath)) {
+    fixed.authType = 'privateKey'
+  }
   const defaults = defaultValues[type] || {}
   for (const [key, value] of Object.entries(defaults)) {
     if (fixed[key] === undefined || fixed[key] === null) {

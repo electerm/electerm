@@ -139,7 +139,7 @@ export async function addTabFromCommandLine (store, opts) {
     encode: encodes[0],
     envLang: defaultEnvLang,
     enableSsh: !options.sftpOnly,
-    authType: 'password',
+    authType: options.privateKeyPath ? 'privateKey' : 'password',
     pane: options.type || 'terminal',
     term: defaultSettings.terminalType,
     startDirectoryLocal: options.initFolder
@@ -213,6 +213,7 @@ export async function addTabFromCommandLine (store, opts) {
         parsedFallback.fromCmdLine = true
       }
       if (options.privateKeyPath) {
+        parsedFallback.authType = 'privateKey'
         parsedFallback.privateKey = await window.fs.readFile(options.privateKeyPath)
       }
       store.ipcOpenTab(parsedFallback)

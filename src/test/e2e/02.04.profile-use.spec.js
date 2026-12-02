@@ -25,6 +25,33 @@ const {
 const { basicTerminalTest } = require('./common/basic-terminal-test')
 
 describe('ssh profile login', function () {
+  it('saves an agent-only profile and ignores old bookmark credentials', async function () {
+    const electronApp = await electron.launch(appOptions)
+    try {
+      const client = await electronApp.firstWindow()
+      await client.locator('.btns .anticon-setting').click()
+      await client.getByRole('tab', { name: e('profiles'), exact: true }).click()
+      const form = client.locator('.setting-tabs-profile')
+      const name = 'Agent-' + uid()
+      const fingerprint = 'SHA256:' + 'A'.repeat(43)
+      await form.locator('input#name').fill(name)
+      await form.locator('input#username').fill('admin')
+      await form.locator('#agentOnly').click()
+      await form.locator('#agentIdentity').fill(fingerprint)
+      await form.locator('.ant-btn-primary').click()
+      await client.waitForFunction(name => window.store.profiles.some(p => p.name === name), name)
+      const active = await client.evaluate(name => {
+        const profile = window.store.profiles.find(p => p.name === name)
+        return window.store.applyProfileToTabs({
+          type: 'ssh', authType: 'profiles', profile: profile.id, privateKey: 'stale', password: 'stale'
+        })
+      }, name)
+      expect(active).deep.equal({ type: 'ssh', username: 'admin', authType: 'agent', agentIdentity: fingerprint })
+    } finally {
+      await closeApp(electronApp, __filename)
+    }
+  })
+
   it('should create profile and login using it', async function () {
     const electronApp = await electron.launch(appOptions)
     const client = await electronApp.firstWindow()

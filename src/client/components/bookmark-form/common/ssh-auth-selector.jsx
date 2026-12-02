@@ -211,6 +211,13 @@ export default function renderAuth (props) {
       </FormItem>
     )
   }
+  if (authType === 'agent') {
+    return (
+      <FormItem {...formItemLayout} name='agentIdentity' label='SSH agent identity'>
+        <Input placeholder='OpenSSH public key or SHA256 fingerprint (optional)' />
+      </FormItem>
+    )
+  }
   if (authType === 'profiles') {
     const opts = {
       options: store.profiles

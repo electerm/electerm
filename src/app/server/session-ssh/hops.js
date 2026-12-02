@@ -1,6 +1,6 @@
-const { connectEndpoint } = require('./connect')
+const { connectEndpoint, configuredCredentials } = require('./connect')
 const { createDiscoveryIO, DiscoveryTimeout } = require('./discovery-io')
-const { endpointFields, getAgentOptions, getShareOptions, isIdentityPublicKey, resolveKeyFiles } = require('./options')
+const { endpointFields, buildConnectOptions, isIdentityPublicKey } = require('./options')
 
 function firstHopOptions (options) {
   const result = { ...options }
@@ -72,8 +72,8 @@ async function * readKeys (names, read, options, discovery) {
 }
 
 async function * hopCredentials (session, upstream, options, discovery) {
-  if (options.password || options.privateKey) {
-    yield { options, keyName: options.privateKeyPath || 'privateKey' }
+  if (options.authType === 'agent' || options.identityFiles || options.password || options.privateKey || options.privateKeyPath || options.certificatePath) {
+    yield * configuredCredentials(options)
     return
   }
   // An available agent gets a chance before reading keys from the jump host.
@@ -110,14 +110,12 @@ async function * hopCredentials (session, upstream, options, discovery) {
 }
 
 async function connectHop (session, upstream, hop, forwardX11) {
-  const { host, port = 22, ...credentials } = hop
+  const { host, port = 22 } = hop
   const target = { host, port }
   const settings = { upstream, target, forwardX11 }
-  const options = resolveKeyFiles({
-    ...credentials,
-    ...getAgentOptions(session.initOptions),
-    ...getShareOptions(session.initOptions)
-  })
+  const shared = { ...session.initOptions }
+  for (const field of endpointFields) delete shared[field]
+  const options = buildConnectOptions({ ...shared, ...hop })
   const discovery = {}
   try {
     return await connectEndpoint(session, options, hopCredentials(session, upstream, options, discovery), settings)

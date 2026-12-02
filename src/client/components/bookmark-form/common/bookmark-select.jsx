@@ -15,7 +15,11 @@ const hoppingProps = [
   'privateKeyPath',
   'passphrase',
   'certificate',
-  'certificatePath'
+  'certificatePath',
+  'authType',
+  'profile',
+  'agentIdentity',
+  'identityFiles'
 ]
 
 function buildTreeData (bookmarkGroups, bookmarkMap) {

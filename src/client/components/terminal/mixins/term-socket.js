@@ -181,7 +181,7 @@ export const socketMixin = {
     // a bookmark that asks a password manager for its password, when it has
     // none saved: ssh and telnet both take it from the connection options
     this.credentials = null
-    if (tab.authType !== 'privateKey') {
+    if (tab.authType !== 'privateKey' && tab.authType !== 'agent') {
       this.credentials = await credentialsFromProvider(tab)
       Object.assign(opts, credentialOptions(this.credentials, tab.type))
     }

@@ -5,7 +5,7 @@ const { bookmarkAlgorithms, canRetryWithAltAlgorithms } = require('../ssh2-alg')
 const { Client } = require('@electerm/ssh2')
 const proxySock = require('../socks')
 const { maybeProxyCommand } = require('../ssh-proxy-command')
-const { buildConnectOptions, isIdentityPublicKey } = require('./options')
+const { buildConnectOptions, expandKeyPath, isIdentityPublicKey, resolveKeyFiles } = require('./options')
 const { credentialPrompt } = require('./prompts')
 const { handshake } = require('./handshake')
 
@@ -106,9 +106,25 @@ async function connectWithCredentials (session, credentials, {
   }
 }
 
+function * configuredCredentials (options) {
+  if (options.identityFiles && !options.privateKey && !options.certificate && !options.certificatePath) {
+    const base = { ...options }
+    delete base.privateKeyPath
+    if (base.agent) yield { options: base }
+    for (const file of new Set([options.privateKeyPath, ...options.identityFiles])) {
+      if (!file || file === 'none' || file.endsWith('.pub') || !fs.existsSync(expandKeyPath(file))) continue
+      const candidate = resolveKeyFiles({ ...base, privateKeyPath: file })
+      yield { options: candidate, keyName: file }
+    }
+    if (!base.agent) yield { options: base }
+    return
+  }
+  yield { options: resolveKeyFiles(options), keyName: options.privateKeyPath }
+}
+
 function * localCredentials (options) {
   const dir = process.env.sshKeysPath
-  if (dir && !options.privateKey && !options.password) {
+  if (dir && !options.agent && !options.identityFiles && !options.privateKeyPath && !options.privateKey && !options.password) {
     let files = []
     try {
       files = fs.readdirSync(dir)
@@ -125,7 +141,7 @@ function * localCredentials (options) {
       }
     }
   }
-  yield { options, keyName: options.privateKeyPath }
+  yield * configuredCredentials(options)
 }
 
 async function connectEndpoint (session, base, candidates, settings) {
@@ -143,7 +159,7 @@ async function connectEndpoint (session, base, candidates, settings) {
   }
 
   // A jump host with explicit credentials reports its authentication error.
-  if (upstream && (base.password || base.privateKey)) throw lastError
+  if (base.authType === 'agent' || (upstream && (base.password || base.privateKey))) throw lastError
   // Ask once after exhausting the available credentials. A rejected saved
   // password can contain a spent OTP, so only a fresh answer can be retried.
   const prompt = credentialPrompt(`password for ${base.username}@${target.host}`, 'password')
@@ -167,4 +183,4 @@ async function connectFirst (session) {
   })
 }
 
-module.exports = { connectFirst, connectEndpoint }
+module.exports = { connectFirst, connectEndpoint, configuredCredentials }

@@ -2,7 +2,7 @@
  * bookmark import/upload logic
  */
 
-import copy from 'json-deep-copy'
+import { importBookmarksById } from '../../common/import-bookmarks-by-id.js'
 import { uniq, isPlainObject } from 'lodash-es'
 import { action } from 'manate'
 import uid from '../../common/uid'
@@ -25,9 +25,9 @@ function fixBookmarksId (bookmarks) {
   }).filter(Boolean)
 }
 
-export const bookmarkUpload = action(async (file) => {
+export const bookmarkUpload = action(async (file, { overwrite = false } = {}) => {
   const { store } = window
-  const { bookmarks, bookmarkGroups } = store
+  const { bookmarkGroups } = store
 
   // a bare array (the bookmarks export), a `{ bookmarks, bookmarkGroups }`
   // object (the full data export), or a single bookmark object; only the
@@ -48,15 +48,7 @@ export const bookmarkUpload = action(async (file) => {
   const bookmarkGroups1 = parsed.bookmarkGroups
   const bookmarks1 = fixBookmarksId(parsed.bookmarks)
 
-  const bookmarkGroups0 = copy(bookmarkGroups)
-  const bookmarks0 = copy(bookmarks)
-
-  const bmTree = new Map(
-    bookmarks0.map(bookmark => [bookmark.id, bookmark])
-  )
-  const bmgTree = new Map(
-    bookmarkGroups0.map(group => [group.id, group])
-  )
+  const bmgTree = new Map(bookmarkGroups.map(group => [group.id, group]))
 
   const fixed = fixBookmarks(bookmarks1)
 
@@ -68,13 +60,7 @@ export const bookmarkUpload = action(async (file) => {
       {
         label: e('bookmarks'),
         items: fixed,
-        process: (chunk) => {
-          chunk.forEach(bg => {
-            if (!bmTree.has(bg.id)) {
-              store.bookmarks.push(bg)
-            }
-          })
-        }
+        process: importBookmarksById(store.bookmarks, overwrite)
       },
       {
         label: e('bookmarkCategory'),

@@ -485,6 +485,9 @@ function parseQuickConnect (str) {
     }
 
     // Apply default values for the protocol type
+    if (finalProtocol === 'ssh' && !opts.authType && (opts.privateKey || opts.privateKeyPath)) {
+      opts.authType = 'privateKey'
+    }
     const typeDefaults = TYPE_DEFAULT_VALUES[finalProtocol]
     if (typeDefaults) {
       Object.keys(typeDefaults).forEach(key => {

@@ -3,6 +3,7 @@ const { isLikely2FAPrompts } = require('./prompts')
 const { enableX11Forwarding } = require('../x11')
 
 function authOrder (options) {
+  if (options.authType === 'agent') return ['agent']
   const methods = ['none']
   if (options.password !== undefined) methods.push('password')
   if (options.privateKey !== undefined) methods.push('publickey')

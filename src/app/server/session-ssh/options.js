@@ -1,13 +1,15 @@
 const fs = require('fs')
 const os = require('os')
+const { spawnSync } = require('child_process')
 const path = require('path')
 const { pick } = require('../../lib/lodash')
 const log = require('../../common/log')
 const { bookmarkAlgorithms } = require('../ssh2-alg')
+const { IdentityAgent, identityFingerprint } = require('./agent')
 
 const endpointFields = [
   'host', 'port', 'username', 'password', 'privateKey', 'privateKeyPath',
-  'passphrase', 'certificate', 'certificatePath'
+  'passphrase', 'certificate', 'certificatePath', 'authType', 'agentIdentity', 'identityFiles'
 ]
 
 function isIdentityPublicKey (name) {
@@ -15,12 +17,16 @@ function isIdentityPublicKey (name) {
   return name.endsWith('.pub') && !name.endsWith('-cert.pub')
 }
 
+function expandKeyPath (file) {
+  return /^~(?:$|[/\\])/.test(file) ? path.resolve(os.homedir(), file.slice(2)) : file
+}
+
 function resolveKeyFiles (options) {
   for (const key of ['privateKey', 'certificate']) {
     const rawPath = options[key + 'Path']
     const file = typeof rawPath === 'string' ? rawPath.trim() : ''
     if (!file || options[key]) continue
-    const expanded = /^~(?:$|[/\\])/.test(file) ? path.resolve(os.homedir(), file.slice(2)) : file
+    const expanded = expandKeyPath(file)
     try {
       options[key] = fs.readFileSync(expanded, 'utf8')
     } catch (err) {
@@ -32,9 +38,41 @@ function resolveKeyFiles (options) {
   return options
 }
 
-function getAgentOptions ({ useSshAgent, sshAgent, agentForward }) {
-  const agent = useSshAgent !== false ? sshAgent || process.env.SSH_AUTH_SOCK : undefined
-  return agent && agentForward === true ? { agent, agentForward } : { agent }
+function fileFingerprint (file) {
+  const expanded = expandKeyPath(file)
+  const publicFile = expanded.endsWith('.pub') ? expanded : expanded + '.pub'
+  try {
+    return identityFingerprint(fs.readFileSync(publicFile, 'utf8').trim())
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err
+  }
+  // Modern OpenSSH private keys include the public blob even when encrypted.
+  // ssh-keygen can fingerprint that blob without unlocking the private key.
+  if (fs.existsSync(expanded)) {
+    const result = spawnSync('ssh-keygen', ['-E', 'sha256', '-lf', expanded], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000
+    })
+    if (result.status === 0) return result.stdout.split(/\s+/)[1]
+  }
+}
+
+function getAgentOptions ({ useSshAgent, sshAgent, agentForward, authType, agentIdentity, identityFiles }) {
+  const only = authType === 'agent'
+  let agent = (only || useSshAgent !== false) && (sshAgent || process.env.SSH_AUTH_SOCK)
+  if (!agent && only) throw new Error('SSH agent socket is unavailable')
+  if (agent && ((only && agentIdentity) || identityFiles)) {
+    const identities = new Set()
+    if (only && agentIdentity) {
+      identities.add(identityFingerprint(agentIdentity.trim()))
+    } else {
+      for (const file of identityFiles) {
+        const fingerprint = fileFingerprint(file)
+        if (fingerprint) identities.add(fingerprint)
+      }
+    }
+    agent = new IdentityAgent(agent, identities)
+  }
+  return agent && agentForward === true ? { agent, agentForward } : { agent: agent || undefined }
 }
 
 function getShareOptions (initOptions) {
@@ -46,15 +84,20 @@ function getShareOptions (initOptions) {
 }
 
 function buildConnectOptions (initOptions) {
-  const options = resolveKeyFiles({
+  const options = {
     ...getShareOptions(initOptions),
     ...getAgentOptions(initOptions),
     ...pick(initOptions, [...endpointFields, 'encode'])
-  })
+  }
+  if (options.authType === 'agent') {
+    delete options.identityFiles
+    for (const key of ['privateKey', 'privateKeyPath', 'password', 'passphrase', 'certificate', 'certificatePath']) delete options[key]
+    options.tryKeyboard = false
+  }
   if (!options.passphrase) delete options.passphrase
   if ('debug' in initOptions) log.setDebugMode(!!initOptions.debug)
   if (initOptions.debug) options.debug = log.log
   return options
 }
 
-module.exports = { buildConnectOptions, endpointFields, getAgentOptions, getShareOptions, isIdentityPublicKey, resolveKeyFiles }
+module.exports = { buildConnectOptions, endpointFields, expandKeyPath, isIdentityPublicKey, resolveKeyFiles }

@@ -123,7 +123,7 @@ function startAgent (keyPath) {
  *
  * Returns { port, close }.
  */
-async function startServer (allowedPublicKey, { debug = false } = {}) {
+async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME] } = {}) {
   const clients = new Set()
   const server = new Server({ hostKeys: [HOST_KEY.private] }, (client) => {
     clients.add(client)
@@ -131,6 +131,7 @@ async function startServer (allowedPublicKey, { debug = false } = {}) {
     client.on('end', () => clients.delete(client))
 
     client.on('authentication', (ctx) => {
+      onAuth(ctx)
       if (debug) {
         console.log('[server] auth method:', ctx.method, 'user:', ctx.username)
       }
@@ -139,9 +140,12 @@ async function startServer (allowedPublicKey, { debug = false } = {}) {
       }
       if (
         ctx.method === 'publickey' &&
-        ctx.username === USERNAME &&
+        users.includes(ctx.username) &&
         publicKeyMatchesCtx(ctx, allowedPublicKey)
       ) {
+        if (ctx.signature && parseKey(allowedPublicKey).verify(ctx.blob, ctx.signature, ctx.hashAlgo) !== true) {
+          return ctx.reject(['publickey'])
+        }
         if (debug) console.log('[server] accepted publickey auth')
         return ctx.accept()
       }
@@ -184,13 +188,14 @@ async function startServer (allowedPublicKey, { debug = false } = {}) {
  * Any non-confirm interactive prompt rejects with an error so tests fail
  * loudly if an unexpected prompt appears.
  */
-function makeWs ({ allowNonConfirmPrompts = false, debug = false } = {}) {
+function makeWs ({ allowNonConfirmPrompts = false, debug = false, onPrompt = () => {} } = {}) {
   let pendingHandler = null
   let pendingOptions = null
   return {
     s (payload) {
       if (payload?.action !== 'session-interactive') return
       pendingOptions = payload.options
+      if (pendingOptions.mode !== 'confirm') onPrompt(pendingOptions)
       if (debug) {
         console.log('[ws] session-interactive', JSON.stringify({
           mode: payload.options?.mode,
@@ -286,21 +291,19 @@ describe('SSH agent auth', () => {
 
       const sshKeysDir = process.env.sshKeysPath
 
+      t.after(() => agent.kill())
       // Generate the key the server will accept and load it into the agent.
       const agentKey = generateKey({ dir: tmpDir, name: 'agent-key' })
       runCommand('ssh-add', [agentKey.keyPath], { env: agent.env })
 
-      // Generate a DIFFERENT key that lives in sshKeysPath.
-      // The code will try this one first (publickey auth) and it will fail.
-      // Agent must then be tried automatically.
-      const wrongKey = generateKey({ dir: sshKeysDir, name: 'wrong-key' })
-      // Also place the matching .pub file so getSSHKeys() finds it.
-      fs.copyFileSync(`${wrongKey.keyPath}.pub`, path.join(sshKeysDir, 'wrong-key.pub'))
+      // Trying this key would require an unexpected passphrase prompt.
+      generateKey({ dir: sshKeysDir, name: 'wrong-key', passphrase: 'test passphrase' })
 
       setEnv('SSH_AUTH_SOCK', agent.env.SSH_AUTH_SOCK)
       setEnv('SSH_AGENT_PID', agent.env.SSH_AGENT_PID)
 
       const server = await startServer(agentKey.publicKey, { debug: true })
+      const prompts = []
       let term
       try {
         term = await session({
@@ -312,17 +315,91 @@ describe('SSH agent auth', () => {
           enableSsh: false,
           readyTimeout: 10000,
           debug: true // enables ssh2 protocol debug output
-        }, makeWs({ debug: true }))
+        }, makeWs({ onPrompt: prompt => prompts.push(prompt) }))
 
         // If we reach here the agent key was accepted.
+        assert.deepEqual(prompts, [])
         assert.ok(term, 'session should resolve when agent auth succeeds')
       } finally {
         term?.kill()
         await server.close()
-        agent.kill()
       }
     }
   )
+
+  test('restricted import and agent-only logins offer only the selected identity', async t => {
+    let agent
+    try {
+      agent = startAgent()
+    } catch (err) {
+      if (err.code === 'ENOENT') return t.skip('ssh-agent not available')
+      throw err
+    }
+    t.after(() => agent.kill())
+    setEnv('SSH_AUTH_SOCK', agent.env.SSH_AUTH_SOCK)
+    const other = generateKey({ dir: tmpDir, name: 'automation' })
+    const selected = generateKey({ dir: tmpDir, name: 'personal' })
+    runCommand('ssh-add', [other.keyPath, selected.keyPath], { env: agent.env })
+    // The agent has the key, but the private key file is now encrypted.
+    runCommand('ssh-keygen', ['-p', '-P', '', '-N', 'private', '-f', selected.keyPath])
+    const configPath = path.join(tmpDir, 'config')
+    fs.writeFileSync(configPath, [
+      'Host example', '  HostName 127.0.0.1', 'Host *',
+      '  IdentitiesOnly yes', '  IdentityFile ' + selected.keyPath
+    ].join('\n'))
+    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const offered = []
+    const server = await startServer(selected.publicKey, {
+      users: ['root', 'admin'],
+      onAuth: ctx => {
+        if (ctx.method === 'publickey') offered.push(ctx.key.data)
+      }
+    })
+    t.after(() => server.close())
+    const fallback = generateKey({ dir: tmpDir, name: 'fallback' })
+    const fileServer = await startServer(fallback.publicKey)
+    t.after(() => fileServer.close())
+    const fileSession = await session({
+      ...bookmark,
+      useSshAgent: false,
+      privateKeyPath: '',
+      identityFiles: [path.join(tmpDir, 'absent'), fallback.keyPath],
+      host: '127.0.0.1',
+      port: fileServer.port,
+      username: USERNAME,
+      enableSsh: false
+    }, makeWs())
+    fileSession.kill()
+    const fingerprint = runCommand('ssh-keygen', ['-lf', selected.keyPath + '.pub']).split(' ')[1]
+    fs.unlinkSync(selected.keyPath + '.pub')
+    assert.equal(bookmark.privateKey, undefined)
+    for (const [username, options] of [
+      ['admin', bookmark], ['admin', bookmark],
+      ['root', { authType: 'agent', agentIdentity: selected.publicKey }],
+      ['admin', { authType: 'agent', agentIdentity: fingerprint }]
+    ]) {
+      const prompts = []
+      const term = await session({
+        ...options, host: '127.0.0.1', port: server.port, username, enableSsh: false
+      }, makeWs({ onPrompt: prompt => prompts.push(prompt) }))
+      assert.deepEqual(prompts, [])
+      term.kill()
+    }
+    assert.ok(offered.length >= 4)
+    assert.ok(offered.every(key => key.equals(parseKey(selected.publicKey).getPublicSSH())))
+    offered.length = 0
+    const missing = generateKey({ dir: tmpDir, name: 'missing' })
+    await assert.rejects(session({
+      host: '127.0.0.1',
+      port: server.port,
+      username: 'admin',
+      authType: 'agent',
+      agentIdentity: missing.publicKey,
+      privateKeyPath: selected.keyPath,
+      password: 'stale'
+    }, makeWs()), /authentication methods failed/i)
+    assert.deepEqual(offered, [])
+  })
 
   // ── test 2 ─────────────────────────────────────────────────────────────────
   test(

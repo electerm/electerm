@@ -1,0 +1,52 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+
+test('switching SSH modes clears incompatible fields in merge-based bookmark updates', async () => {
+  const { sshAuthFields, resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
+  const stale = {
+    type: 'ssh',
+    username: 'bookmark',
+    privateKey: 'stale',
+    privateKeyPath: 'stale',
+    passphrase: 'stale',
+    certificate: 'stale',
+    certificatePath: 'stale',
+    identityFiles: ['stale'],
+    password: 'stale',
+    agentIdentity: 'stale',
+    profile: 'chosen'
+  }
+  for (const authType of ['agent', 'password', 'profiles', 'privateKey']) {
+    const tab = { ...stale, authType }
+    const saved = { ...tab, ...sshAuthFields(tab, true) }
+    const active = sshAuthFields(saved)
+    for (const field of Object.keys(stale)) {
+      if (!(field in active)) assert.ok(!saved[field], field + ' remained active in ' + authType)
+    }
+    assert.deepEqual(active, sshAuthFields(tab))
+  }
+  const bookmark = { ...stale, authType: 'profiles' }
+  const base = { type: 'ssh', username: 'bookmark', authType: 'profiles', profile: 'chosen' }
+  assert.deepEqual(resolveSshAuth(bookmark, []), base)
+  assert.deepEqual(resolveSshAuth(bookmark, [{ id: 'chosen', password: 'new' }]), { ...base, password: 'new' })
+  for (const username of ['root', 'admin']) {
+    const profile = { id: 'chosen', username, agentOnly: true, agentIdentity: 'selected', privateKey: 'old' }
+    assert.deepEqual(resolveSshAuth(bookmark, [profile]), {
+      type: 'ssh', username, authType: 'agent', agentIdentity: 'selected'
+    })
+  }
+  assert.equal(bookmark.privateKey, 'stale')
+})
+
+test('bookmark import replaces matching IDs only when requested, including duplicates across batches', async () => {
+  const { importBookmarksById } = await import('../../client/common/import-bookmarks-by-id.js')
+  for (const overwrite of [false, true]) {
+    const old = { id: 'saved', privateKey: 'old' }
+    const corrected = { id: 'saved', authType: 'profiles' }
+    const bookmarks = [old]
+    const add = importBookmarksById(bookmarks, overwrite)
+    add([corrected, { id: 'new', title: 'first' }])
+    add([{ id: 'new', title: 'last' }])
+    assert.deepEqual(bookmarks, [overwrite ? corrected : old, { id: 'new', title: overwrite ? 'last' : 'first' }])
+  }
+})
