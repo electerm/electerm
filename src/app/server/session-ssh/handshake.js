@@ -1,3 +1,8 @@
+const fs = require('fs')
+const { utils } = require('@electerm/ssh2')
+const { expandKeyPath } = require('./options')
+const { certificateIdentity } = require('./agent')
+const log = require('../../common/log')
 const { createHostVerifier } = require('../ssh-known-hosts')
 const { credentialPrompt, isLikely2FAPrompts } = require('./prompts')
 const { enableX11Forwarding } = require('../x11')
@@ -6,8 +11,8 @@ function authOrder (options) {
   if (options.authType === 'agent') return ['agent']
   const methods = ['none']
   if (options.password !== undefined) methods.push('password')
-  if (options.privateKey !== undefined) methods.push('publickey')
-  if (options.agent !== undefined && !options.skipAgentAuth) methods.push('agent')
+  if (options.privateKey !== undefined || options.signingFiles) methods.push('publickey')
+  if (options.agent !== undefined && !options.signingFiles) methods.push('agent')
   if (options.tryKeyboard) methods.push('keyboard-interactive')
   if (options.privateKey !== undefined &&
       options.localHostname !== undefined && options.localUsername !== undefined) {
@@ -16,44 +21,81 @@ function authOrder (options) {
   return methods
 }
 
+// ssh2's auth handler accepts parsed signing keys and agent objects. Resolve
+// each file only when the server allows publickey and the preceding candidate
+// has finished. This preserves any factors already accepted by this server.
+async function * signingIdentities (options, askPassphrase) {
+  const { username, agent, remainingAgent, certificate } = options
+  if (agent) yield { type: 'agent', username, agent }
+  for (const file of options.signingFiles) {
+    if (file === 'none' || file.endsWith('.pub') || agent?.alreadyOfferedFile?.(file)) continue
+    let data
+    try {
+      data = fs.readFileSync(expandKeyPath(file))
+    } catch (err) {
+      if (err.code !== 'ENOENT') log.warn('could not read configured SSH key', file, err.message)
+      continue
+    }
+    let key = utils.parseKey(data, options.passphrase)
+    if (key instanceof Error && /passphrase|decrypt/i.test(key.message)) {
+      const passphrase = await askPassphrase(file)
+      if (passphrase) key = utils.parseKey(data, passphrase)
+    }
+    if (Array.isArray(key)) key = key[0]
+    if (!key?.isPrivateKey?.()) continue
+    const certified = certificate && certificateIdentity(certificate, [key])
+    if (certified) yield { type: 'publickey', username, key: certified }
+    yield { type: 'publickey', username, key }
+  }
+  if (remainingAgent) yield { type: 'agent', username, agent: remainingAgent }
+}
+
 // ssh2 asks for the next method after each rejection. Partial success starts a
 // new authentication stage, so methods already tried can be offered again.
-function authentication (options, passwordState, requestPassword) {
+function authentication (options, passwordState, requestPassword, requestIdentity) {
   const methods = authOrder(options)
   const attempted = new Set()
   let passwordAttempted = false
   let partiallyAuthenticated = false
   let previousMethod
   let prompted = false
+  function nextMethod (allowed, partialSuccess, send) {
+    if (previousMethod === 'password' && !partialSuccess && !partiallyAuthenticated) {
+      passwordState.rejected = true
+    }
+    if (partialSuccess) {
+      partiallyAuthenticated = true
+      attempted.clear()
+    }
+    const offered = allowed?.length ? allowed : methods
+    const next = methods.find(method =>
+      !attempted.has(method) &&
+      (method !== 'password' || !passwordState.rejected || partiallyAuthenticated) &&
+      (offered.includes(method) || (method === 'agent' && offered.includes('publickey')))
+    )
+    previousMethod = next
+    if (!next && partiallyAuthenticated && options.authType !== 'agent' &&
+        offered.includes('password') && !prompted) {
+      // Keep the connection on which the server accepted the signing key.
+      prompted = true
+      requestPassword(send)
+      return
+    }
+    if (!next) return false
+    if (next === 'publickey' && options.signingFiles) {
+      requestIdentity(send, () => {
+        attempted.add('publickey')
+        const fallback = nextMethod(allowed, false, send)
+        if (fallback !== undefined) send(fallback)
+      })
+      return
+    }
+    attempted.add(next)
+    if (next === 'password') passwordAttempted = true
+    return next
+  }
   return {
-    nextMethod (allowed, partialSuccess, send) {
-      if (previousMethod === 'password' && !partialSuccess && !partiallyAuthenticated) {
-        passwordState.rejected = true
-      }
-      if (partialSuccess) {
-        partiallyAuthenticated = true
-        attempted.clear()
-      }
-      const offered = allowed?.length ? allowed : methods
-      const next = methods.find(method =>
-        !attempted.has(method) &&
-        (method !== 'password' || !passwordState.rejected || partiallyAuthenticated) &&
-        (method !== 'keyboard-interactive' || !options.deferKeyboard || partiallyAuthenticated) &&
-        (offered.includes(method) || (method === 'agent' && offered.includes('publickey')))
-      )
-      previousMethod = next
-      if (!next && partiallyAuthenticated && options.authType !== 'agent' &&
-          offered.includes('password') && !prompted) {
-        // Keep the connection on which the server accepted the signing key.
-        prompted = true
-        requestPassword(send)
-        return
-      }
-      if (!next) return false
-      attempted.add(next)
-      if (next === 'password') passwordAttempted = true
-      return next
-    },
+    nextMethod,
 
     // Only restart a combined password/code exchange when we sent the password
     // method and it failed outright. A code-only challenge belongs to this login.
@@ -96,11 +138,22 @@ function handshake (session, conn, connectOptions, target, {
       session.prompts.abort(conn, reason)
       reject(reason)
     }
+    const identities = options.signingFiles && signingIdentities(options, async file => {
+      const prompt = credentialPrompt('passphrase for ' + file, 'passphrase')
+      const [answer] = await session.prompts.ask(prompt, null, conn)
+      return answer
+    })
     const auth = authentication(connectOptions, passwordState, send => {
       const username = options.username
       const prompt = credentialPrompt(`password for ${username}@${target.host}`, 'password')
       session.prompts.ask(prompt, null, conn).then(([password]) => {
         if (!disconnected) send(password ? { type: 'password', username, password } : false)
+      }).catch(fail)
+    }, (send, exhausted) => {
+      identities.next().then(({ value, done }) => {
+        if (disconnected) return
+        if (done) exhausted()
+        else send(value)
       }).catch(fail)
     })
     options.authHandler = auth.nextMethod
@@ -126,7 +179,15 @@ function handshake (session, conn, connectOptions, target, {
       ready = true
       resolve(true)
     })
-    conn.on('error', fail)
+    conn.on('error', err => {
+      if (!ready && options.signingFiles && err.level === 'agent') {
+        // ssh2 advances to the next auth method after emitting this error.
+        // A socket failure leaves every configured file eligible for fallback.
+        options.agent?.available?.clear()
+      } else {
+        fail(err)
+      }
+    })
     conn.once('close', () => fail(new Error(ready ? 'SSH connection closed' : 'SSH connection closed before it was ready')))
     conn.connect(options)
   })

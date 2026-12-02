@@ -6,7 +6,7 @@ const { bookmarkAlgorithms, canRetryWithAltAlgorithms } = require('../ssh2-alg')
 const { Client } = require('@electerm/ssh2')
 const proxySock = require('../socks')
 const { maybeProxyCommand } = require('../ssh-proxy-command')
-const { buildConnectOptions, expandKeyPath, isIdentityPublicKey, resolveKeyFiles } = require('./options')
+const { buildConnectOptions, isIdentityPublicKey, resolveKeyFiles } = require('./options')
 const { credentialPrompt } = require('./prompts')
 const { handshake } = require('./handshake')
 
@@ -110,31 +110,9 @@ async function connectWithCredentials (session, credentials, {
 function * configuredCredentials (options, files = options.identityFiles) {
   if (!files && options.certificate && options.privateKeyPath && options.agent) files = [options.privateKeyPath]
   if (files && !options.privateKey) {
-    const base = { ...options }
-    delete base.privateKeyPath
-    if (base.agent) {
-      yield { options: { ...base, deferKeyboard: true }, allowAgentFallback: true }
-    }
-    for (const file of new Set([options.privateKeyPath, ...files])) {
-      if (!file || file === 'none' || file.endsWith('.pub') || !fs.existsSync(expandKeyPath(file))) continue
-      // The agent already had its own attempt. Keep its forwarding socket
-      // without retrying agent authentication after each rejected file.
-      let candidate
-      try {
-        // A rejected agent identity has the same public key on disk. Avoid
-        // unlocking it again before moving on to another available signer.
-        if (base.agent?.alreadyOfferedFile?.(file)) continue
-        candidate = resolveKeyFiles({ ...base, privateKeyPath: file, skipAgentAuth: true, deferKeyboard: true })
-      } catch (err) {
-        log.warn('could not read configured SSH key', file, err.message)
-        continue
-      }
-      yield { options: candidate, keyName: file, allowInvalidKey: true }
-    }
-    if (base.remainingAgent) {
-      yield { options: { ...base, agent: base.remainingAgent, deferKeyboard: true }, allowAgentFallback: true }
-    }
-    yield { options: { ...base, skipAgentAuth: true } }
+    // The handshake advances these identities on the same connection, even
+    // when a password or one-time code has already satisfied the first factor.
+    yield { options: { ...options, signingFiles: [...new Set([options.privateKeyPath, ...files].filter(Boolean))] } }
     return
   }
   yield { options: resolveKeyFiles(options), keyName: options.privateKeyPath }
@@ -172,23 +150,11 @@ async function connectEndpoint (session, base, candidates, settings) {
   const { target, upstream } = settings
   const passwordState = {}
   let lastError
-  for await (const { options, keyName, allowAgentFallback, allowInvalidKey } of candidates) {
+  for await (const { options, keyName } of candidates) {
     try {
       return await connectWithCredentials(session, options, { ...settings, keyName, passwordState })
     } catch (err) {
       if (session.prompts.aborted || typeof err?.message !== 'string') throw err
-      const invalidKey = err.message.startsWith('Cannot parse privateKey:') ||
-        err.message === 'privateKey value does not contain a (valid) private key'
-      if (allowAgentFallback && err.level === 'agent') {
-        // The agent may have disconnected before offering every listed key.
-        options.agent.available?.clear()
-        lastError = err
-        continue
-      }
-      if (allowInvalidKey && invalidKey) {
-        lastError = err
-        continue
-      }
       if (options !== base && err.message.includes('passphrase')) continue
       if (!err.message.includes('All configured authentication methods failed')) throw err
       lastError = err
@@ -202,7 +168,8 @@ async function connectEndpoint (session, base, candidates, settings) {
   const prompt = credentialPrompt(`password for ${base.username}@${target.host}`, 'password')
   const [password] = await session.prompts.ask(prompt, null, upstream)
   if (!password) throw lastError
-  return connectWithCredentials(session, { ...base, password }, { ...settings, keyName: base.privateKeyPath })
+  const retry = configuredCredentials({ ...base, password }).next().value.options
+  return connectWithCredentials(session, retry, { ...settings, keyName: base.privateKeyPath })
 }
 
 async function connectFirst (session) {

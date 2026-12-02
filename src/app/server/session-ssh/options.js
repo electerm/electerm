@@ -4,6 +4,7 @@ const { spawnSync } = require('child_process')
 const path = require('path')
 const { pick } = require('../../lib/lodash')
 const log = require('../../common/log')
+const defaultIdentities = require('../../common/ssh-default-identities')
 const { bookmarkAlgorithms } = require('../ssh2-alg')
 const { IdentityAgent, identityFingerprint } = require('./agent')
 
@@ -111,6 +112,9 @@ function buildConnectOptions (initOptions) {
     ...getShareOptions(initOptions),
     ...pick(initOptions, [...endpointFields, 'encode'])
   }
+  if (options.identitiesOnly === true && !options.identityFiles) {
+    options.identityFiles = options.privateKeyPath ? [options.privateKeyPath] : options.privateKey ? [] : defaultIdentities.map(name => '~/.ssh/' + name)
+  }
   if (options.authType === 'agent') {
     delete options.identityFiles
     for (const key of ['privateKey', 'privateKeyPath', 'password', 'passphrase', 'certificate', 'certificatePath']) delete options[key]
@@ -122,7 +126,8 @@ function buildConnectOptions (initOptions) {
   // Every discovered signing key needs the endpoint's certificate. Private
   // key paths can wait until after the agent has had its own attempt.
   resolveKeyFiles(options, ['certificate'])
-  return Object.assign(options, getAgentOptions({ ...initOptions, certificate: options.certificate }))
+  const agentSettings = pick(initOptions, ['useSshAgent', 'sshAgent', 'agentForward'])
+  return Object.assign(options, getAgentOptions({ ...agentSettings, ...options }))
 }
 
 module.exports = { buildConnectOptions, endpointFields, expandKeyPath, isIdentityPublicKey, resolveKeyFiles }

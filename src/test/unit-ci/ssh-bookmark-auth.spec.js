@@ -65,6 +65,19 @@ test('editing an imported path replaces the old allowlist for save and test', as
   assert.equal(savedSshAuthFields(unrestricted, { privateKey: 'pasted' }).identitiesOnly, true)
 })
 
+test('MCP edits keep the password factor while replacing its paired identity', async () => {
+  const { savedSshAuthFields, upgradeSshBookmark, resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
+  const previous = { type: 'ssh', password: 'factor', privateKeyPath: 'A', identityFiles: ['A'], identitiesOnly: false }
+  for (const patch of [{ privateKeyPath: 'B' }, { privateKey: 'pasted' }]) {
+    const saved = savedSshAuthFields(previous, patch, { editIdentityFiles: true })
+    const active = resolveSshAuth(upgradeSshBookmark(JSON.parse(JSON.stringify(saved))), [])
+    assert.equal(active.password, 'factor')
+    assert.equal(active.identitiesOnly, true)
+    assert.deepEqual(active.identityFiles, patch.privateKeyPath ? ['B'] : [])
+    assert.equal(active.privateKeyPath, patch.privateKeyPath || '')
+  }
+})
+
 test('editing an explicit identity list drops removed keys and preserves every supplied file', async () => {
   const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
   const previous = { authType: 'privateKey', privateKeyPath: 'A', identityFiles: ['A'] }

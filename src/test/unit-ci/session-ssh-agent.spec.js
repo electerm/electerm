@@ -359,7 +359,7 @@ describe('SSH agent auth', () => {
     assert.equal(buildConnectOptions({ sshAgent: 'none' }).agent, undefined)
   })
 
-  test('imports a CertificateFile with a default signing identity', () => {
+  test('imports a CertificateFile with a default signing identity', async t => {
     const sshDir = path.join(os.homedir(), '.ssh')
     fs.mkdirSync(sshDir, { recursive: true })
     const signer = generateKey({ dir: sshDir, name: 'id_ed25519' })
@@ -369,11 +369,13 @@ describe('SSH agent auth', () => {
     const configPath = path.join(tmpDir, 'cert-config')
     fs.writeFileSync(configPath, ['Host example', '  IdentitiesOnly yes', '  CertificateFile ' + certificatePath].join('\n'))
     const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
-    const { buildConnectOptions } = require('../../app/server/session-ssh/options')
-    const { configuredCredentials } = require('../../app/server/session-ssh/connect')
-    const candidates = [...configuredCredentials(buildConnectOptions({ ...bookmark, useSshAgent: false }))]
-    assert.equal(candidates[0].options.certificate.trim(), fs.readFileSync(certificatePath, 'utf8').trim())
-    assert.equal(candidates[0].options.privateKey, signer.privateKey)
+    const certificate = Buffer.from(fs.readFileSync(certificatePath, 'utf8').split(/\s+/)[1], 'base64')
+    const server = await startServer(signer.publicKey, { certificate })
+    t.after(() => server.close())
+    const term = await session({
+      ...bookmark, host: '127.0.0.1', username: USERNAME, port: server.port, useSshAgent: false, enableSsh: false
+    }, makeWs())
+    term.kill()
   })
 
   for (const type of ['ed25519', 'rsa']) {
@@ -651,23 +653,31 @@ describe('SSH agent auth', () => {
     assert.deepEqual(prompts, [])
   })
 
-  test('an empty agent after a password factor falls back to the configured signing key', async t => {
+  test('an empty or unavailable agent and rejected file preserve an accepted single-use password', async t => {
     const signingKey = generateKey({ dir: tmpDir, name: 'file-signing' })
+    const wrong = generateKey({ dir: tmpDir, name: 'wrong' })
     const agent = startAgent()
     t.after(() => agent.kill())
-    const server = await startServer(signingKey.publicKey, { firstPassword: 'first factor' })
-    t.after(() => server.close())
-    const term = await session({
-      host: '127.0.0.1',
-      port: server.port,
-      username: USERNAME,
-      password: 'first factor',
-      identityFiles: [signingKey.keyPath],
-      sshAgent: agent.env.SSH_AUTH_SOCK,
-      readyTimeout: 3000,
-      enableSsh: false
-    }, makeWs())
-    term.kill()
+    for (const socket of [agent.env.SSH_AUTH_SOCK, path.join(tmpDir, 'missing.sock')]) {
+      const attempts = []
+      const server = await startServer(signingKey.publicKey, {
+        firstPassword: 'one-time factor',
+        onAuth: ctx => attempts.push(ctx.method)
+      })
+      t.after(() => server.close())
+      const term = await session({
+        host: '127.0.0.1',
+        port: server.port,
+        username: USERNAME,
+        password: 'one-time factor',
+        identityFiles: [wrong.keyPath, signingKey.keyPath],
+        sshAgent: socket,
+        readyTimeout: 3000,
+        enableSsh: false
+      }, makeWs())
+      term.kill()
+      assert.deepEqual(attempts, ['none', 'password', 'publickey', 'publickey', 'publickey'])
+    }
   })
 
   test('restricted import and agent-only logins offer only the selected identity', async t => {
@@ -778,6 +788,7 @@ describe('SSH agent auth', () => {
     assert.equal(bookmark.privateKey, undefined)
     for (const [username, options] of [
       ['admin', bookmark], ['admin', bookmark],
+      ['admin', { authType: 'privateKey', identitiesOnly: true, privateKeyPath: selected.keyPath }],
       ['root', { authType: 'agent', agentIdentity: selected.publicKey }],
       ['admin', { authType: 'agent', agentIdentity: fingerprint }]
     ]) {
