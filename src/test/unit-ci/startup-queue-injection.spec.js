@@ -210,6 +210,47 @@ describe('remote shell integration window', () => {
     assert.equal(queue.shellInjected, true)
   })
 
+  // Failure recovery writes no keys: a stray Enter used to land in whatever
+  // owned the terminal (a password / MFA prompt the window had swallowed, a
+  // full-screen program) and submit an empty password or drive the program.
+  test('giving up sends no Enter, even at an empty-looking line', async (t) => {
+    const { queue, addon } = await idleSshQueue(t)
+    addon._lineHasUnsubmittedInput = () => false
+    queue.enqueueShellIntegration(true)
+    await t.waitFor(() => assert.ok(addon.sent.length))
+    addon.feed() // the echo arrives, but no OSC 633 ever confirms
+    await tick(2700) // the remote quiet window expires -> give up
+    assert.equal(queue.shellInjected, false)
+    assert.deepEqual(addon.sent.slice(1), [], 'failure recovery writes no keys')
+  })
+
+  test('a detected password prompt blocks the fresh-prompt Enter', async (t) => {
+    const { queue, addon } = await idleSshQueue(t)
+    queue.enqueueShellIntegration(true)
+    await t.waitFor(() => assert.ok(addon.sent.length))
+    addon._passwordPromptDetected = true
+    addon.stopOutputSuppression(true, true) // the shell confirmed before sudo asked
+    await t.waitFor(() => assert.equal(queue.running, false))
+    assert.equal(queue.shellInjected, true)
+    assert.deepEqual(addon.sent.slice(1), [], 'no Enter into a password prompt')
+  })
+
+  // A reconnect replaces the addon; a late confirmation from the old one says
+  // nothing about the new pty and must not mark it injected (which would skip
+  // the injection the new connection still needs) or type into it.
+  test('a late confirmation from a replaced addon does not mark the new connection', async (t) => {
+    const { queue, addon } = await idleSshQueue(t)
+    queue.enqueueShellIntegration(true)
+    await t.waitFor(() => assert.ok(addon.sent.length))
+    const fresh = makeAddon()
+    fresh.hasReceivedInitialData = true
+    queue.term.attachAddon = fresh // reconnect: a new pty takes over
+    addon.stopOutputSuppression(true, true) // the OLD connection finally confirms
+    await t.waitFor(() => assert.equal(queue.running, false))
+    assert.equal(queue.shellInjected, false, 'the new pty has not been injected')
+    assert.deepEqual(fresh.sent, [], 'no keystroke into the new connection')
+  })
+
   test('enabling SFTP follow leaves pending SSH input untouched', async (t) => {
     const { queue, addon } = await idleSshQueue(t)
     addon._lineHasUnsubmittedInput = () => true

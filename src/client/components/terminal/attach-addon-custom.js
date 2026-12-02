@@ -16,6 +16,17 @@ const CURSOR_ESC_FINALS = new Set(['7', '8', 'D', 'E', 'M'])
 // growing the buffer without limit.
 const MAX_SUPPRESSED_CHARS = 200000
 
+// OSC 633 frames are recognised as a stream, not per chunk: the pty splits
+// output at arbitrary byte boundaries, so the prefix, the payload and the
+// terminator (BEL or ST) can each land in a different chunk. A chunk-local
+// prefix search both missed valid frames split inside the prefix and accepted
+// an unterminated prefix as "integration confirmed".
+const OSC633_PREFIX = ESC + ']633;'
+// Bound on the partial-frame tail carried across chunks, and on how far ahead
+// a terminator is looked for. A "frame" longer than this is garbage, not a
+// cwd report; carrying it without limit would grow the buffer forever.
+const MAX_OSC633_CARRY = 8192
+
 function ansiSequenceEnd (str, start) {
   const type = str[start + 1]
   if (!type) {
@@ -148,6 +159,8 @@ export default class AttachAddonCustom {
     this.outputSuppressed = false
     this.suppressedData = []
     this.suppressedChars = 0
+    // Partial OSC 633 frame carried across chunks while suppression is active.
+    this._osc633Carry = ''
     this.suppressTimeout = null
     this.onSuppressionEndCallback = null
     this.hasReceivedInitialData = false
@@ -314,6 +327,7 @@ export default class AttachAddonCustom {
     this.outputSuppressed = true
     this.suppressedData = []
     this.suppressedChars = 0
+    this._osc633Carry = ''
     this.onSuppressionEndCallback = onEnd
     this.suppressTimeout = setTimeout(() => {
       if (!discardOnTimeout) {
@@ -334,6 +348,7 @@ export default class AttachAddonCustom {
       this.suppressTimeout = null
     }
     this.outputSuppressed = false
+    this._osc633Carry = ''
 
     const pending = this.suppressedData
     this.suppressedData = []
@@ -435,9 +450,61 @@ export default class AttachAddonCustom {
   }
 
   // Index of the first OSC 633 sequence in the chunk, or -1.
-  indexOfShellIntegration = (str) => {
-    const ESC = String.fromCharCode(27)
-    return str.indexOf(ESC + ']633;')
+  // Find the first *complete* OSC 633 frame in `buf` - prefix, payload and
+  // terminator (BEL or ST). A bare prefix proves nothing: the sequence may be
+  // split across chunks, or never terminate at all. `hasCwd` is true only when
+  // some complete frame in `buf` carries a non-empty `P;Cwd=` payload: that is
+  // what proves the prompt hook is live AND reporting a path. A lone prompt
+  // marker (`A`) ends the hiding window (the hook is talking) but does not
+  // confirm the injection - the two questions are deliberately separate.
+  _findOsc633Frame = (buf) => {
+    let first = null
+    let hasCwd = false
+    let at = buf.indexOf(OSC633_PREFIX)
+    while (at !== -1) {
+      const payloadStart = at + OSC633_PREFIX.length
+      const limit = Math.min(buf.length, payloadStart + MAX_OSC633_CARRY)
+      let end = -1
+      for (let i = payloadStart; i < limit; i++) {
+        const ch = buf[i]
+        if (ch === '\x07') {
+          end = i + 1
+          break
+        }
+        if (ch === ESC && buf[i + 1] === '\\') {
+          end = i + 2
+          break
+        }
+      }
+      if (end !== -1) {
+        if (!first) {
+          first = { start: at, end }
+        }
+        const payload = buf.slice(payloadStart, end - (buf[end - 1] === '\\' ? 2 : 1))
+        if (payload.startsWith('P;Cwd=') && payload.length > 'P;Cwd='.length) {
+          hasCwd = true
+        }
+      }
+      at = buf.indexOf(OSC633_PREFIX, at + 1)
+    }
+    return first ? { ...first, hasCwd } : null
+  }
+
+  // The tail of `buf` that may be the beginning of an OSC 633 frame whose
+  // rest has not arrived yet: an unterminated prefix, or a proper prefix of
+  // the prefix itself (the chunk ended mid-`ESC]633;`). Carried into the next
+  // chunk so a frame split at any byte boundary is still recognised.
+  _osc633PartialTail = (buf) => {
+    const i = buf.lastIndexOf(OSC633_PREFIX)
+    if (i !== -1 && buf.length - i <= MAX_OSC633_CARRY) {
+      return buf.slice(i)
+    }
+    for (let n = Math.min(OSC633_PREFIX.length - 1, buf.length); n > 0; n--) {
+      if (buf.endsWith(OSC633_PREFIX.slice(0, n))) {
+        return buf.slice(buf.length - n)
+      }
+    }
+    return ''
   }
 
   writeToTerminalDirect = (data) => {
@@ -490,17 +557,37 @@ export default class AttachAddonCustom {
     }
 
     if (this.outputSuppressed) {
-      const oscIdx = this.indexOfShellIntegration(str)
-      if (oscIdx !== -1) {
-        // Shell integration is confirmed active. The pty often coalesces the
-        // tail of the echoed injection command and the first OSC 633 output
-        // into one chunk, so write only from the first OSC sequence on —
-        // everything before it is echo and stays hidden. A leading newline
-        // keeps the fresh prompt off the injection-time prompt line.
-        this.stopOutputSuppression(true, true)
-        this._enqueueWrite('\r\n' + str.slice(oscIdx))
+      // A password prompt must never be swallowed by the injection window:
+      // hiding it and later "recovering" with a stray Enter would submit an
+      // empty password (or feed a keystroke to whatever MFA / full-screen
+      // program owns the terminal). Release everything buffered so the
+      // prompt stays visible, and end the window *unconfirmed* - failure
+      // recovery writes no keys.
+      if (!this._passwordPromptDetected && this._checkPasswordPrompt(str)) {
+        this._passwordPromptDetected = true
+        this.stopOutputSuppression(false)
+        this._enqueueWrite(str)
+        setTimeout(() => {
+          this.term?.parent?.onPasswordPromptDetected?.()
+        }, 100)
         return
       }
+      const buf = this._osc633Carry + str
+      const frame = this._findOsc633Frame(buf)
+      if (frame) {
+        // Shell integration is confirmed active only by a complete frame
+        // carrying a cwd. The pty often coalesces the tail of the echoed
+        // injection command and the first OSC 633 output into one chunk, so
+        // write only from the first complete frame on - everything before it
+        // is echo and stays hidden. A leading newline keeps the fresh prompt
+        // off the injection-time prompt line.
+        this.stopOutputSuppression(true, frame.hasCwd)
+        this._enqueueWrite('\r\n' + buf.slice(frame.start))
+        return
+      }
+      // No complete frame yet: keep hiding, but carry a possible partial
+      // frame into the next chunk (see _osc633PartialTail).
+      this._osc633Carry = this._osc633PartialTail(buf)
       // Bounded: a slow login banner or a chatty MOTD during the injection
       // window must not buffer without limit while output is hidden.
       if (this.suppressedChars < MAX_SUPPRESSED_CHARS) {

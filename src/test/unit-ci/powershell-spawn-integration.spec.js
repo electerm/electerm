@@ -119,10 +119,16 @@ describe('the injected script', () => {
   })
 
   // Both halves matter: the OSC 633 pair is what the tracker reads, and the
-  // script must not run twice when a nested shell inherits the environment.
+  // script must not run twice when the prompt is already wrapped - but a
+  // child PowerShell inherits the env marker WITHOUT the prompt function, so
+  // the guard has to check the hook, not the marker.
   test('guards itself and reports the live cwd', () => {
     assert.match(script, /ELECTERM_SHELL_INTEGRATION/)
-    assert.match(script, /^\s*if\(-not \$env:ELECTERM_SHELL_INTEGRATION\)\{/)
+    assert.match(script, /^\s*if\(\$function:prompt -notlike '\*__e_prompt\*'\)\{/)
+    assert.ok(
+      script.indexOf("$env:ELECTERM_SHELL_INTEGRATION='1'") > script.indexOf('function global:prompt{'),
+      'the marker is set only after the hook is installed, so a partial install stays retryable'
+    )
     assert.ok(script.includes('[Console]::Write('), 'writes to the pty')
     assert.ok(script.includes("]633;P;Cwd='"), 'reports the cwd')
     assert.ok(script.includes("]633;A'"), 'reports the prompt')

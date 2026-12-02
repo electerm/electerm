@@ -28,11 +28,15 @@ import { getPowerShellIntegrationScript } from '../../common/powershell-integrat
  * Properly formatted for semicolon joining
  */
 function getBashInlineIntegration () {
-  // Each statement is complete and can be joined with semicolons
+  // Each statement is complete and can be joined with semicolons.
+  // The guard checks the *hook*, not the exported marker: a child bash
+  // inherits ELECTERM_SHELL_INTEGRATION=1 but not PROMPT_COMMAND or the DEBUG
+  // trap, so a marker-only guard skipped the reinstall and the child never
+  // reported a cwd. The marker is exported last, so a half-installed script
+  // (e.g. a readonly PROMPT_COMMAND) leaves it empty and stays retryable.
   return [
-    'if [[ $- == *i* ]] && [[ -z "${ELECTERM_SHELL_INTEGRATION:-}" ]]',
-    'then export ELECTERM_SHELL_INTEGRATION=1',
-    '__e_esc() { local v="$1"; v="${v//\\\\/\\\\\\\\}"; v="${v//;/\\\\x3b}"; printf \'%s\' "$v"; }',
+    'if [[ $- == *i* ]] && [[ "${PROMPT_COMMAND[*]}" != *__e_cmd* ]]',
+    'then __e_esc() { local v="$1"; v="${v//\\\\/\\\\\\\\}"; v="${v//;/\\\\x3b}"; printf \'%s\' "$v"; }',
     '__e_pre() { local p; [[ "$BASH_COMMAND" == __e_* || "$BASH_COMMAND" == PROMPT_COMMAND=* ]] && return; [[ "$BASH_COMMAND" == "$PROMPT_COMMAND" ]] && return; if [[ -n "${PROMPT_COMMAND:-}" ]]; then local IFS=$\';\\n\'; for p in ${PROMPT_COMMAND[@]}; do p="${p#"${p%%[! ]*}"}"; [[ "$BASH_COMMAND" == "$p" ]] && return; done; fi; [[ "${__e_in:-0}" == "0" ]] && { __e_in=1; printf \'\\e]633;E;%s\\a\\e]633;C\\a\' "$(__e_esc "$BASH_COMMAND")"; }; }',
     '__e_cmd() { local c="$?"; [[ "${__e_in:-0}" == "1" ]] && { printf \'\\e]633;D;%s\\a\' "$c"; __e_in=0; }; printf \'\\e]633;P;Cwd=%s\\a\\e]633;A\\a\' "$(__e_esc "$PWD")"; return "$c"; }',
     // Run last because prompt hooks can replace PS1 on every draw. Readline
@@ -49,6 +53,7 @@ function getBashInlineIntegration () {
     'fi',
     'fi',
     'trap \'__e_pre\' DEBUG',
+    'export ELECTERM_SHELL_INTEGRATION=1',
     'fi'
   ].join('; ')
 }
@@ -63,14 +68,17 @@ function getZshInlineIntegration () {
   // fpath may not include the standard functions directory, the autoload
   // fails silently (stderr is suppressed) and the hooks never run, breaking
   // path following. Appending to the arrays works on every zsh.
+  // Guard on the hook, not the exported marker (a child zsh inherits the
+  // marker but not the hook arrays); export the marker last so a partial
+  // install stays retryable.
   return [
-    'if [[ -o interactive ]] && [[ -z "${ELECTERM_SHELL_INTEGRATION:-}" ]]',
-    'then export ELECTERM_SHELL_INTEGRATION=1',
-    '__e_esc() { local v="$1"; v="${v//\\\\/\\\\\\\\}"; v="${v//;/\\\\x3b}"; builtin printf \'%s\' "$v"; }',
+    'if [[ -o interactive ]] && [[ "${precmd_functions[*]}" != *__e_precmd* ]]',
+    'then __e_esc() { local v="$1"; v="${v//\\\\/\\\\\\\\}"; v="${v//;/\\\\x3b}"; builtin printf \'%s\' "$v"; }',
     '__e_preexec() { __e_cmd="$1"; builtin printf \'\\e]633;E;%s\\a\\e]633;C\\a\' "$(__e_esc "$1")"; }',
     '__e_precmd() { local c="$?"; [[ -n "$__e_cmd" ]] && builtin printf \'\\e]633;D;%s\\a\' "$c"; __e_cmd=""; builtin printf \'\\e]633;P;Cwd=%s\\a\\e]633;A\\a\' "$(__e_esc "$PWD")"; }',
     'precmd_functions+=(__e_precmd)',
     'preexec_functions+=(__e_preexec)',
+    'export ELECTERM_SHELL_INTEGRATION=1',
     'fi'
   ].join('; ')
 }
@@ -79,13 +87,16 @@ function getZshInlineIntegration () {
  * Get inline shell integration command for fish (one-liner format)
  */
 function getFishInlineIntegration () {
+  // Guard on the hook function, not the marker: a child fish inherits the
+  // exported marker but not the function. The marker is set last so a partial
+  // install stays retryable.
   return [
-    'if status is-interactive; and not set -q ELECTERM_SHELL_INTEGRATION',
-    'set -g ELECTERM_SHELL_INTEGRATION 1',
+    'if status is-interactive; and not functions -q __e_prompt',
     'function __e_esc; echo $argv | string replace -a \'\\\\\' \'\\\\\\\\\' | string replace -a \';\' \'\\\\x3b\'; end',
     'function __e_prompt --on-event fish_prompt; printf \'\\e]633;A\\a\\e]633;P;Cwd=%s\\a\' (__e_esc "$PWD"); end',
     'function __e_preexec --on-event fish_preexec; printf \'\\e]633;E;%s\\a\\e]633;C\\a\' (__e_esc "$argv"); end',
     'function __e_postexec --on-event fish_postexec; printf \'\\e]633;D;%s\\a\' $status; end',
+    'set -g ELECTERM_SHELL_INTEGRATION 1',
     'end'
   ].join('; ')
 }
@@ -96,8 +107,11 @@ function getFishInlineIntegration () {
  */
 function getShInlineIntegration () {
   return [
-    'if [ -z "$ELECTERM_SHELL_INTEGRATION" ]',
-    'then export ELECTERM_SHELL_INTEGRATION=1',
+    // Guard on the PS1 marker, not the exported variable: a child shell may
+    // inherit ELECTERM_SHELL_INTEGRATION=1 with a PS1 that was reset (su,
+    // login), and the marker-only guard skipped the reinstall there. The
+    // variable is exported last so a partial install stays retryable.
+    'if case "$PS1" in *\'633;P;Cwd=\'*) false;; *) true;; esac',
     // sh/dash/ash re-evaluate $(...) inside PS1 every time the prompt is
     // shown, but only if the $() stays literal — so PS1 must be assigned
     // single-quoted. printf interprets \033/\a, unlike PS1 backslash
@@ -108,11 +122,12 @@ function getShInlineIntegration () {
     // environment variable and every child shell inherits it — while shell
     // functions are not inherited. A `PS1='$(__e_ps1)'...` prompt therefore
     // dies with "ash: __e_ps1: not found" on every prompt of any nested shell
-    // (ash, su, login, ...), and the exported ELECTERM_SHELL_INTEGRATION
-    // guard stops the child from ever defining the missing function.
-    // Inlining keeps it working there too, and printf is an ash builtin so
-    // this is cheaper than the old function + sed pair.
-    'PS1=\'$(printf "\\033]633;P;Cwd=%s\\a\\033]633;A\\a" "$PWD")\'"${PS1:-# }"',
+    // (ash, su, login, ...). Inlining keeps it working there too: the child
+    // inherits the marker-bearing PS1, the guard above sees it and skips the
+    // reinstall. printf is an ash builtin so this is cheaper than the old
+    // function + sed pair.
+    'then PS1=\'$(printf "\\033]633;P;Cwd=%s\\a\\033]633;A\\a" "$PWD")\'"${PS1:-# }"',
+    'export ELECTERM_SHELL_INTEGRATION=1',
     'fi'
   ].join('; ')
 }

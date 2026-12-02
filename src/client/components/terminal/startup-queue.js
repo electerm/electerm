@@ -339,8 +339,15 @@ export class StartupQueue {
         await this.injectShellIntegration()
         // A fresh prompt makes the shell emit OSC 633 ;P Cwd= right away, so
         // the file manager picks the current path up without waiting for the
-        // user's next command.
-        if (sendEnter && this.shellInjected && this.addon && !this.addon._lineHasUnsubmittedInput?.()) {
+        // user's next command. Never into a password prompt: an empty Enter
+        // there submits an empty password.
+        if (
+          sendEnter &&
+          this.shellInjected &&
+          this.addon &&
+          !this.addon._passwordPromptDetected &&
+          !this.addon._lineHasUnsubmittedInput?.()
+        ) {
           this.addon._sendData('\r')
         }
       }
@@ -580,12 +587,12 @@ export class StartupQueue {
       // exactly what the window exists to keep off the screen. Writing it out
       // is what made the injected script appear in a PowerShell tab (#4737).
       //
-      // Nothing reached the terminal, so the screen is left at whatever it
-      // showed before the injection - which, on a shell that drew its first
-      // prompt inside the window, is nothing at all. One empty Enter asks the
-      // shell for a fresh prompt; it is skipped when the line may hold
-      // unsubmitted input (a password prompt, hidden input, a full-screen
-      // program), where a stray Enter is worse than a bare line.
+      // Failure recovery writes NO keys. A stray Enter here used to land in
+      // whatever owned the terminal - a password / MFA prompt whose bytes the
+      // window had swallowed, or a full-screen program - and submit an empty
+      // password or drive the program. The screen stays as it was; the user's
+      // own next keystroke (or a password prompt, which the addon now keeps
+      // visible even during the window) takes it from there.
       const giveUp = () => {
         if (done) {
           return
@@ -593,14 +600,6 @@ export class StartupQueue {
         gaveUp = true
         if (addon.outputSuppressed) {
           addon.stopOutputSuppression(true)
-          if (
-            this.addon === addon &&
-            !addon.disposed &&
-            typeof addon._lineHasUnsubmittedInput === 'function' &&
-            !addon._lineHasUnsubmittedInput()
-          ) {
-            addon._sendData('\r')
-          }
         }
         finish()
       }
@@ -675,15 +674,19 @@ export class StartupQueue {
           }, 200)
 
           // Start suppressing output before sending the integration command.
-          // This hides the command and its output until OSC 633 is detected.
-          // The addon's own timer is only a backstop: the poll above decides.
-          // The backstop firing is *not* a success: without an OSC 633
-          // confirmation the script may never have run (wrong shell, silent
+          // This hides the command and its output until a complete OSC 633
+          // frame carrying a cwd confirms the hook is live. The addon's own
+          // timer is only a backstop: the poll above decides. Neither the
+          // backstop firing nor a frame without a cwd is a success: without a
+          // confirmed cwd the script may never have run (wrong shell, silent
           // eval failure), so `shellInjected` must stay false - otherwise a
           // later SFTP-follow toggle reads it as "already injected" and never
           // retries, leaving the file manager stuck for the whole session.
+          // The confirmation must also belong to the *current* connection: a
+          // late frame from an addon a reconnect replaced says nothing about
+          // the new pty, and must not mark it injected.
           addon.startOutputSuppression(injectionMaxWaitMs + 2000, (confirmed) => {
-            if (!gaveUp && !addon.disposed && confirmed) {
+            if (!gaveUp && !addon.disposed && confirmed && this.addon === addon) {
               this.shellInjected = true
             }
             finish()
