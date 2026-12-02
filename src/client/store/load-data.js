@@ -120,7 +120,7 @@ export async function addTabFromCommandLine (store, opts) {
   function applyCliAuth (merged) {
     if (merged.type !== 'ssh') return merged
     if (options.privateKeyPath) merged.privateKeyPath = options.privateKeyPath
-    if (!overrides.authType && (options.privateKeyPath || overrides.privateKeyPath || overrides.privateKey)) {
+    if (!overrides.authType && (options.privateKeyPath || overrides.privateKeyPath || overrides.privateKey || Array.isArray(overrides.identityFiles))) {
       delete merged.authType // the positional parser may have defaulted to password
     }
     return cliSshAuthFields(merged)

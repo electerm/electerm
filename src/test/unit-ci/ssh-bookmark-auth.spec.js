@@ -92,3 +92,15 @@ test('editing a jump host keeps its agent settings and drops a replaced identity
     ...hop, privateKey: 'B', privateKeyPath: '', identityFiles: []
   })
 })
+
+test('CLI and quick-connect keep explicit identity lists when inferring SSH auth', async () => {
+  const { cliSshAuthFields, resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
+  const { parseQuickConnect } = require('../../app/common/parse-quick-connect')
+  for (const options of [{ identityFiles: ['team.pub'] }, { identityFiles: [] }]) {
+    const parsed = parseQuickConnect('ssh://user@example.test?opts=' + JSON.stringify(options))
+    for (const tab of [parsed, cliSshAuthFields(options)]) {
+      assert.equal(tab.authType, 'privateKey')
+      assert.deepEqual(resolveSshAuth(tab, []).identityFiles, options.identityFiles)
+    }
+  }
+})

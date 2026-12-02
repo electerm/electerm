@@ -42,11 +42,14 @@ describe('ssh profile login', function () {
       await client.waitForFunction(name => window.store.profiles.some(p => p.name === name), name)
       const active = await client.evaluate(name => {
         const profile = window.store.profiles.find(p => p.name === name)
-        return window.store.applyProfileToTabs({
-          type: 'ssh', authType: 'profiles', profile: profile.id, privateKey: 'stale', password: 'stale'
-        })
+        const tab = { type: 'ssh', authType: 'profiles', profile: profile.id, privateKey: 'stale', password: 'stale' }
+        return [
+          window.store.applyProfileToTabs(tab),
+          ...['rdp', 'vnc'].map(type => window.store.applyProfileToTabs({ type, connectionHoppings: [tab] }).connectionHoppings[0])
+        ]
       }, name)
-      expect(active).deep.equal({ type: 'ssh', username: 'admin', authType: 'agent', agentIdentity: fingerprint })
+      const expected = { type: 'ssh', username: 'admin', authType: 'agent', agentIdentity: fingerprint }
+      expect(active).deep.equal([expected, expected, expected])
     } finally {
       await closeApp(electronApp, __filename)
     }
@@ -70,14 +73,19 @@ describe('ssh profile login', function () {
             argv: ['admin@example.test'],
             options: { opts: JSON.stringify({ authType: 'password', privateKeyPath: '/unused', password: 'saved' }) }
           })
+          store.addTabFromCommandLine(null, {
+            argv: ['example.test'],
+            options: { user: 'admin', privateKeyPath: '/mixed', password: 'factor' }
+          })
         } finally {
           store.ipcOpenTab = open
         }
-        return tabs.map(tab => [tab.host, tab.authType, tab.privateKeyPath || ''])
+        return tabs.map(tab => [tab.host, tab.authType || '', tab.privateKeyPath || '', tab.password || ''])
       })
       expect(results).deep.equal([
-        ['example.test', 'privateKey', '/key'], ['bastion', 'privateKey', '/key'],
-        ['example.test', 'privateKey', '/key'], ['example.test', 'password', '']
+        ['example.test', 'privateKey', '/key', ''], ['bastion', 'privateKey', '/key', ''],
+        ['example.test', 'privateKey', '/key', ''], ['example.test', 'password', '', 'saved'],
+        ['example.test', '', '/mixed', 'factor']
       ])
     } finally {
       await closeApp(app, __filename)
@@ -94,17 +102,15 @@ describe('ssh profile login', function () {
         const { id } = await store.mcpAddBookmark({
           type: 'ssh',
           host: 'localhost',
-          authType: 'privateKey',
-          privateKeyPath: '/original',
-          identityFiles: ['/original']
+          identityFiles: ['/original.pub']
         })
         const visible = store.mcpGetBookmark({ id })
         const listed = store.mcpListBookmarks().find(b => b.id === id)
         store.mcpEditBookmark({ id, updates: { authType: 'password' } })
         const edited = store.bookmarks.find(b => b.id === id)
-        return [Boolean(visible.identityFiles), Boolean(listed.identityFiles), edited.authType, Boolean(edited.privateKeyPath)]
+        return [visible.authType, Boolean(visible.identityFiles), Boolean(listed.identityFiles), edited.authType, Boolean(edited.identityFiles)]
       })
-      expect(result).deep.equal([false, false, 'password', false])
+      expect(result).deep.equal(['privateKey', false, false, 'password', false])
     } finally {
       await closeApp(app, __filename)
     }

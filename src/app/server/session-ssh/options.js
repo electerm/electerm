@@ -56,9 +56,17 @@ function fileFingerprint (file) {
   }
 }
 
+function agentSocket (setting) {
+  if (!setting || setting === 'SSH_AUTH_SOCK') return process.env.SSH_AUTH_SOCK
+  if (setting === 'none') return undefined
+  const variable = /^\$(?:\{(\w+)\}|(\w+))$/.exec(setting)
+  if (variable) return process.env[variable[1] || variable[2]]
+  return expandKeyPath(setting)
+}
+
 function getAgentOptions ({ useSshAgent, sshAgent, agentForward, authType, agentIdentity, identityFiles }) {
   const only = authType === 'agent'
-  let agent = (only || useSshAgent !== false) && (sshAgent || process.env.SSH_AUTH_SOCK)
+  let agent = (only || useSshAgent !== false) && agentSocket(sshAgent)
   if (!agent && only) throw new Error('SSH agent socket is unavailable')
   if (agent && ((only && agentIdentity) || identityFiles)) {
     const identities = new Set()

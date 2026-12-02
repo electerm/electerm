@@ -485,15 +485,18 @@ function parseQuickConnect (str) {
     }
 
     // Apply default values for the protocol type
-    if (finalProtocol === 'ssh' && !opts.authType && (opts.privateKey || opts.privateKeyPath)) {
-      opts.authType = 'privateKey'
-    }
+    const inferKeyAuth = finalProtocol === 'ssh' && !opts.authType &&
+      (opts.privateKey || opts.privateKeyPath || Array.isArray(opts.identityFiles))
     const typeDefaults = TYPE_DEFAULT_VALUES[finalProtocol]
     if (typeDefaults) {
       Object.keys(typeDefaults).forEach(key => {
         // Only apply default if not already set
         if (opts[key] === undefined) {
-          opts[key] = typeDefaults[key]
+          if (key === 'authType' && inferKeyAuth) {
+            if (!opts.password) opts.authType = 'privateKey'
+          } else {
+            opts[key] = typeDefaults[key]
+          }
         }
       })
     }

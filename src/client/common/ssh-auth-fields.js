@@ -57,20 +57,27 @@ export function savedSshAuthFields (previous, values) {
 function upgradeEndpoint (bookmark) {
   if ((!bookmark.authType || bookmark.authType === 'password') &&
       !bookmark.password && !bookmark.usePasswordManager && !bookmark.profile &&
-      (bookmark.privateKey || bookmark.privateKeyPath)) {
+      (bookmark.privateKey || bookmark.privateKeyPath || Array.isArray(bookmark.identityFiles))) {
     return { ...bookmark, authType: 'privateKey' }
   }
   return bookmark
 }
 
 export function upgradeSshBookmark (bookmark) {
-  if (bookmark.type && bookmark.type !== 'ssh') return bookmark
-  const upgraded = upgradeEndpoint(bookmark)
+  const upgraded = (!bookmark.type || bookmark.type === 'ssh') ? upgradeEndpoint(bookmark) : bookmark
   if (!Array.isArray(bookmark.connectionHoppings)) return upgraded
   return { ...upgraded, connectionHoppings: bookmark.connectionHoppings.map(upgradeEndpoint) }
 }
 
+// With no explicit mode, a caller may supply both factors for one login.
+export function inferSshAuthType (values) {
+  if (values.authType) return values.authType
+  if (values.privateKeyPath || values.privateKey || Array.isArray(values.identityFiles)) {
+    return values.password ? undefined : 'privateKey'
+  }
+  return 'password'
+}
+
 export function cliSshAuthFields (values) {
-  const authType = values.authType || (values.privateKeyPath || values.privateKey ? 'privateKey' : 'password')
-  return sshAuthFields({ ...values, authType })
+  return sshAuthFields({ ...values, authType: inferSshAuthType(values) })
 }

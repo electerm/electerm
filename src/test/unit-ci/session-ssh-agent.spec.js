@@ -336,6 +336,16 @@ describe('SSH agent auth', () => {
     }
   )
 
+  test('resolves OpenSSH IdentityAgent settings at connection time', () => {
+    const { buildConnectOptions } = require('../../app/server/session-ssh/options')
+    setEnv('SSH_AUTH_SOCK', path.join(tmpDir, 'agent'))
+    for (const sshAgent of ['SSH_AUTH_SOCK', '$SSH_AUTH_SOCK', '$' + '{SSH_AUTH_SOCK}']) {
+      assert.equal(buildConnectOptions({ sshAgent }).agent, process.env.SSH_AUTH_SOCK)
+    }
+    assert.equal(buildConnectOptions({ sshAgent: '~/.ssh/agent' }).agent, path.join(os.homedir(), '.ssh', 'agent'))
+    assert.equal(buildConnectOptions({ sshAgent: 'none' }).agent, undefined)
+  })
+
   test('imports a CertificateFile with a default signing identity', () => {
     const sshDir = path.join(os.homedir(), '.ssh')
     fs.mkdirSync(sshDir, { recursive: true })
