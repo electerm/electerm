@@ -4,6 +4,7 @@ import { Select } from 'antd'
 const e = window.translate
 
 export default function FontSelect ({
+  id,
   value,
   onChange,
   placeholder,
@@ -31,6 +32,7 @@ export default function FontSelect ({
 
   return (
     <Select
+      id={id}
       mode='tags'
       value={value}
       onChange={handleChange}

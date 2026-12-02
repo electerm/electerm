@@ -4,7 +4,8 @@ import {
   AutoComplete,
   Button,
   Tooltip,
-  Input
+  Input,
+  InputNumber
 } from 'antd'
 import {
   noTerminalBgValue,
@@ -69,49 +70,15 @@ export default function TerminalBackgroundConfig ({
   }
 
   const handleTextBgClick = () => {
+    if (isGlobal && value !== textTerminalBgValue) onChange(textTerminalBgValue)
     setShowTextModal(true)
   }
 
-  const handleTextBgModalOk = (textConfig) => {
-    if (batchUpdate) {
-      // Use batch update if available
-      const updates = {
-        terminalBackgroundText: textConfig.text,
-        terminalBackgroundTextSize: textConfig.fontSize,
-        terminalBackgroundTextColor: textConfig.color,
-        terminalBackgroundTextFontFamily: textConfig.fontFamily,
-        [name]: textTerminalBgValue
-      }
-      batchUpdate(updates)
-    } else {
-      // Fall back to sequential updates
-      onChangeValue(textConfig.text, 'terminalBackgroundText')
-      onChangeValue(textConfig.fontSize, 'terminalBackgroundTextSize')
-      onChangeValue(textConfig.color, 'terminalBackgroundTextColor')
-      onChangeValue(textConfig.fontFamily, 'terminalBackgroundTextFontFamily')
-      onChange(textTerminalBgValue)
-    }
+  const handleTextBgModalOk = (values) => {
+    const updates = { ...values, [name]: textTerminalBgValue }
+    if (batchUpdate) batchUpdate(updates)
+    else Object.entries(updates).forEach(([key, v]) => onChangeValue(v, key))
     setShowTextModal(false)
-  }
-
-  const handleTextBgModalCancel = () => {
-    setShowTextModal(false)
-  }
-
-  const handleAutocompleteSelect = (v) => {
-    if (v === textTerminalBgValue) {
-      handleTextBgClick()
-    } else {
-      onChange(v)
-    }
-  }
-
-  const handleAutocompleteChange = (v) => {
-    if (v === textTerminalBgValue) {
-      handleTextBgClick()
-    } else {
-      onChange(v)
-    }
   }
 
   const numberOpts = { step: 0.05, min: 0, max: 1, cls: 'bg-img-setting' }
@@ -128,6 +95,17 @@ export default function TerminalBackgroundConfig ({
       max,
       cls
     } = options
+    if (isGlobal) {
+      return (
+        <label className='background-filter'>
+          <span>{title}</span>
+          <InputNumber
+            value={value ?? defaultValue} min={min} max={max} step={step}
+            onChange={v => Number.isFinite(v) && v >= min && v <= max && onChangeValue(v, name)}
+          />
+        </label>
+      )
+    }
     const opts = {
       value,
       min,
@@ -236,8 +214,9 @@ export default function TerminalBackgroundConfig ({
         >
           <AutoComplete
             value={value}
-            onChange={handleAutocompleteChange}
-            onSelect={handleAutocompleteSelect}
+            id={isGlobal ? 'setting-' + name : undefined}
+            onChange={v => v !== textTerminalBgValue && onChange(v)}
+            onSelect={v => v === textTerminalBgValue && handleTextBgClick()}
             placeholder={defaultValue}
             className='width-100'
             options={dataSource.map(renderBgOption)}
@@ -253,15 +232,19 @@ export default function TerminalBackgroundConfig ({
         renderFilter()
       }
 
-      <TextBgModal
-        visible={showTextModal}
-        onOk={handleTextBgModalOk}
-        onCancel={handleTextBgModalCancel}
-        initialText={config.terminalBackgroundText || ''}
-        initialSize={config.terminalBackgroundTextSize || 48}
-        initialColor={config.terminalBackgroundTextColor || '#ffffff'}
-        initialFontFamily={config.terminalBackgroundTextFontFamily || 'monospace'}
-      />
+      {showTextModal && (
+        <TextBgModal
+          initial={{
+            terminalBackgroundText: config.terminalBackgroundText ?? '',
+            terminalBackgroundTextSize: config.terminalBackgroundTextSize ?? 48,
+            terminalBackgroundTextColor: config.terminalBackgroundTextColor ?? '#ffffff',
+            terminalBackgroundTextFontFamily: config.terminalBackgroundTextFontFamily ?? 'monospace'
+          }}
+          onLiveChange={isGlobal ? onChangeValue : undefined}
+          onOk={handleTextBgModalOk}
+          onCancel={() => setShowTextModal(false)}
+        />
+      )}
     </div>
   )
 }

@@ -1,0 +1,154 @@
+.preferences
+  container-type inline-size
+  max-width 860px
+  margin 0 auto
+  padding 0 4px 20px
+  .preferences-header
+    position sticky
+    top 0
+    z-index 3
+    background var(--main)
+    padding 3px 0 12px
+  .preferences-heading
+    display flex
+    gap 12px
+    justify-content space-between
+    align-items center
+    margin-bottom 12px
+    h2
+      margin 0
+      font-size 23px
+      line-height 1.25
+  .preferences-section
+    margin 12px 0 20px
+    h3
+      margin 0 0 7px 2px
+      font-size 14px
+      font-weight 600
+  .preferences-card
+    border 1px solid var(--main-light)
+    border-radius 9px
+    overflow hidden
+  .preferences-row
+    display flex
+    align-items center
+    justify-content space-between
+    gap 8px 20px
+    padding 10px 14px
+    min-width 0
+    &:not(:last-child)
+      border-bottom 1px solid var(--main-light)
+    &.stacked
+      align-items stretch
+      flex-direction column
+    &:has(.preferences-control > :only-child:is(.ant-switch, .ant-input-number))
+      flex-direction row
+      align-items center
+  .preferences-label
+    font-size 14px
+    line-height 1.45
+    overflow-wrap anywhere
+    label[for]
+      cursor pointer
+  .preferences-control
+    min-width 0
+    max-width 100%
+    &:has(> .ant-select, > .ant-input, > .ant-space-compact)
+      flex 0 1 52%
+    > .ant-select
+      width 100%
+    > .ant-input-number
+      width 110px
+    > .pd2b
+      padding-bottom 0
+  .preferences-reset
+    margin 0 0 8px
+  .settings-json
+    p
+      margin 0 0 10px
+      color var(--text)
+    textarea
+      font-family 'Maple Mono', monospace
+      font-size 13px
+      line-height 1.6
+      height clamp(250px, 48vh, 700px)
+      tab-size 2
+  .settings-error
+    color var(--error)
+    margin-top 5px
+    overflow-wrap anywhere
+@container (max-width: 460px)
+  .preferences .preferences-row
+    flex-direction column
+    align-items stretch
+    .preferences-control
+      flex auto
+  .preferences .preferences-heading
+    flex-wrap wrap
+    h2
+      font-size 20px
+.settings-shell
+  display grid
+  grid-template-columns repeat(auto-fit, minmax(min(180px, 100%), 1fr))
+  gap 6px
+.background-filter
+  display inline-flex
+  flex-direction column
+  gap 3px
+  margin 4px 8px 0 0
+  font-size 12px
+  .ant-input-number
+    width 90px
+.settings-keyword
+  display grid
+  grid-template-columns auto minmax(0, 1fr) auto
+  align-items start
+  gap 5px
+  margin-top 6px
+  .ant-form-item
+    margin-bottom 0
+.preferences-tools
+  display flex
+  gap 8px
+  > .ant-select
+    flex-shrink 0
+@container (max-width: 390px)
+  .preferences-tools
+    flex-wrap wrap
+    > .ant-select
+      width 100%
+.preferences-row:has(> .preferences-control:empty)
+  display none
+
+.preferences-nav
+  display grid
+  gap 4px
+  .item-list-unit
+    align-items center
+    gap 12px
+    padding 8px 14px
+    width 100%
+    font inherit
+    text-align start
+    color var(--text)
+    background transparent
+    border 0
+    border-radius 7px
+    &:hover
+      background var(--main-light)
+    &[aria-current=page]
+      background var(--main-light)
+      box-shadow inset 3px 0 var(--primary)
+      font-weight 600
+@media (min-width: 801px)
+  .setting-tabs-setting
+    .setting-row-left
+      width 230px
+    .setting-row-right
+      left 230px
+.preferences-tools
+  input::placeholder, .ant-select-placeholder
+    color var(--text-dark)
+.preferences-row:has(> .preferences-control > :only-child:is(.ant-switch, .ant-input-number))
+  > .preferences-control
+    flex 0 0 auto

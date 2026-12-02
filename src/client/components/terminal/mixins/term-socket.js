@@ -274,7 +274,8 @@ export const socketMixin = {
           this.setStatus(statusMap.success)
           // First focus follows the React commit that enables xterm input.
           this.setState({ loading: false }, () => {
-            if (this.isActiveTerminal() && socket.readyState === WebSocket.OPEN) term.focus()
+            // A settings field may have taken focus while the connection opened.
+            if (!window.store.showModal && this.isActiveTerminal() && socket.readyState === WebSocket.OPEN) term.focus()
           })
         }
       } catch (e) {

@@ -1,8 +1,7 @@
 import { Button } from 'antd'
 import { notification } from '../common/notification'
 
-export function saveLanguage (language) {
-  window.store.setConfig({ language })
+export function notifyLanguageChange () {
   const e = window.translate
   notification.info({
     message: (

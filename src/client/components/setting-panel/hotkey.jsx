@@ -3,8 +3,6 @@ import ShortcutEdit from '../shortcuts/shortcut-editor'
 import { getKeysTakenData } from '../shortcuts/shortcut-utils'
 import './setting.styl'
 
-const e = window.translate
-
 // Bidirectional maps for key conversions
 const MODIFIER_MAP = {
   // Display format -> Electron format
@@ -128,13 +126,6 @@ export default class HotkeySetting extends Component {
       renderClear: true
     }
 
-    return (
-      <div className='pd2b'>
-        <div className='pd1b'>{e('hotkeyDesc')}</div>
-        <ShortcutEdit
-          {...shortcutProps}
-        />
-      </div>
-    )
+    return <ShortcutEdit {...shortcutProps} />
   }
 }
