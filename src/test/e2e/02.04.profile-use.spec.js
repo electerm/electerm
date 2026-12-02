@@ -92,8 +92,11 @@ describe('ssh profile login', function () {
       const result = await client.evaluate(async () => {
         const store = window.store
         const { id } = await store.mcpAddBookmark({
-          type: 'ssh', host: 'localhost', authType: 'privateKey',
-          privateKeyPath: '/original', identityFiles: ['/original']
+          type: 'ssh',
+          host: 'localhost',
+          authType: 'privateKey',
+          privateKeyPath: '/original',
+          identityFiles: ['/original']
         })
         const visible = store.mcpGetBookmark({ id })
         const listed = store.mcpListBookmarks().find(b => b.id === id)
