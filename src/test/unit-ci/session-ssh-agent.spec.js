@@ -409,6 +409,31 @@ describe('SSH agent auth', () => {
     assert.equal(bookmarks[2].identityFiles, undefined)
   })
 
+  test('Match host and originalhost ignore case, while tagged matches the configured tag', () => {
+    const configPath = path.join(tmpDir, 'match-config')
+    fs.writeFileSync(configPath, [
+      'Host service', '  HostName real.host', '  Tag Admin',
+      'Match host REAL.HOST originalhost SERVICE', '  IdentitiesOnly yes',
+      'Match tagged admin', '  IdentityFile unrelated.pub',
+      'Match tagged Admin', '  IdentityFile personal.pub'
+    ].join('\n'))
+    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    assert.deepEqual(bookmark.identityFiles, ['personal.pub'])
+  })
+
+  test('tokenized key paths use each jump host’s alias, hostname, username and port', () => {
+    const configPath = path.join(tmpDir, 'path-tokens')
+    fs.writeFileSync(configPath, [
+      'Host target', '  ProxyJump jump-user@relay:2022',
+      'Host relay', '  HostName %h.example',
+      'Host *', '  IdentitiesOnly yes', '  IdentityFile ~/.ssh/%n-%h-%p-%r-%%'
+    ].join('\n'))
+    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const [hop] = bookmark.connectionHoppings
+    assert.deepEqual(hop.identityFiles, ['~/.ssh/relay-relay.example-2022-jump-user-%'])
+    assert.equal(hop.privateKeyPath, hop.identityFiles[0])
+  })
+
   test('imports scoped Include files and transitive jumps with the configured keys only', () => {
     const sshDir = path.join(os.homedir(), '.ssh')
     const fragments = path.join(sshDir, 'conf.d')
@@ -423,7 +448,7 @@ describe('SSH agent auth', () => {
     fs.writeFileSync(path.join(sshDir, 'edge-only'), 'IdentityFile conditional.pub')
     const configPath = path.join(sshDir, 'config')
     fs.writeFileSync(configPath, [
-      'Include conf.d/*', 'Host edge', '  Include edge-only', '  ProxyJump inner',
+      'Include conf.d/*', 'Host edge', '  Include ' + '$' + '{HOME}/.ssh/%n-only', '  ProxyJump inner',
       'Host explicit', '  ProxyJump first,inner', 'Host cycle', '  ProxyJump cycle'
     ].join('\n'))
     const bookmarks = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
@@ -435,13 +460,15 @@ describe('SSH agent auth', () => {
   })
 
   test('an agent-selected public IdentityFile completes a password challenge on the same connection', async t => {
-    const signingKey = generateKey({ dir: tmpDir, name: 'agent-signing' })
+    const sshDir = path.join(os.homedir(), '.ssh')
+    fs.mkdirSync(sshDir)
+    const signingKey = generateKey({ dir: sshDir, name: USERNAME })
     const agent = startAgent(signingKey.keyPath)
     t.after(() => agent.kill())
     fs.unlinkSync(signingKey.keyPath)
     const configPath = path.join(tmpDir, 'global-config')
     fs.writeFileSync(configPath, [
-      'IdentitiesOnly yes', 'IdentityFile "' + signingKey.keyPath + '.pub"',
+      'IdentitiesOnly yes', 'IdentityFile "' + '$' + '{HOME}/.ssh/%r.pub"',
       'IdentityAgent ' + agent.env.SSH_AUTH_SOCK,
       'Host target', '  HostName 127.0.0.1', '  User ' + USERNAME
     ].join('\n'))

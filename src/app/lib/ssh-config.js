@@ -1,4 +1,5 @@
 const uid = require('../common/uid')
+const { expandSshPath, sshPathTokens } = require('./ssh-config-path')
 const { readSshConfigSections } = require('./ssh-config-sections')
 const { loadSshConfig, sshConfigHostToBookmark } = require('ssh-config-loader')
 const defaultIdentities = require('../common/ssh-default-identities').map(name => '~/.ssh/' + name)
@@ -7,32 +8,41 @@ module.exports = function loadBookmarks (options = {}) {
   const { hosts, defaults } = loadSshConfig(options)
   const config = readSshConfigSections(options)
 
-  function resolveEndpoint (alias, user) {
-    const { values, declared } = config.resolve(alias, user)
-    const files = values.identityfile || []
+  function resolveEndpoint (alias, user, portOverride) {
+    const { values, declared } = config.resolve(alias, user, portOverride)
+    const port = Number(portOverride) || Number(values.port) || options.defaultPort || 22
+    const username = values.user || options.defaultUsername || config.localUser
+    const tokens = sshPathTokens(alias, values, port, username, config.localUser)
+    const rawFiles = values.identityfile || []
+    const files = rawFiles.map(file => expandSshPath(file, tokens)).filter(file => file && file !== 'none')
+    const certificate = expandSshPath(values.certificatefile?.[0], tokens)
+    const socket = values.identityagent
+    // A bare agent variable (e.g. SSH_AUTH_SOCK) follows the live desktop session.
+    const agent = socket && !/^\$(?:\w+|\{\w+\})$/.test(socket) ? expandSshPath(socket, tokens) || 'none' : socket
     const restricted = /^(yes|true)$/i.test(values.identitiesonly)
     const source = hosts.find(host => host.host === alias)
     const host = {
       ...source,
       host: alias,
-      hostName: values.hostname || alias,
-      port: Number(values.port) || options.defaultPort || 22,
-      user: values.user || options.defaultUsername || '',
-      identityFileList: restricted ? [] : files.filter(file => file !== 'none'),
+      hostName: tokens.h,
+      port,
+      user: username,
+      identityFileList: restricted ? [] : files,
       identitiesOnly: 'no',
-      identityAgent: values.identityagent || '',
-      certificateFile: values.certificatefile?.[0] || '',
+      identityAgent: agent || '',
+      certificateFile: certificate || '',
       proxyJumpList: []
     }
     const bookmark = sshConfigHostToBookmark(host, { hosts, defaults })
+    if (certificate && certificate !== 'none' && !bookmark.certificate) bookmark.certificatePath = certificate
     if (restricted) {
-      bookmark.identityFiles = files.length ? files.filter(file => file !== 'none') : defaultIdentities
-      const privateFile = bookmark.identityFiles.find(file => !file.endsWith('.pub'))
-      if (privateFile && files.length) bookmark.privateKeyPath = privateFile
+      bookmark.identityFiles = rawFiles.length ? files : defaultIdentities
+      const privateFile = files.find(file => !file.endsWith('.pub'))
+      if (privateFile) bookmark.privateKeyPath = privateFile
       bookmark.useSshAgent = true
     }
     if (bookmark.sshAgent === 'none') bookmark.useSshAgent = false
-    return { bookmark, jumps: values.proxyjump, declared }
+    return { bookmark, jumps: values.proxyjump?.replace(/%([%hnpr])/g, (_, token) => tokens[token]), declared }
   }
 
   function resolveJumps (first, destination) {
@@ -43,15 +53,13 @@ module.exports = function loadBookmarks (options = {}) {
       const route = jumps.split(',').map(target => {
         const match = /^(?:(.+)@)?(\[[^\]]+\]|[^:]+)(?::(\d+))?$/.exec(target.trim())
         const alias = match ? match[2].replace(/^\[|\]$/g, '') : target.trim()
-        const endpoint = resolveEndpoint(alias, match?.[1])
+        const endpoint = resolveEndpoint(alias, match?.[1], match?.[3])
         const hop = endpoint.bookmark
         return {
           jumps: endpoint.jumps,
           hop: {
             ...hop,
             id: uid(),
-            username: hop.username || config.localUser,
-            port: Number(match?.[3]) || hop.port,
             useSshAgent: hop.useSshAgent !== false,
             sshAgent: hop.sshAgent || ''
           }
