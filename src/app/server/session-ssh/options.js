@@ -66,8 +66,12 @@ function getAgentOptions ({ useSshAgent, sshAgent, agentForward, authType, agent
       identities.add(identityFingerprint(agentIdentity.trim()))
     } else {
       for (const file of identityFiles) {
-        const fingerprint = fileFingerprint(file)
-        if (fingerprint) identities.add(fingerprint)
+        try {
+          const fingerprint = fileFingerprint(file)
+          if (fingerprint) identities.add(fingerprint)
+        } catch (err) {
+          log.warn('could not identify configured SSH key', file, err.message)
+        }
       }
     }
     agent = new IdentityAgent(agent, identities)

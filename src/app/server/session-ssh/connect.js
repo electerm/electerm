@@ -115,7 +115,13 @@ function * configuredCredentials (options) {
       if (!file || file === 'none' || file.endsWith('.pub') || !fs.existsSync(expandKeyPath(file))) continue
       // The agent already had its own attempt. Keep its forwarding socket
       // without retrying agent authentication after each rejected file.
-      const candidate = resolveKeyFiles({ ...base, privateKeyPath: file, skipAgentAuth: true })
+      let candidate
+      try {
+        candidate = resolveKeyFiles({ ...base, privateKeyPath: file, skipAgentAuth: true })
+      } catch (err) {
+        log.warn('could not read configured SSH key', file, err.message)
+        continue
+      }
       yield { options: candidate, keyName: file }
     }
     if (!base.agent) yield { options: base }

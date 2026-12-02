@@ -352,9 +352,11 @@ describe('SSH agent auth', () => {
     // The agent has the key, but the private key file is now encrypted.
     runCommand('ssh-keygen', ['-p', '-P', '', '-N', 'private', '-f', selected.keyPath])
     const configPath = path.join(tmpDir, 'config')
+    const malformed = path.join(tmpDir, 'malformed.pub')
+    fs.writeFileSync(malformed, 'invalid public key')
     fs.writeFileSync(configPath, [
       'Host example', '  HostName 127.0.0.1', 'Host *',
-      '  IdentitiesOnly yes', '  IdentityFile ' + selected.keyPath
+      '  IdentitiesOnly yes', '  IdentityFile ' + malformed, '  IdentityFile ' + selected.keyPath
     ].join('\n'))
     const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     const offered = []
@@ -373,7 +375,7 @@ describe('SSH agent auth', () => {
       useSshAgent: true,
       sshAgent: path.join(tmpDir, 'stale.sock'),
       privateKeyPath: '',
-      identityFiles: [path.join(tmpDir, 'absent'), other.keyPath, fallback.keyPath],
+      identityFiles: [tmpDir, path.join(tmpDir, 'absent'), other.keyPath, fallback.keyPath],
       host: '127.0.0.1',
       port: fileServer.port,
       username: USERNAME,
