@@ -131,6 +131,10 @@ export async function addTabFromCommandLine (store, opts) {
     if (protocolUrl) {
       const parsed = parseQuickConnect(protocolUrl, { defaultAuthType: false })
       if (parsed) {
+        if (parsed.type === 'ssh') {
+          if (options.password) parsed.password = options.password
+          if (options.passphrase) parsed.passphrase = options.passphrase
+        }
         return store.ipcOpenTab(applyCliAuth({ ...parsed, ...overrides }))
       }
     }

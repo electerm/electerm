@@ -130,6 +130,7 @@
     "socks": "2.8.10",
     "socks-proxy-agent": "8.0.1",
     "socksv5-server": "^1.0.2",
+    "ssh-config": "5.3.1",
     "ssh-config-loader": "1.1.2",
     "ssh2-scp": "3.3.2",
     "tar": "7.5.22",

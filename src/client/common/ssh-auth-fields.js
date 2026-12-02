@@ -36,8 +36,16 @@ export function resolveSshAuth (tab, profiles) {
   return options
 }
 
-export function savedSshAuthFields (previous, values) {
+export function savedSshAuthFields (previous, values, { editIdentityFiles = false } = {}) {
   const result = sshAuthFields({ ...previous, ...values }, true)
+  if (editIdentityFiles && Array.isArray(values.identityFiles) && (!result.authType || result.authType === 'privateKey')) {
+    // A replacement list from MCP also narrows the file-key fallback. Keep a
+    // separately supplied key/path, but never carry over a removed credential.
+    if (result.privateKey && values.privateKey === undefined) result.privateKey = ''
+    if (result.privateKeyPath && values.privateKeyPath === undefined &&
+        !values.identityFiles.includes(result.privateKeyPath)) result.privateKeyPath = ''
+    return result
+  }
   if (result.authType === 'privateKey' && previous?.identityFiles &&
       result.privateKey && result.privateKey !== previous.privateKey) {
     result.privateKeyPath = ''

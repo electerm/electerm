@@ -8,6 +8,8 @@ const prePushPath = resolve(__dirname, '../../../.git/hooks/pre-push')
 const prePushPathFrom = resolve(__dirname, 'pre-push')
 const os = require('os')
 
+require('./patch-ssh2')(resolve(__dirname, '../../../node_modules'))
+
 const platform = os.platform()
 const isWin = platform === 'win32'
 // const rest = ''

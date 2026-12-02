@@ -77,6 +77,10 @@ describe('ssh profile login', function () {
             argv: ['admin@example.test'],
             options: { opts: JSON.stringify({ authType: 'password', privateKeyPath: '/unused', password: 'saved' }) }
           })
+          store.addTabFromCommandLine(null, {
+            argv: ['ssh://admin@example.test'],
+            options: { privateKeyPath: '/encrypted', passphrase: 'provided' }
+          })
           const pin = { authType: 'agent', agentIdentity: 'SHA256:test' }
           store.addTabFromCommandLine(null, {
             argv: ['ssh://admin@example.test?opts=' + JSON.stringify(pin)],
@@ -89,12 +93,12 @@ describe('ssh profile login', function () {
         } finally {
           store.ipcOpenTab = open
         }
-        return tabs.map(tab => [tab.host, tab.authType || '', tab.privateKeyPath || '', tab.password || ''])
+        return tabs.map(tab => [tab.host, tab.authType || '', tab.privateKeyPath || '', tab.passphrase || tab.password || ''])
       })
       expect(results).deep.equal([
         ['example.test', 'privateKey', '/key', ''], ['bastion', 'privateKey', '/key', ''],
         ['example.test', 'privateKey', '/key', ''], ['example.test', 'password', '', 'saved'],
-        ['example.test', 'agent', '', ''], ['example.test', '', '/mixed', 'factor']
+        ['example.test', 'privateKey', '/encrypted', 'provided'], ['example.test', 'agent', '', ''], ['example.test', '', '/mixed', 'factor']
       ])
     } finally {
       await closeApp(app, __filename)
@@ -111,15 +115,18 @@ describe('ssh profile login', function () {
         const { id } = await store.mcpAddBookmark({
           type: 'ssh',
           host: 'localhost',
-          identityFiles: ['/original.pub']
+          privateKeyPath: '/original',
+          identityFiles: ['/original']
         })
         const visible = store.mcpGetBookmark({ id })
         const listed = store.mcpListBookmarks().find(b => b.id === id)
+        store.mcpEditBookmark({ id, updates: { identityFiles: ['/new.pub'] } })
+        const editedPath = store.bookmarks.find(b => b.id === id).privateKeyPath
         store.mcpEditBookmark({ id, updates: { authType: 'password' } })
         const edited = store.bookmarks.find(b => b.id === id)
-        return [visible.authType, Boolean(visible.identityFiles), Boolean(listed.identityFiles), edited.authType, Boolean(edited.identityFiles)]
+        return [visible.authType, Boolean(visible.identityFiles), Boolean(listed.identityFiles), edited.authType, Boolean(edited.identityFiles), Boolean(editedPath)]
       })
-      expect(result).deep.equal(['privateKey', false, false, 'password', false])
+      expect(result).deep.equal(['privateKey', false, false, 'password', false, false])
     } finally {
       await closeApp(app, __filename)
     }

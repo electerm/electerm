@@ -1,60 +1,75 @@
-const { loadSshConfig, resolveHost, sshConfigHostToBookmark, sshConfigToBookmarks } = require('ssh-config-loader')
-
+const fs = require('fs')
+const uid = require('../common/uid')
+const SSHConfig = require('ssh-config')
+const { getDefaultConfigPath, loadSshConfig, sshConfigHostToBookmark } = require('ssh-config-loader')
 const defaultIdentities = require('../common/ssh-default-identities').map(name => '~/.ssh/' + name)
 
-module.exports = function loadBookmarks (options) {
+module.exports = function loadBookmarks (options = {}) {
   const { hosts, defaults } = loadSshConfig(options)
-  for (const host of [...hosts, defaults]) {
-    if (host?.identitiesOnly) host.identitiesOnly = host.identitiesOnly.toLowerCase()
-  }
-  const bookmarks = sshConfigToBookmarks(hosts, { hosts, defaults })
-  function matchingEntries (alias) {
-    const exact = hosts.find(host => host.host === alias)
-    const patterns = hosts.filter(host => host !== exact && resolveHost([host], alias))
-      .sort((a, b) => a.host.length - b.host.length)
-    return [exact, ...patterns, defaults].filter(Boolean)
+  const paths = new Set([options.configPath])
+  if (options.includeDefaultPaths !== false) paths.add(getDefaultConfigPath())
+  const config = SSHConfig.parse('')
+  const aliases = new Set()
+  for (const path of paths) {
+    if (!path || !fs.statSync(path, { throwIfNoEntry: false })?.isFile()) continue
+    for (const line of SSHConfig.parse(fs.readFileSync(path, 'utf8'))) {
+      config.push(line)
+      if (line.param?.toLowerCase() !== 'host') continue
+      const names = Array.isArray(line.value) ? line.value.map(token => token.val) : [line.value]
+      for (const name of names) {
+        if (name && !name.startsWith('!') && !/[*?]/.test(name)) aliases.add(name)
+      }
+    }
   }
 
-  function configureIdentity (bookmark, entries) {
-    // The converter represents IdentitiesOnly by disabling the agent. Keep
-    // its normal bookmark conversion, but recover the allowed IdentityFiles.
-    if (bookmark.useSshAgent === false) {
-      const files = entries.flatMap(host => host?.identityFileList || [])
+  function resolveEndpoint (alias, user) {
+    // Compute ordered, additive IdentityFiles and first-value scalar options
+    // for this alias. Inspecting a configuration must never run Match exec.
+    const values = config.compute({ Host: alias, User: user }, { ignoreCase: true, matchExec: false })
+    const files = values.identityfile || []
+    const restricted = /^(yes|true)$/i.test(values.identitiesonly)
+    const source = hosts.find(host => host.host === alias)
+    const host = {
+      ...source,
+      host: alias,
+      hostName: values.hostname || alias,
+      port: Number(values.port) || options.defaultPort || 22,
+      user: values.user || options.defaultUsername || '',
+      identityFileList: restricted ? [] : files.filter(file => file !== 'none'),
+      identitiesOnly: 'no',
+      identityAgent: values.identityagent || '',
+      certificateFile: values.certificatefile?.[0] || '',
+      proxyJumpList: []
+    }
+    const bookmark = sshConfigHostToBookmark(host, { hosts, defaults })
+    if (restricted) {
       bookmark.identityFiles = files.length ? files.filter(file => file !== 'none') : defaultIdentities
-      // Retain the source path for a deliberate file-key fallback. A public
-      // IdentityFile can select an agent key without any private file at all.
-      delete bookmark.privateKey
-      delete bookmark.privateKeyPath
-      const privateFile = files.find(file => file !== 'none' && !file.endsWith('.pub'))
-      if (privateFile) bookmark.privateKeyPath = privateFile
-      bookmark.useSshAgent = bookmark.sshAgent !== 'none'
+      const privateFile = bookmark.identityFiles.find(file => !file.endsWith('.pub'))
+      if (privateFile && files.length) bookmark.privateKeyPath = privateFile
+      bookmark.useSshAgent = true
     }
     if (bookmark.sshAgent === 'none') bookmark.useSshAgent = false
+    return { bookmark, jumps: values.proxyjump }
   }
-  for (const bookmark of bookmarks) {
-    const entries = matchingEntries(bookmark.title)
-    configureIdentity(bookmark, entries)
-    if (!bookmark.connectionHoppings) continue
-    const jumps = entries.find(host => host.proxyJumpList?.length).proxyJumpList
-    bookmark.connectionHoppings = bookmark.connectionHoppings.map((hop, index) => {
-      const target = jumps[index]
-      const match = /^(?:(.+)@)?(\[[^\]]+\]|[^:]+)(?::(\d+))?$/.exec(target)
-      const alias = match ? match[2].replace(/^\[|\]$/g, '') : target
-      const host = hosts.find(host => host.host === alias) || { host: alias }
-      const resolved = sshConfigHostToBookmark(host, { hosts, defaults })
-      configureIdentity(resolved, matchingEntries(alias))
-      // A hop is a single endpoint. Its own ProxyJump list is not part of
-      // the explicit chain being imported here.
-      const { connectionHoppings, hasHopping, ...endpoint } = resolved
-      return {
-        ...endpoint,
-        id: hop.id,
-        username: match?.[1] || endpoint.username || hop.username,
-        port: Number(match?.[3]) || endpoint.port,
-        useSshAgent: endpoint.useSshAgent !== false,
-        sshAgent: endpoint.sshAgent || ''
-      }
-    })
-  }
-  return bookmarks
+
+  return Array.from(aliases, alias => {
+    const { bookmark, jumps } = resolveEndpoint(alias)
+    if (jumps && jumps !== 'none') {
+      bookmark.hasHopping = true
+      bookmark.connectionHoppings = jumps.split(',').map(target => {
+        const match = /^(?:(.+)@)?(\[[^\]]+\]|[^:]+)(?::(\d+))?$/.exec(target.trim())
+        const host = match ? match[2].replace(/^\[|\]$/g, '') : target.trim()
+        const { bookmark: hop } = resolveEndpoint(host, match?.[1])
+        return {
+          ...hop,
+          id: uid(),
+          username: hop.username || bookmark.username,
+          port: Number(match?.[3]) || hop.port,
+          useSshAgent: hop.useSshAgent !== false,
+          sshAgent: hop.sshAgent || ''
+        }
+      })
+    }
+    return bookmark
+  })
 }

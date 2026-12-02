@@ -386,6 +386,45 @@ describe('SSH agent auth', () => {
     assert.equal(prompts.length, 1)
   })
 
+  test('import combines global and matching host identities in declaration order', () => {
+    const configPath = path.join(tmpDir, 'ordered-config')
+    fs.writeFileSync(configPath, [
+      'IdentityFile global', 'Host *.team !backup.team', '  IdentitiesOnly yes',
+      '  IdentityFile group', 'Host admin.team alias.team', '  IdentityFile personal',
+      'Host backup.team', 'Host *', '  IdentityFile last'
+    ].join('\n'))
+    const bookmarks = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    assert.deepEqual(bookmarks.map(b => b.title), ['admin.team', 'alias.team', 'backup.team'])
+    for (const bookmark of bookmarks.slice(0, 2)) {
+      assert.deepEqual(bookmark.identityFiles, ['global', 'group', 'personal', 'last'])
+    }
+    assert.equal(bookmarks[2].identityFiles, undefined)
+  })
+
+  test('an agent-selected public IdentityFile completes a password challenge on the same connection', async t => {
+    const signingKey = generateKey({ dir: tmpDir, name: 'agent-signing' })
+    const agent = startAgent(signingKey.keyPath)
+    t.after(() => agent.kill())
+    fs.unlinkSync(signingKey.keyPath)
+    const configPath = path.join(tmpDir, 'global-config')
+    fs.writeFileSync(configPath, [
+      'IdentitiesOnly yes', 'IdentityFile "' + signingKey.keyPath + '.pub"',
+      'IdentityAgent ' + agent.env.SSH_AUTH_SOCK,
+      'Host target', '  HostName 127.0.0.1', '  User ' + USERNAME
+    ].join('\n'))
+    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    assert.deepEqual(bookmark.identityFiles, [signingKey.keyPath + '.pub'])
+    const methods = []
+    const server = await startServer(signingKey.publicKey, {
+      secondPassword: 'second factor',
+      onAuth: ctx => methods.push(ctx.method)
+    })
+    t.after(() => server.close())
+    const term = await session({ ...bookmark, port: server.port, enableSsh: false }, makeWs({ answers: ['second factor'] }))
+    term.kill()
+    assert.deepEqual(methods, ['none', 'publickey', 'publickey', 'password'])
+  })
+
   test('restricted import and agent-only logins offer only the selected identity', async t => {
     let agent
     try {

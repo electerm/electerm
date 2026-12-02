@@ -62,6 +62,17 @@ test('editing an imported path replaces the old allowlist for save and test', as
   assert.deepEqual(savedSshAuthFields(original, { ...original, privateKeyPath: '' }).identityFiles, [])
 })
 
+test('editing an explicit identity list drops removed keys and preserves every supplied file', async () => {
+  const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+  const previous = { authType: 'privateKey', privateKeyPath: 'A', identityFiles: ['A'] }
+  const edited = savedSshAuthFields(previous, { identityFiles: ['B'] }, { editIdentityFiles: true })
+  assert.deepEqual(edited.identityFiles, ['B'])
+  assert.equal(edited.privateKeyPath, '')
+  const both = savedSshAuthFields(previous, { privateKeyPath: 'B', identityFiles: ['B', 'C'] }, { editIdentityFiles: true })
+  assert.deepEqual(both.identityFiles, ['B', 'C'])
+  assert.equal(both.privateKeyPath, 'B')
+})
+
 test('upgrade preserves key-only password-mode bookmarks and existing password logins', async () => {
   const { upgradeSshBookmark, resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
   const legacy = { id: 'saved', type: 'ssh', authType: 'password', privateKeyPath: '/saved/key' }

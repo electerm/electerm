@@ -395,7 +395,7 @@ export default Store => {
     const safeUpdates = stripTabInternalProps(stripDangerousTabProps({ ...(updates || {}) }))
     delete safeUpdates.id
     const updated = (safeUpdates.type || bookmark.type || 'ssh') === 'ssh'
-      ? savedSshAuthFields(bookmark, safeUpdates)
+      ? savedSshAuthFields(bookmark, safeUpdates, { editIdentityFiles: true })
       : safeUpdates
     store.editItem(id, updated, settingMap.bookmarks)
 
