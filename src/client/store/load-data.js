@@ -120,9 +120,6 @@ export async function addTabFromCommandLine (store, opts) {
   function applyCliAuth (merged) {
     if (merged.type !== 'ssh') return merged
     if (options.privateKeyPath) merged.privateKeyPath = options.privateKeyPath
-    if (!overrides.authType && (options.privateKeyPath || overrides.privateKeyPath || overrides.privateKey || Array.isArray(overrides.identityFiles))) {
-      delete merged.authType // the positional parser may have defaulted to password
-    }
     return cliSshAuthFields(merged)
   }
   // Check if argv contains a protocol URL (e.g., ssh://user@host)
@@ -132,7 +129,7 @@ export async function addTabFromCommandLine (store, opts) {
       /^(ssh|telnet|rdp|vnc|serial|spice|ftp|http|https|electerm):\/\//i.test(arg)
     )
     if (protocolUrl) {
-      const parsed = parseQuickConnect(protocolUrl)
+      const parsed = parseQuickConnect(protocolUrl, { defaultAuthType: false })
       if (parsed) {
         return store.ipcOpenTab(applyCliAuth({ ...parsed, ...overrides }))
       }
@@ -188,7 +185,7 @@ export async function addTabFromCommandLine (store, opts) {
     if (argv && argv.length) {
       for (const arg of argv) {
         if (/^-/.test(arg)) continue
-        const result = parseQuickConnect(arg)
+        const result = parseQuickConnect(arg, { defaultAuthType: false })
         if (result && result.host) {
           parsedFallback = result
           break

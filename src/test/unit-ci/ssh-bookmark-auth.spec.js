@@ -105,3 +105,14 @@ test('CLI and quick-connect keep explicit identity lists when inferring SSH auth
     }
   }
 })
+
+test('MCP SSH bookmark and session schemas accept the same agent settings on each hop', () => {
+  const { z } = require('../../app/lib/zod')
+  const { sshBookmarkSchema } = require('../../app/common/bookmark-zod-schemas')
+  const { properties } = z.toJSONSchema(sshBookmarkSchema)
+  const hop = properties.connectionHoppings.items.properties
+  for (const field of ['useSshAgent', 'sshAgent', 'agentIdentity', 'identityFiles']) {
+    assert.ok(properties[field])
+    assert.deepEqual(hop[field], properties[field])
+  }
+})

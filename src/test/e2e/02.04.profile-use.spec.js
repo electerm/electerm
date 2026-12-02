@@ -16,6 +16,10 @@ const {
 } = require('./common/env')
 const uid = require('./common/uid')
 const appOptions = require('./common/app-options')
+const { isolatedAppOptions } = require('./common/isolated-app-options')
+const { mkdtempSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
 const extendClient = require('./common/client-extend')
 const e = require('./common/lang')
 const {
@@ -26,7 +30,7 @@ const { basicTerminalTest } = require('./common/basic-terminal-test')
 
 describe('ssh profile login', function () {
   it('saves an agent-only profile and ignores old bookmark credentials', async function () {
-    const electronApp = await electron.launch(appOptions)
+    const electronApp = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-review-'))))
     try {
       const client = await electronApp.firstWindow()
       await client.locator('.btns .anticon-setting').click()
@@ -56,7 +60,7 @@ describe('ssh profile login', function () {
   })
 
   it('infers SSH key authentication after applying CLI JSON options', async function () {
-    const app = await electron.launch(appOptions)
+    const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-review-'))))
     try {
       const client = await app.firstWindow()
       await client.waitForFunction(() => window.store?.addTabFromCommandLine)
@@ -73,6 +77,11 @@ describe('ssh profile login', function () {
             argv: ['admin@example.test'],
             options: { opts: JSON.stringify({ authType: 'password', privateKeyPath: '/unused', password: 'saved' }) }
           })
+          const pin = { authType: 'agent', agentIdentity: 'SHA256:test' }
+          store.addTabFromCommandLine(null, {
+            argv: ['ssh://admin@example.test?opts=' + JSON.stringify(pin)],
+            options: { privateKeyPath: '/unused' }
+          })
           store.addTabFromCommandLine(null, {
             argv: ['example.test'],
             options: { user: 'admin', privateKeyPath: '/mixed', password: 'factor' }
@@ -85,7 +94,7 @@ describe('ssh profile login', function () {
       expect(results).deep.equal([
         ['example.test', 'privateKey', '/key', ''], ['bastion', 'privateKey', '/key', ''],
         ['example.test', 'privateKey', '/key', ''], ['example.test', 'password', '', 'saved'],
-        ['example.test', '', '/mixed', 'factor']
+        ['example.test', 'agent', '', ''], ['example.test', '', '/mixed', 'factor']
       ])
     } finally {
       await closeApp(app, __filename)
@@ -93,7 +102,7 @@ describe('ssh profile login', function () {
   })
 
   it('redacts imported identity paths and clears them on an MCP auth mode change', async function () {
-    const app = await electron.launch(appOptions)
+    const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-review-'))))
     try {
       const client = await app.firstWindow()
       await client.waitForFunction(() => window.store?.initLoadingData === false)

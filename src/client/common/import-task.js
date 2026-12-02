@@ -38,7 +38,7 @@ function yieldToUI (idleMs = 0) {
 let controller = null
 
 export function cancelImportTask () {
-  if (controller) {
+  if (controller?.cancelable) {
     controller.cancelled = true
   }
 }
@@ -92,7 +92,7 @@ export async function runImportTask (options) {
   }, 0) + stopWatchers.length
   const showModal = useModal && total >= modalMinTotal
   const modal = refsStatic.get(importProgressRefKey)
-  controller = { cancelled: false }
+  controller = { cancelled: false, cancelable }
   let done = 0
   const update = (ext) => {
     if (onProgress) {
@@ -153,6 +153,9 @@ export async function runImportTask (options) {
   // snapshot still describes the pre-task table; the restart below would then
   // diff "snapshot \ store" and delete every record the task never touched.
   // Let the caller reconcile the store with the snapshot first.
+  // Restarting the watchers commits the completed batches. Cancellation can
+  // only roll back while all watched collections are still paused.
+  controller.cancelable = false
   const aborted = controller.cancelled || !!error
   if (aborted && typeof onAbort === 'function') {
     try {
@@ -179,7 +182,7 @@ export async function runImportTask (options) {
       window[`watch${name}`]?.start()
       restarted.add(name)
       done += 1
-      update({ label: name })
+      update({ label: name, cancelable: false })
     }
   } catch (restartErr) {
     // a watcher failing to come back up is reported through the return value,

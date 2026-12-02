@@ -23,7 +23,15 @@ const sshTunnelSchema = z.object({
   name: z.string().optional().describe('Tunnel name')
 })
 
+const sshAgentFields = {
+  useSshAgent: z.boolean().optional().describe('Use SSH agent, default is true'),
+  agentIdentity: z.string().optional().describe('Agent public key or SHA256 fingerprint'),
+  identityFiles: z.array(z.string()).optional().describe('OpenSSH IdentitiesOnly paths'),
+  sshAgent: z.string().optional().describe('SSH agent path')
+}
+
 const connectionHoppingSchema = z.object({
+  ...sshAgentFields,
   host: z.string().describe('Host address'),
   port: z.number().optional().describe('Port number'),
   username: z.string().optional().describe('Username'),
@@ -65,10 +73,7 @@ export const sshBookmarkSchema = {
   enableSsh: z.boolean().optional().describe('Enable ssh, default is true'),
   enableSftp: z.boolean().optional().describe('Enable sftp, default is true'),
   disableRemoteMonitoring: z.boolean().optional().describe('Disable remote metrics and custom watchers for this SSH bookmark(some old device do no support)'),
-  useSshAgent: z.boolean().optional().describe('Use SSH agent, default is true'),
-  agentIdentity: z.string().optional().describe('Agent public key or SHA256 fingerprint'),
-  identityFiles: z.array(z.string()).optional().describe('OpenSSH IdentitiesOnly paths'),
-  sshAgent: z.string().optional().describe('SSH agent path'),
+  ...sshAgentFields,
   agentForward: z.boolean().optional().describe('Enable SSH agent forwarding (like ssh -A), requires SSH agent, default is false'),
   kex: z.array(z.string()).optional().describe('Key exchange algorithms in preference order'),
   hmac: z.array(z.string()).optional().describe('MAC algorithms in preference order'),

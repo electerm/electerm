@@ -157,7 +157,7 @@ function rawOptsLength (value) {
  * @param {string} str - The connection string
  * @returns {object|null} - Parsed options or null if invalid
  */
-function parseQuickConnect (str) {
+function parseQuickConnect (str, { defaultAuthType = true } = {}) {
   if (!str || typeof str !== 'string') {
     return null
   }
@@ -492,6 +492,7 @@ function parseQuickConnect (str) {
       Object.keys(typeDefaults).forEach(key => {
         // Only apply default if not already set
         if (opts[key] === undefined) {
+          if (key === 'authType' && !defaultAuthType) return
           if (key === 'authType' && inferKeyAuth) {
             if (!opts.password) opts.authType = 'privateKey'
           } else {
