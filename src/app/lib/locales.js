@@ -2,20 +2,25 @@
  * multi language support
  */
 
-const { isDev, isWin, defaultLang } = require('../common/runtime-constants')
+const { isDev, defaultLang } = require('../common/runtime-constants')
 const { resolve } = require('path')
 
-async function getOsLocale () {
+function getOsLocale () {
   const { LC_ALL, LC_MESSAGES, LANG, LANGUAGE } = process.env
-  if (isWin && process.type === 'browser' && !(LC_ALL || LC_MESSAGES || LANG || LANGUAGE)) {
-    // loadLocales runs after app readiness, including on Electron 22 (Win7).
-    return require('electron').app.getSystemLocale()
+  const override = LC_ALL || LC_MESSAGES || LANG || LANGUAGE
+  if (override) {
+    // Strip the encoding or LANGUAGE fallback list before matching a locale.
+    return (override.split(/[.:]/, 1)[0] || 'en_US').replace(/_/g, '-')
   }
-  return require('os-locale-s').osLocale()
+  try {
+    return require('electron').app.getSystemLocale() || defaultLang
+  } catch {
+    return defaultLang
+  }
 }
 
 async function loadLocales () {
-  const sysLocale = await getOsLocale().catch(() => '') || defaultLang
+  const sysLocale = getOsLocale()
   const path = (isDev
     ? '../../'
     : '') +
