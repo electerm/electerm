@@ -107,10 +107,13 @@ async function connectWithCredentials (session, credentials, {
 }
 
 function * configuredCredentials (options) {
-  if (options.identityFiles && !options.privateKey && !options.certificate && !options.certificatePath) {
+  if (options.identityFiles && !options.privateKey) {
     const base = { ...options }
     delete base.privateKeyPath
-    if (base.agent) yield { options: { ...base, deferKeyboard: true }, allowAgentFallback: true }
+    resolveKeyFiles(base) // Load any certificate once for all candidate signing keys.
+    if (base.agent && !base.certificate) {
+      yield { options: { ...base, deferKeyboard: true }, allowAgentFallback: true }
+    }
     for (const file of new Set([options.privateKeyPath, ...options.identityFiles])) {
       if (!file || file === 'none' || file.endsWith('.pub') || !fs.existsSync(expandKeyPath(file))) continue
       // The agent already had its own attempt. Keep its forwarding socket
@@ -124,7 +127,7 @@ function * configuredCredentials (options) {
       }
       yield { options: candidate, keyName: file, allowInvalidKey: true }
     }
-    yield { options: { ...base, skipAgentAuth: true } }
+    yield { options: { ...base, skipAgentAuth: !base.certificate } }
     return
   }
   yield { options: resolveKeyFiles(options), keyName: options.privateKeyPath }

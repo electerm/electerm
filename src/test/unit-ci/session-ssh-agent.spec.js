@@ -336,6 +336,23 @@ describe('SSH agent auth', () => {
     }
   )
 
+  test('imports a CertificateFile with a default signing identity', () => {
+    const sshDir = path.join(os.homedir(), '.ssh')
+    fs.mkdirSync(sshDir, { recursive: true })
+    const signer = generateKey({ dir: sshDir, name: 'id_ed25519' })
+    const ca = generateKey({ dir: tmpDir, name: 'ca' })
+    runCommand('ssh-keygen', ['-s', ca.keyPath, '-I', 'fixture', signer.keyPath + '.pub'])
+    const certificatePath = signer.keyPath + '-cert.pub'
+    const configPath = path.join(tmpDir, 'cert-config')
+    fs.writeFileSync(configPath, ['Host example', '  IdentitiesOnly yes', '  CertificateFile ' + certificatePath].join('\n'))
+    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const { buildConnectOptions } = require('../../app/server/session-ssh/options')
+    const { configuredCredentials } = require('../../app/server/session-ssh/connect')
+    const candidates = [...configuredCredentials(buildConnectOptions({ ...bookmark, useSshAgent: false }))]
+    assert.equal(candidates[0].options.certificate.trim(), fs.readFileSync(certificatePath, 'utf8').trim())
+    assert.equal(candidates[0].options.privateKey, signer.privateKey)
+  })
+
   test('restricted import and agent-only logins offer only the selected identity', async t => {
     let agent
     try {
