@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import { auto } from 'manate/react'
 import TreeList from '../tree-list/tree-list'
+import { publishWidgetEvent } from '../../common/widget-tab-events'
 
 export default auto(function BookmarkSelect (props) {
   const { store, from, autoFocus } = props
@@ -27,7 +28,10 @@ export default auto(function BookmarkSelect (props) {
     if (!(store.pinned && !store.isMobile)) {
       store.setOpenedSideBar('')
     }
-    store.onSelectBookmark(item.id)
+    const tabId = store.onSelectBookmark(item.id)
+    if (typeof tabId === 'string') {
+      publishWidgetEvent('bookmarkOpen', { bookmarkId: item.id, tabId, panel: props.panel })
+    }
     // used by the system menu submenu, which has to dismiss its popover
     if (props.onClose) {
       props.onClose()

@@ -71,7 +71,7 @@ export default Store => {
     if (!item) {
       return
     }
-    store.addTab({
+    const tabId = store.addTab({
       ...item,
       from: 'bookmarks',
       srcId: item.id,
@@ -81,6 +81,7 @@ export default Store => {
     })
 
     delete window.openTabBatch
+    return tabId
   }
 
   Store.prototype.openSetting = function () {

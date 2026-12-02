@@ -1,6 +1,18 @@
 import { canUseNativeRdp } from './platform.js'
 
 const ports = new Set()
+const panels = new Map()
+
+export function registerWidgetPanel (id, close) {
+  panels.set(id, close)
+  return () => panels.delete(id)
+}
+
+export function publishWidgetEvent (event, detail) {
+  for (const port of ports) {
+    port.postMessage({ event, detail })
+  }
+}
 
 // Tab records also hold passwords, commands, environment variables and live
 // session state. Review new fields here before sending them to widget code.
@@ -48,10 +60,7 @@ export function publishTabEvent (event, tab) {
   if (!ports.size || typeof tab.id !== 'string') {
     return
   }
-  const snapshot = publicTab(tab)
-  for (const port of ports) {
-    port.postMessage({ event, tab: snapshot })
-  }
+  publishWidgetEvent(event, publicTab(tab))
 }
 
 // A port belongs to one widget document in one app window. Messages queue
@@ -65,6 +74,8 @@ export function widgetTabChannel () {
     }
     if (data?.method === 'closeTab' && typeof data.id === 'string') {
       window.store.delTab(data.id)
+    } else if (data?.method === 'closePanel') {
+      panels.get(data.id)?.()
     }
   }
   return {
