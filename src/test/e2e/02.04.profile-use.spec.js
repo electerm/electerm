@@ -84,6 +84,29 @@ describe('ssh profile login', function () {
     }
   })
 
+  it('redacts imported identity paths and clears them on an MCP auth mode change', async function () {
+    const app = await electron.launch(appOptions)
+    try {
+      const client = await app.firstWindow()
+      await client.waitForFunction(() => window.store?.initLoadingData === false)
+      const result = await client.evaluate(async () => {
+        const store = window.store
+        const { id } = await store.mcpAddBookmark({
+          type: 'ssh', host: 'localhost', authType: 'privateKey',
+          privateKeyPath: '/original', identityFiles: ['/original']
+        })
+        const visible = store.mcpGetBookmark({ id })
+        const listed = store.mcpListBookmarks().find(b => b.id === id)
+        store.mcpEditBookmark({ id, updates: { authType: 'password' } })
+        const edited = store.bookmarks.find(b => b.id === id)
+        return [Boolean(visible.identityFiles), Boolean(listed.identityFiles), edited.authType, Boolean(edited.privateKeyPath)]
+      })
+      expect(result).deep.equal([false, false, 'password', false])
+    } finally {
+      await closeApp(app, __filename)
+    }
+  })
+
   it('should create profile and login using it', async function () {
     const electronApp = await electron.launch(appOptions)
     const client = await electronApp.firstWindow()

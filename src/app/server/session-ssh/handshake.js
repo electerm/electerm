@@ -32,6 +32,7 @@ function authentication (options) {
       const offered = allowed?.length ? allowed : methods
       const next = methods.find(method =>
         !attempted.has(method) &&
+        (method !== 'keyboard-interactive' || !options.deferKeyboard || partiallyAuthenticated) &&
         (offered.includes(method) || (method === 'agent' && offered.includes('publickey')))
       )
       if (!next) return false

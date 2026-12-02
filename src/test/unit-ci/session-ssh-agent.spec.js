@@ -123,7 +123,7 @@ function startAgent (keyPath) {
  *
  * Returns { port, close }.
  */
-async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME], forwardPort } = {}) {
+async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME], forwardPort, methods = ['publickey'] } = {}) {
   const clients = new Set()
   const server = new Server({ hostKeys: [HOST_KEY.private] }, (client) => {
     clients.add(client)
@@ -136,7 +136,7 @@ async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}
         console.log('[server] auth method:', ctx.method, 'user:', ctx.username)
       }
       if (ctx.method === 'none') {
-        return ctx.reject(['publickey'])
+        return ctx.reject(methods)
       }
       if (
         ctx.method === 'publickey' &&
@@ -144,14 +144,14 @@ async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}
         publicKeyMatchesCtx(ctx, allowedPublicKey)
       ) {
         if (ctx.signature && parseKey(allowedPublicKey).verify(ctx.blob, ctx.signature, ctx.hashAlgo) !== true) {
-          return ctx.reject(['publickey'])
+          return ctx.reject(methods)
         }
         if (debug) console.log('[server] accepted publickey auth')
         return ctx.accept()
       }
       // reject but keep publickey in the advertised list so the client can
       // try the ssh agent after failing with a file key
-      return ctx.reject(['publickey'])
+      return ctx.reject(methods)
     })
 
     client.on('ready', () => {
@@ -368,20 +368,29 @@ describe('SSH agent auth', () => {
     })
     t.after(() => server.close())
     const fallback = generateKey({ dir: tmpDir, name: 'fallback' })
-    const fileServer = await startServer(fallback.publicKey)
+    const interactiveAttempts = []
+    const fileServer = await startServer(fallback.publicKey, {
+      methods: ['publickey', 'keyboard-interactive'],
+      onAuth: ctx => {
+        if (ctx.method === 'keyboard-interactive') interactiveAttempts.push(ctx.username)
+      }
+    })
     t.after(() => fileServer.close())
+    const publicOnly = path.join(tmpDir, 'public-only')
+    fs.writeFileSync(publicOnly, other.publicKey)
     const fileSession = await session({
       ...bookmark,
       useSshAgent: true,
       sshAgent: path.join(tmpDir, 'stale.sock'),
       privateKeyPath: '',
-      identityFiles: [tmpDir, path.join(tmpDir, 'absent'), other.keyPath, fallback.keyPath],
+      identityFiles: [tmpDir, path.join(tmpDir, 'absent'), publicOnly, other.keyPath, fallback.keyPath],
       host: '127.0.0.1',
       port: fileServer.port,
       username: USERNAME,
       enableSsh: false
     }, makeWs())
     fileSession.kill()
+    assert.deepEqual(interactiveAttempts, [])
     const bastionKeys = []
     const bastion = await startServer(other.publicKey, {
       forwardPort: server.port,

@@ -110,21 +110,21 @@ function * configuredCredentials (options) {
   if (options.identityFiles && !options.privateKey && !options.certificate && !options.certificatePath) {
     const base = { ...options }
     delete base.privateKeyPath
-    if (base.agent) yield { options: base, allowAgentFallback: true }
+    if (base.agent) yield { options: { ...base, deferKeyboard: true }, allowAgentFallback: true }
     for (const file of new Set([options.privateKeyPath, ...options.identityFiles])) {
       if (!file || file === 'none' || file.endsWith('.pub') || !fs.existsSync(expandKeyPath(file))) continue
       // The agent already had its own attempt. Keep its forwarding socket
       // without retrying agent authentication after each rejected file.
       let candidate
       try {
-        candidate = resolveKeyFiles({ ...base, privateKeyPath: file, skipAgentAuth: true })
+        candidate = resolveKeyFiles({ ...base, privateKeyPath: file, skipAgentAuth: true, deferKeyboard: true })
       } catch (err) {
         log.warn('could not read configured SSH key', file, err.message)
         continue
       }
-      yield { options: candidate, keyName: file }
+      yield { options: candidate, keyName: file, allowInvalidKey: true }
     }
-    if (!base.agent) yield { options: base }
+    yield { options: { ...base, skipAgentAuth: true } }
     return
   }
   yield { options: resolveKeyFiles(options), keyName: options.privateKeyPath }
@@ -155,12 +155,14 @@ function * localCredentials (options) {
 async function connectEndpoint (session, base, candidates, settings) {
   const { target, upstream } = settings
   let lastError
-  for await (const { options, keyName, allowAgentFallback } of candidates) {
+  for await (const { options, keyName, allowAgentFallback, allowInvalidKey } of candidates) {
     try {
       return await connectWithCredentials(session, options, { ...settings, keyName })
     } catch (err) {
       if (session.prompts.aborted || typeof err?.message !== 'string') throw err
-      if (allowAgentFallback && err.level === 'agent') {
+      const invalidKey = err.message.startsWith('Cannot parse privateKey:') ||
+        err.message === 'privateKey value does not contain a (valid) private key'
+      if ((allowAgentFallback && err.level === 'agent') || (allowInvalidKey && invalidKey)) {
         lastError = err
         continue
       }
