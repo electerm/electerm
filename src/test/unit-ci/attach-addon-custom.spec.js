@@ -117,6 +117,162 @@ describe('output suppression', () => {
     assert.equal(addon.outputSuppressed, false)
   })
 
+  // The startup queue marks the injection successful only when the window
+  // ended because OSC 633 proved the integration is live - a timeout must
+  // stay distinguishable, or a failed injection is never retried.
+  test('the end callback is told when OSC 633 confirmed the window', async () => {
+    const { addon } = await makeAddon()
+    const endings = []
+    addon.startOutputSuppression(10000, confirmed => endings.push(confirmed), true)
+
+    const esc = String.fromCharCode(27)
+    const bel = String.fromCharCode(7)
+    addon.writeToTerminal(`${esc}]633;P;Cwd=/tmp${bel}`)
+
+    assert.deepEqual(endings, [true])
+    assert.equal(addon.outputSuppressed, false)
+  })
+
+  test('a timeout ends the window without confirming', async () => {
+    const { addon } = await makeAddon()
+    const endings = []
+    addon.startOutputSuppression(50, confirmed => endings.push(confirmed), true)
+
+    await new Promise(resolve => setTimeout(resolve, 150))
+
+    assert.deepEqual(endings, [false])
+    assert.equal(addon.outputSuppressed, false)
+  })
+
+  // The pty splits output at arbitrary byte boundaries: the prefix, payload
+  // and terminator of an OSC 633 frame can each land in a different chunk.
+  // Every split point of a complete cwd frame must still confirm.
+  test('recognises a cwd frame split at any byte boundary (BEL and ST)', async () => {
+    const esc = String.fromCharCode(27)
+    const bel = String.fromCharCode(7)
+    const frames = [
+      `${esc}]633;P;Cwd=/tmp${bel}`,
+      `${esc}]633;P;Cwd=/tmp${esc}\\`
+    ]
+    for (const frame of frames) {
+      for (let k = 1; k < frame.length; k++) {
+        const { addon, written } = await makeAddon()
+        const endings = []
+        addon.startOutputSuppression(10000, c => endings.push(c), true)
+        addon.writeToTerminal(frame.slice(0, k))
+        assert.equal(addon.outputSuppressed, true, `split ${k}: frame not complete yet`)
+        addon.writeToTerminal(frame.slice(k))
+        assert.deepEqual(endings, [true], `split ${k}: complete frame confirms`)
+        assert.ok(written.join('').includes('633;P;Cwd=/tmp'), `split ${k}: frame reaches the screen`)
+      }
+    }
+  })
+
+  test('recognises a frame split three ways, with echo around it', async () => {
+    const { addon, written } = await makeAddon()
+    const endings = []
+    const esc = String.fromCharCode(27)
+    const bel = String.fromCharCode(7)
+    addon.startOutputSuppression(10000, c => endings.push(c), true)
+    addon.writeToTerminal('echo of the typed script ' + esc + ']6')
+    addon.writeToTerminal('33;P;Cw')
+    addon.writeToTerminal('d=/home/user' + bel + esc + ']633;A' + bel)
+    assert.deepEqual(endings, [true])
+    assert.ok(written.join('').includes('633;P;Cwd=/home/user'))
+    assert.ok(!written.join('').includes('echo of the typed script'), 'the echo stays hidden')
+  })
+
+  test('an unterminated prefix is not a confirmation', async () => {
+    const { addon } = await makeAddon()
+    const endings = []
+    const esc = String.fromCharCode(27)
+    addon.startOutputSuppression(10000, c => endings.push(c), true)
+    addon.writeToTerminal(`${esc}]633;P;Cwd=/tmp`) // no terminator yet
+    assert.deepEqual(endings, [])
+    assert.equal(addon.outputSuppressed, true)
+    // ... and the terminator arriving later completes the carried frame
+    addon.writeToTerminal(String.fromCharCode(7))
+    assert.deepEqual(endings, [true])
+  })
+
+  test('shows a prompt marker immediately and confirms a later split cwd', async () => {
+    const { addon, written } = await makeAddon()
+    const endings = []
+    const esc = String.fromCharCode(27)
+    const bel = String.fromCharCode(7)
+    addon.startOutputSuppression(10000, c => endings.push(c), true)
+    const start = `${esc}]633;A${bel}`
+    const cwd = `${esc}]633;P;Cwd=/home${bel}`
+    addon.writeToTerminal('hidden echo' + start + cwd.slice(0, 3))
+    assert.deepEqual(endings, [])
+    assert.equal(written.join(''), '\r\n' + start + cwd.slice(0, 3))
+    assert.equal(addon.outputSuppressed, false)
+    addon.writeToTerminal(cwd.slice(3))
+    assert.deepEqual(endings, [true])
+    assert.equal(written.join(''), '\r\n' + start + cwd)
+  })
+
+  test('an empty cwd payload does not confirm', async () => {
+    const { addon } = await makeAddon()
+    const endings = []
+    const esc = String.fromCharCode(27)
+    const bel = String.fromCharCode(7)
+    addon.startOutputSuppression(50, c => endings.push(c), true)
+    addon.writeToTerminal(`${esc}]633;P;Cwd=${bel}`)
+    assert.deepEqual(endings, [])
+    await new Promise(resolve => setTimeout(resolve, 100))
+    assert.deepEqual(endings, [false])
+  })
+
+  test('an interrupted cwd cannot borrow the terminator of a title sequence', async () => {
+    for (const interrupt of ['\x1b]0;', '\x18', '\x1a']) {
+      const { addon } = await makeAddon()
+      const endings = []
+      addon.startOutputSuppression(10000, c => endings.push(c), true)
+      addon.writeToTerminal('\x1b]633;P;Cwd=')
+      addon.writeToTerminal(interrupt + 'title\x07')
+      assert.deepEqual(endings, [])
+      addon.writeToTerminal('\x1b]633;P;Cwd=/real\x07')
+      assert.deepEqual(endings, [true])
+    }
+  })
+
+  test('a new window does not inherit the previous partial frame', async () => {
+    const { addon } = await makeAddon()
+    const endings = []
+    const esc = String.fromCharCode(27)
+    addon.startOutputSuppression(10000, c => endings.push(c), true)
+    addon.writeToTerminal(`${esc}]633;P;Cwd=/old`)
+    addon.stopOutputSuppression(true)
+    assert.deepEqual(endings, [false])
+    addon.startOutputSuppression(10000, c => endings.push(c), true)
+    // completing the OLD frame must not confirm the new window
+    addon.writeToTerminal(`x${String.fromCharCode(7)}`)
+    assert.deepEqual(endings, [false], 'no new end callback fired')
+    assert.equal(addon.outputSuppressed, true)
+  })
+
+  // A password prompt arriving inside the injection window used to be
+  // swallowed, then "recovered" with a stray Enter - submitting an empty
+  // password. It must stay visible and end the window unconfirmed.
+  test('a password prompt inside the window is kept visible, unconfirmed', async () => {
+    const { addon, written } = await makeAddon()
+    const endings = []
+    const tap = []
+    addon.addDataTap(data => tap.push(data))
+    addon.startOutputSuppression(10000, c => endings.push(c), true)
+    addon.writeToTerminal('some buffered echo\n')
+    addon.writeToTerminal('Pass')
+    addon.writeToTerminal('word: ')
+    assert.deepEqual(tap, ['Password: '], 'only the released prompt reaches triggers')
+    assert.deepEqual(endings, [false], 'no confirmation from a password prompt')
+    assert.equal(addon.outputSuppressed, false)
+    assert.equal(addon._passwordPromptDetected, true)
+    const all = written.join('')
+    assert.ok(all.includes('Password: '), 'the prompt reaches the screen')
+    assert.ok(all.includes('some buffered echo'), 'buffered output is released, not discarded')
+  })
+
   test('onInitialData does not wait on a disposed addon', async () => {
     const { addon } = await makeAddon()
     let called = false

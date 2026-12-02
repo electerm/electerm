@@ -46,8 +46,11 @@ const executionSwitches = ['command', 'encodedcommand', 'file', 'noninteractive'
  *   argument and PowerShell re-parses it, so quotes only add failure modes.
  */
 const integrationScript = [
-  'if(-not $env:ELECTERM_SHELL_INTEGRATION){',
-  "$env:ELECTERM_SHELL_INTEGRATION='1';",
+  // Guard on the wrapped prompt, not the env marker: a child PowerShell
+  // inherits ELECTERM_SHELL_INTEGRATION but not the prompt function, and a
+  // marker-only guard skipped the reinstall there. The marker is set last so
+  // a partial install leaves it empty and stays retryable.
+  "if($function:prompt -notlike '*__e_prompt*'){",
   '$global:__e_prompt=$function:prompt;',
   'function global:prompt{',
   "$x=if($global:__e_prompt){& $global:__e_prompt}else{'PS '+$PWD+'> '};",
@@ -59,6 +62,7 @@ const integrationScript = [
   '}catch{};',
   '$x',
   '}',
+  "$env:ELECTERM_SHELL_INTEGRATION='1';",
   '}'
 ].join('')
 

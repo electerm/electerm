@@ -25,7 +25,8 @@ const makeAddon = (sent) => ({
   onInitialData: cb => cb(),
   startOutputSuppression: (timeout, onEnd) => {
     if (onEnd) {
-      onEnd()
+      // the stub completes every wait immediately: the shell confirms (OSC 633)
+      onEnd(true)
     }
   },
   stopOutputSuppression: () => {},

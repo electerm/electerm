@@ -36,7 +36,7 @@ const makeAddon = () => {
       addon.discardOnTimeout = discardOnTimeout
       addon.timeout = timeout
     },
-    stopOutputSuppression: (discard = true) => {
+    stopOutputSuppression: (discard = true, confirmed = false) => {
       if (!addon.outputSuppressed) {
         return
       }
@@ -44,7 +44,7 @@ const makeAddon = () => {
       addon.stoppedWith.push(discard)
       const cb = addon.onEnd
       addon.onEnd = null
-      cb?.()
+      cb?.(confirmed)
     },
     waitForOutputIdle: () => Promise.resolve(true)
   }
@@ -182,10 +182,163 @@ describe('remote shell integration window', () => {
     queue.enqueueShellIntegration(true)
     await t.waitFor(() => assert.ok(addon.sent.length))
     assert.match(addon.sent[0], /ELECTERM_SHELL_INTEGRATION/)
-    addon.stopOutputSuppression() // Simulate the shell confirming integration.
+    addon.stopOutputSuppression(true, true) // Simulate the shell confirming integration.
     await t.waitFor(() => assert.equal(queue.running, false))
     assert.equal(queue.shellInjected, true)
     assert.deepEqual(addon.sent.slice(1), ['\r'], 'request a fresh cwd from the prompt')
+  })
+
+  // The addon's backstop timer ends the suppression window even when no OSC
+  // 633 ever arrived (the script never ran: wrong shell, silent eval failure).
+  // That must not count as success - a stale "injected" flag makes every later
+  // SFTP-follow toggle skip the retry, and the file manager never follows.
+  test('a backstop timeout without OSC 633 stays retryable', async (t) => {
+    const { queue, addon } = await idleSshQueue(t)
+    queue.enqueueShellIntegration(true)
+    await t.waitFor(() => assert.ok(addon.sent.length))
+    addon.stopOutputSuppression(true, false) // backstop fired, no confirmation
+    await t.waitFor(() => assert.equal(queue.running, false))
+    assert.equal(queue.shellInjected, false, 'no confirmation, so not marked as injected')
+    assert.deepEqual(addon.sent.slice(1), [], 'no fresh-prompt Enter for a failed injection')
+
+    // Toggling SFTP follow again retries instead of reading the stale flag.
+    queue.enqueueShellIntegration(true)
+    await t.waitFor(() => assert.equal(addon.sent.length, 2))
+    assert.match(addon.sent[1], /ELECTERM_SHELL_INTEGRATION/)
+    addon.stopOutputSuppression(true, true) // this time the shell confirms
+    await t.waitFor(() => assert.equal(queue.running, false))
+    assert.equal(queue.shellInjected, true)
+  })
+
+  // Failure recovery writes no keys: a stray Enter used to land in whatever
+  // owned the terminal (a password / MFA prompt the window had swallowed, a
+  // full-screen program) and submit an empty password or drive the program.
+  test('giving up sends no Enter, even at an empty-looking line', async (t) => {
+    const { queue, addon } = await idleSshQueue(t)
+    addon._lineHasUnsubmittedInput = () => false
+    queue.enqueueShellIntegration(true)
+    await t.waitFor(() => assert.ok(addon.sent.length))
+    addon.feed() // the echo arrives, but no OSC 633 ever confirms
+    await tick(2700) // the remote quiet window expires -> give up
+    assert.equal(queue.shellInjected, false)
+    assert.deepEqual(addon.sent.slice(1), [], 'failure recovery writes no keys')
+  })
+
+  test('a detected password prompt blocks the fresh-prompt Enter', async (t) => {
+    const { queue, addon } = await idleSshQueue(t)
+    queue.enqueueShellIntegration(true)
+    await t.waitFor(() => assert.ok(addon.sent.length))
+    addon._passwordPromptDetected = true
+    addon.stopOutputSuppression(true, true) // the shell confirmed before sudo asked
+    await t.waitFor(() => assert.equal(queue.running, false))
+    assert.equal(queue.shellInjected, true)
+    assert.deepEqual(addon.sent.slice(1), [], 'no Enter into a password prompt')
+  })
+
+  test('authentication before the injection write preserves its place ahead of startup scripts', async (t) => {
+    const { queue, addon } = await idleSshQueue(t)
+    queue.term.props.tab.runScripts = [{ script: 'echo ready' }]
+    let release
+    queue.waitForFirstPrompt = () => new Promise(resolve => { release = resolve })
+    queue.runInitScript()
+    await t.waitFor(() => assert.ok(release))
+    addon._passwordPromptDetected = true
+    queue.pauseForPassword(addon)
+    release(true)
+    await t.waitFor(() => assert.equal(queue.running, false))
+    assert.deepEqual(addon.sent, [])
+    assert.deepEqual(queue.queue.map(item => item.type), ['shell_integration', 'delayed_script'])
+
+    addon._passwordPromptDetected = false
+    queue.waitForFirstPrompt = async () => true
+    queue.onShellPrompt()
+    await t.waitFor(() => assert.equal(addon.sent.length, 1))
+    assert.match(addon.sent[0], /ELECTERM_SHELL_INTEGRATION/)
+    addon.stopOutputSuppression(true, true)
+    await t.waitFor(() => assert.equal(queue.running, false))
+    assert.equal(queue.shellInjected, true)
+    assert.deepEqual(addon.sent.slice(1), ['echo ready\r'])
+  })
+
+  for (const response of ['keyboard', 'trigger']) {
+    test(`integration interrupted after the write retries after the ${response} response and shell prompt`, async (t) => {
+      const { StartupQueue } = await loadQueue()
+      const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+      const { createTriggerManager } = await import('../../client/components/terminal/automation/index.js')
+      global.document = { hidden: true }
+      const term = { write: () => {} }
+      const sent = []
+      const addon = new AttachAddon(term, { readyState: 1, send: data => sent.push(data) })
+      await addon._initBase()
+      const host = {
+        attachAddon: addon,
+        notifyOnData: () => {},
+        props: {
+          tab: { type: 'ssh', runScripts: [{ script: 'echo ready' }] },
+          config: { showCmdSuggestions: true }
+        }
+      }
+      const queue = new StartupQueue(host, { detectRemoteShell: async () => 'bash' })
+      term.parent = host
+      host.startupQueue = queue
+      t.after(() => { queue.dispose(); addon.dispose() })
+      queue.waitForFirstPrompt = async () => true
+      addon.waitForOutputIdle = async () => true
+      if (response === 'trigger') {
+        const manager = createTriggerManager({
+          attachAddon: addon,
+          send: payload => addon._sendData(payload),
+          getTriggers: () => [{
+            id: 'login',
+            match: { type: 'text', value: 'Password:' },
+            action: { type: 'send', value: 'test-response' },
+            sendEnter: true
+          }]
+        })
+        t.after(() => manager.dispose())
+      }
+      addon.writeToTerminal('shell$ ')
+      queue.runInitScript()
+      await t.waitFor(() => assert.equal(sent.length, 1))
+      addon.writeToTerminal('hidden script echo\r\n')
+      addon.writeToTerminal('Pass')
+      addon.writeToTerminal('word: ')
+      await t.waitFor(() => assert.equal(queue.running, false))
+      if (response === 'keyboard') {
+        queue.onShellPrompt()
+        assert.equal(sent.length, 1)
+        addon.sendToServer('test-response')
+        addon.sendToServer('\r')
+      }
+      assert.equal(addon._passwordPromptDetected, false)
+      assert.equal(queue.pausedForPassword, addon)
+      const responses = response === 'trigger' ? ['test-response\r'] : ['test-response', '\r']
+      await tick()
+      assert.deepEqual(sent.slice(1), responses)
+      queue.onShellPrompt()
+      await t.waitFor(() => assert.equal(sent.length, 2 + responses.length))
+      assert.equal(sent.at(-1), sent[0], 'retry the integration before the bookmark command')
+      addon.writeToTerminal('\x1b]633;P;Cwd=/home/user\x07')
+      await t.waitFor(() => assert.equal(queue.running, false))
+      assert.equal(queue.shellInjected, true)
+      assert.deepEqual(sent.slice(1), [...responses, sent[0], 'echo ready\r'])
+    })
+  }
+
+  // A reconnect replaces the addon; a late confirmation from the old one says
+  // nothing about the new pty and must not mark it injected (which would skip
+  // the injection the new connection still needs) or type into it.
+  test('a late confirmation from a replaced addon does not mark the new connection', async (t) => {
+    const { queue, addon } = await idleSshQueue(t)
+    queue.enqueueShellIntegration(true)
+    await t.waitFor(() => assert.ok(addon.sent.length))
+    const fresh = makeAddon()
+    fresh.hasReceivedInitialData = true
+    queue.term.attachAddon = fresh // reconnect: a new pty takes over
+    addon.stopOutputSuppression(true, true) // the OLD connection finally confirms
+    await t.waitFor(() => assert.equal(queue.running, false))
+    assert.equal(queue.shellInjected, false, 'the new pty has not been injected')
+    assert.deepEqual(fresh.sent, [], 'no keystroke into the new connection')
   })
 
   test('enabling SFTP follow leaves pending SSH input untouched', async (t) => {
