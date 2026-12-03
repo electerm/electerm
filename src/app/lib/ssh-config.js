@@ -76,14 +76,13 @@ module.exports = async function loadBookmarks (options = {}) {
         console.warn('could not import SSH certificate', file, err.message)
       }
     }
-    if (restricted || rawFiles.length) {
-      if (!restricted) bookmark.identitiesOnly = false
-      bookmark.identityFiles = rawFiles.length ? files : defaultIdentities
-      const privateFile = files.find(file => !file.endsWith('.pub'))
-      if (privateFile) bookmark.privateKeyPath = privateFile
-      bookmark.useSshAgent = true
-    }
-    if (bookmark.sshAgent === 'none') bookmark.useSshAgent = false
+    // Every OpenSSH endpoint uses signing keys on the client, including
+    // downstream hops with no explicit IdentityFile and no agent.
+    if (!restricted) bookmark.identitiesOnly = false
+    bookmark.identityFiles = rawFiles.length ? files : [...defaultIdentities]
+    const privateFile = files.find(file => !file.endsWith('.pub'))
+    if (privateFile) bookmark.privateKeyPath = privateFile
+    bookmark.useSshAgent = bookmark.sshAgent !== 'none'
     return {
       bookmark,
       jumps: values.proxyjump?.replace(/%([%hnpr])/g, (_, token) => tokens[token]),

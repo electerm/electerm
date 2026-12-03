@@ -615,6 +615,50 @@ describe('SSH agent auth', () => {
     assert.deepEqual(offered, [])
   })
 
+  test('a rotated private file wins over a well-formed stale public companion', async t => {
+    const actual = generateKey({ dir: tmpDir, name: 'actual', passphrase: 'unlock' })
+    const stale = generateKey({ dir: tmpDir, name: 'stale' })
+    const agent = startAgent(stale.keyPath)
+    t.after(() => agent.kill())
+    fs.writeFileSync(actual.keyPath + '.pub', stale.publicKey)
+    const offers = []
+    const server = await startServer(actual.publicKey, {
+      alternateKey: stale.publicKey,
+      onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offers.push(ctx.key.data) }
+    })
+    t.after(() => server.close())
+    const term = await session({
+      host: '127.0.0.1',
+      port: server.port,
+      username: USERNAME,
+      enableSsh: false,
+      sshAgent: agent.env.SSH_AUTH_SOCK,
+      identityFiles: [actual.keyPath]
+    }, makeWs({ answers: ['unlock'] }))
+    term.kill()
+    assert.deepEqual(offers, [parseKey(actual.publicKey).getPublicSSH()])
+  })
+
+  test('an imported destination without an IdentityFile signs locally through its jump host', async t => {
+    const sshDir = path.join(os.homedir(), '.ssh')
+    fs.mkdirSync(sshDir, { recursive: true })
+    const targetKey = generateKey({ dir: sshDir, name: 'id_ed25519' })
+    const relayKey = generateKey({ dir: tmpDir, name: 'relay-key' })
+    const target = await startServer(targetKey.publicKey)
+    t.after(() => target.close())
+    const relay = await startServer(relayKey.publicKey, { forwardPort: target.port })
+    t.after(() => relay.close())
+    const configPath = path.join(tmpDir, 'local-signing')
+    fs.writeFileSync(configPath, [
+      'IdentityAgent none', 'Host app', '  ProxyJump relay', '  Port ' + target.port,
+      'Host relay', '  IdentityFile ' + relayKey.keyPath, '  Port ' + relay.port,
+      'Host *', '  HostName 127.0.0.1', '  User ' + USERNAME
+    ].join('\n'))
+    const [bookmark] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const term = await session({ ...bookmark, enableSsh: false }, makeWs())
+    term.kill()
+  })
+
   test('reordering configured identity files preserves the first disk candidate', async t => {
     const old = generateKey({ dir: tmpDir, name: 'original' })
     const first = generateKey({ dir: tmpDir, name: 'preferred' })

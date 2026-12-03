@@ -41,20 +41,23 @@ function resolveKeyFiles (options, fields = ['privateKey', 'certificate']) {
 
 function readIdentityPublicKey (file) {
   const expanded = expandKeyPath(file)
-  const publicFile = expanded.endsWith('.pub') ? expanded : expanded + '.pub'
+  const explicitPublic = expanded.endsWith('.pub')
+  if (!explicitPublic) {
+    // A rotated private file and an old companion can name different keys.
+    // Prefer the selected file's own public half, even when it is encrypted.
+    try {
+      const key = publicPart(fs.readFileSync(expanded))
+      if (key) return key
+    } catch { /* A public-only copy can still select a key held by the agent. */ }
+  }
+  const publicFile = explicitPublic ? expanded : expanded + '.pub'
   try {
     const key = utils.parseKey(fs.readFileSync(publicFile))
-    if (key instanceof Error || key.isPrivateKey?.() !== false) throw new Error('Expected a public key in ' + publicFile)
+    if (key?.isPrivateKey?.() !== false) throw new Error('Expected a public key in ' + publicFile)
     return key
   } catch (err) {
-    if (publicFile === expanded) {
-      if (err.code !== 'ENOENT') throw err
-      return
-    }
-    // A companion .pub file is optional. An unusable copy must not hide
-    // the public part embedded in the explicitly selected private file.
+    if (err.code !== 'ENOENT') throw err
   }
-  if (fs.existsSync(expanded)) return publicPart(fs.readFileSync(expanded))
 }
 
 function agentSocket (setting) {
