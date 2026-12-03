@@ -127,7 +127,7 @@ test.describe('Agent tool approvals', () => {
     expect((await listed()).map(b => [b.id, b.type])).toEqual([['router-a', 'ssh']])
     await requestTool('list_bookmarks', { ids: ['web-login'] })
     await expectDispatched([])
-    expect((await listed())[0].url).toBe('https://user:••••@example.com')
+    expect((await listed())[0].url).toBe('https://user:••••@example.com/')
     const patch = { id: group.bookmarkIds[0], updates: { enableSftp: false } }
     const bookmarks = () => client.evaluate(() => window.store.bookmarks.filter(b => b.title === 'Router'))
     const before = await bookmarks()
@@ -150,12 +150,17 @@ test.describe('Agent tool approvals', () => {
   })
 
   test('rejects invalid bookmark patches before approval', async () => {
-    await client.evaluate(() => window.store.addItem({
-      type: 'ssh', id: 'files', host: 'files.example', enableSsh: false, enableSftp: true
-    }, 'bookmarks'))
+    await client.evaluate(() => {
+      window.store.addItem({
+        type: 'ssh', id: 'files', host: 'files.example', enableSsh: false, enableSftp: true
+      }, 'bookmarks')
+      window.store.addQuickCommand({ id: 'reserved', name: 'Reserved', shortcut: 'Ctrl+Shift+F8', command: 'pwd' })
+    })
     for (const updates of [{}, { id: 'other' }, { enableSftp: 'false' }, { enableSftp: false },
       { port: 65536 }, { connectionHoppings: [{ host: 'hop', proxyCommand: 'blocked' }] },
-      { quickCommands: [{ name: 'History', commands: [{ type: 'key', key: 'ArrowUp' }] }] }]) {
+      { quickCommands: [{ name: 'History', commands: [{ type: 'key', key: 'ArrowUp' }] }] },
+      { quickCommands: [{ command: 'pwd', shortcut: 'Shift+Ctrl+F8' }] },
+      { quickCommands: [{ command: 'pwd', shortcut: 'ctrl+shift+f7' }, { command: 'ls', shortcut: 'Shift+Ctrl+F7' }] }]) {
       await requestTool('edit_bookmark', { id: 'files', updates })
       await expectDispatched([])
       expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
@@ -198,15 +203,16 @@ test.describe('Agent tool approvals', () => {
 
   test('editing a masked web bookmark preserves its password only for the same origin and user', async () => {
     await client.evaluate(() => {
-      window.store.addItem({ id: 'login', url: 'http://admin:p%40ss@h/old' }, 'bookmarks')
+      window.store.addItem({ id: 'login', url: 'http://admin@example.org:p%40ss@h/old' }, 'bookmarks')
       window.store.addItem({ id: 'empty', url: 'http://admin:@h/old' }, 'bookmarks')
     })
     await requestTool('list_bookmarks', { ids: ['login', 'empty'] })
     await expectDispatched([])
     const listed = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result))
     const { url } = listed.find(b => b.id === 'login')
+    expect(url).toBe('http://admin%40example.org:••••@h/old')
     expect(listed.find(b => b.id === 'empty').url).toBe('http://admin:@h/old')
-    for (const target of [url.replace('@h/', '@other/'), url.replace('admin:', 'other:')]) {
+    for (const target of [url.replace('@h/', '@other/'), url.replace('admin%40example.org:', 'other:')]) {
       await requestTool('edit_bookmark', { id: 'login', updates: { url: target } })
       await expectDispatched([])
       expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
@@ -214,11 +220,13 @@ test.describe('Agent tool approvals', () => {
     await requestTool('edit_bookmark', { id: 'login', updates: { url: url.replace('/old', '/new') } })
     await confirm()
     await expectDispatched([])
-    expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'login').url)).toBe('http://admin:p%40ss@h/new')
+    expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'login').url)).toBe('http://admin%40example.org:p%40ss@h/new')
   })
 
   test('saves editable SSH hop and tunnel rows and masks credentials in the activity history', async () => {
-    await client.evaluate(() => window.store.addItem({ id: 'router', type: 'ssh', host: 'router' }, 'bookmarks'))
+    await client.evaluate(() => window.store.addItem({
+      id: 'router', type: 'ssh', host: 'router', quickCommands: [{ command: 'pwd', shortcut: 'Ctrl+Shift+F8' }]
+    }, 'bookmarks'))
     const updates = {
       connectionHoppings: [{ host: 'jump-a', password: 'hop-secret' }, { host: 'jump-b' }],
       sshTunnels: [1080, 1081].map(sshTunnelLocalPort => ({ sshTunnel: 'dynamicForward', sshTunnelLocalPort })),

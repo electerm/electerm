@@ -5,8 +5,19 @@ export function redactCredential (key, value) {
   if (/^(password|passphrase|privateKey|certificate|apiKey|accessToken|token|secret)$/i.test(key)) {
     return credentialMask
   }
-  if (typeof value === 'string' && (key === 'url' || key === 'proxy')) {
-    return value.replace(/(:\/\/[^:/?#@]*:)[^/?#]+@/, '$1' + credentialMask + '@')
+  if (typeof value === 'string' && (key === 'url' || key === 'proxy') && value.includes('@')) {
+    try {
+      const url = new URL(value)
+      if (url.host) {
+        if (!url.password) return value
+        // The URL parser encodes delimiters inside the username and password.
+        const prefix = url.protocol + '//' + url.username + ':'
+        return prefix + credentialMask + url.href.slice(prefix.length + url.password.length)
+      }
+    } catch {
+      // An unparseable address can still contain credentials.
+    }
+    return credentialMask
   }
   return value
 }

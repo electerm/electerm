@@ -4,6 +4,9 @@ import { parseWebBookmarkUrl, webBookmarkUrlPattern } from '../../common/web-boo
 import { credentialMask } from './agent-redaction'
 import { stepProperties } from './agent-creators'
 import { keyOptions, keySequence } from '../terminal/automation/key-sequences'
+import { isShortcutTaken } from '../shortcuts/shortcut-utils'
+import { shortcutAlternatives } from '../shortcuts/terminal-key-combo'
+import { normalizeShortcut } from '../shortcuts/get-key-char'
 import { getBookmarkType } from '../../common/bookmark-export-filter'
 import { z } from '../../common/zod'
 import { validateBookmarkData } from '../bookmark-form/fix-bookmark-default'
@@ -137,7 +140,21 @@ function matchesField (value, schema) {
   return valueType === schema.type
 }
 
-export function validateBookmarkEdit ({ id, updates }) {
+function validateCommandShortcuts (commands, previous, layout) {
+  const existing = new Set(previous.flatMap(command => shortcutAlternatives(command.shortcut)))
+  const assigned = new Set()
+  for (const command of commands) {
+    for (const combo of shortcutAlternatives(command.shortcut)) {
+      if (assigned.has(combo)) throw new Error('Duplicate quick command shortcut')
+      assigned.add(combo)
+      if (existing.has(combo)) continue
+      if (!normalizeShortcut(combo)) throw new Error('Unknown quick command shortcut')
+      if (isShortcutTaken(combo, layout)) throw new Error(window.translate('shortcutAlreadyExists'))
+    }
+  }
+}
+
+export function validateBookmarkEdit ({ id, updates }, layout) {
   const bookmark = window.store.bookmarks.find(b => b.id === id)
   if (!bookmark) throw new Error('Bookmark not found')
   const type = getBookmarkType(bookmark)
@@ -154,6 +171,7 @@ export function validateBookmarkEdit ({ id, updates }) {
     if (tunnel.sshTunnel !== 'remoteDynamicForward' && !tunnel.sshTunnelLocalPort) throw new Error('Missing local tunnel port')
   }
   const next = { ...bookmark, ...updates, type }
+  if (updates.quickCommands) validateCommandShortcuts(updates.quickCommands, bookmark.quickCommands || [], layout)
   for (const command of updates.quickCommands || []) {
     for (const step of command.commands || []) {
       const stepType = step.type || 'command'
@@ -183,9 +201,9 @@ export function validateBookmarkEdit ({ id, updates }) {
   return { ...updates }
 }
 
-export function editBookmark (args) {
+export function editBookmark (args, layout) {
   // Re-read the bookmark after approval, since it may have changed in the meantime.
-  const updates = validateBookmarkEdit(args)
+  const updates = validateBookmarkEdit(args, layout)
   if (updates.connectionHoppings) updates.hasHopping = updates.connectionHoppings.length > 0
   for (const field of ['connectionHoppings', 'sshTunnels']) {
     // Both form editors use row IDs for editing, reordering and removal.

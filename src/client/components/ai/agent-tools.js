@@ -5,6 +5,7 @@ import { z } from '../../common/zod'
 import message from '../common/message'
 import { refs } from '../common/ref'
 import { redactCredential } from './agent-redaction'
+import { readNativeKeyLayout } from '../shortcuts/native-hotkey'
 import { bookmarkSchemas } from '../../common/bookmark-schemas'
 import { getBookmarkType } from '../../common/bookmark-export-filter'
 import { sensitiveReadPath } from '../../common/mcp-transfer-guard'
@@ -680,14 +681,20 @@ export async function executeToolCall (toolName, args, { signal, onStart }) {
   }
 
   if (toolName === 'update_setting') validateSetting(args)
-  if (toolName === 'edit_bookmark') validateBookmarkEdit(args)
+  let layout
+  if (toolName === 'edit_bookmark') {
+    if (Array.isArray(args.updates?.quickCommands) && args.updates.quickCommands.some(cmd => cmd?.shortcut)) {
+      layout = await readNativeKeyLayout()
+    }
+    validateBookmarkEdit(args, layout)
+  }
   const approved = await approveAgentTool(toolName, args, properties, signal)
   if (!approved || signal.aborted) return null
   onStart(args)
-  return dispatchToolCall(toolName, args)
+  return dispatchToolCall(toolName, args, layout)
 }
 
-async function dispatchToolCall (toolName, args) {
+async function dispatchToolCall (toolName, args, layout) {
   const store = window.store
   switch (toolName) {
     case 'add_theme':
@@ -731,7 +738,7 @@ async function dispatchToolCall (toolName, args) {
     case 'list_bookmark_groups':
       return JSON.stringify(store.mcpListBookmarkGroups())
     case 'edit_bookmark':
-      return JSON.stringify(editBookmark(args))
+      return JSON.stringify(editBookmark(args, layout))
     case 'get_bookmark_edit_schema':
       return JSON.stringify(getBookmarkEditSchema(args))
     case 'open_bookmark':
