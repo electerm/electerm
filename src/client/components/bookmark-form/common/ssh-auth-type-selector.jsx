@@ -10,6 +10,11 @@ const RadioGroup = Radio.Group
 const e = window.translate
 const FormItem = Form.Item
 
+export function authLabel (type) {
+  if (type === 'privateKey') return e(type) + '/' + e('certificate')
+  return e(type)
+}
+
 export default function SshAuthTypeSelector ({ handleChangeAuthType, filterAuthType = a => a, value, ...props }) {
   const authTypesFiltered = authTypes.filter(filterAuthType)
   return (
@@ -25,12 +30,9 @@ export default function SshAuthTypeSelector ({ handleChangeAuthType, filterAuthT
       >
         {
           authTypesFiltered.map(t => {
-            const str = t === 'privateKey'
-              ? e(t) + '/' + e('certificate')
-              : e(t)
             return (
               <RadioButton value={t} key={t}>
-                {str}
+                {authLabel(t)}
               </RadioButton>
             )
           })

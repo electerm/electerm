@@ -2,6 +2,7 @@
  * Bookmark from history modal - used to create bookmark from history item
  */
 
+import { upgradeSshBookmark } from '../../common/ssh-auth-fields.js'
 import React, { lazy, Suspense } from 'react'
 import { Button } from 'antd'
 import message from '../common/message'
@@ -33,7 +34,7 @@ export default class BookmarkFromHistoryModal extends React.PureComponent {
   show (tab) {
     this.setState({
       visible: true,
-      tab: copy(tab),
+      tab: upgradeSshBookmark(copy(tab)),
       selectedCategory: 'default'
     })
   }

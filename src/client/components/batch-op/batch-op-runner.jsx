@@ -1,3 +1,4 @@
+import { inferSshAuthType } from '../../common/ssh-auth-fields.js'
 import { Component } from 'react'
 import { refsStatic, refs } from '../common/ref'
 import { statusMap } from '../../common/constants'
@@ -166,7 +167,11 @@ export default class BatchOpRunner extends Component {
       privateKey: p.privateKey || '',
       passphrase: p.passphrase || '',
       certificate: p.certificate || '',
-      authType: p.authType || 'password',
+      authType: inferSshAuthType(p),
+      identityFiles: p.identityFiles,
+      identitiesOnly: p.identitiesOnly,
+      privateKeyPath: p.privateKeyPath,
+      agentIdentity: p.agentIdentity,
       profile: p.profile || '',
       enableSftp: p.enableSftp !== false,
       enableSsh: p.enableSsh !== false,

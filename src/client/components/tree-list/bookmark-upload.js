@@ -2,6 +2,7 @@
  * bookmark import/upload logic
  */
 
+import { importBookmarksById } from '../../common/import-bookmarks-by-id.js'
 import copy from 'json-deep-copy'
 import { uniq, isPlainObject } from 'lodash-es'
 import { action } from 'manate'
@@ -25,9 +26,25 @@ function fixBookmarksId (bookmarks) {
   }).filter(Boolean)
 }
 
-export const bookmarkUpload = action(async (file) => {
+// Merge category memberships while retaining titles the user already assigned.
+function mergeGroups (byId, groups) {
+  for (const group of groups) {
+    const previous = byId.get(group.id)
+    if (!previous) {
+      byId.set(group.id, group)
+      continue
+    }
+    byId.set(group.id, {
+      ...previous,
+      title: previous.title || group.title,
+      bookmarkIds: uniq([...(previous.bookmarkIds || []), ...(group.bookmarkIds || [])]),
+      bookmarkGroupIds: uniq([...(previous.bookmarkGroupIds || []), ...(group.bookmarkGroupIds || [])])
+    })
+  }
+}
+
+export const bookmarkUpload = action(async (file, { overwrite = false } = {}) => {
   const { store } = window
-  const { bookmarks, bookmarkGroups } = store
 
   // a bare array (the bookmarks export), a `{ bookmarks, bookmarkGroups }`
   // object (the full data export), or a single bookmark object; only the
@@ -45,82 +62,36 @@ export const bookmarkUpload = action(async (file) => {
     store.onError(err)
     return { ok: false, error: err }
   }
-  const bookmarkGroups1 = parsed.bookmarkGroups
-  const bookmarks1 = fixBookmarksId(parsed.bookmarks)
-
-  const bookmarkGroups0 = copy(bookmarkGroups)
-  const bookmarks0 = copy(bookmarks)
-
-  const bmTree = new Map(
-    bookmarks0.map(bookmark => [bookmark.id, bookmark])
-  )
-  const bmgTree = new Map(
-    bookmarkGroups0.map(group => [group.id, group])
-  )
-
-  const fixed = fixBookmarks(bookmarks1)
-
+  const imported = []
+  const importedGroups = new Map()
   const task = await runImportTask({
     title: e('import'),
     batch: 200,
-    stopWatchers: ['bookmarks', 'bookmarkGroups'],
     steps: [
       {
         label: e('bookmarks'),
-        items: fixed,
-        process: (chunk) => {
-          chunk.forEach(bg => {
-            if (!bmTree.has(bg.id)) {
-              store.bookmarks.push(bg)
-            }
-          })
-        }
+        items: parsed.bookmarks,
+        process: chunk => imported.push(...fixBookmarks(fixBookmarksId(chunk)))
       },
       {
         label: e('bookmarkCategory'),
-        items: bookmarkGroups1,
-        process: (chunk) => {
-          chunk.forEach(bg => {
-            if (!bmgTree.has(bg.id)) {
-              store.bookmarkGroups.push(bg)
-            } else {
-              const bg1 = store.bookmarkGroups.find(
-                b => b.id === bg.id
-              )
-              // a category is named by `title`; an imported file that names it
-              // (and a category already in the store without one, e.g. written
-              // by a widget that used `name`) leaves a blank node in the tree
-              if (!bg1.title && bg.title) {
-                bg1.title = bg.title
-              }
-              bg1.bookmarkIds = uniq(
-                [
-                  ...(bg1.bookmarkIds || []),
-                  ...(bg.bookmarkIds || [])
-                ]
-              )
-              bg1.bookmarkGroupIds = uniq(
-                [
-                  ...(bg1.bookmarkGroupIds || []),
-                  ...(bg.bookmarkGroupIds || [])
-                ]
-              )
-            }
-          })
-        }
+        items: parsed.bookmarkGroups,
+        process: chunk => mergeGroups(importedGroups, chunk)
       },
       {
         label: e('bookmarks'),
-        weight: 1,
-        run: () => {
-          // bookmarks the file left uncategorized (all of them, for a bare
-          // array) would be invisible in the sidebar: the tree is built from
-          // the category references, so they need a category of their own
-          action(() => {
-            collectUncategorizedBookmarks(store.bookmarks, store.bookmarkGroups)
-            store.fixBookmarkGroups()
-          })()
-        }
+        run: action(() => {
+          // Other windows and MCP can edit bookmarks between batches. Apply
+          // the prepared import to the current collections in one action.
+          const bookmarks = importBookmarksById(store.bookmarks, imported, overwrite)
+          const byId = new Map(copy(store.bookmarkGroups).map(group => [group.id, group]))
+          mergeGroups(byId, importedGroups.values())
+          const bookmarkGroups = [...byId.values()]
+          collectUncategorizedBookmarks(bookmarks, bookmarkGroups)
+          store.fixBookmarkGroups({ bookmarks, bookmarkGroups })
+          store.setItems('bookmarks', bookmarks)
+          store.setItems('bookmarkGroups', bookmarkGroups)
+        })
       }
     ]
   })

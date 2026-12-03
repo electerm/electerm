@@ -22,6 +22,7 @@ import sessionConfig from './config/session-config'
 import renderForm from './render-form'
 import AIBookmarkForm from './ai-bookmark-form'
 import CopyBookmark from './copy-bookmark'
+import { sshFormValues } from '../../common/ssh-auth-fields.js'
 import { isAIDisabled } from '../../common/ai-feature'
 import './bookmark-form.styl'
 
@@ -88,10 +89,12 @@ export default class BookmarkIndex2 extends PureComponent {
 
   // same shape the form submits: saved bookmark + what is currently typed
   getFormValues = () => {
-    return {
-      ...this.props.formData,
-      ...(this.form ? this.form.getFieldsValue() : {})
-    }
+    const { formData } = this.props
+    if (!this.form) return { ...formData }
+    const values = this.form.getFieldsValue()
+    return this.state.bookmarkType === connectionMap.ssh
+      ? sshFormValues(this.form, values, formData)
+      : { ...formData, ...values }
   }
 
   handleCancelAiMode = () => {

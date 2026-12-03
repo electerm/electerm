@@ -17,6 +17,7 @@ import initWatch from './watch'
 import { initWidgetAssets } from '../common/widget-assets.js'
 import { parseQuickConnect } from '../common/parse-quick-connect'
 import message from '../components/common/message'
+import { cliSshAuthFields, mergeSshIdentity, upgradeSshBookmark } from '../common/ssh-auth-fields.js'
 import fs from '../common/fs'
 import { parseVv, describeVv } from '../common/parse-vv'
 import { vvToTab } from '../common/vv-to-tab'
@@ -99,7 +100,7 @@ export async function addTabFromCommandLine (store, opts) {
   const {
     isHelp,
     helpInfo,
-    options,
+    options = {},
     argv
   } = opts
   if (helpInfo) {
@@ -114,6 +115,23 @@ export async function addTabFromCommandLine (store, opts) {
   if (opts.vvFile) {
     return openVvFile(store, opts.vvFile)
   }
+  const parsedOpts = options.opts && safeParse(options.opts)
+  const overrides = parsedOpts && typeof parsedOpts === 'object' ? parsedOpts : {}
+  function mergeCliOptions (base) {
+    return base.type === 'ssh' ? mergeSshIdentity(base, overrides, { editIdentityFiles: true }) : { ...base, ...overrides }
+  }
+  function applyCliAuth (merged) {
+    if (merged.type !== 'ssh') return merged
+    if (options.privateKeyPath) {
+      const replacement = { privateKeyPath: options.privateKeyPath, privateKey: '' }
+      if (Array.isArray(merged.identityFiles)) {
+        replacement.identityFiles = [options.privateKeyPath]
+        replacement.identitiesOnly = true
+      }
+      merged = mergeSshIdentity(merged, replacement, { editIdentityFiles: true })
+    }
+    return cliSshAuthFields(merged)
+  }
   // Check if argv contains a protocol URL (e.g., ssh://user@host)
   // and use parseQuickConnect for proper parsing
   if (argv && argv.length) {
@@ -121,9 +139,13 @@ export async function addTabFromCommandLine (store, opts) {
       /^(ssh|telnet|rdp|vnc|serial|spice|ftp|http|https|electerm):\/\//i.test(arg)
     )
     if (protocolUrl) {
-      const parsed = parseQuickConnect(protocolUrl)
+      const parsed = parseQuickConnect(protocolUrl, { defaultAuthType: false })
       if (parsed) {
-        return store.ipcOpenTab(parsed)
+        if (parsed.type === 'ssh') {
+          if (options.password) parsed.password = options.password
+          if (options.passphrase) parsed.passphrase = options.passphrase
+        }
+        return store.ipcOpenTab(applyCliAuth(mergeCliOptions(parsed)))
       }
     }
   }
@@ -139,7 +161,6 @@ export async function addTabFromCommandLine (store, opts) {
     encode: encodes[0],
     envLang: defaultEnvLang,
     enableSsh: !options.sftpOnly,
-    authType: 'password',
     pane: options.type || 'terminal',
     term: defaultSettings.terminalType,
     startDirectoryLocal: options.initFolder
@@ -156,27 +177,21 @@ export async function addTabFromCommandLine (store, opts) {
   if (options.port && parseInt10(options.port)) {
     update.port = parseInt10(options.port)
   }
-  if (options.opts) {
-    const opts = safeParse(options.opts)
-    if (opts !== options.opts) {
-      Object.assign(update, opts)
-      update.fromCmdLine = true
-    }
+  if (parsedOpts && typeof parsedOpts === 'object') {
+    Object.assign(update, overrides)
+    update.fromCmdLine = true
   }
   if (options.tp) {
     update.type = options.tp
     update.fromCmdLine = true
   }
   Object.assign(conf, update)
-  if (options.privateKeyPath) {
-    conf.privateKey = await window.fs.readFile(options.privateKeyPath)
-  }
   console.debug('command line opts', conf)
   if (
     (conf.username && conf.host) ||
-    conf.fromCmdLine
+    (conf.fromCmdLine && (conf.host || conf.type !== 'ssh'))
   ) {
-    store.ipcOpenTab(conf)
+    store.ipcOpenTab(applyCliAuth(conf))
   } else {
     // getHost didn't find a match, try parseQuickConnect for shortcut formats
     // that getHost doesn't support (e.g., user:password@host)
@@ -184,7 +199,7 @@ export async function addTabFromCommandLine (store, opts) {
     if (argv && argv.length) {
       for (const arg of argv) {
         if (/^-/.test(arg)) continue
-        const result = parseQuickConnect(arg)
+        const result = parseQuickConnect(arg, { defaultAuthType: false })
         if (result && result.host) {
           parsedFallback = result
           break
@@ -201,21 +216,12 @@ export async function addTabFromCommandLine (store, opts) {
       if (options.setEnv) parsedFallback.setEnv = options.setEnv
       if (options.sftpOnly) parsedFallback.enableSsh = false
       if (options.initFolder) parsedFallback.startDirectoryLocal = options.initFolder
-      if (options.opts) {
-        const optsParsed = safeParse(options.opts)
-        if (optsParsed !== options.opts) {
-          Object.assign(parsedFallback, optsParsed)
-          parsedFallback.fromCmdLine = true
-        }
-      }
+      const merged = mergeCliOptions(parsedFallback)
       if (options.tp) {
-        parsedFallback.type = options.tp
-        parsedFallback.fromCmdLine = true
+        merged.type = options.tp
+        merged.fromCmdLine = true
       }
-      if (options.privateKeyPath) {
-        parsedFallback.privateKey = await window.fs.readFile(options.privateKeyPath)
-      }
-      store.ipcOpenTab(parsedFallback)
+      store.ipcOpenTab(applyCliAuth(merged))
     } else if (
       options.initFolder &&
       !store.config.restoreSessionOnStart &&
@@ -306,6 +312,7 @@ export default (Store) => {
         // no-change early-return would then skip DB writes forever
         refsStatic.add('oldState-' + name, deepCopy(ext[name]))
       }
+      ext.bookmarks = ext.bookmarks.map(upgradeSshBookmark)
       ext.bookmarksMap = new Map(
         ext.bookmarks.map(d => [d.id, d])
       )

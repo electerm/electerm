@@ -1,12 +1,17 @@
+const { availableAgentKeys, signingIdentities } = require('./signing-identities')
 const { createHostVerifier } = require('../ssh-known-hosts')
-const { isLikely2FAPrompts } = require('./prompts')
+const { credentialPrompt, isLikely2FAPrompts } = require('./prompts')
 const { enableX11Forwarding } = require('../x11')
 
 function authOrder (options) {
   const methods = ['none']
-  if (options.password !== undefined) methods.push('password')
-  if (options.privateKey !== undefined) methods.push('publickey')
-  if (options.agent !== undefined) methods.push('agent')
+  // A selected agent signer takes precedence over a saved password. An
+  // unfiltered system agent keeps its usual place after the saved credentials.
+  const preferredAgent = options.agent && (!options.password || typeof options.agent !== 'string')
+  if (preferredAgent) methods.push('agent')
+  if (options.password) methods.push('password')
+  if (options.privateKey !== undefined || options.signingFiles || options.remainingAgent) methods.push('publickey')
+  if (options.agent && !preferredAgent) methods.push('agent')
   if (options.tryKeyboard) methods.push('keyboard-interactive')
   if (options.privateKey !== undefined &&
       options.localHostname !== undefined && options.localUsername !== undefined) {
@@ -17,27 +22,50 @@ function authOrder (options) {
 
 // ssh2 asks for the next method after each rejection. Partial success starts a
 // new authentication stage, so methods already tried can be offered again.
-function authentication (options) {
+function authentication (options, passwordState, requestPassword, requestIdentity) {
   const methods = authOrder(options)
   const attempted = new Set()
   let passwordAttempted = false
   let partiallyAuthenticated = false
+  let previousMethod
+  let prompted = false
+  function nextMethod (allowed, partialSuccess, send) {
+    if (previousMethod === 'password' && !partialSuccess && !partiallyAuthenticated) {
+      passwordState.rejected = true
+    }
+    if (partialSuccess) {
+      partiallyAuthenticated = true
+      attempted.clear()
+    }
+    const offered = allowed?.length ? allowed : methods
+    const next = methods.find(method =>
+      !attempted.has(method) &&
+      (method !== 'password' || !passwordState.rejected || partiallyAuthenticated) &&
+      (offered.includes(method) || (method === 'agent' && offered.includes('publickey')))
+    )
+    previousMethod = next
+    if (!next && partiallyAuthenticated &&
+        offered.includes('password') && !prompted) {
+      // Keep the connection on which the server accepted the signing key.
+      prompted = true
+      requestPassword(send)
+      return
+    }
+    if (!next) return false
+    if (next === 'agent' || (next === 'publickey' && (options.signingFiles || options.remainingAgent))) {
+      requestIdentity(next, send, () => {
+        attempted.add(next)
+        const fallback = nextMethod(allowed, false, send)
+        if (fallback !== undefined) send(fallback)
+      })
+      return
+    }
+    attempted.add(next)
+    if (next === 'password') passwordAttempted = true
+    return next
+  }
   return {
-    nextMethod (allowed, partialSuccess) {
-      if (partialSuccess) {
-        partiallyAuthenticated = true
-        attempted.clear()
-      }
-      const offered = allowed?.length ? allowed : methods
-      const next = methods.find(method =>
-        !attempted.has(method) &&
-        (offered.includes(method) || (method === 'agent' && offered.includes('publickey')))
-      )
-      if (!next) return false
-      attempted.add(next)
-      if (next === 'password') passwordAttempted = true
-      return next
-    },
+    nextMethod,
 
     // Only restart a combined password/code exchange when we sent the password
     // method and it failed outright. A code-only challenge belongs to this login.
@@ -50,13 +78,12 @@ function authentication (options) {
 }
 
 function handshake (session, conn, connectOptions, target, {
-  forwardX11, savedPassword, skipHostVerification, allowMfaRetry
+  forwardX11, savedPassword, skipHostVerification, allowMfaRetry, passwordState = {}
 }) {
   const { ignoreKeyboardInteractive, keyword2FA, x11 } = session.initOptions
-  const auth = authentication(connectOptions)
-  const options = { ...connectOptions, authHandler: auth.nextMethod }
   let verificationError
   let disconnected = false
+  const options = { ...connectOptions }
   if (skipHostVerification && options.sock) {
     delete options.hostVerifier
   } else {
@@ -73,27 +100,55 @@ function handshake (session, conn, connectOptions, target, {
     })
   }
 
-  async function answerKeyboard (name, instructions, instructionsLang, prompts, finish) {
-    if (disconnected) return
-    if (ignoreKeyboardInteractive) {
-      return finish((prompts || []).map((_, i) => i === 0 ? (options.password || '') : ''))
-    }
-    if (allowMfaRetry && auth.shouldRetryWithoutPassword(prompts, keyword2FA)) {
-      throw new Error('2FA_RETRY')
-    }
-    const prompt = { name, instructions, instructionsLang, prompts }
-    const answers = await session.prompts.ask(prompt, savedPassword, conn)
-    if (!disconnected) finish(answers)
-  }
-
   return new Promise((resolve, reject) => {
     let ready = false
+    let lastSigningError
     function fail (err) {
       disconnected = true
-      const reason = verificationError || err
+      const exhausted = err.message?.includes('All configured authentication methods failed')
+      const reason = verificationError || (exhausted && lastSigningError) || err
       session.prompts.abort(conn, reason)
       reject(reason)
     }
+    const agent = options.agent && availableAgentKeys(options.agent, options.username)
+    const identities = (options.signingFiles || options.remainingAgent) && signingIdentities(options, async file => {
+      if (!session.ws && !session.initOptions.interactiveValues) {
+        lastSigningError = new Error('SSH authentication requires an interactive prompt for the passphrase of ' + file)
+        return
+      }
+      const prompt = credentialPrompt('passphrase for ' + file, 'passphrase')
+      const [answer] = await session.prompts.ask(prompt, null, conn)
+      return answer
+    })
+    const auth = authentication(connectOptions, passwordState, send => {
+      const username = options.username
+      const prompt = credentialPrompt(`password for ${username}@${target.host}`, 'password')
+      session.prompts.ask(prompt, null, conn).then(([password]) => {
+        if (!disconnected) send(password ? { type: 'password', username, password } : false)
+      }).catch(fail)
+    }, (method, send, exhausted) => {
+      const candidates = method === 'agent' ? agent : identities
+      candidates.next().then(({ value, done }) => {
+        if (disconnected) return
+        if (done) exhausted()
+        else send(value)
+      }).catch(fail)
+    })
+    options.authHandler = auth.nextMethod
+
+    async function answerKeyboard (name, instructions, instructionsLang, prompts, finish) {
+      if (disconnected) return
+      if (ignoreKeyboardInteractive) {
+        return finish((prompts || []).map((_, i) => i === 0 ? (options.password || '') : ''))
+      }
+      if (allowMfaRetry && auth.shouldRetryWithoutPassword(prompts, keyword2FA)) {
+        throw new Error('2FA_RETRY')
+      }
+      const prompt = { name, instructions, instructionsLang, prompts }
+      const answers = await session.prompts.ask(prompt, savedPassword, conn)
+      if (!disconnected) finish(answers)
+    }
+
     conn.on('keyboard-interactive', (...args) => answerKeyboard(...args).catch(fail))
     if (forwardX11 && x11 === true) {
       enableX11Forwarding(session, conn)
@@ -102,7 +157,15 @@ function handshake (session, conn, connectOptions, target, {
       ready = true
       resolve(true)
     })
-    conn.on('error', fail)
+    conn.on('error', err => {
+      if (!ready && !session.prompts.aborted && err.level === 'agent') {
+        // ssh2 advances to the next auth method after emitting this error.
+        // A socket failure leaves every configured file eligible for fallback.
+        options.agent?.available?.clear()
+      } else {
+        fail(err)
+      }
+    })
     conn.once('close', () => fail(new Error(ready ? 'SSH connection closed' : 'SSH connection closed before it was ready')))
     conn.connect(options)
   })

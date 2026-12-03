@@ -312,7 +312,7 @@ describe('the dangerous-field guard is single sourced', function () {
   test('the two parse-quick-connect copies are identical except for module syntax', () => {
     const normalize = src => src
       .replace(/^const DANGEROUS_SESSION_FIELDS = require\('\.\/dangerous-session-fields'\)$/m, '')
-      .replace(/^import DANGEROUS_SESSION_FIELDS from '\.\/dangerous-session-fields'$/m, '')
+      .replace(/^import DANGEROUS_SESSION_FIELDS from '\.\/dangerous-session-fields\.js'$/m, '')
       .replace(/^module\.exports = \{/m, '')
       .replace(/^export \{/m, '')
     assert.strictEqual(
@@ -349,4 +349,14 @@ describe('the dangerous-field guard is single sourced', function () {
     )
     assert.ok(/dangerous-session-fields/.test(src))
   })
+})
+
+test('copying a quick-connect URL preserves an empty identity allowlist and explicit auth mode', async () => {
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  for (const authType of ['privateKey', 'password']) {
+    const link = stringifyQuickConnect({ type: 'ssh', host: 'example.test', identityFiles: [], authType })
+    const parsed = parseQuickConnect(link)
+    assert.deepEqual(parsed.identityFiles, [])
+    assert.equal(parsed.authType, authType)
+  }
 })
