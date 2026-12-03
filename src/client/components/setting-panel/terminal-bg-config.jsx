@@ -61,12 +61,6 @@ export default function TerminalBackgroundConfig ({
       value: textTerminalBgValue,
       desc: `📝 "${truncatedText}"`
     }
-  } else if (value === textTerminalBgValue) {
-    // Show helpful text when text background is selected but no text is configured
-    dataSource[2] = {
-      value: textTerminalBgValue,
-      desc: '📝 Click to configure text'
-    }
   }
 
   const handleTextBgClick = () => {
@@ -136,7 +130,7 @@ export default function TerminalBackgroundConfig ({
           renderNumber(
             'terminalBackgroundFilterOpacity',
             numberOpts,
-            e('Opacity')
+            e('opacity')
           )
         }
         {
@@ -210,7 +204,7 @@ export default function TerminalBackgroundConfig ({
     <div className='pd2b'>
       <div className='pd1b'>
         <Tooltip
-          title='eg: https://xx.com/xx.png or /path/to/xx.png'
+          title={e('examples') + ' · https://example.com/image.png · /path/to/image.png'}
         >
           <AutoComplete
             value={value}

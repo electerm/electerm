@@ -3,7 +3,7 @@ import { Input } from 'antd'
 import { applySettingsPatch, parseSettingsPatch } from './settings-patch'
 import { settingsText } from './settings-messages'
 
-export default function SettingsJson ({ values, fields, store }) {
+export default function SettingsJson ({ values, fields, store, validationMessages }) {
   const [draft, setDraft] = useState(null)
   const [error, setError] = useState('')
   const baseline = useRef(values)
@@ -26,7 +26,7 @@ export default function SettingsJson ({ values, fields, store }) {
       for (const patch of pending.current) {
         for (const key of Object.keys(patch)) delete previous[key]
       }
-      const patch = parseSettingsPatch(text, previous, fields)
+      const patch = parseSettingsPatch(text, previous, fields, validationMessages)
       const check = applySettingsPatch(store, patch, committed => {
         baseline.current = { ...baseline.current, ...committed }
       })

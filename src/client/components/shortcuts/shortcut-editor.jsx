@@ -68,7 +68,7 @@ export default class ShortcutEdit extends PureComponent {
 
   warnCtrolKey = throttle(() => {
     message.info(
-      'Must have one of Ctrl or Shift or Alt or Meta key',
+      window.translate('required') + ' · Ctrl / Shift / Alt / Meta',
       undefined
     )
   }, 3000)

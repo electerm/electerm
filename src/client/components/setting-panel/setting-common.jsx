@@ -16,18 +16,20 @@ const e = window.translate
 
 export default function commonGroups ({ config, store, save }) {
   const desktop = !window.et.isWebApp
-  function shell (key) {
+  function shell (key, platform) {
     const args = key + 'Args'
+    const argumentsLabel = settingsText('settingsArguments')
     return {
       key,
-      label: e(key),
+      label: platform,
+      aliases: ['shell', e('runInCommandLine'), argumentsLabel],
       wide: true,
       extraKeys: [args],
       render: props => (
         <div className='settings-shell'>
           <Input {...props} onChange={event => props.onChange(event.target.value)} />
           <Select
-            mode='tags' aria-label={args} placeholder={settingsText('settingsArguments')}
+            mode='tags' aria-label={platform + ' · ' + argumentsLabel} placeholder={argumentsLabel}
             value={config[args] || []} onChange={v => save({ [args]: v })}
           />
         </div>
@@ -116,8 +118,8 @@ export default function commonGroups ({ config, store, save }) {
       ]
     },
     {
-      title: settingsText('settingsShell'),
-      rows: ['execWindows', 'execMac', 'execLinux'].map(shell)
+      title: e('command'),
+      rows: [shell('execWindows', 'Windows'), shell('execMac', 'macOS'), shell('execLinux', 'Linux')]
     },
     {
       title: settingsText('settingsPrivacy'),
@@ -130,7 +132,7 @@ export default function commonGroups ({ config, store, save }) {
       title: e('advanced'),
       rows: [
         { key: 'customCss', wide: true, multiline: true, help: 'https://github.com/electerm/electerm/wiki/Custom-CSS-examples' },
-        'debug', 'disableDeveloperTool',
+        { key: 'debug', label: e('troubleShoot') + ' (DEBUG)' }, 'disableDeveloperTool',
         desktop && {
           key: 'registerDeepLink',
           aliases: [e('unregisterDeepLink')],
@@ -138,7 +140,8 @@ export default function commonGroups ({ config, store, save }) {
         },
         desktop && {
           key: 'installCommand',
-          label: `${e('install')} electerm ${e('command')} to PATH`,
+          label: `${e('command')} · electerm (PATH)`,
+          aliases: [e('install'), e('uninstall')],
           wide: true,
           selfLabeled: true,
           render: () => <InstallCommand />

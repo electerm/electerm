@@ -5,15 +5,44 @@ const { join } = require('node:path')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
 
 const cases = [
-  { locale: 'en_US.UTF-8', appearance: 'Appearance', connections: 'Connections', jump: 'Jump to section', formLabel: 'Form', folderError: 'Choose a writable log folder' },
-  { locale: 'zh_CN.UTF-8', appearance: '外观', connections: '连接', jump: '跳转到分组', formLabel: '表单', folderError: '请选择可写入的日志文件夹' }
+  {
+    locale: 'en_US.UTF-8',
+    appearance: 'Appearance',
+    connections: 'Connections',
+    jump: 'Jump to section',
+    formLabel: 'Form',
+    folderError: 'Choose a writable log folder',
+    minimum: 'sshReadyTimeout must be minimum 100',
+    argumentsLabel: 'macOS · Arguments',
+    empty: 'No data',
+    passwordToggle: 'Show',
+    opacity: 'Opacity',
+    invalidPattern: 'keywords[0].keyword is not a valid RegExp',
+    cursorOptions: 'cursorStyle must be one of [block, underline, bar]'
+  },
+  {
+    locale: 'zh_CN.UTF-8',
+    appearance: '外观',
+    connections: '连接',
+    jump: '跳转到分组',
+    formLabel: '表单',
+    folderError: '请选择可写入的日志文件夹',
+    minimum: 'sshReadyTimeout最小值为100',
+    argumentsLabel: 'macOS · 参数',
+    empty: '暂无数据',
+    passwordToggle: '显示',
+    opacity: '不透明度',
+    invalidPattern: 'keywords[0].keyword不是一个有效的RegExp',
+    cursorOptions: 'cursorStyle必须是其中一个[block, underline, bar]'
+  }
 ]
 
 for (const labels of cases) {
   test(`General and Terminal support search, immediate edits and validated JSON (${labels.locale})`, () => checkEditors(labels))
 }
 
-async function checkEditors ({ locale, appearance, connections, jump, formLabel, folderError }) {
+async function checkEditors (labels) {
+  const { locale, appearance, connections, jump, formLabel, folderError } = labels
   test.setTimeout(90000)
   const root = mkdtempSync(join(tmpdir(), 'electerm-settings-editors-'))
   const options = isolatedAppOptions(root)
@@ -36,6 +65,8 @@ async function checkEditors ({ locale, appearance, connections, jump, formLabel,
     const json = () => panel.getByText('JSON', { exact: true }).click()
 
     await expect(search).toBeVisible()
+    await expect(panel.getByRole('combobox', { name: labels.argumentsLabel, exact: true })).toBeVisible()
+    await expect(panel.locator('[data-setting=loginPassword]').getByRole('button', { name: labels.passwordToggle, exact: true })).toHaveCount(1)
     await panel.getByRole('combobox', { name: jump, exact: true }).click()
     await page.locator('.ant-select-dropdown').getByText(connections, { exact: true }).click()
     await expect(panel.locator('[data-setting=enableGlobalProxy]')).toBeInViewport()
@@ -60,7 +91,7 @@ async function checkEditors ({ locale, appearance, connections, jump, formLabel,
     await expect(panel.getByRole('alert')).toBeVisible()
     expect(await read('keyword2FA')).toBe('otp,test')
     await editor.fill('{"keyword2FA":"partial","sshReadyTimeout":-1}')
-    await expect(panel.getByRole('alert')).toContainText('sshReadyTimeout')
+    await expect(panel.getByRole('alert')).toHaveText(labels.minimum)
     expect(await read('keyword2FA')).toBe('otp,test')
     await editor.fill('{"keyword2FA":"partial","fontSize":16}')
     await expect(panel.getByRole('alert')).toContainText('fontSize')
@@ -95,6 +126,8 @@ async function checkEditors ({ locale, appearance, connections, jump, formLabel,
 
     await page.locator('.item-type-setting').getByText(terminalName, { exact: true }).click()
     await expect(panel.locator('#setting-fontSize')).toBeVisible()
+    await search.fill(labels.opacity)
+    await expect(panel.locator('[data-setting=terminalBackgroundImagePath]').getByText(labels.opacity, { exact: true })).toBeVisible()
     await search.fill('fontSize')
     const fontSize = panel.locator('#setting-fontSize')
     await fontSize.fill('19')
@@ -104,7 +137,9 @@ async function checkEditors ({ locale, appearance, connections, jump, formLabel,
     expect(terminal.fontSize).toBe(19)
     expect(terminal).not.toHaveProperty('keyword2FA')
     await editor.fill('{"fontSize":20,"keywords":[{"keyword":"[","color":"red"}]}')
-    await expect(panel.getByRole('alert')).toBeVisible()
+    await expect(panel.getByRole('alert')).toHaveText(labels.invalidPattern)
+    await editor.fill('{"fontSize":20,"cursorStyle":"invalid"}')
+    await expect(panel.getByRole('alert')).toHaveText(labels.cursorOptions)
     expect(await read('fontSize')).toBe(19)
     await editor.fill('{"fontSize":20,"cursorStyle":"bar"}')
     expect(await read('fontSize')).toBe(20)
@@ -164,7 +199,7 @@ async function checkEditors ({ locale, appearance, connections, jump, formLabel,
     expect(await read('cursorBlink')).toBe(true)
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     await search.fill('no-matching-setting')
-    await expect(panel.locator('.ant-empty')).toBeVisible()
+    await expect(panel.locator('.ant-empty-description')).toHaveText(labels.empty)
 
     // Wait for the existing config writer, then reopen the same isolated profile.
     await expect.poll(() => page.evaluate(async () => {

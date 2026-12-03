@@ -37,7 +37,7 @@ export default function FontSelect ({
       value={value}
       onChange={handleChange}
       className='width-100'
-      placeholder={placeholder || e('selectFontFamily')}
+      placeholder={placeholder || e('fontFamily')}
       showSearch
       options={options}
       filterOption={(input, option) =>

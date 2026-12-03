@@ -56,11 +56,11 @@ export function backgroundOptions (e, isGlobal) {
   const options = [
     { value: '', desc: e('default') },
     { value: noTerminalBgValue, desc: e('noTerminalBg') },
-    { value: textTerminalBgValue, desc: `📝 ${e('textBackground')}` }
+    { value: textTerminalBgValue, desc: `📝 ${e('editWithTextEditor')}` }
   ]
   if (isGlobal) {
     options.push(
-      { value: 'index', desc: e('index') },
+      { value: 'index', desc: e('sessions') + ' (1, 2, 3, …)' },
       { value: 'randomShape', desc: `🎨 ${e('randomShape')}` }
     )
   }

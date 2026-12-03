@@ -15,17 +15,17 @@ export default function TextBgModal ({ initial, onLiveChange, onOk, onCancel }) 
   const setColor = v => change('terminalBackgroundTextColor', v)
   return (
     <Modal
-      title={e('terminalBackgroundText')} open onCancel={onCancel} width={500}
+      title={e('editWithTextEditor')} open onCancel={onCancel} width={500}
       footer={onLiveChange ? null : undefined} onOk={() => onOk(draft)}
       okText={e('ok')} cancelText={e('cancel')}
     >
       <Space orientation='vertical' size='middle' className='width-100'>
         <div>
-          <label htmlFor='background-text'>{e('text')}</label>
+          <label htmlFor='background-text'>{e('fullContent')}</label>
           <Input.TextArea
             id='background-text' value={values.terminalBackgroundText}
             onChange={ev => change('terminalBackgroundText', ev.target.value)}
-            placeholder={e('enterTextForBackground')} rows={4} maxLength={500}
+            rows={4} maxLength={500}
           />
         </div>
         <div>
@@ -37,12 +37,12 @@ export default function TextBgModal ({ initial, onLiveChange, onOk, onCancel }) 
           />
         </div>
         <div>
-          <label htmlFor='background-color'>{e('textColor')}</label>
+          <label htmlFor='background-color'>{e('color')}</label>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <ColorPicker value={values.terminalBackgroundTextColor} onChange={setColor} />
             <Input
               id='background-color' value={values.terminalBackgroundTextColor}
-              onChange={ev => setColor(ev.target.value)} placeholder={e('colorValue')}
+              onChange={ev => setColor(ev.target.value)} placeholder='#ffffff'
             />
           </div>
         </div>

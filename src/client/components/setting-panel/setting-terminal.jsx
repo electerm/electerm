@@ -51,7 +51,7 @@ export default function terminalGroups ({ config, store, save }) {
           label: e('terminalBackgroundImage'),
           wide: true,
           extraKeys: backgroundKeys,
-          aliases: ['Opacity', 'Blur', 'Brightness', 'Grayscale', 'Contrast', 'coverMode', 'textBackground'].map(e),
+          aliases: ['opacity', 'Blur', 'Brightness', 'Grayscale', 'Contrast', 'coverMode', 'editWithTextEditor'].map(e),
           render: () => (
             <TerminalBackgroundConfig
               config={config} isGlobal name='terminalBackgroundImagePath'
@@ -68,7 +68,7 @@ export default function terminalGroups ({ config, store, save }) {
         'copyWhenSelect', 'disableConfirmForLargeClipboardContent', 'ctrlOrMetaOpenTerminalLink',
         'dragDropBehavior',
         { key: 'backspaceMode', label: e('terminalBackSpaceMode') },
-        { key: 'shiftEnterMode', label: 'Shift+Enter', placeholder: 'Text to send on Shift+Enter. Use \\n for newline' },
+        { key: 'shiftEnterMode', label: 'Shift+Enter', placeholder: e('examples') + ' · \\n (↵)' },
         'terminalWordSeparator'
       ]
     },

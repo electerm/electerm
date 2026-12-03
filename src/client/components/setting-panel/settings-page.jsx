@@ -1,11 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, Empty, Input, InputNumber, Segmented, Select, Switch } from 'antd'
+import { Button, ConfigProvider, Empty, Input, InputNumber, Segmented, Select, Switch } from 'antd'
 import { CodeOutlined, SearchOutlined, SlidersOutlined } from '@ant-design/icons'
 import { isSettingAvailable } from '../../common/setting-options'
 import { terminalSettingWikiLinks } from '../../common/constants'
 import { pageSettings, resolveField } from './page-settings'
 import { applySettingsPatch, settingValue } from './settings-patch'
 import { settingsText } from './settings-messages'
+import { useSettingsLocale } from './settings-antd-locale'
 import SettingsJson from './settings-json'
 import commonGroups from './setting-common'
 import terminalGroups from './setting-terminal'
@@ -51,7 +52,16 @@ function controlFor (row, definition, value, onChange) {
   return <Component {...props} rows={row.multiline ? 4 : undefined} placeholder={row.placeholder} onChange={event => onChange(event.target.value)} />
 }
 
-export default function SettingsPage ({ terminal, config, store }) {
+export default function SettingsPage (props) {
+  const locale = useSettingsLocale(props.config.language || window.initLanguage)
+  return (
+    <ConfigProvider locale={locale}>
+      <SettingsEditor {...props} validationMessages={locale.Form.defaultValidateMessages} />
+    </ConfigProvider>
+  )
+}
+
+function SettingsEditor ({ terminal, config, store, validationMessages }) {
   const title = e(terminal ? 'terminal' : 'common')
   const header = useRef(null)
   function save (patch) {
@@ -146,7 +156,7 @@ export default function SettingsPage ({ terminal, config, store }) {
         )}
       </header>
       {mode === 'json'
-        ? <SettingsJson fields={fields} values={values} store={store} />
+        ? <SettingsJson fields={fields} values={values} store={store} validationMessages={validationMessages} />
         : (
           <>
             {sections.map((group, i) => (

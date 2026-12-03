@@ -4,7 +4,7 @@ import { getRightClickBehavior } from '../../common/right-click-behavior'
 import { normalizeLeftSideBarIcons } from '../../common/left-sidebar-icon-defs'
 import { osResolve } from '../../common/resolve'
 import uid from '../../common/uid'
-import { resolveField, validateValue } from './page-settings'
+import { defaultValidationMessages, resolveField, validateValue, validationError } from './page-settings'
 import { notifyLanguageChange } from './save-language'
 import { settingsText } from './settings-messages'
 import message from '../common/message'
@@ -19,16 +19,16 @@ export function settingValue (config, key, field) {
 
 // Compare against the last applied document. An omitted key is untouched,
 // including when settings change elsewhere while the user has a JSON draft.
-export function parseSettingsPatch (text, baseline, fields) {
+export function parseSettingsPatch (text, baseline, fields, messages = defaultValidationMessages) {
   const next = JSON.parse(text)
   if (!next || typeof next !== 'object' || Array.isArray(next)) {
-    throw new Error('Enter a JSON object')
+    throw validationError(messages.types.object, { label: 'JSON', type: 'object' })
   }
   const patch = {}
   for (const [key, value] of Object.entries(next)) {
     if (!Object.hasOwn(fields, key)) throw new Error(`Unknown setting: ${key}`)
     if (equal(value, baseline[key])) continue
-    validateValue(key, value, resolveField(fields[key]))
+    validateValue(key, value, resolveField(fields[key]), messages)
     patch[key] = value
   }
   return patch
@@ -58,7 +58,6 @@ function commit (store, patch) {
   if (patch.disableConnectionHistory) store.history = []
   if ('language' in patch) notifyLanguageChange()
   if ('useSystemTitleBar' in patch) message.info(e('useSystemTitleBarTip'), 5)
-  if (patch.sftpPathFollowSsh) message.warning(e('sftpPathFollowSshTip'), 8)
 }
 
 // A host check can outlive the editor that started it. Keep later accepted
