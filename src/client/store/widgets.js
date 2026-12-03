@@ -348,6 +348,10 @@ export default Store => {
         if (runConfig.autoRun === false) {
           continue
         }
+        if (item.widgetId === 'mcp-server') {
+          // An older launch entry may hold the only copy of the key.
+          runConfig.apiKey = getOrCreateApiKey(item.widgetId, 'apiKey', runConfig.apiKey)
+        }
         // runWidget refreshes the instance list from the main process
         await store.runWidget(item.widgetId, runConfig)
       } catch (err) {
