@@ -10,32 +10,33 @@ import {
   CloseOutlined
 } from '@ant-design/icons'
 import { throttle } from 'lodash-es'
-import { getKeyCharacter } from './get-key-char.js'
+import { getKeyCombo } from './terminal-key-combo.js'
 
 export default class ShortcutEdit extends PureComponent {
   state = {
     editMode: false,
-    shortcut: '',
-    data: null
+    shortcut: ''
   }
 
   containerRef = createRef()
 
   componentWillUnmount () {
     this.removeEventListener()
+    this.warnControlKey.cancel()
+    this.warnExist.cancel()
   }
 
   addEventListener = () => {
     document.addEventListener('click', this.handleClickOuter, true)
     // Capture the combination before the document's application shortcuts run.
     window.addEventListener('keydown', this.handleKeyDown, true)
-    document.addEventListener('mousewheel', this.handleKeyDown)
+    window.addEventListener('wheel', this.handleKeyDown, { capture: true, passive: false })
   }
 
   removeEventListener = () => {
     document.removeEventListener('click', this.handleClickOuter, true)
     window.removeEventListener('keydown', this.handleKeyDown, true)
-    document.removeEventListener('mousewheel', this.handleKeyDown)
+    window.removeEventListener('wheel', this.handleKeyDown, true)
   }
 
   handleClickOuter = (e) => {
@@ -47,7 +48,8 @@ export default class ShortcutEdit extends PureComponent {
 
   handleEditClick = () => {
     this.setState({
-      editMode: true
+      editMode: true,
+      shortcut: ''
     }, this.addEventListener)
   }
 
@@ -61,13 +63,17 @@ export default class ShortcutEdit extends PureComponent {
     const {
       name
     } = this.props.data
+    if (this.props.isTaken(this.state.shortcut)) {
+      this.setState({ shortcut: '' })
+      return this.warnExist()
+    }
     this.props.updateConfig(
       name, this.state.shortcut
     )
     this.handleCancel()
   }
 
-  warnCtrolKey = throttle(() => {
+  warnControlKey = throttle(() => {
     message.info(
       window.translate('required') + ' · Ctrl / Shift / Alt / Meta',
       undefined
@@ -82,37 +88,21 @@ export default class ShortcutEdit extends PureComponent {
   }, 3000)
 
   handleKeyDown = (e) => {
-    const {
-      code,
-      ctrlKey,
-      shiftKey,
-      metaKey,
-      altKey,
-      wheelDeltaY
-    } = e
     e.preventDefault()
     e.stopPropagation()
-    const codeName = e instanceof window.WheelEvent
-      ? (wheelDeltaY > 0 ? 'mouseWheelUp' : 'mouseWheelDown')
-      : code
-    const codeK = getKeyCharacter(codeName)
-    const noControlKey = !ctrlKey && !shiftKey && !metaKey && !altKey
-    if (noControlKey && codeK === 'Escape') {
-      return this.handleCancel()
-    } else if (noControlKey) {
-      return this.warnCtrolKey()
+    if (e.isComposing || e.repeat) return
+    if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+      if (e.code === 'Escape') return this.handleCancel()
+      this.setState({ shortcut: '' })
+      return this.warnControlKey()
     }
-    const r = (ctrlKey ? 'ctrl+' : '') +
-      (metaKey ? 'meta+' : '') +
-      (shiftKey ? 'shift+' : '') +
-      (altKey ? 'alt+' : '') +
-      codeK.toLowerCase()
-    if (this.props.keysTaken[r]) {
+    const shortcut = getKeyCombo(e)
+    if (!shortcut) return
+    if (this.props.isTaken(shortcut)) {
+      this.setState({ shortcut: '' })
       return this.warnExist()
     }
-    this.setState({
-      shortcut: r
-    })
+    this.setState({ shortcut })
   }
 
   renderStatic () {
@@ -182,6 +172,7 @@ export default class ShortcutEdit extends PureComponent {
         <Input
           suffix={this.renderAfter()}
           value={shortcut}
+          readOnly
           className='shortcut-input'
         />
       </div>

@@ -1,6 +1,6 @@
 import React, { Component } from 'react'
 import ShortcutEdit from '../shortcuts/shortcut-editor'
-import { getKeysTakenData } from '../shortcuts/shortcut-utils'
+import { isShortcutTaken } from '../shortcuts/shortcut-utils'
 import './setting.styl'
 
 // Bidirectional maps for key conversions
@@ -100,18 +100,6 @@ export default class HotkeySetting extends Component {
     return [...modifiers, key].join('+')
   }
 
-  getKeysTaken = (currentHotkey) => {
-    const keysTaken = getKeysTakenData()
-
-    // Convert current hotkey to display format for comparison
-    const currentShortcutDisplay = this.convertFromElectronAccelerator(currentHotkey)
-
-    // Remove current hotkey from taken keys (allow re-setting the same hotkey)
-    delete keysTaken[currentShortcutDisplay]
-
-    return keysTaken
-  }
-
   render () {
     const { hotkey } = this.props
     const shortcutProps = {
@@ -121,7 +109,7 @@ export default class HotkeySetting extends Component {
         index: 0
       },
       updateConfig: this.onChangeHotkey,
-      keysTaken: this.getKeysTaken(hotkey),
+      isTaken: isShortcutTaken,
       handleClear: this.handleClear,
       renderClear: true
     }

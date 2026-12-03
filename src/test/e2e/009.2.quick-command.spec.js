@@ -95,7 +95,9 @@ describe('quick commands execution', function () {
     await delay(500)
 
     log('run quick command in tab A, then switch to tab B mid-run')
-    await client.evaluate((id) => window.store.runQuickCommandItem(id), qmId)
+    await client.evaluate(id => {
+      window.store.runQuickCommandItem(id)
+    }, qmId)
     await delay(1000)
     await client.evaluate((id) => window.store.clickTab(id), tabB)
     await delay(6000)

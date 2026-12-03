@@ -1,19 +1,15 @@
 import { PureComponent } from 'react'
-import shortcutsDefaultsGen from './shortcuts-defaults'
 import ShortcutEdit from './shortcut-editor'
 import deepCopy from 'json-deep-copy'
 import {
   Table,
   Button
 } from 'antd'
-import { isMacJs as isMac } from '../../common/constants.js'
 import {
-  getKeysTakenData
+  isShortcutTaken, getShortcutValue, shortcutDefinitions, shortcutPlatform
 } from './shortcut-utils.js'
 
 const e = window.translate
-
-const shortcutsDefaults = shortcutsDefaultsGen()
 
 export default class Shortcuts extends PureComponent {
   handleResetAll = () => {
@@ -33,18 +29,16 @@ export default class Shortcuts extends PureComponent {
 
   getData () {
     const { shortcuts = {} } = this.props.config
-    return shortcutsDefaults
+    return shortcutDefinitions
       .filter(g => !g.readonly)
       .map((c, i) => {
-        const propName = isMac ? 'shortcutMac' : 'shortcut'
-        const name = c.name + '_' + propName
+        const name = c.name + '_' + shortcutPlatform
         return {
           index: i + 1,
           name,
-          readonly: c.readonly,
           // shortcuts that are unbound by default can be cleared again
-          clearable: !c.readonly && !c[propName],
-          shortcut: c.readonly ? c[propName] : (shortcuts[name] || c[propName])
+          clearable: !c[shortcutPlatform],
+          shortcut: getShortcutValue(c, shortcuts)
         }
       })
   }
@@ -74,24 +68,10 @@ export default class Shortcuts extends PureComponent {
         dataIndex: 'shortcut',
         key: 'shortcut',
         render: (shortcut, inst) => {
-          const { readonly } = inst
-          if (readonly) {
-            return (
-              <span className='readonly'>
-                {
-                  shortcut.split(',').map(s => {
-                    return (
-                      <span className='shortcut-unit' key={s}>{s}</span>
-                    )
-                  })
-                }
-              </span>
-            )
-          }
           return (
             <ShortcutEdit
               data={inst}
-              keysTaken={getKeysTakenData()}
+              isTaken={combo => isShortcutTaken(combo, { bindingName: inst.name })}
               updateConfig={this.updateConfig}
               renderClear={inst.clearable}
               handleClear={() => this.updateConfig(inst.name, '')}
@@ -106,7 +86,7 @@ export default class Shortcuts extends PureComponent {
       bordered: true,
       pagination: false,
       size: 'small',
-      rowKey: 'id'
+      rowKey: 'name'
     }
     return (
       <>

@@ -4,7 +4,8 @@
  */
 
 import React from 'react'
-import { shortcutExtend } from './shortcut-handler.js'
+import { runQuickCommandShortcut, shortcutExtend } from './shortcut-handler.js'
+import { getKeyCombo } from './terminal-key-combo.js'
 import { throttle } from 'lodash-es'
 import {
   typeMap
@@ -24,17 +25,32 @@ function isInputActive () {
 
 class ShortcutControl extends React.PureComponent {
   componentDidMount () {
-    const onEvent = this.handleKeyboardEvent.bind(this)
     document.addEventListener('keydown', this.onEvent, true)
-    document.addEventListener('mousedown', onEvent)
-    document.addEventListener('mousewheel', onEvent)
+    document.addEventListener('mousedown', this.onMouseDown)
+    document.addEventListener('wheel', this.onWheel, { capture: true, passive: false })
+  }
+
+  componentWillUnmount () {
+    document.removeEventListener('keydown', this.onEvent, true)
+    document.removeEventListener('mousedown', this.onMouseDown)
+    document.removeEventListener('wheel', this.onWheel, true)
+  }
+
+  onMouseDown = e => this.handleKeyboardEvent(e)
+
+  onWheel = e => {
+    const combo = getKeyCombo(e)
+    if (!combo) return
+    const terminal = refs.get('term-' + window.store.activeTabId)?.term
+    if (terminal?.element?.contains(e.target) && terminal.buffer.active.type !== 'alternate' &&
+      runQuickCommandShortcut(e, combo)) return
+    this.handleKeyboardEvent(e)
   }
 
   onEvent = (e) => {
-    // First check SFTP shortcuts
+    if (e.isComposing || e.getModifierState?.('AltGraph')) return
     this.handleSftpKeyboardEvent(e)
-    // Then handle extended shortcuts
-    this.handleKeyboardEvent(e)
+    if (!e.cancelBubble) this.handleKeyboardEvent(e)
   }
 
   getActiveSftp = () => {

@@ -1,0 +1,162 @@
+const { test, expect, _electron: electron } = require('@playwright/test')
+const { isolatedAppOptions } = require('./common/isolated-app-options')
+
+async function activeTerminal (page) {
+  await page.waitForFunction(() => {
+    const { store, refs } = window
+    return store?.configLoaded && refs.get('term-' + store.activeTabId)?.attachAddon?.hasReceivedInitialData
+  })
+  return page.evaluate(() => window.store.activeTabId)
+}
+
+test('records, rejects conflicts, and clears a quick command shortcut in settings', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    const tabId = await activeTerminal(page)
+    await page.evaluate(() => window.store.handleOpenQuickCommandsSetting())
+    const form = page.locator('.setting-tabs-quick-commands')
+    await form.locator('#name').fill('Shortcut test')
+    await form.locator('#commands_0_command').fill('pwd')
+    await form.locator('.shortcut-edit-icon').click()
+    const input = form.locator('input.shortcut-input, .shortcut-input input')
+    await input.press('Control+Shift+F7')
+    await expect(input).toHaveValue('ctrl+shift+f7')
+    await input.press('Escape')
+    await form.locator('.shortcut-edit-icon').click()
+    await expect(input).toHaveValue('')
+    await input.press('Control')
+    await expect(form.locator('.anticon-check')).toHaveCount(0)
+    await input.press('Alt+w')
+    await expect(input).toHaveValue('')
+    expect(await page.evaluate(() => window.store.activeTabId)).toBe(tabId)
+    await input.press('Control+Shift+F7')
+    await form.locator('.anticon-check').click()
+    const save = form.locator('button[type=submit]')
+    await save.click()
+    const command = () => page.evaluate(() =>
+      window.store.quickCommands.find(c => c.name === 'Shortcut test'))
+    await expect.poll(async () => (await command())?.shortcut).toBe('ctrl+shift+f7')
+
+    await page.evaluate(id => window.store.editQuickCommandItem(id), (await command()).id)
+    await form.locator('.shortcut-edit-icon').click()
+    await input.press('Control+Shift+F7')
+    await expect(input).toHaveValue('ctrl+shift+f7')
+    // An import can introduce another owner while the editor is open.
+    await page.evaluate(() => window.store.addQuickCommand({
+      id: 'imported-shortcut', name: 'Imported', shortcut: 'Shift+Ctrl+F7', command: 'pwd'
+    }))
+    await form.locator('.anticon-check').click()
+    await expect(input).toHaveValue('')
+    await input.press('Escape')
+    await form.locator('.edit-shortcut-button .anticon-close').click()
+    await save.click()
+    await expect.poll(async () => (await command()).shortcut).toBe('')
+  } finally {
+    await app.close()
+  }
+})
+
+test('runs each shortcut press once in the originating terminal', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    const first = await activeTerminal(page)
+    await page.evaluate(() => window.store.addTab())
+    await page.waitForFunction(id => window.store.activeTabId !== id, first)
+    const second = await activeTerminal(page)
+    await page.locator(`.tabs .tab[data-id="${first}"]`).click()
+    await page.evaluate(({ first, second }) => {
+      const { store, refs } = window
+      store.addQuickCommand({ id: 'global-test', shortcut: 'ctrl+shift+f7', command: 'global', inputOnly: true })
+      store.updateTab(first, {
+        quickCommands: [{ shortcut: 'Shift+Ctrl+F8', command: 'bookmark', inputOnly: true }]
+      })
+      // Observe the exact bytes sent by xterm and the command runner, including
+      // accidental repeats or ordinary input leaking through a handled shortcut.
+      window.shortcutWrites = []
+      for (const id of [first, second]) {
+        refs.get('term-' + id).attachAddon._sendData = data => {
+          if (data) window.shortcutWrites.push([id, data])
+        }
+      }
+    }, { first, second })
+    await page.waitForFunction(() => window.store.currentQuickCommands.some(c => c.command === 'bookmark'))
+    const terminal = page.locator('.session-current .xterm-helper-textarea')
+    await terminal.focus()
+    await page.keyboard.down('Control')
+    await page.keyboard.down('Shift')
+    await page.keyboard.down('F7')
+    await page.keyboard.down('F7') // Chromium sets repeat on the second keydown.
+    await page.keyboard.up('F7')
+    await page.keyboard.press('F8')
+    await page.keyboard.up('Shift')
+    await page.keyboard.up('Control')
+    await page.locator(`.tabs .tab[data-id="${second}"]`).click()
+    await terminal.press('Control+Shift+F7')
+
+    await expect.poll(() => page.evaluate(() => window.shortcutWrites)).toEqual([
+      [first, 'global'], [first, 'bookmark'], [second, 'global']
+    ])
+  } finally {
+    await app.close()
+  }
+})
+
+test('modified wheel runs a quick command only over the active normal terminal buffer', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    await activeTerminal(page)
+    const result = await page.evaluate(async () => {
+      const { store, refs } = window
+      const { term } = refs.get('term-' + store.activeTabId)
+      const id = 'wheel-test'
+      store.addQuickCommand({ id, shortcut: 'alt+▲', command: 'wheel', inputOnly: true })
+      const wheel = target => target.dispatchEvent(new window.WheelEvent('wheel', {
+        bubbles: true, cancelable: true, altKey: true, deltaY: -1
+      }))
+      const count = () => store.quickCommands.find(c => c.id === id).clickCount || 0
+      wheel(document.body)
+      const outside = count()
+      await new Promise(resolve => term.write('\x1b[?1049h', resolve))
+      wheel(term.element)
+      const alternate = count()
+      await new Promise(resolve => term.write('\x1b[?1049l', resolve))
+      const allowed = wheel(term.element)
+      return { outside, alternate, normal: count(), allowed }
+    })
+    expect(result).toEqual({ outside: 0, alternate: 0, normal: 1, allowed: false })
+  } finally {
+    await app.close()
+  }
+})
+
+test('an edited application shortcut opens a single tab from the terminal', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    await activeTerminal(page)
+    const label = await page.evaluate(() => {
+      window.store.openSetting()
+      return window.translate('settingShortcuts')
+    })
+    await page.locator('.item-type-setting').getByText(label, { exact: true }).click()
+    const row = page.locator('tr[data-row-key^=app_newTab_]')
+    await row.locator('.shortcut-edit-icon').click()
+    await row.getByRole('textbox').press('Control+Shift+F9')
+    await row.locator('.anticon-check').click()
+    await expect(row.locator('.edit-shortcut-button')).toHaveText('ctrl+shift+f9')
+    const before = await page.evaluate(() => {
+      window.store.hideSettingModal()
+      return window.store.tabs.length
+    })
+    const terminal = page.locator('.session-current .xterm-helper-textarea')
+    await terminal.press('Alt+q')
+    expect(await page.evaluate(() => window.store.tabs.length)).toBe(before)
+    await terminal.press('Control+Shift+F9')
+    await expect.poll(() => page.evaluate(() => window.store.tabs.length)).toBe(before + 1)
+  } finally {
+    await app.close()
+  }
+})

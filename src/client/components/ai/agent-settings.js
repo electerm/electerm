@@ -3,15 +3,13 @@ import { isSettingAvailable, syncDirectionOptions, syncIntervalOptions } from '.
 import { pendingTermOfUse } from '../../common/term-of-use'
 import { bool, string, strings, select, namedOptions, pageSettings, resolveField, validateValue } from '../setting-panel/page-settings'
 import { applySettingsPatch } from '../setting-panel/settings-patch'
-import shortcutsDefaults from '../shortcuts/shortcuts-defaults'
-import { getKeysTakenData } from '../shortcuts/shortcut-utils'
+import { isShortcutTaken, shortcutDefinitions, shortcutPlatform } from '../shortcuts/shortcut-utils'
 import { normalizeShortcut } from '../shortcuts/get-key-char'
 
 function shortcutSettings (store) {
-  const platform = isMacJs ? 'shortcutMac' : 'shortcut'
-  const editable = shortcutsDefaults().filter(s => !s.readonly && !s.hidden && !(isMacJs && s.skipMac))
+  const editable = shortcutDefinitions.filter(s => !s.readonly && !s.hidden && !(isMacJs && s.skipMac))
   return Object.fromEntries(editable.map(s => {
-    const key = s.name + '_' + platform
+    const key = s.name + '_' + shortcutPlatform
     return ['shortcut.' + s.name, {
       ...string,
       description: 'Use a key combination such as ctrl+shift+k or ctrl+ArrowLeft. Empty string restores the default.',
@@ -19,7 +17,7 @@ function shortcutSettings (store) {
         const shortcuts = store.config.shortcuts || {}
         const shortcut = normalizeShortcut(value)
         if (shortcut === undefined) throw new Error('Unknown shortcut key or modifier')
-        if (shortcut && shortcut !== (shortcuts[key] || s[platform]) && getKeysTakenData()[shortcut]) {
+        if (shortcut && isShortcutTaken(shortcut, { bindingName: key })) {
           throw new Error('Shortcut already in use')
         }
         store.updateConfig({ shortcuts: { ...shortcuts, [key]: shortcut } })

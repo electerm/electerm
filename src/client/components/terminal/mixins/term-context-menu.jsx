@@ -374,7 +374,9 @@ export const contextMenuMixin = {
   },
 
   showNormalBufferShortcut (e) {
+    e.preventDefault()
     e.stopPropagation()
     this.openNormalBuffer()
+    return false
   }
 }
