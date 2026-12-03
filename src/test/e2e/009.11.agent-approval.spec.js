@@ -111,6 +111,7 @@ test.describe('Agent tool approvals', () => {
       for (const id of ['router-a', 'router-b']) {
         store.addItem({ id, title: 'Router', host: id, password: 'saved-secret', enableSftp: true }, 'bookmarks')
       }
+      store.addItem({ id: 'web-login', type: 'web', url: 'https://user:web-secret@example.com' }, 'bookmarks')
       await store.addBookmarkGroup({ id: 'network', title: 'Network', bookmarkIds: ['router-a'], bookmarkGroupIds: [] })
     })
     await requestTool('list_bookmark_groups', {})
@@ -120,6 +121,13 @@ test.describe('Agent tool approvals', () => {
       return JSON.parse(call.result).find(g => g.title === 'Network')
     })
     expect(group.bookmarkIds).toEqual(['router-a'])
+    await requestTool('list_bookmarks', { ids: group.bookmarkIds })
+    await expectDispatched([])
+    const listed = () => client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result))
+    expect((await listed()).map(b => b.id)).toEqual(['router-a'])
+    await requestTool('list_bookmarks', { ids: ['web-login'] })
+    await expectDispatched([])
+    expect((await listed())[0].url).toBe('https://user:••••@example.com')
     const patch = { id: group.bookmarkIds[0], updates: { enableSftp: false } }
     const bookmarks = () => client.evaluate(() => window.store.bookmarks.filter(b => b.title === 'Router'))
     const before = await bookmarks()
@@ -157,6 +165,11 @@ test.describe('Agent tool approvals', () => {
   })
 
   test('discovers editable fields for the saved type and enforces their constraints', async () => {
+    await requestTool('get_bookmark_edit_schema', { type: 'ssh' })
+    await expectDispatched([])
+    const tunnelTypes = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result)
+      .properties.sshTunnels.items.properties.sshTunnel.enum)
+    expect(new Set(tunnelTypes).size).toBe(tunnelTypes.length)
     await requestTool('get_bookmark_edit_schema', { type: 'vnc' })
     await expectDispatched([])
     const fields = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result).properties)
@@ -164,12 +177,21 @@ test.describe('Agent tool approvals', () => {
     expect(fields).not.toHaveProperty('enableSftp')
     await client.evaluate(() => {
       for (const type of ['spice', 'vnc']) window.store.addItem({ id: type, type, host: 'device' }, 'bookmarks')
+      window.store.addItem({ id: 'serial', type: 'serial', path: 'COM2', dataBits: 8, stopBits: 1 }, 'bookmarks')
+      window.store.addItem({ id: 'web', type: 'web', url: 'https://example.com' }, 'bookmarks')
     })
-    for (const [id, updates] of [['vnc', { qualityLevel: 10 }], ['spice', { host: '' }]]) {
+    for (const [id, updates] of [
+      ['vnc', { qualityLevel: 10 }], ['spice', { host: '' }],
+      ['serial', { dataBits: 9 }], ['serial', { stopBits: 3 }], ['web', { url: 'example.com' }]
+    ]) {
       await requestTool('edit_bookmark', { id, updates })
       await expectDispatched([])
       expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
     }
+    await requestTool('edit_bookmark', { id: 'serial', updates: { dataBits: 7, stopBits: 2 } })
+    await confirm()
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'serial'))).toMatchObject({ dataBits: 7, stopBits: 2 })
   })
 
   test('saves editable SSH hop and tunnel rows and masks credentials in the activity history', async () => {

@@ -1,4 +1,5 @@
 import { bookmarkSchemas } from '../../common/bookmark-schemas'
+import { commonDataBits, commonStopBits, webBookmarkUrl } from '../../common/constants'
 import { getBookmarkType } from '../../common/bookmark-export-filter'
 import { z } from '../../common/zod'
 import { validateBookmarkData } from '../bookmark-form/fix-bookmark-default'
@@ -40,13 +41,23 @@ const port = { type: 'integer', minimum: 1, maximum: 65535 }
 const level = { type: 'integer', minimum: 0, maximum: 9 }
 
 export function getBookmarkEditSchema ({ type }) {
-  if (!Object.hasOwn(bookmarkSchemas, type)) throw new Error('Unsupported bookmark type')
+  if (typeof type !== 'string' || !Object.hasOwn(bookmarkSchemas, type)) throw new Error('Unsupported bookmark type')
   const { properties } = z.toJSONSchema(z.object(bookmarkSchemas[type]))
   delete properties.displayRaw // stripped by the MCP edit handler
-  for (const key of ['host', 'path', 'url']) {
+  for (const field of Object.values(properties)) {
+    if (field.items?.type === 'object') field.items.additionalProperties = false
+  }
+  for (const key of ['host', 'path']) {
     if (properties[key]) properties[key].pattern = '\\S'
   }
   if (properties.port) Object.assign(properties.port, port)
+  if (type === 'web') properties.url.pattern = webBookmarkUrl.source
+  if (type === 'serial') {
+    properties.dataBits.enum = commonDataBits
+    properties.stopBits.enum = commonStopBits
+    Object.assign(properties.baudRate, { type: 'integer', minimum: 1 })
+    Object.assign(properties.closeSequenceDelay, { type: 'integer', minimum: 0, maximum: 10000 })
+  }
   if (type === 'vnc') {
     Object.assign(properties.qualityLevel, level)
     Object.assign(properties.compressionLevel, level)
@@ -57,7 +68,6 @@ export function getBookmarkEditSchema ({ type }) {
     Object.assign(hop.port, port)
     properties.sshTunnels.description = 'SSH tunnels. For dynamicForward supply the local port, for remoteDynamicForward the remote port, and for other forwards both ports.'
     const tunnel = properties.sshTunnels.items.properties
-    tunnel.sshTunnel.enum = [...tunnel.sshTunnel.enum, 'remoteDynamicForward']
     Object.assign(tunnel.sshTunnelRemotePort, port)
     Object.assign(tunnel.sshTunnelLocalPort, port)
   }
@@ -65,11 +75,12 @@ export function getBookmarkEditSchema ({ type }) {
 }
 
 function matchesField (value, schema) {
+  if (schema.enum && !schema.enum.includes(value)) return false
   if (schema.type === 'array') {
     return Array.isArray(value) && value.every(item => matchesField(item, schema.items))
   }
   if (schema.type === 'integer') {
-    return Number.isInteger(value) && value >= schema.minimum && value <= schema.maximum
+    return Number.isSafeInteger(value) && value >= schema.minimum && (schema.maximum === undefined || value <= schema.maximum)
   }
   if (schema.type === 'number') return Number.isFinite(value)
   if (schema.pattern && (typeof value !== 'string' || !new RegExp(schema.pattern).test(value))) return false
@@ -80,7 +91,7 @@ function matchesField (value, schema) {
         Object.hasOwn(schema.properties, key) && matchesField(v, schema.properties[key]))
   }
   const valueType = typeof value
-  return valueType === schema.type && (!schema.enum || schema.enum.includes(value))
+  return valueType === schema.type
 }
 
 export function validateBookmarkEdit ({ id, updates }) {

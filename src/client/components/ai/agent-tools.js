@@ -4,6 +4,7 @@ import { bookmarkEditFieldsTool, editBookmarkTool, editBookmark, getBookmarkEdit
 import { z } from '../../common/zod'
 import message from '../common/message'
 import { refs } from '../common/ref'
+import { redactCredential } from './agent-redaction'
 import { bookmarkSchemas } from '../../common/bookmark-schemas'
 import { sensitiveReadPath } from '../../common/mcp-transfer-guard'
 import { requestAgentApproval } from './agent-approval'
@@ -266,10 +267,12 @@ export const agentTools = [
     type: 'function',
     function: {
       name: 'list_bookmarks',
-      description: 'List all saved bookmarks (SSH, Telnet, VNC, etc.).',
+      strict: false,
+      description: 'List saved bookmarks. Supply ids from list_bookmark_groups to inspect only the members of a folder.',
       parameters: {
         type: 'object',
-        properties: {}
+        properties: { ids: { type: 'array', items: { type: 'string' }, description: 'Omit to list all bookmarks.' } },
+        additionalProperties: false
       }
     }
   },
@@ -715,8 +718,14 @@ async function dispatchToolCall (toolName, args) {
       return JSON.stringify(store.mcpSwitchTab(args))
     case 'close_tab':
       return JSON.stringify(store.mcpCloseTab(args))
-    case 'list_bookmarks':
-      return JSON.stringify(store.mcpListBookmarks())
+    case 'list_bookmarks': {
+      if (args.ids !== undefined && (!Array.isArray(args.ids) || !args.ids.every(id => typeof id === 'string'))) {
+        throw new Error('Expected a list of bookmark IDs')
+      }
+      const ids = args.ids && new Set(args.ids)
+      const bookmarks = store.mcpListBookmarks()
+      return JSON.stringify(ids ? bookmarks.filter(b => ids.has(b.id)) : bookmarks, redactCredential)
+    }
     case 'list_bookmark_groups':
       return JSON.stringify(store.mcpListBookmarkGroups())
     case 'edit_bookmark':
