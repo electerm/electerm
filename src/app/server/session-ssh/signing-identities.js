@@ -1,7 +1,7 @@
 const fs = require('fs')
 const { utils } = require('@electerm/ssh2')
 const log = require('../../common/log')
-const { agentKeys, certificateIdentity, SingleKeyAgent } = require('./agent')
+const { agentKeys, certificateIdentity, fingerprint, publicPart, SingleKeyAgent } = require('./agent')
 const { expandKeyPath, readIdentityPublicKey } = require('./options')
 
 function withCertificate (key, certificate) {
@@ -40,27 +40,36 @@ async function * signingIdentities (options, askPassphrase) {
     }
   }
   const deferred = []
-  for (const file of options.signingFiles || []) {
-    if (file === 'none' || file.endsWith('.pub') || agent?.alreadyOfferedFile?.(file)) continue
-    let data
-    try {
-      data = fs.readFileSync(expandKeyPath(file))
-    } catch (err) {
-      if (err.code !== 'ENOENT') log.warn('could not read configured SSH key', file, err.message)
-      continue
+  for (const file of options.inlineSigningKey ? [null] : options.signingFiles || []) {
+    const name = file || 'privateKey'
+    let data = options.inlineSigningKey
+    let inlinePublic
+    if (file) {
+      if (file === 'none' || file.endsWith('.pub') || agent?.alreadyOfferedFile?.(file)) continue
+      try {
+        data = fs.readFileSync(expandKeyPath(file))
+      } catch (err) {
+        if (err.code !== 'ENOENT') log.warn('could not read configured SSH key', file, err.message)
+        continue
+      }
+    } else {
+      inlinePublic = publicPart(data)
+      if (inlinePublic && agent?.available?.has(fingerprint(inlinePublic))) continue
     }
     const key = utils.parseKey(data, options.passphrase)
     if (key instanceof Error && /passphrase|decrypt/i.test(key.message)) {
-      let publicKey
-      try { publicKey = readIdentityPublicKey(file) } catch (err) { log.warn('could not read SSH public key', file, err.message) }
+      let publicKey = inlinePublic
+      if (file) {
+        try { publicKey = readIdentityPublicKey(file) } catch (err) { log.warn('could not read SSH public key', file, err.message) }
+      }
       if (publicKey) {
         // Sign only after the server accepts a probe for this public key.
-        const signer = lockedSigner(data, file, askPassphrase)
+        const signer = lockedSigner(data, name, askPassphrase)
         for (const offered of withCertificate(publicKey, certificate)) {
           yield { type: 'agent', username, agent: new SingleKeyAgent(signer, offered) }
         }
       } else {
-        deferred.push({ file, data })
+        deferred.push({ file: name, data })
       }
     } else if (key?.isPrivateKey?.()) {
       for (const offered of withCertificate(key, certificate)) yield { type: 'publickey', username, key: offered }

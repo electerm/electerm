@@ -547,6 +547,52 @@ describe('SSH agent auth', () => {
     }
   })
 
+  test('a legacy inline encrypted identity reuses its agent signer and can still sign without it', async t => {
+    const old = generateKey({ dir: tmpDir, name: 'legacy-key' })
+    const other = generateKey({ dir: tmpDir, name: 'other-key' })
+    const agent = startAgent(other.keyPath)
+    t.after(() => agent.kill())
+    runCommand('ssh-add', [old.keyPath], { env: agent.env })
+    runCommand('ssh-keygen', ['-p', '-P', '', '-N', 'legacy-secret', '-f', old.keyPath])
+    const configPath = path.join(tmpDir, 'legacy-inline-config')
+    fs.writeFileSync(configPath, ['Host target', '  IdentityFile ' + old.keyPath, '  IdentitiesOnly yes'].join('\n'))
+    const [legacy] = require('ssh-config-loader').loadAndConvert({ configPath, includeDefaultPaths: false })
+    assert.equal(legacy.privateKeyPath, undefined)
+    fs.unlinkSync(old.keyPath)
+    fs.unlinkSync(old.keyPath + '.pub')
+    const offered = []
+    const server = await startServer(old.publicKey, {
+      onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offered.push(ctx.key.data) }
+    })
+    t.after(() => server.close())
+    for (const socket of [agent.env.SSH_AUTH_SOCK, path.join(tmpDir, 'missing.sock')]) {
+      const prompts = []
+      const term = await session({
+        ...legacy, host: '127.0.0.1', port: server.port, username: USERNAME, useSshAgent: true, sshAgent: socket, enableSsh: false
+      }, makeWs({ answers: ['legacy-secret'], onPrompt: p => prompts.push(p) }))
+      term.kill()
+      assert.equal(prompts.length, socket === agent.env.SSH_AUTH_SOCK ? 0 : 1)
+    }
+    assert.deepEqual(offered, [old, old].map(key => parseKey(key.publicKey).getPublicSSH()))
+  })
+
+  test('reordering configured identity files preserves the first disk candidate', async t => {
+    const old = generateKey({ dir: tmpDir, name: 'original' })
+    const first = generateKey({ dir: tmpDir, name: 'preferred' })
+    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+    const bookmark = savedSshAuthFields({
+      authType: 'privateKey', privateKeyPath: old.keyPath, identityFiles: [old.keyPath, first.keyPath]
+    }, { identityFiles: [first.keyPath, old.keyPath] }, { editIdentityFiles: true })
+    const offered = []
+    const server = await startServer(first.publicKey, {
+      onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offered.push(ctx.key.data) }
+    })
+    t.after(() => server.close())
+    const term = await session({ ...bookmark, host: '127.0.0.1', port: server.port, username: USERNAME, useSshAgent: false, enableSsh: false }, makeWs())
+    term.kill()
+    assert.deepEqual(offered, [parseKey(first.publicKey).getPublicSSH()])
+  })
+
   test('changing a legacy imported path replaces its embedded private key at login', async t => {
     const previous = generateKey({ dir: tmpDir, name: 'old' })
     const selected = generateKey({ dir: tmpDir, name: 'replacement' })

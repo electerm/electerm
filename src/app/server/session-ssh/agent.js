@@ -14,6 +14,32 @@ function identityFingerprint (value) {
   return fingerprint(key)
 }
 
+// openssh-key-v1 keeps the public blob outside the encrypted payload. This
+// also works for legacy bookmarks containing only a pasted private key.
+function publicPart (data) {
+  const match = /^-----BEGIN OPENSSH PRIVATE KEY-----\s+([A-Za-z0-9+/=\s]+)-----END OPENSSH PRIVATE KEY-----$/.exec(String(data).trim())
+  if (!match) {
+    const key = utils.parseKey(data)
+    if (key?.getPublicSSH) return utils.parseKey(key.getPublicSSH())
+    return
+  }
+  const blob = Buffer.from(match[1], 'base64')
+  const magic = 'openssh-key-v1\0'
+  if (blob.toString('ascii', 0, magic.length) !== magic) return
+  let pos = magic.length
+  // Skip the cipher, KDF name and KDF parameters.
+  for (let i = 0; i < 3; i++) {
+    if (pos + 4 > blob.length) return
+    pos += 4 + blob.readUInt32BE(pos)
+  }
+  if (pos + 8 > blob.length || blob.readUInt32BE(pos) !== 1) return
+  const start = pos + 8
+  const end = start + blob.readUInt32BE(pos + 4)
+  if (end > blob.length) return
+  const key = utils.parseKey(blob.subarray(start, end))
+  if (key?.isPrivateKey?.() === false) return key
+}
+
 // The certificate contains a nonce followed by the subject's public-key
 // fields. Offer it only with the agent key that can sign for that subject.
 function certificateIdentity (certificate, keys) {
@@ -100,4 +126,4 @@ class IdentityAgent extends BaseAgent {
   }
 }
 
-module.exports = { agentKeys, certificateIdentity, fingerprint, IdentityAgent, identityFingerprint, SingleKeyAgent }
+module.exports = { agentKeys, certificateIdentity, fingerprint, IdentityAgent, identityFingerprint, publicPart, SingleKeyAgent }
