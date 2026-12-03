@@ -11,7 +11,7 @@ export function getShortcutValue (definition, shortcuts) {
   return (!definition.readonly && shortcuts?.[name]) || definition[shortcutPlatform]
 }
 
-export function isShortcutTaken (shortcut, { bindingName, commandId, shortcuts, layout } = {}) {
+export function isShortcutTaken (shortcut, layout, { bindingName, commandId, shortcuts } = {}) {
   const { config, quickCommands, tabs, bookmarks } = window.store
   const candidates = shortcutAlternatives(shortcut)
   if (!candidates.length) return false

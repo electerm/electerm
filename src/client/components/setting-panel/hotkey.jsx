@@ -36,7 +36,7 @@ export default function HotkeySetting ({ hotkey, onSaveConfig }) {
     <ShortcutEdit
       data={{ name: 'hotkey', shortcut: fromAccelerator(hotkey, { layout }) }}
       updateConfig={save}
-      isTaken={combo => isShortcutTaken(combo, { bindingName: 'hotkey' })}
+      isTaken={(combo, layout) => isShortcutTaken(combo, layout, { bindingName: 'hotkey' })}
       handleClear={() => onSaveConfig({ hotkey: '' })}
       renderClear
     />

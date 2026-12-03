@@ -53,7 +53,7 @@ async function checkLogDirectory (path) {
 async function registerHotkey (hotkey) {
   if (hotkey) {
     const layout = await readNativeKeyLayout()
-    if (isShortcutTaken(fromAccelerator(hotkey, { layout }), { bindingName: 'hotkey' })) {
+    if (isShortcutTaken(fromAccelerator(hotkey, { layout }), layout, { bindingName: 'hotkey' })) {
       throw new Error(window.translate('shortcutAlreadyExists'))
     }
   }

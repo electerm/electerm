@@ -21,7 +21,7 @@ export default class Shortcuts extends PureComponent {
       const bindingName = definition.name + '_' + shortcutPlatform
       const value = definition[shortcutPlatform]
       return getShortcutValue(definition, shortcuts) !== value &&
-        isShortcutTaken(value, { bindingName, shortcuts: {}, layout })
+        isShortcutTaken(value, layout, { bindingName, shortcuts: {} })
     })
     if (conflict) return message.info(e('shortcutAlreadyExists'))
     window.store.updateConfig({
@@ -79,7 +79,7 @@ export default class Shortcuts extends PureComponent {
           return (
             <ShortcutEdit
               data={inst}
-              isTaken={(combo, layout) => isShortcutTaken(combo, { bindingName: inst.name, layout })}
+              isTaken={(combo, layout) => isShortcutTaken(combo, layout, { bindingName: inst.name })}
               updateConfig={this.updateConfig}
               renderClear={inst.clearable}
               handleClear={() => this.updateConfig(inst.name, '')}

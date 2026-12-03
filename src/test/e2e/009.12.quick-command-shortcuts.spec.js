@@ -131,6 +131,41 @@ test('native hotkeys keep their physical key through recording, saving and reope
   }
 })
 
+test('macOS Settings keeps its menu shortcut when the global hotkey is edited on Dvorak', async () => {
+  test.skip(process.platform !== 'darwin', 'macOS application menu')
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    await activeTerminal(page)
+    const conflict = await page.evaluate(() => {
+      const layout = new Map([['KeyW', ','], ['Comma', 'w']])
+      Object.defineProperty(navigator, 'keyboard', { value: { getLayoutMap: async () => layout } })
+      const original = window.pre.runGlobalAsync
+      window.pre.runGlobalAsync = (name, ...args) => {
+        if (name !== 'changeHotkey') return original(name, ...args)
+        window.registeredTestHotkey = args[0]
+        return Promise.resolve(true)
+      }
+      window.store.openSetting()
+      return window.translate('shortcutAlreadyExists')
+    })
+    const preferences = page.locator('.preferences')
+    const hotkey = preferences.locator('[data-setting=hotkey]')
+    await hotkey.locator('.shortcut-edit-icon').click()
+    const input = hotkey.getByRole('textbox')
+    await input.dispatchEvent('keydown', { key: ',', code: 'KeyW', metaKey: true })
+    await expect(page.getByText(conflict, { exact: true })).toBeVisible()
+    await expect(input).toHaveValue('')
+    await input.press('Escape')
+    await preferences.getByText('JSON', { exact: true }).click()
+    await preferences.getByRole('textbox', { name: 'JSON', exact: true }).fill('{"hotkey":"Command+,"}')
+    await expect(preferences.getByRole('alert')).toHaveText(conflict)
+    expect(await page.evaluate(() => window.registeredTestHotkey)).toBeUndefined()
+  } finally {
+    await app.close()
+  }
+})
+
 test('runs each shortcut press once in the originating terminal', async () => {
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
   try {

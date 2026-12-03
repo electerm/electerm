@@ -20,7 +20,7 @@ function shortcutSettings (store) {
           throw new Error('Unknown shortcut key or modifier')
         }
         const layout = await readNativeKeyLayout()
-        if (isShortcutTaken(shortcut || s[shortcutPlatform], { bindingName: key, layout })) {
+        if (isShortcutTaken(shortcut || s[shortcutPlatform], layout, { bindingName: key })) {
           throw new Error(window.translate('shortcutAlreadyExists'))
         }
         store.updateConfig({ shortcuts: { ...store.config.shortcuts, [key]: shortcut } })
