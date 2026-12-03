@@ -39,31 +39,29 @@ export function resolveSshAuth (tab, profiles) {
   return options
 }
 
-export function savedSshAuthFields (previous, values, { editIdentityFiles = false } = {}) {
-  const result = sshAuthFields({ ...previous, ...values }, true)
-  const usesKey = !result.authType || ['privateKey', 'passwordAndKey'].includes(result.authType)
-  if (editIdentityFiles && Array.isArray(values.identityFiles) && usesKey) {
-    // A replacement list from MCP also narrows the file-key fallback. Keep a
-    // separately supplied key/path, but never carry over a removed credential.
+export function mergeSshIdentity (previous, values, { editIdentityFiles = false } = {}) {
+  const result = { ...previous, ...values }
+  if (!previous) return result
+  if (editIdentityFiles && Array.isArray(values.identityFiles)) {
+    // An explicitly supplied list also replaces the old disk fallback.
     if (result.privateKey && values.privateKey === undefined) result.privateKey = ''
     if (result.privateKeyPath && values.privateKeyPath === undefined &&
         !values.identityFiles.includes(result.privateKeyPath)) result.privateKeyPath = ''
     return result
   }
-  if (usesKey && previous?.identityFiles &&
-      result.privateKey && result.privateKey !== previous.privateKey) {
-    result.privateKeyPath = ''
-    result.identityFiles = []
-    if (result.identitiesOnly === false) result.identitiesOnly = true
-    return result
-  }
-  if (usesKey && previous?.identityFiles &&
-      (result.privateKeyPath || '') !== (previous.privateKeyPath || '')) {
+  const pathChanged = (result.privateKeyPath || '') !== (previous.privateKeyPath || '')
+  const contentChanged = result.privateKey && result.privateKey !== previous.privateKey
+  if (contentChanged && !pathChanged) result.privateKeyPath = ''
+  if (pathChanged && !contentChanged && result.privateKey) result.privateKey = ''
+  if (previous.identityFiles && (pathChanged || contentChanged)) {
     result.identityFiles = result.privateKeyPath ? [result.privateKeyPath] : []
     if (result.identitiesOnly === false) result.identitiesOnly = true
-    if (result.privateKey === previous.privateKey) result.privateKey = ''
   }
   return result
+}
+
+export function savedSshAuthFields (previous, values, options) {
+  return sshAuthFields(mergeSshIdentity(previous, values, options), true)
 }
 
 // Older MCP bookmarks defaulted to password even when their only credential

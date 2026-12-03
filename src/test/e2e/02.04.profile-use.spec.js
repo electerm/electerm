@@ -129,18 +129,23 @@ describe('ssh profile login', function () {
             argv: ['admin@example.test'],
             options: { privateKeyPath: '/replacement', opts: JSON.stringify(previous) }
           })
+          for (const patch of [{ privateKeyPath: '/override' }, { identityFiles: ['/only.pub'] }]) {
+            store.addTabFromCommandLine(null, {
+              argv: ['ssh://admin@example.test?opts=' + JSON.stringify(previous)], options: { opts: JSON.stringify(patch) }
+            })
+          }
         } finally {
           store.ipcOpenTab = open
         }
-        const replacement = tabs.pop()
+        const replacements = tabs.splice(-3)
         return [...tabs.map(tab => [tab.host, tab.authType || '', tab.privateKeyPath || '', tab.passphrase || tab.password || '']),
-          [replacement.privateKeyPath, replacement.privateKey || '', replacement.identityFiles, replacement.identitiesOnly]]
+          ...replacements.map(t => [t.privateKeyPath || '', t.privateKey || '', t.identityFiles, t.identitiesOnly])]
       })
       expect(results).deep.equal([
         ['example.test', 'privateKey', '/key', ''], ['bastion', 'privateKey', '/key', ''],
         ['example.test', 'privateKey', '/key', ''], ['example.test', 'password', '', 'saved'],
         ['example.test', 'privateKey', '/encrypted', 'provided'], ['example.test', 'agent', '', ''], ['example.test', 'passwordAndKey', '/mixed', 'factor'],
-        ['/replacement', '', ['/replacement'], true]
+        ['/replacement', '', ['/replacement'], true], ['/override', '', ['/override'], undefined], ['', '', ['/only.pub'], undefined]
       ])
     } finally {
       await closeApp(app, __filename)

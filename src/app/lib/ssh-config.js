@@ -4,11 +4,36 @@ const path = require('path')
 const uid = require('../common/uid')
 const { expandSshPath, sshPathTokens } = require('./ssh-config-path')
 const { readSshConfigSections, UnresolvedSshConfig } = require('./ssh-config-sections')
-const { loadSshConfig, sshConfigHostToBookmark } = require('ssh-config-loader')
+const { sshConfigHostToBookmark } = require('ssh-config-loader')
 const defaultIdentities = require('../common/ssh-default-identities').map(name => '~/.ssh/' + name)
 
+// These options already have a dedicated representation in the converter.
+// Other resolved directives are retained in the bookmark's description.
+const knownOptions = new Set((
+  'hostname port user identityfile certificatefile proxycommand proxyjump forwardagent addkeystoagent ' +
+  'identitiesonly identityagent userknownhostsfile stricthostkeychecking serveraliveinterval serveralivecountmax ' +
+  'compression connectionattempts connecttimeout tcpkeepalive controlmaster controlpath controlpersist ' +
+  'localforward remoteforward dynamicforward'
+).split(' '))
+
+function forwardAddress (spec) {
+  const match = /^(?:(\[[^\]]+\]|[^:]*):)?(\d+)$/.exec(spec)
+  if (match) return { address: match[1]?.replace(/^\[|\]$/g, ''), port: Number(match[2]) }
+}
+
+function parseForwards (specs = [], dynamic = false) {
+  return specs.flatMap(spec => {
+    const [source, destination] = spec.split(/\s+/)
+    const local = forwardAddress(source)
+    if (!local) return []
+    const forward = { bindAddress: local.address, port: local.port }
+    if (dynamic) return forward
+    const remote = destination && forwardAddress(destination)
+    return remote?.address ? { ...forward, host: remote.address, hostPort: remote.port } : []
+  })
+}
+
 module.exports = function loadBookmarks (options = {}) {
-  const { hosts, defaults } = loadSshConfig(options)
   const config = readSshConfigSections(options)
 
   function resolveEndpoint (alias, user, portOverride, sessionType = 'shell') {
@@ -22,20 +47,22 @@ module.exports = function loadBookmarks (options = {}) {
     // A bare agent variable (e.g. SSH_AUTH_SOCK) follows the live desktop session.
     const agent = socket && !/^\$(?:\w+|\{\w+\})$/.test(socket) ? expandSshPath(socket, tokens) || 'none' : socket
     const restricted = /^(yes|true)$/i.test(values.identitiesonly)
-    const source = hosts.find(host => host.host === alias)
-    const host = {
-      ...source,
+    const bookmark = sshConfigHostToBookmark({
       host: alias,
       hostName: tokens.h,
       port,
       user: username,
-      identityFileList: [],
-      identitiesOnly: 'no',
-      identityAgent: agent || '',
-      certificateFile: '',
-      proxyJumpList: []
-    }
-    const bookmark = sshConfigHostToBookmark(host, { hosts, defaults })
+      identityAgent: agent,
+      forwardAgent: values.forwardagent,
+      proxyCommand: values.proxycommand,
+      controlMaster: values.controlmaster,
+      serverAliveInterval: values.serveraliveinterval === undefined ? undefined : parseInt(values.serveraliveinterval, 10),
+      serverAliveCountMax: values.serveralivecountmax === undefined ? undefined : Number(values.serveralivecountmax),
+      localForward: parseForwards(values.localforward),
+      remoteForward: parseForwards(values.remoteforward),
+      dynamicForward: parseForwards(values.dynamicforward, true),
+      extraOptions: Object.fromEntries(Object.entries(values).filter(([name]) => !knownOptions.has(name)))
+    })
     // Imported certificates are snapshots. A missing optional certificate
     // must leave the configured identities available for ordinary signing.
     for (const raw of values.certificatefile || []) {

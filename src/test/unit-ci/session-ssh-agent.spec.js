@@ -527,6 +527,46 @@ describe('SSH agent auth', () => {
     assert.equal(bookmark.identitiesOnly, undefined)
   })
 
+  test('multi-alias and included hosts preserve the resolved tunnel and keepalive settings', () => {
+    const configPath = path.join(tmpDir, 'config')
+    const include = path.join(tmpDir, 'tunnels')
+    fs.writeFileSync(configPath, ['Include ' + include, 'Host *', '  LocalForward 6743 localhost:23'].join('\n'))
+    fs.writeFileSync(include, [
+      'Host target relay', '  HostName 127.0.0.1', '  ServerAliveInterval 97', '  ServerAliveCountMax 8',
+      '  LocalForward 6742 localhost:22', '  RemoteForward [::1]:4400 localhost:44', '  DynamicForward 1080'
+    ].join('\n'))
+    const bookmarks = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    assert.deepEqual(bookmarks.map(b => b.title), ['target', 'relay'])
+    for (const bookmark of bookmarks) {
+      assert.equal(bookmark.keepaliveInterval, 97000)
+      assert.equal(bookmark.keepaliveCountMax, 8)
+      assert.deepEqual(bookmark.sshTunnels.map(t => [t.sshTunnel, t.sshTunnelLocalHost, t.sshTunnelLocalPort, t.sshTunnelRemotePort]), [
+        ['forwardLocalToRemote', '127.0.0.1', 6742, 22], ['forwardLocalToRemote', '127.0.0.1', 6743, 23],
+        ['forwardRemoteToLocal', '::1', 4400, 44], ['dynamicForward', '127.0.0.1', 1080, undefined]
+      ])
+    }
+  })
+
+  test('changing a legacy imported path replaces its embedded private key at login', async t => {
+    const previous = generateKey({ dir: tmpDir, name: 'old' })
+    const selected = generateKey({ dir: tmpDir, name: 'replacement' })
+    const configPath = path.join(tmpDir, 'legacy-config')
+    fs.writeFileSync(configPath, ['Host target', '  IdentityFile ' + previous.keyPath].join('\n'))
+    const [legacy] = require('ssh-config-loader').loadAndConvert({ configPath, includeDefaultPaths: false })
+    assert.equal(legacy.privateKey, previous.privateKey)
+    assert.equal(legacy.identityFiles, undefined)
+    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+    const bookmark = savedSshAuthFields(legacy, { ...legacy, privateKeyPath: selected.keyPath })
+    const offered = []
+    const server = await startServer(selected.publicKey, {
+      onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offered.push(ctx.key.data) }
+    })
+    t.after(() => server.close())
+    const term = await session({ ...bookmark, host: '127.0.0.1', port: server.port, username: USERNAME, enableSsh: false }, makeWs())
+    term.kill()
+    assert.deepEqual(offered, [parseKey(selected.publicKey).getPublicSSH()])
+  })
+
   test('a dynamic rule never imports an unrestricted identity or runs its command', () => {
     const configPath = path.join(tmpDir, 'dynamic-config')
     const marker = path.join(tmpDir, 'executed')

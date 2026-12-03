@@ -17,7 +17,7 @@ import initWatch from './watch'
 import { initWidgetAssets } from '../common/widget-assets.js'
 import { parseQuickConnect } from '../common/parse-quick-connect'
 import message from '../components/common/message'
-import { cliSshAuthFields, upgradeSshBookmark } from '../common/ssh-auth-fields.js'
+import { cliSshAuthFields, mergeSshIdentity, upgradeSshBookmark } from '../common/ssh-auth-fields.js'
 import fs from '../common/fs'
 import { parseVv, describeVv } from '../common/parse-vv'
 import { vvToTab } from '../common/vv-to-tab'
@@ -142,7 +142,8 @@ export async function addTabFromCommandLine (store, opts) {
           if (options.password) parsed.password = options.password
           if (options.passphrase) parsed.passphrase = options.passphrase
         }
-        return store.ipcOpenTab(applyCliAuth({ ...parsed, ...overrides }))
+        const merged = parsed.type === 'ssh' ? mergeSshIdentity(parsed, overrides, { editIdentityFiles: true }) : { ...parsed, ...overrides }
+        return store.ipcOpenTab(applyCliAuth(merged))
       }
     }
   }

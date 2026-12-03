@@ -220,6 +220,10 @@ function readSshConfigSections ({ configPath, includeDefaultPaths = true }) {
             const docs = tokens ? includeFiles(include, tokens, parents) : include
             for (const doc of docs) visit(doc, final, depth + 1)
           }
+        } else if (['localforward', 'remoteforward', 'dynamicforward'].includes(key)) {
+          const forwards = values[key] || (values[key] = [])
+          const spec = args.join(' ')
+          if (!forwards.includes(spec)) forwards.push(spec)
         } else if (key === 'identityfile' || key === 'certificatefile') {
           const paths = values[key] || (values[key] = [])
           if (args.length && !paths.includes(args[0])) paths.push(args[0])
