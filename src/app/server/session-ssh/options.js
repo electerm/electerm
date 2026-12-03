@@ -118,6 +118,12 @@ function buildConnectOptions (initOptions) {
     ...getShareOptions(initOptions),
     ...pick(initOptions, [...endpointFields, 'encode'])
   }
+  if (!options.authType && options.agentIdentity) options.authType = 'agent'
+  // Legacy file fields accept surrounding whitespace. An OpenSSH list can
+  // contain quoted filenames with literal leading or trailing spaces.
+  if (typeof options.privateKeyPath === 'string' && !options.identityFiles?.includes(options.privateKeyPath)) {
+    options.privateKeyPath = options.privateKeyPath.trim()
+  }
   if (options.identitiesOnly === true && !options.identityFiles) {
     options.identityFiles = options.privateKeyPath ? [options.privateKeyPath] : options.privateKey ? [] : defaultIdentities.map(name => '~/.ssh/' + name)
   }

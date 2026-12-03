@@ -65,7 +65,7 @@ function certificateIdentity (certificate, keys) {
   const type = data.toString('ascii', 4, typeEnd)
   const start = typeEnd + 4 + data.readUInt32BE(typeEnd)
   for (const key of keys) {
-    if (type !== key.type + '-cert-v01@openssh.com') continue
+    if (type !== key.type.replace(/@openssh\.com$/, '') + '-cert-v01@openssh.com') continue
     const publicData = key.getPublicSSH().subarray(4 + Buffer.byteLength(key.type))
     if (!publicData.equals(data.subarray(start, start + publicData.length))) continue
     // Preserve ssh2's parsed-key interface for signing with the raw agent key.

@@ -1,5 +1,5 @@
 import { isEqual } from 'lodash-es'
-import { hasSshIdentity } from './parse-quick-connect.js'
+import { hasSshIdentity, inferSshAuthType } from './parse-quick-connect.js'
 
 const keyFields = ['privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath', 'identityFiles', 'identitiesOnly']
 
@@ -116,7 +116,7 @@ export function savedSshAuthFields (previous, values, options) {
 // Older MCP bookmarks defaulted to password even when their only credential
 // was a key. Repair persisted records before opening or editing them.
 function upgradeEndpoint (bookmark) {
-  if (!usesSshProfile(bookmark) && !bookmark.usePasswordManager && hasSshIdentity(bookmark)) {
+  if (!usesSshProfile(bookmark) && !bookmark.usePasswordManager && (hasSshIdentity(bookmark) || (!bookmark.authType && bookmark.agentIdentity))) {
     if (!bookmark.authType) return { ...bookmark, authType: inferSshAuthType(bookmark) }
     if (bookmark.authType === 'password' && !bookmark.password) return { ...bookmark, authType: 'privateKey' }
     // Old password-plus-key records can also be intentional password-only
@@ -134,14 +134,7 @@ export function upgradeSshBookmark (bookmark) {
   return { ...upgraded, connectionHoppings }
 }
 
-// With no explicit mode, a caller may supply both factors for one login.
-export function inferSshAuthType (values) {
-  if (values.authType) return values.authType
-  if (hasSshIdentity(values)) {
-    return values.password ? 'passwordAndKey' : 'privateKey'
-  }
-  return 'password'
-}
+export { inferSshAuthType }
 
 export function cliSshAuthFields (values) {
   return sshAuthFields({ ...values, authType: inferSshAuthType(values) })

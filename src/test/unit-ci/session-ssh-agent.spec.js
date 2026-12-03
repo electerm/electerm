@@ -54,6 +54,13 @@ function parseKey (key) {
   return parsed
 }
 
+function sshString (value) {
+  const bytes = Buffer.from(value)
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(bytes.length)
+  return Buffer.concat([length, bytes])
+}
+
 function runCommand (command, args, options = {}) {
   const result = spawnSync(command, args, { encoding: 'utf8', ...options })
   if (result.error) throw result.error
@@ -431,6 +438,50 @@ describe('SSH agent auth', () => {
       assert.deepEqual(offers, certificates.slice(1))
     }
   })
+
+  for (const type of ['ed25519', 'ecdsa']) {
+    test('preserves the OpenSSH security-key algorithm, flags and counter for ' + type + ' certificates', async t => {
+      const subject = generateKey({ dir: tmpDir, name: 'subject', type })
+      const ca = generateKey({ dir: tmpDir, name: 'ca' })
+      const raw = parseKey(subject.publicKey)
+      const algorithm = 'sk-' + raw.type + '@openssh.com'
+      const certAlgorithm = 'sk-' + raw.type + '-cert-v01@openssh.com'
+      const publicBlob = Buffer.concat([sshString(algorithm), raw.getPublicSSH().subarray(4 + raw.type.length), sshString('ssh:')])
+      const publicFile = path.join(tmpDir, 'security-key.pub')
+      fs.writeFileSync(publicFile, algorithm + ' ' + publicBlob.toString('base64'))
+      runCommand('ssh-keygen', ['-s', ca.keyPath, '-I', 'security-key', publicFile])
+      const certificatePath = path.join(tmpDir, 'security-key-cert.pub')
+      const certificate = Buffer.from(fs.readFileSync(certificatePath, 'utf8').split(/\s+/)[1], 'base64')
+
+      // Exercise ssh2's agent-reply decoder and SSH packet encoder. The
+      // fixture signature is deliberately inert and the server rejects it.
+      const signature = Buffer.concat([sshString(algorithm), sshString('fixture signature'), Buffer.from([1, 0, 0, 0, 7])])
+      const response = sshString(Buffer.concat([Buffer.from([14]), sshString(signature)]))
+      const { AgentProtocol, OpenSSHAgent } = require('@electerm/ssh2')
+      t.mock.method(OpenSSHAgent.prototype, 'getIdentities', callback => callback(null, [parseKey(publicBlob)]))
+      t.mock.method(OpenSSHAgent.prototype, 'sign', (key, data, opts, callback) => {
+        const protocol = new AgentProtocol(true)
+        protocol.sign(key, data, opts, callback)
+        protocol.end(response)
+      })
+      const received = []
+      const server = await startServer(subject.publicKey, {
+        certificate,
+        onAuth: ctx => { if (ctx.signature) received.push([ctx.key.algo, ctx.key.data, ctx.signature]) }
+      })
+      t.after(() => server.close())
+      await assert.rejects(session({
+        host: '127.0.0.1',
+        port: server.port,
+        username: USERNAME,
+        enableSsh: false,
+        sshAgent: path.join(tmpDir, 'fixture-agent'),
+        identityFiles: [publicFile],
+        certificatePath
+      }, makeWs()))
+      assert.deepEqual(received, [[certAlgorithm, certificate, signature]])
+    })
+  }
 
   for (const type of ['ed25519', 'rsa']) {
     test('an agent signs for its configured ' + type + ' certificate before opening an encrypted key file', async t => {
@@ -1160,6 +1211,29 @@ describe('SSH agent auth', () => {
     }, makeWs())
     fileSession.kill()
     assert.deepEqual(passwords, ['expired'])
+    const padded = await session({
+      host: '127.0.0.1',
+      port: fileServer.port,
+      username: USERNAME,
+      enableSsh: false,
+      sshAgent: path.join(tmpDir, 'stale.sock'),
+      privateKeyPath: ' ' + fallback.keyPath + ' '
+    }, makeWs())
+    padded.kill()
+    if (process.platform !== 'win32') {
+      const literal = path.join(tmpDir, 'configured key ')
+      fs.copyFileSync(fallback.keyPath, literal)
+      const exact = await session({
+        host: '127.0.0.1',
+        port: fileServer.port,
+        username: USERNAME,
+        enableSsh: false,
+        sshAgent: path.join(tmpDir, 'stale.sock'),
+        privateKeyPath: literal,
+        identityFiles: [literal]
+      }, makeWs())
+      exact.kill()
+    }
     const standardKey = path.join(process.env.sshKeysPath, 'id_ed25519')
     fs.writeFileSync(standardKey, fallback.privateKey)
     const viaDefaultKey = await session({
@@ -1212,6 +1286,7 @@ describe('SSH agent auth', () => {
       ['admin', { authType: 'privateKey', identitiesOnly: true, privateKeyPath: selected.keyPath }],
       ['admin', { authType: 'privateKey', privateKeyPath: selected.keyPath }],
       ['admin', { authType: 'profiles', privateKeyPath: selected.keyPath }],
+      ['root', { agentIdentity: selected.publicKey }],
       ['root', { authType: 'agent', agentIdentity: selected.publicKey }],
       ['admin', { authType: 'agent', agentIdentity: fingerprint }]
     ]) {

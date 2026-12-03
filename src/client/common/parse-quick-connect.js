@@ -157,6 +157,13 @@ function hasSshIdentity (options) {
     options.identitiesOnly === true || Array.isArray(options.identityFiles))
 }
 
+function inferSshAuthType (values) {
+  if (values.authType) return values.authType
+  if (values.agentIdentity) return 'agent'
+  if (hasSshIdentity(values)) return values.password ? 'passwordAndKey' : 'privateKey'
+  return 'password'
+}
+
 /**
  * Parse a quick connect string into connection options
  * @param {string} str - The connection string
@@ -490,15 +497,14 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     }
 
     // Apply default values for the protocol type
-    const inferKeyAuth = finalProtocol === 'ssh' && !opts.authType && hasSshIdentity(opts)
     const typeDefaults = TYPE_DEFAULT_VALUES[finalProtocol]
     if (typeDefaults) {
       Object.keys(typeDefaults).forEach(key => {
         // Only apply default if not already set
         if (opts[key] === undefined) {
           if (key === 'authType' && !defaultAuthType) return
-          if (key === 'authType' && inferKeyAuth) {
-            opts.authType = opts.password ? 'passwordAndKey' : 'privateKey'
+          if (key === 'authType' && finalProtocol === 'ssh') {
+            opts.authType = inferSshAuthType(opts)
           } else {
             opts[key] = typeDefaults[key]
           }
@@ -535,6 +541,7 @@ export {
   getDefaultPort,
   getSupportedProtocols,
   hasSshIdentity,
+  inferSshAuthType,
   SUPPORTED_PROTOCOLS,
   DEFAULT_PORTS,
   TYPE_DEFAULT_VALUES,

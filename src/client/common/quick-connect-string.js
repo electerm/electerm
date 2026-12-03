@@ -65,7 +65,7 @@ function buildOpts (bookmark, type) {
     }
     if (
       key in defaults &&
-      !(key === 'authType' && hasSshIdentity(bookmark)) &&
+      !(key === 'authType' && (hasSshIdentity(bookmark) || bookmark.agentIdentity)) &&
       JSON.stringify(defaults[key]) === JSON.stringify(value)
     ) {
       return
