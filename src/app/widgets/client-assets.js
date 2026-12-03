@@ -56,7 +56,7 @@ function widgetApi () {
     closeTab: id => self.postMessage({ method: 'closeTab', id }),
     closePanel: id => self.postMessage({ method: 'closePanel', id })
   })
-  self.onmessage = ({ data }) => events.dispatchEvent(new CustomEvent(data.event, { detail: data.detail }))
+  self.onmessage = ({ data }) => events.dispatchEvent(new CustomEvent(data.event, { detail: data.detail ?? data.tab }))
 }
 
 // Only this host bootstrap runs in the frame. Widget JS runs in its worker,

@@ -34,25 +34,25 @@ test('tab subscriptions receive only public fields and close tabs in their own w
   })
   const [opened] = await once(port, 'message')
   assert.equal(opened.event, 'tabOpen')
-  assert.deepEqual(opened.detail, {
+  assert.deepEqual(opened.tab, {
     id: '1', title: 'Example', type: 'rdp', status: 'processing', port: 3389, isPinned: false, nativeRdp: true
   })
   publishTabEvent('tabStatusChange', { id: '2', host: 'host', username: 'sam', cipher: ['aes256-ctr'], color: { token: 'secret' } })
   const [updated] = await once(port, 'message')
   assert.equal(updated.event, 'tabStatusChange')
-  assert.deepEqual(updated.detail, {
+  assert.deepEqual(updated.tab, {
     id: '2', title: '', type: 'ssh', status: '', host: 'host', username: 'sam', cipher: ['aes256-ctr']
   })
   publishTabEvent('tabOpen', { id: '3', type: 'serial', path: 'COM3', baudRate: 9600, xon: false })
   const [serial] = await once(port, 'message')
-  assert.deepEqual(serial.detail, {
+  assert.deepEqual(serial.tab, {
     id: '3', title: '', status: '', type: 'serial', path: 'COM3', baudRate: 9600, xon: false
   })
   window.et.isWebApp = true
   publishTabEvent('tabStatusChange', { ...tab, status: 'success' })
   const [embedded] = await once(port, 'message')
-  assert.equal(embedded.detail.nativeRdp, false)
-  port.postMessage({ method: 'closeTab', id: opened.detail.id })
+  assert.equal(embedded.tab.nativeRdp, false)
+  port.postMessage({ method: 'closeTab', id: opened.tab.id })
   assert.deepEqual(await once(closed, 'close'), ['1'])
 })
 

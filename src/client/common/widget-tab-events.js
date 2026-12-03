@@ -8,10 +8,14 @@ export function registerWidgetPanel (id, close) {
   return () => panels.delete(id)
 }
 
-export function publishWidgetEvent (event, detail) {
+function broadcast (message) {
   for (const port of ports) {
-    port.postMessage({ event, detail })
+    port.postMessage(message)
   }
+}
+
+export function publishWidgetEvent (event, detail) {
+  broadcast({ event, detail })
 }
 
 // Tab records also hold passwords, commands, environment variables and live
@@ -60,7 +64,9 @@ export function publishTabEvent (event, tab) {
   if (!ports.size || typeof tab.id !== 'string') {
     return
   }
-  publishWidgetEvent(event, publicTab(tab))
+  // Web renderers and widget hosts can update independently. Older workers
+  // read the public snapshot from the tab field.
+  broadcast({ event, tab: publicTab(tab) })
 }
 
 // A port belongs to one widget document in one app window. Messages queue
