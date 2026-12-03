@@ -148,6 +148,19 @@ test('editing a jump host keeps its agent settings and drops a replaced identity
   })
 })
 
+test('editing complete imported records keeps explicit list changes and matches reordered hops by ID', async () => {
+  const { editedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+  const hop = id => ({ id, privateKeyPath: id, identityFiles: [id], certificate: id + '-cert' })
+  const previous = { title: 'old', description: 'remove', connectionHoppings: [hop('a'), hop('b')] }
+  const edited = editedSshAuthFields(previous, {
+    title: 'new', connectionHoppings: [{ ...hop('b'), privateKeyPath: 'replacement' }, { ...hop('a'), identityFiles: ['only.pub'] }]
+  })
+  assert.equal(edited.description, undefined)
+  assert.deepEqual(edited.connectionHoppings.map(h => [h.id, h.privateKeyPath, h.identityFiles, h.certificate]), [
+    ['b', 'replacement', ['replacement'], ''], ['a', '', ['only.pub'], '']
+  ])
+})
+
 test('CLI and quick-connect keep explicit identity lists when inferring SSH auth', async () => {
   const { cliSshAuthFields, resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
   const { parseQuickConnect } = require('../../app/common/parse-quick-connect')

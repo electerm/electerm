@@ -123,12 +123,12 @@ export async function addTabFromCommandLine (store, opts) {
   function applyCliAuth (merged) {
     if (merged.type !== 'ssh') return merged
     if (options.privateKeyPath) {
-      merged.privateKeyPath = options.privateKeyPath
-      delete merged.privateKey
+      const replacement = { privateKeyPath: options.privateKeyPath, privateKey: '' }
       if (Array.isArray(merged.identityFiles)) {
-        merged.identityFiles = [options.privateKeyPath]
-        merged.identitiesOnly = true
+        replacement.identityFiles = [options.privateKeyPath]
+        replacement.identitiesOnly = true
       }
+      merged = mergeSshIdentity(merged, replacement, { editIdentityFiles: true })
     }
     return cliSshAuthFields(merged)
   }

@@ -80,6 +80,17 @@ export function hasLegacyPasswordKey (bookmark) {
   return Boolean(bookmark?.authType === 'password' && bookmark.password && (bookmark.privateKey || bookmark.privateKeyPath))
 }
 
+// The import preview edits a whole JSON object. Distinguish the fields the
+// user changed from the old paths, contents and certificates still displayed.
+export function editedSshAuthFields (previous, edited) {
+  if (!edited || typeof edited !== 'object' || Array.isArray(edited)) throw new Error('Expected an SSH bookmark object')
+  const changes = Object.create(null)
+  for (const key of new Set([...Object.keys(previous), ...Object.keys(edited)])) {
+    if (!isEqual(previous[key], edited[key])) changes[key] = edited[key]
+  }
+  return savedSshAuthFields(previous, changes, { editIdentityFiles: true })
+}
+
 export function savedSshAuthFields (previous, values, options) {
   const merged = mergeSshIdentity(previous, values, options)
   const saved = sshAuthFields(merged, true)
@@ -91,6 +102,13 @@ export function savedSshAuthFields (previous, values, options) {
     for (const field of keyFields) {
       if (previous[field] !== undefined) saved[field] = previous[field]
     }
+  }
+  if (Array.isArray(previous?.connectionHoppings) && Array.isArray(values.connectionHoppings)) {
+    const earlier = new Map(previous.connectionHoppings.filter(hop => hop?.id).map(hop => [hop.id, hop]))
+    saved.connectionHoppings = values.connectionHoppings.map(hop => {
+      const original = earlier.get(hop?.id)
+      return original ? editedSshAuthFields(original, hop) : hop
+    })
   }
   return saved
 }

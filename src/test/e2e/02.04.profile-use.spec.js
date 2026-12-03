@@ -17,7 +17,7 @@ const {
 const uid = require('./common/uid')
 const appOptions = require('./common/app-options')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
-const { mkdtempSync } = require('node:fs')
+const { mkdirSync, mkdtempSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const extendClient = require('./common/client-extend')
@@ -125,7 +125,7 @@ describe('ssh profile login', function () {
             argv: ['example.test'],
             options: { user: 'admin', privateKeyPath: '/mixed', password: 'factor' }
           })
-          const previous = { privateKey: 'old-inline', privateKeyPath: '/old', identityFiles: ['/old'] }
+          const previous = { privateKey: 'old-inline', privateKeyPath: '/old', identityFiles: ['/old'], certificate: 'old-certificate', certificatePath: '/old-cert.pub' }
           store.addTabFromCommandLine(null, {
             argv: ['admin@example.test'],
             options: { privateKeyPath: '/replacement', opts: JSON.stringify(previous) }
@@ -142,15 +142,52 @@ describe('ssh profile login', function () {
         }
         const replacements = tabs.splice(-5)
         return [...tabs.map(tab => [tab.host, tab.authType || '', tab.privateKeyPath || '', tab.passphrase || tab.password || '']),
-          ...replacements.map(t => [t.privateKeyPath || '', t.privateKey || '', t.identityFiles, t.identitiesOnly])]
+          ...replacements.map(t => [t.privateKeyPath || '', t.privateKey || '', t.identityFiles, t.identitiesOnly, t.certificate || '', t.certificatePath || ''])]
       })
       expect(results).deep.equal([
         ['example.test', 'privateKey', '/key', ''], ['bastion', 'privateKey', '/key', ''],
         ['example.test', 'privateKey', '/key', ''], ['example.test', 'password', '', 'saved'],
         ['example.test', 'privateKey', '/encrypted', 'provided'], ['example.test', 'agent', '', ''], ['example.test', 'passwordAndKey', '/mixed', 'factor'],
-        ['/replacement', '', ['/replacement'], true],
-        ...Array(2).fill([['/override', '', ['/override'], undefined], ['', '', ['/only.pub'], undefined]]).flat()
+        ['/replacement', '', ['/replacement'], true, '', ''],
+        ...Array(2).fill([['/override', '', ['/override'], undefined, '', ''], ['', '', ['/only.pub'], undefined, '', '']]).flat()
       ])
+    } finally {
+      await closeApp(app, __filename)
+    }
+  })
+
+  it('reconciles destination and jump keys edited in the OpenSSH import preview', async function () {
+    const options = isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-preview-')))
+    const ssh = join(options.env.HOME, '.ssh')
+    mkdirSync(ssh, { recursive: true })
+    writeFileSync(join(ssh, 'config'), [
+      'Host preview-target', '  ProxyJump preview-relay', '  IdentityFile /old-target',
+      'Host preview-relay', '  IdentityFile /old-relay', 'Host *', '  IdentitiesOnly yes'
+    ].join('\n'))
+    const app = await electron.launch(options)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.store?.initLoadingData === false)
+      await page.evaluate(async () => {
+        await window.store.fetchSshConfigItems()
+        window.store.showSshConfigModal = true
+      })
+      const dialog = page.locator('.custom-modal-content').filter({ hasText: e('loadSshConfigs') })
+      const item = dialog.locator('.ssh-config-item').filter({ hasText: '"title": "preview-target"' })
+      await item.locator('.ssh-config-item-edit-icon').click()
+      const input = dialog.locator('textarea')
+      const edited = JSON.parse(await input.inputValue())
+      edited.privateKeyPath = '/new-target'
+      edited.connectionHoppings[0].privateKeyPath = '/new-relay'
+      await input.fill(JSON.stringify(edited))
+      await dialog.locator('.icon-success').click()
+      await dialog.getByRole('button', { name: e('import'), exact: true }).click()
+      await page.waitForFunction(() => window.store.bookmarks.some(b => b.title === 'preview-target'))
+      const files = await page.evaluate(() => {
+        const target = window.store.bookmarks.find(b => b.title === 'preview-target')
+        return [target, ...target.connectionHoppings].map(b => b.identityFiles)
+      })
+      expect(files).deep.equal([['/new-target'], ['/new-relay']])
     } finally {
       await closeApp(app, __filename)
     }
