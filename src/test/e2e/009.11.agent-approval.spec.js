@@ -383,7 +383,9 @@ test.describe('Agent tool approvals', () => {
   test('saves a keyboard handler shortcut and preserves it when an unknown key is requested', async () => {
     const key = 'shortcut.app_closeCurrentTab'
     for (const [value, status] of [
-      ['ctrl+ArrowLeft', 'completed'], ['ctrl+notakey', 'error'], ['ctrl+2', 'error'], ['', 'error']
+      ['ctrl+ArrowLeft', 'completed'], ['ctrl+notakey', 'error'], ['ctrl+2', 'error'],
+      ...(process.platform === 'darwin' ? [['meta+,', 'error']] : []),
+      ['', 'error']
     ]) {
       if (!value) {
         await client.evaluate(() => window.store.addQuickCommand({ id: 'owns-alt-w', shortcut: 'alt+w', command: 'pwd' }))

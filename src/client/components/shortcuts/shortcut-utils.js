@@ -16,7 +16,11 @@ export function isShortcutTaken (shortcut, { bindingName, commandId, shortcuts, 
   const candidates = shortcutAlternatives(shortcut)
   if (!candidates.length) return false
   const overlaps = value => candidates.some(combo => matchesShortcut(combo, value))
-  if (bindingName !== 'hotkey' && !window.et.isWebApp && overlaps(fromAccelerator(config.hotkey, { layout }))) return true
+  if (!window.et.isWebApp) {
+    const nativeOverlap = accelerator => overlaps(fromAccelerator(accelerator, { layout }))
+    if (bindingName !== 'hotkey' && nativeOverlap(config.hotkey)) return true
+    if (window.et.menuAccelerators?.some(nativeOverlap)) return true
+  }
   return shortcutDefinitions.some(definition =>
     definition.name + '_' + shortcutPlatform !== bindingName &&
     overlaps(getShortcutValue(definition, shortcuts || config.shortcuts))

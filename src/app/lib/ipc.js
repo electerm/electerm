@@ -264,7 +264,7 @@ function initIpc () {
       // straight off disk (see widgets/instance-log.js)
       widgetLogPath: widgetLog.getLogDir()
     }
-    initApp(langMap, config)
+    globs.menuAccelerators = initApp(langMap, config)
     initShortCut(globalShortcut, globalState.get('win'), config)
     return globs
   }
