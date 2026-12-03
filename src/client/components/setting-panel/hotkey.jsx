@@ -1,38 +1,41 @@
-import React, { Component } from 'react'
+import { useEffect, useState } from 'react'
 import ShortcutEdit from '../shortcuts/shortcut-editor'
 import { isShortcutTaken } from '../shortcuts/shortcut-utils'
-import { fromAccelerator, toAccelerator } from '../shortcuts/native-hotkey'
+import { fromAccelerator, readNativeKeyLayout, toAccelerator } from '../shortcuts/native-hotkey'
 import './setting.styl'
 
-export default class HotkeySetting extends Component {
-  onChangeHotkey = (name, shortcut, layout) => {
-    // Convert shortcut from ShortcutEdit format to Electron accelerator format
-    const electronShortcut = toAccelerator(shortcut, { layout })
-    return this.props.onSaveConfig({
-      [name]: electronShortcut
-    })
-  }
-
-  handleClear = () => {
-    return this.props.onSaveConfig({
-      hotkey: ''
-    })
-  }
-
-  render () {
-    const { hotkey } = this.props
-    const shortcutProps = {
-      data: {
-        name: 'hotkey',
-        shortcut: fromAccelerator(hotkey),
-        index: 0
-      },
-      updateConfig: this.onChangeHotkey,
-      isTaken: combo => isShortcutTaken(combo, { bindingName: 'hotkey' }),
-      handleClear: this.handleClear,
-      renderClear: true
+export default function HotkeySetting ({ hotkey, onSaveConfig }) {
+  const [layout, setLayout] = useState()
+  useEffect(() => {
+    let latest = 0
+    async function refresh () {
+      const request = ++latest
+      const layout = await readNativeKeyLayout()
+      if (request === latest) setLayout(layout)
     }
+    refresh()
+    const keyboard = navigator.keyboard
+    keyboard?.addEventListener?.('layoutchange', refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      latest++
+      keyboard?.removeEventListener?.('layoutchange', refresh)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [hotkey])
 
-    return <ShortcutEdit {...shortcutProps} />
+  function save (name, shortcut, recordedLayout) {
+    setLayout(recordedLayout)
+    return onSaveConfig({ [name]: toAccelerator(shortcut, { layout: recordedLayout }) })
   }
+
+  return (
+    <ShortcutEdit
+      data={{ name: 'hotkey', shortcut: fromAccelerator(hotkey, { layout }) }}
+      updateConfig={save}
+      isTaken={combo => isShortcutTaken(combo, { bindingName: 'hotkey' })}
+      handleClear={() => onSaveConfig({ hotkey: '' })}
+      renderClear
+    />
+  )
 }

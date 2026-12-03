@@ -78,6 +78,12 @@ test('the recorder reserves the physical key registered by a native AZERTY hotke
     const conflict = await page.evaluate(() => {
       const layout = new Map([['KeyA', 'q'], ['KeyQ', 'a']])
       Object.defineProperty(navigator, 'keyboard', { value: { getLayoutMap: async () => layout } })
+      const original = window.pre.runGlobalAsync
+      window.pre.runGlobalAsync = (name, ...args) => {
+        if (name !== 'changeHotkey') return original(name, ...args)
+        window.registeredTestHotkey = args[0]
+        return Promise.resolve(true)
+      }
       window.store.setConfig({ hotkey: 'Control+A' })
       window.store.handleOpenQuickCommandsSetting()
       return window.translate('shortcutAlreadyExists')
@@ -90,6 +96,22 @@ test('the recorder reserves the physical key registered by a native AZERTY hotke
     await capture.dispatchEvent('keydown', { key: 'a', code: 'KeyQ', ctrlKey: true })
     await expect(page.getByText(conflict, { exact: true })).toBeVisible()
     await expect(capture).toHaveValue('')
+    await capture.press('Escape')
+    await page.evaluate(() => window.store.openSetting())
+    const native = page.locator('[data-setting=hotkey]')
+    const label = native.locator('.edit-shortcut-button')
+    await expect(label).toHaveText('ctrl+q')
+    await native.locator('.shortcut-edit-icon').click()
+    const textbox = native.getByRole('textbox')
+    await textbox.dispatchEvent('keydown', { key: 'q', code: 'KeyA', ctrlKey: true })
+    await expect(textbox).toHaveValue('ctrl+a')
+    await native.locator('.anticon-check').click()
+    await expect.poll(() => page.evaluate(() => window.registeredTestHotkey)).toBe('Control+Q')
+    await expect(label).toHaveText('ctrl+a')
+    await page.evaluate(() => window.store.hideSettingModal())
+    await expect(native).toBeHidden()
+    await page.evaluate(() => window.store.openSetting())
+    await expect(label).toHaveText('ctrl+a')
   } finally {
     await app.close()
   }
