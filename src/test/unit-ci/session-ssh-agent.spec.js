@@ -887,6 +887,21 @@ describe('SSH agent auth', () => {
     assert.deepEqual(indirect.connectionHoppings.map(h => h.host), ['bastion'])
   })
 
+  test('mixed-case ProxyJump none keeps direct imports and expands an empty jump token', async () => {
+    const configPath = path.join(tmpDir, 'direct-route')
+    for (const config of [
+      ['ProxyJump None', 'Host direct', '  ProxyCommand unused'],
+      ['Host direct', '  ProxyJump NONE'],
+      ['Host direct', '  ProxyCommand nOnE', '  ProxyJump unused']
+    ]) {
+      fs.writeFileSync(configPath, [...config, '  HostName localhost', '  IdentityFile key%j', '  IdentitiesOnly yes'].join('\n'))
+      const [bookmark] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+      assert.equal(bookmark.host, 'localhost')
+      assert.equal(bookmark.connectionHoppings, undefined)
+      assert.deepEqual(bookmark.identityFiles, ['key'])
+    }
+  })
+
   test('tokenized key paths use each jump host’s alias, hostname, username and port', async () => {
     const configPath = path.join(tmpDir, 'path-tokens')
     fs.writeFileSync(configPath, [

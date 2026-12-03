@@ -241,7 +241,8 @@ function readSshConfigSections ({ configPath, includeDefaultPaths = true }) {
           // The first of these mutually exclusive route settings wins, even 'none'.
           continue
         } else if (values[key] === undefined) {
-          values[key] = args.join(' ')
+          const value = args.join(' ')
+          values[key] = (key === 'proxyjump' || key === 'proxycommand') && /^none$/i.test(value) ? 'none' : value
         }
       }
     }
