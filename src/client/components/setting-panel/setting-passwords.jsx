@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { auto } from 'manate/react'
 import { CopyOutlined, EditOutlined, KeyOutlined } from '@ant-design/icons'
 import { Button, Empty, Input, Modal, Pagination, Space, Tooltip } from 'antd'
+import message from '../common/message'
 import createTitle from '../../common/create-title'
 import { copy as copyToClipboard } from '../../common/clipboard'
 import { settingMap } from '../../common/constants'
@@ -18,6 +19,16 @@ function groupBookmarks (bookmarks) {
     groups.get(bookmark.password).push({ id: bookmark.id, title: createTitle(bookmark) })
   }
   return groups
+}
+
+function sameMembers (entries, ids) {
+  if (entries?.length !== ids.size) return false
+  const remaining = new Set(ids)
+  return entries.every(({ id }) => remaining.delete(id))
+}
+
+function warnGroupChanged () {
+  message.warning(e('bookmarks') + ' · ' + e('updated'))
 }
 
 export default auto(function SettingPasswords ({ bookmarks, editItem }) {
@@ -37,8 +48,16 @@ export default auto(function SettingPasswords ({ bookmarks, editItem }) {
   results.sort((a, b) => b.entries.length - a.entries.length)
   const current = Math.min(page, Math.max(1, Math.ceil(results.length / pageSize)))
   const visible = results.slice((current - 1) * pageSize, current * pageSize)
-  const selected = groups.get(editing)
+  const groupUnchanged = editing && sameMembers(groups.get(editing.password), editing.ids)
   const editLabel = e('edit') + ' · ' + e('password')
+
+  useEffect(() => {
+    if (editing && !groupUnchanged) {
+      setEditing(null)
+      setDraft('')
+      warnGroupChanged()
+    }
+  }, [editing, groupUnchanged])
 
   function closeEditor () {
     setEditing(null)
@@ -46,8 +65,14 @@ export default auto(function SettingPasswords ({ bookmarks, editItem }) {
   }
 
   function save () {
-    if (!draft || !selected) return
-    for (const { id } of selected) editItem(id, { password: draft }, settingMap.bookmarks)
+    if (!editing || !draft || draft === editing.password) return
+    // A sync can replace the bookmarks before React renders the new group.
+    const currentMembers = window.store.bookmarks.filter(({ password }) => password === editing.password)
+    if (!sameMembers(currentMembers, editing.ids)) {
+      closeEditor()
+      return warnGroupChanged()
+    }
+    for (const { id } of editing.entries) editItem(id, { password: draft }, settingMap.bookmarks)
     closeEditor()
   }
 
@@ -82,7 +107,7 @@ export default auto(function SettingPasswords ({ bookmarks, editItem }) {
                     <Button
                       type='text' icon={<EditOutlined />} aria-label={editLabel}
                       onClick={() => {
-                        setEditing(password)
+                        setEditing({ password, entries, ids: new Set(entries.map(({ id }) => id)) })
                         setDraft(password)
                       }}
                     />
@@ -103,12 +128,12 @@ export default auto(function SettingPasswords ({ bookmarks, editItem }) {
         />
       )}
       <Modal
-        title={editLabel} open={!!selected} onCancel={closeEditor} onOk={save}
-        okText={e('save')} cancelText={e('cancel')} okButtonProps={{ disabled: !draft || draft === editing }}
+        title={editLabel} open={!!groupUnchanged} onCancel={closeEditor} onOk={save}
+        okText={e('save')} cancelText={e('cancel')} okButtonProps={{ disabled: !draft || draft === editing?.password }}
       >
         <Input.Password aria-label={e('password')} value={draft} onChange={event => setDraft(event.target.value)} />
         <h3 className='pd2t'>{e('bookmarks')}</h3>
-        <ul>{selected?.map(({ id, title }) => <li key={id}>{title}</li>)}</ul>
+        <ul>{editing?.entries.map(({ id, title }) => <li key={id}>{title}</li>)}</ul>
       </Modal>
     </div>
   )

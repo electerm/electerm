@@ -332,6 +332,43 @@ test('dispatches a modified wheel to the terminal action that owns the binding',
   }
 })
 
+test('Enter confirms a shortcut while its native layout lookup is pending', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    await activeTerminal(page)
+    const label = await page.evaluate(() => {
+      window.store.openSetting()
+      return window.translate('settingShortcuts')
+    })
+    await page.locator('.item-type-setting').getByText(label, { exact: true }).click()
+    const row = page.locator('.preferences [data-setting^=app_newTab_]')
+    await row.getByRole('button').first().click()
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'keyboard', {
+        configurable: true,
+        value: {
+          getLayoutMap: () => new Promise(resolve => {
+            window.finishShortcutCaptureLayout = () => {
+              delete navigator.keyboard
+              resolve(new Map())
+            }
+          })
+        }
+      })
+    })
+    const input = row.getByRole('textbox')
+    await input.press('Alt+ArrowLeft')
+    await page.waitForFunction(() => !!window.finishShortcutCaptureLayout)
+    await expect(input).toHaveValue('')
+    await input.press('Enter')
+    await page.evaluate(() => window.finishShortcutCaptureLayout())
+    await expect(row.locator('.edit-shortcut-button')).toHaveText('alt+←')
+  } finally {
+    await app.close()
+  }
+})
+
 test('an edited application shortcut opens a single tab from the terminal', async () => {
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
   try {
@@ -350,7 +387,9 @@ test('an edited application shortcut opens a single tab from the terminal', asyn
     await row.getByRole('button').first().click()
     await row.getByRole('textbox').press('Alt+ArrowLeft')
     await expect(row.getByRole('textbox')).toHaveValue('alt+←')
-    await row.getByRole('textbox').press('Enter')
+    await row.getByRole('textbox').dispatchEvent('keydown', {
+      key: 'Enter', code: 'NumpadEnter', location: 3, bubbles: true, cancelable: true
+    })
     await expect(row).toHaveCount(0)
     await expect(panel.locator('.ant-empty')).toBeVisible()
     await search.fill('alt+←')

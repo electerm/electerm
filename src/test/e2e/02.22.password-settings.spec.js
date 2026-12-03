@@ -52,3 +52,72 @@ test('searches bookmark titles and edits the full password group', async () => {
     await app.close()
   }
 })
+
+test('discards a password group draft when bookmark sync changes its membership', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && !window.store.initLoadingData)
+    const labels = await page.evaluate(() => {
+      const { store, translate } = window
+      store.addItems(['North', 'South', 'West'].map(title => ({
+        id: 'password-sync-' + title,
+        title,
+        type: 'ssh',
+        password: title === 'West' ? 'fixture-separate' : 'fixture-shared'
+      })), 'bookmarks')
+      store.openSetting()
+      return { password: translate('password'), save: translate('save') }
+    })
+    await page.locator('.preferences-nav').getByText(labels.password, { exact: true }).click()
+    const edit = page.locator('.preferences-row').filter({ hasText: 'North' })
+      .getByRole('button', { name: new RegExp(labels.password, 'i') })
+    const dialog = page.getByRole('dialog')
+    const password = dialog.getByLabel(labels.password, { exact: true })
+    await edit.click()
+    await expect(dialog.getByRole('listitem')).toHaveText(['North', 'South'])
+    await password.fill('fixture-stale')
+    await expect(dialog.getByRole('button', { name: labels.save, exact: true })).toBeEnabled()
+
+    // Replace the bookmarks as sync does and submit in the same renderer turn.
+    await page.evaluate(() => {
+      const { store } = window
+      store.setItems('bookmarks', store.bookmarks.map(bookmark =>
+        bookmark.id === 'password-sync-West' ? { ...bookmark, password: 'fixture-shared' } : bookmark))
+      document.querySelector('.ant-modal-footer button.ant-btn-primary').click()
+    })
+    await expect(dialog).toBeHidden()
+    const saved = () => page.evaluate(() => window.store.bookmarks
+      .filter(({ id }) => id.startsWith('password-sync-'))
+      .map(({ password }) => password))
+    expect(await saved()).toEqual(['fixture-shared', 'fixture-shared', 'fixture-shared'])
+
+    await edit.click()
+    await expect(dialog.getByRole('listitem')).toHaveText(['North', 'South', 'West'])
+    await expect(password).toHaveValue('fixture-shared')
+    await password.fill('fixture-discard')
+    // If a whole group disappears, its draft must not reappear later.
+    await page.evaluate(() => {
+      const { store } = window
+      store.setItems('bookmarks', store.bookmarks.map(bookmark =>
+        bookmark.id.startsWith('password-sync-') ? { ...bookmark, password: 'fixture-rotated' } : bookmark))
+    })
+    await expect(dialog).toBeHidden()
+    await page.evaluate(() => {
+      const { store } = window
+      store.setItems('bookmarks', store.bookmarks.map(bookmark =>
+        bookmark.id === 'password-sync-North' ? { ...bookmark, password: 'fixture-shared' } : bookmark))
+    })
+    await expect(dialog).toBeHidden()
+
+    await edit.click()
+    await expect(password).toHaveValue('fixture-shared')
+    await expect(dialog.getByRole('listitem')).toHaveText(['North'])
+    await password.fill('fixture-reviewed')
+    await dialog.getByRole('button', { name: labels.save, exact: true }).click()
+    await expect(dialog).toBeHidden()
+    expect(await saved()).toEqual(['fixture-reviewed', 'fixture-rotated', 'fixture-rotated'])
+  } finally {
+    await app.close()
+  }
+})

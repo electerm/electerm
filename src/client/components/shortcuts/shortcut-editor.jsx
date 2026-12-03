@@ -64,9 +64,8 @@ export default class ShortcutEdit extends PureComponent {
     }, this.removeEventListener)
   }
 
-  handleConfirm = async () => {
-    if (this.confirming) return
-    const { shortcut } = this.state
+  handleConfirm = async (shortcut = this.state.shortcut) => {
+    if (this.confirming || !shortcut) return
     const revision = ++this.draftRevision
     this.confirming = true
     this.props.onConfirming?.(true)
@@ -105,19 +104,30 @@ export default class ShortcutEdit extends PureComponent {
     if (e.isComposing || e.repeat) return
     if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
       if (e.code === 'Escape') return this.handleCancel()
-      if (e.code === 'Enter' && this.state.shortcut) return this.handleConfirm()
+      if (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter') {
+        // Native layout validation can outlast the keypress. Bind Enter to
+        // the current capture rather than clearing it or saving an older one.
+        if (this.pendingDraft?.revision === this.draftRevision) {
+          this.pendingDraft.confirm = true
+          return
+        }
+        if (this.state.shortcut) return this.handleConfirm()
+      }
       this.draftRevision++
       this.setState({ shortcut: '' })
       return this.warnControlKey()
     }
     const shortcut = getKeyCombo(e)
     if (!shortcut) return
-    const revision = ++this.draftRevision
+    const draft = { revision: ++this.draftRevision, confirm: false }
+    this.pendingDraft = draft
     this.setState({ shortcut: '' })
     const layout = await readNativeKeyLayout()
-    if (revision !== this.draftRevision) return
+    if (this.pendingDraft === draft) this.pendingDraft = null
+    if (draft.revision !== this.draftRevision) return
     if (this.props.isTaken(shortcut, layout)) return this.warnExist()
     this.setState({ shortcut })
+    if (draft.confirm) return this.handleConfirm(shortcut)
   }
 
   renderStatic () {
@@ -153,7 +163,7 @@ export default class ShortcutEdit extends PureComponent {
       <>
         <CheckOutlined
           aria-label={window.translate('ok')}
-          onClick={this.handleConfirm}
+          onClick={() => this.handleConfirm()}
           className='pointer'
         />
         <CloseOutlined

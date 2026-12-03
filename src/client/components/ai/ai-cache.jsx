@@ -16,7 +16,7 @@ export default function AiCache () {
     <div className='preferences-row'>
       <span className='preferences-label'>{e('aiSuggestionsCache')} · {count}</span>
       <div className='preferences-control'>
-        <Button onClick={handleClick} disabled={!count}>{e('clear')}</Button>
+        <Button onClick={handleClick}>{e('clear')}</Button>
       </div>
     </div>
   )
