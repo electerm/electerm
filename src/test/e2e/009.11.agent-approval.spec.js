@@ -154,7 +154,8 @@ test.describe('Agent tool approvals', () => {
       type: 'ssh', id: 'files', host: 'files.example', enableSsh: false, enableSftp: true
     }, 'bookmarks'))
     for (const updates of [{}, { id: 'other' }, { enableSftp: 'false' }, { enableSftp: false },
-      { port: 65536 }, { connectionHoppings: [{ host: 'hop', proxyCommand: 'blocked' }] }]) {
+      { port: 65536 }, { connectionHoppings: [{ host: 'hop', proxyCommand: 'blocked' }] },
+      { quickCommands: [{ name: 'History', commands: [{ type: 'key', key: 'ArrowUp' }] }] }]) {
       await requestTool('edit_bookmark', { id: 'files', updates })
       await expectDispatched([])
       expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
@@ -196,10 +197,15 @@ test.describe('Agent tool approvals', () => {
   })
 
   test('editing a masked web bookmark preserves its password only for the same origin and user', async () => {
-    await client.evaluate(() => window.store.addItem({ id: 'login', url: 'http://admin:p%40ss@h/old' }, 'bookmarks'))
-    await requestTool('list_bookmarks', { ids: ['login'] })
+    await client.evaluate(() => {
+      window.store.addItem({ id: 'login', url: 'http://admin:p%40ss@h/old' }, 'bookmarks')
+      window.store.addItem({ id: 'empty', url: 'http://admin:@h/old' }, 'bookmarks')
+    })
+    await requestTool('list_bookmarks', { ids: ['login', 'empty'] })
     await expectDispatched([])
-    const [{ url }] = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result))
+    const listed = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result))
+    const { url } = listed.find(b => b.id === 'login')
+    expect(listed.find(b => b.id === 'empty').url).toBe('http://admin:@h/old')
     for (const target of [url.replace('@h/', '@other/'), url.replace('admin:', 'other:')]) {
       await requestTool('edit_bookmark', { id: 'login', updates: { url: target } })
       await expectDispatched([])
@@ -217,7 +223,7 @@ test.describe('Agent tool approvals', () => {
       connectionHoppings: [{ host: 'jump-a', password: 'hop-secret' }, { host: 'jump-b' }],
       sshTunnels: [1080, 1081].map(sshTunnelLocalPort => ({ sshTunnel: 'dynamicForward', sshTunnelLocalPort })),
       quickCommands: [
-        { name: 'Legacy', command: 'pwd' },
+        { command: 'pwd', shortcut: 'Ctrl+Shift+F8' },
         {
           name: 'Recent output',
           labels: ['debug'],

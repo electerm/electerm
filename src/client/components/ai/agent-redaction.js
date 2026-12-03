@@ -6,7 +6,7 @@ export function redactCredential (key, value) {
     return credentialMask
   }
   if (typeof value === 'string' && (key === 'url' || key === 'proxy')) {
-    return value.replace(/(:\/\/[^:/?#@]*:)[^/?#]*@/, '$1' + credentialMask + '@')
+    return value.replace(/(:\/\/[^:/?#@]*:)[^/?#]+@/, '$1' + credentialMask + '@')
   }
   return value
 }

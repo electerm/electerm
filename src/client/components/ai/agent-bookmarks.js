@@ -3,6 +3,7 @@ import { commonDataBits, commonStopBits } from '../../common/constants'
 import { parseWebBookmarkUrl, webBookmarkUrlPattern } from '../../common/web-bookmark-url'
 import { credentialMask } from './agent-redaction'
 import { stepProperties } from './agent-creators'
+import { keyOptions, keySequence } from '../terminal/automation/key-sequences'
 import { getBookmarkType } from '../../common/bookmark-export-filter'
 import { z } from '../../common/zod'
 import { validateBookmarkData } from '../bookmark-form/fix-bookmark-default'
@@ -45,7 +46,6 @@ const level = { type: 'integer', minimum: 0, maximum: 9 }
 const string = { type: 'string' }
 const bookmarkCommand = {
   type: 'object',
-  required: ['name'],
   additionalProperties: false,
   anyOf: [{ required: ['command'] }, { required: ['commands'] }],
   properties: {
@@ -65,7 +65,7 @@ const bookmarkCommand = {
           ...stepProperties,
           id: string,
           type: { type: 'string', enum: ['command', 'key', 'wait', 'prompt'] },
-          key: string,
+          key: { type: 'string', description: 'Terminal key name, such as ' + keyOptions.join(', ') + '. Names are case-insensitive.' },
           repeat: { type: 'integer', minimum: 1, maximum: 100 },
           text: string,
           hidden: { type: 'boolean' },
@@ -157,8 +157,10 @@ export function validateBookmarkEdit ({ id, updates }) {
   for (const command of updates.quickCommands || []) {
     for (const step of command.commands || []) {
       const stepType = step.type || 'command'
-      if ((stepType === 'command' && !step.command) || (stepType === 'wait' && !step.text?.trim()) ||
-        (stepType === 'key' && !step.key)) throw new Error('Missing quick command step content')
+      if ((stepType === 'command' && !step.command) || (stepType === 'wait' && !step.text?.trim())) {
+        throw new Error('Missing quick command step content')
+      }
+      if (stepType === 'key' && !keySequence(step.key)) throw new Error('Unknown quick command key')
     }
   }
   const { errors } = validateBookmarkData(next)
