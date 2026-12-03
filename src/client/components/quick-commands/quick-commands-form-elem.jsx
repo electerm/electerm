@@ -45,14 +45,14 @@ function getInitialValues (data) {
 }
 
 export default function QuickCommandForm ({
-  formData, quickCommandTags = [], onSave, children, requireCommand
+  formData, quickCommandTags = [], onSave, children, requireCommand, disableSubmit
 }) {
   const [form] = Form.useForm()
   const [initialValues] = useState(() => getInitialValues(formData))
   const [tab, setTab] = useState(manualTab)
 
   function handleSubmit (values) {
-    onSave(deepCopy({ ...values, inputOnly: false }))
+    if (!disableSubmit) onSave(deepCopy({ ...values, inputOnly: false }))
   }
 
   // AI generated quick command: write it into the same form (so the user can
@@ -118,6 +118,7 @@ export default function QuickCommandForm ({
           <Button
             type='primary'
             htmlType='submit'
+            disabled={disableSubmit}
           >{e('save')}
           </Button>
         </p>

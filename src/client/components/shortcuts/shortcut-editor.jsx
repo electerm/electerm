@@ -44,7 +44,7 @@ export default class ShortcutEdit extends PureComponent {
 
   handleClickOuter = (e) => {
     const container = this.containerRef.current
-    if (container && !container.contains(e.target)) {
+    if (!this.confirming && container && !container.contains(e.target)) {
       this.handleCancel()
     }
   }
@@ -63,14 +63,25 @@ export default class ShortcutEdit extends PureComponent {
     }, this.removeEventListener)
   }
 
-  handleConfirm = () => {
+  handleConfirm = async () => {
+    if (this.confirming) return
     const { shortcut } = this.state
-    if (this.props.isTaken(shortcut, this.layout)) {
-      this.setState({ shortcut: '' })
-      return this.warnExist()
+    const revision = ++this.draftRevision
+    this.confirming = true
+    this.props.onConfirming?.(true)
+    try {
+      const layout = await readNativeKeyLayout()
+      if (revision !== this.draftRevision) return
+      if (this.props.isTaken(shortcut, layout)) {
+        this.setState({ shortcut: '' })
+        return this.warnExist()
+      }
+      this.props.updateConfig(this.props.data.name, shortcut, layout)
+      this.handleCancel()
+    } finally {
+      this.confirming = false
+      this.props.onConfirming?.(false)
     }
-    this.props.updateConfig(this.props.data.name, shortcut, this.layout)
-    this.handleCancel()
   }
 
   warnControlKey = throttle(() => {
@@ -104,7 +115,6 @@ export default class ShortcutEdit extends PureComponent {
     const layout = await readNativeKeyLayout()
     if (revision !== this.draftRevision) return
     if (this.props.isTaken(shortcut, layout)) return this.warnExist()
-    this.layout = layout
     this.setState({ shortcut })
   }
 

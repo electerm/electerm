@@ -36,8 +36,27 @@ test('records, rejects conflicts, and clears a quick command shortcut in setting
     await expect(input).toHaveValue('')
     expect(await page.evaluate(() => window.store.activeTabId)).toBe(tabId)
     await input.press('Control+Shift+F7')
+    await expect(input).toHaveValue('ctrl+shift+f7')
+    // Hold the confirmation lookup open to exercise a save immediately after the checkmark.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'keyboard', {
+        configurable: true,
+        value: {
+          getLayoutMap: () => new Promise(resolve => {
+            window.finishLayoutLookup = () => {
+              delete navigator.keyboard
+              resolve(new Map())
+            }
+          })
+        }
+      })
+    })
     await form.locator('.anticon-check').click()
     const save = form.locator('button[type=submit]')
+    await expect(save).toBeDisabled()
+    await page.evaluate(() => window.finishLayoutLookup())
+    await expect(save).toBeEnabled()
+    await expect(form.locator('.edit-shortcut-button')).toHaveText('ctrl+shift+f7')
     // A saved bookmark can claim the chord after capture and before form submission.
     await page.evaluate(() => window.store.addItem({
       id: 'conflicting-bookmark', title: 'Offline', quickCommands: [{ command: 'pwd', shortcut: 'Ctrl+Shift+F7' }]
@@ -114,6 +133,14 @@ test('native hotkeys keep their physical key through recording, saving and reope
     await page.evaluate(() => window.store.openSetting())
     await expect(label).toHaveText('ctrl+a')
 
+    await native.locator('.shortcut-edit-icon').click()
+    await textbox.dispatchEvent('keydown', { key: 'q', code: 'KeyA', ctrlKey: true })
+    await expect(textbox).toHaveValue('ctrl+a')
+    await page.evaluate(() => { window.testKeyboardLayout = new Map([['KeyA', 'a'], ['KeyQ', 'q']]) })
+    await native.locator('.anticon-check').click()
+    await expect.poll(() => page.evaluate(() => window.registeredTestHotkey)).toBe('Control+A')
+    await expect(label).toHaveText('ctrl+a')
+
     const invalid = await page.evaluate(() => {
       window.testKeyboardLayout = new Map([['Minus', 'ß'], ['Slash', '-']])
       window.registeredTestHotkey = undefined
@@ -124,7 +151,7 @@ test('native hotkeys keep their physical key through recording, saving and reope
     await expect(textbox).toHaveValue('ctrl+shift+-')
     await native.locator('.anticon-check').click()
     await expect(page.getByText(invalid, { exact: true })).toBeVisible()
-    expect(await page.evaluate(() => window.store.config.hotkey)).toBe('Control+Q')
+    expect(await page.evaluate(() => window.store.config.hotkey)).toBe('Control+A')
     expect(await page.evaluate(() => window.registeredTestHotkey)).toBeUndefined()
   } finally {
     await app.close()
@@ -138,8 +165,8 @@ test('macOS Settings keeps its menu shortcut when the global hotkey is edited on
     const page = await app.firstWindow()
     await activeTerminal(page)
     const conflict = await page.evaluate(() => {
-      const layout = new Map([['KeyW', ','], ['Comma', 'w']])
-      Object.defineProperty(navigator, 'keyboard', { value: { getLayoutMap: async () => layout } })
+      window.testKeyboardLayout = new Map([['KeyW', ','], ['Comma', 'w']])
+      Object.defineProperty(navigator, 'keyboard', { value: { getLayoutMap: async () => window.testKeyboardLayout } })
       const original = window.pre.runGlobalAsync
       window.pre.runGlobalAsync = (name, ...args) => {
         if (name !== 'changeHotkey') return original(name, ...args)
@@ -157,6 +184,23 @@ test('macOS Settings keeps its menu shortcut when the global hotkey is edited on
     await expect(page.getByText(conflict, { exact: true })).toBeVisible()
     await expect(input).toHaveValue('')
     await input.press('Escape')
+    const shortcuts = await page.evaluate(() => window.translate('settingShortcuts'))
+    await page.locator('.item-type-setting').getByText(shortcuts, { exact: true }).click()
+    const row = page.locator('tr[data-row-key^=app_newTab_]')
+    await row.locator('.shortcut-edit-icon').click()
+    const record = row.getByRole('textbox')
+    await record.dispatchEvent('keydown', { key: 'w', code: 'Comma', metaKey: true })
+    await expect(record).toHaveValue('meta+,')
+    await page.evaluate(() => {
+      window.testKeyboardLayout = new Map([['KeyW', 'w'], ['Comma', ',']])
+    })
+    await row.locator('.anticon-check').click()
+    await expect(record).toHaveValue('')
+    await record.press('Escape')
+    await page.evaluate(() => {
+      window.testKeyboardLayout = new Map([['KeyW', ','], ['Comma', 'w']])
+      window.store.openSetting()
+    })
     await preferences.getByText('JSON', { exact: true }).click()
     await preferences.getByRole('textbox', { name: 'JSON', exact: true }).fill('{"hotkey":"Command+,"}')
     await expect(preferences.getByRole('alert')).toHaveText(conflict)

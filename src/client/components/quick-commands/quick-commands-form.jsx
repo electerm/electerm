@@ -10,11 +10,12 @@ import { LoadingOutlined } from '@ant-design/icons'
 
 const e = window.translate
 
-function ShortcutField ({ commandId, value, onChange }) {
+function ShortcutField ({ commandId, value, onChange, onConfirming }) {
   return (
     <ShortcutEdit
       data={{ name: 'shortcut', shortcut: value }}
       isTaken={(combo, layout) => isShortcutTaken(combo, layout, { commandId })}
+      onConfirming={onConfirming}
       updateConfig={(_, shortcut) => onChange(shortcut)}
       handleClear={() => onChange('')}
       renderClear
@@ -38,6 +39,8 @@ export default class QuickCommandFormIndex extends PureComponent {
   componentWillUnmount () {
     clearTimeout(this.timer)
   }
+
+  onConfirming = confirmingShortcut => this.setState({ confirmingShortcut })
 
   handleSave = async update => {
     const { store, formData, onSaved } = this.props
@@ -81,9 +84,10 @@ export default class QuickCommandFormIndex extends PureComponent {
         formData={formData}
         quickCommandTags={store.quickCommandTags}
         onSave={this.handleSave}
+        disableSubmit={this.state.confirmingShortcut}
       >
         <Form.Item label={e('settingShortcuts')} name='shortcut'>
-          <ShortcutField commandId={formData.id} />
+          <ShortcutField commandId={formData.id} onConfirming={this.onConfirming} />
         </Form.Item>
       </QuickCommandForm>
     )
