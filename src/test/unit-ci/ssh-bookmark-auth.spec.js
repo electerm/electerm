@@ -1,41 +1,45 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
-test('switching SSH modes clears incompatible fields in merge-based bookmark updates', async () => {
-  const { sshAuthFields, resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
-  const stale = {
+test('switching SSH editor tabs preserves credentials and a profile supplies its own', async () => {
+  const { savedSshAuthFields, resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
+  const bookmark = {
     type: 'ssh',
     username: 'bookmark',
-    privateKey: 'stale',
-    privateKeyPath: 'stale',
-    passphrase: 'stale',
-    certificate: 'stale',
-    certificatePath: 'stale',
-    identityFiles: ['stale'],
-    password: 'stale',
-    agentIdentity: 'stale',
+    password: 'saved',
+    privateKeyPath: 'key',
+    certificate: 'cert',
+    passphrase: 'pass',
+    identityFiles: ['key'],
+    identitiesOnly: true,
+    agentIdentity: 'pin',
+    usePasswordManager: true,
     profile: 'chosen'
   }
-  for (const authType of ['agent', 'password', 'profiles', 'privateKey']) {
-    const tab = { ...stale, authType }
-    const saved = { ...tab, ...sshAuthFields(tab, true) }
-    const active = sshAuthFields(saved)
-    for (const field of Object.keys(stale)) {
-      if (!(field in active)) assert.ok(!saved[field], field + ' remained active in ' + authType)
-    }
-    assert.deepEqual(active, sshAuthFields(tab))
+  const profile = { id: 'chosen', username: 'admin', password: 'profile password', agentIdentity: 'profile pin' }
+  let saved = bookmark
+  for (const authType of ['password', 'privateKey', 'profiles', 'privateKey']) {
+    saved = JSON.parse(JSON.stringify(savedSshAuthFields(saved, { authType })))
+    assert.deepEqual(saved, { ...bookmark, authType })
+    const active = resolveSshAuth(saved, [profile])
+    if (authType === 'profiles') {
+      const base = { type: 'ssh', username: 'bookmark', authType, profile: 'chosen', usePasswordManager: true }
+      assert.deepEqual(resolveSshAuth(saved, []), base)
+      assert.deepEqual(active, { ...base, username: 'admin', password: profile.password, agentIdentity: profile.agentIdentity })
+    } else assert.deepEqual(active, saved)
   }
-  const bookmark = { ...stale, authType: 'profiles' }
-  const base = { type: 'ssh', username: 'bookmark', authType: 'profiles', profile: 'chosen' }
-  assert.deepEqual(resolveSshAuth(bookmark, []), base)
-  assert.deepEqual(resolveSshAuth(bookmark, [{ id: 'chosen', password: 'new' }]), { ...base, password: 'new' })
-  for (const username of ['root', 'admin']) {
-    const profile = { id: 'chosen', username, agentOnly: true, agentIdentity: 'selected', privateKey: 'old' }
-    assert.deepEqual(resolveSshAuth(bookmark, [profile]), {
-      type: 'ssh', username, authType: 'agent', agentIdentity: 'selected'
-    })
-  }
-  assert.equal(bookmark.privateKey, 'stale')
+})
+
+test('the bookmark password-manager opt-in applies to the selected profile username', async () => {
+  const { resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
+  const { wantsProvider, credentialTarget } = await import('../../client/common/credential-provider-utils.js')
+  const bookmark = { type: 'ssh', host: 'fixture', authType: 'profiles', profile: 'chosen', password: 'bookmark', usePasswordManager: true }
+  const profile = { id: 'chosen', username: 'admin', privateKeyPath: '/profile/key' }
+  const active = resolveSshAuth(bookmark, [profile])
+  assert.equal(active.password, undefined)
+  assert.ok(wantsProvider(active))
+  assert.equal(credentialTarget(active).username, 'admin')
+  assert.equal(wantsProvider(resolveSshAuth(bookmark, [{ ...profile, password: 'saved' }])), false)
 })
 
 test('bookmark import replaces matching IDs only when requested, including duplicates across batches', async () => {
@@ -63,6 +67,10 @@ test('editing an imported path replaces the old allowlist for save and test', as
   const unrestricted = { ...original, identitiesOnly: false }
   assert.equal(savedSshAuthFields(unrestricted, { privateKeyPath: 'B' }).identitiesOnly, true)
   assert.equal(savedSshAuthFields(unrestricted, { privateKey: 'pasted' }).identitiesOnly, true)
+  const explicit = { privateKeyPath: 'B', identitiesOnly: false }
+  assert.equal(savedSshAuthFields(unrestricted, explicit, { editIdentityFiles: true }).identitiesOnly, false)
+  const ordinary = { privateKeyPath: 'A', identitiesOnly: false }
+  assert.deepEqual(savedSshAuthFields(ordinary, { privateKeyPath: '' }), { privateKeyPath: '', identitiesOnly: false })
 })
 
 test('MCP edits keep the password factor while replacing its paired identity', async () => {
@@ -179,6 +187,10 @@ test('CLI, MCP and quick-connect preserve standalone SSH identity and certificat
   const { parseQuickConnect } = require('../../app/common/parse-quick-connect')
   const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
   const pin = { agentIdentity: 'SHA256:' + 'A'.repeat(43) }
+  const { fixBookmarks } = await import('../../client/common/db-fix.js')
+  const [imported] = fixBookmarks([{ type: 'ssh', host: 'example.test', ...pin }])
+  assert.equal(imported.authType, 'password')
+  assert.equal(imported.agentIdentity, pin.agentIdentity)
   for (const authType of [undefined, 'password']) {
     const options = { ...pin, authType }
     for (const tab of [
@@ -186,8 +198,8 @@ test('CLI, MCP and quick-connect preserve standalone SSH identity and certificat
       parseQuickConnect(stringifyQuickConnect({ type: 'ssh', host: 'example.test', ...options }))
     ]) {
       const active = resolveSshAuth(tab, [])
-      assert.equal(active.authType, authType || 'agent')
-      assert.equal(active.agentIdentity, authType ? undefined : pin.agentIdentity)
+      assert.equal(active.authType, 'password')
+      assert.equal(active.agentIdentity, pin.agentIdentity)
     }
   }
   for (const fields of [{ identitiesOnly: true }, { certificatePath: '/certificate' }, { certificate: 'certificate' }]) {
@@ -202,36 +214,25 @@ test('CLI, MCP and quick-connect preserve standalone SSH identity and certificat
   }
 })
 
-test('an ambiguous old password bookmark can explicitly restore both saved factors', async () => {
+test('saved credentials stay active through metadata edits until individually removed', async () => {
   const { upgradeSshBookmark, savedSshAuthFields, resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
-  const bookmark = upgradeSshBookmark({ type: 'ssh', authType: 'password', privateKeyPath: '/key', password: 'factor' })
-  assert.equal(resolveSshAuth(bookmark, []).privateKeyPath, undefined)
-  const renamed = savedSshAuthFields(bookmark, { title: 'renamed' }, { editIdentityFiles: true })
-  assert.equal(renamed.privateKeyPath, '/key')
-  assert.equal(resolveSshAuth(renamed, []).privateKeyPath, undefined)
-  assert.equal(savedSshAuthFields(renamed, { authType: 'password' }, { editIdentityFiles: true }).privateKeyPath, '')
-  const restored = savedSshAuthFields(renamed, { authType: 'passwordAndKey' })
-  const active = resolveSshAuth(upgradeSshBookmark(JSON.parse(JSON.stringify(restored))), [])
-  assert.equal(active.privateKeyPath, '/key')
-  assert.equal(active.password, 'factor')
-})
-
-test('password-manager bookmarks retain their legacy key through metadata edits', async () => {
-  const { upgradeSshBookmark, hasLegacyPasswordKey, savedSshAuthFields, resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
   const { wantsProvider } = await import('../../client/common/credential-provider-utils.js')
-  const legacy = upgradeSshBookmark({
-    host: 'fixture', type: 'ssh', authType: 'password', usePasswordManager: true, privateKeyPath: '/key', certificate: 'certificate'
-  })
-  const renamed = savedSshAuthFields(legacy, { title: 'new' }, { editIdentityFiles: true })
-  assert.ok(hasLegacyPasswordKey(renamed))
-  assert.equal(resolveSshAuth(renamed, []).privateKeyPath, undefined)
-  const recovered = resolveSshAuth(savedSshAuthFields(renamed, { authType: 'passwordAndKey' }), [])
-  assert.ok(wantsProvider(recovered))
-  assert.equal(recovered.privateKeyPath, '/key')
-  assert.equal(recovered.certificate, 'certificate')
-  const cleared = savedSshAuthFields(renamed, { authType: 'password' }, { editIdentityFiles: true })
-  assert.equal(cleared.privateKeyPath, '')
-  assert.equal(cleared.certificate, '')
+  for (const authType of ['password', 'privateKey', 'passwordAndKey', 'agent']) {
+    const original = { type: 'ssh', host: 'fixture', authType, password: 'factor', privateKeyPath: '/key', certificate: 'cert', usePasswordManager: true }
+    const saved = savedSshAuthFields(upgradeSshBookmark(original), { title: 'renamed' })
+    const active = resolveSshAuth(JSON.parse(JSON.stringify(saved)), [])
+    assert.ok(['privateKey', 'password'].includes(active.authType))
+    assert.equal(active.password, 'factor')
+    assert.equal(active.privateKeyPath, '/key')
+    const withoutPassword = resolveSshAuth(savedSshAuthFields(saved, { password: '' }), [])
+    assert.ok(wantsProvider(withoutPassword))
+    assert.equal(withoutPassword.privateKeyPath, '/key')
+    const withoutKey = savedSshAuthFields(saved, { privateKeyPath: '' })
+    assert.equal(withoutKey.privateKeyPath, '')
+    assert.equal(withoutKey.certificate, '')
+    assert.equal(withoutKey.password, 'factor')
+    assert.equal(withoutKey.identityFiles, undefined)
+  }
 })
 
 test('MCP SSH bookmark and session schemas accept the same agent settings on each hop', () => {

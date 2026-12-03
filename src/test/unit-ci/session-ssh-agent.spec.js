@@ -123,7 +123,7 @@ function startAgent (keyPath) {
  *
  * Returns { port, close }.
  */
-async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME], forwardPort, firstPassword, secondPassword, secondKey, alternateKey, keyboardPassword, certificate, methods = ['publickey'] } = {}) {
+async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME], forwardPort, acceptedPassword, firstPassword, secondPassword, secondKey, alternateKey, keyboardPassword, certificate, methods = ['publickey'] } = {}) {
   const clients = new Set()
   const server = new Server({ hostKeys: [HOST_KEY.private] }, (client) => {
     clients.add(client)
@@ -134,6 +134,7 @@ async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}
     let passwordAccepted = false
     client.on('authentication', (ctx) => {
       onAuth(ctx)
+      if (acceptedPassword && ctx.method === 'password' && ctx.password === acceptedPassword) return ctx.accept()
       if (keyboardPassword && ctx.method === 'keyboard-interactive') {
         return ctx.prompt([{ prompt: 'Password:', echo: false }], answers => {
           if (answers[0] === keyboardPassword) ctx.accept()
@@ -1061,7 +1062,7 @@ describe('SSH agent auth', () => {
     assert.deepEqual(prompts, [])
   })
 
-  test('agent-only authentication tries another authorized signer after the first refuses to sign', async t => {
+  test('agent authentication tries another authorized signer after the first refuses to sign', async t => {
     const first = generateKey({ dir: tmpDir, name: 'refused' })
     const second = generateKey({ dir: tmpDir, name: 'accepted' })
     const agent = startAgent(first.keyPath)
@@ -1080,12 +1081,14 @@ describe('SSH agent auth', () => {
       onAuth: ctx => { if (ctx.method === 'publickey') offers.push([ctx.key.data, Boolean(ctx.signature)]) }
     })
     t.after(() => server.close())
-    const base = { host: '127.0.0.1', port: server.port, username: USERNAME, authType: 'agent', sshAgent: agent.env.SSH_AUTH_SOCK, enableSsh: false }
+    const base = { host: '127.0.0.1', port: server.port, username: USERNAME, sshAgent: agent.env.SSH_AUTH_SOCK, enableSsh: false }
     const term = await session(base, makeWs())
     term.kill()
     const secondBlob = parseKey(second.publicKey).getPublicSSH()
     assert.deepEqual(offers, [[firstBlob, false], [secondBlob, false], [secondBlob, true]])
-    await assert.rejects(session({ ...base, agentIdentity: first.publicKey }, makeWs()), /agent declined signing/)
+    offers.length = 0
+    await assert.rejects(session({ ...base, agentIdentity: first.publicKey }, makeWs()), /User cancel/)
+    assert.deepEqual(offers, [[firstBlob, false]])
   })
 
   test('two distinct agent keys can satisfy consecutive publickey factors', async t => {
@@ -1100,13 +1103,138 @@ describe('SSH agent auth', () => {
       onAuth: ctx => { if (ctx.signature) signed.push(ctx.key.data) }
     })
     t.after(() => server.close())
-    for (const auth of [{ authType: 'agent' }, { identityFiles: [first.keyPath + '.pub', second.keyPath + '.pub'] }]) {
+    for (const auth of [{}, { identityFiles: [first.keyPath + '.pub', second.keyPath + '.pub'] }]) {
       signed.length = 0
       const term = await session({
         ...auth, host: '127.0.0.1', port: server.port, username: USERNAME, sshAgent: agent.env.SSH_AUTH_SOCK, enableSsh: false
       }, makeWs())
       term.kill()
       assert.deepEqual(signed, [first, second].map(k => parseKey(k.publicKey).getPublicSSH()))
+    }
+    const pinned = {
+      host: '127.0.0.1',
+      port: server.port,
+      username: USERNAME,
+      sshAgent: agent.env.SSH_AUTH_SOCK,
+      agentIdentity: first.publicKey,
+      enableSsh: false
+    }
+    signed.length = 0
+    await assert.rejects(session({ ...pinned, identityFiles: [first.keyPath + '.pub', second.keyPath + '.pub'] }, makeWs()))
+    assert.deepEqual(signed, [parseKey(first.publicKey).getPublicSSH()])
+    signed.length = 0
+    const term = await session({ ...pinned, identityFiles: [first.keyPath + '.pub', second.keyPath] }, makeWs())
+    term.kill()
+    assert.deepEqual(signed, [first, second].map(k => parseKey(k.publicKey).getPublicSSH()))
+  })
+
+  test('an unrestricted agent waits for a configured encrypted PEM key before offering an unrelated signer', async t => {
+    const selected = generateKey({ dir: tmpDir, name: 'selected', type: 'rsa', bits: 2048 })
+    runCommand('ssh-keygen', ['-p', '-m', 'PEM', '-P', '', '-N', 'unlock', '-f', selected.keyPath])
+    fs.unlinkSync(selected.keyPath + '.pub')
+    const other = generateKey({ dir: tmpDir, name: 'other' })
+    const agent = startAgent(other.keyPath)
+    t.after(() => agent.kill())
+    const offers = []
+    const server = await startServer(selected.publicKey, {
+      alternateKey: other.publicKey,
+      onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offers.push(ctx.key.data) }
+    })
+    t.after(() => server.close())
+    const term = await session({
+      host: '127.0.0.1',
+      port: server.port,
+      username: USERNAME,
+      enableSsh: false,
+      sshAgent: agent.env.SSH_AUTH_SOCK,
+      identitiesOnly: false,
+      privateKeyPath: selected.keyPath
+    }, makeWs({ answers: ['unlock'] }))
+    term.kill()
+    assert.deepEqual(offers, [parseKey(selected.publicKey).getPublicSSH()])
+  })
+
+  test('clearing a rotated bookmark key restores the enabled agent after reopening', async t => {
+    const old = generateKey({ dir: tmpDir, name: 'old' })
+    const rotated = generateKey({ dir: tmpDir, name: 'new' })
+    const agent = startAgent(old.keyPath)
+    t.after(() => agent.kill())
+    const offers = []
+    const server = await startServer(old.publicKey, {
+      onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offers.push(ctx.key.data) }
+    })
+    t.after(() => server.close())
+    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+    const edited = savedSshAuthFields({ privateKeyPath: old.keyPath }, { privateKeyPath: rotated.keyPath })
+    const reopened = JSON.parse(JSON.stringify(edited))
+    const base = { host: '127.0.0.1', port: server.port, username: USERNAME, enableSsh: false, sshAgent: agent.env.SSH_AUTH_SOCK }
+    await assert.rejects(session({ ...base, ...reopened }, makeWs()), /User cancel/)
+    assert.deepEqual(offers, [parseKey(rotated.publicKey).getPublicSSH()])
+    offers.length = 0
+    const cleared = savedSshAuthFields(reopened, { privateKeyPath: '' })
+    const term = await session({ ...base, ...cleared }, makeWs())
+    term.kill()
+    assert.deepEqual(offers, [parseKey(old.publicKey).getPublicSSH()])
+  })
+
+  test('a rejected pinned signer is skipped when advancing to configured disk keys', async t => {
+    const first = generateKey({ dir: tmpDir, name: 'pinned' })
+    const second = generateKey({ dir: tmpDir, name: 'authorized' })
+    const agent = startAgent(first.keyPath)
+    t.after(() => agent.kill())
+    const offers = []
+    const server = await startServer(second.publicKey, {
+      onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offers.push(ctx.key.data) }
+    })
+    t.after(() => server.close())
+    const term = await session({
+      host: '127.0.0.1',
+      port: server.port,
+      username: USERNAME,
+      sshAgent: agent.env.SSH_AUTH_SOCK,
+      agentIdentity: first.publicKey,
+      identityFiles: [first.keyPath, second.keyPath],
+      enableSsh: false
+    }, makeWs())
+    term.kill()
+    assert.deepEqual(offers, [first, second].map(k => parseKey(k.publicKey).getPublicSSH()))
+  })
+
+  test('a matching agent key precedes an accepted password in both editor tabs, with password and file fallback', async t => {
+    const selected = generateKey({ dir: tmpDir, name: 'selected' })
+    const other = generateKey({ dir: tmpDir, name: 'other' })
+    const agent = startAgent(other.keyPath)
+    t.after(() => agent.kill())
+    runCommand('ssh-add', [selected.keyPath], { env: agent.env })
+    runCommand('ssh-keygen', ['-p', '-P', '', '-N', 'locked', '-f', selected.keyPath])
+    const attempts = []
+    const server = await startServer(selected.publicKey, {
+      methods: ['publickey', 'password'],
+      acceptedPassword: 'saved',
+      onAuth: ctx => attempts.push(ctx.key ? ctx.key.data : ctx.method)
+    })
+    t.after(() => server.close())
+    const base = { host: '127.0.0.1', port: server.port, username: USERNAME, sshAgent: agent.env.SSH_AUTH_SOCK, enableSsh: false }
+    const key = parseKey(selected.publicKey).getPublicSSH()
+    const missing = generateKey({ dir: tmpDir, name: 'missing' })
+    for (const authType of ['privateKey', 'password']) {
+      for (const [settings, expected] of [
+        [{ privateKeyPath: selected.keyPath, password: 'saved' }, ['none', key, key]],
+        [{ privateKeyPath: selected.keyPath + '.pub', identityFiles: [other.keyPath + '.pub'], identitiesOnly: true, password: 'saved' }, ['none', key, key]],
+        [{ agentIdentity: selected.publicKey, password: 'saved' }, ['none', key, key]],
+        [{ agentIdentity: selected.publicKey, certificatePath: path.join(tmpDir, 'absent-cert.pub') }, ['none', key, key]],
+        [{ privateKeyPath: selected.keyPath, passphrase: 'locked', certificatePath: path.join(tmpDir, 'absent-cert.pub'), useSshAgent: false }, ['none', key, key]],
+        [{ agentIdentity: missing.publicKey, password: 'saved' }, ['none', 'password']],
+        [{ agentIdentity: 'incomplete public key', password: 'saved' }, ['none', 'password']],
+        [{ agentIdentity: '   ', sshAgent: path.join(tmpDir, 'missing.sock'), password: 'saved' }, ['none', 'password']],
+        [{ agentIdentity: selected.publicKey, useSshAgent: false, password: 'saved' }, ['none', 'password']],
+        [{ agentIdentity: missing.publicKey, privateKeyPath: selected.keyPath, passphrase: 'locked' }, ['none', key, key]]
+      ]) {
+        attempts.length = 0
+        const term = await session({ ...base, authType, ...settings }, makeWs())
+        term.kill()
+        assert.deepEqual(attempts, expected)
+      }
     }
   })
 
@@ -1216,7 +1344,7 @@ describe('SSH agent auth', () => {
     }
   })
 
-  test('restricted import and agent-only logins offer only the selected identity', async t => {
+  test('restricted imports and pinned agent logins offer only the selected identity', async t => {
     let agent
     try {
       agent = startAgent()
@@ -1351,8 +1479,8 @@ describe('SSH agent auth', () => {
       ['admin', { authType: 'privateKey', privateKeyPath: selected.keyPath }],
       ['admin', { authType: 'profiles', privateKeyPath: selected.keyPath }],
       ['root', { agentIdentity: selected.publicKey }],
-      ['root', { authType: 'agent', agentIdentity: selected.publicKey }],
-      ['admin', { authType: 'agent', agentIdentity: fingerprint }]
+      ['root', { authType: 'password', agentIdentity: selected.publicKey }],
+      ['admin', { authType: 'privateKey', agentIdentity: fingerprint }]
     ]) {
       const prompts = []
       const term = await session({
@@ -1365,7 +1493,7 @@ describe('SSH agent auth', () => {
     assert.ok(offered.every(key => key.equals(parseKey(selected.publicKey).getPublicSSH())))
     offered.length = 0
     const unpinned = await session({
-      host: '127.0.0.1', port: server.port, username: 'admin', authType: 'agent', identityFiles: [], enableSsh: false
+      host: '127.0.0.1', port: server.port, username: 'admin', enableSsh: false
     }, makeWs())
     unpinned.kill()
     offered.length = 0
@@ -1374,11 +1502,8 @@ describe('SSH agent auth', () => {
       host: '127.0.0.1',
       port: server.port,
       username: 'admin',
-      authType: 'agent',
-      agentIdentity: missing.publicKey,
-      privateKeyPath: selected.keyPath,
-      password: 'stale'
-    }, makeWs()), /authentication methods failed/i)
+      agentIdentity: missing.publicKey
+    }, makeWs()), /User cancel/)
     assert.deepEqual(offered, [])
   })
 

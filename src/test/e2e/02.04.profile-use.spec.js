@@ -29,7 +29,7 @@ const {
 const { basicTerminalTest } = require('./common/basic-terminal-test')
 
 describe('ssh profile login', function () {
-  it('saves an agent-only profile and ignores old bookmark credentials', async function () {
+  it('uses the selected profile password and agent identity for bookmarks and jumps', async function () {
     const electronApp = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-review-'))))
     try {
       const client = await electronApp.firstWindow()
@@ -40,7 +40,7 @@ describe('ssh profile login', function () {
       const fingerprint = 'SHA256:' + 'A'.repeat(43)
       await form.locator('input#name').fill(name)
       await form.locator('input#username').fill('admin')
-      await form.locator('#agentOnly').click()
+      await form.locator('input#password').fill('profile-password')
       await form.locator('#agentIdentity').fill(fingerprint)
       await form.locator('.ant-btn-primary').click()
       await client.waitForFunction(name => window.store.profiles.some(p => p.name === name), name)
@@ -50,16 +50,46 @@ describe('ssh profile login', function () {
         return [
           window.store.applyProfileToTabs(tab),
           ...['rdp', 'vnc'].map(type => window.store.applyProfileToTabs({ type, connectionHoppings: [tab] }).connectionHoppings[0])
-        ]
+        ].map(t => [t.username, t.password, t.privateKey || '', t.agentIdentity])
       }, name)
-      const expected = { type: 'ssh', username: 'admin', authType: 'agent', agentIdentity: fingerprint }
+      const expected = ['admin', 'profile-password', '', fingerprint]
       expect(active).deep.equal([expected, expected, expected])
     } finally {
       await closeApp(electronApp, __filename)
     }
   })
 
-  it('restores a legacy password and key together through the bookmark editor', async function () {
+  it('keeps a replaced profile key and clears its old certificate across two submits', async function () {
+    const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-profile-rotation-'))))
+    try {
+      const page = await app.firstWindow()
+      await page.locator('.btns .anticon-setting').click()
+      await page.getByRole('tab', { name: e('profiles'), exact: true }).click()
+      await page.evaluate(() => {
+        window.store.addItem({
+          id: 'rotate-profile', name: 'Rotate profile', password: 'saved', privateKeyPath: '/A', certificatePath: '/A-cert.pub'
+        }, 'profiles')
+        window.store.setSettingItem(window.store.profiles.find(p => p.id === 'rotate-profile'))
+      })
+      const form = page.locator('.setting-tabs-profile')
+      await form.locator('input#privateKeyPath').fill('/B')
+      const submit = form.getByRole('button', { name: e('submit'), exact: true })
+      await submit.click()
+      await page.waitForFunction(() => window.store.profiles.find(p => p.id === 'rotate-profile').privateKeyPath === '/B')
+      await form.locator('input#username').fill('second-save')
+      await submit.click()
+      await page.waitForFunction(() => window.store.profiles.find(p => p.id === 'rotate-profile').username === 'second-save')
+      const fields = await page.evaluate(() => {
+        const p = window.store.profiles.find(p => p.id === 'rotate-profile')
+        return [p.privateKeyPath, p.certificatePath, p.password]
+      })
+      expect(fields).deep.equal(['/B', '', 'saved'])
+    } finally {
+      await closeApp(app, __filename)
+    }
+  })
+
+  it('keeps edits from both SSH tabs until the user clears a credential', async function () {
     const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-review-'))))
     try {
       const page = await app.firstWindow()
@@ -73,22 +103,104 @@ describe('ssh profile login', function () {
           username: 'user',
           password: 'factor',
           privateKeyPath: '/saved/key',
-          authType: 'password'
+          authType: 'password',
+          connectionHoppings: [
+            { id: 'own', host: 'own.example', username: 'user', port: 22, password: 'own', profile: 'chosen', authType: 'password' },
+            { id: 'profile', host: 'profile.example', username: 'ignored', port: 22, password: 'unused', profile: 'chosen', authType: 'profiles' }
+          ]
         }
+        window.store.addItem({ id: 'chosen', name: 'Hop profile', username: 'admin', privateKeyPath: '/profile/key' }, 'profiles')
         window.store.addItem(bookmark, 'bookmarks')
         window.store.mcpEditBookmark({ id: bookmark.id, updates: { title: 'Renamed legacy SSH' } })
         window.store.openBookmarkEdit(window.store.bookmarks.find(b => b.id === bookmark.id))
       })
       const form = page.locator('#ssh-form')
       const auth = form.getByRole('tabpanel', { name: e('auth'), exact: true })
-      await auth.getByText(/This bookmark also has a saved key/).waitFor()
-      await auth.getByText(e('password') + ' + ' + e('privateKey'), { exact: true }).click()
-      expect(await auth.locator('input[id$="_privateKeyPath"]').inputValue()).equal('/saved/key')
-      expect(await auth.locator('input[id$="_password"]').inputValue()).equal('factor')
-      await form.getByRole('button', { name: e('save'), exact: true }).click()
-      await page.waitForFunction(() => window.store.bookmarks.find(b => b.id === 'legacy-mixed')?.authType === 'passwordAndKey')
+      const passwordTab = auth.locator('.ant-radio-group').getByText(e('password'), { exact: true })
+      const keyTab = auth.getByText(e('privateKey') + '/' + e('certificate'), { exact: true })
+      const keyPath = auth.locator('input[id$="_privateKeyPath"]')
+      const password = auth.locator('input[id$="_password"]')
+      const buttons = auth.locator('.ant-radio-group').first()
+      expect(await password.inputValue()).equal('factor')
+      expect(await buttons.getByRole('radio').count()).equal(3)
+      const hops = form.locator('.connection-hopping-table tbody')
+      expect(await hops.getByText('user:*****@own.example:22', { exact: true }).count()).equal(1)
+      expect(await hops.getByText('[profile] admin@profile.example:22(privateKey:*****)', { exact: true }).count()).equal(1)
+      await password.fill('updated password')
+      await keyTab.click()
+      expect(await keyPath.inputValue()).equal('/saved/key')
+      await keyPath.fill('/new/key')
+      await passwordTab.click()
+      expect(await password.inputValue()).equal('updated password')
+      const copyMenu = page.locator('.form-title:visible .anticon-share-alt')
+      await copyMenu.click()
+      const json = page.getByRole('menuitem').filter({ hasText: 'JSON' }).locator('span[title]').first()
+      const preview = JSON.parse(await json.getAttribute('title'))
+      expect([preview.password, preview.privateKeyPath, preview.identityFiles]).deep.equal(['updated password', '/new/key', undefined])
+      await copyMenu.click()
+      const save = form.getByRole('button', { name: e('save'), exact: true })
+      await save.click()
+      await page.waitForFunction(() => {
+        const b = window.store.bookmarks.find(b => b.id === 'legacy-mixed')
+        return b?.privateKeyPath === '/new/key' && b.password === 'updated password'
+      })
+      await keyTab.click()
+      await keyPath.fill('')
+      await passwordTab.click()
+      await save.click()
+      await page.waitForFunction(() => window.store.bookmarks.find(b => b.id === 'legacy-mixed')?.privateKeyPath === '')
       const active = await page.evaluate(() => window.store.applyProfile(window.store.bookmarks.find(b => b.id === 'legacy-mixed')))
-      expect([active.privateKeyPath, active.password]).deep.equal(['/saved/key', 'factor'])
+      expect([active.privateKeyPath, active.password, active.identityFiles]).deep.equal(['', 'updated password', undefined])
+      await password.fill('')
+      await keyTab.click()
+      await copyMenu.click()
+      expect(JSON.parse(await json.getAttribute('title')).password || '').equal('')
+      const quick = page.getByRole('menuitem').filter({ hasText: e('quickConnect') }).locator('span[title]').first()
+      expect((await quick.getAttribute('title')).includes('updated password')).equal(false)
+    } finally {
+      await closeApp(app, __filename)
+    }
+  })
+
+  it('keeps a retired imported identity and certificate out of subsequent copies and saves', async function () {
+    const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-rotation-'))))
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.store?.configLoaded)
+      await page.evaluate(() => {
+        const bookmark = {
+          id: 'rotate-twice',
+          type: 'ssh',
+          host: 'example.test',
+          authType: 'privateKey',
+          privateKey: 'old inline',
+          privateKeyPath: '/A',
+          certificate: 'old certificate',
+          certificatePath: '/A-cert.pub',
+          identityFiles: ['/A'],
+          identitiesOnly: false
+        }
+        window.store.addItem(bookmark, 'bookmarks')
+        window.store.openBookmarkEdit(window.store.bookmarks.find(b => b.id === bookmark.id))
+      })
+      const form = page.locator('#ssh-form')
+      const auth = form.getByRole('tabpanel', { name: e('auth'), exact: true })
+      await auth.locator('input[id$="_privateKeyPath"]').fill('/B')
+      const save = form.getByRole('button', { name: e('save'), exact: true })
+      await save.click()
+      await page.waitForFunction(() => window.store.bookmarks.find(b => b.id === 'rotate-twice').privateKeyPath === '/B')
+      const copyMenu = page.locator('.form-title:visible .anticon-share-alt')
+      await copyMenu.click()
+      const json = page.getByRole('menuitem').filter({ hasText: 'JSON' }).locator('span[title]').first()
+      const preview = JSON.parse(await json.getAttribute('title'))
+      await copyMenu.click()
+      await auth.locator('input[id$="_username"]').fill('second-save')
+      await save.click()
+      await page.waitForFunction(() => window.store.bookmarks.find(b => b.id === 'rotate-twice').username === 'second-save')
+      const saved = await page.evaluate(() => JSON.parse(JSON.stringify(window.store.bookmarks.find(b => b.id === 'rotate-twice'))))
+      for (const b of [preview, saved]) {
+        expect([b.privateKeyPath, b.identityFiles, b.identitiesOnly, b.privateKey, b.certificate, b.certificatePath]).deep.equal(['/B', ['/B'], true, '', '', ''])
+      }
     } finally {
       await closeApp(app, __filename)
     }
@@ -116,7 +228,7 @@ describe('ssh profile login', function () {
             argv: ['ssh://admin@example.test'],
             options: { privateKeyPath: '/encrypted', passphrase: 'provided' }
           })
-          const pin = { authType: 'agent', agentIdentity: 'SHA256:test' }
+          const pin = { agentIdentity: 'SHA256:test' }
           store.addTabFromCommandLine(null, {
             argv: ['ssh://admin@example.test?opts=' + JSON.stringify(pin)],
             options: { privateKeyPath: '/unused' }
@@ -146,8 +258,8 @@ describe('ssh profile login', function () {
       })
       expect(results).deep.equal([
         ['example.test', 'privateKey', '/key', ''], ['bastion', 'privateKey', '/key', ''],
-        ['example.test', 'privateKey', '/key', ''], ['example.test', 'password', '', 'saved'],
-        ['example.test', 'privateKey', '/encrypted', 'provided'], ['example.test', 'agent', '', ''], ['example.test', 'passwordAndKey', '/mixed', 'factor'],
+        ['example.test', 'privateKey', '/key', ''], ['example.test', 'password', '/unused', 'saved'],
+        ['example.test', 'privateKey', '/encrypted', 'provided'], ['example.test', 'privateKey', '/unused', ''], ['example.test', 'password', '/mixed', 'factor'],
         ['/replacement', '', ['/replacement'], true, '', ''],
         ...Array(2).fill([['/override', '', ['/override'], undefined, '', ''], ['', '', ['/only.pub'], undefined, '', '']]).flat()
       ])
@@ -193,7 +305,7 @@ describe('ssh profile login', function () {
     }
   })
 
-  it('redacts imported identity paths and clears them on an MCP auth mode change', async function () {
+  it('redacts imported identity paths and keeps them when MCP changes the editor tab', async function () {
     const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-review-'))))
     try {
       const client = await app.firstWindow()
@@ -212,9 +324,9 @@ describe('ssh profile login', function () {
         const editedPath = store.bookmarks.find(b => b.id === id).privateKeyPath
         store.mcpEditBookmark({ id, updates: { authType: 'password' } })
         const edited = store.bookmarks.find(b => b.id === id)
-        return [visible.authType, Boolean(visible.identityFiles), Boolean(listed.identityFiles), edited.authType, Boolean(edited.identityFiles), Boolean(editedPath)]
+        return [visible.authType, Boolean(visible.identityFiles), Boolean(listed.identityFiles), edited.authType, [...edited.identityFiles], Boolean(editedPath)]
       })
-      expect(result).deep.equal(['privateKey', false, false, 'password', false, false])
+      expect(result).deep.equal(['privateKey', false, false, 'password', ['/new.pub'], false])
     } finally {
       await closeApp(app, __filename)
     }

@@ -1,7 +1,7 @@
 /**
  * Generic form renderer driven by config (flattened path)
  */
-import { hasLegacyPasswordKey, savedSshAuthFields } from '../../common/ssh-auth-fields.js'
+import { sshFormValues, syncSavedSshIdentity } from '../../common/ssh-auth-fields.js'
 import React, { useEffect, useState, useRef } from 'react'
 import { Form, Tabs } from 'antd'
 import message from '../common/message'
@@ -173,8 +173,7 @@ export default function FormRenderer ({ config, props, onForm }) {
     if (res.enableSsh === false && res.enableSftp === false) {
       return message.warning('SSH and SFTP all disabled')
     }
-    const values = { ...props.formData, ...res }
-    const obj = config.key === 'ssh' ? savedSshAuthFields(props.formData, values) : values
+    const obj = config.key === 'ssh' ? sshFormValues(form, res, props.formData) : { ...props.formData, ...res }
     if (!obj.terminalBackground?.terminalBackgroundImagePath) {
       delete obj.terminalBackground
     }
@@ -182,6 +181,7 @@ export default function FormRenderer ({ config, props, onForm }) {
       return test(obj)
     }
     if (evt && evt !== 'connect') {
+      if (config.key === 'ssh') syncSavedSshIdentity(form, obj)
       submit(evt, obj)
     }
     if (evt !== 'save' && evt !== 'saveAndCreateNew') {
@@ -293,7 +293,6 @@ export default function FormRenderer ({ config, props, onForm }) {
   }
 
   const ctxProps = {
-    legacyKey: hasLegacyPasswordKey(initialValues),
     ...props,
     form,
     authType,

@@ -1,14 +1,17 @@
-const { signingIdentities } = require('./signing-identities')
+const { availableAgentKeys, signingIdentities } = require('./signing-identities')
 const { createHostVerifier } = require('../ssh-known-hosts')
 const { credentialPrompt, isLikely2FAPrompts } = require('./prompts')
 const { enableX11Forwarding } = require('../x11')
 
 function authOrder (options) {
-  if (options.authType === 'agent') return ['publickey']
   const methods = ['none']
-  if (options.password !== undefined) methods.push('password')
-  if (options.privateKey !== undefined || options.signingFiles) methods.push('publickey')
-  if (options.agent !== undefined && !options.signingFiles) methods.push('agent')
+  // A selected agent signer takes precedence over a saved password. An
+  // unfiltered system agent keeps its usual place after the saved credentials.
+  const preferredAgent = options.agent && (!options.password || typeof options.agent !== 'string')
+  if (preferredAgent) methods.push('agent')
+  if (options.password) methods.push('password')
+  if (options.privateKey !== undefined || options.signingFiles || options.remainingAgent) methods.push('publickey')
+  if (options.agent && !preferredAgent) methods.push('agent')
   if (options.tryKeyboard) methods.push('keyboard-interactive')
   if (options.privateKey !== undefined &&
       options.localHostname !== undefined && options.localUsername !== undefined) {
@@ -41,7 +44,7 @@ function authentication (options, passwordState, requestPassword, requestIdentit
       (offered.includes(method) || (method === 'agent' && offered.includes('publickey')))
     )
     previousMethod = next
-    if (!next && partiallyAuthenticated && options.authType !== 'agent' &&
+    if (!next && partiallyAuthenticated &&
         offered.includes('password') && !prompted) {
       // Keep the connection on which the server accepted the signing key.
       prompted = true
@@ -49,9 +52,9 @@ function authentication (options, passwordState, requestPassword, requestIdentit
       return
     }
     if (!next) return false
-    if (next === 'publickey' && requestIdentity) {
-      requestIdentity(send, () => {
-        attempted.add('publickey')
+    if (next === 'agent' || (next === 'publickey' && (options.signingFiles || options.remainingAgent))) {
+      requestIdentity(next, send, () => {
+        attempted.add(next)
         const fallback = nextMethod(allowed, false, send)
         if (fallback !== undefined) send(fallback)
       })
@@ -107,7 +110,8 @@ function handshake (session, conn, connectOptions, target, {
       session.prompts.abort(conn, reason)
       reject(reason)
     }
-    const identities = (options.signingFiles || options.authType === 'agent') && signingIdentities(options, async file => {
+    const agent = options.agent && availableAgentKeys(options.agent, options.username)
+    const identities = (options.signingFiles || options.remainingAgent) && signingIdentities(options, async file => {
       if (!session.ws && !session.initOptions.interactiveValues) {
         lastSigningError = new Error('SSH authentication requires an interactive prompt for the passphrase of ' + file)
         return
@@ -122,13 +126,14 @@ function handshake (session, conn, connectOptions, target, {
       session.prompts.ask(prompt, null, conn).then(([password]) => {
         if (!disconnected) send(password ? { type: 'password', username, password } : false)
       }).catch(fail)
-    }, identities && ((send, exhausted) => {
-      identities.next().then(({ value, done }) => {
+    }, (method, send, exhausted) => {
+      const candidates = method === 'agent' ? agent : identities
+      candidates.next().then(({ value, done }) => {
         if (disconnected) return
         if (done) exhausted()
         else send(value)
       }).catch(fail)
-    }))
+    })
     options.authHandler = auth.nextMethod
 
     async function answerKeyboard (name, instructions, instructionsLang, prompts, finish) {
@@ -156,7 +161,6 @@ function handshake (session, conn, connectOptions, target, {
       if (!ready && !session.prompts.aborted && err.level === 'agent') {
         // ssh2 advances to the next auth method after emitting this error.
         // A socket failure leaves every configured file eligible for fallback.
-        if (options.authType === 'agent') lastSigningError = err
         options.agent?.available?.clear()
       } else {
         fail(err)

@@ -1,8 +1,8 @@
 import {
   Form,
-  Input,
-  Switch
+  Input
 } from 'antd'
+import { AgentIdentityField } from '../bookmark-form/common/ssh-agent'
 import renderAuth from '../bookmark-form/common/render-auth-ssh'
 import { formItemLayout } from '../../common/form-layout'
 
@@ -11,7 +11,6 @@ const e = window.translate
 
 export default function ProfileFormSsh (props) {
   const { form } = props
-  const agentOnly = Form.useWatch('agentOnly', form)
   return (
     <>
       <FormItem
@@ -25,17 +24,9 @@ export default function ProfileFormSsh (props) {
       >
         <Input />
       </FormItem>
-      <FormItem {...formItemLayout} name='agentOnly' label='SSH agent only' valuePropName='checked'>
-        <Switch />
-      </FormItem>
-      {agentOnly
-        ? renderAuth({ store: window.store, form, authType: 'agent' })
-        : (
-          <>
-            {renderAuth({ store: window.store, form, authType: 'password' })}
-            {renderAuth({ store: window.store, form })}
-          </>
-          )}
+      {renderAuth({ store: window.store, form, authType: 'password' })}
+      {renderAuth({ store: window.store, form })}
+      <AgentIdentityField />
     </>
   )
 }

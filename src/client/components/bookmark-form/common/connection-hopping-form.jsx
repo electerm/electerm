@@ -18,7 +18,8 @@ import {
   authTypeMap
 } from '../../../common/constants'
 import { useState } from 'react'
-import { hasLegacyPasswordKey } from '../../../common/ssh-auth-fields.js'
+import { AgentIdentityField } from './ssh-agent'
+import { sshFormValues } from '../../../common/ssh-auth-fields.js'
 import { authLabel } from './ssh-auth-type-selector.jsx'
 import BookmarkSelect from './bookmark-select'
 
@@ -72,7 +73,7 @@ export default function ConnectionHoppingForm (props) {
   return (
     <Form
       form={formChild}
-      onFinish={onFinishLocal}
+      onFinish={values => onFinishLocal(sshFormValues(formChild, values))}
       onValuesChange={handleValuesChange}
       initialValues={initialValues}
       component='div'
@@ -150,10 +151,10 @@ export default function ConnectionHoppingForm (props) {
       </FormItem>
       <RenderAuth
         form={formChild}
-        legacyKey={hasLegacyPasswordKey(initialValues)}
         store={store}
         authType={authType}
       />
+      {authType !== 'profiles' && <AgentIdentityField />}
       <FormItem {...tailFormItemLayout} className='mg60b'>
         <Button
           type='default'

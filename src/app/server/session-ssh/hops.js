@@ -77,7 +77,7 @@ async function * readKeys (names, read, options, discovery) {
 }
 
 async function * hopCredentials (session, upstream, options, discovery) {
-  if (options.authType === 'agent' || options.identityFiles || options.password || options.privateKey || options.privateKeyPath) {
+  if (options.agentIdentity || options.identityFiles || options.password || options.privateKey || options.privateKeyPath) {
     yield * configuredCredentials(options)
     return
   }

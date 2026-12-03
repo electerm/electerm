@@ -13,6 +13,7 @@ import {
 } from '../../common/constants'
 import { action } from 'manate'
 import ProfileTabs from './profile-tabs'
+import { mergeSshIdentity, syncSavedSshIdentity } from '../../common/ssh-auth-fields.js'
 
 const FormItem = Form.Item
 const e = window.translate
@@ -31,9 +32,6 @@ export default function ProfileFormElem (props) {
     return id
   }
   const handleSubmit = action(async function (res) {
-    if (res.agentOnly) {
-      for (const field of ['password', 'privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath']) res[field] = ''
-    }
     const { formData } = props
     const update1 = {
       ...res,
@@ -42,7 +40,9 @@ export default function ProfileFormElem (props) {
     let defaultId = update1.id
     if (formData.id) {
       defaultId = formData.id
-      props.store.editItem(formData.id, res, settingMap.profiles)
+      const updated = mergeSshIdentity(formData, res)
+      syncSavedSshIdentity(form, updated)
+      props.store.editItem(formData.id, updated, settingMap.profiles)
     } else {
       props.store.addItem(update1, settingMap.profiles)
       props.store.setSettingItem({

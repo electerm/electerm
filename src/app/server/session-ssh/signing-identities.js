@@ -30,14 +30,6 @@ function lockedSigner (data, file, askPassphrase) {
 // has finished. This preserves any factors already accepted by this server.
 async function * signingIdentities (options, askPassphrase) {
   const { username, agent, remainingAgent, certificate } = options
-  if (agent) {
-    try {
-      yield * agentKeys(agent, username)
-    } catch (err) {
-      if (options.authType === 'agent') throw err
-      log.warn('could not list SSH agent identities', err.message)
-    }
-  }
   const deferred = []
   const files = options.signingFiles || []
   for (const file of options.inlineSigningKey ? [null, ...files] : files) {
@@ -75,11 +67,8 @@ async function * signingIdentities (options, askPassphrase) {
       for (const offered of withCertificate(key, certificate)) yield { type: 'publickey', username, key: offered }
     }
   }
-  if (remainingAgent) {
-    try { yield * agentKeys(remainingAgent, username) } catch (err) { log.warn('could not list remaining SSH agent identities', err.message) }
-  }
-  // Some older encrypted formats lack a public half. Give usable keys their
-  // turn first, then unlock these files if authentication still needs one.
+  // Older encrypted formats lack a public half. Try them after other
+  // configured files, before offering the rest of an unrestricted agent.
   for (const { file, data } of deferred) {
     const passphrase = await askPassphrase(file)
     if (!passphrase) continue
@@ -87,6 +76,15 @@ async function * signingIdentities (options, askPassphrase) {
     if (!key?.isPrivateKey?.()) continue
     for (const offered of withCertificate(key, certificate)) yield { type: 'publickey', username, key: offered }
   }
+  if (remainingAgent) yield * availableAgentKeys(remainingAgent, username)
 }
 
-module.exports = { signingIdentities }
+async function * availableAgentKeys (agent, username) {
+  try {
+    yield * agentKeys(agent, username)
+  } catch (err) {
+    log.warn('could not list SSH agent identities', err.message)
+  }
+}
+
+module.exports = { availableAgentKeys, signingIdentities }

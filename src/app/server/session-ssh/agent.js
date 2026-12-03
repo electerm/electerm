@@ -96,12 +96,13 @@ async function * agentKeys (source, username) {
 }
 
 class IdentityAgent extends BaseAgent {
-  constructor (socket, identities, selection, certificate, fileIdentities) {
+  constructor (socket, identities, selection, certificate, fileIdentities, pinned) {
     super()
     this.agent = createAgent(socket)
     this.identities = [...identities]
     this.selection = selection
     this.fileIdentities = fileIdentities
+    this.pinned = pinned
     this.certificate = certificate
     this.available = new Set()
   }
@@ -111,7 +112,8 @@ class IdentityAgent extends BaseAgent {
       this.available.clear()
       if (err) return callback(err)
       const remaining = new Map(keys.map(key => [fingerprint(key), key]))
-      const preferred = certificateIdentities(this.certificate, keys)
+      const signers = this.pinned ? keys.filter(key => this.identities.includes(fingerprint(key))) : keys
+      const preferred = certificateIdentities(this.certificate, signers)
       for (const id of this.identities) {
         if (remaining.has(id)) {
           preferred.push(remaining.get(id))

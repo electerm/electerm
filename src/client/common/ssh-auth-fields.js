@@ -1,23 +1,24 @@
-import { isEqual } from 'lodash-es'
+import { isEqual, pick } from 'lodash-es'
 import { hasSshIdentity, inferSshAuthType } from './parse-quick-connect.js'
 
-const keyFields = ['privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath', 'identityFiles', 'identitiesOnly']
+const keyInputs = ['privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath']
+const credentialInputs = ['password', ...keyInputs, 'agentIdentity']
+const credentials = [...credentialInputs, 'identityFiles', 'identitiesOnly']
 
-// editItem merges updates, so explicitly clear saved fields on a mode change.
-export function sshAuthFields (tab, saving = false) {
-  const fields = {
-    password: [...keyFields, 'agentIdentity', 'profile'],
-    privateKey: ['password', 'agentIdentity', 'profile'],
-    passwordAndKey: ['agentIdentity', 'profile'],
-    agent: [...keyFields, 'password', 'profile'],
-    profiles: [...keyFields, 'password', 'agentIdentity']
-  }[tab.authType]
-  const result = { ...tab }
-  for (const field of fields || []) {
-    if (saving && result[field] !== undefined) result[field] = ['identityFiles', 'identitiesOnly'].includes(field) ? null : ''
-    else delete result[field]
+// Ant Form submits mounted inputs. Retain edits made on either SSH tab.
+export function sshFormValues (form, values, previous) {
+  const all = form.getFieldsValue(true)
+  const result = { ...values }
+  for (const field of [...credentialInputs, 'profile']) {
+    if (Object.hasOwn(all, field)) result[field] = all[field]
   }
-  return result
+  return savedSshAuthFields(previous, result)
+}
+
+// Replacing a key can retire its paired certificate or inline contents.
+// Keep the open editor in step with storage for subsequent saves and copies.
+export function syncSavedSshIdentity (form, saved) {
+  form.setFieldsValue(pick(saved, keyInputs))
 }
 
 function usesSshProfile (tab) {
@@ -25,21 +26,15 @@ function usesSshProfile (tab) {
 }
 
 export function resolveSshAuth (tab, profiles) {
-  const useProfile = usesSshProfile(tab)
-  const options = sshAuthFields(useProfile ? { ...tab, authType: 'profiles' } : tab)
-  if (!useProfile || !tab.profile) return options
+  const options = { ...tab }
+  if (!usesSshProfile(tab)) return options
+  options.authType = 'profiles'
+  for (const field of credentials) delete options[field]
   const profile = profiles.find(p => p.id === tab.profile)
   if (!profile) return options
-  if (profile.agentOnly) {
-    return sshAuthFields({
-      ...options,
-      username: profile.username || options.username,
-      authType: 'agent',
-      agentIdentity: profile.agentIdentity
-    })
-  }
-  for (const field of ['username', 'password', ...keyFields]) {
-    if (profile[field] || (field === 'identitiesOnly' && profile[field] === false)) options[field] = profile[field]
+  if (profile.username) options.username = profile.username
+  for (const field of credentials) {
+    if (profile[field] !== undefined) options[field] = profile[field]
   }
   return options
 }
@@ -57,9 +52,13 @@ export function mergeSshIdentity (previous, values, { editIdentityFiles = false 
     const contentChanged = (result.privateKey || '') !== (previous.privateKey || '')
     if (contentChanged && result.privateKey && !pathChanged) result.privateKeyPath = ''
     if (pathChanged && !contentChanged && result.privateKey) result.privateKey = ''
-    if ((previous.identityFiles || previous.privateKeyPath || previous.privateKey) && (pathChanged || contentChanged)) {
+    // Only imported or explicitly supplied lists need to follow a key edit.
+    // An ordinary bookmark already names its key and keeps its agent policy.
+    if (Array.isArray(previous.identityFiles) && (pathChanged || contentChanged)) {
       result.identityFiles = result.privateKeyPath ? [result.privateKeyPath] : []
-      if (result.identitiesOnly === false) result.identitiesOnly = true
+      if (result.identitiesOnly === false && !(editIdentityFiles && values.identitiesOnly === false)) {
+        result.identitiesOnly = true
+      }
     }
   }
   // Certificates can authorize a signer independently of the private key.
@@ -76,11 +75,6 @@ export function mergeSshIdentity (previous, values, { editIdentityFiles = false 
   return result
 }
 
-export function hasLegacyPasswordKey (bookmark) {
-  return Boolean(bookmark?.authType === 'password' && (bookmark.password || bookmark.usePasswordManager) &&
-    (bookmark.privateKey || bookmark.privateKeyPath))
-}
-
 // The import preview edits a whole JSON object. Distinguish the fields the
 // user changed from the old paths, contents and certificates still displayed.
 export function editedSshAuthFields (previous, edited) {
@@ -93,17 +87,7 @@ export function editedSshAuthFields (previous, edited) {
 }
 
 export function savedSshAuthFields (previous, values, options) {
-  const merged = mergeSshIdentity(previous, values, options)
-  const saved = sshAuthFields(merged, true)
-  // A rename must not erase a dormant legacy key before the owner can
-  // choose Password + Private key. Active connections still use sshAuthFields.
-  const explicitModeUpdate = options?.editIdentityFiles && values.authType !== undefined
-  if (hasLegacyPasswordKey(previous) && hasLegacyPasswordKey(merged) && !explicitModeUpdate &&
-      keyFields.every(field => isEqual(merged[field], previous[field]))) {
-    for (const field of keyFields) {
-      if (previous[field] !== undefined) saved[field] = previous[field]
-    }
-  }
+  const saved = mergeSshIdentity(previous, values, options)
   if (Array.isArray(previous?.connectionHoppings) && Array.isArray(values.connectionHoppings)) {
     const earlier = new Map(previous.connectionHoppings.filter(hop => hop?.id).map(hop => [hop.id, hop]))
     saved.connectionHoppings = values.connectionHoppings.map(hop => {
@@ -114,14 +98,11 @@ export function savedSshAuthFields (previous, values, options) {
   return saved
 }
 
-// Older MCP bookmarks defaulted to password even when their only credential
-// was a key. Repair persisted records before opening or editing them.
+// Only infer a tab for records with no current editor selection.
 function upgradeEndpoint (bookmark) {
-  if (!usesSshProfile(bookmark) && !bookmark.usePasswordManager && (hasSshIdentity(bookmark) || (!bookmark.authType && bookmark.agentIdentity))) {
-    if (!bookmark.authType) return { ...bookmark, authType: inferSshAuthType(bookmark) }
-    if (bookmark.authType === 'password' && !bookmark.password) return { ...bookmark, authType: 'privateKey' }
-    // Old password-plus-key records can also be intentional password-only
-    // bookmarks with stale fields. Keep that mode until the owner selects both.
+  if (!usesSshProfile(bookmark) && (bookmark.authType || bookmark.agentIdentity || hasSshIdentity(bookmark))) {
+    const authType = inferSshAuthType(bookmark)
+    if (bookmark.authType !== authType) return { ...bookmark, authType }
   }
   return bookmark
 }
@@ -138,5 +119,5 @@ export function upgradeSshBookmark (bookmark) {
 export { inferSshAuthType }
 
 export function cliSshAuthFields (values) {
-  return sshAuthFields({ ...values, authType: inferSshAuthType(values) })
+  return { ...values, authType: inferSshAuthType(values) }
 }

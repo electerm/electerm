@@ -11,9 +11,8 @@ const e = window.translate
 const FormItem = Form.Item
 
 export function authLabel (type) {
-  if (type === 'passwordAndKey') return e('password') + ' + ' + e('privateKey')
   if (type === 'privateKey') return e(type) + '/' + e('certificate')
-  return type === 'agent' ? 'SSH agent' : e(type)
+  return e(type)
 }
 
 export default function SshAuthTypeSelector ({ handleChangeAuthType, filterAuthType = a => a, value, ...props }) {

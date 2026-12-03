@@ -158,10 +158,8 @@ function hasSshIdentity (options) {
 }
 
 function inferSshAuthType (values) {
-  if (values.authType) return values.authType
-  if (values.agentIdentity) return 'agent'
-  if (hasSshIdentity(values)) return values.password ? 'passwordAndKey' : 'privateKey'
-  return 'password'
+  if (['password', 'privateKey', 'profiles'].includes(values.authType)) return values.authType
+  return hasSshIdentity(values) && !values.password ? 'privateKey' : 'password'
 }
 
 /**

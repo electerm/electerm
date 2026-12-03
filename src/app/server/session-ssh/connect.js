@@ -6,7 +6,7 @@ const { bookmarkAlgorithms, canRetryWithAltAlgorithms } = require('../ssh2-alg')
 const { Client } = require('@electerm/ssh2')
 const proxySock = require('../socks')
 const { maybeProxyCommand } = require('../ssh-proxy-command')
-const { buildConnectOptions, isIdentityPublicKey, resolveKeyFiles } = require('./options')
+const { buildConnectOptions, isIdentityPublicKey, orderedKeyFiles, resolveKeyFile } = require('./options')
 const { credentialPrompt } = require('./prompts')
 const { handshake } = require('./handshake')
 
@@ -109,28 +109,27 @@ async function connectWithCredentials (session, credentials, {
 
 function * configuredCredentials (options, files = options.identityFiles) {
   const multipleCertificates = typeof options.certificate === 'string' && options.certificate.trim().includes('\n')
-  if (options.privateKey && (options.agent || files?.length || multipleCertificates)) {
+  if (options.privateKey && (options.agent || options.password || files?.length || multipleCertificates)) {
     // Delay inline key parsing until after agent auth. It overrides
     // privateKeyPath, while IdentityFile entries remain eligible afterwards.
     const { privateKey, ...base } = options
     yield { options: { ...base, inlineSigningKey: privateKey, signingFiles: [...new Set(files || [])].filter(Boolean) } }
     return
   }
-  if (!files && options.privateKeyPath && (options.agent || multipleCertificates)) files = [options.privateKeyPath]
+  if (!files && options.privateKeyPath && (options.agent || options.password || multipleCertificates)) files = [options.privateKeyPath]
   if (files && !options.privateKey) {
     // The handshake advances these identities on the same connection, even
     // when a password or one-time code has already satisfied the first factor.
-    const path = options.privateKeyPath
-    const ordered = path && !files.includes(path) ? [path, ...files] : files
+    const ordered = orderedKeyFiles(options.privateKeyPath, files)
     yield { options: { ...options, signingFiles: [...new Set(ordered.filter(Boolean))] } }
     return
   }
-  yield { options: resolveKeyFiles(options), keyName: options.privateKeyPath }
+  yield { options: resolveKeyFile(options, 'privateKey'), keyName: options.privateKeyPath }
 }
 
 function * localCredentials (options) {
   const dir = process.env.sshKeysPath
-  if (dir && !options.identityFiles && !options.privateKeyPath && !options.privateKey && !options.password && options.authType !== 'agent') {
+  if (dir && !options.identityFiles && !options.privateKeyPath && !options.privateKey && !options.password && !options.agentIdentity) {
     if (options.agent) {
       // Conventional identity files still work when a desktop agent is empty.
       // Never enumerate unrelated user-named keys after an agent attempt.
@@ -166,7 +165,7 @@ async function connectEndpoint (session, base, candidates, settings) {
   }
 
   // A jump host with explicit credentials reports its authentication error.
-  if (base.authType === 'agent' || (upstream && (base.password || base.privateKey))) throw lastError
+  if (upstream && (base.password || base.privateKey)) throw lastError
   // Ask once after exhausting the available credentials. A rejected saved
   // password can contain a spent OTP, so only a fresh answer can be retried.
   const prompt = credentialPrompt(`password for ${base.username}@${target.host}`, 'password')

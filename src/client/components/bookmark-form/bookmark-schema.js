@@ -10,7 +10,7 @@ const bookmarkSchema = {
     passphrase: 'string - passphrase for private key/certificate',
     certificate: 'string - certificate content, takes priority over certificatePath',
     certificatePath: 'string - path of the certificate file to read, ignored when certificate content is set',
-    authType: 'string - auth type (password|privateKey|passwordAndKey|agent|profiles), when have profile, should be profiles',
+    authType: 'string - credential editor tab (password|privateKey|profiles), when have profile, should be profiles',
     profile: 'string - profile id to reuse saved auth',
     title: 'string - bookmark title',
     description: 'string - bookmark description',
