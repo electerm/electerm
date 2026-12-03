@@ -84,7 +84,12 @@ module.exports = function loadBookmarks (options = {}) {
       bookmark.useSshAgent = true
     }
     if (bookmark.sshAgent === 'none') bookmark.useSshAgent = false
-    return { bookmark, jumps: values.proxyjump?.replace(/%([%hnpr])/g, (_, token) => tokens[token]), declared }
+    return {
+      bookmark,
+      jumps: values.proxyjump?.replace(/%([%hnpr])/g, (_, token) => tokens[token]),
+      proxyCommand: values.proxycommand && values.proxycommand.toLowerCase() !== 'none',
+      declared
+    }
   }
 
   function resolveJumps (first, destination) {
@@ -107,6 +112,7 @@ module.exports = function loadBookmarks (options = {}) {
         const hop = endpoint.bookmark
         return {
           jumps: endpoint.jumps,
+          proxyCommand: endpoint.proxyCommand,
           hop: {
             ...hop,
             id: uid(),
@@ -118,6 +124,7 @@ module.exports = function loadBookmarks (options = {}) {
       // An explicit predecessor overrides a hop's own ProxyJump. Only the
       // first endpoint of this list can introduce an earlier part of the route.
       const next = route[0].hop
+      if (route[0].proxyCommand) throw new UnresolvedSshConfig('requires an external ProxyCommand for ' + next.title)
       const nextId = JSON.stringify([next.title, next.username, next.port])
       if (seen.has(nextId)) return
       seen.add(nextId)
@@ -128,7 +135,10 @@ module.exports = function loadBookmarks (options = {}) {
   }
 
   function importAlias (alias) {
-    const { bookmark, jumps, declared } = resolveEndpoint(alias)
+    const { bookmark, jumps, proxyCommand, declared } = resolveEndpoint(alias)
+    // The bookmark importer does not translate OpenSSH shell commands.
+    // A host that requires one must never silently become a direct connection.
+    if (proxyCommand) throw new UnresolvedSshConfig('requires an external ProxyCommand for ' + alias)
     if (!declared || /[*?]/.test(bookmark.host)) return []
     if (jumps && jumps !== 'none') {
       const id = JSON.stringify([alias, bookmark.username || config.localUser, bookmark.port])

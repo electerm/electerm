@@ -116,7 +116,7 @@ function startAgent (keyPath) {
  *
  * Returns { port, close }.
  */
-async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME], forwardPort, firstPassword, secondPassword, secondKey, keyboardPassword, certificate, methods = ['publickey'] } = {}) {
+async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME], forwardPort, firstPassword, secondPassword, secondKey, alternateKey, keyboardPassword, certificate, methods = ['publickey'] } = {}) {
   const clients = new Set()
   const server = new Server({ hostKeys: [HOST_KEY.private] }, (client) => {
     clients.add(client)
@@ -147,7 +147,8 @@ async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}
       if (ctx.method === 'none') {
         return ctx.reject(methods)
       }
-      const expectedKey = keyAccepted && secondKey ? secondKey : allowedPublicKey
+      const expectedKey = (keyAccepted && secondKey) ||
+        (alternateKey && ctx.key?.data.equals(parseKey(alternateKey).getPublicSSH()) && alternateKey) || allowedPublicKey
       if (
         ctx.method === 'publickey' &&
         users.includes(ctx.username) &&
@@ -632,9 +633,14 @@ describe('SSH agent auth', () => {
       'Host direct', '  ProxyCommand none',
       'Host indirect', '  ProxyJump bastion', '  ProxyCommand none',
       'Host bastion', '  ProxyJump none',
+      'Host helper', '  ProxyCommand helper %h %p',
+      'Host via-helper', '  ProxyJump helper',
+      'Host explicit', '  ProxyJump bastion,helper',
       'Host *', '  ProxyJump bastion'
     ].join('\n'))
-    const [direct, indirect] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const bookmarks = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    assert.deepEqual(bookmarks.map(b => b.title), ['direct', 'indirect', 'bastion', 'explicit'])
+    const [direct, indirect] = bookmarks
     assert.equal(direct.connectionHoppings, undefined)
     assert.deepEqual(indirect.connectionHoppings.map(h => h.host), ['bastion'])
   })
@@ -764,6 +770,33 @@ describe('SSH agent auth', () => {
     const term = await session({ ...bookmark, port: server.port, enableSsh: false }, makeWs({ onPrompt: p => prompts.push(p) }))
     term.kill()
     assert.deepEqual(prompts, [])
+  })
+
+  test('agent-only authentication tries another authorized signer after the first refuses to sign', async t => {
+    const first = generateKey({ dir: tmpDir, name: 'refused' })
+    const second = generateKey({ dir: tmpDir, name: 'accepted' })
+    const agent = startAgent(first.keyPath)
+    t.after(() => agent.kill())
+    runCommand('ssh-add', [second.keyPath], { env: agent.env })
+    const { OpenSSHAgent } = require('@electerm/ssh2')
+    const sign = OpenSSHAgent.prototype.sign
+    const firstBlob = parseKey(first.publicKey).getPublicSSH()
+    t.mock.method(OpenSSHAgent.prototype, 'sign', function (key, data, options, cb) {
+      if (key.getPublicSSH().equals(firstBlob)) return cb(new Error('agent declined signing'))
+      sign.call(this, key, data, options, cb)
+    })
+    const offers = []
+    const server = await startServer(second.publicKey, {
+      alternateKey: first.publicKey,
+      onAuth: ctx => { if (ctx.method === 'publickey') offers.push([ctx.key.data, Boolean(ctx.signature)]) }
+    })
+    t.after(() => server.close())
+    const base = { host: '127.0.0.1', port: server.port, username: USERNAME, authType: 'agent', sshAgent: agent.env.SSH_AUTH_SOCK, enableSsh: false }
+    const term = await session(base, makeWs())
+    term.kill()
+    const secondBlob = parseKey(second.publicKey).getPublicSSH()
+    assert.deepEqual(offers, [[firstBlob, false], [secondBlob, false], [secondBlob, true]])
+    await assert.rejects(session({ ...base, agentIdentity: first.publicKey }, makeWs()), /agent declined signing/)
   })
 
   test('two distinct agent keys can satisfy consecutive publickey factors', async t => {

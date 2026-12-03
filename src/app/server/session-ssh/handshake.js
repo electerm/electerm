@@ -99,16 +99,17 @@ function handshake (session, conn, connectOptions, target, {
 
   return new Promise((resolve, reject) => {
     let ready = false
-    let missingPassphrase
+    let lastSigningError
     function fail (err) {
       disconnected = true
-      const reason = verificationError || (missingPassphrase && err.message.includes('All configured authentication methods failed') ? missingPassphrase : err)
+      const exhausted = err.message?.includes('All configured authentication methods failed')
+      const reason = verificationError || (exhausted && lastSigningError) || err
       session.prompts.abort(conn, reason)
       reject(reason)
     }
     const identities = (options.signingFiles || options.authType === 'agent') && signingIdentities(options, async file => {
       if (!session.ws && !session.initOptions.interactiveValues) {
-        missingPassphrase = new Error('SSH authentication requires an interactive prompt for the passphrase of ' + file)
+        lastSigningError = new Error('SSH authentication requires an interactive prompt for the passphrase of ' + file)
         return
       }
       const prompt = credentialPrompt('passphrase for ' + file, 'passphrase')
@@ -152,9 +153,10 @@ function handshake (session, conn, connectOptions, target, {
       resolve(true)
     })
     conn.on('error', err => {
-      if (!ready && options.authType !== 'agent' && !session.prompts.aborted && err.level === 'agent') {
+      if (!ready && !session.prompts.aborted && err.level === 'agent') {
         // ssh2 advances to the next auth method after emitting this error.
         // A socket failure leaves every configured file eligible for fallback.
+        if (options.authType === 'agent') lastSigningError = err
         options.agent?.available?.clear()
       } else {
         fail(err)
