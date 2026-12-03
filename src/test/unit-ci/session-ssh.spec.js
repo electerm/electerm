@@ -504,7 +504,7 @@ describe('session-ssh auth flows', () => {
     await assert.rejects(session({
       ...passwordSessionOptions(22), password: undefined, certificatePath
     }), err => err === observed)
-    assert.equal(connect.mock.calls[0].arguments[0].privateKey, key.private)
+    assert.deepEqual(connect.mock.calls[0].arguments[0].signingFiles, [keyPath])
     assert.equal(connect.mock.calls[0].arguments[0].certificate, 'certificate fixture')
   })
 

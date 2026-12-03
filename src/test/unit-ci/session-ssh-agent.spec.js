@@ -383,10 +383,13 @@ describe('SSH agent auth', () => {
     const certificate = Buffer.from(fs.readFileSync(certificatePath, 'utf8').split(/\s+/)[1], 'base64')
     const server = await startServer(signer.publicKey, { certificate })
     t.after(() => server.close())
-    const term = await session({
-      ...bookmark, host: '127.0.0.1', username: USERNAME, port: server.port, useSshAgent: false, enableSsh: false
-    }, makeWs())
-    term.kill()
+    setEnv('sshKeysPath', sshDir)
+    for (const credentials of [bookmark, { certificatePath }]) {
+      const term = await session({
+        ...credentials, host: '127.0.0.1', username: USERNAME, port: server.port, useSshAgent: false, enableSsh: false
+      }, makeWs())
+      term.kill()
+    }
   })
 
   for (const type of ['ed25519', 'rsa']) {
