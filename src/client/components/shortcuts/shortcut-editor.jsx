@@ -10,6 +10,7 @@ import {
   CloseOutlined
 } from '@ant-design/icons'
 import { throttle } from 'lodash-es'
+import { readNativeKeyLayout } from './native-hotkey.js'
 import { getKeyCombo } from './terminal-key-combo.js'
 
 export default class ShortcutEdit extends PureComponent {
@@ -19,8 +20,10 @@ export default class ShortcutEdit extends PureComponent {
   }
 
   containerRef = createRef()
+  draftRevision = 0
 
   componentWillUnmount () {
+    this.draftRevision++
     this.removeEventListener()
     this.warnControlKey.cancel()
     this.warnExist.cancel()
@@ -54,22 +57,19 @@ export default class ShortcutEdit extends PureComponent {
   }
 
   handleCancel = () => {
+    this.draftRevision++
     this.setState({
       editMode: false
     }, this.removeEventListener)
   }
 
   handleConfirm = () => {
-    const {
-      name
-    } = this.props.data
-    if (this.props.isTaken(this.state.shortcut)) {
+    const { shortcut } = this.state
+    if (this.props.isTaken(shortcut, this.layout)) {
       this.setState({ shortcut: '' })
       return this.warnExist()
     }
-    this.props.updateConfig(
-      name, this.state.shortcut
-    )
+    this.props.updateConfig(this.props.data.name, shortcut, this.layout)
     this.handleCancel()
   }
 
@@ -87,21 +87,24 @@ export default class ShortcutEdit extends PureComponent {
     )
   }, 3000)
 
-  handleKeyDown = (e) => {
+  handleKeyDown = async (e) => {
     e.preventDefault()
     e.stopPropagation()
     if (e.isComposing || e.repeat) return
     if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
       if (e.code === 'Escape') return this.handleCancel()
+      this.draftRevision++
       this.setState({ shortcut: '' })
       return this.warnControlKey()
     }
     const shortcut = getKeyCombo(e)
     if (!shortcut) return
-    if (this.props.isTaken(shortcut)) {
-      this.setState({ shortcut: '' })
-      return this.warnExist()
-    }
+    const revision = ++this.draftRevision
+    this.setState({ shortcut: '' })
+    const layout = await readNativeKeyLayout()
+    if (revision !== this.draftRevision) return
+    if (this.props.isTaken(shortcut, layout)) return this.warnExist()
+    this.layout = layout
     this.setState({ shortcut })
   }
 

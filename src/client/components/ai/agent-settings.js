@@ -4,6 +4,7 @@ import { pendingTermOfUse } from '../../common/term-of-use'
 import { bool, string, strings, select, namedOptions, pageSettings, resolveField, validateValue } from '../setting-panel/page-settings'
 import { applySettingsPatch } from '../setting-panel/settings-patch'
 import { isShortcutTaken, shortcutDefinitions, shortcutPlatform } from '../shortcuts/shortcut-utils'
+import { readNativeKeyLayout } from '../shortcuts/native-hotkey'
 import { normalizeShortcut } from '../shortcuts/get-key-char'
 
 function shortcutSettings (store) {
@@ -13,16 +14,16 @@ function shortcutSettings (store) {
     return ['shortcut.' + s.name, {
       ...string,
       description: 'Use a key combination such as ctrl+shift+k or ctrl+ArrowLeft. Empty string restores the default.',
-      save (value) {
-        const shortcuts = store.config.shortcuts || {}
+      async save (value) {
         const shortcut = normalizeShortcut(value)
         if (shortcut === undefined) {
           throw new Error('Unknown shortcut key or modifier')
         }
-        if (isShortcutTaken(shortcut || s[shortcutPlatform], { bindingName: key })) {
+        const layout = await readNativeKeyLayout()
+        if (isShortcutTaken(shortcut || s[shortcutPlatform], { bindingName: key, layout })) {
           throw new Error(window.translate('shortcutAlreadyExists'))
         }
-        store.updateConfig({ shortcuts: { ...shortcuts, [key]: shortcut } })
+        store.updateConfig({ shortcuts: { ...store.config.shortcuts, [key]: shortcut } })
       }
     }]
   }))

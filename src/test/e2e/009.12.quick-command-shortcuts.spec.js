@@ -70,6 +70,31 @@ test('records, rejects conflicts, and clears a quick command shortcut in setting
   }
 })
 
+test('the recorder reserves the physical key registered by a native AZERTY hotkey', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    await activeTerminal(page)
+    const conflict = await page.evaluate(() => {
+      const layout = new Map([['KeyA', 'q'], ['KeyQ', 'a']])
+      Object.defineProperty(navigator, 'keyboard', { value: { getLayoutMap: async () => layout } })
+      window.store.setConfig({ hotkey: 'Control+A' })
+      window.store.handleOpenQuickCommandsSetting()
+      return window.translate('shortcutAlreadyExists')
+    })
+    const form = page.locator('.setting-tabs-quick-commands')
+    await form.locator('.shortcut-edit-icon').click()
+    const capture = form.locator('input.shortcut-input, .shortcut-input input')
+    await capture.dispatchEvent('keydown', { key: 'q', code: 'KeyA', ctrlKey: true })
+    await expect(capture).toHaveValue('ctrl+a')
+    await capture.dispatchEvent('keydown', { key: 'a', code: 'KeyQ', ctrlKey: true })
+    await expect(page.getByText(conflict, { exact: true })).toBeVisible()
+    await expect(capture).toHaveValue('')
+  } finally {
+    await app.close()
+  }
+})
+
 test('runs each shortcut press once in the originating terminal', async () => {
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
   try {
@@ -212,6 +237,8 @@ test('an edited application shortcut opens a single tab from the terminal', asyn
     }))
     const reset = await page.evaluate(() => window.translate('resetAllToDefault'))
     await page.getByRole('button', { name: reset }).click()
+    const conflict = await page.evaluate(() => window.translate('shortcutAlreadyExists'))
+    await expect(page.getByText(conflict, { exact: true })).toBeVisible()
     await expect(row.locator('.edit-shortcut-button')).toHaveText('alt+←')
     const before = await page.evaluate(() => {
       window.store.hideSettingModal()

@@ -8,7 +8,7 @@ import { defaultValidationMessages, resolveField, validateValue, validationError
 import { notifyLanguageChange } from './save-language'
 import { settingsText } from './settings-messages'
 import message from '../common/message'
-import { fromAccelerator } from '../shortcuts/native-hotkey'
+import { fromAccelerator, readNativeKeyLayout } from '../shortcuts/native-hotkey'
 import { isShortcutTaken } from '../shortcuts/shortcut-utils'
 
 export function settingValue (config, key, field) {
@@ -51,8 +51,11 @@ async function checkLogDirectory (path) {
 }
 
 async function registerHotkey (hotkey) {
-  if (hotkey && isShortcutTaken(fromAccelerator(hotkey), { bindingName: 'hotkey' })) {
-    throw new Error(window.translate('shortcutAlreadyExists'))
+  if (hotkey) {
+    const layout = await readNativeKeyLayout()
+    if (isShortcutTaken(fromAccelerator(hotkey, { layout }), { bindingName: 'hotkey' })) {
+      throw new Error(window.translate('shortcutAlreadyExists'))
+    }
   }
   if (!await window.pre.runGlobalAsync('changeHotkey', hotkey)) throw new Error(window.translate('hotkeyNotOk'))
 }

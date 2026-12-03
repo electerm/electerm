@@ -2,6 +2,7 @@ import { PureComponent } from 'react'
 import QuickCommandForm from './quick-commands-form-elem'
 import { Form } from 'antd'
 import ShortcutEdit from '../shortcuts/shortcut-editor'
+import { readNativeKeyLayout } from '../shortcuts/native-hotkey'
 import { isShortcutTaken } from '../shortcuts/shortcut-utils'
 import generate from '../../common/uid'
 import message from '../common/message'
@@ -13,7 +14,7 @@ function ShortcutField ({ commandId, value, onChange }) {
   return (
     <ShortcutEdit
       data={{ name: 'shortcut', shortcut: value }}
-      isTaken={combo => isShortcutTaken(combo, { commandId })}
+      isTaken={(combo, layout) => isShortcutTaken(combo, { commandId, layout })}
       updateConfig={(_, shortcut) => onChange(shortcut)}
       handleClear={() => onChange('')}
       renderClear
@@ -38,10 +39,13 @@ export default class QuickCommandFormIndex extends PureComponent {
     clearTimeout(this.timer)
   }
 
-  handleSave = update => {
+  handleSave = async update => {
     const { store, formData, onSaved } = this.props
-    if (update.shortcut && isShortcutTaken(update.shortcut, { commandId: formData.id })) {
-      return message.info(e('shortcutAlreadyExists'))
+    if (update.shortcut) {
+      const layout = await readNativeKeyLayout()
+      if (isShortcutTaken(update.shortcut, { commandId: formData.id, layout })) {
+        return message.info(e('shortcutAlreadyExists'))
+      }
     }
     if (formData.id) {
       if (formData.command) {

@@ -11,12 +11,12 @@ export function getShortcutValue (definition, shortcuts) {
   return (!definition.readonly && shortcuts?.[name]) || definition[shortcutPlatform]
 }
 
-export function isShortcutTaken (shortcut, { bindingName, commandId, shortcuts } = {}) {
+export function isShortcutTaken (shortcut, { bindingName, commandId, shortcuts, layout } = {}) {
   const { config, quickCommands, tabs, bookmarks } = window.store
   const candidates = shortcutAlternatives(shortcut)
   if (!candidates.length) return false
   const overlaps = value => candidates.some(combo => matchesShortcut(combo, value))
-  if (bindingName !== 'hotkey' && !window.et.isWebApp && overlaps(fromAccelerator(config.hotkey))) return true
+  if (bindingName !== 'hotkey' && !window.et.isWebApp && overlaps(fromAccelerator(config.hotkey, { layout }))) return true
   return shortcutDefinitions.some(definition =>
     definition.name + '_' + shortcutPlatform !== bindingName &&
     overlaps(getShortcutValue(definition, shortcuts || config.shortcuts))

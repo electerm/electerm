@@ -147,13 +147,23 @@ test('agent shortcut names round-trip through the keyboard handler', async () =>
 
 test('native hotkey modifiers and punctuation identify the registered shortcut', async () => {
   const { toAccelerator, fromAccelerator } = await import('../../client/components/shortcuts/native-hotkey.js')
-  assert.equal(fromAccelerator('CmdOrCtrl+2', true), 'meta+2')
-  assert.equal(fromAccelerator('CommandOrControl+2', false), 'ctrl+2')
+  assert.equal(fromAccelerator('CmdOrCtrl+2', { mac: true }), 'meta+2')
+  assert.equal(fromAccelerator('CommandOrControl+2', { mac: false }), 'ctrl+2')
   assert.equal(fromAccelerator('Control+Plus'), 'ctrl+shift+=')
   assert.equal(fromAccelerator('Option+?'), 'shift+alt+/')
   for (const mac of [true, false]) {
     for (const combo of ['ctrl+2', 'meta+2', 'ctrl+meta+↓', 'alt+n2', 'ctrl++', 'shift+alt+*', 'ctrl+,']) {
-      assert.equal(fromAccelerator(toAccelerator(combo, mac), mac), combo)
+      assert.equal(fromAccelerator(toAccelerator(combo, { mac }), { mac }), combo)
     }
   }
+})
+
+test('native hotkeys and physical shortcuts agree on French AZERTY', async () => {
+  const { fromAccelerator, toAccelerator } = await import('../../client/components/shortcuts/native-hotkey.js')
+  const layout = new Map([['KeyA', 'q'], ['KeyQ', 'a'], ['Semicolon', 'm'], ['KeyM', ','], ['Digit2', 'é']])
+  assert.equal(fromAccelerator('Control+A', { layout }), 'ctrl+q')
+  assert.equal(toAccelerator('ctrl+a', { layout }), 'Control+Q')
+  assert.equal(toAccelerator('ctrl+;', { layout }), 'Control+M')
+  assert.equal(fromAccelerator('Control+2', { layout }), 'ctrl+2')
+  assert.equal(fromAccelerator('Control+numdiv', { layout: new Map([['KeyM', '/']]) }), 'ctrl+/')
 })

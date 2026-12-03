@@ -1,4 +1,5 @@
 import { PureComponent } from 'react'
+import { readNativeKeyLayout } from './native-hotkey.js'
 import ShortcutEdit from './shortcut-editor'
 import message from '../common/message'
 import deepCopy from 'json-deep-copy'
@@ -13,13 +14,14 @@ import {
 const e = window.translate
 
 export default class Shortcuts extends PureComponent {
-  handleResetAll = () => {
+  handleResetAll = async () => {
+    const layout = await readNativeKeyLayout()
     const { shortcuts } = window.store.config
     const conflict = shortcutDefinitions.some(definition => {
       const bindingName = definition.name + '_' + shortcutPlatform
       const value = definition[shortcutPlatform]
       return getShortcutValue(definition, shortcuts) !== value &&
-        isShortcutTaken(value, { bindingName, shortcuts: {} })
+        isShortcutTaken(value, { bindingName, shortcuts: {}, layout })
     })
     if (conflict) return message.info(e('shortcutAlreadyExists'))
     window.store.updateConfig({
@@ -77,7 +79,7 @@ export default class Shortcuts extends PureComponent {
           return (
             <ShortcutEdit
               data={inst}
-              isTaken={combo => isShortcutTaken(combo, { bindingName: inst.name })}
+              isTaken={(combo, layout) => isShortcutTaken(combo, { bindingName: inst.name, layout })}
               updateConfig={this.updateConfig}
               renderClear={inst.clearable}
               handleClear={() => this.updateConfig(inst.name, '')}

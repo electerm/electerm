@@ -1,5 +1,5 @@
 import { isMacJs } from '../../common/platform.js'
-import { normalizeShortcut } from './get-key-char.js'
+import { getKeyCharacter, normalizeShortcut } from './get-key-char.js'
 
 const nativeKeys = {
   '←': 'Left',
@@ -11,16 +11,43 @@ const nativeKeys = {
   enter: 'Return'
 }
 
-export function toAccelerator (shortcut, mac = isMacJs) {
+// Renderer shortcuts use physical DOM codes. Electron registers printable
+// accelerator keys according to the OS layout, which can change mid-session.
+export async function readNativeKeyLayout () {
+  if (window.et.isWebApp) return
+  try {
+    return await navigator.keyboard?.getLayoutMap()
+  } catch {
+    // Some embedded renderers do not expose the keyboard map.
+  }
+}
+
+function remapKey (key, layout, toNative) {
+  if (!layout || key.length !== 1) return key
+  const printable = "abcdefghijklmnopqrstuvwxyz0123456789`-=[]\\;',./"
+  for (const [code, label] of layout) {
+    if (code.startsWith('Numpad')) continue
+    const physical = getKeyCharacter(code).toLowerCase()
+    const logical = label.toLowerCase()
+    // Keep named keys, keypad operators and non-ASCII accelerator fallbacks.
+    if (physical.length !== 1 || logical.length !== 1 || !printable.includes(logical)) continue
+    if (toNative && key === physical) return logical
+    if (!toNative && key === logical) return physical
+  }
+  return key
+}
+
+export function toAccelerator (shortcut, { mac = isMacJs, layout } = {}) {
   if (!shortcut) return ''
-  const [, prefix, key] = /^((?:[^+]+\+)+)([^+]+|\+)$/.exec(shortcut)
+  const [, prefix, physicalKey] = /^((?:[^+]+\+)+)([^+]+|\+)$/.exec(shortcut)
   const modifiers = { ctrl: 'Control', meta: mac ? 'Command' : 'Super', alt: 'Alt', shift: 'Shift' }
   const parts = prefix.slice(0, -1).split('+').map(part => modifiers[part])
+  const key = remapKey(physicalKey, layout, true)
   const nativeKey = /^n\d$/.test(key) ? 'num' + key[1] : nativeKeys[key] || key.toUpperCase()
   return [...parts, nativeKey].join('+')
 }
 
-export function fromAccelerator (accelerator, mac = isMacJs) {
+export function fromAccelerator (accelerator, { mac = isMacJs, layout } = {}) {
   if (typeof accelerator !== 'string' || !accelerator) return ''
   const aliases = {
     control: 'ctrl',
@@ -45,20 +72,25 @@ export function fromAccelerator (accelerator, mac = isMacJs) {
   const parts = accelerator.toLowerCase().split('+').map(part => part.trim())
   const modifiers = new Set()
   let key = ''
+  let numpad = false
   for (const part of parts) {
     const value = aliases[part] || part
     if (['ctrl', 'meta', 'shift', 'alt'].includes(value)) modifiers.add(value)
-    else key = /^num\d$/.test(value) ? 'n' + value[3] : value
+    else {
+      numpad = /^num(?:[0-9]|add|sub|mult|dec|div)$/.test(part)
+      key = /^num\d$/.test(value) ? 'n' + value[3] : value
+    }
   }
   // Electron also accepts shifted punctuation written as a single key.
   const shifted = '~!@#$%^&*()_+{}|:"<>?'
   const unshifted = "`1234567890-=[]\\;',./"
   const symbol = key === 'plus' ? '+' : key
   const index = symbol.length === 1 ? shifted.indexOf(symbol) : -1
-  if (key && index >= 0 && !parts.includes('numadd') && !parts.includes('nummult')) {
+  if (index >= 0 && !numpad) {
     modifiers.add('shift')
     key = unshifted[index]
   }
-  const shortcut = [...modifiers, key].join('+')
+  const physicalKey = numpad ? key : remapKey(key, layout, false)
+  const shortcut = [...modifiers, physicalKey].join('+')
   return normalizeShortcut(shortcut) || shortcut
 }

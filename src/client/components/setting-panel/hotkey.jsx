@@ -5,9 +5,9 @@ import { fromAccelerator, toAccelerator } from '../shortcuts/native-hotkey'
 import './setting.styl'
 
 export default class HotkeySetting extends Component {
-  onChangeHotkey = (name, shortcut) => {
+  onChangeHotkey = (name, shortcut, layout) => {
     // Convert shortcut from ShortcutEdit format to Electron accelerator format
-    const electronShortcut = toAccelerator(shortcut)
+    const electronShortcut = toAccelerator(shortcut, { layout })
     return this.props.onSaveConfig({
       [name]: electronShortcut
     })
