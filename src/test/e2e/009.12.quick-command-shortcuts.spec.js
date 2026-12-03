@@ -161,7 +161,7 @@ test('an edited application shortcut opens a single tab from the terminal', asyn
   }
 })
 
-test('translates terminal shortcut descriptions and quick command validation in Chinese', async () => {
+test('uses the shipped Chinese labels for shortcut settings and the touch shortcut bar', async () => {
   const options = isolatedAppOptions(test.info().outputPath('profile'))
   options.env.LC_ALL = 'zh_CN.UTF-8'
   const app = await electron.launch(options)
@@ -181,15 +181,26 @@ test('translates terminal shortcut descriptions and quick command validation in 
       await expect(row.getByLabel('编辑', { exact: true })).toBeVisible()
     }
 
-    await page.evaluate(() => window.store.handleOpenQuickCommandsSetting())
-    const form = page.locator('.setting-tabs-quick-commands')
-    const save = form.locator('button[type=submit]')
-    await form.locator('#name').fill('')
-    await save.click()
-    await expect(form.getByText('请输入快速命令名称', { exact: true })).toBeVisible()
-    await form.locator('#name').fill('长'.repeat(61))
-    await save.click()
-    await expect(form.getByText('快速命令名称最多60个字符', { exact: true })).toBeVisible()
+    await page.evaluate(() => window.store.hideSettingModal())
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.waitForFunction(() => window.store.inActiveTerminal && window.visualViewport.width === 375)
+    // Focusing the terminal sets the viewport baseline before the keyboard opens.
+    await page.evaluate(() => {
+      const { term } = window.refs.get('term-' + window.store.activeTabId)
+      term.blur()
+      term.focus()
+      term.textarea.dispatchEvent(new window.PointerEvent('pointerdown', {
+        bubbles: true, pointerType: 'touch', isPrimary: true
+      }))
+    })
+    await page.setViewportSize({ width: 375, height: 560 })
+    const edit = page.locator('.shortcut-bar').getByTitle('编辑')
+    await expect(edit).toBeVisible()
+    await edit.click()
+    const editor = page.locator('.shortcut-edit-wrap')
+    await expect(editor.getByText('Ctrl / Alt / Shift / Meta （可选）', { exact: true })).toBeVisible()
+    await expect(editor.getByText('Ctrl / Alt / Shift / Meta / 按键 （可选）', { exact: true })).toBeVisible()
+    await expect(editor.getByRole('button', { name: '+ 键盘快捷键', exact: true })).toBeVisible()
   } finally {
     await app.close()
   }

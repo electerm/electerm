@@ -5,7 +5,6 @@ import {
 } from 'antd'
 import { RobotOutlined } from '@ant-design/icons'
 import { useState } from 'react'
-import { useSettingsLocale } from '../setting-panel/settings-antd-locale'
 import generate from '../../common/uid'
 import InputAutoFocus from '../common/input-auto-focus'
 import QuickCommandSteps from './quick-commands-list-form'
@@ -48,7 +47,6 @@ function getInitialValues (data) {
 export default function QuickCommandForm ({
   formData, quickCommandTags = [], onSave, children, requireCommand
 }) {
-  const locale = useSettingsLocale(window.store.config.language || window.initLanguage)
   const [form] = Form.useForm()
   const [initialValues] = useState(() => getInitialValues(formData))
   const [tab, setTab] = useState(manualTab)
@@ -85,7 +83,11 @@ export default function QuickCommandForm ({
     <>
       <FormItem
         label={e('quickCommandName')}
-        rules={[{ max: 60 }, { required: true }]}
+        rules={[{
+          max: 60, message: '60 chars max'
+        }, {
+          required: true, message: 'Name required'
+        }]}
         hasFeedback
         name='name'
       >
@@ -165,7 +167,6 @@ export default function QuickCommandForm ({
   return (
     <Form
       form={form}
-      validateMessages={locale.Form.defaultValidateMessages}
       onFinish={handleSubmit}
       className='form-wrap pd2l'
       layout='vertical'

@@ -207,8 +207,7 @@ function StepRow (props) {
       <FormItem
         name={[field.name, 'name']}
         noStyle
-        messageVariables={{ label: e('name') }}
-        rules={[{ max: maxStepNameLength }]}
+        rules={[{ max: maxStepNameLength, message: maxStepNameLength + ' chars max' }]}
       >
         <Input
           placeholder={e('name')}
