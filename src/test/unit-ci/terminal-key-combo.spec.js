@@ -167,3 +167,11 @@ test('native hotkeys and physical shortcuts agree on French AZERTY', async () =>
   assert.equal(fromAccelerator('Control+2', { layout }), 'ctrl+2')
   assert.equal(fromAccelerator('Control+numdiv', { layout: new Map([['KeyM', '/']]) }), 'ctrl+/')
 })
+
+test('native registration cannot substitute another physical key on German QWERTZ', async () => {
+  const { fromAccelerator, toAccelerator } = await import('../../client/components/shortcuts/native-hotkey.js')
+  const layout = new Map([['Minus', 'ß'], ['Slash', '-']])
+  assert.equal(toAccelerator('ctrl+shift+-', { layout }), undefined)
+  assert.equal(toAccelerator('ctrl+shift+/', { layout }), 'Control+Shift+-')
+  assert.equal(fromAccelerator('Control+Shift+-', { layout }), 'ctrl+shift+/')
+})

@@ -70,14 +70,15 @@ test('records, rejects conflicts, and clears a quick command shortcut in setting
   }
 })
 
-test('the recorder reserves the physical key registered by a native AZERTY hotkey', async () => {
+test('native hotkeys keep their physical key through recording, saving and reopening settings', async () => {
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
   try {
     const page = await app.firstWindow()
     await activeTerminal(page)
     const conflict = await page.evaluate(() => {
       const layout = new Map([['KeyA', 'q'], ['KeyQ', 'a']])
-      Object.defineProperty(navigator, 'keyboard', { value: { getLayoutMap: async () => layout } })
+      window.testKeyboardLayout = layout
+      Object.defineProperty(navigator, 'keyboard', { value: { getLayoutMap: async () => window.testKeyboardLayout } })
       const original = window.pre.runGlobalAsync
       window.pre.runGlobalAsync = (name, ...args) => {
         if (name !== 'changeHotkey') return original(name, ...args)
@@ -112,6 +113,19 @@ test('the recorder reserves the physical key registered by a native AZERTY hotke
     await expect(native).toBeHidden()
     await page.evaluate(() => window.store.openSetting())
     await expect(label).toHaveText('ctrl+a')
+
+    const invalid = await page.evaluate(() => {
+      window.testKeyboardLayout = new Map([['Minus', 'ß'], ['Slash', '-']])
+      window.registeredTestHotkey = undefined
+      return window.translate('hotkeyNotOk')
+    })
+    await native.locator('.shortcut-edit-icon').click()
+    await textbox.dispatchEvent('keydown', { key: '?', code: 'Minus', ctrlKey: true, shiftKey: true })
+    await expect(textbox).toHaveValue('ctrl+shift+-')
+    await native.locator('.anticon-check').click()
+    await expect(page.getByText(invalid, { exact: true })).toBeVisible()
+    expect(await page.evaluate(() => window.store.config.hotkey)).toBe('Control+Q')
+    expect(await page.evaluate(() => window.registeredTestHotkey)).toBeUndefined()
   } finally {
     await app.close()
   }

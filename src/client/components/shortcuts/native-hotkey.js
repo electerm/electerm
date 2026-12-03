@@ -44,7 +44,9 @@ export function toAccelerator (shortcut, { mac = isMacJs, layout } = {}) {
   const parts = prefix.slice(0, -1).split('+').map(part => modifiers[part])
   const key = remapKey(physicalKey, layout, true)
   const nativeKey = /^n\d$/.test(key) ? 'num' + key[1] : nativeKeys[key] || key.toUpperCase()
-  return [...parts, nativeKey].join('+')
+  const accelerator = [...parts, nativeKey].join('+')
+  // A fallback spelling may register a different key on this layout.
+  if (fromAccelerator(accelerator, { mac, layout }) === shortcut) return accelerator
 }
 
 export function fromAccelerator (accelerator, { mac = isMacJs, layout } = {}) {

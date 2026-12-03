@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import message from '../common/message'
 import ShortcutEdit from '../shortcuts/shortcut-editor'
 import { isShortcutTaken } from '../shortcuts/shortcut-utils'
 import { fromAccelerator, readNativeKeyLayout, toAccelerator } from '../shortcuts/native-hotkey'
@@ -26,7 +27,9 @@ export default function HotkeySetting ({ hotkey, onSaveConfig }) {
 
   function save (name, shortcut, recordedLayout) {
     setLayout(recordedLayout)
-    return onSaveConfig({ [name]: toAccelerator(shortcut, { layout: recordedLayout }) })
+    const accelerator = toAccelerator(shortcut, { layout: recordedLayout })
+    if (!accelerator) return message.error(window.translate('hotkeyNotOk'))
+    return onSaveConfig({ [name]: accelerator })
   }
 
   return (
