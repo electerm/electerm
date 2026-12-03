@@ -47,7 +47,7 @@ export function generateApiKey () {
 export function getOrCreateApiKey (widgetId, fieldName, fallback = '') {
   const stored = readStoredApiKey(widgetId, fieldName)
   if (stored) return stored
-  const key = (typeof fallback === 'string' && fallback.trim()) || generateApiKey()
+  const key = typeof fallback === 'string' && fallback ? fallback : generateApiKey()
   rememberApiKey(widgetId, fieldName, key)
   return key
 }
