@@ -1,13 +1,23 @@
 const { test, expect, _electron: electron } = require('@playwright/test')
-const { mkdtempSync, rmSync } = require('node:fs')
+const { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
 
-test('General and Terminal support search, immediate edits and validated JSON', async () => {
+const cases = [
+  { locale: 'en_US.UTF-8', appearance: 'Appearance', connections: 'Connections', jump: 'Jump to section', formLabel: 'Form', folderError: 'Choose a writable log folder' },
+  { locale: 'zh_CN.UTF-8', appearance: '外观', connections: '连接', jump: '跳转到分组', formLabel: '表单', folderError: '请选择可写入的日志文件夹' }
+]
+
+for (const labels of cases) {
+  test(`General and Terminal support search, immediate edits and validated JSON (${labels.locale})`, () => checkEditors(labels))
+}
+
+async function checkEditors ({ locale, appearance, connections, jump, formLabel, folderError }) {
   test.setTimeout(90000)
   const root = mkdtempSync(join(tmpdir(), 'electerm-settings-editors-'))
   const options = isolatedAppOptions(root)
+  options.env.LC_ALL = locale
   let app = await electron.launch(options)
   try {
     const page = await app.firstWindow()
@@ -15,16 +25,23 @@ test('General and Terminal support search, immediate edits and validated JSON', 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1250, 820))
     await page.evaluate(() => window.store.openSetting())
     const panel = page.locator('.preferences')
-    const search = panel.getByRole('textbox', { name: /Search/ })
+    const { searchName, terminalName } = await page.evaluate(() => ({
+      searchName: window.translate('search'),
+      terminalName: window.translate('terminal')
+    }))
+    const search = panel.getByRole('textbox', { name: searchName })
     const editor = panel.getByRole('textbox', { name: 'JSON', exact: true })
     const read = key => page.evaluate(key => window.store.config[key], key)
-    const form = () => panel.locator('.ant-segmented-item').first().click()
+    const form = () => panel.getByText(formLabel, { exact: true }).click()
     const json = () => panel.getByText('JSON', { exact: true }).click()
 
     await expect(search).toBeVisible()
-    await panel.getByRole('combobox', { name: 'Jump to section' }).click()
-    await page.locator('.ant-select-item-option').filter({ hasText: 'Connections' }).click()
+    await panel.getByRole('combobox', { name: jump, exact: true }).click()
+    await page.locator('.ant-select-dropdown').getByText(connections, { exact: true }).click()
     await expect(panel.locator('[data-setting=enableGlobalProxy]')).toBeInViewport()
+    await search.fill(appearance)
+    await expect(panel.locator('[data-setting=theme]')).toBeVisible()
+    await expect(panel.locator('[data-setting=fontSize]')).toBeVisible()
     await search.fill('keyword2fa')
     await expect(panel.locator('[data-setting]')).toHaveCount(1)
     const input = panel.locator('#setting-keyword2FA')
@@ -55,11 +72,28 @@ test('General and Terminal support search, immediate edits and validated JSON', 
     expect(await read('onStartSessions')).toEqual(['bookmark-id'])
     await form()
     await expect(input).toHaveValue('updated')
-    await search.fill('terminal cursor')
+    await json()
+    await editor.fill('{"leftSideBarIcons":[]}')
+    expect(await read('leftSideBarIcons')).toEqual([])
+    await form()
+    await search.fill('leftSideBarIcons')
+    const selectedIcons = panel.locator('[data-setting=leftSideBarIcons] .ant-select-selection-item')
+    await expect(selectedIcons).toHaveCount(7)
+    await json()
+    expect(JSON.parse(await editor.inputValue()).leftSideBarIcons).toEqual([
+      'newBookmark', 'quickConnect', 'bookmarks', 'terminalThemes', 'setting', 'settingSync', 'widgets'
+    ])
+    const newBookmark = page.locator('.sidebar-bar').getByTitle(await page.evaluate(() => window.translate('newBookmark')), { exact: true })
+    await expect(newBookmark).toHaveCount(1)
+    await editor.fill('{"leftSideBarIcons":["bookmarks"]}')
+    await form()
+    await expect(selectedIcons).toHaveCount(1)
+    await expect(newBookmark).toHaveCount(0)
+    await search.fill(terminalName + ' cursor')
     await expect(panel.locator('[data-setting=cursorStyle]')).toBeVisible()
-    await expect(panel.locator('h3').first()).toContainText('Terminal')
+    await expect(panel.locator('h3').first()).toContainText(terminalName)
 
-    await page.locator('.item-type-setting').getByText('Terminal', { exact: true }).click()
+    await page.locator('.item-type-setting').getByText(terminalName, { exact: true }).click()
     await expect(panel.locator('#setting-fontSize')).toBeVisible()
     await search.fill('fontSize')
     const fontSize = panel.locator('#setting-fontSize')
@@ -77,16 +111,53 @@ test('General and Terminal support search, immediate edits and validated JSON', 
     await editor.fill('{"fontSize":19,"cursorStyle":"bar"}')
     expect(await read('fontSize')).toBe(19)
     await editor.fill(JSON.stringify({ sessionLogPath: join(root, 'missing'), fontSize: 23 }))
-    await expect(panel.getByRole('alert')).toContainText('log folder')
+    await expect(panel.getByRole('alert')).toHaveText(folderError)
     expect(await read('fontSize')).toBe(19)
-    await editor.fill(JSON.stringify({ sessionLogPath: root, fontSize: 21 }))
-    await expect.poll(() => read('sessionLogPath')).toBe(root)
+    const logs = join(root, 'logs')
+    mkdirSync(logs)
+    await editor.fill(JSON.stringify({ sessionLogPath: logs, fontSize: 21 }))
+    await expect.poll(() => read('sessionLogPath')).toBe(logs)
+    expect(readdirSync(logs)).toEqual([])
     expect(await read('fontSize')).toBe(21)
+    if (process.platform !== 'win32' && process.getuid() !== 0) {
+      const noTraverse = join(root, 'no-traverse')
+      mkdirSync(noTraverse, { mode: 0o200 })
+      try {
+        await editor.fill(JSON.stringify({ sessionLogPath: noTraverse, fontSize: 23 }))
+        await expect(panel.getByRole('alert')).toHaveText(folderError)
+        expect(await read('fontSize')).toBe(21)
+        expect(await read('sessionLogPath')).toBe(logs)
+      } finally {
+        chmodSync(noTraverse, 0o700)
+      }
+    }
+
+    // Hold one directory check open across a JSON edit and a switch to Form.
+    const nextLogs = join(root, 'next-logs')
+    mkdirSync(nextLogs)
+    await page.evaluate(() => {
+      const open = window.fs.openCustom
+      window.fs.openCustom = async (...args) => {
+        window.fs.openCustom = open
+        await new Promise(resolve => { window.releaseSettingsProbe = resolve })
+        return open(...args)
+      }
+    })
+    await editor.fill(JSON.stringify({ sessionLogPath: nextLogs, fontSize: 20, cursorStyle: 'block' }))
+    await page.waitForFunction(() => typeof window.releaseSettingsProbe === 'function')
+    await editor.fill('{"fontSize":24,"cursorStyle":"bar"}')
+    expect(await read('fontSize')).toBe(24)
     await form()
-    await expect(fontSize).toHaveValue('21')
+    await expect(fontSize).toHaveValue('24')
+    await fontSize.fill('22')
+    await page.evaluate(() => window.releaseSettingsProbe())
+    await expect.poll(() => read('sessionLogPath')).toBe(nextLogs)
+    expect(await read('fontSize')).toBe(22)
+    expect(await read('cursorStyle')).toBe('bar')
+    expect(readdirSync(nextLogs)).toEqual([])
 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(450, 760))
-    await page.locator('.item-type-setting').getByText('Terminal', { exact: true }).click()
+    await page.locator('.item-type-setting').getByText(terminalName, { exact: true }).click()
     await search.fill('cursorBlink')
     await expect(panel.locator('[data-setting]')).toHaveCount(1)
     await panel.getByRole('switch').click()
@@ -104,10 +175,10 @@ test('General and Terminal support search, immediate edits and validated JSON', 
     app = await electron.launch(options)
     const reopened = await app.firstWindow()
     await reopened.waitForFunction(() => window.store?.config.cursorBlink)
-    expect(await reopened.evaluate(() => window.store.config.fontSize)).toBe(21)
+    expect(await reopened.evaluate(() => window.store.config.fontSize)).toBe(22)
     expect(await reopened.evaluate(() => window.store.config.keyword2FA)).toBe('updated')
   } finally {
     await app.close()
     rmSync(root, { recursive: true, force: true })
   }
-})
+}

@@ -7,6 +7,7 @@ import KeywordForm from './keywords-form'
 import KeywordsTransport from './keywords-transport'
 import TerminalBackgroundConfig from './terminal-bg-config'
 import LogDirectory from './log-directory'
+import { settingsText } from './settings-messages'
 
 const e = window.translate
 const backgroundKeys = Object.keys(defaultSettings).filter(key =>
@@ -31,7 +32,7 @@ export default function terminalGroups ({ config, store, save }) {
   const change = (key, value) => save({ [key]: value })
   return [
     {
-      title: e('Appearance'),
+      title: settingsText('settingsAppearance'),
       rows: [
         {
           key: 'fontFamily',
@@ -61,7 +62,7 @@ export default function terminalGroups ({ config, store, save }) {
       ]
     },
     {
-      title: e('Keyboard and mouse'),
+      title: settingsText('settingsKeyboardAndMouse'),
       rows: [
         'rightClickBehavior', 'rightClickSelectsWord', 'mouseEventsRequireAlt',
         'copyWhenSelect', 'disableConfirmForLargeClipboardContent', 'ctrlOrMetaOpenTerminalLink',
@@ -72,7 +73,7 @@ export default function terminalGroups ({ config, store, save }) {
       ]
     },
     {
-      title: e('Sessions'),
+      title: e('sessions'),
       rows: [
         {
           key: 'terminalType',
@@ -97,7 +98,7 @@ export default function terminalGroups ({ config, store, save }) {
       }]
     },
     {
-      title: e('Session logs'),
+      title: settingsText('settingsSessionLogs'),
       rows: [
         'saveTerminalLogToFile', 'addTimeStampToTermLog',
         {

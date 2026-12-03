@@ -5,6 +5,7 @@ import { isSettingAvailable } from '../../common/setting-options'
 import { terminalSettingWikiLinks } from '../../common/constants'
 import { pageSettings, resolveField } from './page-settings'
 import { applySettingsPatch, settingValue } from './settings-patch'
+import { settingsText } from './settings-messages'
 import SettingsJson from './settings-json'
 import commonGroups from './setting-common'
 import terminalGroups from './setting-terminal'
@@ -123,7 +124,7 @@ export default function SettingsPage ({ terminal, config, store }) {
             value={mode}
             onChange={setMode}
             options={[
-              { value: 'form', icon: <SlidersOutlined />, label: e('Form') },
+              { value: 'form', icon: <SlidersOutlined />, label: settingsText('settingsForm') },
               { value: 'json', icon: <CodeOutlined />, label: 'JSON' }
             ]}
           />
@@ -136,7 +137,7 @@ export default function SettingsPage ({ terminal, config, store }) {
             />
             {!searching && (
               <Select
-                aria-label={e('Jump to section')} placeholder={e('Jump to section')} value={null}
+                aria-label={settingsText('settingsJumpToSection')} placeholder={settingsText('settingsJumpToSection')} value={null}
                 onChange={jumpToSection} popupMatchSelectWidth={false}
                 options={sections.map(({ title }, i) => ({ value: i, label: title }))}
               />

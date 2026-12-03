@@ -1,6 +1,7 @@
 import { Button, Form, Input, Select } from 'antd'
 import { MinusCircleOutlined, PlusOutlined } from '@ant-design/icons'
 import { keywordColors } from '../../common/setting-options'
+import { settingsText } from './settings-messages'
 
 const e = window.translate
 
@@ -35,7 +36,7 @@ export default function KeywordForm ({ formData, submit, themeConfig }) {
                 </Form.Item>
                 <Form.Item
                   name={[name, 'keyword']}
-                  rules={[{ validator: (_, v) => checkPattern(v) ? Promise.resolve() : Promise.reject(new Error(e('Invalid regular expression'))) }]}
+                  rules={[{ validator: (_, v) => checkPattern(v) ? Promise.resolve() : Promise.reject(new Error(settingsText('settingsInvalidPattern'))) }]}
                 >
                   <Input aria-label={e('keyword')} />
                 </Form.Item>

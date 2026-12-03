@@ -10,6 +10,7 @@ import InstallCommand from './install-command'
 import HotkeySetting from './hotkey'
 import LoginPassword from './login-password'
 import StartSession from './start-session-select'
+import { settingsText } from './settings-messages'
 
 const e = window.translate
 
@@ -26,7 +27,7 @@ export default function commonGroups ({ config, store, save }) {
         <div className='settings-shell'>
           <Input {...props} onChange={event => props.onChange(event.target.value)} />
           <Select
-            mode='tags' aria-label={args} placeholder={e('arguments')}
+            mode='tags' aria-label={args} placeholder={settingsText('settingsArguments')}
             value={config[args] || []} onChange={v => save({ [args]: v })}
           />
         </div>
@@ -35,7 +36,7 @@ export default function commonGroups ({ config, store, save }) {
   }
   return [
     {
-      title: e('Appearance'),
+      title: settingsText('settingsAppearance'),
       rows: [
         {
           key: 'theme',
@@ -68,7 +69,7 @@ export default function commonGroups ({ config, store, save }) {
       ]
     },
     {
-      title: e('Startup'),
+      title: settingsText('settingsStartup'),
       rows: [
         'restoreSessionOnStart',
         {
@@ -93,7 +94,7 @@ export default function commonGroups ({ config, store, save }) {
       ]
     },
     {
-      title: e('Connections'),
+      title: settingsText('settingsConnections'),
       rows: [
         { key: 'enableGlobalProxy', label: `${e('global')} ${e('proxy')}`, help: proxyHelpLink },
         { key: 'proxy', placeholder: 'socks5://127.0.0.1:1080' },
@@ -103,7 +104,7 @@ export default function commonGroups ({ config, store, save }) {
       ]
     },
     {
-      title: e('Tabs and shortcuts'),
+      title: settingsText('settingsTabsAndShortcuts'),
       rows: [
         {
           key: 'hotkey',
@@ -115,11 +116,11 @@ export default function commonGroups ({ config, store, save }) {
       ]
     },
     {
-      title: e('Shell'),
+      title: settingsText('settingsShell'),
       rows: ['execWindows', 'execMac', 'execLinux'].map(shell)
     },
     {
-      title: e('Privacy'),
+      title: settingsText('settingsPrivacy'),
       rows: [
         'hideIP', 'disableConnectionHistory', 'disableTransferHistory',
         desktop && { key: 'loginPassword', render: props => <LoginPassword id={props.id} /> }

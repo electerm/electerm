@@ -1,13 +1,18 @@
 import equal from 'fast-deep-equal'
 import defaultSettings from '../../common/default-setting'
 import { getRightClickBehavior } from '../../common/right-click-behavior'
+import { normalizeLeftSideBarIcons } from '../../common/left-sidebar-icon-defs'
+import { osResolve } from '../../common/resolve'
+import uid from '../../common/uid'
 import { resolveField, validateValue } from './page-settings'
 import { notifyLanguageChange } from './save-language'
+import { settingsText } from './settings-messages'
 import message from '../common/message'
 
 export function settingValue (config, key, field) {
   if (!field) return
   if (key === 'rightClickBehavior') return getRightClickBehavior(config)
+  if (key === 'leftSideBarIcons') return normalizeLeftSideBarIcons(config[key])
   if (key === 'keywords') return config.keywords ?? []
   return config[key] ?? defaultSettings[key] ?? (field.type === 'boolean' ? false : '')
 }
@@ -30,14 +35,17 @@ export function parseSettingsPatch (text, baseline, fields) {
 }
 
 async function checkLogDirectory (path) {
-  if (!path) return
   try {
-    if ((await window.fs.statCustom(path)).isD) {
-      await window.fs.access(path, 2)
-      return
+    const probe = osResolve(path, '.electerm-' + uid() + '.tmp')
+    const fd = await window.fs.openCustom(probe, 'wx', 0o600)
+    try {
+      await window.fs.closeCustom(fd)
+    } finally {
+      await window.fs.unlink(probe)
     }
-  } catch {}
-  throw new Error('Choose a writable log folder')
+  } catch {
+    throw new Error(settingsText('settingsLogFolderError'))
+  }
 }
 
 async function registerHotkey (hotkey) {
@@ -59,7 +67,7 @@ let revision = 0
 const lastCommit = new Map()
 let pendingHotkey
 
-export function applySettingsPatch (store, patch) {
+export function applySettingsPatch (store, patch, onCommit) {
   if (!Object.keys(patch).length) return
   const version = ++revision
   function finish () {
@@ -69,7 +77,10 @@ export function applySettingsPatch (store, patch) {
       lastCommit.set(key, version)
       current[key] = value
     }
-    if (Object.keys(current).length) commit(store, current)
+    if (Object.keys(current).length) {
+      commit(store, current)
+      onCommit?.(current)
+    }
   }
   if (!('hotkey' in patch) || window.et.isWebApp) {
     return patch.sessionLogPath ? checkLogDirectory(patch.sessionLogPath).then(finish) : finish()

@@ -1,14 +1,13 @@
 import { useRef, useState } from 'react'
 import { Input } from 'antd'
 import { applySettingsPatch, parseSettingsPatch } from './settings-patch'
-
-const e = window.translate
+import { settingsText } from './settings-messages'
 
 export default function SettingsJson ({ values, fields, store }) {
   const [draft, setDraft] = useState(null)
   const [error, setError] = useState('')
   const baseline = useRef(values)
-  const pending = useRef(null)
+  const pending = useRef(new Set())
   const revision = useRef(0)
 
   function change (event) {
@@ -17,25 +16,23 @@ export default function SettingsJson ({ values, fields, store }) {
     setDraft(text)
     setError('')
     const version = ++revision.current
-    function apply () {
-      if (revision.current !== version) return
-      const patch = parseSettingsPatch(text, baseline.current, fields)
-      const result = applySettingsPatch(store, patch)
-      const advance = () => { baseline.current = { ...baseline.current, ...patch } }
-      if (result) return result.then(advance)
-      advance()
-    }
     function failed (err) {
       if (revision.current === version) setError(err.message)
     }
     try {
-      const result = pending.current ? pending.current.then(apply) : apply()
-      if (result) {
-        const settled = result.catch(failed)
-        pending.current = settled
-        settled.then(() => {
-          if (pending.current === settled) pending.current = null
-        })
+      // Re-entering the saved value while a different value is being checked
+      // is also an edit. Submit it now so it can supersede the pending write.
+      const previous = { ...baseline.current }
+      for (const patch of pending.current) {
+        for (const key of Object.keys(patch)) delete previous[key]
+      }
+      const patch = parseSettingsPatch(text, previous, fields)
+      const check = applySettingsPatch(store, patch, committed => {
+        baseline.current = { ...baseline.current, ...committed }
+      })
+      if (check) {
+        pending.current.add(patch)
+        check.catch(failed).finally(() => pending.current.delete(patch))
       }
     } catch (err) {
       failed(err)
@@ -44,7 +41,7 @@ export default function SettingsJson ({ values, fields, store }) {
 
   return (
     <div className='settings-json'>
-      <p>{e('Valid edits apply immediately. Omitted settings keep their current values.')}</p>
+      <p>{settingsText('settingsJsonHint')}</p>
       <Input.TextArea
         aria-label='JSON'
         aria-invalid={!!error}
