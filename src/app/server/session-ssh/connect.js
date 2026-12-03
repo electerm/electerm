@@ -1,11 +1,12 @@
 const fs = require('fs')
 const path = require('path')
+const defaultIdentities = require('../../common/ssh-default-identities')
 const log = require('../../common/log')
 const { bookmarkAlgorithms, canRetryWithAltAlgorithms } = require('../ssh2-alg')
 const { Client } = require('@electerm/ssh2')
 const proxySock = require('../socks')
 const { maybeProxyCommand } = require('../ssh-proxy-command')
-const { buildConnectOptions, isIdentityPublicKey } = require('./options')
+const { buildConnectOptions, isIdentityPublicKey, orderedKeyFiles, resolveKeyFile } = require('./options')
 const { credentialPrompt } = require('./prompts')
 const { handshake } = require('./handshake')
 
@@ -72,10 +73,10 @@ async function connectAttempt (session, options, settings) {
 }
 
 async function connectWithCredentials (session, credentials, {
-  target, upstream, keyName, forwardX11, keyboardOnly = false
+  target, upstream, keyName, forwardX11, passwordState = {}, keyboardOnly = false
 }) {
   const options = { ...credentials }
-  const settings = { target, upstream, forwardX11, savedPassword: options.password, allowMfaRetry: !keyboardOnly }
+  const settings = { target, upstream, forwardX11, passwordState, savedPassword: options.password, allowMfaRetry: !keyboardOnly }
   if (keyboardOnly) delete options.password
   if (!upstream) {
     if (session.altAlg) options.algorithms = bookmarkAlgorithms(session.initOptions, true)
@@ -93,7 +94,7 @@ async function connectWithCredentials (session, credentials, {
       } else if (settings.allowMfaRetry && err.message === '2FA_RETRY') {
         settings.allowMfaRetry = false
         delete options.password
-      } else if (!askedPassphrase && err.message.includes('passphrase')) {
+      } else if (!options.signingFiles && !askedPassphrase && err.message.includes('passphrase')) {
         askedPassphrase = true
         const prompt = credentialPrompt(`passphrase for ${keyName || 'privateKey'}`, 'passphrase')
         const [answer] = await session.prompts.ask(prompt, null, upstream)
@@ -106,37 +107,58 @@ async function connectWithCredentials (session, credentials, {
   }
 }
 
+function * configuredCredentials (options, files = options.identityFiles) {
+  const multipleCertificates = typeof options.certificate === 'string' && options.certificate.trim().includes('\n')
+  if (options.privateKey && (options.agent || options.password || files?.length || multipleCertificates)) {
+    // Delay inline key parsing until after agent auth. It overrides
+    // privateKeyPath, while IdentityFile entries remain eligible afterwards.
+    const { privateKey, ...base } = options
+    yield { options: { ...base, inlineSigningKey: privateKey, signingFiles: [...new Set(files || [])].filter(Boolean) } }
+    return
+  }
+  if (!files && options.privateKeyPath && (options.agent || options.password || multipleCertificates)) files = [options.privateKeyPath]
+  if (files && !options.privateKey) {
+    // The handshake advances these identities on the same connection, even
+    // when a password or one-time code has already satisfied the first factor.
+    const ordered = orderedKeyFiles(options.privateKeyPath, files)
+    yield { options: { ...options, signingFiles: [...new Set(ordered.filter(Boolean))] } }
+    return
+  }
+  yield { options: resolveKeyFile(options, 'privateKey'), keyName: options.privateKeyPath }
+}
+
 function * localCredentials (options) {
   const dir = process.env.sshKeysPath
-  if (dir && !options.privateKey && !options.password) {
+  if (dir && !options.identityFiles && !options.privateKeyPath && !options.privateKey && !options.password && !options.agentIdentity) {
+    if (options.agent) {
+      // Conventional identity files still work when a desktop agent is empty.
+      // Never enumerate unrelated user-named keys after an agent attempt.
+      yield * configuredCredentials(options, defaultIdentities.map(name => path.join(dir, name)))
+      return
+    }
     let files = []
     try {
       files = fs.readdirSync(dir)
     } catch (err) {
       log.warn('could not list local SSH keys', err.message)
     }
-    for (const file of files.filter(isIdentityPublicKey)) {
-      const keyName = path.join(dir, file.slice(0, -4))
-      try {
-        const privateKey = fs.readFileSync(keyName, 'utf8')
-        yield { options: { ...options, privateKey }, keyName }
-      } catch (err) {
-        log.warn('could not read local SSH key', keyName, err.message)
-      }
-    }
+    const paths = files.filter(isIdentityPublicKey).map(file => path.join(dir, file.slice(0, -4)))
+    yield * configuredCredentials(options, paths)
+    return
   }
-  yield { options, keyName: options.privateKeyPath }
+  yield * configuredCredentials(options)
 }
 
 async function connectEndpoint (session, base, candidates, settings) {
   const { target, upstream } = settings
+  const passwordState = {}
   let lastError
   for await (const { options, keyName } of candidates) {
     try {
-      return await connectWithCredentials(session, options, { ...settings, keyName })
+      return await connectWithCredentials(session, options, { ...settings, keyName, passwordState })
     } catch (err) {
       if (session.prompts.aborted || typeof err?.message !== 'string') throw err
-      if (options !== base && err.message.includes('passphrase')) continue
+      if (!options.signingFiles && options !== base && err.message.includes('passphrase')) continue
       if (!err.message.includes('All configured authentication methods failed')) throw err
       lastError = err
     }
@@ -149,7 +171,8 @@ async function connectEndpoint (session, base, candidates, settings) {
   const prompt = credentialPrompt(`password for ${base.username}@${target.host}`, 'password')
   const [password] = await session.prompts.ask(prompt, null, upstream)
   if (!password) throw lastError
-  return connectWithCredentials(session, { ...base, password }, { ...settings, keyName: base.privateKeyPath })
+  const retry = configuredCredentials({ ...base, password }).next().value.options
+  return connectWithCredentials(session, retry, { ...settings, keyName: base.privateKeyPath })
 }
 
 async function connectFirst (session) {
@@ -167,4 +190,4 @@ async function connectFirst (session) {
   })
 }
 
-module.exports = { connectFirst, connectEndpoint }
+module.exports = { connectFirst, connectEndpoint, configuredCredentials }

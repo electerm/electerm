@@ -163,7 +163,7 @@ export function renderFormItem (item, formItemLayout, form, ctxProps, index) {
     case 'sshTunnels':
       return <SshTunnels key={name} form={form} formData={ctxProps.formData} />
     case 'sshAgent':
-      return <SshAgent key={name} />
+      return <SshAgent key={name} useProfile={ctxProps.authType === 'profiles'} />
     case 'connectionHopping':
       return (
         <ConnectionHopping

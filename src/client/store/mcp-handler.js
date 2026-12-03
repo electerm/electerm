@@ -3,6 +3,7 @@
  * Handles IPC requests from the MCP server widget
  */
 
+import { savedSshAuthFields } from '../common/ssh-auth-fields.js'
 import uid from '../common/uid'
 import { settingMap } from '../common/constants'
 import { refs, refsTabs } from '../components/common/ref'
@@ -328,7 +329,7 @@ export default Store => {
   // ==================== Bookmark APIs ====================
 
   const bookmarkSensitiveFields = [
-    'password', 'privateKey', 'privateKeyPath', 'passphrase', 'certificate',
+    'password', 'privateKey', 'privateKeyPath', 'identityFiles', 'passphrase', 'certificate',
     'certificatePath', 'proxy', 'connectionHoppings', 'sshTunnels'
   ]
   const bookmarkFeatureFields = [
@@ -373,7 +374,7 @@ export default Store => {
       throw new Error(errors.join(', '))
     }
 
-    store.addItem(bookmark, settingMap.bookmarks)
+    store.addItem(bookmark.type === 'ssh' ? savedSshAuthFields(null, bookmark) : bookmark, settingMap.bookmarks)
 
     return {
       success: true,
@@ -393,7 +394,10 @@ export default Store => {
 
     const safeUpdates = stripTabInternalProps(stripDangerousTabProps({ ...(updates || {}) }))
     delete safeUpdates.id
-    store.editItem(id, safeUpdates, settingMap.bookmarks)
+    const updated = (safeUpdates.type || bookmark.type || 'ssh') === 'ssh'
+      ? savedSshAuthFields(bookmark, safeUpdates, { editIdentityFiles: true })
+      : safeUpdates
+    store.editItem(id, updated, settingMap.bookmarks)
 
     return {
       success: true,

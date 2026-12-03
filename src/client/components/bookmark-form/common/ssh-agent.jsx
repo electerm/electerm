@@ -7,7 +7,15 @@ import { formItemLayout } from '../../../common/form-layout'
 const FormItem = Form.Item
 const e = window.translate
 
-export default function SshAgent () {
+export function AgentIdentityField () {
+  return (
+    <FormItem {...formItemLayout} name='agentIdentity' label='SSH agent identity'>
+      <Input placeholder='OpenSSH public key or SHA256 fingerprint (optional)' />
+    </FormItem>
+  )
+}
+
+export default function SshAgent ({ useProfile }) {
   return (
     <>
       <FormItem
@@ -31,6 +39,7 @@ export default function SshAgent () {
           <HelpIcon link='https://github.com/electerm/electerm/wiki/ssh-agent' />
         </Space>
       </FormItem>
+      {!useProfile && <AgentIdentityField />}
       <FormItem
         {...formItemLayout}
         label={e('agentForward')}

@@ -167,7 +167,7 @@ export default class RdpSession extends PureComponent {
     const { config } = this.props
     const { id } = this.props
     const tab = {
-      ...window.store.applyProfile(deepCopy(this.props.tab || {})),
+      ...window.store.applyProfileToTabs(deepCopy(this.props.tab || {})),
       ...credOverride
     }
     // a bookmark that asks a password manager for its password, when it has

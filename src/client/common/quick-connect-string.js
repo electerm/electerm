@@ -14,8 +14,8 @@
  * Known limit, inherited from the parser: username/password are not
  * percent-encoded, so a credential containing '@' or ':' will not round-trip.
  */
-import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields'
-import { DEFAULT_PORTS, TYPE_DEFAULT_VALUES } from './parse-quick-connect'
+import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields.js'
+import { DEFAULT_PORTS, TYPE_DEFAULT_VALUES, hasSshIdentity } from './parse-quick-connect.js'
 
 // the protocols a bookmark type can actually be expressed as
 const STRINGIFY_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', 'ftp']
@@ -59,11 +59,13 @@ function buildOpts (bookmark, type) {
       return
     }
     const value = bookmark[key]
-    if (isBlank(value)) {
+    // An empty identity list means that no identity may be offered.
+    if (isBlank(value) && !(key === 'identityFiles' && Array.isArray(value))) {
       return
     }
     if (
       key in defaults &&
+      !(key === 'authType' && (hasSshIdentity(bookmark) || bookmark.agentIdentity)) &&
       JSON.stringify(defaults[key]) === JSON.stringify(value)
     ) {
       return

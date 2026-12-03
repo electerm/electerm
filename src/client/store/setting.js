@@ -2,6 +2,7 @@
  * setting modal
  */
 
+import { upgradeSshBookmark } from '../common/ssh-auth-fields.js'
 import message from '../components/common/message'
 import copy from 'json-deep-copy'
 import {
@@ -55,7 +56,7 @@ export default Store => {
   Store.prototype.onSelectHistory = function (tab) {
     const { store } = window
     store.addTab({
-      ...copy(tab),
+      ...upgradeSshBookmark(copy(tab)),
       ...newTerm(true, true),
       batch: window.openTabBatch ?? store.currentLayoutBatch
     })

@@ -11,8 +11,8 @@ import { Button, Space, Dropdown, Flex } from 'antd'
 import copy from 'json-deep-copy'
 import time from '../../common/time'
 import download from '../../common/download'
-import Upload from '../common/upload'
-import { beforeBookmarkUpload } from './bookmark-upload'
+import Upload, { openFileSelect } from '../common/upload'
+import { beforeBookmarkUpload, bookmarkUpload } from './bookmark-upload'
 
 const e = window.translate
 
@@ -63,6 +63,14 @@ export default function BookmarkToolbar (props) {
         if (fileInput) {
           fileInput.click()
         }
+      },
+      icon: <ImportOutlined />
+    },
+    {
+      label: 'Import and replace bookmarks with matching IDs',
+      onClick: async () => {
+        const file = await openFileSelect()
+        if (file) await bookmarkUpload(file, { overwrite: true })
       },
       icon: <ImportOutlined />
     },
