@@ -20,8 +20,12 @@ export function sshAuthFields (tab, saving = false) {
   return result
 }
 
+function usesSshProfile (tab) {
+  return tab.authType === 'profiles' || (!tab.type && !tab.authType && tab.profile)
+}
+
 export function resolveSshAuth (tab, profiles) {
-  const useProfile = tab.authType === 'profiles' || (!tab.type && !tab.authType && tab.profile)
+  const useProfile = usesSshProfile(tab)
   const options = sshAuthFields(useProfile ? { ...tab, authType: 'profiles' } : tab)
   if (!useProfile || !tab.profile) return options
   const profile = profiles.find(p => p.id === tab.profile)
@@ -48,16 +52,27 @@ export function mergeSshIdentity (previous, values, { editIdentityFiles = false 
     if (result.privateKey && values.privateKey === undefined) result.privateKey = ''
     if (result.privateKeyPath && values.privateKeyPath === undefined &&
         !values.identityFiles.includes(result.privateKeyPath)) result.privateKeyPath = ''
-    return result
+  } else {
+    const pathChanged = (result.privateKeyPath || '') !== (previous.privateKeyPath || '')
+    const contentChanged = (result.privateKey || '') !== (previous.privateKey || '')
+    if (contentChanged && result.privateKey && !pathChanged) result.privateKeyPath = ''
+    if (pathChanged && !contentChanged && result.privateKey) result.privateKey = ''
+    if ((previous.identityFiles || previous.privateKeyPath || previous.privateKey) && (pathChanged || contentChanged)) {
+      result.identityFiles = result.privateKeyPath ? [result.privateKeyPath] : []
+      if (result.identitiesOnly === false) result.identitiesOnly = true
+    }
   }
-  const pathChanged = (result.privateKeyPath || '') !== (previous.privateKeyPath || '')
-  const contentChanged = result.privateKey && result.privateKey !== previous.privateKey
-  if (contentChanged && !pathChanged) result.privateKeyPath = ''
-  if (pathChanged && !contentChanged && result.privateKey) result.privateKey = ''
-  if (previous.identityFiles && (pathChanged || contentChanged)) {
-    result.identityFiles = result.privateKeyPath ? [result.privateKeyPath] : []
-    if (result.identitiesOnly === false) result.identitiesOnly = true
-  }
+  // Certificates can authorize a signer independently of the private key.
+  // A replacement must retire the old certificate in both storage forms.
+  const retired = (previous.privateKey && previous.privateKey !== result.privateKey) ||
+    (previous.privateKeyPath && previous.privateKeyPath !== result.privateKeyPath) ||
+    (Array.isArray(previous.identityFiles) && previous.identityFiles.some(file => !result.identityFiles?.includes(file)))
+  if (retired && editIdentityFiles && Array.isArray(values.identityFiles) &&
+      values.identitiesOnly === undefined && result.identitiesOnly === false) result.identitiesOnly = true
+  const certPathChanged = (previous.certificatePath || '') !== (result.certificatePath || '')
+  const certChanged = (previous.certificate || '') !== (result.certificate || '')
+  if (previous.certificate && !certChanged && (retired || certPathChanged)) result.certificate = ''
+  if (previous.certificatePath && !certPathChanged && (retired || (certChanged && result.certificate))) result.certificatePath = ''
   return result
 }
 
@@ -83,7 +98,7 @@ export function savedSshAuthFields (previous, values, options) {
 // Older MCP bookmarks defaulted to password even when their only credential
 // was a key. Repair persisted records before opening or editing them.
 function upgradeEndpoint (bookmark) {
-  if (!bookmark.profile && !bookmark.usePasswordManager && hasSshIdentity(bookmark)) {
+  if (!usesSshProfile(bookmark) && !bookmark.usePasswordManager && hasSshIdentity(bookmark)) {
     if (!bookmark.authType) return { ...bookmark, authType: inferSshAuthType(bookmark) }
     if (bookmark.authType === 'password' && !bookmark.password) return { ...bookmark, authType: 'privateKey' }
     // Old password-plus-key records can also be intentional password-only

@@ -754,6 +754,8 @@ describe('SSH agent auth', () => {
     const [legacy] = require('ssh-config-loader').loadAndConvert({ configPath, includeDefaultPaths: false })
     assert.equal(legacy.privateKey, previous.privateKey)
     assert.equal(legacy.identityFiles, undefined)
+    const agent = startAgent(previous.keyPath)
+    t.after(() => agent.kill())
     const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
     const bookmark = savedSshAuthFields(legacy, { ...legacy, privateKeyPath: selected.keyPath })
     const offered = []
@@ -761,9 +763,46 @@ describe('SSH agent auth', () => {
       onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offered.push(ctx.key.data) }
     })
     t.after(() => server.close())
-    const term = await session({ ...bookmark, host: '127.0.0.1', port: server.port, username: USERNAME, enableSsh: false }, makeWs())
+    const options = { ...bookmark, host: '127.0.0.1', username: USERNAME, enableSsh: false, useSshAgent: true, sshAgent: agent.env.SSH_AUTH_SOCK }
+    const term = await session({ ...options, port: server.port }, makeWs())
     term.kill()
     assert.deepEqual(offered, [parseKey(selected.publicKey).getPublicSSH()])
+    offered.length = 0
+    const retired = await startServer(previous.publicKey, {
+      onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offered.push(ctx.key.data) }
+    })
+    t.after(() => retired.close())
+    await assert.rejects(session({ ...options, port: retired.port }, makeWs()), /User cancel/)
+    assert.deepEqual(offered, [parseKey(selected.publicKey).getPublicSSH()])
+  })
+
+  test('replacing an imported key retires the certificate for its old agent signer', async t => {
+    const previous = generateKey({ dir: tmpDir, name: 'original' })
+    const selected = generateKey({ dir: tmpDir, name: 'replacement' })
+    const ca = generateKey({ dir: tmpDir, name: 'ca' })
+    const agent = startAgent(previous.keyPath)
+    t.after(() => agent.kill())
+    runCommand('ssh-keygen', ['-s', ca.keyPath, '-I', 'original', previous.keyPath + '.pub'])
+    const certFile = previous.keyPath + '-cert.pub'
+    const configPath = path.join(tmpDir, 'cert-config')
+    fs.writeFileSync(configPath, [
+      'Host target', '  IdentitiesOnly yes', '  IdentityFile ' + previous.keyPath, '  CertificateFile ' + certFile
+    ].join('\n'))
+    const [original] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+    const edited = savedSshAuthFields(original, { ...original, privateKeyPath: selected.keyPath })
+    const offers = []
+    const retired = await startServer(previous.publicKey, {
+      certificate: Buffer.from(fs.readFileSync(certFile, 'utf8').split(/\s+/)[1], 'base64'),
+      onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offers.push(ctx.key.data) }
+    })
+    t.after(() => retired.close())
+    const options = { host: '127.0.0.1', port: retired.port, username: USERNAME, sshAgent: agent.env.SSH_AUTH_SOCK, enableSsh: false }
+    const first = await session({ ...original, ...options }, makeWs())
+    first.kill()
+    offers.length = 0
+    await assert.rejects(session({ ...edited, ...options }, makeWs()), /User cancel/)
+    assert.deepEqual(offers, [parseKey(selected.publicKey).getPublicSSH()])
   })
 
   test('a dynamic rule never imports an unrestricted identity or runs its command', async () => {

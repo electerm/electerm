@@ -89,10 +89,34 @@ test('editing an explicit identity list drops removed keys and preserves every s
   assert.equal(both.privateKeyPath, 'B')
 })
 
+test('identity edits keep replacement certificates and clear both forms of a retired certificate', async () => {
+  const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+  const previous = {
+    authType: 'privateKey', identityFiles: ['A', 'C'], privateKeyPath: 'A', identitiesOnly: false, certificate: 'old', certificatePath: 'old.pub'
+  }
+  const update = patch => savedSshAuthFields(previous, patch, { editIdentityFiles: true })
+  assert.equal(update({ username: 'new' }).certificate, 'old')
+  assert.equal(update({ identityFiles: ['C', 'A'] }).certificatePath, 'old.pub')
+  const edited = update({ identityFiles: ['B'] })
+  assert.equal(edited.identitiesOnly, true)
+  assert.equal(edited.certificate, '')
+  assert.equal(edited.certificatePath, '')
+  const paired = update({ privateKeyPath: 'B', certificatePath: 'new.pub' })
+  assert.equal(paired.certificate, '')
+  assert.equal(paired.certificatePath, 'new.pub')
+  assert.equal(update({ certificatePath: 'renewed.pub' }).certificate, '')
+  assert.equal(update({ privateKey: 'new-key', certificate: 'new-cert' }).certificate, 'new-cert')
+})
+
 test('upgrade preserves key-only password-mode bookmarks and existing password logins', async () => {
   const { upgradeSshBookmark, resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
   const legacy = { id: 'saved', type: 'ssh', authType: 'password', privateKeyPath: '/saved/key' }
   assert.equal(resolveSshAuth(upgradeSshBookmark(legacy), []).privateKeyPath, legacy.privateKeyPath)
+  const inactiveProfile = { ...legacy, profile: 'old' }
+  const profiles = [{ id: 'old', password: 'unused' }]
+  assert.equal(resolveSshAuth(upgradeSshBookmark(inactiveProfile), profiles).privateKeyPath, legacy.privateKeyPath)
+  const activeHop = { host: 'hop', profile: 'old', privateKeyPath: 'unused' }
+  assert.equal(resolveSshAuth(upgradeSshBookmark(activeHop), profiles).password, 'unused')
   const { fixBookmarks } = await import('../../client/common/db-fix.js')
   const [imported] = fixBookmarks([{ ...legacy }])
   assert.equal(resolveSshAuth(imported, []).privateKeyPath, legacy.privateKeyPath)
