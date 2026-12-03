@@ -26,19 +26,18 @@ test('only fingerprinted renderer assets can be reused across same-version build
   t.after(() => new Promise(resolve => server.close(resolve)))
   const origin = `http://127.0.0.1:${server.address().port}`
 
-  for (const prefix of ['/ui/', '/']) {
-    const tempCss = await fetch(origin + prefix + 'css/_temp_theme.css')
-    assert.equal(tempCss.status, 200)
-    assert.match(tempCss.headers.get('content-type'), /^text\/css/)
-    assert.equal(tempCss.headers.get('cache-control'), 'no-store')
-    assert.equal(await tempCss.text(), '')
-    for (const file of [...mutable, ...immutable]) {
-      const res = await fetch(origin + prefix + file)
-      assert.equal(res.status, 200, prefix + file)
-      assert.equal(await res.text(), file)
-      assert.equal(res.headers.get('cache-control'), immutable.includes(file)
-        ? 'public, max-age=31536000, immutable'
-        : 'no-store', file)
-    }
+  const tempCss = await fetch(origin + '/css/_temp_theme.css')
+  assert.equal(tempCss.status, 200)
+  assert.match(tempCss.headers.get('content-type'), /^text\/css/)
+  assert.equal(tempCss.headers.get('cache-control'), 'no-store')
+  assert.equal(await tempCss.text(), '')
+  for (const file of [...mutable, ...immutable]) {
+    const url = file === 'index.html' ? '/index.html?v=6.0.6' : '/' + file
+    const res = await fetch(origin + url)
+    assert.equal(res.status, 200, url)
+    assert.equal(await res.text(), file)
+    assert.equal(res.headers.get('cache-control'), immutable.includes(file)
+      ? 'public, max-age=31536000, immutable'
+      : 'no-store', file)
   }
 })

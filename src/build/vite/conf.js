@@ -33,7 +33,6 @@ function replaceWebAppPlugin () {
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  base: './',
   plugins: [
     react({ include: /\.(mdx|js|jsx|ts|tsx|mjs)$/ }),
     replaceWebAppPlugin()

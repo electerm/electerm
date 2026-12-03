@@ -119,8 +119,7 @@ exports.createWindow = async function (userConfig) {
   const port = isDev
     ? process.env.devPort || 5570
     : await getPort()
-  const entry = isDev ? '/index.html' : '/ui/index.html'
-  const opts = `http://127.0.0.1:${port}${entry}?v=${packInfo.version}`
+  const opts = `http://127.0.0.1:${port}/index.html?v=${packInfo.version}`
   // The window keeps its preload bridge across a navigation, so anything but
   // our own origin must be stopped before it loads; the origin is then reused
   // by the IPC sender check.
