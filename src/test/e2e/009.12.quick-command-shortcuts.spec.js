@@ -136,10 +136,21 @@ test('modified wheel runs a quick command only over the active normal terminal b
       wheel(term.element)
       const alternate = count()
       await new Promise(resolve => term.write('\x1b[?1049l', resolve))
+      await new Promise(resolve => term.write('\x1b[?1000h\x1b[?1006h', resolve))
+      const reports = []
+      const listener = term.onData(data => reports.push(data))
+      const screen = term.element.querySelector('.xterm-screen')
+      const rect = screen.getBoundingClientRect()
+      screen.dispatchEvent(new window.WheelEvent('wheel', {
+        bubbles: true, cancelable: true, altKey: true, deltaY: -120, clientX: rect.x + 10, clientY: rect.y + 10
+      }))
+      listener.dispose()
+      const mouseMode = count()
+      await new Promise(resolve => term.write('\x1b[?1000l\x1b[?1006l', resolve))
       const allowed = wheel(term.element)
-      return { outside, alternate, normal: count(), allowed }
+      return { outside, alternate, mouseMode, reported: reports.some(data => data.startsWith('\x1b[<')), normal: count(), allowed }
     })
-    expect(result).toEqual({ outside: 0, alternate: 0, normal: 1, allowed: false })
+    expect(result).toEqual({ outside: 0, alternate: 0, mouseMode: 0, reported: true, normal: 1, allowed: false })
   } finally {
     await app.close()
   }
@@ -212,6 +223,33 @@ test('an edited application shortcut opens a single tab from the terminal', asyn
     expect(await page.evaluate(() => window.store.tabs.length)).toBe(before)
     await terminal.press('Alt+ArrowLeft')
     await expect.poll(() => page.evaluate(() => window.store.tabs.length)).toBe(before + 1)
+  } finally {
+    await app.close()
+  }
+})
+
+test('an application shortcut takes precedence over file list navigation', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    const id = await activeTerminal(page)
+    await page.evaluate(() => window.store.updateConfig({
+      shortcuts: { app_newTab_shortcut: 'alt+enter', app_newTab_shortcutMac: 'alt+enter' }
+    }))
+    await page.locator('.session-current .term-sftp-tabs .fileManager').click()
+    const list = page.locator('.session-current .sftp-local-section .sftp-table-content')
+    await expect(list).toBeVisible()
+    await page.evaluate(() => {
+      const sftp = window.refs.get('sftp-' + window.store.activeTabId)
+      window.fileListEnters = 0
+      sftp.enter = () => { window.fileListEnters++ }
+    })
+    await list.click({ position: { x: 2, y: 2 } })
+    await page.keyboard.press('Enter')
+    expect(await page.evaluate(() => window.fileListEnters)).toBe(1)
+    await page.keyboard.press('Alt+Enter')
+    await expect.poll(() => page.evaluate(() => window.store.activeTabId)).not.toBe(id)
+    expect(await page.evaluate(() => window.fileListEnters)).toBe(1)
   } finally {
     await app.close()
   }

@@ -43,10 +43,13 @@ class ShortcutControl extends React.PureComponent {
   onTerminalWheel = e => {
     if (!getKeyCombo(e)) return
     const terminal = refs.get('term-' + window.store.activeTabId)
-    if (terminal?.term?.element?.contains(e.target) && terminal.term.buffer.active.type !== 'alternate') {
-      terminal.handleKeyboardEvent(e)
-      if (!e.cancelBubble) this.handleKeyboardEvent(e)
-    }
+    const term = terminal?.term
+    if (!term?.element?.contains(e.target) || term.buffer.active.type === 'alternate') return
+    // These protocols report wheel movement to the running program, even in
+    // the normal buffer. X10 reports button presses only.
+    if (['vt200', 'drag', 'any'].includes(term.modes.mouseTrackingMode)) return
+    terminal.handleKeyboardEvent(e)
+    if (!e.cancelBubble) this.handleKeyboardEvent(e)
   }
 
   onWheel = e => {
@@ -56,8 +59,8 @@ class ShortcutControl extends React.PureComponent {
 
   onEvent = (e) => {
     if (e.isComposing || e.getModifierState?.('AltGraph')) return
-    this.handleSftpKeyboardEvent(e)
-    if (!e.cancelBubble) this.handleKeyboardEvent(e)
+    this.handleKeyboardEvent(e)
+    if (!e.cancelBubble) this.handleSftpKeyboardEvent(e)
   }
 
   getActiveSftp = () => {
