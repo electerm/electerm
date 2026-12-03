@@ -28,6 +28,21 @@ export const defaultAIPresets = [
     ]
   },
   {
+    id: 'trymorse',
+    nameAI: 'Morse',
+    baseURLAI: 'https://inference.trymorse.ai/v1',
+    apiPathAI: '/chat/completions',
+    modelAI: 'deepseek/deepseek-v4.1-flash',
+    pinned: true,
+    authHeaderNameAI: 'Authorization: Bearer',
+    siteUrl: 'https://trymorse.ai/inference?src=aff-electerm',
+    modelAIs: [
+      { value: 'deepseek/deepseek-v4.1-flash' },
+      { value: 'moonshotai/kimi-k3.1-pro' },
+      { value: 'qwen/qwen3-coder' }
+    ]
+  },
+  {
     id: 'infistar',
     nameAI: 'Infistar',
     baseURLAI: 'https://infistar.cc/v1',
