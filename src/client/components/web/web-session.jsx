@@ -1,6 +1,6 @@
 import AddressBar from './address-bar'
 import WebAuthModal from './web-auth-modal'
-import { webBookmarkUrl } from '../../common/constants'
+import { parseWebBookmarkUrl } from '../../common/web-bookmark-url'
 import React, { useState, useRef, useEffect, useCallback } from 'react'
 
 export default function WebSession (props) {
@@ -95,7 +95,7 @@ export default function WebSession (props) {
   // }, [])
 
   function renderView () {
-    if (!webBookmarkUrl.test(tab.url)) {
+    if (!parseWebBookmarkUrl(tab.url)) {
       return (
         <div>
           URL: <b>{url}</b> not valid

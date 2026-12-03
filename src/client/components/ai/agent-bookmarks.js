@@ -1,5 +1,8 @@
 import { bookmarkSchemas } from '../../common/bookmark-schemas'
-import { commonDataBits, commonStopBits, webBookmarkUrl } from '../../common/constants'
+import { commonDataBits, commonStopBits } from '../../common/constants'
+import { parseWebBookmarkUrl, webBookmarkUrlPattern } from '../../common/web-bookmark-url'
+import { credentialMask } from './agent-redaction'
+import { stepProperties } from './agent-creators'
 import { getBookmarkType } from '../../common/bookmark-export-filter'
 import { z } from '../../common/zod'
 import { validateBookmarkData } from '../bookmark-form/fix-bookmark-default'
@@ -39,6 +42,39 @@ export const editBookmarkTool = {
 
 const port = { type: 'integer', minimum: 1, maximum: 65535 }
 const level = { type: 'integer', minimum: 0, maximum: 9 }
+const string = { type: 'string' }
+const bookmarkCommand = {
+  type: 'object',
+  required: ['name'],
+  additionalProperties: false,
+  anyOf: [{ required: ['command'] }, { required: ['commands'] }],
+  properties: {
+    id: string,
+    name: string,
+    labels: { type: 'array', items: string },
+    shortcut: string,
+    inputOnly: { type: 'boolean' },
+    command: { type: 'string', minLength: 1, description: 'Legacy single command' },
+    commands: {
+      type: 'array',
+      minItems: 1,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ...stepProperties,
+          id: string,
+          type: { type: 'string', enum: ['command', 'key', 'wait', 'prompt'] },
+          key: string,
+          repeat: { type: 'integer', minimum: 1, maximum: 100 },
+          text: string,
+          hidden: { type: 'boolean' },
+          timeout: { type: 'number', minimum: 0, maximum: 86400 }
+        }
+      }
+    }
+  }
+}
 
 export function getBookmarkEditSchema ({ type }) {
   if (typeof type !== 'string' || !Object.hasOwn(bookmarkSchemas, type)) throw new Error('Unsupported bookmark type')
@@ -51,7 +87,10 @@ export function getBookmarkEditSchema ({ type }) {
     if (properties[key]) properties[key].pattern = '\\S'
   }
   if (properties.port) Object.assign(properties.port, port)
-  if (type === 'web') properties.url.pattern = webBookmarkUrl.source
+  if (type === 'web') {
+    properties.url.pattern = webBookmarkUrlPattern.source
+    properties.url.description = 'An absolute HTTP(S) URL. A masked password from list_bookmarks is preserved only for the same origin and username.'
+  }
   if (type === 'serial') {
     properties.dataBits.enum = commonDataBits
     properties.stopBits.enum = commonStopBits
@@ -63,6 +102,7 @@ export function getBookmarkEditSchema ({ type }) {
     Object.assign(properties.compressionLevel, level)
   }
   if (type === 'ssh') {
+    properties.quickCommands.items = bookmarkCommand
     const hop = properties.connectionHoppings.items.properties
     hop.host.pattern = '\\S'
     Object.assign(hop.port, port)
@@ -77,16 +117,19 @@ export function getBookmarkEditSchema ({ type }) {
 function matchesField (value, schema) {
   if (schema.enum && !schema.enum.includes(value)) return false
   if (schema.type === 'array') {
-    return Array.isArray(value) && value.every(item => matchesField(item, schema.items))
+    return Array.isArray(value) && value.length >= (schema.minItems || 0) && value.every(item => matchesField(item, schema.items))
   }
-  if (schema.type === 'integer') {
-    return Number.isSafeInteger(value) && value >= schema.minimum && (schema.maximum === undefined || value <= schema.maximum)
+  if (schema.type === 'number' || schema.type === 'integer') {
+    return Number.isFinite(value) && (schema.type !== 'integer' || Number.isSafeInteger(value)) &&
+      value >= (schema.minimum ?? -Infinity) && value <= (schema.maximum ?? Infinity)
   }
-  if (schema.type === 'number') return Number.isFinite(value)
+  if (schema.type === 'string' && (typeof value !== 'string' ||
+    value.length < (schema.minLength ?? 0) || value.length > (schema.maxLength ?? Infinity))) return false
   if (schema.pattern && (typeof value !== 'string' || !new RegExp(schema.pattern).test(value))) return false
   if (schema.type === 'object') {
     return value !== null && typeof value === 'object' && !Array.isArray(value) &&
       (schema.required || []).every(key => Object.hasOwn(value, key)) &&
+      (!schema.anyOf || schema.anyOf.some(option => option.required.every(key => Object.hasOwn(value, key)))) &&
       Object.entries(value).every(([key, v]) =>
         Object.hasOwn(schema.properties, key) && matchesField(v, schema.properties[key]))
   }
@@ -111,17 +154,36 @@ export function validateBookmarkEdit ({ id, updates }) {
     if (tunnel.sshTunnel !== 'remoteDynamicForward' && !tunnel.sshTunnelLocalPort) throw new Error('Missing local tunnel port')
   }
   const next = { ...bookmark, ...updates, type }
+  for (const command of updates.quickCommands || []) {
+    for (const step of command.commands || []) {
+      const stepType = step.type || 'command'
+      if ((stepType === 'command' && !step.command) || (stepType === 'wait' && !step.text?.trim()) ||
+        (stepType === 'key' && !step.key)) throw new Error('Missing quick command step content')
+    }
+  }
   const { errors } = validateBookmarkData(next)
   if (errors.length) throw new Error(errors.join(', '))
   if (type === 'ssh' && next.enableSsh === false && next.enableSftp === false) {
     throw new Error('SSH or SFTP must remain enabled')
   }
+  if (type === 'web' && Object.hasOwn(updates, 'url')) {
+    const url = parseWebBookmarkUrl(updates.url)
+    if (!url) throw new Error('Invalid HTTP(S) bookmark URL')
+    if (url.password.toUpperCase() === encodeURIComponent(credentialMask)) {
+      const previous = parseWebBookmarkUrl(bookmark.url)
+      if (!previous?.password || previous.origin !== url.origin || previous.username !== url.username) {
+        throw new Error('Cannot reuse a masked password for a different origin or username')
+      }
+      url.password = previous.password
+      return { ...updates, url: url.href }
+    }
+  }
+  return { ...updates }
 }
 
 export function editBookmark (args) {
   // Re-read the bookmark after approval, since it may have changed in the meantime.
-  validateBookmarkEdit(args)
-  const updates = { ...args.updates }
+  const updates = validateBookmarkEdit(args)
   if (updates.connectionHoppings) updates.hasHopping = updates.connectionHoppings.length > 0
   for (const field of ['connectionHoppings', 'sshTunnels']) {
     // Both form editors use row IDs for editing, reordering and removal.

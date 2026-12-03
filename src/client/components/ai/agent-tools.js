@@ -6,6 +6,7 @@ import message from '../common/message'
 import { refs } from '../common/ref'
 import { redactCredential } from './agent-redaction'
 import { bookmarkSchemas } from '../../common/bookmark-schemas'
+import { getBookmarkType } from '../../common/bookmark-export-filter'
 import { sensitiveReadPath } from '../../common/mcp-transfer-guard'
 import { requestAgentApproval } from './agent-approval'
 import { canRememberAgentCommand } from './agent-permissions'
@@ -724,7 +725,8 @@ async function dispatchToolCall (toolName, args) {
       }
       const ids = args.ids && new Set(args.ids)
       const bookmarks = store.mcpListBookmarks()
-      return JSON.stringify(ids ? bookmarks.filter(b => ids.has(b.id)) : bookmarks, redactCredential)
+      const matches = ids ? bookmarks.filter(b => ids.has(b.id)) : bookmarks
+      return JSON.stringify(matches.map(b => ({ ...b, type: getBookmarkType(b) })), redactCredential)
     }
     case 'list_bookmark_groups':
       return JSON.stringify(store.mcpListBookmarkGroups())

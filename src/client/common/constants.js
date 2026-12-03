@@ -146,7 +146,6 @@ export const fileOperationsMap = buildConst([
 
 export const terminalSshConfigType = 'ssh-config'
 export const terminalWebType = 'web'
-export const webBookmarkUrl = /^[a-zA-Z\d.+-]+:\/\/[^\s/$.?#].[^\s]*$/
 export const terminalRdpType = 'rdp'
 export const terminalVncType = 'vnc'
 export const terminalSerialType = 'serial'

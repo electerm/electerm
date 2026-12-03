@@ -124,7 +124,7 @@ test.describe('Agent tool approvals', () => {
     await requestTool('list_bookmarks', { ids: group.bookmarkIds })
     await expectDispatched([])
     const listed = () => client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result))
-    expect((await listed()).map(b => b.id)).toEqual(['router-a'])
+    expect((await listed()).map(b => [b.id, b.type])).toEqual([['router-a', 'ssh']])
     await requestTool('list_bookmarks', { ids: ['web-login'] })
     await expectDispatched([])
     expect((await listed())[0].url).toBe('https://user:••••@example.com')
@@ -182,7 +182,8 @@ test.describe('Agent tool approvals', () => {
     })
     for (const [id, updates] of [
       ['vnc', { qualityLevel: 10 }], ['spice', { host: '' }],
-      ['serial', { dataBits: 9 }], ['serial', { stopBits: 3 }], ['web', { url: 'example.com' }]
+      ['serial', { dataBits: 9 }], ['serial', { stopBits: 3 }], ['web', { url: 'example.com' }],
+      ['web', { url: 'ftp://example.com' }]
     ]) {
       await requestTool('edit_bookmark', { id, updates })
       await expectDispatched([])
@@ -194,11 +195,39 @@ test.describe('Agent tool approvals', () => {
     expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'serial'))).toMatchObject({ dataBits: 7, stopBits: 2 })
   })
 
+  test('editing a masked web bookmark preserves its password only for the same origin and user', async () => {
+    await client.evaluate(() => window.store.addItem({ id: 'login', url: 'http://admin:p%40ss@h/old' }, 'bookmarks'))
+    await requestTool('list_bookmarks', { ids: ['login'] })
+    await expectDispatched([])
+    const [{ url }] = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result))
+    for (const target of [url.replace('@h/', '@other/'), url.replace('admin:', 'other:')]) {
+      await requestTool('edit_bookmark', { id: 'login', updates: { url: target } })
+      await expectDispatched([])
+      expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
+    }
+    await requestTool('edit_bookmark', { id: 'login', updates: { url: url.replace('/old', '/new') } })
+    await confirm()
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'login').url)).toBe('http://admin:p%40ss@h/new')
+  })
+
   test('saves editable SSH hop and tunnel rows and masks credentials in the activity history', async () => {
     await client.evaluate(() => window.store.addItem({ id: 'router', type: 'ssh', host: 'router' }, 'bookmarks'))
     const updates = {
       connectionHoppings: [{ host: 'jump-a', password: 'hop-secret' }, { host: 'jump-b' }],
-      sshTunnels: [1080, 1081].map(sshTunnelLocalPort => ({ sshTunnel: 'dynamicForward', sshTunnelLocalPort }))
+      sshTunnels: [1080, 1081].map(sshTunnelLocalPort => ({ sshTunnel: 'dynamicForward', sshTunnelLocalPort })),
+      quickCommands: [
+        { name: 'Legacy', command: 'pwd' },
+        {
+          name: 'Recent output',
+          labels: ['debug'],
+          inputOnly: false,
+          commands: [
+            { id: 's1', type: 'command', command: 'ls', enter: true, delay: 0 },
+            { id: 's2', type: 'key', key: 'Up', repeat: 1, delay: 100 }
+          ]
+        }
+      ]
     }
     await requestTool('edit_bookmark', { id: 'router', updates })
     await expect(dialog).toContainText('••••')
@@ -217,6 +246,7 @@ test.describe('Agent tool approvals', () => {
     expect(bookmark.hasHopping).toBe(true)
     expect(bookmark.connectionHoppings).toMatchObject(updates.connectionHoppings)
     expect(bookmark.sshTunnels).toMatchObject(updates.sshTunnels)
+    expect(bookmark.quickCommands).toEqual(updates.quickCommands)
     const ids = [...bookmark.connectionHoppings, ...bookmark.sshTunnels].map(row => row.id)
     expect(ids.every(Boolean)).toBe(true)
     expect(new Set(ids).size).toBe(4)
