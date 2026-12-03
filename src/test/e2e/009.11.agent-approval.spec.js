@@ -146,7 +146,7 @@ test.describe('Agent tool approvals', () => {
       type: 'ssh', id: 'files', host: 'files.example', enableSsh: false, enableSftp: true
     }, 'bookmarks'))
     for (const updates of [{}, { id: 'other' }, { enableSftp: 'false' }, { enableSftp: false },
-      { connectionHoppings: [{ host: 'hop', proxyCommand: 'blocked' }] }]) {
+      { port: 65536 }, { connectionHoppings: [{ host: 'hop', proxyCommand: 'blocked' }] }]) {
       await requestTool('edit_bookmark', { id: 'files', updates })
       await expectDispatched([])
       expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
@@ -154,6 +154,52 @@ test.describe('Agent tool approvals', () => {
     expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'files'))).toMatchObject({
       host: 'files.example', enableSsh: false, enableSftp: true
     })
+  })
+
+  test('discovers editable fields for the saved type and enforces their constraints', async () => {
+    await requestTool('get_bookmark_edit_schema', { type: 'vnc' })
+    await expectDispatched([])
+    const fields = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result).properties)
+    expect(fields.qualityLevel).toMatchObject({ type: 'integer', minimum: 0, maximum: 9 })
+    expect(fields).not.toHaveProperty('enableSftp')
+    await client.evaluate(() => {
+      for (const type of ['spice', 'vnc']) window.store.addItem({ id: type, type, host: 'device' }, 'bookmarks')
+    })
+    for (const [id, updates] of [['vnc', { qualityLevel: 10 }], ['spice', { host: '' }]]) {
+      await requestTool('edit_bookmark', { id, updates })
+      await expectDispatched([])
+      expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
+    }
+  })
+
+  test('saves editable SSH hop and tunnel rows and masks credentials in the activity history', async () => {
+    await client.evaluate(() => window.store.addItem({ id: 'router', type: 'ssh', host: 'router' }, 'bookmarks'))
+    const updates = {
+      connectionHoppings: [{ host: 'jump-a', password: 'hop-secret' }, { host: 'jump-b' }],
+      sshTunnels: [1080, 1081].map(sshTunnelLocalPort => ({ sshTunnel: 'dynamicForward', sshTunnelLocalPort }))
+    }
+    await requestTool('edit_bookmark', { id: 'router', updates })
+    await expect(dialog).toContainText('••••')
+    await expect(dialog).not.toContainText('hop-secret')
+    await confirm()
+    await expectDispatched([])
+    const turnId = await client.evaluate(() => window.store.aiChatHistory.at(-1).id)
+    const readTurn = () => client.evaluate(id => window.pre.runGlobalAsync(
+      'dbAction', 'aiChatHistory', 'findOne', { _id: id }
+    ), turnId)
+    await expect.poll(async () => (await readTurn())?.toolCalls?.at(-1)?.status).toBe('completed')
+    await client.reload()
+    await client.waitForFunction(() => window.store?.activeTabId && !window.store.initLoadingData)
+    const bookmark = await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'router'))
+    const call = (await readTurn()).toolCalls.at(-1)
+    expect(bookmark.hasHopping).toBe(true)
+    expect(bookmark.connectionHoppings).toMatchObject(updates.connectionHoppings)
+    expect(bookmark.sshTunnels).toMatchObject(updates.sshTunnels)
+    const ids = [...bookmark.connectionHoppings, ...bookmark.sshTunnels].map(row => row.id)
+    expect(ids.every(Boolean)).toBe(true)
+    expect(new Set(ids).size).toBe(4)
+    expect(call.args.updates.connectionHoppings[0].password).toBe('••••')
+    expect(JSON.stringify(call)).not.toContain('hop-secret')
   })
 
   test('changes the interface language using options supplied to the agent and persists it on reload', async () => {

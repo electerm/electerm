@@ -1,5 +1,6 @@
 import { agentTools, executeToolCall } from './agent-tools'
 import { appendMandatoryGuardrails } from './ai-guardrails'
+import { redactCredential } from './agent-redaction'
 import { buildAgentMessages, summarizeContext, CONTEXT_DANGER_PERCENT } from './ai-context'
 import {
   shouldAutoCompress,
@@ -268,7 +269,8 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
         let args = {}
         // A fresh object lets the memoized card see each status change.
         const record = (status, result = null) => {
-          toolCallsLog[index] = { id: toolCall.id, name, args, status, result }
+          const visibleArgs = JSON.parse(JSON.stringify(args, redactCredential))
+          toolCallsLog[index] = { id: toolCall.id, name, args: visibleArgs, status, result }
           updateChatEntry(chatEntry, { toolCalls: [...toolCallsLog], requestError: '' })
         }
         try {
@@ -277,7 +279,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
           // The argument string did not parse, so the reply was cut off or
           // garbled. Running the tool with `{}` would execute something the
           // model never asked for, so report it back and let it retry.
-          const errorText = `Invalid tool arguments JSON: ${toolCall.function.arguments}`
+          const errorText = 'Invalid tool arguments JSON'
           record('error', errorText)
           messages.push({
             role: 'tool',

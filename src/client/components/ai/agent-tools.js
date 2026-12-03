@@ -1,6 +1,6 @@
 import { addThemeTool, addQuickCommandTool, addTheme, addQuickCommand } from './agent-creators'
 import { listSettings, updateSetting, validateSetting } from './agent-settings'
-import { editBookmarkTool, validateBookmarkEdit } from './agent-bookmarks'
+import { bookmarkEditFieldsTool, editBookmarkTool, editBookmark, getBookmarkEditSchema, validateBookmarkEdit } from './agent-bookmarks'
 import { z } from '../../common/zod'
 import message from '../common/message'
 import { refs } from '../common/ref'
@@ -104,6 +104,7 @@ function buildExportBookmarkParameters () {
 export const agentTools = [
   addThemeTool,
   addQuickCommandTool,
+  bookmarkEditFieldsTool,
   editBookmarkTool,
   {
     type: 'function',
@@ -610,7 +611,7 @@ export const agentTools = [
 
 // New tools require review until their implementation has been classified.
 const readOnlyTools = new Set([
-  'list_settings',
+  'list_settings', 'get_bookmark_edit_schema',
   'list_tabs', 'get_active_tab', 'list_bookmarks', 'list_bookmark_groups',
   'get_terminal_output', 'get_terminal_status',
   'sftp_list', 'sftp_stat',
@@ -719,9 +720,9 @@ async function dispatchToolCall (toolName, args) {
     case 'list_bookmark_groups':
       return JSON.stringify(store.mcpListBookmarkGroups())
     case 'edit_bookmark':
-      // The bookmark may have changed while the approval dialog was open.
-      validateBookmarkEdit(args)
-      return JSON.stringify(store.mcpEditBookmark(args))
+      return JSON.stringify(editBookmark(args))
+    case 'get_bookmark_edit_schema':
+      return JSON.stringify(getBookmarkEditSchema(args))
     case 'open_bookmark':
       return JSON.stringify(store.mcpOpenBookmark(args))
     case 'add_bookmark': {

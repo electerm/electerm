@@ -1,6 +1,7 @@
 import { useLayoutEffect } from 'react'
 import { Checkbox, Modal } from 'antd'
 import { refsStatic } from '../common/ref'
+import { redactCredential } from './agent-redaction'
 
 const refKey = 'agentApproval'
 const e = window.translate
@@ -11,17 +12,6 @@ function visibleText (text) {
   return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ch =>
     ch === '\n' ? ch : `\\u{${ch.codePointAt(0).toString(16)}}`
   )
-}
-
-function redactCredential (key, value) {
-  if (typeof value !== 'string') return value
-  if (/^(password|passphrase|privateKey|certificate|apiKey|accessToken|token|secret)$/i.test(key)) {
-    return '••••'
-  }
-  if (key === 'url' || key === 'proxy') {
-    return value.replace(/(:\/\/[^/@]*:)[^/@]+@/, '$1••••@')
-  }
-  return value
 }
 
 function ApprovalDetails ({ name, args, allowRemember, onRemember }) {
