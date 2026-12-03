@@ -105,6 +105,57 @@ test.describe('Agent tool approvals', () => {
     await dialog.locator('button.ant-btn-primary').click()
   }
 
+  test('edits an existing bookmark by folder membership after approval and persists the patch', async () => {
+    await client.evaluate(async () => {
+      const { store } = window
+      for (const id of ['router-a', 'router-b']) {
+        store.addItem({ id, title: 'Router', host: id, password: 'saved-secret', enableSftp: true }, 'bookmarks')
+      }
+      await store.addBookmarkGroup({ id: 'network', title: 'Network', bookmarkIds: ['router-a'], bookmarkGroupIds: [] })
+    })
+    await requestTool('list_bookmark_groups', {})
+    await expectDispatched([])
+    const group = await client.evaluate(() => {
+      const call = window.store.aiChatHistory.at(-1).toolCalls.at(-1)
+      return JSON.parse(call.result).find(g => g.title === 'Network')
+    })
+    expect(group.bookmarkIds).toEqual(['router-a'])
+    const patch = { id: group.bookmarkIds[0], updates: { enableSftp: false } }
+    const bookmarks = () => client.evaluate(() => window.store.bookmarks.filter(b => b.title === 'Router'))
+    const before = await bookmarks()
+    await requestTool('edit_bookmark', patch)
+    await expect(dialog).toContainText('Router · router-a')
+    await expect(dialog).toContainText('"enableSftp": false')
+    await expect(dialog).not.toContainText('saved-secret')
+    await dialog.locator('button.ant-btn-default').click()
+    await expectDispatched([])
+    expect(await bookmarks()).toEqual(before)
+    await requestTool('edit_bookmark', patch)
+    await confirm()
+    await expectDispatched([])
+    await client.reload()
+    await client.waitForFunction(() => window.store?.activeTabId && !window.store.initLoadingData)
+    const after = await bookmarks()
+    expect(after).toHaveLength(2)
+    expect(after.find(b => b.id === 'router-a')).toMatchObject({ password: 'saved-secret', enableSftp: false })
+    expect(after.find(b => b.id === 'router-b')).toMatchObject({ password: 'saved-secret', enableSftp: true })
+  })
+
+  test('rejects invalid bookmark patches before approval', async () => {
+    await client.evaluate(() => window.store.addItem({
+      type: 'ssh', id: 'files', host: 'files.example', enableSsh: false, enableSftp: true
+    }, 'bookmarks'))
+    for (const updates of [{}, { id: 'other' }, { enableSftp: 'false' }, { enableSftp: false },
+      { connectionHoppings: [{ host: 'hop', proxyCommand: 'blocked' }] }]) {
+      await requestTool('edit_bookmark', { id: 'files', updates })
+      await expectDispatched([])
+      expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
+    }
+    expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'files'))).toMatchObject({
+      host: 'files.example', enableSsh: false, enableSftp: true
+    })
+  })
+
   test('changes the interface language using options supplied to the agent and persists it on reload', async () => {
     await client.evaluate(async () => {
       window.store.setConfig({ language: 'en_us' })

@@ -1,5 +1,6 @@
 import { addThemeTool, addQuickCommandTool, addTheme, addQuickCommand } from './agent-creators'
 import { listSettings, updateSetting, validateSetting } from './agent-settings'
+import { editBookmarkTool, validateBookmarkEdit } from './agent-bookmarks'
 import { z } from '../../common/zod'
 import message from '../common/message'
 import { refs } from '../common/ref'
@@ -103,6 +104,7 @@ function buildExportBookmarkParameters () {
 export const agentTools = [
   addThemeTool,
   addQuickCommandTool,
+  editBookmarkTool,
   {
     type: 'function',
     function: {
@@ -268,6 +270,14 @@ export const agentTools = [
         type: 'object',
         properties: {}
       }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_bookmark_groups',
+      description: 'List bookmark folders with their IDs, titles, direct bookmarkIds and child bookmarkGroupIds. Use these IDs to identify members of a requested folder.',
+      parameters: { type: 'object', properties: {}, additionalProperties: false }
     }
   },
   {
@@ -601,7 +611,7 @@ export const agentTools = [
 // New tools require review until their implementation has been classified.
 const readOnlyTools = new Set([
   'list_settings',
-  'list_tabs', 'get_active_tab', 'list_bookmarks',
+  'list_tabs', 'get_active_tab', 'list_bookmarks', 'list_bookmark_groups',
   'get_terminal_output', 'get_terminal_status',
   'sftp_list', 'sftp_stat',
   'sftp_transfer_list', 'sftp_transfer_history',
@@ -665,6 +675,7 @@ export async function executeToolCall (toolName, args, { signal, onStart }) {
   }
 
   if (toolName === 'update_setting') validateSetting(args)
+  if (toolName === 'edit_bookmark') validateBookmarkEdit(args)
   const approved = await approveAgentTool(toolName, args, properties, signal)
   if (!approved || signal.aborted) return null
   onStart(args)
@@ -705,6 +716,12 @@ async function dispatchToolCall (toolName, args) {
       return JSON.stringify(store.mcpCloseTab(args))
     case 'list_bookmarks':
       return JSON.stringify(store.mcpListBookmarks())
+    case 'list_bookmark_groups':
+      return JSON.stringify(store.mcpListBookmarkGroups())
+    case 'edit_bookmark':
+      // The bookmark may have changed while the approval dialog was open.
+      validateBookmarkEdit(args)
+      return JSON.stringify(store.mcpEditBookmark(args))
     case 'open_bookmark':
       return JSON.stringify(store.mcpOpenBookmark(args))
     case 'add_bookmark': {

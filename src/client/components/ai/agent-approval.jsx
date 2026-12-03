@@ -28,7 +28,7 @@ function ApprovalDetails ({ name, args, allowRemember, onRemember }) {
   const { command, ...rest } = args
   const hasCommand = typeof command === 'string'
   const details = hasCommand ? rest : args
-  const target = name === 'open_bookmark'
+  const target = name === 'open_bookmark' || name === 'edit_bookmark'
     ? window.store.bookmarks.find(b => b.id === args.id)
     : args.tabId && window.store.tabs.find(t => t.id === args.tabId)
   const destination = target && [target.title, target.host].filter(Boolean).join(' · ')
