@@ -4,21 +4,10 @@ const { tmpdir } = require('os')
 const cwd = process.cwd()
 const isLinux = process.platform === 'linux'
 
-// The renderer is loaded over http://127.0.0.1:<port>/ and the static server
-// sends `Cache-Control: max-age=1 year` for everything, including the entry
-// files whose names only carry the app version (`index.html?v=<version>`,
-// `js/basic-<version>.js`, `js/electerm-<version>.js`). Rebuild the app
-// without bumping the version -- which is the normal local loop -- and the URL
-// is unchanged, so Chromium serves the bundle from a previous build without
-// revalidating, and the spec exercises code that is no longer on disk.
-//
-// That cache lives in Electron's userData dir, and on macOS userData is *not*
-// redirected by $HOME (it is resolved from the real user's home), so a run that
-// looks isolated still shares ~/Library/Application Support/electerm with every
-// other run and with the developer's own app. CI never sees this because the
-// runner starts with an empty home. Ask for a fresh userData dir so local runs
-// behave like CI. Set ELECTERM_E2E_USER_DATA to reuse one instead (e.g. when a
-// spec needs state to survive between two launches).
+// On macOS Electron resolves userData from the real user's home even when
+// $HOME points at a fixture. Isolate Chromium storage and the HTTP cache
+// from the installed app. Set ELECTERM_E2E_USER_DATA when a spec needs the
+// same profile across launches.
 const userDataDir = process.env.ELECTERM_E2E_USER_DATA ||
   mkdtempSync(join(tmpdir(), 'electerm-e2e-'))
 
