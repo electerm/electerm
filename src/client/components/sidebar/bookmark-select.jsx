@@ -5,7 +5,6 @@
 import { useState } from 'react'
 import { auto } from 'manate/react'
 import TreeList from '../tree-list/tree-list'
-import { publishWidgetEvent } from '../../common/widget-tab-events'
 
 export default auto(function BookmarkSelect (props) {
   const { store, from, autoFocus } = props
@@ -22,19 +21,13 @@ export default auto(function BookmarkSelect (props) {
   if (from === 'sidebar' && openedSideBar !== 'bookmarks') {
     return null
   }
-  const openBookmarkById = bookmarkId => {
-    const tabId = store.onSelectBookmark(bookmarkId)
-    if (typeof tabId === 'string') {
-      publishWidgetEvent('bookmarkOpen', { bookmarkId, tabId, panel: props.panel })
-    }
-  }
   const openBookmark = (item) => {
     // A pinned (docked) panel stays open; anything else — including mobile,
     // where pinning is not a reachable mode — dismisses on selection.
     if (!(store.pinned && !store.isMobile)) {
       store.setOpenedSideBar('')
     }
-    openBookmarkById(item.id)
+    store.openBookmarks([item.id], props.panel)
     // used by the system menu submenu, which has to dismiss its popover
     if (props.onClose) {
       props.onClose()
@@ -54,7 +47,7 @@ export default auto(function BookmarkSelect (props) {
       ? item => setActiveItemId(item.id)
       : openBookmark,
     onDoubleClickItem: openOnDoubleClick ? openBookmark : undefined,
-    openBookmarkById,
+    panel: props.panel,
     listStyle,
     staticList: true
   }
