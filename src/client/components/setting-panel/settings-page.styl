@@ -57,6 +57,8 @@
       flex 0 1 52%
     > .ant-select
       width 100%
+      &.ai-config-select
+        max-width none
     > .ant-input-number
       width 110px
     > .pd2b
@@ -117,6 +119,8 @@
     flex-wrap wrap
     > .ant-select
       width 100%
+      &.ai-config-select
+        max-width none
 .preferences-row:has(> .preferences-control:empty)
   display none
 
@@ -152,3 +156,11 @@
 .preferences-row:has(> .preferences-control > :only-child:is(.ant-switch, .ant-input-number))
   > .preferences-control
     flex 0 0 auto
+
+.password-summary
+  display flex
+  align-items center
+  gap 8px
+  margin-top 3px
+  color var(--text-dark)
+  font-size 12px

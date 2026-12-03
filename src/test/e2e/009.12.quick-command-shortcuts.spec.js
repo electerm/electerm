@@ -81,7 +81,7 @@ test('records, rejects conflicts, and clears a quick command shortcut in setting
     await form.locator('.anticon-check').click()
     await expect(input).toHaveValue('')
     await input.press('Escape')
-    await form.locator('.edit-shortcut-button .anticon-close').click()
+    await form.locator('.edit-shortcut-button + button').click()
     await save.click()
     await expect.poll(async () => (await command()).shortcut).toBe('')
   } finally {
@@ -186,7 +186,7 @@ test('macOS Settings keeps its menu shortcut when the global hotkey is edited on
     await input.press('Escape')
     const shortcuts = await page.evaluate(() => window.translate('settingShortcuts'))
     await page.locator('.item-type-setting').getByText(shortcuts, { exact: true }).click()
-    const row = page.locator('tr[data-row-key^=app_newTab_]')
+    const row = page.locator('[data-setting^=app_newTab_]')
     await row.locator('.shortcut-edit-icon').click()
     const record = row.getByRole('textbox')
     await record.dispatchEvent('keydown', { key: 'w', code: 'Comma', metaKey: true })
@@ -332,6 +332,43 @@ test('dispatches a modified wheel to the terminal action that owns the binding',
   }
 })
 
+test('Enter confirms a shortcut while its native layout lookup is pending', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    await activeTerminal(page)
+    const label = await page.evaluate(() => {
+      window.store.openSetting()
+      return window.translate('settingShortcuts')
+    })
+    await page.locator('.item-type-setting').getByText(label, { exact: true }).click()
+    const row = page.locator('.preferences [data-setting^=app_newTab_]')
+    await row.getByRole('button').first().click()
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'keyboard', {
+        configurable: true,
+        value: {
+          getLayoutMap: () => new Promise(resolve => {
+            window.finishShortcutCaptureLayout = () => {
+              delete navigator.keyboard
+              resolve(new Map())
+            }
+          })
+        }
+      })
+    })
+    const input = row.getByRole('textbox')
+    await input.press('Alt+ArrowLeft')
+    await page.waitForFunction(() => !!window.finishShortcutCaptureLayout)
+    await expect(input).toHaveValue('')
+    await input.press('Enter')
+    await page.evaluate(() => window.finishShortcutCaptureLayout())
+    await expect(row.locator('.edit-shortcut-button')).toHaveText('alt+←')
+  } finally {
+    await app.close()
+  }
+})
+
 test('an edited application shortcut opens a single tab from the terminal', async () => {
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
   try {
@@ -342,11 +379,22 @@ test('an edited application shortcut opens a single tab from the terminal', asyn
       return window.translate('settingShortcuts')
     })
     await page.locator('.item-type-setting').getByText(label, { exact: true }).click()
-    const row = page.locator('tr[data-row-key^=app_newTab_]')
-    await row.locator('.shortcut-edit-icon').click()
+    const panel = page.locator('.preferences')
+    const search = panel.getByRole('textbox')
+    const row = panel.locator('[data-setting^=app_newTab_]')
+    await search.fill(' ALT+Q ')
+    await expect(panel.locator('.preferences-row')).toHaveCount(1)
+    await row.getByRole('button').first().click()
     await row.getByRole('textbox').press('Alt+ArrowLeft')
-    await row.locator('.anticon-check').click()
+    await expect(row.getByRole('textbox')).toHaveValue('alt+←')
+    await row.getByRole('textbox').dispatchEvent('keydown', {
+      key: 'Enter', code: 'NumpadEnter', location: 3, bubbles: true, cancelable: true
+    })
+    await expect(row).toHaveCount(0)
+    await expect(panel.locator('.ant-empty')).toBeVisible()
+    await search.fill('alt+←')
     await expect(row.locator('.edit-shortcut-button')).toHaveText('alt+←')
+    await search.clear()
     await page.evaluate(() => window.store.addQuickCommand({
       id: 'owns-old-new-tab-binding', shortcut: 'alt+q', command: 'pwd'
     }))
@@ -463,9 +511,10 @@ test('uses the shipped Chinese labels for shortcut settings and the touch shortc
     for (const [action, label] of [
       ['zoominTerminal', '放大'], ['zoomoutTerminal', '缩小'], ['syncSftpPath', 'SFTP路径与终端同步']
     ]) {
-      const row = page.locator(`tr[data-row-key^=terminal_${action}_]`)
+      await page.locator('.preferences-tools input').fill(label)
+      const row = page.locator(`[data-setting^=terminal_${action}_]`)
       await expect(row).toContainText(label)
-      await expect(row.getByLabel('编辑', { exact: true })).toBeVisible()
+      await expect(row.getByRole('button', { name: '编辑 · ' + label })).toBeVisible()
     }
 
     await page.evaluate(() => window.store.hideSettingModal())

@@ -448,6 +448,36 @@ test.describe('Agent tool approvals', () => {
     await expect(client.locator('#nameAI')).toHaveValue('Second provider')
   })
 
+  test('clears a terminal AI suggestion cached while settings are open', async () => {
+    const cacheKey = 'ai-cmd-suggestion-cache'
+    await client.waitForFunction(() => window.refsStatic?.has('terminal-suggestions'))
+    await client.evaluate(() => {
+      const run = window.pre.runGlobalAsync
+      window.pre.runGlobalAsync = (method, ...args) => {
+        if (method !== 'AIchat') return run(method, ...args)
+        return new Promise(resolve => {
+          window.finishAiSuggestion = () => resolve({ response: '["echo delayed"]' })
+        })
+      }
+      const suggestions = window.refsStatic.get('terminal-suggestions')
+      suggestions.openSuggestions({ left: 10, top: 10, cellHeight: 15 }, 'delayed fixture')
+    })
+    await client.waitForFunction(() =>
+      window.refsStatic.get('terminal-suggestions').state.cmd === 'delayed fixture')
+    await client.evaluate(() => {
+      window.refsStatic.get('terminal-suggestions').getAiSuggestions({ stopPropagation () {} })
+    })
+    await client.waitForFunction(() => !!window.finishAiSuggestion)
+    await openAISettings()
+    const cacheRow = client.locator('.preferences-row').filter({ hasText: e('aiSuggestionsCache') })
+    await expect(cacheRow).toContainText('· 0')
+    await client.evaluate(() => window.finishAiSuggestion())
+    const stored = () => client.evaluate(key => JSON.parse(window.localStorage.getItem(key)), cacheKey)
+    await expect.poll(stored).toHaveLength(1)
+    await cacheRow.getByRole('button', { name: e('clear'), exact: true }).click()
+    await expect.poll(stored).toEqual([])
+  })
+
   for (const mode of ['Ask', 'Agent']) {
     test(`sends on Enter from chat history in ${mode} mode without opening a card`, async () => {
       const controls = client.locator('.ai-chat-controls')
@@ -766,7 +796,7 @@ test.describe('Agent tool approvals', () => {
     await openAISettings()
     const settings = client.locator('.setting-wrap')
     await settings.getByRole('combobox', { name: e('permission'), exact: true }).click()
-    await expect(settings.locator('label[for="agentApprovalMode"]')).toHaveCount(0)
+    await expect(settings.locator('label[for="agentApprovalMode"]')).toHaveText(e('permission'))
     await client.locator('.ant-select-dropdown:visible').getByText(e('agentAutoApproval'), { exact: true }).click()
     await client.locator('.alt-close-setting-wrap').click()
     await requestTool('sftp_del', args)

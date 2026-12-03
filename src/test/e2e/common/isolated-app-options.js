@@ -30,6 +30,11 @@ function isolatedAppOptions (root) {
   const dataPath = join(root, 'data')
   const home = join(root, 'home')
   mkdirSync(home, { recursive: true })
+  if (process.platform === 'win32') {
+    // Electron resolves these known folders relative to the isolated USERPROFILE.
+    mkdirSync(join(home, 'AppData', 'Roaming'), { recursive: true })
+    mkdirSync(join(home, 'AppData', 'Local'), { recursive: true })
+  }
   seedIsolatedData(dataPath)
   return {
     ...appOptions,

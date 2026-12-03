@@ -1,7 +1,8 @@
 import { PureComponent, createRef } from 'react'
 import {
   Button,
-  Input
+  Input,
+  Space
 } from 'antd'
 import message from '../common/message'
 import {
@@ -63,9 +64,8 @@ export default class ShortcutEdit extends PureComponent {
     }, this.removeEventListener)
   }
 
-  handleConfirm = async () => {
-    if (this.confirming) return
-    const { shortcut } = this.state
+  handleConfirm = async (shortcut = this.state.shortcut) => {
+    if (this.confirming || !shortcut) return
     const revision = ++this.draftRevision
     this.confirming = true
     this.props.onConfirming?.(true)
@@ -104,53 +104,54 @@ export default class ShortcutEdit extends PureComponent {
     if (e.isComposing || e.repeat) return
     if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
       if (e.code === 'Escape') return this.handleCancel()
+      if (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter') {
+        // Native layout validation can outlast the keypress. Bind Enter to
+        // the current capture rather than clearing it or saving an older one.
+        if (this.pendingDraft?.revision === this.draftRevision) {
+          this.pendingDraft.confirm = true
+          return
+        }
+        if (this.state.shortcut) return this.handleConfirm()
+      }
       this.draftRevision++
       this.setState({ shortcut: '' })
       return this.warnControlKey()
     }
     const shortcut = getKeyCombo(e)
     if (!shortcut) return
-    const revision = ++this.draftRevision
+    const draft = { revision: ++this.draftRevision, confirm: false }
+    this.pendingDraft = draft
     this.setState({ shortcut: '' })
     const layout = await readNativeKeyLayout()
-    if (revision !== this.draftRevision) return
+    if (this.pendingDraft === draft) this.pendingDraft = null
+    if (draft.revision !== this.draftRevision) return
     if (this.props.isTaken(shortcut, layout)) return this.warnExist()
     this.setState({ shortcut })
+    if (draft.confirm) return this.handleConfirm(shortcut)
   }
 
   renderStatic () {
-    const {
-      shortcut
-    } = this.props.data
+    const { data, renderClear, handleClear, buttonType } = this.props
     return (
-      <Button
-        className='edit-shortcut-button'
-      >
-        <span>{shortcut}</span>
-        <EditFilled
-          className='shortcut-edit-icon pointer mg1l'
-          aria-label={window.translate('edit')}
+      <Space.Compact>
+        <Button
+          type={buttonType}
+          className='edit-shortcut-button'
+          aria-label={[window.translate('edit'), data.label, data.shortcut].filter(Boolean).join(' · ')}
           onClick={this.handleEditClick}
-        />
-        {
-          this.renderClear()
-        }
-      </Button>
+        >
+          {data.shortcut && <span>{data.shortcut}</span>}
+          <EditFilled className='shortcut-edit-icon' aria-hidden />
+        </Button>
+        {renderClear && data.shortcut && handleClear && (
+          <Button
+            type={buttonType}
+            aria-label={window.translate('del')} icon={<CloseOutlined />}
+            onClick={handleClear}
+          />
+        )}
+      </Space.Compact>
     )
-  }
-
-  renderClear () {
-    const { renderClear, handleClear, data } = this.props
-    const hasShortcut = data && data.shortcut
-    if (renderClear && hasShortcut && handleClear) {
-      return (
-        <CloseOutlined
-          className='pointer mg1l'
-          aria-label={window.translate('del')}
-          onClick={handleClear}
-        />
-      )
-    }
   }
 
   renderAfter () {
@@ -164,7 +165,7 @@ export default class ShortcutEdit extends PureComponent {
       <>
         <CheckOutlined
           aria-label={window.translate('ok')}
-          onClick={this.handleConfirm}
+          onClick={() => this.handleConfirm()}
           className='pointer'
         />
         <CloseOutlined
@@ -189,7 +190,8 @@ export default class ShortcutEdit extends PureComponent {
         <Input
           suffix={this.renderAfter()}
           value={shortcut}
-          readOnly
+          readOnly autoFocus
+          aria-label={this.props.data.label || window.translate('settingShortcuts')}
           className='shortcut-input'
         />
       </div>

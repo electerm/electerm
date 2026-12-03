@@ -1,6 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Button, ConfigProvider, Empty, Input, InputNumber, Segmented, Select, Switch } from 'antd'
-import { CodeOutlined, SearchOutlined, SlidersOutlined } from '@ant-design/icons'
+import { CodeOutlined, SlidersOutlined } from '@ant-design/icons'
 import { isSettingAvailable } from '../../common/setting-options'
 import { terminalSettingWikiLinks } from '../../common/constants'
 import { pageSettings, resolveField } from './page-settings'
@@ -15,7 +15,7 @@ import defaultSettings from '../../common/default-setting'
 import { resetAgentPermissions } from '../ai/agent-permission-preferences'
 import message from '../common/message'
 import HelpIcon from '../common/help-icon'
-import './settings-page.styl'
+import { SettingsHeader, SettingsSection } from './settings-layout'
 
 const e = window.translate
 
@@ -113,11 +113,6 @@ function SettingsEditor ({ terminal, config, store, validationMessages }) {
   const resetLabel = e('resetAllToDefault')
   const showReset = !query.trim() || terms.every(term => resetLabel.toLowerCase().includes(term))
 
-  useLayoutEffect(() => {
-    const scroller = header.current?.closest('.setting-col-content')
-    if (scroller) scroller.scrollTop = 0
-  }, [query, mode, title])
-
   function jumpToSection (section) {
     const scroller = header.current.closest('.setting-col-content')
     const target = document.getElementById('preferences-section-' + section)
@@ -126,9 +121,11 @@ function SettingsEditor ({ terminal, config, store, validationMessages }) {
 
   return (
     <div className='preferences'>
-      <header ref={header} className='preferences-header'>
-        <div className='preferences-heading'>
-          <h2>{title}</h2>
+      <SettingsHeader
+        headerRef={header} title={title}
+        query={mode === 'form' ? query : undefined} onSearch={mode === 'form' ? setQuery : undefined}
+        searchLabel={searchLabel}
+        action={
           <Segmented
             aria-label={e('settings')}
             value={mode}
@@ -138,49 +135,39 @@ function SettingsEditor ({ terminal, config, store, validationMessages }) {
               { value: 'json', icon: <CodeOutlined />, label: 'JSON' }
             ]}
           />
-        </div>
-        {mode === 'form' && (
-          <div className='preferences-tools'>
-            <Input
-              allowClear prefix={<SearchOutlined />} aria-label={searchLabel}
-              placeholder={searchLabel} value={query} onChange={event => setQuery(event.target.value)}
-            />
-            {!searching && (
-              <Select
-                aria-label={settingsText('settingsJumpToSection')} placeholder={settingsText('settingsJumpToSection')} value={null}
-                onChange={jumpToSection} popupMatchSelectWidth={false}
-                options={sections.map(({ title }, i) => ({ value: i, label: title }))}
-              />
-            )}
-          </div>
+        }
+      >
+        {!searching && (
+          <Select
+            aria-label={settingsText('settingsJumpToSection')} placeholder={settingsText('settingsJumpToSection')} value={null}
+            onChange={jumpToSection} popupMatchSelectWidth={false}
+            options={sections.map(({ title }, i) => ({ value: i, label: title }))}
+          />
         )}
-      </header>
+      </SettingsHeader>
       {mode === 'json'
         ? <SettingsJson fields={fields} values={values} store={store} validationMessages={validationMessages} />
         : (
           <>
             {sections.map((group, i) => (
-              <section key={group.title} id={'preferences-section-' + i} className='preferences-section'>
-                <h3>{group.title}</h3>
-                <div className='preferences-card'>
-                  {group.rows.map(row => {
-                    const help = row.help || terminalSettingWikiLinks[row.key]
-                    return (
-                      <div key={row.key} data-setting={row.key} className={'preferences-row' + (row.wide ? ' stacked' : '')}>
-                        {!row.selfLabeled && (
-                          <div className='preferences-label'>
-                            <label htmlFor={'setting-' + row.key}>{row.label}</label>
-                            {help && <HelpIcon link={help} />}
-                          </div>
-                        )}
-                        <div className='preferences-control'>
-                          {controlFor(row, catalog[row.key], settingValue(config, row.key, catalog[row.key]), v => save({ [row.key]: v }))}
+              <SettingsSection key={group.title} id={'preferences-section-' + i} title={group.title}>
+                {group.rows.map(row => {
+                  const help = row.help || terminalSettingWikiLinks[row.key]
+                  return (
+                    <div key={row.key} data-setting={row.key} className={'preferences-row' + (row.wide ? ' stacked' : '')}>
+                      {!row.selfLabeled && (
+                        <div className='preferences-label'>
+                          <label htmlFor={'setting-' + row.key}>{row.label}</label>
+                          {help && <HelpIcon link={help} />}
                         </div>
+                      )}
+                      <div className='preferences-control'>
+                        {controlFor(row, catalog[row.key], settingValue(config, row.key, catalog[row.key]), v => save({ [row.key]: v }))}
                       </div>
-                    )
-                  })}
-                </div>
-              </section>
+                    </div>
+                  )
+                })}
+              </SettingsSection>
             ))}
             {!sections.length && !showReset && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />}
             {showReset && <Button className='preferences-reset' onClick={reset}>{resetLabel}</Button>}
