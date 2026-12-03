@@ -46,10 +46,8 @@ export function getKeyCharacter (code = '') {
 }
 
 // Shortcut strings are compared with the text produced by the keyboard handler.
-// A comma separates alternative bindings in that format and cannot be a key.
 const keyNames = new Map()
 for (const [code, character] of Object.entries(mapping)) {
-  if (character === ',') continue
   keyNames.set(code.toLowerCase(), character.toLowerCase())
   keyNames.set(character.toLowerCase(), character.toLowerCase())
 }

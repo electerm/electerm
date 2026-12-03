@@ -1,131 +1,44 @@
-import React, { Component } from 'react'
+import { useEffect, useState } from 'react'
+import message from '../common/message'
 import ShortcutEdit from '../shortcuts/shortcut-editor'
-import { getKeysTakenData } from '../shortcuts/shortcut-utils'
+import { isShortcutTaken } from '../shortcuts/shortcut-utils'
+import { fromAccelerator, readNativeKeyLayout, toAccelerator } from '../shortcuts/native-hotkey'
 import './setting.styl'
 
-// Bidirectional maps for key conversions
-const MODIFIER_MAP = {
-  // Display format -> Electron format
-  ctrl: 'CommandOrControl',
-  meta: 'CommandOrControl',
-  alt: 'Alt',
-  shift: 'Shift',
-  // Electron format -> Display format
-  CommandOrControl: 'ctrl',
-  Command: 'meta',
-  Control: 'ctrl',
-  Alt: 'alt',
-  Shift: 'shift',
-  Super: 'meta',
-  Meta: 'meta'
-}
-
-const KEY_MAP = {
-  // Display format -> Electron format
-  '←': 'Left',
-  '↑': 'Up',
-  '→': 'Right',
-  '↓': 'Down',
-  '▲': 'mouseWheelUp',
-  '▼': 'mouseWheelDown',
-  enter: 'Return',
-  // Electron format -> Display format
-  Left: '←',
-  Up: '↑',
-  Right: '→',
-  Down: '↓',
-  Return: 'enter',
-  Enter: 'enter',
-  mouseWheelUp: '▲',
-  mouseWheelDown: '▼'
-}
-
-export default class HotkeySetting extends Component {
-  onChangeHotkey = (name, shortcut) => {
-    // Convert shortcut from ShortcutEdit format to Electron accelerator format
-    const electronShortcut = this.convertToElectronAccelerator(shortcut)
-    return this.props.onSaveConfig({
-      [name]: electronShortcut
-    })
-  }
-
-  handleClear = () => {
-    return this.props.onSaveConfig({
-      hotkey: ''
-    })
-  }
-
-  convertToElectronAccelerator = (shortcut) => {
-    if (!shortcut) return shortcut
-
-    // Split the shortcut into parts
-    const parts = shortcut.split('+')
-    const modifiers = []
-    let key = ''
-
-    // Process each part
-    for (const part of parts) {
-      const lowerPart = part.toLowerCase()
-      if (MODIFIER_MAP[lowerPart]) {
-        modifiers.push(MODIFIER_MAP[lowerPart])
-      } else {
-        // Handle special key mappings
-        key = KEY_MAP[part] || part.toUpperCase()
-      }
+export default function HotkeySetting ({ hotkey, onSaveConfig }) {
+  const [layout, setLayout] = useState()
+  useEffect(() => {
+    let latest = 0
+    async function refresh () {
+      const request = ++latest
+      const layout = await readNativeKeyLayout()
+      if (request === latest) setLayout(layout)
     }
-
-    // Combine modifiers and key
-    return [...modifiers, key].join('+')
-  }
-
-  convertFromElectronAccelerator = (electronShortcut) => {
-    if (!electronShortcut) return electronShortcut
-
-    // Split the shortcut into parts
-    const parts = electronShortcut.split('+')
-    const modifiers = []
-    let key = ''
-
-    // Process each part
-    for (const part of parts) {
-      if (MODIFIER_MAP[part]) {
-        modifiers.push(MODIFIER_MAP[part])
-      } else {
-        // Handle special key mappings
-        key = KEY_MAP[part] || part.toLowerCase()
-      }
+    refresh()
+    const keyboard = navigator.keyboard
+    keyboard?.addEventListener?.('layoutchange', refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      latest++
+      keyboard?.removeEventListener?.('layoutchange', refresh)
+      window.removeEventListener('focus', refresh)
     }
+  }, [hotkey])
 
-    // Combine modifiers and key
-    return [...modifiers, key].join('+')
+  function save (name, shortcut, recordedLayout) {
+    setLayout(recordedLayout)
+    const accelerator = toAccelerator(shortcut, { layout: recordedLayout })
+    if (!accelerator) return message.error(window.translate('hotkeyNotOk'))
+    return onSaveConfig({ [name]: accelerator })
   }
 
-  getKeysTaken = (currentHotkey) => {
-    const keysTaken = getKeysTakenData()
-
-    // Convert current hotkey to display format for comparison
-    const currentShortcutDisplay = this.convertFromElectronAccelerator(currentHotkey)
-
-    // Remove current hotkey from taken keys (allow re-setting the same hotkey)
-    delete keysTaken[currentShortcutDisplay]
-
-    return keysTaken
-  }
-
-  render () {
-    const { hotkey } = this.props
-    const shortcutProps = {
-      data: {
-        name: 'hotkey',
-        shortcut: this.convertFromElectronAccelerator(hotkey),
-        index: 0
-      },
-      updateConfig: this.onChangeHotkey,
-      keysTaken: this.getKeysTaken(hotkey),
-      handleClear: this.handleClear,
-      renderClear: true
-    }
-
-    return <ShortcutEdit {...shortcutProps} />
-  }
+  return (
+    <ShortcutEdit
+      data={{ name: 'hotkey', shortcut: fromAccelerator(hotkey, { layout }) }}
+      updateConfig={save}
+      isTaken={(combo, layout) => isShortcutTaken(combo, layout, { bindingName: 'hotkey' })}
+      handleClear={() => onSaveConfig({ hotkey: '' })}
+      renderClear
+    />
+  )
 }

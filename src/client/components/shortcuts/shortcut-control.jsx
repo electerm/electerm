@@ -5,6 +5,7 @@
 
 import React from 'react'
 import { shortcutExtend } from './shortcut-handler.js'
+import { getKeyCombo } from './terminal-key-combo.js'
 import { throttle } from 'lodash-es'
 import {
   typeMap
@@ -24,17 +25,42 @@ function isInputActive () {
 
 class ShortcutControl extends React.PureComponent {
   componentDidMount () {
-    const onEvent = this.handleKeyboardEvent.bind(this)
     document.addEventListener('keydown', this.onEvent, true)
-    document.addEventListener('mousedown', onEvent)
-    document.addEventListener('mousewheel', onEvent)
+    document.addEventListener('mousedown', this.onMouseDown)
+    document.addEventListener('wheel', this.onTerminalWheel, { capture: true, passive: false })
+    document.addEventListener('wheel', this.onWheel, { passive: false })
+  }
+
+  componentWillUnmount () {
+    document.removeEventListener('keydown', this.onEvent, true)
+    document.removeEventListener('mousedown', this.onMouseDown)
+    document.removeEventListener('wheel', this.onTerminalWheel, true)
+    document.removeEventListener('wheel', this.onWheel)
+  }
+
+  onMouseDown = e => this.handleKeyboardEvent(e)
+
+  onTerminalWheel = e => {
+    if (!getKeyCombo(e)) return
+    const terminal = refs.get('term-' + window.store.activeTabId)
+    const term = terminal?.term
+    if (!term?.element?.contains(e.target) || term.buffer.active.type === 'alternate') return
+    // These protocols report wheel movement to the running program, even in
+    // the normal buffer. X10 reports button presses only.
+    if (['vt200', 'drag', 'any'].includes(term.modes.mouseTrackingMode)) return
+    terminal.handleKeyboardEvent(e)
+    if (!e.cancelBubble) this.handleKeyboardEvent(e)
+  }
+
+  onWheel = e => {
+    // Remote desktops and terminal mouse reporting can claim the wheel at the target.
+    if (!e.defaultPrevented) this.handleKeyboardEvent(e)
   }
 
   onEvent = (e) => {
-    // First check SFTP shortcuts
-    this.handleSftpKeyboardEvent(e)
-    // Then handle extended shortcuts
+    if (e.isComposing || e.getModifierState?.('AltGraph')) return
     this.handleKeyboardEvent(e)
+    if (!e.cancelBubble) this.handleSftpKeyboardEvent(e)
   }
 
   getActiveSftp = () => {

@@ -1,30 +1,36 @@
 import { PureComponent } from 'react'
-import shortcutsDefaultsGen from './shortcuts-defaults'
+import { readNativeKeyLayout } from './native-hotkey.js'
 import ShortcutEdit from './shortcut-editor'
+import message from '../common/message'
 import deepCopy from 'json-deep-copy'
 import {
   Table,
   Button
 } from 'antd'
-import { isMacJs as isMac } from '../../common/constants.js'
 import {
-  getKeysTakenData
+  isShortcutTaken, getShortcutValue, shortcutDefinitions, shortcutPlatform
 } from './shortcut-utils.js'
 
 const e = window.translate
 
-const shortcutsDefaults = shortcutsDefaultsGen()
-
 export default class Shortcuts extends PureComponent {
-  handleResetAll = () => {
+  handleResetAll = async () => {
+    const layout = await readNativeKeyLayout()
+    const { shortcuts } = window.store.config
+    const conflict = shortcutDefinitions.some(definition => {
+      const bindingName = definition.name + '_' + shortcutPlatform
+      const value = definition[shortcutPlatform]
+      return getShortcutValue(definition, shortcuts) !== value &&
+        isShortcutTaken(value, layout, { bindingName, shortcuts: {} })
+    })
+    if (conflict) return message.info(e('shortcutAlreadyExists'))
     window.store.updateConfig({
       shortcuts: {}
     })
   }
 
   updateConfig = (name, value) => {
-    const { config } = this.props
-    const shortcuts = deepCopy(config.shortcuts || {})
+    const shortcuts = deepCopy(window.store.config.shortcuts || {})
     shortcuts[name] = value
     window.store.updateConfig({
       shortcuts
@@ -33,18 +39,19 @@ export default class Shortcuts extends PureComponent {
 
   getData () {
     const { shortcuts = {} } = this.props.config
-    return shortcutsDefaults
+    return shortcutDefinitions
       .filter(g => !g.readonly)
       .map((c, i) => {
-        const propName = isMac ? 'shortcutMac' : 'shortcut'
-        const name = c.name + '_' + propName
+        const name = c.name + '_' + shortcutPlatform
+        const [scope, action] = c.name.split('_')
+        const label = e(c.label || action)
         return {
           index: i + 1,
           name,
-          readonly: c.readonly,
+          description: scope === 'terminal' ? `[${e('terminal')}] ${label}` : label,
           // shortcuts that are unbound by default can be cleared again
-          clearable: !c.readonly && !c[propName],
-          shortcut: c.readonly ? c[propName] : (shortcuts[name] || c[propName])
+          clearable: !c[shortcutPlatform],
+          shortcut: getShortcutValue(c, shortcuts)
         }
       })
   }
@@ -61,37 +68,18 @@ export default class Shortcuts extends PureComponent {
       },
       {
         title: e('description'),
-        dataIndex: 'name',
-        key: 'name',
-        render: (name) => {
-          const [a, b] = name.split('_')
-          const pre = a === 'terminal' ? `[${e('terminal')}] ` : ''
-          return pre + e(b)
-        }
+        dataIndex: 'description',
+        key: 'description'
       },
       {
         title: e('settingShortcuts'),
         dataIndex: 'shortcut',
         key: 'shortcut',
         render: (shortcut, inst) => {
-          const { readonly } = inst
-          if (readonly) {
-            return (
-              <span className='readonly'>
-                {
-                  shortcut.split(',').map(s => {
-                    return (
-                      <span className='shortcut-unit' key={s}>{s}</span>
-                    )
-                  })
-                }
-              </span>
-            )
-          }
           return (
             <ShortcutEdit
               data={inst}
-              keysTaken={getKeysTakenData()}
+              isTaken={(combo, layout) => isShortcutTaken(combo, layout, { bindingName: inst.name })}
               updateConfig={this.updateConfig}
               renderClear={inst.clearable}
               handleClear={() => this.updateConfig(inst.name, '')}
@@ -106,7 +94,7 @@ export default class Shortcuts extends PureComponent {
       bordered: true,
       pagination: false,
       size: 'small',
-      rowKey: 'id'
+      rowKey: 'name'
     }
     return (
       <>

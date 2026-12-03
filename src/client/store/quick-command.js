@@ -17,7 +17,6 @@ import { createAskGroup } from '../components/terminal/automation/ask-group'
 import generate from '../common/uid'
 import message from '../components/common/message'
 import * as ls from '../common/safe-local-storage'
-import { debounce } from 'lodash-es'
 import { refs } from '../components/common/ref'
 import templates from '../components/quick-commands/templates'
 import { readClipboardAsync } from '../common/clipboard'
@@ -212,7 +211,7 @@ export default Store => {
 
   // runs the quick command in the given tabs, the active tab by default. An
   // empty list runs nothing: the terminal picker can come back with no tab.
-  Store.prototype.runQuickCommandItem = debounce((id, tabIds) => {
+  Store.prototype.runQuickCommandItem = function (id, tabIds) {
     const {
       store
     } = window
@@ -242,7 +241,7 @@ export default Store => {
     return Promise.all(ids.map(tabId => runInTab(
       qm, tabId, (step, index) => group.ask(step, index, tabId)
     )))
-  }, 200)
+  }
 
   // open the terminal picker for a quick command
   Store.prototype.openQmRunInTabs = function (id) {

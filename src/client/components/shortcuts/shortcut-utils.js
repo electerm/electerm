@@ -1,49 +1,32 @@
-import { isMacJs as isMac } from '../../common/constants.js'
-import shortcutsDefaultsGen from './shortcuts-defaults'
+import { isMacJs } from '../../common/platform.js'
+import shortcutsDefaultsGen from './shortcuts-defaults.js'
+import { fromAccelerator } from './native-hotkey.js'
+import { matchesShortcut, shortcutAlternatives } from './terminal-key-combo.js'
 
-/**
- * Get keys taken data for shortcut conflict checking
- * @returns {object} Object with shortcut strings as keys and true as values
- */
-export function getKeysTakenData () {
-  const { store } = window
-  const { config, quickCommands } = store
-  const { shortcuts = {} } = config
+export const shortcutPlatform = isMacJs ? 'shortcutMac' : 'shortcut'
+export const shortcutDefinitions = shortcutsDefaultsGen()
 
-  // Get shortcuts defaults
-  const shortcutsDefaults = shortcutsDefaultsGen()
+export function getShortcutValue (definition, shortcuts) {
+  const name = definition.name + '_' + shortcutPlatform
+  return (!definition.readonly && shortcuts?.[name]) || definition[shortcutPlatform]
+}
 
-  // Gather system shortcuts
-  const systemShortcuts = shortcutsDefaults.reduce((p, k) => {
-    const propName = isMac ? 'shortcutMac' : 'shortcut'
-    const name = k.name + '_' + propName
-    const vv = k.readonly ? k[propName] : (shortcuts[name] || k[propName])
-    if (!vv) return p
-
-    const v = vv
-      .split(',')
-      .map(f => f.trim())
-      .reduce((p, k) => ({
-        ...p,
-        [k]: true
-      }), {})
-    return {
-      ...p,
-      ...v
-    }
-  }, {})
-
-  // Gather quick command shortcuts
-  const quickCommandShortcuts = quickCommands.reduce((acc, command) => {
-    if (command.shortcut) {
-      acc[command.shortcut] = true
-    }
-    return acc
-  }, {})
-
-  // Combine system shortcuts and quick command shortcuts
-  return {
-    ...systemShortcuts,
-    ...quickCommandShortcuts
+export function isShortcutTaken (shortcut, layout, { bindingName, commandId, shortcuts } = {}) {
+  const { config, quickCommands, tabs, bookmarks } = window.store
+  const candidates = shortcutAlternatives(shortcut)
+  if (!candidates.length) return false
+  const overlaps = value => candidates.some(combo => matchesShortcut(combo, value))
+  if (!window.et.isWebApp) {
+    const nativeOverlap = accelerator => overlaps(fromAccelerator(accelerator, { layout }))
+    if (bindingName !== 'hotkey' && nativeOverlap(config.hotkey)) return true
+    if (window.et.menuAccelerators?.some(nativeOverlap)) return true
   }
+  return shortcutDefinitions.some(definition =>
+    definition.name + '_' + shortcutPlatform !== bindingName &&
+    overlaps(getShortcutValue(definition, shortcuts || config.shortcuts))
+  ) || quickCommands.some(command =>
+    (!commandId || command.id !== commandId) && overlaps(command.shortcut)
+  ) || [...tabs, ...bookmarks].some(item =>
+    item.quickCommands?.some(command => overlaps(command.shortcut))
+  )
 }

@@ -4,7 +4,7 @@ import {
   matchesShortcut
 } from './terminal-key-combo.js'
 import { backspaceSequence, shiftEnterSequence } from '../../common/terminal-key-sequences.js'
-import shortcutsDefaultsGen from './shortcuts-defaults.js'
+import { getShortcutValue, shortcutDefinitions } from './shortcut-utils.js'
 import {
   isMacJs
 } from '../../common/constants'
@@ -100,55 +100,21 @@ export function handleTerminalSelectionReplace (event, ctx) {
   return true
 }
 
-function buildConfig (config, filter = d => d) {
-  const defs = shortcutsDefaultsGen().filter(filter)
-  const { shortcuts = {} } = config
-  return defs.reduce((p, c) => {
-    const propName = isMacJs ? 'shortcutMac' : 'shortcut'
-    if (isMacJs && c.skipMac) {
-      return p
-    }
-    const name = c.name + '_' + propName
-    const [type, func] = c.name.split('_')
-    return {
-      ...p,
-      [name]: {
-        shortcut: c.readonly ? c[propName] : (shortcuts[name] || c[propName]),
-        type,
-        func,
-        readonly: c.readonly
-      }
-    }
-  }, {})
-}
+const activeShortcuts = shortcutDefinitions.filter(d => !d.hidden && !(isMacJs && d.skipMac))
 
-function buildConfigForSearch (config) {
-  const defs = shortcutsDefaultsGen()
-  const { shortcuts = {} } = config
-  return defs.reduce((p, c) => {
-    const propName = isMacJs ? 'shortcutMac' : 'shortcut'
-    const name = c.name + '_' + propName
-    const [type, func] = c.name.split('_')
-    return {
-      ...p,
-      [name]: {
-        shortcut: c.readonly ? c[propName] : (shortcuts[name] || c[propName]),
-        type,
-        func
-      }
-    }
-  }, {})
+function runQuickCommandShortcut (event, combo) {
+  const { store } = window
+  const command = store.currentQuickCommands.find(d => matchesShortcut(combo, d.shortcut))
+  if (!command) return false
+  event.preventDefault()
+  event.stopPropagation()
+  if (!event.repeat) store.runQuickCommandItem(command.id)
+  return true
 }
 
 function isInAntdInput () {
   const activeElement = document.activeElement
   return activeElement && activeElement.classList.contains('shortcut-input')
-}
-
-function getPasteShortcut (ctx) {
-  const propName = isMacJs ? 'shortcutMac' : 'shortcut'
-  const conf = buildConfig(ctx.props.config, d => !d.hidden)[`terminal_paste_${propName}`]
-  return conf ? conf.shortcut : ''
 }
 
 export function shortcutExtend (Cls) {
@@ -161,20 +127,54 @@ export function shortcutExtend (Cls) {
       type,
       key
     } = event
-    if (isInAntdInput()) {
+    // xterm also calls this handler for keypress and keyup.
+    if (type === 'keypress' || type === 'keyup' || isInAntdInput()) {
       return
     }
     // During IME composition, let xterm handle the event through its
     // CompositionHelper. Intercepting here breaks composition (e.g. first
     // char lost, closing bracket duplicated when typing Chinese inside brackets).
-    if (event.isComposing) {
+    if (event.isComposing || event.getModifierState?.('AltGraph')) {
       return
     }
+    const combo = getKeyCombo(event)
+    const normalTerminal = this.term && this.term.buffer.active.type !== 'alternate'
+    if (normalTerminal && key === 'c' && ctrlKey && !altKey && !shiftKey && !metaKey) {
+      const transfer = [this.zmodemClient, this.trzszClient, this.xmodemClient].find(client => client?.isActive)
+      if (transfer) {
+        transfer.cancel()
+        return false
+      }
+    }
+    if (combo && normalTerminal &&
+      this.props.tab.id === window.store.activeTabId && runQuickCommandShortcut(event, combo)) {
+      return false
+    }
+
+    if (combo && (!this.term || normalTerminal)) {
+      const { shortcuts } = this.props.config
+      const binding = activeShortcuts.find(d => matchesShortcut(combo, getShortcutValue(d, shortcuts)))
+      if (binding) {
+        const action = this[binding.name.split('_')[1] + 'Shortcut']
+        if (action) {
+          // Clipboard actions can delegate to the browser or xterm. Editable
+          // actions consume their chord before xterm can send it to the shell.
+          if (!binding.readonly) {
+            event.preventDefault()
+            event.stopPropagation()
+            action.call(this, event)
+            return false
+          }
+          return action.call(this, event)
+        }
+      }
+    }
+    if (!this.term) return
+
     if (handleTerminalSelectionReplace(event, this)) {
       return false
     }
     if (
-      this.term &&
       key === 'Backspace' &&
       type === 'keydown' &&
       !altKey &&
@@ -186,7 +186,6 @@ export function shortcutExtend (Cls) {
       this.term.scrollToBottom()
       return false
     } else if (
-      this.term &&
       key === 'Enter' &&
       type === 'keydown' &&
       shiftKey &&
@@ -201,10 +200,7 @@ export function shortcutExtend (Cls) {
       recordInput(this, shiftEnterText)
       this.term.scrollToBottom()
       return false
-    } else if (
-      this.term &&
-      this.term.buffer.active.type === 'alternate'
-    ) {
+    } else if (!normalTerminal) {
       // A full-screen app (tmux, vim, less) owns the keyboard here, so every
       // shortcut stays out of the way. Paste is the exception: the app has no
       // way to ask for it, and bare Ctrl+V still reaches the app because vim
@@ -212,8 +208,8 @@ export function shortcutExtend (Cls) {
       if (
         this.pasteShortcut &&
         isAltBufferPasteCombo(
-          getKeyCombo(event),
-          getPasteShortcut(this),
+          combo,
+          this.getShortcut('terminal_paste'),
           isMacJs
         )
       ) {
@@ -238,80 +234,19 @@ export function shortcutExtend (Cls) {
         ? (isMacJs ? '\x1bb' : '\x1b[1;5D')
         : (isMacJs ? '\x1bf' : '\x1b[1;5C')
       sendInputData(this, seq)
-      this.term?.scrollToBottom()
+      this.term.scrollToBottom()
       return false
     }
 
-    if (
-      this.term &&
-      key === 'c' &&
-      type === 'keydown' &&
-      !altKey &&
-      !shiftKey &&
-      ctrlKey
-    ) {
-      // Cancel zmodem transfer if active
-      if (this.zmodemClient && this.zmodemClient.isActive) {
-        this.zmodemClient.cancel()
-        return false
-      }
-      // Cancel trzsz transfer if active
-      if (this.trzszClient && this.trzszClient.isActive) {
-        this.trzszClient.cancel()
-        return false
-      }
-      // Cancel xmodem transfer if active
-      if (this.xmodemClient && this.xmodemClient.isActive) {
-        this.xmodemClient.cancel()
-        return false
-      }
-    }
-
-    const r = getKeyCombo(event)
-    if (!r) {
-      return
-    }
-
-    const shortcutsConfig = buildConfig(this.props.config, d => !d.hidden)
-    const keys = Object.keys(shortcutsConfig)
-    const len = keys.length
-
-    if (this.term) {
-      const qmMatch = window.store.quickCommands.find(d => d.shortcut === r)
-      if (qmMatch) {
-        window.store.runQuickCommandItem(qmMatch.id)
-        return false
-      }
-    }
-
-    for (let i = 0; i < len; i++) {
-      const k = keys[i]
-      const conf = shortcutsConfig[k]
-      const funcName = conf.func + 'Shortcut'
-      // skip empty entries: a mouse click has no key code, so `r` can be
-      // empty and would match a shortcut that is unbound by default
-      if (matchesShortcut(r, conf.shortcut)) {
-        if (this[funcName]) {
-          return this[funcName](event)
-        } else if (this.term && conf.readonly) {
-          return true
-        } else {
-          return false
-        }
-      }
-    }
-
-    return !!this.term
+    return true
   }
   return Cls
 }
 
 export function shortcutDescExtend (Cls) {
   Cls.prototype.getShortcut = function (name) {
-    const shortcutsConfig = buildConfigForSearch(this.props.config)
-    const propName = isMacJs ? 'shortcutMac' : 'shortcut'
-    const n = `${name}_${propName}`
-    return shortcutsConfig[n].shortcut
+    const definition = shortcutDefinitions.find(d => d.name === name)
+    return getShortcutValue(definition, this.props.config.shortcuts)
   }
   return Cls
 }

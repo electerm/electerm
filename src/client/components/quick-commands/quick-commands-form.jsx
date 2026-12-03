@@ -2,20 +2,20 @@ import { PureComponent } from 'react'
 import QuickCommandForm from './quick-commands-form-elem'
 import { Form } from 'antd'
 import ShortcutEdit from '../shortcuts/shortcut-editor'
-import { getKeysTakenData } from '../shortcuts/shortcut-utils'
+import { readNativeKeyLayout } from '../shortcuts/native-hotkey'
+import { isShortcutTaken } from '../shortcuts/shortcut-utils'
 import generate from '../../common/uid'
 import message from '../common/message'
 import { LoadingOutlined } from '@ant-design/icons'
 
 const e = window.translate
 
-function ShortcutField ({ initialShortcut, value, onChange }) {
-  const keysTaken = getKeysTakenData()
-  delete keysTaken[initialShortcut]
+function ShortcutField ({ commandId, value, onChange, onConfirming }) {
   return (
     <ShortcutEdit
       data={{ name: 'shortcut', shortcut: value }}
-      keysTaken={keysTaken}
+      isTaken={(combo, layout) => isShortcutTaken(combo, layout, { commandId })}
+      onConfirming={onConfirming}
       updateConfig={(_, shortcut) => onChange(shortcut)}
       handleClear={() => onChange('')}
       renderClear
@@ -40,8 +40,16 @@ export default class QuickCommandFormIndex extends PureComponent {
     clearTimeout(this.timer)
   }
 
-  handleSave = update => {
+  onConfirming = confirmingShortcut => this.setState({ confirmingShortcut })
+
+  handleSave = async update => {
     const { store, formData, onSaved } = this.props
+    if (update.shortcut) {
+      const layout = await readNativeKeyLayout()
+      if (isShortcutTaken(update.shortcut, layout, { commandId: formData.id })) {
+        return message.info(e('shortcutAlreadyExists'))
+      }
+    }
     if (formData.id) {
       if (formData.command) {
         update.command = ''
@@ -76,9 +84,10 @@ export default class QuickCommandFormIndex extends PureComponent {
         formData={formData}
         quickCommandTags={store.quickCommandTags}
         onSave={this.handleSave}
+        disableSubmit={this.state.confirmingShortcut}
       >
         <Form.Item label={e('settingShortcuts')} name='shortcut'>
-          <ShortcutField initialShortcut={formData.shortcut} />
+          <ShortcutField commandId={formData.id} onConfirming={this.onConfirming} />
         </Form.Item>
       </QuickCommandForm>
     )
