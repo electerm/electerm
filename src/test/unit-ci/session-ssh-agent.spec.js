@@ -1129,6 +1129,23 @@ describe('SSH agent auth', () => {
     assert.deepEqual(methods, ['none', 'keyboard-interactive'])
   })
 
+  test('a stale agent offers a custom-named disk key only when the bookmark selects it', async t => {
+    const custom = generateKey({ dir: process.env.sshKeysPath, name: 'team-login' })
+    const offers = []
+    const server = await startServer(custom.publicKey, {
+      onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offers.push(ctx.key.data) }
+    })
+    t.after(() => server.close())
+    const options = {
+      host: '127.0.0.1', port: server.port, username: USERNAME, enableSsh: false, useSshAgent: true, sshAgent: path.join(tmpDir, 'stale.sock')
+    }
+    await assert.rejects(session(options, makeWs()), /User cancel/)
+    assert.deepEqual(offers, [])
+    const login = await session({ ...options, privateKeyPath: custom.keyPath }, makeWs())
+    login.kill()
+    assert.deepEqual(offers, [parseKey(custom.publicKey).getPublicSSH()])
+  })
+
   test('a GUI login prompts for a locked file only after the server accepts its public key', async t => {
     const locked = generateKey({ dir: tmpDir, name: 'locked', passphrase: 'unlock' })
     const selected = generateKey({ dir: tmpDir, name: 'selected' })
