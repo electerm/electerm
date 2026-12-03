@@ -1,7 +1,8 @@
 import { PureComponent, createRef } from 'react'
 import {
   Button,
-  Input
+  Input,
+  Space
 } from 'antd'
 import message from '../common/message'
 import {
@@ -104,6 +105,7 @@ export default class ShortcutEdit extends PureComponent {
     if (e.isComposing || e.repeat) return
     if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
       if (e.code === 'Escape') return this.handleCancel()
+      if (e.code === 'Enter' && this.state.shortcut) return this.handleConfirm()
       this.draftRevision++
       this.setState({ shortcut: '' })
       return this.warnControlKey()
@@ -119,38 +121,25 @@ export default class ShortcutEdit extends PureComponent {
   }
 
   renderStatic () {
-    const {
-      shortcut
-    } = this.props.data
+    const { data, renderClear, handleClear } = this.props
     return (
-      <Button
-        className='edit-shortcut-button'
-      >
-        <span>{shortcut}</span>
-        <EditFilled
-          className='shortcut-edit-icon pointer mg1l'
-          aria-label={window.translate('edit')}
+      <Space.Compact>
+        <Button
+          className='edit-shortcut-button'
+          aria-label={[window.translate('edit'), data.label, data.shortcut].filter(Boolean).join(' · ')}
           onClick={this.handleEditClick}
-        />
-        {
-          this.renderClear()
-        }
-      </Button>
+        >
+          {data.shortcut && <span>{data.shortcut}</span>}
+          <EditFilled className='shortcut-edit-icon' aria-hidden />
+        </Button>
+        {renderClear && data.shortcut && handleClear && (
+          <Button
+            aria-label={window.translate('del')} icon={<CloseOutlined />}
+            onClick={handleClear}
+          />
+        )}
+      </Space.Compact>
     )
-  }
-
-  renderClear () {
-    const { renderClear, handleClear, data } = this.props
-    const hasShortcut = data && data.shortcut
-    if (renderClear && hasShortcut && handleClear) {
-      return (
-        <CloseOutlined
-          className='pointer mg1l'
-          aria-label={window.translate('del')}
-          onClick={handleClear}
-        />
-      )
-    }
   }
 
   renderAfter () {
@@ -189,7 +178,8 @@ export default class ShortcutEdit extends PureComponent {
         <Input
           suffix={this.renderAfter()}
           value={shortcut}
-          readOnly
+          readOnly autoFocus
+          aria-label={this.props.data.label || window.translate('settingShortcuts')}
           className='shortcut-input'
         />
       </div>

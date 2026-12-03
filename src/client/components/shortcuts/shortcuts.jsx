@@ -3,10 +3,8 @@ import { readNativeKeyLayout } from './native-hotkey.js'
 import ShortcutEdit from './shortcut-editor'
 import message from '../common/message'
 import deepCopy from 'json-deep-copy'
-import {
-  Table,
-  Button
-} from 'antd'
+import { Button, Empty } from 'antd'
+import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layout'
 import {
   isShortcutTaken, getShortcutValue, shortcutDefinitions, shortcutPlatform
 } from './shortcut-utils.js'
@@ -14,6 +12,8 @@ import {
 const e = window.translate
 
 export default class Shortcuts extends PureComponent {
+  state = { query: '' }
+
   handleResetAll = async () => {
     const layout = await readNativeKeyLayout()
     const { shortcuts } = window.store.config
@@ -37,78 +37,55 @@ export default class Shortcuts extends PureComponent {
     })
   }
 
-  getData () {
-    const { shortcuts = {} } = this.props.config
-    return shortcutDefinitions
-      .filter(g => !g.readonly)
-      .map((c, i) => {
-        const name = c.name + '_' + shortcutPlatform
-        const [scope, action] = c.name.split('_')
-        const label = e(c.label || action)
-        return {
-          index: i + 1,
-          name,
-          description: scope === 'terminal' ? `[${e('terminal')}] ${label}` : label,
-          // shortcuts that are unbound by default can be cleared again
-          clearable: !c[shortcutPlatform],
-          shortcut: getShortcutValue(c, shortcuts)
-        }
-      })
-  }
-
   render () {
-    const columns = [
-      {
-        title: 'NO.',
-        dataIndex: 'index',
-        key: 'index',
-        render: (index) => {
-          return index
-        }
-      },
-      {
-        title: e('description'),
-        dataIndex: 'description',
-        key: 'description'
-      },
-      {
-        title: e('settingShortcuts'),
-        dataIndex: 'shortcut',
-        key: 'shortcut',
-        render: (shortcut, inst) => {
-          return (
-            <ShortcutEdit
-              data={inst}
-              isTaken={(combo, layout) => isShortcutTaken(combo, layout, { bindingName: inst.name })}
-              updateConfig={this.updateConfig}
-              renderClear={inst.clearable}
-              handleClear={() => this.updateConfig(inst.name, '')}
-            />
-          )
-        }
-      }
-    ]
-    const props = {
-      dataSource: this.getData(),
-      columns,
-      bordered: true,
-      pagination: false,
-      size: 'small',
-      rowKey: 'name'
+    const { query } = this.state
+    const { shortcuts } = this.props
+    const title = e('settingShortcuts')
+    const terms = query.trim().toLowerCase().split(/\s+/)
+    const groups = new Map()
+    for (const definition of shortcutDefinitions) {
+      if (definition.readonly) continue
+      const [scope, action] = definition.name.split('_')
+      const group = e(scope === 'terminal' ? 'terminal' : 'common')
+      const label = e(definition.label || action)
+      const name = definition.name + '_' + shortcutPlatform
+      const shortcut = getShortcutValue(definition, shortcuts)
+      const searchable = [group, label, definition.name, shortcut].join(' ').toLowerCase()
+      if (!terms.every(term => searchable.includes(term))) continue
+      if (!groups.has(group)) groups.set(group, [])
+      groups.get(group).push({ name, label, shortcut, clearable: !definition[shortcutPlatform] })
     }
     return (
-      <>
-        <Table
-          {...props}
+      <div className='preferences'>
+        <SettingsHeader
+          title={title} query={query} onSearch={query => this.setState({ query })}
+          searchLabel={e('search') + ' · ' + title}
         />
-        <div className='pd1y'>
-          <Button
-            onClick={this.handleResetAll}
-          >
+        {Array.from(groups, ([group, bindings]) => (
+          <SettingsSection key={group} title={group}>
+            {bindings.map(binding => (
+              <div className='preferences-row' key={binding.name} data-setting={binding.name}>
+                <span className='preferences-label'>{binding.label}</span>
+                <div className='preferences-control'>
+                  <ShortcutEdit
+                    data={binding}
+                    isTaken={(combo, layout) => isShortcutTaken(combo, layout, { bindingName: binding.name })}
+                    updateConfig={this.updateConfig}
+                    renderClear={binding.clearable}
+                    handleClear={() => this.updateConfig(binding.name, '')}
+                  />
+                </div>
+              </div>
+            ))}
+          </SettingsSection>
+        ))}
+        {!groups.size && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={e('notFoundContent')} />}
+        {!query.trim() && (
+          <Button className='preferences-reset' onClick={this.handleResetAll}>
             {e('resetAllToDefault')}
           </Button>
-        </div>
-      </>
+        )}
+      </div>
     )
   }
 }

@@ -58,18 +58,9 @@ export default auto(function TabSettings (props) {
   } else if (sid === settingAIId && !isAIDisabled()) {
     elem = <SettingAI autoCompress={store.aiAutoCompress} />
   } else if (sid === settingShortcutsId) {
-    const shortcutsProps = {
-      quickCommands: store.quickCommands,
-      config: store.config
-    }
-    elem = <Shortcuts {...shortcutsProps} />
+    elem = <Shortcuts shortcuts={store.config.shortcuts} />
   } else if (sid === settingPasswordsId) {
-    const passwordsProps = {
-      bookmarks: store.bookmarks,
-      editItem: store.editItem,
-      copyToClipboard: window.copyToClipboard
-    }
-    elem = <SettingPasswords {...passwordsProps} />
+    elem = <SettingPasswords bookmarks={store.bookmarks} editItem={store.editItem} />
   } else {
     elem = (
       <SettingsPage key={sid} terminal={sid === settingTerminalId} config={store.config} store={store} />

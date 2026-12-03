@@ -40,7 +40,7 @@ export default class QuickCommandFormIndex extends PureComponent {
     clearTimeout(this.timer)
   }
 
-  onConfirming = confirmingShortcut => this.setState({ confirmingShortcut })
+  handleConfirming = confirmingShortcut => this.setState({ confirmingShortcut })
 
   handleSave = async update => {
     const { store, formData, onSaved } = this.props
@@ -87,7 +87,7 @@ export default class QuickCommandFormIndex extends PureComponent {
         disableSubmit={this.state.confirmingShortcut}
       >
         <Form.Item label={e('settingShortcuts')} name='shortcut'>
-          <ShortcutField commandId={formData.id} onConfirming={this.onConfirming} />
+          <ShortcutField commandId={formData.id} onConfirming={this.handleConfirming} />
         </Form.Item>
       </QuickCommandForm>
     )

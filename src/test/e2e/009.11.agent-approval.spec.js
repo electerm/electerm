@@ -766,7 +766,7 @@ test.describe('Agent tool approvals', () => {
     await openAISettings()
     const settings = client.locator('.setting-wrap')
     await settings.getByRole('combobox', { name: e('permission'), exact: true }).click()
-    await expect(settings.locator('label[for="agentApprovalMode"]')).toHaveCount(0)
+    await expect(settings.locator('label[for="agentApprovalMode"]')).toHaveText(e('permission'))
     await client.locator('.ant-select-dropdown:visible').getByText(e('agentAutoApproval'), { exact: true }).click()
     await client.locator('.alt-close-setting-wrap').click()
     await requestTool('sftp_del', args)
