@@ -152,6 +152,11 @@ function rawOptsLength (value) {
   return 0
 }
 
+function hasSshIdentity (options) {
+  return Boolean(options.privateKey || options.privateKeyPath || options.certificate || options.certificatePath ||
+    options.identitiesOnly === true || Array.isArray(options.identityFiles))
+}
+
 /**
  * Parse a quick connect string into connection options
  * @param {string} str - The connection string
@@ -485,8 +490,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     }
 
     // Apply default values for the protocol type
-    const inferKeyAuth = finalProtocol === 'ssh' && !opts.authType &&
-      (opts.privateKey || opts.privateKeyPath || Array.isArray(opts.identityFiles))
+    const inferKeyAuth = finalProtocol === 'ssh' && !opts.authType && hasSshIdentity(opts)
     const typeDefaults = TYPE_DEFAULT_VALUES[finalProtocol]
     if (typeDefaults) {
       Object.keys(typeDefaults).forEach(key => {
@@ -494,7 +498,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
         if (opts[key] === undefined) {
           if (key === 'authType' && !defaultAuthType) return
           if (key === 'authType' && inferKeyAuth) {
-            if (!opts.password) opts.authType = 'privateKey'
+            opts.authType = opts.password ? 'passwordAndKey' : 'privateKey'
           } else {
             opts[key] = typeDefaults[key]
           }
@@ -530,6 +534,7 @@ module.exports = {
   parseQuickConnect,
   getDefaultPort,
   getSupportedProtocols,
+  hasSshIdentity,
   SUPPORTED_PROTOCOLS,
   DEFAULT_PORTS,
   TYPE_DEFAULT_VALUES,

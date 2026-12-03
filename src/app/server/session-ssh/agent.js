@@ -34,6 +34,28 @@ function certificateIdentity (certificate, keys) {
   }
 }
 
+// A server can require two distinct public keys on one connection. Give
+// ssh2 one signer per auth method so a partial success advances to the next.
+class SingleKeyAgent extends BaseAgent {
+  constructor (agent, key) {
+    super()
+    this.agent = agent
+    this.key = key
+  }
+
+  getIdentities (callback) { callback(null, [this.key]) }
+
+  sign (...args) { this.agent.sign(...args) }
+}
+
+async function * agentKeys (source, username) {
+  const agent = typeof source === 'string' ? createAgent(source) : source
+  const keys = await new Promise((resolve, reject) => {
+    agent.getIdentities((error, keys) => error ? reject(error) : resolve(keys))
+  })
+  for (const key of keys) yield { type: 'agent', username, agent: new SingleKeyAgent(agent, key) }
+}
+
 class IdentityAgent extends BaseAgent {
   constructor (socket, identities, selection, certificate, fileIdentities) {
     super()
@@ -78,4 +100,4 @@ class IdentityAgent extends BaseAgent {
   }
 }
 
-module.exports = { certificateIdentity, IdentityAgent, identityFingerprint }
+module.exports = { agentKeys, certificateIdentity, IdentityAgent, identityFingerprint }

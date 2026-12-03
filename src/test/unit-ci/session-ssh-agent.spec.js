@@ -116,7 +116,7 @@ function startAgent (keyPath) {
  *
  * Returns { port, close }.
  */
-async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME], forwardPort, firstPassword, secondPassword, certificate, methods = ['publickey'] } = {}) {
+async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME], forwardPort, firstPassword, secondPassword, secondKey, certificate, methods = ['publickey'] } = {}) {
   const clients = new Set()
   const server = new Server({ hostKeys: [HOST_KEY.private] }, (client) => {
     clients.add(client)
@@ -141,10 +141,11 @@ async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}
       if (ctx.method === 'none') {
         return ctx.reject(methods)
       }
+      const expectedKey = keyAccepted && secondKey ? secondKey : allowedPublicKey
       if (
         ctx.method === 'publickey' &&
         users.includes(ctx.username) &&
-        ctx.key.data.equals(certificate || parseKey(allowedPublicKey).getPublicSSH())
+        ctx.key.data.equals(certificate || parseKey(expectedKey).getPublicSSH())
       ) {
         if (ctx.signature) {
           let signature = ctx.signature
@@ -158,7 +159,11 @@ async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}
             signature = signature.subarray(offset + 4)
           }
           const hash = certificate && /^rsa-sha2-(256|512)-cert-/.exec(ctx.key.algo)
-          if (parseKey(allowedPublicKey).verify(ctx.blob, signature, hash ? 'sha' + hash[1] : ctx.hashAlgo) !== true) return ctx.reject(methods)
+          if (parseKey(expectedKey).verify(ctx.blob, signature, hash ? 'sha' + hash[1] : ctx.hashAlgo) !== true) return ctx.reject(methods)
+        }
+        if (ctx.signature && secondKey && !keyAccepted) {
+          keyAccepted = true
+          return ctx.reject(['publickey'], true)
         }
         if (ctx.signature && secondPassword) {
           keyAccepted = true
@@ -651,6 +656,42 @@ describe('SSH agent auth', () => {
     const term = await session({ ...bookmark, port: server.port, enableSsh: false }, makeWs({ onPrompt: p => prompts.push(p) }))
     term.kill()
     assert.deepEqual(prompts, [])
+  })
+
+  test('two distinct agent keys can satisfy consecutive publickey factors', async t => {
+    const first = generateKey({ dir: tmpDir, name: 'first' })
+    const second = generateKey({ dir: tmpDir, name: 'second' })
+    const agent = startAgent(first.keyPath)
+    t.after(() => agent.kill())
+    runCommand('ssh-add', [second.keyPath], { env: agent.env })
+    const signed = []
+    const server = await startServer(first.publicKey, {
+      secondKey: second.publicKey,
+      onAuth: ctx => { if (ctx.signature) signed.push(ctx.key.data) }
+    })
+    t.after(() => server.close())
+    for (const auth of [{ authType: 'agent' }, { identityFiles: [first.keyPath + '.pub', second.keyPath + '.pub'] }]) {
+      signed.length = 0
+      const term = await session({
+        ...auth, host: '127.0.0.1', port: server.port, username: USERNAME, sshAgent: agent.env.SSH_AUTH_SOCK, enableSsh: false
+      }, makeWs())
+      term.kill()
+      assert.deepEqual(signed, [first, second].map(k => parseKey(k.publicKey).getPublicSSH()))
+    }
+  })
+
+  test('headless SSH skips a locked file and reports the missing passphrase if every file fails', async t => {
+    const locked = generateKey({ dir: tmpDir, name: 'locked', passphrase: 'locked' })
+    const selected = generateKey({ dir: tmpDir, name: 'headless' })
+    const server = await startServer(selected.publicKey)
+    t.after(() => server.close())
+    const base = { host: '127.0.0.1', port: server.port, username: USERNAME, useSshAgent: false, enableSsh: false }
+    // Trust this generated host before opening the same endpoint without a UI.
+    const first = await session({ ...base, identityFiles: [selected.keyPath] }, makeWs())
+    first.kill()
+    const second = await session({ ...base, identityFiles: [locked.keyPath, selected.keyPath] })
+    second.kill()
+    await assert.rejects(session({ ...base, identityFiles: [locked.keyPath] }), /interactive prompt for the passphrase/)
   })
 
   test('an empty or unavailable agent and rejected file preserve an accepted single-use password', async t => {

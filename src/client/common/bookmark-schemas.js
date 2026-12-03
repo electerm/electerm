@@ -65,7 +65,7 @@ export const sshBookmarkSchema = {
   port: z.number().optional().describe('SSH port (default 22)'),
   username: z.string().optional().describe('SSH username'),
   password: z.string().optional().describe('SSH password'),
-  authType: z.enum(['password', 'privateKey', 'agent', 'profiles']).optional().describe('Authentication type'),
+  authType: z.enum(['password', 'privateKey', 'passwordAndKey', 'agent', 'profiles']).optional().describe('Authentication type'),
   privateKey: z.string().optional().describe('Private key content, used instead of privateKeyPath when both are set'),
   privateKeyPath: z.string().optional().describe('Path of the private key file to read, ignored when privateKey content is set'),
   passphrase: z.string().optional().describe('Passphrase for private key/certificate'),

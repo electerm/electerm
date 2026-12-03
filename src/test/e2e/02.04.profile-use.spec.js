@@ -59,6 +59,40 @@ describe('ssh profile login', function () {
     }
   })
 
+  it('restores a legacy password and key together through the bookmark editor', async function () {
+    const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-review-'))))
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.store?.configLoaded)
+      await page.evaluate(() => {
+        const bookmark = {
+          id: 'legacy-mixed',
+          type: 'ssh',
+          host: 'example.test',
+          title: 'Legacy SSH',
+          username: 'user',
+          password: 'factor',
+          privateKeyPath: '/saved/key',
+          authType: 'password'
+        }
+        window.store.addItem(bookmark, 'bookmarks')
+        window.store.openBookmarkEdit(bookmark)
+      })
+      const form = page.locator('#ssh-form')
+      const auth = form.getByRole('tabpanel', { name: e('auth'), exact: true })
+      await auth.getByText(/This bookmark also has a saved key/).waitFor()
+      await auth.getByText(e('password') + ' + ' + e('privateKey'), { exact: true }).click()
+      expect(await auth.locator('input[id$="_privateKeyPath"]').inputValue()).equal('/saved/key')
+      expect(await auth.locator('input[id$="_password"]').inputValue()).equal('factor')
+      await form.getByRole('button', { name: e('save'), exact: true }).click()
+      await page.waitForFunction(() => window.store.bookmarks.find(b => b.id === 'legacy-mixed')?.authType === 'passwordAndKey')
+      const active = await page.evaluate(() => window.store.applyProfile(window.store.bookmarks.find(b => b.id === 'legacy-mixed')))
+      expect([active.privateKeyPath, active.password]).deep.equal(['/saved/key', 'factor'])
+    } finally {
+      await closeApp(app, __filename)
+    }
+  })
+
   it('infers SSH key authentication after applying CLI JSON options', async function () {
     const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-review-'))))
     try {
@@ -98,7 +132,7 @@ describe('ssh profile login', function () {
       expect(results).deep.equal([
         ['example.test', 'privateKey', '/key', ''], ['bastion', 'privateKey', '/key', ''],
         ['example.test', 'privateKey', '/key', ''], ['example.test', 'password', '', 'saved'],
-        ['example.test', 'privateKey', '/encrypted', 'provided'], ['example.test', 'agent', '', ''], ['example.test', '', '/mixed', 'factor']
+        ['example.test', 'privateKey', '/encrypted', 'provided'], ['example.test', 'agent', '', ''], ['example.test', 'passwordAndKey', '/mixed', 'factor']
       ])
     } finally {
       await closeApp(app, __filename)

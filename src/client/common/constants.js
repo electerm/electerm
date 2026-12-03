@@ -77,6 +77,7 @@ export const connectionMap = buildConst([
 export const authTypeMap = buildConst([
   'password',
   'privateKey',
+  'passwordAndKey',
   'agent',
   'profiles'
 ])

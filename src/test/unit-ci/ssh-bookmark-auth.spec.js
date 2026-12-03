@@ -136,6 +136,32 @@ test('CLI and quick-connect keep explicit identity lists when inferring SSH auth
   }
 })
 
+test('CLI, MCP and quick-connect preserve standalone SSH identity and certificate settings', async () => {
+  const { cliSshAuthFields, resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
+  const { fixBookmarkData } = await import('../../client/components/bookmark-form/fix-bookmark-default.js')
+  const { parseQuickConnect } = require('../../app/common/parse-quick-connect')
+  for (const fields of [{ identitiesOnly: true }, { certificatePath: '/certificate' }, { certificate: 'certificate' }]) {
+    for (const tab of [
+      parseQuickConnect('ssh://user@example.test?opts=' + JSON.stringify(fields)),
+      cliSshAuthFields(fields), fixBookmarkData({ type: 'ssh', host: 'example.test', ...fields })
+    ]) {
+      const active = resolveSshAuth(tab, [])
+      assert.equal(active.authType, 'privateKey')
+      for (const [key, value] of Object.entries(fields)) assert.equal(active[key], value)
+    }
+  }
+})
+
+test('an ambiguous old password bookmark can explicitly restore both saved factors', async () => {
+  const { upgradeSshBookmark, savedSshAuthFields, resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
+  const bookmark = upgradeSshBookmark({ type: 'ssh', authType: 'password', privateKeyPath: '/key', password: 'factor' })
+  assert.equal(resolveSshAuth(bookmark, []).privateKeyPath, undefined)
+  const restored = savedSshAuthFields(bookmark, { authType: 'passwordAndKey' })
+  const active = resolveSshAuth(upgradeSshBookmark(JSON.parse(JSON.stringify(restored))), [])
+  assert.equal(active.privateKeyPath, '/key')
+  assert.equal(active.password, 'factor')
+})
+
 test('MCP SSH bookmark and session schemas accept the same agent settings on each hop', () => {
   const { z } = require('../../app/lib/zod')
   const { sshBookmarkSchema } = require('../../app/common/bookmark-zod-schemas')

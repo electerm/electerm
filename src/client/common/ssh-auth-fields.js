@@ -1,3 +1,5 @@
+import { hasSshIdentity } from './parse-quick-connect.js'
+
 const keyFields = ['privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath', 'identityFiles', 'identitiesOnly']
 
 // editItem merges updates, so explicitly clear saved fields on a mode change.
@@ -5,6 +7,7 @@ export function sshAuthFields (tab, saving = false) {
   const fields = {
     password: [...keyFields, 'agentIdentity', 'profile'],
     privateKey: ['password', 'agentIdentity', 'profile'],
+    passwordAndKey: ['agentIdentity', 'profile'],
     agent: [...keyFields, 'password', 'profile'],
     profiles: [...keyFields, 'password', 'agentIdentity']
   }[tab.authType]
@@ -38,7 +41,7 @@ export function resolveSshAuth (tab, profiles) {
 
 export function savedSshAuthFields (previous, values, { editIdentityFiles = false } = {}) {
   const result = sshAuthFields({ ...previous, ...values }, true)
-  const usesKey = !result.authType || result.authType === 'privateKey'
+  const usesKey = !result.authType || ['privateKey', 'passwordAndKey'].includes(result.authType)
   if (editIdentityFiles && Array.isArray(values.identityFiles) && usesKey) {
     // A replacement list from MCP also narrows the file-key fallback. Keep a
     // separately supplied key/path, but never carry over a removed credential.
@@ -66,10 +69,11 @@ export function savedSshAuthFields (previous, values, { editIdentityFiles = fals
 // Older MCP bookmarks defaulted to password even when their only credential
 // was a key. Repair persisted records before opening or editing them.
 function upgradeEndpoint (bookmark) {
-  if ((!bookmark.authType || bookmark.authType === 'password') &&
-      !bookmark.password && !bookmark.usePasswordManager && !bookmark.profile &&
-      (bookmark.privateKey || bookmark.privateKeyPath || Array.isArray(bookmark.identityFiles))) {
-    return { ...bookmark, authType: 'privateKey' }
+  if (!bookmark.profile && !bookmark.usePasswordManager && hasSshIdentity(bookmark)) {
+    if (!bookmark.authType) return { ...bookmark, authType: inferSshAuthType(bookmark) }
+    if (bookmark.authType === 'password' && !bookmark.password) return { ...bookmark, authType: 'privateKey' }
+    // Old password-plus-key records can also be intentional password-only
+    // bookmarks with stale fields. Keep that mode until the owner selects both.
   }
   return bookmark
 }
@@ -86,8 +90,8 @@ export function upgradeSshBookmark (bookmark) {
 // With no explicit mode, a caller may supply both factors for one login.
 export function inferSshAuthType (values) {
   if (values.authType) return values.authType
-  if (values.privateKeyPath || values.privateKey || Array.isArray(values.identityFiles)) {
-    return values.password ? undefined : 'privateKey'
+  if (hasSshIdentity(values)) {
+    return values.password ? 'passwordAndKey' : 'privateKey'
   }
   return 'password'
 }

@@ -1,14 +1,14 @@
 const fs = require('fs')
 const { utils } = require('@electerm/ssh2')
 const { expandKeyPath } = require('./options')
-const { certificateIdentity } = require('./agent')
+const { agentKeys, certificateIdentity } = require('./agent')
 const log = require('../../common/log')
 const { createHostVerifier } = require('../ssh-known-hosts')
 const { credentialPrompt, isLikely2FAPrompts } = require('./prompts')
 const { enableX11Forwarding } = require('../x11')
 
 function authOrder (options) {
-  if (options.authType === 'agent') return ['agent']
+  if (options.authType === 'agent') return ['publickey']
   const methods = ['none']
   if (options.password !== undefined) methods.push('password')
   if (options.privateKey !== undefined || options.signingFiles) methods.push('publickey')
@@ -26,8 +26,15 @@ function authOrder (options) {
 // has finished. This preserves any factors already accepted by this server.
 async function * signingIdentities (options, askPassphrase) {
   const { username, agent, remainingAgent, certificate } = options
-  if (agent) yield { type: 'agent', username, agent }
-  for (const file of options.signingFiles) {
+  if (agent) {
+    try {
+      yield * agentKeys(agent, username)
+    } catch (err) {
+      if (options.authType === 'agent') throw err
+      log.warn('could not list SSH agent identities', err.message)
+    }
+  }
+  for (const file of options.signingFiles || []) {
     if (file === 'none' || file.endsWith('.pub') || agent?.alreadyOfferedFile?.(file)) continue
     let data
     try {
@@ -47,7 +54,9 @@ async function * signingIdentities (options, askPassphrase) {
     if (certified) yield { type: 'publickey', username, key: certified }
     yield { type: 'publickey', username, key }
   }
-  if (remainingAgent) yield { type: 'agent', username, agent: remainingAgent }
+  if (remainingAgent) {
+    try { yield * agentKeys(remainingAgent, username) } catch (err) { log.warn('could not list remaining SSH agent identities', err.message) }
+  }
 }
 
 // ssh2 asks for the next method after each rejection. Partial success starts a
@@ -82,7 +91,7 @@ function authentication (options, passwordState, requestPassword, requestIdentit
       return
     }
     if (!next) return false
-    if (next === 'publickey' && options.signingFiles) {
+    if (next === 'publickey' && requestIdentity) {
       requestIdentity(send, () => {
         attempted.add('publickey')
         const fallback = nextMethod(allowed, false, send)
@@ -132,13 +141,18 @@ function handshake (session, conn, connectOptions, target, {
 
   return new Promise((resolve, reject) => {
     let ready = false
+    let missingPassphrase
     function fail (err) {
       disconnected = true
-      const reason = verificationError || err
+      const reason = verificationError || (missingPassphrase && err.message.includes('All configured authentication methods failed') ? missingPassphrase : err)
       session.prompts.abort(conn, reason)
       reject(reason)
     }
-    const identities = options.signingFiles && signingIdentities(options, async file => {
+    const identities = (options.signingFiles || options.authType === 'agent') && signingIdentities(options, async file => {
+      if (!session.ws && !session.initOptions.interactiveValues) {
+        missingPassphrase = new Error('SSH authentication requires an interactive prompt for the passphrase of ' + file)
+        return
+      }
       const prompt = credentialPrompt('passphrase for ' + file, 'passphrase')
       const [answer] = await session.prompts.ask(prompt, null, conn)
       return answer
@@ -149,13 +163,13 @@ function handshake (session, conn, connectOptions, target, {
       session.prompts.ask(prompt, null, conn).then(([password]) => {
         if (!disconnected) send(password ? { type: 'password', username, password } : false)
       }).catch(fail)
-    }, (send, exhausted) => {
+    }, identities && ((send, exhausted) => {
       identities.next().then(({ value, done }) => {
         if (disconnected) return
         if (done) exhausted()
         else send(value)
       }).catch(fail)
-    })
+    }))
     options.authHandler = auth.nextMethod
 
     async function answerKeyboard (name, instructions, instructionsLang, prompts, finish) {

@@ -293,6 +293,7 @@ export default function FormRenderer ({ config, props, onForm }) {
   }
 
   const ctxProps = {
+    legacyKey: Boolean(initialValues.authType === 'password' && initialValues.password && (initialValues.privateKey || initialValues.privateKeyPath)),
     ...props,
     form,
     authType,

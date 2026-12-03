@@ -18,6 +18,7 @@ import {
   authTypeMap
 } from '../../../common/constants'
 import { useState } from 'react'
+import { authLabel } from './ssh-auth-type-selector.jsx'
 import BookmarkSelect from './bookmark-select'
 
 const FormItem = Form.Item
@@ -139,7 +140,7 @@ export default function ConnectionHoppingForm (props) {
             authTypes.map(t => {
               return (
                 <RadioButton value={t} key={t}>
-                  {e(t)}
+                  {authLabel(t)}
                 </RadioButton>
               )
             })
@@ -148,6 +149,7 @@ export default function ConnectionHoppingForm (props) {
       </FormItem>
       <RenderAuth
         form={formChild}
+        legacyKey={Boolean(initialValues.authType === 'password' && initialValues.password && (initialValues.privateKey || initialValues.privateKeyPath))}
         store={store}
         authType={authType}
       />

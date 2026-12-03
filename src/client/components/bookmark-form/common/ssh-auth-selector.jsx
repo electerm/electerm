@@ -177,6 +177,9 @@ export default function renderAuth (props) {
     formItemName = 'password',
     profileFilter = (d) => d
   } = props
+  if (authType === 'passwordAndKey') {
+    return <>{renderAuth({ ...props, authType: 'password', legacyKey: false })}{renderAuth({ ...props, authType: 'privateKey' })}</>
+  }
   if (authType === 'password') {
     const opts = {
       options: uniqBy(
@@ -198,6 +201,7 @@ export default function renderAuth (props) {
         {...formItemLayout}
         label={e('password')}
         name={formItemName}
+        extra={props.authType === 'password' && props.legacyKey ? 'This bookmark also has a saved key. Select ' + e('password') + ' + ' + e('privateKey') + ' to use both.' : undefined}
         hasFeedback
         rules={[{
           max: 1024, message: '1024 chars max'

@@ -237,6 +237,7 @@ export function renderFormItem (item, formItemLayout, form, ctxProps, index) {
           store={ctxProps.store}
           form={form}
           authType={ctxProps.authType}
+          legacyKey={ctxProps.legacyKey}
           profileFilter={item.profileFilter}
           {...item.props}
         />

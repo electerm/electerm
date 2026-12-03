@@ -94,7 +94,7 @@ async function connectWithCredentials (session, credentials, {
       } else if (settings.allowMfaRetry && err.message === '2FA_RETRY') {
         settings.allowMfaRetry = false
         delete options.password
-      } else if (!askedPassphrase && err.message.includes('passphrase')) {
+      } else if (!options.signingFiles && !askedPassphrase && err.message.includes('passphrase')) {
         askedPassphrase = true
         const prompt = credentialPrompt(`passphrase for ${keyName || 'privateKey'}`, 'passphrase')
         const [answer] = await session.prompts.ask(prompt, null, upstream)
@@ -155,7 +155,7 @@ async function connectEndpoint (session, base, candidates, settings) {
       return await connectWithCredentials(session, options, { ...settings, keyName, passwordState })
     } catch (err) {
       if (session.prompts.aborted || typeof err?.message !== 'string') throw err
-      if (options !== base && err.message.includes('passphrase')) continue
+      if (!options.signingFiles && options !== base && err.message.includes('passphrase')) continue
       if (!err.message.includes('All configured authentication methods failed')) throw err
       lastError = err
     }
