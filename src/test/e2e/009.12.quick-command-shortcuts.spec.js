@@ -160,3 +160,37 @@ test('an edited application shortcut opens a single tab from the terminal', asyn
     await app.close()
   }
 })
+
+test('translates terminal shortcut descriptions and quick command validation in Chinese', async () => {
+  const options = isolatedAppOptions(test.info().outputPath('profile'))
+  options.env.LC_ALL = 'zh_CN.UTF-8'
+  const app = await electron.launch(options)
+  try {
+    const page = await app.firstWindow()
+    await activeTerminal(page)
+    const shortcuts = await page.evaluate(() => {
+      window.store.openSetting()
+      return window.translate('settingShortcuts')
+    })
+    await page.locator('.item-type-setting').getByText(shortcuts, { exact: true }).click()
+    for (const [action, label] of [
+      ['zoominTerminal', '放大'], ['zoomoutTerminal', '缩小'], ['syncSftpPath', 'SFTP路径与终端同步']
+    ]) {
+      const row = page.locator(`tr[data-row-key^=terminal_${action}_]`)
+      await expect(row).toContainText(label)
+      await expect(row.getByLabel('编辑', { exact: true })).toBeVisible()
+    }
+
+    await page.evaluate(() => window.store.handleOpenQuickCommandsSetting())
+    const form = page.locator('.setting-tabs-quick-commands')
+    const save = form.locator('button[type=submit]')
+    await form.locator('#name').fill('')
+    await save.click()
+    await expect(form.getByText('请输入快速命令名称', { exact: true })).toBeVisible()
+    await form.locator('#name').fill('长'.repeat(61))
+    await save.click()
+    await expect(form.getByText('快速命令名称最多60个字符', { exact: true })).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})

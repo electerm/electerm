@@ -16,9 +16,11 @@ function shortcutSettings (store) {
       save (value) {
         const shortcuts = store.config.shortcuts || {}
         const shortcut = normalizeShortcut(value)
-        if (shortcut === undefined) throw new Error('Unknown shortcut key or modifier')
+        if (shortcut === undefined) {
+          throw new Error(window.getLang()?.unknownShortcutKey || 'Unknown shortcut key or modifier')
+        }
         if (shortcut && isShortcutTaken(shortcut, { bindingName: key })) {
-          throw new Error('Shortcut already in use')
+          throw new Error(window.translate('shortcutAlreadyExists'))
         }
         store.updateConfig({ shortcuts: { ...shortcuts, [key]: shortcut } })
       }

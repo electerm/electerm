@@ -33,9 +33,12 @@ export default class Shortcuts extends PureComponent {
       .filter(g => !g.readonly)
       .map((c, i) => {
         const name = c.name + '_' + shortcutPlatform
+        const [scope, action] = c.name.split('_')
+        const label = e(c.label || action)
         return {
           index: i + 1,
           name,
+          description: scope === 'terminal' ? `[${e('terminal')}] ${label}` : label,
           // shortcuts that are unbound by default can be cleared again
           clearable: !c[shortcutPlatform],
           shortcut: getShortcutValue(c, shortcuts)
@@ -46,7 +49,7 @@ export default class Shortcuts extends PureComponent {
   render () {
     const columns = [
       {
-        title: 'NO.',
+        title: '#',
         dataIndex: 'index',
         key: 'index',
         render: (index) => {
@@ -55,13 +58,8 @@ export default class Shortcuts extends PureComponent {
       },
       {
         title: e('description'),
-        dataIndex: 'name',
-        key: 'name',
-        render: (name) => {
-          const [a, b] = name.split('_')
-          const pre = a === 'terminal' ? `[${e('terminal')}] ` : ''
-          return pre + e(b)
-        }
+        dataIndex: 'description',
+        key: 'description'
       },
       {
         title: e('settingShortcuts'),

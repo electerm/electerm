@@ -116,6 +116,7 @@ export default class ShortcutEdit extends PureComponent {
         <span>{shortcut}</span>
         <EditFilled
           className='shortcut-edit-icon pointer mg1l'
+          aria-label={window.translate('edit')}
           onClick={this.handleEditClick}
         />
         {
@@ -132,6 +133,7 @@ export default class ShortcutEdit extends PureComponent {
       return (
         <CloseOutlined
           className='pointer mg1l'
+          aria-label={window.translate('del')}
           onClick={handleClear}
         />
       )
@@ -148,10 +150,12 @@ export default class ShortcutEdit extends PureComponent {
     return (
       <>
         <CheckOutlined
+          aria-label={window.translate('ok')}
           onClick={this.handleConfirm}
           className='pointer'
         />
         <CloseOutlined
+          aria-label={window.translate('cancel')}
           onClick={this.handleCancel}
           className='pointer mg1l'
         />

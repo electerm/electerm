@@ -188,15 +188,15 @@ export default function QuickCommandAiEditor (props) {
       }
       const data = normalizeQuickCommand(aiResponse && aiResponse.response)
       if (!data) {
-        throw new Error('no quick command found in AI response')
+        return message.error(window.getLang()?.noQuickCommandInResponse || 'The AI response did not contain a quick command.')
       }
       setPreview(JSON.stringify(data, null, 2))
       addHistoryItem(STORAGE_KEY_HISTORY, description, EVENT_NAME_HISTORY)
       onChange(data)
-      message.success(e('Done'))
+      message.success(e('finished'))
     } catch (err) {
       console.error('AI quick command generation error:', err)
-      message.error('Can not generate quick command from AI response: ' + err.message)
+      message.error(`${e('quickCommand')} · ${err.message || e('error')}`)
     } finally {
       setLoading(false)
     }

@@ -119,16 +119,19 @@ export default () => {
     },
     {
       name: 'terminal_zoominTerminal',
+      label: 'zoomin',
       shortcut: 'ctrl+▲',
       shortcutMac: 'meta+▲'
     },
     {
       name: 'terminal_zoomoutTerminal',
+      label: 'zoomout',
       shortcut: 'ctrl+▼',
       shortcutMac: 'meta+▼'
     },
     {
       name: 'terminal_syncSftpPath',
+      label: 'sftpPathFollowSsh',
       shortcut: 'alt+shift+f11',
       shortcutMac: 'alt+shift+f11'
     }
