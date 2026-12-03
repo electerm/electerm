@@ -99,6 +99,8 @@ export default class AddBtn extends Component {
     )
   }
 
+  closeMenu = () => this.setState({ open: false })
+
   renderMenus = () => {
     const { menuPosition, menuTop, menuLeft } = this.state
     const addBtnMenuProps = {
@@ -107,6 +109,7 @@ export default class AddBtn extends Component {
       menuTop,
       menuLeft,
       onMenuScroll: this.handleMenuScroll,
+      onClose: this.closeMenu,
       onTabAdd: this.handleTabAdd,
       batch: this.props.batch,
       addPanelWidth: this.props.addPanelWidth,

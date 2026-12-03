@@ -29,6 +29,11 @@
  * electerm.onTabStatusChange(fn), and electerm.closeTab(id).
  * Both subscriptions return an unsubscribe function and receive a snapshot
  * with the tab's public fields at the top level (see widget-tab-events.js).
+ * Use electerm.addEventListener(type, fn, options) and removeEventListener
+ * with standard CustomEvents. tabOpen and tabStatusChange carry the public
+ * tab in event.detail. bookmarkOpen fires after a bookmark picker opens a
+ * tab and carries { bookmarkId, tabId, panel? }. A panel has a type (e.g.
+ * 'addTabMenu') and an id valid for that opening. closePanel(id) dismisses it.
  *
  * `electerm.styles: ["style.css"]` is the whole widget for a restyling one: the
  * host reads those files and hands them to the renderer for as long as an

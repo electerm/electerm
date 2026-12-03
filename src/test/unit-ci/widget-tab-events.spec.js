@@ -55,3 +55,53 @@ test('tab subscriptions receive only public fields and close tabs in their own w
   port.postMessage({ method: 'closeTab', id: opened.tab.id })
   assert.deepEqual(await once(closed, 'close'), ['1'])
 })
+
+test('bookmark selections emit an event for each opened tab with its picker context', { timeout: 3000 }, async t => {
+  const { default: addBookmarkMethods } = await import('../../client/store/bookmark.js')
+  const { widgetTabChannel } = await import('../../client/common/widget-tab-events.js')
+  class Store {
+    onSelectBookmark (id) {
+      if (id !== 'missing') return 'tab-' + id
+    }
+  }
+  addBookmarkMethods(Store)
+  const store = new Store()
+  global.window = { store }
+  t.after(() => { delete global.window })
+  const channel = widgetTabChannel()
+  t.after(() => channel.dispose())
+  let port
+  channel.connect({ contentWindow: { postMessage: (_, origin, ports) => { port = ports[0] } } })
+
+  const panel = { id: 'menu', type: 'addTabMenu' }
+  store.openBookmarks(['a', 'missing', 'b'], panel)
+  store.openBookmarks(['c', 'd'])
+  for (const bookmarkId of ['a', 'b', 'c', 'd']) {
+    const [event] = await once(port, 'message')
+    assert.deepEqual(event, {
+      event: 'bookmarkOpen',
+      detail: { bookmarkId, tabId: 'tab-' + bookmarkId, panel: ['a', 'b'].includes(bookmarkId) ? panel : undefined }
+    })
+  }
+})
+
+test('widget events can dismiss only a live panel instance', { timeout: 3000 }, async t => {
+  const { publishWidgetEvent, registerWidgetPanel, widgetTabChannel } = await import('../../client/common/widget-tab-events.js')
+  const channel = widgetTabChannel()
+  t.after(() => channel.dispose())
+  let port
+  channel.connect({ contentWindow: { postMessage: (_, origin, ports) => { port = ports[0] } } })
+  const closed = []
+  const unmount = registerWidgetPanel('first', () => closed.push('first'))
+  const detail = { panel: { id: 'first', type: 'palette' } }
+  publishWidgetEvent('itemOpen', detail)
+  const [event] = await once(port, 'message')
+  assert.deepEqual(event, { event: 'itemOpen', detail })
+  unmount()
+  const dismissed = new EventEmitter()
+  t.after(registerWidgetPanel('next', () => dismissed.emit('closed')))
+  port.postMessage({ method: 'closePanel', id: event.detail.panel.id })
+  port.postMessage({ method: 'closePanel', id: 'next' })
+  await once(dismissed, 'closed')
+  assert.deepEqual(closed, [])
+})

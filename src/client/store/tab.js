@@ -452,6 +452,7 @@ export default Store => {
     store.currentLayoutBatch = batchNum
     store.updateHistory(newTab)
     publishTabEvent('tabOpen', newTab)
+    return newTab.id
   }
 
   Store.prototype.ipcOpenTab = function (parsed) {

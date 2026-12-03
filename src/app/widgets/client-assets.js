@@ -35,20 +35,28 @@ function assetFiles (dir, assets) {
 // This function runs inside a dedicated worker with an opaque origin. Its
 // messages are data: the renderer only accepts the documented widget actions.
 function widgetApi () {
-  const listeners = { tabOpen: new Set(), tabStatusChange: new Set() }
+  const events = new EventTarget()
+  const tabHandlers = new WeakMap()
   function subscribe (event, fn) {
     if (typeof fn !== 'function') {
       throw new TypeError('expected a tab event handler')
     }
-    listeners[event].add(fn)
-    return () => listeners[event].delete(fn)
+    if (!tabHandlers.has(fn)) {
+      tabHandlers.set(fn, e => fn(e.detail))
+    }
+    const handler = tabHandlers.get(fn)
+    events.addEventListener(event, handler)
+    return () => events.removeEventListener(event, handler)
   }
   self.electerm = Object.freeze({
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
     onTabOpen: fn => subscribe('tabOpen', fn),
     onTabStatusChange: fn => subscribe('tabStatusChange', fn),
-    closeTab: id => self.postMessage({ method: 'closeTab', id })
+    closeTab: id => self.postMessage({ method: 'closeTab', id }),
+    closePanel: id => self.postMessage({ method: 'closePanel', id })
   })
-  self.onmessage = ({ data }) => listeners[data.event]?.forEach(fn => fn(data.tab))
+  self.onmessage = ({ data }) => events.dispatchEvent(new CustomEvent(data.event, { detail: data.detail ?? data.tab }))
 }
 
 // Only this host bootstrap runs in the frame. Widget JS runs in its worker,
@@ -64,8 +72,8 @@ function runAssets (js) {
     const worker = new window.Worker(url)
     URL.revokeObjectURL(url)
     worker.onmessage = ({ data }) => {
-      if (data?.method === 'closeTab') {
-        port.postMessage({ method: 'closeTab', id: data.id })
+      if (data?.method === 'closeTab' || data?.method === 'closePanel') {
+        port.postMessage({ method: data.method, id: data.id })
       }
     }
     port.onmessage = ({ data }) => worker.postMessage(data)

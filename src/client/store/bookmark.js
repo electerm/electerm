@@ -2,7 +2,8 @@
  * bookmark
  */
 
-import uid from '../common/uid'
+import uid from '../common/uid.js'
+import { publishWidgetEvent } from '../common/widget-tab-events.js'
 
 export default Store => {
   Store.prototype.handleGetSerials = async function () {
@@ -19,11 +20,14 @@ export default Store => {
     return window.store.setItems('bookmarks', items)
   }
 
-  Store.prototype.openBookmarks = function (ids) {
+  Store.prototype.openBookmarks = function (ids, panel) {
     const { store } = window
-    ids.forEach(id => {
-      store.onSelectBookmark(id)
-    })
+    for (const bookmarkId of ids) {
+      const tabId = store.onSelectBookmark(bookmarkId)
+      if (typeof tabId === 'string') {
+        publishWidgetEvent('bookmarkOpen', { bookmarkId, tabId, panel })
+      }
+    }
   }
 
   Store.prototype.addSshConfigs = function (items) {
