@@ -77,7 +77,8 @@ export function mergeSshIdentity (previous, values, { editIdentityFiles = false 
 }
 
 export function hasLegacyPasswordKey (bookmark) {
-  return Boolean(bookmark?.authType === 'password' && bookmark.password && (bookmark.privateKey || bookmark.privateKeyPath))
+  return Boolean(bookmark?.authType === 'password' && (bookmark.password || bookmark.usePasswordManager) &&
+    (bookmark.privateKey || bookmark.privateKeyPath))
 }
 
 // The import preview edits a whole JSON object. Distinguish the fields the

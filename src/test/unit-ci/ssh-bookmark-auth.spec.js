@@ -216,6 +216,24 @@ test('an ambiguous old password bookmark can explicitly restore both saved facto
   assert.equal(active.password, 'factor')
 })
 
+test('password-manager bookmarks retain their legacy key through metadata edits', async () => {
+  const { upgradeSshBookmark, hasLegacyPasswordKey, savedSshAuthFields, resolveSshAuth } = await import('../../client/common/ssh-auth-fields.js')
+  const { wantsProvider } = await import('../../client/common/credential-provider-utils.js')
+  const legacy = upgradeSshBookmark({
+    host: 'fixture', type: 'ssh', authType: 'password', usePasswordManager: true, privateKeyPath: '/key', certificate: 'certificate'
+  })
+  const renamed = savedSshAuthFields(legacy, { title: 'new' }, { editIdentityFiles: true })
+  assert.ok(hasLegacyPasswordKey(renamed))
+  assert.equal(resolveSshAuth(renamed, []).privateKeyPath, undefined)
+  const recovered = resolveSshAuth(savedSshAuthFields(renamed, { authType: 'passwordAndKey' }), [])
+  assert.ok(wantsProvider(recovered))
+  assert.equal(recovered.privateKeyPath, '/key')
+  assert.equal(recovered.certificate, 'certificate')
+  const cleared = savedSshAuthFields(renamed, { authType: 'password' }, { editIdentityFiles: true })
+  assert.equal(cleared.privateKeyPath, '')
+  assert.equal(cleared.certificate, '')
+})
+
 test('MCP SSH bookmark and session schemas accept the same agent settings on each hop', () => {
   const { z } = require('../../app/lib/zod')
   const { sshBookmarkSchema } = require('../../app/common/bookmark-zod-schemas')

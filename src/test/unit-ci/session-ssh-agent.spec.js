@@ -797,6 +797,38 @@ describe('SSH agent auth', () => {
     assert.deepEqual(offered, [parseKey(first.publicKey).getPublicSSH()])
   })
 
+  test('after a rejected inline key, CLI and MCP use the explicit identity files in order', async t => {
+    const inline = generateKey({ dir: tmpDir, name: 'inline' })
+    const oldPath = generateKey({ dir: tmpDir, name: 'overridden' })
+    const file = generateKey({ dir: tmpDir, name: 'authorized' })
+    const offers = []
+    const server = await startServer(file.publicKey, {
+      alternateKey: oldPath.publicKey,
+      onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offers.push(ctx.key.data) }
+    })
+    t.after(() => server.close())
+    const { cliSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+    const { fixBookmarkData } = await import('../../client/components/bookmark-form/fix-bookmark-default.js')
+    const options = {
+      host: '127.0.0.1',
+      port: server.port,
+      username: USERNAME,
+      enableSsh: false,
+      privateKey: inline.privateKey,
+      privateKeyPath: oldPath.keyPath,
+      identityFiles: [file.keyPath]
+    }
+    for (const credentials of [
+      cliSshAuthFields({ ...options, sshAgent: path.join(tmpDir, 'stale.sock') }),
+      fixBookmarkData({ ...options, useSshAgent: false })
+    ]) {
+      offers.length = 0
+      const login = await session(credentials, makeWs())
+      login.kill()
+      assert.deepEqual(offers, [inline, file].map(k => parseKey(k.publicKey).getPublicSSH()))
+    }
+  })
+
   test('changing a legacy imported path replaces its embedded private key at login', async t => {
     const previous = generateKey({ dir: tmpDir, name: 'old' })
     const selected = generateKey({ dir: tmpDir, name: 'replacement' })

@@ -39,7 +39,8 @@ async function * signingIdentities (options, askPassphrase) {
     }
   }
   const deferred = []
-  for (const file of options.inlineSigningKey ? [null] : options.signingFiles || []) {
+  const files = options.signingFiles || []
+  for (const file of options.inlineSigningKey ? [null, ...files] : files) {
     const name = file || 'privateKey'
     let data = options.inlineSigningKey
     let inlinePublic

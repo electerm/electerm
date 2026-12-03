@@ -109,10 +109,11 @@ async function connectWithCredentials (session, credentials, {
 
 function * configuredCredentials (options, files = options.identityFiles) {
   const multipleCertificates = typeof options.certificate === 'string' && options.certificate.trim().includes('\n')
-  if (options.privateKey && (options.agent || multipleCertificates)) {
-    // ssh2 parses a top-level privateKey before it attempts agent auth.
+  if (options.privateKey && (options.agent || files?.length || multipleCertificates)) {
+    // Delay inline key parsing until after agent auth. It overrides
+    // privateKeyPath, while IdentityFile entries remain eligible afterwards.
     const { privateKey, ...base } = options
-    yield { options: { ...base, inlineSigningKey: privateKey, signingFiles: [] } }
+    yield { options: { ...base, inlineSigningKey: privateKey, signingFiles: [...new Set(files || [])].filter(Boolean) } }
     return
   }
   if (!files && options.privateKeyPath && (options.agent || multipleCertificates)) files = [options.privateKeyPath]
