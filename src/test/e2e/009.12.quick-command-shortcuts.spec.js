@@ -285,7 +285,7 @@ test('wheel shortcuts respect a remote surface that handles scrolling', async ()
   try {
     const page = await app.firstWindow()
     await activeTerminal(page)
-    const events = await page.evaluate(() => {
+    const events = await page.evaluate(mac => {
       const seen = []
       const canvas = document.createElement('canvas')
       document.body.appendChild(canvas)
@@ -296,10 +296,10 @@ test('wheel shortcuts respect a remote surface that handles scrolling', async ()
       window.store.zoom = () => seen.push('app zoom')
       window.store.zoomTerminal = () => seen.push('terminal zoom')
       canvas.dispatchEvent(new window.WheelEvent('wheel', {
-        bubbles: true, cancelable: true, ctrlKey: !window.et.isMac, metaKey: window.et.isMac, deltaY: -1
+        bubbles: true, cancelable: true, ctrlKey: !mac, metaKey: mac, deltaY: -1
       }))
       return seen
-    })
+    }, process.platform === 'darwin')
     expect(events).toEqual(['remote scroll'])
   } finally {
     await app.close()
