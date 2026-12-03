@@ -1,615 +1,116 @@
-import { terminalSettingToggles, cursorStyles, backspaceModes } from '../../common/setting-options'
-import React, { Component } from 'react'
-import {
-  CodeOutlined,
-  LoadingOutlined
-} from '@ant-design/icons'
-import message from '../common/message'
-import SwitchLabel from '../common/switch'
-import {
-  Select,
-  Button,
-  AutoComplete,
-  Tooltip,
-  Flex,
-  Space
-} from 'antd'
-import deepCopy from 'json-deep-copy'
-import {
-  noTerminalBgValue,
-  rendererTypes,
-  regexHelpLink,
-  terminalTypes,
-  terminalSettingWikiLinks
-} from '../../common/constants'
-import { terminalDropOptions } from '../../common/terminal-drop-uploads'
+import { AutoComplete } from 'antd'
+import { useState } from 'react'
+import { regexHelpLink, terminalTypes } from '../../common/constants'
 import defaultSettings from '../../common/default-setting'
-import ShowItem from '../common/show-item'
-import InputConfirm from '../common/input-confirm'
-import { osResolve } from '../../common/resolve'
-import { chooseSaveDirectory } from '../../common/choose-save-folder'
-import mapper from '../../common/auto-complete-data-mapper'
-import KeywordForm from './keywords-form'
-import Link from '../common/external-link'
 import FontSelect from '../common/font-select'
-import HelpIcon from '../common/help-icon'
+import KeywordForm from './keywords-form'
 import KeywordsTransport from './keywords-transport'
-import uid from '../../common/uid'
-import createDefaultSessionLogPath from '../../common/default-log-path'
 import TerminalBackgroundConfig from './terminal-bg-config'
-import NumberConfig from './number-config'
-import Upload from '../common/upload'
-import {
-  getRightClickBehavior,
-  rightClickBehaviorList
-} from '../../common/right-click-behavior'
-import './setting.styl'
+import LogDirectory from './log-directory'
+import { settingsText } from './settings-messages'
 
-const { Option } = Select
 const e = window.translate
+const backgroundKeys = Object.keys(defaultSettings).filter(key =>
+  key.startsWith('terminalBackground') && key !== 'terminalBackgroundImagePath'
+)
 
-export default class SettingTerminal extends Component {
-  state = {
-    ready: false,
-    keywordFormReset: 1
-  }
-
-  componentDidMount () {
-    this.timer = setTimeout(() => {
-      this.setState({
-        ready: true
-      })
-    }, 0)
-  }
-
-  componentWillUnmount () {
-    clearTimeout(this.timer)
-  }
-
-  resetKeywordForm = () => {
-    this.setState({
-      keywordFormReset: Date.now()
-    })
-  }
-
-  handleResetAll = () => {
-    this.saveConfig(
-      deepCopy(defaultSettings)
-    )
-  }
-
-  onChangeValue = (value, name) => {
-    if (name === 'useSystemTitleBar') {
-      message.info(e('useSystemTitleBarTip'), 8)
-    } else if (name === 'sftpPathFollowSsh' && value) {
-      message.warning(e('sftpPathFollowSshTip'), 8)
-    }
-    this.saveConfig({
-      [name]: value
-    })
-  }
-
-  handleChangeDelMode = v => this.onChangeValue(v, 'backspaceMode')
-  handleChangeRenderType = v => this.onChangeValue(v, 'rendererType')
-  handleChangeDragDropBehavior = v => this.onChangeValue(v, 'dragDropBehavior')
-  handleChangeRightClickBehavior = v => this.onChangeValue(v, 'rightClickBehavior')
-
-  handleChangeFont = (values) => {
-    this.onChangeValue(
-      values.join(', '),
-      'fontFamily'
-    )
-  }
-
-  handleChangeCursorStyle = (cursorStyle) => {
-    this.onChangeValue(
-      cursorStyle,
-      'cursorStyle'
-    )
-  }
-
-  saveConfig = async (ext) => {
-    const { config } = this.props
-    if (ext.hotkey && ext.hotkey !== config.hotkey) {
-      const res = await window.pre.runGlobalAsync('changeHotkey', ext.hotkey)
-      if (!res) {
-        message.warning(e('hotkeyNotOk'))
-        delete ext.hotkey
-      } else {
-        message.success(e('saved'))
-      }
-    }
-    this.props.store.setConfig(ext)
-  }
-
-  handleSubmitKeywords = (data) => {
-    return this.saveConfig(data)
-  }
-
-  renderToggle = (name, cls = 'pd2b', label) => {
-    const checked = !!this.props.config[name]
-    const txt = label || e(name)
-    const wiki = terminalSettingWikiLinks[name]
-    return (
-      <div className={cls} key={'rt' + name}>
-        <SwitchLabel
-          checked={checked}
-          label={txt}
-          onChange={v => this.onChangeValue(v, name)}
-        />
-        {
-          wiki
-            ? <HelpIcon link={wiki} />
-            : null
-        }
-      </div>
-    )
-  }
-
-  testFolderPathCanSaveLog = async (path) => {
-    try {
-      const st = await window.fs.statCustom(path)
-      if (!st.isD) {
-        message.error('invalid log folder')
-        return false
-      }
-      const testFile = osResolve(path, uid() + '.test.log')
-      await window.fs.touch(testFile)
-      await window.fs.unlink(testFile)
-      return true
-    } catch (err) {
-      message.error('invalid log folder')
-      return false
-    }
-  }
-
-  handleLogChange = async (v) => {
-    if (v && !(await this.testFolderPathCanSaveLog(v))) {
-      return
-    }
-    this.onChangeValue(v, 'sessionLogPath')
-  }
-
-  handleChooseFolder = async () => {
-    const path = await chooseSaveDirectory()
-    if (path) {
-      await this.handleLogChange(path)
-    }
-  }
-
-  renderLogPathControl = () => {
-    const { config } = this.props
-    const { sessionLogPath } = config
-    const path = sessionLogPath || createDefaultSessionLogPath()
-    const inputProps = {
-      value: sessionLogPath,
-      placeholder: path,
-      onChange: this.handleLogChange,
-      addonAfter: (
-        <>
-          <Button
-            onClick={this.handleChooseFolder}
-            className='mg1r'
-            type='text'
-            size='small'
-          >
-            {e('chooseFolder')}
-          </Button>
-          <Button
-            size='small'
-            type='text'
-            onClick={() => this.handleLogChange('')}
-          >
-            {e('reset')}
-          </Button>
-        </>
-      ),
-      prefix: e('terminalLogPath'),
-      addonBefore: (
-        <Space.Addon>
-          <ShowItem to={path} />
-        </Space.Addon>
-      )
-    }
-    return (
-      <div className='pd2b'>
-        <InputConfirm {...inputProps} />
-      </div>
-    )
-  }
-
-  renderNumber = (name, options, title = '', width = 136) => {
-    let value = this.props.config[name]
-    if (options.valueParser) {
-      value = options.valueParser(value)
-    }
-    const defaultValue = defaultSettings[name]
-    const {
-      step = 1,
-      min,
-      max,
-      cls
-    } = options
-    const opts = {
-      value,
-      min,
-      max,
-      onChange: (v) => {
-        this.onChangeValue(v, name)
-      },
-      defaultValue,
-      title,
-      width,
-      step,
-      cls
-    }
-    return (
-      <NumberConfig {...opts} />
-    )
-  }
-
-  renderText = (name, placeholder) => {
-    const value = this.props.config[name]
-    const defaultValue = defaultSettings[name]
-    const onChange = (v) => this.onChangeValue(v, name)
-    return (
-      <div className='pd2b'>
-        <InputConfirm
-          value={value}
-          onChange={onChange}
-          placeholder={placeholder || defaultValue}
-        />
-      </div>
-    )
-  }
-
-  renderBgOption = item => {
-    return {
-      value: item.value,
-      label: item.desc
-    }
-  }
-
-  renderTerminalBgSelect = (name) => {
-    const value = this.props.config[name]
-    const defaultValue = defaultSettings[name]
-    const onChange = (v) => this.onChangeValue(v, name)
-    const after = (
-      <Upload
-        beforeUpload={(file) => {
-          if (file.fileContent !== undefined) {
-            return
-          }
-          const filePath = file.filePath
-          this.onChangeValue(filePath, name)
-        }}
-      >
-        <span>{e('chooseFile')}</span>
-      </Upload>
-    )
-    const dataSource = [
-      {
-        value: '',
-        desc: e('default')
-      },
-      {
-        value: noTerminalBgValue,
-        desc: e('noTerminalBg')
-      }
-    ]
-    const numberOpts = { step: 0.05, min: 0, max: 1, cls: 'bg-img-setting' }
-
-    const renderFilter = () => {
-      if (this.props.config[name] === noTerminalBgValue) return
-
-      return (
-        <div>
-          {
-            this.renderNumber(
-              'terminalBackgroundFilterOpacity',
-              numberOpts,
-              e('Opacity')
-            )
-          }
-          {
-            this.renderNumber(
-              'terminalBackgroundFilterBlur',
-              { ...numberOpts, min: 0, max: 50, step: 0.5 },
-              e('Blur')
-            )
-          }
-          {
-            this.renderNumber(
-              'terminalBackgroundFilterBrightness',
-              { ...numberOpts, min: 0, max: 10, step: 0.1 },
-              e('Brightness')
-            )
-          }
-          {
-            this.renderNumber(
-              'terminalBackgroundFilterGrayscale',
-              numberOpts,
-              e('Grayscale')
-            )
-          }
-          {
-            this.renderNumber(
-              'terminalBackgroundFilterContrast',
-              { ...numberOpts, min: 0, max: 10, step: 0.1 },
-              e('Contrast')
-            )
-          }
-        </div>
-      )
-    }
-
-    return (
-      <div className='pd2b'>
-        <div className='pd1b'>
-          <Tooltip
-            title='eg: https://xx.com/xx.png or /path/to/xx.png'
-          >
-            <AutoComplete
-              value={value}
-              onChange={onChange}
-              placeholder={defaultValue}
-              className='width-100'
-              options={dataSource.map(this.renderBgOption)}
-            >
-              <InputConfirm
-                addonAfter={after}
-              />
-            </AutoComplete>
-          </Tooltip>
-        </div>
-
-        {
-          renderFilter()
-        }
-      </div>
-    )
-  }
-
-  renderReset = () => {
-    return (
-      <div className='pd1b pd1t'>
-        <Button
-          onClick={this.handleResetAll}
-        >
-          {e('resetAllToDefault')}
-        </Button>
-      </div>
-    )
-  }
-
-  renderDefaultTerminalType = () => {
-    const opts = terminalTypes.map(mapper)
-    return (
-      <AutoComplete
-        options={opts}
-        style={{
-          width: '200px'
-        }}
-        value={this.props.config.terminalType}
-        onChange={(v) => this.onChangeValue(v, 'terminalType')}
+function TerminalKeywords ({ config, store, save }) {
+  const [revision, setRevision] = useState(0)
+  return (
+    <>
+      <KeywordsTransport store={store} resetKeywordForm={() => setRevision(n => n + 1)} />
+      <KeywordForm
+        key={revision}
+        formData={{ keywords: config.keywords ?? [] }}
+        submit={save} themeConfig={store.getThemeConfig()}
       />
-    )
-  }
+    </>
+  )
+}
 
-  renderCursorStyleSelect = () => {
-    const {
-      cursorStyle = 'block'
-    } = this.props.config
-    const props = {
-      onChange: this.handleChangeCursorStyle,
-      value: cursorStyle,
-      style: {
-        width: '100px'
-      }
-    }
-    return (
-      <div className='pd2b'>
-        <span className='inline-title mg1r'>{e('cursorStyle')}</span>
-        <Select
-          {...props}
-          showSearch
-        >
-          {
-            cursorStyles.map(f => {
-              return (
-                <Option value={f.id} key={f.id}>
-                  <b>{f.title}</b>
-                </Option>
-              )
-            })
-          }
-        </Select>
-      </div>
-    )
-  }
-
-  renderFontFamily = () => {
-    const { fontFamily } = this.props.config
-    return (
-      <FontSelect
-        onChange={this.handleChangeFont}
-        value={fontFamily.split(/, */g).filter(d => d.trim())}
-        style={{ width: '100%' }}
-      />
-    )
-  }
-
-  render () {
-    const { ready } = this.state
-    if (!ready) {
-      return (
-        <div className='pd3 aligncenter'>
-          <LoadingOutlined />
-        </div>
-      )
-    }
-    const {
-      rendererType,
-      backspaceMode = '^?',
-      dragDropBehavior = 'ask',
-      keywords = [{ color: 'red' }]
-    } = this.props.config
-    const rightClickBehavior = getRightClickBehavior(this.props.config)
-    const {
-      getThemeConfig
-    } = this.props.store
-    const ps = {
-      formData: {
-        keywords
-      },
-      keywordFormReset: this.state.keywordFormReset,
-      submit: this.handleSubmitKeywords,
-      themeConfig: getThemeConfig()
-    }
-    const bgProps = {
-      onChangeValue: this.onChangeValue,
-      name: 'terminalBackgroundImagePath',
-      config: this.props.config,
-      isGlobal: true
-    }
-    const tip = (
-      <div>
-        <span className='mg1r'>{e('supportRegexp')}</span>
-        <Link to={regexHelpLink}>wiki</Link>
-      </div>
-    )
-    const startDirectoryLocalTxt = `${e('startDirectory')}:${e('local')}`
-    return (
-      <div className='form-wrap pd1y pd2x'>
-        <div className='pd1y font16 bold'>
-          <CodeOutlined className='mg1r' />
-          {e('terminal')} {e('settings')}
-        </div>
+export default function terminalGroups ({ config, store, save }) {
+  const change = (key, value) => save({ [key]: value })
+  return [
+    {
+      title: settingsText('settingsAppearance'),
+      rows: [
         {
-          this.renderNumber('scrollback', {
-            step: 200,
-            min: 1000
-          }, e('scrollBackDesc'), 400)
-        }
-        <div className='pd2b'>
-          <span className='inline-title mg1r'>{e('rendererType')}</span>
-          <Select
-            onChange={this.handleChangeRenderType}
-            value={rendererType}
-            popupMatchSelectWidth={false}
-          >
-            {
-              Object.keys(rendererTypes).map(id => {
-                return (
-                  <Option key={id} value={id}>{id}</Option>
-                )
-              })
-            }
-          </Select>
-        </div>
-        {
-          this.renderNumber('fontSize', {
-            step: 1,
-            min: 5
-          }, `${e('default')} ${e('fontSize')}`, 400)
-        }
-        <div className='pd2b'>
-          <Flex align='center' gap='middle'>
-            <Flex><div className='inline-title'>{e('default')} {e('fontFamily')}</div></Flex>
-            <Flex flex='auto'>{this.renderFontFamily()}</Flex>
-          </Flex>
-        </div>
-        <div>
-          <div className='pd1b'>
-            <span className='inline-title mg1r'>{e('keywordsHighlight')}</span>
-            <HelpIcon
-              title={tip}
+          key: 'fontFamily',
+          wide: true,
+          render: props => (
+            <FontSelect
+              id={props.id}
+              value={props.value.split(/, */).filter(Boolean)}
+              onChange={fonts => props.onChange(fonts.join(', '))}
             />
-            <span className='mg1l'>
-              <KeywordsTransport
-                store={this.props.store}
-                resetKeywordForm={this.resetKeywordForm}
-              />
-            </span>
-          </div>
-          <KeywordForm
-            {...ps}
-          />
-        </div>
-        <div className='pd2b'>
-          <span className='inline-title mg1r'>{e('defaultTerminalType')}</span>
-          {
-            this.renderDefaultTerminalType()
-          }
-        </div>
-        <div className='pd1b'>{e('terminalBackgroundImage')}</div>
-        <TerminalBackgroundConfig {...bgProps} />
-        <div className='pd1b'>{startDirectoryLocalTxt}</div>
+          )
+        },
+        'fontSize', 'cursorStyle', 'cursorBlink',
         {
-          this.renderText('startDirectoryLocal', startDirectoryLocalTxt)
+          key: 'terminalBackgroundImagePath',
+          label: e('terminalBackgroundImage'),
+          wide: true,
+          extraKeys: backgroundKeys,
+          aliases: [
+            'opacity', 'blur', 'brightness', 'grayscale', 'contrast',
+            'coverMode', 'editWithTextEditor', 'tabNumber', 'randomShape'
+          ].map(e),
+          render: () => (
+            <TerminalBackgroundConfig
+              config={config} isGlobal name='terminalBackgroundImagePath'
+              batchUpdate={save} onChangeValue={(value, key) => change(key, value)}
+            />
+          )
         }
-        <div className='pd1b'>{e('terminalWordSeparator')}</div>
+      ]
+    },
+    {
+      title: settingsText('settingsKeyboardAndMouse'),
+      rows: [
+        'rightClickBehavior', 'rightClickSelectsWord', 'mouseEventsRequireAlt',
+        'copyWhenSelect', 'disableConfirmForLargeClipboardContent', 'ctrlOrMetaOpenTerminalLink',
+        'dragDropBehavior',
+        { key: 'backspaceMode', label: e('terminalBackSpaceMode') },
+        { key: 'shiftEnterMode', label: 'Shift+Enter', placeholder: e('examples') + ' · \\n (↵)' },
+        'terminalWordSeparator'
+      ]
+    },
+    {
+      title: e('sessions'),
+      rows: [
         {
-          this.renderText('terminalWordSeparator', e('terminalWordSeparator'))
-        }
-        <div className='pd1b'>Shift+Enter <HelpIcon link={terminalSettingWikiLinks.shiftEnterMode} /></div>
+          key: 'terminalType',
+          label: e('defaultTerminalType'),
+          render: props => <AutoComplete {...props} options={terminalTypes.map(value => ({ value }))} />
+        },
+        { key: 'startDirectoryLocal', label: `${e('startDirectory')} (${e('local')})` },
+        'showCmdSuggestions', 'sftpPathFollowSsh', 'sshSftpSplitView', 'autoReconnectTerminal',
+        'restoreTerminalSessionOnReload', { key: 'remoteMonitorBarEnabled', label: e('monitorBar') },
+        { key: 'scrollback', label: e('scrollBackDesc'), step: 200 }, 'rendererType'
+      ]
+    },
+    {
+      title: e('keywordsHighlight'),
+      rows: [{
+        key: 'keywords',
+        label: e('keyword'),
+        wide: true,
+        help: regexHelpLink,
+        aliases: [e('supportRegexp'), e('presets')],
+        render: () => <TerminalKeywords config={config} store={store} save={save} />
+      }]
+    },
+    {
+      title: settingsText('settingsSessionLogs'),
+      rows: [
+        'saveTerminalLogToFile', 'addTimeStampToTermLog',
         {
-          this.renderText('shiftEnterMode', 'Text to send on Shift+Enter. Use \\n for newline')
+          key: 'sessionLogPath',
+          label: e('terminalLogPath'),
+          wide: true,
+          render: props => <LogDirectory {...props} store={store} />
         }
-        {
-          this.renderCursorStyleSelect()
-        }
-        {
-          this.renderLogPathControl()
-        }
-        {
-          this.renderToggle('saveTerminalLogToFile')
-        }
-        {this.renderToggle('addTimeStampToTermLog')}
-        {
-          terminalSettingToggles.map(d => this.renderToggle(d))
-        }
-        {
-          // label differs from the config key
-          this.renderToggle('remoteMonitorBarEnabled', 'pd2b', e('monitorBar'))
-        }
-        <div className='pd1b'>{e('rightClickBehavior')}</div>
-        <Select
-          onChange={this.handleChangeRightClickBehavior}
-          value={rightClickBehavior}
-          popupMatchSelectWidth={false}
-        >
-          {rightClickBehaviorList.map(id => (
-            <Option key={id} value={id}>{e(id)}</Option>
-          ))}
-        </Select>
-        <div className='pd1b'>{e('dragDropBehavior')}</div>
-        <Select
-          onChange={this.handleChangeDragDropBehavior}
-          value={dragDropBehavior}
-          popupMatchSelectWidth={false}
-        >
-          <Option value='ask'>{e('ask')}</Option>
-          {terminalDropOptions(e).map(({ value, label }) => (
-            <Option key={value} value={value}>{label}</Option>
-          ))}
-        </Select>
-        <div className='pd1b'>{e('terminalBackSpaceMode')} <HelpIcon link={terminalSettingWikiLinks.backspaceMode} /></div>
-        <Select
-          onChange={this.handleChangeDelMode}
-          value={backspaceMode}
-          popupMatchSelectWidth={false}
-        >
-          {
-            backspaceModes.map(id => {
-              return (
-                <Option key={id} value={id}>{id}</Option>
-              )
-            })
-          }
-        </Select>
-        {this.renderReset()}
-      </div>
-    )
-  }
+      ]
+    }
+  ]
 }

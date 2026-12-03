@@ -27,13 +27,14 @@ export default class ShortcutEdit extends PureComponent {
 
   addEventListener = () => {
     document.addEventListener('click', this.handleClickOuter, true)
-    document.addEventListener('keydown', this.handleKeyDown)
+    // Capture the combination before the document's application shortcuts run.
+    window.addEventListener('keydown', this.handleKeyDown, true)
     document.addEventListener('mousewheel', this.handleKeyDown)
   }
 
   removeEventListener = () => {
     document.removeEventListener('click', this.handleClickOuter, true)
-    document.removeEventListener('keydown', this.handleKeyDown)
+    window.removeEventListener('keydown', this.handleKeyDown, true)
     document.removeEventListener('mousewheel', this.handleKeyDown)
   }
 
@@ -68,14 +69,14 @@ export default class ShortcutEdit extends PureComponent {
 
   warnCtrolKey = throttle(() => {
     message.info(
-      'Must have one of Ctrl or Shift or Alt or Meta key',
+      window.translate('required') + ' · Ctrl / Shift / Alt / Meta',
       undefined
     )
   }, 3000)
 
   warnExist = throttle(() => {
     message.info(
-      'Shortcut already exists',
+      window.translate('shortcutAlreadyExists'),
       undefined
     )
   }, 3000)

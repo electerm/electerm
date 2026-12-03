@@ -79,7 +79,7 @@ function WorkspaceSelect (props) {
     return (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description={e('noWorkspaces')}
+        description={e('notFoundContent')}
       />
     )
   }

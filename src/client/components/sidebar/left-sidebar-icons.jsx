@@ -21,7 +21,7 @@ import { Badge, Popover } from 'antd'
 import SideIcon from './side-icon'
 import QuickConnect from '../tabs/quick-connect'
 import { settingMap } from '../../common/constants'
-import { defaultLeftSideBarIcons } from '../../common/left-sidebar-icon-defs'
+import { normalizeLeftSideBarIcons } from '../../common/left-sidebar-icon-defs'
 
 const e = window.translate
 
@@ -43,9 +43,7 @@ export default function LeftSidebarIcons (props) {
     widgetInstancesLength
   } = props
 
-  const ids = Array.isArray(iconIds) && iconIds.length
-    ? iconIds
-    : defaultLeftSideBarIcons
+  const ids = normalizeLeftSideBarIcons(iconIds)
 
   const registry = {
     newBookmark: (

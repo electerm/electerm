@@ -27,13 +27,13 @@ export default function DeepLinkControl () {
     try {
       const result = await window.pre.runGlobalAsync('registerDeepLink', true)
       if (result.registered) {
-        message.success('Protocol handlers registered successfully')
+        message.success(e('registerDeepLink') + ' · ' + e('finished'))
         await checkRegistrationStatus()
       } else {
-        message.warning(e('deepLinkSkipped') || 'Registration skipped: ' + result.reason)
+        message.warning([e('registerDeepLink'), e('skip'), result.reason].filter(Boolean).join(' · '))
       }
     } catch (error) {
-      message.error('Failed to register protocol handlers')
+      message.error(e('registerDeepLink') + ' · ' + e('error'))
       console.error('Registration error:', error)
     } finally {
       setLoading(false)
@@ -44,10 +44,10 @@ export default function DeepLinkControl () {
     setLoading(true)
     try {
       await window.pre.runGlobalAsync('unregisterDeepLink')
-      message.success('Protocol handlers unregistered successfully')
+      message.success(e('unregisterDeepLink') + ' · ' + e('finished'))
       await checkRegistrationStatus()
     } catch (error) {
-      message.error('Failed to unregister protocol handlers')
+      message.error(e('unregisterDeepLink') + ' · ' + e('error'))
       console.error('Unregistration error:', error)
     } finally {
       setLoading(false)
@@ -66,38 +66,24 @@ export default function DeepLinkControl () {
 
   const renderTooltipContent = () => {
     const protocols = ['ssh', 'telnet', 'rdp', 'vnc', 'serial', 'spice', 'electerm', 'ftp']
-    const tip = `Register electerm to handle protocol URLs (${protocols.join('://, ')})`
 
     return (
       <div>
-        <div className='pd1b'>
-          {tip}
-        </div>
-
-        {registrationStatus && (
-          <>
-            <div className='pd1b'>
-              Protocol Status
-            </div>
-            <div className='pd1b'>
-              <Space size='small' wrap>
-                {protocols.map(protocol => {
-                  const isRegistered = registrationStatus[protocol]
-                  return (
-                    <Tag
-                      key={protocol}
-                      variant='solid'
-                      icon={isRegistered ? <CheckCircleOutlined /> : <CloseCircleOutlined />}
-                      color={isRegistered ? 'success' : 'default'}
-                    >
-                      {protocol}://
-                    </Tag>
-                  )
-                })}
-              </Space>
-            </div>
-          </>
-        )}
+        <div className='pd1b'>{e('registerDeepLink')} · electerm</div>
+        <Space size='small' wrap>
+          {protocols.map(protocol => {
+            const registered = registrationStatus?.[protocol]
+            return (
+              <Tag
+                key={protocol} variant='solid'
+                icon={registered === undefined ? undefined : (registered ? <CheckCircleOutlined /> : <CloseCircleOutlined />)}
+                color={registered ? 'success' : 'default'}
+              >
+                {protocol}://
+              </Tag>
+            )
+          })}
+        </Space>
       </div>
     )
   }

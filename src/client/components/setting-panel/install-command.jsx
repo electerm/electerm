@@ -9,9 +9,6 @@ import message from '../common/message'
 import HelpIcon from '../common/help-icon'
 import { installCommandHelpLink } from '../../common/constants'
 
-// The row title and the two buttons come from electerm-locales
-// (`command` / `install` / `uninstall`); the descriptive lines are still plain
-// English and the maintainer adds keys for them as needed.
 // window.translate is installed by entry/basic.js, so look it up at call time
 // rather than capturing it when this module is evaluated.
 const t = key => window.translate(key)
@@ -40,7 +37,7 @@ export default function InstallCommand () {
       if (res && res.ok) {
         message.success(okText)
       } else {
-        message.error((res && res.message) || 'Failed to update the electerm command')
+        message.error((res && res.message) || t('error'))
       }
       await refresh()
     } catch (err) {
@@ -51,9 +48,9 @@ export default function InstallCommand () {
   }
 
   const handleInstall = () =>
-    run('installElectermCommand', `electerm ${t('command')} installed`)
+    run('installElectermCommand', `electerm · ${t('installed')}`)
   const handleUninstall = () =>
-    run('uninstallElectermCommand', `electerm ${t('command')} removed`)
+    run('uninstallElectermCommand', `${t('uninstall')} electerm · ${t('finished')}`)
 
   if (!status) {
     return null
@@ -72,14 +69,14 @@ export default function InstallCommand () {
     <div className='pd2b'>
       <div className='pd1b'>
         <Space size='small' wrap>
-          <span className='inline-title'>{t('install')} electerm {t('command')} to PATH</span>
+          <span className='inline-title'>{t('command')} · electerm (PATH)</span>
           <HelpIcon link={installCommandHelpLink} />
           <Tag
             variant='solid'
             icon={installed ? <CheckCircleOutlined /> : <CloseCircleOutlined />}
             color={installed ? 'success' : 'default'}
           >
-            {installed ? 'Installed' : (stale ? 'Outdated' : 'Not installed')}
+            {installed ? t('installed') : (stale ? 'Outdated' : 'Not installed')}
           </Tag>
           {
             blocked
