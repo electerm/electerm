@@ -26,7 +26,7 @@ export default Store => {
     window.store.editItem(id, updates, settingMap.bookmarkGroups)
   }
 
-  Store.prototype.openAllBookmarkInCategory = function (item) {
+  Store.prototype.openAllBookmarkInCategory = function (item, openBookmark = window.store.onSelectBookmark) {
     const { store } = window
     let ids = item.bookmarkIds
     const gids = item.bookmarkGroupIds || []
@@ -41,7 +41,7 @@ export default Store => {
       }
     }
     for (const id of ids) {
-      store.onSelectBookmark(id)
+      openBookmark(id)
     }
   }
 
