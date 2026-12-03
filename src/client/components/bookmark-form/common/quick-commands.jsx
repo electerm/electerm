@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Button, Modal, Space } from 'antd'
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
 import QuickCommandForm from '../../quick-commands/quick-commands-form-elem'
+import { bookmarkCommandLabel } from '../../../common/quick-command-steps'
 
 const e = window.translate
 
@@ -33,34 +34,37 @@ export default function BookmarkQuickCommands ({ value, onChange, quickCommandTa
 
   return (
     <>
-      {commands.map((item, index) => (
-        <div className='pd1b' key={item.id || index}>
-          <Space wrap>
-            <Button
-              icon={<EditOutlined />}
-              aria-label={`${e('edit')} ${item.name}`}
-              onClick={() => setEditingIndex(index)}
-            >
-              {item.name}
-            </Button>
-            <span className='wordbreak'>{commandSummary(item)}</span>
-            <Button
-              type='text'
-              danger
-              aria-label={`${e('del')} ${item.name}`}
-              icon={<DeleteOutlined />}
-              onClick={() => onChange(commands.filter((_, i) => i !== index))}
-            />
-          </Space>
-        </div>
-      ))}
+      {commands.map((item, index) => {
+        const name = bookmarkCommandLabel(item, index, e('quickCommand'))
+        return (
+          <div className='pd1b' key={item.id || index}>
+            <Space wrap>
+              <Button
+                icon={<EditOutlined />}
+                aria-label={`${e('edit')} ${name}`}
+                onClick={() => setEditingIndex(index)}
+              >
+                {name}
+              </Button>
+              <span className='wordbreak'>{commandSummary(item)}</span>
+              <Button
+                type='text'
+                danger
+                aria-label={`${e('del')} ${name}`}
+                icon={<DeleteOutlined />}
+                onClick={() => onChange(commands.filter((_, i) => i !== index))}
+              />
+            </Space>
+          </div>
+        )
+      })}
       <Button type='dashed' block icon={<PlusOutlined />} onClick={() => setEditingIndex(commands.length)}>
         {e('newQuickCommand')}
       </Button>
       {editingIndex !== null && (
         <Modal
           open
-          title={editing ? editing.name : e('newQuickCommand')}
+          title={editing ? bookmarkCommandLabel(editing, editingIndex, e('quickCommand')) : e('newQuickCommand')}
           width={800}
           footer={null}
           onCancel={close}

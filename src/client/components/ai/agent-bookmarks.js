@@ -7,6 +7,7 @@ import { keyOptions, keySequence } from '../terminal/automation/key-sequences'
 import { isShortcutTaken } from '../shortcuts/shortcut-utils'
 import { shortcutAlternatives } from '../shortcuts/terminal-key-combo'
 import { normalizeShortcut } from '../shortcuts/get-key-char'
+import { isEqual } from 'lodash-es'
 import { getBookmarkType } from '../../common/bookmark-export-filter'
 import { z } from '../../common/zod'
 import { validateBookmarkData } from '../bookmark-form/fix-bookmark-default'
@@ -53,7 +54,7 @@ const bookmarkCommand = {
   anyOf: [{ required: ['command'] }, { required: ['commands'] }],
   properties: {
     id: string,
-    name: string,
+    name: { type: 'string', description: 'Name for a new or edited command. Existing unnamed commands can be kept.' },
     labels: { type: 'array', items: string },
     shortcut: string,
     inputOnly: { type: 'boolean' },
@@ -173,6 +174,9 @@ export function validateBookmarkEdit ({ id, updates }, layout) {
   const next = { ...bookmark, ...updates, type }
   if (updates.quickCommands) validateCommandShortcuts(updates.quickCommands, bookmark.quickCommands || [], layout)
   for (const command of updates.quickCommands || []) {
+    if (!command.name?.trim() && !bookmark.quickCommands?.some(saved => isEqual(saved, command))) {
+      throw new Error('A new or edited quick command needs a name')
+    }
     for (const step of command.commands || []) {
       const stepType = step.type || 'command'
       if ((stepType === 'command' && !step.command) || (stepType === 'wait' && !step.text?.trim())) {

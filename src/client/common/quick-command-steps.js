@@ -15,6 +15,10 @@ export const maxStepNameLength = 100
 export const defaultStepDelay = 100
 export const defaultWaitTimeout = 10
 
+export function bookmarkCommandLabel (command, index, label) {
+  return command.name?.trim() || `${label} ${index + 1}`
+}
+
 export function waitTimeoutMs (step) {
   const v = Number(step.timeout)
   return step.timeout === undefined || step.timeout === null || step.timeout === '' || !Number.isFinite(v)

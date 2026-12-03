@@ -159,8 +159,9 @@ test.describe('Agent tool approvals', () => {
     for (const updates of [{}, { id: 'other' }, { enableSftp: 'false' }, { enableSftp: false },
       { port: 65536 }, { connectionHoppings: [{ host: 'hop', proxyCommand: 'blocked' }] },
       { quickCommands: [{ name: 'History', commands: [{ type: 'key', key: 'ArrowUp' }] }] },
-      { quickCommands: [{ command: 'pwd', shortcut: 'Shift+Ctrl+F8' }] },
-      { quickCommands: [{ command: 'pwd', shortcut: 'ctrl+shift+f7' }, { command: 'ls', shortcut: 'Shift+Ctrl+F7' }] }]) {
+      { quickCommands: [{ command: 'pwd' }] },
+      { quickCommands: [{ name: 'Conflicting', command: 'pwd', shortcut: 'Shift+Ctrl+F8' }] },
+      { quickCommands: [{ name: 'A', command: 'pwd', shortcut: 'ctrl+shift+f7' }, { name: 'B', command: 'ls', shortcut: 'Shift+Ctrl+F7' }] }]) {
       await requestTool('edit_bookmark', { id: 'files', updates })
       await expectDispatched([])
       expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
@@ -217,10 +218,11 @@ test.describe('Agent tool approvals', () => {
       await expectDispatched([])
       expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
     }
-    await requestTool('edit_bookmark', { id: 'login', updates: { url: url.replace('/old', '/new') } })
+    const suffix = '/new?path=C:\\Projects\\Reports'
+    await requestTool('edit_bookmark', { id: 'login', updates: { url: url.replace('/old', suffix) } })
     await confirm()
     await expectDispatched([])
-    expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'login').url)).toBe('http://admin%40example.org:p%40ss@h/new')
+    expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'login').url)).toBe('http://admin%40example.org:p%40ss@h' + suffix)
   })
 
   test('saves editable SSH hop and tunnel rows and masks credentials in the activity history', async () => {
@@ -261,6 +263,11 @@ test.describe('Agent tool approvals', () => {
     expect(bookmark.connectionHoppings).toMatchObject(updates.connectionHoppings)
     expect(bookmark.sshTunnels).toMatchObject(updates.sshTunnels)
     expect(bookmark.quickCommands).toEqual(updates.quickCommands)
+    expect(await client.evaluate(commands => {
+      const { store } = window
+      store.updateTab(store.activeTabId, { quickCommands: commands })
+      return store.currentQuickCommands[0].name === window.translate('quickCommand') + ' 1'
+    }, bookmark.quickCommands)).toBe(true)
     const ids = [...bookmark.connectionHoppings, ...bookmark.sshTunnels].map(row => row.id)
     expect(ids.every(Boolean)).toBe(true)
     expect(new Set(ids).size).toBe(4)

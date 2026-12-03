@@ -32,6 +32,7 @@ import workspaceExtend from './workspace'
 import isColorDark from '../common/is-color-dark'
 import { getReverseColor } from '../common/reverse-color'
 import { getQuickCommandTags } from '../common/quick-command-groups'
+import { bookmarkCommandLabel } from '../common/quick-command-steps'
 import deepCopy from 'json-deep-copy'
 import getBrand from '../components/ai/get-brand'
 import {
@@ -113,6 +114,7 @@ class Store {
     ).map((d, i) => {
       return {
         ...d,
+        name: bookmarkCommandLabel(d, i, window.translate('quickCommand')),
         id: 'tab-qm-' + currentTab.id + '#' + i
       }
     })
