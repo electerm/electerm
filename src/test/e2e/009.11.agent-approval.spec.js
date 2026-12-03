@@ -160,6 +160,7 @@ test.describe('Agent tool approvals', () => {
       { port: 65536 }, { connectionHoppings: [{ host: 'hop', proxyCommand: 'blocked' }] },
       { quickCommands: [{ name: 'History', commands: [{ type: 'key', key: 'ArrowUp' }] }] },
       { quickCommands: [{ command: 'pwd' }] },
+      { quickCommands: [{ command: 'pwd', name: 'x'.repeat(61) }] },
       { quickCommands: [{ name: 'Conflicting', command: 'pwd', shortcut: 'Shift+Ctrl+F8' }] },
       { quickCommands: [{ name: 'A', command: 'pwd', shortcut: 'ctrl+shift+f7' }, { name: 'B', command: 'ls', shortcut: 'Shift+Ctrl+F7' }] }]) {
       await requestTool('edit_bookmark', { id: 'files', updates })
@@ -197,6 +198,7 @@ test.describe('Agent tool approvals', () => {
       expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
     }
     await requestTool('edit_bookmark', { id: 'serial', updates: { dataBits: 7, stopBits: 2 } })
+    await expect(dialog).toContainText('COM2')
     await confirm()
     await expectDispatched([])
     expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'serial'))).toMatchObject({ dataBits: 7, stopBits: 2 })
@@ -220,6 +222,8 @@ test.describe('Agent tool approvals', () => {
     }
     const suffix = '/new?path=C:\\Projects\\Reports'
     await requestTool('edit_bookmark', { id: 'login', updates: { url: url.replace('/old', suffix) } })
+    await expect(dialog).toContainText(url)
+    await expect(dialog).not.toContainText('p%40ss')
     await confirm()
     await expectDispatched([])
     expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'login').url)).toBe('http://admin%40example.org:p%40ss@h' + suffix)

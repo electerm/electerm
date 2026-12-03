@@ -21,7 +21,8 @@ function ApprovalDetails ({ name, args, allowRemember, onRemember }) {
   const target = name === 'open_bookmark' || name === 'edit_bookmark'
     ? window.store.bookmarks.find(b => b.id === args.id)
     : args.tabId && window.store.tabs.find(t => t.id === args.tabId)
-  const destination = target && [target.title, target.host].filter(Boolean).join(' · ')
+  const endpoint = target && (target.host || redactCredential('url', target.url) || target.path)
+  const destination = target && [redactCredential('title', target.title), endpoint].filter(Boolean).join(' · ')
   return (
     <>
       <p><code>{visibleText(name)}</code></p>

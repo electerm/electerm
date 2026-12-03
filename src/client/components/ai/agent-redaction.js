@@ -5,7 +5,8 @@ export function redactCredential (key, value) {
   if (/^(password|passphrase|privateKey|certificate|apiKey|accessToken|token|secret)$/i.test(key)) {
     return credentialMask
   }
-  if (typeof value === 'string' && (key === 'url' || key === 'proxy') && value.includes('@')) {
+  if (typeof value === 'string' && value.includes('@') &&
+    (key === 'url' || key === 'proxy' || (key === 'title' && /^https?:\/\//i.test(value)))) {
     try {
       const url = new URL(value)
       if (url.host) {

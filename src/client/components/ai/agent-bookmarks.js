@@ -54,7 +54,7 @@ const bookmarkCommand = {
   anyOf: [{ required: ['command'] }, { required: ['commands'] }],
   properties: {
     id: string,
-    name: { type: 'string', description: 'Name for a new or edited command. Existing unnamed commands can be kept.' },
+    name: { type: 'string', maxLength: 60, description: 'Name for a new or edited command. Existing unnamed commands can be kept.' },
     labels: { type: 'array', items: string },
     shortcut: string,
     inputOnly: { type: 'boolean' },
@@ -213,5 +213,6 @@ export function editBookmark (args, layout) {
     // Both form editors use row IDs for editing, reordering and removal.
     if (updates[field]) updates[field] = updates[field].map(row => ({ ...row, id: uid() }))
   }
-  return window.store.mcpEditBookmark({ id: args.id, updates })
+  const { success } = window.store.mcpEditBookmark({ id: args.id, updates })
+  return { id: args.id, success }
 }
