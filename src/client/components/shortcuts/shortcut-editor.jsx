@@ -131,10 +131,11 @@ export default class ShortcutEdit extends PureComponent {
   }
 
   renderStatic () {
-    const { data, renderClear, handleClear } = this.props
+    const { data, renderClear, handleClear, buttonType } = this.props
     return (
       <Space.Compact>
         <Button
+          type={buttonType}
           className='edit-shortcut-button'
           aria-label={[window.translate('edit'), data.label, data.shortcut].filter(Boolean).join(' · ')}
           onClick={this.handleEditClick}
@@ -144,6 +145,7 @@ export default class ShortcutEdit extends PureComponent {
         </Button>
         {renderClear && data.shortcut && handleClear && (
           <Button
+            type={buttonType}
             aria-label={window.translate('del')} icon={<CloseOutlined />}
             onClick={handleClear}
           />

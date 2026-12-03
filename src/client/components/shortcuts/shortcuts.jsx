@@ -68,6 +68,7 @@ export default class Shortcuts extends PureComponent {
                 <span className='preferences-label'>{binding.label}</span>
                 <div className='preferences-control'>
                   <ShortcutEdit
+                    buttonType='text'
                     data={binding}
                     isTaken={(combo, layout) => isShortcutTaken(combo, layout, { bindingName: binding.name })}
                     updateConfig={this.updateConfig}
