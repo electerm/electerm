@@ -16,7 +16,10 @@ const cases = [
     argumentsLabel: 'macOS · Arguments',
     empty: 'No data',
     passwordToggle: 'Show',
-    opacity: 'Opacity',
+    backgroundFilters: ['Opacity', 'Blur', 'Brightness', 'Grayscale', 'Contrast'],
+    tabNumber: 'Tab number',
+    randomShapes: 'Random shapes',
+    shortcutConflict: 'Shortcut already exists',
     invalidPattern: 'keywords[0].keyword is not a valid RegExp',
     cursorOptions: 'cursorStyle must be one of [block, underline, bar]'
   },
@@ -31,7 +34,10 @@ const cases = [
     argumentsLabel: 'macOS · 参数',
     empty: '暂无数据',
     passwordToggle: '显示',
-    opacity: '不透明度',
+    backgroundFilters: ['不透明度', '模糊', '亮度', '灰度', '对比度'],
+    tabNumber: '标签页编号',
+    randomShapes: '随机图形',
+    shortcutConflict: '该快捷键已被占用',
     invalidPattern: 'keywords[0].keyword不是一个有效的RegExp',
     cursorOptions: 'cursorStyle必须是其中一个[block, underline, bar]'
   }
@@ -67,6 +73,13 @@ async function checkEditors (labels) {
     await expect(search).toBeVisible()
     await expect(panel.getByRole('combobox', { name: labels.argumentsLabel, exact: true })).toBeVisible()
     await expect(panel.locator('[data-setting=loginPassword]').getByRole('button', { name: labels.passwordToggle, exact: true })).toHaveCount(1)
+    const hotkey = panel.locator('[data-setting=hotkey]')
+    const activeTab = await page.evaluate(() => window.store.activeTabId)
+    await hotkey.locator('.shortcut-edit-icon').click()
+    await hotkey.getByRole('textbox').press('Alt+w')
+    await expect(page.getByText(labels.shortcutConflict, { exact: true })).toBeVisible()
+    expect(await page.evaluate(() => window.store.activeTabId)).toBe(activeTab)
+    await hotkey.getByRole('textbox').press('Escape')
     await panel.getByRole('combobox', { name: jump, exact: true }).click()
     await page.locator('.ant-select-dropdown').getByText(connections, { exact: true }).click()
     await expect(panel.locator('[data-setting=enableGlobalProxy]')).toBeInViewport()
@@ -126,8 +139,18 @@ async function checkEditors (labels) {
 
     await page.locator('.item-type-setting').getByText(terminalName, { exact: true }).click()
     await expect(panel.locator('#setting-fontSize')).toBeVisible()
-    await search.fill(labels.opacity)
-    await expect(panel.locator('[data-setting=terminalBackgroundImagePath]').getByText(labels.opacity, { exact: true })).toBeVisible()
+    const background = panel.locator('[data-setting=terminalBackgroundImagePath]')
+    for (const filter of labels.backgroundFilters) {
+      await search.fill(filter)
+      await expect(background.getByText(filter, { exact: true })).toBeVisible()
+    }
+    await search.fill(labels.tabNumber)
+    const backgroundInput = background.getByRole('combobox')
+    await backgroundInput.click()
+    const presets = page.locator('.ant-select-dropdown:visible')
+    await expect(presets.getByText(labels.tabNumber, { exact: true })).toBeVisible()
+    await expect(presets.getByText('🎨 ' + labels.randomShapes, { exact: true })).toBeVisible()
+    await backgroundInput.press('Escape')
     await search.fill('fontSize')
     const fontSize = panel.locator('#setting-fontSize')
     await fontSize.fill('19')

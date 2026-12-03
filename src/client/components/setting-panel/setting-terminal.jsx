@@ -51,7 +51,10 @@ export default function terminalGroups ({ config, store, save }) {
           label: e('terminalBackgroundImage'),
           wide: true,
           extraKeys: backgroundKeys,
-          aliases: ['opacity', 'Blur', 'Brightness', 'Grayscale', 'Contrast', 'coverMode', 'editWithTextEditor'].map(e),
+          aliases: [
+            'opacity', 'blur', 'brightness', 'grayscale', 'contrast',
+            'coverMode', 'editWithTextEditor', 'tabNumber', 'randomShape'
+          ].map(e),
           render: () => (
             <TerminalBackgroundConfig
               config={config} isGlobal name='terminalBackgroundImagePath'

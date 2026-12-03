@@ -60,7 +60,7 @@ export function backgroundOptions (e, isGlobal) {
   ]
   if (isGlobal) {
     options.push(
-      { value: 'index', desc: e('sessions') + ' (1, 2, 3, …)' },
+      { value: 'index', desc: e('tabNumber') },
       { value: 'randomShape', desc: `🎨 ${e('randomShape')}` }
     )
   }

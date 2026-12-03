@@ -137,28 +137,28 @@ export default function TerminalBackgroundConfig ({
           renderNumber(
             'terminalBackgroundFilterBlur',
             { ...numberOpts, min: 0, max: 50, step: 0.5 },
-            e('Blur')
+            e('blur')
           )
         }
         {
           renderNumber(
             'terminalBackgroundFilterBrightness',
             { ...numberOpts, min: 0, max: 10, step: 0.1 },
-            e('Brightness')
+            e('brightness')
           )
         }
         {
           renderNumber(
             'terminalBackgroundFilterGrayscale',
             numberOpts,
-            e('Grayscale')
+            e('grayscale')
           )
         }
         {
           renderNumber(
             'terminalBackgroundFilterContrast',
             { ...numberOpts, min: 0, max: 10, step: 0.1 },
-            e('Contrast')
+            e('contrast')
           )
         }
       </div>
