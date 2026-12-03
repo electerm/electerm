@@ -117,6 +117,9 @@ export async function addTabFromCommandLine (store, opts) {
   }
   const parsedOpts = options.opts && safeParse(options.opts)
   const overrides = parsedOpts && typeof parsedOpts === 'object' ? parsedOpts : {}
+  function mergeCliOptions (base) {
+    return base.type === 'ssh' ? mergeSshIdentity(base, overrides, { editIdentityFiles: true }) : { ...base, ...overrides }
+  }
   function applyCliAuth (merged) {
     if (merged.type !== 'ssh') return merged
     if (options.privateKeyPath) {
@@ -142,8 +145,7 @@ export async function addTabFromCommandLine (store, opts) {
           if (options.password) parsed.password = options.password
           if (options.passphrase) parsed.passphrase = options.passphrase
         }
-        const merged = parsed.type === 'ssh' ? mergeSshIdentity(parsed, overrides, { editIdentityFiles: true }) : { ...parsed, ...overrides }
-        return store.ipcOpenTab(applyCliAuth(merged))
+        return store.ipcOpenTab(applyCliAuth(mergeCliOptions(parsed)))
       }
     }
   }
@@ -214,12 +216,12 @@ export async function addTabFromCommandLine (store, opts) {
       if (options.setEnv) parsedFallback.setEnv = options.setEnv
       if (options.sftpOnly) parsedFallback.enableSsh = false
       if (options.initFolder) parsedFallback.startDirectoryLocal = options.initFolder
-      Object.assign(parsedFallback, overrides)
+      const merged = mergeCliOptions(parsedFallback)
       if (options.tp) {
-        parsedFallback.type = options.tp
-        parsedFallback.fromCmdLine = true
+        merged.type = options.tp
+        merged.fromCmdLine = true
       }
-      store.ipcOpenTab(applyCliAuth(parsedFallback))
+      store.ipcOpenTab(applyCliAuth(merged))
     } else if (
       options.initFolder &&
       !store.config.restoreSessionOnStart &&

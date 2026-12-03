@@ -129,15 +129,17 @@ describe('ssh profile login', function () {
             argv: ['admin@example.test'],
             options: { privateKeyPath: '/replacement', opts: JSON.stringify(previous) }
           })
-          for (const patch of [{ privateKeyPath: '/override' }, { identityFiles: ['/only.pub'] }]) {
-            store.addTabFromCommandLine(null, {
-              argv: ['ssh://admin@example.test?opts=' + JSON.stringify(previous)], options: { opts: JSON.stringify(patch) }
-            })
+          for (const host of ['ssh://admin@example.test', 'admin@bastion']) {
+            for (const patch of [{ privateKeyPath: '/override' }, { identityFiles: ['/only.pub'] }]) {
+              store.addTabFromCommandLine(null, {
+                argv: [host + '?opts=' + JSON.stringify(previous)], options: { opts: JSON.stringify(patch) }
+              })
+            }
           }
         } finally {
           store.ipcOpenTab = open
         }
-        const replacements = tabs.splice(-3)
+        const replacements = tabs.splice(-5)
         return [...tabs.map(tab => [tab.host, tab.authType || '', tab.privateKeyPath || '', tab.passphrase || tab.password || '']),
           ...replacements.map(t => [t.privateKeyPath || '', t.privateKey || '', t.identityFiles, t.identitiesOnly])]
       })
@@ -145,7 +147,8 @@ describe('ssh profile login', function () {
         ['example.test', 'privateKey', '/key', ''], ['bastion', 'privateKey', '/key', ''],
         ['example.test', 'privateKey', '/key', ''], ['example.test', 'password', '', 'saved'],
         ['example.test', 'privateKey', '/encrypted', 'provided'], ['example.test', 'agent', '', ''], ['example.test', 'passwordAndKey', '/mixed', 'factor'],
-        ['/replacement', '', ['/replacement'], true], ['/override', '', ['/override'], undefined], ['', '', ['/only.pub'], undefined]
+        ['/replacement', '', ['/replacement'], true],
+        ...Array(2).fill([['/override', '', ['/override'], undefined], ['', '', ['/only.pub'], undefined]]).flat()
       ])
     } finally {
       await closeApp(app, __filename)

@@ -33,11 +33,11 @@ function parseForwards (specs = [], dynamic = false) {
   })
 }
 
-module.exports = function loadBookmarks (options = {}) {
+module.exports = async function loadBookmarks (options = {}) {
   const config = readSshConfigSections(options)
 
-  function resolveEndpoint (alias, user, portOverride, sessionType = 'shell') {
-    const { values, declared } = config.resolve(alias, user, portOverride, sessionType)
+  async function resolveEndpoint (alias, user, portOverride, sessionType = 'shell') {
+    const { values, declared } = await config.resolve(alias, user, portOverride, sessionType)
     const port = Number(portOverride) || Number(values.port) || options.defaultPort || 22
     const username = values.user || options.defaultUsername || config.localUser
     const tokens = sshPathTokens(alias, values, port, username, config.localUser)
@@ -70,7 +70,7 @@ module.exports = function loadBookmarks (options = {}) {
       if (!file || file === 'none') continue
       try {
         const expanded = /^~(?:$|[/\\])/.test(file) ? path.resolve(os.homedir(), file.slice(2)) : file
-        bookmark.certificate = fs.readFileSync(expanded, 'utf8')
+        bookmark.certificate = await fs.promises.readFile(expanded, 'utf8')
         break
       } catch (err) {
         console.warn('could not import SSH certificate', file, err.message)
@@ -92,12 +92,13 @@ module.exports = function loadBookmarks (options = {}) {
     }
   }
 
-  function resolveJumps (first, destination) {
+  async function resolveJumps (first, destination) {
     const chain = []
     const seen = new Set([destination])
     let jumps = first
     while (jumps && jumps !== 'none') {
-      const route = jumps.split(',').map(target => {
+      const route = []
+      for (const target of jumps.split(',')) {
         const address = target.trim()
         const uri = /^ssh:\/\//i.test(address)
         const authority = uri ? address.slice(6).replace(/\/$/, '') : address
@@ -108,9 +109,9 @@ module.exports = function loadBookmarks (options = {}) {
         if (uri && user) {
           try { user = decodeURIComponent(user) } catch { throw new UnresolvedSshConfig('invalid ProxyJump username') }
         }
-        const endpoint = resolveEndpoint(alias, user, match[3], 'none')
+        const endpoint = await resolveEndpoint(alias, user, match[3], 'none')
         const hop = endpoint.bookmark
-        return {
+        route.push({
           jumps: endpoint.jumps,
           proxyCommand: endpoint.proxyCommand,
           hop: {
@@ -119,8 +120,8 @@ module.exports = function loadBookmarks (options = {}) {
             useSshAgent: hop.useSshAgent !== false,
             sshAgent: hop.sshAgent || ''
           }
-        }
-      })
+        })
+      }
       // An explicit predecessor overrides a hop's own ProxyJump. Only the
       // first endpoint of this list can introduce an earlier part of the route.
       const next = route[0].hop
@@ -134,31 +135,33 @@ module.exports = function loadBookmarks (options = {}) {
     return chain
   }
 
-  function importAlias (alias) {
-    const { bookmark, jumps, proxyCommand, declared } = resolveEndpoint(alias)
+  async function importAlias (alias) {
+    const { bookmark, jumps, proxyCommand, declared } = await resolveEndpoint(alias)
     // The bookmark importer does not translate OpenSSH shell commands.
     // A host that requires one must never silently become a direct connection.
     if (proxyCommand) throw new UnresolvedSshConfig('requires an external ProxyCommand for ' + alias)
-    if (!declared || /[*?]/.test(bookmark.host)) return []
+    if (!declared || /[*?]/.test(bookmark.host)) return
     if (jumps && jumps !== 'none') {
       const id = JSON.stringify([alias, bookmark.username || config.localUser, bookmark.port])
-      const chain = resolveJumps(jumps, id)
+      const chain = await resolveJumps(jumps, id)
       if (!chain) {
         console.warn('skipping recursive SSH ProxyJump route', alias)
-        return []
+        return
       }
       bookmark.hasHopping = true
       bookmark.connectionHoppings = chain
     }
     return bookmark
   }
-  return [...config.aliases].flatMap(alias => {
+  const bookmarks = []
+  for (const alias of config.aliases) {
     try {
-      return importAlias(alias)
+      const bookmark = await importAlias(alias)
+      if (bookmark) bookmarks.push(bookmark)
     } catch (err) {
       if (!(err instanceof UnresolvedSshConfig)) throw err
       console.warn('skipping SSH bookmark', alias, err.message)
-      return []
     }
-  })
+  }
+  return bookmarks
 }

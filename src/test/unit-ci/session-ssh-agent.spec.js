@@ -380,7 +380,7 @@ describe('SSH agent auth', () => {
     const certificatePath = signer.keyPath + '-cert.pub'
     const configPath = path.join(tmpDir, 'cert-config')
     fs.writeFileSync(configPath, ['Host example', '  IdentitiesOnly yes', '  CertificateFile ' + certificatePath].join('\n'))
-    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const [bookmark] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     const certificate = Buffer.from(fs.readFileSync(certificatePath, 'utf8').split(/\s+/)[1], 'base64')
     const server = await startServer(signer.publicKey, { certificate })
     t.after(() => server.close())
@@ -450,14 +450,14 @@ describe('SSH agent auth', () => {
     assert.equal(prompts.length, 1)
   })
 
-  test('import combines global and matching host identities in declaration order', () => {
+  test('import combines global and matching host identities in declaration order', async () => {
     const configPath = path.join(tmpDir, 'ordered-config')
     fs.writeFileSync(configPath, [
       'IdentityFile global', 'Host *.team !backup.team', '  IdentitiesOnly yes',
       '  IdentityFile group', 'Host admin.team alias.team', '  IdentityFile personal',
       'Host backup.team', 'Host *', '  IdentityFile last'
     ].join('\n'))
-    const bookmarks = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const bookmarks = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     assert.deepEqual(bookmarks.map(b => b.title), ['admin.team', 'alias.team', 'backup.team'])
     for (const bookmark of bookmarks.slice(0, 2)) {
       assert.deepEqual(bookmark.identityFiles, ['global', 'group', 'personal', 'last'])
@@ -466,7 +466,7 @@ describe('SSH agent auth', () => {
     assert.equal(bookmarks[2].identitiesOnly, false)
   })
 
-  test('Match host and originalhost ignore case, while tagged matches the configured tag', () => {
+  test('Match host and originalhost ignore case, while tagged matches the configured tag', async () => {
     const configPath = path.join(tmpDir, 'match-config')
     fs.writeFileSync(configPath, [
       'Host service', '  HostName real.host', '  Tag Admin',
@@ -474,11 +474,11 @@ describe('SSH agent auth', () => {
       'Match tagged admin', '  IdentityFile unrelated.pub',
       'Match tagged Admin', '  IdentityFile personal.pub'
     ].join('\n'))
-    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const [bookmark] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     assert.deepEqual(bookmark.identityFiles, ['personal.pub'])
   })
 
-  test('preserves quoted paths and evaluates every Match criterion on the appropriate pass', () => {
+  test('preserves quoted paths and evaluates every Match criterion on the appropriate pass', async () => {
     const configPath = path.join(tmpDir, 'final-pass-config')
     fs.writeFileSync(configPath, [
       'Host app', '  HostName %h.Example.Test',
@@ -488,13 +488,13 @@ describe('SSH agent auth', () => {
       'Match final', 'Host app.example.test', '  IdentitiesOnly yes',
       "  IdentityFile 'dir with spaces/personal key.pub' # selected"
     ].join('\n'))
-    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const [bookmark] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     assert.equal(bookmark.host, 'app.example.test')
     assert.equal(bookmark.username, 'first-pass')
     assert.deepEqual(bookmark.identityFiles, ['untagged.pub', 'dir with spaces/personal key.pub'])
   })
 
-  test('evaluates canonical, shell and forwarding rules for each ProxyJump URI endpoint', () => {
+  test('evaluates canonical, shell and forwarding rules for each ProxyJump URI endpoint', async () => {
     const configPath = path.join(tmpDir, 'canonical-config')
     fs.writeFileSync(configPath, [
       'Host target', '  HostName 127.0.0.1', '  CanonicalizeHostname yes', '  ProxyJump ssh://alice%40domain@relay:2222/,ssh://[::1]:2201',
@@ -503,7 +503,7 @@ describe('SSH agent auth', () => {
       'Match sessiontype shell !command rsync', '  IdentityFile shell.pub',
       'Match sessiontype none', '  IdentitiesOnly yes', '  IdentityFile forwarding.pub'
     ].join('\n'))
-    const [target] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const [target] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     assert.equal(target.username, 'remote')
     assert.deepEqual(target.identityFiles, ['shell.pub'])
     assert.equal(target.identitiesOnly, undefined)
@@ -513,7 +513,23 @@ describe('SSH agent auth', () => {
     for (const hop of [relay, ipv6]) assert.deepEqual(hop.identityFiles, ['forwarding.pub'])
   })
 
-  test('imports localnetwork rules using the client network configuration', t => {
+  test('canonical host lookups yield to the event loop during import', async t => {
+    const configPath = path.join(tmpDir, 'canonical-lookup')
+    fs.writeFileSync(configPath, ['Host one two three', '  HostName localhost', '  CanonicalizeHostname yes'].join('\n'))
+    const native = spawnSync('ssh', ['-G', '-F', configPath, 'one'], { encoding: 'utf8' })
+    if (native.status !== 0) return t.skip('OpenSSH unavailable')
+    let yielded = false
+    const tick = setImmediate(() => { yielded = true })
+    try {
+      const rows = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+      assert.deepEqual(rows.map(b => b.host), ['localhost', 'localhost', 'localhost'])
+      assert.ok(yielded)
+    } finally {
+      clearImmediate(tick)
+    }
+  })
+
+  test('imports localnetwork rules using the client network configuration', async t => {
     const configPath = path.join(tmpDir, 'network-config')
     fs.writeFileSync(configPath, [
       'Host app', '  HostName localhost', '  CanonicalizeHostname yes',
@@ -522,13 +538,13 @@ describe('SSH agent auth', () => {
     const native = spawnSync('ssh', ['-G', '-F', configPath, 'app'], { encoding: 'utf8' })
     if (native.status !== 0) return t.skip('OpenSSH with Match localnetwork unavailable')
     assert.match(native.stdout, /^identityfile loopback.pub$/m)
-    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const [bookmark] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     assert.equal(bookmark.host, 'localhost')
     assert.deepEqual(bookmark.identityFiles, ['loopback.pub'])
     assert.equal(bookmark.identitiesOnly, undefined)
   })
 
-  test('multi-alias and included hosts preserve the resolved tunnel and keepalive settings', () => {
+  test('multi-alias and included hosts preserve the resolved tunnel and keepalive settings', async () => {
     const configPath = path.join(tmpDir, 'config')
     const include = path.join(tmpDir, 'tunnels')
     fs.writeFileSync(configPath, ['Include ' + include, 'Host *', '  LocalForward 6743 localhost:23'].join('\n'))
@@ -536,7 +552,7 @@ describe('SSH agent auth', () => {
       'Host target relay', '  HostName 127.0.0.1', '  ServerAliveInterval 97', '  ServerAliveCountMax 8',
       '  LocalForward 6742 localhost:22', '  RemoteForward [::1]:4400 localhost:44', '  DynamicForward 1080'
     ].join('\n'))
-    const bookmarks = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const bookmarks = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     assert.deepEqual(bookmarks.map(b => b.title), ['target', 'relay'])
     for (const bookmark of bookmarks) {
       assert.equal(bookmark.keepaliveInterval, 97000)
@@ -614,7 +630,7 @@ describe('SSH agent auth', () => {
     assert.deepEqual(offered, [parseKey(selected.publicKey).getPublicSSH()])
   })
 
-  test('a dynamic rule never imports an unrestricted identity or runs its command', () => {
+  test('a dynamic rule never imports an unrestricted identity or runs its command', async () => {
     const configPath = path.join(tmpDir, 'dynamic-config')
     const marker = path.join(tmpDir, 'executed')
     fs.writeFileSync(configPath, [
@@ -622,12 +638,12 @@ describe('SSH agent auth', () => {
       'Host via-dynamic', '  ProxyJump dynamic',
       'Match exec "touch ' + marker + '" originalhost dynamic', '  IdentitiesOnly yes', '  IdentityFile personal.pub'
     ].join('\n'))
-    const bookmarks = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const bookmarks = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     assert.deepEqual(bookmarks.map(b => b.title), ['static'])
     assert.equal(fs.existsSync(marker), false)
   })
 
-  test('the first matching ProxyCommand or ProxyJump determines the route', () => {
+  test('the first matching ProxyCommand or ProxyJump determines the route', async () => {
     const configPath = path.join(tmpDir, 'proxy-precedence')
     fs.writeFileSync(configPath, [
       'Host direct', '  ProxyCommand none',
@@ -638,27 +654,27 @@ describe('SSH agent auth', () => {
       'Host explicit', '  ProxyJump bastion,helper',
       'Host *', '  ProxyJump bastion'
     ].join('\n'))
-    const bookmarks = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const bookmarks = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     assert.deepEqual(bookmarks.map(b => b.title), ['direct', 'indirect', 'bastion', 'explicit'])
     const [direct, indirect] = bookmarks
     assert.equal(direct.connectionHoppings, undefined)
     assert.deepEqual(indirect.connectionHoppings.map(h => h.host), ['bastion'])
   })
 
-  test('tokenized key paths use each jump host’s alias, hostname, username and port', () => {
+  test('tokenized key paths use each jump host’s alias, hostname, username and port', async () => {
     const configPath = path.join(tmpDir, 'path-tokens')
     fs.writeFileSync(configPath, [
       'Host target', '  ProxyJump jump-user@relay:2022',
       'Host relay', '  HostName %h.example',
       'Host *', '  IdentitiesOnly yes', '  IdentityFile ~/.ssh/%n-%h-%p-%r-%%'
     ].join('\n'))
-    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const [bookmark] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     const [hop] = bookmark.connectionHoppings
     assert.deepEqual(hop.identityFiles, ['~/.ssh/relay-relay.example-2022-jump-user-%'])
     assert.equal(hop.privateKeyPath, hop.identityFiles[0])
   })
 
-  test('imports scoped Include files and transitive jumps with the configured keys only', () => {
+  test('imports scoped Include files and transitive jumps with the configured keys only', async () => {
     const sshDir = path.join(os.homedir(), '.ssh')
     const fragments = path.join(sshDir, 'conf.d')
     fs.mkdirSync(fragments, { recursive: true })
@@ -675,7 +691,7 @@ describe('SSH agent auth', () => {
       'Include conf.d/*', 'Host edge', '  Include ' + '$' + '{HOME}/.ssh/%n-only', '  ProxyJump inner',
       'Host explicit', '  ProxyJump first,inner', 'Host cycle', '  ProxyJump cycle'
     ].join('\n'))
-    const bookmarks = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const bookmarks = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     const edge = bookmarks.find(b => b.title === 'edge')
     assert.deepEqual(edge.identityFiles, ['personal.pub', 'second.pub', 'conditional.pub'])
     assert.deepEqual(edge.connectionHoppings.map(h => [h.host, h.username]), [['192.0.2.4', 'bastion'], ['inner', 'relay']])
@@ -696,7 +712,7 @@ describe('SSH agent auth', () => {
       'IdentityAgent ' + agent.env.SSH_AUTH_SOCK,
       'Host target', '  HostName 127.0.0.1', '  User ' + USERNAME
     ].join('\n'))
-    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const [bookmark] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     assert.deepEqual(bookmark.identityFiles, [signingKey.keyPath + '.pub'])
     const methods = []
     const server = await startServer(signingKey.publicKey, {
@@ -721,7 +737,7 @@ describe('SSH agent auth', () => {
       "IdentityFile '" + preferred.keyPath + ".pub'",
       'IdentityAgent ' + agent.env.SSH_AUTH_SOCK, 'Host app', '  HostName 127.0.0.1', '  User ' + USERNAME
     ].join('\n'))
-    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const [bookmark] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     assert.equal(bookmark.privateKey, undefined)
     for (const accepted of [preferred, other]) {
       const offered = []
@@ -747,7 +763,7 @@ describe('SSH agent auth', () => {
       '  IdentityAgent ' + agent.env.SSH_AUTH_SOCK, '  IdentityFile ' + preferred.keyPath,
       '  CertificateFile ' + path.join(tmpDir, 'missing-cert.pub')
     ].join('\n'))
-    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const [bookmark] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     assert.equal(bookmark.identitiesOnly, false)
     for (const accepted of [preferred, other]) {
       const offered = []
@@ -932,7 +948,7 @@ describe('SSH agent auth', () => {
       'Host example', '  HostName 127.0.0.1', 'Host *',
       '  IdentitiesOnly yes', '  IdentityFile ' + malformed, '  IdentityFile ' + selected.keyPath
     ].join('\n'))
-    const [bookmark] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const [bookmark] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     const offered = []
     const server = await startServer(selected.publicKey, {
       users: ['root', 'admin'],
@@ -993,7 +1009,7 @@ describe('SSH agent auth', () => {
       '  User admin', '  ProxyJump bastion', '  IdentityFile ' + selected.keyPath,
       'Host *', '  IdentitiesOnly yes'
     ].join('\n'))
-    const imported = require('../../app/lib/ssh-config')({ configPath: jumpConfig, includeDefaultPaths: false })
+    const imported = await require('../../app/lib/ssh-config')({ configPath: jumpConfig, includeDefaultPaths: false })
     const target = imported.find(b => b.title === 'target')
     assert.deepEqual(target.connectionHoppings[0].identityFiles, [other.keyPath])
     assert.equal(target.connectionHoppings[0].privateKey, undefined)
