@@ -144,3 +144,16 @@ test('agent shortcut names round-trip through the keyboard handler', async () =>
   }
   assert.equal(normalizeShortcut(''), '')
 })
+
+test('native hotkey modifiers and punctuation identify the registered shortcut', async () => {
+  const { toAccelerator, fromAccelerator } = await import('../../client/components/shortcuts/native-hotkey.js')
+  assert.equal(fromAccelerator('CmdOrCtrl+2', true), 'meta+2')
+  assert.equal(fromAccelerator('CommandOrControl+2', false), 'ctrl+2')
+  assert.equal(fromAccelerator('Control+Plus'), 'ctrl+shift+=')
+  assert.equal(fromAccelerator('Option+?'), 'shift+alt+/')
+  for (const mac of [true, false]) {
+    for (const combo of ['ctrl+2', 'meta+2', 'ctrl+meta+↓', 'alt+n2', 'ctrl++', 'shift+alt+*', 'ctrl+,']) {
+      assert.equal(fromAccelerator(toAccelerator(combo, mac), mac), combo)
+    }
+  }
+})

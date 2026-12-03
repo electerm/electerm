@@ -1,6 +1,7 @@
 import { isMacJs } from '../../common/platform.js'
 import shortcutsDefaultsGen from './shortcuts-defaults.js'
-import { matchesShortcut } from './terminal-key-combo.js'
+import { fromAccelerator } from './native-hotkey.js'
+import { matchesShortcut, shortcutAlternatives } from './terminal-key-combo.js'
 
 export const shortcutPlatform = isMacJs ? 'shortcutMac' : 'shortcut'
 export const shortcutDefinitions = shortcutsDefaultsGen()
@@ -10,12 +11,18 @@ export function getShortcutValue (definition, shortcuts) {
   return (!definition.readonly && shortcuts?.[name]) || definition[shortcutPlatform]
 }
 
-export function isShortcutTaken (combo, { bindingName, commandId } = {}) {
-  const { config, quickCommands } = window.store
+export function isShortcutTaken (shortcut, { bindingName, commandId, shortcuts } = {}) {
+  const { config, quickCommands, tabs, bookmarks } = window.store
+  const candidates = shortcutAlternatives(shortcut)
+  if (!candidates.length) return false
+  const overlaps = value => candidates.some(combo => matchesShortcut(combo, value))
+  if (bindingName !== 'hotkey' && !window.et.isWebApp && overlaps(fromAccelerator(config.hotkey))) return true
   return shortcutDefinitions.some(definition =>
     definition.name + '_' + shortcutPlatform !== bindingName &&
-    matchesShortcut(combo, getShortcutValue(definition, config.shortcuts))
+    overlaps(getShortcutValue(definition, shortcuts || config.shortcuts))
   ) || quickCommands.some(command =>
-    (!commandId || command.id !== commandId) && matchesShortcut(combo, command.shortcut)
+    (!commandId || command.id !== commandId) && overlaps(command.shortcut)
+  ) || [...tabs, ...bookmarks].some(item =>
+    item.quickCommands?.some(command => overlaps(command.shortcut))
   )
 }

@@ -1,5 +1,6 @@
 import { PureComponent } from 'react'
 import ShortcutEdit from './shortcut-editor'
+import message from '../common/message'
 import deepCopy from 'json-deep-copy'
 import {
   Table,
@@ -13,14 +14,21 @@ const e = window.translate
 
 export default class Shortcuts extends PureComponent {
   handleResetAll = () => {
+    const { shortcuts } = window.store.config
+    const conflict = shortcutDefinitions.some(definition => {
+      const bindingName = definition.name + '_' + shortcutPlatform
+      const value = definition[shortcutPlatform]
+      return getShortcutValue(definition, shortcuts) !== value &&
+        isShortcutTaken(value, { bindingName, shortcuts: {} })
+    })
+    if (conflict) return message.info(e('shortcutAlreadyExists'))
     window.store.updateConfig({
       shortcuts: {}
     })
   }
 
   updateConfig = (name, value) => {
-    const { config } = this.props
-    const shortcuts = deepCopy(config.shortcuts || {})
+    const shortcuts = deepCopy(window.store.config.shortcuts || {})
     shortcuts[name] = value
     window.store.updateConfig({
       shortcuts

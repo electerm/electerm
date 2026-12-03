@@ -102,7 +102,7 @@ export function handleTerminalSelectionReplace (event, ctx) {
 
 const activeShortcuts = shortcutDefinitions.filter(d => !d.hidden && !(isMacJs && d.skipMac))
 
-export function runQuickCommandShortcut (event, combo) {
+function runQuickCommandShortcut (event, combo) {
   const { store } = window
   const command = store.currentQuickCommands.find(d => matchesShortcut(combo, d.shortcut))
   if (!command) return false
@@ -139,7 +139,7 @@ export function shortcutExtend (Cls) {
     }
     const combo = getKeyCombo(event)
     const normalTerminal = this.term && this.term.buffer.active.type !== 'alternate'
-    if (normalTerminal && combo === 'ctrl+c') {
+    if (normalTerminal && key === 'c' && ctrlKey && !altKey && !shiftKey && !metaKey) {
       const transfer = [this.zmodemClient, this.trzszClient, this.xmodemClient].find(client => client?.isActive)
       if (transfer) {
         transfer.cancel()
@@ -151,11 +151,30 @@ export function shortcutExtend (Cls) {
       return false
     }
 
+    if (combo && (!this.term || normalTerminal)) {
+      const { shortcuts } = this.props.config
+      const binding = activeShortcuts.find(d => matchesShortcut(combo, getShortcutValue(d, shortcuts)))
+      if (binding) {
+        const action = this[binding.name.split('_')[1] + 'Shortcut']
+        if (action) {
+          // Clipboard actions can delegate to the browser or xterm. Editable
+          // actions consume their chord before xterm can send it to the shell.
+          if (!binding.readonly) {
+            event.preventDefault()
+            event.stopPropagation()
+            action.call(this, event)
+            return false
+          }
+          return action.call(this, event)
+        }
+      }
+    }
+    if (!this.term) return
+
     if (handleTerminalSelectionReplace(event, this)) {
       return false
     }
     if (
-      this.term &&
       key === 'Backspace' &&
       type === 'keydown' &&
       !altKey &&
@@ -167,7 +186,6 @@ export function shortcutExtend (Cls) {
       this.term.scrollToBottom()
       return false
     } else if (
-      this.term &&
       key === 'Enter' &&
       type === 'keydown' &&
       shiftKey &&
@@ -182,10 +200,7 @@ export function shortcutExtend (Cls) {
       recordInput(this, shiftEnterText)
       this.term.scrollToBottom()
       return false
-    } else if (
-      this.term &&
-      this.term.buffer.active.type === 'alternate'
-    ) {
+    } else if (!normalTerminal) {
       // A full-screen app (tmux, vim, less) owns the keyboard here, so every
       // shortcut stays out of the way. Paste is the exception: the app has no
       // way to ask for it, and bare Ctrl+V still reaches the app because vim
@@ -219,28 +234,11 @@ export function shortcutExtend (Cls) {
         ? (isMacJs ? '\x1bb' : '\x1b[1;5D')
         : (isMacJs ? '\x1bf' : '\x1b[1;5C')
       sendInputData(this, seq)
-      this.term?.scrollToBottom()
+      this.term.scrollToBottom()
       return false
     }
 
-    if (!combo) return
-
-    const { shortcuts } = this.props.config
-    const binding = activeShortcuts.find(d => matchesShortcut(combo, getShortcutValue(d, shortcuts)))
-    if (binding) {
-      const funcName = binding.name.split('_')[1] + 'Shortcut'
-      if (this[funcName]) {
-        // Stop the event before calling a throttled application action.
-        if (!this.term && type !== 'mousedown') {
-          event.preventDefault()
-          event.stopPropagation()
-        }
-        return this[funcName](event)
-      }
-      return !!(this.term && binding.readonly)
-    }
-
-    return !!this.term
+    return true
   }
   return Cls
 }

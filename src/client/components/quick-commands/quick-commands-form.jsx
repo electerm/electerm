@@ -40,6 +40,9 @@ export default class QuickCommandFormIndex extends PureComponent {
 
   handleSave = update => {
     const { store, formData, onSaved } = this.props
+    if (update.shortcut && isShortcutTaken(update.shortcut, { commandId: formData.id })) {
+      return message.info(e('shortcutAlreadyExists'))
+    }
     if (formData.id) {
       if (formData.command) {
         update.command = ''

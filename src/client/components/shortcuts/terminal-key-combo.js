@@ -43,7 +43,7 @@ export function getKeyCombo (event) {
 /**
  * A shortcut config value is a comma separated list ('ctrl+v,ctrl+shift+v').
  */
-function shortcutAlternatives (shortcut) {
+export function shortcutAlternatives (shortcut) {
   if (typeof shortcut !== 'string' || !shortcut) return []
   // A literal comma key can precede the separator, as in "ctrl+,,alt+x".
   return shortcut.split(/,\s*(?=[^,\s])/).map(value => {

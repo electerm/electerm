@@ -4,7 +4,7 @@
  */
 
 import React from 'react'
-import { runQuickCommandShortcut, shortcutExtend } from './shortcut-handler.js'
+import { shortcutExtend } from './shortcut-handler.js'
 import { getKeyCombo } from './terminal-key-combo.js'
 import { throttle } from 'lodash-es'
 import {
@@ -27,24 +27,31 @@ class ShortcutControl extends React.PureComponent {
   componentDidMount () {
     document.addEventListener('keydown', this.onEvent, true)
     document.addEventListener('mousedown', this.onMouseDown)
-    document.addEventListener('wheel', this.onWheel, { capture: true, passive: false })
+    document.addEventListener('wheel', this.onTerminalWheel, { capture: true, passive: false })
+    document.addEventListener('wheel', this.onWheel, { passive: false })
   }
 
   componentWillUnmount () {
     document.removeEventListener('keydown', this.onEvent, true)
     document.removeEventListener('mousedown', this.onMouseDown)
-    document.removeEventListener('wheel', this.onWheel, true)
+    document.removeEventListener('wheel', this.onTerminalWheel, true)
+    document.removeEventListener('wheel', this.onWheel)
   }
 
   onMouseDown = e => this.handleKeyboardEvent(e)
 
+  onTerminalWheel = e => {
+    if (!getKeyCombo(e)) return
+    const terminal = refs.get('term-' + window.store.activeTabId)
+    if (terminal?.term?.element?.contains(e.target) && terminal.term.buffer.active.type !== 'alternate') {
+      terminal.handleKeyboardEvent(e)
+      if (!e.cancelBubble) this.handleKeyboardEvent(e)
+    }
+  }
+
   onWheel = e => {
-    const combo = getKeyCombo(e)
-    if (!combo) return
-    const terminal = refs.get('term-' + window.store.activeTabId)?.term
-    if (terminal?.element?.contains(e.target) && terminal.buffer.active.type !== 'alternate' &&
-      runQuickCommandShortcut(e, combo)) return
-    this.handleKeyboardEvent(e)
+    // Remote desktops and terminal mouse reporting can claim the wheel at the target.
+    if (!e.defaultPrevented) this.handleKeyboardEvent(e)
   }
 
   onEvent = (e) => {

@@ -342,9 +342,7 @@ export const contextMenuMixin = {
   pasteSelectedShortcut (e) {
     e.preventDefault()
     e.stopPropagation()
-    if (e.type === 'keydown') {
-      this.onPasteSelected()
-    }
+    this.onPasteSelected()
     return false
   },
 

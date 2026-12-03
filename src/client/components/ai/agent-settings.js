@@ -19,7 +19,7 @@ function shortcutSettings (store) {
         if (shortcut === undefined) {
           throw new Error('Unknown shortcut key or modifier')
         }
-        if (shortcut && isShortcutTaken(shortcut, { bindingName: key })) {
+        if (isShortcutTaken(shortcut || s[shortcutPlatform], { bindingName: key })) {
           throw new Error(window.translate('shortcutAlreadyExists'))
         }
         store.updateConfig({ shortcuts: { ...shortcuts, [key]: shortcut } })
