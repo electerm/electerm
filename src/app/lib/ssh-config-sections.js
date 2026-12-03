@@ -223,6 +223,10 @@ function readSshConfigSections ({ configPath, includeDefaultPaths = true }) {
         } else if (key === 'identityfile' || key === 'certificatefile') {
           const paths = values[key] || (values[key] = [])
           if (args.length && !paths.includes(args[0])) paths.push(args[0])
+        } else if ((key === 'proxycommand' && values.proxyjump !== undefined) ||
+          (key === 'proxyjump' && values.proxycommand !== undefined)) {
+          // The first of these mutually exclusive route settings wins, even 'none'.
+          continue
         } else if (values[key] === undefined) {
           values[key] = args.join(' ')
         }

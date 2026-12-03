@@ -124,15 +124,23 @@ describe('ssh profile login', function () {
             argv: ['example.test'],
             options: { user: 'admin', privateKeyPath: '/mixed', password: 'factor' }
           })
+          const previous = { privateKey: 'old-inline', privateKeyPath: '/old', identityFiles: ['/old'] }
+          store.addTabFromCommandLine(null, {
+            argv: ['admin@example.test'],
+            options: { privateKeyPath: '/replacement', opts: JSON.stringify(previous) }
+          })
         } finally {
           store.ipcOpenTab = open
         }
-        return tabs.map(tab => [tab.host, tab.authType || '', tab.privateKeyPath || '', tab.passphrase || tab.password || ''])
+        const replacement = tabs.pop()
+        return [...tabs.map(tab => [tab.host, tab.authType || '', tab.privateKeyPath || '', tab.passphrase || tab.password || '']),
+          [replacement.privateKeyPath, replacement.privateKey || '', replacement.identityFiles, replacement.identitiesOnly]]
       })
       expect(results).deep.equal([
         ['example.test', 'privateKey', '/key', ''], ['bastion', 'privateKey', '/key', ''],
         ['example.test', 'privateKey', '/key', ''], ['example.test', 'password', '', 'saved'],
-        ['example.test', 'privateKey', '/encrypted', 'provided'], ['example.test', 'agent', '', ''], ['example.test', 'passwordAndKey', '/mixed', 'factor']
+        ['example.test', 'privateKey', '/encrypted', 'provided'], ['example.test', 'agent', '', ''], ['example.test', 'passwordAndKey', '/mixed', 'factor'],
+        ['/replacement', '', ['/replacement'], true]
       ])
     } finally {
       await closeApp(app, __filename)

@@ -116,7 +116,7 @@ function startAgent (keyPath) {
  *
  * Returns { port, close }.
  */
-async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME], forwardPort, firstPassword, secondPassword, secondKey, certificate, methods = ['publickey'] } = {}) {
+async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}, users = [USERNAME], forwardPort, firstPassword, secondPassword, secondKey, keyboardPassword, certificate, methods = ['publickey'] } = {}) {
   const clients = new Set()
   const server = new Server({ hostKeys: [HOST_KEY.private] }, (client) => {
     clients.add(client)
@@ -127,6 +127,12 @@ async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}
     let passwordAccepted = false
     client.on('authentication', (ctx) => {
       onAuth(ctx)
+      if (keyboardPassword && ctx.method === 'keyboard-interactive') {
+        return ctx.prompt([{ prompt: 'Password:', echo: false }], answers => {
+          if (answers[0] === keyboardPassword) ctx.accept()
+          else ctx.reject(methods)
+        })
+      }
       if (firstPassword && !passwordAccepted) {
         if (ctx.method === 'password' && ctx.password === firstPassword) {
           passwordAccepted = true
@@ -531,6 +537,19 @@ describe('SSH agent auth', () => {
     assert.equal(fs.existsSync(marker), false)
   })
 
+  test('the first matching ProxyCommand or ProxyJump determines the route', () => {
+    const configPath = path.join(tmpDir, 'proxy-precedence')
+    fs.writeFileSync(configPath, [
+      'Host direct', '  ProxyCommand none',
+      'Host indirect', '  ProxyJump bastion', '  ProxyCommand none',
+      'Host bastion', '  ProxyJump none',
+      'Host *', '  ProxyJump bastion'
+    ].join('\n'))
+    const [direct, indirect] = require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    assert.equal(direct.connectionHoppings, undefined)
+    assert.deepEqual(indirect.connectionHoppings.map(h => h.host), ['bastion'])
+  })
+
   test('tokenized key paths use each jump host’s alias, hostname, username and port', () => {
     const configPath = path.join(tmpDir, 'path-tokens')
     fs.writeFileSync(configPath, [
@@ -680,6 +699,49 @@ describe('SSH agent auth', () => {
     }
   })
 
+  test('an unavailable agent permits the server to request a saved password over keyboard-interactive', async t => {
+    const methods = []
+    const server = await startServer(undefined, {
+      keyboardPassword: 'saved', methods: ['publickey', 'keyboard-interactive'], onAuth: ctx => methods.push(ctx.method)
+    })
+    t.after(() => server.close())
+    const term = await session({
+      host: '127.0.0.1',
+      port: server.port,
+      username: USERNAME,
+      password: 'saved',
+      authType: 'password',
+      sshAgent: path.join(tmpDir, 'missing.sock'),
+      enableSsh: false
+    }, makeWs())
+    term.kill()
+    assert.deepEqual(methods, ['none', 'keyboard-interactive'])
+  })
+
+  test('a GUI login prompts for a locked file only after the server accepts its public key', async t => {
+    const locked = generateKey({ dir: tmpDir, name: 'locked', passphrase: 'unlock' })
+    const selected = generateKey({ dir: tmpDir, name: 'selected' })
+    fs.unlinkSync(locked.keyPath + '.pub')
+    for (const accepted of [selected, locked]) {
+      const offers = []
+      const prompts = []
+      const server = await startServer(accepted.publicKey, {
+        onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offers.push(ctx.key.data) }
+      })
+      t.after(() => server.close())
+      const term = await session({
+        host: '127.0.0.1',
+        port: server.port,
+        username: USERNAME,
+        useSshAgent: false,
+        identityFiles: [locked.keyPath, selected.keyPath],
+        enableSsh: false
+      }, makeWs({ answers: ['unlock'], onPrompt: () => prompts.push(offers.at(-1)) }))
+      term.kill()
+      assert.deepEqual(prompts, accepted === locked ? [parseKey(locked.publicKey).getPublicSSH()] : [])
+    }
+  })
+
   test('headless SSH skips a locked file and reports the missing passphrase if every file fails', async t => {
     const locked = generateKey({ dir: tmpDir, name: 'locked', passphrase: 'locked' })
     const selected = generateKey({ dir: tmpDir, name: 'headless' })
@@ -691,7 +753,12 @@ describe('SSH agent auth', () => {
     first.kill()
     const second = await session({ ...base, identityFiles: [locked.keyPath, selected.keyPath] })
     second.kill()
-    await assert.rejects(session({ ...base, identityFiles: [locked.keyPath] }), /interactive prompt for the passphrase/)
+    const lockedServer = await startServer(locked.publicKey)
+    t.after(() => lockedServer.close())
+    const lockedOptions = { ...base, port: lockedServer.port, identityFiles: [locked.keyPath] }
+    const trusted = await session(lockedOptions, makeWs({ answers: ['locked'] }))
+    trusted.kill()
+    await assert.rejects(session(lockedOptions), /interactive prompt for the passphrase/)
   })
 
   test('an empty or unavailable agent and rejected file preserve an accepted single-use password', async t => {
@@ -830,6 +897,8 @@ describe('SSH agent auth', () => {
     for (const [username, options] of [
       ['admin', bookmark], ['admin', bookmark],
       ['admin', { authType: 'privateKey', identitiesOnly: true, privateKeyPath: selected.keyPath }],
+      ['admin', { authType: 'privateKey', privateKeyPath: selected.keyPath }],
+      ['admin', { authType: 'profiles', privateKeyPath: selected.keyPath }],
       ['root', { authType: 'agent', agentIdentity: selected.publicKey }],
       ['admin', { authType: 'agent', agentIdentity: fingerprint }]
     ]) {

@@ -2,11 +2,12 @@ const fs = require('fs')
 const os = require('os')
 const { spawnSync } = require('child_process')
 const path = require('path')
+const { utils } = require('@electerm/ssh2')
 const { pick } = require('../../lib/lodash')
 const log = require('../../common/log')
 const defaultIdentities = require('../../common/ssh-default-identities')
 const { bookmarkAlgorithms } = require('../ssh2-alg')
-const { IdentityAgent, identityFingerprint } = require('./agent')
+const { IdentityAgent, fingerprint, identityFingerprint } = require('./agent')
 
 const endpointFields = [
   'host', 'port', 'username', 'password', 'privateKey', 'privateKeyPath',
@@ -39,21 +40,29 @@ function resolveKeyFiles (options, fields = ['privateKey', 'certificate']) {
   return options
 }
 
-function fileFingerprint (file) {
+function readIdentityPublicKey (file) {
   const expanded = expandKeyPath(file)
   const publicFile = expanded.endsWith('.pub') ? expanded : expanded + '.pub'
   try {
-    return identityFingerprint(fs.readFileSync(publicFile, 'utf8').trim())
+    const key = utils.parseKey(fs.readFileSync(publicFile))
+    if (key instanceof Error || key.isPrivateKey?.() !== false) throw new Error('Expected a public key in ' + publicFile)
+    return key
   } catch (err) {
     if (err.code !== 'ENOENT') throw err
   }
-  // Modern OpenSSH private keys include the public blob even when encrypted.
-  // ssh-keygen can fingerprint that blob without unlocking the private key.
+  // Modern OpenSSH private files keep the public half in the clear. Export
+  // that half even when the companion .pub file has been removed.
   if (fs.existsSync(expanded)) {
-    const result = spawnSync('ssh-keygen', ['-E', 'sha256', '-lf', expanded], {
+    const result = spawnSync('ssh-keygen', ['-e', '-P', '', '-f', expanded], {
       encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000
     })
-    if (result.status === 0) return result.stdout.split(/\s+/)[1]
+    if (result.status === 0) {
+      // ssh2 accepts modern curves in wire format; its RFC4716 text reader
+      // handles only the older algorithms.
+      const body = result.stdout.match(/(?:^|\n)((?:[A-Za-z0-9+/=]+\r?\n)+)---- END SSH2 PUBLIC KEY ----/)
+      const key = body && utils.parseKey(Buffer.from(body[1], 'base64'))
+      if (key?.isPrivateKey?.() === false) return key
+    }
   }
 }
 
@@ -70,18 +79,20 @@ function getAgentOptions ({ useSshAgent, sshAgent, agentForward, authType, agent
   let agent = (only || useSshAgent !== false) && agentSocket(sshAgent)
   if (!agent && only) throw new Error('SSH agent socket is unavailable')
   let remainingAgent
-  if (agent && (only ? agentIdentity : identityFiles || certificate)) {
+  const files = identityFiles || (privateKeyPath && !privateKey ? [privateKeyPath] : undefined)
+  if (agent && (only ? agentIdentity : files || certificate)) {
     const identities = new Set()
     const fileIdentities = new Map()
     if (only && agentIdentity) {
       identities.add(identityFingerprint(agentIdentity.trim()))
     } else {
-      for (const file of identityFiles || []) {
+      for (const file of files || []) {
         try {
-          const fingerprint = fileFingerprint(file)
-          if (fingerprint) {
-            identities.add(fingerprint)
-            fileIdentities.set(file, fingerprint)
+          const key = readIdentityPublicKey(file)
+          if (key) {
+            const id = fingerprint(key)
+            identities.add(id)
+            fileIdentities.set(file, id)
           }
         } catch (err) {
           log.warn('could not identify configured SSH key', file, err.message)
@@ -89,7 +100,7 @@ function getAgentOptions ({ useSshAgent, sshAgent, agentForward, authType, agent
       }
     }
     const restricted = only || (!!identityFiles && identitiesOnly !== false)
-    const hasFileCandidate = !privateKey && identityFiles && [privateKeyPath, ...identityFiles].some(file => file && file !== 'none' && !file.endsWith('.pub'))
+    const hasFileCandidate = !privateKey && files && [privateKeyPath, ...files].some(file => file && file !== 'none' && !file.endsWith('.pub'))
     if (!restricted && hasFileCandidate) remainingAgent = new IdentityAgent(agent, identities, 'remaining')
     agent = new IdentityAgent(agent, identities, restricted || remainingAgent ? 'preferred' : 'all', certificate, fileIdentities)
   }
@@ -130,4 +141,4 @@ function buildConnectOptions (initOptions) {
   return Object.assign(options, getAgentOptions({ ...agentSettings, ...options }))
 }
 
-module.exports = { buildConnectOptions, endpointFields, expandKeyPath, isIdentityPublicKey, resolveKeyFiles }
+module.exports = { buildConnectOptions, endpointFields, expandKeyPath, isIdentityPublicKey, readIdentityPublicKey, resolveKeyFiles }

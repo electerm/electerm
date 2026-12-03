@@ -1,8 +1,4 @@
-const fs = require('fs')
-const { utils } = require('@electerm/ssh2')
-const { expandKeyPath } = require('./options')
-const { agentKeys, certificateIdentity } = require('./agent')
-const log = require('../../common/log')
+const { signingIdentities } = require('./signing-identities')
 const { createHostVerifier } = require('../ssh-known-hosts')
 const { credentialPrompt, isLikely2FAPrompts } = require('./prompts')
 const { enableX11Forwarding } = require('../x11')
@@ -19,44 +15,6 @@ function authOrder (options) {
     methods.push('hostbased')
   }
   return methods
-}
-
-// ssh2's auth handler accepts parsed signing keys and agent objects. Resolve
-// each file only when the server allows publickey and the preceding candidate
-// has finished. This preserves any factors already accepted by this server.
-async function * signingIdentities (options, askPassphrase) {
-  const { username, agent, remainingAgent, certificate } = options
-  if (agent) {
-    try {
-      yield * agentKeys(agent, username)
-    } catch (err) {
-      if (options.authType === 'agent') throw err
-      log.warn('could not list SSH agent identities', err.message)
-    }
-  }
-  for (const file of options.signingFiles || []) {
-    if (file === 'none' || file.endsWith('.pub') || agent?.alreadyOfferedFile?.(file)) continue
-    let data
-    try {
-      data = fs.readFileSync(expandKeyPath(file))
-    } catch (err) {
-      if (err.code !== 'ENOENT') log.warn('could not read configured SSH key', file, err.message)
-      continue
-    }
-    let key = utils.parseKey(data, options.passphrase)
-    if (key instanceof Error && /passphrase|decrypt/i.test(key.message)) {
-      const passphrase = await askPassphrase(file)
-      if (passphrase) key = utils.parseKey(data, passphrase)
-    }
-    if (Array.isArray(key)) key = key[0]
-    if (!key?.isPrivateKey?.()) continue
-    const certified = certificate && certificateIdentity(certificate, [key])
-    if (certified) yield { type: 'publickey', username, key: certified }
-    yield { type: 'publickey', username, key }
-  }
-  if (remainingAgent) {
-    try { yield * agentKeys(remainingAgent, username) } catch (err) { log.warn('could not list remaining SSH agent identities', err.message) }
-  }
 }
 
 // ssh2 asks for the next method after each rejection. Partial success starts a
@@ -194,7 +152,7 @@ function handshake (session, conn, connectOptions, target, {
       resolve(true)
     })
     conn.on('error', err => {
-      if (!ready && options.signingFiles && err.level === 'agent') {
+      if (!ready && options.authType !== 'agent' && !session.prompts.aborted && err.level === 'agent') {
         // ssh2 advances to the next auth method after emitting this error.
         // A socket failure leaves every configured file eligible for fallback.
         options.agent?.available?.clear()

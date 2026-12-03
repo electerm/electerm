@@ -119,7 +119,14 @@ export async function addTabFromCommandLine (store, opts) {
   const overrides = parsedOpts && typeof parsedOpts === 'object' ? parsedOpts : {}
   function applyCliAuth (merged) {
     if (merged.type !== 'ssh') return merged
-    if (options.privateKeyPath) merged.privateKeyPath = options.privateKeyPath
+    if (options.privateKeyPath) {
+      merged.privateKeyPath = options.privateKeyPath
+      delete merged.privateKey
+      if (Array.isArray(merged.identityFiles)) {
+        merged.identityFiles = [options.privateKeyPath]
+        merged.identitiesOnly = true
+      }
+    }
     return cliSshAuthFields(merged)
   }
   // Check if argv contains a protocol URL (e.g., ssh://user@host)

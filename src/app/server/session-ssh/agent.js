@@ -100,4 +100,4 @@ class IdentityAgent extends BaseAgent {
   }
 }
 
-module.exports = { agentKeys, certificateIdentity, IdentityAgent, identityFingerprint }
+module.exports = { agentKeys, certificateIdentity, fingerprint, IdentityAgent, identityFingerprint, SingleKeyAgent }

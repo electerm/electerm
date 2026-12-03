@@ -108,7 +108,7 @@ async function connectWithCredentials (session, credentials, {
 }
 
 function * configuredCredentials (options, files = options.identityFiles) {
-  if (!files && options.certificate && options.privateKeyPath && options.agent) files = [options.privateKeyPath]
+  if (!files && options.privateKeyPath && options.agent) files = [options.privateKeyPath]
   if (files && !options.privateKey) {
     // The handshake advances these identities on the same connection, even
     // when a password or one-time code has already satisfied the first factor.
@@ -133,15 +133,9 @@ function * localCredentials (options) {
     } catch (err) {
       log.warn('could not list local SSH keys', err.message)
     }
-    for (const file of files.filter(isIdentityPublicKey)) {
-      const keyName = path.join(dir, file.slice(0, -4))
-      try {
-        const privateKey = fs.readFileSync(keyName, 'utf8')
-        yield { options: { ...options, privateKey }, keyName }
-      } catch (err) {
-        log.warn('could not read local SSH key', keyName, err.message)
-      }
-    }
+    const paths = files.filter(isIdentityPublicKey).map(file => path.join(dir, file.slice(0, -4)))
+    yield * configuredCredentials(options, paths)
+    return
   }
   yield * configuredCredentials(options)
 }
