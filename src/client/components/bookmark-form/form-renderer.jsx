@@ -1,7 +1,7 @@
 /**
  * Generic form renderer driven by config (flattened path)
  */
-import { savedSshAuthFields } from '../../common/ssh-auth-fields.js'
+import { hasLegacyPasswordKey, savedSshAuthFields } from '../../common/ssh-auth-fields.js'
 import React, { useEffect, useState, useRef } from 'react'
 import { Form, Tabs } from 'antd'
 import message from '../common/message'
@@ -293,7 +293,7 @@ export default function FormRenderer ({ config, props, onForm }) {
   }
 
   const ctxProps = {
-    legacyKey: Boolean(initialValues.authType === 'password' && initialValues.password && (initialValues.privateKey || initialValues.privateKeyPath)),
+    legacyKey: hasLegacyPasswordKey(initialValues),
     ...props,
     form,
     authType,

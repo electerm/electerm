@@ -47,7 +47,12 @@ function readIdentityPublicKey (file) {
     if (key instanceof Error || key.isPrivateKey?.() !== false) throw new Error('Expected a public key in ' + publicFile)
     return key
   } catch (err) {
-    if (err.code !== 'ENOENT') throw err
+    if (publicFile === expanded) {
+      if (err.code !== 'ENOENT') throw err
+      return
+    }
+    // A companion .pub file is optional. An unusable copy must not hide
+    // the public part embedded in the explicitly selected private file.
   }
   if (fs.existsSync(expanded)) return publicPart(fs.readFileSync(expanded))
 }

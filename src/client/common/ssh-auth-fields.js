@@ -1,3 +1,4 @@
+import { isEqual } from 'lodash-es'
 import { hasSshIdentity } from './parse-quick-connect.js'
 
 const keyFields = ['privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath', 'identityFiles', 'identitiesOnly']
@@ -60,8 +61,23 @@ export function mergeSshIdentity (previous, values, { editIdentityFiles = false 
   return result
 }
 
+export function hasLegacyPasswordKey (bookmark) {
+  return Boolean(bookmark?.authType === 'password' && bookmark.password && (bookmark.privateKey || bookmark.privateKeyPath))
+}
+
 export function savedSshAuthFields (previous, values, options) {
-  return sshAuthFields(mergeSshIdentity(previous, values, options), true)
+  const merged = mergeSshIdentity(previous, values, options)
+  const saved = sshAuthFields(merged, true)
+  // A rename must not erase a dormant legacy key before the owner can
+  // choose Password + Private key. Active connections still use sshAuthFields.
+  const explicitModeUpdate = options?.editIdentityFiles && values.authType !== undefined
+  if (hasLegacyPasswordKey(previous) && hasLegacyPasswordKey(merged) && !explicitModeUpdate &&
+      keyFields.every(field => isEqual(merged[field], previous[field]))) {
+    for (const field of keyFields) {
+      if (previous[field] !== undefined) saved[field] = previous[field]
+    }
+  }
+  return saved
 }
 
 // Older MCP bookmarks defaulted to password even when their only credential

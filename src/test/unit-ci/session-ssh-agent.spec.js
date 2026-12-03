@@ -593,6 +593,28 @@ describe('SSH agent auth', () => {
     assert.deepEqual(offered, [old, old].map(key => parseKey(key.publicKey).getPublicSSH()))
   })
 
+  test('a malformed companion public file preserves the matching agent key for a private IdentityFile', async t => {
+    const selected = generateKey({ dir: tmpDir, name: 'selected' })
+    const other = generateKey({ dir: tmpDir, name: 'other' })
+    const agent = startAgent(other.keyPath)
+    t.after(() => agent.kill())
+    runCommand('ssh-add', [selected.keyPath], { env: agent.env })
+    runCommand('ssh-keygen', ['-p', '-P', '', '-N', 'locked', '-f', selected.keyPath])
+    fs.writeFileSync(selected.keyPath + '.pub', 'malformed public key')
+    const offered = []
+    const server = await startServer(selected.publicKey, {
+      onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offered.push(ctx.key.data) }
+    })
+    t.after(() => server.close())
+    const base = { host: '127.0.0.1', port: server.port, username: USERNAME, sshAgent: agent.env.SSH_AUTH_SOCK, enableSsh: false }
+    const term = await session({ ...base, identityFiles: [selected.keyPath] }, makeWs())
+    term.kill()
+    assert.deepEqual(offered, [parseKey(selected.publicKey).getPublicSSH()])
+    offered.length = 0
+    await assert.rejects(session({ ...base, identityFiles: [selected.keyPath + '.pub'] }, makeWs()))
+    assert.deepEqual(offered, [])
+  })
+
   test('reordering configured identity files preserves the first disk candidate', async t => {
     const old = generateKey({ dir: tmpDir, name: 'original' })
     const first = generateKey({ dir: tmpDir, name: 'preferred' })

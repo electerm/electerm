@@ -18,6 +18,7 @@ import {
   authTypeMap
 } from '../../../common/constants'
 import { useState } from 'react'
+import { hasLegacyPasswordKey } from '../../../common/ssh-auth-fields.js'
 import { authLabel } from './ssh-auth-type-selector.jsx'
 import BookmarkSelect from './bookmark-select'
 
@@ -149,7 +150,7 @@ export default function ConnectionHoppingForm (props) {
       </FormItem>
       <RenderAuth
         form={formChild}
-        legacyKey={Boolean(initialValues.authType === 'password' && initialValues.password && (initialValues.privateKey || initialValues.privateKeyPath))}
+        legacyKey={hasLegacyPasswordKey(initialValues)}
         store={store}
         authType={authType}
       />

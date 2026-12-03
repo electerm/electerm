@@ -76,7 +76,8 @@ describe('ssh profile login', function () {
           authType: 'password'
         }
         window.store.addItem(bookmark, 'bookmarks')
-        window.store.openBookmarkEdit(bookmark)
+        window.store.mcpEditBookmark({ id: bookmark.id, updates: { title: 'Renamed legacy SSH' } })
+        window.store.openBookmarkEdit(window.store.bookmarks.find(b => b.id === bookmark.id))
       })
       const form = page.locator('#ssh-form')
       const auth = form.getByRole('tabpanel', { name: e('auth'), exact: true })
