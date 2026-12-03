@@ -39,15 +39,14 @@ function resolveKeyFiles (options, fields = ['privateKey', 'certificate']) {
   return options
 }
 
-function readIdentityPublicKey (file) {
+function readIdentityPublicKey (file, passphrase) {
   const expanded = expandKeyPath(file)
   const explicitPublic = expanded.endsWith('.pub')
   if (!explicitPublic) {
     // A rotated private file and an old companion can name different keys.
     // Prefer the selected file's own public half, even when it is encrypted.
     try {
-      const key = publicPart(fs.readFileSync(expanded))
-      if (key) return key
+      return publicPart(fs.readFileSync(expanded), passphrase)
     } catch { /* A public-only copy can still select a key held by the agent. */ }
   }
   const publicFile = explicitPublic ? expanded : expanded + '.pub'
@@ -68,7 +67,7 @@ function agentSocket (setting) {
   return expandKeyPath(setting)
 }
 
-function getAgentOptions ({ useSshAgent, sshAgent, agentForward, authType, agentIdentity, identityFiles, identitiesOnly, certificate, privateKey, privateKeyPath }) {
+function getAgentOptions ({ useSshAgent, sshAgent, agentForward, authType, agentIdentity, identityFiles, identitiesOnly, certificate, privateKey, privateKeyPath, passphrase }) {
   const only = authType === 'agent'
   let agent = (only || useSshAgent !== false) && agentSocket(sshAgent)
   if (!agent && only) throw new Error('SSH agent socket is unavailable')
@@ -80,11 +79,11 @@ function getAgentOptions ({ useSshAgent, sshAgent, agentForward, authType, agent
     if (only && agentIdentity) {
       identities.add(identityFingerprint(agentIdentity.trim()))
     } else {
-      const inline = privateKey && publicPart(privateKey)
+      const inline = privateKey && publicPart(privateKey, passphrase)
       if (inline) identities.add(fingerprint(inline))
       for (const file of files || []) {
         try {
-          const key = readIdentityPublicKey(file)
+          const key = readIdentityPublicKey(file, passphrase)
           if (key) {
             const id = fingerprint(key)
             identities.add(id)

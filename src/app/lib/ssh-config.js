@@ -65,17 +65,19 @@ module.exports = async function loadBookmarks (options = {}) {
     })
     // Imported certificates are snapshots. A missing optional certificate
     // must leave the configured identities available for ordinary signing.
+    const certificates = []
     for (const raw of values.certificatefile || []) {
       const file = expandSshPath(raw, tokens)
       if (!file || file === 'none') continue
       try {
         const expanded = /^~(?:$|[/\\])/.test(file) ? path.resolve(os.homedir(), file.slice(2)) : file
-        bookmark.certificate = await fs.promises.readFile(expanded, 'utf8')
-        break
+        const certificate = (await fs.promises.readFile(expanded, 'utf8')).trim()
+        if (certificate) certificates.push(certificate)
       } catch (err) {
         console.warn('could not import SSH certificate', file, err.message)
       }
     }
+    if (certificates.length) bookmark.certificate = certificates.join('\n')
     // Every OpenSSH endpoint uses signing keys on the client, including
     // downstream hops with no explicit IdentityFile and no agent.
     if (!restricted) bookmark.identitiesOnly = false

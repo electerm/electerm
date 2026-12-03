@@ -1,12 +1,11 @@
 const fs = require('fs')
 const { utils } = require('@electerm/ssh2')
 const log = require('../../common/log')
-const { agentKeys, certificateIdentity, fingerprint, publicPart, SingleKeyAgent } = require('./agent')
+const { agentKeys, certificateIdentities, fingerprint, publicPart, SingleKeyAgent } = require('./agent')
 const { expandKeyPath, readIdentityPublicKey } = require('./options')
 
 function withCertificate (key, certificate) {
-  const certified = certificate && certificateIdentity(certificate, [key])
-  return certified ? [certified, key] : [key]
+  return [...certificateIdentities(certificate, [key]), key]
 }
 
 function lockedSigner (data, file, askPassphrase) {
@@ -53,14 +52,14 @@ async function * signingIdentities (options, askPassphrase) {
         continue
       }
     } else {
-      inlinePublic = publicPart(data)
+      inlinePublic = publicPart(data, options.passphrase)
       if (inlinePublic && agent?.available?.has(fingerprint(inlinePublic))) continue
     }
     const key = utils.parseKey(data, options.passphrase)
     if (key instanceof Error && /passphrase|decrypt/i.test(key.message)) {
       let publicKey = inlinePublic
       if (file) {
-        try { publicKey = readIdentityPublicKey(file) } catch (err) { log.warn('could not read SSH public key', file, err.message) }
+        try { publicKey = readIdentityPublicKey(file, options.passphrase) } catch (err) { log.warn('could not read SSH public key', file, err.message) }
       }
       if (publicKey) {
         // Sign only after the server accepts a probe for this public key.

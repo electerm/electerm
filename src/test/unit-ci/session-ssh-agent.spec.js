@@ -393,6 +393,45 @@ describe('SSH agent auth', () => {
     }
   })
 
+  test('offers each imported certificate with its signer in declaration order', async t => {
+    const signer = generateKey({ dir: tmpDir, name: 'signer' })
+    const other = generateKey({ dir: tmpDir, name: 'other' })
+    const ca = generateKey({ dir: tmpDir, name: 'ca' })
+    const agent = startAgent(signer.keyPath)
+    t.after(() => agent.kill())
+    const files = [other, signer, signer].map((subject, i) => {
+      runCommand('ssh-keygen', ['-s', ca.keyPath, '-I', String(i), subject.keyPath + '.pub'])
+      const file = path.join(tmpDir, 'cert-' + i + '.pub')
+      fs.renameSync(subject.keyPath + '-cert.pub', file)
+      return file
+    })
+    const certificates = files.map(file => Buffer.from(fs.readFileSync(file, 'utf8').split(/\s+/)[1], 'base64'))
+    const configPath = path.join(tmpDir, 'certificate-list')
+    fs.writeFileSync(configPath, [
+      'Host target', '  IdentitiesOnly yes', '  IdentityFile ' + signer.keyPath,
+      ...files.map(file => '  CertificateFile ' + file)
+    ].join('\n'))
+    const [bookmark] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const offers = []
+    const server = await startServer(signer.publicKey, {
+      certificate: certificates[2],
+      onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offers.push(ctx.key.data) }
+    })
+    t.after(() => server.close())
+    const base = { host: '127.0.0.1', port: server.port, username: USERNAME, enableSsh: false }
+    for (const credentials of [
+      { ...bookmark, useSshAgent: false },
+      { privateKey: signer.privateKey, certificate: bookmark.certificate, useSshAgent: false },
+      { ...bookmark, sshAgent: agent.env.SSH_AUTH_SOCK }
+    ]) {
+      if (credentials.sshAgent) fs.unlinkSync(signer.keyPath)
+      offers.length = 0
+      const term = await session({ ...credentials, ...base }, makeWs())
+      term.kill()
+      assert.deepEqual(offers, certificates.slice(1))
+    }
+  })
+
   for (const type of ['ed25519', 'rsa']) {
     test('an agent signs for its configured ' + type + ' certificate before opening an encrypted key file', async t => {
       const signer = generateKey({ dir: tmpDir, name: 'signer', type })
@@ -637,6 +676,37 @@ describe('SSH agent auth', () => {
     }, makeWs({ answers: ['unlock'] }))
     term.kill()
     assert.deepEqual(offers, [parseKey(actual.publicKey).getPublicSSH()])
+  })
+
+  test('a rotated encrypted PEM file wins over its old agent identity with a saved or prompted passphrase', async t => {
+    const selected = generateKey({ dir: tmpDir, name: 'selected', type: 'rsa', bits: 2048 })
+    runCommand('ssh-keygen', ['-p', '-m', 'PEM', '-P', '', '-N', 'unlock', '-f', selected.keyPath])
+    const stale = generateKey({ dir: tmpDir, name: 'stale' })
+    fs.writeFileSync(selected.keyPath + '.pub', stale.publicKey)
+    const agent = startAgent(stale.keyPath)
+    t.after(() => agent.kill())
+    const offers = []
+    const server = await startServer(selected.publicKey, {
+      alternateKey: stale.publicKey,
+      onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offers.push(ctx.key.data) }
+    })
+    t.after(() => server.close())
+    for (const passphrase of ['unlock', undefined]) {
+      offers.length = 0
+      const prompts = []
+      const term = await session({
+        host: '127.0.0.1',
+        port: server.port,
+        username: USERNAME,
+        enableSsh: false,
+        sshAgent: agent.env.SSH_AUTH_SOCK,
+        identityFiles: [selected.keyPath],
+        passphrase
+      }, makeWs({ answers: ['unlock'], onPrompt: prompt => prompts.push(prompt) }))
+      term.kill()
+      assert.deepEqual(offers, [parseKey(selected.publicKey).getPublicSSH()])
+      assert.equal(prompts.length, passphrase ? 0 : 1)
+    }
   })
 
   test('an imported destination without an IdentityFile signs locally through its jump host', async t => {

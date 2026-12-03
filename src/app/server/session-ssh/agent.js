@@ -16,10 +16,10 @@ function identityFingerprint (value) {
 
 // openssh-key-v1 keeps the public blob outside the encrypted payload. This
 // also works for legacy bookmarks containing only a pasted private key.
-function publicPart (data) {
+function publicPart (data, passphrase) {
   const match = /^-----BEGIN OPENSSH PRIVATE KEY-----\s+([A-Za-z0-9+/=\s]+)-----END OPENSSH PRIVATE KEY-----$/.exec(String(data).trim())
   if (!match) {
-    const key = utils.parseKey(data)
+    const key = utils.parseKey(data, passphrase)
     if (key?.getPublicSSH) return utils.parseKey(key.getPublicSSH())
     return
   }
@@ -38,6 +38,19 @@ function publicPart (data) {
   if (end > blob.length) return
   const key = utils.parseKey(blob.subarray(start, end))
   if (key?.isPrivateKey?.() === false) return key
+}
+
+function certificateIdentities (certificate, keys) {
+  if (!certificate) return []
+  const entries = Buffer.isBuffer(certificate) && certificate[0] === 0
+    ? [certificate]
+    : String(certificate).trim().split(/\r?\n/)
+  const matches = []
+  for (const entry of entries) {
+    const key = certificateIdentity(entry, keys)
+    if (key && !matches.some(match => match.getCertificateBuffer().equals(key.getCertificateBuffer()))) matches.push(key)
+  }
+  return matches
 }
 
 // The certificate contains a nonce followed by the subject's public-key
@@ -98,8 +111,7 @@ class IdentityAgent extends BaseAgent {
       this.available.clear()
       if (err) return callback(err)
       const remaining = new Map(keys.map(key => [fingerprint(key), key]))
-      const certified = this.certificate && certificateIdentity(this.certificate, keys)
-      const preferred = certified ? [certified] : []
+      const preferred = certificateIdentities(this.certificate, keys)
       for (const id of this.identities) {
         if (remaining.has(id)) {
           preferred.push(remaining.get(id))
@@ -126,4 +138,4 @@ class IdentityAgent extends BaseAgent {
   }
 }
 
-module.exports = { agentKeys, certificateIdentity, fingerprint, IdentityAgent, identityFingerprint, publicPart, SingleKeyAgent }
+module.exports = { agentKeys, certificateIdentities, fingerprint, IdentityAgent, identityFingerprint, publicPart, SingleKeyAgent }

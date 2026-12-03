@@ -108,13 +108,14 @@ async function connectWithCredentials (session, credentials, {
 }
 
 function * configuredCredentials (options, files = options.identityFiles) {
-  if (options.privateKey && options.agent) {
+  const multipleCertificates = typeof options.certificate === 'string' && options.certificate.trim().includes('\n')
+  if (options.privateKey && (options.agent || multipleCertificates)) {
     // ssh2 parses a top-level privateKey before it attempts agent auth.
     const { privateKey, ...base } = options
     yield { options: { ...base, inlineSigningKey: privateKey, signingFiles: [] } }
     return
   }
-  if (!files && options.privateKeyPath && options.agent) files = [options.privateKeyPath]
+  if (!files && options.privateKeyPath && (options.agent || multipleCertificates)) files = [options.privateKeyPath]
   if (files && !options.privateKey) {
     // The handshake advances these identities on the same connection, even
     // when a password or one-time code has already satisfied the first factor.
