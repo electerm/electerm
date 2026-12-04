@@ -104,6 +104,7 @@ describe('ssh profile login', function () {
           password: 'factor',
           privateKeyPath: '/saved/key',
           authType: 'password',
+          hasHopping: true,
           connectionHoppings: [
             { id: 'own', host: 'own.example', username: 'user', port: 22, password: 'own', profile: 'chosen', authType: 'password' },
             { id: 'profile', host: 'profile.example', username: 'ignored', port: 22, password: 'unused', profile: 'chosen', authType: 'profiles' }
