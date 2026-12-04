@@ -52,6 +52,7 @@ class Sftp extends TerminalBase {
   }
 
   async remoteInitSftp (initOptions) {
+    if (this.closed) throw new Error('SFTP session closed')
     this.initOptions = initOptions
     this.transfers = {}
     const terminalInst = globalState.getSession(initOptions.terminalId)
@@ -69,8 +70,13 @@ class Sftp extends TerminalBase {
           resolve(sftp)
         })
       })
+      if (this.closed) {
+        sftp.end()
+        throw new Error('SFTP session closed')
+      }
       this.sftp = sftp
     } catch (err) {
+      if (this.closed) throw err
       this.initSshFsFallback(conn)
     }
 
@@ -79,6 +85,8 @@ class Sftp extends TerminalBase {
   }
 
   kill () {
+    if (this.closed) return
+    this.closed = true
     const keys = Object.keys(this.transfers || {})
     for (const k of keys) {
       const jj = this.transfers[k]

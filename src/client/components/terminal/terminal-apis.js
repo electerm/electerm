@@ -2,12 +2,17 @@
  * terminal apis
  */
 
+import { nanoid } from 'nanoid'
 import fetch from '../../common/fetch-from-server'
 import { ownSession } from './terminal-transport.js'
+
+// Identifies this page across web control socket reconnects. A reload creates a new owner.
+const sshPageOwner = nanoid()
 
 export async function createTerm (body, signal) {
   const session = await fetch({
     body,
+    sshPageOwner,
     action: 'create-terminal'
   })
   return ownSession(session, window.et, signal)

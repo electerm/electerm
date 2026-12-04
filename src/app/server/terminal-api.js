@@ -95,7 +95,7 @@ function toggleTerminalLogTimestamp (ws, msg) {
 
 function createTerm (ws, msg) {
   const { id, body } = msg
-  terminal(body, ws, id)
+  terminal(body, ws, id, msg.sshPageOwner)
     .then(data => {
       ws.s({
         id,

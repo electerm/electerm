@@ -232,7 +232,7 @@ function onChildExit (child) {
  * The child can also be gone by the time the user clicks cancel, and
  * `child.send` throws once the IPC channel is closed.
  */
-function forwardInteractive (child, ws) {
+function forwardInteractive (child, ws, connection) {
   const prompts = new Map()
   child.once('exit', () => {
     for (const prompt of prompts.values()) prompt.dispose()
@@ -243,7 +243,7 @@ function forwardInteractive (child, ws) {
     if (type !== 'common') {
       return
     }
-    const peer = ws.currentSessionPeer ? ws.currentSessionPeer() : ws
+    const peer = ws.currentSessionPeer ? ws.currentSessionPeer() : (connection?.peer || ws)
     if (data?.action === 'session-interactive-close') {
       const prompt = prompts.get(data.id)
       // A prompt belongs to the port that displayed it, including when
@@ -273,7 +273,14 @@ function forwardInteractive (child, ws) {
   }
 }
 
-exports.terminal = async function (initOptions, ws, uid) {
+function ownsSshConnection (connection, ws, pageOwner) {
+  if (!ws || !connection?.peer) return false
+  if (ws === connection.peer) return true
+  if (ws.documentId || connection.peer.documentId) return ws.documentId === connection.peer.documentId
+  return !!pageOwner && pageOwner === connection.pageOwner
+}
+
+exports.terminal = async function (initOptions, ws, uid, sshPageOwner) {
   const type = sessionType(initOptions)
   const pid = initOptions.uid
   const desktop = ws?.isDesktop === true
@@ -281,13 +288,13 @@ exports.terminal = async function (initOptions, ws, uid) {
   const shareToken = type === 'ssh' && options.enableSsh !== false ? randomUUID() : undefined
   if (shareFrom !== undefined) {
     const source = activeTerminals.get(shareFrom?.pid)
-    const sameOwner = ws && (ws === source?.ws ||
-      (ws.documentId && ws.documentId === source?.ws?.documentId))
-    if (!sameOwner || !shareToken || !source?.shareToken || shareFrom.token !== source.shareToken ||
+    const connection = source?.connection
+    if (!ownsSshConnection(connection, ws, sshPageOwner) || !shareToken || shareFrom.token !== source.shareToken ||
         desktop !== !!source.child.attachToken || activeTerminals.has(pid)) {
       throw new Error('Source SSH connection unavailable')
     }
     if (ws.documentId && !authorization.isAuthorized(ws.documentId)) throw new Error('Desktop document unavailable')
+    connection.peer = ws
     const { child, port } = source
     await sendMsgToChildProcess(child, {
       id: uid,
@@ -298,13 +305,14 @@ exports.terminal = async function (initOptions, ws, uid) {
       if (child.connected) child.send({ type: 'release-ssh-shell', pid })
       throw new Error('SSH tab unavailable')
     }
-    activeTerminals.set(pid, { child, port, ws, shareToken })
+    activeTerminals.set(pid, { child, port, connection, shareToken })
     return desktop ? { pid, attachToken: shareToken, shareToken } : { pid, port, shareToken }
   }
   const port = desktop ? undefined : await getPort()
   const child = await runSessionServer(type, port, pid, ws?.documentId)
+  const connection = shareToken && { peer: ws, pageOwner: typeof sshPageOwner === 'string' && sshPageOwner }
   if (type === 'ssh') {
-    child.on('message', forwardInteractive(child, ws))
+    child.on('message', forwardInteractive(child, ws, connection))
     child.on('message', message => {
       if (message?.type === 'ssh-shell-closed' && activeTerminals.get(message.pid)?.child === child) {
         activeTerminals.delete(message.pid)
@@ -350,7 +358,7 @@ exports.terminal = async function (initOptions, ws, uid) {
   activeTerminals.set(pid, {
     child,
     port,
-    ws,
+    connection,
     shareToken
   })
 

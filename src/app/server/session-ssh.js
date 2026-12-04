@@ -50,18 +50,18 @@ class TerminalSsh extends TerminalBase {
     // server is deciding whether to accept another session.
     if (!this.sharedTransport) {
       this.sharedTransport = {
-        users: 1,
+        tabs: new Set([this]),
         connections: new Set([this.conn, ...(this.conns || [])]),
         dispose: this.proxyCommandDispose
       }
     }
     tab.sharedTransport = this.sharedTransport
-    tab.sharedTransport.users++
+    tab.sharedTransport.tabs.add(tab)
     tab.conn = this.conn
     tab.x11Cookie = this.x11Cookie
     tab.tunnelManager = this.tunnelManager
     try {
-      await tab.openShell()
+      await tab.openShell(options.readyTimeout > 0 ? Number(options.readyTimeout) : 15000)
       globalState.setSession(tab.pid, tab)
       ws?.s({ action: 'ssh-tunnel-result', tabId: tab.pid, update: { sshTunnelResults: tab.tunnelManager.list() } })
       return tab
@@ -100,19 +100,34 @@ class TerminalSsh extends TerminalBase {
     } else if (command !== 'list') {
       throw new Error('Unknown tunnel command')
     }
-    return this.tunnelManager.list()
+    const sshTunnelResults = this.tunnelManager.list()
+    if (command !== 'list' && this.sharedTransport) {
+      for (const tab of this.sharedTransport.tabs) {
+        if (tab !== this) tab.ws?.s({ action: 'ssh-tunnel-result', tabId: tab.pid, update: { sshTunnelResults } })
+      }
+    }
+    return sshTunnelResults
   }
 
-  shell (conn, window, options) {
+  shell (conn, window, options, timeout) {
+    let timer
+    let expired = false
     return new Promise((resolve, reject) => {
+      if (timeout > 0) {
+        timer = setTimeout(() => {
+          expired = true
+          reject(new Error('SSH shell request timed out'))
+        }, timeout)
+      }
       conn.shell(window, options, (err, channel) => {
-        if (err) reject(err)
+        if (expired) channel?.close()
+        else if (err) reject(err)
         else resolve(channel)
       })
-    })
+    }).finally(() => clearTimeout(timer))
   }
 
-  async openShell () {
+  async openShell (timeout) {
     const { conn, initOptions } = this
     const window = pick(initOptions, ['rows', 'cols', 'term'])
     const options = {
@@ -120,12 +135,12 @@ class TerminalSsh extends TerminalBase {
       x11: initOptions.x11 === true ? { cookie: this.x11Cookie } : undefined
     }
     try {
-      this.channel = await this.shell(conn, window, options)
+      this.channel = await this.shell(conn, window, options, timeout)
     } catch (err) {
       // ssh2 rejects the entire shell when the server refuses agent forwarding.
       if (err.message !== 'Unable to request agent forwarding' || !conn.config?.allowAgentFwd) throw err
       conn.config.allowAgentFwd = false
-      this.channel = await this.shell(conn, window, options)
+      this.channel = await this.shell(conn, window, options, timeout)
     }
     this.setNoDelay(true)
   }
@@ -175,7 +190,8 @@ class TerminalSsh extends TerminalBase {
     this.channel?.end()
     delete this.channel
     const transport = this.sharedTransport
-    if (!transport || --transport.users === 0) {
+    transport?.tabs.delete(this)
+    if (!transport?.tabs.size) {
       const connections = transport?.connections || new Set([this.conn, ...(this.conns || []), this.nextConn])
       for (const conn of connections) conn?.end()
       const dispose = transport ? transport.dispose : this.proxyCommandDispose

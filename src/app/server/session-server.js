@@ -701,6 +701,7 @@ if (type === 'rdp') {
       if (action === 'transfer-new') {
         const { sftpId, id, isFtp } = msg
         const session = sftp(sftpId)
+        if (!session?.transfers) return ws.close(1008, 'File session unavailable')
         trackFileSocket(session.initOptions?.terminalId, ws)
         const encode = session.initOptions?.encode || 'utf8'
         const opts = Object.assign({}, msg, {

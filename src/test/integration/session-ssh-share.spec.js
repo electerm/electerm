@@ -40,9 +40,11 @@ test('new SSH tabs have independent shells on one authenticated transport', { ti
   })
   const port = server.address().port
   ensureKnownHostsEntry(port)
-  const peer = { s () {}, once () { throw new Error('Unexpected prompt') } }
+  const pageOwner = randomUUID()
+  const messages = []
+  let peer = { s (message) { messages.push(message) }, once () { throw new Error('Unexpected prompt') } }
   const options = { type: 'ssh', host: '127.0.0.1', port, username: 'tester', cols: 80, rows: 24 }
-  const open = (uid, extra) => terminal({ ...options, uid, ...extra }, peer, randomUUID())
+  const open = (uid, extra) => terminal({ ...options, uid, ...extra }, peer, randomUUID(), pageOwner)
   const original = await open('first', { isMFA: true, interactiveValues: 'test-code' })
   const share = session => ({ shareFrom: { pid: session.pid, token: session.shareToken } })
   const connect = async session => {
@@ -53,12 +55,19 @@ test('new SSH tabs have independent shells on one authenticated transport', { ti
     return { socket, output }
   }
   const first = await connect(original)
+  // A page can replace its control socket while its terminal socket stays live.
+  peer = { ...peer }
   const sibling = await open('second', share(original))
   const second = await connect(sibling)
   assert.equal(sibling.port, original.port)
   assert.equal(challenges, 1)
   await assert.rejects(open('invalid', { shareFrom: { pid: 'first', token: 'invalid' } }), /unavailable/)
   await assert.rejects(terminal({ ...options, uid: 'other', ...share(original) }, { ...peer }, randomUUID()), /unavailable/)
+  const tunnels = await terminals('second').manageTunnel({
+    command: 'add', tunnel: { sshTunnel: 'invalid' }
+  }, randomUUID())
+  assert.ok(messages.some(message => message.tabId === 'first' &&
+    message.update?.sshTunnelResults?.[0]?.id === tunnels[0].id))
   // Simulate a server that has reached MaxSessions. Neither existing shell
   // should be released and the application must not retry with a fresh login.
   const [client] = server._clients
@@ -66,6 +75,15 @@ test('new SSH tabs have independent shells on one authenticated transport', { ti
   client.removeListener('session', acceptSession)
   client.once('session', (accept, reject) => reject())
   await assert.rejects(open('refused', share(sibling)))
+  let acceptLate
+  client.once('session', accept => { acceptLate = accept })
+  await assert.rejects(open('unanswered', { ...share(sibling), readyTimeout: 100 }), { message: 'SSH shell request timed out' })
+  const late = acceptLate()
+  late.on('pty', accept => accept?.())
+  const [acceptShell] = await once(late, 'shell')
+  const channel = acceptShell()
+  channel.resume()
+  await once(channel, 'close')
   client.on('session', acceptSession)
   second.socket.send('echo independent-output\n')
   await waitFor(() => second.output.join('').includes('independent-output'))
@@ -82,4 +100,29 @@ test('new SSH tabs have independent shells on one authenticated transport', { ti
   assert.equal(challenges, 1)
   second.socket.close()
   await waitFor(() => server._clients.size === 0)
+})
+
+test('closing a file session discards its pending SFTP channel', async () => {
+  const { Sftp } = require('../../app/server/session-sftp')
+  const state = require('../../app/server/global-state')
+  let complete
+  const terminalId = randomUUID()
+  const uid = randomUUID()
+  state.setSession(terminalId, { conn: { sftp (callback) { complete = callback } } })
+  try {
+    for (const err of [null, new Error('Subsystem refused')]) {
+      const files = new Sftp({ uid, terminalId })
+      state.setSession(uid, files)
+      const opening = files.connect({ uid, terminalId })
+      files.kill()
+      let ended = false
+      complete(err, { end () { ended = true } })
+      await assert.rejects(opening)
+      assert.equal(ended, !err)
+      assert.equal(state.getSession(uid), undefined)
+    }
+  } finally {
+    state.removeSession(uid)
+    state.removeSession(terminalId)
+  }
 })
