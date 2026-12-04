@@ -31,7 +31,7 @@ exports.commonExtends = function (Cls) {
 
   Cls.prototype.runCmd = function (cmd, conn) {
     return new Promise((resolve, reject) => {
-      const client = conn || this.conn || this.client
+      const client = conn || this.sessionChannels?.client || this.conn || this.client
       // Watchdog: ssh2 may never invoke the exec callback on a dead
       // connection (channel-open queued forever). Fail fast instead of
       // hanging the caller forever.
@@ -67,7 +67,7 @@ exports.commonExtends = function (Cls) {
   Cls.prototype.execCommand = function (cmd, options = {}, conn) {
     return new Promise((resolve, reject) => {
       const { timeoutMs = 0, openTimeoutMs = 15000, totalTimeoutMs = 0 } = options || {}
-      const client = conn || this.conn || this.client
+      const client = conn || this.sessionChannels?.client || this.conn || this.client
       if (!client || typeof client.exec !== 'function') {
         reject(new Error('Exec channel not supported for this session type'))
         return

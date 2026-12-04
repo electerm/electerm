@@ -112,6 +112,24 @@ test('a capability belongs to the creating document and supports replacement por
   assert.deepEqual(await exited, [0])
 })
 
+test('SSH tabs share a worker with separate document-owned attachment tokens', async t => {
+  const { spawn, workers, attach, release, owner } = fixture(t)
+  const original = spawn('first', 'ssh')
+  await setImmediate()
+  const [worker] = workers
+  worker.emit('message', { type: 'ssh-shell-added', pid: 'next', token: 'second-token' })
+  const request = { pid: 'next', attachToken: 'second-token', requestId: 'req', channel: { route: 'terminals', id: 'next' } }
+  assert.throws(() => attach(owner, { ...request, attachToken: original.attachToken }), /unavailable/)
+  assert.throws(() => attach(electronWindow(), request), /unavailable/)
+  release(owner, { pid: 'first', attachToken: original.attachToken })
+  assert.deepEqual(worker.messages.at(-1).msg, { type: 'release-ssh-shell', pid: 'first' })
+  assert.ok(!worker.killed)
+  attach(owner, request)
+  assert.equal(worker.messages.at(-1).msg.pid, 'next')
+  worker.emit('message', { type: 'ssh-shell-closed', pid: 'next' })
+  assert.throws(() => attach(owner, request), /unavailable/)
+})
+
 test('document replacement releases attached and pending workers and rejects stale spawn requests', async t => {
   const { attach, spawn, spawnForDocument, documents, owner, workers } = fixture(t)
   const oldId = documents.current(owner.sender)

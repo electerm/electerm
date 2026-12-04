@@ -5,6 +5,7 @@ const { TerminalBase } = require('./session-base')
 const { commonExtends } = require('./session-common')
 const globalState = require('./global-state')
 const { SshTunnelManager } = require('./ssh-tunnel-manager')
+const { createSessionChannels } = require('./session-ssh/session-channels')
 const { connectFirst } = require('./session-ssh/connect')
 const { connectHops, firstHopOptions } = require('./session-ssh/hops')
 const { InteractivePrompts } = require('./session-ssh/prompts')
@@ -33,11 +34,38 @@ class TerminalSsh extends TerminalBase {
       if (initOptions.enableSsh !== false) {
         await this.startTunnels()
         await this.openShell()
+        this.sharedTransport = {
+          tabs: new Set([this]),
+          connections: new Set([this.conn, ...(this.conns || [])]),
+          dispose: this.proxyCommandDispose
+        }
       }
       globalState.setSession(this.pid, this)
       return this
     } catch (err) {
       this.kill()
+      throw err
+    }
+  }
+
+  async openSharedShell (options, ws) {
+    if (!this.conn || !this.channel || this.channel.destroyed ||
+        globalState.getSession(options.uid)) throw new Error('SSH shell unavailable')
+    const tab = new TerminalSsh(options, ws)
+    // Acquire before opening the channel: the source tab may close while the
+    // server is deciding whether to accept another session.
+    tab.sharedTransport = this.sharedTransport
+    tab.sharedTransport.tabs.add(tab)
+    tab.conn = this.conn
+    tab.x11Cookie = this.x11Cookie
+    tab.tunnelManager = this.tunnelManager
+    try {
+      await tab.openShell(options.readyTimeout > 0 ? Number(options.readyTimeout) : 15000)
+      globalState.setSession(tab.pid, tab)
+      ws?.s({ action: 'ssh-tunnel-result', tabId: tab.pid, update: { sshTunnelResults: tab.tunnelManager.list() } })
+      return tab
+    } catch (err) {
+      tab.kill()
       throw err
     }
   }
@@ -61,6 +89,7 @@ class TerminalSsh extends TerminalBase {
 
   async manageTunnel ({ command, tunnelId, tunnel }) {
     if (!this.tunnelManager || !this.conn) throw new Error('SSH session disconnected')
+    const transport = this.sharedTransport
     if (command === 'add') {
       if (!tunnel || typeof tunnel.sshTunnel !== 'string') throw new Error('Invalid SSH tunnel')
       await this.tunnelManager.add(tunnel, true)
@@ -71,32 +100,42 @@ class TerminalSsh extends TerminalBase {
     } else if (command !== 'list') {
       throw new Error('Unknown tunnel command')
     }
-    return this.tunnelManager.list()
+    const sshTunnelResults = this.tunnelManager.list()
+    if (command !== 'list' && transport) {
+      for (const tab of transport.tabs) {
+        if (tab !== this) tab.ws?.s({ action: 'ssh-tunnel-result', tabId: tab.pid, update: { sshTunnelResults } })
+      }
+    }
+    return sshTunnelResults
   }
 
-  shell (conn, window, options) {
+  shell (conn, window, options, timeout) {
+    let timer
     return new Promise((resolve, reject) => {
+      if (timeout) timer = setTimeout(() => reject(new Error('SSH shell request timed out')), timeout)
       conn.shell(window, options, (err, channel) => {
         if (err) reject(err)
         else resolve(channel)
       })
-    })
+    }).finally(() => clearTimeout(timer))
   }
 
-  async openShell () {
-    const { conn, initOptions } = this
+  async openShell (timeout) {
+    this.sessionChannels = createSessionChannels(this.conn)
+    const { client: conn } = this.sessionChannels
+    const { initOptions } = this
     const window = pick(initOptions, ['rows', 'cols', 'term'])
     const options = {
       env: this.getEnv(),
       x11: initOptions.x11 === true ? { cookie: this.x11Cookie } : undefined
     }
     try {
-      this.channel = await this.shell(conn, window, options)
+      this.channel = await this.shell(conn, window, options, timeout)
     } catch (err) {
       // ssh2 rejects the entire shell when the server refuses agent forwarding.
       if (err.message !== 'Unable to request agent forwarding' || !conn.config?.allowAgentFwd) throw err
       conn.config.allowAgentFwd = false
-      this.channel = await this.shell(conn, window, options)
+      this.channel = await this.shell(conn, window, options, timeout)
     }
     this.setNoDelay(true)
   }
@@ -143,12 +182,17 @@ class TerminalSsh extends TerminalBase {
 
   kill () {
     this.prompts.abort()
-    this.channel?.end()
+    this.sessionChannels?.close()
     delete this.channel
-    for (const conn of new Set([this.conn, ...(this.conns || []), this.nextConn])) {
-      conn?.end()
+    const transport = this.sharedTransport
+    transport?.tabs.delete(this)
+    if (!transport?.tabs.size) {
+      const connections = transport?.connections || new Set([this.conn, ...(this.conns || []), this.nextConn])
+      for (const conn of connections) conn?.end()
+      const dispose = transport ? transport.dispose : this.proxyCommandDispose
+      dispose?.()
     }
-    this.proxyCommandDispose?.()
+    this.sharedTransport = null
     this.sessionLogger?.destroy()
     delete this.sessionLogger
     this._vtTerm?.dispose()

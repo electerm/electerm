@@ -52,6 +52,42 @@ function markConnected () {
 
 let bindTerminalPort
 let terminalSocket
+// Interactive SSH tabs have independent shell/port lifetimes in one worker.
+const sshShells = new Map()
+
+function reserveShell (pid) {
+  if (cleanupCalled || sshShells.has(pid)) throw new Error('SSH shell unavailable')
+  const shell = { files: new Set() }
+  sshShells.set(pid, shell)
+  return shell
+}
+
+function forgetShell (pid) {
+  const shell = sshShells.get(pid)
+  if (!shell) return
+  sshShells.delete(pid)
+  clearTimeout(shell.timer)
+  for (const file of shell.files) file.close()
+  if (process.parentPort || process.connected) parent.send({ type: 'ssh-shell-closed', pid })
+  if (!sshShells.size) cleanup()
+}
+
+function trackFileSocket (pid, socket) {
+  const shell = sshShells.get(pid)
+  if (!shell || shell.files.has(socket)) return
+  shell.files.add(socket)
+  socket.on('close', () => shell.files.delete(socket))
+}
+
+function releaseShell (pid) {
+  const shell = sshShells.get(pid)
+  if (!shell) return
+  if (shell.socket) shell.socket.close()
+  else {
+    terminals(pid)?.kill()
+    forgetShell(pid)
+  }
+}
 const portRoutes = new Map()
 const channels = new Set()
 let idleTimer
@@ -155,6 +191,11 @@ if (type === 'rdp') {
 } else {
   function attachTerminal (ws, term) {
     const { pid } = term
+    const shell = sshShells.get(pid)
+    if (shell) {
+      clearTimeout(shell.timer)
+      shell.socket = ws
+    }
     log.debug('attached to terminal ->', pid)
 
     const dataBuffer = []
@@ -468,6 +509,16 @@ if (type === 'rdp') {
       }
       term.kill()
       log.debug('Closed terminal ' + pid)
+      if (shell) {
+        if (ws instanceof TerminalPortSocket && ws.readyState !== 3) {
+          ws.once('close', () => forgetShell(pid))
+          ws.end()
+        } else {
+          ws.close?.()
+          forgetShell(pid)
+        }
+        return
+      }
       if (ws !== terminalSocket) ws.close?.()
       cleanup(ws === terminalSocket && ws.readyState === 1)
     }
@@ -560,15 +611,19 @@ if (type === 'rdp') {
     bindTerminalPort = pid => {
       const term = terminals(pid)
       if (term.initOptions.enableSsh !== false) {
-        terminalSocket = new TerminalPortSocket(markConnected)
-        attachTerminal(terminalSocket, term)
+        const socket = new TerminalPortSocket(markConnected)
+        if (sshShells.has(pid)) socket.waitForRenderer()
+        else terminalSocket = socket
+        attachTerminal(socket, term)
       }
       return pid
     }
   } else {
     route('terminals', (ws, pid) => {
       markConnected()
-      attachTerminal(ws, terminals(pid))
+      const term = terminals(pid)
+      if (!term) return ws.close(1008, 'Session unavailable')
+      attachTerminal(ws, term)
     })
   }
 
@@ -584,6 +639,7 @@ if (type === 'rdp') {
 
       if (action === 'sftp-new') {
         const { id, terminalId, type } = msg
+        trackFileSocket(terminalId, ws)
         const Cls = type === 'ftp' ? Ftp : Sftp
         sftp(id, new Cls({
           uid: id,
@@ -645,6 +701,8 @@ if (type === 'rdp') {
       if (action === 'transfer-new') {
         const { sftpId, id, isFtp } = msg
         const session = sftp(sftpId)
+        if (!session?.transfers) return ws.close(1008, 'File session unavailable')
+        trackFileSocket(session.initOptions?.terminalId, ws)
         const encode = session.initOptions?.encode || 'utf8'
         const opts = Object.assign({}, msg, {
           sftp: session.sftp,
@@ -683,12 +741,13 @@ if (process.parentPort) {
     if (!port) return
     const { pid, route, id, query = {}, protocols = [] } = message
     // A finished terminal can still have final frames for a late attachment.
-    if (pid === electermSessionId && route === 'terminals' && id === pid &&
-      terminalSocket && terminalSocket.readyState !== 3) {
-      terminalSocket.attach(port)
+    const shell = sshShells.get(pid)
+    const socket = shell?.socket || (pid === electermSessionId && terminalSocket)
+    if (route === 'terminals' && id === pid && socket && socket.readyState !== 3) {
+      socket.attach(port)
       return
     }
-    if (pid === electermSessionId && !cleanupCalled) {
+    if ((pid === electermSessionId || shell) && !cleanupCalled) {
       const open = portRoutes.get(route)
       const term = terminals(pid)
       const graphics = route === 'rdp' || route === 'vnc' || route === 'spice'
@@ -705,6 +764,7 @@ if (process.parentPort) {
           open(ws, id, query)
         })
         channels.add(channel)
+        trackFileSocket(pid, channel)
         channel.once('close', () => {
           channels.delete(channel)
           if (channels.size || cleanupCalled) return
@@ -723,8 +783,42 @@ if (process.parentPort) {
   })
 }
 
-// Add a process message handler instead
+async function openTerminal (options, ws, share) {
+  if (type !== 'ssh' || options.enableSsh === false) {
+    const pid = await createTerm(options, ws)
+    return bindTerminalPort ? bindTerminalPort(pid) : pid
+  }
+  const pid = options.uid
+  const source = share && terminals(share.sourcePid)
+  if (share && (!source?.openSharedShell || !sshShells.has(share.sourcePid))) {
+    throw new Error('Source SSH connection unavailable')
+  }
+  const shell = reserveShell(pid)
+  try {
+    if (share) {
+      parent.send({ type: 'ssh-shell-added', pid, token: share.shareToken })
+      await source.openSharedShell(options, ws)
+    } else {
+      await createTerm(options, ws)
+    }
+    if (sshShells.get(pid) !== shell) {
+      terminals(pid)?.kill()
+      throw new Error('SSH shell closed')
+    }
+    if (bindTerminalPort) bindTerminalPort(pid)
+    else {
+      shell.timer = setTimeout(() => releaseShell(pid), 120000)
+      shell.timer.unref()
+    }
+    return pid
+  } catch (err) {
+    if (sshShells.get(pid) === shell) forgetShell(pid)
+    throw err
+  }
+}
+
 parent.on('message', async (message) => {
+  if (message.type === 'release-ssh-shell') return releaseShell(message.pid)
   if (message.type === 'common') {
     const msg = message.data
     const { action, id, body } = msg
@@ -752,11 +846,10 @@ parent.on('message', async (message) => {
       }
     }
 
-    if (action === 'create-terminal') {
-      promise = createTerm(body, ws)
-      if (bindTerminalPort) {
-        promise = promise.then(bindTerminalPort)
-      }
+    if (action === 'share-ssh-terminal') {
+      promise = openTerminal(body.options, ws, body)
+    } else if (action === 'create-terminal') {
+      promise = openTerminal(body, ws)
     } else if (action === 'test-terminal') {
       promise = testTerm(body, ws)
     } else if (action === 'manage-ssh-tunnel') {

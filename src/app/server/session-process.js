@@ -1,6 +1,7 @@
 const { supportsLocalCwd } = require('./local-cwd')
 const { fork } = require('child_process')
 const path = require('path')
+const { randomUUID } = require('node:crypto')
 const log = require('../common/log')
 const { getFreePort } = require('../lib/free-port')
 const { sessionType } = require('./session')
@@ -231,7 +232,7 @@ function onChildExit (child) {
  * The child can also be gone by the time the user clicks cancel, and
  * `child.send` throws once the IPC channel is closed.
  */
-function forwardInteractive (child, ws) {
+function forwardInteractive (child, ws, connection) {
   const prompts = new Map()
   child.once('exit', () => {
     for (const prompt of prompts.values()) prompt.dispose()
@@ -242,7 +243,7 @@ function forwardInteractive (child, ws) {
     if (type !== 'common') {
       return
     }
-    const peer = ws.currentSessionPeer ? ws.currentSessionPeer() : ws
+    const peer = ws.currentSessionPeer ? ws.currentSessionPeer() : (connection?.peer || ws)
     if (data?.action === 'session-interactive-close') {
       const prompt = prompts.get(data.id)
       // A prompt belongs to the port that displayed it, including when
@@ -272,26 +273,65 @@ function forwardInteractive (child, ws) {
   }
 }
 
-exports.terminal = async function (initOptions, ws, uid) {
+function ownsSshConnection (connection, ws, pageOwner) {
+  if (!ws || !connection?.peer) return false
+  if (ws === connection.peer) return true
+  if (ws.documentId || connection.peer.documentId) return ws.documentId === connection.peer.documentId
+  return !!pageOwner && pageOwner === connection.pageOwner
+}
+
+exports.terminal = async function (initOptions, ws, uid, sshPageOwner) {
   const type = sessionType(initOptions)
   const pid = initOptions.uid
   const desktop = ws?.isDesktop === true
+  const { shareFrom, ...options } = initOptions
+  const shareToken = type === 'ssh' && options.enableSsh !== false ? randomUUID() : undefined
+  if (shareFrom !== undefined) {
+    const source = activeTerminals.get(shareFrom?.pid)
+    const connection = source?.connection
+    if (!ownsSshConnection(connection, ws, sshPageOwner) || !shareToken || shareFrom.token !== source.shareToken ||
+        desktop !== !!source.child.attachToken || activeTerminals.has(pid)) {
+      throw new Error('Source SSH connection unavailable')
+    }
+    if (ws.documentId && !authorization.isAuthorized(ws.documentId)) throw new Error('Desktop document unavailable')
+    connection.peer = ws
+    const { child, port } = source
+    await sendMsgToChildProcess(child, {
+      id: uid,
+      action: 'share-ssh-terminal',
+      body: { sourcePid: shareFrom.pid, options, shareToken }
+    })
+    if (activeTerminals.has(pid) || (ws.documentId && !authorization.isAuthorized(ws.documentId))) {
+      if (child.connected) child.send({ type: 'release-ssh-shell', pid })
+      throw new Error('SSH tab unavailable')
+    }
+    activeTerminals.set(pid, { child, port, connection, shareToken })
+    return desktop ? { pid, attachToken: shareToken, shareToken } : { pid, port, shareToken }
+  }
   const port = desktop ? undefined : await getPort()
   const child = await runSessionServer(type, port, pid, ws?.documentId)
+  const connection = shareToken && { peer: ws, pageOwner: typeof sshPageOwner === 'string' && sshPageOwner }
   if (type === 'ssh') {
-    child.on('message', forwardInteractive(child, ws))
+    child.on('message', forwardInteractive(child, ws, connection))
+    child.on('message', message => {
+      if (message?.type === 'ssh-shell-closed' && activeTerminals.get(message.pid)?.child === child) {
+        activeTerminals.delete(message.pid)
+      }
+    })
   }
   child.on('exit', () => {
     onChildExit(child)
     // A reconnect can already have registered the new connection for this tab.
-    if (activeTerminals.get(pid)?.child === child) activeTerminals.delete(pid)
+    for (const [id, entry] of activeTerminals) {
+      if (entry.child === child) activeTerminals.delete(id)
+    }
   })
   if (type !== 'ftp') {
     try {
       await sendMsgToChildProcess(child, {
         id: uid,
         action: 'create-terminal',
-        body: initOptions
+        body: options
       })
     } catch (err) {
       child.kill()
@@ -306,11 +346,11 @@ exports.terminal = async function (initOptions, ws, uid) {
     throw new Error('Desktop document unavailable')
   }
 
-  // Kill any existing child process for this pid before overwriting.
-  // This can happen on reconnects where a new process is spawned for the same tab id.
+  // Reconnecting a tab replaces its shell. Other tabs can still own the worker.
   const existingEntry = activeTerminals.get(pid)
   if (existingEntry) {
-    existingEntry.child.kill()
+    if (existingEntry.shareToken) existingEntry.child.send({ type: 'release-ssh-shell', pid })
+    else existingEntry.child.kill()
     activeTerminals.delete(pid)
   }
 
@@ -318,10 +358,12 @@ exports.terminal = async function (initOptions, ws, uid) {
   activeTerminals.set(pid, {
     child,
     port,
-    ws
+    connection,
+    shareToken
   })
 
   const session = desktop ? { pid, attachToken: child.attachToken } : { pid, port }
+  if (shareToken) session.shareToken = shareToken
   if (type === 'local' && supportsLocalCwd) session.supportsLocalCwd = true
   return session
 }
@@ -377,11 +419,14 @@ exports.terminals = function (pid) {
         body: { cmd, pid, timeoutMs }
       }, parentTimeout)
     },
-    manageTunnel: (request, id) => sendMsgToChildProcess(pid, {
-      id,
-      action: 'manage-ssh-tunnel',
-      body: { pid, request }
-    }, 30000),
+    manageTunnel: (request, id, ws, pageOwner) => {
+      if (ownsSshConnection(terminal.connection, ws, pageOwner)) terminal.connection.peer = ws
+      return sendMsgToChildProcess(pid, {
+        id,
+        action: 'manage-ssh-tunnel',
+        body: { pid, request }
+      }, 30000)
+    },
     resize: (cols, rows, id) => {
       // Fire-and-forget, but bound the pending IPC listener with a timeout
       // so a slow/dead child can not accumulate 'message' handlers on resize
