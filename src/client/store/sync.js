@@ -910,6 +910,7 @@ export default (Store) => {
       'hotkey',
       'sshReadyTimeout',
       'scrollback',
+      'scrollOnEraseInDisplay',
       'fontSize',
       'execWindows',
       'execMac',

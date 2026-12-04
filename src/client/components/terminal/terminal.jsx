@@ -118,6 +118,10 @@ class Term extends Component {
   // the live xterm options instead.
   terminalConfigProps = [
     {
+      name: 'scrollOnEraseInDisplay',
+      type: 'glob'
+    },
+    {
       name: 'rightClickSelectsWord',
       type: 'glob'
     },
