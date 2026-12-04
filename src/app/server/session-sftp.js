@@ -56,9 +56,7 @@ class Sftp extends TerminalBase {
     this.initOptions = initOptions
     this.transfers = {}
     const terminalInst = globalState.getSession(initOptions.terminalId)
-    const {
-      conn
-    } = terminalInst
+    const conn = terminalInst.sessionChannels?.client || terminalInst.conn
     this.client = conn
     this.enableSsh = initOptions.enableSsh
     try {

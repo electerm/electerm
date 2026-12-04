@@ -100,6 +100,21 @@ test('new SSH tabs have independent shells on one authenticated transport', { ti
   await waitFor(() => second.output.join('').includes('independent-output'))
   assert.ok(!first.output.join('').includes('independent-output'))
 
+  // Hold one running command and one unconfirmed channel on the first tab.
+  // The server must see both close while the second tab remains usable.
+  client.removeListener('session', acceptSession)
+  const runningSession = once(client, 'session')
+  const running = terminals('first').runCmd('running-command', randomUUID())
+  const [acceptRunning] = await runningSession
+  const [acceptExec] = await once(acceptRunning(), 'exec')
+  const exec = acceptExec()
+  exec.resume()
+  const execClosed = once(exec, 'close')
+  const delayedSession = once(client, 'session')
+  const pending = assert.rejects(terminals('first').runCmd('pending-command', randomUUID()), { message: 'SSH tab closed' })
+  const [acceptPending] = await delayedSession
+  client.on('session', acceptSession)
+
   const requested = once(client, 'request')
   const forwarding = terminals('first').manageTunnel({
     command: 'add',
@@ -110,6 +125,8 @@ test('new SSH tabs have independent shells on one authenticated transport', { ti
   assert.equal(liveShells.size, 2)
   first.socket.close()
   await waitFor(() => !terminals('first') && liveShells.size === 1)
+  await Promise.all([running, execClosed, pending])
+  await once(acceptPending(), 'close')
   acceptForward()
   const forward = (await forwarding).find(entry => entry.status === 'running')
   assert.ok(forward)

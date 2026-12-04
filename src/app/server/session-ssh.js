@@ -5,7 +5,7 @@ const { TerminalBase } = require('./session-base')
 const { commonExtends } = require('./session-common')
 const globalState = require('./global-state')
 const { SshTunnelManager } = require('./ssh-tunnel-manager')
-const { openSharedShellChannel } = require('./session-ssh/shared-shell-channel')
+const { createSessionChannels } = require('./session-ssh/session-channels')
 const { connectFirst } = require('./session-ssh/connect')
 const { connectHops, firstHopOptions } = require('./session-ssh/hops')
 const { InteractivePrompts } = require('./session-ssh/prompts')
@@ -110,17 +110,20 @@ class TerminalSsh extends TerminalBase {
   }
 
   shell (conn, window, options, timeout) {
-    if (timeout) return openSharedShellChannel(conn, window, options, timeout)
+    let timer
     return new Promise((resolve, reject) => {
+      if (timeout) timer = setTimeout(() => reject(new Error('SSH shell request timed out')), timeout)
       conn.shell(window, options, (err, channel) => {
         if (err) reject(err)
         else resolve(channel)
       })
-    })
+    }).finally(() => clearTimeout(timer))
   }
 
   async openShell (timeout) {
-    const { conn, initOptions } = this
+    this.sessionChannels = createSessionChannels(this.conn)
+    const { client: conn } = this.sessionChannels
+    const { initOptions } = this
     const window = pick(initOptions, ['rows', 'cols', 'term'])
     const options = {
       env: this.getEnv(),
@@ -179,7 +182,7 @@ class TerminalSsh extends TerminalBase {
 
   kill () {
     this.prompts.abort()
-    this.channel?.destroy()
+    this.sessionChannels?.close()
     delete this.channel
     const transport = this.sharedTransport
     transport?.tabs.delete(this)
