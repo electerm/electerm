@@ -12,15 +12,18 @@ function shortcutSettings (store) {
   return Object.fromEntries(editable.map(s => {
     const key = s.name + '_' + shortcutPlatform
     return ['shortcut.' + s.name, {
-      ...string,
-      description: 'Use a key combination such as ctrl+shift+k or ctrl+ArrowLeft. Empty string restores the default.',
+      ...(s.options ? select(s.options) : string),
+      description: s.options
+        ? 'Choose the shortcut for tabs 1 through 9. Empty string disables it.'
+        : 'Use a key combination such as ctrl+shift+k or ctrl+ArrowLeft. Empty string restores the default.',
       async save (value) {
-        const shortcut = normalizeShortcut(value)
+        const shortcut = s.options ? value : normalizeShortcut(value)
         if (shortcut === undefined) {
           throw new Error('Unknown shortcut key or modifier')
         }
         const layout = await readNativeKeyLayout()
-        if (isShortcutTaken(shortcut || s[shortcutPlatform], layout, { bindingName: key })) {
+        const effective = s.options ? shortcut : shortcut || s[shortcutPlatform]
+        if (isShortcutTaken(effective, layout, { bindingName: key })) {
           throw new Error(window.translate('shortcutAlreadyExists'))
         }
         store.updateConfig({ shortcuts: { ...store.config.shortcuts, [key]: shortcut } })

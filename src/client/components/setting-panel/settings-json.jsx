@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react'
 import { Input } from 'antd'
 import { applySettingsPatch, parseSettingsPatch } from './settings-patch'
-import { settingsText } from './settings-messages'
 
 export default function SettingsJson ({ values, fields, store, validationMessages }) {
   const [draft, setDraft] = useState(null)
@@ -41,7 +40,6 @@ export default function SettingsJson ({ values, fields, store, validationMessage
 
   return (
     <div className='settings-json'>
-      <p>{settingsText('settingsJsonHint')}</p>
       <Input.TextArea
         aria-label='JSON'
         aria-invalid={!!error}

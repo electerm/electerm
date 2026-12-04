@@ -10,7 +10,6 @@ import InstallCommand from './install-command'
 import HotkeySetting from './hotkey'
 import LoginPassword from './login-password'
 import StartSession from './start-session-select'
-import { settingsText } from './settings-messages'
 
 const e = window.translate
 
@@ -18,7 +17,7 @@ export default function commonGroups ({ config, store, save }) {
   const desktop = !window.et.isWebApp
   function shell (key, platform) {
     const args = key + 'Args'
-    const argumentsLabel = settingsText('settingsArguments')
+    const argumentsLabel = e('settingsArguments')
     return {
       key,
       label: platform,
@@ -38,7 +37,7 @@ export default function commonGroups ({ config, store, save }) {
   }
   return [
     {
-      title: settingsText('settingsAppearance'),
+      title: e('settingsAppearance'),
       rows: [
         {
           key: 'theme',
@@ -71,7 +70,7 @@ export default function commonGroups ({ config, store, save }) {
       ]
     },
     {
-      title: settingsText('settingsStartup'),
+      title: e('settingsStartup'),
       rows: [
         'restoreSessionOnStart',
         {
@@ -96,7 +95,7 @@ export default function commonGroups ({ config, store, save }) {
       ]
     },
     {
-      title: settingsText('settingsConnections'),
+      title: e('sessions'),
       rows: [
         { key: 'enableGlobalProxy', label: `${e('global')} ${e('proxy')}`, help: proxyHelpLink },
         { key: 'proxy', placeholder: 'socks5://127.0.0.1:1080' },
@@ -106,7 +105,7 @@ export default function commonGroups ({ config, store, save }) {
       ]
     },
     {
-      title: settingsText('settingsTabsAndShortcuts'),
+      title: `${e('layout')} · ${e('keyboardShortcuts')}`,
       rows: [
         {
           key: 'hotkey',
@@ -122,7 +121,7 @@ export default function commonGroups ({ config, store, save }) {
       rows: [shell('execWindows', 'Windows'), shell('execMac', 'macOS'), shell('execLinux', 'Linux')]
     },
     {
-      title: settingsText('settingsPrivacy'),
+      title: e('settingsPrivacy'),
       rows: [
         'hideIP', 'disableConnectionHistory', 'disableTransferHistory',
         desktop && { key: 'loginPassword', render: props => <LoginPassword id={props.id} /> }

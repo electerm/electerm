@@ -6,7 +6,6 @@ import { osResolve } from '../../common/resolve'
 import uid from '../../common/uid'
 import { defaultValidationMessages, resolveField, validateValue, validationError } from './page-settings'
 import { notifyLanguageChange } from './save-language'
-import { settingsText } from './settings-messages'
 import message from '../common/message'
 import { fromAccelerator, readNativeKeyLayout } from '../shortcuts/native-hotkey'
 import { isShortcutTaken } from '../shortcuts/shortcut-utils'
@@ -46,7 +45,7 @@ async function checkLogDirectory (path) {
       await window.fs.unlink(probe)
     }
   } catch {
-    throw new Error(settingsText('settingsLogFolderError'))
+    throw new Error(window.translate('settingsLogFolderError'))
   }
 }
 

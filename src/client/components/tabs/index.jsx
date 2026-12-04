@@ -7,6 +7,7 @@ import React from 'react'
 import runIdle from '../../common/run-idle'
 import { throttle } from 'lodash-es'
 import SessionList from './session-list'
+import { refs } from '../common/ref'
 import {
   LeftOutlined,
   RightOutlined
@@ -40,6 +41,7 @@ export default class Tabs extends Component {
   }
 
   componentDidMount () {
+    refs.add('tab-bar-' + this.props.batch, this)
     const {
       tabsRef
     } = this
@@ -62,6 +64,7 @@ export default class Tabs extends Component {
   }
 
   componentWillUnmount () {
+    refs.remove('tab-bar-' + this.props.batch)
     this.resizeObserver.disconnect()
   }
 
@@ -123,6 +126,7 @@ export default class Tabs extends Component {
   // store.tabs order itself is untouched by pinning.
   getSortedTabs = () => {
     const { tabs = [] } = this.props
+    if (this.props.isMobile) return tabs
     return [
       ...tabs.filter(t => t.isPinned),
       ...tabs.filter(t => !t.isPinned)

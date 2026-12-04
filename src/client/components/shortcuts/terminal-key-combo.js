@@ -15,6 +15,15 @@
 
 import { getKeyCharacter, normalizeShortcut } from './get-key-char.js'
 
+// Keep one setting for the number row, while checking all nine concrete keys
+// when matching an event or looking for conflicts with another binding.
+export const numberedTabCombos = new Map(
+  ['alt', 'ctrl', 'meta', 'ctrl+alt', 'ctrl+shift', 'shift+alt'].map(modifier => [
+    modifier + '+1-9',
+    Array.from({ length: 9 }, (_, i) => modifier + '+' + (i + 1))
+  ])
+)
+
 /**
  * The shortcut string for this event, '' when it carries no modifier at all
  * (a plain key belongs to the running program, not to a shortcut).
@@ -45,6 +54,7 @@ export function getKeyCombo (event) {
  */
 export function shortcutAlternatives (shortcut) {
   if (typeof shortcut !== 'string' || !shortcut) return []
+  if (numberedTabCombos.has(shortcut)) return numberedTabCombos.get(shortcut)
   // A literal comma key can precede the separator, as in "ctrl+,,alt+x".
   return shortcut.split(/,\s*(?=[^,\s])/).map(value => {
     const key = value.trim()
