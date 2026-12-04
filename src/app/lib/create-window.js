@@ -15,6 +15,7 @@ const {
 } = require('./window-control')
 const {
   ensureWindowVisible,
+  applyWindowsWindowBounds,
   createDisplayRefitter
 } = require('./window-restore')
 const { onClose } = require('./on-close')
@@ -43,7 +44,7 @@ function safeSend (win, channel, data) {
 
 exports.createWindow = async function (userConfig) {
   globalState.set('closeAction', 'closeApp')
-  const { width, height, x, y, maximized } = await getWindowSize()
+  const { maximized, ...bounds } = await getWindowSize()
   const { useSystemTitleBar = defaults.useSystemTitleBar } = userConfig
   // Windows always keeps the native frame (window controls overlay, see
   // title-bar.js), so the renderer must treat the frame as the system one there
@@ -51,10 +52,7 @@ exports.createWindow = async function (userConfig) {
   // chrome.
   globalState.set('systemTitleBar', isWin || !!useSystemTitleBar)
   const win = new BrowserWindow({
-    width,
-    height,
-    x,
-    y,
+    ...bounds,
     fullscreenable: true,
     minWidth: minWindowWidth,
     minHeight: minWindowHeight,
@@ -75,6 +73,7 @@ exports.createWindow = async function (userConfig) {
   })
   // Safety net: verify the window is actually visible on a connected
   // display and move it to the primary display if not.
+  if (isWin) applyWindowsWindowBounds(win, bounds)
   ensureWindowVisible(win, screen)
   if (isWin) {
     if (maximized) win.maximize()

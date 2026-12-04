@@ -105,6 +105,24 @@ function sameBounds (a, b) {
     a.height === b.height
 }
 
+// Windows can add frame pixels to the constructor size. At fractional DPI,
+// setBounds and getBounds also round in opposite directions. Correct the
+// requested rectangle against the native result before Windows remembers it
+// as the Restore Down rectangle.
+exports.applyWindowsWindowBounds = (win, bounds) => {
+  if (sameBounds(win.getBounds(), bounds)) return
+  const request = { ...bounds }
+  // An initial placement and up to two corrections for DIP/pixel rounding.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    win.setBounds(request)
+    const actual = win.getBounds()
+    if (sameBounds(actual, bounds)) return
+    for (const key of ['x', 'y', 'width', 'height']) {
+      request[key] += Math.sign(bounds[key] - actual[key])
+    }
+  }
+}
+
 /**
  * Build the handler for a window's `moved` event: after the window is dragged
  * somewhere, refit it to the display it landed on (see fitBoundsToWorkArea).

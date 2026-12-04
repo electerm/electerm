@@ -13,6 +13,16 @@ const globalState = require('./glob-state')
 const { restoreWindowBounds, getWindowsWindowState } = require('./window-restore')
 const log = require('../common/log')
 
+let lastPlacementWrite
+
+exports.waitForWindowPlacement = async (event) => {
+  if (!lastPlacementWrite) return
+  event.preventDefault()
+  // Legacy Windows builds use NeDB, which queues writes to the same datastore.
+  await lastPlacementWrite
+  require('electron').app.quit()
+}
+
 exports.getScreenCurrent = () => {
   const rect = globalState.get('win')
     ? globalState.get('win').getBounds()
@@ -105,7 +115,11 @@ exports.trackWindowsWindowState = (win, screen) => {
   const flush = () => {
     clearTimeout(timer)
     if (pending) {
-      lastStateManager.set('windowSize', pending).catch(log.error)
+      const write = lastStateManager.set('windowSize', pending).catch(log.error)
+      lastPlacementWrite = write
+      write.then(() => {
+        if (lastPlacementWrite === write) lastPlacementWrite = null
+      })
       pending = null
     }
   }

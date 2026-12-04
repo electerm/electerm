@@ -3,7 +3,7 @@ const { mkdtempSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 
-test('Windows reopens maximized and restores the original normal bounds', async () => {
+async function checkWindowPlacement (scale) {
   test.skip(process.platform !== 'win32', 'Windows native window placement')
   test.setTimeout(60000)
   const dataDir = mkdtempSync(join(tmpdir(), 'electerm-placement-'))
@@ -11,7 +11,7 @@ test('Windows reopens maximized and restores the original normal bounds', async 
   delete env.ELECTRON_RUN_AS_NODE
   const launch = () => electron.launch({
     env,
-    args: [resolve(__dirname, 'common/titlebar-app.js')]
+    args: [resolve(__dirname, 'common/titlebar-app.js'), '--force-device-scale-factor=' + scale]
   })
   let app
   try {
@@ -67,4 +67,8 @@ test('Windows reopens maximized and restores the original normal bounds', async 
     await app?.close()
     rmSync(dataDir, { recursive: true, force: true, maxRetries: 5 })
   }
-})
+}
+
+for (const scale of [1, 1.25, 1.5]) {
+  test(`Windows restores maximized and normal bounds at ${scale * 100}% scale`, () => checkWindowPlacement(scale))
+}
