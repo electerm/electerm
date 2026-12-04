@@ -150,6 +150,10 @@ export function getBookmarkEditSchema ({ type }, { algorithms, serverEncodings }
     Object.assign(hop.port, port)
     properties.sshTunnels.description = 'SSH tunnels. For dynamicForward supply the local port, for remoteDynamicForward the remote port, and for other forwards both ports.'
     const tunnel = properties.sshTunnels.items.properties
+    for (const key of ['sshTunnelLocalHost', 'sshTunnelRemoteHost']) {
+      tunnel[key].pattern = '^\\S+$'
+      tunnel[key].description += '. Omit to use the loopback address.'
+    }
     Object.assign(tunnel.sshTunnelRemotePort, port)
     Object.assign(tunnel.sshTunnelLocalPort, port)
   }

@@ -175,6 +175,8 @@ test.describe('Agent tool approvals', () => {
     for (const updates of [{}, { id: 'other' }, { enableSftp: 'false' }, { enableSftp: false },
       { port: 65536 }, { icon: 'ubuntu' }, { cipher: ['unsupported-cipher'] }, { encode: 'utf-32' }, { encode: 'iso-2022-jp' },
       { connectionHoppings: [{ host: 'hop', proxyCommand: 'blocked' }] },
+      { sshTunnels: [{ sshTunnel: 'dynamicForward', sshTunnelLocalPort: 1080, sshTunnelLocalHost: '' }] },
+      { sshTunnels: [{ sshTunnel: 'remoteDynamicForward', sshTunnelRemotePort: 1080, sshTunnelRemoteHost: ' ' }] },
       { quickCommands: [{ name: 'History', commands: [{ type: 'key', key: 'ArrowUp' }] }] },
       { quickCommands: [{ command: 'pwd' }] },
       { quickCommands: [{ command: 'pwd', name: 'x'.repeat(61) }] },
