@@ -48,6 +48,21 @@ test('Windows reopens maximized and restores the original normal bounds', async 
     await app.firstWindow()
     expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMaximized())).toBe(false)
     expect(await bounds()).toEqual(normalBounds)
+    // The cross-monitor refitter uses setBounds(). Its last change must survive
+    // even if the user minimizes and exits before the queued write runs.
+    const movedBounds = await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      const current = win.getBounds()
+      win.setBounds({ ...current, x: current.x + 20, y: current.y + 20 })
+      const moved = win.getBounds()
+      win.minimize()
+      return moved
+    })
+    await app.close()
+
+    app = await launch()
+    await app.firstWindow()
+    expect(await bounds()).toEqual(movedBounds)
   } finally {
     await app?.close()
     rmSync(dataDir, { recursive: true, force: true, maxRetries: 5 })

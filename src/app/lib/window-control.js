@@ -100,13 +100,30 @@ exports.getWindowSizeDep = async () => {
 }
 
 exports.trackWindowsWindowState = (win, screen) => {
-  const save = () => {
+  let pending
+  let timer
+  const flush = () => {
+    clearTimeout(timer)
+    if (pending) {
+      lastStateManager.set('windowSize', pending).catch(log.error)
+      pending = null
+    }
+  }
+  const remember = () => {
     const state = getWindowsWindowState(win, screen)
-    if (state) lastStateManager.set('windowSize', state).catch(log.error)
+    if (!state) return
+    // Capture before a minimize/fullscreen transition, but coalesce writes during a drag.
+    pending = state
+    clearTimeout(timer)
+    timer = setTimeout(flush, 100)
   }
-  for (const event of ['maximize', 'unmaximize', 'moved', 'resized', 'close']) {
-    win.on(event, save)
+  for (const event of ['maximize', 'unmaximize', 'move', 'resize']) {
+    win.on(event, remember)
   }
+  win.on('close', () => {
+    remember()
+    flush()
+  })
 }
 
 exports.setWindowPos = (pos) => {
