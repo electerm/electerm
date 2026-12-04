@@ -1,11 +1,10 @@
 import { addThemeTool, addQuickCommandTool, addTheme, addQuickCommand } from './agent-creators'
 import { listSettings, updateSetting, validateSetting } from './agent-settings'
-import { bookmarkEditFieldsTool, editBookmarkTool, editBookmark, getBookmarkEditSchema, validateBookmarkEdit } from './agent-bookmarks'
+import { bookmarkEditFieldsTool, editBookmarkTool, editBookmark, getBookmarkEditSchema, loadBookmarkEditOptions, validateBookmarkEdit } from './agent-bookmarks'
 import { z } from '../../common/zod'
 import message from '../common/message'
 import { refs } from '../common/ref'
 import { redactCredential } from './agent-redaction'
-import { readNativeKeyLayout } from '../shortcuts/native-hotkey'
 import { bookmarkSchemas } from '../../common/bookmark-schemas'
 import { getBookmarkType } from '../../common/bookmark-export-filter'
 import { sensitiveReadPath } from '../../common/mcp-transfer-guard'
@@ -681,20 +680,18 @@ export async function executeToolCall (toolName, args, { signal, onStart }) {
   }
 
   if (toolName === 'update_setting') validateSetting(args)
-  let layout
-  if (toolName === 'edit_bookmark') {
-    if (Array.isArray(args.updates?.quickCommands) && args.updates.quickCommands.some(cmd => cmd?.shortcut)) {
-      layout = await readNativeKeyLayout()
-    }
-    validateBookmarkEdit(args, layout)
+  let options
+  if (toolName === 'edit_bookmark' || toolName === 'get_bookmark_edit_schema') {
+    options = await loadBookmarkEditOptions(args)
+    if (toolName === 'edit_bookmark') validateBookmarkEdit(args, options)
   }
   const approved = await approveAgentTool(toolName, args, properties, signal)
   if (!approved || signal.aborted) return null
   onStart(args)
-  return dispatchToolCall(toolName, args, layout)
+  return dispatchToolCall(toolName, args, options)
 }
 
-async function dispatchToolCall (toolName, args, layout) {
+async function dispatchToolCall (toolName, args, options) {
   const store = window.store
   switch (toolName) {
     case 'add_theme':
@@ -738,9 +735,9 @@ async function dispatchToolCall (toolName, args, layout) {
     case 'list_bookmark_groups':
       return JSON.stringify(store.mcpListBookmarkGroups())
     case 'edit_bookmark':
-      return JSON.stringify(editBookmark(args, layout))
+      return JSON.stringify(editBookmark(args, options))
     case 'get_bookmark_edit_schema':
-      return JSON.stringify(getBookmarkEditSchema(args))
+      return JSON.stringify(getBookmarkEditSchema(args, options))
     case 'open_bookmark':
       return JSON.stringify(store.mcpOpenBookmark(args))
     case 'add_bookmark': {

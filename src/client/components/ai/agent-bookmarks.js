@@ -7,6 +7,9 @@ import { keyOptions, keySequence } from '../terminal/automation/key-sequences'
 import { isShortcutTaken } from '../shortcuts/shortcut-utils'
 import { shortcutAlternatives } from '../shortcuts/terminal-key-combo'
 import { normalizeShortcut } from '../shortcuts/get-key-char'
+import { readNativeKeyLayout } from '../shortcuts/native-hotkey'
+import wsFetch from '../../common/fetch-from-server'
+import { normalizeIcon } from '../../common/icon-value'
 import { isEqual } from 'lodash-es'
 import { getBookmarkType } from '../../common/bookmark-export-filter'
 import { z } from '../../common/zod'
@@ -37,6 +40,7 @@ export const editBookmarkTool = {
       type: 'object',
       properties: {
         id: { type: 'string', description: 'Existing bookmark ID from list_bookmarks.' },
+        groupId: { type: 'string', description: 'For folder-scoped edits, pass the direct parent folder ID from list_bookmark_groups. Membership is checked again before saving.' },
         updates: { type: 'object', minProperties: 1, additionalProperties: true }
       },
       required: ['id', 'updates'],
@@ -46,6 +50,7 @@ export const editBookmarkTool = {
 }
 
 const port = { type: 'integer', minimum: 1, maximum: 65535 }
+const algorithmFields = ['kex', 'serverHostKey', 'cipher', 'hmac', 'compress']
 const level = { type: 'integer', minimum: 0, maximum: 9 }
 const string = { type: 'string' }
 const bookmarkCommand = {
@@ -80,7 +85,18 @@ const bookmarkCommand = {
   }
 }
 
-export function getBookmarkEditSchema ({ type }) {
+export async function loadBookmarkEditOptions ({ type, updates }) {
+  const needsAlgorithms = type === 'ssh' || algorithmFields.some(key => Array.isArray(updates?.[key]) && updates[key].length)
+  const needsLayout = Array.isArray(updates?.quickCommands) && updates.quickCommands.some(cmd => cmd?.shortcut)
+  const [choices, layout] = await Promise.all([
+    needsAlgorithms ? wsFetch({ action: 'ssh-algorithms' }) : undefined,
+    needsLayout ? readNativeKeyLayout() : undefined
+  ])
+  if (needsAlgorithms && !choices?.supported) throw new Error('Cannot read the supported SSH algorithms')
+  return { algorithms: choices?.supported, layout }
+}
+
+export function getBookmarkEditSchema ({ type }, { algorithms }) {
   if (typeof type !== 'string' || !Object.hasOwn(bookmarkSchemas, type)) throw new Error('Unsupported bookmark type')
   const { properties } = z.toJSONSchema(z.object(bookmarkSchemas[type]))
   delete properties.displayRaw // stripped by the MCP edit handler
@@ -106,6 +122,11 @@ export function getBookmarkEditSchema ({ type }) {
     Object.assign(properties.compressionLevel, level)
   }
   if (type === 'ssh') {
+    if (algorithms) {
+      for (const key of algorithmFields) properties[key].items.enum = algorithms[key]
+    }
+    properties.envLang.maxLength = 130
+    properties.term.pattern = '\\S'
     properties.quickCommands.items = bookmarkCommand
     const hop = properties.connectionHoppings.items.properties
     hop.host.pattern = '\\S'
@@ -155,11 +176,14 @@ function validateCommandShortcuts (commands, previous, layout) {
   }
 }
 
-export function validateBookmarkEdit ({ id, updates }, layout) {
+export function validateBookmarkEdit ({ id, groupId, updates }, options) {
   const bookmark = window.store.bookmarks.find(b => b.id === id)
   if (!bookmark) throw new Error('Bookmark not found')
+  if (groupId !== undefined && !window.store.bookmarkGroups.find(g => g.id === groupId)?.bookmarkIds?.includes(id)) {
+    throw new Error('Bookmark is outside the requested folder')
+  }
   const type = getBookmarkType(bookmark)
-  const { properties } = getBookmarkEditSchema({ type })
+  const { properties } = getBookmarkEditSchema({ type }, options)
   if (!updates || typeof updates !== 'object' || Array.isArray(updates) || !Object.keys(updates).length) {
     throw new Error('Expected a non-empty bookmark patch')
   }
@@ -172,7 +196,8 @@ export function validateBookmarkEdit ({ id, updates }, layout) {
     if (tunnel.sshTunnel !== 'remoteDynamicForward' && !tunnel.sshTunnelLocalPort) throw new Error('Missing local tunnel port')
   }
   const next = { ...bookmark, ...updates, type }
-  if (updates.quickCommands) validateCommandShortcuts(updates.quickCommands, bookmark.quickCommands || [], layout)
+  if (updates.icon && !normalizeIcon(updates.icon)) throw new Error('Invalid bookmark icon')
+  if (updates.quickCommands) validateCommandShortcuts(updates.quickCommands, bookmark.quickCommands || [], options.layout)
   for (const command of updates.quickCommands || []) {
     if (!command.name?.trim() && !bookmark.quickCommands?.some(saved => isEqual(saved, command))) {
       throw new Error('A new or edited quick command needs a name')
@@ -205,9 +230,9 @@ export function validateBookmarkEdit ({ id, updates }, layout) {
   return { ...updates }
 }
 
-export function editBookmark (args, layout) {
+export function editBookmark (args, options) {
   // Re-read the bookmark after approval, since it may have changed in the meantime.
-  const updates = validateBookmarkEdit(args, layout)
+  const updates = validateBookmarkEdit(args, options)
   if (updates.connectionHoppings) updates.hasHopping = updates.connectionHoppings.length > 0
   for (const field of ['connectionHoppings', 'sshTunnels']) {
     // Both form editors use row IDs for editing, reordering and removal.

@@ -128,7 +128,7 @@ test.describe('Agent tool approvals', () => {
     await requestTool('list_bookmarks', { ids: ['web-login'] })
     await expectDispatched([])
     expect((await listed())[0].url).toBe('https://user:••••@example.com/')
-    const patch = { id: group.bookmarkIds[0], updates: { enableSftp: false } }
+    const patch = { id: group.bookmarkIds[0], groupId: group.id, updates: { enableSftp: false } }
     const bookmarks = () => client.evaluate(() => window.store.bookmarks.filter(b => b.title === 'Router'))
     const before = await bookmarks()
     await requestTool('edit_bookmark', patch)
@@ -138,6 +138,14 @@ test.describe('Agent tool approvals', () => {
     await dialog.locator('button.ant-btn-default').click()
     await expectDispatched([])
     expect(await bookmarks()).toEqual(before)
+    await requestTool('edit_bookmark', patch)
+    await expect(dialog).toBeVisible()
+    await client.evaluate(() => window.store.editBookmarkGroup('network', { bookmarkIds: [] }))
+    await confirm()
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
+    expect(await bookmarks()).toEqual(before)
+    await client.evaluate(() => window.store.editBookmarkGroup('network', { bookmarkIds: ['router-a'] }))
     await requestTool('edit_bookmark', patch)
     await confirm()
     await expectDispatched([])
@@ -157,7 +165,8 @@ test.describe('Agent tool approvals', () => {
       window.store.addQuickCommand({ id: 'reserved', name: 'Reserved', shortcut: 'Ctrl+Shift+F8', command: 'pwd' })
     })
     for (const updates of [{}, { id: 'other' }, { enableSftp: 'false' }, { enableSftp: false },
-      { port: 65536 }, { connectionHoppings: [{ host: 'hop', proxyCommand: 'blocked' }] },
+      { port: 65536 }, { icon: 'ubuntu' }, { cipher: ['unsupported-cipher'] },
+      { connectionHoppings: [{ host: 'hop', proxyCommand: 'blocked' }] },
       { quickCommands: [{ name: 'History', commands: [{ type: 'key', key: 'ArrowUp' }] }] },
       { quickCommands: [{ command: 'pwd' }] },
       { quickCommands: [{ command: 'pwd', name: 'x'.repeat(61) }] },
@@ -175,9 +184,10 @@ test.describe('Agent tool approvals', () => {
   test('discovers editable fields for the saved type and enforces their constraints', async () => {
     await requestTool('get_bookmark_edit_schema', { type: 'ssh' })
     await expectDispatched([])
-    const tunnelTypes = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result)
-      .properties.sshTunnels.items.properties.sshTunnel.enum)
+    const ssh = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result).properties)
+    const tunnelTypes = ssh.sshTunnels.items.properties.sshTunnel.enum
     expect(new Set(tunnelTypes).size).toBe(tunnelTypes.length)
+    expect(ssh.cipher.items.enum).toContain('aes128-ctr')
     await requestTool('get_bookmark_edit_schema', { type: 'vnc' })
     await expectDispatched([])
     const fields = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result).properties)
