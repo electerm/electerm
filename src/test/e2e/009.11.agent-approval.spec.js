@@ -195,14 +195,15 @@ test.describe('Agent tool approvals', () => {
     expect(fields.qualityLevel).toMatchObject({ type: 'integer', minimum: 0, maximum: 9 })
     expect(fields).not.toHaveProperty('enableSftp')
     await client.evaluate(() => {
-      for (const type of ['spice', 'vnc', 'telnet']) window.store.addItem({ id: type, type, host: 'device' }, 'bookmarks')
+      for (const type of ['spice', 'vnc', 'telnet', 'ftp']) window.store.addItem({ id: type, type, host: 'device' }, 'bookmarks')
       window.store.addItem({ id: 'serial', type: 'serial', path: 'COM2', dataBits: 8, stopBits: 1 }, 'bookmarks')
       window.store.addItem({ id: 'web', type: 'web', url: 'https://example.com' }, 'bookmarks')
     })
     for (const [id, updates] of [
       ['vnc', { qualityLevel: 10 }], ['spice', { host: '' }],
       ['serial', { dataBits: 9 }], ['serial', { stopBits: 3 }], ['web', { url: 'example.com' }],
-      ['web', { url: 'ftp://example.com' }], ['telnet', { loginPrompt: '[' }], ['telnet', { passwordPrompt: '/password/ii' }]
+      ['web', { url: 'ftp://example.com' }], ['telnet', { loginPrompt: '[' }], ['telnet', { passwordPrompt: '/password/ii' }],
+      ['ftp', { encode: 'utf-88' }]
     ]) {
       await requestTool('edit_bookmark', { id, updates })
       await expectDispatched([])
@@ -213,6 +214,10 @@ test.describe('Agent tool approvals', () => {
     await confirm()
     await expectDispatched([])
     expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'serial'))).toMatchObject({ dataBits: 7, stopBits: 2 })
+    await requestTool('edit_bookmark', { id: 'ftp', updates: { encode: 'utf-32' } })
+    await confirm()
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'ftp').encode)).toBe('utf-32')
   })
 
   test('editing a masked web bookmark preserves its password only for the same origin and user', async () => {

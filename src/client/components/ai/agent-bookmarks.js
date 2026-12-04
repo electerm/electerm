@@ -15,7 +15,7 @@ import { getBookmarkType } from '../../common/bookmark-export-filter'
 import { z } from '../../common/zod'
 import { validateBookmarkData } from '../bookmark-form/fix-bookmark-default'
 import encodes from '../bookmark-form/common/encodes'
-import parseTelnetPrompt from '../../../app/common/telnet-prompt.cjs'
+import { parseTelnetPrompt } from '../../../app/common/telnet-prompt.mjs'
 import uid from '../../common/uid'
 
 export const bookmarkEditFieldsTool = {
@@ -96,18 +96,24 @@ const bookmarkCommand = {
   }
 }
 
-export async function loadBookmarkEditOptions ({ type, updates }) {
+export async function loadBookmarkEditOptions ({ type, id, updates }) {
   const needsAlgorithms = type === 'ssh' || algorithmFields.some(key => Array.isArray(updates?.[key]) && updates[key].length)
   const needsLayout = Array.isArray(updates?.quickCommands) && updates.quickCommands.some(cmd => cmd?.shortcut)
-  const [choices, layout] = await Promise.all([
+  let ftpLabels
+  if (type === 'ftp') ftpLabels = encodes
+  else if (updates?.encode && getBookmarkType(window.store.bookmarks.find(b => b.id === id)) === 'ftp') {
+    ftpLabels = [updates.encode]
+  }
+  const [choices, layout, ftpEncodings] = await Promise.all([
     needsAlgorithms ? wsFetch({ action: 'ssh-algorithms' }) : undefined,
-    needsLayout ? readNativeKeyLayout() : undefined
+    needsLayout ? readNativeKeyLayout() : undefined,
+    ftpLabels ? wsFetch({ action: 'ftp-encodings', labels: ftpLabels }) : undefined
   ])
   if (needsAlgorithms && !choices?.supported) throw new Error('Cannot read the supported SSH algorithms')
-  return { algorithms: choices?.supported, layout }
+  return { algorithms: choices?.supported, layout, ftpEncodings }
 }
 
-export function getBookmarkEditSchema ({ type }, { algorithms }) {
+export function getBookmarkEditSchema ({ type }, { algorithms, ftpEncodings }) {
   if (typeof type !== 'string' || !Object.hasOwn(bookmarkSchemas, type)) throw new Error('Unsupported bookmark type')
   const { properties } = z.toJSONSchema(z.object(bookmarkSchemas[type]))
   delete properties.displayRaw // stripped by the MCP edit handler
@@ -118,6 +124,7 @@ export function getBookmarkEditSchema ({ type }, { algorithms }) {
     if (properties[key]) properties[key].pattern = '\\S'
   }
   if (properties.port) Object.assign(properties.port, port)
+  if (type === 'ftp' && ftpEncodings) properties.encode.examples = ftpEncodings
   if (type === 'web') {
     properties.url.pattern = webBookmarkUrlPattern.source
     properties.url.description = 'An absolute HTTP(S) URL. A masked password from list_bookmarks is preserved only for the same origin and username.'
@@ -208,6 +215,9 @@ export function validateBookmarkEdit ({ id, groupId, updates }, options) {
     if (tunnel.sshTunnel !== 'remoteDynamicForward' && !tunnel.sshTunnelLocalPort) throw new Error('Missing local tunnel port')
   }
   const next = { ...bookmark, ...updates, type }
+  if (type === 'ftp' && updates.encode && !options.ftpEncodings?.includes(updates.encode)) {
+    throw new Error('Unsupported FTP filename encoding')
+  }
   if (type === 'telnet') {
     for (const key of ['loginPrompt', 'passwordPrompt']) {
       if (Object.hasOwn(updates, key)) {

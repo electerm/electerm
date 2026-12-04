@@ -8,7 +8,6 @@ const { createRxConverter, convertTx } = require('./line-ending')
 const { TerminalBase } = require('./session-base')
 const globalState = require('./global-state')
 const iconv = require('iconv-lite')
-const parseTelnetPrompt = require('../common/telnet-prompt.cjs')
 
 // Encodings that are equivalent to UTF-8 (no conversion needed)
 const utf8Aliases = new Set(['utf-8', 'utf8', 'utf-8-strict'])
@@ -38,12 +37,9 @@ class TerminalTelnet extends TerminalBase {
         'proxy'
       ]
     )
-    // Convert string regex patterns to RegExp objects
-    if (typeof initOptions.loginPrompt === 'string') {
-      params.loginPrompt = parseTelnetPrompt(initOptions.loginPrompt)
-    }
-    if (typeof initOptions.passwordPrompt === 'string') {
-      params.passwordPrompt = parseTelnetPrompt(initOptions.passwordPrompt)
+    const { parseTelnetPrompt } = await import('../common/telnet-prompt.mjs')
+    for (const key of ['loginPrompt', 'passwordPrompt']) {
+      if (typeof initOptions[key] === 'string') params[key] = parseTelnetPrompt(initOptions[key])
     }
     Object.assign(
       params,
