@@ -1,3 +1,4 @@
+import { cloneDeep, isEqual } from 'lodash-es'
 import { addThemeTool, addQuickCommandTool, addTheme, addQuickCommand } from './agent-creators'
 import { listSettings, updateSetting, validateSetting } from './agent-settings'
 import { bookmarkEditFieldsTool, editBookmarkTool, editBookmark, getBookmarkEditSchema, loadBookmarkEditOptions, validateBookmarkEdit } from './agent-bookmarks'
@@ -681,12 +682,19 @@ export async function executeToolCall (toolName, args, { signal, onStart }) {
 
   if (toolName === 'update_setting') validateSetting(args)
   let options
+  let reviewedBookmark
   if (toolName === 'edit_bookmark' || toolName === 'get_bookmark_edit_schema') {
     options = await loadBookmarkEditOptions(args)
-    if (toolName === 'edit_bookmark') validateBookmarkEdit(args, options)
+    if (toolName === 'edit_bookmark') {
+      validateBookmarkEdit(args, options)
+      reviewedBookmark = cloneDeep(store.bookmarks.find(b => b.id === args.id))
+    }
   }
   const approved = await approveAgentTool(toolName, args, properties, signal)
   if (!approved || signal.aborted) return null
+  if (reviewedBookmark && !isEqual(reviewedBookmark, store.bookmarks.find(b => b.id === args.id))) {
+    throw new Error('The bookmark changed during approval. Review its current settings before retrying.')
+  }
   onStart(args)
   return dispatchToolCall(toolName, args, options)
 }
