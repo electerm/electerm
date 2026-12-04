@@ -1,22 +1,17 @@
 import { aiSuggestionsCache } from '../../common/cache'
-import { useState } from 'react'
+import { useSyncExternalStore } from 'react'
 import { Button } from 'antd'
 
 const e = window.translate
 
 export default function AiCache () {
-  const [count, setCount] = useState(() => aiSuggestionsCache.cache.size)
-
-  function handleClick () {
-    aiSuggestionsCache.clear()
-    setCount(0)
-  }
+  const count = useSyncExternalStore(aiSuggestionsCache.subscribe, aiSuggestionsCache.getSize)
 
   return (
     <div className='preferences-row'>
       <span className='preferences-label'>{e('aiSuggestionsCache')} · {count}</span>
       <div className='preferences-control'>
-        <Button onClick={handleClick}>{e('clear')}</Button>
+        <Button onClick={() => aiSuggestionsCache.clear()}>{e('clear')}</Button>
       </div>
     </div>
   )
