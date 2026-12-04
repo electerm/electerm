@@ -86,8 +86,7 @@ export default function terminalGroups ({ config, store, save }) {
         'showCmdSuggestions', 'sftpPathFollowSsh', 'sshSftpSplitView', 'autoReconnectTerminal',
         'restoreTerminalSessionOnReload', { key: 'remoteMonitorBarEnabled', label: e('monitorBar') },
         { key: 'scrollback', label: e('scrollBackDesc'), step: 200 },
-        { key: 'scrollOnEraseInDisplay', label: e('Preserve scrollback on screen clear') },
-        'rendererType'
+        'scrollOnEraseInDisplay', 'rendererType'
       ]
     },
     {
