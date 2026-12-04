@@ -122,6 +122,23 @@ test('desktop control, shells, SFTP and downloads work with network WebSockets b
     await page.evaluate(id => window.refs.get('term-' + id).socket.send('still-running\r\n'), second)
     await expect.poll(() => screen(second)).toContain('still-running')
 
+    await page.locator(`.tab[data-id="${second}"] div.tab-title`).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'New Tab on Same Connection' }).click()
+    const shared = await page.evaluate(() => window.store.activeTabId)
+    expect(shared).not.toBe(second)
+    await expect.poll(() => screen(shared)).toContain('ready-second')
+    expect(clients.size).toBe(1)
+    await page.evaluate(id => window.store.delTab(id), second)
+    await page.evaluate(id => window.refs.get('term-' + id).socket.send('shared-still-running\r\n'), shared)
+    await expect.poll(() => screen(shared)).toContain('shared-still-running')
+
+    await page.evaluate(id => window.store.duplicateTab(id), shared)
+    const duplicate = await page.evaluate(() => window.store.activeTabId)
+    await expect.poll(() => screen(duplicate)).toContain('ready-second')
+    expect(clients.size).toBe(2)
+    await page.evaluate(id => window.store.delTab(id), duplicate)
+    await expect.poll(() => clients.size).toBe(1)
+
     const files = await open('files', true)
     await expect(page.locator('.session-current .file-list.remote [title="sample.bin"]').first()).toBeVisible({ timeout: 15000 })
     const localPath = path.join(root, 'download.bin')

@@ -28,7 +28,7 @@ function requestWorkerStop (child) {
   return true
 }
 
-// Each tab owns a utility process. Some protocols open several simultaneous
+// Each connection owns a utility process. Some protocols open several simultaneous
 // channels, such as SFTP transfers and SPICE display, cursor, and inputs.
 const sessionRoutes = new Map([
   ['ssh', ['terminals', 'sftp', 'transfer']],
@@ -47,6 +47,8 @@ function validId (id) {
 
 function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageChannelMain, documents }) {
   const sessions = new Map()
+  // A shared SSH shell gets its own attachment capability in the same document.
+  const attachments = new Map()
   const workerEnv = Object.fromEntries(Object.entries(env)
     .filter(([, value]) => value != null)
     .map(([key, value]) => [key, String(value)]))
@@ -86,11 +88,23 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
         serviceName: `Electerm ${sessionType} session`
       })
       const onMessage = data => {
-        if (!session.stopTimer) reply(token, 'message', { data })
+        if (session.stopTimer) return
+        if (sessionType === 'ssh' && data?.type === 'ssh-shell-added') {
+          session.shared = true
+          attachments.set(data.token, { session, pid: data.pid })
+        } else if (data?.type === 'ssh-shell-closed') {
+          for (const [key, entry] of attachments) {
+            if (entry.session === session && entry.pid === data.pid) attachments.delete(key)
+          }
+        }
+        reply(token, 'message', { data })
       }
       function finish (code) {
         if (sessions.get(token) !== session) return
         sessions.delete(token)
+        for (const [key, entry] of attachments) {
+          if (entry.session === session) attachments.delete(key)
+        }
         clearTimeout(session.stopTimer)
         child.removeListener('message', onMessage)
         child.removeListener('exit', finish)
@@ -98,6 +112,7 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
       }
       const session = { child, pid, sessionType, documentId, finish }
       sessions.set(token, session)
+      attachments.set(token, { session, pid })
       child.once('error', ignoreWorkerError)
       child.on('message', onMessage)
       child.once('exit', finish)
@@ -168,8 +183,9 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
   app.once('will-quit', shutdown)
 
   function ownedSession (event, pid, token) {
-    const session = sessions.get(token)
-    if (session && (pid !== session.pid || documents.owner(session.documentId) !== event.sender)) {
+    const entry = attachments.get(token)
+    const session = entry?.session
+    if (session && (pid !== entry.pid || documents.owner(session.documentId) !== event.sender)) {
       throw new Error('Desktop session unavailable')
     }
     return session
@@ -177,7 +193,10 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
 
   function release (event, { pid, attachToken }) {
     const session = ownedSession(event, pid, attachToken)
-    if (session) stop(session)
+    if (session?.shared) {
+      attachments.delete(attachToken)
+      session.child.postMessage({ type: 'release-ssh-shell', pid })
+    } else if (session) stop(session)
   }
 
   function attach (event, { pid, attachToken, requestId, channel } = {}) {
@@ -197,7 +216,7 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     } catch (err) {
       port1.close()
       port2.close()
-      if (!session.attached) stop(session)
+      if (!session.attached) release(event, { pid, attachToken })
       throw err
     }
     session.attached = true

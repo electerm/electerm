@@ -56,6 +56,10 @@ class TabsRef extends Ref {
   }
 }
 
+// A one-use request keyed by the live tab object. History, restored tabs,
+// ordinary duplicates and reloads never inherit a connection capability.
+export const sharedSshRequests = new WeakMap()
+
 export const refs = new Ref('refs')
 export const refsTransfers = new Ref('refsTransfers')
 export const refsStatic = new Ref('refsStatic')

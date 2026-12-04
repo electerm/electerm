@@ -42,6 +42,35 @@ class TerminalSsh extends TerminalBase {
     }
   }
 
+  async openSharedShell (options, ws) {
+    if (!this.conn || !this.channel || this.channel.destroyed ||
+        globalState.getSession(options.uid)) throw new Error('SSH shell unavailable')
+    const tab = new TerminalSsh(options, ws)
+    // Acquire before opening the channel: the source tab may close while the
+    // server is deciding whether to accept another session.
+    if (!this.sharedTransport) {
+      this.sharedTransport = {
+        users: 1,
+        connections: new Set([this.conn, ...(this.conns || [])]),
+        dispose: this.proxyCommandDispose
+      }
+    }
+    tab.sharedTransport = this.sharedTransport
+    tab.sharedTransport.users++
+    tab.conn = this.conn
+    tab.x11Cookie = this.x11Cookie
+    tab.tunnelManager = this.tunnelManager
+    try {
+      await tab.openShell()
+      globalState.setSession(tab.pid, tab)
+      ws?.s({ action: 'ssh-tunnel-result', tabId: tab.pid, update: { sshTunnelResults: tab.tunnelManager.list() } })
+      return tab
+    } catch (err) {
+      tab.kill()
+      throw err
+    }
+  }
+
   async startTunnels () {
     this.tunnelManager = new SshTunnelManager(this.conn)
     for (const tunnel of this.initOptions.sshTunnels || []) {
@@ -145,10 +174,14 @@ class TerminalSsh extends TerminalBase {
     this.prompts.abort()
     this.channel?.end()
     delete this.channel
-    for (const conn of new Set([this.conn, ...(this.conns || []), this.nextConn])) {
-      conn?.end()
+    const transport = this.sharedTransport
+    if (!transport || --transport.users === 0) {
+      const connections = transport?.connections || new Set([this.conn, ...(this.conns || []), this.nextConn])
+      for (const conn of connections) conn?.end()
+      const dispose = transport ? transport.dispose : this.proxyCommandDispose
+      dispose?.()
     }
-    this.proxyCommandDispose?.()
+    this.sharedTransport = null
     this.sessionLogger?.destroy()
     delete this.sessionLogger
     this._vtTerm?.dispose()

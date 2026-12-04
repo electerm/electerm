@@ -22,11 +22,12 @@ test('a main-frame reload releases SSH sessions even before their first port att
     await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
 
     // These sessions have no saved UI tabs that might reopen automatically.
-    const open = (uid, attach) => page.evaluate(async ({ uid, attach, port, username, password }) => {
+    const open = (uid, attach, shareFrom) => page.evaluate(async ({ uid, attach, shareFrom, port, username, password }) => {
       const session = await window.wsFetch({
         action: 'create-terminal',
         body: {
           type: 'ssh',
+          shareFrom,
           host: '127.0.0.1',
           port,
           username,
@@ -47,8 +48,10 @@ test('a main-frame reload releases SSH sessions even before their first port att
           socket.onclose = event => reject(new Error(event.reason || 'Terminal closed before attachment'))
         })
       }
-    }, { uid, attach, port, username: TEST_USERNAME, password: TEST_PASSWORD })
-    await open('attached', true)
+      return { pid: uid, token: session.shareToken }
+    }, { uid, attach, shareFrom, port, username: TEST_USERNAME, password: TEST_PASSWORD })
+    const source = await open('attached', true)
+    await open('shared', false, source)
     await open('pending', false)
     expect(server._clients.size).toBe(2)
 
@@ -66,6 +69,6 @@ test('a main-frame reload releases SSH sessions even before their first port att
   } finally {
     await app?.close()
     await stopTestSshServer(server)
-    await fs.rm(root, { recursive: true, force: true })
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 })

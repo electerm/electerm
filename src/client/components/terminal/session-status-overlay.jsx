@@ -30,6 +30,7 @@ export default memo(function SessionStatusOverlay ({
   terminalInput,
   stopped,
   countdown,
+  reloadLabel = e('reload'),
   reloadShortcut,
   closeShortcut,
   onReload,
@@ -82,10 +83,10 @@ export default memo(function SessionStatusOverlay ({
           <Button
             type='default'
             icon={<ReloadOutlined />}
-            title={`${e('reload')} (${reloadKeys})`}
+            title={`${reloadLabel} (${reloadKeys})`}
             onClick={stop(onReload)}
           >
-            {e('reload')}
+            {reloadLabel}
             <span className='mg1l'>{reloadKeys}</span>
           </Button>
         </p>

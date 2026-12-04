@@ -4,7 +4,7 @@
 
 import { createRef } from 'react'
 import { Component } from 'manate/react/class-components'
-import { refsTabs } from '../common/ref'
+import { refs, refsTabs } from '../common/ref'
 import {
   CloseOutlined,
   Loading3QuartersOutlined,
@@ -277,6 +277,10 @@ class Tab extends Component {
     )
   }
 
+  newTabOnSameConnection = () => {
+    window.store.duplicateTab(this.props.tab.id, true)
+  }
+
   cloneToNextLayout = () => {
     window.store.cloneToNextLayout(this.props.tab)
   }
@@ -386,6 +390,11 @@ class Tab extends Component {
         icon: <iconsMap.CopyOutlined />,
         label: e('duplicate'),
         extra: duplicateShortcut
+      },
+      tab.status === statusMap.success && refs.get(`term-${tab.id}`)?.sshShareToken && {
+        key: 'newTabOnSameConnection',
+        icon: <iconsMap.CodeOutlined />,
+        label: e('newTabOnSameConnection')
       },
       {
         key: 'cloneToNextLayout',
