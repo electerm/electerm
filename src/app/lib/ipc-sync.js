@@ -23,13 +23,14 @@ const { getStorageKey } = require('./storage-key')
 const widgetLoader = require('../widgets/load-widget')
 
 const isMaximized = () => {
+  const win = globalState.get('win')
+  if (constants.isWin) return win.isMaximized()
   const {
     width: widthMax,
     height: heightMax,
     x: sx,
     y: sy
   } = getScreenSize()
-  const win = globalState.get('win')
   const { width, height, x, y } = win.getBounds()
   return widthMax === width &&
     heightMax === height &&
