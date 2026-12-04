@@ -36,6 +36,7 @@ export const defaultAIPresets = [
     pinned: true,
     authHeaderNameAI: 'Authorization: Bearer',
     siteUrl: 'https://trymorse.ai/inference?src=aff-electerm',
+    siteUrlIsReferral: true,
     modelAIs: [
       { value: 'deepseek/deepseek-v4.1-flash' },
       { value: 'moonshotai/kimi-k3.1-pro' },
@@ -57,6 +58,7 @@ export const defaultAIPresets = [
     pinned: true,
     authHeaderNameAI: 'Authorization: Bearer',
     siteUrl: 'https://www.infistar.cc/register?aff=4R4JT29X&ref_source=link',
+    siteUrlIsReferral: true,
     modelAIs: [
       { value: 'deepseek-v4-flash' },
       { value: 'deepseek-v4-pro' },
@@ -72,6 +74,7 @@ export const defaultAIPresets = [
     pinned: true,
     authHeaderNameAI: 'Authorization: Bearer',
     siteUrl: 'https://www.packyapi.ai/register?aff=DOZI',
+    siteUrlIsReferral: true,
     modelAIs: [
       { value: 'deepseek-flash' },
       { value: 'deepseek-v4-pro' }
@@ -272,6 +275,10 @@ export const defaultAIPresets = [
     authHeaderNameAI: 'Authorization: Bearer'
   }
 ]
+
+export function formatAIPresetLinkLabel (label, preset) {
+  return preset?.siteUrlIsReferral === true ? `${label} (referral link)` : label
+}
 
 export function normalizeAIBaseURL (url) {
   return typeof url === 'string' ? url.trim().replace(/\/+$/, '') : ''

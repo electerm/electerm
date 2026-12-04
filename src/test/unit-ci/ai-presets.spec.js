@@ -172,3 +172,29 @@ describe('Retired model ids in default presets', () => {
     }
   })
 })
+
+describe('AI preset referral link labels', () => {
+  it('discloses the flagged links without changing their destinations', async () => {
+    const { findAIPreset, formatAIPresetLinkLabel } = await presetsModule
+    for (const [base, name, url] of [
+      ['https://inference.trymorse.ai/v1', 'Morse', 'https://trymorse.ai/inference?src=aff-electerm'],
+      ['https://infistar.cc/v1', 'Infistar', 'https://www.infistar.cc/register?aff=4R4JT29X&ref_source=link'],
+      ['https://infistar.ai/v1/', 'Infistar', 'https://www.infistar.cc/register?aff=4R4JT29X&ref_source=link'],
+      ['https://cf.api.fan/v1', 'PackyCode', 'https://www.packyapi.ai/register?aff=DOZI']
+    ]) {
+      const preset = findAIPreset(base)
+      assert.equal(preset.siteUrl, url)
+      assert.equal(formatAIPresetLinkLabel(`get API key from ${name}`, preset), `get API key from ${name} (referral link)`)
+      assert.equal(formatAIPresetLinkLabel(`${name} · model`, preset), `${name} · model (referral link)`)
+    }
+  })
+
+  it('leaves ordinary and custom provider labels unchanged', async () => {
+    const { findAIPreset, formatAIPresetLinkLabel } = await presetsModule
+    const ordinary = findAIPreset('https://api.openai.com/v1')
+    const custom = { siteUrl: 'https://example.org/keys', baseURLAI: 'https://example.org/v1' }
+    assert.equal(formatAIPresetLinkLabel('OpenAI', ordinary), 'OpenAI')
+    assert.equal(formatAIPresetLinkLabel('Custom', findAIPreset(custom.baseURLAI, [custom])), 'Custom')
+    assert.equal(formatAIPresetLinkLabel('Custom', undefined), 'Custom')
+  })
+})
