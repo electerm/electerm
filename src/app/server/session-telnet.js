@@ -8,27 +8,10 @@ const { createRxConverter, convertTx } = require('./line-ending')
 const { TerminalBase } = require('./session-base')
 const globalState = require('./global-state')
 const iconv = require('iconv-lite')
+const parseTelnetPrompt = require('../common/telnet-prompt.cjs')
 
 // Encodings that are equivalent to UTF-8 (no conversion needed)
 const utf8Aliases = new Set(['utf-8', 'utf8', 'utf-8-strict'])
-
-// Helper function to convert regex string to RegExp object
-function stringToRegExp (regexString) {
-  // Check if it's already a RegExp
-  if (regexString instanceof RegExp) {
-    return regexString
-  }
-
-  // Parse string format like /pattern/flags
-  const match = regexString.match(/^\/(.+)\/([gimsuy]*)$/)
-  if (match) {
-    const [, pattern, flags] = match
-    return new RegExp(pattern, flags)
-  }
-
-  // If no slashes, treat as plain pattern
-  return new RegExp(regexString)
-}
 
 class TerminalTelnet extends TerminalBase {
   init = async () => {
@@ -57,10 +40,10 @@ class TerminalTelnet extends TerminalBase {
     )
     // Convert string regex patterns to RegExp objects
     if (typeof initOptions.loginPrompt === 'string') {
-      params.loginPrompt = stringToRegExp(initOptions.loginPrompt)
+      params.loginPrompt = parseTelnetPrompt(initOptions.loginPrompt)
     }
     if (typeof initOptions.passwordPrompt === 'string') {
-      params.passwordPrompt = stringToRegExp(initOptions.passwordPrompt)
+      params.passwordPrompt = parseTelnetPrompt(initOptions.passwordPrompt)
     }
     Object.assign(
       params,

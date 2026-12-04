@@ -14,6 +14,8 @@ import { isEqual } from 'lodash-es'
 import { getBookmarkType } from '../../common/bookmark-export-filter'
 import { z } from '../../common/zod'
 import { validateBookmarkData } from '../bookmark-form/fix-bookmark-default'
+import encodes from '../bookmark-form/common/encodes'
+import parseTelnetPrompt from '../../../app/common/telnet-prompt.cjs'
 import uid from '../../common/uid'
 
 export const bookmarkEditFieldsTool = {
@@ -51,6 +53,15 @@ export const editBookmarkTool = {
 
 const port = { type: 'integer', minimum: 1, maximum: 65535 }
 const algorithmFields = ['kex', 'serverHostKey', 'cipher', 'hmac', 'compress']
+function supportsTerminalEncoding (label) {
+  try {
+    return Boolean(new TextDecoder(label || 'utf-8').encoding)
+  } catch {
+    return false
+  }
+}
+
+const terminalEncodings = encodes.filter(supportsTerminalEncoding)
 const level = { type: 'integer', minimum: 0, maximum: 9 }
 const string = { type: 'string' }
 const bookmarkCommand = {
@@ -127,6 +138,7 @@ export function getBookmarkEditSchema ({ type }, { algorithms }) {
     }
     properties.envLang.maxLength = 130
     properties.term.pattern = '\\S'
+    properties.encode.examples = terminalEncodings
     properties.quickCommands.items = bookmarkCommand
     const hop = properties.connectionHoppings.items.properties
     hop.host.pattern = '\\S'
@@ -196,6 +208,20 @@ export function validateBookmarkEdit ({ id, groupId, updates }, options) {
     if (tunnel.sshTunnel !== 'remoteDynamicForward' && !tunnel.sshTunnelLocalPort) throw new Error('Missing local tunnel port')
   }
   const next = { ...bookmark, ...updates, type }
+  if (type === 'telnet') {
+    for (const key of ['loginPrompt', 'passwordPrompt']) {
+      if (Object.hasOwn(updates, key)) {
+        try {
+          parseTelnetPrompt(updates[key])
+        } catch {
+          throw new Error('Invalid Telnet prompt expression: ' + key)
+        }
+      }
+    }
+  }
+  if (type === 'ssh' && Object.hasOwn(updates, 'encode') && !supportsTerminalEncoding(updates.encode)) {
+    throw new Error('Unsupported terminal encoding')
+  }
   if (updates.icon && !normalizeIcon(updates.icon)) throw new Error('Invalid bookmark icon')
   if (updates.quickCommands) validateCommandShortcuts(updates.quickCommands, bookmark.quickCommands || [], options.layout)
   for (const command of updates.quickCommands || []) {

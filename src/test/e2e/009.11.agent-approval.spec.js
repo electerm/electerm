@@ -165,7 +165,7 @@ test.describe('Agent tool approvals', () => {
       window.store.addQuickCommand({ id: 'reserved', name: 'Reserved', shortcut: 'Ctrl+Shift+F8', command: 'pwd' })
     })
     for (const updates of [{}, { id: 'other' }, { enableSftp: 'false' }, { enableSftp: false },
-      { port: 65536 }, { icon: 'ubuntu' }, { cipher: ['unsupported-cipher'] },
+      { port: 65536 }, { icon: 'ubuntu' }, { cipher: ['unsupported-cipher'] }, { encode: 'utf-32' },
       { connectionHoppings: [{ host: 'hop', proxyCommand: 'blocked' }] },
       { quickCommands: [{ name: 'History', commands: [{ type: 'key', key: 'ArrowUp' }] }] },
       { quickCommands: [{ command: 'pwd' }] },
@@ -188,20 +188,21 @@ test.describe('Agent tool approvals', () => {
     const tunnelTypes = ssh.sshTunnels.items.properties.sshTunnel.enum
     expect(new Set(tunnelTypes).size).toBe(tunnelTypes.length)
     expect(ssh.cipher.items.enum).toContain('aes128-ctr')
+    expect(ssh.encode.examples).toContain('utf-8')
     await requestTool('get_bookmark_edit_schema', { type: 'vnc' })
     await expectDispatched([])
     const fields = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result).properties)
     expect(fields.qualityLevel).toMatchObject({ type: 'integer', minimum: 0, maximum: 9 })
     expect(fields).not.toHaveProperty('enableSftp')
     await client.evaluate(() => {
-      for (const type of ['spice', 'vnc']) window.store.addItem({ id: type, type, host: 'device' }, 'bookmarks')
+      for (const type of ['spice', 'vnc', 'telnet']) window.store.addItem({ id: type, type, host: 'device' }, 'bookmarks')
       window.store.addItem({ id: 'serial', type: 'serial', path: 'COM2', dataBits: 8, stopBits: 1 }, 'bookmarks')
       window.store.addItem({ id: 'web', type: 'web', url: 'https://example.com' }, 'bookmarks')
     })
     for (const [id, updates] of [
       ['vnc', { qualityLevel: 10 }], ['spice', { host: '' }],
       ['serial', { dataBits: 9 }], ['serial', { stopBits: 3 }], ['web', { url: 'example.com' }],
-      ['web', { url: 'ftp://example.com' }]
+      ['web', { url: 'ftp://example.com' }], ['telnet', { loginPrompt: '[' }], ['telnet', { passwordPrompt: '/password/ii' }]
     ]) {
       await requestTool('edit_bookmark', { id, updates })
       await expectDispatched([])
