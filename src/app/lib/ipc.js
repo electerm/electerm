@@ -76,6 +76,7 @@ const {
   appPath,
   isDev,
   isMac,
+  isWin,
   exePath,
   isPortable,
   sshKeysPath
@@ -373,7 +374,8 @@ function initIpc () {
       globalState.get('win').webContents.openDevTools()
     },
     setWindowSize: (update) => {
-      lastStateManager.set('windowSize', update)
+      // Windows saves native placement directly from BrowserWindow events.
+      if (!isWin) lastStateManager.set('windowSize', update)
     },
     saveUserConfig,
     saveAIChatImageTurn,

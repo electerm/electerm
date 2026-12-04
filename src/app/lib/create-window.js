@@ -9,6 +9,7 @@ const {
 const defaults = require('../common/default-setting')
 const {
   getWindowSize,
+  trackWindowsWindowState,
   setWindowPos,
   repairFullScreenGeometry
 } = require('./window-control')
@@ -42,7 +43,7 @@ function safeSend (win, channel, data) {
 
 exports.createWindow = async function (userConfig) {
   globalState.set('closeAction', 'closeApp')
-  const { width, height, x, y } = await getWindowSize()
+  const { width, height, x, y, maximized } = await getWindowSize()
   const { useSystemTitleBar = defaults.useSystemTitleBar } = userConfig
   // Windows always keeps the native frame (window controls overlay, see
   // title-bar.js), so the renderer must treat the frame as the system one there
@@ -75,6 +76,10 @@ exports.createWindow = async function (userConfig) {
   // Safety net: verify the window is actually visible on a connected
   // display and move it to the primary display if not.
   ensureWindowVisible(win, screen)
+  if (isWin) {
+    if (maximized) win.maximize()
+    trackWindowsWindowState(win, screen)
+  }
   // hides the traffic lights
   if (isMac) {
     win.setWindowButtonVisibility(true)
@@ -148,16 +153,6 @@ exports.createWindow = async function (userConfig) {
         win.center()
       }
     })
-    win.on('resize', _.debounce(() => {
-      if (!win.isMaximized()) {
-        globalState.set('oldRectangle', win.getBounds())
-      }
-    }, 200))
-    win.on('move', _.debounce(() => {
-      const { x, y } = win.getBounds()
-      setWindowPos({ x, y })
-    }, 100))
-
     // Windows only. Windows keeps a window's size in DIP across a per-monitor
     // DPI boundary and only refits *maximized* windows, so a window dragged
     // from a large monitor onto a smaller one is left hanging off the new
@@ -170,6 +165,16 @@ exports.createWindow = async function (userConfig) {
         minWindowWidth,
         minWindowHeight
       ))
+    } else {
+      win.on('resize', _.debounce(() => {
+        if (!win.isMaximized()) {
+          globalState.set('oldRectangle', win.getBounds())
+        }
+      }, 200))
+      win.on('move', _.debounce(() => {
+        const { x, y } = win.getBounds()
+        setWindowPos({ x, y })
+      }, 100))
     }
 
     win.on('focus', () => {

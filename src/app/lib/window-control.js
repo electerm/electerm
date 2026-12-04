@@ -5,11 +5,13 @@
 const lastStateManager = require('./last-state')
 const {
   isDev,
+  isWin,
   minWindowWidth,
   minWindowHeight
 } = require('../common/runtime-constants')
 const globalState = require('./glob-state')
-const { restoreWindowBounds } = require('./window-restore')
+const { restoreWindowBounds, getWindowsWindowState } = require('./window-restore')
+const log = require('../common/log')
 
 exports.getScreenCurrent = () => {
   const rect = globalState.get('win')
@@ -35,19 +37,21 @@ exports.getScreenSize = () => {
 
 exports.maximize = () => {
   const win = globalState.get('win')
-  globalState.set('oldRectangle', win.getBounds())
+  if (!isWin) globalState.set('oldRectangle', win.getBounds())
   win.maximize()
 }
 
 exports.unmaximize = () => {
+  const win = globalState.get('win')
+  if (isWin) return win.unmaximize()
   const oldRectangle = globalState.get('oldRectangle') || {
     width: minWindowWidth,
     height: minWindowHeight,
     x: 200,
     y: 200
   }
-  globalState.get('win').unmaximize()
-  globalState.get('win').setBounds(oldRectangle)
+  win.unmaximize()
+  win.setBounds(oldRectangle)
 }
 
 // macOS only. After switching between apps in native fullscreen, the Spaces
@@ -79,9 +83,9 @@ exports.getWindowSize = async () => {
 
 exports.getWindowSizeDep = async () => {
   const windowSizeLastState = await lastStateManager.get('windowSize')
-  const windowPosLastState = await lastStateManager.get('windowPos')
+  const windowPosLastState = windowSizeLastState?.normalBounds || await lastStateManager.get('windowPos')
   const { screen } = require('electron')
-  return restoreWindowBounds({
+  const bounds = restoreWindowBounds({
     screen,
     windowSizeLastState,
     windowPosLastState,
@@ -89,6 +93,20 @@ exports.getWindowSizeDep = async () => {
     minWindowWidth,
     minWindowHeight
   })
+  // Older records inferred isMaximized from the work area and have no normal bounds.
+  const maximized = isWin && !isDev && !!windowSizeLastState?.normalBounds &&
+    windowSizeLastState.isMaximized === true
+  return { ...bounds, maximized }
+}
+
+exports.trackWindowsWindowState = (win, screen) => {
+  const save = () => {
+    const state = getWindowsWindowState(win, screen)
+    if (state) lastStateManager.set('windowSize', state).catch(log.error)
+  }
+  for (const event of ['maximize', 'unmaximize', 'moved', 'resized', 'close']) {
+    win.on(event, save)
+  }
 }
 
 exports.setWindowPos = (pos) => {

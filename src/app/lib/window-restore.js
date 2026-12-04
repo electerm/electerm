@@ -199,6 +199,19 @@ exports.ensureWindowVisible = function (win, screen) {
   }
 }
 
+exports.getWindowsWindowState = (win, screen) => {
+  if (win.isMinimized() || win.isFullScreen()) return null
+  const isMaximized = win.isMaximized()
+  const normalBounds = isMaximized ? win.getNormalBounds() : win.getBounds()
+  const { workArea } = screen.getDisplayMatching(normalBounds)
+  return {
+    normalBounds,
+    isMaximized,
+    screenWidth: workArea.width,
+    screenHeight: workArea.height
+  }
+}
+
 exports.restoreWindowBounds = ({
   screen,
   windowSizeLastState,
@@ -224,9 +237,10 @@ exports.restoreWindowBounds = ({
     }
   }
 
+  const { normalBounds } = windowSizeLastState
   const savedPosition = {
-    x: finiteOr(windowPosLastState && windowPosLastState.x, 0),
-    y: finiteOr(windowPosLastState && windowPosLastState.y, 0)
+    x: finiteOr(windowPosLastState?.x, 0),
+    y: finiteOr(windowPosLastState?.y, 0)
   }
 
   const allDisplays = screen.getAllDisplays()
@@ -247,13 +261,13 @@ exports.restoreWindowBounds = ({
     : screen.getPrimaryDisplay()
   const { workArea } = targetDisplay
   const width = limitWindowSize(
-    windowSizeLastState.innerWidth,
+    normalBounds?.width ?? windowSizeLastState.innerWidth,
     windowSizeLastState.screenWidth,
     workArea.width,
     minWindowWidth
   )
   const height = limitWindowSize(
-    windowSizeLastState.height,
+    normalBounds?.height ?? windowSizeLastState.height,
     windowSizeLastState.screenHeight,
     workArea.height,
     minWindowHeight
