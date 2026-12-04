@@ -12,6 +12,24 @@ const iconv = require('iconv-lite')
 // Encodings that are equivalent to UTF-8 (no conversion needed)
 const utf8Aliases = new Set(['utf-8', 'utf8', 'utf-8-strict'])
 
+// Helper function to convert regex string to RegExp object
+function stringToRegExp (regexString) {
+  // Check if it's already a RegExp
+  if (regexString instanceof RegExp) {
+    return regexString
+  }
+
+  // Parse string format like /pattern/flags
+  const match = regexString.match(/^\/(.+)\/([gimsuy]*)$/)
+  if (match) {
+    const [, pattern, flags] = match
+    return new RegExp(pattern, flags)
+  }
+
+  // If no slashes, treat as plain pattern
+  return new RegExp(regexString)
+}
+
 class TerminalTelnet extends TerminalBase {
   init = async () => {
     const connection = new Telnet()
@@ -37,9 +55,12 @@ class TerminalTelnet extends TerminalBase {
         'proxy'
       ]
     )
-    const { parseTelnetPrompt } = await import('../common/telnet-prompt.mjs')
-    for (const key of ['loginPrompt', 'passwordPrompt']) {
-      if (typeof initOptions[key] === 'string') params[key] = parseTelnetPrompt(initOptions[key])
+    // Convert string regex patterns to RegExp objects
+    if (typeof initOptions.loginPrompt === 'string') {
+      params.loginPrompt = stringToRegExp(initOptions.loginPrompt)
+    }
+    if (typeof initOptions.passwordPrompt === 'string') {
+      params.passwordPrompt = stringToRegExp(initOptions.passwordPrompt)
     }
     Object.assign(
       params,

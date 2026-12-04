@@ -1,4 +1,4 @@
-// Bookmarks accept bare patterns and /pattern/flags literals.
+// Match the Telnet transport's stringToRegExp when validating bookmark edits.
 export function parseTelnetPrompt (value) {
   if (value instanceof RegExp) return value
   const match = value.match(/^\/(.+)\/([gimsuy]*)$/)
