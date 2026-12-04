@@ -135,6 +135,8 @@ test('agent shortcut names round-trip through the keyboard handler', async () =>
   for (const [input, code] of [
     ['ctrl+arrowleft', 'ArrowLeft'], ['Ctrl+←', 'ArrowLeft'], ['ctrl+KeyZ', 'KeyZ'],
     ['ctrl+NumpadAdd', 'NumpadAdd'], ['ctrl++', 'NumpadAdd'], ['ctrl+F12', 'F12'],
+    ['ctrl+numpadequal', 'NumpadEqual'], ['ctrl+Convert', 'Convert'], ['ctrl+NonConvert', 'NonConvert'],
+    ['ctrl+Help', 'Help'], ['ctrl+BrowserBack', 'BrowserBack'], ['ctrl+MediaPlayPause', 'MediaPlayPause'],
     ['ctrl+Digit1', 'Digit1'], ['ctrl+tab', 'Tab'], ['ctrl+Comma', 'Comma'], ['ctrl+,', 'Comma']
   ]) {
     assert.equal(normalizeShortcut(input), getKeyCombo(key({ code, ctrlKey: true })))

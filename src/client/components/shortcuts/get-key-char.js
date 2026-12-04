@@ -51,9 +51,21 @@ for (const [code, character] of Object.entries(mapping)) {
   keyNames.set(code.toLowerCase(), character.toLowerCase())
   keyNames.set(character.toLowerCase(), character.toLowerCase())
 }
+// Named KeyboardEvent.code values that getKeyCharacter passes through unchanged.
+// https://www.w3.org/TR/uievents-code/#code-value-tables
 for (const key of ['backspace', 'tab', 'enter', 'escape', 'space', 'insert', 'delete',
   'home', 'end', 'pageup', 'pagedown', 'capslock', 'numlock', 'scrolllock', 'pause',
-  'printscreen', 'contextmenu', 'intlro', 'intlyen']) {
+  'printscreen', 'contextmenu', 'intlro', 'intlyen', 'convert', 'nonconvert', 'kanamode',
+  'lang1', 'lang2', 'lang3', 'lang4', 'lang5', 'numpadequal', 'numpadcomma',
+  'numpadparenleft', 'numpadparenright', 'numpadbackspace', 'numpadclear', 'numpadclearentry',
+  'numpadhash', 'numpadstar', 'numpadmemoryadd', 'numpadmemoryclear', 'numpadmemoryrecall',
+  'numpadmemorystore', 'numpadmemorysubtract', 'help', 'fn', 'fnlock',
+  'browserback', 'browserfavorites', 'browserforward', 'browserhome', 'browserrefresh',
+  'browsersearch', 'browserstop', 'eject', 'launchapp1', 'launchapp2', 'launchmail',
+  'mediaplaypause', 'mediaselect', 'mediastop', 'mediatracknext', 'mediatrackprevious',
+  'power', 'sleep', 'wakeup', 'audiovolumedown', 'audiovolumemute', 'audiovolumeup',
+  'hyper', 'super', 'turbo', 'abort', 'resume', 'suspend', 'again', 'copy', 'cut',
+  'find', 'open', 'paste', 'props', 'select', 'undo', 'hiragana', 'katakana']) {
   keyNames.set(key, key)
 }
 const modifiers = ['ctrl', 'meta', 'shift', 'alt']

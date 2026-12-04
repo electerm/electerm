@@ -1,9 +1,13 @@
+import { cloneDeep, isEqual } from 'lodash-es'
 import { addThemeTool, addQuickCommandTool, addTheme, addQuickCommand } from './agent-creators'
 import { listSettings, updateSetting, validateSetting } from './agent-settings'
+import { bookmarkEditFieldsTool, editBookmarkTool, editBookmark, getBookmarkEditSchema, loadBookmarkEditOptions, validateBookmarkEdit } from './agent-bookmarks'
 import { z } from '../../common/zod'
 import message from '../common/message'
 import { refs } from '../common/ref'
+import { redactCredential } from './agent-redaction'
 import { bookmarkSchemas } from '../../common/bookmark-schemas'
+import { getBookmarkType } from '../../common/bookmark-export-filter'
 import { sensitiveReadPath } from '../../common/mcp-transfer-guard'
 import { requestAgentApproval } from './agent-approval'
 import { canRememberAgentCommand } from './agent-permissions'
@@ -103,6 +107,8 @@ function buildExportBookmarkParameters () {
 export const agentTools = [
   addThemeTool,
   addQuickCommandTool,
+  bookmarkEditFieldsTool,
+  editBookmarkTool,
   {
     type: 'function',
     function: {
@@ -263,11 +269,21 @@ export const agentTools = [
     type: 'function',
     function: {
       name: 'list_bookmarks',
-      description: 'List all saved bookmarks (SSH, Telnet, VNC, etc.).',
+      strict: false,
+      description: 'List saved bookmarks. Supply ids from list_bookmark_groups to inspect only the members of a folder.',
       parameters: {
         type: 'object',
-        properties: {}
+        properties: { ids: { type: 'array', items: { type: 'string' }, description: 'Omit to list all bookmarks.' } },
+        additionalProperties: false
       }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_bookmark_groups',
+      description: 'List bookmark folders with their IDs, titles, direct bookmarkIds and child bookmarkGroupIds. Use these IDs to identify members of a requested folder.',
+      parameters: { type: 'object', properties: {}, additionalProperties: false }
     }
   },
   {
@@ -600,8 +616,8 @@ export const agentTools = [
 
 // New tools require review until their implementation has been classified.
 const readOnlyTools = new Set([
-  'list_settings',
-  'list_tabs', 'get_active_tab', 'list_bookmarks',
+  'list_settings', 'get_bookmark_edit_schema',
+  'list_tabs', 'get_active_tab', 'list_bookmarks', 'list_bookmark_groups',
   'get_terminal_output', 'get_terminal_status',
   'sftp_list', 'sftp_stat',
   'sftp_transfer_list', 'sftp_transfer_history',
@@ -665,13 +681,25 @@ export async function executeToolCall (toolName, args, { signal, onStart }) {
   }
 
   if (toolName === 'update_setting') validateSetting(args)
+  let options
+  let reviewedBookmark
+  if (toolName === 'edit_bookmark' || toolName === 'get_bookmark_edit_schema') {
+    options = await loadBookmarkEditOptions(args)
+    if (toolName === 'edit_bookmark') {
+      validateBookmarkEdit(args, options)
+      reviewedBookmark = cloneDeep(store.bookmarks.find(b => b.id === args.id))
+    }
+  }
   const approved = await approveAgentTool(toolName, args, properties, signal)
   if (!approved || signal.aborted) return null
+  if (reviewedBookmark && !isEqual(reviewedBookmark, store.bookmarks.find(b => b.id === args.id))) {
+    throw new Error('The bookmark changed during approval. Review its current settings before retrying.')
+  }
   onStart(args)
-  return dispatchToolCall(toolName, args)
+  return dispatchToolCall(toolName, args, options)
 }
 
-async function dispatchToolCall (toolName, args) {
+async function dispatchToolCall (toolName, args, options) {
   const store = window.store
   switch (toolName) {
     case 'add_theme':
@@ -703,8 +731,21 @@ async function dispatchToolCall (toolName, args) {
       return JSON.stringify(store.mcpSwitchTab(args))
     case 'close_tab':
       return JSON.stringify(store.mcpCloseTab(args))
-    case 'list_bookmarks':
-      return JSON.stringify(store.mcpListBookmarks())
+    case 'list_bookmarks': {
+      if (args.ids !== undefined && (!Array.isArray(args.ids) || !args.ids.every(id => typeof id === 'string'))) {
+        throw new Error('Expected a list of bookmark IDs')
+      }
+      const ids = args.ids && new Set(args.ids)
+      const bookmarks = store.mcpListBookmarks()
+      const matches = ids ? bookmarks.filter(b => ids.has(b.id)) : bookmarks
+      return JSON.stringify(matches.map(b => ({ ...b, type: getBookmarkType(b) })), redactCredential)
+    }
+    case 'list_bookmark_groups':
+      return JSON.stringify(store.mcpListBookmarkGroups())
+    case 'edit_bookmark':
+      return JSON.stringify(editBookmark(args, options))
+    case 'get_bookmark_edit_schema':
+      return JSON.stringify(getBookmarkEditSchema(args, options))
     case 'open_bookmark':
       return JSON.stringify(store.mcpOpenBookmark(args))
     case 'add_bookmark': {

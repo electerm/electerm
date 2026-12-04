@@ -105,6 +105,208 @@ test.describe('Agent tool approvals', () => {
     await dialog.locator('button.ant-btn-primary').click()
   }
 
+  test('edits an existing bookmark by folder membership after approval and persists the patch', async () => {
+    await client.evaluate(async () => {
+      const { store } = window
+      for (const id of ['router-a', 'router-b']) {
+        store.addItem({ id, title: 'Router', host: id, password: 'saved-secret', enableSftp: true }, 'bookmarks')
+      }
+      store.addItem({ id: 'web-login', type: 'web', url: 'https://user:web-secret@example.com' }, 'bookmarks')
+      await store.addBookmarkGroup({ id: 'network', title: 'Network', bookmarkIds: ['router-a'], bookmarkGroupIds: [] })
+    })
+    await requestTool('list_bookmark_groups', {})
+    await expectDispatched([])
+    const group = await client.evaluate(() => {
+      const call = window.store.aiChatHistory.at(-1).toolCalls.at(-1)
+      return JSON.parse(call.result).find(g => g.title === 'Network')
+    })
+    expect(group.bookmarkIds).toEqual(['router-a'])
+    await requestTool('list_bookmarks', { ids: group.bookmarkIds })
+    await expectDispatched([])
+    const listed = () => client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result))
+    expect((await listed()).map(b => [b.id, b.type])).toEqual([['router-a', 'ssh']])
+    await requestTool('list_bookmarks', { ids: ['web-login'] })
+    await expectDispatched([])
+    expect((await listed())[0].url).toBe('https://user:••••@example.com/')
+    const patch = { id: group.bookmarkIds[0], groupId: group.id, updates: { enableSftp: false } }
+    const bookmarks = () => client.evaluate(() => window.store.bookmarks.filter(b => b.title === 'Router'))
+    const before = await bookmarks()
+    await requestTool('edit_bookmark', patch)
+    await expect(dialog).toContainText('Router · router-a')
+    await expect(dialog).toContainText('"enableSftp": false')
+    await expect(dialog).not.toContainText('saved-secret')
+    await dialog.locator('button.ant-btn-default').click()
+    await expectDispatched([])
+    expect(await bookmarks()).toEqual(before)
+    await requestTool('edit_bookmark', patch)
+    await expect(dialog).toBeVisible()
+    await client.evaluate(() => window.store.editBookmarkGroup('network', { bookmarkIds: [] }))
+    await confirm()
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
+    expect(await bookmarks()).toEqual(before)
+    await client.evaluate(() => window.store.editBookmarkGroup('network', { bookmarkIds: ['router-a'] }))
+    await requestTool('edit_bookmark', { ...patch, updates: { password: 'new-secret' } })
+    await expect(dialog).toContainText('Router · router-a')
+    await client.evaluate(() => window.store.mcpEditBookmark({ id: 'router-a', updates: { host: 'new-target' } }))
+    await confirm()
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
+    expect((await bookmarks()).find(b => b.id === 'router-a')).toMatchObject({ host: 'new-target', password: 'saved-secret' })
+    await requestTool('edit_bookmark', patch)
+    await expect(dialog).toContainText('Router · new-target')
+    await confirm()
+    await expectDispatched([])
+    await client.reload()
+    await client.waitForFunction(() => window.store?.activeTabId && !window.store.initLoadingData)
+    const after = await bookmarks()
+    expect(after).toHaveLength(2)
+    expect(after.find(b => b.id === 'router-a')).toMatchObject({ password: 'saved-secret', enableSftp: false })
+    expect(after.find(b => b.id === 'router-b')).toMatchObject({ password: 'saved-secret', enableSftp: true })
+  })
+
+  test('rejects invalid bookmark patches before approval', async () => {
+    await client.evaluate(() => {
+      window.store.addItem({
+        type: 'ssh', id: 'files', host: 'files.example', enableSsh: false, enableSftp: true
+      }, 'bookmarks')
+      window.store.addQuickCommand({ id: 'reserved', name: 'Reserved', shortcut: 'Ctrl+Shift+F8', command: 'pwd' })
+    })
+    for (const updates of [{}, { id: 'other' }, { enableSftp: 'false' }, { enableSftp: false },
+      { port: 65536 }, { icon: 'ubuntu' }, { cipher: ['unsupported-cipher'] }, { encode: 'utf-32' }, { encode: 'iso-2022-jp' },
+      { connectionHoppings: [{ host: 'hop', proxyCommand: 'blocked' }] },
+      { sshTunnels: [{ sshTunnel: 'dynamicForward', sshTunnelLocalPort: 1080, sshTunnelLocalHost: '' }] },
+      { sshTunnels: [{ sshTunnel: 'remoteDynamicForward', sshTunnelRemotePort: 1080, sshTunnelRemoteHost: ' ' }] },
+      { quickCommands: [{ name: 'History', commands: [{ type: 'key', key: 'ArrowUp' }] }] },
+      { quickCommands: [{ command: 'pwd' }] },
+      { quickCommands: [{ command: 'pwd', name: 'x'.repeat(61) }] },
+      { quickCommands: [{ name: 'Conflicting', command: 'pwd', shortcut: 'Shift+Ctrl+F8' }] },
+      { quickCommands: [{ name: 'A', command: 'pwd', shortcut: 'ctrl+shift+f7' }, { name: 'B', command: 'ls', shortcut: 'Shift+Ctrl+F7' }] }]) {
+      await requestTool('edit_bookmark', { id: 'files', updates })
+      await expectDispatched([])
+      expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
+    }
+    expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'files'))).toMatchObject({
+      host: 'files.example', enableSsh: false, enableSftp: true
+    })
+  })
+
+  test('discovers editable fields for the saved type and enforces their constraints', async () => {
+    await requestTool('get_bookmark_edit_schema', { type: 'ssh' })
+    await expectDispatched([])
+    const ssh = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result).properties)
+    const tunnelTypes = ssh.sshTunnels.items.properties.sshTunnel.enum
+    expect(new Set(tunnelTypes).size).toBe(tunnelTypes.length)
+    expect(ssh.cipher.items.enum).toContain('aes128-ctr')
+    expect(ssh.encode.examples).toContain('utf-8')
+    expect(ssh.encode.examples).not.toContain('iso-2022-jp')
+    await requestTool('get_bookmark_edit_schema', { type: 'vnc' })
+    await expectDispatched([])
+    const fields = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result).properties)
+    expect(fields.qualityLevel).toMatchObject({ type: 'integer', minimum: 0, maximum: 9 })
+    expect(fields).not.toHaveProperty('enableSftp')
+    await client.evaluate(() => {
+      for (const type of ['spice', 'vnc', 'telnet', 'ftp']) window.store.addItem({ id: type, type, host: 'device' }, 'bookmarks')
+      window.store.addItem({ id: 'serial', type: 'serial', path: 'COM2', dataBits: 8, stopBits: 1 }, 'bookmarks')
+      window.store.addItem({ id: 'web', type: 'web', url: 'https://example.com' }, 'bookmarks')
+    })
+    for (const [id, updates] of [
+      ['vnc', { qualityLevel: 10 }], ['spice', { host: '' }],
+      ['serial', { dataBits: 9 }], ['serial', { stopBits: 3 }], ['web', { url: 'example.com' }],
+      ['web', { url: 'ftp://example.com' }], ['telnet', { loginPrompt: '[' }], ['telnet', { passwordPrompt: '/password/ii' }],
+      ['ftp', { encode: 'utf-88' }]
+    ]) {
+      await requestTool('edit_bookmark', { id, updates })
+      await expectDispatched([])
+      expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
+    }
+    await requestTool('edit_bookmark', { id: 'serial', updates: { dataBits: 7, stopBits: 2 } })
+    await expect(dialog).toContainText('COM2')
+    await confirm()
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'serial'))).toMatchObject({ dataBits: 7, stopBits: 2 })
+    await requestTool('edit_bookmark', { id: 'ftp', updates: { encode: 'utf-32', host: ' ftp.example ' } })
+    await confirm()
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'ftp'))).toMatchObject({ encode: 'utf-32', host: 'ftp.example' })
+  })
+
+  test('editing a masked web bookmark preserves its password only for the same origin and user', async () => {
+    await client.evaluate(() => {
+      window.store.addItem({ id: 'login', url: 'http://admin@example.org:p%40ss@h/old' }, 'bookmarks')
+      window.store.addItem({ id: 'empty', url: 'http://admin:@h/old' }, 'bookmarks')
+    })
+    await requestTool('list_bookmarks', { ids: ['login', 'empty'] })
+    await expectDispatched([])
+    const listed = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result))
+    const { url } = listed.find(b => b.id === 'login')
+    expect(url).toBe('http://admin%40example.org:••••@h/old')
+    expect(listed.find(b => b.id === 'empty').url).toBe('http://admin:@h/old')
+    for (const target of [url.replace('@h/', '@other/'), url.replace('admin%40example.org:', 'other:')]) {
+      await requestTool('edit_bookmark', { id: 'login', updates: { url: target } })
+      await expectDispatched([])
+      expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
+    }
+    const suffix = '/new?path=C:\\Projects\\Reports'
+    await requestTool('edit_bookmark', { id: 'login', updates: { url: url.replace('/old', suffix) } })
+    await expect(dialog).toContainText(url)
+    await expect(dialog).not.toContainText('p%40ss')
+    await confirm()
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'login').url)).toBe('http://admin%40example.org:p%40ss@h' + suffix)
+  })
+
+  test('saves editable SSH hop and tunnel rows and masks credentials in the activity history', async () => {
+    await client.evaluate(() => window.store.addItem({
+      id: 'router', type: 'ssh', host: 'router', quickCommands: [{ command: 'pwd', shortcut: 'Ctrl+Shift+F8' }]
+    }, 'bookmarks'))
+    const updates = {
+      connectionHoppings: [{ host: 'jump-a', password: 'hop-secret' }, { host: 'jump-b', port: 2200 }],
+      sshTunnels: [1080, 1081].map(sshTunnelLocalPort => ({ sshTunnel: 'dynamicForward', sshTunnelLocalPort })),
+      quickCommands: [
+        { command: 'pwd', shortcut: 'Ctrl+Shift+F8' },
+        {
+          name: 'Recent output',
+          labels: ['debug'],
+          inputOnly: false,
+          commands: [
+            { id: 's1', type: 'command', command: 'ls', enter: true, delay: 0 },
+            { id: 's2', type: 'key', key: 'Up', repeat: 1, delay: 100 }
+          ]
+        }
+      ]
+    }
+    await requestTool('edit_bookmark', { id: 'router', updates })
+    await expect(dialog).toContainText('••••')
+    await expect(dialog).not.toContainText('hop-secret')
+    await confirm()
+    await expectDispatched([])
+    const turnId = await client.evaluate(() => window.store.aiChatHistory.at(-1).id)
+    const readTurn = () => client.evaluate(id => window.pre.runGlobalAsync(
+      'dbAction', 'aiChatHistory', 'findOne', { _id: id }
+    ), turnId)
+    await expect.poll(async () => (await readTurn())?.toolCalls?.at(-1)?.status).toBe('completed')
+    await client.reload()
+    await client.waitForFunction(() => window.store?.activeTabId && !window.store.initLoadingData)
+    const bookmark = await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'router'))
+    const call = (await readTurn()).toolCalls.at(-1)
+    expect(bookmark.hasHopping).toBe(true)
+    expect(bookmark.connectionHoppings).toMatchObject(updates.connectionHoppings)
+    expect(bookmark.connectionHoppings.map(hop => hop.port)).toEqual([22, 2200])
+    expect(bookmark.sshTunnels).toMatchObject(updates.sshTunnels)
+    expect(bookmark.quickCommands).toEqual(updates.quickCommands)
+    expect(await client.evaluate(commands => {
+      const { store } = window
+      store.updateTab(store.activeTabId, { quickCommands: commands })
+      return store.currentQuickCommands[0].name === window.translate('quickCommand') + ' 1'
+    }, bookmark.quickCommands)).toBe(true)
+    const ids = [...bookmark.connectionHoppings, ...bookmark.sshTunnels].map(row => row.id)
+    expect(ids.every(Boolean)).toBe(true)
+    expect(new Set(ids).size).toBe(4)
+    expect(call.args.updates.connectionHoppings[0].password).toBe('••••')
+    expect(JSON.stringify(call)).not.toContain('hop-secret')
+  })
+
   test('changes the interface language using options supplied to the agent and persists it on reload', async () => {
     await client.evaluate(async () => {
       window.store.setConfig({ language: 'en_us' })

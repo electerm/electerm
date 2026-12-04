@@ -26,7 +26,7 @@ export const addThemeTool = {
 }
 
 const maxDelay = 3600000
-const stepProperties = {
+export const stepProperties = {
   command: { type: 'string', description: 'Shell command for this step. Available templates: ' + templates.map(t => '{{' + t + '}}').join(', ') },
   name: { type: 'string', maxLength: maxStepNameLength, description: 'Optional step label.' },
   delay: { type: 'integer', minimum: 0, maximum: maxDelay, description: 'Milliseconds before sending this step. Defaults to ' + defaultStepDelay + '.' },
