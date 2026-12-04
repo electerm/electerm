@@ -81,6 +81,23 @@ describe('getKeyCombo', () => {
 })
 
 describe('matchesShortcut', () => {
+  test('numbered tabs use the physical number row on every platform', async () => {
+    const { getKeyCombo, matchesShortcut, shortcutAlternatives } = await load()
+    const { default: shortcuts } = await import('../../client/components/shortcuts/shortcuts-defaults.js')
+    const binding = shortcuts().find(s => s.name === 'app_switchToTab')
+    assert.equal(binding.shortcut, 'alt+1-9')
+    assert.equal(binding.shortcutMac, binding.shortcut)
+    for (let i = 1; i <= 9; i++) {
+      const combo = getKeyCombo(key({ code: 'Digit' + i, key: '¡', altKey: true }))
+      assert.ok(matchesShortcut(combo, binding.shortcut))
+      assert.ok(!matchesShortcut(combo, 'ctrl+alt+1-9'))
+    }
+    assert.ok(shortcutAlternatives('ctrl+alt+1-9').includes('ctrl+alt+9'))
+    for (const combo of ['alt+0', 'alt+n1', 'shift+alt+2', 'alt+n']) {
+      assert.ok(!matchesShortcut(combo, binding.shortcut))
+    }
+  })
+
   test('a shortcut can list several combos', async () => {
     const { matchesShortcut } = await load()
     assert.equal(matchesShortcut('ctrl+shift+v', 'ctrl+v,ctrl+shift+v'), true)

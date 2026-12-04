@@ -1,5 +1,7 @@
 {
   "en_us": {
+    "switchToTab": "Switch to tab 1–9",
+    "shortcutDisabled": "Disabled",
     "settingsAppearance": "Appearance",
     "settingsStartup": "Startup",
     "settingsConnections": "Connections",
@@ -14,6 +16,8 @@
     "settingsArguments": "Arguments"
   },
   "zh_cn": {
+    "switchToTab": "切换到第 1–9 个标签页",
+    "shortcutDisabled": "已禁用",
     "settingsAppearance": "外观",
     "settingsStartup": "启动",
     "settingsConnections": "连接",
@@ -28,6 +32,8 @@
     "settingsArguments": "参数"
   },
   "zh_tw": {
+    "switchToTab": "切換至第 1–9 個分頁",
+    "shortcutDisabled": "已停用",
     "settingsAppearance": "外觀",
     "settingsStartup": "啟動",
     "settingsConnections": "連線",
@@ -42,6 +48,8 @@
     "settingsArguments": "引數"
   },
   "es_es": {
+    "switchToTab": "Cambiar a la pestaña 1–9",
+    "shortcutDisabled": "Desactivado",
     "settingsAppearance": "Apariencia",
     "settingsStartup": "Inicio",
     "settingsConnections": "Conexiones",
@@ -56,6 +64,8 @@
     "settingsArguments": "Argumentos"
   },
   "fr_fr": {
+    "switchToTab": "Aller à l’onglet 1 à 9",
+    "shortcutDisabled": "Désactivé",
     "settingsAppearance": "Apparence",
     "settingsStartup": "Démarrage",
     "settingsConnections": "Connexions",
@@ -70,6 +80,8 @@
     "settingsArguments": "Arguments"
   },
   "ar_ar": {
+    "switchToTab": "التبديل إلى علامة التبويب ١–٩",
+    "shortcutDisabled": "معطّل",
     "settingsAppearance": "المظهر",
     "settingsStartup": "بدء التشغيل",
     "settingsConnections": "الاتصالات",
@@ -84,6 +96,8 @@
     "settingsArguments": "الوسائط"
   },
   "pt_br": {
+    "switchToTab": "Alternar para a aba 1–9",
+    "shortcutDisabled": "Desativado",
     "settingsAppearance": "Aparência",
     "settingsStartup": "Inicialização",
     "settingsConnections": "Conexões",
@@ -98,6 +112,8 @@
     "settingsArguments": "Argumentos"
   },
   "ru_ru": {
+    "switchToTab": "Переключиться на вкладку 1–9",
+    "shortcutDisabled": "Отключено",
     "settingsAppearance": "Оформление",
     "settingsStartup": "Запуск",
     "settingsConnections": "Подключения",
@@ -112,6 +128,8 @@
     "settingsArguments": "Аргументы"
   },
   "id_id": {
+    "switchToTab": "Beralih ke tab 1–9",
+    "shortcutDisabled": "Dinonaktifkan",
     "settingsAppearance": "Tampilan",
     "settingsStartup": "Saat memulai",
     "settingsConnections": "Koneksi",
@@ -126,6 +144,8 @@
     "settingsArguments": "Argumen"
   },
   "de_de": {
+    "switchToTab": "Zu Tab 1–9 wechseln",
+    "shortcutDisabled": "Deaktiviert",
     "settingsAppearance": "Darstellung",
     "settingsStartup": "Programmstart",
     "settingsConnections": "Verbindungen",
@@ -140,6 +160,8 @@
     "settingsArguments": "Argumente"
   },
   "ja_jp": {
+    "switchToTab": "タブ 1～9 に切り替え",
+    "shortcutDisabled": "無効",
     "settingsAppearance": "外観",
     "settingsStartup": "起動",
     "settingsConnections": "接続",
@@ -154,6 +176,8 @@
     "settingsArguments": "引数"
   },
   "tr_tr": {
+    "switchToTab": "1–9 numaralı sekmeye geç",
+    "shortcutDisabled": "Devre dışı",
     "settingsAppearance": "Görünüm",
     "settingsStartup": "Başlangıç",
     "settingsConnections": "Bağlantılar",
@@ -168,6 +192,8 @@
     "settingsArguments": "Bağımsız değişkenler"
   },
   "ko_kr": {
+    "switchToTab": "1~9번 탭으로 전환",
+    "shortcutDisabled": "사용 안 함",
     "settingsAppearance": "모양",
     "settingsStartup": "시작",
     "settingsConnections": "연결",
@@ -182,6 +208,8 @@
     "settingsArguments": "인수"
   },
   "pl_pl": {
+    "switchToTab": "Przełącz na kartę 1–9",
+    "shortcutDisabled": "Wyłączone",
     "settingsAppearance": "Wygląd",
     "settingsStartup": "Uruchamianie",
     "settingsConnections": "Połączenia",
@@ -196,6 +224,8 @@
     "settingsArguments": "Argumenty"
   },
   "hu_hu": {
+    "switchToTab": "Váltás az 1–9. lapra",
+    "shortcutDisabled": "Letiltva",
     "settingsAppearance": "Megjelenés",
     "settingsStartup": "Indítás",
     "settingsConnections": "Kapcsolatok",
@@ -210,6 +240,8 @@
     "settingsArguments": "Argumentumok"
   },
   "uk_ua": {
+    "switchToTab": "Перейти до вкладки 1–9",
+    "shortcutDisabled": "Вимкнено",
     "settingsAppearance": "Вигляд",
     "settingsStartup": "Запуск",
     "settingsConnections": "З’єднання",

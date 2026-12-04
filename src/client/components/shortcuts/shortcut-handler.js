@@ -155,6 +155,10 @@ export function shortcutExtend (Cls) {
       const { shortcuts } = this.props.config
       const binding = activeShortcuts.find(d => matchesShortcut(combo, getShortcutValue(d, shortcuts)))
       if (binding) {
+        // A quick command saved before numbered tabs were introduced can
+        // already own a digit. Let the focused terminal dispatch it as usual.
+        if (binding.name === 'app_switchToTab' && !this.term &&
+          window.store.currentQuickCommands.some(cmd => matchesShortcut(combo, cmd.shortcut))) return
         const action = this[binding.name.split('_')[1] + 'Shortcut']
         if (action) {
           // Clipboard actions can delegate to the browser or xterm. Editable

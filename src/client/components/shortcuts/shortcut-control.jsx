@@ -180,6 +180,10 @@ class ShortcutControl extends React.PureComponent {
     window.store.clickNextTab()
   }, 500)
 
+  switchToTabShortcut = e => {
+    refs.get('tab-bar-' + window.store.currentLayoutBatch)?.selectTabByNumber(Number(e.code.slice(5)))
+  }
+
   newBookmarkShortcut = throttle((e) => {
     e.stopPropagation()
     window.store.onNewSsh()

@@ -8,6 +8,7 @@ export const shortcutDefinitions = shortcutsDefaultsGen()
 
 export function getShortcutValue (definition, shortcuts) {
   const name = definition.name + '_' + shortcutPlatform
+  if (definition.options) return shortcuts?.[name] ?? definition[shortcutPlatform]
   return (!definition.readonly && shortcuts?.[name]) || definition[shortcutPlatform]
 }
 
