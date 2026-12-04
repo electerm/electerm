@@ -165,7 +165,7 @@ test.describe('Agent tool approvals', () => {
       window.store.addQuickCommand({ id: 'reserved', name: 'Reserved', shortcut: 'Ctrl+Shift+F8', command: 'pwd' })
     })
     for (const updates of [{}, { id: 'other' }, { enableSftp: 'false' }, { enableSftp: false },
-      { port: 65536 }, { icon: 'ubuntu' }, { cipher: ['unsupported-cipher'] }, { encode: 'utf-32' },
+      { port: 65536 }, { icon: 'ubuntu' }, { cipher: ['unsupported-cipher'] }, { encode: 'utf-32' }, { encode: 'iso-2022-jp' },
       { connectionHoppings: [{ host: 'hop', proxyCommand: 'blocked' }] },
       { quickCommands: [{ name: 'History', commands: [{ type: 'key', key: 'ArrowUp' }] }] },
       { quickCommands: [{ command: 'pwd' }] },
@@ -189,6 +189,7 @@ test.describe('Agent tool approvals', () => {
     expect(new Set(tunnelTypes).size).toBe(tunnelTypes.length)
     expect(ssh.cipher.items.enum).toContain('aes128-ctr')
     expect(ssh.encode.examples).toContain('utf-8')
+    expect(ssh.encode.examples).not.toContain('iso-2022-jp')
     await requestTool('get_bookmark_edit_schema', { type: 'vnc' })
     await expectDispatched([])
     const fields = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result).properties)
@@ -214,10 +215,10 @@ test.describe('Agent tool approvals', () => {
     await confirm()
     await expectDispatched([])
     expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'serial'))).toMatchObject({ dataBits: 7, stopBits: 2 })
-    await requestTool('edit_bookmark', { id: 'ftp', updates: { encode: 'utf-32' } })
+    await requestTool('edit_bookmark', { id: 'ftp', updates: { encode: 'utf-32', host: ' ftp.example ' } })
     await confirm()
     await expectDispatched([])
-    expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'ftp').encode)).toBe('utf-32')
+    expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'ftp'))).toMatchObject({ encode: 'utf-32', host: 'ftp.example' })
   })
 
   test('editing a masked web bookmark preserves its password only for the same origin and user', async () => {

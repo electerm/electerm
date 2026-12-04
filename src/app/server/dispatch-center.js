@@ -47,7 +47,7 @@ const handlers = new Map(Object.entries({
   'create-terminal': createTerm,
   'test-terminal': testTerm,
   'ssh-algorithms': (peer, { id }) => peer.s({ id, data: require('./ssh2-supported').algorithmChoices() }),
-  'ftp-encodings': (peer, { id, labels }) => {
+  'supported-encodings': (peer, { id, labels }) => {
     const iconv = require('iconv-lite')
     const data = labels.filter(label => typeof label === 'string' && iconv.encodingExists(label))
     peer.s({ id, data })

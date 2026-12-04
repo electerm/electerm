@@ -96,24 +96,23 @@ const bookmarkCommand = {
   }
 }
 
-export async function loadBookmarkEditOptions ({ type, id, updates }) {
+export async function loadBookmarkEditOptions ({ type, updates }) {
   const needsAlgorithms = type === 'ssh' || algorithmFields.some(key => Array.isArray(updates?.[key]) && updates[key].length)
   const needsLayout = Array.isArray(updates?.quickCommands) && updates.quickCommands.some(cmd => cmd?.shortcut)
-  let ftpLabels
-  if (type === 'ftp') ftpLabels = encodes
-  else if (updates?.encode && getBookmarkType(window.store.bookmarks.find(b => b.id === id)) === 'ftp') {
-    ftpLabels = [updates.encode]
-  }
-  const [choices, layout, ftpEncodings] = await Promise.all([
+  let labels
+  if (type === 'ssh') labels = terminalEncodings
+  else if (type === 'ftp') labels = encodes
+  else if (typeof updates?.encode === 'string' && updates.encode) labels = [updates.encode]
+  const [choices, layout, serverEncodings] = await Promise.all([
     needsAlgorithms ? wsFetch({ action: 'ssh-algorithms' }) : undefined,
     needsLayout ? readNativeKeyLayout() : undefined,
-    ftpLabels ? wsFetch({ action: 'ftp-encodings', labels: ftpLabels }) : undefined
+    labels ? wsFetch({ action: 'supported-encodings', labels }) : undefined
   ])
   if (needsAlgorithms && !choices?.supported) throw new Error('Cannot read the supported SSH algorithms')
-  return { algorithms: choices?.supported, layout, ftpEncodings }
+  return { algorithms: choices?.supported, layout, serverEncodings }
 }
 
-export function getBookmarkEditSchema ({ type }, { algorithms, ftpEncodings }) {
+export function getBookmarkEditSchema ({ type }, { algorithms, serverEncodings }) {
   if (typeof type !== 'string' || !Object.hasOwn(bookmarkSchemas, type)) throw new Error('Unsupported bookmark type')
   const { properties } = z.toJSONSchema(z.object(bookmarkSchemas[type]))
   delete properties.displayRaw // stripped by the MCP edit handler
@@ -124,7 +123,7 @@ export function getBookmarkEditSchema ({ type }, { algorithms, ftpEncodings }) {
     if (properties[key]) properties[key].pattern = '\\S'
   }
   if (properties.port) Object.assign(properties.port, port)
-  if (type === 'ftp' && ftpEncodings) properties.encode.examples = ftpEncodings
+  if (properties.encode && serverEncodings) properties.encode.examples = serverEncodings
   if (type === 'web') {
     properties.url.pattern = webBookmarkUrlPattern.source
     properties.url.description = 'An absolute HTTP(S) URL. A masked password from list_bookmarks is preserved only for the same origin and username.'
@@ -145,7 +144,6 @@ export function getBookmarkEditSchema ({ type }, { algorithms, ftpEncodings }) {
     }
     properties.envLang.maxLength = 130
     properties.term.pattern = '\\S'
-    properties.encode.examples = terminalEncodings
     properties.quickCommands.items = bookmarkCommand
     const hop = properties.connectionHoppings.items.properties
     hop.host.pattern = '\\S'
@@ -215,8 +213,8 @@ export function validateBookmarkEdit ({ id, groupId, updates }, options) {
     if (tunnel.sshTunnel !== 'remoteDynamicForward' && !tunnel.sshTunnelLocalPort) throw new Error('Missing local tunnel port')
   }
   const next = { ...bookmark, ...updates, type }
-  if (type === 'ftp' && updates.encode && !options.ftpEncodings?.includes(updates.encode)) {
-    throw new Error('Unsupported FTP filename encoding')
+  if (updates.encode && !options.serverEncodings?.includes(updates.encode)) {
+    throw new Error('Unsupported encoding on the connection backend')
   }
   if (type === 'telnet') {
     for (const key of ['loginPrompt', 'passwordPrompt']) {
@@ -269,11 +267,13 @@ export function validateBookmarkEdit ({ id, groupId, updates }, options) {
 export function editBookmark (args, options) {
   // Re-read the bookmark after approval, since it may have changed in the meantime.
   const updates = validateBookmarkEdit(args, options)
-  if (updates.connectionHoppings) updates.hasHopping = updates.connectionHoppings.length > 0
-  for (const field of ['connectionHoppings', 'sshTunnels']) {
-    // Both form editors use row IDs for editing, reordering and removal.
-    if (updates[field]) updates[field] = updates[field].map(row => ({ ...row, id: uid() }))
+  if (updates.host) updates.host = updates.host.trim()
+  // Both form editors use row IDs for editing, reordering and removal.
+  if (updates.connectionHoppings) {
+    updates.hasHopping = updates.connectionHoppings.length > 0
+    updates.connectionHoppings = updates.connectionHoppings.map(hop => ({ ...hop, host: hop.host.trim(), id: uid() }))
   }
+  if (updates.sshTunnels) updates.sshTunnels = updates.sshTunnels.map(row => ({ ...row, id: uid() }))
   const { success } = window.store.mcpEditBookmark({ id: args.id, updates })
   return { id: args.id, success }
 }
