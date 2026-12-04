@@ -651,7 +651,6 @@ test.describe('Agent tool approvals', () => {
   })
 
   test('clears a terminal AI suggestion cached while settings are open', async () => {
-    const cacheKey = 'ai-cmd-suggestion-cache'
     await client.waitForFunction(() => window.refsStatic?.has('terminal-suggestions'))
     await client.evaluate(() => {
       const run = window.pre.runGlobalAsync
@@ -674,10 +673,13 @@ test.describe('Agent tool approvals', () => {
     const cacheRow = client.locator('.preferences-row').filter({ hasText: e('aiSuggestionsCache') })
     await expect(cacheRow).toContainText('· 0')
     await client.evaluate(() => window.finishAiSuggestion())
-    const stored = () => client.evaluate(key => JSON.parse(window.localStorage.getItem(key)), cacheKey)
-    await expect.poll(stored).toHaveLength(1)
+    await expect(cacheRow).toContainText('· 1')
     await cacheRow.getByRole('button', { name: e('clear'), exact: true }).click()
-    await expect.poll(stored).toEqual([])
+    await expect(cacheRow).toContainText('· 0')
+    await client.reload()
+    await client.waitForFunction(() => window.store?.activeTabId && !window.store.initLoadingData)
+    await openAISettings()
+    await expect(cacheRow).toContainText('· 0')
   })
 
   for (const mode of ['Ask', 'Agent']) {

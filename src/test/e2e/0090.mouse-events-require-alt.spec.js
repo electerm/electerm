@@ -51,25 +51,15 @@ test('mouseEventsRequireAlt keeps drag-selection while forwarding wheel and opti
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
-    await page.waitForFunction(
-      () => window.store && window.refs && window.refs.size > 0,
-      null, { timeout: 60000 }
-    )
-
-    const tabId = await page.evaluate(() => window.store.getTabs()[0].id)
-    await page.waitForFunction(
-      id => {
-        const t = window.refs.get('term-' + id)
-        return !!(t && t.term)
-      },
-      tabId, { timeout: 60000 }
-    )
+    const terminal = await page.waitForFunction(() => {
+      const tab = window.store?.getTabs()[0]
+      return tab && window.refs?.get('term-' + tab.id)?.term
+    }, null, { timeout: 60000 })
 
     // term.onData is where every byte bound for the pty shows up: keystrokes
     // and forwarded mouse reports alike.
-    await page.evaluate(() => {
-      const t = window.refs.get('term-' + window.store.getTabs()[0].id)
-      window.__term = t.term
+    await terminal.evaluate(term => {
+      window.__term = term
       window.__sent = []
       window.__term.onData(d => window.__sent.push(String(d)))
     })
