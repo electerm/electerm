@@ -53,7 +53,9 @@ for (const [code, character] of Object.entries(mapping)) {
 }
 for (const key of ['backspace', 'tab', 'enter', 'escape', 'space', 'insert', 'delete',
   'home', 'end', 'pageup', 'pagedown', 'capslock', 'numlock', 'scrolllock', 'pause',
-  'printscreen', 'contextmenu', 'intlro', 'intlyen']) {
+  'printscreen', 'contextmenu', 'intlro', 'intlyen', 'convert', 'nonconvert', 'kanamode',
+  'lang1', 'lang2', 'lang3', 'lang4', 'lang5', 'numpadequal', 'numpadcomma',
+  'numpadparenleft', 'numpadparenright', 'numpadbackspace', 'numpadclear']) {
   keyNames.set(key, key)
 }
 const modifiers = ['ctrl', 'meta', 'shift', 'alt']

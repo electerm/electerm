@@ -147,7 +147,7 @@ export function getBookmarkEditSchema ({ type }, { algorithms, serverEncodings }
     properties.quickCommands.items = bookmarkCommand
     const hop = properties.connectionHoppings.items.properties
     hop.host.pattern = '\\S'
-    Object.assign(hop.port, port)
+    Object.assign(hop.port, port, { default: 22 })
     properties.sshTunnels.description = 'SSH tunnels. For dynamicForward supply the local port, for remoteDynamicForward the remote port, and for other forwards both ports.'
     const tunnel = properties.sshTunnels.items.properties
     for (const key of ['sshTunnelLocalHost', 'sshTunnelRemoteHost']) {
@@ -275,7 +275,7 @@ export function editBookmark (args, options) {
   // Both form editors use row IDs for editing, reordering and removal.
   if (updates.connectionHoppings) {
     updates.hasHopping = updates.connectionHoppings.length > 0
-    updates.connectionHoppings = updates.connectionHoppings.map(hop => ({ ...hop, host: hop.host.trim(), id: uid() }))
+    updates.connectionHoppings = updates.connectionHoppings.map(hop => ({ port: 22, ...hop, host: hop.host.trim(), id: uid() }))
   }
   if (updates.sshTunnels) updates.sshTunnels = updates.sshTunnels.map(row => ({ ...row, id: uid() }))
   const { success } = window.store.mcpEditBookmark({ id: args.id, updates })

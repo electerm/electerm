@@ -261,7 +261,7 @@ test.describe('Agent tool approvals', () => {
       id: 'router', type: 'ssh', host: 'router', quickCommands: [{ command: 'pwd', shortcut: 'Ctrl+Shift+F8' }]
     }, 'bookmarks'))
     const updates = {
-      connectionHoppings: [{ host: 'jump-a', password: 'hop-secret' }, { host: 'jump-b' }],
+      connectionHoppings: [{ host: 'jump-a', password: 'hop-secret' }, { host: 'jump-b', port: 2200 }],
       sshTunnels: [1080, 1081].map(sshTunnelLocalPort => ({ sshTunnel: 'dynamicForward', sshTunnelLocalPort })),
       quickCommands: [
         { command: 'pwd', shortcut: 'Ctrl+Shift+F8' },
@@ -292,6 +292,7 @@ test.describe('Agent tool approvals', () => {
     const call = (await readTurn()).toolCalls.at(-1)
     expect(bookmark.hasHopping).toBe(true)
     expect(bookmark.connectionHoppings).toMatchObject(updates.connectionHoppings)
+    expect(bookmark.connectionHoppings.map(hop => hop.port)).toEqual([22, 2200])
     expect(bookmark.sshTunnels).toMatchObject(updates.sshTunnels)
     expect(bookmark.quickCommands).toEqual(updates.quickCommands)
     expect(await client.evaluate(commands => {
