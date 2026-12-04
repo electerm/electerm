@@ -8,6 +8,7 @@ import { shortcutExtend } from './shortcut-handler.js'
 import { getKeyCombo } from './terminal-key-combo.js'
 import { throttle } from 'lodash-es'
 import {
+  splitConfig,
   typeMap
 } from '../../common/constants'
 import { refs, refsStatic } from '../common/ref'
@@ -181,7 +182,14 @@ class ShortcutControl extends React.PureComponent {
   }, 500)
 
   switchToTabShortcut = e => {
-    refs.get('tab-bar-' + window.store.currentLayoutBatch)?.selectTabByNumber(Number(e.code.slice(5)))
+    const { store } = window
+    let index = Number(e.code.slice(5)) - 1
+    for (let batch = 0; batch < splitConfig[store.layout].children; batch++) {
+      const tabs = refs.get('tab-bar-' + batch)?.getSortedTabs() || []
+      const tab = tabs[index]
+      if (tab) return store.clickTab(tab.id, batch)
+      index -= tabs.length
+    }
   }
 
   newBookmarkShortcut = throttle((e) => {

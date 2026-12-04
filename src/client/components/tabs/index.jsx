@@ -126,16 +126,11 @@ export default class Tabs extends Component {
   // store.tabs order itself is untouched by pinning.
   getSortedTabs = () => {
     const { tabs = [] } = this.props
+    if (this.props.isMobile) return tabs
     return [
       ...tabs.filter(t => t.isPinned),
       ...tabs.filter(t => !t.isPinned)
     ]
-  }
-
-  selectTabByNumber (number) {
-    const tabs = this.props.isMobile ? this.props.tabs : this.getSortedTabs()
-    const tab = tabs[number - 1]
-    if (tab) window.store.clickTab(tab.id, this.props.batch)
   }
 
   adjustScroll = () => {

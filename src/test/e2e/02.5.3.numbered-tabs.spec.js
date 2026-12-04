@@ -1,19 +1,21 @@
 const { test, expect, _electron: electron } = require('@playwright/test')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
 
-test('numbered shortcuts follow the active tab strip and can be rebound or disabled together', async () => {
+test('numbered shortcuts cross panes in display order and can be rebound or disabled together', async () => {
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
   try {
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.store?.configLoaded && window.store.activeTabId)
-    const { first, pinned, otherPane } = await page.evaluate(() => {
+    const { first, pinned, third, fourth } = await page.evaluate(() => {
       const { store } = window
       const first = store.activeTabId
-      store.setLayout('c2', false)
-      const otherPane = store.addTab(undefined, undefined, 1)
+      // Leave the middle pane empty and interleave creation across the other two.
+      store.setLayout('c3', false)
+      const third = store.addTab(undefined, undefined, 2)
       const pinned = store.addTab(undefined, undefined, 0)
       store.updateTab(pinned, { isPinned: true })
-      return { first, pinned, otherPane }
+      const fourth = store.addTab(undefined, undefined, 2)
+      return { first, pinned, third, fourth }
     })
     const tab = id => page.locator(`.tabs .tab[data-id="${id}"]`)
     const active = () => page.evaluate(() => window.store.activeTabId)
@@ -33,9 +35,16 @@ test('numbered shortcuts follow the active tab strip and can be rebound or disab
     await page.waitForFunction(() => !window.store.currentQuickCommands.some(c => c.shortcut === 'alt+2'))
     await page.keyboard.press('Alt+2')
     await expect.poll(active).toBe(first)
-    await tab(otherPane).click()
+    await page.keyboard.press('Alt+4')
+    await expect.poll(active).toBe(fourth)
+    await page.waitForFunction(id => document.activeElement === window.refs.get('term-' + id)?.term?.textarea, fourth)
+    await page.keyboard.press('Alt+3')
+    await expect.poll(active).toBe(third)
+    await page.keyboard.press('Alt+9')
+    expect(await active()).toBe(third)
     await page.keyboard.press('Alt+2')
-    expect(await active()).toBe(otherPane)
+    await expect.poll(active).toBe(first)
+    await page.waitForFunction(id => document.activeElement === window.refs.get('term-' + id)?.term?.textarea, first)
 
     const settings = await page.evaluate(() => {
       window.store.setConfig({ language: 'en_us' })
