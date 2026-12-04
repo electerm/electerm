@@ -23,6 +23,7 @@ export const commonSettingToggles = [
 
 export const terminalSettingToggles = [
   'cursorBlink',
+  'scrollOnEraseInDisplay',
   'rightClickSelectsWord',
   'mouseEventsRequireAlt',
   'copyWhenSelect',

@@ -6,6 +6,7 @@ module.exports = exports.default = {
   hotkey: 'Control+2',
   sshReadyTimeout: 50000,
   scrollback: 3000,
+  scrollOnEraseInDisplay: false,
   restoreSessionOnStart: false,
   onStartSessions: [],
   fontSize: 16,

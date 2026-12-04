@@ -112,6 +112,7 @@ export const initMixin = {
     }
     term.onData(this.onData)
     term.options.mouseEventsRequireAlt = !!this.props.config.mouseEventsRequireAlt
+    term.options.scrollOnEraseInDisplay = !!this.props.config.scrollOnEraseInDisplay
     this.term = term
     term.onSelectionChange(this.onSelectionChange)
     term.attachCustomKeyEventHandler(this.handleKeyboardEvent.bind(this))
