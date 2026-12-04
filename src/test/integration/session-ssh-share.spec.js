@@ -22,8 +22,13 @@ test('new SSH tabs have independent shells on one authenticated transport', { ti
   })
 
   let challenges = 0
+  const liveShells = new Set()
   const server = await startTestSshServer({
     port: 0,
+    onShell (channel) {
+      liveShells.add(channel)
+      channel.once('close', () => liveShells.delete(channel))
+    },
     authenticate (ctx) {
       if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive'])
       challenges++
@@ -41,8 +46,7 @@ test('new SSH tabs have independent shells on one authenticated transport', { ti
   const port = server.address().port
   ensureKnownHostsEntry(port)
   const pageOwner = randomUUID()
-  const messages = []
-  let peer = { s (message) { messages.push(message) }, once () { throw new Error('Unexpected prompt') } }
+  let peer = { s () {}, once () { throw new Error('Unexpected prompt') } }
   const options = { type: 'ssh', host: '127.0.0.1', port, username: 'tester', cols: 80, rows: 24 }
   const open = (uid, extra) => terminal({ ...options, uid, ...extra }, peer, randomUUID(), pageOwner)
   const original = await open('first', { isMFA: true, interactiveValues: 'test-code' })
@@ -63,10 +67,12 @@ test('new SSH tabs have independent shells on one authenticated transport', { ti
   assert.equal(challenges, 1)
   await assert.rejects(open('invalid', { shareFrom: { pid: 'first', token: 'invalid' } }), /unavailable/)
   await assert.rejects(terminal({ ...options, uid: 'other', ...share(original) }, { ...peer }, randomUUID()), /unavailable/)
+  const resumedMessages = []
+  const resumedPeer = { ...peer, s (message) { resumedMessages.push(message) } }
   const tunnels = await terminals('second').manageTunnel({
     command: 'add', tunnel: { sshTunnel: 'invalid' }
-  }, randomUUID())
-  assert.ok(messages.some(message => message.tabId === 'first' &&
+  }, randomUUID(), resumedPeer, pageOwner)
+  assert.ok(resumedMessages.some(message => message.tabId === 'first' &&
     message.update?.sshTunnelResults?.[0]?.id === tunnels[0].id))
   // Simulate a server that has reached MaxSessions. Neither existing shell
   // should be released and the application must not retry with a fresh login.
@@ -79,18 +85,24 @@ test('new SSH tabs have independent shells on one authenticated transport', { ti
   client.once('session', accept => { acceptLate = accept })
   await assert.rejects(open('unanswered', { ...share(sibling), readyTimeout: 100 }), { message: 'SSH shell request timed out' })
   const late = acceptLate()
-  late.on('pty', accept => accept?.())
-  const [acceptShell] = await once(late, 'shell')
-  const channel = acceptShell()
-  channel.resume()
-  await once(channel, 'close')
+  await once(late, 'close')
+  let closedWhileWaitingForPty
+  client.once('session', accept => {
+    const session = accept()
+    session.on('pty', () => {}) // Keep the PTY acknowledgement pending.
+    closedWhileWaitingForPty = once(session, 'close')
+  })
+  await assert.rejects(open('waiting-for-pty', { ...share(sibling), readyTimeout: 250 }), { message: 'SSH shell request timed out' })
+  assert.ok(closedWhileWaitingForPty)
+  await closedWhileWaitingForPty
   client.on('session', acceptSession)
   second.socket.send('echo independent-output\n')
   await waitFor(() => second.output.join('').includes('independent-output'))
   assert.ok(!first.output.join('').includes('independent-output'))
 
+  assert.equal(liveShells.size, 2)
   first.socket.close()
-  await waitFor(() => !terminals('first'))
+  await waitFor(() => !terminals('first') && liveShells.size === 1)
   await assert.rejects(open('stale', share(original)), /unavailable/)
   const third = await connect(await open('third', share(sibling)))
   third.socket.close()

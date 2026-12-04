@@ -46,11 +46,11 @@ async function execCmd (ws, msg) {
   }
 }
 
-async function manageTunnel (ws, { id, pid, request }) {
+async function manageTunnel (ws, { id, pid, request, sshPageOwner }) {
   try {
     const term = terminals(pid)
     if (!term) throw new Error('SSH session disconnected')
-    const data = await term.manageTunnel(request, id)
+    const data = await term.manageTunnel(request, id, ws, sshPageOwner)
     ws.s({ id, data })
   } catch (err) {
     ws.s({ id, error: { message: err.message } })

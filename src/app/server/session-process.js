@@ -419,11 +419,14 @@ exports.terminals = function (pid) {
         body: { cmd, pid, timeoutMs }
       }, parentTimeout)
     },
-    manageTunnel: (request, id) => sendMsgToChildProcess(pid, {
-      id,
-      action: 'manage-ssh-tunnel',
-      body: { pid, request }
-    }, 30000),
+    manageTunnel: (request, id, ws, pageOwner) => {
+      if (ownsSshConnection(terminal.connection, ws, pageOwner)) terminal.connection.peer = ws
+      return sendMsgToChildProcess(pid, {
+        id,
+        action: 'manage-ssh-tunnel',
+        body: { pid, request }
+      }, 30000)
+    },
     resize: (cols, rows, id) => {
       // Fire-and-forget, but bound the pending IPC listener with a timeout
       // so a slow/dead child can not accumulate 'message' handlers on resize

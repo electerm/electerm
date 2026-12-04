@@ -36,7 +36,7 @@ export function execCmd (pid, cmd, timeoutMs, options) {
 }
 
 export function manageSshTunnel (pid, request) {
-  return fetch({ action: 'manage-ssh-tunnel', pid, request })
+  return fetch({ action: 'manage-ssh-tunnel', pid, request, sshPageOwner })
 }
 
 export function resizeTerm (pid, cols, rows) {
