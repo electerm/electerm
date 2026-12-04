@@ -8,7 +8,7 @@ const cases = [
   {
     locale: 'en_US.UTF-8',
     appearance: 'Appearance',
-    connections: 'Connections',
+    connections: 'Sessions',
     jump: 'Jump to section',
     formLabel: 'Form',
     folderError: 'Choose a writable log folder',

@@ -45,6 +45,7 @@ test('numbered shortcuts follow the active tab strip and can be rebound or disab
     })
     await page.locator('.item-type-setting').getByText(settings, { exact: true }).click()
     const row = page.locator('[data-setting^=app_switchToTab_]')
+    await expect(row).toContainText('Tab number (1–9)')
     await row.locator('.ant-select').click()
     await page.locator('.ant-select-item-option').getByText('Ctrl+Shift+1–9', { exact: true }).click()
     const conflict = await page.evaluate(() => window.translate('shortcutAlreadyExists'))
@@ -65,7 +66,7 @@ test('numbered shortcuts follow the active tab strip and can be rebound or disab
 
     await page.evaluate(() => window.store.openSetting())
     await page.locator('.item-type-setting').getByText(settings, { exact: true }).click()
-    await choose('Disabled')
+    await choose('Not set')
     await page.evaluate(() => window.store.hideSettingModal())
     await tab(first).click()
     await page.keyboard.press('Control+Alt+1')

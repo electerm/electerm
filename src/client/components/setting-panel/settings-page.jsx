@@ -5,7 +5,6 @@ import { isSettingAvailable } from '../../common/setting-options'
 import { terminalSettingWikiLinks } from '../../common/constants'
 import { pageSettings, resolveField } from './page-settings'
 import { applySettingsPatch, settingValue } from './settings-patch'
-import { settingsText } from './settings-messages'
 import { useSettingsLocale } from './settings-antd-locale'
 import SettingsJson from './settings-json'
 import commonGroups from './setting-common'
@@ -131,7 +130,7 @@ function SettingsEditor ({ terminal, config, store, validationMessages }) {
             value={mode}
             onChange={setMode}
             options={[
-              { value: 'form', icon: <SlidersOutlined />, label: settingsText('settingsForm') },
+              { value: 'form', icon: <SlidersOutlined />, label: e('settingsForm') },
               { value: 'json', icon: <CodeOutlined />, label: 'JSON' }
             ]}
           />
@@ -139,7 +138,7 @@ function SettingsEditor ({ terminal, config, store, validationMessages }) {
       >
         {!searching && (
           <Select
-            aria-label={settingsText('settingsJumpToSection')} placeholder={settingsText('settingsJumpToSection')} value={null}
+            aria-label={e('settingsJumpToSection')} placeholder={e('settingsJumpToSection')} value={null}
             onChange={jumpToSection} popupMatchSelectWidth={false}
             options={sections.map(({ title }, i) => ({ value: i, label: title }))}
           />

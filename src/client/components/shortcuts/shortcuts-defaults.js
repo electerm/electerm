@@ -142,12 +142,14 @@ export default () => {
     },
     {
       name: 'app_switchToTab',
+      label: 'tabNumber',
+      labelSuffix: ' (1–9)',
       shortcut: 'alt+1-9',
       shortcutMac: 'alt+1-9',
       options: [...numberedTabCombos.keys()].map(value => ({
         value,
         label: value.split('+').map(key => keyLabels[key]).join('+')
-      })).concat({ value: '', label: 'Disabled' })
+      })).concat({ value: '', label: 'Not set' })
     }
   ]
 }

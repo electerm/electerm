@@ -5,7 +5,6 @@ import message from '../common/message'
 import deepCopy from 'json-deep-copy'
 import { Button, Empty, Select } from 'antd'
 import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layout'
-import { settingsText } from '../setting-panel/settings-messages'
 import {
   isShortcutTaken, getShortcutValue, shortcutDefinitions, shortcutPlatform
 } from './shortcut-utils.js'
@@ -45,7 +44,7 @@ export default class Shortcuts extends PureComponent {
         <Select
           aria-label={binding.label}
           value={binding.shortcut}
-          options={binding.options.map(({ value, label }) => ({ value, label: value ? label : settingsText('shortcutDisabled') }))}
+          options={binding.options.map(({ value, label }) => ({ value, label: value ? label : e('notSet') }))}
           onChange={async value => {
             if (isTaken(value, await readNativeKeyLayout())) return message.info(e('shortcutAlreadyExists'))
             this.updateConfig(binding.name, value)
@@ -75,7 +74,7 @@ export default class Shortcuts extends PureComponent {
       if (definition.readonly) continue
       const [scope, action] = definition.name.split('_')
       const group = e(scope === 'terminal' ? 'terminal' : 'common')
-      const label = definition.options ? settingsText(action) : e(definition.label || action)
+      const label = e(definition.label || action) + (definition.labelSuffix || '')
       const name = definition.name + '_' + shortcutPlatform
       const shortcut = getShortcutValue(definition, shortcuts)
       const searchable = [group, label, definition.name, shortcut].join(' ').toLowerCase()
