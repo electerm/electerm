@@ -34,6 +34,11 @@ class TerminalSsh extends TerminalBase {
       if (initOptions.enableSsh !== false) {
         await this.startTunnels()
         await this.openShell()
+        this.sharedTransport = {
+          tabs: new Set([this]),
+          connections: new Set([this.conn, ...(this.conns || [])]),
+          dispose: this.proxyCommandDispose
+        }
       }
       globalState.setSession(this.pid, this)
       return this
@@ -49,13 +54,6 @@ class TerminalSsh extends TerminalBase {
     const tab = new TerminalSsh(options, ws)
     // Acquire before opening the channel: the source tab may close while the
     // server is deciding whether to accept another session.
-    if (!this.sharedTransport) {
-      this.sharedTransport = {
-        tabs: new Set([this]),
-        connections: new Set([this.conn, ...(this.conns || [])]),
-        dispose: this.proxyCommandDispose
-      }
-    }
     tab.sharedTransport = this.sharedTransport
     tab.sharedTransport.tabs.add(tab)
     tab.conn = this.conn
@@ -91,6 +89,7 @@ class TerminalSsh extends TerminalBase {
 
   async manageTunnel ({ command, tunnelId, tunnel }) {
     if (!this.tunnelManager || !this.conn) throw new Error('SSH session disconnected')
+    const transport = this.sharedTransport
     if (command === 'add') {
       if (!tunnel || typeof tunnel.sshTunnel !== 'string') throw new Error('Invalid SSH tunnel')
       await this.tunnelManager.add(tunnel, true)
@@ -102,8 +101,8 @@ class TerminalSsh extends TerminalBase {
       throw new Error('Unknown tunnel command')
     }
     const sshTunnelResults = this.tunnelManager.list()
-    if (command !== 'list' && this.sharedTransport) {
-      for (const tab of this.sharedTransport.tabs) {
+    if (command !== 'list' && transport) {
+      for (const tab of transport.tabs) {
         if (tab !== this) tab.ws?.s({ action: 'ssh-tunnel-result', tabId: tab.pid, update: { sshTunnelResults } })
       }
     }

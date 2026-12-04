@@ -100,9 +100,21 @@ test('new SSH tabs have independent shells on one authenticated transport', { ti
   await waitFor(() => second.output.join('').includes('independent-output'))
   assert.ok(!first.output.join('').includes('independent-output'))
 
+  const requested = once(client, 'request')
+  const forwarding = terminals('first').manageTunnel({
+    command: 'add',
+    tunnel: { sshTunnel: 'remoteDynamicForward', sshTunnelRemotePort: 1080 }
+  }, randomUUID(), resumedPeer, pageOwner)
+  const [acceptForward, , requestName] = await requested
+  assert.equal(requestName, 'tcpip-forward')
   assert.equal(liveShells.size, 2)
   first.socket.close()
   await waitFor(() => !terminals('first') && liveShells.size === 1)
+  acceptForward()
+  const forward = (await forwarding).find(entry => entry.status === 'running')
+  assert.ok(forward)
+  assert.ok(resumedMessages.some(message => message.tabId === 'second' &&
+    message.update?.sshTunnelResults?.some(entry => entry.id === forward.id && entry.status === 'running')))
   await assert.rejects(open('stale', share(original)), /unavailable/)
   const third = await connect(await open('third', share(sibling)))
   third.socket.close()
