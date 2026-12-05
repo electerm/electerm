@@ -1,4 +1,4 @@
-import { PureComponent } from 'react'
+import { Component } from 'manate/react/class-components'
 import {
   Tooltip
 } from 'antd'
@@ -28,7 +28,7 @@ const e = window.translate
  */
 const searchDebounceMs = 150
 
-export default class TermSearch extends PureComponent {
+export default class TermSearch extends Component {
   searchControls = [{
     id: 'matchCase',
     icon: MatchCaseIcon,
@@ -61,21 +61,18 @@ export default class TermSearch extends PureComponent {
 
   componentDidMount () {
     refsStatic.add('term-search', this)
-  }
-
-  componentDidUpdate (prevProps) {
-    const { activeTabId, termSearchOpen } = this.props
-    if (termSearchOpen && prevProps.activeTabId !== activeTabId && refs.get('term-' + activeTabId)?.isViewPaused()) {
+    if (this.props.store.termSearchOpen && refs.get('term-' + this.props.tab.id)?.isViewPaused()) {
       this.close()
     }
   }
 
   componentWillUnmount () {
+    refsStatic.remove('term-search')
     this.runSearchDebounced.cancel()
   }
 
   toggleSearch = () => {
-    const isClosing = this.props.termSearchOpen
+    const isClosing = this.props.store.termSearchOpen
     if (isClosing) {
       this.clearSearch()
     }
@@ -87,23 +84,20 @@ export default class TermSearch extends PureComponent {
 
   prev = (searchTerm) => {
     this.runSearchDebounced.cancel()
-    const {
-      activeTabId,
-      termSearchOptions
-    } = this.props
-    refs.get('term-' + activeTabId)
+    const { termSearch, termSearchOptions } = this.props.store
+    refs.get('term-' + this.props.tab.id)
       ?.searchPrev(
-        typeof searchTerm === 'string' ? searchTerm : this.props.termSearch,
+        typeof searchTerm === 'string' ? searchTerm : termSearch,
         copy(termSearchOptions)
       )
   }
 
   next = () => {
     this.runSearchDebounced.cancel()
-    refs.get('term-' + this.props.activeTabId)
+    refs.get('term-' + this.props.tab.id)
       ?.searchNext(
-        this.props.termSearch,
-        copy(this.props.termSearchOptions)
+        this.props.store.termSearch,
+        copy(this.props.store.termSearchOptions)
       )
   }
 
@@ -121,7 +115,7 @@ export default class TermSearch extends PureComponent {
 
   clearSearch = () => {
     this.runSearchDebounced.cancel()
-    const term = refs.get('term-' + this.props.activeTabId)
+    const term = refs.get('term-' + this.props.tab.id)
     term?.searchAddon?.clearDecorations()
     term?.setState({
       searchResults: [],
@@ -156,7 +150,7 @@ export default class TermSearch extends PureComponent {
     const {
       termSearchMatchCount,
       termSearchMatchIndex
-    } = this.props
+    } = this.props.store
     if (!termSearchMatchCount) {
       return null
     }
@@ -186,7 +180,7 @@ export default class TermSearch extends PureComponent {
   toggle = prop => {
     const {
       termSearchOptions
-    } = this.props
+    } = this.props.store
     const v = termSearchOptions[prop]
     window.store.setTermSearchOption({
       [prop]: !v
@@ -200,7 +194,7 @@ export default class TermSearch extends PureComponent {
       icon: Icon,
       prop
     } = item
-    const v = this.props.termSearchOptions[prop]
+    const v = this.props.store.termSearchOptions[prop]
     const cls = classNames('term-search-opt-icon', {
       'term-search-on': v
     })
@@ -228,16 +222,8 @@ export default class TermSearch extends PureComponent {
   }
 
   render () {
-    const {
-      termSearchOpen,
-      termSearch,
-      currentTab
-    } = this.props
-    if (
-      !termSearchOpen ||
-      !currentTab ||
-      currentTab.pane === paneMap.fileManager
-    ) {
+    const { termSearchOpen, termSearch } = this.props.store
+    if (!termSearchOpen || this.props.tab.pane === paneMap.fileManager) {
       return null
     }
     const props = {

@@ -4,6 +4,7 @@
 import { createRef, lazy, Suspense } from 'react'
 import { Component } from 'manate/react/class-components'
 import Term from '../terminal/terminal.jsx'
+import TermSearch from '../terminal/term-search'
 import Sftp from '../sftp/sftp-entry'
 import {
   FullscreenOutlined
@@ -631,7 +632,9 @@ export default class SessionWrapper extends Component {
   }
 
   render () {
-    const { pane } = this.props.tab
+    const { tab, activeTabId } = this.props
+    const { pane } = tab
+    const isActive = tab.id === activeTabId
     const cls = classnames(
       'term-sftp-box',
       pane,
@@ -657,7 +660,7 @@ export default class SessionWrapper extends Component {
       >
         <SessionControl
           tab={this.props.tab}
-          isActive={this.props.tab.id === this.props.activeTabId}
+          isActive={isActive}
           isMobile={window.store.isMobile}
           isTouchDevice={window.store.isTouchDevice}
           isDisabled={this.isDisabled()}
@@ -684,6 +687,7 @@ export default class SessionWrapper extends Component {
           onOpenContextMenu={this.handleOpenContextMenu}
           onExitGracefully={this.handleExitGracefully}
         />
+        {isActive && <TermSearch tab={tab} store={window.store} />}
         <Suspense fallback={null}>
           {this.renderViews()}
         </Suspense>
