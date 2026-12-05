@@ -1,0 +1,100 @@
+name: Fedora Copr
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published electerm release tag
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fedora-copr-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
+
+jobs:
+  publish:
+    if: github.repository == 'electerm/electerm' && !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    environment: build
+    timeout-minutes: 60
+    outputs:
+      rpm_release: ${{ steps.srpm.outputs.rpm_release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || github.sha }}
+          persist-credentials: false
+      - name: Check published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(gh release view "$TAG" --json isDraft,isPrerelease --jq '(.isDraft or .isPrerelease)')" = false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          path: release
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Assemble source RPM
+        id: srpm
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y rpm libarchive-tools
+          npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+          bash ../src/build/copr/prepare-srpm.sh ../src/build/copr/electerm.spec "$RUNNER_TEMP/rpmbuild"
+          echo "rpm_release=$(rpm -qp --qf '%{RELEASE}' "$RUNNER_TEMP"/rpmbuild/SRPMS/*.src.rpm)" >> "$GITHUB_OUTPUT"
+      - name: Install Copr client
+        run: pipx install copr-cli
+      - name: Submit and wait for all three Copr targets
+        # The project's runtime repository dependency is copr://gordonmessmer/nodejs-electron.
+        env:
+          COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+        run: |
+          set -euo pipefail
+          umask 077
+          config=$(mktemp)
+          trap 'rm -f "$config"' EXIT
+          printf '%s\n' "$COPR_CONFIG" > "$config"
+          unset COPR_CONFIG
+          copr-cli --config "$config" build \
+            -r fedora-44-x86_64 -r fedora-45-x86_64 -r fedora-44-aarch64 \
+            zxdong262/electerm "$RUNNER_TEMP"/rpmbuild/SRPMS/*.src.rpm
+
+  verify:
+    needs: publish
+    name: Verify Fedora ${{ matrix.fedora }} ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { fedora: 44, arch: x86_64, runner: ubuntu-24.04 }
+          - { fedora: 45, arch: x86_64, runner: ubuntu-24.04 }
+          - { fedora: 44, arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || github.sha }}
+          persist-credentials: false
+      - name: Test clean install, launch and upgrade
+        env:
+          FEDORA: ${{ matrix.fedora }}
+          ARCH: ${{ matrix.arch }}
+          RPM_RELEASE: ${{ needs.publish.outputs.rpm_release }}
+        run: docker run --rm -e TAG -e FEDORA -e ARCH -e RPM_RELEASE -v "$PWD/src/build/copr/verify.sh:/verify.sh:ro" "fedora:$FEDORA" bash /verify.sh

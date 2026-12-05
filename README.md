@@ -102,6 +102,7 @@ Thank you to Shengsuanyun for sponsoring Electerm! Shengsuanyun gives AI-native 
 
 - For Mac user: `brew install --cask electerm`
 - With snap: `sudo snap install electerm --classic`
+- On Fedora 44 (x86_64 or aarch64) and Fedora 45 (x86_64), enable the [electerm Copr repository](https://copr.fedorainfracloud.org/coprs/zxdong262/electerm/) with `sudo dnf copr enable zxdong262/electerm`, then run `sudo dnf install electerm`.
 - For a manual Linux tar.gz download, compare the archive’s SHA-256 with the digest on the official release page before extracting it. Run `./electerm` from the extracted directory. If the system restricts user namespaces, the launcher asks for administrator approval to install the bundled Chromium sandbox helper offline.
 - For some Linux distribution, you can find it from OS default App store(Ubuntu, Deepin, Mint...).
 - For some linux OS, the `rpm`, `deb`, or `snap` release may not work, you can try the `tar.gz` or `.appImage` release.
