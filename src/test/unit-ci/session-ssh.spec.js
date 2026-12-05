@@ -979,6 +979,8 @@ describe('session-ssh auth flows', () => {
   })
 
   test('a saved second-factor password still permits local and jump-host key discovery', async t => {
+    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+    let accountPassword = PASSWORD
     const key = utils.generateKeyPairSync('ed25519')
     const file = path.join(process.env.sshKeysPath, 'id_ed25519')
     fs.writeFileSync(file, key.private)
@@ -1002,7 +1004,7 @@ describe('session-ssh auth flows', () => {
         signed = true
         return ctx.reject(['password'], true)
       }
-      if (ctx.method === 'password' && ctx.password === PASSWORD) {
+      if (ctx.method === 'password' && ctx.password === accountPassword) {
         if (signed) return ctx.accept()
         if (eitherOrder) {
           passwordAccepted = true
@@ -1037,15 +1039,18 @@ describe('session-ssh auth flows', () => {
       } finally {
         first.kill()
       }
+      accountPassword = PASSWORD + '-rotated'
+      const rotated = savedSshAuthFields(options, { password: accountPassword })
       for (eitherOrder of [false, true]) {
         const before = connections
         const keyboardBefore = keyboardAttempts
-        const reopened = await session(options, createPromptWs(() => assert.fail('saved login should provide both factors')))
+        const reopened = await session(rotated, createPromptWs(() => assert.fail('saved login should provide both factors')))
         reopened.kill()
         assert.equal(connections, before + 1, 'both factors belong to one login')
         assert.equal(keyboardAttempts, keyboardBefore, 'reuse the signing key before asking for an alternate factor')
       }
       eitherOrder = false
+      accountPassword = PASSWORD
     }
   })
 

@@ -39,11 +39,20 @@ export function resolveSshAuth (tab, profiles) {
   return options
 }
 
+function discoveryRoute (bookmark) {
+  const endpoints = [bookmark, ...(bookmark.connectionHoppings || [])]
+  return [
+    bookmark.proxy || '', bookmark.proxyCommand || '', !!bookmark.hasHopping,
+    endpoints.map(item => [item.host, Number(item.port || 22), item.username || '', usesSshProfile(item) ? item.profile : ''])
+  ]
+}
+
 export function mergeSshIdentity (previous, values, { editIdentityFiles = false } = {}) {
   const result = { ...previous, ...values }
   if (!previous) return result
-  // A manually replaced password has no proven dependency on a discovered key.
-  if (previous.discoverSshKeysWithPassword && previous.password !== result.password) {
+  // Password rotation preserves the signing method for the same SSH login.
+  if (previous.discoverSshKeysWithPassword && (!result.password || result.privateKey || result.privateKeyPath ||
+      result.identityFiles || result.agentIdentity || !isEqual(discoveryRoute(previous), discoveryRoute(result)))) {
     result.discoverSshKeysWithPassword = false
   }
   if (editIdentityFiles && Array.isArray(values.identityFiles)) {

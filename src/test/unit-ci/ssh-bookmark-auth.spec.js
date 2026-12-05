@@ -246,6 +246,17 @@ test('MCP SSH bookmark and session schemas accept the same agent settings on eac
   }
 })
 
+test('rotating a bookmark password retains signing-key discovery for the same SSH login', async () => {
+  const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+  const saved = { host: 'target', username: 'user', password: 'old', discoverSshKeysWithPassword: true }
+  const rotated = savedSshAuthFields(saved, { password: 'new', port: 22, connectionHoppings: [] })
+  assert.equal(rotated.discoverSshKeysWithPassword, true)
+  for (const edit of [{ password: '' }, { host: 'other' }, { username: 'other' }, { privateKeyPath: 'key' },
+    { proxyCommand: 'other' }, { connectionHoppings: [{ host: 'jump' }] }]) {
+    assert.ok(!savedSshAuthFields(rotated, edit).discoverSshKeysWithPassword)
+  }
+})
+
 test('saving a prompted password rechecks the bookmark route after login', async () => {
   const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
   const routes = [
