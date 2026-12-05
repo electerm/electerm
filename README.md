@@ -18,6 +18,7 @@ Besides mainstream Windows/macOS/Linux/Android, electerm also supports HarmonyOS
 
 <p>
   <a href="https://electerm.org">Homepage / Downloads</a> ·
+  <a href="https://docs.electerm.org">Docs</a> ·
   <a href="https://theme.electerm.org">Theme</a> ·
   <a href="https://github.com/electerm/electerm-web-docker">Docker</a> ·
   <a href="https://demo.electerm.org">Online demo</a> ·

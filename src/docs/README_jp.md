@@ -18,6 +18,7 @@
 
 <p>
   <a href="https://electerm.org">ホームページ / ダウンロード</a> ·
+  <a href="https://docs.electerm.org">ドキュメント</a> ·
   <a href="https://theme.electerm.org">テーマ</a> ·
   <a href="https://github.com/electerm/electerm-web-docker">Docker</a> ·
   <a href="https://demo.electerm.org">オンラインデモ</a> ·
