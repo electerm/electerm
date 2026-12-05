@@ -76,7 +76,10 @@ async function connectWithCredentials (session, credentials, endpoint) {
   const { upstream, keyName, keyboardOnly } = endpoint
   const options = { ...credentials }
   const settings = { passwordState: {}, ...endpoint, savedPassword: options.password, allowMfaRetry: !keyboardOnly }
-  if (keyboardOnly) delete options.password
+  if (keyboardOnly) {
+    delete options.password
+    delete options.discoverSigningKeys
+  }
   if (!upstream) {
     if (session.altAlg) options.algorithms = bookmarkAlgorithms(session.initOptions, true)
     session.connectOptions = options
@@ -126,12 +129,13 @@ function * configuredCredentials (options, files = options.identityFiles) {
   yield { options: resolveKeyFile(options, 'privateKey'), keyName: options.privateKeyPath }
 }
 
-function * localCredentials (options, passwordState) {
+function * localCredentials (options) {
   const dir = process.env.sshKeysPath
   if (dir && !options.identityFiles && !options.privateKeyPath && !options.privateKey && !options.agentIdentity) {
     if (options.password) {
-      yield { options }
-      if (!passwordState.requiresPublicKey) return
+      const discoverSigningKeys = () => localCredentials({ ...options, password: undefined })
+      yield { options: { ...options, discoverSigningKeys } }
+      return
     }
     if (options.agent) {
       // Conventional identity files still work when a desktop agent is empty.
@@ -146,18 +150,17 @@ function * localCredentials (options, passwordState) {
       log.warn('could not list local SSH keys', err.message)
     }
     const paths = files.filter(isIdentityPublicKey).map(file => path.join(dir, file.slice(0, -4)))
-    if (options.password && !paths.length) return
     yield * configuredCredentials(options, paths)
     return
   }
   yield * configuredCredentials(options)
 }
 
-async function connectEndpoint (session, base, getCandidates, settings) {
+async function connectEndpoint (session, base, candidates, settings) {
   const { target, upstream } = settings
   const passwordState = {}
   let lastError
-  for await (const { options, keyName } of getCandidates(passwordState)) {
+  for await (const { options, keyName } of candidates) {
     try {
       return await connectWithCredentials(session, options, { ...settings, keyName, passwordState })
     } catch (err) {
@@ -186,7 +189,7 @@ async function connectFirst (session) {
     if (!username) throw new Error('An SSH username is required')
     base.username = username
   }
-  return connectEndpoint(session, base, state => localCredentials(base, state), {
+  return connectEndpoint(session, base, localCredentials(base), {
     target: { host: base.host, port: base.port || 22 },
     forwardX11: !initOptions.connectionHoppings?.length,
     // Legacy hop lists start at the bookmark. New lists end there.

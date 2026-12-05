@@ -1,4 +1,4 @@
-const { availableAgentKeys, signingIdentities } = require('./signing-identities')
+const { availableAgentKeys, signingIdentities, discoveredSigningIdentities } = require('./signing-identities')
 const { createHostVerifier } = require('../ssh-known-hosts')
 const { askAccountPassword, credentialPrompt, isLikely2FAPrompts } = require('./prompts')
 const { enableX11Forwarding } = require('../x11')
@@ -13,6 +13,7 @@ function authOrder (options) {
   if (options.privateKey !== undefined || options.signingFiles || options.remainingAgent) methods.push('publickey')
   if (options.agent && !preferredAgent) methods.push('agent')
   if (options.tryKeyboard) methods.push('keyboard-interactive')
+  if (options.discoverSigningKeys) methods.push('discovered-key')
   if (options.privateKey !== undefined &&
       options.localHostname !== undefined && options.localUsername !== undefined) {
     methods.push('hostbased')
@@ -45,7 +46,11 @@ function authentication (options, passwordState, passwordPromptId, requestPasswo
     const next = methods.find(method =>
       !attempted.has(method) &&
       (method !== 'password' || !passwordState.rejected || partiallyAuthenticated) &&
-      (offered.includes(method) || (method === 'agent' && offered.includes('publickey')))
+      // Only discover keys for a password bookmark when the server requires
+      // a signer or has already accepted an authentication factor.
+      (method !== 'discovered-key' || partiallyAuthenticated ||
+        (!passwordAttempted && !offered.includes('password'))) &&
+      (offered.includes(method) || (['agent', 'discovered-key'].includes(method) && offered.includes('publickey')))
     )
     previousMethod = next
     if (!next && partiallyAuthenticated &&
@@ -58,16 +63,8 @@ function authentication (options, passwordState, passwordPromptId, requestPasswo
       })
       return
     }
-    if (!next) {
-      // A password-only attempt can reach a server requiring a signing key
-      // before it will even offer the password factor.
-      if (options.password && !passwordAttempted && !partiallyAuthenticated &&
-          offered.includes('publickey') && !offered.includes('password')) {
-        passwordState.requiresPublicKey = true
-      }
-      return false
-    }
-    if (next === 'agent' || (next === 'publickey' && (options.signingFiles || options.remainingAgent))) {
+    if (!next) return false
+    if (next === 'agent' || next === 'discovered-key' || (next === 'publickey' && (options.signingFiles || options.remainingAgent))) {
       requestIdentity(next, send, () => {
         attempted.add(next)
         const fallback = nextMethod(allowed, false, send)
@@ -131,8 +128,7 @@ function handshake (session, conn, connectOptions, target, {
       session.prompts.abort(conn, reason)
       reject(reason)
     }
-    const agent = options.agent && availableAgentKeys(options.agent, options.username)
-    const identities = (options.signingFiles || options.remainingAgent) && signingIdentities(options, async file => {
+    async function askPassphrase (file) {
       if (!session.ws && !session.initOptions.interactiveValues) {
         lastSigningError = new Error('SSH authentication requires an interactive prompt for the passphrase of ' + file)
         return
@@ -140,14 +136,18 @@ function handshake (session, conn, connectOptions, target, {
       const prompt = credentialPrompt('passphrase for ' + file, 'passphrase')
       const [answer] = await session.prompts.ask(prompt, null, conn)
       return answer
-    })
+    }
+    const signers = {
+      agent: options.agent && availableAgentKeys(options.agent, options.username),
+      publickey: signingIdentities(options, askPassphrase),
+      'discovered-key': discoveredSigningIdentities(options.discoverSigningKeys, askPassphrase)
+    }
     const auth = authentication(connectOptions, passwordState, passwordPromptId, send => {
       askAccountPassword(session, target, options.username, bookmarkEndpoint, conn).then(answer => {
         if (!disconnected) send(answer)
       }).catch(fail)
     }, (method, send, exhausted) => {
-      const candidates = method === 'agent' ? agent : identities
-      candidates.next().then(({ value, done }) => {
+      signers[method].next().then(({ value, done }) => {
         if (disconnected) return
         if (done) exhausted()
         else send(value)

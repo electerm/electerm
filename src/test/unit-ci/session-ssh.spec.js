@@ -983,16 +983,29 @@ describe('session-ssh auth flows', () => {
     const file = path.join(process.env.sshKeysPath, 'id_ed25519')
     fs.writeFileSync(file, key.private)
     fs.writeFileSync(file + '.pub', key.public)
+    let eitherOrder = false
     let signed = false
+    let passwordAccepted = false
+    let connections = 0
     const target = await startServer(ctx => {
-      if (ctx.method === 'none') signed = false
+      if (ctx.method === 'none') {
+        signed = false
+        passwordAccepted = false
+        connections++
+      }
       if (ctx.method === 'publickey' && matchesPublicKey(ctx, key.public)) {
-        if (!ctx.signature) return ctx.accept()
+        if (!ctx.signature || passwordAccepted) return ctx.accept()
         signed = true
         return ctx.reject(['password'], true)
       }
-      if (signed && ctx.method === 'password' && ctx.password === PASSWORD) return ctx.accept()
-      return ctx.reject(['publickey'])
+      if (ctx.method === 'password' && ctx.password === PASSWORD) {
+        if (signed) return ctx.accept()
+        if (eitherOrder) {
+          passwordAccepted = true
+          return ctx.reject(['publickey'], true)
+        }
+      }
+      return ctx.reject(eitherOrder ? ['publickey', 'password'] : ['publickey'])
     })
     t.after(() => target.close())
     const hop = await startServer(passwordOnlyAuth(), target.port, sshSession => {
@@ -1009,8 +1022,13 @@ describe('session-ssh auth flows', () => {
       } finally {
         first.kill()
       }
-      const reopened = await session(options, createPromptWs(() => assert.fail('saved password should answer the second factor')))
-      reopened.kill()
+      for (eitherOrder of [false, true]) {
+        const before = connections
+        const reopened = await session(options, createPromptWs(() => assert.fail('saved login should provide both factors')))
+        reopened.kill()
+        assert.equal(connections, before + 1, 'both factors belong to one login')
+      }
+      eitherOrder = false
     }
   })
 

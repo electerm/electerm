@@ -76,16 +76,18 @@ async function * readKeys (names, read, options, discovery) {
   }
 }
 
-async function * hopCredentials (session, upstream, options, discovery, passwordState) {
+async function * hopCredentials (session, upstream, options, discovery) {
   if (options.agentIdentity || options.identityFiles || options.privateKey || options.privateKeyPath) {
     yield * configuredCredentials(options)
     return
   }
-  // An available agent gets a chance before reading keys from the jump host.
-  if (options.agent || options.password) {
-    yield { options }
-    if (options.password && !passwordState.requiresPublicKey) return
+  if (options.password) {
+    const discoverSigningKeys = () => hopCredentials(session, upstream, { ...options, password: undefined }, discovery)
+    yield { options: { ...options, discoverSigningKeys } }
+    return
   }
+  // An available agent gets a chance before reading keys from the jump host.
+  if (options.agent) yield { options }
 
   const { exec, sftpRequest, hasTime } = createDiscoveryIO(session, upstream)
   try {
@@ -114,7 +116,7 @@ async function * hopCredentials (session, upstream, options, discovery, password
     }
   }
   // Keyboard-interactive and servers accepting "none" also work without keys.
-  if (!options.agent && !options.password) yield { options }
+  if (!options.agent) yield { options }
 }
 
 async function connectHop (session, upstream, hop, isDestination) {
@@ -131,7 +133,7 @@ async function connectHop (session, upstream, hop, isDestination) {
   const options = buildConnectOptions({ ...shared, ...hop })
   const discovery = {}
   try {
-    return await connectEndpoint(session, options, state => hopCredentials(session, upstream, options, discovery, state), settings)
+    return await connectEndpoint(session, options, hopCredentials(session, upstream, options, discovery), settings)
   } catch (err) {
     if (discovery.notice && !session.prompts.aborted && typeof err?.message === 'string' &&
         /authentication methods failed|requires an interactive prompt/i.test(err.message)) {
