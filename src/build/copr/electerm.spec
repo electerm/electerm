@@ -4,7 +4,7 @@
 
 Name:           electerm
 Version:        6.2.8
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        Terminal emulator and remote desktop client
 License:        MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BlueOak-1.0.0 AND ISC AND LGPL-3.0-or-later AND MPL-2.0 AND OFL-1.1 AND Unlicense AND Zlib
 URL:            https://github.com/electerm/electerm

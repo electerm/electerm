@@ -25,6 +25,8 @@ mkdir -p "$app/notices"
 # Only these files enter the SRPM. Electron and its codec libraries stay out.
 (cd "$work" && bsdtar -xf "$asset" './opt/electerm/resources/app.asar*' './usr/share/*')
 mv "$work/opt/electerm/resources" "$app/"
+# Copr is updated through DNF, not the standalone RPM updater.
+NODE_PATH="$PWD/node_modules" node "$(dirname "$0")/disable-upgrade-check.js" "$app/resources/app.asar"
 mv "$work/usr/share" "$app/"
 modules="$app/resources/app.asar.unpacked/node_modules"
 # The modern Electron release includes x64 and ARM64 Node-API prebuilds.
