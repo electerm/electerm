@@ -227,7 +227,8 @@ export const defaultAIPresets = [
     ignoreCachedModels: true,
     modelAIs: [
       { value: 'MiniMax-M3.1-Flash' },
-      { value: 'MiniMax-M3' }
+      { value: 'MiniMax-M3' },
+      { value: 'MiniMax-M4' }
     ],
     siteUrl: 'https://platform.minimax.io/user-center/basic-information/interface-key?utm_source=electerm_app&utm_medium=link&utm_campaign=electerm'
   },
@@ -246,7 +247,8 @@ export const defaultAIPresets = [
     ignoreCachedModels: true,
     modelAIs: [
       { value: 'MiniMax-M3.1-Flash' },
-      { value: 'MiniMax-M3' }
+      { value: 'MiniMax-M3' },
+      { value: 'MiniMax-M4' }
     ],
     siteUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key?utm_source=electerm_app&utm_medium=link&utm_campaign=electerm'
   },
