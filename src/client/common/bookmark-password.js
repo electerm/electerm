@@ -1,3 +1,6 @@
+import { isEqual } from 'lodash-es'
+import deepCopy from 'json-deep-copy'
+import { toItems } from './init-data.js'
 import { nanoid } from 'nanoid'
 import { usesSshProfile } from './ssh-auth-fields.js'
 import getProxy from './get-proxy.js'
@@ -6,6 +9,15 @@ import getSourceBookmark from './get-source-bookmark.js'
 // Only checked answers are held, for the lifetime of this create-session call.
 // The SSH worker returns the ID of the prompt that authenticated the account.
 const requests = new Map()
+const persisted = new Map()
+
+// The watcher still updates its snapshot, bookmark index and sync metadata.
+// Skip the write for the exact row already committed by saveAcceptedPassword.
+export function bookmarksToWrite (updated) {
+  const writes = updated.filter(item => !isEqual(persisted.get(item.id), item))
+  persisted.clear()
+  return writes
+}
 
 export function getBookmarkPasswordRequest (id) {
   return requests.get(id)
@@ -28,22 +40,51 @@ function sameRoute (item, opts, store) {
     hops.every((hop, i) => sameAccount(store.applyProfile(hop), connected[i]))
 }
 
+async function saveAcceptedPassword (source, answer, eligible, store, opts) {
+  const current = () => getSourceBookmark(opts, { bookmarks: store.bookmarks })
+  if (!eligible(current(), answer)) return
+  const before = deepCopy(current())
+  const query = { _id: source.id }
+  const db = (...args) => window.pre.runGlobalAsync('dbAction', 'bookmarks', ...args)
+  // A second login or an editor in another window may win the first write.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const row = await db('findOne', query)
+    if (!row) return
+    const [stored] = toItems([row])
+    if (!eligible(stored, answer) || !eligible(current(), answer)) return
+    const saved = { ...stored, ...answer }
+    delete saved.passwordEncrypted
+    if (!stored.password && !await db('update', query, saved, { ifUnchanged: row })) continue
+
+    const bookmark = current()
+    if (!eligible(bookmark, answer)) return
+    if (isEqual(deepCopy(bookmark), before) && !isEqual(bookmark, saved)) {
+      persisted.set(source.id, deepCopy(saved))
+      store.bookmarks.splice(store.bookmarks.findIndex(b => b.id === source.id), 1, saved)
+    }
+    // Reload and duplicate start from the open tab's settings. Another tab
+    // may already have saved the same accepted login.
+    const tab = store.tabs.find(t => t.id === opts.tabId)
+    if (tab?.from === 'bookmarks' && tab.srcId === source.id && eligible(tab, answer)) {
+      store.updateTab(tab.id, answer)
+    }
+    return
+  }
+}
+
 export async function openBookmarkSession (opts, store, open) {
   delete opts.bookmarkPasswordRequest
-  function canSave (item) {
-    return item && !item.password && !item.isMFA && !usesSshProfile(item) &&
-      (!item.type || ['ssh', 'remote'].includes(item.type)) &&
-      sameAccount(item, opts) && sameRoute(item, opts, store)
+  function eligible (item, answer) {
+    if (!item || item.isMFA || usesSshProfile(item) || (item.type && !['ssh', 'remote'].includes(item.type))) return false
+    const alreadySaved = answer && item.username === answer.username && item.password === answer.password
+    if (item.password && !alreadySaved) return false
+    if (answer && opts.username && opts.username !== answer.username) return false
+    return sameAccount(item, alreadySaved ? { ...opts, username: answer.username } : opts) && sameRoute(item, opts, store)
   }
 
-  function currentBookmark () {
-    const bookmark = getSourceBookmark(opts, { bookmarks: store.bookmarks })
-    if (canSave(bookmark)) return bookmark
-  }
-
-  const source = currentBookmark()
+  const source = getSourceBookmark(opts, { bookmarks: store.bookmarks })
   if (!opts.host || opts.shareFrom || opts.password || opts.isMFA || opts.interactiveValues ||
-      opts.authType === 'profiles' || !source) return open()
+      opts.authType === 'profiles' || !eligible(source)) return open()
 
   const id = nanoid()
   const answers = new Map()
@@ -52,17 +93,7 @@ export async function openBookmarkSession (opts, store, open) {
   try {
     const session = await open()
     const answer = answers.get(session?.acceptedPasswordPrompt)
-    if (answer) {
-      const bookmark = currentBookmark()
-      if (bookmark && (!bookmark.username || bookmark.username === answer.username)) {
-        store.editItem(bookmark.id, answer, 'bookmarks')
-        // Reload and duplicate start from the open tab's settings.
-        const tab = store.tabs.find(t => t.id === opts.tabId)
-        if (tab?.from === 'bookmarks' && tab.srcId === bookmark.id && canSave(tab)) {
-          store.updateTab(tab.id, answer)
-        }
-      }
-    }
+    if (answer) await saveAcceptedPassword(source, answer, eligible, store, opts).catch(store.onError)
     return session
   } finally {
     requests.delete(id)

@@ -5,6 +5,7 @@
 
 const { resolve } = require('path')
 const fs = require('fs')
+const { isDeepStrictEqual } = require('util')
 const Datastore = require('@electerm/nedb')
 
 // Tables whose stored data values should be encrypted at rest
@@ -193,17 +194,20 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
       } else if (op === 'update') {
         const [query, updateObj, options] = args
         const qid = query._id || query.id
+        const match = options?.ifUnchanged
+          ? { ...query, $where: function () { return isDeepStrictEqual(decryptDoc(dbName, this), options.ifUnchanged) } }
+          : query
         if (needsEnc(dbName, qid)) {
           const newData = updateObj.$set || updateObj
           const { _id: _ignored, ...payload } = newData
           const encDoc = encryptDoc(dbName, { _id: qid, ...payload })
           const finalUpdate = updateObj.$set ? { $set: encDoc } : encDoc
-          db[dbName][op](query, finalUpdate, options || {}, (err, result) => {
+          db[dbName][op](match, finalUpdate, options || {}, (err, result) => {
             if (err) return reject(err)
             resolve(result)
           })
         } else {
-          db[dbName][op](...args, (err, result) => {
+          db[dbName][op](match, updateObj, options || {}, (err, result) => {
             if (err) return reject(err)
             resolve(result)
           })
