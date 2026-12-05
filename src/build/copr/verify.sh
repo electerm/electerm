@@ -18,6 +18,13 @@ export modules=/usr/lib64/electerm/app.asar.unpacked/node_modules
 ELECTRON_RUN_AS_NODE=1 /usr/lib64/electron/electron - <<'NODE'
 const fs = require('node:fs')
 const assert = require('node:assert/strict')
+const vm = require('node:vm')
+const html = fs.readFileSync('/usr/lib64/electerm/app.asar/assets/index.html', 'utf8')
+const bootstrap = html.match(/<script>(\s*window\.et = \{[^\r\n]*\}[\s\S]*?)<\/script>/)
+assert.ok(bootstrap, 'Expected the packaged window.et bootstrap script')
+const window = {}
+vm.runInNewContext(bootstrap[1], { window })
+assert.equal(window.et.disableUpgradeCheck, true, 'Copr must use DNF for updates')
 const modules = process.env.modules
 const pty = require(modules + '/node-pty/build/Release/pty.node')
 const serial = require(modules + '/@serialport/bindings-cpp/build/Release/bindings.node')
