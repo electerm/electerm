@@ -46,7 +46,9 @@ export default function TermInteractiveUI ({
   }
   function onFinish (res) {
     if (savePassword && bookmark && res.item0) {
-      bookmark.answers.set(opts.id, { username: opts.options.bookmarkUsername, password: res.item0 })
+      const login = { username: opts.options.bookmarkUsername, password: res.item0 }
+      if (opts.options.discoverSshKeysWithPassword) login.discoverSshKeysWithPassword = true
+      bookmark.answers.set(opts.id, login)
     }
     onSend({
       id: opts.id,

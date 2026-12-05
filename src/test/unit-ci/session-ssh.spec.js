@@ -987,12 +987,14 @@ describe('session-ssh auth flows', () => {
     let signed = false
     let passwordAccepted = false
     let connections = 0
+    let offers = 0
     const target = await startServer(ctx => {
       if (ctx.method === 'none') {
         signed = false
         passwordAccepted = false
         connections++
       }
+      if (ctx.method === 'publickey') offers++
       if (ctx.method === 'publickey' && matchesPublicKey(ctx, key.public)) {
         if (!ctx.signature || passwordAccepted) return ctx.accept()
         signed = true
@@ -1016,9 +1018,15 @@ describe('session-ssh auth flows', () => {
     t.after(() => hop.close())
     for (const connectionHoppings of [[], [{ host: '127.0.0.1', port: hop.port, username: USERNAME, password: PASSWORD }]]) {
       const options = { ...passwordSessionOptions(target.port), hasHopping: true, connectionHoppings }
-      const first = await session({ ...options, password: '', bookmarkPasswordRequest: 'request' }, createPromptWs(() => [PASSWORD]))
+      const previousOffers = offers
+      await assert.rejects(session(options, createPromptWs(() => [])), /authentication methods failed|User cancel/i)
+      assert.equal(offers, previousOffers, 'an ordinary saved password does not enable discovery')
+      const ws = createPromptWs(() => [PASSWORD])
+      const first = await session({ ...options, password: '', bookmarkPasswordRequest: 'request' }, ws)
       try {
-        assert.ok(first.acceptedPasswordPrompt)
+        const accepted = sentOf(ws, 'session-interactive').find(p => p.id === first.acceptedPasswordPrompt)
+        assert.equal(accepted.options.discoverSshKeysWithPassword, true)
+        options.discoverSshKeysWithPassword = accepted.options.discoverSshKeysWithPassword
       } finally {
         first.kill()
       }
@@ -1125,7 +1133,7 @@ describe('session-ssh auth flows', () => {
     }
   })
 
-  async function checkSftpKeyFallback (handleExec) {
+  async function checkSftpKeyFallback (handleExec, savedLogin = {}) {
     const key = utils.generateKeyPairSync('ed25519')
     const directory = path.join(tmpDir, '.ssh')
     fs.mkdirSync(directory)
@@ -1149,6 +1157,7 @@ describe('session-ssh auth flows', () => {
       term = await session({
         ...passwordSessionOptions(target.port),
         password: undefined,
+        ...savedLogin,
         hasHopping: true,
         connectionHoppings: [{ host: '127.0.0.1', port: hop.port, username: USERNAME, password: PASSWORD }]
       }, ws)
@@ -1171,6 +1180,12 @@ describe('session-ssh auth flows', () => {
         stream.end()
       }))
   }
+
+  test('a saved login closes jump-host SFTP after discovering its signing key', () =>
+    checkSftpKeyFallback(stream => {
+      stream.exit(127)
+      stream.end()
+    }, { password: PASSWORD, discoverSshKeysWithPassword: true }))
 
   test('SFTP recovers a jump-host key when the shell lists it but cannot read it', () =>
     checkSftpKeyFallback((stream, command) => {

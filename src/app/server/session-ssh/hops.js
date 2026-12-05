@@ -65,7 +65,7 @@ async function * readKeys (names, read, options, discovery) {
     }
     if (privateKey) {
       foundKey = true
-      yield { options: { ...options, privateKey }, keyName }
+      yield { options: { ...options, privateKey, discoveredSigningKey: true }, keyName }
     } else {
       failures.push(`${JSON.stringify(keyName)}: private key file was empty`)
     }
@@ -77,7 +77,8 @@ async function * readKeys (names, read, options, discovery) {
 }
 
 async function * hopCredentials (session, upstream, options, discovery) {
-  if (options.agentIdentity || options.identityFiles || options.privateKey || options.privateKeyPath) {
+  if (options.agentIdentity || options.identityFiles || options.privateKey || options.privateKeyPath ||
+      (options.password && options.discoverSshKeysWithPassword !== true)) {
     yield * configuredCredentials(options)
     return
   }

@@ -3,7 +3,7 @@ import { hasSshIdentity, inferSshAuthType } from './parse-quick-connect.js'
 
 const keyInputs = ['privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath']
 const credentialInputs = ['password', ...keyInputs, 'agentIdentity']
-const credentials = [...credentialInputs, 'identityFiles', 'identitiesOnly']
+const credentials = [...credentialInputs, 'identityFiles', 'identitiesOnly', 'discoverSshKeysWithPassword']
 
 // Ant Form submits mounted inputs. Retain edits made on either SSH tab.
 export function sshFormValues (form, values, previous) {
@@ -42,6 +42,10 @@ export function resolveSshAuth (tab, profiles) {
 export function mergeSshIdentity (previous, values, { editIdentityFiles = false } = {}) {
   const result = { ...previous, ...values }
   if (!previous) return result
+  // A manually replaced password has no proven dependency on a discovered key.
+  if (previous.discoverSshKeysWithPassword && previous.password !== result.password) {
+    result.discoverSshKeysWithPassword = false
+  }
   if (editIdentityFiles && Array.isArray(values.identityFiles)) {
     // An explicitly supplied list also replaces the old disk fallback.
     if (result.privateKey && values.privateKey === undefined) result.privateKey = ''

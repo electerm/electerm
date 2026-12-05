@@ -133,6 +133,10 @@ function * localCredentials (options) {
   const dir = process.env.sshKeysPath
   if (dir && !options.identityFiles && !options.privateKeyPath && !options.privateKey && !options.agentIdentity) {
     if (options.password) {
+      if (options.discoverSshKeysWithPassword !== true) {
+        yield * configuredCredentials(options)
+        return
+      }
       const discoverSigningKeys = () => localCredentials({ ...options, password: undefined })
       yield { options: { ...options, discoverSigningKeys } }
       return
@@ -140,7 +144,7 @@ function * localCredentials (options) {
     if (options.agent) {
       // Conventional identity files still work when a desktop agent is empty.
       // Never enumerate unrelated user-named keys after an agent attempt.
-      yield * configuredCredentials(options, defaultIdentities.map(name => path.join(dir, name)))
+      yield * configuredCredentials({ ...options, discoveredSigningKey: true }, defaultIdentities.map(name => path.join(dir, name)))
       return
     }
     let files = []
@@ -150,7 +154,7 @@ function * localCredentials (options) {
       log.warn('could not list local SSH keys', err.message)
     }
     const paths = files.filter(isIdentityPublicKey).map(file => path.join(dir, file.slice(0, -4)))
-    yield * configuredCredentials(options, paths)
+    yield * configuredCredentials({ ...options, discoveredSigningKey: true }, paths)
     return
   }
   yield * configuredCredentials(options)

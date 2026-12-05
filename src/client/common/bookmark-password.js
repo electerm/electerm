@@ -53,7 +53,7 @@ async function saveAcceptedPassword (source, answer, eligible, store, opts) {
     if (!eligible(stored, answer) || !eligible(current(), answer)) return
     const saved = { ...stored, ...answer }
     delete saved.passwordEncrypted
-    if (!stored.password && !await db('update', query, saved, { ifUnchanged: row })) continue
+    if (!isEqual(stored, saved) && !await db('update', query, saved, { ifUnchanged: row })) continue
 
     const bookmark = current()
     if (!eligible(bookmark, answer)) return

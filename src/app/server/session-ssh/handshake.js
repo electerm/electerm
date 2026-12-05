@@ -29,6 +29,7 @@ function authentication (options, passwordState, passwordPromptId, requestPasswo
   let passwordAttempted = false
   let partiallyAuthenticated = false
   let lastPasswordPrompt
+  let acceptedDiscoveredKey = false
   let acceptedPasswordPrompt
   let previousMethod
   let prompted = false
@@ -37,6 +38,7 @@ function authentication (options, passwordState, passwordPromptId, requestPasswo
       passwordState.rejected = true
     }
     if (partialSuccess) {
+      if (previousMethod === 'publickey' && options.discoveredSigningKey) acceptedDiscoveredKey = true
       if (lastPasswordPrompt) acceptedPasswordPrompt = lastPasswordPrompt
       partiallyAuthenticated = true
       attempted.clear()
@@ -46,10 +48,6 @@ function authentication (options, passwordState, passwordPromptId, requestPasswo
     const next = methods.find(method =>
       !attempted.has(method) &&
       (method !== 'password' || !passwordState.rejected || partiallyAuthenticated) &&
-      // Only discover keys for a password bookmark when the server requires
-      // a signer or has already accepted an authentication factor.
-      (method !== 'discovered-key' || partiallyAuthenticated ||
-        (!passwordAttempted && !offered.includes('password'))) &&
       (offered.includes(method) || (['agent', 'discovered-key'].includes(method) && offered.includes('publickey')))
     )
     previousMethod = next
@@ -60,7 +58,7 @@ function authentication (options, passwordState, passwordPromptId, requestPasswo
       requestPassword(({ password, promptId }) => {
         lastPasswordPrompt = promptId
         send(password ? { type: 'password', username: options.username, password } : false)
-      })
+      }, acceptedDiscoveredKey)
       return
     }
     if (!next) return false
@@ -118,6 +116,7 @@ function handshake (session, conn, connectOptions, target, {
     })
   }
 
+  let discoveredKeys
   return new Promise((resolve, reject) => {
     let ready = false
     let lastSigningError
@@ -137,13 +136,14 @@ function handshake (session, conn, connectOptions, target, {
       const [answer] = await session.prompts.ask(prompt, null, conn)
       return answer
     }
+    discoveredKeys = discoveredSigningIdentities(options.discoverSigningKeys, askPassphrase)
     const signers = {
       agent: options.agent && availableAgentKeys(options.agent, options.username),
       publickey: signingIdentities(options, askPassphrase),
-      'discovered-key': discoveredSigningIdentities(options.discoverSigningKeys, askPassphrase)
+      'discovered-key': discoveredKeys
     }
-    const auth = authentication(connectOptions, passwordState, passwordPromptId, send => {
-      askAccountPassword(session, target, options.username, bookmarkEndpoint, conn).then(answer => {
+    const auth = authentication(connectOptions, passwordState, passwordPromptId, (send, acceptedDiscoveredKey) => {
+      askAccountPassword(session, target, options.username, bookmarkEndpoint, conn, acceptedDiscoveredKey).then(answer => {
         if (!disconnected) send(answer)
       }).catch(fail)
     }, (method, send, exhausted) => {
@@ -188,7 +188,7 @@ function handshake (session, conn, connectOptions, target, {
     })
     conn.once('close', () => fail(new Error(ready ? 'SSH connection closed' : 'SSH connection closed before it was ready')))
     conn.connect(options)
-  })
+  }).finally(() => discoveredKeys?.return())
 }
 
 module.exports = { handshake }

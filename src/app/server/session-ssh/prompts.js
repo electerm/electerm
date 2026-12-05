@@ -40,13 +40,14 @@ function credentialPrompt (name, prompt, echo = false) {
   return { name, instructions: [''], prompts: [{ prompt, echo }] }
 }
 
-async function askAccountPassword (session, target, username, bookmarkEndpoint, owner) {
+async function askAccountPassword (session, target, username, bookmarkEndpoint, owner, acceptedDiscoveredKey) {
   const prompt = credentialPrompt(`password for ${username}@${target.host}`, 'password')
   const { bookmarkPasswordRequest, isMFA, interactiveValues } = session.initOptions
   const id = generate()
   if (bookmarkEndpoint && username && bookmarkPasswordRequest && !isMFA && !interactiveValues) {
     prompt.bookmarkPasswordRequest = bookmarkPasswordRequest
     prompt.bookmarkUsername = username
+    if (acceptedDiscoveredKey) prompt.discoverSshKeysWithPassword = true
   }
   const [password] = await session.prompts.ask(prompt, null, owner, id)
   return { password, promptId: prompt.bookmarkPasswordRequest && id }
