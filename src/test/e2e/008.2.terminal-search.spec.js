@@ -31,6 +31,24 @@ test('terminal search follows the toolbar when Quick Commands is pinned', async 
     await page.evaluate(() => window.refs.get('term-' + window.store.activeTabId).term.writeln('searchable marker'))
     await search.locator('input').fill('searchable marker')
     await expect(search).toContainText('(1/1)')
+
+    const win = await app.browserWindow(page)
+    await win.evaluate(w => {
+      w.unmaximize()
+      w.setContentSize(960, 700)
+    })
+    await page.evaluate(() => {
+      window.store.setLayout('c3')
+      window.store.setRightSidePanelWidth(400)
+    })
+    await expect(page.locator('.right-side-panel')).toHaveCSS('width', '400px')
+    const next = search.locator('.anticon-arrow-right')
+    const close = search.locator('.anticon-close-circle')
+    await expect(next).toBeInViewport({ ratio: 1 })
+    await expect(close).toBeInViewport({ ratio: 1 })
+    await next.click()
+    await close.click()
+    await expect(search).toHaveCount(0)
   } finally {
     await app.close()
   }
