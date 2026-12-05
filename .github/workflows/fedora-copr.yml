@@ -9,11 +9,16 @@ on:
         description: Published electerm release tag
         required: true
         type: string
-  push:
-    branches: [codex/fedora-copr-release]
 
 permissions:
   contents: read
+
+concurrency:
+  group: fedora-copr-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
 
 jobs:
   publish:
@@ -21,8 +26,6 @@ jobs:
     runs-on: ubuntu-24.04
     environment: build
     timeout-minutes: 60
-    env:
-      TAG: ${{ inputs.tag || github.event.release.tag_name || 'v6.2.8' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,6 +57,7 @@ jobs:
       - name: Install Copr client
         run: pipx install copr-cli
       - name: Submit and wait for Fedora 45 x86_64
+        # The project's runtime repository dependency is copr://gordonmessmer/nodejs-electron.
         env:
           COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
         run: |
@@ -69,8 +73,6 @@ jobs:
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env:
-      TAG: ${{ inputs.tag || github.event.release.tag_name || 'v6.2.8' }}
     steps:
       - uses: actions/checkout@v4
         with:
