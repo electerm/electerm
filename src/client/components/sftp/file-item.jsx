@@ -1079,7 +1079,7 @@ export default class FileSection extends React.Component {
       res.push({
         func: 'transferWithDirectoryDialog',
         icon: 'DownloadOutlined',
-        text: e('downloadToSelectedFolder')
+        text: e('downloadToSelectedFolder') + '...'
       })
     }
     if (!isDirectory && isRealFile && isLocal) {
