@@ -245,3 +245,41 @@ test('MCP SSH bookmark and session schemas accept the same agent settings on eac
     assert.deepEqual(hop[field], properties[field])
   }
 })
+
+test('rotating a bookmark password retains signing-key discovery for the same SSH login', async () => {
+  const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+  const saved = { host: 'target', username: 'user', password: 'old', discoverSshKeysWithPassword: true }
+  const rotated = savedSshAuthFields(saved, { password: 'new', port: 22, connectionHoppings: [] })
+  assert.equal(rotated.discoverSshKeysWithPassword, true)
+  for (const route of [{ proxy: 'socks5://proxy' }, { connectionHoppings: [{ host: 'jump' }] }]) {
+    const edited = savedSshAuthFields({ ...rotated, ...route }, { proxyCommand: 'unused' })
+    assert.equal(edited.discoverSshKeysWithPassword, true)
+  }
+  for (const edit of [{ password: '' }, { host: 'other' }, { username: 'other' }, { privateKeyPath: 'key' },
+    { proxyCommand: 'other' }, { connectionHoppings: [{ host: 'jump' }] }]) {
+    assert.ok(!savedSshAuthFields(rotated, edit).discoverSshKeysWithPassword)
+  }
+})
+
+test('saving a prompted password rechecks the bookmark route after login', async () => {
+  const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
+  const routes = [
+    { proxy: 'socks5://other.example:1080' },
+    { proxyCommand: 'ssh -W %h:%p other.example' },
+    { hasHopping: true, connectionHoppings: [{ host: 'other.example' }] }
+  ]
+  for (const changed of routes) {
+    const bookmark = { id: 'source', type: 'ssh', host: 'internal', username: 'ops' }
+    const opts = { ...bookmark, from: 'bookmarks', srcId: bookmark.id, proxy: '' }
+    const store = { bookmarks: [bookmark], config: {}, editItem: assert.fail }
+    await openBookmarkSession(opts, store, () => {
+      const request = getBookmarkPasswordRequest(opts.bookmarkPasswordRequest)
+      request.answers.set('typed', { username: 'ops', password: 'fixture' })
+      Object.assign(bookmark, changed)
+      return { acceptedPasswordPrompt: 'typed' }
+    })
+    // Connecting from an editor or tab that already has a different route
+    // also leaves the bookmark out of the password dialog.
+    await openBookmarkSession(opts, store, () => assert.equal(opts.bookmarkPasswordRequest, undefined))
+  }
+})

@@ -10,7 +10,8 @@ const { IdentityAgent, fingerprint, identityFingerprint, publicPart } = require(
 
 const endpointFields = [
   'host', 'port', 'username', 'password', 'privateKey', 'privateKeyPath',
-  'passphrase', 'certificate', 'certificatePath', 'agentIdentity', 'identityFiles', 'identitiesOnly'
+  'passphrase', 'certificate', 'certificatePath', 'agentIdentity', 'identityFiles', 'identitiesOnly',
+  'discoverSshKeysWithPassword'
 ]
 
 function isIdentityPublicKey (name) {

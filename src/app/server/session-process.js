@@ -326,9 +326,10 @@ exports.terminal = async function (initOptions, ws, uid, sshPageOwner) {
       if (entry.child === child) activeTerminals.delete(id)
     }
   })
+  let created
   if (type !== 'ftp') {
     try {
-      await sendMsgToChildProcess(child, {
+      created = await sendMsgToChildProcess(child, {
         id: uid,
         action: 'create-terminal',
         body: options
@@ -363,6 +364,7 @@ exports.terminal = async function (initOptions, ws, uid, sshPageOwner) {
   })
 
   const session = desktop ? { pid, attachToken: child.attachToken } : { pid, port }
+  if (created?.acceptedPasswordPrompt) session.acceptedPasswordPrompt = created.acceptedPasswordPrompt
   if (shareToken) session.shareToken = shareToken
   if (type === 'local' && supportsLocalCwd) session.supportsLocalCwd = true
   return session

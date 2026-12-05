@@ -1,0 +1,82 @@
+const { _electron: electron, expect, test } = require('@playwright/test')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { isolatedAppOptions } = require('./common/isolated-app-options')
+const {
+  HOST_KEY_PUBLIC, TEST_USERNAME, TEST_PASSWORD, startTestSshServer, stopTestSshServer
+} = require('../integration/lib/ssh-test-server')
+
+test('a saved SSH bookmark reuses only a password the user opted to save after login', async () => {
+  test.setTimeout(120000)
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-save-ssh-password-'))
+  const options = isolatedAppOptions(root)
+  const server = await startTestSshServer({ port: 0, rootDir: root })
+  const { port } = server.address()
+  let app
+  try {
+    const sshDir = path.join(options.env.HOME, '.ssh')
+    fs.mkdirSync(sshDir, { recursive: true })
+    fs.writeFileSync(path.join(sshDir, 'known_hosts'), `[127.0.0.1]:${port} ${HOST_KEY_PUBLIC}\n`)
+    app = await electron.launch(options)
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
+    await page.evaluate(({ port, username }) => {
+      window.store.addItem({
+        id: 'save-password-test', type: 'ssh', host: '127.0.0.1', port, username, useSshAgent: false
+      }, 'bookmarks')
+    }, { port, username: TEST_USERNAME })
+
+    const open = (id = 'save-password-test') => page.evaluate(id => window.store.onSelectBookmark(id), id)
+    const saved = () => page.evaluate(() => window.store.bookmarks.find(b => b.id === 'save-password-test').password || '')
+    const status = id => page.evaluate(id => window.store.tabs.find(t => t.id === id)?.status, id)
+    const prompt = page.locator('.custom-modal-wrap').filter({ has: page.locator('input[type=password]') })
+    for (const [password, optIn, expected] of [
+      ['incorrect', true, 'error'],
+      [TEST_PASSWORD, false, 'success'],
+      [TEST_PASSWORD, true, 'success']
+    ]) {
+      const id = await open()
+      const checkbox = prompt.getByRole('checkbox')
+      await expect(checkbox).toBeVisible()
+      await expect(checkbox).not.toBeChecked()
+      if (optIn) await checkbox.check()
+      await prompt.locator('input[type=password]').fill(password)
+      expect(await saved()).toBe('')
+      await prompt.locator('button[type=submit]').click()
+      await expect.poll(() => status(id), { timeout: 15000 }).toBe(expected)
+      expect(await saved()).toBe(optIn && expected === 'success' ? TEST_PASSWORD : '')
+    }
+    const reopened = await open()
+    await expect.poll(() => status(reopened), { timeout: 15000 }).toBe('success')
+    await expect(prompt).toHaveCount(0)
+
+    await page.evaluate(port => {
+      window.store.addItem({
+        id: 'prompt-for-account', type: 'ssh', host: '127.0.0.1', port, useSshAgent: false
+      }, 'bookmarks')
+    }, port)
+    await page.evaluate(() => window.store.openBookmarkEdit(window.store.bookmarks.find(b => b.id === 'prompt-for-account')))
+    await page.getByRole('button', { name: 'Connect', exact: true }).click()
+    const prompted = await page.evaluate(() => window.store.activeTabId)
+    const login = page.locator('.custom-modal-wrap').filter({ hasText: 'Username' })
+    await login.getByRole('textbox').fill(TEST_USERNAME)
+    await login.locator('button[type=submit]').click()
+    const saveAccount = prompt.getByRole('checkbox', { name: new RegExp(TEST_USERNAME) })
+    await expect(saveAccount).not.toBeChecked()
+    await saveAccount.check()
+    await prompt.locator('input[type=password]').fill(TEST_PASSWORD)
+    await prompt.locator('button[type=submit]').click()
+    await expect.poll(() => status(prompted), { timeout: 15000 }).toBe('success')
+    expect(await page.evaluate(() => {
+      const { username, password } = window.store.bookmarks.find(b => b.id === 'prompt-for-account')
+      return { username, password }
+    })).toEqual({ username: TEST_USERNAME, password: TEST_PASSWORD })
+    const savedAccount = await page.evaluate(id => window.store.reloadTab(id).id, prompted)
+    await expect.poll(() => status(savedAccount), { timeout: 15000 }).toBe('success')
+  } finally {
+    await app?.close()
+    await stopTestSshServer(server)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

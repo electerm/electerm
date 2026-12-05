@@ -1,9 +1,10 @@
 import { isEqual, pick } from 'lodash-es'
+import getProxy from './get-proxy.js'
 import { hasSshIdentity, inferSshAuthType } from './parse-quick-connect.js'
 
 const keyInputs = ['privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath']
 const credentialInputs = ['password', ...keyInputs, 'agentIdentity']
-const credentials = [...credentialInputs, 'identityFiles', 'identitiesOnly']
+const credentials = [...credentialInputs, 'identityFiles', 'identitiesOnly', 'discoverSshKeysWithPassword']
 
 // Ant Form submits mounted inputs. Retain edits made on either SSH tab.
 export function sshFormValues (form, values, previous) {
@@ -21,7 +22,7 @@ export function syncSavedSshIdentity (form, saved) {
   form.setFieldsValue(pick(saved, keyInputs))
 }
 
-function usesSshProfile (tab) {
+export function usesSshProfile (tab) {
   return tab.authType === 'profiles' || (!tab.type && !tab.authType && tab.profile)
 }
 
@@ -39,9 +40,24 @@ export function resolveSshAuth (tab, profiles) {
   return options
 }
 
+function discoveryRoute (bookmark) {
+  const hops = bookmark.connectionHoppings || []
+  const endpoints = [bookmark, ...hops]
+  const proxy = getProxy(bookmark, globalThis.window?.store?.config || {})
+  return [
+    proxy, proxy || hops.length ? '' : (bookmark.proxyCommand || ''), !!hops.length && !!bookmark.hasHopping,
+    endpoints.map(item => [item.host, Number(item.port || 22), item.username || '', usesSshProfile(item) ? item.profile : ''])
+  ]
+}
+
 export function mergeSshIdentity (previous, values, { editIdentityFiles = false } = {}) {
   const result = { ...previous, ...values }
   if (!previous) return result
+  // Password rotation preserves the signing method for the same SSH login.
+  if (previous.discoverSshKeysWithPassword && (!result.password || result.privateKey || result.privateKeyPath ||
+      result.identityFiles || result.agentIdentity || !isEqual(discoveryRoute(previous), discoveryRoute(result)))) {
+    result.discoverSshKeysWithPassword = false
+  }
   if (editIdentityFiles && Array.isArray(values.identityFiles)) {
     // An explicitly supplied list also replaces the old disk fallback.
     if (result.privateKey && values.privateKey === undefined) result.privateKey = ''

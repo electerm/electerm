@@ -65,7 +65,12 @@ async function * readKeys (names, read, options, discovery) {
     }
     if (privateKey) {
       foundKey = true
-      yield { options: { ...options, privateKey }, keyName }
+      const candidate = { ...options, privateKey, discoveredSigningKey: true }
+      if (options.password) {
+        yield * configuredCredentials({ ...candidate, keyName })
+      } else {
+        yield { options: candidate, keyName }
+      }
     } else {
       failures.push(`${JSON.stringify(keyName)}: private key file was empty`)
     }
@@ -77,12 +82,14 @@ async function * readKeys (names, read, options, discovery) {
 }
 
 async function * hopCredentials (session, upstream, options, discovery) {
-  if (options.agentIdentity || options.identityFiles || options.password || options.privateKey || options.privateKeyPath) {
+  if (options.agentIdentity || options.identityFiles || options.privateKey || options.privateKeyPath ||
+      (options.password && options.discoverSshKeysWithPassword !== true)) {
     yield * configuredCredentials(options)
     return
   }
-  // An available agent gets a chance before reading keys from the jump host.
-  if (options.agent) yield { options }
+  // A saved key-plus-password login needs the jump key on the same transport.
+  const tryAgentFirst = options.agent && !options.password
+  if (tryAgentFirst) yield { options }
 
   const { exec, sftpRequest, hasTime } = createDiscoveryIO(session, upstream)
   try {
@@ -111,13 +118,18 @@ async function * hopCredentials (session, upstream, options, discovery) {
     }
   }
   // Keyboard-interactive and servers accepting "none" also work without keys.
-  if (!options.agent) yield { options }
+  if (!tryAgentFirst) yield { options }
 }
 
-async function connectHop (session, upstream, hop, forwardX11) {
+async function connectHop (session, upstream, hop, isDestination) {
   const { host, port = 22 } = hop
   const target = { host, port }
-  const settings = { upstream, target, forwardX11 }
+  const settings = {
+    upstream,
+    target,
+    forwardX11: isDestination,
+    bookmarkEndpoint: isDestination && session.initOptions.hasHopping
+  }
   const shared = { ...session.initOptions }
   for (const field of endpointFields) delete shared[field]
   const options = buildConnectOptions({ ...shared, ...hop })

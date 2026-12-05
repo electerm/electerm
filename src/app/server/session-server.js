@@ -849,7 +849,10 @@ parent.on('message', async (message) => {
     if (action === 'share-ssh-terminal') {
       promise = openTerminal(body.options, ws, body)
     } else if (action === 'create-terminal') {
-      promise = openTerminal(body, ws)
+      promise = openTerminal(body, ws).then(pid => {
+        const acceptedPasswordPrompt = terminals(pid)?.acceptedPasswordPrompt
+        return acceptedPasswordPrompt ? { pid, acceptedPasswordPrompt } : pid
+      })
     } else if (action === 'test-terminal') {
       promise = testTerm(body, ws)
     } else if (action === 'manage-ssh-tunnel') {
