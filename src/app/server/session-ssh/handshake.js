@@ -1,6 +1,6 @@
 const { availableAgentKeys, signingIdentities } = require('./signing-identities')
 const { createHostVerifier } = require('../ssh-known-hosts')
-const { credentialPrompt, isLikely2FAPrompts } = require('./prompts')
+const { askAccountPassword, credentialPrompt, isLikely2FAPrompts } = require('./prompts')
 const { enableX11Forwarding } = require('../x11')
 
 function authOrder (options) {
@@ -22,11 +22,13 @@ function authOrder (options) {
 
 // ssh2 asks for the next method after each rejection. Partial success starts a
 // new authentication stage, so methods already tried can be offered again.
-function authentication (options, passwordState, requestPassword, requestIdentity) {
+function authentication (options, passwordState, passwordPromptId, requestPassword, requestIdentity) {
   const methods = authOrder(options)
   const attempted = new Set()
   let passwordAttempted = false
   let partiallyAuthenticated = false
+  let lastPasswordPrompt
+  let acceptedPasswordPrompt
   let previousMethod
   let prompted = false
   function nextMethod (allowed, partialSuccess, send) {
@@ -34,9 +36,11 @@ function authentication (options, passwordState, requestPassword, requestIdentit
       passwordState.rejected = true
     }
     if (partialSuccess) {
+      if (lastPasswordPrompt) acceptedPasswordPrompt = lastPasswordPrompt
       partiallyAuthenticated = true
       attempted.clear()
     }
+    lastPasswordPrompt = undefined
     const offered = allowed?.length ? allowed : methods
     const next = methods.find(method =>
       !attempted.has(method) &&
@@ -48,7 +52,10 @@ function authentication (options, passwordState, requestPassword, requestIdentit
         offered.includes('password') && !prompted) {
       // Keep the connection on which the server accepted the signing key.
       prompted = true
-      requestPassword(send)
+      requestPassword(({ password, promptId }) => {
+        lastPasswordPrompt = promptId
+        send(password ? { type: 'password', username: options.username, password } : false)
+      })
       return
     }
     if (!next) return false
@@ -61,11 +68,17 @@ function authentication (options, passwordState, requestPassword, requestIdentit
       return
     }
     attempted.add(next)
-    if (next === 'password') passwordAttempted = true
+    if (next === 'password') {
+      passwordAttempted = true
+      lastPasswordPrompt = passwordPromptId
+    }
     return next
   }
   return {
     nextMethod,
+    authenticatedPasswordPrompt () {
+      return acceptedPasswordPrompt || lastPasswordPrompt
+    },
 
     // Only restart a combined password/code exchange when we sent the password
     // method and it failed outright. A code-only challenge belongs to this login.
@@ -78,7 +91,7 @@ function authentication (options, passwordState, requestPassword, requestIdentit
 }
 
 function handshake (session, conn, connectOptions, target, {
-  forwardX11, savedPassword, skipHostVerification, allowMfaRetry, passwordState = {}
+  forwardX11, bookmarkEndpoint, savedPassword, skipHostVerification, allowMfaRetry, passwordState = {}, passwordPromptId
 }) {
   const { ignoreKeyboardInteractive, keyword2FA, x11 } = session.initOptions
   let verificationError
@@ -120,11 +133,9 @@ function handshake (session, conn, connectOptions, target, {
       const [answer] = await session.prompts.ask(prompt, null, conn)
       return answer
     })
-    const auth = authentication(connectOptions, passwordState, send => {
-      const username = options.username
-      const prompt = credentialPrompt(`password for ${username}@${target.host}`, 'password')
-      session.prompts.ask(prompt, null, conn).then(([password]) => {
-        if (!disconnected) send(password ? { type: 'password', username, password } : false)
+    const auth = authentication(connectOptions, passwordState, passwordPromptId, send => {
+      askAccountPassword(session, target, options.username, bookmarkEndpoint, conn).then(answer => {
+        if (!disconnected) send(answer)
       }).catch(fail)
     }, (method, send, exhausted) => {
       const candidates = method === 'agent' ? agent : identities
@@ -155,6 +166,7 @@ function handshake (session, conn, connectOptions, target, {
     }
     conn.once('ready', () => {
       ready = true
+      if (bookmarkEndpoint) session.acceptedPasswordPrompt = auth.authenticatedPasswordPrompt()
       resolve(true)
     })
     conn.on('error', err => {

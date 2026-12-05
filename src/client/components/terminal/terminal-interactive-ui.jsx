@@ -2,7 +2,9 @@
  * terminal interactive UI - renders a single interactive event modal
  */
 
-import { Form, Button } from 'antd'
+import { useState } from 'react'
+import { Form, Button, Checkbox } from 'antd'
+import { getBookmarkPasswordRequest } from '../../common/bookmark-password.js'
 import Modal from '../common/modal'
 import InputAutoFocus from '../common/input-auto-focus'
 
@@ -15,6 +17,8 @@ export default function TermInteractiveUI ({
   onClose
 }) {
   const [form] = Form.useForm()
+  const [savePassword, setSavePassword] = useState(false)
+  const bookmark = getBookmarkPasswordRequest(opts.options.bookmarkPasswordRequest)
 
   function onCancel () {
     onSend({
@@ -41,6 +45,7 @@ export default function TermInteractiveUI ({
     onClose()
   }
   function onFinish (res) {
+    if (savePassword && res.item0) bookmark?.answers.set(opts.id, res.item0)
     onSend({
       id: opts.id,
       results: Object.values(res)
@@ -128,6 +133,13 @@ export default function TermInteractiveUI ({
               {
                 opts.options.prompts.map(renderFormItem)
               }
+              {bookmark && (
+                <FormItem>
+                  <Checkbox checked={savePassword} onChange={event => setSavePassword(event.target.checked)}>
+                    {e('savePassword')} ({e('bookmarks')} / {bookmark.title})
+                  </Checkbox>
+                </FormItem>
+              )}
               <FormItem>
                 <Button
                   type='primary'

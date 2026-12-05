@@ -7,7 +7,7 @@ const { Client } = require('@electerm/ssh2')
 const proxySock = require('../socks')
 const { maybeProxyCommand } = require('../ssh-proxy-command')
 const { buildConnectOptions, isIdentityPublicKey, orderedKeyFiles, resolveKeyFile } = require('./options')
-const { credentialPrompt } = require('./prompts')
+const { askAccountPassword, credentialPrompt } = require('./prompts')
 const { handshake } = require('./handshake')
 
 function proxyMessage (session, text) {
@@ -72,11 +72,10 @@ async function connectAttempt (session, options, settings) {
   }
 }
 
-async function connectWithCredentials (session, credentials, {
-  target, upstream, keyName, forwardX11, passwordState = {}, keyboardOnly = false
-}) {
+async function connectWithCredentials (session, credentials, endpoint) {
+  const { upstream, keyName, keyboardOnly } = endpoint
   const options = { ...credentials }
-  const settings = { target, upstream, forwardX11, passwordState, savedPassword: options.password, allowMfaRetry: !keyboardOnly }
+  const settings = { passwordState: {}, ...endpoint, savedPassword: options.password, allowMfaRetry: !keyboardOnly }
   if (keyboardOnly) delete options.password
   if (!upstream) {
     if (session.altAlg) options.algorithms = bookmarkAlgorithms(session.initOptions, true)
@@ -168,11 +167,10 @@ async function connectEndpoint (session, base, candidates, settings) {
   if (upstream && (base.password || base.privateKey)) throw lastError
   // Ask once after exhausting the available credentials. A rejected saved
   // password can contain a spent OTP, so only a fresh answer can be retried.
-  const prompt = credentialPrompt(`password for ${base.username}@${target.host}`, 'password')
-  const [password] = await session.prompts.ask(prompt, null, upstream)
+  const { password, promptId } = await askAccountPassword(session, target, base.username, settings.bookmarkEndpoint, upstream)
   if (!password) throw lastError
   const retry = configuredCredentials({ ...base, password }).next().value.options
-  return connectWithCredentials(session, retry, { ...settings, keyName: base.privateKeyPath })
+  return connectWithCredentials(session, retry, { ...settings, keyName: base.privateKeyPath, passwordPromptId: promptId })
 }
 
 async function connectFirst (session) {
@@ -186,6 +184,8 @@ async function connectFirst (session) {
   return connectEndpoint(session, base, localCredentials(base), {
     target: { host: base.host, port: base.port || 22 },
     forwardX11: !initOptions.connectionHoppings?.length,
+    // Legacy hop lists start at the bookmark. New lists end there.
+    bookmarkEndpoint: !initOptions.hasHopping || !initOptions.connectionHoppings?.length,
     keyboardOnly: !!initOptions.isMFA
   })
 }

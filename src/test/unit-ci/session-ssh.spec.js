@@ -1499,6 +1499,38 @@ describe('session-ssh auth flows', () => {
       'a cancelled prompt must not be asked a second time')
   })
 
+  for (const partialSuccess of [false, true]) {
+    test(`a prompted password followed by OTP is saveable only if accepted (partial success: ${partialSuccess})`, async () => {
+      const server = await startServer(ctx => {
+        if (ctx.method === 'password') return ctx.reject(['keyboard-interactive'], partialSuccess)
+        if (ctx.method === 'keyboard-interactive') {
+          return ctx.prompt([{ prompt: 'OTP:', echo: false }], ([code]) => {
+            if (code === OTP) ctx.accept()
+            else ctx.reject()
+          })
+        }
+        ctx.reject(['password'])
+      })
+      const ws = createPromptWs(options => [options.prompts[0].prompt === 'password' ? PASSWORD : OTP])
+      let term
+      try {
+        term = await session({
+          ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request'
+        }, ws)
+        const prompts = sentOf(ws, 'session-interactive')
+        const password = prompts.find(p => p.options.bookmarkPasswordRequest === 'request')
+        assert.equal(password?.options.prompts[0].prompt, 'password')
+        const otp = prompts.find(p => p.options.prompts?.[0]?.prompt === 'OTP:')
+        assert.ok(otp)
+        assert.equal(otp.options.bookmarkPasswordRequest, undefined)
+        assert.equal(term.acceptedPasswordPrompt, partialSuccess ? password.id : undefined)
+      } finally {
+        term?.kill()
+        await server.close()
+      }
+    })
+  }
+
   test('a password prompt survives the close of the attempt that asked for it', async () => {
     // #4646: the first attempt has no password and is rejected, which puts the
     // password prompt up; the socket of that rejected attempt then closes, and

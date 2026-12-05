@@ -30,6 +30,7 @@ import {
   clearNeedsInteractiveInput
 } from '../interactive-prompt-state.js'
 import { decideSessionEnd } from '../session-end.js'
+import { openBookmarkSession } from '../../../common/bookmark-password.js'
 import getSourceBookmark from '../../../common/get-source-bookmark.js'
 
 // Expands \n \t \r \\ and \xHH hex byte escapes, used to let users type
@@ -104,7 +105,6 @@ export const socketMixin = {
       displayRaw,
       id
     } = tab
-    const { savePassword } = this.state
     const termType = type
     const extra = this.props.sessionOptions
     // A fresh attempt: any "needs input" mark belongs to the previous one.
@@ -198,7 +198,7 @@ export const socketMixin = {
     if (this.onClose) return
     const openSocket = session => openTerminalSocket(session, window.et, port => this.buildWsUrl(port))
     if (desktop && opts.enableSsh === false) this.fileSessionLifetime = new AbortController()
-    const r = await createTerm(opts, this.fileSessionLifetime?.signal)
+    const r = await openBookmarkSession(opts, window.store, () => createTerm(opts, this.fileSessionLifetime?.signal))
       .catch(err => {
         if (!isAutoReconnect) {
           this.sharedOpenFailed = !!source
@@ -221,9 +221,6 @@ export const socketMixin = {
     }
     if (typeof r === 'string' && r.includes('fail')) {
       return this.promote()
-    }
-    if (savePassword) {
-      window.store.editItem(srcId, extra, from)
     }
     if (!r) {
       this.setState({ loading: false })

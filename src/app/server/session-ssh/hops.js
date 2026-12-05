@@ -114,10 +114,15 @@ async function * hopCredentials (session, upstream, options, discovery) {
   if (!options.agent) yield { options }
 }
 
-async function connectHop (session, upstream, hop, forwardX11) {
+async function connectHop (session, upstream, hop, isDestination) {
   const { host, port = 22 } = hop
   const target = { host, port }
-  const settings = { upstream, target, forwardX11 }
+  const settings = {
+    upstream,
+    target,
+    forwardX11: isDestination,
+    bookmarkEndpoint: isDestination && session.initOptions.hasHopping
+  }
   const shared = { ...session.initOptions }
   for (const field of endpointFields) delete shared[field]
   const options = buildConnectOptions({ ...shared, ...hop })

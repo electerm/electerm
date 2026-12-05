@@ -21,7 +21,7 @@ export function syncSavedSshIdentity (form, saved) {
   form.setFieldsValue(pick(saved, keyInputs))
 }
 
-function usesSshProfile (tab) {
+export function usesSshProfile (tab) {
   return tab.authType === 'profiles' || (!tab.type && !tab.authType && tab.profile)
 }
 
