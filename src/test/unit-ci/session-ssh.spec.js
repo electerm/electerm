@@ -1006,7 +1006,7 @@ describe('session-ssh auth flows', () => {
         if (signed) return ctx.accept()
         if (eitherOrder) {
           passwordAccepted = true
-          return ctx.reject(['publickey'], true)
+          return ctx.reject(['publickey', 'keyboard-interactive'], true)
         }
       }
       return ctx.reject(eitherOrder ? ['publickey', 'password', 'keyboard-interactive'] : ['publickey', 'keyboard-interactive'])
@@ -1018,8 +1018,13 @@ describe('session-ssh auth flows', () => {
       })
     })
     t.after(() => hop.close())
-    for (const connectionHoppings of [[], [{ host: '127.0.0.1', port: hop.port, username: USERNAME, password: PASSWORD }]]) {
-      const options = { ...passwordSessionOptions(target.port), hasHopping: true, connectionHoppings }
+    const jump = { host: '127.0.0.1', port: hop.port, username: USERNAME, password: PASSWORD }
+    for (const route of [
+      { connectionHoppings: [] },
+      { connectionHoppings: [jump] },
+      { connectionHoppings: [jump], useSshAgent: true, sshAgent: path.join(tmpDir, 'unavailable-agent.sock') }
+    ]) {
+      const options = { ...passwordSessionOptions(target.port), hasHopping: true, ...route }
       const previousOffers = offers
       await assert.rejects(session(options, createPromptWs(() => [])), /authentication methods failed|User cancel/i)
       assert.equal(offers, previousOffers, 'an ordinary saved password does not enable discovery')

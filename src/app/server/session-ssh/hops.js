@@ -87,8 +87,9 @@ async function * hopCredentials (session, upstream, options, discovery) {
     yield * configuredCredentials(options)
     return
   }
-  // An available agent gets a chance before reading keys from the jump host.
-  if (options.agent) yield { options }
+  // A saved key-plus-password login needs the jump key on the same transport.
+  const tryAgentFirst = options.agent && !options.password
+  if (tryAgentFirst) yield { options }
 
   const { exec, sftpRequest, hasTime } = createDiscoveryIO(session, upstream)
   try {
@@ -117,7 +118,7 @@ async function * hopCredentials (session, upstream, options, discovery) {
     }
   }
   // Keyboard-interactive and servers accepting "none" also work without keys.
-  if (!options.agent) yield { options }
+  if (!tryAgentFirst) yield { options }
 }
 
 async function connectHop (session, upstream, hop, isDestination) {
