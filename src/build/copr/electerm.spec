@@ -1,3 +1,7 @@
+# The release's native modules are already stripped.
+%global debug_package %{nil}
+%global _build_id_links none
+
 Name:           electerm
 Version:        6.2.8
 Release:        2%{?dist}

@@ -28,6 +28,7 @@ mv "$work/opt/electerm/resources" "$app/"
 mv "$work/usr/share" "$app/"
 modules="$app/resources/app.asar.unpacked/node_modules"
 find "$modules" -type d -path '*/prebuilds/*' ! -name linux-x64 -prune -exec rm -rf -- {} +
+find "$modules" -path '*/prebuilds/linux-x64/*.musl.node' -delete
 rm -f "$modules/font-list/libs/darwin/fontlist"
 cp LICENSE "$app/"
 # npm's Electron packager strips dependency notices from app.asar.
