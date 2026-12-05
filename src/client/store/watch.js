@@ -18,7 +18,6 @@ import * as ls from '../common/safe-local-storage'
 import { debounce, isEmpty } from 'lodash-es'
 import deepCopy from 'json-deep-copy'
 import { refsStatic } from '../components/common/ref'
-import { bookmarksToWrite } from '../common/bookmark-password.js'
 import dataCompare from '../common/data-compare'
 
 export default store => {
@@ -62,10 +61,9 @@ export default store => {
       // completes would see stale oldState and re-insert the same items,
       // causing NeDB unique constraint errors.
       refsStatic.add('oldState-' + name, deepCopy(n) || [])
-      const writes = name === 'bookmarks' ? bookmarksToWrite(updated) : updated
       await Promise.all([
         ...removed.map(item => remove(name, item.id)),
-        ...writes.map(item => update(item.id, item, name, false)),
+        ...updated.map(item => update(item.id, item, name, false)),
         added.length ? insert(name, added) : Promise.resolve()
       ])
       if (orderChanged) {

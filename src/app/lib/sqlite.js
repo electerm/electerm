@@ -6,7 +6,6 @@
 
 const { resolve } = require('path')
 const fs = require('fs')
-const { isDeepStrictEqual } = require('util')
 const uid = require('../common/uid')
 const { DatabaseSync } = require('node:sqlite')
 
@@ -195,12 +194,6 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
       }, dbName)
       let stmt
       let res
-      if (options.ifUnchanged) {
-        const previous = db.prepare(`SELECT * FROM \`${dbName}\` WHERE _id = ?`).get(qid)
-        if (!previous || !isDeepStrictEqual(toDoc(previous, dbName), options.ifUnchanged)) return 0
-        // Match the stored bytes too: another process can write between these statements.
-        return db.prepare(`UPDATE \`${dbName}\` SET data = ? WHERE _id = ? AND data = ?`).run(data, qid, previous.data).changes
-      }
       if (upsert) {
         stmt = db.prepare(`REPLACE INTO \`${dbName}\` (_id, data) VALUES (?, ?)`)
         res = stmt.run(_id, data)
