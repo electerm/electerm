@@ -1,8 +1,8 @@
 import { Component } from 'manate/react/class-components'
 import {
+  Input,
   Tooltip
 } from 'antd'
-import InputAutoFocus from '../common/input-auto-focus'
 import {
   ArrowLeftOutlined,
   ArrowRightOutlined,
@@ -58,6 +58,15 @@ export default class TermSearch extends Component {
   }]
 
   runSearchDebounced = debounce(v => this.prev(v), searchDebounceMs)
+
+  focusOnOpen = input => {
+    const { store } = this.props
+    if (input && store.termSearchFocusPending) {
+      // Consume the request once. Switching tabs remounts the open field.
+      store.termSearchFocusPending = false
+      input.focus({ cursor: 'all' })
+    }
+  }
 
   componentDidMount () {
     refsStatic.add('term-search', this)
@@ -231,12 +240,12 @@ export default class TermSearch extends Component {
       className: 'iblock',
       onChange: this.handleChange,
       suffix: <>{this.renderSuffix()} {this.renderAfter()}</>,
-      onPressEnter: this.next,
-      selectall: true
+      onPressEnter: this.next
     }
     return (
       <div className='term-search-wrap'>
-        <InputAutoFocus
+        <Input
+          ref={this.focusOnOpen}
           {...props}
         />
       </div>

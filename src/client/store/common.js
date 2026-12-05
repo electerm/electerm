@@ -121,7 +121,9 @@ export default Store => {
       return
     }
     window.lastToggleTerminalSearch = now
-    window.store.termSearchOpen = !window.store.termSearchOpen
+    const opening = !window.store.termSearchOpen
+    window.store.termSearchFocusPending = opening
+    window.store.termSearchOpen = opening
   }
 
   Store.prototype.setState = function (name, value) {

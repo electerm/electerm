@@ -35,3 +35,26 @@ test('terminal search follows the toolbar when Quick Commands is pinned', async 
     await app.close()
   }
 })
+
+test('clicking another terminal keeps keyboard focus there while search is open', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    await page.evaluate(() => {
+      window.store.setLayout('c2')
+      window.store.addTab(undefined, undefined, 1)
+    })
+    await page.waitForFunction(() => window.refs.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    await page.locator('.session-current .term-controls .anticon-search').click()
+    const search = page.locator('.term-search-wrap input')
+    await expect(search).toBeFocused()
+    await search.fill('original query')
+
+    await page.locator('.session-batch-active:not(.session-current) .xterm-screen').click()
+    await expect(page.locator('.session-current .xterm-helper-textarea')).toBeFocused()
+    await expect(search).toHaveValue('original query')
+  } finally {
+    await app.close()
+  }
+})
