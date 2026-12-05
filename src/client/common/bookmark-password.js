@@ -12,12 +12,16 @@ export function getBookmarkPasswordRequest (id) {
 
 export async function openBookmarkSession (opts, store, open) {
   delete opts.bookmarkPasswordRequest
+  function canSave (item) {
+    return item && !item.password && !item.isMFA && !usesSshProfile(item) &&
+      (!item.type || ['ssh', 'remote'].includes(item.type)) &&
+      item.host === opts.host && Number(item.port || 22) === Number(opts.port || 22) &&
+      (item.username || '') === (opts.username || '')
+  }
+
   function currentBookmark () {
     const bookmark = getSourceBookmark(opts, { bookmarks: store.bookmarks })
-    if (!bookmark || bookmark.password || bookmark.isMFA || usesSshProfile(bookmark)) return
-    if (bookmark.type && !['ssh', 'remote'].includes(bookmark.type)) return
-    if (bookmark.host === opts.host && Number(bookmark.port || 22) === Number(opts.port || 22) &&
-        (bookmark.username || '') === (opts.username || '')) return bookmark
+    if (canSave(bookmark)) return bookmark
   }
 
   const source = currentBookmark()
@@ -26,14 +30,21 @@ export async function openBookmarkSession (opts, store, open) {
 
   const id = nanoid()
   const answers = new Map()
-  requests.set(id, { title: source.title || source.host, answers })
+  requests.set(id, { title: source.title || source.host, username: source.username, answers })
   opts.bookmarkPasswordRequest = id
   try {
     const session = await open()
-    const password = answers.get(session?.acceptedPasswordPrompt)
-    if (password) {
+    const answer = answers.get(session?.acceptedPasswordPrompt)
+    if (answer) {
       const bookmark = currentBookmark()
-      if (bookmark) store.editItem(bookmark.id, { password }, 'bookmarks')
+      if (bookmark && (!bookmark.username || bookmark.username === answer.username)) {
+        store.editItem(bookmark.id, answer, 'bookmarks')
+        // Reload and duplicate start from the open tab's settings.
+        const tab = store.tabs.find(t => t.id === opts.tabId)
+        if (tab?.from === 'bookmarks' && tab.srcId === bookmark.id && canSave(tab)) {
+          store.updateTab(tab.id, answer)
+        }
+      }
     }
     return session
   } finally {

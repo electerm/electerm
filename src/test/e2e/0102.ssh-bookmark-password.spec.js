@@ -27,7 +27,7 @@ test('a saved SSH bookmark reuses only a password the user opted to save after l
       }, 'bookmarks')
     }, { port, username: TEST_USERNAME })
 
-    const open = () => page.evaluate(() => window.store.onSelectBookmark('save-password-test'))
+    const open = (id = 'save-password-test') => page.evaluate(id => window.store.onSelectBookmark(id), id)
     const saved = () => page.evaluate(() => window.store.bookmarks.find(b => b.id === 'save-password-test').password || '')
     const status = id => page.evaluate(id => window.store.tabs.find(t => t.id === id)?.status, id)
     const prompt = page.locator('.custom-modal-wrap').filter({ has: page.locator('input[type=password]') })
@@ -50,6 +50,30 @@ test('a saved SSH bookmark reuses only a password the user opted to save after l
     const reopened = await open()
     await expect.poll(() => status(reopened), { timeout: 15000 }).toBe('success')
     await expect(prompt).toHaveCount(0)
+
+    await page.evaluate(port => {
+      window.store.addItem({
+        id: 'prompt-for-account', type: 'ssh', host: '127.0.0.1', port, useSshAgent: false
+      }, 'bookmarks')
+    }, port)
+    await page.evaluate(() => window.store.openBookmarkEdit(window.store.bookmarks.find(b => b.id === 'prompt-for-account')))
+    await page.getByRole('button', { name: 'Connect', exact: true }).click()
+    const prompted = await page.evaluate(() => window.store.activeTabId)
+    const login = page.locator('.custom-modal-wrap').filter({ hasText: 'Username' })
+    await login.getByRole('textbox').fill(TEST_USERNAME)
+    await login.locator('button[type=submit]').click()
+    const saveAccount = prompt.getByRole('checkbox', { name: new RegExp(TEST_USERNAME) })
+    await expect(saveAccount).not.toBeChecked()
+    await saveAccount.check()
+    await prompt.locator('input[type=password]').fill(TEST_PASSWORD)
+    await prompt.locator('button[type=submit]').click()
+    await expect.poll(() => status(prompted), { timeout: 15000 }).toBe('success')
+    expect(await page.evaluate(() => {
+      const { username, password } = window.store.bookmarks.find(b => b.id === 'prompt-for-account')
+      return { username, password }
+    })).toEqual({ username: TEST_USERNAME, password: TEST_PASSWORD })
+    const savedAccount = await page.evaluate(id => window.store.reloadTab(id).id, prompted)
+    await expect.poll(() => status(savedAccount), { timeout: 15000 }).toBe('success')
   } finally {
     await app?.close()
     await stopTestSshServer(server)

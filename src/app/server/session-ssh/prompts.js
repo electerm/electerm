@@ -44,8 +44,9 @@ async function askAccountPassword (session, target, username, bookmarkEndpoint, 
   const prompt = credentialPrompt(`password for ${username}@${target.host}`, 'password')
   const { bookmarkPasswordRequest, isMFA, interactiveValues } = session.initOptions
   const id = generate()
-  if (bookmarkEndpoint && bookmarkPasswordRequest && !isMFA && !interactiveValues) {
+  if (bookmarkEndpoint && username && bookmarkPasswordRequest && !isMFA && !interactiveValues) {
     prompt.bookmarkPasswordRequest = bookmarkPasswordRequest
+    prompt.bookmarkUsername = username
   }
   const [password] = await session.prompts.ask(prompt, null, owner, id)
   return { password, promptId: prompt.bookmarkPasswordRequest && id }

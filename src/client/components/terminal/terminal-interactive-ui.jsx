@@ -45,7 +45,9 @@ export default function TermInteractiveUI ({
     onClose()
   }
   function onFinish (res) {
-    if (savePassword && res.item0) bookmark?.answers.set(opts.id, res.item0)
+    if (savePassword && bookmark && res.item0) {
+      bookmark.answers.set(opts.id, { username: opts.options.bookmarkUsername, password: res.item0 })
+    }
     onSend({
       id: opts.id,
       results: Object.values(res)
@@ -136,7 +138,10 @@ export default function TermInteractiveUI ({
               {bookmark && (
                 <FormItem>
                   <Checkbox checked={savePassword} onChange={event => setSavePassword(event.target.checked)}>
-                    {e('savePassword')} ({e('bookmarks')} / {bookmark.title})
+                    {bookmark.username
+                      ? e('savePassword')
+                      : `${e('save')} ${e('username')} (${opts.options.bookmarkUsername}) + ${e('password')}`}
+                    {' '}({e('bookmarks')} / {bookmark.title})
                   </Checkbox>
                 </FormItem>
               )}
