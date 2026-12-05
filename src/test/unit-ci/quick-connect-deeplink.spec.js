@@ -360,3 +360,12 @@ test('copying a quick-connect URL preserves an empty identity allowlist and expl
     assert.equal(parsed.authType, authType)
   }
 })
+
+test('copying an SSH bookmark preserves its remote locale choice', async () => {
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const bookmark = { type: 'ssh', host: 'example.test' }
+  const url = stringifyQuickConnect({ ...bookmark, envLang: '' })
+  assert.equal(parseQuickConnect(url).envLang, '')
+  assert.equal(stringifyQuickConnect(bookmark), 'ssh://example.test')
+  assert.equal(parseQuickConnect(stringifyQuickConnect(bookmark)).envLang, 'en_US.UTF-8')
+})
