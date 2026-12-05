@@ -988,12 +988,14 @@ describe('session-ssh auth flows', () => {
     let passwordAccepted = false
     let connections = 0
     let offers = 0
+    let keyboardAttempts = 0
     const target = await startServer(ctx => {
       if (ctx.method === 'none') {
         signed = false
         passwordAccepted = false
         connections++
       }
+      if (ctx.method === 'keyboard-interactive') keyboardAttempts++
       if (ctx.method === 'publickey') offers++
       if (ctx.method === 'publickey' && matchesPublicKey(ctx, key.public)) {
         if (!ctx.signature || passwordAccepted) return ctx.accept()
@@ -1007,7 +1009,7 @@ describe('session-ssh auth flows', () => {
           return ctx.reject(['publickey'], true)
         }
       }
-      return ctx.reject(eitherOrder ? ['publickey', 'password'] : ['publickey'])
+      return ctx.reject(eitherOrder ? ['publickey', 'password', 'keyboard-interactive'] : ['publickey', 'keyboard-interactive'])
     })
     t.after(() => target.close())
     const hop = await startServer(passwordOnlyAuth(), target.port, sshSession => {
@@ -1032,9 +1034,11 @@ describe('session-ssh auth flows', () => {
       }
       for (eitherOrder of [false, true]) {
         const before = connections
+        const keyboardBefore = keyboardAttempts
         const reopened = await session(options, createPromptWs(() => assert.fail('saved login should provide both factors')))
         reopened.kill()
         assert.equal(connections, before + 1, 'both factors belong to one login')
+        assert.equal(keyboardAttempts, keyboardBefore, 'reuse the signing key before asking for an alternate factor')
       }
       eitherOrder = false
     }

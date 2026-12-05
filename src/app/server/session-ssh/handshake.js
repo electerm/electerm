@@ -12,8 +12,8 @@ function authOrder (options) {
   if (options.password) methods.push('password')
   if (options.privateKey !== undefined || options.signingFiles || options.remainingAgent) methods.push('publickey')
   if (options.agent && !preferredAgent) methods.push('agent')
-  if (options.tryKeyboard) methods.push('keyboard-interactive')
   if (options.discoverSigningKeys) methods.push('discovered-key')
+  if (options.tryKeyboard) methods.push('keyboard-interactive')
   if (options.privateKey !== undefined &&
       options.localHostname !== undefined && options.localUsername !== undefined) {
     methods.push('hostbased')
