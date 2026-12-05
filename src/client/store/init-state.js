@@ -164,6 +164,7 @@ export default () => {
 
     // term search
     termSearchOpen: false,
+    termSearchFocusPending: false,
     termSearch: '',
     termSearchMatchCount: 0,
     termSearchMatchIndex: 0,

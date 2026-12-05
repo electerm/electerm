@@ -260,7 +260,10 @@ export default auto(function SessionControl (props) {
       <Tooltip title={title} placement='bottomLeft'>
         <SearchOutlined
           className='mg1r icon-info iblock pointer spliter'
-          onClick={onOpenSearch}
+          onClick={() => {
+            setMenuOpen(false)
+            onOpenSearch()
+          }}
         />
       </Tooltip>
     )
