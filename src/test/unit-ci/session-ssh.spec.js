@@ -1044,7 +1044,7 @@ describe('session-ssh auth flows', () => {
     }
   })
 
-  test('tries the next jump-host key on a fresh destination transport', async () => {
+  async function checkJumpKeyTransports (password) {
     const wrong = utils.generateKeyPairSync('ed25519')
     const right = utils.generateKeyPairSync('ed25519')
     const authenticate = publicKeyOnlyAuth(right.public)
@@ -1056,6 +1056,7 @@ describe('session-ssh auth flows', () => {
     })
     const hopAuth = passwordOnlyAuth()
     const reads = []
+    const loginsBeforeRead = []
     const hop = await startServer(ctx => {
       if (ctx.method === 'none') hopLogins++
       hopAuth(ctx)
@@ -1063,6 +1064,7 @@ describe('session-ssh auth flows', () => {
       sshSession.on('exec', (accept, reject, { command }) => {
         const stream = accept()
         if (command.startsWith('cat ')) {
+          loginsBeforeRead.push(targetLogins)
           reads.push(command)
           stream.end(reads.length === 1 ? wrong.private : right.private)
         } else {
@@ -1075,11 +1077,13 @@ describe('session-ssh auth flows', () => {
     try {
       term = await session({
         ...passwordSessionOptions(target.port),
-        password: undefined,
+        password,
+        discoverSshKeysWithPassword: !!password,
         hasHopping: true,
         connectionHoppings: [{ host: '127.0.0.1', port: hop.port, username: USERNAME, password: PASSWORD }]
       }, ws)
       assert.equal(hopLogins, 1)
+      assert.deepEqual(loginsBeforeRead, [0, 1])
       assert.equal(targetLogins, 2)
       assert.deepEqual(reads, [
         'cat "$HOME"/.ssh/\'old key\'',
@@ -1091,7 +1095,10 @@ describe('session-ssh auth flows', () => {
       await hop.close()
       await target.close()
     }
-  })
+  }
+
+  test('tries the next jump-host key on a fresh destination transport', () => checkJumpKeyTransports())
+  test('a saved password reads each jump-host key before starting its destination handshake', () => checkJumpKeyTransports(PASSWORD))
 
   test('a rejected jump-host identity keeps its auth error beside a certificate and an orphan', async () => {
     const identity = utils.generateKeyPairSync('ed25519')

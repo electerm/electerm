@@ -65,7 +65,12 @@ async function * readKeys (names, read, options, discovery) {
     }
     if (privateKey) {
       foundKey = true
-      yield { options: { ...options, privateKey, discoveredSigningKey: true }, keyName }
+      const candidate = { ...options, privateKey, discoveredSigningKey: true }
+      if (options.password) {
+        yield * configuredCredentials({ ...candidate, keyName })
+      } else {
+        yield { options: candidate, keyName }
+      }
     } else {
       failures.push(`${JSON.stringify(keyName)}: private key file was empty`)
     }
@@ -80,11 +85,6 @@ async function * hopCredentials (session, upstream, options, discovery) {
   if (options.agentIdentity || options.identityFiles || options.privateKey || options.privateKeyPath ||
       (options.password && options.discoverSshKeysWithPassword !== true)) {
     yield * configuredCredentials(options)
-    return
-  }
-  if (options.password) {
-    const discoverSigningKeys = () => hopCredentials(session, upstream, { ...options, password: undefined }, discovery)
-    yield { options: { ...options, discoverSigningKeys } }
     return
   }
   // An available agent gets a chance before reading keys from the jump host.
