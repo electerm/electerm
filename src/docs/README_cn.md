@@ -104,6 +104,7 @@ x6.ai 一个 Key 直连 Claude、GPT、Gemini、Grok 及国产主流模型等 10
 
 - Mac OS用户: `brew install --cask electerm`
 - Snap: `sudo snap install electerm --classic`
+- 在 Fedora 44（x86_64 或 aarch64）和 Fedora 45（x86_64）上，先运行 `sudo dnf copr enable zxdong262/electerm` 启用 [electerm Copr 软件仓库](https://copr.fedorainfracloud.org/coprs/zxdong262/electerm/)，再运行 `sudo dnf install electerm` 安装。
 - 手动下载 Linux 的 `tar.gz` 后，请先将压缩包的 SHA-256 与官方发布页上的值进行比对，再解压并在解压目录中运行 `./electerm`。如果系统限制使用用户命名空间，启动器会请求管理员授权，以离线安装包内的 Chromium 沙箱辅助程序。
 - 一些Linux发行版的内置软件商店(Ubuntu, Deepin, Mint...).
 - 不支持`rpm`, `deb`, or `snap` 的Linux发行版可以尝试 `tar.gz`版本.

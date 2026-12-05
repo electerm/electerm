@@ -102,6 +102,7 @@ Electerm をご支援くださっている胜算云に感謝します。胜算�
 
 - Mac ユーザーの場合: `brew install --cask electerm`
 - snap の場合: `sudo snap install electerm --classic`
+- Fedora 44（x86_64 または aarch64）と Fedora 45（x86_64）では、`sudo dnf copr enable zxdong262/electerm` で [electerm の Copr リポジトリ](https://copr.fedorainfracloud.org/coprs/zxdong262/electerm/)を有効にし、`sudo dnf install electerm` でインストールします。
 - Linux の `tar.gz` 版を手動でダウンロードした場合は、展開前にアーカイブの SHA-256 が公式リリースページの値と一致することを確認してください。展開先で `./electerm` を実行します。ユーザー名前空間の利用が制限されている場合、ランチャーは管理者の承認を求め、同梱の Chromium サンドボックスヘルパーをオフラインでインストールします。
 - 一部の Linux ディストリビューションでは、OS 標準のアプリストアから入手できます(Ubuntu, Deepin, Mint...)。
 - 一部の Linux OS では `rpm`、`deb`、`snap` 版が動作しない場合があります。その場合は `tar.gz` または `.appImage` 版をお試しください。
