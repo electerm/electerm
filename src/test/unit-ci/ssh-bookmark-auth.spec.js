@@ -251,6 +251,10 @@ test('rotating a bookmark password retains signing-key discovery for the same SS
   const saved = { host: 'target', username: 'user', password: 'old', discoverSshKeysWithPassword: true }
   const rotated = savedSshAuthFields(saved, { password: 'new', port: 22, connectionHoppings: [] })
   assert.equal(rotated.discoverSshKeysWithPassword, true)
+  for (const route of [{ proxy: 'socks5://proxy' }, { connectionHoppings: [{ host: 'jump' }] }]) {
+    const edited = savedSshAuthFields({ ...rotated, ...route }, { proxyCommand: 'unused' })
+    assert.equal(edited.discoverSshKeysWithPassword, true)
+  }
   for (const edit of [{ password: '' }, { host: 'other' }, { username: 'other' }, { privateKeyPath: 'key' },
     { proxyCommand: 'other' }, { connectionHoppings: [{ host: 'jump' }] }]) {
     assert.ok(!savedSshAuthFields(rotated, edit).discoverSshKeysWithPassword)

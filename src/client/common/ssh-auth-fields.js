@@ -1,4 +1,5 @@
 import { isEqual, pick } from 'lodash-es'
+import getProxy from './get-proxy.js'
 import { hasSshIdentity, inferSshAuthType } from './parse-quick-connect.js'
 
 const keyInputs = ['privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath']
@@ -40,9 +41,11 @@ export function resolveSshAuth (tab, profiles) {
 }
 
 function discoveryRoute (bookmark) {
-  const endpoints = [bookmark, ...(bookmark.connectionHoppings || [])]
+  const hops = bookmark.connectionHoppings || []
+  const endpoints = [bookmark, ...hops]
+  const proxy = getProxy(bookmark, globalThis.window?.store?.config || {})
   return [
-    bookmark.proxy || '', bookmark.proxyCommand || '', !!bookmark.hasHopping,
+    proxy, proxy || hops.length ? '' : (bookmark.proxyCommand || ''), !!hops.length && !!bookmark.hasHopping,
     endpoints.map(item => [item.host, Number(item.port || 22), item.username || '', usesSshProfile(item) ? item.profile : ''])
   ]
 }
