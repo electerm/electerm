@@ -1,0 +1,79 @@
+name: Fedora Copr
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published electerm release tag
+        required: true
+        type: string
+  push:
+    branches: [codex/fedora-copr-release]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.repository == 'electerm/electerm' && !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    environment: build
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name || 'v6.2.8' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || github.sha }}
+          persist-credentials: false
+      - name: Check published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(gh release view "$TAG" --json isDraft,isPrerelease --jq '(.isDraft or .isPrerelease)')" = false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          path: release
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Assemble source RPM
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y rpm libarchive-tools
+          npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+          bash ../src/build/copr/prepare-srpm.sh ../src/build/copr/electerm.spec "$RUNNER_TEMP/rpmbuild"
+      - name: Install Copr client
+        run: pipx install copr-cli
+      - name: Submit and wait for Fedora 45 x86_64
+        env:
+          COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+        run: |
+          set -euo pipefail
+          umask 077
+          config=$(mktemp)
+          trap 'rm -f "$config"' EXIT
+          printf '%s\n' "$COPR_CONFIG" > "$config"
+          unset COPR_CONFIG
+          copr-cli --config "$config" modify zxdong262/electerm --runtime-repo-dependency copr://gordonmessmer/nodejs-electron
+          copr-cli --config "$config" build -r fedora-45-x86_64 zxdong262/electerm "$RUNNER_TEMP"/rpmbuild/SRPMS/*.src.rpm
+      - name: Test installation from the signed Copr repository
+        run: |
+          docker run --rm -e TAG fedora:45 bash -euc '
+            dnf -y install dnf5-plugins
+            dnf -y copr enable zxdong262/electerm
+            dnf -y --refresh install "electerm-${TAG#v}"
+            test "$(rpm -q --qf "%{VERSION}" electerm)" = "${TAG#v}"
+            /usr/bin/electron --version --no-sandbox
+            ELECTRON_RUN_AS_NODE=1 /usr/lib64/electron/electron -e "require(process.argv[1]); require(process.argv[2])" \
+              /usr/lib64/electerm/app.asar.unpacked/node_modules/node-pty/build/Release/pty.node \
+              /usr/lib64/electerm/app.asar.unpacked/node_modules/@serialport/bindings-cpp/build/Release/bindings.node
+          '
