@@ -41,6 +41,7 @@ import { openTextEditor } from '../text-editor/open-text-editor'
 import { refsStatic, refs, filesRef } from '../common/ref'
 import iconsMap from '../sys-menu/icons-map'
 import message from '../common/message'
+import { chooseSaveDirectory } from '../../common/choose-save-folder'
 
 const e = window.translate
 
@@ -833,6 +834,16 @@ export default class FileSection extends React.Component {
     this.props.addTransferList(arr)
   }
 
+  transferWithDirectoryDialog = async () => {
+    const { file } = this
+    const defaultPath = this.props[typeMap.local + 'Path']
+    const toPathBase = await chooseSaveDirectory({ defaultPath })
+    if (!toPathBase) {
+      return
+    }
+    await this.doTransferSelected(undefined, [file], toPathBase, typeMap.local)
+  }
+
   doEnterDirectory = (e) => {
     this.enterDirectory(e)
   }
@@ -1055,6 +1066,20 @@ export default class FileSection extends React.Component {
         func: 'doTransfer',
         icon: iconType,
         text: transferText
+      })
+    }
+    if (
+      !isDirectory &&
+      isRealFile &&
+      isRemote &&
+      hasHost &&
+      !shouldShowSelectedMenu &&
+      !window.et.isWebApp
+    ) {
+      res.push({
+        func: 'transferWithDirectoryDialog',
+        icon: 'DownloadOutlined',
+        text: `${transferText}...`
       })
     }
     if (!isDirectory && isRealFile && isLocal) {
