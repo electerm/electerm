@@ -81,7 +81,7 @@ export default auto(function InfoModal ({ installSrc, upgradeInfo, infoModalTab,
     },
     releases: releaseLink,
     sponsorLink,
-    knownIssuesLink
+    docsLink
   } = packInfo
   const electermOnline = 'https://cloud.electerm.org'
   const link = releaseLink.replace('/releases', '')
@@ -89,7 +89,7 @@ export default auto(function InfoModal ({ installSrc, upgradeInfo, infoModalTab,
     { icon: <HomeOutlined />, title: e('homepage'), to: homepage },
     { icon: <GithubOutlined />, title: 'GitHub', to: link },
     { icon: <HighlightOutlined />, title: e('changeLog'), to: releaseLink },
-    { icon: <AlignLeftOutlined />, title: e('knownIssues'), to: knownIssuesLink },
+    { icon: <AlignLeftOutlined />, title: 'Docs', to: docsLink },
     { icon: <BugOutlined />, title: e('bugReport'), to: bugReportLink },
     { icon: <GlobalOutlined />, title: `${e('language')} repo`, to: languageRepo },
     { icon: <CloudOutlined />, title: 'electerm Online', to: electermOnline },

@@ -6,7 +6,7 @@
   "license": "MIT",
   "languageRepo": "https://github.com/electerm/electerm-locales",
   "privacyNoticeLink": "https://github.com/electerm/electerm/wiki/privacy-notice",
-  "knownIssuesLink": "https://github.com/electerm/electerm/wiki/Know-issues",
+  "docsLink": "https://docs.electerm.org",
   "sponsorLink": "https://electerm.org/sponsor-electerm.html",
   "repository": {
     "type": "git",
