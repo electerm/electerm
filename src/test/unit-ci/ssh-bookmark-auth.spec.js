@@ -245,3 +245,26 @@ test('MCP SSH bookmark and session schemas accept the same agent settings on eac
     assert.deepEqual(hop[field], properties[field])
   }
 })
+
+test('saving a prompted password rechecks the bookmark route after login', async () => {
+  const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
+  const routes = [
+    { proxy: 'socks5://other.example:1080' },
+    { proxyCommand: 'ssh -W %h:%p other.example' },
+    { hasHopping: true, connectionHoppings: [{ host: 'other.example' }] }
+  ]
+  for (const changed of routes) {
+    const bookmark = { id: 'source', type: 'ssh', host: 'internal', username: 'ops' }
+    const opts = { ...bookmark, from: 'bookmarks', srcId: bookmark.id, proxy: '' }
+    const store = { bookmarks: [bookmark], config: {}, editItem: assert.fail }
+    await openBookmarkSession(opts, store, () => {
+      const request = getBookmarkPasswordRequest(opts.bookmarkPasswordRequest)
+      request.answers.set('typed', { username: 'ops', password: 'fixture' })
+      Object.assign(bookmark, changed)
+      return { acceptedPasswordPrompt: 'typed' }
+    })
+    // Connecting from an editor or tab that already has a different route
+    // also leaves the bookmark out of the password dialog.
+    await openBookmarkSession(opts, store, () => assert.equal(opts.bookmarkPasswordRequest, undefined))
+  }
+})

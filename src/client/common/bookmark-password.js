@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid'
 import { usesSshProfile } from './ssh-auth-fields.js'
+import getProxy from './get-proxy.js'
 import getSourceBookmark from './get-source-bookmark.js'
 
 // Only checked answers are held, for the lifetime of this create-session call.
@@ -10,13 +11,29 @@ export function getBookmarkPasswordRequest (id) {
   return requests.get(id)
 }
 
+function sameAccount (a, b) {
+  return a.host === b.host && Number(a.port || 22) === Number(b.port || 22) &&
+    (a.username || '') === (b.username || '')
+}
+
+// Private hostnames can resolve to different machines behind different proxies
+// or jump hosts. Recheck the route along with the account before writing.
+function sameRoute (item, opts, store) {
+  if (getProxy(item, store.config) !== opts.proxy) return false
+  const hops = item.connectionHoppings || []
+  const connected = opts.connectionHoppings || []
+  if (hops.length !== connected.length) return false
+  if (!hops.length) return !!opts.proxy || (item.proxyCommand || '') === (opts.proxyCommand || '')
+  return !!item.hasHopping === !!opts.hasHopping &&
+    hops.every((hop, i) => sameAccount(store.applyProfile(hop), connected[i]))
+}
+
 export async function openBookmarkSession (opts, store, open) {
   delete opts.bookmarkPasswordRequest
   function canSave (item) {
     return item && !item.password && !item.isMFA && !usesSshProfile(item) &&
       (!item.type || ['ssh', 'remote'].includes(item.type)) &&
-      item.host === opts.host && Number(item.port || 22) === Number(opts.port || 22) &&
-      (item.username || '') === (opts.username || '')
+      sameAccount(item, opts) && sameRoute(item, opts, store)
   }
 
   function currentBookmark () {
