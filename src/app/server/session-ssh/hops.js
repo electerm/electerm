@@ -76,13 +76,16 @@ async function * readKeys (names, read, options, discovery) {
   }
 }
 
-async function * hopCredentials (session, upstream, options, discovery) {
-  if (options.agentIdentity || options.identityFiles || options.password || options.privateKey || options.privateKeyPath) {
+async function * hopCredentials (session, upstream, options, discovery, passwordState) {
+  if (options.agentIdentity || options.identityFiles || options.privateKey || options.privateKeyPath) {
     yield * configuredCredentials(options)
     return
   }
   // An available agent gets a chance before reading keys from the jump host.
-  if (options.agent) yield { options }
+  if (options.agent || options.password) {
+    yield { options }
+    if (options.password && !passwordState.requiresPublicKey) return
+  }
 
   const { exec, sftpRequest, hasTime } = createDiscoveryIO(session, upstream)
   try {
@@ -111,7 +114,7 @@ async function * hopCredentials (session, upstream, options, discovery) {
     }
   }
   // Keyboard-interactive and servers accepting "none" also work without keys.
-  if (!options.agent) yield { options }
+  if (!options.agent && !options.password) yield { options }
 }
 
 async function connectHop (session, upstream, hop, isDestination) {
@@ -128,7 +131,7 @@ async function connectHop (session, upstream, hop, isDestination) {
   const options = buildConnectOptions({ ...shared, ...hop })
   const discovery = {}
   try {
-    return await connectEndpoint(session, options, hopCredentials(session, upstream, options, discovery), settings)
+    return await connectEndpoint(session, options, state => hopCredentials(session, upstream, options, discovery, state), settings)
   } catch (err) {
     if (discovery.notice && !session.prompts.aborted && typeof err?.message === 'string' &&
         /authentication methods failed|requires an interactive prompt/i.test(err.message)) {

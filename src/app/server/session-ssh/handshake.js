@@ -58,7 +58,15 @@ function authentication (options, passwordState, passwordPromptId, requestPasswo
       })
       return
     }
-    if (!next) return false
+    if (!next) {
+      // A password-only attempt can reach a server requiring a signing key
+      // before it will even offer the password factor.
+      if (options.password && !passwordAttempted && !partiallyAuthenticated &&
+          offered.includes('publickey') && !offered.includes('password')) {
+        passwordState.requiresPublicKey = true
+      }
+      return false
+    }
     if (next === 'agent' || (next === 'publickey' && (options.signingFiles || options.remainingAgent))) {
       requestIdentity(next, send, () => {
         attempted.add(next)

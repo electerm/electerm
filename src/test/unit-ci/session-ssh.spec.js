@@ -978,6 +978,42 @@ describe('session-ssh auth flows', () => {
     }
   })
 
+  test('a saved second-factor password still permits local and jump-host key discovery', async t => {
+    const key = utils.generateKeyPairSync('ed25519')
+    const file = path.join(process.env.sshKeysPath, 'id_ed25519')
+    fs.writeFileSync(file, key.private)
+    fs.writeFileSync(file + '.pub', key.public)
+    let signed = false
+    const target = await startServer(ctx => {
+      if (ctx.method === 'none') signed = false
+      if (ctx.method === 'publickey' && matchesPublicKey(ctx, key.public)) {
+        if (!ctx.signature) return ctx.accept()
+        signed = true
+        return ctx.reject(['password'], true)
+      }
+      if (signed && ctx.method === 'password' && ctx.password === PASSWORD) return ctx.accept()
+      return ctx.reject(['publickey'])
+    })
+    t.after(() => target.close())
+    const hop = await startServer(passwordOnlyAuth(), target.port, sshSession => {
+      sshSession.on('exec', (accept, reject, { command }) => {
+        accept().end(command.startsWith('cat ') ? key.private : 'id_ed25519.pub\0')
+      })
+    })
+    t.after(() => hop.close())
+    for (const connectionHoppings of [[], [{ host: '127.0.0.1', port: hop.port, username: USERNAME, password: PASSWORD }]]) {
+      const options = { ...passwordSessionOptions(target.port), hasHopping: true, connectionHoppings }
+      const first = await session({ ...options, password: '', bookmarkPasswordRequest: 'request' }, createPromptWs(() => [PASSWORD]))
+      try {
+        assert.ok(first.acceptedPasswordPrompt)
+      } finally {
+        first.kill()
+      }
+      const reopened = await session(options, createPromptWs(() => assert.fail('saved password should answer the second factor')))
+      reopened.kill()
+    }
+  })
+
   test('tries the next jump-host key on a fresh destination transport', async () => {
     const wrong = utils.generateKeyPairSync('ed25519')
     const right = utils.generateKeyPairSync('ed25519')

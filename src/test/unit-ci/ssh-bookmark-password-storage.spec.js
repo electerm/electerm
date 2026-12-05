@@ -35,6 +35,7 @@ for (const adapter of ['sqlite', 'nedb']) {
       updateTab (id, values) { Object.assign(this.tabs.find(t => t.id === id), values) },
       onError: assert.fail
     }
+    let afterUpdate
     let editDuringUpdate
     global.window = {
       pre: {
@@ -43,7 +44,12 @@ for (const adapter of ['sqlite', 'nedb']) {
             await editor(table, op, query, editDuringUpdate)
             editDuringUpdate = null
           }
-          return db(table, op, ...args)
+          const result = await db(table, op, ...args)
+          if (op === 'update' && afterUpdate) {
+            afterUpdate()
+            afterUpdate = null
+          }
+          return result
         }
       }
     }
@@ -78,5 +84,14 @@ for (const adapter of ['sqlite', 'nedb']) {
     assert.deepEqual(store.tabs.slice(1).map(t => t.password), [answer.password, answer.password])
     assert.deepEqual(bookmarksToWrite(store.bookmarks), [])
     assert.equal((await db('bookmarks', 'findOne', query)).title, 'renamed elsewhere')
+
+    await editor('bookmarks', 'update', query, { ...bookmark, color: 'blue' })
+    store.bookmarks = [{ ...bookmark }]
+    afterUpdate = () => { store.bookmarks[0].title = 'renamed here' }
+    await login('renaming')
+    const [merged] = bookmarksToWrite(store.bookmarks)
+    assert.deepEqual(merged, { ...bookmark, ...answer, color: 'blue', title: 'renamed here' })
+    await db('bookmarks', 'update', query, merged)
+    assert.equal((await db('bookmarks', 'findOne', query)).password, answer.password)
   })
 }

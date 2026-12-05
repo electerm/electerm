@@ -43,7 +43,6 @@ function sameRoute (item, opts, store) {
 async function saveAcceptedPassword (source, answer, eligible, store, opts) {
   const current = () => getSourceBookmark(opts, { bookmarks: store.bookmarks })
   if (!eligible(current(), answer)) return
-  const before = deepCopy(current())
   const query = { _id: source.id }
   const db = (...args) => window.pre.runGlobalAsync('dbAction', 'bookmarks', ...args)
   // A second login or an editor in another window may win the first write.
@@ -58,9 +57,20 @@ async function saveAcceptedPassword (source, answer, eligible, store, opts) {
 
     const bookmark = current()
     if (!eligible(bookmark, answer)) return
-    if (isEqual(deepCopy(bookmark), before) && !isEqual(bookmark, saved)) {
-      persisted.set(source.id, deepCopy(saved))
-      store.bookmarks.splice(store.bookmarks.findIndex(b => b.id === source.id), 1, saved)
+    // Keep edits made in this window during login and metadata from the
+    // stored row. The watcher writes any outstanding local edits normally.
+    const local = deepCopy(bookmark)
+    const merged = { ...saved }
+    for (const key of new Set([...Object.keys(source), ...Object.keys(local)])) {
+      if (isEqual(local[key], source[key])) continue
+      if (Object.hasOwn(local, key)) merged[key] = local[key]
+      else delete merged[key]
+    }
+    Object.assign(merged, answer)
+    delete merged.passwordEncrypted
+    if (!isEqual(local, merged)) {
+      persisted.set(source.id, saved)
+      store.bookmarks.splice(store.bookmarks.findIndex(b => b.id === source.id), 1, merged)
     }
     // Reload and duplicate start from the open tab's settings. Another tab
     // may already have saved the same accepted login.
@@ -87,13 +97,14 @@ export async function openBookmarkSession (opts, store, open) {
       opts.authType === 'profiles' || !eligible(source)) return open()
 
   const id = nanoid()
+  const initial = deepCopy(source)
   const answers = new Map()
   requests.set(id, { title: source.title || source.host, username: source.username, answers })
   opts.bookmarkPasswordRequest = id
   try {
     const session = await open()
     const answer = answers.get(session?.acceptedPasswordPrompt)
-    if (answer) await saveAcceptedPassword(source, answer, eligible, store, opts).catch(store.onError)
+    if (answer) await saveAcceptedPassword(initial, answer, eligible, store, opts).catch(store.onError)
     return session
   } finally {
     requests.delete(id)
