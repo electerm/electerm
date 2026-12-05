@@ -1,8 +1,6 @@
 name: Fedora Copr
 
 on:
-  push:
-    branches: [codex/fedora-copr-release]
   release:
     types: [published]
   workflow_dispatch:
@@ -20,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  TAG: ${{ inputs.tag || github.event.release.tag_name || 'v6.2.8' }}
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
 
 jobs:
   publish:
@@ -73,8 +71,9 @@ jobs:
           trap 'rm -f "$config"' EXIT
           printf '%s\n' "$COPR_CONFIG" > "$config"
           unset COPR_CONFIG
-          copr-cli --config "$config" modify zxdong262/electerm --chroot fedora-44-x86_64 --chroot fedora-45-x86_64 --chroot fedora-44-aarch64
-          copr-cli --config "$config" build -r fedora-44-x86_64 -r fedora-45-x86_64 -r fedora-44-aarch64 zxdong262/electerm "$RUNNER_TEMP"/rpmbuild/SRPMS/*.src.rpm
+          copr-cli --config "$config" build \
+            -r fedora-44-x86_64 -r fedora-45-x86_64 -r fedora-44-aarch64 \
+            zxdong262/electerm "$RUNNER_TEMP"/rpmbuild/SRPMS/*.src.rpm
 
   verify:
     needs: publish
