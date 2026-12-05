@@ -1366,6 +1366,41 @@ describe('session-ssh auth flows', () => {
     }
   })
 
+  test('a cleared bookmark locale inherits the server locale on SSH requests', async () => {
+    const requests = []
+    const server = await startServer(passwordOnlyAuth(), undefined, sshSession => {
+      const env = {}
+      sshSession.on('env', (accept, reject, { key, val }) => { env[key] = val })
+      sshSession.on('pty', accept => accept())
+      sshSession.on('shell', accept => {
+        requests.push(env)
+        accept()
+      })
+      sshSession.on('exec', accept => {
+        requests.push(env)
+        const channel = accept()
+        channel.exit(0)
+        channel.end()
+      })
+    })
+    let term
+    try {
+      term = await session({
+        ...passwordSessionOptions(server.port),
+        enableSsh: true,
+        envLang: '',
+        setEnv: 'EDITOR=vi'
+      }, createPromptWs(() => []))
+      await term.execCommand('true')
+      assert.deepEqual(requests, [{ EDITOR: 'vi' }, { EDITOR: 'vi' }])
+      assert.deepEqual(term.getEnv({}), { LANG: 'en_US.UTF-8' })
+      assert.deepEqual(term.getEnv({ envLang: '', setEnv: 'LANG=C.UTF-8' }), { LANG: 'C.UTF-8' })
+    } finally {
+      term?.kill()
+      await server.close()
+    }
+  })
+
   test('handles password and otp in the same keyboard-interactive round', async () => {
     const server = await startServer(sameRoundKeyboardInteractiveAuth())
     const ws = createPromptWs((options) => {

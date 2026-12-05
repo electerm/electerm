@@ -17,10 +17,11 @@ exports.commonExtends = function (Cls) {
   }
 
   Cls.prototype.getEnv = function (initOptions = this.initOptions) {
-    return {
-      LANG: initOptions.envLang || 'en_US.UTF-8',
-      ...this.customEnv(initOptions.setEnv)
-    }
+    // An explicitly cleared bookmark uses the remote login's locale.
+    // Older bookmarks without this field keep their original default.
+    const lang = initOptions.envLang ?? 'en_US.UTF-8'
+    const env = lang ? { LANG: lang } : {}
+    return { ...env, ...this.customEnv(initOptions.setEnv) }
   }
 
   Cls.prototype.getExecOpts = function () {

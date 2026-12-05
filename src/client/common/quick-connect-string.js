@@ -59,8 +59,10 @@ function buildOpts (bookmark, type) {
       return
     }
     const value = bookmark[key]
-    // An empty identity list means that no identity may be offered.
-    if (isBlank(value) && !(key === 'identityFiles' && Array.isArray(value))) {
+    // These empty values carry a setting the parser cannot infer from the URL.
+    const emptyIdentityList = key === 'identityFiles' && Array.isArray(value)
+    const remoteLocale = type === 'ssh' && key === 'envLang' && value === ''
+    if (isBlank(value) && !emptyIdentityList && !remoteLocale) {
       return
     }
     if (
