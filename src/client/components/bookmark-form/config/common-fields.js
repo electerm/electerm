@@ -154,7 +154,8 @@ export const commonFields = {
     label: 'ENV:LANG',
     rules: [{ max: 130, message: '130 chars max' }],
     options: commonLangOptions,
-    props: { placeholder: 'en_US.UTF-8' }
+    normalize: value => value ?? '',
+    props: { allowClear: true, placeholder: `${e('default')} (${e('remote')})` }
   },
 
   terminalType: {

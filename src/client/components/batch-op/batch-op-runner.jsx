@@ -180,7 +180,7 @@ export default class BatchOpRunner extends Component {
       agentForward: p.agentForward || false,
       term: p.term || 'xterm-256color',
       encode: p.encode || 'utf8',
-      envLang: p.envLang || 'en_US.UTF-8',
+      envLang: p.envLang ?? 'en_US.UTF-8',
       setEnv: p.setEnv || '',
       startDirectory: p.startDirectory || '',
       startDirectoryLocal: p.startDirectoryLocal || '',
