@@ -44,8 +44,12 @@
   &:hover
     color var(--text-light)
 
-// touch-only terminal context menu icon, in the bar next to the toggle above
+// touch-only terminal context menu icon, in the bar next to the toggle above.
+// The hamburger glyph fills its em box edge to edge, so at the shared 16px it
+// reads a size larger than the fine three-dot toggle beside it and the 14px
+// pane tabs — step it down to 14px to keep the bar visually even.
 .mobile-context-menu-toggle
+  font-size 14px
   margin-right 10px
 
 // Popover content — icons laid out in a row, wrapping as needed
