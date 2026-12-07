@@ -16,7 +16,7 @@ const fs = require('node:fs')
 const { once } = require('node:events')
 const os = require('node:os')
 const path = require('node:path')
-const { Sender, Receiver } = require('zmodem2')
+const { Sender, Receiver, createZrinit } = require('zmodem2')
 
 const {
   ZmodemSession,
@@ -427,6 +427,24 @@ describe('zmodem session', () => {
   // ── receive (download) happy path ────────────────────────────────────────
 
   describe('receive', () => {
+    test('requests a bounded window for serial links without receive-side flow control', (t) => {
+      for (const [type, initOptions, window] of [
+        ['serial', {}, 8192],
+        ['serial', { xon: true }, 8192],
+        ['serial', { xoff: true }, 0],
+        ['serial', { rtscts: true }, 0],
+        ['ssh', {}, 0]
+      ]) {
+        const wire = new Wire()
+        const s = makeSession(wire)
+        Object.assign(s.term, { type, initOptions })
+        t.after(() => s.destroy())
+        s.handleData(zrqinitFrame())
+        s.setSavePath(tmpDir)
+        assert.deepEqual(wire.termWrites, [Buffer.from(createZrinit(window).encode())])
+      }
+    })
+
     test('downloads a multi-frame file across disk backpressure from a live sz endpoint', async () => {
       const wire = new Wire()
       const s = makeSession(wire)

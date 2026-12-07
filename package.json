@@ -134,7 +134,7 @@
     "tar": "7.5.22",
     "tinyglobby": "0.2.17",
     "trzsz2": "2.0.1",
-    "zmodem2": "2.0.1"
+    "zmodem2": "2.1.0"
   },
   "overrides": {
     "ip-address": "^10.7.4",
