@@ -503,8 +503,8 @@ describe('zmodem session', () => {
       drainWire()
 
       assert.ok(s.receivePaused)
-      // The peer now waits for our ACK at the advertised buffer limit.
-      assert.equal(s.receiveQueueBytes, 0)
+      // The streaming peer keeps sending while the file stream is paused.
+      assert.ok(s.receiveQueueBytes > 0)
       const stream = s.downloadStream
       while (s.downloadStream) {
         const resumed = once(stream, stream.writableEnded ? 'finish' : 'drain')
@@ -514,6 +514,7 @@ describe('zmodem session', () => {
       drainWire()
 
       // file landed with the right content
+      assert.equal(s.receiveQueueBytes, 0)
       const saved = fs.readFileSync(path.join(tmpDir, 'hello.bin'))
       assert.strictEqual(saved.equals(content), true)
       assert.equal(fs.statSync(prepared[0].path).mtimeMs, mtime)
