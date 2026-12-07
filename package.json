@@ -133,7 +133,7 @@
     "ssh2-scp": "3.3.2",
     "tar": "7.5.22",
     "tinyglobby": "0.2.17",
-    "trzsz2": "2.0.0",
+    "trzsz2": "2.0.1",
     "zmodem2": "2.0.0"
   },
   "overrides": {
