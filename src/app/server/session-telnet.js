@@ -96,7 +96,8 @@ class TerminalTelnet extends TerminalBase {
   }
 
   get outputStreams () {
-    return [this.port]
+    // The Telnet parser pushes into the shell stream independently of disk backpressure.
+    return [this.port, this.channel?.socket]
   }
 
   on = (event, cb) => {
