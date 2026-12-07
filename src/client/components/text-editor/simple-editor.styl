@@ -63,3 +63,30 @@
   hr
     border 0
     border-top 1px solid var(--main-darker)
+
+.file-edit-modal > .custom-modal-container
+  align-items center
+
+  > .custom-modal-content
+    box-sizing border-box
+    height 80vh
+    margin-top 0
+    display grid
+    grid-template-rows auto minmax(0, 1fr)
+
+    > .custom-modal-body
+      min-height 0
+      padding-top 10px
+      overflow auto
+
+      > .file-edit-spin,
+      > .file-edit-spin > .file-edit-spin-content
+        height 100%
+
+.file-edit-modal .file-edit-form
+  height 100%
+  display grid
+  grid-template-rows minmax(0, 1fr) auto auto
+
+.file-edit-field
+  min-height 0
