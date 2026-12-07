@@ -67,8 +67,8 @@ export function openJsonSocket (socket) {
     socket.addEventListener('error', () => {
       if (!peer.connected) reject(new Error('Unable to open session channel'))
     }, { once: true })
-    socket.addEventListener('close', () => {
-      const err = new Error('Connection closed before the request completed')
+    socket.addEventListener('close', event => {
+      const err = new Error(event.reason || 'Connection closed before the request completed')
       peer.disconnected(err)
       reject(err)
     }, { once: true })

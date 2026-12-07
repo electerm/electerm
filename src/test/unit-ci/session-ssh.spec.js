@@ -475,6 +475,55 @@ describe('session-ssh auth flows', () => {
     await assert.rejects(session(passwordSessionOptions(22)), reason => reason === failure)
   })
 
+  test('a file panel handshake failure leaves the original SSH shell usable', { timeout: 12000 }, async () => {
+    const { Sftp } = require('../../app/server/session-sftp')
+    let mode = 'banner'
+    const server = await startServer(ctx => ctx.accept(), undefined, channel => {
+      channel.on('pty', accept => accept())
+      channel.on('shell', accept => {
+        const stream = accept()
+        stream.on('data', data => stream.write(data))
+      })
+      channel.on('sftp', (accept, reject) => {
+        if (mode === 'silent') return
+        if (mode === 'refused') return reject()
+        const subsystem = accept()
+        if (mode === 'native') return attachSftp(subsystem, tmpDir)
+        // An external subsystem wrapper prints to stdout before sftp-server.
+        for (const text of ['s', 'tar', 'ting sftp\n']) {
+          subsystem._protocol.channelData(subsystem.outgoing.id, Buffer.from(text))
+        }
+      })
+    })
+    let term
+    try {
+      term = await session({
+        ...passwordSessionOptions(server.port), username: 'root', password: '', enableSsh: true
+      }, createPromptWs(() => []))
+      for (mode of ['banner', 'silent', 'native', 'refused']) {
+        const files = new Sftp({})
+        try {
+          const opening = files.connect({ terminalId: term.pid, readyTimeout: mode === 'silent' ? 250 : 3000 })
+          if (mode === 'banner') await assert.rejects(opening, /Invalid SFTP handshake.*"star"/)
+          if (mode === 'silent') await assert.rejects(opening, /SFTP handshake timed out/)
+          if (mode === 'native' || mode === 'refused') {
+            await opening
+            assert.equal(!!files.isSshFsFallback, mode === 'refused')
+            if (mode === 'native') assert.ok(Array.isArray(await files.list('/')))
+          }
+        } finally {
+          files.kill()
+        }
+        const echo = once(term.channel, 'data')
+        term.write('still connected')
+        assert.equal((await echo)[0].toString(), 'still connected')
+      }
+    } finally {
+      term?.kill()
+      await server.close()
+    }
+  })
+
   test('local key discovery skips an OpenSSH certificate alongside its identity', async t => {
     const key = utils.generateKeyPairSync('ed25519')
     const keyPath = path.join(process.env.sshKeysPath, 'id_ed25519')
