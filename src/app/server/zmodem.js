@@ -512,7 +512,10 @@ class ZmodemSession {
    */
   startReceiver (initialData) {
     try {
-      this.receiver = new Receiver()
+      // Pausing a serial reader only slows the peer when receive-side flow control is enabled.
+      const { type, initOptions } = this.term || {}
+      const streaming = type !== 'serial' || initOptions?.rtscts === true || initOptions?.xoff === true
+      this.receiver = new Receiver({ streaming })
       this.transferredBytes = 0
       this.currentMtime = 0
       this.carry = initialData && initialData.length

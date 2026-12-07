@@ -16,7 +16,7 @@ const fs = require('node:fs')
 const { once } = require('node:events')
 const os = require('node:os')
 const path = require('node:path')
-const { Sender, Receiver } = require('zmodem2')
+const { Sender, Receiver, createZrinit } = require('zmodem2')
 
 const {
   ZmodemSession,
@@ -427,6 +427,24 @@ describe('zmodem session', () => {
   // ── receive (download) happy path ────────────────────────────────────────
 
   describe('receive', () => {
+    test('requests a bounded window for serial links without receive-side flow control', (t) => {
+      for (const [type, initOptions, window] of [
+        ['serial', {}, 8192],
+        ['serial', { xon: true }, 8192],
+        ['serial', { xoff: true }, 0],
+        ['serial', { rtscts: true }, 0],
+        ['ssh', {}, 0]
+      ]) {
+        const wire = new Wire()
+        const s = makeSession(wire)
+        Object.assign(s.term, { type, initOptions })
+        t.after(() => s.destroy())
+        s.handleData(zrqinitFrame())
+        s.setSavePath(tmpDir)
+        assert.deepEqual(wire.termWrites, [Buffer.from(createZrinit(window).encode())])
+      }
+    })
+
     test('downloads a multi-frame file across disk backpressure from a live sz endpoint', async () => {
       const wire = new Wire()
       const s = makeSession(wire)
@@ -503,8 +521,8 @@ describe('zmodem session', () => {
       drainWire()
 
       assert.ok(s.receivePaused)
-      // The peer now waits for our ACK at the advertised buffer limit.
-      assert.equal(s.receiveQueueBytes, 0)
+      // The streaming peer keeps sending while the file stream is paused.
+      assert.ok(s.receiveQueueBytes > 0)
       const stream = s.downloadStream
       while (s.downloadStream) {
         const resumed = once(stream, stream.writableEnded ? 'finish' : 'drain')
@@ -514,6 +532,7 @@ describe('zmodem session', () => {
       drainWire()
 
       // file landed with the right content
+      assert.equal(s.receiveQueueBytes, 0)
       const saved = fs.readFileSync(path.join(tmpDir, 'hello.bin'))
       assert.strictEqual(saved.equals(content), true)
       assert.equal(fs.statSync(prepared[0].path).mtimeMs, mtime)
