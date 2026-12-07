@@ -484,6 +484,14 @@ describe('session-ssh auth flows', () => {
         const stream = accept()
         stream.on('data', data => stream.write(data))
       })
+      channel.on('exec', (accept, reject, { command }) => {
+        const stream = accept()
+        if (mode === 'banner') stream.write('starting shell\n')
+        if (command.startsWith('echo ')) stream.write(command.slice(5) + '\n')
+        else if (command === 'readlink -f "."') stream.write('/home/tester\n')
+        stream.exit(0)
+        stream.end()
+      })
       channel.on('sftp', (accept, reject) => {
         if (mode === 'silent') return
         if (mode === 'refused') return reject()
@@ -500,16 +508,17 @@ describe('session-ssh auth flows', () => {
       term = await session({
         ...passwordSessionOptions(server.port), username: 'root', password: '', enableSsh: true
       }, createPromptWs(() => []))
-      for (mode of ['banner', 'silent', 'native', 'refused']) {
+      for (mode of ['banner', 'subsystem-banner', 'silent', 'native', 'refused']) {
         const files = new Sftp({})
         try {
           const opening = files.connect({ terminalId: term.pid, readyTimeout: mode === 'silent' ? 250 : 3000 })
           if (mode === 'banner') await assert.rejects(opening, /Invalid SFTP handshake.*"star"/)
           if (mode === 'silent') await assert.rejects(opening, /SFTP handshake timed out/)
-          if (mode === 'native' || mode === 'refused') {
+          if (mode === 'native' || mode === 'refused' || mode === 'subsystem-banner') {
             await opening
-            assert.equal(!!files.isSshFsFallback, mode === 'refused')
+            assert.equal(!!files.isSshFsFallback, mode !== 'native')
             if (mode === 'native') assert.ok(Array.isArray(await files.list('/')))
+            else assert.equal(await files.getHomeDir(), '/home/tester')
           }
         } finally {
           files.kill()
