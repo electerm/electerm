@@ -62,7 +62,6 @@ class Sftp extends TerminalBase {
     this.enableSsh = initOptions.enableSsh
     this.opening = new AbortController()
     const timeout = Number(initOptions.readyTimeout) > 0 ? Number(initOptions.readyTimeout) : 15000
-    const deadline = Date.now() + timeout
     try {
       const sftp = await openFileSubsystem(conn, timeout, this.opening.signal)
       if (this.closed) {
@@ -72,11 +71,9 @@ class Sftp extends TerminalBase {
       this.sftp = sftp
     } catch (err) {
       if (this.closed) throw err
-      if (err instanceof SftpHandshakeError) {
-        const remaining = deadline - Date.now()
-        if (remaining <= 0) throw err
+      if (err instanceof SftpHandshakeError || err.level === 'sftp-protocol') {
         try {
-          await checkFileExec(conn, remaining, this.opening.signal)
+          await checkFileExec(conn, timeout, this.opening.signal)
         } catch {
           throw err
         }

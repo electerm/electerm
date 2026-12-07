@@ -486,17 +486,22 @@ describe('session-ssh auth flows', () => {
       })
       channel.on('exec', (accept, reject, { command }) => {
         const stream = accept()
-        if (mode === 'banner') stream.write('starting shell\n')
+        if (mode === 'banner' || mode === 'malformed' || mode === 'silent-noisy') stream.write('starting shell\n')
         if (command.startsWith('echo ')) stream.write(command.slice(5) + '\n')
         else if (command === 'readlink -f "."') stream.write('/home/tester\n')
         stream.exit(0)
         stream.end()
       })
       channel.on('sftp', (accept, reject) => {
-        if (mode === 'silent') return
+        if (mode.startsWith('silent')) return
         if (mode === 'refused') return reject()
         const subsystem = accept()
         if (mode === 'native') return attachSftp(subsystem, tmpDir)
+        if (mode === 'malformed') {
+          // VERSION 3 followed by an incomplete extension.
+          subsystem._protocol.channelData(subsystem.outgoing.id, Buffer.from([0, 0, 0, 6, 2, 0, 0, 0, 3, 0]))
+          return
+        }
         // An external subsystem wrapper prints to stdout before sftp-server.
         for (const text of ['s', 'tar', 'ting sftp\n']) {
           subsystem._protocol.channelData(subsystem.outgoing.id, Buffer.from(text))
@@ -508,13 +513,14 @@ describe('session-ssh auth flows', () => {
       term = await session({
         ...passwordSessionOptions(server.port), username: 'root', password: '', enableSsh: true
       }, createPromptWs(() => []))
-      for (mode of ['banner', 'subsystem-banner', 'silent', 'native', 'refused']) {
+      for (mode of ['banner', 'subsystem-banner', 'malformed', 'silent', 'silent-noisy', 'native', 'refused']) {
         const files = new Sftp({})
         try {
-          const opening = files.connect({ terminalId: term.pid, readyTimeout: mode === 'silent' ? 250 : 3000 })
+          const opening = files.connect({ terminalId: term.pid, readyTimeout: mode.startsWith('silent') ? 250 : 3000 })
           if (mode === 'banner') await assert.rejects(opening, /Invalid SFTP handshake.*"star"/)
-          if (mode === 'silent') await assert.rejects(opening, /SFTP handshake timed out/)
-          if (mode === 'native' || mode === 'refused' || mode === 'subsystem-banner') {
+          else if (mode === 'malformed') await assert.rejects(opening, /Malformed VERSION packet/)
+          else if (mode === 'silent-noisy') await assert.rejects(opening, /SFTP handshake timed out/)
+          else {
             await opening
             assert.equal(!!files.isSshFsFallback, mode !== 'native')
             if (mode === 'native') assert.ok(Array.isArray(await files.list('/')))

@@ -9,6 +9,10 @@ function checkVersionPacket (channel, fail) {
   const header = Buffer.alloc(5)
   let received = 0
   const push = channel.push
+  // ssh2 removes its temporary error listener after negotiation. A later
+  // protocol error still belongs to this channel; ssh2 closes it and settles
+  // outstanding requests after emitting the event.
+  channel.on('error', fail)
   channel.push = function (data) {
     if (!data) return push.call(this, data)
     const copied = data.copy(header, received, 0, header.length - received)
