@@ -2,47 +2,11 @@ const { createSessionChannels } = require('./session-channels')
 
 class SftpHandshakeError extends Error {}
 
-// ssh2 exposes the SFTP object to its public callback only after negotiation.
-// Check the first packet before its parser can discard an apparent oversized
-// length and start interpreting the rest of a login message as binary data.
-function checkVersionPacket (channel, fail) {
-  const header = Buffer.alloc(5)
-  let received = 0
-  const push = channel.push
-  // ssh2 removes its temporary error listener after negotiation. A later
-  // protocol error still belongs to this channel; ssh2 closes it and settles
-  // outstanding requests after emitting the event.
-  channel.on('error', fail)
-  channel.push = function (data) {
-    if (!data) return push.call(this, data)
-    const copied = data.copy(header, received, 0, header.length - received)
-    received += copied
-    if (received < 4) return
-    const length = header.readUInt32BE()
-    if (length < 5 || length > channel._maxInPktLen || (received === 5 && header[4] !== 2)) {
-      const prefix = header.subarray(0, 4)
-      const display = prefix.every(byte => byte >= 32 && byte <= 126)
-        ? JSON.stringify(prefix.toString('ascii'))
-        : '0x' + prefix.toString('hex')
-      fail(new SftpHandshakeError('Invalid SFTP handshake (response starts with ' + display +
-        '). Check the SFTP subsystem and non-interactive shell output.'))
-      // Only EOF should reach the parser while this channel is closing.
-      channel.push = data => { if (data === null) return push.call(channel, null) }
-      return
-    }
-    if (received < header.length) return
-    delete channel.push
-    if (copied === header.length) return push.call(this, data)
-    push.call(this, header)
-    if (copied < data.length) return push.call(this, data.subarray(copied))
-  }
-}
-
-async function withFileChannels (conn, timeout, signal, start, onChannel) {
+async function withFileChannels (conn, timeout, signal, start) {
   let owned, timer, abort
   try {
     return await new Promise((resolve, reject) => {
-      owned = createSessionChannels(conn, channel => onChannel?.(channel, reject))
+      owned = createSessionChannels(conn)
       abort = () => reject(new Error('SFTP session closed'))
       if (signal.aborted) return abort()
       signal.addEventListener('abort', abort, { once: true })
@@ -61,11 +25,17 @@ async function withFileChannels (conn, timeout, signal, start, onChannel) {
 function openFileSubsystem (conn, timeout, signal) {
   return withFileChannels(conn, timeout, signal, (client, resolve, reject) => {
     client.sftp((err, sftp) => {
-      if (signal.aborted && !err) sftp.end()
-      if (err) reject(err)
-      else resolve(sftp)
+      if (err?.level === 'sftp-protocol') {
+        return reject(new SftpHandshakeError(
+          `Invalid SFTP handshake (${err.message}). Check the SFTP subsystem and non-interactive shell output.`,
+          { cause: err }
+        ))
+      }
+      if (err) return reject(err)
+      if (signal.aborted) sftp.end()
+      resolve(sftp)
     })
-  }, checkVersionPacket)
+  })
 }
 
 // A broken external subsystem may print a banner while SSH exec is healthy.

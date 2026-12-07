@@ -71,7 +71,7 @@ class Sftp extends TerminalBase {
       this.sftp = sftp
     } catch (err) {
       if (this.closed) throw err
-      if (err instanceof SftpHandshakeError || err.level === 'sftp-protocol') {
+      if (err instanceof SftpHandshakeError) {
         try {
           await checkFileExec(conn, timeout, this.opening.signal)
         } catch {

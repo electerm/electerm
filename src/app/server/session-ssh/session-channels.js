@@ -1,7 +1,7 @@
 // ssh2's public callbacks run after PTY, exec or subsystem negotiation. Track
 // CHANNEL_OPEN confirmations on a per-tab receiver so closing the tab also
 // releases channels whose negotiation has not finished.
-function createSessionChannels (conn, onChannel) {
+function createSessionChannels (conn) {
   const pending = new Set()
   const channels = new Set()
   let closed = false
@@ -17,7 +17,6 @@ function createSessionChannels (conn, onChannel) {
         if (channel) {
           channels.add(channel)
           channel.once('close', () => channels.delete(channel))
-          onChannel?.(channel)
         }
         complete(err, channel)
       }

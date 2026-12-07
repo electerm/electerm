@@ -517,7 +517,7 @@ describe('session-ssh auth flows', () => {
         const files = new Sftp({})
         try {
           const opening = files.connect({ terminalId: term.pid, readyTimeout: mode.startsWith('silent') ? 250 : 3000 })
-          if (mode === 'banner') await assert.rejects(opening, /Invalid SFTP handshake.*"star"/)
+          if (mode === 'banner') await assert.rejects(opening, /Invalid SFTP handshake.*Packet length 1937006962 exceeds max length/)
           else if (mode === 'malformed') await assert.rejects(opening, /Malformed VERSION packet/)
           else if (mode === 'silent-noisy') await assert.rejects(opening, /SFTP handshake timed out/)
           else {
