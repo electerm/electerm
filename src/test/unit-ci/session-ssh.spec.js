@@ -475,6 +475,70 @@ describe('session-ssh auth flows', () => {
     await assert.rejects(session(passwordSessionOptions(22)), reason => reason === failure)
   })
 
+  test('a file panel handshake failure leaves the original SSH shell usable', { timeout: 12000 }, async () => {
+    const { Sftp } = require('../../app/server/session-sftp')
+    let mode = 'banner'
+    const server = await startServer(ctx => ctx.accept(), undefined, channel => {
+      channel.on('pty', accept => accept())
+      channel.on('shell', accept => {
+        const stream = accept()
+        stream.on('data', data => stream.write(data))
+      })
+      channel.on('exec', (accept, reject, { command }) => {
+        const stream = accept()
+        if (mode === 'banner' || mode === 'malformed' || mode === 'silent-noisy') stream.write('starting shell\n')
+        if (command.startsWith('echo ')) stream.write(command.slice(5) + '\n')
+        else if (command === 'readlink -f "."') stream.write('/home/tester\n')
+        stream.exit(0)
+        stream.end()
+      })
+      channel.on('sftp', (accept, reject) => {
+        if (mode.startsWith('silent')) return
+        if (mode === 'refused') return reject()
+        const subsystem = accept()
+        if (mode === 'native') return attachSftp(subsystem, tmpDir)
+        if (mode === 'malformed') {
+          // VERSION 3 followed by an incomplete extension.
+          subsystem._protocol.channelData(subsystem.outgoing.id, Buffer.from([0, 0, 0, 6, 2, 0, 0, 0, 3, 0]))
+          return
+        }
+        // An external subsystem wrapper prints to stdout before sftp-server.
+        for (const text of ['s', 'tar', 'ting sftp\n']) {
+          subsystem._protocol.channelData(subsystem.outgoing.id, Buffer.from(text))
+        }
+      })
+    })
+    let term
+    try {
+      term = await session({
+        ...passwordSessionOptions(server.port), username: 'root', password: '', enableSsh: true
+      }, createPromptWs(() => []))
+      for (mode of ['banner', 'subsystem-banner', 'malformed', 'silent', 'silent-noisy', 'native', 'refused']) {
+        const files = new Sftp({})
+        try {
+          const opening = files.connect({ terminalId: term.pid, readyTimeout: mode.startsWith('silent') ? 250 : 3000 })
+          if (mode === 'banner') await assert.rejects(opening, /Invalid SFTP handshake.*Packet length 1937006962 exceeds max length/)
+          else if (mode === 'malformed') await assert.rejects(opening, /Malformed VERSION packet/)
+          else if (mode === 'silent-noisy') await assert.rejects(opening, /SFTP handshake timed out/)
+          else {
+            await opening
+            assert.equal(!!files.isSshFsFallback, mode !== 'native')
+            if (mode === 'native') assert.ok(Array.isArray(await files.list('/')))
+            else assert.equal(await files.getHomeDir(), '/home/tester')
+          }
+        } finally {
+          files.kill()
+        }
+        const echo = once(term.channel, 'data')
+        term.write('still connected')
+        assert.equal((await echo)[0].toString(), 'still connected')
+      }
+    } finally {
+      term?.kill()
+      await server.close()
+    }
+  })
+
   test('local key discovery skips an OpenSSH certificate alongside its identity', async t => {
     const key = utils.generateKeyPairSync('ed25519')
     const keyPath = path.join(process.env.sshKeysPath, 'id_ed25519')
