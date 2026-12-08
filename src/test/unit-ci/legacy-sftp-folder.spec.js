@@ -36,7 +36,7 @@ test('the legacy client merges complete files and reports incompatible destinati
   const options = {
     fs: api,
     list: async () => entries,
-    lstat: async () => ({ mode: 0o040755 }),
+    lstat: async path => ({ mode: path === '/r' ? 0o040755 : undefined }),
     download: (from, to) => fs.writeFile(to, from),
     uniqueId: () => 'tmp',
     control: new LegacyFolderTransfer()
@@ -77,6 +77,90 @@ test('validates an ambiguous selected root before creating any local output', as
   opts.lstat = async () => ({})
   await assert.rejects(downloadLegacyFolder('/remote/link', '/local', opts), /Source is not a directory/)
   assert.deepEqual(list.mock.calls.map(c => c.arguments), [['/remote']])
+})
+
+test('old JSON filesystem RPC allows case-only merges and rejects two incoming aliases', async () => {
+  const { downloadLegacyFolder, LegacyFolderTransfer } = await impl
+  const files = new Map([['readme.txt', 'old'], ['another.txt', 'old']])
+  let entries = ['readme.txt', 'another.txt']
+  let staged
+  let copies = 0
+  const options = {
+    fs: {
+      mkdir: async () => {},
+      rmrf: async () => {},
+      lstatAsync: async path => {
+        if (path === '/local') return { isDirectory: true }
+        if (files.has(path.slice(7).toLowerCase())) {
+          // A host can send two distinct Windows file IDs as the same double.
+          return { mode: 0o100644, dev: 1, ino: 2 ** 57 }
+        }
+      },
+      readdirAsync: async () => ['README.txt', 'another.txt'],
+      rename: async (tmp, dest) => files.set(dest.slice(7).toLowerCase(), staged)
+    },
+    control: new LegacyFolderTransfer(),
+    list: async () => entries.map(name => ({ name, mode: 0o100644 })),
+    lstat: async () => ({ mode: 0o040755 }),
+    uniqueId: () => 'tmp',
+    download: async path => { staged = path; copies++ }
+  }
+  const run = () => downloadLegacyFolder('/r', '/local', options)
+  await run()
+  await run()
+  assert.equal(files.get('readme.txt'), '/r/readme.txt')
+  assert.equal(copies, 4)
+  entries = ['readme.txt', 'README.txt']
+  await assert.rejects(run, /Duplicate destination name/)
+  assert.equal(copies, 5)
+})
+
+test('old listings consult LSTAT for filename-only types and preserve real errors', async () => {
+  const { downloadLegacyFolder, LegacyFolderTransfer } = await impl
+  const entries = [
+    { name: 'document', type: 'd' },
+    { name: 'log', type: 'l' },
+    { name: 'report', type: '-' }
+  ]
+  const copied = []
+  const options = {
+    fs: {
+      lstatAsync: async path => path === '/local' ? { isDirectory: true } : undefined,
+      mkdir: async () => {},
+      rmrf: async () => {},
+      rename: async (from, to) => copied.push(to)
+    },
+    control: new LegacyFolderTransfer(),
+    list: async () => entries,
+    lstat: async path => {
+      if (path === '/r') return { mode: 0o040755 }
+      if (path === '/r/report') throw new Error('Operation unsupported')
+      return { mode: 0o100644 }
+    },
+    uniqueId: () => 'tmp',
+    download: async () => {}
+  }
+  options.fs.lstatAsync = async path => {
+    if (path === '/local') return { isDirectory: true }
+    if (copied.includes(path)) return { mode: 0o100644, dev: 1, ino: copied.indexOf(path) + 1 }
+  }
+  const run = () => downloadLegacyFolder('/r', '/local', options)
+  await run()
+  assert.deepEqual(copied, ['/local/document', '/local/log', '/local/report'])
+  options.lstat = async path => {
+    if (path === '/r') return { mode: 0o040755 }
+    throw new Error('Permission denied')
+  }
+  await assert.rejects(run, /Permission denied/)
+  options.list = async () => [{ name: 'document', type: 'd', rights: { user: 'ocu', group: 'men', other: 't' } }]
+  options.lstat = async path => {
+    if (path === '/r') return { mode: 0o040755 }
+    throw new Error('Operation unsupported')
+  }
+  await assert.rejects(run, /Unsupported SFTP file type/)
+  options.list = async () => [{ name: 'sub\\entry', mode: 0o100644 }]
+  options.realpath = async path => path.replaceAll('\\', '/')
+  await assert.rejects(run, /Invalid SFTP filename/)
 })
 
 test('a paused retry controls the current file and never starts the next before resume', async t => {
@@ -130,7 +214,7 @@ test('cancel settles a stalled child and cleans staging even when the handle arr
       }
     },
     uniqueId: () => 'tmp',
-    list: async () => [{ name: 'a', type: '-' }],
+    list: async () => [{ name: 'a', mode: 0o100644 }],
     lstat: async () => ({ mode: 0o040755 }),
     download: () => control.copy(() => new Promise(resolve => { deliver = resolve; opened() })),
     control

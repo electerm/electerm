@@ -59,16 +59,33 @@ export class LegacyFolderTransfer {
   }
 }
 
-async function validatedRoot (remote, lstat, list) {
-  if (/^(?:\/+|\/?[A-Za-z]:\/+|\/[A-Za-z]:)$/.test(remote)) return remote
-  const root = remote.replace(/\/+$/, '')
-  let mode
+async function remoteMode (path, lstat) {
   try {
-    mode = (await lstat(root)).mode & 0o170000
+    return (await lstat(path)).mode & 0o170000
   } catch (error) {
     // The older RPC passes the SFTP status message without its numeric code.
     if (!/unsupported|not supported/i.test(error.message)) throw error
+    return 0
   }
+}
+
+function listingType (entry) {
+  // Older servers expose type/rights sliced from the longname, but omit
+  // the longname itself. A server that sent only the basename has supplied
+  // no independent type information.
+  if (entry.type === entry.name[0] && entry.rights) {
+    const bits = ['user', 'group', 'other']
+    const filenameOnly = bits.every((key, i) =>
+      entry.rights[key] === entry.name.slice(1 + 3 * i, 4 + 3 * i).replace(/-/g, ''))
+    if (filenameOnly) return
+  }
+  return entry.type
+}
+
+async function validatedRoot (remote, lstat, list) {
+  if (/^(?:\/+|\/?[A-Za-z]:\/+|\/[A-Za-z]:)$/.test(remote)) return remote
+  const root = remote.replace(/\/+$/, '')
+  const mode = await remoteMode(root, lstat)
   if (mode === 0o040000) return root
   if (!mode) {
     const slash = root.lastIndexOf('/')
@@ -76,7 +93,7 @@ async function validatedRoot (remote, lstat, list) {
     const name = root.slice(slash + 1)
     const entry = (await list(parent)).find(entry => entry.name === name)
     const type = entry?.mode & 0o170000
-    if (type ? type === 0o040000 : entry?.type === 'd') return root
+    if (type ? type === 0o040000 : entry && listingType(entry) === 'd') return root
   }
   throw new Error(`Source is not a directory: ${remote}`)
 }
@@ -103,59 +120,93 @@ async function localEntry (fs, path) {
   }
 }
 
+const fileId = stat => `${stat.dev}:${stat.ino}`
+
+async function checkDestination (fs, dir, name, stat, written) {
+  if (!stat) return
+  const previous = written.get(fileId(stat))
+  if (!previous) return
+  if (!Number.isSafeInteger(stat.dev) || !Number.isSafeInteger(stat.ino) || !stat.ino) {
+    // Legacy IPC serializes stat fields as JSON numbers. Two different
+    // inodes may round to the same value. Distinct directory entries can
+    // still be distinguished by their on-disk spellings.
+    const names = await fs.readdirAsync(dir)
+    const spelling = name => {
+      if (names.includes(name)) return name
+      const folded = name.normalize('NFC').toLowerCase()
+      const matches = names.filter(item => item.normalize('NFC').toLowerCase() === folded)
+      if (matches.length === 1) return matches[0]
+    }
+    const current = spelling(name)
+    if (current && previous.map(spelling).every(other => other && other !== current)) return
+  }
+  throw new Error(`Duplicate destination name: ${name}`)
+}
+
 // Older servers can transfer individual files and expose mkdir/lstat/rename
 // through the local filesystem RPC. Stage each file before merging it.
-export async function downloadLegacyFolder (remotePath, localPath, { fs, list, lstat, download, control, uniqueId }) {
+export async function downloadLegacyFolder (remotePath, localPath, { fs, list, lstat, realpath, download, control, uniqueId }) {
   async function visit (remote, local) {
     await control.checkpoint()
     const entries = await list(remote)
     const names = new Set()
     const planned = []
+    let canonicalDir
     for (const entry of entries) {
       if (entry.name === '.' || entry.name === '..') continue
       if (!entry.name || /[/\0]/.test(entry.name)) throw new Error(`Invalid SFTP filename: ${entry.name}`)
-      const mode = entry.mode & 0o170000
-      const directory = mode ? mode === 0o040000 : entry.type === 'd'
-      const regular = mode ? mode === 0o100000 : entry.type === '-'
+      const from = remote.replace(/\/?$/, '/') + entry.name
+      if (entry.name.includes('\\')) {
+        canonicalDir ??= await realpath(remote)
+        if (await realpath(from) !== canonicalDir.replace(/\/?$/, '/') + entry.name) {
+          throw new Error(`Invalid SFTP filename: ${entry.name}`)
+        }
+      }
+      // Older servers can report the first character of a filename-only
+      // longname as its type. Prefer LSTAT when READDIR supplies no type bits.
+      const mode = (entry.mode & 0o170000) || await remoteMode(from, lstat)
+      const type = mode ? undefined : listingType(entry)
+      const directory = mode ? mode === 0o040000 : type === 'd'
+      const regular = mode ? mode === 0o100000 : type === '-'
       if (!directory && !regular) {
         throw new Error(`Unsupported SFTP file type: ${entry.name}`)
       }
       const name = sanitizeFilename(entry.name)
       if (names.has(name)) throw new Error(`Duplicate destination name: ${name}`)
       names.add(name)
-      planned.push({ entry, name, directory })
+      planned.push({ entry, name, directory, from })
     }
     await control.checkpoint()
     const dir = await localEntry(fs, local)
     if (!dir) await fs.mkdir(local)
     else if (dir.isSymbolicLink || !dir.isDirectory) throw new Error(`Destination is not a directory: ${local}`)
-    const existingNames = new Set(await fs.readdirAsync(local))
-    for (const { entry, name, directory } of planned) {
+    const written = new Map()
+    for (const { entry, name, directory, from } of planned) {
       await control.checkpoint()
-      const from = remote.replace(/\/?$/, '/') + entry.name
       const to = resolve(local, name)
       const target = await localEntry(fs, to)
-      // A successful lookup for a name absent from the original directory
-      // means that a case/normalization/short-name alias would be overwritten.
-      if (target && !existingNames.has(name)) throw new Error(`Duplicate destination name: ${name}`)
+      await checkDestination(fs, local, name, target, written)
       if (directory) {
         await visit(from, to)
-        continue
+      } else {
+        if (target && (target.isSymbolicLink || (target.mode & 0o170000) !== 0o100000)) {
+          throw new Error(`Destination is not a regular file: ${to}`)
+        }
+        const staging = resolve(local, '.electerm-' + uniqueId())
+        await fs.mkdir(staging, { mode: 0o700 })
+        const temporary = resolve(staging, 'download')
+        try {
+          await control.checkpoint()
+          await download(from, temporary, entry)
+          await control.checkpoint()
+          await fs.rename(temporary, to)
+        } finally {
+          await removeStagingDirectory(fs, staging)
+        }
       }
-      if (target && (target.isSymbolicLink || (target.mode & 0o170000) !== 0o100000)) {
-        throw new Error(`Destination is not a regular file: ${to}`)
-      }
-      const staging = resolve(local, '.electerm-' + uniqueId())
-      await fs.mkdir(staging, { mode: 0o700 })
-      const temporary = resolve(staging, 'download')
-      try {
-        await control.checkpoint()
-        await download(from, temporary, entry)
-        await control.checkpoint()
-        await fs.rename(temporary, to)
-      } finally {
-        await removeStagingDirectory(fs, staging)
-      }
+      const id = fileId(await fs.lstatAsync(to))
+      if (!written.has(id)) written.set(id, [])
+      written.get(id).push(name)
     }
   }
   await control.checkpoint()

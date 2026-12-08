@@ -309,6 +309,7 @@ export default class TransportAction extends Component {
           fs: window.fs,
           list: path => sftp.list(path),
           lstat: path => sftp.lstat(path),
+          realpath: path => sftp.realpath(path),
           download: async (remotePath, localPath, file) => {
             await legacy.copy(callbacks => sftp.download({
               remotePath,
