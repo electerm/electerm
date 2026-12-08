@@ -11,6 +11,7 @@ import {
 } from '../sftp/file-read'
 import resolve from '../../common/resolve'
 import sanitizeFilename from '../../common/sanitize-filename'
+import { downloadLegacyFolder, shouldRetryLegacyFolder } from './legacy-sftp-folder'
 import { refsTransfers, refsStatic, refs } from '../common/ref'
 import './transfer.styl'
 
@@ -292,7 +293,26 @@ export default class TransportAction extends Component {
       isDirectory: !!fromFile.isDirectory,
       options: { mode },
       onData: this.onData,
-      onError: this.onError,
+      onError: error => {
+        if (this.onCancel) return
+        if (this.isFtp || !shouldRetryLegacyFolder(error, sftp.handlesFolderDownload, isDown, fromFile)) {
+          return this.onError(error)
+        }
+        if (fromFile.isSymbol || fromFile.isSymbolicLink) return this.onError(new Error(`Unsupported SFTP link: ${remotePath}`))
+        downloadLegacyFolder(remotePath, localPath, {
+          fs: window.fs,
+          list: path => this.list(typeFrom, path, this.tabId),
+          download: (fromPath, toPath, fromFile) => this.transferFileAsSubTransfer({
+            typeFrom,
+            fromPath,
+            toPath,
+            fromFile
+          }),
+          cancelled: () => this.onCancel,
+          uniqueId: generate
+        }).then(() => this.onEnd({ transferred: this.transferred, size: this.transferred }))
+          .catch(err => { if (!this.onCancel) this.onError(err) })
+      },
       onEnd
     })
     if (this.onCancel) transport.destroy()

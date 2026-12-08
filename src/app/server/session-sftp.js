@@ -21,7 +21,7 @@ const modeSymbolicValue = 0o120000
 class Sftp extends TerminalBase {
   async connect (initOptions, { returnAccount } = {}) {
     const result = await this.remoteInitSftp(initOptions)
-    return returnAccount ? { username: this.client.config.username } : result
+    return returnAccount ? { username: this.client.config.username, handlesFolderDownload: true } : result
   }
 
   applySshFsOverride = (sshFs) => {
