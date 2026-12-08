@@ -17,7 +17,9 @@ export default function RunScripts ({ allowPasswordResponse }) {
   const { optional, defaultValidateMessages } = useSettingsLocale(
     window.store?.config.language || window.initLanguage
   ).Form
-  const passwordLabel = e('loginScriptPassword')
+  const passwordLabel = window.getLang()?.loginScriptPassword
+    ? e('loginScriptPassword')
+    : e('password')
 
   function renderItem (field, remove) {
     return (
