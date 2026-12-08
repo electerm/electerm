@@ -1,4 +1,5 @@
 import { loadAttachAddon } from './xterm-loader.js'
+import { stripAnsi } from './automation/strip-ansi.js'
 
 // Cursor-positioning sequences stripped from the head of surviving output
 // after a drop. These are either relative (ESC[nA rewinds n rows) or restore
@@ -10,16 +11,13 @@ const CURSOR_CSI_FINALS = new Set([
   'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', '`', 'a', 'd', 'e', 'f', 's', 'u'
 ])
 const CURSOR_ESC_FINALS = new Set(['7', '8', 'D', 'E', 'M'])
-const ALTERNATE_BUFFER_MODES = new Set([47, 1047, 1049])
-const C1_CONTROLS = /[\u0080-\u009f]/gu
 
 // Upper bound on output buffered while suppression is active (UTF-16 code
 // units). Past this the rest of the hidden output is dropped instead of
 // growing the buffer without limit.
 const MAX_SUPPRESSED_CHARS = 200000
-
-// Allow room for formatting around a bookmark prompt (up to 1024 characters).
-const MAX_RAW_PROMPT_CHARS = 8192
+// A 1024-character Expect prompt can also contain terminal styling.
+const MAX_RAW_PROMPT_CHARS = 4096
 
 // OSC 633 frames are recognised as a stream, not per chunk: the pty splits
 // output at arbitrary byte boundaries, so the prefix, the payload and the
@@ -50,9 +48,9 @@ function ansiSequenceEnd (str, start) {
     }
     return -1
   }
-  if (type === ']' || type === 'P' || type === 'X' || type === '^' || type === '_') {
+  if (type === ']' || type === 'P' || type === '^' || type === '_') {
     for (let i = start + 2; i < str.length; i++) {
-      if (type === ']' && str.charCodeAt(i) === 7) {
+      if (str.charCodeAt(i) === 7) {
         return i + 1
       }
       if (str[i] === ESC && str[i + 1] === '\\') {
@@ -71,45 +69,6 @@ function ansiSequenceEnd (str, start) {
     }
   }
   return -1
-}
-
-function movesExpectCursor (line, start, end) {
-  const type = line[start + 1]
-  if (type !== '[') return type !== '7' && CURSOR_ESC_FINALS.has(type)
-  const final = line[end - 1]
-  if (CURSOR_CSI_FINALS.has(final)) return final !== 's'
-  if (line[start + 2] !== '?' || (final !== 'h' && final !== 'l')) return false
-  return line.slice(start + 3, end - 1).split(';').some(mode => {
-    const value = parseInt(mode, 10)
-    return ALTERNATE_BUFFER_MODES.has(value) || (value === 1048 && final === 'l')
-  })
-}
-
-// Count only printable spans received since this Expect step was armed. Parse
-// escapes from the start of the line: a chunk can start inside an OSC or CSI.
-function freshPromptText (line, receivedChars) {
-  let first = Math.max(0, line.length - receivedChars)
-  // The C1 encoding of a control and its ESC-prefixed encoding are equivalent.
-  // Expand each side separately so the boundary still counts source characters.
-  if (line.search(C1_CONTROLS) >= 0) {
-    const expand = s => s.replace(C1_CONTROLS, ch => ESC + String.fromCharCode(ch.charCodeAt(0) - 64))
-    const before = expand(line.slice(0, first))
-    line = before + expand(line.slice(first))
-    first = before.length
-  }
-  let text = ''
-  let i = 0
-  while (i < line.length) {
-    const esc = line.indexOf(ESC, i)
-    if (esc < 0) return text + line.slice(Math.max(first, i))
-    text += line.slice(Math.max(first, i), esc)
-    i = ansiSequenceEnd(line, esc)
-    if (i < 0) return ''
-    // A buffer or cursor restore can reveal an old prompt. Keep the exact
-    // boundary: fresh primary-screen output can follow it in the same write.
-    if (movesExpectCursor(line, esc, i)) text = ''
-  }
-  return text
 }
 
 export function stripLeadingCursorOps (str) {
@@ -250,7 +209,6 @@ export default class AttachAddonCustom {
     // second) collapse into a few term.write() calls per frame instead of
     // blocking the main thread on every WebSocket message.
     this._writeBuffer = []
-    this._writesPending = 0
     this._bufferChars = 0
     this._flushScheduled = false
     this._flushTimer = null
@@ -501,32 +459,12 @@ export default class AttachAddonCustom {
     return ''
   }
 
-  matchesExpectPrompt = (prompt, receivedChars, wasVisible) => {
-    if (this.disposed || this.outputSuppressed || this.socket.readyState !== 1 ||
-        this._pendingInputLength || this._pendingInputUnknown || this._outputLineTruncated ||
-        this._writesPending || this._bufferChars || !this.isExpectPromptDisplayed(prompt)) return false
-    const printed = freshPromptText(this._lastOutputLine, receivedChars).replace(/\p{Cc}/gu, '').trimEnd()
-    // A new prompt can be drawn with several edits. If this same text was
-    // already on screen when armed, require a fresh printing of the prompt.
-    return wasVisible ? printed.endsWith(prompt.trim()) : printed.trimStart().length > 0
-  }
-
-  isExpectPromptDisplayed = (prompt) => {
-    const buf = this.term?.buffer?.active
-    if (buf?.type !== 'normal') return false
-    let row = buf.baseY + buf.cursorY
-    let line = buf.getLine(row)
-    if (!line || line.translateToString(true, buf.cursorX).trim()) return false
-    let text = line.translateToString(true, 0, buf.cursorX)
-    while (line.isWrapped) {
-      line = buf.getLine(--row)
-      if (!line) return false
-      // xterm trims unoccupied cells, including the pad before a wide glyph
-      // that wraps to the next row. Explicitly printed spaces are preserved.
-      text = line.translateToString(true) + text
-      if (text.length > MAX_RAW_PROMPT_CHARS) return false
-    }
-    return text.trim() === prompt.trim()
+  matchesExpectPrompt = (prompt, receivedChars) => {
+    // Only the unfinished terminal line can be waiting for input.
+    return !this.disposed && !this.outputSuppressed && this.socket.readyState === 1 &&
+      !this._pendingInputLength && !this._pendingInputUnknown && !this._outputLineTruncated &&
+      this._lastOutputLine.length <= receivedChars &&
+      stripAnsi(this._lastOutputLine, { colorsOnly: true }).trim() === prompt.trim()
   }
 
   _onEchoCheckTimeout = () => {
@@ -615,7 +553,9 @@ export default class AttachAddonCustom {
     if (!term || term.parent?.onZmodem) {
       return
     }
-    this._writesPending++
+    if (typeof data === 'string') {
+      return term.write(data, this._recordLineBaseline)
+    }
     term.write(data, this._recordLineBaseline)
   }
 
@@ -800,7 +740,6 @@ export default class AttachAddonCustom {
     // The callback fires once xterm has parsed the chunk into the buffer; that
     // is the moment the prompt (and any echo) is actually on screen, which is
     // what _recordLineBaseline samples.
-    this._writesPending++
     term.write(data, this._recordLineBaseline)
     // Notify parent that the terminal buffer has been updated (echo received),
     // once per flush instead of once per chunk.
@@ -880,16 +819,13 @@ export default class AttachAddonCustom {
   // Skipped while input is pending or of unknown length, so the echo of what
   // the user typed (or a recalled command) never becomes the new reference.
   _recordLineBaseline = () => {
-    this._writesPending--
     if (this.disposed || this._pendingInputLength > 0 || this._pendingInputUnknown) {
       return
     }
     const info = this._readInputLine()
     this._lineBaseline = info ? { row: info.row, length: info.text.length } : null
     const queue = this.term?.parent?.startupQueue
-    if (queue?.pausedForPassword === this || queue?.expect?.addon === this) {
-      if (!this._writesPending && !this._bufferChars) queue.onOutputParsed(this)
-    }
+    if (queue?.pausedForPassword === this || queue?.expect?.addon === this) queue.onOutputParsed(this)
   }
 
   // Would writing \n to the PTY submit something the user did not submit?

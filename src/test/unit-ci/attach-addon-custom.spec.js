@@ -10,166 +10,43 @@ global.document = global.document || { hidden: true }
 const loadModule = () => import('../../client/components/terminal/attach-addon-custom.js')
 
 async function expectTerminal (t) {
-  const { Terminal } = require('@xterm/headless')
   const { default: AttachAddon } = await loadModule()
   const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
-  const term = new Terminal({ allowProposedApi: true, cols: 10 })
   const sent = []
+  const term = { write () {} }
   const addon = new AttachAddon(term, { readyState: 1, send: data => sent.push(data) })
   const queue = new StartupQueue({ attachAddon: addon })
   term.parent = { startupQueue: queue, notifyOnData () {} }
   await addon._initBase()
-  t.after(() => { queue.dispose(); addon.dispose(); term.dispose() })
-  const parsed = () => new Promise(resolve => term.write('', resolve))
-  return { queue, addon, sent, parsed }
+  t.after(() => { queue.dispose(); addon.dispose() })
+  return { queue, addon, sent }
 }
 
-test('Expect answers an immediately arriving, wrapped color prompt once after xterm parses it', async t => {
-  const { queue, addon, sent, parsed } = await expectTerminal(t)
-  const step = { prompt: 'Continue here?', response: 'yes' }
-  const result = queue.runExpectSteps(step, addon, () => {
+test('Expect answers an immediately arriving color prompt split across writes', async t => {
+  const { queue, addon, sent } = await expectTerminal(t)
+  const result = queue.runExpectSteps({ prompt: 'Continue?', response: 'yes' }, addon, () => {
     addon.writeToTerminal('\x1b[3')
-    addon.writeToTerminal('6mContinue ')
-    addon.writeToTerminal('here?\x1b[0m ')
+    addon.writeToTerminal('6mCon')
+    addon.writeToTerminal('tinue?\x1b[0m ')
   }, 0)
-  assert.deepEqual(sent, [])
-  await parsed()
   assert.equal(await result, true)
   assert.deepEqual(sent, ['yes\r'])
 })
 
-test('Expect ignores a prompt which xterm clears before the output is parsed', async t => {
-  const { queue, addon, sent, parsed } = await expectTerminal(t)
-  const result = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon, () => {
-    addon.writeToTerminal('Ready?')
-    addon.writeToTerminal('\x1b[2K')
-  }, 0)
-  await parsed()
+test('Expect ignores an old or partial-line match and stops when the user types', async t => {
+  const { queue, addon, sent } = await expectTerminal(t)
+  addon.writeToTerminal('Ready?')
+  const result = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon, null, 0)
+  addon.writeToTerminal('\x1b[0m')
+  await Promise.resolve()
+  addon.writeToTerminal('\r\nNot Ready?')
+  await Promise.resolve()
+  addon.writeToTerminal('\r\nReady?\x1b[2K')
+  await Promise.resolve()
   assert.deepEqual(sent, [])
   addon.sendToServer('x')
   assert.equal(await result, false)
   assert.deepEqual(sent, ['x'])
-})
-
-test('wrapped Expect prompts preserve printed spaces and omit wide-character padding', async t => {
-  const { addon, parsed } = await expectTerminal(t)
-  for (const prompt of ['123456789界?', '123456789 界?', '12345678 界?']) {
-    addon.writeToTerminal('\r\n' + prompt)
-    await parsed()
-    assert.equal(addon.matchesExpectPrompt(prompt, prompt.length), true, prompt)
-  }
-})
-
-test('consecutive identical Expect steps require the prompt to be printed again', async t => {
-  const { queue, addon, sent, parsed } = await expectTerminal(t)
-  const step = { type: 'expect', prompt: 'Ready?', response: 'yes' }
-  queue.queue.push({ ...step, response: 'again' })
-  const result = queue.runExpectSteps(step, addon, () => addon.writeToTerminal('Ready?'), 0)
-  await parsed()
-  addon.writeToTerminal('\x1b[0m')
-  await parsed()
-  assert.deepEqual(sent, ['yes\r'])
-  addon.writeToTerminal('\r\nReady?')
-  assert.equal(await result, true)
-  assert.deepEqual(sent, ['yes\r', 'again\r'])
-})
-
-test('Expect recognizes a prompt redrawn over progress on the same terminal line', async t => {
-  const { queue, addon, sent } = await expectTerminal(t)
-  const step = { prompt: 'Ready?', response: 'yes' }
-  const result = queue.runExpectSteps(step, addon, () => {
-    addon.writeToTerminal('Progress\x1b[2K\x1b[1G')
-    addon.writeToTerminal('Ready?')
-  }, 0)
-  assert.equal(await result, true)
-  assert.deepEqual(sent, ['yes\r'])
-})
-
-test('Expect recognizes a corrected terminal character and a formatted prompt followed by a bell', async t => {
-  const { queue, addon, sent } = await expectTerminal(t)
-  const step = { prompt: 'Ready?', response: 'yes' }
-  for (const output of ['Ready.\x1b[D?', '\r\n\x1b[36mReady?\x1b[0m\x07']) {
-    const result = queue.runExpectSteps(step, addon, () => addon.writeToTerminal(output), 0)
-    assert.equal(await result, true)
-  }
-  assert.deepEqual(sent, ['yes\r', 'yes\r'])
-})
-
-test('an already displayed prompt and a later terminal title update do not satisfy a new Expect', async t => {
-  const { queue, addon, sent, parsed } = await expectTerminal(t)
-  addon.writeToTerminal('Ready?\x1b]0;')
-  await parsed()
-  const result = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon, null, 0)
-  addon.writeToTerminal('Ready?')
-  await parsed()
-  addon.writeToTerminal('\x07\x1b[0m')
-  await parsed()
-  assert.deepEqual(sent, [])
-  queue.cancelExpect(addon)
-  assert.equal(await result, false)
-})
-
-test('cursor movement back to a prior prompt does not answer it', async t => {
-  const { queue, addon, sent, parsed } = await expectTerminal(t)
-  addon.writeToTerminal('Ready?\r\n')
-  await parsed()
-  const result = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon, null, 0)
-  addon.writeToTerminal('new row\x1b[1;7H')
-  await parsed()
-  assert.deepEqual(sent, [])
-  queue.cancelExpect(addon)
-  assert.equal(await result, false)
-})
-
-test('saving the cursor after a fresh prompt preserves the match', async t => {
-  const { queue, addon, sent } = await expectTerminal(t)
-  for (const save of ['\x1b7', '\x1b[s', '\x1b[?1048h']) {
-    const result = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon,
-      () => addon.writeToTerminal('\r\nReady?' + save), 0)
-    assert.equal(await result, true)
-  }
-  assert.deepEqual(sent, ['yes\r', 'yes\r', 'yes\r'])
-})
-
-test('Expect needs fresh primary-screen text after a split alternate-buffer restore', async t => {
-  const { queue, addon, sent, parsed } = await expectTerminal(t)
-  const step = { prompt: 'Ready?', response: 'yes' }
-  for (const [csi, mode] of [['\x1b[', '47'], ['\x1b[', '1047'], ['\x1b[', '25;1049'], ['\u009b', '1049']]) {
-    const enter = csi + '?' + mode + 'h'
-    const leave = csi + '?' + mode + 'l'
-    addon.writeToTerminal('\r\nReady?' + enter)
-    await parsed()
-    const result = queue.runExpectSteps(step, addon, null, 0)
-    const count = sent.length
-    addon.writeToTerminal('\rReady?' + leave.slice(0, -1))
-    await parsed()
-    addon.writeToTerminal('l')
-    await parsed()
-    assert.equal(addon.isExpectPromptDisplayed('Ready?'), true)
-    assert.equal(sent.length, count)
-    addon.writeToTerminal(enter + 'work' + leave + '\r\nReady?')
-    assert.equal(await result, true)
-    assert.equal(sent.length, count + 1)
-  }
-})
-
-test('a delayed response waits for an in-flight formatting update to finish', async t => {
-  const { queue, addon, sent, parsed } = await expectTerminal(t)
-  const result = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon, null, 10000)
-  const { schedule } = queue.expect
-  let sendWhenDue
-  queue.expect.schedule = callback => {
-    if (callback) sendWhenDue = callback
-    else schedule()
-  }
-  addon.writeToTerminal('Ready?')
-  await parsed()
-  addon.writeToTerminal('\x1b[0m')
-  queue.expect.respondAfter = 0
-  sendWhenDue()
-  assert.deepEqual(sent, [])
-  assert.equal(await result, true)
-  assert.deepEqual(sent, ['yes\r'])
 })
 
 describe('terminal output truncation', () => {

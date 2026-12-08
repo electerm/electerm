@@ -370,7 +370,6 @@ export class StartupQueue {
         step: steps.shift(),
         steps,
         phase: 'prompt',
-        promptWasVisible: addon.isExpectPromptDisplayed(first.prompt),
         receivedChars: 0,
         respondAfter: Date.now() + delay,
         waitForShell: this.queue.length > 0,
@@ -396,39 +395,31 @@ export class StartupQueue {
 
   onExpectOutput = (addon, chars) => {
     const state = this.expect
-    if (state?.addon === addon) state.receivedChars += chars
-  }
-
-  matchExpectPrompt = (state, addon) => {
-    const matches = () => addon.matchesExpectPrompt(state.step.prompt, state.receivedChars, state.promptWasVisible)
-    const ready = state.step && matches()
-    if (state.phase === 'matched') {
-      if (!ready) state.finish(false)
+    if (!state || state.addon !== addon) return
+    if (state.phase === 'shell') {
+      state.sawOutput = true
       return
     }
-    if (state.phase === 'recheck' && !ready) return state.finish(false)
-    if (!ready) return
+    state.receivedChars += chars
+    const matches = state.step && addon.matchesExpectPrompt(state.step.prompt, state.receivedChars)
+    if (state.phase === 'matched') {
+      if (!matches) state.finish(false)
+      return
+    }
+    if (state.phase !== 'prompt' || !matches) return
     state.phase = 'matched'
     const respond = () => {
       if (this.expect !== state) return
-      // Output received while waiting for the configured delay may still be
-      // in xterm's parser. Recheck the matched prompt after the write settles.
-      if (addon._writesPending || addon._bufferChars) {
-        state.phase = 'recheck'
-        state.schedule()
-        return
-      }
-      if (addon !== this.addon || this.isClosed() || !matches()) {
+      if (addon !== this.addon || this.isClosed() || !addon.matchesExpectPrompt(state.step.prompt, state.receivedChars)) {
         state.finish(false)
         return
       }
       const { response } = state.step
       // A consecutive Expect must already be listening when we send this response.
       state.step = state.steps.shift()
-      state.promptWasVisible = !!state.step && addon.isExpectPromptDisplayed(state.step.prompt)
       state.phase = state.step ? 'prompt' : state.waitForShell ? 'shell' : 'done'
-      state.respondAfter = 0
       state.receivedChars = 0
+      state.respondAfter = 0
       state.schedule()
       try {
         addon._sendData(response + '\r', true)
@@ -459,8 +450,7 @@ export class StartupQueue {
   // was installed. Also check the rendered line using the idle-shell rules.
   onOutputParsed = async (addon) => {
     const state = this.expect
-    if (state && state.addon === addon && state.receivedChars) {
-      if (state.phase !== 'shell') return this.matchExpectPrompt(state, addon)
+    if (state && state.addon === addon && state.phase === 'shell' && state.sawOutput) {
       if (!this.hasStartupPrompt) return
       if (state.checkingShell) {
         state.recheckShell = true
