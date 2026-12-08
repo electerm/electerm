@@ -71,6 +71,24 @@ test('merges a tree, preserves unrelated files and reports copied bytes once', a
   }
 })
 
+test('restores advertised file permissions after applying the local umask', async t => {
+  const { destination, tree, file, download } = await fixture(t)
+  const entry = file('shared', 'data')
+  entry.attrs.mode = 0o100664
+  tree.set('/root', [entry])
+  const chmod = t.mock.method(fs.promises, 'chmod')
+  const previous = process.umask(0o077)
+  try {
+    await download()
+  } finally {
+    process.umask(previous)
+  }
+  assert.equal(chmod.mock.calls[0].arguments[1], 0o664)
+  if (process.platform !== 'win32') {
+    assert.equal((await fs.promises.stat(path.join(destination, 'shared'))).mode & 0o777, 0o664)
+  }
+})
+
 test('rejects names mapped to the same destination before copying either file', async t => {
   const { tree, file, destination, download } = await fixture(t)
   tree.set('/root', [file('a:b', 'first'), file('a_b', 'second')])

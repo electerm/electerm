@@ -238,8 +238,8 @@ async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaus
   async function copyFile (entry) {
     const startOffset = transferred
     const temporary = path.join(path.dirname(entry.local), '.electerm-' + randomUUID())
-    const mode = entry.attrs.mode === undefined ? 0o666 : entry.attrs.mode & 0o777
-    const handle = await fs.promises.open(temporary, 'wx', mode)
+    const mode = entry.attrs.mode === undefined ? undefined : entry.attrs.mode & 0o777
+    const handle = await fs.promises.open(temporary, 'wx', mode ?? 0o666)
     try {
       const source = readFileChunks(sftp, entry, checkActive, close, signal)
       await pipeline(source, async function * (source) {
@@ -253,6 +253,17 @@ async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaus
       await checkActive()
       if (Number.isSafeInteger(entry.attrs.size) && transferred - startOffset !== entry.attrs.size) {
         throw new Error(`Source changed size during download: ${entry.remote}`)
+      }
+      // Creation applies the local umask. Restore the advertised permissions
+      // only once the staged file is complete, as for a single-file download.
+      if (mode !== undefined) {
+        try {
+          await fs.promises.chmod(temporary, mode)
+        } catch (error) {
+          // Some writable volumes do not implement Unix permission changes.
+          if (!['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EPERM'].includes(error.code)) throw error
+        }
+        await checkActive()
       }
       // Replace the directory entry only after the entire download succeeds.
       // This also avoids modifying other hard links to an overwritten file.
