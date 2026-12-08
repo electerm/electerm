@@ -321,13 +321,16 @@ export class StartupQueue {
       }
       this.queue.push({
         type: 'delayed_script',
+        script: script.script,
         startupDirectory: script.startupDirectory,
         delay: script.delay || 0,
         // Nothing follows the last one, so waiting for the shell to settle
         // would only add latency.
         isLast: i === scripts.length - 1,
-        execute: addon => {
-          if (script.script) addon._sendData(script.script + '\r', true)
+        execute: (startupWrite = false) => {
+          if (script.script && this.addon) {
+            this.addon._sendData(script.script + '\r', startupWrite)
+          }
         }
       })
     })
@@ -382,7 +385,7 @@ export class StartupQueue {
       this.expect = state
       state.schedule()
       try {
-        send?.()
+        send?.(true)
       } catch {
         state.finish(false)
       }
@@ -533,20 +536,20 @@ export class StartupQueue {
       await this.waitForSettle({ usePrompt: false })
       return
     }
+    if (item.type !== 'delayed_script' && item.type !== 'expect') return
     const addon = this.addon
     const token = this.token
-    const send = () => item.execute?.(addon)
     const expect = item.type === 'expect'
       ? item
       : !item.startupDirectory && this.queue[0]?.type === 'expect' && this.queue.shift()
     if (expect) {
       const delay = Math.max(0, Math.min(65535, Number(item.delay) || 0))
-      const ok = await this.runExpectSteps(expect, addon, send, delay)
+      const ok = await this.runExpectSteps(expect, addon, item.execute, delay)
       if (token === this.token && (!ok || addon !== this.addon || addon.disposed)) this.queue = []
       return
     }
-    send()
-    if (item.isLast || !this.queue.length) {
+    item.execute()
+    if (item.isLast) {
       return
     }
     await this.sleep(item.delay)

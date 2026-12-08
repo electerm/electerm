@@ -112,7 +112,7 @@ export default function BookmarkTreeSelect (props) {
 
   const handleExport = () => {
     const stamp = time(undefined, 'YYYY-MM-DD-HH-mm-ss')
-    const txt = JSON.stringify(selectedBookmarks, redactStartupCredentials, 2)
+    const txt = JSON.stringify(deepCopy(selectedBookmarks), redactStartupCredentials, 2)
     download('bookmarks-' + stamp + '.json', txt)
   }
 

@@ -252,8 +252,11 @@ export default class AttachAddonCustom {
     const AttachAddon = await loadAttachAddon()
     const base = new AttachAddon(this._socket, { bidirectional: this._bidirectional })
     this._sendData = (data, startupWrite = false) => {
-      if (!startupWrite && typeof data === 'string' && data) {
-        this.term?.parent?.startupQueue?.cancelExpect?.(this)
+      if (!startupWrite) {
+        if (typeof data === 'string' && data) {
+          this.term?.parent?.startupQueue?.cancelExpect?.(this)
+        }
+        base._sendData(data)
       }
       if (submitsInput(data)) {
         // Keyboard, saved passwords and automation triggers share this write.
@@ -271,7 +274,8 @@ export default class AttachAddonCustom {
         clearTimeout(this._echoCheckTimer)
         this._echoCheckTimer = null
       }
-      base._sendData(data)
+      // Reset the line before an Expect write so a prompt can arrive immediately.
+      if (startupWrite) base._sendData(data)
     }
   }
 
@@ -440,7 +444,7 @@ export default class AttachAddonCustom {
     lines[0] = this._lastOutputLine + lines[0]
     // The pty can split even the word "Password" between two messages.
     // Keep a bounded tail of the unfinished line, including its whitespace.
-    const tail = lines.at(-1)
+    const tail = lines[lines.length - 1]
     this._outputLineTruncated = tail.length > 1024 || (lines.length === 1 && this._outputLineTruncated)
     this._lastOutputLine = tail.slice(-1024)
     for (let i = lines.length - 1; i >= 0; i--) {

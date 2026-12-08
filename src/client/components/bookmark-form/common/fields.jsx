@@ -19,7 +19,7 @@ import BookmarkQuickCommands from './quick-commands.jsx'
 import TriggersField from '../../triggers/triggers-field.jsx'
 import WatcherEditor from './watchers.jsx'
 import ProfileItem from './profile-item.jsx'
-import RunScripts from './run-scripts.jsx'
+import renderRunScripts from './run-scripts.jsx'
 import SerialPathSelector from './serial-path-selector.jsx'
 import VvFileField from './vv-file-field.jsx'
 import HostCheck from './host-check.jsx'
@@ -197,7 +197,7 @@ export function renderFormItem (item, formItemLayout, form, ctxProps, index) {
         </FormItem>
       )
     case 'runScripts':
-      return <RunScripts key={name} allowExpect={ctxProps.bookmarkType === 'ssh'} />
+      return <Fragment key={name}>{renderRunScripts(ctxProps.bookmarkType === 'ssh')}</Fragment>
     case 'serialPathSelector':
       return (
         <SerialPathSelector

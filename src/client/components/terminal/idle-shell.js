@@ -12,14 +12,15 @@ const userHost = /^(?:\[[\p{L}\p{M}\p{N}_.-]+@[\p{L}\p{M}\p{N}_.-]+ [\p{L}\p{M}\
 function isShellPrompt (session, line, shell, afterExpect = false) {
   if (!line) return false
   if (!posixShells.has(shell) && !['cmd', 'powershell', 'pwsh'].includes(shell)) return false
-  const tracking = session.cmdAddon?.hasShellIntegration?.()
-  const tracked = tracking && session.cmdAddon.isAtTrackedPrompt(line)
-  if (tracking && !tracked && !afterExpect) return false
+  const tracked = session.cmdAddon?.hasShellIntegration?.()
+  const atTrackedPrompt = tracked && session.cmdAddon.isAtTrackedPrompt(line)
+  // A nested shell reached by Expect may not inherit shell integration.
+  if (tracked && !atTrackedPrompt && !afterExpect) return false
   if (shell === 'powershell' || shell === 'pwsh') {
     return /^PS (?:[A-Za-z]:[\\/]|\/)[^<>]*>$/.test(line)
   }
   if (shell === 'cmd') return /^[A-Za-z]:\\[^<>]*>$/.test(line)
-  if (tracked && ['bash', 'zsh', 'fish'].includes(shell)) return true
+  if (atTrackedPrompt && ['bash', 'zsh', 'fish'].includes(shell)) return true
   // Match the prompt prefix and terminator separately so an interactive
   // program's 'postgres=#', 'router#' or bare continuation '>' cannot pass.
   const ending = line.slice(-1)

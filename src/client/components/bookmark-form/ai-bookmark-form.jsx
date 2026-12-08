@@ -258,7 +258,8 @@ export default function AIBookmarkForm (props) {
     try {
       const parsed = JSON.parse(editorText)
       if (parsed && (!Array.isArray(parsed) || parsed.length)) {
-        return JSON.stringify(parsed, redactStartupCredentials, 2)
+        const redacted = JSON.stringify(parsed, redactStartupCredentials, 2)
+        return redacted === JSON.stringify(parsed, null, 2) ? editorText : redacted
       }
     } catch {
       // The editor may contain an unfinished JSON document.

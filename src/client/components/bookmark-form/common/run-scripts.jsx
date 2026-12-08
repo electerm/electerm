@@ -19,43 +19,6 @@ const stepTypes = [
   { value: 'expect', label: 'Expect' }
 ]
 
-function renderCommandFields (field, removeButton) {
-  return (
-    <>
-      <FormItem
-        label=''
-        name={[field.name, 'delay']}
-        required
-        noStyle
-      >
-        <InputNumber
-          min={1}
-          step={1}
-          prefix={e('loginScriptDelay')}
-          suffix='ms'
-          max={65535}
-          className='number-input'
-          rules={[{ required: true, message: e('loginScriptDelay') + ' required' }]}
-        />
-      </FormItem>
-      <Space.Compact>
-        <FormItem
-          label=''
-          name={[field.name, 'script']}
-          required
-          noStyle
-        >
-          <Input.TextArea
-            autoSize={{ minRows: 1 }}
-            placeholder={e('loginScript')}
-          />
-        </FormItem>
-        {removeButton}
-      </Space.Compact>
-    </>
-  )
-}
-
 function renderExpectFields (field, password, clearResponse, removeButton) {
   const ResponseInput = password ? Input.Password : Input
   return (
@@ -93,9 +56,35 @@ function renderExpectFields (field, password, clearResponse, removeButton) {
   )
 }
 
-export default function RunScripts ({ allowExpect }) {
-  function renderItem (field, remove) {
+export default function renderRunScripts (allowExpect) {
+  const rowProps = {
+    align: allowExpect ? 'center' : 'baseline',
+    wrap: allowExpect,
+    className: 'width-100 run-scripts-space',
+    style: allowExpect ? { marginBottom: 24 } : undefined
+  }
+
+  function renderItem (field, remove, form) {
     const rowPath = ['runScripts', field.name]
+    const { type, password } = form?.getFieldValue(rowPath) || {}
+    const changeType = value => {
+      if (value === 'command') {
+        for (const name of ['prompt', 'response', 'password']) {
+          form.setFieldValue([...rowPath, name], undefined)
+        }
+      } else if (typeof password !== 'boolean') {
+        form.setFieldValue([...rowPath, 'password'], false)
+      }
+    }
+    const typeSelect = allowExpect && (
+      <FormItem
+        name={[field.name, 'type']}
+        getValueProps={value => ({ value: value === 'expect' ? 'expect' : 'command' })}
+        noStyle
+      >
+        <Select aria-label='Type' prefix='Type' options={stepTypes} onChange={changeType} />
+      </FormItem>
+    )
     const removeButton = (
       <Button
         icon={<MinusCircleOutlined />}
@@ -103,6 +92,54 @@ export default function RunScripts ({ allowExpect }) {
         className={allowExpect ? undefined : 'mg24b'}
       />
     )
+    if (type === 'expect') {
+      const clearResponse = () => form.setFieldValue([...rowPath, 'response'], undefined)
+      return (
+        <Space {...rowProps} key={field.key}>
+          {typeSelect}
+          {renderExpectFields(field, password === true, clearResponse, removeButton)}
+        </Space>
+      )
+    }
+    return (
+      <Space {...rowProps} key={field.key}>
+        {typeSelect}
+        <FormItem
+          label=''
+          name={[field.name, 'delay']}
+          required
+          noStyle
+        >
+          <InputNumber
+            min={1}
+            step={1}
+            prefix={e('loginScriptDelay')}
+            suffix='ms'
+            max={65535}
+            className='number-input'
+            rules={[{ required: true, message: e('loginScriptDelay') + ' required' }]}
+          />
+        </FormItem>
+        <Space.Compact style={allowExpect ? { alignItems: 'center' } : undefined}>
+          <FormItem
+            label=''
+            name={[field.name, 'script']}
+            required
+            noStyle
+          >
+            <Input.TextArea
+              autoSize={{ minRows: 1 }}
+              placeholder={e('loginScript')}
+            />
+          </FormItem>
+          {removeButton}
+        </Space.Compact>
+      </Space>
+    )
+  }
+
+  function renderField (field, remove) {
+    if (!allowExpect) return renderItem(field, remove)
     return (
       <FormItem
         key={field.key}
@@ -113,39 +150,7 @@ export default function RunScripts ({ allowExpect }) {
           return before?.type !== after?.type || before?.password !== after?.password
         }}
       >
-        {({ getFieldValue, setFieldValue }) => {
-          const { type, password } = getFieldValue(rowPath) || {}
-          const changeType = value => {
-            if (value === 'command') {
-              for (const name of ['prompt', 'response', 'password']) {
-                setFieldValue([...rowPath, name], undefined)
-              }
-            } else if (typeof password !== 'boolean') {
-              setFieldValue([...rowPath, 'password'], false)
-            }
-          }
-          return (
-            <Space
-              align={allowExpect ? 'center' : 'baseline'}
-              wrap={allowExpect}
-              className='width-100 run-scripts-space'
-            >
-              {allowExpect && (
-                <FormItem
-                  name={[field.name, 'type']}
-                  getValueProps={value => ({ value: value === 'expect' ? 'expect' : 'command' })}
-                  noStyle
-                >
-                  <Select aria-label='Type' prefix='Type' options={stepTypes} onChange={changeType} />
-                </FormItem>
-              )}
-              {allowExpect && type === 'expect'
-                ? renderExpectFields(field, password === true,
-                  () => setFieldValue([...rowPath, 'response'], undefined), removeButton)
-                : renderCommandFields(field, removeButton)}
-            </Space>
-          )
-        }}
+        {form => renderItem(field, remove, form)}
       </FormItem>
     )
   }
@@ -156,11 +161,11 @@ export default function RunScripts ({ allowExpect }) {
         name='runScripts'
       >
         {
-          (fields, { add, remove }) => {
+          (fields, { add, remove }, { errors }) => {
             return (
               <>
                 {
-                  fields.map(field => renderItem(field, remove))
+                  fields.map(field => renderField(field, remove))
                 }
                 <FormItem>
                   <Button
