@@ -64,29 +64,54 @@
     border 0
     border-top 1px solid var(--main-darker)
 
-.file-edit-modal > .custom-modal-container
-  align-items center
+.file-edit-modal
+  > .custom-modal-container
+    align-items center
 
-  > .custom-modal-content
-    box-sizing border-box
-    height 80vh
-    margin-top 0
-    display grid
-    grid-template-rows auto minmax(0, 1fr)
+    > .custom-modal-content
+      box-sizing border-box
+      height 80vh
+      margin-top 0
+      display flex
+      flex-direction column
 
-    > .custom-modal-body
-      min-height 0
-      padding-top 10px
-      overflow auto
+  .custom-modal-body
+    padding-top 10px
+    overflow auto
 
-      > .file-edit-spin,
-      > .file-edit-spin > .file-edit-spin-content
-        height 100%
+  .custom-modal-header,
+  .file-edit-actions,
+  .simple-editor-search
+    flex none
 
-.file-edit-modal .file-edit-form
-  height 100%
-  display grid
-  grid-template-rows minmax(0, 1fr) auto auto
+  .custom-modal-body,
+  .file-edit-spin,
+  .file-edit-spin-content,
+  .file-edit-form,
+  .simple-editor,
+  .simple-editor-edit,
+  .simple-editor-tabs,
+  .simple-editor-tab[aria-hidden='false']
+    display flex
+    flex-direction column
+    flex 1
+    min-height 0
 
-.file-edit-field
-  min-height 0
+  .simple-editor-tabs-body
+    display flex
+    height 100%
+
+  // Keep one line editable below the Markdown tabs and search controls.
+  .simple-editor
+    min-height 9rem
+
+  .simple-editor-edit textarea,
+  .simple-editor-preview
+    flex 1
+
+  .simple-editor-edit textarea
+    resize none
+
+  .simple-editor-preview
+    min-height 0
+    max-height none

@@ -58,12 +58,10 @@ export default function TextEditorForm (props) {
       layout='vertical'
       initialValues={{ text }}
     >
-      <div className='file-edit-field'>
-        <FormItem name='text' noStyle>
-          <SimpleEditor path={props.path} />
-        </FormItem>
-      </div>
-      <div className='pd1t pd2b'>
+      <FormItem name='text' noStyle>
+        <SimpleEditor path={props.path} />
+      </FormItem>
+      <div className='file-edit-actions pd1t pd2b'>
         <Button
           type='primary'
           className='mg1r mg1b'
@@ -83,7 +81,7 @@ export default function TextEditorForm (props) {
         >{e('cancel')}
         </Button>
       </div>
-      <div className='pd1t pd2b'>
+      <div className='file-edit-actions pd1t pd2b'>
         <Button
           {...popsEdit}
         >
