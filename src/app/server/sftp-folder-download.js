@@ -25,12 +25,18 @@ async function ensureDirectory (dir) {
   }
 }
 
-function entryType ({ attrs, filename, longname }) {
+function listingAccess ({ filename, longname }) {
+  if (longname === filename) return
+  return /^([-dlbcps](?:[r-][w-][xsS-]){2}[r-][w-][xtT-])(?:[+@.]?\s|$)/.exec(longname)?.[1]
+}
+
+function entryType (entry) {
+  const { attrs } = entry
   const mode = attrs?.mode & 0o170000
   if (mode === 0o040000) return 'd'
   if (mode === 0o100000) return '-'
   if (mode) return 'other'
-  if (longname !== filename) return /^([-dlbcps])[rwxstST-]{9}(?:[+@.]?\s|$)/.exec(longname)?.[1]
+  return listingAccess(entry)?.[0]
 }
 
 function planEntries (entries, remoteDir, localDir) {
@@ -43,6 +49,7 @@ function planEntries (entries, remoteDir, localDir) {
     names.add(name)
     return {
       filename,
+      longname: entry.longname,
       remote: remoteDir.replace(/\/?$/, '/') + filename,
       local: path.join(localDir, name),
       attrs: entry.attrs,
@@ -196,6 +203,7 @@ async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaus
   let transferred = 0
   let total = 0
   let sizeKnown = true
+  let supportsLstat = true
   let pause
   async function checkActive () {
     watch.check()
@@ -288,15 +296,33 @@ async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaus
           throw new Error(`Invalid SFTP entry in ${remoteDir}: ${entry.filename}`)
         }
       }
-      if (!entry.type) {
-        entry.attrs = { ...entry.attrs, ...await metadata('lstat', entry.remote) }
-        entry.type = entryType(entry)
-      }
       entry.attrs ??= {}
+      if (supportsLstat && (!entry.type || (entry.type === '-' && entry.attrs.mode === undefined))) {
+        try {
+          const attrs = await metadata('lstat', entry.remote)
+          if (attrs.mode !== undefined) entry.attrs.mode = attrs.mode
+          entry.attrs.size ??= attrs.size
+          entry.type = entryType(entry)
+        } catch (error) {
+          // Type is mandatory. A listing that already identifies a regular
+          // file can still be copied when its optional LSTAT is denied.
+          if (!entry.type || (error.code !== 3 && error.code !== 8)) throw error
+          if (error.code === 8) supportsLstat = false
+        }
+      }
       // SFTP directory entries can link outside the tree or form cycles.
       if (entry.type === 'd') {
         entry.children = await scanDirectory(entry.remote, entry.local)
       } else if (entry.type === '-') {
+        if (entry.attrs.mode === undefined) {
+          // The validated access field has nine rwx bits. Lowercase s/t
+          // include execute permission; uppercase S/T do not.
+          let mode = 0
+          for (const char of listingAccess(entry).slice(1)) {
+            mode = (mode << 1) | Number('rwxst'.includes(char))
+          }
+          entry.attrs.mode = mode
+        }
         if (Number.isSafeInteger(entry.attrs.size) && entry.attrs.size >= 0) total += entry.attrs.size
         else sizeKnown = false
       } else {
@@ -337,6 +363,7 @@ async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaus
   } catch (error) {
     // SSH_FX_OP_UNSUPPORTED: some gateways only expose type information in READDIR.
     if (error.code !== 8) throw error
+    supportsLstat = false
   }
   if (!rootType && (rootPath === '/' || driveRoot)) {
     // Filesystem roots have no parent entry. READDIR below validates the root.

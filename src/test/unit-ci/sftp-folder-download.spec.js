@@ -528,3 +528,30 @@ test('one owner cancellation preserves other transfers and their channel watcher
   await assert.rejects(secondResult, err => err === failure)
   assert.equal(sftp.listenerCount('end'), 0)
 })
+
+for (const status of ['available', 'unsupported', 'denied']) {
+  test(`preserves a regular file's permissions when READDIR omits mode and LSTAT is ${status}`, async t => {
+    const { sftp, tree, file, destination, download } = await fixture(t)
+    const entries = ['script', 'other'].map(name => {
+      const entry = file(name, 'bytes')
+      delete entry.attrs.mode
+      entry.longname = '-rwsr-Sr-t+ 1 owner group 5 Jan 1 ' + name
+      return entry
+    })
+    tree.set('/root', entries)
+    const statPaths = []
+    const rootStat = sftp.lstat
+    sftp.lstat = (p, cb) => {
+      if (p === '/root') return rootStat(p, cb)
+      statPaths.push(p)
+      if (status === 'available') return cb(null, { mode: 0o100751 })
+      cb(Object.assign(new Error(status), { code: status === 'unsupported' ? 8 : 3 }))
+    }
+    const chmod = t.mock.method(fs.promises, 'chmod')
+    assert.equal(await download(), 10)
+    const expected = status === 'available' ? 0o751 : 0o745
+    assert.deepEqual(chmod.mock.calls.map(call => call.arguments[1]), [expected, expected])
+    assert.deepEqual(statPaths, status === 'unsupported' ? ['/root/script'] : ['/root/script', '/root/other'])
+    assert.equal(await fs.promises.readFile(path.join(destination, 'script'), 'utf8'), 'bytes')
+  })
+}
