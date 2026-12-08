@@ -244,3 +244,28 @@ test('plaintext bookmark restore binds Expect credentials to effective profiles 
     assert.equal(await restore(pinned, previous, { proxy: 'socks5://second' }, nested), 'local-only')
   }
 })
+
+test('renaming a password-manager target does not transfer its saved Expect response', async () => {
+  const { encodeSyncData } = await import('../../client/common/sync-data-codec.js')
+  const { restoreSyncedBookmarks } = await import('../../client/common/sync-bookmarks.js')
+  for (const [auth, expected] of [
+    [{ usePasswordManager: true }, undefined],
+    [{ usePasswordManager: false }, 'saved'],
+    [{ usePasswordManager: true, password: 'explicit' }, 'saved'],
+    [{ usePasswordManager: true, password: 'unused', authType: 'profiles', profile: 'work' }, undefined]
+  ]) {
+    const local = {
+      id: 'id',
+      host: 'host',
+      title: 'Original',
+      runScripts: [{ type: 'expect', prompt: 'Password:', password: true, response: 'saved' }],
+      ...auth
+    }
+    const rows = JSON.parse(await encodeSyncData([local], '', 'bookmarks'))
+    assert.equal(restoreSyncedBookmarks(rows, [local])[0].runScripts[0].response, 'saved')
+    rows[0].title = 'Changed'
+    const [restored] = restoreSyncedBookmarks(rows, [local])
+    assert.equal(restored.runScripts[0].response, expected)
+    assert.equal(restored.title, 'Changed')
+  }
+})

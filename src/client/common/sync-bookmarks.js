@@ -1,4 +1,5 @@
 import { isEqual, omit } from 'lodash-es'
+import { credentialTarget, wantsProvider } from './credential-provider-utils.js'
 import { fixBookmarks } from './db-fix.js'
 import getProxy from './get-proxy.js'
 import { redactStartupCredentials } from './redact-startup-credentials.js'
@@ -51,6 +52,10 @@ export function restoreSyncedBookmarks (rows, localBookmarks, sameRoute = () => 
     // Apply the same legacy migrations to both records without mutating the
     // live bookmark. This also makes repeated downloads of an old snapshot safe.
     const [local] = fixBookmarks([JSON.parse(JSON.stringify(existing))])
+    // A password manager can select the SSH login by title. Profile auth
+    // discards the bookmark password before consulting the provider.
+    const providerCandidate = usesSshProfile(local) ? resolveSshAuth(local, []) : local
+    if (wantsProvider(providerCandidate) && !isEqual(credentialTarget(local), credentialTarget(remote))) return remote
     const context = omit(local, displayFields)
     const redacted = JSON.parse(JSON.stringify(context, redactStartupCredentials))
     if (!isEqual(redacted, omit(remote, displayFields))) return remote
