@@ -310,19 +310,17 @@ export default class TransportAction extends Component {
           list: path => sftp.list(path),
           lstat: path => sftp.lstat(path),
           realpath: path => sftp.realpath(path),
-          download: async (remotePath, localPath, file) => {
-            await legacy.copy(callbacks => sftp.download({
-              remotePath,
-              localPath,
-              options: { mode: file.mode },
-              onData: () => {},
-              ...callbacks
-            }))
-            if (file.size) this.onFolderData(file.size)
-          },
+          download: (remotePath, localPath, file, onData) => legacy.copy(callbacks => sftp.download({
+            remotePath,
+            localPath,
+            options: { mode: file.mode },
+            onData,
+            ...callbacks
+          })),
+          onProgress: transferred => this.onData({ transferred, total: null }),
           control: legacy,
           uniqueId: generate
-        }).then(() => this.onEnd({ transferred: this.transferred, size: this.transferred }))
+        }).then(size => this.onEnd({ transferred: size, size }))
           .catch(err => { if (!this.onCancel) this.onError(err) })
       },
       onEnd

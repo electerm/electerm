@@ -29,7 +29,7 @@ test('the legacy client merges complete files and reports incompatible destinati
     rmrf: path => fs.rm(path, { recursive: true, force: true }),
     async lstatAsync (path) {
       const stat = await fs.lstat(path)
-      return { mode: stat.mode, isDirectory: stat.isDirectory(), isSymbolicLink: stat.isSymbolicLink() }
+      return { mode: stat.mode, size: stat.size, isDirectory: stat.isDirectory(), isSymbolicLink: stat.isSymbolicLink() }
     }
   }
   let entries = [{ name: 'a', type: '-' }]
@@ -44,7 +44,10 @@ test('the legacy client merges complete files and reports incompatible destinati
   const run = () => downloadLegacyFolder('/r', dest, options)
   await fs.mkdir(dest)
   await fs.writeFile(path.join(dest, 'a'), 'old')
-  await run()
+  const progress = []
+  options.onProgress = bytes => progress.push(bytes)
+  assert.equal(await run(), Buffer.byteLength('/r/a'))
+  assert.deepEqual(progress, [4])
   assert.equal(await fs.readFile(path.join(dest, 'a'), 'utf8'), '/r/a')
   entries = [{ name: 'a:b', type: '-' }, { name: 'a_b', type: '-' }]
   await assert.rejects(run, /Duplicate destination/)
@@ -157,6 +160,8 @@ test('old listings consult LSTAT for filename-only types and preserve real error
     if (path === '/r') return { mode: 0o040755 }
     throw new Error('Operation unsupported')
   }
+  await assert.rejects(run, /Unsupported SFTP file type/)
+  options.list = async () => [{ name: 'untyped', type: '-', rights: { user: '', group: '', other: '' } }]
   await assert.rejects(run, /Unsupported SFTP file type/)
   options.list = async () => [{ name: 'sub\\entry', mode: 0o100644 }]
   options.realpath = async path => path.replaceAll('\\', '/')

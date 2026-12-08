@@ -70,6 +70,9 @@ async function remoteMode (path, lstat) {
 }
 
 function listingType (entry) {
+  // An empty longname is serialized as '-' with three empty rights fields.
+  if (entry.type === '-' && entry.rights &&
+      ['user', 'group', 'other'].every(key => entry.rights[key] === '')) return
   // Older servers expose type/rights sliced from the longname, but omit
   // the longname itself. A server that sent only the basename has supplied
   // no independent type information.
@@ -145,7 +148,8 @@ async function checkDestination (fs, dir, name, stat, written) {
 
 // Older servers can transfer individual files and expose mkdir/lstat/rename
 // through the local filesystem RPC. Stage each file before merging it.
-export async function downloadLegacyFolder (remotePath, localPath, { fs, list, lstat, realpath, download, control, uniqueId }) {
+export async function downloadLegacyFolder (remotePath, localPath, { fs, list, lstat, realpath, download, control, uniqueId, onProgress }) {
+  let transferred = 0
   async function visit (remote, local) {
     await control.checkpoint()
     const entries = await list(remote)
@@ -197,18 +201,24 @@ export async function downloadLegacyFolder (remotePath, localPath, { fs, list, l
         const temporary = resolve(staging, 'download')
         try {
           await control.checkpoint()
-          await download(from, temporary, entry)
+          await download(from, temporary, entry, bytes => onProgress?.(transferred + bytes))
           await control.checkpoint()
           await fs.rename(temporary, to)
         } finally {
           await removeStagingDirectory(fs, staging)
         }
       }
-      const id = fileId(await fs.lstatAsync(to))
+      const stat = await fs.lstatAsync(to)
+      if (!directory) {
+        transferred += stat.size
+        onProgress?.(transferred)
+      }
+      const id = fileId(stat)
       if (!written.has(id)) written.set(id, [])
       written.get(id).push(name)
     }
   }
   await control.checkpoint()
   await visit(await validatedRoot(remotePath, lstat, list), localPath)
+  return transferred
 }
