@@ -478,7 +478,9 @@ export default class AttachAddonCustom {
     while (line.isWrapped) {
       line = buf.getLine(--row)
       if (!line) return false
-      text = line.translateToString(false) + text
+      // xterm trims unoccupied cells, including the pad before a wide glyph
+      // that wraps to the next row. Explicitly printed spaces are preserved.
+      text = line.translateToString(true) + text
       if (text.length > MAX_RAW_PROMPT_CHARS) return false
     }
     return text.trim() === expected

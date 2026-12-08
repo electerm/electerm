@@ -51,6 +51,15 @@ test('Expect ignores a prompt which xterm clears before the output is parsed', a
   assert.deepEqual(sent, ['x'])
 })
 
+test('wrapped Expect prompts preserve printed spaces and omit wide-character padding', async t => {
+  const { addon, parsed } = await expectTerminal(t)
+  for (const prompt of ['123456789界?', '123456789 界?', '12345678 界?']) {
+    addon.writeToTerminal('\r\n' + prompt)
+    await parsed()
+    assert.equal(addon.matchesExpectPrompt(prompt), true, prompt)
+  }
+})
+
 test('consecutive identical Expect steps require the prompt to be printed again', async t => {
   const { queue, addon, sent, parsed } = await expectTerminal(t)
   const step = { type: 'expect', prompt: 'Ready?', response: 'yes' }
