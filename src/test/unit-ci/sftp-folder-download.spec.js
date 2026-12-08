@@ -482,3 +482,31 @@ test('concurrent paused downloads share channel listeners and release them on di
   }
   assert.deepEqual(events.map(name => sftp.listenerCount(name)), [0, 0, 0])
 })
+
+test('one owner cancellation preserves other transfers and their channel watcher', async t => {
+  const { sftp, destination } = await fixture(t)
+  const first = new AbortController()
+  const second = new AbortController()
+  let pending = 0
+  let started
+  const paused = new Promise(resolve => { started = resolve })
+  const run = signal => downloadSftpFolder(sftp, '/root', destination, {
+    signal,
+    waitIfPaused: () => {
+      if (++pending === 2) started()
+      return new Promise(() => {})
+    }
+  })
+  const firstResult = run(first.signal)
+  const secondResult = run(second.signal)
+  await paused
+  const cancel = new Error('First owner cancelled')
+  first.abort(cancel)
+  await assert.rejects(firstResult, err => err === cancel)
+  assert.equal(sftp.listenerCount('end'), 1)
+  assert.equal(second.signal.aborted, false)
+  const failure = new Error('SFTP failed')
+  sftp.emit('error', failure)
+  await assert.rejects(secondResult, err => err === failure)
+  assert.equal(sftp.listenerCount('end'), 0)
+})

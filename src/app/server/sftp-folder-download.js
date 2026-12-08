@@ -134,41 +134,50 @@ async function * readFileChunks (sftp, entry, checkActive, close, signal) {
 // Downloads share the file panel's SFTP subsystem. Install one set of
 // listeners regardless of how many downloads are using the same channel.
 const channelWatches = new WeakMap()
-function watchChannel (sftp) {
+function watchChannel (sftp, transfer) {
   let watch = channelWatches.get(sftp)
   if (!watch) {
-    const controller = new AbortController()
+    const users = new Set()
     const events = ['end', 'close', 'error']
     const onDisconnect = error => {
-      controller.abort(error instanceof Error ? error : new Error('SFTP connection closed'))
+      if (watch.error) return
+      watch.error = error instanceof Error ? error : new Error('SFTP connection closed')
+      for (const user of users) user.abort(watch.error)
     }
-    for (const event of events) sftp.on(event, onDisconnect)
     watch = {
-      users: 0,
-      signal: controller.signal,
+      users,
+      error: null,
       check () {
         if (!sftp.readable || sftp.outgoing.state !== 'open') onDisconnect()
       },
-      release () {
-        if (--this.users) return
+      release (transfer) {
+        users.delete(transfer)
+        if (users.size) return
         for (const event of events) sftp.removeListener(event, onDisconnect)
         channelWatches.delete(sftp)
       }
     }
+    for (const event of events) sftp.on(event, onDisconnect)
     channelWatches.set(sftp, watch)
   }
-  ++watch.users
+  watch.users.add(transfer)
+  if (watch.error) transfer.abort(watch.error)
   return watch
 }
 
 async function downloadSftpFolder (sftp, remotePath, localPath, options = {}) {
-  const watch = watchChannel(sftp)
-  const signal = options.signal ? AbortSignal.any([options.signal, watch.signal]) : watch.signal
+  const transfer = new AbortController()
+  const { signal } = transfer
+  const owner = options.signal
+  const onCancel = () => transfer.abort(owner.reason)
+  if (owner?.aborted) onCancel()
+  else owner?.addEventListener('abort', onCancel, { once: true })
+  const watch = watchChannel(sftp, transfer)
   const close = handle => {
     watch.check()
     // After EOF ssh2 has already drained pending requests. Sending another
     // CLOSE would register a callback that can never receive a response.
-    if (!watch.signal.aborted) return promisify(sftp.close.bind(sftp))(handle)
+    if (!watch.error) return promisify(sftp.close.bind(sftp))(handle)
   }
   try {
     return await copyFolder(sftp, remotePath, localPath, options, watch, close, signal)
@@ -176,7 +185,8 @@ async function downloadSftpFolder (sftp, remotePath, localPath, options = {}) {
     signal.throwIfAborted()
     throw error
   } finally {
-    watch.release()
+    owner?.removeEventListener('abort', onCancel)
+    watch.release(transfer)
   }
 }
 
