@@ -165,3 +165,42 @@ describe('sync enc: legacy format', () => {
     await assert.rejects(() => decryptAsync(legacy, 'nope'))
   })
 })
+
+test('plaintext bookmark sync preserves matching local Expect responses on repeated downloads', async () => {
+  const { encodeSyncData } = await import('../../client/common/sync-data-codec.js')
+  const { restoreSyncedBookmarks } = await import('../../client/common/sync-bookmarks.js')
+  const local = [{
+    id: 'bookmark',
+    host: 'original',
+    title: 'Original',
+    runScripts: [
+      { script: 'sudo su' },
+      { type: 'expect', prompt: 'Password:', password: true, response: 'saved' }
+    ]
+  }]
+  const snapshot = await encodeSyncData(local, '', 'bookmarks')
+  assert.doesNotMatch(snapshot, /saved/)
+  const [incoming] = JSON.parse(snapshot)
+  incoming.title = 'Renamed'
+  const first = restoreSyncedBookmarks([structuredClone(incoming)], local)
+  const second = restoreSyncedBookmarks([structuredClone(incoming)], first)
+  assert.equal(second[0].title, 'Renamed')
+  assert.equal(second[0].runScripts[1].response, 'saved')
+  assert.equal(local[0].proxy, undefined)
+
+  for (const change of [
+    row => { row.id = 'new' },
+    row => { row.host = 'other' },
+    row => { row.username = 'other' },
+    row => { row.connectionHoppings = [{ host: 'other' }] },
+    row => { row.runScripts[0].script = 'other' },
+    row => { row.runScripts[1].prompt = 'Other:' },
+    row => { row.runScripts[1].password = false }
+  ]) {
+    const changed = structuredClone(incoming)
+    change(changed)
+    assert.equal(restoreSyncedBookmarks([changed], local)[0].runScripts[1].response, undefined)
+  }
+  incoming.runScripts[1].response = 'replaced'
+  assert.equal(restoreSyncedBookmarks([incoming], local)[0].runScripts[1].response, 'replaced')
+})
