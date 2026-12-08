@@ -61,11 +61,10 @@ export class LegacyFolderTransfer {
 
 async function remoteMode (path, lstat) {
   try {
-    return (await lstat(path)).mode & 0o170000
+    return (await lstat(path)).mode
   } catch (error) {
     // The older RPC passes the SFTP status message without its numeric code.
     if (!/unsupported|not supported/i.test(error.message)) throw error
-    return 0
   }
 }
 
@@ -88,7 +87,7 @@ function listingType (entry) {
 async function validatedRoot (remote, lstat, list) {
   if (/^(?:\/+|\/?[A-Za-z]:\/+|\/[A-Za-z]:)$/.test(remote)) return remote
   const root = remote.replace(/\/+$/, '')
-  const mode = await remoteMode(root, lstat)
+  const mode = (await remoteMode(root, lstat)) & 0o170000
   if (mode === 0o040000) return root
   if (!mode) {
     const slash = root.lastIndexOf('/')
@@ -148,7 +147,28 @@ async function checkDestination (fs, dir, name, stat, written) {
 
 // Older servers can transfer individual files and expose mkdir/lstat/rename
 // through the local filesystem RPC. Stage each file before merging it.
-export async function downloadLegacyFolder (remotePath, localPath, { fs, list, lstat, realpath, download, control, uniqueId, onProgress }) {
+export async function downloadLegacyFolder (remotePath, localPath, options) {
+  const { fs, download, control, uniqueId, onProgress } = options
+  // Older RPCs cannot cancel requests already sent. Stop waiting locally and
+  // check the transfer state before issuing each subsequent request.
+  async function lookup (method, path) {
+    await control.checkpoint()
+    const { signal } = control.abort
+    signal.throwIfAborted()
+    let onAbort
+    const cancelled = new Promise((resolve, reject) => {
+      onAbort = () => reject(signal.reason)
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
+    try {
+      return await Promise.race([options[method](path), cancelled])
+    } finally {
+      signal.removeEventListener('abort', onAbort)
+    }
+  }
+  const list = path => lookup('list', path)
+  const lstat = path => lookup('lstat', path)
+  const realpath = path => lookup('realpath', path)
   let transferred = 0
   async function visit (remote, local) {
     await control.checkpoint()
@@ -168,7 +188,8 @@ export async function downloadLegacyFolder (remotePath, localPath, { fs, list, l
       }
       // Older servers can report the first character of a filename-only
       // longname as its type. Prefer LSTAT when READDIR supplies no type bits.
-      const mode = (entry.mode & 0o170000) || await remoteMode(from, lstat)
+      const attributesMode = (entry.mode & 0o170000) ? entry.mode : await remoteMode(from, lstat) ?? entry.mode
+      const mode = attributesMode & 0o170000
       const type = mode ? undefined : listingType(entry)
       const directory = mode ? mode === 0o040000 : type === 'd'
       const regular = mode ? mode === 0o100000 : type === '-'
@@ -178,7 +199,7 @@ export async function downloadLegacyFolder (remotePath, localPath, { fs, list, l
       const name = sanitizeFilename(entry.name)
       if (names.has(name)) throw new Error(`Duplicate destination name: ${name}`)
       names.add(name)
-      planned.push({ entry, name, directory, from })
+      planned.push({ entry: { ...entry, mode: attributesMode }, name, directory, from })
     }
     await control.checkpoint()
     const dir = await localEntry(fs, local)

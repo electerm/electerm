@@ -141,7 +141,9 @@ test('old listings consult LSTAT for filename-only types and preserve real error
       return { mode: 0o100644 }
     },
     uniqueId: () => 'tmp',
-    download: async () => {}
+    download: async (from, to, entry) => {
+      assert.equal(entry.mode, from === '/r/report' ? undefined : 0o100644)
+    }
   }
   options.fs.lstatAsync = async path => {
     if (path === '/local') return { isDirectory: true }
@@ -166,6 +168,30 @@ test('old listings consult LSTAT for filename-only types and preserve real error
   options.list = async () => [{ name: 'sub\\entry', mode: 0o100644 }]
   options.realpath = async path => path.replaceAll('\\', '/')
   await assert.rejects(run, /Invalid SFTP filename/)
+})
+
+test('cancel during a legacy metadata lookup releases the transfer and stops further requests', async () => {
+  const { downloadLegacyFolder, LegacyFolderTransfer } = await impl
+  const control = new LegacyFolderTransfer()
+  let started, reply
+  const pending = new Promise(resolve => { started = resolve })
+  const requests = []
+  const transfer = downloadLegacyFolder('/r', '/local', {
+    control,
+    list: async () => [{ name: 'a' }, { name: 'b' }],
+    lstat: path => {
+      requests.push(path)
+      if (path === '/r') return { mode: 0o040755 }
+      started()
+      return new Promise(resolve => { reply = resolve })
+    }
+  })
+  await pending
+  control.destroy()
+  await assert.rejects(transfer, { name: 'AbortError' })
+  reply({ mode: 0o100644 })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(requests, ['/r', '/r/a'])
 })
 
 test('a paused retry controls the current file and never starts the next before resume', async t => {
