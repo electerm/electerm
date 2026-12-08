@@ -17,7 +17,7 @@ export default function RunScripts ({ allowPasswordResponse }) {
   const { optional, defaultValidateMessages } = useSettingsLocale(
     window.store?.config.language || window.initLanguage
   ).Form
-  const passwordLabel = e('password')
+  const passwordLabel = e('loginScriptPassword')
 
   function renderItem (field, remove) {
     return (
@@ -69,7 +69,7 @@ export default function RunScripts ({ allowPasswordResponse }) {
             noStyle
           >
             <Input.Password
-              aria-label={`${e('loginScript')} · ${passwordLabel}`}
+              aria-label={`${passwordLabel} ${optional}`}
               autoComplete='off'
               visibilityToggle={false}
               prefix={passwordLabel}

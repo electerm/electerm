@@ -5,6 +5,26 @@
 const { isDev, defaultLang } = require('../common/runtime-constants')
 const { resolve } = require('path')
 
+// Fallback labels until the published language pack includes loginScriptPassword.
+const scriptPasswordLabels = {
+  ar_ar: 'كلمة مرور السكربت',
+  de_de: 'Skriptpasswort',
+  en_us: 'Script password',
+  es_es: 'Contraseña del script',
+  fr_fr: 'Mot de passe du script',
+  hu_hu: 'A szkript jelszava',
+  id_id: 'Kata sandi skrip',
+  ja_jp: 'スクリプトのパスワード',
+  ko_kr: '스크립트 비밀번호',
+  pl_pl: 'Hasło skryptu',
+  pt_br: 'Senha do script',
+  ru_ru: 'Пароль скрипта',
+  tr_tr: 'Betik parolası',
+  uk_ua: 'Пароль сценарію',
+  zh_cn: '脚本所需密码',
+  zh_tw: '腳本所需密碼'
+}
+
 function getOsLocale () {
   const { LC_ALL, LC_MESSAGES, LANG, LANGUAGE } = process.env
   const override = LC_ALL || LC_MESSAGES || LANG || LANGUAGE
@@ -31,12 +51,16 @@ async function loadLocales () {
     .map(fileName => {
       const filePath = resolve(localeFolder, fileName)
       const lang = require(filePath)
+      const id = fileName.replace('.js', '')
       return {
         path: filePath,
-        id: fileName.replace('.js', ''),
+        id,
         name: lang.name,
         reg: lang.match,
-        lang: lang.lang
+        lang: {
+          ...lang.lang,
+          loginScriptPassword: lang.lang.loginScriptPassword || scriptPasswordLabels[id] || scriptPasswordLabels[defaultLang]
+        }
       }
     })
   const langMap = langs.reduce((prev, l) => {
