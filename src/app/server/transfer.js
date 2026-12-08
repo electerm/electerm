@@ -6,6 +6,7 @@ const fs = require('original-fs')
 const tar = require('tar')
 const _ = require('../lib/lodash.js')
 const log = require('../common/log')
+const { createSessionChannels } = require('./session-ssh/session-channels')
 
 const { FolderTransfer } = require('ssh2-scp/folder-transfer')
 
@@ -134,8 +135,15 @@ class Transfer {
         folderOpts.iconv = require('iconv-lite')
         folderOpts.encoding = this.encode
       }
-      this.scpTransfer = new FolderTransfer(this.conn, tar, folderOpts)
-      await this.scpTransfer.startTransfer()
+      // ssh2 leaves a session channel open when the server refuses exec,
+      // so own this transfer's channels and close what is left when done.
+      const channels = createSessionChannels(this.conn)
+      this.scpTransfer = new FolderTransfer(channels.client, tar, folderOpts)
+      try {
+        await this.scpTransfer.startTransfer()
+      } finally {
+        channels.close()
+      }
       const state = this.scpTransfer.getState
         ? this.scpTransfer.getState()
         : {}
