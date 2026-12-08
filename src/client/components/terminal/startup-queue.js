@@ -370,6 +370,7 @@ export class StartupQueue {
         step: steps.shift(),
         steps,
         phase: 'prompt',
+        promptWasVisible: addon.isExpectPromptDisplayed(first.prompt),
         receivedChars: 0,
         respondAfter: Date.now() + delay,
         waitForShell: this.queue.length > 0,
@@ -399,13 +400,14 @@ export class StartupQueue {
   }
 
   matchExpectPrompt = (state, addon) => {
-    const matches = state.step && addon.matchesExpectPrompt(state.step.prompt, state.receivedChars)
+    const matches = () => addon.matchesExpectPrompt(state.step.prompt, state.receivedChars, state.promptWasVisible)
+    const ready = state.step && matches()
     if (state.phase === 'matched') {
-      if (!matches) state.finish(false)
+      if (!ready) state.finish(false)
       return
     }
-    if (state.phase === 'recheck' && !matches) return state.finish(false)
-    if (!matches) return
+    if (state.phase === 'recheck' && !ready) return state.finish(false)
+    if (!ready) return
     state.phase = 'matched'
     const respond = () => {
       if (this.expect !== state) return
@@ -416,13 +418,14 @@ export class StartupQueue {
         state.schedule()
         return
       }
-      if (addon !== this.addon || this.isClosed() || !addon.matchesExpectPrompt(state.step.prompt, state.receivedChars)) {
+      if (addon !== this.addon || this.isClosed() || !matches()) {
         state.finish(false)
         return
       }
       const { response } = state.step
       // A consecutive Expect must already be listening when we send this response.
       state.step = state.steps.shift()
+      state.promptWasVisible = !!state.step && addon.isExpectPromptDisplayed(state.step.prompt)
       state.phase = state.step ? 'prompt' : state.waitForShell ? 'shell' : 'done'
       state.respondAfter = 0
       state.receivedChars = 0

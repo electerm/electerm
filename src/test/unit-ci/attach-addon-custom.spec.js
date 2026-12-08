@@ -85,6 +85,16 @@ test('Expect recognizes a prompt redrawn over progress on the same terminal line
   assert.deepEqual(sent, ['yes\r'])
 })
 
+test('Expect recognizes a corrected terminal character and a formatted prompt followed by a bell', async t => {
+  const { queue, addon, sent } = await expectTerminal(t)
+  const step = { prompt: 'Ready?', response: 'yes' }
+  for (const output of ['Ready.\x1b[D?', '\r\n\x1b[36mReady?\x1b[0m\x07']) {
+    const result = queue.runExpectSteps(step, addon, () => addon.writeToTerminal(output), 0)
+    assert.equal(await result, true)
+  }
+  assert.deepEqual(sent, ['yes\r', 'yes\r'])
+})
+
 test('an already displayed prompt and a later terminal title update do not satisfy a new Expect', async t => {
   const { queue, addon, sent, parsed } = await expectTerminal(t)
   addon.writeToTerminal('Ready?\x1b]0;')
@@ -93,6 +103,18 @@ test('an already displayed prompt and a later terminal title update do not satis
   addon.writeToTerminal('Ready?')
   await parsed()
   addon.writeToTerminal('\x07\x1b[0m')
+  await parsed()
+  assert.deepEqual(sent, [])
+  queue.cancelExpect(addon)
+  assert.equal(await result, false)
+})
+
+test('cursor movement back to a prior prompt does not answer it', async t => {
+  const { queue, addon, sent, parsed } = await expectTerminal(t)
+  addon.writeToTerminal('Ready?\r\n')
+  await parsed()
+  const result = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon, null, 0)
+  addon.writeToTerminal('new row\x1b[1;7H')
   await parsed()
   assert.deepEqual(sent, [])
   queue.cancelExpect(addon)

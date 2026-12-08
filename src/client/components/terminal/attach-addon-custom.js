@@ -83,6 +83,10 @@ function freshPromptText (line, receivedChars) {
     text += line.slice(Math.max(first, i), esc)
     i = ansiSequenceEnd(line, esc)
     if (i < 0) return ''
+    // Moving the cursor can reveal a prompt on a different row. Require new
+    // printed text at that location before treating it as the active prompt.
+    const type = line[esc + 1]
+    if (type === '[' ? CURSOR_CSI_FINALS.has(line[i - 1]) : CURSOR_ESC_FINALS.has(type)) text = ''
   }
   return text
 }
@@ -476,15 +480,17 @@ export default class AttachAddonCustom {
     return ''
   }
 
-  matchesExpectPrompt = (prompt, receivedChars) => {
-    const expected = prompt.trim()
+  matchesExpectPrompt = (prompt, receivedChars, wasVisible) => {
     if (this.disposed || this.outputSuppressed || this.socket.readyState !== 1 ||
         this._pendingInputLength || this._pendingInputUnknown || this._outputLineTruncated ||
-        this._writesPending || this._bufferChars ||
-        !freshPromptText(this._lastOutputLine, receivedChars).trimEnd().endsWith(expected)) return false
+        this._writesPending || this._bufferChars || !this.isExpectPromptDisplayed(prompt)) return false
+    const printed = freshPromptText(this._lastOutputLine, receivedChars).replace(/\p{Cc}/gu, '').trimEnd()
+    // A new prompt can be drawn with several edits. If this same text was
+    // already on screen when armed, require a fresh printing of the prompt.
+    return wasVisible ? printed.endsWith(prompt.trim()) : printed.trimStart().length > 0
+  }
 
-    // The wire text proves this step received the prompt. Check the screen too:
-    // erasing or overwriting cells can leave a different line on the terminal.
+  isExpectPromptDisplayed = (prompt) => {
     const buf = this.term?.buffer?.active
     if (buf?.type !== 'normal') return false
     let row = buf.baseY + buf.cursorY
@@ -499,7 +505,7 @@ export default class AttachAddonCustom {
       text = line.translateToString(true) + text
       if (text.length > MAX_RAW_PROMPT_CHARS) return false
     }
-    return text.trim() === expected
+    return text.trim() === prompt.trim()
   }
 
   _onEchoCheckTimeout = () => {
