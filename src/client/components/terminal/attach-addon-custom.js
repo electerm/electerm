@@ -251,6 +251,9 @@ export default class AttachAddonCustom {
     const AttachAddon = await loadAttachAddon()
     const base = new AttachAddon(this._socket, { bidirectional: this._bidirectional })
     this._sendData = (data) => {
+      if (typeof data === 'string' && data) {
+        this.term?.parent?.startupQueue?.cancelPasswordResponse?.(this)
+      }
       base._sendData(data)
       if (submitsInput(data)) {
         // Keyboard, saved passwords and automation triggers share this write.
@@ -419,6 +422,7 @@ export default class AttachAddonCustom {
 
   static passwordPromptPatterns = [
     /password\s*[:\]>]\s*$/i,
+    /^password\s+for\s+.+[:：]\s*$/i,
     /\[sudo\]\s*password\s+for\s+\S+\s*:\s*$/i,
     /enter\s+passphrase/i,
     /enter\s+password/i,
@@ -443,6 +447,16 @@ export default class AttachAddonCustom {
       }
     }
     return ''
+  }
+
+  hasStartupPasswordPrompt = () => {
+    // A line from the transcript cannot take input. Also require a complete
+    // prompt so a split chunk ending in "Enter password" is not enough.
+    const line = this._lastOutputLine.trim()
+    return this.socket.readyState === 1 && this._passwordPromptDetected &&
+      !this._pendingInputLength && !this._pendingInputUnknown &&
+      /[:：\]>?]$/.test(line) &&
+      AttachAddonCustom.passwordPromptPatterns.some(pattern => pattern.test(line))
   }
 
   _onEchoCheckTimeout = () => {
@@ -590,6 +604,7 @@ export default class AttachAddonCustom {
         this.stopOutputSuppression(false)
       }
     }
+    if (passwordLine) term.parent?.startupQueue?.onPasswordPrompt?.(this)
 
     if (this.suppressTimeout) {
       const buf = this._osc633Carry + str
@@ -884,6 +899,7 @@ export default class AttachAddonCustom {
       return
     }
     this.disposed = true
+    this.term?.parent?.startupQueue?.cancelPasswordResponse?.(this)
     this._stopKeepalive()
     clearTimeout(this._echoCheckTimer)
     this._echoCheckTimer = null

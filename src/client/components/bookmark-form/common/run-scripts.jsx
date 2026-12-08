@@ -7,16 +7,23 @@ import {
 } from 'antd'
 import { MinusCircleOutlined, PlusOutlined } from '@ant-design/icons'
 import { formItemLayout } from '../../../common/form-layout'
+import { useSettingsLocale } from '../../setting-panel/settings-antd-locale'
 
 const FormItem = Form.Item
 const FormList = Form.List
 const e = window.translate
 
-export default function renderRunScripts () {
+export default function RunScripts ({ allowPasswordResponse }) {
+  const { optional, defaultValidateMessages } = useSettingsLocale(
+    window.store?.config.language || window.initLanguage
+  ).Form
+  const passwordLabel = e('password')
+
   function renderItem (field, remove) {
     return (
       <Space
         align='baseline'
+        wrap={allowPasswordResponse}
         className='width-100 run-scripts-space'
         key={field.key}
       >
@@ -54,6 +61,23 @@ export default function renderRunScripts () {
             className='mg24b'
           />
         </Space.Compact>
+        {allowPasswordResponse && (
+          <FormItem
+            name={[field.name, 'password']}
+            rules={[{ pattern: /^[^\p{Cc}]*$/u, message: defaultValidateMessages.default }]}
+            messageVariables={{ label: passwordLabel }}
+            noStyle
+          >
+            <Input.Password
+              aria-label={`${e('loginScript')} · ${passwordLabel}`}
+              autoComplete='off'
+              visibilityToggle={false}
+              prefix={passwordLabel}
+              placeholder={optional}
+              className='run-scripts-password-input'
+            />
+          </FormItem>
+        )}
       </Space>
     )
   }
@@ -64,7 +88,7 @@ export default function renderRunScripts () {
         name='runScripts'
       >
         {
-          (fields, { add, remove }, { errors }) => {
+          (fields, { add, remove }) => {
             return (
               <>
                 {

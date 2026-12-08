@@ -133,6 +133,7 @@ export default function FormRenderer ({ config, props, onForm }) {
     let msg = ''
     setTesting(true)
     options = window.store.applyProfileToTabs(options)
+    delete options.runScripts
     if (config.key === 'ftp') {
       options.proxy = getProxy(options, window.store.config)
       options.readyTimeout = window.store.config.sshReadyTimeout
@@ -290,6 +291,7 @@ export default function FormRenderer ({ config, props, onForm }) {
 
   const ctxProps = {
     ...props,
+    bookmarkType: config.key,
     form,
     authType,
     ips,

@@ -13,10 +13,8 @@
  *    bumps the token, so a loop still waiting on the *old* connection stops
  *    instead of stealing items from the new queue - that used to silently drop
  *    the remaining run scripts.
- * 2. After each script we wait for the shell to settle (a fresh prompt, or a
- *    quiet period) before typing the next one, so nothing is ever typed into a
- *    shell that is still busy. Every wait is bounded, so a hung shell can only
- *    delay the queue, never stop it.
+ * 2. Ordinary scripts wait for the shell to settle between writes. A password
+ *    response belongs to the preceding script and is consumed separately.
  */
 import {
   getShellIntegrationCommand,
@@ -37,6 +35,7 @@ import { isMac, isWin } from '../../common/platform.js'
 // stall the queue.
 const settleIdleMs = 400
 const settleTimeoutMs = 3000
+const passwordPromptTimeoutMs = 10000
 // Ceiling for the best-effort remote shell probe. detectRemoteShell opens an
 // extra exec channel and runCmd has no timeout of its own, so a server that
 // never answers would otherwise block the whole queue forever.
@@ -70,6 +69,7 @@ export class StartupQueue {
     this.token = 0
     this.running = false
     this.pausedForPassword = null
+    this.passwordResponse = null
     this.shellInjected = false
     this.shellType = null
     this.timers = new Set()
@@ -81,6 +81,7 @@ export class StartupQueue {
 
   dispose = () => {
     this.token++
+    this.passwordResponse?.finish()
     this.pausedForPassword = null
     for (const t of this.timers) {
       clearTimeout(t)
@@ -295,6 +296,7 @@ export class StartupQueue {
     }
 
     const token = ++this.token
+    this.passwordResponse?.finish()
     this.pausedForPassword = null
     this.queue = []
     // A new connection is a new pty: whatever was injected into the previous
@@ -312,6 +314,7 @@ export class StartupQueue {
       this.queue.push({
         type: 'delayed_script',
         script: script.script,
+        password: script.password,
         delay: script.delay || 0,
         // Nothing follows the last one, so waiting for the shell to settle
         // would only add latency.
@@ -345,7 +348,43 @@ export class StartupQueue {
     }
   }
 
+  waitForPasswordResponse = (item, addon) => {
+    if (typeof item.password !== 'string' || !/^[^\p{Cc}]+$/u.test(item.password)) {
+      return
+    }
+    return new Promise(resolve => {
+      const finish = (ready = false) => {
+        clearTimeout(promptTimer)
+        clearTimeout(sendTimer)
+        this.passwordResponse = null
+        resolve(ready)
+      }
+      const promptTimer = setTimeout(finish, passwordPromptTimeoutMs)
+      let sendTimer
+      this.passwordResponse = {
+        addon,
+        finish,
+        schedule: () => {
+          if (sendTimer !== undefined) return
+          clearTimeout(promptTimer)
+          sendTimer = setTimeout(() => finish(true), item.delay)
+        }
+      }
+    })
+  }
+
+  onPasswordPrompt = (addon) => {
+    if (this.passwordResponse?.addon === addon && addon.hasStartupPasswordPrompt?.()) {
+      this.passwordResponse.schedule()
+    }
+  }
+
+  cancelPasswordResponse = (addon) => {
+    if (this.passwordResponse?.addon === addon) this.passwordResponse?.finish()
+  }
+
   onShellPrompt = () => {
+    if (!this.addon?._passwordPromptDetected) this.cancelPasswordResponse(this.addon)
     const addon = this.pausedForPassword
     if (addon && addon === this.addon && !addon.disposed && !addon._passwordPromptDetected) {
       this.pausedForPassword = null
@@ -430,11 +469,19 @@ export class StartupQueue {
     if (item.type !== 'delayed_script') {
       return
     }
+    const addon = this.addon
+    const token = this.token
     item.execute()
-    if (item.isLast) {
+    const response = this.isSsh() && item.script && this.waitForPasswordResponse(item, addon)
+    if (response) {
+      const ready = await response
+      if (this.isClosed() || token !== this.token || addon !== this.addon || addon.disposed) return
+      if (ready && addon.hasStartupPasswordPrompt?.()) addon._sendData(item.password + '\r')
+    }
+    if (item.isLast || !this.queue.length) {
       return
     }
-    await this.sleep(item.delay)
+    if (!response) await this.sleep(item.delay)
     // Never type the next script into a shell that is still busy. Bounded, so
     // a script that never returns can not block the rest of the queue.
     await this.waitForSettle()
