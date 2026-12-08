@@ -247,12 +247,13 @@ test('plaintext bookmark restore binds Expect credentials to effective profiles 
 
 test('renaming a password-manager target does not transfer its saved Expect response', async () => {
   const { encodeSyncData } = await import('../../client/common/sync-data-codec.js')
-  const { restoreSyncedBookmarks } = await import('../../client/common/sync-bookmarks.js')
-  for (const [auth, expected] of [
+  const { restoreSyncedBookmarks, syncedBookmarkRouteCheck } = await import('../../client/common/sync-bookmarks.js')
+  for (const [auth, expected, profilePassword] of [
     [{ usePasswordManager: true }, undefined],
     [{ usePasswordManager: false }, 'saved'],
     [{ usePasswordManager: true, password: 'explicit' }, 'saved'],
-    [{ usePasswordManager: true, password: 'unused', authType: 'profiles', profile: 'work' }, undefined]
+    [{ usePasswordManager: true, password: 'unused', authType: 'profiles', profile: 'work' }, undefined],
+    [{ usePasswordManager: true, authType: 'profiles', profile: 'work' }, 'saved', 'supplied']
   ]) {
     const local = {
       id: 'id',
@@ -261,10 +262,12 @@ test('renaming a password-manager target does not transfer its saved Expect resp
       runScripts: [{ type: 'expect', prompt: 'Password:', password: true, response: 'saved' }],
       ...auth
     }
+    const profiles = [{ id: 'work', username: 'alice', password: profilePassword }]
+    const check = syncedBookmarkRouteCheck(profiles, structuredClone(profiles), {}, {})
     const rows = JSON.parse(await encodeSyncData([local], '', 'bookmarks'))
-    assert.equal(restoreSyncedBookmarks(rows, [local])[0].runScripts[0].response, 'saved')
+    assert.equal(restoreSyncedBookmarks(rows, [local], check)[0].runScripts[0].response, 'saved')
     rows[0].title = 'Changed'
-    const [restored] = restoreSyncedBookmarks(rows, [local])
+    const [restored] = restoreSyncedBookmarks(rows, [local], check)
     assert.equal(restored.runScripts[0].response, expected)
     assert.equal(restored.title, 'Changed')
   }

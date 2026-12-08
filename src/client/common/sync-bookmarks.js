@@ -38,24 +38,30 @@ export function syncedBookmarkRouteCheck (profiles, downloadedProfiles, config, 
       return unchanged(value)
     })
   }
-  return unchanged
+  // A title selects a provider entry only if the resolved SSH login still
+  // needs the provider. A profile may supply (or remove) the password.
+  function providerTarget (bookmark, availableProfiles) {
+    const resolved = resolveSshAuth(bookmark, availableProfiles)
+    return wantsProvider(resolved) ? credentialTarget(resolved) : null
+  }
+  return (local, remote) => unchanged(remote) && isEqual(
+    providerTarget(local, profiles),
+    providerTarget(remote, downloadedProfiles || profiles)
+  )
 }
 
 // Plaintext sync omits Expect credentials. Restore them only when the local
 // bookmark still describes the same connection and the same startup steps.
-export function restoreSyncedBookmarks (rows, localBookmarks, sameRoute = () => true) {
+export function restoreSyncedBookmarks (rows, localBookmarks, sameRoute = syncedBookmarkRouteCheck([], null, {})) {
   const byId = new Map(localBookmarks.filter(item => item.id).map(item => [item.id, item]))
   return fixBookmarks(rows).map(remote => {
     const existing = byId.get(remote.id)
-    if (!existing || !sameRoute(remote)) return remote
+    if (!existing) return remote
 
     // Apply the same legacy migrations to both records without mutating the
     // live bookmark. This also makes repeated downloads of an old snapshot safe.
     const [local] = fixBookmarks([JSON.parse(JSON.stringify(existing))])
-    // A password manager can select the SSH login by title. Profile auth
-    // discards the bookmark password before consulting the provider.
-    const providerCandidate = usesSshProfile(local) ? resolveSshAuth(local, []) : local
-    if (wantsProvider(providerCandidate) && !isEqual(credentialTarget(local), credentialTarget(remote))) return remote
+    if (!sameRoute(local, remote)) return remote
     const context = omit(local, displayFields)
     const redacted = JSON.parse(JSON.stringify(context, redactStartupCredentials))
     if (!isEqual(redacted, omit(remote, displayFields))) return remote
