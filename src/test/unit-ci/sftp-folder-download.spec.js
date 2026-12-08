@@ -171,7 +171,8 @@ test('copies a literal backslash in a POSIX filename and rejects a server-side s
 
 for (const [first, second] of [['A', 'a'], ['é', 'e\u0301']]) {
   test(`uses destination filesystem alias semantics for ${first} and ${second}`, async t => {
-    const { base, destination, tree, file, download } = await fixture(t)
+    const { base, destination, sftp, tree, file, download } = await fixture(t)
+    const tracking = trackSiblingReads(sftp)
     await fs.promises.writeFile(path.join(base, first), 'probe')
     tree.set('/root', [file(first, 'one'), file(second, 'two')])
     if (fs.existsSync(path.join(base, second))) {
@@ -180,6 +181,8 @@ for (const [first, second] of [['A', 'a'], ['é', 'e\u0301']]) {
       await download()
       assert.equal(await fs.promises.readFile(path.join(destination, second), 'utf8'), 'two')
     }
+    assert.equal(tracking.peak, 2)
+    assert.equal(tracking.files.size, 0)
     assert.equal(await fs.promises.readFile(path.join(destination, first), 'utf8'), 'one')
   })
 }
@@ -563,3 +566,96 @@ for (const status of ['available', 'unsupported', 'denied']) {
     assert.equal(await fs.promises.readFile(path.join(destination, 'script'), 'utf8'), 'bytes')
   })
 }
+
+function trackSiblingReads (sftp, maxOpen = Infinity) {
+  const files = new Set()
+  const successful = []
+  const refused = []
+  let peak = 0
+  const open = sftp.open
+  const close = sftp.close
+  const read = sftp.read
+  sftp.open = (p, flags, cb) => {
+    if (files.size >= maxOpen) {
+      refused.push(p)
+      return cb(Object.assign(new Error('Failure'), { code: 4 }))
+    }
+    open(p, flags, (error, handle) => {
+      if (!error) {
+        successful.push(p)
+        files.add(handle)
+        peak = Math.max(peak, files.size)
+      }
+      cb(error, handle)
+    })
+  }
+  sftp.read = (...args) => setImmediate(() => {
+    if (!files.has(args[0])) return args.at(-1)(new Error('Handle closed'))
+    read(...args)
+  })
+  sftp.close = (handle, cb) => {
+    files.delete(handle)
+    close(handle, cb)
+  }
+  return { files, successful, refused, get peak () { return peak } }
+}
+
+test('small siblings overlap bounded SFTP handles and publish in listing order', async t => {
+  const { sftp, file, tree, destination, download } = await fixture(t)
+  const entries = Array.from({ length: 20 }, (_, i) => file('entry-' + i, String(i)))
+  tree.set('/root', entries)
+  const tracking = trackSiblingReads(sftp)
+  const renamed = t.mock.method(fs.promises, 'rename')
+  assert.equal(await download(), 30)
+  assert.equal(tracking.peak, 8)
+  assert.equal(tracking.files.size, 0)
+  assert.deepEqual(renamed.mock.calls.map(call => path.basename(call.arguments[1])), entries.map(e => e.filename))
+  for (let i = 0; i < entries.length; i++) {
+    assert.equal(await fs.promises.readFile(path.join(destination, entries[i].filename), 'utf8'), String(i))
+  }
+})
+
+test('limits small-file read-ahead by total bytes as well as file count', async t => {
+  const { sftp, tree, file, download } = await fixture(t)
+  const data = Buffer.alloc(700 * 1024)
+  tree.set('/root', Array.from({ length: 5 }, (_, i) => file(String(i), data)))
+  const tracking = trackSiblingReads(sftp)
+  assert.equal(await download(), 5 * data.length)
+  assert.equal(tracking.peak, 2)
+})
+
+test('a one-handle server retries refused sibling opens serially and reports each byte once', async t => {
+  const { sftp, file, tree, download } = await fixture(t)
+  const entries = Array.from({ length: 12 }, (_, i) => file('entry-' + i, 'x'))
+  tree.set('/root', entries)
+  const tracking = trackSiblingReads(sftp, 1)
+  const progress = []
+  assert.equal(await download({ onProgress: (bytes, total) => progress.push([bytes, total]) }), entries.length)
+  assert.equal(tracking.peak, 1)
+  assert.ok(tracking.refused.length > 0 && tracking.refused.length < entries.length)
+  assert.equal(tracking.files.size, 0)
+  assert.deepEqual(tracking.successful, entries.map(e => '/root/' + e.filename))
+  assert.deepEqual(progress, entries.map((e, i) => [i + 1, entries.length]))
+})
+
+test('an unreadable sibling cancels outstanding reads and preserves existing destination files', async t => {
+  const { sftp, file, tree, destination, download } = await fixture(t)
+  tree.set('/root', [file('a', 'new'), file('b', Buffer.alloc(50000)), file('c', 'late')])
+  await fs.promises.mkdir(destination)
+  await fs.promises.writeFile(path.join(destination, 'a'), 'old')
+  const tracking = trackSiblingReads(sftp)
+  const lateReplies = []
+  const read = sftp.read
+  sftp.read = (h, buf, off, len, pos, cb) => {
+    if (h.toString() === '/root/b' && pos === 0) return setImmediate(() => cb(Object.assign(new Error('Denied'), { code: 3 })))
+    if (h.toString() !== '/root/a') { lateReplies.push(cb); return }
+    read(h, buf, off, len, pos, cb)
+  }
+  await assert.rejects(download(), /Denied/)
+  assert.ok(tracking.peak > 1)
+  assert.equal(tracking.files.size, 0)
+  assert.deepEqual(await fs.promises.readdir(destination), ['a'])
+  assert.equal(await fs.promises.readFile(path.join(destination, 'a'), 'utf8'), 'old')
+  assert.ok(lateReplies.length >= 2)
+  for (const reply of lateReplies) reply(new Error('Handle closed'))
+})

@@ -86,58 +86,6 @@ async function acquireHandle (opening, close, signal) {
   }
 }
 
-async function * readFileChunks (sftp, entry, checkActive, close, signal) {
-  const open = promisify(sftp.open.bind(sftp))
-  const read = promisify(sftp.read.bind(sftp))
-  await checkActive()
-  const handle = await acquireHandle(open(entry.remote, 'r'), close, signal)
-  const size = entry.attrs.size
-  const hasSize = Number.isSafeInteger(size) && size >= 0
-  async function readChunk (position, length) {
-    const buffer = Buffer.allocUnsafe(length)
-    let filled = 0
-    while (filled < length) {
-      await checkActive()
-      const count = await read(handle, buffer, filled, length - filled, position + filled)
-      if (!count) break
-      filled += count
-    }
-    if (hasSize && filled !== Math.min(length, size - position)) {
-      throw new Error(`Source changed size during download: ${entry.remote}`)
-    }
-    return buffer.subarray(0, filled)
-  }
-  try {
-    if (!hasSize) {
-      // Without a trustworthy size, advance one chunk at a time until EOF.
-      for (let offset = 0; ; offset += readChunkSize) {
-        const chunk = await waitForSftp(readChunk(offset, readChunkSize), signal)
-        if (chunk.length) yield chunk
-        if (chunk.length < readChunkSize) return
-      }
-    }
-    // The extra byte checks for growth since READDIR without truncating a
-    // changing file and replacing a valid local copy with that partial data.
-    for (let offset = 0; offset <= size;) {
-      await checkActive()
-      const window = []
-      while (window.length < readsPerWindow && offset <= size) {
-        const length = Math.min(readChunkSize, size + 1 - offset)
-        window.push(readChunk(offset, length))
-        offset += length
-      }
-      const chunks = await waitForSftp(Promise.allSettled(window), signal)
-      for (const chunk of chunks) {
-        if (chunk.status === 'rejected') throw chunk.reason
-        await checkActive()
-        if (chunk.value.length) yield chunk.value
-      }
-    }
-  } finally {
-    await waitForSftp(close(handle), signal)
-  }
-}
-
 // Downloads share the file panel's SFTP subsystem. Install one set of
 // listeners regardless of how many downloads are using the same channel.
 const channelWatches = new WeakMap()
@@ -187,7 +135,7 @@ async function downloadSftpFolder (sftp, remotePath, localPath, options = {}) {
     if (!watch.error) return promisify(sftp.close.bind(sftp))(handle)
   }
   try {
-    return await copyFolder(sftp, remotePath, localPath, options, watch, close, signal)
+    return await copyFolder(sftp, remotePath, localPath, options, watch, close, transfer)
   } catch (error) {
     signal.throwIfAborted()
     throw error
@@ -197,7 +145,10 @@ async function downloadSftpFolder (sftp, remotePath, localPath, options = {}) {
   }
 }
 
-async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaused }, watch, close, signal) {
+async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaused }, watch, close, transfer) {
+  const { signal } = transfer
+  const maxBatchBytes = readChunkSize * readsPerWindow
+  let smallFileLimit = Math.min(8, sftp.maxOpenHandles || 8)
   const opendir = promisify(sftp.opendir.bind(sftp))
   const readdir = promisify(sftp.readdir.bind(sftp))
   let transferred = 0
@@ -243,13 +194,90 @@ async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaus
     }
   }
 
-  async function copyFile (entry) {
+  async function openFile (entry) {
+    await checkActive()
+    const open = promisify(sftp.open.bind(sftp))
+    return acquireHandle(open(entry.remote, 'r'), close, signal)
+  }
+
+  async function * readFileChunks (entry, openedHandle) {
+    const read = promisify(sftp.read.bind(sftp))
+    const handle = openedHandle ?? await openFile(entry)
+    const size = entry.attrs.size
+    const hasSize = Number.isSafeInteger(size) && size >= 0
+    async function readChunk (position, length) {
+      const buffer = Buffer.allocUnsafe(length)
+      let filled = 0
+      while (filled < length) {
+        await checkActive()
+        const count = await read(handle, buffer, filled, length - filled, position + filled)
+        if (!count) break
+        filled += count
+      }
+      if (hasSize && filled !== Math.min(length, size - position)) {
+        throw new Error(`Source changed size during download: ${entry.remote}`)
+      }
+      return buffer.subarray(0, filled)
+    }
+    try {
+      if (!hasSize) {
+        // Without a trustworthy size, advance one chunk at a time until EOF.
+        for (let offset = 0; ; offset += readChunkSize) {
+          const chunk = await waitForSftp(readChunk(offset, readChunkSize), signal)
+          if (chunk.length) yield chunk
+          if (chunk.length < readChunkSize) return
+        }
+      }
+      // The extra byte checks for growth since READDIR without truncating a
+      // changing file and replacing a valid local copy with that partial data.
+      for (let offset = 0; offset <= size;) {
+        await checkActive()
+        const window = []
+        while (window.length < readsPerWindow && offset <= size) {
+          const length = Math.min(readChunkSize, size + 1 - offset)
+          window.push(readChunk(offset, length))
+          offset += length
+        }
+        const chunks = await waitForSftp(Promise.all(window), signal)
+        for (const chunk of chunks) {
+          await checkActive()
+          if (chunk.length) yield chunk
+        }
+      }
+    } catch (error) {
+      // Stop sibling and short reads even if another request never replies.
+      transfer.abort(error)
+      throw error
+    } finally {
+      await waitForSftp(close(handle), signal)
+    }
+  }
+
+  async function readAhead (entry) {
+    let handle
+    try {
+      handle = await openFile(entry)
+    } catch (error) {
+      // SSH_FX_FAILURE is the generic v3 response for exhausted handles.
+      // Retry just this OPEN after the other files in the batch have closed.
+      if (![4, 'EMFILE', 'ENFILE'].includes(error.code) || signal.aborted) throw error
+      smallFileLimit = 1
+      return
+    }
+    const chunks = []
+    for await (const chunk of readFileChunks(entry, handle)) {
+      chunks.push(chunk)
+    }
+    return chunks
+  }
+
+  async function copyFile (entry, chunks) {
     const startOffset = transferred
     const temporary = path.join(path.dirname(entry.local), '.electerm-' + randomUUID())
     const mode = entry.attrs.mode === undefined ? undefined : entry.attrs.mode & 0o777
     const handle = await fs.promises.open(temporary, 'wx', mode ?? 0o666)
     try {
-      const source = readFileChunks(sftp, entry, checkActive, close, signal)
+      const source = chunks ?? readFileChunks(entry)
       await pipeline(source, async function * (source) {
         for await (const chunk of source) {
           await checkActive()
@@ -336,7 +364,7 @@ async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaus
     await checkActive()
     await ensureDirectory(localDir)
     const written = new Set()
-    for (const entry of entries) {
+    async function writeEntry (entry, chunks) {
       await checkActive()
       const target = await localStat(entry.local)
       // Detect aliases using the actual destination filesystem (case folding,
@@ -346,10 +374,41 @@ async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaus
         await copyDirectory(entry.children, entry.local)
       } else {
         if (target && !target.isFile()) throw new Error(`Destination is not a regular file: ${entry.local}`)
-        await copyFile(entry)
+        await copyFile(entry, chunks)
       }
       const result = await fs.promises.lstat(entry.local, { bigint: true })
       written.add(`${result.dev}:${result.ino}`)
+    }
+
+    // Buffer only one run of small siblings. Publishing in listing order keeps
+    // alias checks against the actual destination filesystem deterministic.
+    for (let i = 0; i < entries.length;) {
+      await checkActive()
+      const batch = []
+      let bytes = 0
+      while (i < entries.length && batch.length < smallFileLimit) {
+        const entry = entries[i]
+        const size = entry.attrs.size
+        if (entry.type !== '-' || !Number.isSafeInteger(size) || size < 0 ||
+            size >= 1024 * 1024 || bytes + size > maxBatchBytes) break
+        batch.push(entry)
+        bytes += size
+        i++
+      }
+      if (batch.length < 2) {
+        await writeEntry(batch[0] ?? entries[i++])
+        continue
+      }
+      const files = await Promise.all(batch.map(async entry => {
+        try {
+          return await readAhead(entry)
+        } catch (error) {
+          // Wake other reads, including a stalled OPEN, before unwinding.
+          transfer.abort(error)
+        }
+      }))
+      signal.throwIfAborted()
+      for (let j = 0; j < batch.length; j++) await writeEntry(batch[j], files[j])
     }
   }
 
