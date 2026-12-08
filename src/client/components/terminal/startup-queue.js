@@ -394,20 +394,27 @@ export class StartupQueue {
 
   onExpectOutput = (addon) => {
     const state = this.expect
-    if (!state || state.addon !== addon) return
-    if (state.phase === 'shell') {
-      state.sawOutput = true
-      return
-    }
+    if (state?.addon === addon) state.sawOutput = true
+  }
+
+  matchExpectPrompt = (state, addon) => {
     const matches = state.step && addon.matchesExpectPrompt(state.step.prompt)
     if (state.phase === 'matched') {
       if (!matches) state.finish(false)
       return
     }
-    if (state.phase !== 'prompt' || !matches) return
+    if (state.phase === 'recheck' && !matches) return state.finish(false)
+    if (!matches) return
     state.phase = 'matched'
     const respond = () => {
       if (this.expect !== state) return
+      // Output received while waiting for the configured delay may still be
+      // in xterm's parser. Recheck the matched prompt after the write settles.
+      if (addon._writesPending || addon._bufferChars) {
+        state.phase = 'recheck'
+        state.schedule()
+        return
+      }
       if (addon !== this.addon || this.isClosed() || !addon.matchesExpectPrompt(state.step.prompt)) {
         state.finish(false)
         return
@@ -417,6 +424,7 @@ export class StartupQueue {
       state.step = state.steps.shift()
       state.phase = state.step ? 'prompt' : state.waitForShell ? 'shell' : 'done'
       state.respondAfter = 0
+      state.sawOutput = false
       state.schedule()
       try {
         addon._sendData(response + '\r', true)
@@ -447,7 +455,8 @@ export class StartupQueue {
   // was installed. Also check the rendered line using the idle-shell rules.
   onOutputParsed = async (addon) => {
     const state = this.expect
-    if (state && state.addon === addon && state.phase === 'shell' && state.sawOutput) {
+    if (state && state.addon === addon && state.sawOutput) {
+      if (state.phase !== 'shell') return this.matchExpectPrompt(state, addon)
       if (!this.hasStartupPrompt) return
       if (state.checkingShell) {
         state.recheckShell = true

@@ -1,4 +1,5 @@
 import { loadAttachAddon } from './xterm-loader.js'
+import { stripAnsi } from './automation/strip-ansi.js'
 
 // Cursor-positioning sequences stripped from the head of surviving output
 // after a drop. These are either relative (ESC[nA rewinds n rows) or restore
@@ -15,6 +16,9 @@ const CURSOR_ESC_FINALS = new Set(['7', '8', 'D', 'E', 'M'])
 // units). Past this the rest of the hidden output is dropped instead of
 // growing the buffer without limit.
 const MAX_SUPPRESSED_CHARS = 200000
+
+// Allow room for formatting around a bookmark prompt (up to 1024 characters).
+const MAX_RAW_PROMPT_CHARS = 8192
 
 // OSC 633 frames are recognised as a stream, not per chunk: the pty splits
 // output at arbitrary byte boundaries, so the prefix, the payload and the
@@ -206,6 +210,7 @@ export default class AttachAddonCustom {
     // second) collapse into a few term.write() calls per frame instead of
     // blocking the main thread on every WebSocket message.
     this._writeBuffer = []
+    this._writesPending = 0
     this._bufferChars = 0
     this._flushScheduled = false
     this._flushTimer = null
@@ -445,8 +450,8 @@ export default class AttachAddonCustom {
     // The pty can split even the word "Password" between two messages.
     // Keep a bounded tail of the unfinished line, including its whitespace.
     const tail = lines[lines.length - 1]
-    this._outputLineTruncated = tail.length > 1024 || (lines.length === 1 && this._outputLineTruncated)
-    this._lastOutputLine = tail.slice(-1024)
+    this._outputLineTruncated = tail.length > MAX_RAW_PROMPT_CHARS || (lines.length === 1 && this._outputLineTruncated)
+    this._lastOutputLine = tail.slice(-MAX_RAW_PROMPT_CHARS)
     for (let i = lines.length - 1; i >= 0; i--) {
       const line = lines[i].trim()
       if (line) {
@@ -457,10 +462,26 @@ export default class AttachAddonCustom {
   }
 
   matchesExpectPrompt = (prompt) => {
-    // Only the unfinished terminal line can be waiting for input.
-    return !this.disposed && !this.outputSuppressed && this.socket.readyState === 1 &&
-      !this._pendingInputLength && !this._pendingInputUnknown && !this._outputLineTruncated &&
-      this._lastOutputLine.trim() === prompt.trim()
+    const expected = prompt.trim()
+    if (this.disposed || this.outputSuppressed || this.socket.readyState !== 1 ||
+        this._pendingInputLength || this._pendingInputUnknown || this._outputLineTruncated ||
+        this._writesPending || this._bufferChars || stripAnsi(this._lastOutputLine).trim() !== expected) return false
+
+    // The wire text proves this step received the prompt. Check the screen too:
+    // erasing or overwriting cells can leave a different line on the terminal.
+    const buf = this.term?.buffer?.active
+    if (buf?.type !== 'normal') return false
+    let row = buf.baseY + buf.cursorY
+    let line = buf.getLine(row)
+    if (!line || line.translateToString(true, buf.cursorX).trim()) return false
+    let text = line.translateToString(true, 0, buf.cursorX)
+    while (line.isWrapped) {
+      line = buf.getLine(--row)
+      if (!line) return false
+      text = line.translateToString(false) + text
+      if (text.length > MAX_RAW_PROMPT_CHARS) return false
+    }
+    return text.trim() === expected
   }
 
   _onEchoCheckTimeout = () => {
@@ -549,9 +570,7 @@ export default class AttachAddonCustom {
     if (!term || term.parent?.onZmodem) {
       return
     }
-    if (typeof data === 'string') {
-      return term.write(data, this._recordLineBaseline)
-    }
+    this._writesPending++
     term.write(data, this._recordLineBaseline)
   }
 
@@ -736,6 +755,7 @@ export default class AttachAddonCustom {
     // The callback fires once xterm has parsed the chunk into the buffer; that
     // is the moment the prompt (and any echo) is actually on screen, which is
     // what _recordLineBaseline samples.
+    this._writesPending++
     term.write(data, this._recordLineBaseline)
     // Notify parent that the terminal buffer has been updated (echo received),
     // once per flush instead of once per chunk.
@@ -815,13 +835,16 @@ export default class AttachAddonCustom {
   // Skipped while input is pending or of unknown length, so the echo of what
   // the user typed (or a recalled command) never becomes the new reference.
   _recordLineBaseline = () => {
+    this._writesPending--
     if (this.disposed || this._pendingInputLength > 0 || this._pendingInputUnknown) {
       return
     }
     const info = this._readInputLine()
     this._lineBaseline = info ? { row: info.row, length: info.text.length } : null
     const queue = this.term?.parent?.startupQueue
-    if (queue?.pausedForPassword === this || queue?.expect?.addon === this) queue.onOutputParsed(this)
+    if (queue?.pausedForPassword === this || queue?.expect?.addon === this) {
+      if (!this._writesPending && !this._bufferChars) queue.onOutputParsed(this)
+    }
   }
 
   // Would writing \n to the PTY submit something the user did not submit?
