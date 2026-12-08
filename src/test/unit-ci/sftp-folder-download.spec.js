@@ -29,7 +29,7 @@ async function fixture (t) {
 
 test('merges a tree, preserves unrelated files and reports copied bytes once', async t => {
   const { destination, file, dir, tree, download } = await fixture(t)
-  tree.set('/root', [dir('sub'), file('old.txt', 'new')])
+  tree.set('/root', [file('old.txt', 'new'), dir('sub')])
   tree.set('/root/sub', [file('nested', 'value', '/root/sub'), dir('empty')])
   tree.set('/root/sub/empty', [])
   await fs.promises.mkdir(destination)
@@ -37,7 +37,7 @@ test('merges a tree, preserves unrelated files and reports copied bytes once', a
   await fs.promises.writeFile(path.join(destination, 'untouched'), 'keep')
   const progress = []
   assert.equal(await download({ onProgress: (bytes, total) => progress.push([bytes, total]) }), 8)
-  assert.deepEqual(progress.at(-1), [8, 8])
+  assert.deepEqual(progress, [[3, 8], [8, 8]])
   assert.deepEqual(await fs.promises.readdir(path.join(destination, 'sub/empty')), [])
   for (const [name, data] of [['old.txt', 'new'], ['untouched', 'keep'], ['sub/nested', 'value']]) {
     assert.equal(await fs.promises.readFile(path.join(destination, name), 'utf8'), data)
@@ -90,3 +90,44 @@ test('aborting a file leaves its previous contents and removes staging files', a
   assert.deepEqual(await fs.promises.readdir(destination), ['keep'])
   assert.equal(await fs.promises.readFile(path.join(destination, 'keep'), 'utf8'), 'old')
 })
+
+test('resolves missing type bits with lstat when longname is only the filename', async t => {
+  const { sftp, tree, file, destination, download } = await fixture(t)
+  const entry = file('directory-looking', 'bytes')
+  const attrs = entry.attrs
+  entry.attrs = { size: attrs.size }
+  entry.longname = entry.filename
+  const rootStat = sftp.lstat
+  sftp.lstat = (p, cb) => p === '/root' ? rootStat(p, cb) : cb(null, attrs)
+  tree.set('/root', [entry])
+  await download()
+  assert.equal(await fs.promises.readFile(path.join(destination, entry.filename), 'utf8'), 'bytes')
+})
+
+test('copies a literal backslash in a POSIX filename and rejects a server-side separator', async t => {
+  const { sftp, tree, file, download, destination } = await fixture(t)
+  const name = 'a\\b'
+  tree.set('/root', [file(name, 'one')])
+  sftp.realpath = (p, cb) => cb(null, p)
+  await download()
+  assert.equal(await fs.promises.readFile(path.join(destination, 'a_b'), 'utf8'), 'one')
+  tree.set('/root', [file(name, 'two')])
+  sftp.realpath = (p, cb) => cb(null, p.replace('\\', '/'))
+  await assert.rejects(download(), /Invalid SFTP entry/)
+  assert.equal(await fs.promises.readFile(path.join(destination, 'a_b'), 'utf8'), 'one')
+})
+
+for (const [first, second] of [['A', 'a'], ['é', 'e\u0301']]) {
+  test(`uses destination filesystem alias semantics for ${first} and ${second}`, async t => {
+    const { base, destination, tree, file, download } = await fixture(t)
+    await fs.promises.writeFile(path.join(base, first), 'probe')
+    tree.set('/root', [file(first, 'one'), file(second, 'two')])
+    if (fs.existsSync(path.join(base, second))) {
+      await assert.rejects(download(), /Duplicate destination/)
+    } else {
+      await download()
+      assert.equal(await fs.promises.readFile(path.join(destination, second), 'utf8'), 'two')
+    }
+    assert.equal(await fs.promises.readFile(path.join(destination, first), 'utf8'), 'one')
+  })
+}
