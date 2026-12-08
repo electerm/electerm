@@ -181,10 +181,19 @@ test('plaintext bookmark sync preserves matching local Expect responses on repea
   const snapshot = await encodeSyncData(local, '', 'bookmarks')
   assert.doesNotMatch(snapshot, /saved/)
   const [incoming] = JSON.parse(snapshot)
-  incoming.title = 'Renamed'
+  const display = {
+    title: 'Renamed',
+    description: 'Production bookmark',
+    fontSize: 18,
+    fontFamily: 'monospace',
+    enableTerminalImage: true,
+    displayRaw: true,
+    terminalBackground: { terminalBackgroundImagePath: 'wallpaper.png' }
+  }
+  Object.assign(incoming, display)
   const first = restoreSyncedBookmarks([structuredClone(incoming)], local)
   const second = restoreSyncedBookmarks([structuredClone(incoming)], first)
-  assert.equal(second[0].title, 'Renamed')
+  for (const [field, value] of Object.entries(display)) assert.deepEqual(second[0][field], value)
   assert.equal(second[0].runScripts[1].response, 'saved')
   assert.equal(local[0].proxy, undefined)
 
@@ -203,4 +212,35 @@ test('plaintext bookmark sync preserves matching local Expect responses on repea
   }
   incoming.runScripts[1].response = 'replaced'
   assert.equal(restoreSyncedBookmarks([incoming], local)[0].runScripts[1].response, 'replaced')
+})
+
+test('plaintext bookmark restore binds Expect credentials to effective profiles and proxy routes', async () => {
+  const { encodeSyncData } = await import('../../client/common/sync-data-codec.js')
+  const { restoreSyncedBookmarks, syncedBookmarkRouteCheck } = await import('../../client/common/sync-bookmarks.js')
+  const local = {
+    id: 'bookmark',
+    host: 'work',
+    profile: 'target',
+    authType: 'profiles',
+    connectionHoppings: [{ host: 'jump', authType: 'profiles', profile: 'gateway' }],
+    runScripts: [{ type: 'expect', prompt: 'Password:', password: true, response: 'local-only' }]
+  }
+  const previous = [{ id: 'target', username: 'alice' }, { id: 'gateway', username: 'bob' }]
+  const config = { enableGlobalProxy: true, proxy: 'socks5://first' }
+  async function restore (bookmark, profiles, updatedConfig, nested = false) {
+    const row = nested ? { id: 'group', items: [bookmark] } : bookmark
+    const plaintext = await encodeSyncData([row], '', 'bookmarks')
+    const check = syncedBookmarkRouteCheck(previous, profiles, config, updatedConfig)
+    const [restored] = restoreSyncedBookmarks(JSON.parse(plaintext), [row], check)
+    return (nested ? restored.items[0] : restored).runScripts[0].response
+  }
+  for (const nested of [false, true]) {
+    assert.equal(await restore(local, previous, {}, nested), 'local-only')
+    assert.equal(await restore(local, [{ ...previous[0], username: 'changed' }, previous[1]], {}, nested), undefined)
+    assert.equal(await restore(local, [previous[0], { ...previous[1], privateKeyPath: '/new' }], {}, nested), undefined)
+    assert.equal(await restore(local, [previous[0]], {}, nested), undefined)
+    assert.equal(await restore(local, previous, { proxy: 'socks5://second' }, nested), undefined)
+    const pinned = { ...local, proxy: 'socks5://pinned' }
+    assert.equal(await restore(pinned, previous, { proxy: 'socks5://second' }, nested), 'local-only')
+  }
 })

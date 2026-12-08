@@ -18,7 +18,7 @@ import fetch from '../common/fetch-from-server'
 import download from '../common/download'
 import { confirmUnencryptedTransfer } from '../components/setting-sync/transfer-confirmation'
 import { fixBookmarks } from '../common/db-fix'
-import { restoreSyncedBookmarks } from '../common/sync-bookmarks.js'
+import { restoreSyncedBookmarks, syncedBookmarkRouteCheck } from '../common/sync-bookmarks.js'
 import { collectUncategorizedBookmarks } from '../common/bookmark-uncategorized'
 import dayjs from 'dayjs'
 import parseJsonSafe from '../common/parse-json-safe'
@@ -88,10 +88,18 @@ function prepareImportedItems (store, name, rows) {
   return rows
 }
 
-async function prepareDownloadedItems (store, name, raw, pass) {
+async function checkDownloadedBookmarkRoute (store, gist, names, syncConfig, pass) {
+  if (pass || !names.includes(settingMap.bookmarks)) return
+  const profileData = names.includes('profiles') && gist?.files?.['profiles.json']?.content
+  const profiles = profileData && JSON.parse(await decryptSyncData(profileData, pass, 'profiles'))
+  const config = syncConfig && parseJsonSafe(gist?.files?.['userConfig.json']?.content)
+  return syncedBookmarkRouteCheck(store.profiles, profiles, store.config, config)
+}
+
+async function prepareDownloadedItems (store, name, raw, pass, sameRoute) {
   const rows = JSON.parse(await decryptSyncData(raw, pass, name))
   if (name === settingMap.bookmarks && isJSONArray(raw)) {
-    return restoreSyncedBookmarks(rows, store.getItems(name))
+    return restoreSyncedBookmarks(rows, store.getItems(name), sameRoute)
   }
   return prepareImportedItems(store, name, rows)
 }
@@ -629,6 +637,7 @@ export default (Store) => {
         store.syncServerStatus[type] = status
 
         const { names, syncConfig } = store.getDataSyncNames()
+        const sameRoute = await checkDownloadedBookmarkRoute(store, gist, names, syncConfig, pass)
         for (const n of names) {
           const str = get(gist, `files["${n}.json"].content`)
           if (!str) {
@@ -638,7 +647,7 @@ export default (Store) => {
               continue
             }
           }
-          const arr = await prepareDownloadedItems(store, n, str, pass)
+          const arr = await prepareDownloadedItems(store, n, str, pass, sameRoute)
           let strOrder = get(gist, `files["${n}.order.json"].content`)
           if (isJSONArray(strOrder)) {
             strOrder = JSON.parse(strOrder)
@@ -681,6 +690,7 @@ export default (Store) => {
       updateSyncServerStatusFromGist(store, gist, type)
     }
     const { names, syncConfig } = store.getDataSyncNames()
+    const sameRoute = await checkDownloadedBookmarkRoute(store, gist, names, syncConfig, pass)
     for (const n of names) {
       const str = get(gist, `files["${n}.json"].content`)
       if (!str) {
@@ -690,7 +700,7 @@ export default (Store) => {
           continue
         }
       }
-      const arr = await prepareDownloadedItems(store, n, str, pass)
+      const arr = await prepareDownloadedItems(store, n, str, pass, sameRoute)
       let strOrder = get(gist, `files["${n}.order.json"].content`)
       if (isJSONArray(strOrder)) {
         strOrder = JSON.parse(strOrder)
