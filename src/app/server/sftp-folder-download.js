@@ -357,13 +357,14 @@ async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaus
   // A trailing slash can cause LSTAT to follow a final symbolic link.
   const driveRoot = /^(?:[A-Za-z]:\/+|\/[A-Za-z]:\/*)$/.test(remotePath)
   const rootPath = /^[A-Za-z]:\/+$/i.test(remotePath) ? remotePath.slice(0, 2) + '/' : remotePath.replace(/\/+$/, '') || '/'
-  let rootType
+  let rootType, denied
   try {
     rootType = entryType({ attrs: await metadata('lstat', rootPath) })
   } catch (error) {
-    // SSH_FX_OP_UNSUPPORTED: some gateways only expose type information in READDIR.
-    if (error.code !== 8) throw error
-    supportsLstat = false
+    // A gateway can allow READDIR even when LSTAT is restricted.
+    if (error.code === 8) supportsLstat = false
+    else if (error.code === 3) denied = error
+    else throw error
   }
   if (!rootType && (rootPath === '/' || driveRoot)) {
     // Filesystem roots have no parent entry. READDIR below validates the root.
@@ -373,6 +374,7 @@ async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaus
     const source = siblings.find(entry => entry.filename === path.posix.basename(rootPath))
     if (source) rootType = entryType(source)
   }
+  if (!rootType && denied) throw denied
   if (rootType !== 'd') throw new Error(`Source is not a directory: ${remotePath}`)
   const entries = await scanDirectory(rootPath, localPath)
   await copyDirectory(entries, localPath)

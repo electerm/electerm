@@ -80,6 +80,12 @@ test('validates an ambiguous selected root before creating any local output', as
   opts.lstat = async () => ({})
   await assert.rejects(downloadLegacyFolder('/remote/link', '/local', opts), /Source is not a directory/)
   assert.deepEqual(list.mock.calls.map(c => c.arguments), [['/remote']])
+  opts.lstat = async () => { throw new Error('Permission denied') }
+  opts.list = async path => path === '/remote' ? [{ name: 'folder', mode: 0o040755 }] : []
+  opts.fs.lstatAsync = async () => ({ isDirectory: true })
+  assert.equal(await downloadLegacyFolder('/remote/folder', '/local', opts), 0)
+  opts.list = async () => []
+  await assert.rejects(downloadLegacyFolder('/remote/folder', '/local', opts), /Permission denied/)
 })
 
 test('old JSON filesystem RPC allows case-only merges and rejects two incoming aliases', async () => {

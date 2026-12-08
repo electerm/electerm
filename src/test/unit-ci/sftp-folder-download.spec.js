@@ -228,6 +228,8 @@ test('folder download can identify the source from READDIR when LSTAT is unsuppo
   tree.set('/', [{ filename: 'root', longname: 'drwxr-xr-x 0 0 root' }])
   tree.set('/root', [])
   assert.equal(await downloadSftpFolder(sftp, '/root', destination), 0)
+  sftp.lstat = (p, cb) => cb(Object.assign(new Error('Denied'), { code: 3 }))
+  assert.equal(await downloadSftpFolder(sftp, '/root', destination), 0)
   for (const [source, canonical] of [['/C:', '/C:'], ['/C:/', '/C:'], ['C:/', 'C:/']]) {
     const listed = []
     sftp.opendir = (p, cb) => {
@@ -239,7 +241,6 @@ test('folder download can identify the source from READDIR when LSTAT is unsuppo
     assert.equal(await downloadSftpFolder(sftp, source, destination), 0)
     assert.deepEqual(listed, [canonical])
   }
-  sftp.lstat = (p, cb) => cb(Object.assign(new Error('Denied'), { code: 3 }))
   await assert.rejects(downloadSftpFolder(sftp, '/root', destination), /Denied/)
 })
 

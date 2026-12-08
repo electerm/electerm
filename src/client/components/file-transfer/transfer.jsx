@@ -326,7 +326,10 @@ export default class TransportAction extends Component {
       onEnd
     })
     if (this.onCancel) transport.destroy()
-    else if (!legacy) this.transport = transport
+    else if (!legacy) {
+      this.transport = transport
+      if (this.paused ?? this.props.pausing) transport.pause()
+    }
   }
 
   isTransferAction = (action) => {

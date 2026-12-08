@@ -59,12 +59,14 @@ export class LegacyFolderTransfer {
   }
 }
 
+const permissionDenied = error => error.code === 3 || /permission denied|access denied/i.test(error.message)
+
 async function remoteMode (path, lstat, listedMode) {
   try {
     return (await lstat(path)).mode ?? listedMode
   } catch (error) {
     // The older RPC passes the SFTP status message without its numeric code.
-    if (listedMode !== undefined && (error.code === 3 || /permission denied|access denied/i.test(error.message))) return listedMode
+    if (listedMode !== undefined && permissionDenied(error)) return listedMode
     if (!/unsupported|not supported/i.test(error.message)) throw error
     return listedMode
   }
@@ -103,14 +105,21 @@ function listedPosixMode (entry) {
 async function validatedRoot (remote, lstat, list) {
   if (/^(?:\/+|\/?[A-Za-z]:\/+|\/[A-Za-z]:)$/.test(remote)) return remote
   const root = remote.replace(/\/+$/, '')
-  const mode = (await remoteMode(root, lstat)) & 0o170000
+  let mode, denied
+  try {
+    mode = (await remoteMode(root, lstat)) & 0o170000
+  } catch (error) {
+    if (!permissionDenied(error)) throw error
+    denied = error
+  }
   if (mode === 0o040000) return root
   if (!mode) {
     const slash = root.lastIndexOf('/')
     const parent = slash < 0 ? '.' : root.slice(0, slash) || '/'
     const name = root.slice(slash + 1)
     const entry = (await list(parent)).find(entry => entry.name === name)
-    const type = entry?.mode & 0o170000
+    const type = (entry?.mode & 0o170000) || ((entry && listedPosixMode(entry)) & 0o170000)
+    if (!type && denied) throw denied
     if (type ? type === 0o040000 : entry && listingType(entry) === 'd') return root
   }
   throw new Error(`Source is not a directory: ${remote}`)
