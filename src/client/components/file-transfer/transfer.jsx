@@ -301,13 +301,13 @@ export default class TransportAction extends Component {
         if (fromFile.isSymbol || fromFile.isSymbolicLink) return this.onError(new Error(`Unsupported SFTP link: ${remotePath}`))
         downloadLegacyFolder(remotePath, localPath, {
           fs: window.fs,
-          list: path => this.list(typeFrom, path, this.tabId),
+          list: path => sftp.list(path),
           download: (fromPath, toPath, fromFile) => this.transferFileAsSubTransfer({
             typeFrom,
             fromPath,
             toPath,
             fromFile
-          }),
+          }, sftp),
           cancelled: () => this.onCancel,
           uniqueId: generate
         }).then(() => this.onEnd({ transferred: this.transferred, size: this.transferred }))
@@ -494,7 +494,7 @@ export default class TransportAction extends Component {
     this.update(up)
   }
 
-  transferFileAsSubTransfer = async (transfer) => {
+  transferFileAsSubTransfer = async (transfer, sftp = refs.get('sftp-' + this.tabId).sftp) => {
     const {
       fromPath,
       toPath,
@@ -511,8 +511,6 @@ export default class TransportAction extends Component {
     const localPath = isDown ? toPath : fromPath
     const remotePath = isDown ? fromPath : toPath
     const mode = toFile.mode || fromMode
-    const sftp = refs.get('sftp-' + this.tabId).sftp
-
     return new Promise((resolve, reject) => {
       let transport
 

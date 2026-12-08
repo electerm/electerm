@@ -33,7 +33,7 @@ test('the legacy client merges complete files and reports incompatible destinati
       return { mode: stat.mode, isDirectory: stat.isDirectory(), isSymbolicLink: stat.isSymbolicLink() }
     }
   }
-  let entries = [{ name: 'a' }]
+  let entries = [{ name: 'a', type: '-' }]
   const options = {
     fs: api,
     list: async () => entries,
@@ -46,15 +46,15 @@ test('the legacy client merges complete files and reports incompatible destinati
   await fs.writeFile(path.join(dest, 'a'), 'old')
   await run()
   assert.equal(await fs.readFile(path.join(dest, 'a'), 'utf8'), '/r/a')
-  entries = [{ name: 'a:b' }, { name: 'a_b' }]
+  entries = [{ name: 'a:b', type: '-' }, { name: 'a_b', type: '-' }]
   await assert.rejects(run, /Duplicate destination/)
   assert.deepEqual(await fs.readdir(dest), ['a'])
-  entries = [{ name: 'a', isDirectory: true }]
+  entries = [{ name: 'a', type: 'd' }]
   await assert.rejects(run, /not a directory/)
   const target = path.join(root, 'target')
   await fs.mkdir(target)
   await fs.symlink(target, path.join(dest, 'd'), 'junction')
-  entries = [{ name: 'd', isDirectory: true }]
+  entries = [{ name: 'd', type: 'd' }]
   await assert.rejects(run, /not a directory/)
   assert.deepEqual(await fs.readdir(target), [])
   await fs.rm(dest, { recursive: true })

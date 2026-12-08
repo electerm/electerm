@@ -25,21 +25,23 @@ export async function downloadLegacyFolder (remotePath, localPath, { fs, list, d
     for (const entry of entries) {
       if (entry.name === '.' || entry.name === '..') continue
       if (!entry.name || /[/\0]/.test(entry.name)) throw new Error(`Invalid SFTP filename: ${entry.name}`)
-      const type = entry.mode & 0o170000
-      if (entry.isSymbol || entry.isSymbolicLink || (type && type !== 0o040000 && type !== 0o100000)) {
+      const mode = entry.mode & 0o170000
+      const directory = mode ? mode === 0o040000 : entry.type === 'd'
+      const regular = mode ? mode === 0o100000 : entry.type === '-'
+      if (!directory && !regular) {
         throw new Error(`Unsupported SFTP file type: ${entry.name}`)
       }
       const name = sanitizeFilename(entry.name)
       if (names.has(name)) throw new Error(`Duplicate destination name: ${name}`)
       names.add(name)
-      planned.push({ entry, name })
+      planned.push({ entry, name, directory })
     }
     if (cancelled()) return
     const dir = await localEntry(fs, local)
     if (!dir) await fs.mkdir(local)
     else if (dir.isSymbolicLink || !dir.isDirectory) throw new Error(`Destination is not a directory: ${local}`)
     const existingNames = new Set(await fs.readdirAsync(local))
-    for (const { entry, name } of planned) {
+    for (const { entry, name, directory } of planned) {
       if (cancelled()) return
       const from = remote.replace(/\/?$/, '/') + entry.name
       const to = resolve(local, name)
@@ -47,7 +49,7 @@ export async function downloadLegacyFolder (remotePath, localPath, { fs, list, d
       // A successful lookup for a name absent from the original directory
       // means that a case/normalization/short-name alias would be overwritten.
       if (target && !existingNames.has(name)) throw new Error(`Duplicate destination name: ${name}`)
-      if (entry.isDirectory) {
+      if (directory) {
         await visit(from, to)
         continue
       }
