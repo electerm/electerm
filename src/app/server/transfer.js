@@ -7,7 +7,7 @@ const tar = require('tar')
 const _ = require('../lib/lodash.js')
 const log = require('../common/log')
 const { createSessionChannels } = require('./session-ssh/session-channels')
-const { downloadSftpFolder } = require('./sftp-folder-download')
+const { SftpFolderDownload } = require('./sftp-folder-download')
 
 const { FolderTransfer } = require('ssh2-scp/folder-transfer')
 
@@ -103,8 +103,8 @@ class Transfer {
       }
     }
 
-    if (this.shouldUseFolderTransfer(type)) {
-      return this.ssh2ScpFolderTransfer(type)
+    if (this.isDirectory && this.conn) {
+      return this.transferFolder(type)
     }
     if (this.shouldUseSsh2ScpTransfer()) {
       return this.ssh2ScpTransfer(type)
@@ -112,12 +112,7 @@ class Transfer {
     this.fastXfer(type)
   }
 
-  shouldUseFolderTransfer = (type) => {
-    return this.isDirectory &&
-      this.conn
-  }
-
-  ssh2ScpFolderTransfer = async (type) => {
+  transferFolder = async (type) => {
     const remotePath = type === 'download' ? this.srcPath : this.dstPath
     const localPath = type === 'download' ? this.dstPath : this.srcPath
     const onProgress = (transferred, total) => this.onData({ transferred, total })
@@ -135,47 +130,37 @@ class Transfer {
         callback(err, channel)
       })
     }
+    const folderOpts = { type, remotePath, localPath, chunkSize: this.chunkSize, onProgress }
+    let retryOverSftp = false
     try {
-      const folderOpts = {
-        type,
-        remotePath,
-        localPath,
-        chunkSize: this.chunkSize,
-        onProgress
-      }
-      if (this.encode !== 'utf8') {
-        folderOpts.iconv = require('iconv-lite')
-        folderOpts.encoding = this.encode
-      }
-      this.scpTransfer = new FolderTransfer(session, tar, folderOpts)
-      await this.scpTransfer.startTransfer()
-    } catch (err) {
-      if (this.onDestroy) return
-      if (err !== retryError || type !== 'download' || this.sftp?.isSshFsFallback ||
-          !this.sftp?.readable || this.sftp.outgoing?.state !== 'open') throw err
-      this.scpTransfer = null
-    } finally {
-      channels.close()
-      this.folderChannels = null
-    }
-    if (this.onDestroy) return
-    try {
-      if (this.scpTransfer) {
-        const state = this.scpTransfer.getState()
-        return this.onEnd({ transferred: state.transferred, size: state.total })
-      }
-      this.folderAbort = new AbortController()
-      const size = await downloadSftpFolder(this.sftp, remotePath, localPath, {
-        onProgress,
-        signal: this.folderAbort.signal,
-        waitIfPaused: async () => {
-          while (this.folderPause) await this.folderPause
+      try {
+        if (this.encode !== 'utf8') {
+          folderOpts.iconv = require('iconv-lite')
+          folderOpts.encoding = this.encode
         }
-      })
-      if (!this.onDestroy) this.onEnd({ transferred: size, size })
+        this.activeTransfer = new FolderTransfer(session, tar, folderOpts)
+        await this.activeTransfer.startTransfer()
+      } catch (err) {
+        if (this.onDestroy) return
+        if (err !== retryError || type !== 'download' || this.sftp?.isSshFsFallback ||
+            !this.sftp?.readable || this.sftp.outgoing?.state !== 'open') throw err
+        retryOverSftp = true
+      } finally {
+        channels.close()
+        this.folderChannels = null
+      }
+
+      if (retryOverSftp && !this.onDestroy) {
+        this.activeTransfer = new SftpFolderDownload(this.sftp, folderOpts)
+        if (this.pausing) this.activeTransfer.pause()
+        await this.activeTransfer.startTransfer()
+      }
+      if (!this.onDestroy) {
+        const { transferred, total } = this.activeTransfer.getState()
+        this.onEnd({ transferred, size: total })
+      }
     } finally {
       this.folderFinished = true
-      this.folderAbort = null
     }
   }
 
@@ -185,7 +170,7 @@ class Transfer {
       const remotePath = type === 'download' ? this.srcPath : this.dstPath
       const localPath = type === 'download' ? this.dstPath : this.srcPath
       const { Transfer: Ssh2ScpTransfer } = require('ssh2-scp/transfer')
-      this.scpTransfer = new Ssh2ScpTransfer(sshFs, {
+      this.activeTransfer = new Ssh2ScpTransfer(sshFs, {
         type,
         remotePath,
         localPath,
@@ -194,7 +179,7 @@ class Transfer {
           this.onData(transferred)
         }
       })
-      await this.scpTransfer.startTransfer()
+      await this.activeTransfer.startTransfer()
       this.onEnd()
     } catch (err) {
       this.onError(err)
@@ -480,18 +465,12 @@ class Transfer {
 
   pause = () => {
     this.pausing = true
-    if (this.isDirectory && !this.folderPause) {
-      this.folderPause = new Promise(resolve => { this.resumeFolder = resolve })
-    }
-    this.scpTransfer && this.scpTransfer.pause && this.scpTransfer.pause()
+    this.activeTransfer?.pause?.()
   }
 
   resume = () => {
     this.pausing = false
-    this.resumeFolder?.()
-    this.folderPause = null
-    this.resumeFolder = null
-    this.scpTransfer && this.scpTransfer.resume && this.scpTransfer.resume()
+    this.activeTransfer?.resume?.()
   }
 
   kill = () => {
@@ -514,12 +493,8 @@ class Transfer {
   destroy = () => {
     if (this.onDestroy) return
     this.onDestroy = true
-    this.folderAbort?.abort()
-    this.resumeFolder?.()
-    this.folderPause = null
-    this.resumeFolder = null
     this.folderChannels?.close()
-    this.scpTransfer && this.scpTransfer.destroy && this.scpTransfer.destroy()
+    this.activeTransfer?.destroy?.()
     setTimeout(this.kill, 200)
     if (this.ws) {
       this.ws.close()

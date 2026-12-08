@@ -13,7 +13,6 @@ class Transfer {
     onEnd,
     onError,
     session,
-    signal,
     ...rest
   }) {
     const id = generate()
@@ -27,7 +26,6 @@ class Transfer {
     // A web worker can report close before it has acknowledged socket creation.
     if (!ws) throw new Error('Unable to open transfer channel')
     try {
-      signal?.throwIfAborted()
       ws.s({ action: 'transfer-new', ...rest, id })
     } catch (error) {
       ws.close()

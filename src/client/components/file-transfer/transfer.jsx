@@ -11,7 +11,6 @@ import {
 } from '../sftp/file-read'
 import resolve from '../../common/resolve'
 import sanitizeFilename from '../../common/sanitize-filename'
-import { downloadLegacyFolder, LegacyFolderTransfer, shouldRetryLegacyFolder } from './legacy-sftp-folder'
 import { refsTransfers, refsStatic, refs } from '../common/ref'
 import './transfer.styl'
 
@@ -289,44 +288,17 @@ export default class TransportAction extends Component {
       : toPath
     const mode = toFile.mode || fromMode
     const sftp = refs.get('sftp-' + this.tabId).sftp
-    let legacy
     const transport = await sftp[transferType]({
       remotePath,
       localPath,
       isDirectory: !!fromFile.isDirectory,
       options: { mode },
       onData: this.onData,
-      onError: error => {
-        if (this.onCancel) return
-        if (this.isFtp || !shouldRetryLegacyFolder(error, sftp.handlesFolderDownload, isDown, fromFile)) {
-          return this.onError(error)
-        }
-        if (fromFile.isSymbol || fromFile.isSymbolicLink) return this.onError(new Error(`Unsupported SFTP link: ${remotePath}`))
-        legacy = new LegacyFolderTransfer()
-        this.transport = legacy
-        if (this.paused ?? this.props.pausing) legacy.pause()
-        downloadLegacyFolder(remotePath, localPath, {
-          fs: window.fs,
-          list: path => sftp.list(path),
-          lstat: path => sftp.lstat(path),
-          realpath: path => sftp.realpath(path),
-          download: (remotePath, localPath, file, onData) => legacy.copy(callbacks => sftp.download({
-            remotePath,
-            localPath,
-            options: { mode: file.mode },
-            onData,
-            ...callbacks
-          })),
-          onProgress: transferred => this.onData({ transferred, total: null }),
-          control: legacy,
-          uniqueId: generate
-        }).then(size => this.onEnd({ transferred: size, size }))
-          .catch(err => { if (!this.onCancel) this.onError(err) })
-      },
+      onError: this.onError,
       onEnd
     })
     if (this.onCancel) transport.destroy()
-    else if (!legacy) {
+    else {
       this.transport = transport
       if (this.paused ?? this.props.pausing) transport.pause()
     }

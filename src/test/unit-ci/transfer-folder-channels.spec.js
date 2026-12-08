@@ -164,7 +164,7 @@ test('a pause survives the switch to SFTP, and cancelling a paused retry release
     })
     transfer.pause()
     await probesFinished
-    assert.equal(transfer.folderAbort?.signal.aborted, false)
+    assert.equal(transfer.activeTransfer.getState().paused, true)
     assert.ok(!messages.includes('transfer:end:paused'))
     transfer[action]()
     await finished
@@ -172,7 +172,7 @@ test('a pause survives the switch to SFTP, and cancelling a paused retry release
     else {
       await new Promise(resolve => setImmediate(resolve))
       assert.ok(!messages.some(id => id.startsWith('transfer:end:') || id.startsWith('transfer:err:')))
-      assert.equal(transfer.folderAbort, null)
+      assert.equal(fs.existsSync(path.join(root, 'r')), false)
     }
   }
 })

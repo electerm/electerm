@@ -549,7 +549,6 @@ export default class Sftp extends Component {
         }), { returnAccount: true })
         if (this.connection !== connection) return
         if (connected) {
-          client.handlesFolderDownload = connected.handlesFolderDownload === true
           this.sftp = client
           // Older servers acknowledge with "ok". Keep their history in this
           // pane until a server can identify the authenticated account.

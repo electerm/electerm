@@ -382,4 +382,60 @@ async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaus
   return transferred
 }
 
-module.exports = { downloadSftpFolder }
+class SftpFolderDownload {
+  constructor (sftp, options) {
+    this.sftp = sftp
+    this.options = options
+    this.controller = new AbortController()
+    this.state = { transferred: 0, total: 0, paused: false, completed: false }
+  }
+
+  startTransfer () {
+    if (this.controller.signal.aborted) return Promise.resolve()
+    this.running ??= this.download()
+    return this.running
+  }
+
+  async download () {
+    const { remotePath, localPath, onProgress } = this.options
+    try {
+      const size = await downloadSftpFolder(this.sftp, remotePath, localPath, {
+        signal: this.controller.signal,
+        waitIfPaused: async () => {
+          while (this.paused) await this.paused
+        },
+        onProgress: (transferred, total) => {
+          Object.assign(this.state, { transferred, total })
+          onProgress?.(transferred, total)
+        }
+      })
+      Object.assign(this.state, { transferred: size, total: size, completed: true })
+    } catch (error) {
+      this.state.error = error
+      throw error
+    }
+  }
+
+  pause () {
+    this.state.paused = true
+    this.paused ??= new Promise(resolve => { this.unpause = resolve })
+  }
+
+  resume () {
+    this.state.paused = false
+    this.unpause?.()
+    this.unpause = null
+    this.paused = null
+  }
+
+  destroy () {
+    this.controller.abort()
+    this.resume()
+  }
+
+  getState () {
+    return { ...this.state }
+  }
+}
+
+module.exports = { SftpFolderDownload, downloadSftpFolder }
