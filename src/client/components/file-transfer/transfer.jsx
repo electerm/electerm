@@ -292,11 +292,37 @@ export default class TransportAction extends Component {
       isDirectory: !!fromFile.isDirectory,
       options: { mode },
       onData: this.onData,
-      onError: this.onError,
+      onError: this.onTransferError,
       onEnd
     })
     if (this.onCancel) transport.destroy()
     else this.transport = transport
+  }
+
+  // A server that refuses SSH exec cannot pack a folder with tar,
+  // so download it file by file over SFTP, like FTP folders.
+  onTransferError = (e) => {
+    const { typeFrom, fromFile = this.fromFile } = this.props.transfer
+    if (
+      !this.onCancel &&
+      !this.isFtp &&
+      !this.sftpFallback &&
+      typeFrom === typeMap.remote &&
+      fromFile?.isDirectory &&
+      e?.message === 'Unable to exec'
+    ) {
+      this.sftpFallback = true
+      this.transport = null
+      // The failed attempt may have created the folder already, so reuse it.
+      const transfer = this.getDefaultTransfer()
+      return this.mkdir(transfer)
+        .then(() => this.transferFolderRecursive(transfer, false))
+        .then(() => this.onEnd({ transferred: this.transferred, size: this.total }))
+        .catch(error => {
+          if (!this.onCancel) this.onError(error)
+        })
+    }
+    this.onError(e)
   }
 
   isTransferAction = (action) => {
