@@ -11,7 +11,7 @@ import {
 } from '../sftp/file-read'
 import resolve from '../../common/resolve'
 import sanitizeFilename from '../../common/sanitize-filename'
-import { downloadLegacyFolder, shouldRetryLegacyFolder } from './legacy-sftp-folder'
+import { downloadLegacyFolder, LegacyFolderTransfer, shouldRetryLegacyFolder } from './legacy-sftp-folder'
 import { refsTransfers, refsStatic, refs } from '../common/ref'
 import './transfer.styl'
 
@@ -221,10 +221,12 @@ export default class TransportAction extends Component {
   }
 
   pause = () => {
+    this.paused = true
     this.transport?.pause()
   }
 
   resume = () => {
+    this.paused = false
     this.transport?.resume()
   }
 
@@ -287,6 +289,7 @@ export default class TransportAction extends Component {
       : toPath
     const mode = toFile.mode || fromMode
     const sftp = refs.get('sftp-' + this.tabId).sftp
+    let legacy
     const transport = await sftp[transferType]({
       remotePath,
       localPath,
@@ -299,16 +302,24 @@ export default class TransportAction extends Component {
           return this.onError(error)
         }
         if (fromFile.isSymbol || fromFile.isSymbolicLink) return this.onError(new Error(`Unsupported SFTP link: ${remotePath}`))
+        legacy = new LegacyFolderTransfer()
+        this.transport = legacy
+        if (this.paused ?? this.props.pausing) legacy.pause()
         downloadLegacyFolder(remotePath, localPath, {
           fs: window.fs,
           list: path => sftp.list(path),
-          download: (fromPath, toPath, fromFile) => this.transferFileAsSubTransfer({
-            typeFrom,
-            fromPath,
-            toPath,
-            fromFile
-          }, sftp),
-          cancelled: () => this.onCancel,
+          lstat: path => sftp.lstat(path),
+          download: async (remotePath, localPath, file) => {
+            await legacy.copy(callbacks => sftp.download({
+              remotePath,
+              localPath,
+              options: { mode: file.mode },
+              onData: () => {},
+              ...callbacks
+            }))
+            if (file.size) this.onFolderData(file.size)
+          },
+          control: legacy,
           uniqueId: generate
         }).then(() => this.onEnd({ transferred: this.transferred, size: this.transferred }))
           .catch(err => { if (!this.onCancel) this.onError(err) })
@@ -316,7 +327,7 @@ export default class TransportAction extends Component {
       onEnd
     })
     if (this.onCancel) transport.destroy()
-    else this.transport = transport
+    else if (!legacy) this.transport = transport
   }
 
   isTransferAction = (action) => {
@@ -494,7 +505,7 @@ export default class TransportAction extends Component {
     this.update(up)
   }
 
-  transferFileAsSubTransfer = async (transfer, sftp = refs.get('sftp-' + this.tabId).sftp) => {
+  transferFileAsSubTransfer = async (transfer) => {
     const {
       fromPath,
       toPath,
@@ -511,6 +522,7 @@ export default class TransportAction extends Component {
     const localPath = isDown ? toPath : fromPath
     const remotePath = isDown ? fromPath : toPath
     const mode = toFile.mode || fromMode
+    const sftp = refs.get('sftp-' + this.tabId).sftp
     return new Promise((resolve, reject) => {
       let transport
 

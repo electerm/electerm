@@ -18,7 +18,7 @@ test('only an older server refusing exec on a folder download retries', async ()
 })
 
 test('the legacy client merges complete files and reports incompatible destinations', async t => {
-  const { downloadLegacyFolder } = await impl
+  const { downloadLegacyFolder, LegacyFolderTransfer } = await impl
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'electerm-legacy-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const dest = path.join(root, 'download')
@@ -26,8 +26,7 @@ test('the legacy client merges complete files and reports incompatible destinati
   const api = {
     ...fs,
     readdirAsync: fs.readdir,
-    openCustom: (...args) => fs.open(...args),
-    closeCustom: handle => handle.close(),
+    rmrf: path => fs.rm(path, { recursive: true, force: true }),
     async lstatAsync (path) {
       const stat = await fs.lstat(path)
       return { mode: stat.mode, isDirectory: stat.isDirectory(), isSymbolicLink: stat.isSymbolicLink() }
@@ -37,9 +36,10 @@ test('the legacy client merges complete files and reports incompatible destinati
   const options = {
     fs: api,
     list: async () => entries,
+    lstat: async () => ({ mode: 0o040755 }),
     download: (from, to) => fs.writeFile(to, from),
     uniqueId: () => 'tmp',
-    cancelled: () => false
+    control: new LegacyFolderTransfer()
   }
   const run = () => downloadLegacyFolder('/r', dest, options)
   await fs.mkdir(dest)
@@ -61,4 +61,85 @@ test('the legacy client merges complete files and reports incompatible destinati
   Object.assign(api, { mkdir: async () => { throw new Error('access denied') } })
   entries = []
   await assert.rejects(run, /access denied/)
+})
+
+test('validates an ambiguous selected root before creating any local output', async t => {
+  const { downloadLegacyFolder, LegacyFolderTransfer } = await impl
+  const list = t.mock.fn(async () => [{ name: 'link', type: 'l' }])
+  const opts = {
+    fs: {},
+    list,
+    control: new LegacyFolderTransfer(),
+    lstat: async path => { assert.equal(path, '/remote/link'); return { mode: 0o120777 } }
+  }
+  await assert.rejects(downloadLegacyFolder('/remote/link/', '/local', opts), /Source is not a directory/)
+  assert.equal(list.mock.callCount(), 0)
+  opts.lstat = async () => ({})
+  await assert.rejects(downloadLegacyFolder('/remote/link', '/local', opts), /Source is not a directory/)
+  assert.deepEqual(list.mock.calls.map(c => c.arguments), [['/remote']])
+})
+
+test('a paused retry controls the current file and never starts the next before resume', async t => {
+  const { LegacyFolderTransfer } = await impl
+  const control = new LegacyFolderTransfer()
+  const child = { pause: t.mock.fn(), resume: t.mock.fn(), destroy: t.mock.fn() }
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  control.pause()
+  let callbacks
+  const first = control.copy(args => {
+    callbacks = args
+    return Promise.resolve(child)
+  })
+  await tick()
+  assert.equal(callbacks, undefined)
+  control.resume()
+  await tick()
+  control.pause()
+  assert.equal(child.pause.mock.callCount(), 1)
+  callbacks.onEnd()
+  await first
+  const next = t.mock.fn(async () => child)
+  const second = control.copy(next)
+  await tick()
+  assert.equal(next.mock.callCount(), 0)
+  control.resume()
+  await tick()
+  control.pause()
+  control.resume()
+  assert.equal(child.resume.mock.callCount(), 1)
+  control.destroy()
+  await assert.rejects(second, { name: 'AbortError' })
+  assert.equal(child.destroy.mock.callCount(), 2)
+})
+
+test('cancel settles a stalled child and cleans staging even when the handle arrives late', async t => {
+  const { downloadLegacyFolder, LegacyFolderTransfer } = await impl
+  const control = new LegacyFolderTransfer()
+  const child = { destroy: t.mock.fn() }
+  let closed = 0
+  let opened, deliver
+  const started = new Promise(resolve => { opened = resolve })
+  const run = downloadLegacyFolder('/r', '/local', {
+    fs: {
+      lstatAsync: async p => p === '/local' ? { isDirectory: true } : undefined,
+      readdirAsync: async () => [],
+      mkdir: async () => {},
+      rmrf: async p => {
+        assert.match(p, /\.electerm-tmp$/)
+        if (!closed++) throw new Error('EBUSY: still open')
+      }
+    },
+    uniqueId: () => 'tmp',
+    list: async () => [{ name: 'a', type: '-' }],
+    lstat: async () => ({ mode: 0o040755 }),
+    download: () => control.copy(() => new Promise(resolve => { deliver = resolve; opened() })),
+    control
+  })
+  await started
+  control.destroy()
+  await assert.rejects(run, { name: 'AbortError' })
+  assert.equal(closed, 2)
+  deliver(child)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(child.destroy.mock.callCount(), 1)
 })

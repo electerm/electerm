@@ -66,6 +66,18 @@ const start = async () => {
 const dropSocket = id => deliver({ data: { id, action: 'close' } })
 
 describe('transfer socket teardown', () => {
+  test('a canceled subtransfer cannot start writing when its socket opens late', async () => {
+    frames.length = 0
+    const abort = new AbortController()
+    const opening = createTransfer({ sftpId: 'files', signal: abort.signal })
+    const create = frames.find(f => f.action === 'create')
+    abort.abort()
+    deliver({ data: { id: create.id, action: 'create' } })
+    await assert.rejects(opening, { name: 'AbortError' })
+    assert.equal(frames.some(f => f.args?.[0]?.action === 'transfer-new'), false)
+    assert.ok(frames.some(f => f.wsId === create.id && f.action === 'close'))
+  })
+
   test('rejects a transfer when the web worker reports close before open', async () => {
     frames.length = 0
     const opening = createTransfer({ sftpId: 'files' })
