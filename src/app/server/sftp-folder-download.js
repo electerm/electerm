@@ -79,12 +79,14 @@ async function acquireHandle (opening, close, signal) {
   }
 }
 
-async function * readLargeFile (sftp, entry, checkActive, signal) {
+async function * readFileChunks (sftp, entry, checkActive, signal) {
   const open = promisify(sftp.open.bind(sftp))
   const read = promisify(sftp.read.bind(sftp))
   const close = promisify(sftp.close.bind(sftp))
+  await checkActive()
   const handle = await acquireHandle(open(entry.remote, 'r'), close, signal)
   const size = entry.attrs.size
+  const hasSize = Number.isSafeInteger(size) && size >= 0
   async function readChunk (position, length) {
     const buffer = Buffer.allocUnsafe(length)
     let filled = 0
@@ -94,12 +96,20 @@ async function * readLargeFile (sftp, entry, checkActive, signal) {
       if (!count) break
       filled += count
     }
-    if (filled !== Math.min(length, size - position)) {
+    if (hasSize && filled !== Math.min(length, size - position)) {
       throw new Error(`Source changed size during download: ${entry.remote}`)
     }
     return buffer.subarray(0, filled)
   }
   try {
+    if (!hasSize) {
+      // Without a trustworthy size, advance one chunk at a time until EOF.
+      for (let offset = 0; ; offset += readChunkSize) {
+        const chunk = await waitForSftp(readChunk(offset, readChunkSize), signal)
+        if (chunk.length) yield chunk
+        if (chunk.length < readChunkSize) return
+      }
+    }
     // The extra byte checks for growth since READDIR without truncating a
     // changing file and replacing a valid local copy with that partial data.
     for (let offset = 0; offset <= size;) {
@@ -168,15 +178,13 @@ async function downloadSftpFolder (sftp, remotePath, localPath, { onProgress, si
     const mode = entry.attrs.mode === undefined ? 0o666 : entry.attrs.mode & 0o777
     const handle = await fs.promises.open(temporary, 'wx', mode)
     try {
-      const source = Number.isSafeInteger(entry.attrs.size) && entry.attrs.size > readChunkSize
-        ? readLargeFile(sftp, entry, checkActive, signal)
-        : sftp.createReadStream(entry.remote)
+      const source = readFileChunks(sftp, entry, checkActive, signal)
       await pipeline(source, async function * (source) {
         for await (const chunk of source) {
           await checkActive()
           yield chunk
           transferred += chunk.length
-          if (sizeKnown) onProgress?.(transferred, total)
+          onProgress?.(transferred, sizeKnown ? total : null)
         }
       }, handle.createWriteStream(), { signal })
       await checkActive()
@@ -215,7 +223,7 @@ async function downloadSftpFolder (sftp, remotePath, localPath, { onProgress, si
       if (entry.type === 'd') {
         entry.children = await scanDirectory(entry.remote, entry.local)
       } else if (entry.type === '-') {
-        if (Number.isFinite(entry.attrs.size)) total += entry.attrs.size
+        if (Number.isSafeInteger(entry.attrs.size) && entry.attrs.size >= 0) total += entry.attrs.size
         else sizeKnown = false
       } else {
         throw new Error(`Unsupported SFTP file type: ${entry.remote}`)

@@ -3,7 +3,6 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { Readable } = require('node:stream')
 const { downloadSftpFolder } = require('../../app/server/sftp-folder-download')
 
 async function fixture (t) {
@@ -13,6 +12,7 @@ async function fixture (t) {
   const tree = new Map()
   const contents = new Map()
   const directories = new Map()
+  const openedFiles = new Map()
   const attrs = { mode: 0o040755, isDirectory: () => true }
   const sftp = {
     lstat (p, cb) { cb(null, attrs) },
@@ -26,11 +26,21 @@ async function fixture (t) {
       if (pages.length) return cb(null, pages.shift())
       cb(Object.assign(new Error('EOF'), { code: 1 }))
     },
-    close (handle, cb) {
-      assert.ok(directories.delete(handle))
-      cb(null)
+    open (p, flags, cb) {
+      const handle = Buffer.from(p)
+      openedFiles.set(handle, contents.get(p))
+      cb(null, handle)
     },
-    createReadStream (p) { return Readable.from([contents.get(p)]) }
+    read (handle, buffer, offset, len, position, cb) {
+      const data = openedFiles.get(handle)
+      const count = Math.max(0, Math.min(len, data.length - position))
+      if (count) data.copy(buffer, offset, position, position + count)
+      cb(null, count)
+    },
+    close (handle, cb) {
+      assert.ok(directories.delete(handle) || openedFiles.delete(handle))
+      cb(null)
+    }
   }
   function file (name, content, parent = '/root') {
     const data = Buffer.from(content)
@@ -345,4 +355,68 @@ for (const pending of ['lstat', 'opendir', 'readdir', 'realpath']) {
     }
     assert.equal(fs.existsSync(destination), false)
   })
+}
+
+test('unknown-size downloads finish on EOF after multiple short reads', async t => {
+  const { sftp, tree, file, destination, download } = await fixture(t)
+  const data = Buffer.alloc(90000, 'data')
+  const entry = file('unknown', data)
+  delete entry.attrs.size
+  tree.set('/root', [entry])
+  const reads = serveLargeFile(sftp, data)
+  assert.equal(await download(), data.length)
+  assert.equal(reads.peak, 1)
+  assert.equal(reads.close, 1)
+  assert.deepEqual(await fs.promises.readFile(path.join(destination, 'unknown')), data)
+})
+
+test('reports live bytes without a percentage when any sibling has an unknown size', async t => {
+  const { tree, file, download } = await fixture(t)
+  const unknown = file('unknown', 'second')
+  delete unknown.attrs.size
+  tree.set('/root', [file('known', 'one'), unknown])
+  const events = []
+  assert.equal(await download({ onProgress: (...progress) => events.push(progress) }), 9)
+  assert.deepEqual(events, [[3, null], [9, null], [9, 9]])
+})
+
+for (const size of ['small', 'unknown']) {
+  for (const pending of ['open', 'close']) {
+    test(`cancelling a stalled ${pending} releases the staging file (size: ${size})`, async t => {
+      const { sftp, tree, file, destination, download } = await fixture(t)
+      const entry = file('keep', 'new')
+      if (size === 'unknown') delete entry.attrs.size
+      tree.set('/root', [entry])
+      await fs.promises.mkdir(destination)
+      await fs.promises.writeFile(path.join(destination, 'keep'), 'old')
+      const fileHandle = Buffer.from('file')
+      let reply
+      let closeCount = 0
+      const directoryClose = sftp.close
+      const waiting = new Promise(resolve => {
+        sftp.open = (p, flags, cb) => {
+          if (pending === 'open') { reply = cb; resolve() } else cb(null, fileHandle)
+        }
+        sftp.read = (h, buf, off, len, pos, cb) => {
+          const bytes = pos ? 0 : buf.write('new', off)
+          cb(null, bytes)
+        }
+        sftp.close = (h, cb) => {
+          if (h !== fileHandle) return directoryClose(h, cb)
+          ++closeCount
+          if (pending === 'close') { reply = cb; resolve() } else cb(null)
+        }
+      })
+      const controller = new AbortController()
+      const result = download({ signal: controller.signal })
+      await waiting
+      controller.abort()
+      await assert.rejects(result, { name: 'AbortError' })
+      assert.deepEqual(await fs.promises.readdir(destination), ['keep'])
+      assert.equal(await fs.promises.readFile(path.join(destination, 'keep'), 'utf8'), 'old')
+      reply(null, fileHandle)
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(closeCount, 1)
+    })
+  }
 }
