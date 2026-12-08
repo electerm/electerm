@@ -150,6 +150,20 @@ describe('transfer socket teardown', () => {
     assert.equal(frames.filter(f => f.wsId === id && f.action === 'close').length, 1)
   })
 
+  test('desktop completion delivers the copied size to transfer history', async t => {
+    const { DesktopRpcSocket } = await import('../../client/entry/desktop-rpc-socket.js')
+    t.after(() => { delete window.et })
+    for (const data of [{ transferred: 1048576, size: 1048576 }, { transferred: 0, size: 0 }, null]) {
+      const peer = new DesktopRpcSocket(() => {}, () => {})
+      peer.connected = true
+      window.et = { openFileSocket: async () => peer }
+      const onEnd = t.mock.fn()
+      const transfer = await createTransfer({ session: { attachToken: 'test' }, onEnd })
+      peer.receive({ id: 'transfer:end:' + transfer.id, data })
+      assert.deepEqual(onEnd.mock.calls[0].arguments, [data ?? {}])
+    }
+  })
+
   test('a desktop port drop allows the error handler to destroy the transfer exactly once', async t => {
     const { DesktopRpcSocket } = await import('../../client/entry/desktop-rpc-socket.js')
     const send = t.mock.fn()

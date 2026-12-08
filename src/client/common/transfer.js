@@ -73,7 +73,11 @@ class Transfer {
       }
     })
     const onClose = () => finish(() => onError(new Error('Connection lost')))
-    ws.once(arg => finish(() => onEnd(arg)), 'transfer:end:' + id, onClose)
+    const endId = 'transfer:end:' + id
+    ws.once(arg => finish(() => {
+      const result = arg?.id === endId ? arg.data : arg
+      onEnd(result ?? {})
+    }), endId, onClose)
     ws.once(arg => finish(() => {
       console.debug('sftp transfer error')
       console.debug(arg.error.stack)
