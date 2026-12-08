@@ -49,6 +49,21 @@ test('Expect ignores an old or partial-line match and stops when the user types'
   assert.deepEqual(sent, ['x'])
 })
 
+test('Expect waits for the end of a split control when the response delay expires', async t => {
+  const { queue, addon, sent } = await expectTerminal(t)
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const step = { prompt: 'Continue?', response: 'yes' }
+  for (const [ending, expected] of [['2K', false], ['0m ', true]]) {
+    const result = queue.runExpectSteps(step, addon, () => addon.writeToTerminal('\r\n\x1b[32mContinue?'), 500)
+    addon.writeToTerminal('\x1b[')
+    t.mock.timers.tick(500)
+    assert.deepEqual(sent, [])
+    addon.writeToTerminal(ending)
+    assert.equal(await result, expected)
+  }
+  assert.deepEqual(sent, ['yes\r'])
+})
+
 describe('terminal output truncation', () => {
   test('removes cursor operations after safe leading ANSI sequences', async () => {
     const { stripLeadingCursorOps } = await loadModule()

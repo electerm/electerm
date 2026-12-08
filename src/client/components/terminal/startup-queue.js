@@ -403,15 +403,26 @@ export class StartupQueue {
     state.receivedChars += chars
     const matches = state.step && addon.matchesExpectPrompt(state.step.prompt, state.receivedChars)
     if (state.phase === 'matched') {
-      if (!matches) state.finish(false)
+      if (matches === false) state.finish(false)
+      if (matches && state.resumeResponse) {
+        queueMicrotask(state.resumeResponse)
+        state.resumeResponse = null
+      }
       return
     }
     if (state.phase !== 'prompt' || !matches) return
     state.phase = 'matched'
+    const deadline = Math.max(Date.now(), state.respondAfter) + this.expectTimeoutMs
     const respond = () => {
       if (this.expect !== state) return
-      if (addon !== this.addon || this.isClosed() || !addon.matchesExpectPrompt(state.step.prompt, state.receivedChars)) {
+      const current = addon.matchesExpectPrompt(state.step.prompt, state.receivedChars)
+      if (addon !== this.addon || this.isClosed() || current === false) {
         state.finish(false)
+        return
+      }
+      if (current === null) {
+        state.resumeResponse = respond
+        state.schedule(undefined, Math.max(0, deadline - Date.now()))
         return
       }
       const { response } = state.step

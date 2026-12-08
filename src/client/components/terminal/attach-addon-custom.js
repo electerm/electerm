@@ -18,6 +18,7 @@ const CURSOR_ESC_FINALS = new Set(['7', '8', 'D', 'E', 'M'])
 const MAX_SUPPRESSED_CHARS = 200000
 // A 1024-character Expect prompt can also contain terminal styling.
 const MAX_RAW_PROMPT_CHARS = 4096
+const partialColor = /\x1b(?:\[[\d;:]*)?$/ // eslint-disable-line no-control-regex
 
 // OSC 633 frames are recognised as a stream, not per chunk: the pty splits
 // output at arbitrary byte boundaries, so the prefix, the payload and the
@@ -460,11 +461,16 @@ export default class AttachAddonCustom {
   }
 
   matchesExpectPrompt = (prompt, receivedChars) => {
-    // Only the unfinished terminal line can be waiting for input.
-    return !this.disposed && !this.outputSuppressed && this.socket.readyState === 1 &&
-      !this._pendingInputLength && !this._pendingInputUnknown && !this._outputLineTruncated &&
-      this._lastOutputLine.length <= receivedChars &&
-      stripAnsi(this._lastOutputLine, { colorsOnly: true }).trim() === prompt.trim()
+    if (this.disposed || this.outputSuppressed || this.socket.readyState !== 1 ||
+        this._pendingInputLength || this._pendingInputUnknown || this._outputLineTruncated ||
+        this._lastOutputLine.length > receivedChars) return false
+    const line = stripAnsi(this._lastOutputLine, { colorsOnly: true })
+    const expected = prompt.trim()
+    if (line.trim() === expected) return true
+    const partial = partialColor.exec(line)
+    // The final byte decides whether this sets a color or changes the screen.
+    if (partial && line.slice(0, partial.index).trim() === expected) return null
+    return false
   }
 
   _onEchoCheckTimeout = () => {
