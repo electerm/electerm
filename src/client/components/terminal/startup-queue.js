@@ -370,6 +370,7 @@ export class StartupQueue {
         step: steps.shift(),
         steps,
         phase: 'prompt',
+        receivedChars: 0,
         respondAfter: Date.now() + delay,
         waitForShell: this.queue.length > 0,
         finish: (ok) => {
@@ -392,13 +393,13 @@ export class StartupQueue {
     })
   }
 
-  onExpectOutput = (addon) => {
+  onExpectOutput = (addon, chars) => {
     const state = this.expect
-    if (state?.addon === addon) state.sawOutput = true
+    if (state?.addon === addon) state.receivedChars += chars
   }
 
   matchExpectPrompt = (state, addon) => {
-    const matches = state.step && addon.matchesExpectPrompt(state.step.prompt)
+    const matches = state.step && addon.matchesExpectPrompt(state.step.prompt, state.receivedChars)
     if (state.phase === 'matched') {
       if (!matches) state.finish(false)
       return
@@ -415,7 +416,7 @@ export class StartupQueue {
         state.schedule()
         return
       }
-      if (addon !== this.addon || this.isClosed() || !addon.matchesExpectPrompt(state.step.prompt)) {
+      if (addon !== this.addon || this.isClosed() || !addon.matchesExpectPrompt(state.step.prompt, state.receivedChars)) {
         state.finish(false)
         return
       }
@@ -424,7 +425,7 @@ export class StartupQueue {
       state.step = state.steps.shift()
       state.phase = state.step ? 'prompt' : state.waitForShell ? 'shell' : 'done'
       state.respondAfter = 0
-      state.sawOutput = false
+      state.receivedChars = 0
       state.schedule()
       try {
         addon._sendData(response + '\r', true)
@@ -455,7 +456,7 @@ export class StartupQueue {
   // was installed. Also check the rendered line using the idle-shell rules.
   onOutputParsed = async (addon) => {
     const state = this.expect
-    if (state && state.addon === addon && state.sawOutput) {
+    if (state && state.addon === addon && state.receivedChars) {
       if (state.phase !== 'shell') return this.matchExpectPrompt(state, addon)
       if (!this.hasStartupPrompt) return
       if (state.checkingShell) {

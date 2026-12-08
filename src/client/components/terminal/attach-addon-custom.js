@@ -1,5 +1,4 @@
 import { loadAttachAddon } from './xterm-loader.js'
-import { stripAnsi } from './automation/strip-ansi.js'
 
 // Cursor-positioning sequences stripped from the head of surviving output
 // after a drop. These are either relative (ESC[nA rewinds n rows) or restore
@@ -70,6 +69,22 @@ function ansiSequenceEnd (str, start) {
     }
   }
   return -1
+}
+
+// Count only printable spans received since this Expect step was armed. Parse
+// escapes from the start of the line: a chunk can start inside an OSC or CSI.
+function freshPromptText (line, receivedChars) {
+  const first = Math.max(0, line.length - receivedChars)
+  let text = ''
+  let i = 0
+  while (i < line.length) {
+    const esc = line.indexOf(ESC, i)
+    if (esc < 0) return text + line.slice(Math.max(first, i))
+    text += line.slice(Math.max(first, i), esc)
+    i = ansiSequenceEnd(line, esc)
+    if (i < 0) return ''
+  }
+  return text
 }
 
 export function stripLeadingCursorOps (str) {
@@ -461,11 +476,12 @@ export default class AttachAddonCustom {
     return ''
   }
 
-  matchesExpectPrompt = (prompt) => {
+  matchesExpectPrompt = (prompt, receivedChars) => {
     const expected = prompt.trim()
     if (this.disposed || this.outputSuppressed || this.socket.readyState !== 1 ||
         this._pendingInputLength || this._pendingInputUnknown || this._outputLineTruncated ||
-        this._writesPending || this._bufferChars || stripAnsi(this._lastOutputLine).trim() !== expected) return false
+        this._writesPending || this._bufferChars ||
+        !freshPromptText(this._lastOutputLine, receivedChars).trimEnd().endsWith(expected)) return false
 
     // The wire text proves this step received the prompt. Check the screen too:
     // erasing or overwriting cells can leave a different line on the terminal.
@@ -662,7 +678,7 @@ export default class AttachAddonCustom {
     // Automation taps run here on the decoded string, before coalescing
     // (and after the suppression early-return above, so suppressed
     // keepalive/shell-integration echo never triggers automations).
-    term.parent?.startupQueue?.onExpectOutput?.(this)
+    term.parent?.startupQueue?.onExpectOutput?.(this, str.length)
     if (this._dataTaps.size) {
       for (const fn of this._dataTaps) {
         try {
