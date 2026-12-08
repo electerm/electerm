@@ -59,12 +59,14 @@ export class LegacyFolderTransfer {
   }
 }
 
-async function remoteMode (path, lstat) {
+async function remoteMode (path, lstat, listedMode) {
   try {
-    return (await lstat(path)).mode
+    return (await lstat(path)).mode ?? listedMode
   } catch (error) {
     // The older RPC passes the SFTP status message without its numeric code.
+    if (listedMode !== undefined && (error.code === 3 || /permission denied|access denied/i.test(error.message))) return listedMode
     if (!/unsupported|not supported/i.test(error.message)) throw error
+    return listedMode
   }
 }
 
@@ -82,6 +84,20 @@ function listingType (entry) {
     if (filenameOnly) return
   }
   return entry.type
+}
+
+function listedPosixMode (entry) {
+  const type = listingType(entry)
+  if (!entry.rights || (type !== '-' && type !== 'd')) return
+  let mode = type === 'd' ? 0o040000 : 0o100000
+  for (const [key, shift] of [['user', 6], ['group', 3], ['other', 0]]) {
+    const rights = entry.rights[key]
+    const pattern = key === 'other' ? /^r?w?[xtT]?$/ : /^r?w?[xsS]?$/
+    if (typeof rights !== 'string' || !pattern.test(rights)) return
+    const bits = (rights.includes('r') ? 4 : 0) | (rights.includes('w') ? 2 : 0) | (/[xst]/.test(rights) ? 1 : 0)
+    mode |= bits << shift
+  }
+  return mode
 }
 
 async function validatedRoot (remote, lstat, list) {
@@ -188,7 +204,7 @@ export async function downloadLegacyFolder (remotePath, localPath, options) {
       }
       // Older servers can report the first character of a filename-only
       // longname as its type. Prefer LSTAT when READDIR supplies no type bits.
-      const attributesMode = (entry.mode & 0o170000) ? entry.mode : await remoteMode(from, lstat) ?? entry.mode
+      const attributesMode = (entry.mode & 0o170000) ? entry.mode : await remoteMode(from, lstat, listedPosixMode(entry)) ?? entry.mode
       const mode = attributesMode & 0o170000
       const type = mode ? undefined : listingType(entry)
       const directory = mode ? mode === 0o040000 : type === 'd'

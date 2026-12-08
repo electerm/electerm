@@ -157,6 +157,10 @@ test('old listings consult LSTAT for filename-only types and preserve real error
     throw new Error('Permission denied')
   }
   await assert.rejects(run, /Permission denied/)
+  options.list = async () => [{ name: 'private', type: '-', rights: { user: 'rw', group: '', other: '' } }]
+  options.download = async (from, to, entry) => assert.equal(entry.mode, 0o100600)
+  await run()
+  assert.equal(copied.at(-1), '/local/private')
   options.list = async () => [{ name: 'document', type: 'd', rights: { user: 'ocu', group: 'men', other: 't' } }]
   options.lstat = async path => {
     if (path === '/r') return { mode: 0o040755 }
