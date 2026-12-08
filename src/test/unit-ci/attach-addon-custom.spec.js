@@ -121,6 +121,38 @@ test('cursor movement back to a prior prompt does not answer it', async t => {
   assert.equal(await result, false)
 })
 
+test('saving the cursor after a fresh prompt preserves the match', async t => {
+  const { queue, addon, sent } = await expectTerminal(t)
+  for (const save of ['\x1b7', '\x1b[s', '\x1b[?1048h']) {
+    const result = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon,
+      () => addon.writeToTerminal('\r\nReady?' + save), 0)
+    assert.equal(await result, true)
+  }
+  assert.deepEqual(sent, ['yes\r', 'yes\r', 'yes\r'])
+})
+
+test('Expect needs fresh primary-screen text after a split alternate-buffer restore', async t => {
+  const { queue, addon, sent, parsed } = await expectTerminal(t)
+  const step = { prompt: 'Ready?', response: 'yes' }
+  for (const [csi, mode] of [['\x1b[', '47'], ['\x1b[', '1047'], ['\x1b[', '25;1049'], ['\u009b', '1049']]) {
+    const enter = csi + '?' + mode + 'h'
+    const leave = csi + '?' + mode + 'l'
+    addon.writeToTerminal('\r\nReady?' + enter)
+    await parsed()
+    const result = queue.runExpectSteps(step, addon, null, 0)
+    const count = sent.length
+    addon.writeToTerminal('\rReady?' + leave.slice(0, -1))
+    await parsed()
+    addon.writeToTerminal('l')
+    await parsed()
+    assert.equal(addon.isExpectPromptDisplayed('Ready?'), true)
+    assert.equal(sent.length, count)
+    addon.writeToTerminal(enter + 'work' + leave + '\r\nReady?')
+    assert.equal(await result, true)
+    assert.equal(sent.length, count + 1)
+  }
+})
+
 test('a delayed response waits for an in-flight formatting update to finish', async t => {
   const { queue, addon, sent, parsed } = await expectTerminal(t)
   const result = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon, null, 10000)

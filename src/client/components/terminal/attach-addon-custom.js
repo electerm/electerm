@@ -10,6 +10,8 @@ const CURSOR_CSI_FINALS = new Set([
   'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', '`', 'a', 'd', 'e', 'f', 's', 'u'
 ])
 const CURSOR_ESC_FINALS = new Set(['7', '8', 'D', 'E', 'M'])
+const ALTERNATE_BUFFER_MODES = new Set([47, 1047, 1049])
+const C1_CONTROLS = /[\u0080-\u009f]/gu
 
 // Upper bound on output buffered while suppression is active (UTF-16 code
 // units). Past this the rest of the hidden output is dropped instead of
@@ -48,9 +50,9 @@ function ansiSequenceEnd (str, start) {
     }
     return -1
   }
-  if (type === ']' || type === 'P' || type === '^' || type === '_') {
+  if (type === ']' || type === 'P' || type === 'X' || type === '^' || type === '_') {
     for (let i = start + 2; i < str.length; i++) {
-      if (str.charCodeAt(i) === 7) {
+      if (type === ']' && str.charCodeAt(i) === 7) {
         return i + 1
       }
       if (str[i] === ESC && str[i + 1] === '\\') {
@@ -71,10 +73,30 @@ function ansiSequenceEnd (str, start) {
   return -1
 }
 
+function movesExpectCursor (line, start, end) {
+  const type = line[start + 1]
+  if (type !== '[') return type !== '7' && CURSOR_ESC_FINALS.has(type)
+  const final = line[end - 1]
+  if (CURSOR_CSI_FINALS.has(final)) return final !== 's'
+  if (line[start + 2] !== '?' || (final !== 'h' && final !== 'l')) return false
+  return line.slice(start + 3, end - 1).split(';').some(mode => {
+    const value = parseInt(mode, 10)
+    return ALTERNATE_BUFFER_MODES.has(value) || (value === 1048 && final === 'l')
+  })
+}
+
 // Count only printable spans received since this Expect step was armed. Parse
 // escapes from the start of the line: a chunk can start inside an OSC or CSI.
 function freshPromptText (line, receivedChars) {
-  const first = Math.max(0, line.length - receivedChars)
+  let first = Math.max(0, line.length - receivedChars)
+  // The C1 encoding of a control and its ESC-prefixed encoding are equivalent.
+  // Expand each side separately so the boundary still counts source characters.
+  if (line.search(C1_CONTROLS) >= 0) {
+    const expand = s => s.replace(C1_CONTROLS, ch => ESC + String.fromCharCode(ch.charCodeAt(0) - 64))
+    const before = expand(line.slice(0, first))
+    line = before + expand(line.slice(first))
+    first = before.length
+  }
   let text = ''
   let i = 0
   while (i < line.length) {
@@ -83,10 +105,9 @@ function freshPromptText (line, receivedChars) {
     text += line.slice(Math.max(first, i), esc)
     i = ansiSequenceEnd(line, esc)
     if (i < 0) return ''
-    // Moving the cursor can reveal a prompt on a different row. Require new
-    // printed text at that location before treating it as the active prompt.
-    const type = line[esc + 1]
-    if (type === '[' ? CURSOR_CSI_FINALS.has(line[i - 1]) : CURSOR_ESC_FINALS.has(type)) text = ''
+    // A buffer or cursor restore can reveal an old prompt. Keep the exact
+    // boundary: fresh primary-screen output can follow it in the same write.
+    if (movesExpectCursor(line, esc, i)) text = ''
   }
   return text
 }
