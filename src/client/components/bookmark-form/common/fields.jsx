@@ -197,7 +197,7 @@ export function renderFormItem (item, formItemLayout, form, ctxProps, index) {
         </FormItem>
       )
     case 'runScripts':
-      return <RunScripts key={name} allowPasswordResponse={ctxProps.bookmarkType === 'ssh'} />
+      return <RunScripts key={name} allowExpect={ctxProps.bookmarkType === 'ssh'} />
     case 'serialPathSelector':
       return (
         <SerialPathSelector

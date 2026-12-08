@@ -11,6 +11,7 @@ import Modal from '../common/modal'
 import { refsStatic } from '../common/ref'
 import generate from '../../common/uid'
 import copy from 'json-deep-copy'
+import { redactStartupCredentials } from '../../common/redact-startup-credentials.js'
 
 // the AI category picker is the heaviest thing in this modal (antd Table +
 // Select + the AI category formatters). The modal itself must stay mounted to
@@ -101,7 +102,7 @@ export default class BookmarkFromHistoryModal extends React.PureComponent {
     }
 
     const bookmark = this.buildBookmark()
-    const bookmarkJson = JSON.stringify(bookmark, null, 2)
+    const bookmarkJson = JSON.stringify(bookmark, redactStartupCredentials, 2)
 
     const modalProps = {
       open: visible,
