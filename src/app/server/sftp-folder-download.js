@@ -25,6 +25,14 @@ async function ensureDirectory (dir) {
   }
 }
 
+function entryType ({ attrs, filename, longname }) {
+  const mode = attrs?.mode & 0o170000
+  if (mode === 0o040000) return 'd'
+  if (mode === 0o100000) return '-'
+  if (mode) return 'other'
+  if (longname !== filename) return /^([-dlbcps])[rwxstST-]{9}(?:[+@.]?\s|$)/.exec(longname)?.[1]
+}
+
 function planEntries (entries, remoteDir, localDir) {
   const names = new Set()
   return entries.filter(entry => entry.filename !== '.' && entry.filename !== '..').map(entry => {
@@ -38,7 +46,7 @@ function planEntries (entries, remoteDir, localDir) {
       remote: remoteDir.replace(/\/?$/, '/') + filename,
       local: path.join(localDir, name),
       attrs: entry.attrs,
-      type: entry.longname !== filename && /^([-dlbcps])[rwxstST-]{9}(?:[+@.]?\s|$)/.exec(entry.longname)?.[1]
+      type: entryType(entry)
     }
   })
 }
@@ -93,16 +101,11 @@ async function downloadSftpFolder (sftp, remotePath, localPath, { onProgress, si
           throw new Error(`Invalid SFTP entry in ${remoteDir}: ${entry.filename}`)
         }
       }
-      const attrs = entry.attrs || {}
-      if (!(attrs.mode & 0o170000) && !entry.type) {
-        entry.attrs = { ...attrs, ...await lstat(entry.remote) }
-      } else {
-        entry.attrs = attrs
+      if (!entry.type) {
+        entry.attrs = { ...entry.attrs, ...await lstat(entry.remote) }
+        entry.type = entryType(entry)
       }
-      const modeType = entry.attrs.mode & 0o170000
-      if (modeType) {
-        entry.type = modeType === 0o040000 ? 'd' : modeType === 0o100000 ? '-' : undefined
-      }
+      entry.attrs ??= {}
       // SFTP directory entries can link outside the tree or form cycles.
       if (entry.type === 'd') {
         entry.children = await scanDirectory(entry.remote, entry.local)
@@ -125,21 +128,33 @@ async function downloadSftpFolder (sftp, remotePath, localPath, { onProgress, si
       const target = await localStat(entry.local)
       // Detect aliases using the actual destination filesystem (case folding,
       // normalization, and short names can differ even between mounted drives).
-      if (target && written.has(target.ino)) throw new Error(`Duplicate destination: ${entry.local}`)
+      if (target && written.has(`${target.dev}:${target.ino}`)) throw new Error(`Duplicate destination: ${entry.local}`)
       if (entry.type === 'd') {
         await copyDirectory(entry.children, entry.local)
       } else {
         if (target && !target.isFile()) throw new Error(`Destination is not a regular file: ${entry.local}`)
         await copyFile(entry)
       }
-      written.add((await fs.promises.lstat(entry.local, { bigint: true })).ino)
+      const result = await fs.promises.lstat(entry.local, { bigint: true })
+      written.add(`${result.dev}:${result.ino}`)
     }
   }
 
   await checkActive()
-  const root = await lstat(remotePath)
-  if (!root.isDirectory()) throw new Error(`Source is not a directory: ${remotePath}`)
-  const entries = await scanDirectory(remotePath, localPath)
+  // A trailing slash can cause LSTAT to follow a final symbolic link.
+  const driveRoot = /^[A-Za-z]:\/+$/i.test(remotePath)
+  const rootPath = driveRoot ? remotePath.slice(0, 2) + '/' : remotePath.replace(/\/+$/, '') || '/'
+  let rootType = entryType({ attrs: await lstat(rootPath) })
+  if (!rootType && (rootPath === '/' || driveRoot)) {
+    // Filesystem roots have no parent entry. READDIR below validates the root.
+    rootType = 'd'
+  } else if (!rootType) {
+    const siblings = await list(path.posix.dirname(rootPath))
+    const source = siblings.find(entry => entry.filename === path.posix.basename(rootPath))
+    if (source) rootType = entryType(source)
+  }
+  if (rootType !== 'd') throw new Error(`Source is not a directory: ${remotePath}`)
+  const entries = await scanDirectory(rootPath, localPath)
   await copyDirectory(entries, localPath)
   if (!sizeKnown) onProgress?.(transferred, transferred)
   return transferred

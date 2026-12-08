@@ -131,3 +131,47 @@ for (const [first, second] of [['A', 'a'], ['é', 'e\u0301']]) {
     assert.equal(await fs.promises.readFile(path.join(destination, first), 'utf8'), 'one')
   })
 }
+
+test('resolves a selected directory with missing LSTAT type from its parent listing', async t => {
+  const { sftp, tree, destination } = await fixture(t)
+  const seen = []
+  sftp.lstat = (p, cb) => {
+    seen.push(p)
+    cb(null, { mode: 0o755, isDirectory: () => false })
+  }
+  tree.set('/', [{ filename: 'root', attrs: {}, longname: 'drwxr-xr-x 2 user group 0 Jan 1 root' }])
+  tree.set('/root', [])
+  assert.equal(await downloadSftpFolder(sftp, '/root/', destination), 0)
+  assert.deepEqual(seen, ['/root'])
+  assert.equal((await fs.promises.lstat(destination)).isDirectory(), true)
+  tree.set('/', [{ filename: 'root', attrs: {}, longname: 'lrwxr-xr-x 1 user group 0 Jan 1 root' }])
+  await assert.rejects(downloadSftpFolder(sftp, '/root/', destination), /Source is not a directory/)
+})
+
+test('lists the filesystem root without type bits or a parent listing entry', async t => {
+  const { sftp, tree, destination } = await fixture(t)
+  sftp.lstat = (p, cb) => cb(null, { mode: undefined })
+  tree.set('/', [])
+  assert.equal(await downloadSftpFolder(sftp, '/', destination), 0)
+})
+
+test('accepts different mounted directories whose root inodes coincide', async t => {
+  const { tree, destination, dir, download } = await fixture(t)
+  tree.set('/root', [dir('first'), dir('second')])
+  tree.set('/root/first', [])
+  tree.set('/root/second', [])
+  await fs.promises.mkdir(destination)
+  const mounts = new Map()
+  for (const name of ['first', 'second']) {
+    const target = path.join(destination, name)
+    await fs.promises.mkdir(target)
+    mounts.set(target, mounts.size + 1)
+  }
+  const lstat = fs.promises.lstat
+  t.mock.method(fs.promises, 'lstat', async (p, opts) => {
+    const metadata = await lstat(p, opts)
+    if (opts?.bigint && mounts.has(p)) Object.assign(metadata, { dev: BigInt(mounts.get(p)), ino: 2n })
+    return metadata
+  })
+  assert.equal(await download(), 0)
+})
