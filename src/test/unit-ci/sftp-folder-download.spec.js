@@ -175,3 +175,88 @@ test('accepts different mounted directories whose root inodes coincide', async t
   })
   assert.equal(await download(), 0)
 })
+
+test('folder download can identify the source from READDIR when LSTAT is unsupported', async t => {
+  const { sftp, tree, destination } = await fixture(t)
+  const unsupported = Object.assign(new Error('Unsupported'), { code: 8 })
+  sftp.lstat = (p, cb) => cb(unsupported)
+  tree.set('/', [{ filename: 'root', longname: 'drwxr-xr-x 0 0 root' }])
+  tree.set('/root', [])
+  assert.equal(await downloadSftpFolder(sftp, '/root', destination), 0)
+  for (const [source, canonical] of [['/C:', '/C:'], ['/C:/', '/C:'], ['C:/', 'C:/']]) {
+    const listed = []
+    sftp.readdir = (p, cb) => {
+      listed.push(p)
+      cb(null, [])
+    }
+    assert.equal(await downloadSftpFolder(sftp, source, destination), 0)
+    assert.deepEqual(listed, [canonical])
+  }
+  sftp.lstat = (p, cb) => cb(Object.assign(new Error('Denied'), { code: 3 }))
+  await assert.rejects(downloadSftpFolder(sftp, '/root', destination), /Denied/)
+})
+
+function serveLargeFile (sftp, contents) {
+  const handle = Buffer.from('one handle')
+  const reads = { open: 0, close: 0, pending: 0, peak: 0 }
+  sftp.open = (p, flags, cb) => { reads.open++; cb(null, handle) }
+  sftp.close = (h, cb) => { assert.equal(h, handle); reads.close++; cb(null) }
+  sftp.read = (h, buf, offset, len, position, cb) => {
+    assert.equal(h, handle)
+    reads.peak = Math.max(++reads.pending, reads.peak)
+    setImmediate(() => {
+      reads.pending--
+      const n = Math.max(0, Math.min(contents.length - position, len, 12347))
+      if (n) contents.copy(buf, offset, position, position + n)
+      cb(null, n)
+    })
+  }
+  return reads
+}
+
+test('pipelines bounded positional SFTP reads on one handle and assembles short reads in order', async t => {
+  const { sftp, tree, file, destination, download } = await fixture(t)
+  const data = Buffer.alloc(3 * 1024 * 1024 + 17)
+  for (let i = 0; i < data.length; i++) data[i] = (i * 19) % 251
+  tree.set('/root', [file('large', data)])
+  const reads = serveLargeFile(sftp, data)
+  assert.equal(await download(), data.length)
+  assert.equal(reads.open, 1)
+  assert.equal(reads.close, 1)
+  assert.ok(reads.peak > 1 && reads.peak <= 64)
+  assert.deepEqual(await fs.promises.readFile(path.join(destination, 'large')), data)
+})
+
+for (const delta of [-1, 1]) {
+  test(`a large file changing size by ${delta} leaves the old destination intact`, async t => {
+    const { sftp, tree, file, destination, download } = await fixture(t)
+    const data = Buffer.alloc(100000)
+    const entry = file('large', data)
+    entry.attrs.size += delta
+    tree.set('/root', [entry])
+    serveLargeFile(sftp, data)
+    await fs.promises.mkdir(destination)
+    await fs.promises.writeFile(path.join(destination, 'large'), 'old')
+    await assert.rejects(download(), /changed size/)
+    assert.deepEqual(await fs.promises.readdir(destination), ['large'])
+    assert.equal(await fs.promises.readFile(path.join(destination, 'large'), 'utf8'), 'old')
+  })
+}
+
+test('aborting a pending window closes the handle without waiting for remote READ replies', async t => {
+  const { sftp, tree, file, destination, download } = await fixture(t)
+  const data = Buffer.alloc(150000)
+  tree.set('/root', [file('pending', data)])
+  const reads = serveLargeFile(sftp, data)
+  const controller = new AbortController()
+  const replies = []
+  sftp.read = (h, buf, off, len, pos, cb) => {
+    replies.push(cb)
+    if (replies.length === 2) setImmediate(() => controller.abort())
+  }
+  await assert.rejects(download({ signal: controller.signal }), { name: 'AbortError' })
+  assert.equal(reads.close, 1)
+  assert.deepEqual(await fs.promises.readdir(destination), [])
+  // SFTP may deliver outstanding callbacks after closing the handle.
+  for (const reply of replies) reply(new Error('Handle closed'))
+})

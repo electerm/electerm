@@ -51,6 +51,75 @@ function planEntries (entries, remoteDir, localDir) {
   })
 }
 
+// Match the single-file downloader's 2 MiB window, on one SFTP handle.
+const readChunkSize = 32 * 1024
+const readsPerWindow = 64
+
+async function waitForSftp (operation, signal) {
+  if (!signal) return operation
+  let onAbort
+  const cancelled = new Promise((resolve, reject) => {
+    onAbort = () => reject(signal.reason)
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  })
+  try {
+    return await Promise.race([operation, cancelled])
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+  }
+}
+
+async function * readLargeFile (sftp, entry, checkActive, signal) {
+  const open = promisify(sftp.open.bind(sftp))
+  const read = promisify(sftp.read.bind(sftp))
+  const close = promisify(sftp.close.bind(sftp))
+  const opening = open(entry.remote, 'r')
+  let handle
+  try {
+    handle = await waitForSftp(opening, signal)
+  } catch (error) {
+    if (signal?.aborted) opening.then(close).catch(() => {})
+    throw error
+  }
+  const size = entry.attrs.size
+  async function readChunk (position, length) {
+    const buffer = Buffer.allocUnsafe(length)
+    let filled = 0
+    while (filled < length) {
+      await checkActive()
+      const count = await read(handle, buffer, filled, length - filled, position + filled)
+      if (!count) break
+      filled += count
+    }
+    if (filled !== Math.min(length, size - position)) {
+      throw new Error(`Source changed size during download: ${entry.remote}`)
+    }
+    return buffer.subarray(0, filled)
+  }
+  try {
+    // The extra byte checks for growth since READDIR without truncating a
+    // changing file and replacing a valid local copy with that partial data.
+    for (let offset = 0; offset <= size;) {
+      await checkActive()
+      const window = []
+      while (window.length < readsPerWindow && offset <= size) {
+        const length = Math.min(readChunkSize, size + 1 - offset)
+        window.push(readChunk(offset, length))
+        offset += length
+      }
+      const chunks = await waitForSftp(Promise.allSettled(window), signal)
+      for (const chunk of chunks) {
+        if (chunk.status === 'rejected') throw chunk.reason
+        await checkActive()
+        if (chunk.value.length) yield chunk.value
+      }
+    }
+  } finally {
+    await waitForSftp(close(handle), signal)
+  }
+}
+
 async function downloadSftpFolder (sftp, remotePath, localPath, { onProgress, signal, waitIfPaused } = {}) {
   const list = promisify(sftp.readdir.bind(sftp))
   const lstat = promisify(sftp.lstat.bind(sftp))
@@ -68,7 +137,10 @@ async function downloadSftpFolder (sftp, remotePath, localPath, { onProgress, si
     const mode = entry.attrs.mode === undefined ? 0o666 : entry.attrs.mode & 0o777
     const handle = await fs.promises.open(temporary, 'wx', mode)
     try {
-      await pipeline(sftp.createReadStream(entry.remote), async function * (source) {
+      const source = Number.isSafeInteger(entry.attrs.size) && entry.attrs.size > readChunkSize
+        ? readLargeFile(sftp, entry, checkActive, signal)
+        : sftp.createReadStream(entry.remote)
+      await pipeline(source, async function * (source) {
         for await (const chunk of source) {
           await checkActive()
           yield chunk
@@ -142,9 +214,15 @@ async function downloadSftpFolder (sftp, remotePath, localPath, { onProgress, si
 
   await checkActive()
   // A trailing slash can cause LSTAT to follow a final symbolic link.
-  const driveRoot = /^[A-Za-z]:\/+$/i.test(remotePath)
-  const rootPath = driveRoot ? remotePath.slice(0, 2) + '/' : remotePath.replace(/\/+$/, '') || '/'
-  let rootType = entryType({ attrs: await lstat(rootPath) })
+  const driveRoot = /^(?:[A-Za-z]:\/+|\/[A-Za-z]:\/*)$/.test(remotePath)
+  const rootPath = /^[A-Za-z]:\/+$/i.test(remotePath) ? remotePath.slice(0, 2) + '/' : remotePath.replace(/\/+$/, '') || '/'
+  let rootType
+  try {
+    rootType = entryType({ attrs: await lstat(rootPath) })
+  } catch (error) {
+    // SSH_FX_OP_UNSUPPORTED: some gateways only expose type information in READDIR.
+    if (error.code !== 8) throw error
+  }
   if (!rootType && (rootPath === '/' || driveRoot)) {
     // Filesystem roots have no parent entry. READDIR below validates the root.
     rootType = 'd'

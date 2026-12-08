@@ -74,10 +74,13 @@ test('a folder transfer closes the channels a refused exec left open', async t =
 test('a refused exec followed by a channel limit retries over the open SFTP subsystem', async t => {
   const Transfer = loadTransfer(t)
   const conn = makeConn((cmd, channel, cb) => {
-    cb(new Error(conn.commands.length === 1 ? 'Unable to exec' : '(SSH) Channel open failure'))
+    const channelLimit = Object.assign(new Error('(SSH) Channel open failure: open failed'), { reason: 2 })
+    cb(conn.commands.length === 1 ? new Error('Unable to exec') : channelLimit)
   })
   const root = tempDir(t)
   const sftp = {
+    readable: true,
+    outgoing: { state: 'open' },
     lstat (path, cb) { cb(null, fs.statSync(root)) },
     readdir (path, cb) {
       assert.ok(conn.channels.every(c => c.destroyed))
@@ -89,6 +92,26 @@ test('a refused exec followed by a channel limit retries over the open SFTP subs
   const msg = await download(Transfer, conn, localPath, sftp)
   assert.deepEqual(msg, { id: 'transfer:end:t1', data: { transferred: 0, size: 0 } })
   assert.ok(fs.statSync(localPath).isDirectory())
+})
+
+test('a refused exec cannot mask a later disconnect or retry on a closed subsystem', async t => {
+  const Transfer = loadTransfer(t)
+  const root = tempDir(t)
+  for (const [message, readable, state] of [
+    ['No response from server', true, 'open'],
+    ['Unable to exec', false, 'open'],
+    ['Unable to exec', true, 'closing']
+  ]) {
+    const conn = makeConn((cmd, channel, cb) => {
+      cb(new Error(conn.commands.length === 1 ? 'Unable to exec' : message))
+    })
+    const unused = t.mock.fn(() => { throw new Error('Unexpected SFTP request') })
+    const sftp = { readable, outgoing: { state }, lstat: unused, readdir: unused }
+    const msg = await download(Transfer, conn, path.join(root, 'r'), sftp)
+    assert.equal(msg.id, 'transfer:err:t1')
+    assert.equal(msg.error.message, message)
+    assert.equal(unused.mock.callCount(), 0)
+  }
 })
 
 test('ordinary exec errors propagate without starting an SFTP fallback', async t => {
@@ -112,6 +135,8 @@ test('a pause survives the switch to SFTP, and cancelling a paused retry release
     })
     const messages = []
     const sftp = {
+      readable: true,
+      outgoing: { state: 'open' },
       lstat (path, cb) { cb(null, fs.statSync(root)) },
       readdir (path, cb) { cb(null, []) }
     }

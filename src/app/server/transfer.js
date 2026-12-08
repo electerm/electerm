@@ -123,13 +123,15 @@ class Transfer {
     const onProgress = (transferred, total) => this.onData({ transferred, total })
     const channels = createSessionChannels(this.conn)
     this.folderChannels = channels
-    let execRefused = false
+    let retryError
     // A refused platform probe can be followed by a channel-open error from
     // the second probe. Record the negotiation result at the ssh2 callback.
     const session = {
       exec: (command, callback) => channels.client.exec(command, (err, channel) => {
-        if (!err) execRefused = false
-        else if (err.message === 'Unable to exec') execRefused = true
+        // ssh2 puts the numeric SSH_MSG_CHANNEL_OPEN_FAILURE reason on an
+        // error from the peer. A transport error has no such reason.
+        const channelOpenRejected = Number.isInteger(err?.reason) && err.message.startsWith('(SSH) Channel open failure:')
+        retryError = err?.message === 'Unable to exec' || (retryError && channelOpenRejected) ? err : undefined
         callback(err, channel)
       })
     }
@@ -149,7 +151,8 @@ class Transfer {
       await this.scpTransfer.startTransfer()
     } catch (err) {
       if (this.onDestroy) return
-      if (!execRefused || type !== 'download' || !this.sftp?.readdir || this.sftp.isSshFsFallback) throw err
+      if (err !== retryError || type !== 'download' || this.sftp?.isSshFsFallback ||
+          !this.sftp?.readable || this.sftp.outgoing?.state !== 'open') throw err
       this.scpTransfer = null
     } finally {
       channels.close()
