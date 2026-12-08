@@ -196,6 +196,7 @@ export default class AttachAddonCustom {
     // from keystrokes.
     this._lineBaseline = null
     this._lastOutputLine = ''
+    this._outputLineTruncated = false
     this._passwordPromptDetected = false
     this._pendingEchoCheck = null
     this._echoCheckTimer = null
@@ -250,8 +251,13 @@ export default class AttachAddonCustom {
   _initBase = async () => {
     const AttachAddon = await loadAttachAddon()
     const base = new AttachAddon(this._socket, { bidirectional: this._bidirectional })
-    this._sendData = (data) => {
-      base._sendData(data)
+    this._sendData = (data, startupWrite = false) => {
+      if (!startupWrite) {
+        if (typeof data === 'string' && data) {
+          this.term?.parent?.startupQueue?.cancelExpect?.(this)
+        }
+        base._sendData(data)
+      }
       if (submitsInput(data)) {
         // Keyboard, saved passwords and automation triggers share this write.
         // A response with its own Enter submits the same line as a typed Enter.
@@ -263,10 +269,13 @@ export default class AttachAddonCustom {
           this.term?.parent?.onPasswordPromptCancelled?.()
         }
         this._lastOutputLine = ''
+        this._outputLineTruncated = false
         this._pendingEchoCheck = null
         clearTimeout(this._echoCheckTimer)
         this._echoCheckTimer = null
       }
+      // Reset the line before an Expect write so a prompt can arrive immediately.
+      if (startupWrite) base._sendData(data)
     }
   }
 
@@ -435,7 +444,9 @@ export default class AttachAddonCustom {
     lines[0] = this._lastOutputLine + lines[0]
     // The pty can split even the word "Password" between two messages.
     // Keep a bounded tail of the unfinished line, including its whitespace.
-    this._lastOutputLine = lines[lines.length - 1].slice(-1024)
+    const tail = lines[lines.length - 1]
+    this._outputLineTruncated = tail.length > 1024 || (lines.length === 1 && this._outputLineTruncated)
+    this._lastOutputLine = tail.slice(-1024)
     for (let i = lines.length - 1; i >= 0; i--) {
       const line = lines[i].trim()
       if (line) {
@@ -443,6 +454,13 @@ export default class AttachAddonCustom {
       }
     }
     return ''
+  }
+
+  matchesExpectPrompt = (prompt) => {
+    // Only the unfinished terminal line can be waiting for input.
+    return !this.disposed && !this.outputSuppressed && this.socket.readyState === 1 &&
+      !this._pendingInputLength && !this._pendingInputUnknown && !this._outputLineTruncated &&
+      this._lastOutputLine.trim() === prompt.trim()
   }
 
   _onEchoCheckTimeout = () => {
@@ -456,6 +474,7 @@ export default class AttachAddonCustom {
       if (str.includes(this._pendingEchoCheck.char)) {
         this._passwordPromptDetected = false
         this._lastOutputLine = ''
+        this._outputLineTruncated = false
         clearTimeout(this._echoCheckTimer)
         this._pendingEchoCheck = null
         this._echoCheckTimer = null
@@ -622,6 +641,7 @@ export default class AttachAddonCustom {
     // Automation taps run here on the decoded string, before coalescing
     // (and after the suppression early-return above, so suppressed
     // keepalive/shell-integration echo never triggers automations).
+    term.parent?.startupQueue?.onExpectOutput?.(this)
     if (this._dataTaps.size) {
       for (const fn of this._dataTaps) {
         try {
@@ -801,7 +821,7 @@ export default class AttachAddonCustom {
     const info = this._readInputLine()
     this._lineBaseline = info ? { row: info.row, length: info.text.length } : null
     const queue = this.term?.parent?.startupQueue
-    if (queue?.pausedForPassword === this) queue.onOutputParsed(this)
+    if (queue?.pausedForPassword === this || queue?.expect?.addon === this) queue.onOutputParsed(this)
   }
 
   // Would writing \n to the PTY submit something the user did not submit?
@@ -835,7 +855,7 @@ export default class AttachAddonCustom {
   }
 
   _checkKeepalive = () => {
-    if (this.suppressTimeout || this.outputSuppressed) {
+    if (this.suppressTimeout || this.outputSuppressed || this.term?.parent?.startupQueue?.expect?.addon === this) {
       return
     }
     // The keepalive makes the server write a newline to the PTY, which would
@@ -884,6 +904,7 @@ export default class AttachAddonCustom {
       return
     }
     this.disposed = true
+    this.term?.parent?.startupQueue?.cancelExpect?.(this)
     this._stopKeepalive()
     clearTimeout(this._echoCheckTimer)
     this._echoCheckTimer = null

@@ -6,6 +6,7 @@ import { Dropdown } from 'antd'
 import { CopyOutlined, ShareAltOutlined } from '@ant-design/icons'
 import { copy } from '../../common/clipboard'
 import { stringifyQuickConnect } from '../../common/quick-connect-string'
+import { redactStartupCredentials } from '../../common/redact-startup-credentials.js'
 
 const e = window.translate
 
@@ -46,7 +47,7 @@ export default function CopyBookmark ({ getValues, className }) {
     return {
       sftp: sftpLink(values),
       quickConnect: stringifyQuickConnect(values),
-      json: JSON.stringify(values, null, 2)
+      json: JSON.stringify(values, redactStartupCredentials, 2)
     }
   }
 

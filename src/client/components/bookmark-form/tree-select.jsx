@@ -12,6 +12,7 @@ import buildMap from '../../common/build-map.js'
 import { mapBookmarkGroupTree } from '../../common/bookmark-group-tree.js'
 import time from '../../common/time'
 import download from '../../common/download'
+import { redactStartupCredentials } from '../../common/redact-startup-credentials.js'
 
 const e = window.translate
 
@@ -111,7 +112,7 @@ export default function BookmarkTreeSelect (props) {
 
   const handleExport = () => {
     const stamp = time(undefined, 'YYYY-MM-DD-HH-mm-ss')
-    const txt = JSON.stringify(deepCopy(selectedBookmarks), null, 2)
+    const txt = JSON.stringify(deepCopy(selectedBookmarks), redactStartupCredentials, 2)
     download('bookmarks-' + stamp + '.json', txt)
   }
 

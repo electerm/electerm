@@ -197,7 +197,7 @@ export function renderFormItem (item, formItemLayout, form, ctxProps, index) {
         </FormItem>
       )
     case 'runScripts':
-      return <Fragment key={name}>{renderRunScripts()}</Fragment>
+      return <Fragment key={name}>{renderRunScripts(ctxProps.bookmarkType === 'ssh')}</Fragment>
     case 'serialPathSelector':
       return (
         <SerialPathSelector

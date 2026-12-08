@@ -9,16 +9,18 @@ const loginChallenge = /^<?(?:login|username|password|passphrase|passcode|pin|ot
 
 const userHost = /^(?:\[[\p{L}\p{M}\p{N}_.-]+@[\p{L}\p{M}\p{N}_.-]+ [\p{L}\p{M}\p{N}_.~ /-]+\]|[\p{L}\p{M}\p{N}_.-]+@[\p{L}\p{M}\p{N}_.-]+(?:[ :][\p{L}\p{M}\p{N}_.~ /-]*)?)$/u
 
-function isShellPrompt (session, line, shell) {
+function isShellPrompt (session, line, shell, afterExpect = false) {
   if (!line) return false
   if (!posixShells.has(shell) && !['cmd', 'powershell', 'pwsh'].includes(shell)) return false
   const tracked = session.cmdAddon?.hasShellIntegration?.()
-  if (tracked && !session.cmdAddon.isAtTrackedPrompt(line)) return false
+  const atTrackedPrompt = tracked && session.cmdAddon.isAtTrackedPrompt(line)
+  // A nested shell reached by Expect may not inherit shell integration.
+  if (tracked && !atTrackedPrompt && !afterExpect) return false
   if (shell === 'powershell' || shell === 'pwsh') {
     return /^PS (?:[A-Za-z]:[\\/]|\/)[^<>]*>$/.test(line)
   }
   if (shell === 'cmd') return /^[A-Za-z]:\\[^<>]*>$/.test(line)
-  if (tracked && ['bash', 'zsh', 'fish'].includes(shell)) return true
+  if (atTrackedPrompt && ['bash', 'zsh', 'fish'].includes(shell)) return true
   // Match the prompt prefix and terminator separately so an interactive
   // program's 'postgres=#', 'router#' or bare continuation '>' cannot pass.
   const ending = line.slice(-1)
@@ -31,14 +33,14 @@ function isShellPrompt (session, line, shell) {
     (ending === '$' && /^[\p{L}\p{M}\p{N}_.-]+:[\p{L}\p{M}\p{N}_.~/-]+ [\p{L}\p{M}\p{N}_.-]+$/u.test(prefix))
 }
 
-function promptLine (session) {
+function promptLine (session, afterExpect = false) {
   const addon = session?.attachAddon
   if (!addon || session.onClose || session.onZmodem || session.state?.sessionStopped ||
       addon.disposed || addon.socket?.readyState !== 1 || !addon.hasReceivedInitialData ||
-      addon.outputSuppressed || session.startupQueue?.running ||
+      addon.outputSuppressed || (!afterExpect && session.startupQueue?.running) ||
       addon._bufferChars || addon._pendingInputUnknown ||
       addon._lastInputTime > addon.getLastOutputTime() ||
-      addon._lineHasUnsubmittedInput() || session.cmdAddon?.currentCommand) return ''
+      addon._lineHasUnsubmittedInput() || (!afterExpect && session.cmdAddon?.currentCommand)) return ''
 
   const buffer = session.term?.buffer?.active
   if (buffer?.type !== 'normal') return ''
@@ -66,9 +68,9 @@ function isInteractiveArgument (shell, arg) {
   return ['-nologo', '-noprofile'].includes(arg.toLowerCase())
 }
 
-export async function getIdleShellType (tabId) {
+export async function getIdleShellType (tabId, { afterExpect = false } = {}) {
   const session = refs.get('term-' + tabId)
-  let line = promptLine(session)
+  let line = promptLine(session, afterExpect)
   if (!line) return ''
   let shell
   if (session.isLocal()) {
@@ -80,16 +82,16 @@ export async function getIdleShellType (tabId) {
     const { attachAddon, pid } = session
     shell = await getAccountShell(attachAddon, pid)
     if (refs.get('term-' + tabId) !== session || session.attachAddon !== attachAddon || session.pid !== pid) return ''
-    line = promptLine(session)
+    line = promptLine(session, afterExpect)
   }
-  return isShellPrompt(session, line, shell) ? shell : ''
+  return isShellPrompt(session, line, shell, afterExpect) ? shell : ''
 }
 
-export async function hasStartupPrompt (session) {
+export async function hasStartupPrompt (session, options) {
   if (session.isTelnet?.() || session.isSerial?.()) {
     // Raw consoles can return to a device CLI or a shell after login.
     const line = promptLine(session)
     return isShellPrompt(session, line, 'sh') || (devicePrompt.test(line) && !loginChallenge.test(line))
   }
-  return !!(await getIdleShellType(session.props.tab.id))
+  return !!(await getIdleShellType(session.props.tab.id, options))
 }

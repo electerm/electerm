@@ -170,6 +170,7 @@ export const socketMixin = {
     // Renderer-only state can contain a large serialized screen and must not
     // cross the process boundary as part of the SSH connection options.
     delete opts._reloadState
+    delete opts.runScripts
     if (isLocalType) {
       // The local pty is spawned in this directory (server/session-local.js),
       // so the bookmark value - and, when the bookmark has none, the global
