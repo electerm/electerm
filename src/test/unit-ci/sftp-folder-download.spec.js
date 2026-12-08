@@ -12,10 +12,24 @@ async function fixture (t) {
   const destination = path.join(base, 'out')
   const tree = new Map()
   const contents = new Map()
+  const directories = new Map()
   const attrs = { mode: 0o040755, isDirectory: () => true }
   const sftp = {
     lstat (p, cb) { cb(null, attrs) },
-    readdir (p, cb) { cb(null, tree.get(p)) },
+    opendir (p, cb) {
+      const handle = Buffer.from(p)
+      directories.set(handle, [tree.get(p)])
+      cb(null, handle)
+    },
+    readdir (handle, cb) {
+      const pages = directories.get(handle)
+      if (pages.length) return cb(null, pages.shift())
+      cb(Object.assign(new Error('EOF'), { code: 1 }))
+    },
+    close (handle, cb) {
+      assert.ok(directories.delete(handle))
+      cb(null)
+    },
     createReadStream (p) { return Readable.from([contents.get(p)]) }
   }
   function file (name, content, parent = '/root') {
@@ -185,10 +199,12 @@ test('folder download can identify the source from READDIR when LSTAT is unsuppo
   assert.equal(await downloadSftpFolder(sftp, '/root', destination), 0)
   for (const [source, canonical] of [['/C:', '/C:'], ['/C:/', '/C:'], ['C:/', 'C:/']]) {
     const listed = []
-    sftp.readdir = (p, cb) => {
+    sftp.opendir = (p, cb) => {
       listed.push(p)
-      cb(null, [])
+      cb(null, Buffer.from(p))
     }
+    sftp.readdir = (handle, cb) => cb(Object.assign(new Error('EOF'), { code: 1 }))
+    sftp.close = (handle, cb) => cb(null)
     assert.equal(await downloadSftpFolder(sftp, source, destination), 0)
     assert.deepEqual(listed, [canonical])
   }
@@ -200,7 +216,12 @@ function serveLargeFile (sftp, contents) {
   const handle = Buffer.from('one handle')
   const reads = { open: 0, close: 0, pending: 0, peak: 0 }
   sftp.open = (p, flags, cb) => { reads.open++; cb(null, handle) }
-  sftp.close = (h, cb) => { assert.equal(h, handle); reads.close++; cb(null) }
+  const closeDirectory = sftp.close
+  sftp.close = (h, cb) => {
+    if (h !== handle) return closeDirectory(h, cb)
+    reads.close++
+    cb(null)
+  }
   sftp.read = (h, buf, offset, len, position, cb) => {
     assert.equal(h, handle)
     reads.peak = Math.max(++reads.pending, reads.peak)
@@ -227,20 +248,22 @@ test('pipelines bounded positional SFTP reads on one handle and assembles short 
   assert.deepEqual(await fs.promises.readFile(path.join(destination, 'large')), data)
 })
 
-for (const delta of [-1, 1]) {
-  test(`a large file changing size by ${delta} leaves the old destination intact`, async t => {
-    const { sftp, tree, file, destination, download } = await fixture(t)
-    const data = Buffer.alloc(100000)
-    const entry = file('large', data)
-    entry.attrs.size += delta
-    tree.set('/root', [entry])
-    serveLargeFile(sftp, data)
-    await fs.promises.mkdir(destination)
-    await fs.promises.writeFile(path.join(destination, 'large'), 'old')
-    await assert.rejects(download(), /changed size/)
-    assert.deepEqual(await fs.promises.readdir(destination), ['large'])
-    assert.equal(await fs.promises.readFile(path.join(destination, 'large'), 'utf8'), 'old')
-  })
+for (const length of [4, 100000]) {
+  for (const delta of [-1, 1]) {
+    test(`a ${length}-byte file changing size by ${delta} leaves the old destination intact`, async t => {
+      const { sftp, tree, file, destination, download } = await fixture(t)
+      const data = Buffer.alloc(length)
+      const entry = file('changing', data)
+      entry.attrs.size += delta
+      tree.set('/root', [entry])
+      serveLargeFile(sftp, data)
+      await fs.promises.mkdir(destination)
+      await fs.promises.writeFile(path.join(destination, 'changing'), 'old')
+      await assert.rejects(download(), /changed size/)
+      assert.deepEqual(await fs.promises.readdir(destination), ['changing'])
+      assert.equal(await fs.promises.readFile(path.join(destination, 'changing'), 'utf8'), 'old')
+    })
+  }
 }
 
 test('aborting a pending window closes the handle without waiting for remote READ replies', async t => {
@@ -260,3 +283,66 @@ test('aborting a pending window closes the handle without waiting for remote REA
   // SFTP may deliver outstanding callbacks after closing the handle.
   for (const reply of replies) reply(new Error('Handle closed'))
 })
+
+test('pauses between listing pages and reads past a filtered dot-only page', async t => {
+  const { sftp, file, destination, download } = await fixture(t)
+  let resume
+  let paused
+  let pages = 0
+  let enteredPause
+  const waiting = new Promise(resolve => { enteredPause = resolve })
+  sftp.readdir = (handle, cb) => {
+    switch (++pages) {
+      case 1:
+        paused = new Promise(resolve => { resume = resolve })
+        return cb(null, [])
+      case 2:
+        return cb(null, [file('later', 'bytes')])
+      default:
+        return cb(Object.assign(new Error('EOF'), { code: 1 }))
+    }
+  }
+  const result = download({
+    waitIfPaused () {
+      if (paused) enteredPause()
+      return paused
+    }
+  })
+  await waiting
+  assert.equal(pages, 1)
+  resume()
+  assert.equal(await result, 5)
+  assert.equal(pages, 3)
+  assert.equal(await fs.promises.readFile(path.join(destination, 'later'), 'utf8'), 'bytes')
+})
+
+for (const pending of ['lstat', 'opendir', 'readdir', 'realpath']) {
+  test(`cancellation releases a pending ${pending} without continuing the directory scan`, async t => {
+    const { sftp, tree, file, destination, download } = await fixture(t)
+    const controller = new AbortController()
+    let reply
+    tree.set('/root', [file('a\\b', 'later')])
+    const waiting = new Promise(resolve => {
+      sftp[pending] = (arg, cb) => {
+        reply = cb
+        resolve()
+      }
+    })
+    const closed = []
+    sftp.close = (handle, cb) => { closed.push(handle); cb(null) }
+    const result = download({ signal: controller.signal })
+    await waiting
+    controller.abort()
+    await assert.rejects(result, { name: 'AbortError' })
+    assert.equal(closed.length, pending === 'readdir' || pending === 'realpath' ? 1 : 0)
+    if (pending === 'opendir') {
+      const late = Buffer.from('late handle')
+      reply(null, late)
+      await new Promise(resolve => setImmediate(resolve))
+      assert.deepEqual(closed, [late])
+    } else {
+      reply(new Error('Late metadata failure'))
+    }
+    assert.equal(fs.existsSync(destination), false)
+  })
+}

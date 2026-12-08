@@ -82,11 +82,13 @@ test('a refused exec followed by a channel limit retries over the open SFTP subs
     readable: true,
     outgoing: { state: 'open' },
     lstat (path, cb) { cb(null, fs.statSync(root)) },
-    readdir (path, cb) {
+    opendir (path, cb) {
       assert.ok(conn.channels.every(c => c.destroyed))
       assert.equal(path, '/r')
-      cb(null, [])
-    }
+      cb(null, Buffer.from(path))
+    },
+    readdir (handle, cb) { cb(Object.assign(new Error('EOF'), { code: 1 })) },
+    close (handle, cb) { cb(null) }
   }
   const localPath = path.join(root, 'download')
   const msg = await download(Transfer, conn, localPath, sftp)
@@ -138,7 +140,9 @@ test('a pause survives the switch to SFTP, and cancelling a paused retry release
       readable: true,
       outgoing: { state: 'open' },
       lstat (path, cb) { cb(null, fs.statSync(root)) },
-      readdir (path, cb) { cb(null, []) }
+      opendir (path, cb) { cb(null, Buffer.from(path)) },
+      readdir (handle, cb) { cb(Object.assign(new Error('EOF'), { code: 1 })) },
+      close (handle, cb) { cb(null) }
     }
     let finish
     const finished = new Promise(resolve => { finish = resolve })

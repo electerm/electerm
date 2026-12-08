@@ -70,18 +70,20 @@ async function waitForSftp (operation, signal) {
   }
 }
 
-async function * readLargeFile (sftp, entry, checkActive, signal) {
-  const open = promisify(sftp.open.bind(sftp))
-  const read = promisify(sftp.read.bind(sftp))
-  const close = promisify(sftp.close.bind(sftp))
-  const opening = open(entry.remote, 'r')
-  let handle
+async function acquireHandle (opening, close, signal) {
   try {
-    handle = await waitForSftp(opening, signal)
+    return await waitForSftp(opening, signal)
   } catch (error) {
     if (signal?.aborted) opening.then(close).catch(() => {})
     throw error
   }
+}
+
+async function * readLargeFile (sftp, entry, checkActive, signal) {
+  const open = promisify(sftp.open.bind(sftp))
+  const read = promisify(sftp.read.bind(sftp))
+  const close = promisify(sftp.close.bind(sftp))
+  const handle = await acquireHandle(open(entry.remote, 'r'), close, signal)
   const size = entry.attrs.size
   async function readChunk (position, length) {
     const buffer = Buffer.allocUnsafe(length)
@@ -121,8 +123,9 @@ async function * readLargeFile (sftp, entry, checkActive, signal) {
 }
 
 async function downloadSftpFolder (sftp, remotePath, localPath, { onProgress, signal, waitIfPaused } = {}) {
-  const list = promisify(sftp.readdir.bind(sftp))
-  const lstat = promisify(sftp.lstat.bind(sftp))
+  const opendir = promisify(sftp.opendir.bind(sftp))
+  const readdir = promisify(sftp.readdir.bind(sftp))
+  const close = promisify(sftp.close.bind(sftp))
   let transferred = 0
   let total = 0
   let sizeKnown = true
@@ -132,7 +135,35 @@ async function downloadSftpFolder (sftp, remotePath, localPath, { onProgress, si
     signal?.throwIfAborted()
   }
 
+  async function metadata (method, remote) {
+    await checkActive()
+    return waitForSftp(promisify(sftp[method].bind(sftp))(remote), signal)
+  }
+
+  async function list (remote) {
+    await checkActive()
+    const handle = await acquireHandle(opendir(remote), close, signal)
+    const entries = []
+    try {
+      for (;;) {
+        await checkActive()
+        try {
+          const page = await waitForSftp(readdir(handle), signal)
+          for (const entry of page) entries.push(entry)
+        } catch (error) {
+          // Handle-based ssh2 READDIR filters dot entries, so an empty page
+          // may precede more entries. Only SSH_FX_EOF ends the listing.
+          if (error.code === 1) return entries
+          throw error
+        }
+      }
+    } finally {
+      await waitForSftp(close(handle), signal)
+    }
+  }
+
   async function copyFile (entry) {
+    const startOffset = transferred
     const temporary = path.join(path.dirname(entry.local), '.electerm-' + randomUUID())
     const mode = entry.attrs.mode === undefined ? 0o666 : entry.attrs.mode & 0o777
     const handle = await fs.promises.open(temporary, 'wx', mode)
@@ -149,6 +180,9 @@ async function downloadSftpFolder (sftp, remotePath, localPath, { onProgress, si
         }
       }, handle.createWriteStream(), { signal })
       await checkActive()
+      if (Number.isSafeInteger(entry.attrs.size) && transferred - startOffset !== entry.attrs.size) {
+        throw new Error(`Source changed size during download: ${entry.remote}`)
+      }
       // Replace the directory entry only after the entire download succeeds.
       // This also avoids modifying other hard links to an overwritten file.
       await fs.promises.rename(temporary, entry.local)
@@ -167,14 +201,13 @@ async function downloadSftpFolder (sftp, remotePath, localPath, { onProgress, si
       if (entry.filename.includes('\\')) {
         // Ask the SFTP server whether the backslash denotes a literal character
         // in this entry or introduces another path component.
-        const realpath = promisify(sftp.realpath.bind(sftp))
-        canonicalDir ??= await realpath(remoteDir)
-        if (await realpath(entry.remote) !== canonicalDir.replace(/\/?$/, '/') + entry.filename) {
+        canonicalDir ??= await metadata('realpath', remoteDir)
+        if (await metadata('realpath', entry.remote) !== canonicalDir.replace(/\/?$/, '/') + entry.filename) {
           throw new Error(`Invalid SFTP entry in ${remoteDir}: ${entry.filename}`)
         }
       }
       if (!entry.type) {
-        entry.attrs = { ...entry.attrs, ...await lstat(entry.remote) }
+        entry.attrs = { ...entry.attrs, ...await metadata('lstat', entry.remote) }
         entry.type = entryType(entry)
       }
       entry.attrs ??= {}
@@ -218,7 +251,7 @@ async function downloadSftpFolder (sftp, remotePath, localPath, { onProgress, si
   const rootPath = /^[A-Za-z]:\/+$/i.test(remotePath) ? remotePath.slice(0, 2) + '/' : remotePath.replace(/\/+$/, '') || '/'
   let rootType
   try {
-    rootType = entryType({ attrs: await lstat(rootPath) })
+    rootType = entryType({ attrs: await metadata('lstat', rootPath) })
   } catch (error) {
     // SSH_FX_OP_UNSUPPORTED: some gateways only expose type information in READDIR.
     if (error.code !== 8) throw error
