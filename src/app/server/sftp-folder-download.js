@@ -2,7 +2,7 @@ const path = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { pipeline } = require('node:stream/promises')
 const { promisify } = require('node:util')
-const fs = process.versions.electron ? require('original-fs') : require('node:fs')
+const fs = require('original-fs')
 const sanitizeFilename = require('../common/sanitize-filename')
 
 async function localStat (file) {

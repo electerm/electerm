@@ -1,10 +1,17 @@
 const { test } = require('node:test')
 const { EventEmitter } = require('node:events')
+const { registerHooks } = require('node:module')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const fsHook = registerHooks({
+  resolve (specifier, context, nextResolve) {
+    return nextResolve(specifier === 'original-fs' ? 'node:fs' : specifier, context)
+  }
+})
 const { downloadSftpFolder } = require('../../app/server/sftp-folder-download')
+fsHook.deregister()
 
 async function fixture (t) {
   const base = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'sftp-tree-'))
