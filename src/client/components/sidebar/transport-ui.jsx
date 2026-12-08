@@ -4,6 +4,7 @@
 import { useRef } from 'react'
 import Tag from '../sftp/transfer-tag'
 import { Flex } from 'antd'
+import { filesize } from 'filesize'
 import {
   CloseCircleOutlined,
   PlayCircleOutlined,
@@ -157,7 +158,8 @@ export default function Transporter (props) {
   const cls = 'sftp-transport mg1b pd1x'
   const typeFromTitle = e(typeFrom)
   const typeToTitle = e(typeTo)
-  const title = `${typeFromTitle}→${typeToTitle}: ${fromPath} -> ${toPath} ${speed || ''} ${percent || 0}%`
+  const progress = percent === null ? filesize(props.transfer.transferred || 0) : `${percent || 0}%`
+  const title = `${typeFromTitle}→${typeToTitle}: ${fromPath} -> ${toPath} ${speed || ''} ${progress}`
   const cancelIcon = (
     <CloseCircleOutlined
       className='transfer-control-icon transfer-control-cancel pointer hover-black font14'
@@ -235,7 +237,7 @@ export default function Transporter (props) {
         <span
           className='sftp-file-percent'
         >
-          {percent || 0}%
+          {progress}
           {speed ? `(${speed})` : null}
         </span>
       </Flex>

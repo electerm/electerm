@@ -177,27 +177,27 @@ export default class TransportAction extends Component {
     }
     const { transfer } = this.props
     const fromFile = transfer.fromFile || this.fromFile || {}
-    const transferredValue = typeof transferred === 'object' && transferred !== null
-      ? transferred.transferred
-      : transferred
-    const total = typeof transferred === 'object' && transferred !== null
-      ? (transferred.total || fromFile.size || 0)
-      : (fromFile.size || 0)
-    const up = {}
-    let percent = total === 0
-      ? 100
-      : Math.floor(100 * transferredValue / total)
-    percent = percent >= 100 ? 100 : percent
+    const folderProgress = typeof transferred === 'object' && transferred !== null
+    const transferredValue = folderProgress ? transferred.transferred : transferred
+    const total = folderProgress && transferred.total === null
+      ? null
+      : (folderProgress && transferred.total) || fromFile.size || 0
     this.total = total
-    up.percent = percent
-    up.status = 'active'
-    up.transferred = transferredValue
-    up.startTime = this.startTime
-    up.speed = format(transferredValue, up.startTime)
-    assign(
-      up,
-      computeLeftTime(transferredValue, total, up.startTime)
-    )
+    const up = {
+      status: 'active',
+      transferred: transferredValue,
+      totalBytes: total,
+      startTime: this.startTime,
+      speed: format(transferredValue, this.startTime)
+    }
+    if (total === null) {
+      up.percent = null
+      up.leftTime = null
+      up.leftTimeInt = null
+    } else {
+      up.percent = total === 0 ? 100 : Math.min(100, Math.floor(100 * transferredValue / total))
+      assign(up, computeLeftTime(transferredValue, total, this.startTime))
+    }
     up.passedTime = computePassedTime(up.startTime)
     this.update(up)
   }
@@ -220,10 +220,12 @@ export default class TransportAction extends Component {
   }
 
   pause = () => {
+    this.paused = true
     this.transport?.pause()
   }
 
   resume = () => {
+    this.paused = false
     this.transport?.resume()
   }
 
@@ -292,37 +294,14 @@ export default class TransportAction extends Component {
       isDirectory: !!fromFile.isDirectory,
       options: { mode },
       onData: this.onData,
-      onError: this.onTransferError,
+      onError: this.onError,
       onEnd
     })
     if (this.onCancel) transport.destroy()
-    else this.transport = transport
-  }
-
-  // A server that refuses SSH exec cannot pack a folder with tar,
-  // so download it file by file over SFTP, like FTP folders.
-  onTransferError = (e) => {
-    const { typeFrom, fromFile = this.fromFile } = this.props.transfer
-    if (
-      !this.onCancel &&
-      !this.isFtp &&
-      !this.sftpFallback &&
-      typeFrom === typeMap.remote &&
-      fromFile?.isDirectory &&
-      e?.message === 'Unable to exec'
-    ) {
-      this.sftpFallback = true
-      this.transport = null
-      // The failed attempt may have created the folder already, so reuse it.
-      const transfer = this.getDefaultTransfer()
-      return this.mkdir(transfer)
-        .then(() => this.transferFolderRecursive(transfer, false))
-        .then(() => this.onEnd({ transferred: this.transferred, size: this.total }))
-        .catch(error => {
-          if (!this.onCancel) this.onError(error)
-        })
+    else {
+      this.transport = transport
+      if (this.paused ?? this.props.pausing) transport.pause()
     }
-    this.onError(e)
   }
 
   isTransferAction = (action) => {
@@ -518,7 +497,6 @@ export default class TransportAction extends Component {
     const remotePath = isDown ? fromPath : toPath
     const mode = toFile.mode || fromMode
     const sftp = refs.get('sftp-' + this.tabId).sftp
-
     return new Promise((resolve, reject) => {
       let transport
 
