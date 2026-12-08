@@ -208,8 +208,8 @@ export default function SimpleEditor (props) {
   }
 
   const editPane = (
-    <>
-      <Flex className='mg1b' justify='space-between'>
+    <div className='simple-editor-edit'>
+      <Flex className='simple-editor-search mg1b' justify='space-between'>
         <Input.Search
           value={searchKeyword}
           onChange={handleChange}
@@ -234,7 +234,7 @@ export default function SimpleEditor (props) {
         onChange={props.onChange}
         rows={20}
       />
-    </>
+    </div>
   )
 
   // plain text: nothing to preview
@@ -265,6 +265,11 @@ export default function SimpleEditor (props) {
   return (
     <div className='simple-editor'>
       <Tabs
+        classNames={{
+          root: 'simple-editor-tabs',
+          body: 'simple-editor-tabs-body',
+          content: 'simple-editor-tab'
+        }}
         activeKey={activeTab}
         onChange={setActiveTab}
         items={[
