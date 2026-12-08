@@ -79,10 +79,9 @@ async function acquireHandle (opening, close, signal) {
   }
 }
 
-async function * readFileChunks (sftp, entry, checkActive, signal) {
+async function * readFileChunks (sftp, entry, checkActive, close, signal) {
   const open = promisify(sftp.open.bind(sftp))
   const read = promisify(sftp.read.bind(sftp))
-  const close = promisify(sftp.close.bind(sftp))
   await checkActive()
   const handle = await acquireHandle(open(entry.remote, 'r'), close, signal)
   const size = entry.attrs.size
@@ -132,17 +131,71 @@ async function * readFileChunks (sftp, entry, checkActive, signal) {
   }
 }
 
-async function downloadSftpFolder (sftp, remotePath, localPath, { onProgress, signal, waitIfPaused } = {}) {
+// Downloads share the file panel's SFTP subsystem. Install one set of
+// listeners regardless of how many downloads are using the same channel.
+const channelWatches = new WeakMap()
+function watchChannel (sftp) {
+  let watch = channelWatches.get(sftp)
+  if (!watch) {
+    const controller = new AbortController()
+    const events = ['end', 'close', 'error']
+    const onDisconnect = error => {
+      controller.abort(error instanceof Error ? error : new Error('SFTP connection closed'))
+    }
+    for (const event of events) sftp.on(event, onDisconnect)
+    watch = {
+      users: 0,
+      signal: controller.signal,
+      check () {
+        if (!sftp.readable || sftp.outgoing.state !== 'open') onDisconnect()
+      },
+      release () {
+        if (--this.users) return
+        for (const event of events) sftp.removeListener(event, onDisconnect)
+        channelWatches.delete(sftp)
+      }
+    }
+    channelWatches.set(sftp, watch)
+  }
+  ++watch.users
+  return watch
+}
+
+async function downloadSftpFolder (sftp, remotePath, localPath, options = {}) {
+  const watch = watchChannel(sftp)
+  const signal = options.signal ? AbortSignal.any([options.signal, watch.signal]) : watch.signal
+  const close = handle => {
+    watch.check()
+    // After EOF ssh2 has already drained pending requests. Sending another
+    // CLOSE would register a callback that can never receive a response.
+    if (!watch.signal.aborted) return promisify(sftp.close.bind(sftp))(handle)
+  }
+  try {
+    return await copyFolder(sftp, remotePath, localPath, options, watch, close, signal)
+  } catch (error) {
+    signal.throwIfAborted()
+    throw error
+  } finally {
+    watch.release()
+  }
+}
+
+async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaused }, watch, close, signal) {
   const opendir = promisify(sftp.opendir.bind(sftp))
   const readdir = promisify(sftp.readdir.bind(sftp))
-  const close = promisify(sftp.close.bind(sftp))
   let transferred = 0
   let total = 0
   let sizeKnown = true
+  let pause
   async function checkActive () {
-    signal?.throwIfAborted()
-    await waitIfPaused?.()
-    signal?.throwIfAborted()
+    watch.check()
+    signal.throwIfAborted()
+    if (waitIfPaused) {
+      pause ??= waitForSftp(waitIfPaused(), signal).finally(() => { pause = null })
+      await pause
+      watch.check()
+      signal.throwIfAborted()
+    }
   }
 
   async function metadata (method, remote) {
@@ -178,7 +231,7 @@ async function downloadSftpFolder (sftp, remotePath, localPath, { onProgress, si
     const mode = entry.attrs.mode === undefined ? 0o666 : entry.attrs.mode & 0o777
     const handle = await fs.promises.open(temporary, 'wx', mode)
     try {
-      const source = readFileChunks(sftp, entry, checkActive, signal)
+      const source = readFileChunks(sftp, entry, checkActive, close, signal)
       await pipeline(source, async function * (source) {
         for await (const chunk of source) {
           await checkActive()

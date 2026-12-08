@@ -1,6 +1,7 @@
 process.env.NODE_ENV = 'development'
 
 const { test } = require('node:test')
+const { EventEmitter } = require('node:events')
 const assert = require('node:assert/strict')
 const Module = require('node:module')
 const { PassThrough } = require('node:stream')
@@ -78,7 +79,7 @@ test('a refused exec followed by a channel limit retries over the open SFTP subs
     cb(conn.commands.length === 1 ? new Error('Unable to exec') : channelLimit)
   })
   const root = tempDir(t)
-  const sftp = {
+  const sftp = Object.assign(new EventEmitter(), {
     readable: true,
     outgoing: { state: 'open' },
     lstat (path, cb) { cb(null, fs.statSync(root)) },
@@ -89,7 +90,7 @@ test('a refused exec followed by a channel limit retries over the open SFTP subs
     },
     readdir (handle, cb) { cb(Object.assign(new Error('EOF'), { code: 1 })) },
     close (handle, cb) { cb(null) }
-  }
+  })
   const localPath = path.join(root, 'download')
   const msg = await download(Transfer, conn, localPath, sftp)
   assert.deepEqual(msg, { id: 'transfer:end:t1', data: { transferred: 0, size: 0 } })
@@ -136,14 +137,14 @@ test('a pause survives the switch to SFTP, and cancelling a paused retry release
       if (conn.commands.length === 2) setImmediate(ready)
     })
     const messages = []
-    const sftp = {
+    const sftp = Object.assign(new EventEmitter(), {
       readable: true,
       outgoing: { state: 'open' },
       lstat (path, cb) { cb(null, fs.statSync(root)) },
       opendir (path, cb) { cb(null, Buffer.from(path)) },
       readdir (handle, cb) { cb(Object.assign(new Error('EOF'), { code: 1 })) },
       close (handle, cb) { cb(null) }
-    }
+    })
     let finish
     const finished = new Promise(resolve => { finish = resolve })
     const transfer = new Transfer({

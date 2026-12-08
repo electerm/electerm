@@ -1,4 +1,5 @@
 const { test } = require('node:test')
+const { EventEmitter } = require('node:events')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -14,7 +15,9 @@ async function fixture (t) {
   const directories = new Map()
   const openedFiles = new Map()
   const attrs = { mode: 0o040755, isDirectory: () => true }
-  const sftp = {
+  const sftp = Object.assign(new EventEmitter(), {
+    readable: true,
+    outgoing: { state: 'open' },
     lstat (p, cb) { cb(null, attrs) },
     opendir (p, cb) {
       const handle = Buffer.from(p)
@@ -41,7 +44,7 @@ async function fixture (t) {
       assert.ok(directories.delete(handle) || openedFiles.delete(handle))
       cb(null)
     }
-  }
+  })
   function file (name, content, parent = '/root') {
     const data = Buffer.from(content)
     contents.set(parent + '/' + name, data)
@@ -420,3 +423,62 @@ for (const size of ['small', 'unknown']) {
     })
   }
 }
+
+for (const pending of ['readdir', 'read']) {
+  test(`ssh2 EOF during ${pending} releases the transfer without queuing CLOSE on a dead subsystem`, async t => {
+    const { SFTP } = require('@electerm/ssh2/lib/protocol/SFTP')
+    const { sftp: fixtureSftp, tree, file, destination } = await fixture(t)
+    let sent
+    const requested = new Promise(resolve => { sent = resolve })
+    const sftp = new SFTP({ _protocol: { channelData: sent } }, {
+      type: 'session', incoming: {}, outgoing: { state: 'open', id: 1, window: 65536, packetSize: 32768 }
+    })
+    tree.set('/root', [file('keep', 'new')])
+    await fs.promises.mkdir(destination)
+    await fs.promises.writeFile(path.join(destination, 'keep'), 'old')
+
+    // Leave the stalled request, EOF callback draining and any subsequent dead
+    // CLOSE entirely to the installed ssh2 implementation.
+    sftp.lstat = fixtureSftp.lstat
+    sftp.opendir = fixtureSftp.opendir
+    sftp.open = fixtureSftp.open
+    if (pending === 'read') sftp.readdir = fixtureSftp.readdir
+    sftp.close = function (h, cb) {
+      if (!this.readable) return SFTP.prototype.close.call(this, h, cb)
+      fixtureSftp.close(h, cb)
+    }
+    const result = downloadSftpFolder(sftp, '/root', destination)
+    await requested
+    assert.equal(Object.keys(sftp._requests).length, 1)
+    if (pending === 'read') assert.equal((await fs.promises.readdir(destination)).length, 2)
+    sftp.push(null)
+    await assert.rejects(result, /SFTP connection closed/)
+    assert.deepEqual(Object.keys(sftp._requests), [])
+    assert.deepEqual(await fs.promises.readdir(destination), ['keep'])
+    assert.equal(await fs.promises.readFile(path.join(destination, 'keep'), 'utf8'), 'old')
+  })
+}
+
+test('concurrent paused downloads share channel listeners and release them on disconnect', async t => {
+  const { sftp, destination } = await fixture(t)
+  const count = 16
+  let waiting = 0
+  let ready
+  const paused = new Promise(resolve => { ready = resolve })
+  const results = Array.from({ length: count }, () => downloadSftpFolder(sftp, '/root', destination, {
+    waitIfPaused () {
+      if (++waiting === count) ready()
+      return new Promise(() => {})
+    }
+  }))
+  await paused
+  const events = ['error', 'end', 'close']
+  assert.deepEqual(events.map(name => sftp.listenerCount(name)), [1, 1, 1])
+  const failure = new Error('Connection lost while paused')
+  sftp.emit('error', failure)
+  for (const result of await Promise.allSettled(results)) {
+    assert.equal(result.status, 'rejected')
+    assert.equal(result.reason, failure)
+  }
+  assert.deepEqual(events.map(name => sftp.listenerCount(name)), [0, 0, 0])
+})
