@@ -39,7 +39,7 @@ function makeConn (respond) {
   return conn
 }
 
-function download (Transfer, conn, localPath) {
+function download (Transfer, conn, localPath, sftp) {
   return new Promise(resolve => {
     // eslint-disable-next-line no-new
     new Transfer({
@@ -48,7 +48,7 @@ function download (Transfer, conn, localPath) {
       localPath,
       isDirectory: true,
       conn,
-      sftp: {},
+      sftp,
       ws: { s: msg => msg.id.startsWith('transfer:data:') || resolve(msg), close () {} }
     })
   })
@@ -64,11 +64,87 @@ test('a folder transfer closes the channels a refused exec left open', async t =
   const Transfer = loadTransfer(t)
   const conn = makeConn((cmd, channel, cb) => cb(new Error('Unable to exec')))
 
-  const msg = await download(Transfer, conn, path.join(tempDir(t), 'r'))
+  const msg = await download(Transfer, conn, path.join(tempDir(t), 'r'), { isSshFsFallback: true })
   assert.equal(msg.id, 'transfer:err:t1')
   assert.equal(msg.error.message, 'Unable to exec')
   assert.equal(conn.channels.length, 2)
   assert.ok(conn.channels.every(c => c.destroyed))
+})
+
+test('a refused exec followed by a channel limit retries over the open SFTP subsystem', async t => {
+  const Transfer = loadTransfer(t)
+  const conn = makeConn((cmd, channel, cb) => {
+    cb(new Error(conn.commands.length === 1 ? 'Unable to exec' : '(SSH) Channel open failure'))
+  })
+  const root = tempDir(t)
+  const sftp = {
+    lstat (path, cb) { cb(null, fs.statSync(root)) },
+    readdir (path, cb) {
+      assert.ok(conn.channels.every(c => c.destroyed))
+      assert.equal(path, '/r')
+      cb(null, [])
+    }
+  }
+  const localPath = path.join(root, 'download')
+  const msg = await download(Transfer, conn, localPath, sftp)
+  assert.deepEqual(msg, { id: 'transfer:end:t1', data: { transferred: 0, size: 0 } })
+  assert.ok(fs.statSync(localPath).isDirectory())
+})
+
+test('ordinary exec errors propagate without starting an SFTP fallback', async t => {
+  const Transfer = loadTransfer(t)
+  const conn = makeConn((cmd, channel, cb) => cb(new Error('Connection lost')))
+  const localPath = path.join(tempDir(t), 'r')
+  const msg = await download(Transfer, conn, localPath, {})
+  assert.equal(msg.error.message, 'Connection lost')
+  assert.equal(fs.existsSync(localPath), false)
+})
+
+test('a pause survives the switch to SFTP, and cancelling a paused retry releases it', async t => {
+  const Transfer = loadTransfer(t)
+  for (const action of ['resume', 'destroy']) {
+    const root = tempDir(t)
+    let ready
+    const probesFinished = new Promise(resolve => { ready = resolve })
+    const conn = makeConn((cmd, channel, cb) => {
+      cb(new Error('Unable to exec'))
+      if (conn.commands.length === 2) setImmediate(ready)
+    })
+    const messages = []
+    const sftp = {
+      lstat (path, cb) { cb(null, fs.statSync(root)) },
+      readdir (path, cb) { cb(null, []) }
+    }
+    let finish
+    const finished = new Promise(resolve => { finish = resolve })
+    const transfer = new Transfer({
+      id: 'paused',
+      remotePath: '/r',
+      localPath: path.join(root, 'r'),
+      isDirectory: true,
+      conn,
+      sftp,
+      ws: {
+        s (msg) {
+          messages.push(msg.id)
+          if (msg.id === 'transfer:end:paused' || msg.id === 'transfer:err:paused') finish()
+        },
+        close () { finish() }
+      }
+    })
+    transfer.pause()
+    await probesFinished
+    assert.equal(transfer.folderAbort?.signal.aborted, false)
+    assert.ok(!messages.includes('transfer:end:paused'))
+    transfer[action]()
+    await finished
+    if (action === 'resume') assert.equal(messages.at(-1), 'transfer:end:paused')
+    else {
+      await new Promise(resolve => setImmediate(resolve))
+      assert.ok(!messages.some(id => id.startsWith('transfer:end:') || id.startsWith('transfer:err:')))
+      assert.equal(transfer.folderAbort, null)
+    }
+  }
 })
 
 test('a folder download from a server that allows exec still uses tar', async t => {

@@ -7,6 +7,7 @@ const tar = require('tar')
 const _ = require('../lib/lodash.js')
 const log = require('../common/log')
 const { createSessionChannels } = require('./session-ssh/session-channels')
+const { downloadSftpFolder } = require('./sftp-folder-download')
 
 const { FolderTransfer } = require('ssh2-scp/folder-transfer')
 
@@ -49,6 +50,7 @@ class Transfer {
     this.mode = options.mode
     this.encode = encode
     this.onData = _.throttle((data) => {
+      if (this.onDestroy || this.folderFinished) return
       ws.s({
         id: 'transfer:data:' + id,
         data
@@ -116,43 +118,61 @@ class Transfer {
   }
 
   ssh2ScpFolderTransfer = async (type) => {
+    const remotePath = type === 'download' ? this.srcPath : this.dstPath
+    const localPath = type === 'download' ? this.dstPath : this.srcPath
+    const onProgress = (transferred, total) => this.onData({ transferred, total })
+    const channels = createSessionChannels(this.conn)
+    this.folderChannels = channels
+    let execRefused = false
+    // A refused platform probe can be followed by a channel-open error from
+    // the second probe. Record the negotiation result at the ssh2 callback.
+    const session = {
+      exec: (command, callback) => channels.client.exec(command, (err, channel) => {
+        if (!err) execRefused = false
+        else if (err.message === 'Unable to exec') execRefused = true
+        callback(err, channel)
+      })
+    }
     try {
-      const remotePath = type === 'download' ? this.srcPath : this.dstPath
-      const localPath = type === 'download' ? this.dstPath : this.srcPath
       const folderOpts = {
         type,
         remotePath,
         localPath,
         chunkSize: this.chunkSize,
-        onProgress: (transferred, total) => {
-          this.onData({
-            transferred,
-            total
-          })
-        }
+        onProgress
       }
       if (this.encode !== 'utf8') {
         folderOpts.iconv = require('iconv-lite')
         folderOpts.encoding = this.encode
       }
-      // ssh2 leaves a session channel open when the server refuses exec,
-      // so own this transfer's channels and close what is left when done.
-      const channels = createSessionChannels(this.conn)
-      this.scpTransfer = new FolderTransfer(channels.client, tar, folderOpts)
-      try {
-        await this.scpTransfer.startTransfer()
-      } finally {
-        channels.close()
-      }
-      const state = this.scpTransfer.getState
-        ? this.scpTransfer.getState()
-        : {}
-      this.onEnd({
-        transferred: state.transferred,
-        size: state.total
-      })
+      this.scpTransfer = new FolderTransfer(session, tar, folderOpts)
+      await this.scpTransfer.startTransfer()
     } catch (err) {
-      this.onError(err)
+      if (this.onDestroy) return
+      if (!execRefused || type !== 'download' || !this.sftp?.readdir || this.sftp.isSshFsFallback) throw err
+      this.scpTransfer = null
+    } finally {
+      channels.close()
+      this.folderChannels = null
+    }
+    if (this.onDestroy) return
+    try {
+      if (this.scpTransfer) {
+        const state = this.scpTransfer.getState()
+        return this.onEnd({ transferred: state.transferred, size: state.total })
+      }
+      this.folderAbort = new AbortController()
+      const size = await downloadSftpFolder(this.sftp, remotePath, localPath, {
+        onProgress,
+        signal: this.folderAbort.signal,
+        waitIfPaused: async () => {
+          while (this.folderPause) await this.folderPause
+        }
+      })
+      if (!this.onDestroy) this.onEnd({ transferred: size, size })
+    } finally {
+      this.folderFinished = true
+      this.folderAbort = null
     }
   }
 
@@ -457,11 +477,17 @@ class Transfer {
 
   pause = () => {
     this.pausing = true
+    if (this.isDirectory && !this.folderPause) {
+      this.folderPause = new Promise(resolve => { this.resumeFolder = resolve })
+    }
     this.scpTransfer && this.scpTransfer.pause && this.scpTransfer.pause()
   }
 
   resume = () => {
     this.pausing = false
+    this.resumeFolder?.()
+    this.folderPause = null
+    this.resumeFolder = null
     this.scpTransfer && this.scpTransfer.resume && this.scpTransfer.resume()
   }
 
@@ -485,6 +511,11 @@ class Transfer {
   destroy = () => {
     if (this.onDestroy) return
     this.onDestroy = true
+    this.folderAbort?.abort()
+    this.resumeFolder?.()
+    this.folderPause = null
+    this.resumeFolder = null
+    this.folderChannels?.close()
     this.scpTransfer && this.scpTransfer.destroy && this.scpTransfer.destroy()
     setTimeout(this.kill, 200)
     if (this.ws) {
