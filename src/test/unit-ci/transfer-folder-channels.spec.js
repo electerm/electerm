@@ -177,21 +177,28 @@ test('a pause survives the switch to SFTP, and cancelling a paused retry release
   }
 })
 
-test('a folder download from a server that allows exec still uses tar', async t => {
-  const Transfer = loadTransfer(t)
-  const tar = require('tar')
-  const root = tempDir(t)
-  const source = path.join(root, 'source')
-  fs.mkdirSync(path.join(source, 'sub'), { recursive: true })
-  fs.writeFileSync(path.join(source, 'sub', 'a.txt'), 'hello')
-  const conn = makeConn((cmd, channel, cb) => {
-    cb(undefined, channel)
-    if (cmd.startsWith('tar ')) return tar.c({ cwd: source }, ['.']).pipe(channel)
-    channel.end(cmd === 'uname -s' ? 'Linux\n' : '5\n')
-  })
+for (const [platform, archiveCommand] of [
+  ['Linux', 'tar -chf - -C "/r" .'],
+  ['Windows_NT', 'powershell -NoProfile -Command "& { tar -chf - -C \'/r\' . }"']
+]) {
+  test('a folder download follows symlinks when creating the tar stream on ' + platform, async t => {
+    const Transfer = loadTransfer(t)
+    const tar = require('tar')
+    const root = tempDir(t)
+    const source = path.join(root, 'source')
+    fs.mkdirSync(path.join(source, 'sub'), { recursive: true })
+    fs.writeFileSync(path.join(source, 'sub', 'a.txt'), 'hello')
+    const conn = makeConn((cmd, channel, cb) => {
+      cb(undefined, channel)
+      if (cmd === archiveCommand) return tar.c({ cwd: source }, ['.']).pipe(channel)
+      channel.end(cmd === 'uname -s' ? platform + '\n' : '5\n')
+    })
 
-  const msg = await download(Transfer, conn, path.join(root, 'r'))
-  assert.equal(msg.id, 'transfer:end:t1')
-  assert.equal(fs.readFileSync(path.join(root, 'r', 'sub', 'a.txt'), 'utf8'), 'hello')
-  assert.equal(conn.commands.length, 3)
-})
+    const msg = await download(Transfer, conn, path.join(root, 'r'))
+    assert.equal(conn.commands[0], 'uname -s')
+    assert.equal(conn.commands[2], archiveCommand)
+    assert.equal(conn.commands.length, 3)
+    assert.equal(msg.id, 'transfer:end:t1')
+    assert.equal(fs.readFileSync(path.join(root, 'r', 'sub', 'a.txt'), 'utf8'), 'hello')
+  })
+}
