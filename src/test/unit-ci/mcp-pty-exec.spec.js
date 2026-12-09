@@ -65,7 +65,7 @@ describe('pty exec wrapper', () => {
       isWindows: true
     })
     assert.ok(!/\(\s*echo a/.test(line), `must not wrap the command in ( ): ${line}`)
-    assert.ok(line.includes("[scriptblock]::Create('echo a; $PSVersionTable.PSVersion.ToString()'"), line)
+    assert.ok(line.includes("[scriptblock]::Create('try { echo a; $PSVersionTable.PSVersion.ToString()'"), line)
     assert.ok(line.startsWith(`Write-Output "${marker}S"; `), line)
     assert.ok(line.includes(`Write-Output ("${marker}E" + `), line)
   })
@@ -73,7 +73,7 @@ describe('pty exec wrapper', () => {
   test('PowerShell wrapper reads $? after the command, not after a scriptblock', async () => {
     const { createPtyExecLine } = await load()
     const line = createPtyExecLine({ command: 'Get-Item nope', marker, shell: 'pwsh.exe' })
-    assert.ok(line.includes("'Get-Item nope' + [char]10 + '$__etOk = $?'"), line)
+    assert.ok(line.includes("Get-Item nope' + [char]10 + '} finally { $__etOk = $? }'"), line)
     assert.ok(line.includes('catch { $__etEc = 1;'), line)
   })
 
@@ -200,6 +200,9 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
       assert.deepEqual(outputLines(shell, multi).filter(Boolean), [marker + 'S', 'one', 'two', marker + 'E0'])
       const early = powerShellLine("return 'done'; echo later", shell)
       assert.deepEqual(outputLines(shell, early).filter(Boolean), [marker + 'S', 'done', marker + 'E0'])
+      assert.deepEqual(run(shell, powerShellLine('return cmd /c exit 7', shell)), [7])
+      assert.deepEqual(run(shell, powerShellLine('return ' + missing, shell)), [1])
+      assert.deepEqual(run(shell, powerShellLine('cmd /c exit 7 | Out-Null', shell)), [7])
     })
 
     test(`${shell} keeps partial lines, final status and error details`, {
@@ -232,6 +235,8 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
   })
 
   test('PowerShell 7 is supported when installed', { skip: !hasPwsh() }, () => {
+    const chain = 'cmd /c exit 7 || Get-Item electerm-no-such-file -ErrorAction Ignore'
+    assert.deepEqual(run('pwsh', powerShellLine(chain, 'pwsh.exe')), [1])
     assert.deepEqual(run('pwsh', powerShellLine('echo first; echo second', 'pwsh.exe')), [0])
     assert.deepEqual(run('pwsh', powerShellLine('cmd /c exit 7', 'pwsh.exe')), [7])
     assert.deepEqual(run('pwsh', powerShellLine('throw "boom"', 'pwsh.exe')), [1])
@@ -262,6 +267,18 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
       encoding: 'utf8'
     })
     assert.match(output, /ET_TEST_VALUE=abc\r?\n/)
+  })
+
+  test('cmd.exe expands quoted environment values only in the child shell', () => {
+    const value = 'one&echo SECOND&echo two'
+    const line = createPtyExecLine({ command: 'if 1==1 echo "%ET_TEST_VALUE%"', marker, shell: 'cmd.exe' })
+    const output = execFileSync('cmd.exe', ['/d', '/q'], {
+      input: line + '\r\nexit\r\n',
+      env: { ...process.env, ET_TEST_VALUE: value },
+      encoding: 'utf8'
+    })
+    assert.ok(output.includes('"' + value + '"'))
+    assert.doesNotMatch(output, /^SECOND\r?$/m)
   })
 
   test('a stale status from an earlier command is not reported', () => {

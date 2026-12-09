@@ -57,22 +57,27 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
 
   if (kind === 'powershell') {
     // Parse inside try so syntax errors produce a diagnostic and a marker.
-    // PowerShell treats smart quotes as delimiters too. Put the status read
-    // on a new line inside the block so a trailing comment cannot hide it.
+    // PowerShell treats smart quotes as delimiters too. A finally block
+    // reads $? even on return. A newline ends any trailing comment.
     const script = body.replace(/['\u2018-\u201b]/g, '$&$&')
       .replace(/\r\n?|\n/g, "' + [char]10 + '")
     // A failed cmdlet leaves $LASTEXITCODE untouched. $Error can contain
     // redirected native stderr or omit ignored cmdlet errors. Resolve the
     // last pipeline command only when a native code could be stale.
     return 'Write-Output "' + start + '"; ' +
-      '$global:LASTEXITCODE = 0; $__etOk = $true; ' +
-      `try { $__etCmd = [scriptblock]::Create('${script}' + [char]10 + '$__etOk = $?'); ` +
+      '$global:LASTEXITCODE = 0; ' +
+      `try { $__etCmd = [scriptblock]::Create('try { ${script}' + [char]10 + '} finally { $__etOk = $? }'); ` +
       '. $__etCmd; $__etEc = if ($__etOk) { 0 } ' +
       'elseif (!$LASTEXITCODE) { 1 } ' +
-      'else { $__etLast = $__etCmd.Ast.EndBlock.Statements[-2]; ' +
+      'else { $__etLast = $__etCmd.Ast.EndBlock.Statements[0].Body.Statements[-1]; ' +
+      // A failed || chain ran its right side. Inspect the producer of a
+      // pipeline so a consumer like Out-Null preserves the native status.
+      'if ($__etLast.GetType().Name -eq "PipelineChainAst" -and $__etLast.Operator -eq "OrOr") ' +
+      '{ $__etLast = $__etLast.RhsPipeline }; ' +
+      'if ($__etLast -is [Management.Automation.Language.ReturnStatementAst]) { $__etLast = $__etLast.Pipeline }; ' +
       '$__etName = if ($__etLast -is [Management.Automation.Language.PipelineAst] -and ' +
-      '$__etLast.PipelineElements[-1] -is [Management.Automation.Language.CommandAst]) ' +
-      '{ $__etLast.PipelineElements[-1].GetCommandName() }; ' +
+      '$__etLast.PipelineElements[0] -is [Management.Automation.Language.CommandAst]) ' +
+      '{ $__etLast.PipelineElements[0].GetCommandName() }; ' +
       '$__etInfo = if ($__etName) { $ExecutionContext.InvokeCommand.GetCommand($__etName, "All") }; ' +
       'if ($__etInfo -is [Management.Automation.AliasInfo]) { $__etInfo = $__etInfo.ResolvedCommand }; ' +
       'if ($__etInfo -is [Management.Automation.CmdletInfo]) { 1 } else { $LASTEXITCODE } } ' +
@@ -99,7 +104,12 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
     const control = /(?:^|[&|])\s*@?\s*(?:if|for|rem|exit)(?:\s|$)/i.test(commandLine)
     let script = ''
     if (control || /&\s*$/.test(commandLine)) {
-      script = `cmd /d /s /c ^"${commandLine.replace(/[&|<>"^()]/g, '^$&')}^"&`
+      // Defer %NAME% (including %NAME:...% substitutions) to the child:
+      // the parent expands variables before it removes carets, when the
+      // escaped quotes cannot yet protect an ampersand in the value.
+      const escaped = commandLine.replace(/[&|<>"^()%]/g, '^$&')
+        .replace(/%(?=[^^])/g, '%^')
+      script = `cmd /d /s /c ^"${escaped}^"&`
     } else if (commandLine) {
       script = `${commandLine}&`
     }
