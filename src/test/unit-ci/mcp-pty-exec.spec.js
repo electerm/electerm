@@ -101,6 +101,17 @@ describe('pty exec wrapper', () => {
     )
   })
 
+  test('cmd only runs bare drive switches and simple session changes in the parent', async () => {
+    const { createPtyExecLine } = await load()
+    const wrap = command => createPtyExecLine({ command, marker, shell: 'cmd.exe' })
+    for (const command of ['C:\\tools\\build.cmd', 'C:build.cmd', 'set.cmd', 'cd.bat']) {
+      assert.match(wrap(command), /cmd \/d \/s \/c /)
+    }
+    for (const command of ['C:', 'cd /d C:\\work', 'set "NAME=a&b"']) {
+      assert.doesNotMatch(wrap(command), /cmd \/d \/s \/c /)
+    }
+  })
+
   test('cmd rejects multiple input lines before the terminal can merge or submit them', async () => {
     const { createPtyExecLine } = await load()
     const wrap = command => createPtyExecLine({ command, marker, shell: 'cmd.exe' })

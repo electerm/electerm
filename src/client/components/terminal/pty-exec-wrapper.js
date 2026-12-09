@@ -46,7 +46,8 @@ export function createPtyExecLine ({ command, marker, shell, isWindows }) {
     // Only simple session changes need the parent shell. Run everything
     // else in a child so CALL, redirections or escapes cannot hide an EXIT
     // that would close the tab or consume the completion marker.
-    const sessionChange = /^\s*@?(?:(?:set|cd|chdir|pushd|popd)\b|[a-z]:)(?:[^"&|<>^]|"[^"]*")*$/i.test(commandLine)
+    const sessionChange = /^\s*@?[a-z]:\s*$/i.test(commandLine) ||
+      /^\s*@?(?:set|cd|chdir|pushd|popd)(?:\s+(?:[^"&|<>^]|"[^"]*")*)?$/i.test(commandLine)
     let script = ''
     if (sessionChange) {
       script = `${commandLine}&`
