@@ -328,6 +328,7 @@ export const connectionHoppingWikiLink = 'https://github.com/electerm/electerm/w
 export const aiConfigWikiLink = 'https://github.com/electerm/electerm/wiki/AI-model-config-guide'
 export const installCommandHelpLink = 'https://github.com/electerm/electerm/wiki/Install-electerm-command'
 export const sshKeyContentOrPathHelpLink = 'https://github.com/electerm/electerm/wiki/SSH-Key-Content-vs-Key-Path'
+export const serialControlWikiLink = 'https://github.com/electerm/electerm/wiki/Serial-port-control-panel'
 
 export const terminalSettingWikiLinks = {
   disableWrap: 'https://github.com/electerm/electerm/wiki/Disable-terminal-wrapping',
