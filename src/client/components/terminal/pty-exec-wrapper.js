@@ -111,11 +111,11 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
     // `ver >nul` clears ERRORLEVEL first: an `echo`-like builtin leaves it
     // untouched, so a stale 1 from an earlier command would be reported as
     // this command's failure.
-    // IF, FOR and REM can swallow or repeat everything after '&'. Let a
+    // IF, FOR, REM and labels can swallow or repeat everything after '&'. Let a
     // child cmd parse those lines, escaping one level of cmd metacharacters
     // so literal parentheses and quoted arguments reach it intact. Ordinary
     // commands run in the tab, with no extra space appended to SET values.
-    const control = /(?:^|[&|(])\s*@?\s*(?:if|for|rem|exit)(?:\s|[)]|$)/i.test(commandLine)
+    const control = /(?:^|[&|(])\s*@?\s*(?::|(?:if|for|rem|exit)\b)/i.test(commandLine)
     // cmd accepts unmatched quotes as data. An open quote or pending
     // escape would turn our separator and status check into literal text.
     const openQuote = (commandLine.match(/"/g) || []).length % 2 === 1

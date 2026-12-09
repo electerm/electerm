@@ -286,6 +286,20 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
     assert.match(output, /ET_TEST_VALUE=abc\r?\n/)
   })
 
+  test('cmd.exe keeps labels from consuming the end marker', () => {
+    for (const command of ['echo ok & :: trailing comment', 'echo ok & :label']) {
+      const line = createPtyExecLine({ command, marker, shell: 'cmd.exe' })
+      const output = execFileSync('cmd.exe', ['/d', '/q'], {
+        input: line + '\r\necho NEXT\r\nexit\r\n',
+        encoding: 'utf8'
+      })
+      const lines = output.split(/\r?\n/)
+      assert.ok(lines.some(line => line.trim() === 'ok'))
+      assert.deepEqual(lines.map(createPtyExitMatcher(marker)).filter(code => code !== null), [0])
+      assert.ok(output.includes('NEXT'))
+    }
+  })
+
   test('cmd.exe expands quoted environment values only in the child shell', () => {
     const value = 'one&echo SECOND&echo two'
     const line = createPtyExecLine({ command: 'if 1==1 echo "%ET_TEST_VALUE%"', marker, shell: 'cmd.exe' })
