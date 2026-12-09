@@ -122,13 +122,20 @@ class Transfer {
     // A refused platform probe can be followed by a channel-open error from
     // the second probe. Record the negotiation result at the ssh2 callback.
     const session = {
-      exec: (command, callback) => channels.client.exec(command, (err, channel) => {
-        // ssh2 puts the numeric SSH_MSG_CHANNEL_OPEN_FAILURE reason on an
-        // error from the peer. A transport error has no such reason.
-        const channelOpenRejected = Number.isInteger(err?.reason) && err.message.startsWith('(SSH) Channel open failure:')
-        retryError = err?.message === 'Unable to exec' || (retryError && channelOpenRejected) ? err : undefined
-        callback(err, channel)
-      })
+      exec: (command, callback) => {
+        // ssh2-scp has no option to dereference links when creating a download archive.
+        const remoteCommand = command.replace(
+          /^(tar |powershell -NoProfile -Command "& \{ tar )-cf - -C /,
+          '$1-chf - -C '
+        )
+        return channels.client.exec(remoteCommand, (err, channel) => {
+          // ssh2 puts the numeric SSH_MSG_CHANNEL_OPEN_FAILURE reason on an
+          // error from the peer. A transport error has no such reason.
+          const channelOpenRejected = Number.isInteger(err?.reason) && err.message.startsWith('(SSH) Channel open failure:')
+          retryError = err?.message === 'Unable to exec' || (retryError && channelOpenRejected) ? err : undefined
+          callback(err, channel)
+        })
+      }
     }
     const folderOpts = { type, remotePath, localPath, chunkSize: this.chunkSize, onProgress }
     let retryOverSftp = false
