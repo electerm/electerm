@@ -4,7 +4,8 @@ import Session from './session.jsx'
 import { pick } from 'lodash-es'
 import classNames from 'classnames'
 import {
-  termControlHeight
+  termControlHeight,
+  splitConfig
 } from '../../common/constants.js'
 import pixed from '../layout/pixed'
 
@@ -101,13 +102,13 @@ export default class Sessions extends Component {
   }
 
   render () {
-    const { layoutStyle, tabs } = this.props
+    const { layoutStyle, tabs, layout } = this.props
     if (!tabs || !tabs.length) {
       return null
     }
     const sessProps = {
       style: layoutStyle,
-      className: 'sessions'
+      className: 'sessions' + (splitConfig[layout]?.handle ? ' sessions-split' : '')
     }
     return (
       <div

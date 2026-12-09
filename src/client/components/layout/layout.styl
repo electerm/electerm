@@ -6,6 +6,11 @@
     border 2px solid var(--primary)
 .layout-item
   overflow hidden
+// The per-pane outline ring (session.styl) spans the whole pane edge and would
+// fill the divider gap with a full-length dark line; when a layout has dividers
+// the handle is the separator, so the ring is dropped there.
+.sessions-split .session-wrap
+  box-shadow none
 // Extend the top-left tab strip to the window edge. Its empty-session page
 // still starts beside the sidebar, aligned with occupied sessions.
 .layout-item.v1
@@ -14,9 +19,11 @@
     left var(--sidebar-inset)
 
 // Split dividers, styled like the side panel resize handle (the antd Splitter
-// dragger): a faint full-length track with a short grip in the middle, tinted
-// with the primary colour on hover and while dragging. The box is
-// layoutHandleSize (4px) thick and positioned by layout-splits.js; ::before
+// dragger): a faint track with a short grip in the middle, tinted with the
+// primary colour on hover and while dragging. At rest the track is masked to a
+// soft window around the grip so an idle layout is not crossed by full-length
+// lines; hover, keyboard focus and dragging reveal the whole divider. The box
+// is layoutHandleSize (4px) thick and positioned by layout-splits.js; ::before
 // widens the grab area to the 6px antd uses without widening the line.
 .layout-handle
   position absolute
@@ -41,6 +48,7 @@
       bottom 0
       left 1px
       right 1px
+      mask-image unquote('linear-gradient(to bottom, transparent calc(50% - 70px), #000 calc(50% - 25px), #000 calc(50% + 25px), transparent calc(50% + 70px))')
   &.layout-handle-y
     cursor row-resize
     &::before
@@ -53,13 +61,16 @@
       right 0
       top 1px
       bottom 1px
+      mask-image unquote('linear-gradient(to right, transparent calc(50% - 70px), #000 calc(50% - 25px), #000 calc(50% + 25px), transparent calc(50% + 70px))')
   &:hover
   &:focus-visible
     &::after
       background unquote('color-mix(in srgb, var(--primary) 30%, transparent)')
+      mask-image none
   &.dragging
     &::after
       background unquote('color-mix(in srgb, var(--primary) 45%, transparent)')
+      mask-image none
 
 .layout-handle-grip
   position absolute

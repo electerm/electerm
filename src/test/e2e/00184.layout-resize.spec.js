@@ -125,6 +125,24 @@ describe('layout resize', function () {
     expect(crossed.splits[0] < crossed.splits[1]).equal(true)
     expect(crossed.panes[1].width >= 118).equal(true)
 
+    // at rest the track fades out toward both ends; pointing at it shows it whole
+    await setLayout('c2')
+    await client.mouse.move(5, 5)
+    await delay(300)
+    const maskOf = () => client.evaluate(() => {
+      return window.getComputedStyle(document.querySelector('.layout-handle'), '::after').maskImage
+    })
+    expect(await maskOf() !== 'none').equal(true)
+    const idleBox = await client.evaluate(() => {
+      const r = document.querySelector('.layout-handle').getBoundingClientRect()
+      return { x: r.x, y: r.y, w: r.width, h: r.height }
+    })
+    await client.mouse.move(idleBox.x + idleBox.w / 2, idleBox.y + idleBox.h / 2)
+    await delay(300)
+    expect(await maskOf()).equal('none')
+    await client.mouse.move(5, 5)
+    await delay(200)
+
     // keyboard adjustment on the focused divider
     await setLayout('c2')
     const beforeKeys = await rects()
