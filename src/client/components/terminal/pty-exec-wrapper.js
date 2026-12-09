@@ -64,12 +64,14 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
     const script = body.replace(/['\u2018-\u201b]/g, '$&$&')
       .replace(/\r\n?/g, '\n')
       .replace(/\p{Cc}/gu, char => `' + [char]${char.charCodeAt(0)} + '`)
+    // A later statement may explicitly check the previous native result.
+    const resetNative = /LASTEXITCODE/i.test(body) ? '' : '$global:LASTEXITCODE = 0; '
     // A failed cmdlet leaves $LASTEXITCODE untouched. Track the statement
     // that runs, including early returns and conditional branches. Insert
     // from right to left to preserve parser offsets. Leave statements that
     // read $? alone because the tracking assignment would change its value.
     return 'Write-Output "' + start + '"; ' +
-      '$global:LASTEXITCODE = 0; ' +
+      resetNative + '$__etEc = 1; ' +
       `try { $__etSrc = 'try { ${script}' + [char]10 + '} finally { $__etOk = $? }'; ` +
       '$__etSteps = [scriptblock]::Create($__etSrc).Ast.EndBlock.Statements[0].Body.FindAll({ param($n) ' +
       '$n.Parent -is [Management.Automation.Language.StatementBlockAst] -and ' +
@@ -80,8 +82,7 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
       "$__etPrefix = '$__etIndex=' + $__etI + '; '; " +
       // A failed && chain can skip a native command entirely. Give the chain
       // a fresh status unless the script uses the previous native code.
-      'if ($__etSteps[$__etI].GetType().Name -eq "PipelineChainAst" -and ' +
-      "$__etSpan.Text -notmatch 'LASTEXITCODE') { $__etPrefix += '$global:LASTEXITCODE = 0; ' }; " +
+      `if ($__etSteps[$__etI].GetType().Name -eq "PipelineChainAst") { $__etPrefix += '${resetNative}' }; ` +
       '$__etSrc = $__etSrc.Insert($__etSpan.StartOffset, $__etPrefix) }; ' +
       '. ([scriptblock]::Create($__etSrc)); $__etEc = if ($__etOk) { 0 } ' +
       'elseif (!$LASTEXITCODE) { 1 } ' +
@@ -98,8 +99,9 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
       'if ($info -is [Management.Automation.AliasInfo]) { $info = $info.ResolvedCommand }; ' +
       '$info -isnot [Management.Automation.CmdletInfo] }, $false); ' +
       'if ($__etNative) { $LASTEXITCODE } else { 1 } } ' +
-      '} catch { $__etEc = 1; Write-Output $_.ToString() }; ' +
-      `Write-Output ""; Write-Output ("${marker}E" + $__etEc)`
+      '} catch { $__etEc = 1; Write-Output $_.ToString() } ' +
+      // break/continue can unwind the entire input without entering catch.
+      `finally { Write-Output ""; Write-Output ("${marker}E" + $__etEc) }`
   }
 
   if (kind === 'cmd') {

@@ -215,6 +215,8 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
       assert.deepEqual(run(shell, powerShellLine('return cmd /c exit 4; Get-Item .', shell)), [4])
       assert.deepEqual(run(shell, powerShellLine('Write-Output before; $v = cmd /c exit 7', shell)), [7])
       assert.deepEqual(run(shell, powerShellLine('cmd /c exit 7; $v = ' + missing, shell)), [1])
+      const interrupted = '1..3 | ForEach-Object { if ($_ -eq 2) { break }; $_ }'
+      assert.deepEqual(run(shell, powerShellLine(interrupted, shell)), [1])
     })
 
     test(`${shell} keeps partial lines, final status and error details`, {
@@ -254,6 +256,8 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
     const skippedNative = 'cmd /c exit 7; Get-Item electerm-no-such-file -ErrorAction Ignore && cmd /c exit 5'
     assert.deepEqual(run('pwsh', powerShellLine(skippedNative, 'pwsh.exe')), [1])
     assert.deepEqual(run('pwsh', powerShellLine('echo ok && cmd /c exit 5', 'pwsh.exe')), [5])
+    const checkLater = "cmd /c exit 7; echo ok && echo done; if ($LASTEXITCODE) { throw 'failed' }"
+    assert.deepEqual(run('pwsh', powerShellLine(checkLater, 'pwsh.exe')), [1])
     assert.deepEqual(run('pwsh', powerShellLine('echo first; echo second', 'pwsh.exe')), [0])
     assert.deepEqual(run('pwsh', powerShellLine('cmd /c exit 7', 'pwsh.exe')), [7])
     assert.deepEqual(run('pwsh', powerShellLine('throw "boom"', 'pwsh.exe')), [1])
