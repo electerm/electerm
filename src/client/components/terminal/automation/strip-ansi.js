@@ -2,11 +2,15 @@
 const OSC = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
 const CSI = /\x1b\[[0-?]*[ -/]*[@-~]/g
 const OTHER = /\x1b[@-Z\\-_]/g
+const SGR = /\x1b\[[\d;:]*m/g
 
-export const stripAnsi = (s) => {
+export const stripAnsi = (s, { colorsOnly = false } = {}) => {
   if (!s) {
     return ''
   }
+  // Expect may ignore styling, but erasing or moving the cursor changes
+  // the meaning of the prompt text that precedes it.
+  if (colorsOnly) return s.replace(SGR, '')
   return s.replace(OSC, '').replace(CSI, '').replace(OTHER, '')
 }
 

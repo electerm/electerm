@@ -3,6 +3,7 @@
  * Handles IPC requests from the MCP server widget
  */
 
+import { sanitizeBookmark } from '../common/mcp-bookmark.js'
 import { savedSshAuthFields } from '../common/ssh-auth-fields.js'
 import uid from '../common/uid'
 import { settingMap } from '../common/constants'
@@ -328,28 +329,8 @@ export default Store => {
 
   // ==================== Bookmark APIs ====================
 
-  const bookmarkSensitiveFields = [
-    'password', 'privateKey', 'privateKeyPath', 'identityFiles', 'passphrase', 'certificate',
-    'certificatePath', 'proxy', 'connectionHoppings', 'sshTunnels'
-  ]
-  const bookmarkFeatureFields = [
-    'connectionHoppings', 'sshTunnels', 'quickCommands', 'runScripts'
-  ]
-
-  function sanitizeBookmark (b) {
-    const safe = Object.fromEntries(
-      Object.entries(b).filter(([k]) => !bookmarkSensitiveFields.includes(k))
-    )
-    for (const key of bookmarkFeatureFields) {
-      if (Array.isArray(b[key]) && b[key].length) {
-        safe[`has${key.charAt(0).toUpperCase() + key.slice(1)}`] = true
-      }
-    }
-    return safe
-  }
-
   Store.prototype.mcpListBookmarks = function () {
-    return deepCopy(window.store.bookmarks).map(sanitizeBookmark)
+    return window.store.bookmarks.map(sanitizeBookmark)
   }
 
   Store.prototype.mcpGetBookmark = function (args) {
@@ -358,7 +339,7 @@ export default Store => {
     if (!bookmark) {
       throw new Error(`Bookmark not found: ${args.id}`)
     }
-    return deepCopy(sanitizeBookmark(bookmark))
+    return sanitizeBookmark(bookmark)
   }
 
   Store.prototype.mcpAddBookmark = async function (args) {

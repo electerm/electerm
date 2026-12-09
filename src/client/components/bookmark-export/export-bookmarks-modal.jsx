@@ -12,7 +12,6 @@ import { Button, Checkbox, Empty, Flex, Tag } from 'antd'
 import { ExportOutlined } from '@ant-design/icons'
 import Modal from '../common/modal'
 import download from '../../common/download'
-import { redactStartupCredentials } from '../../common/redact-startup-credentials.js'
 import time from '../../common/time'
 import {
   buildBookmarkExportPayload,
@@ -90,7 +89,7 @@ export default function ExportBookmarksModal ({ request }) {
     const stamp = time(undefined, 'YYYY-MM-DD-HH-mm-ss')
     const written = await download(
       `bookmarks-${stamp}.json`,
-      JSON.stringify(payload, redactStartupCredentials, 2)
+      JSON.stringify(payload, null, 2)
     )
     // a cancelled save keeps the panel, and the selection, as it was
     if (written) {

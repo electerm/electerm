@@ -15,7 +15,6 @@
  * percent-encoded, so a credential containing '@' or ':' will not round-trip.
  */
 import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields.js'
-import { redactStartupCredentials } from './redact-startup-credentials.js'
 import { DEFAULT_PORTS, TYPE_DEFAULT_VALUES, hasSshIdentity } from './parse-quick-connect.js'
 
 // the protocols a bookmark type can actually be expressed as
@@ -81,7 +80,7 @@ function buildOpts (bookmark, type) {
 function appendOpts (str, bookmark, type) {
   const opts = buildOpts(bookmark, type)
   return opts
-    ? str + (str.includes('?') ? '&' : '?') + 'opts=' + JSON.stringify(opts, redactStartupCredentials)
+    ? str + (str.includes('?') ? '&' : '?') + 'opts=' + JSON.stringify(opts)
     : str
 }
 

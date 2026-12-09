@@ -11,7 +11,6 @@ import { Button, Space, Dropdown, Flex } from 'antd'
 import copy from 'json-deep-copy'
 import time from '../../common/time'
 import download from '../../common/download'
-import { redactStartupCredentials } from '../../common/redact-startup-credentials.js'
 import Upload, { openFileSelect } from '../common/upload'
 import { beforeBookmarkUpload, bookmarkUpload } from './bookmark-upload'
 
@@ -32,7 +31,7 @@ export default function BookmarkToolbar (props) {
     const txt = JSON.stringify({
       bookmarkGroups: copy(bookmarkGroups || []),
       bookmarks: copy(bookmarks || [])
-    }, redactStartupCredentials, 2)
+    }, null, 2)
     const stamp = time(undefined, 'YYYY-MM-DD-HH-mm-ss')
     download('bookmarks-' + stamp + '.json', txt)
   }

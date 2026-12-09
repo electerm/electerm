@@ -9,6 +9,61 @@ global.document = global.document || { hidden: true }
 
 const loadModule = () => import('../../client/components/terminal/attach-addon-custom.js')
 
+async function expectTerminal (t) {
+  const { default: AttachAddon } = await loadModule()
+  const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
+  const sent = []
+  const term = { write () {} }
+  const addon = new AttachAddon(term, { readyState: 1, send: data => sent.push(data) })
+  const queue = new StartupQueue({ attachAddon: addon })
+  term.parent = { startupQueue: queue, notifyOnData () {} }
+  await addon._initBase()
+  t.after(() => { queue.dispose(); addon.dispose() })
+  return { queue, addon, sent }
+}
+
+test('Expect finds literal text anywhere in a split, colored prompt', async t => {
+  const { queue, addon, sent } = await expectTerminal(t)
+  const result = queue.runExpectSteps({ prompt: '[Continue?]', response: 'yes' }, addon, () => {
+    addon.writeToTerminal('\x1b[3')
+    addon.writeToTerminal('6mDevice\t[Con')
+    addon.writeToTerminal('tinue?]\t(yes/no):\x1b[0m ')
+  }, 0)
+  assert.equal(await result, true)
+  assert.deepEqual(sent, ['yes\r'])
+})
+
+test('Expect ignores old text and case mismatches and stops when the user types', async t => {
+  const { queue, addon, sent } = await expectTerminal(t)
+  addon.writeToTerminal('Ready?')
+  const result = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon, null, 0)
+  addon.writeToTerminal('\x1b[0m')
+  await Promise.resolve()
+  addon.writeToTerminal('\r\nready?')
+  await Promise.resolve()
+  addon.writeToTerminal('\r\nReady?\x1b[2K')
+  await Promise.resolve()
+  assert.deepEqual(sent, [])
+  addon.sendToServer('x')
+  assert.equal(await result, false)
+  assert.deepEqual(sent, ['x'])
+})
+
+test('Expect waits for the end of a split control when the response delay expires', async t => {
+  const { queue, addon, sent } = await expectTerminal(t)
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const step = { prompt: 'Continue?', response: 'yes' }
+  for (const [ending, expected] of [['2K', false], ['0m ', true]]) {
+    const result = queue.runExpectSteps(step, addon, () => addon.writeToTerminal('\r\n\x1b[32mContinue?'), 500)
+    addon.writeToTerminal('\x1b[')
+    t.mock.timers.tick(500)
+    assert.deepEqual(sent, [])
+    addon.writeToTerminal(ending)
+    assert.equal(await result, expected)
+  }
+  assert.deepEqual(sent, ['yes\r'])
+})
+
 describe('terminal output truncation', () => {
   test('removes cursor operations after safe leading ANSI sequences', async () => {
     const { stripLeadingCursorOps } = await loadModule()

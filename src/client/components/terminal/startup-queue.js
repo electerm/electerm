@@ -14,7 +14,7 @@
  *    instead of stealing items from the new queue - that used to silently drop
  *    the remaining run scripts.
  * 2. Ordinary scripts wait for the shell to settle between writes. An Expect
- *    step listens before the preceding write and requires an exact prompt.
+ *    step listens before the preceding write for its literal prompt text.
  */
 import {
   getShellIntegrationCommand,
@@ -66,6 +66,7 @@ export class StartupQueue {
     this.term = term
     this.detectRemoteShell = deps.detectRemoteShell || (() => Promise.resolve('sh'))
     this.hasStartupPrompt = deps.hasStartupPrompt
+    this.warn = deps.warn
     this.queue = []
     this.token = 0
     this.running = false
@@ -261,7 +262,14 @@ export class StartupQueue {
       runScripts
     } = term.props.tab
 
-    const scripts = runScripts ? [...runScripts] : []
+    const scripts = []
+    for (const [index, step] of (runScripts || []).entries()) {
+      if (step?.type === 'expect') {
+        if (this.isSsh()) scripts.push({ ...step, row: index + 1 })
+      } else if (step) {
+        scripts.push(step)
+      }
+    }
     const reloadCwd = term.props.config.restoreTerminalSessionOnReload && this.isRestorable()
       ? term.props.tab._reloadState?.cwd
       : ''
@@ -314,9 +322,7 @@ export class StartupQueue {
 
     scripts.forEach((script, i) => {
       if (script.type === 'expect') {
-        if (this.isSsh()) {
-          this.queue.push({ type: 'expect', prompt: script.prompt, response: script.response })
-        }
+        this.queue.push(script)
         return
       }
       this.queue.push({
@@ -359,8 +365,12 @@ export class StartupQueue {
   runExpectSteps = (first, addon, send, delay) => {
     const steps = [first]
     while (this.queue[0]?.type === 'expect') steps.push(this.queue.shift())
-    if (steps.some(step => !isExpectText(step.prompt) || !step.prompt.trim() ||
-        step.prompt.length > 1024 || !isExpectText(step.response))) {
+    // Validate the whole interaction before sending the command that starts it.
+    for (const step of steps) {
+      const validPrompt = isExpectText(step.prompt) && step.prompt.trim() && step.prompt.length <= 1024
+      if (validPrompt && isExpectText(step.response)) continue
+      const field = validPrompt ? 'response' : 'prompt'
+      this.warn?.('Invalid ' + field + ' in Expect step ' + step.row + '. Startup stopped.')
       return Promise.resolve(false)
     }
     return new Promise(resolve => {
@@ -370,6 +380,7 @@ export class StartupQueue {
         step: steps.shift(),
         steps,
         phase: 'prompt',
+        receivedChars: 0,
         respondAfter: Date.now() + delay,
         waitForShell: this.queue.length > 0,
         finish: (ok) => {
@@ -377,7 +388,10 @@ export class StartupQueue {
           if (this.expect === state) this.expect = null
           resolve(ok)
         },
-        schedule: (callback = () => state.finish(false), ms = this.expectTimeoutMs) => {
+        schedule: (callback = () => {
+          state.finish(false)
+          this.warn?.('Startup Expect timed out. Remaining startup steps were stopped.')
+        }, ms = this.expectTimeoutMs) => {
           clearTimeout(timer)
           timer = setTimeout(callback, ms)
         }
@@ -392,30 +406,43 @@ export class StartupQueue {
     })
   }
 
-  onExpectOutput = (addon) => {
+  onExpectOutput = (addon, chars) => {
     const state = this.expect
     if (!state || state.addon !== addon) return
     if (state.phase === 'shell') {
       state.sawOutput = true
       return
     }
-    const matches = state.step && addon.matchesExpectPrompt(state.step.prompt)
+    state.receivedChars += chars
+    const matches = state.step && addon.matchesExpectPrompt(state.step.prompt, state.receivedChars)
     if (state.phase === 'matched') {
-      if (!matches) state.finish(false)
+      if (matches === false) state.finish(false)
+      if (matches && state.resumeResponse) {
+        queueMicrotask(state.resumeResponse)
+        state.resumeResponse = null
+      }
       return
     }
     if (state.phase !== 'prompt' || !matches) return
     state.phase = 'matched'
+    const deadline = Math.max(Date.now(), state.respondAfter) + this.expectTimeoutMs
     const respond = () => {
       if (this.expect !== state) return
-      if (addon !== this.addon || this.isClosed() || !addon.matchesExpectPrompt(state.step.prompt)) {
+      const current = addon.matchesExpectPrompt(state.step.prompt, state.receivedChars)
+      if (addon !== this.addon || this.isClosed() || current === false) {
         state.finish(false)
+        return
+      }
+      if (current === null) {
+        state.resumeResponse = respond
+        state.schedule(undefined, Math.max(0, deadline - Date.now()))
         return
       }
       const { response } = state.step
       // A consecutive Expect must already be listening when we send this response.
       state.step = state.steps.shift()
       state.phase = state.step ? 'prompt' : state.waitForShell ? 'shell' : 'done'
+      state.receivedChars = 0
       state.respondAfter = 0
       state.schedule()
       try {

@@ -1,4 +1,5 @@
 import { loadAttachAddon } from './xterm-loader.js'
+import { stripAnsi } from './automation/strip-ansi.js'
 
 // Cursor-positioning sequences stripped from the head of surviving output
 // after a drop. These are either relative (ESC[nA rewinds n rows) or restore
@@ -15,6 +16,9 @@ const CURSOR_ESC_FINALS = new Set(['7', '8', 'D', 'E', 'M'])
 // units). Past this the rest of the hidden output is dropped instead of
 // growing the buffer without limit.
 const MAX_SUPPRESSED_CHARS = 200000
+// A 1024-character Expect prompt can also contain terminal styling.
+const MAX_RAW_PROMPT_CHARS = 4096
+const partialColor = /\x1b(?:\[[\d;:]*)?$/ // eslint-disable-line no-control-regex
 
 // OSC 633 frames are recognised as a stream, not per chunk: the pty splits
 // output at arbitrary byte boundaries, so the prefix, the payload and the
@@ -445,8 +449,8 @@ export default class AttachAddonCustom {
     // The pty can split even the word "Password" between two messages.
     // Keep a bounded tail of the unfinished line, including its whitespace.
     const tail = lines[lines.length - 1]
-    this._outputLineTruncated = tail.length > 1024 || (lines.length === 1 && this._outputLineTruncated)
-    this._lastOutputLine = tail.slice(-1024)
+    this._outputLineTruncated = tail.length > MAX_RAW_PROMPT_CHARS || (lines.length === 1 && this._outputLineTruncated)
+    this._lastOutputLine = tail.slice(-MAX_RAW_PROMPT_CHARS)
     for (let i = lines.length - 1; i >= 0; i--) {
       const line = lines[i].trim()
       if (line) {
@@ -456,11 +460,20 @@ export default class AttachAddonCustom {
     return ''
   }
 
-  matchesExpectPrompt = (prompt) => {
-    // Only the unfinished terminal line can be waiting for input.
-    return !this.disposed && !this.outputSuppressed && this.socket.readyState === 1 &&
-      !this._pendingInputLength && !this._pendingInputUnknown && !this._outputLineTruncated &&
-      this._lastOutputLine.trim() === prompt.trim()
+  matchesExpectPrompt = (prompt, receivedChars) => {
+    if (this.disposed || this.outputSuppressed || this.socket.readyState !== 1 ||
+        this._pendingInputLength || this._pendingInputUnknown || this._outputLineTruncated || !receivedChars) return false
+    const raw = this._lastOutputLine
+    const partial = partialColor.exec(raw)
+    const line = stripAnsi(partial ? raw.slice(0, partial.index) : raw, { colorsOnly: true })
+    if (/\p{Cc}/u.test(line.replaceAll('\t', ''))) return false
+    // Count only text received while this step was listening, even if a
+    // styling sequence straddled that boundary.
+    const old = raw.slice(0, Math.max(0, raw.length - receivedChars))
+    const oldText = stripAnsi(old.replace(partialColor, ''), { colorsOnly: true })
+    if (!line.slice(oldText.length).includes(prompt)) return false
+    // The final byte decides whether this sets a color or changes the screen.
+    return partial ? null : true
   }
 
   _onEchoCheckTimeout = () => {
@@ -641,7 +654,7 @@ export default class AttachAddonCustom {
     // Automation taps run here on the decoded string, before coalescing
     // (and after the suppression early-return above, so suppressed
     // keepalive/shell-integration echo never triggers automations).
-    term.parent?.startupQueue?.onExpectOutput?.(this)
+    term.parent?.startupQueue?.onExpectOutput?.(this, str.length)
     if (this._dataTaps.size) {
       for (const fn of this._dataTaps) {
         try {

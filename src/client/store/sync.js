@@ -23,7 +23,6 @@ import dayjs from 'dayjs'
 import parseJsonSafe from '../common/parse-json-safe'
 import { runImportTask } from '../common/import-task'
 import { encodeSyncData, decryptSyncData, isJSONArray } from '../common/sync-data-codec'
-import { redactStartupCredentials } from '../common/redact-startup-credentials.js'
 
 const e = window.translate
 
@@ -770,7 +769,7 @@ export default (Store) => {
       }
     }
     objs.config = store.config
-    const text = JSON.stringify(objs, redactStartupCredentials)
+    const text = JSON.stringify(objs)
     const name = dayjs().format('YYYY-MM-DD-HH-mm-ss') + '-electerm-all-data.json'
     return download(name, text)
   }
