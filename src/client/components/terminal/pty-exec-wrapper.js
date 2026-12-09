@@ -70,7 +70,7 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
       `try { $__etSrc = 'try { ${script}' + [char]10 + '} finally { $__etOk = $? }'; ` +
       '$__etSteps = [scriptblock]::Create($__etSrc).Ast.EndBlock.Statements[0].Body.FindAll({ param($n) ' +
       '$n.Parent -is [Management.Automation.Language.StatementBlockAst] -and ' +
-      '$n.GetType().Name -in "PipelineAst","PipelineChainAst","ReturnStatementAst" }, $false); ' +
+      '$n.GetType().Name -in "PipelineAst","PipelineChainAst","ReturnStatementAst","AssignmentStatementAst" }, $false); ' +
       '$__etIndex = -1; for ($__etI = $__etSteps.Count - 1; $__etI -ge 0; $__etI--) { ' +
       '$__etSpan = $__etSteps[$__etI].Extent; ' +
       "if (!$__etSpan.Text.Contains('$?')) { $__etSrc = $__etSrc.Insert($__etSpan.StartOffset, '$__etIndex=' + $__etI + '; ') } }; " +
@@ -110,8 +110,11 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
     // so literal parentheses and quoted arguments reach it intact. Ordinary
     // commands run in the tab, with no extra space appended to SET values.
     const control = /(?:^|[&|(])\s*@?\s*(?:if|for|rem|exit)(?:\s|[)]|$)/i.test(commandLine)
+    // cmd accepts unmatched quotes as data. An open quote or pending
+    // escape would turn our separator and status check into literal text.
+    const openQuote = (commandLine.match(/"/g) || []).length % 2 === 1
     let script = ''
-    if (control || /&\s*$/.test(commandLine)) {
+    if (control || openQuote || /\^"|[&^]\s*$/.test(commandLine)) {
       // Defer %NAME% (including %NAME:...% substitutions) to the child:
       // the parent expands variables before it removes carets, when the
       // escaped quotes cannot yet protect an ampersand in the value.

@@ -209,6 +209,8 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
       const skipped = `cmd /c exit 7; if ($false) { cmd /c exit 3 } else { ${missing} }`
       assert.deepEqual(run(shell, powerShellLine(skipped, shell)), [1])
       assert.deepEqual(run(shell, powerShellLine('return cmd /c exit 4; Get-Item .', shell)), [4])
+      assert.deepEqual(run(shell, powerShellLine('Write-Output before; $v = cmd /c exit 7', shell)), [7])
+      assert.deepEqual(run(shell, powerShellLine('cmd /c exit 7; $v = ' + missing, shell)), [1])
     })
 
     test(`${shell} keeps partial lines, final status and error details`, {
@@ -256,6 +258,8 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
     assert.deepEqual(run('cmd.exe', line('cmd /c exit 7')), [1])
     assert.deepEqual(run('cmd.exe', line('cmd /c exit -1')), [1])
     assert.deepEqual(run('cmd.exe', line('(exit /b 2)')), [1])
+    const quoted = outputLines('cmd.exe', line('echo "hello')).map(s => s.trim()).filter(Boolean)
+    assert.deepEqual(quoted, [marker + 'S', '"hello', marker + 'E0'])
     const partial = outputLines('cmd.exe', line('<nul set /p =hello'))
     assert.equal(partial[1].trim(), 'hello')
     assert.equal(partial[2], marker + 'E1')
