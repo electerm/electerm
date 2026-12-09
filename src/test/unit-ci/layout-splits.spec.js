@@ -71,10 +71,10 @@ test('a divider only spans the panes it separates', async () => {
 
 test('dragging a divider moves the boundary and resizes both neighbours', async () => {
   const { getPaneRects, moveSplit } = await load()
-  const next = moveSplit('c2', [0.5], 0, 0.3, 1000)
-  assert.deepEqual(next, [0.3])
+  const next = moveSplit('c2', [0.5], 0, 0.4, 1000)
+  assert.deepEqual(next, [0.4])
   const [a, b] = getPaneRects('c2', 1000, 600, next)
-  assert.deepEqual([a.width, b.width], [298, 698])
+  assert.deepEqual([a.width, b.width], [398, 598])
 })
 
 test('a divider stops at the minimum pane size and never crosses its neighbour', async () => {
@@ -84,16 +84,26 @@ test('a divider stops at the minimum pane size and never crosses its neighbour',
   const inner = (minLayoutPaneWidth + layoutHandleSize) / 1000
   assert.deepEqual(moveSplit('c2', [0.5], 0, 0, 1000), [edge])
   assert.deepEqual(moveSplit('c2', [0.5], 0, 1, 1000), [1 - edge])
-  assert.deepEqual(moveSplit('r2', [0.5], 0, 0, 600), [(minLayoutPaneHeight + half) / 600])
+  assert.deepEqual(moveSplit('r2', [0.5], 0, 0, 800), [(minLayoutPaneHeight + half) / 800])
   const thirds = [1 / 3, 2 / 3]
   assert.deepEqual(moveSplit('c3', thirds, 0, 0.9, 1000), [2 / 3 - inner, 2 / 3])
   assert.deepEqual(moveSplit('c3', thirds, 1, 0.1, 1000), [1 / 3, 1 / 3 + inner])
   // the two axes of a grid are independent
-  assert.deepEqual(moveSplit('c2x2', [0.5, 0.5], 1, 0.9, 600), [0.5, 1 - (minLayoutPaneHeight + half) / 600])
+  assert.deepEqual(moveSplit('c2x2', [0.5, 0.5], 1, 0.9, 800), [0.5, 1 - (minLayoutPaneHeight + half) / 800])
   // the clamp protects the pane the user sees, divider insets included
   const squeezed = moveSplit('c3', thirds, 0, 0.9, 1000)
   const widths = getPaneRects('c3', 1000, 600, squeezed).map(r => r.width)
   assert.ok(widths.every(w => w >= minLayoutPaneWidth - 0.001), JSON.stringify(widths))
+})
+
+test('fractions stored by an older smaller minimum centre instead of inverting', async () => {
+  const { moveSplit, getPaneRects } = await load()
+  // 0.1 / 0.3 was legal under the old 120px minimum on a 1600px axis
+  const next = moveSplit('c3', [0.1, 0.3], 0, 0.5, 1600)
+  assert.deepEqual(next, [0.15, 0.3])
+  for (const r of getPaneRects('c3', 1600, 900, next)) {
+    assert.ok(r.width > 0 && r.height > 0, JSON.stringify(r))
+  }
 })
 
 test('a window too small for every minimum still leaves a valid range', async () => {

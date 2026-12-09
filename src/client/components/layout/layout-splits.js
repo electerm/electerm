@@ -10,8 +10,8 @@
 // Thickness of a divider. Must stay even: half of it is the inset applied to
 // each neighbouring pane, and the 4px track in layout.styl is the same number.
 export const layoutHandleSize = 4
-export const minLayoutPaneWidth = 120
-export const minLayoutPaneHeight = 100
+export const minLayoutPaneWidth = 320
+export const minLayoutPaneHeight = 320
 
 const half = layoutHandleSize / 2
 
@@ -171,11 +171,11 @@ export function getHandleRects (layout, w, h, splits) {
 // Smallest gap a pane may be squeezed to, as a fraction of the axis. The gap
 // carries the divider insets too, so the pane the user sees really reaches the
 // pixel minimum. On a window too small to honour it for every pane it degrades
-// to a share of the axis instead, so the clamp range can never invert.
+// to an even share of the axis instead, so the clamp range can never invert.
 function minFraction (axis, total, count, gap) {
   const px = axis === 'x' ? minLayoutPaneWidth : minLayoutPaneHeight
   const insets = (gap > 0 ? half : 0) + (gap < count ? half : 0)
-  return Math.min((px + insets) / total, 0.9 / (count + 1))
+  return Math.min((px + insets) / total, 1 / (count + 1))
 }
 
 /**
@@ -195,6 +195,8 @@ export function moveSplit (layout, splits, index, value, total) {
   const next = index < axes.length - 1 && axes[index + 1] === axis ? arr[index + 1] : 1
   const lo = prev + minFraction(axis, total, count, rank)
   const hi = next - minFraction(axis, total, count, rank + 1)
-  arr[index] = Math.min(Math.max(value, lo), hi)
+  // fractions persisted by an older, smaller minimum can sit closer together
+  // than the current one allows; centre the divider instead of inverting
+  arr[index] = hi < lo ? (prev + next) / 2 : Math.min(Math.max(value, lo), hi)
   return arr
 }

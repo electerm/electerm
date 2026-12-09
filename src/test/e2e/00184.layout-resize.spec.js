@@ -81,28 +81,37 @@ describe('layout resize', function () {
       await setLayout(layout)
       const state = await rects()
       expect(state.handles.length).equal(handleCounts[layout])
-      const moved = await dragHandle(0, 0.3)
       const axis = state.handles[0].axis
       const total = axis === 'x' ? state.wrap.width : state.wrap.height
-      const min = axis === 'x' ? 120 : 100
+      const panesOnAxis = { c2: 2, c3: 3, r2: 2, r3: 3, c2x2: 2, c1r2: 2, r1c2: 2 }[layout]
+      // 0.3, unless the 320px pane minimum needs more room on this window
+      const target = Math.max(0.3, Math.min(324 / total, 1 / panesOnAxis))
+      const moved = await dragHandle(0, target)
       log(`${layout}: divider 0 -> ${moved.splits[0]}`)
-      expect(Math.abs(moved.splits[0] - 0.3) < 0.02).equal(true)
+      expect(Math.abs(moved.splits[0] - target) < 0.02).equal(true)
       // the pane before the divider really shrank, and never below the minimum
       const size = axis === 'x' ? moved.panes[0].width : moved.panes[0].height
-      expect(size > min - 4).equal(true)
-      expect(size < total * 0.4).equal(true)
+      if (324 * panesOnAxis <= total) {
+        expect(size > 320 - 4).equal(true)
+      }
+      expect(size < total * 0.5 + 1).equal(true)
       // the divider itself followed the pointer
       const handlePos = axis === 'x' ? moved.handles[0].left : moved.handles[0].top
       const wrapPos = axis === 'x' ? moved.wrap.left : moved.wrap.top
-      expect(Math.abs(handlePos - wrapPos - total * 0.3) < 4).equal(true)
+      expect(Math.abs(handlePos - wrapPos - total * moved.splits[0]) < 4).equal(true)
     }
 
     // two axes of the grid are independent
     await setLayout('c2x2')
-    await dragHandle(0, 0.35)
-    const grid = await dragHandle(1, 0.65)
-    expect(Math.abs(grid.splits[0] - 0.35) < 0.02).equal(true)
-    expect(Math.abs(grid.splits[1] - 0.65) < 0.02).equal(true)
+    const g0 = await rects()
+    const gx = Math.max(0.35, Math.min(324 / g0.wrap.width, 0.45))
+    const g1 = await dragHandle(0, gx)
+    expect(Math.abs(g1.splits[0] - gx) < 0.02).equal(true)
+    expect(g1.splits[1]).equal(0.5)
+    const gy = Math.min(0.65, 1 - Math.min(324 / g0.wrap.height, 0.45))
+    const grid = await dragHandle(1, gy)
+    expect(Math.abs(grid.splits[0] - gx) < 0.02).equal(true)
+    expect(grid.splits[1] > 0.5).equal(true)
     expect(grid.panes[0].width < grid.panes[1].width).equal(true)
     expect(grid.panes[0].height > grid.panes[2].height).equal(true)
 
@@ -111,7 +120,7 @@ describe('layout resize', function () {
     const nested = await rects()
     expect(nested.handles[1].left > nested.panes[1].left - 1).equal(true)
     expect(nested.handles[1].top > nested.wrap.top).equal(true)
-    await dragHandle(1, 0.7)
+    await dragHandle(1, Math.min(0.7, 1 - Math.min(324 / nested.wrap.height, 0.45)))
     const nestedMoved = await rects()
     expect(nestedMoved.panes[1].height > nestedMoved.panes[2].height).equal(true)
     // the full-height left pane is untouched by the row divider
@@ -120,10 +129,10 @@ describe('layout resize', function () {
     // clamping: a divider cannot squeeze a pane away or cross its neighbour
     await setLayout('c3')
     const squeezed = await dragHandle(0, 0)
-    expect(squeezed.panes[0].width >= 118).equal(true)
+    expect(squeezed.panes[0].width >= 318).equal(true)
     const crossed = await dragHandle(0, 0.99)
     expect(crossed.splits[0] < crossed.splits[1]).equal(true)
-    expect(crossed.panes[1].width >= 118).equal(true)
+    expect(crossed.panes[1].width >= 318).equal(true)
 
     // at rest the track fades out toward both ends; pointing at it shows it whole
     await setLayout('c2')
@@ -163,16 +172,18 @@ describe('layout resize', function () {
     expect(Math.abs(reset.splits[0] - 0.5) < 0.001).equal(true)
 
     // the ratio survives a reload: it is written to localStorage, not just state
-    await dragHandle(0, 0.28)
+    const persistState = await rects()
+    const persistTarget = Math.max(0.28, 324 / persistState.wrap.width)
+    await dragHandle(0, persistTarget)
     const stored = await client.evaluate(() => {
       return JSON.parse(window.localStorage.getItem('layout-splits'))
     })
-    expect(Math.abs(stored.c2[0] - 0.28) < 0.02).equal(true)
+    expect(Math.abs(stored.c2[0] - persistTarget) < 0.02).equal(true)
     await client.reload()
     await delay(3500)
     await setLayout('c2')
     const reloaded = await rects()
-    expect(Math.abs(reloaded.splits[0] - 0.28) < 0.02).equal(true)
+    expect(Math.abs(reloaded.splits[0] - persistTarget) < 0.02).equal(true)
 
     // terminal panes are sized from the same rects, so they follow the divider
     await client.evaluate(() => window.store.addTab())
