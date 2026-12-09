@@ -262,13 +262,14 @@ export class StartupQueue {
       runScripts
     } = term.props.tab
 
-    const scripts = (runScripts || []).filter((step, index) => {
-      if (step?.type !== 'expect') return !!step
-      if (!this.isSsh()) return false
-      if (isExpectText(step.prompt) && step.prompt.trim() && step.prompt.length <= 1024 && isExpectText(step.response)) return true
-      this.warn?.('Skipped startup Expect step ' + (index + 1) + '. Check its prompt and response.')
-      return false
-    })
+    const scripts = []
+    for (const [index, step] of (runScripts || []).entries()) {
+      if (step?.type === 'expect') {
+        if (this.isSsh()) scripts.push({ ...step, row: index + 1 })
+      } else if (step) {
+        scripts.push(step)
+      }
+    }
     const reloadCwd = term.props.config.restoreTerminalSessionOnReload && this.isRestorable()
       ? term.props.tab._reloadState?.cwd
       : ''
@@ -321,7 +322,7 @@ export class StartupQueue {
 
     scripts.forEach((script, i) => {
       if (script.type === 'expect') {
-        this.queue.push({ type: 'expect', prompt: script.prompt, response: script.response })
+        this.queue.push(script)
         return
       }
       this.queue.push({
@@ -364,6 +365,14 @@ export class StartupQueue {
   runExpectSteps = (first, addon, send, delay) => {
     const steps = [first]
     while (this.queue[0]?.type === 'expect') steps.push(this.queue.shift())
+    // Validate the whole interaction before sending the command that starts it.
+    for (const step of steps) {
+      const validPrompt = isExpectText(step.prompt) && step.prompt.trim() && step.prompt.length <= 1024
+      if (validPrompt && isExpectText(step.response)) continue
+      const field = validPrompt ? 'response' : 'prompt'
+      this.warn?.('Invalid ' + field + ' in Expect step ' + step.row + '. Startup stopped.')
+      return Promise.resolve(false)
+    }
     return new Promise(resolve => {
       let timer
       const state = {

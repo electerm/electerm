@@ -75,39 +75,41 @@ const makeQueue = async (options) => {
 }
 
 describe('startup queue', () => {
-  test('skips each invalid Expect and still runs the surrounding commands and valid Expect steps', async () => {
+  test('an invalid Expect stops its command group and later steps with a numbered warning', async () => {
     const { queue, addon } = await makeQueue({
       isSsh: true,
       runScripts: [
         { script: 'first' },
-        { type: 'expect', prompt: '', response: 'private' },
         { script: 'login' },
         { type: 'expect', prompt: 'One', response: 'a' },
         { type: 'expect', prompt: 'private', response: '' },
-        { type: 'expect', prompt: 'Two', response: 'b' },
         { script: 'last' }
       ]
     })
     const warnings = []
     queue.warn = text => warnings.push(text)
-    queue.hasStartupPrompt = async () => true
-    let line
-    addon.matchesExpectPrompt = prompt => line === prompt
-    addon._sendData = data => {
-      addon.sent.push(data)
-      line = { 'login\r': 'One', 'a\r': 'Two', 'b\r': 'shell' }[data]
-      if (line) {
-        queue.onExpectOutput(addon, line.length)
-        queue.onOutputParsed(addon)
-      }
-    }
     queue.runInitScript()
     await tick()
-    assert.deepEqual(addon.sent, ['first\r', 'login\r', 'a\r', 'b\r', 'last\r'])
-    assert.deepEqual(warnings, [
-      'Skipped startup Expect step 2. Check its prompt and response.',
-      'Skipped startup Expect step 5. Check its prompt and response.'
-    ])
+    assert.deepEqual(addon.sent, ['first\r'])
+    assert.deepEqual(warnings, ['Invalid response in Expect step 4. Startup stopped.'])
+    assert.equal(queue.queue.length, 0)
+    queue.dispose()
+  })
+
+  test('an invalid first prompt stops startup before any later command', async () => {
+    const { queue, addon } = await makeQueue({
+      isSsh: true,
+      runScripts: [
+        { type: 'expect', prompt: '  ', response: 'private' },
+        { script: 'last' }
+      ]
+    })
+    const warnings = []
+    queue.warn = text => warnings.push(text)
+    queue.runInitScript()
+    await tick()
+    assert.deepEqual(addon.sent, [])
+    assert.deepEqual(warnings, ['Invalid prompt in Expect step 1. Startup stopped.'])
     queue.dispose()
   })
 
