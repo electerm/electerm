@@ -466,7 +466,7 @@ export default class AttachAddonCustom {
     const raw = this._lastOutputLine
     const partial = partialColor.exec(raw)
     const line = stripAnsi(partial ? raw.slice(0, partial.index) : raw, { colorsOnly: true })
-    if (/\p{Cc}/u.test(line)) return false
+    if (/\p{Cc}/u.test(line.replaceAll('\t', ''))) return false
     // Count only text received while this step was listening, even if a
     // styling sequence straddled that boundary.
     const old = raw.slice(0, Math.max(0, raw.length - receivedChars))

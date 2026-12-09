@@ -26,8 +26,8 @@ test('Expect finds literal text anywhere in a split, colored prompt', async t =>
   const { queue, addon, sent } = await expectTerminal(t)
   const result = queue.runExpectSteps({ prompt: '[Continue?]', response: 'yes' }, addon, () => {
     addon.writeToTerminal('\x1b[3')
-    addon.writeToTerminal('6mDevice [Con')
-    addon.writeToTerminal('tinue?] (yes/no):\x1b[0m ')
+    addon.writeToTerminal('6mDevice\t[Con')
+    addon.writeToTerminal('tinue?]\t(yes/no):\x1b[0m ')
   }, 0)
   assert.equal(await result, true)
   assert.deepEqual(sent, ['yes\r'])
