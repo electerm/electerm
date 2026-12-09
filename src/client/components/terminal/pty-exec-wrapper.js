@@ -76,7 +76,13 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
       '$n.GetType().Name -in "PipelineAst","PipelineChainAst","ReturnStatementAst","AssignmentStatementAst" }, $false); ' +
       '$__etIndex = -1; for ($__etI = $__etSteps.Count - 1; $__etI -ge 0; $__etI--) { ' +
       '$__etSpan = $__etSteps[$__etI].Extent; ' +
-      "if (!$__etSpan.Text.Contains('$?')) { $__etSrc = $__etSrc.Insert($__etSpan.StartOffset, '$__etIndex=' + $__etI + '; ') } }; " +
+      "if ($__etSpan.Text.Contains('$?')) { continue }; " +
+      "$__etPrefix = '$__etIndex=' + $__etI + '; '; " +
+      // A failed && chain can skip a native command entirely. Give the chain
+      // a fresh status unless the script uses the previous native code.
+      'if ($__etSteps[$__etI].GetType().Name -eq "PipelineChainAst" -and ' +
+      "$__etSpan.Text -notmatch 'LASTEXITCODE') { $__etPrefix += '$global:LASTEXITCODE = 0; ' }; " +
+      '$__etSrc = $__etSrc.Insert($__etSpan.StartOffset, $__etPrefix) }; ' +
       '. ([scriptblock]::Create($__etSrc)); $__etEc = if ($__etOk) { 0 } ' +
       'elseif (!$LASTEXITCODE) { 1 } ' +
       'elseif ($__etIndex -lt 0) { $LASTEXITCODE } ' +

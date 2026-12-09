@@ -251,6 +251,9 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
     assert.deepEqual(run('pwsh', powerShellLine(chain, 'pwsh.exe')), [1])
     const skipped = 'cmd /c exit 7; Get-Item electerm-no-such-file -ErrorAction Ignore && echo done'
     assert.deepEqual(run('pwsh', powerShellLine(skipped, 'pwsh.exe')), [1])
+    const skippedNative = 'cmd /c exit 7; Get-Item electerm-no-such-file -ErrorAction Ignore && cmd /c exit 5'
+    assert.deepEqual(run('pwsh', powerShellLine(skippedNative, 'pwsh.exe')), [1])
+    assert.deepEqual(run('pwsh', powerShellLine('echo ok && cmd /c exit 5', 'pwsh.exe')), [5])
     assert.deepEqual(run('pwsh', powerShellLine('echo first; echo second', 'pwsh.exe')), [0])
     assert.deepEqual(run('pwsh', powerShellLine('cmd /c exit 7', 'pwsh.exe')), [7])
     assert.deepEqual(run('pwsh', powerShellLine('throw "boom"', 'pwsh.exe')), [1])
