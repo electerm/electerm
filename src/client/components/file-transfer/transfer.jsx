@@ -140,13 +140,17 @@ export default class TransportAction extends Component {
     if (this.onCancel) {
       return
     }
-    if (update.warnings?.length) {
+    const { warnings } = update
+    if (warnings?.length) {
       notification.warning({
-        message: 'Some entries were skipped during download',
+        message: warnings.length === 1 ? '1 entry skipped' : `${warnings.length} entries skipped`,
         description: (
-          <div style={{ whiteSpace: 'pre-wrap', maxHeight: 220, overflowY: 'auto' }}>
-            {update.warnings.join('\n')}
-          </div>
+          <details>
+            <summary>Show details</summary>
+            <ul>
+              {warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+            </ul>
+          </details>
         )
       })
     }
