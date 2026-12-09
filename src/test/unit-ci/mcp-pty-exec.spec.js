@@ -142,10 +142,17 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
   })
 
   function outputLines (exe, line) {
-    const args = exe === 'cmd.exe' ? ['/c', line] : ['-NoProfile', '-Command', line]
+    // cmd.exe does not decode the backslash-quoted arguments Node normally
+    // builds for Windows executables. Use /s to strip just the outer quotes.
+    const cmd = exe === 'cmd.exe'
+    const args = cmd ? ['/d', '/s', '/c', `"${line}"`] : ['-NoProfile', '-Command', line]
     let out
     try {
-      out = execFileSync(exe, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      out = execFileSync(exe, args, {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsVerbatimArguments: cmd
+      })
     } catch (e) {
       // A nonzero exit status is the point of most of these cases.
       out = (e.stdout || '') + (e.stderr || '')
@@ -173,7 +180,12 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
     }, () => {
       const missing = 'Get-Item electerm-no-such-file -ErrorAction SilentlyContinue'
       assert.deepEqual(run(shell, powerShellLine('cmd /c exit 7; ' + missing, shell)), [1])
+      const ignored = 'cmd /c exit 7; Get-Item electerm-no-such-file -ErrorAction Ignore'
+      assert.deepEqual(run(shell, powerShellLine(ignored, shell)), [1])
       assert.deepEqual(run(shell, powerShellLine(missing + '; cmd /c exit 7', shell)), [7])
+      assert.deepEqual(run(shell, powerShellLine(missing + '\ncmd /c exit 7', shell)), [7])
+      const native = "cmd /c 'echo error 1>&2 & exit 7' 2>&1"
+      assert.deepEqual(run(shell, powerShellLine(native, shell)), [7])
       const multi = powerShellLine("echo 'one'\r\necho 'two'; # comment", shell)
       assert.doesNotMatch(multi, /[\r\n]/)
       assert.deepEqual(outputLines(shell, multi).filter(Boolean), [marker + 'S', 'one', 'two', marker + 'E0'])
@@ -232,6 +244,10 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
     const line = command => createPtyExecLine({ command, marker, shell: 'cmd.exe' })
     assert.deepEqual(run('cmd.exe', line('if 1==2 echo skipped')), [0])
     assert.deepEqual(run('cmd.exe', line('for %i in (a b) do @echo %i')), [0])
+    for (const command of ['echo hello (world) & rem detail', 'if 1==1 echo hello (world)']) {
+      const lines = outputLines('cmd.exe', line(command)).map(s => s.trim()).filter(Boolean)
+      assert.deepEqual(lines, [marker + 'S', 'hello (world)', marker + 'E0'])
+    }
     const output = execFileSync('cmd.exe', ['/d', '/q'], {
       input: line('set ET_TEST_VALUE=abc') + '\r\nset ET_TEST_VALUE\r\nexit\r\n',
       encoding: 'utf8'

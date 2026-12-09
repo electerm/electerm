@@ -24,7 +24,8 @@
  *   statement, and only 0 vs nonzero can be reported.
  *
  * A trailing POSIX comment can swallow the end of the subshell. `exit`
- * can close a PowerShell or cmd.exe tab.
+ * can close a PowerShell tab. cmd.exe control statements run in a child
+ * shell, so their environment changes are local to the command.
  */
 
 import { detectShellType } from './shell.js'
@@ -60,17 +61,21 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
     // on a new line inside the block so a trailing comment cannot hide it.
     const script = body.replace(/['\u2018-\u201b]/g, '$&$&')
       .replace(/\r\n?|\n/g, "' + [char]10 + '")
-    // A failed cmdlet leaves $LASTEXITCODE untouched. Only override a native
-    // failure for a fresh error from the final statement (the statement
-    // before our appended status read). An early return defaults to success.
+    // A failed cmdlet leaves $LASTEXITCODE untouched. $Error can contain
+    // redirected native stderr or omit ignored cmdlet errors. Resolve the
+    // last pipeline command only when a native code could be stale.
     return 'Write-Output "' + start + '"; ' +
-      '$global:LASTEXITCODE = 0; $__etOk = $true; $__etErr = if ($Error.Count) { $Error[0] }; ' +
+      '$global:LASTEXITCODE = 0; $__etOk = $true; ' +
       `try { $__etCmd = [scriptblock]::Create('${script}' + [char]10 + '$__etOk = $?'); ` +
       '. $__etCmd; $__etEc = if ($__etOk) { 0 } ' +
       'elseif (!$LASTEXITCODE) { 1 } ' +
-      'elseif ($Error.Count -and $Error[0] -ne $__etErr -and ' +
-      '$Error[0].InvocationInfo.OffsetInLine -ge $__etCmd.Ast.EndBlock.Statements[-2].Extent.StartColumnNumber) { 1 } ' +
-      'else { $LASTEXITCODE } ' +
+      'else { $__etLast = $__etCmd.Ast.EndBlock.Statements[-2]; ' +
+      '$__etName = if ($__etLast -is [Management.Automation.Language.PipelineAst] -and ' +
+      '$__etLast.PipelineElements[-1] -is [Management.Automation.Language.CommandAst]) ' +
+      '{ $__etLast.PipelineElements[-1].GetCommandName() }; ' +
+      '$__etInfo = if ($__etName) { $ExecutionContext.InvokeCommand.GetCommand($__etName, "All") }; ' +
+      'if ($__etInfo -is [Management.Automation.AliasInfo]) { $__etInfo = $__etInfo.ResolvedCommand }; ' +
+      'if ($__etInfo -is [Management.Automation.CmdletInfo]) { 1 } else { $LASTEXITCODE } } ' +
       '} catch { $__etEc = 1; Write-Output $_.ToString() }; ' +
       `Write-Output ""; Write-Output ("${marker}E" + $__etEc)`
   }
@@ -80,13 +85,16 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
     // `ver >nul` clears ERRORLEVEL first: an `echo`-like builtin leaves it
     // untouched, so a stale 1 from an earlier command would be reported as
     // this command's failure.
-    // IF and FOR otherwise consume the marker as part of their body. Avoid
-    // grouping ordinary commands where ')' can be literal, and keep '&'
-    // adjacent because SET preserves every space before it.
-    const control = /(?:^|[&|])\s*@?\s*(?:if|for)\s/i.test(body)
+    // IF, FOR and REM can swallow or repeat everything after '&'. Let a
+    // child cmd parse those lines, escaping one level of cmd metacharacters
+    // so literal parentheses and quoted arguments reach it intact. Ordinary
+    // commands run in the tab, with no extra space appended to SET values.
+    const control = /(?:^|[&|])\s*@?\s*(?:if|for|rem|exit)(?:\s|$)/i.test(body)
     let script = ''
-    if (body.trim() && !/^\s*@?rem(?:\s|$)/i.test(body)) {
-      script = control ? `(${body})&` : `${body}&`
+    if (control || /&\s*$/.test(body)) {
+      script = `cmd /d /s /c ^"${body.replace(/[&|<>"^()]/g, '^$&')}^"&`
+    } else if (body.trim()) {
+      script = `${body}&`
     }
     // IF ERRORLEVEL tests >=, so negative process statuses need the last
     // branch. Print the line break only after testing the status.

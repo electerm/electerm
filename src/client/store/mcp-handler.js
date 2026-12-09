@@ -1091,8 +1091,7 @@ export default Store => {
       if (!session || session.state?.sessionStopped) {
         throw new Error(
           'The terminal session closed before the command finished — ' +
-          'the tab was closed or its shell exited (a command like `exit` ' +
-          'ends a PowerShell or cmd.exe tab; POSIX tabs survive it)'
+          'the tab was closed or its shell exited'
         )
       }
       await new Promise(resolve => setTimeout(resolve, pollInterval))
