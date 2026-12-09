@@ -1,5 +1,3 @@
-import { redactStartupCredentials } from './redact-startup-credentials.js'
-
 const bookmarkSensitiveFields = [
   'password', 'privateKey', 'privateKeyPath', 'identityFiles', 'passphrase', 'certificate',
   'certificatePath', 'proxy', 'connectionHoppings', 'sshTunnels'
@@ -17,5 +15,8 @@ export function sanitizeBookmark (b) {
       safe[`has${key.charAt(0).toUpperCase() + key.slice(1)}`] = true
     }
   }
-  return JSON.parse(JSON.stringify(safe, redactStartupCredentials))
+  return JSON.parse(JSON.stringify(safe, function (key, value) {
+    if (key === 'password' || (key === 'response' && this.type === 'expect')) return undefined
+    return value
+  }))
 }

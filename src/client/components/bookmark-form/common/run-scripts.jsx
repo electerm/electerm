@@ -2,7 +2,6 @@ import {
   Form,
   InputNumber,
   Select,
-  Checkbox,
   Space,
   Button,
   Input
@@ -19,8 +18,7 @@ const stepTypes = [
   { value: 'expect', label: 'Expect' }
 ]
 
-function renderExpectFields (field, password, clearResponse, removeButton) {
-  const ResponseInput = password ? Input.Password : Input
+function renderExpectFields (field, removeButton) {
   return (
     <>
       <FormItem
@@ -28,28 +26,18 @@ function renderExpectFields (field, password, clearResponse, removeButton) {
         rules={[{ required: true, pattern: /^[^\p{Cc}]{1,1024}$/u, whitespace: true, message: 'Enter the prompt on one line.' }]}
         noStyle
       >
-        <Input aria-label='Prompt' placeholder='Prompt' maxLength={1024} />
+        <Input aria-label='Prompt' placeholder='Text to match' maxLength={1024} />
       </FormItem>
       <FormItem
         name={[field.name, 'response']}
         rules={[{ required: true, pattern: /^[^\p{Cc}]+$/u, message: 'Enter the response on one line.' }]}
         noStyle
       >
-        <ResponseInput
+        <Input
           aria-label='Response'
           placeholder='Response'
           autoComplete='off'
-          {...(password && { visibilityToggle: false })}
         />
-      </FormItem>
-      <FormItem
-        name={[field.name, 'password']}
-        valuePropName='checked'
-        noStyle
-      >
-        <Checkbox onChange={event => { if (!event.target.checked) clearResponse() }}>
-          Password
-        </Checkbox>
       </FormItem>
       {removeButton}
     </>
@@ -66,14 +54,12 @@ export default function renderRunScripts (allowExpect) {
 
   function renderItem (field, remove, form) {
     const rowPath = ['runScripts', field.name]
-    const { type, password } = form?.getFieldValue(rowPath) || {}
+    const { type } = form?.getFieldValue(rowPath) || {}
     const changeType = value => {
       if (value === 'command') {
-        for (const name of ['prompt', 'response', 'password']) {
+        for (const name of ['prompt', 'response']) {
           form.setFieldValue([...rowPath, name], undefined)
         }
-      } else if (typeof password !== 'boolean') {
-        form.setFieldValue([...rowPath, 'password'], false)
       }
     }
     const typeSelect = allowExpect && (
@@ -93,11 +79,10 @@ export default function renderRunScripts (allowExpect) {
       />
     )
     if (type === 'expect') {
-      const clearResponse = () => form.setFieldValue([...rowPath, 'response'], undefined)
       return (
         <Space {...rowProps} key={field.key}>
           {typeSelect}
-          {renderExpectFields(field, password === true, clearResponse, removeButton)}
+          {renderExpectFields(field, removeButton)}
         </Space>
       )
     }
@@ -144,11 +129,7 @@ export default function renderRunScripts (allowExpect) {
       <FormItem
         key={field.key}
         noStyle
-        shouldUpdate={(prev, next) => {
-          const before = prev.runScripts?.[field.name]
-          const after = next.runScripts?.[field.name]
-          return before?.type !== after?.type || before?.password !== after?.password
-        }}
+        shouldUpdate={(prev, next) => prev.runScripts?.[field.name]?.type !== next.runScripts?.[field.name]?.type}
       >
         {form => renderItem(field, remove, form)}
       </FormItem>

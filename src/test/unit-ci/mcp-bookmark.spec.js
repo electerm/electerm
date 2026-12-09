@@ -7,7 +7,7 @@ test('MCP bookmark reads redact nested startup credentials and return independen
     password: 'login',
     runScripts: [
       { type: 'expect', password: true, response: 'sensitive' },
-      { type: 'expect', password: false, response: 'visible' }
+      { type: 'expect', prompt: 'Confirm?', response: 'answer' }
     ],
     nested: { runScripts: [{ script: 'command', password: 'legacy' }] }
   }
@@ -15,11 +15,11 @@ test('MCP bookmark reads redact nested startup credentials and return independen
   assert.equal(safe.hasRunScripts, true)
   assert.equal(Object.hasOwn(safe, 'password'), false)
   assert.deepEqual(safe.runScripts, [
-    { type: 'expect', password: true },
-    { type: 'expect', password: false, response: 'visible' }
+    { type: 'expect' },
+    { type: 'expect', prompt: 'Confirm?' }
   ])
   assert.deepEqual(safe.nested.runScripts, [{ script: 'command' }])
   safe.runScripts[1].response = 'changed'
   assert.equal(bookmark.runScripts[0].response, 'sensitive')
-  assert.equal(bookmark.runScripts[1].response, 'visible')
+  assert.equal(bookmark.runScripts[1].response, 'answer')
 })
