@@ -23,8 +23,8 @@
  *   the *previous* command. As in POSIX, the status is that of the last
  *   statement, and only 0 vs nonzero can be reported.
  *
- * A trailing POSIX comment can swallow the end of the subshell. `exit`
- * can close a PowerShell tab. cmd.exe control statements run in a child
+ * A trailing POSIX comment can swallow the end of the subshell. Top-level
+ * PowerShell exit returns a status. cmd.exe control statements run in a child
  * shell, so their environment changes are local to the command.
  */
 
@@ -75,16 +75,30 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
       `try { $__etSrc = 'try { ${script}' + [char]10 + '} finally { $__etOk = $? }'; ` +
       '$__etSteps = [scriptblock]::Create($__etSrc).Ast.EndBlock.Statements[0].Body.FindAll({ param($n) ' +
       '$n.Parent -is [Management.Automation.Language.StatementBlockAst] -and ' +
-      '$n.GetType().Name -in "PipelineAst","PipelineChainAst","ReturnStatementAst","AssignmentStatementAst" }, $false); ' +
-      '$__etIndex = -1; for ($__etI = $__etSteps.Count - 1; $__etI -ge 0; $__etI--) { ' +
+      '$n.GetType().Name -in "PipelineAst","PipelineChainAst","ReturnStatementAst","AssignmentStatementAst","ExitStatementAst" }, $false); ' +
+      '$__etExit = $null; $__etIndex = -1; for ($__etI = $__etSteps.Count - 1; $__etI -ge 0; $__etI--) { ' +
       '$__etSpan = $__etSteps[$__etI].Extent; ' +
+      // In a dot-sourced block, exit would close the interactive tab. Only
+      // replace actual exit statements, leaving native arguments like
+      // `cmd /c exit 7` and strings untouched.
+      'if ($__etSteps[$__etI] -is [Management.Automation.Language.ExitStatementAst]) { ' +
+      '$__etArg = $__etSteps[$__etI].Pipeline; ' +
+      "$__etValue = if ($__etArg) { $__etArg.Extent.Text } else { '0' }; " +
+      '$__etSrc = $__etSrc.Remove($__etSpan.StartOffset, $__etSpan.Text.Length).Insert(' +
+      "$__etSpan.StartOffset, '$__etExit = [int](' + $__etValue + '); return'); continue }; " +
       "if ($__etSpan.Text.Contains('$?')) { continue }; " +
       "$__etPrefix = '$__etIndex=' + $__etI + '; '; " +
       // A failed && chain can skip a native command entirely. Give the chain
       // a fresh status unless the script uses the previous native code.
       `if ($__etSteps[$__etI].GetType().Name -eq "PipelineChainAst") { $__etPrefix += '${resetNative}' }; ` +
       '$__etSrc = $__etSrc.Insert($__etSpan.StartOffset, $__etPrefix) }; ' +
-      '. ([scriptblock]::Create($__etSrc)); $__etEc = if ($__etOk) { 0 } ' +
+      '$__etRun = [scriptblock]::Create($__etSrc); ' +
+      // An exit inside a nested script block cannot return from the outer
+      // command. Detect it before running any part of the script.
+      'if ($__etRun.Ast.Find({ param($n) $n -is [Management.Automation.Language.ExitStatementAst] }, $true)) ' +
+      "{ throw 'Nested PowerShell exit is unsupported in PTY commands' }; " +
+      '. $__etRun; $__etEc = if ($null -ne $__etExit) { $__etExit } ' +
+      'elseif ($__etOk) { 0 } ' +
       'elseif (!$LASTEXITCODE) { 1 } ' +
       'elseif ($__etIndex -lt 0) { $LASTEXITCODE } ' +
       'else { $__etLast = $__etSteps[$__etIndex]; ' +

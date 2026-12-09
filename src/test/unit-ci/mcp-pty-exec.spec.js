@@ -217,6 +217,14 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
       assert.deepEqual(run(shell, powerShellLine('cmd /c exit 7; $v = ' + missing, shell)), [1])
       const interrupted = '1..3 | ForEach-Object { if ($_ -eq 2) { break }; $_ }'
       assert.deepEqual(run(shell, powerShellLine(interrupted, shell)), [1])
+      for (const [command, code] of [['exit 0', 0], ['exit 7', 7], ['cmd /c exit 6; exit $LASTEXITCODE', 6]]) {
+        const lines = outputLines(shell, powerShellLine(command, shell) + '; Write-Output alive')
+        assert.deepEqual(lines.filter(Boolean), [marker + 'S', marker + 'E' + code, 'alive'])
+      }
+      const nested = powerShellLine('echo before; & { exit 7 }', shell)
+      const lines = outputLines(shell, nested + '; Write-Output alive').filter(Boolean)
+      assert.deepEqual(lines.slice(-2), [marker + 'E1', 'alive'])
+      assert.ok(!lines.includes('before'))
     })
 
     test(`${shell} keeps partial lines, final status and error details`, {
