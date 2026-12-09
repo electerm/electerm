@@ -62,25 +62,25 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
     const script = body.replace(/['\u2018-\u201b]/g, '$&$&')
       .replace(/\r\n?|\n/g, "' + [char]10 + '")
     // A failed cmdlet leaves $LASTEXITCODE untouched. $Error can contain
-    // redirected native stderr or omit ignored cmdlet errors. Resolve the
-    // last pipeline command only when a native code could be stale.
+    // redirected native stderr or omit ignored cmdlet errors. Only trust a
+    // native code if the final statement can actually run a native command.
     return 'Write-Output "' + start + '"; ' +
       '$global:LASTEXITCODE = 0; ' +
       `try { $__etCmd = [scriptblock]::Create('try { ${script}' + [char]10 + '} finally { $__etOk = $? }'); ` +
       '. $__etCmd; $__etEc = if ($__etOk) { 0 } ' +
       'elseif (!$LASTEXITCODE) { 1 } ' +
       'else { $__etLast = $__etCmd.Ast.EndBlock.Statements[0].Body.Statements[-1]; ' +
-      // A failed || chain ran its right side. Inspect the producer of a
-      // pipeline so a consumer like Out-Null preserves the native status.
+      // A failed || chain ran its right side. A native process can appear
+      // at either end of a pipeline or inside a conditional or return.
       'if ($__etLast.GetType().Name -eq "PipelineChainAst" -and $__etLast.Operator -eq "OrOr") ' +
       '{ $__etLast = $__etLast.RhsPipeline }; ' +
-      'if ($__etLast -is [Management.Automation.Language.ReturnStatementAst]) { $__etLast = $__etLast.Pipeline }; ' +
-      '$__etName = if ($__etLast -is [Management.Automation.Language.PipelineAst] -and ' +
-      '$__etLast.PipelineElements[0] -is [Management.Automation.Language.CommandAst]) ' +
-      '{ $__etLast.PipelineElements[0].GetCommandName() }; ' +
-      '$__etInfo = if ($__etName) { $ExecutionContext.InvokeCommand.GetCommand($__etName, "All") }; ' +
-      'if ($__etInfo -is [Management.Automation.AliasInfo]) { $__etInfo = $__etInfo.ResolvedCommand }; ' +
-      'if ($__etInfo -is [Management.Automation.CmdletInfo]) { 1 } else { $LASTEXITCODE } } ' +
+      '$__etNative = $__etLast.Find({ param($node) ' +
+      'if ($node -isnot [Management.Automation.Language.CommandAst]) { return $false }; ' +
+      '$name = $node.GetCommandName(); if (!$name) { return $true }; ' +
+      '$info = $ExecutionContext.InvokeCommand.GetCommand($name, "All"); ' +
+      'if ($info -is [Management.Automation.AliasInfo]) { $info = $info.ResolvedCommand }; ' +
+      '$info -isnot [Management.Automation.CmdletInfo] }, $false); ' +
+      'if ($__etNative) { $LASTEXITCODE } else { 1 } } ' +
       '} catch { $__etEc = 1; Write-Output $_.ToString() }; ' +
       `Write-Output ""; Write-Output ("${marker}E" + $__etEc)`
   }

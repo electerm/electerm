@@ -203,6 +203,9 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
       assert.deepEqual(run(shell, powerShellLine('return cmd /c exit 7', shell)), [7])
       assert.deepEqual(run(shell, powerShellLine('return ' + missing, shell)), [1])
       assert.deepEqual(run(shell, powerShellLine('cmd /c exit 7 | Out-Null', shell)), [7])
+      assert.deepEqual(run(shell, powerShellLine('Write-Output hello | cmd /c exit 7', shell)), [7])
+      const conditional = `cmd /c exit 7; if ($true) { ${missing} }`
+      assert.deepEqual(run(shell, powerShellLine(conditional, shell)), [1])
     })
 
     test(`${shell} keeps partial lines, final status and error details`, {
@@ -237,6 +240,8 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
   test('PowerShell 7 is supported when installed', { skip: !hasPwsh() }, () => {
     const chain = 'cmd /c exit 7 || Get-Item electerm-no-such-file -ErrorAction Ignore'
     assert.deepEqual(run('pwsh', powerShellLine(chain, 'pwsh.exe')), [1])
+    const skipped = 'cmd /c exit 7; Get-Item electerm-no-such-file -ErrorAction Ignore && echo done'
+    assert.deepEqual(run('pwsh', powerShellLine(skipped, 'pwsh.exe')), [1])
     assert.deepEqual(run('pwsh', powerShellLine('echo first; echo second', 'pwsh.exe')), [0])
     assert.deepEqual(run('pwsh', powerShellLine('cmd /c exit 7', 'pwsh.exe')), [7])
     assert.deepEqual(run('pwsh', powerShellLine('throw "boom"', 'pwsh.exe')), [1])
