@@ -10,6 +10,11 @@ import { settingMap } from '../common/constants'
 import { refs, refsTabs } from '../components/common/ref'
 import { runCmd, execCmd } from '../components/terminal/terminal-apis'
 import { getIdleShellType } from '../components/terminal/idle-shell'
+import {
+  createPtyExecLine,
+  createPtyExitMatcher
+} from '../components/terminal/pty-exec-wrapper'
+import { isWin, isMac } from '../common/platform'
 import deepCopy from 'json-deep-copy'
 import {
   getLocalFileInfo,
@@ -1000,6 +1005,17 @@ export default Store => {
     return lines
   }
 
+  // The executable a local tab spawned: recorded when the session started,
+  // then the bookmark/global setting for this platform. '' when unset, which
+  // the wrapper resolves to the platform default.
+  function localTabShell (term, tab, config = {}) {
+    const prop = isWin ? 'execWindows' : isMac ? 'execMac' : 'execLinux'
+    return (term && term.localShell) ||
+      (tab && tab[prop]) ||
+      config[prop] ||
+      ''
+  }
+
   // PTY fallback for non-SSH tabs: wrap the command with unique begin/end
   // sentinels, then poll the terminal buffer for the end sentinel carrying
   // the exit code. stderr cannot be separated in a PTY — it is merged into
@@ -1009,25 +1025,44 @@ export default Store => {
     const { command, tabId, timeoutMs } = args
     const marker = `__ET_EXEC_${uid()}__`
     const startLine = `${marker}S`
-    // Run in a subshell so commands like `exit`/`exec` cannot kill the outer
-    // shell before the end sentinel is emitted; $? holds the subshell's code.
-    const wrapped = `echo "${startLine}"; ( ${command} ); echo "${marker}E$?"`
+    const term = refs.get('term-' + tabId)
+    if (!term) {
+      // Without the terminal there is nothing to type into: fail like the
+      // other terminal tools instead of polling for the whole timeout.
+      throw new Error('Terminal not found')
+    }
+    const tab = store.tabs.find(t => t.id === tabId)
+    // Only a local tab runs the shell this platform configures: an ssh tab
+    // talks to a remote login shell and telnet/serial talk to a device CLI,
+    // where the local `exec*` setting says nothing.
+    const local = term.isLocal()
+    // The sentinel wrapper is shell-specific: PowerShell and cmd.exe reject
+    // the POSIX subshell and never print a POSIX end sentinel (issue #4946).
+    // A shell we cannot name (ssh/telnet/serial) stays POSIX.
+    const wrapped = createPtyExecLine({
+      command,
+      marker,
+      shell: local ? localTabShell(term, tab, store.config) : '',
+      isWindows: local && isWin
+    })
 
     store.runQuickCommand(wrapped, false, tabId)
 
     const start = Date.now()
     const pollInterval = 300
-    const endRe = new RegExp(`^${marker}E(\\d+)$`)
+    const readExitCode = createPtyExitMatcher(marker)
 
     while (Date.now() - start < timeoutMs) {
+      // Read the buffer first: a session that ended can still hold the finished
+      // command's output and its end sentinel, and that answer must win.
       const lines = collectBufferLines(tabId)
       let endIdx = -1
       let exitCode = null
       for (let i = lines.length - 1; i >= 0; i--) {
-        const m = lines[i].trim().match(endRe)
-        if (m) {
+        const code = readExitCode(lines[i])
+        if (code !== null) {
           endIdx = i
-          exitCode = parseInt(m[1], 10)
+          exitCode = code
           break
         }
       }
@@ -1048,6 +1083,17 @@ export default Store => {
           durationMs: Date.now() - start,
           timedOut: false
         }
+      }
+      // A command that ends the shell (`exit`) closes the tab or stops the
+      // session, so the end sentinel is never coming. Report that instead of
+      // polling a dead terminal for the rest of the timeout.
+      const session = refs.get('term-' + tabId)
+      if (!session || session.state?.sessionStopped) {
+        throw new Error(
+          'The terminal session closed before the command finished — ' +
+          'the tab was closed or its shell exited (a command like `exit` ' +
+          'ends a PowerShell or cmd.exe tab; POSIX tabs survive it)'
+        )
       }
       await new Promise(resolve => setTimeout(resolve, pollInterval))
     }

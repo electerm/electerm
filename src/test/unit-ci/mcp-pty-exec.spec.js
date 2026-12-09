@@ -1,0 +1,256 @@
+const { describe, test, before } = require('node:test')
+const assert = require('node:assert/strict')
+const { execFileSync } = require('node:child_process')
+
+const load = () => import('../../client/components/terminal/pty-exec-wrapper.js')
+
+// Shells that may not be installed everywhere: both real-shell suites below
+// skip instead of failing when the binary is missing.
+function canRun (exe, args) {
+  try {
+    execFileSync(exe, args, { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+// PowerShell 7 is an optional install; 5.1 ships with Windows.
+const hasPwsh = () => canRun('pwsh', ['-NoProfile', '-Command', 'exit 0'])
+const hasSh = () => canRun('sh', ['-c', 'exit 0'])
+
+const marker = '__ET_EXEC_abc1234__'
+
+// `execute_electerm_command` in PTY mode types one line into the tab's shell.
+// A wrapper written for the wrong shell prints no end sentinel, so the call
+// waits out its whole timeout even though the command already ran (#4946).
+describe('pty exec wrapper', () => {
+  test('picks the wrapper from the shell the tab actually runs', async () => {
+    const { ptyExecShellKind } = await load()
+    for (const shell of [
+      'System32/WindowsPowerShell/v1.0/powershell.exe',
+      'C:\\Program Files\\PowerShell\\7\\pwsh.exe',
+      '"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"'
+    ]) {
+      assert.equal(ptyExecShellKind(shell, true), 'powershell', shell)
+    }
+    for (const shell of ['System32/cmd.exe', 'C:\\Windows\\System32\\cmd.exe']) {
+      assert.equal(ptyExecShellKind(shell, true), 'cmd', shell)
+    }
+    for (const shell of ['/bin/bash', '/bin/zsh', '/usr/bin/fish', 'wsl.exe', '/bin/sh']) {
+      assert.equal(ptyExecShellKind(shell, false), 'posix', shell)
+    }
+    // A POSIX shell configured on Windows (git-bash, WSL) stays POSIX.
+    assert.equal(ptyExecShellKind('C:\\Program Files\\Git\\bin\\bash.exe', true), 'posix')
+    // An unset shell means the platform default runs.
+    assert.equal(ptyExecShellKind('', true), 'powershell')
+    assert.equal(ptyExecShellKind('', false), 'posix')
+    assert.equal(ptyExecShellKind(undefined, false), 'posix')
+  })
+
+  test('POSIX wrapper keeps the subshell and $?', async () => {
+    const { createPtyExecLine } = await load()
+    assert.equal(
+      createPtyExecLine({ command: 'echo hi; exit 1', marker }),
+      `echo "${marker}S"; ( echo hi; exit 1 ); echo "${marker}E$?"`
+    )
+  })
+
+  test('PowerShell wrapper runs statements directly instead of in ( )', async () => {
+    const { createPtyExecLine } = await load()
+    const line = createPtyExecLine({
+      command: 'echo a; $PSVersionTable.PSVersion.ToString()',
+      marker,
+      shell: 'pwsh.exe',
+      isWindows: true
+    })
+    assert.ok(!/\(\s*echo a/.test(line), `must not wrap the command in ( ): ${line}`)
+    assert.ok(line.includes('try { echo a; $PSVersionTable.PSVersion.ToString(); $__etOk = $? }'), line)
+    assert.ok(line.startsWith(`Write-Output "${marker}S"; `), line)
+    assert.ok(line.includes(`Write-Output ("${marker}E" + `), line)
+    // A trailing separator would leave `;;` before the status capture.
+    assert.equal(
+      createPtyExecLine({ command: 'Get-Date;  ', marker, shell: 'powershell.exe' }),
+      createPtyExecLine({ command: 'Get-Date', marker, shell: 'powershell.exe' })
+    )
+  })
+
+  test('PowerShell wrapper reads $? after the command, not after a scriptblock', async () => {
+    const { createPtyExecLine } = await load()
+    const line = createPtyExecLine({ command: 'Get-Item nope', marker, shell: 'pwsh.exe' })
+    // `& { ... }` always looks successful to $?; the command has to run in the
+    // try block itself or a failed command reports exit code 0.
+    assert.ok(!line.includes('& {'), line)
+    assert.ok(/\$__etOk = \$true; try \{ Get-Item nope; \$__etOk = \$\? \}/.test(line), line)
+    assert.ok(line.includes('catch { $__etOk = $false }'), line)
+  })
+
+  test('cmd wrapper chains with & and uses if errorlevel', async () => {
+    const { createPtyExecLine } = await load()
+    assert.equal(
+      createPtyExecLine({ command: 'dir C:\\', marker, shell: 'cmd.exe', isWindows: true }),
+      `echo ${marker}S & ver >nul & dir C:\\ & if errorlevel 1 (echo ${marker}E1) else (echo ${marker}E0)`
+    )
+  })
+
+  test('a blank command still emits both sentinels', async () => {
+    const { createPtyExecLine } = await load()
+    for (const [shell, isWindows] of [['/bin/bash', false], ['powershell.exe', true], ['cmd.exe', true]]) {
+      for (const command of ['', '   ', '\t\n']) {
+        const line = createPtyExecLine({ command, marker, shell, isWindows })
+        // An empty statement is a syntax error in all three shells, and a
+        // failed line prints no end sentinel at all.
+        assert.ok(!/&\s*&/.test(line), `${shell}: empty statement in ${line}`)
+        assert.ok(!/\(\s*\)/.test(line), `${shell}: empty block in ${line}`)
+        assert.ok(line.includes(`${marker}S`), line)
+        assert.ok(line.includes(`${marker}E`), line)
+      }
+    }
+  })
+
+  test('every wrapper is one line, so one Enter runs it', async () => {
+    const { createPtyExecLine } = await load()
+    for (const [shell, isWindows] of [['/bin/bash', false], ['pwsh.exe', true], ['cmd.exe', true]]) {
+      const line = createPtyExecLine({ command: 'echo a; echo b', marker, shell, isWindows })
+      assert.ok(!line.includes('\n') && !line.includes('\r'), `${shell}: wrapper adds a line break`)
+    }
+  })
+
+  test('exit matcher reads the sentinel and its status', async () => {
+    const { createPtyExitMatcher } = await load()
+    const read = createPtyExitMatcher(marker)
+    assert.equal(read(`${marker}E0`), 0)
+    assert.equal(read(`  ${marker}E128  `), 128)
+    assert.equal(read(`${marker}ETrue`), 0)
+    assert.equal(read(`${marker}EFalse`), 1)
+    assert.equal(read(`${marker}Etrue`), 0)
+    // A crashed native process reports a negative code from PowerShell.
+    assert.equal(read(`${marker}E-1073741819`), -1073741819)
+    // Output that merely contains the marker is not the sentinel.
+    assert.equal(read(`${marker}E`), null)
+    assert.equal(read(`PS C:\\> ${marker}E0`), null)
+    assert.equal(read(`${marker}S`), null)
+    assert.equal(read(''), null)
+    assert.equal(read(undefined), null)
+    // A different run's marker must not match.
+    assert.equal(createPtyExitMatcher('__ET_EXEC_other__')(`${marker}E0`), null)
+  })
+})
+
+// The sentinels are only useful if the real shell accepts the line, which is
+// what broke in #4946: PowerShell rejects `( a; b )`, and its `$?` is not a
+// number. Run each wrapper through the actual Windows shells. Everything here
+// is self-contained: no repo state, no extra tools, no drive letters.
+describe('pty exec wrapper on real Windows shells', { skip: process.platform !== 'win32' }, () => {
+  const marker = '__ET_EXEC_real123__'
+  let createPtyExecLine = null
+  let createPtyExitMatcher = null
+
+  before(async () => {
+    ({ createPtyExecLine, createPtyExitMatcher } = await load())
+  })
+
+  function run (exe, line) {
+    const args = exe === 'cmd.exe' ? ['/c', line] : ['-NoProfile', '-Command', line]
+    let out
+    try {
+      out = execFileSync(exe, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    } catch (e) {
+      // A nonzero exit status is the point of most of these cases.
+      out = (e.stdout || '') + (e.stderr || '')
+    }
+    const read = createPtyExitMatcher(marker)
+    return out.split(/\r?\n/).map(read).filter(code => code !== null)
+  }
+
+  // Run `prefix` first in the same shell invocation, so the wrapper starts with
+  // the status an earlier command in a live tab would have left behind.
+  function withPrefix (exe, prefix, line) {
+    return run(exe, prefix + (exe === 'cmd.exe' ? ' & ' : '; ') + line)
+  }
+
+  const powerShellLine = (command, shell = 'powershell.exe') =>
+    createPtyExecLine({ command, marker, shell, isWindows: true })
+
+  test('PowerShell reports the status of one command and of several', () => {
+    assert.deepEqual(run('powershell.exe', powerShellLine('echo first; echo second')), [0])
+    assert.deepEqual(run('powershell.exe', powerShellLine('$PSVersionTable.PSVersion.ToString()')), [0])
+    // `;` inside ( ) is a parse error for PowerShell — the whole point of the
+    // shell-specific wrapper.
+    assert.deepEqual(run('powershell.exe', powerShellLine('echo a; echo b; echo c')), [0])
+  })
+
+  test('PowerShell reports failure without losing the end sentinel', () => {
+    // A native non-zero status survives...
+    assert.deepEqual(run('powershell.exe', powerShellLine('cmd /c exit 7')), [7])
+    // ...a failed cmdlet becomes 1...
+    assert.deepEqual(run('powershell.exe', powerShellLine('Get-Command electerm-no-such-cmdlet')), [1])
+    // ...and a terminating error still prints it.
+    assert.deepEqual(run('powershell.exe', powerShellLine('throw "boom"')), [1])
+  })
+
+  test('PowerShell 7 is supported when installed', { skip: !hasPwsh() }, () => {
+    assert.deepEqual(run('pwsh', powerShellLine('echo first; echo second', 'pwsh.exe')), [0])
+    assert.deepEqual(run('pwsh', powerShellLine('cmd /c exit 7', 'pwsh.exe')), [7])
+    assert.deepEqual(run('pwsh', powerShellLine('throw "boom"', 'pwsh.exe')), [1])
+  })
+
+  test('cmd.exe reports whether the command failed', () => {
+    const line = command => createPtyExecLine({ command, marker, shell: 'cmd.exe', isWindows: true })
+    assert.deepEqual(run('cmd.exe', line('echo first & echo second')), [0])
+    assert.deepEqual(run('cmd.exe', line('cmd /c exit 7')), [1])
+    // A blank command must not leave the caller without a sentinel.
+    assert.deepEqual(run('cmd.exe', line('   ')), [0])
+  })
+
+  test('a stale status from an earlier command is not reported', () => {
+    // `cmd /c` parses the whole chain at once, so prefixing a failing command
+    // leaves ERRORLEVEL set for the wrapper, exactly like a tab where the user
+    // just ran something that failed. A successful `echo` must report 0.
+    const withStale1 = (exe, line) => withPrefix(exe, 'cmd /c exit 1', line)
+    assert.deepEqual(
+      withStale1('cmd.exe', createPtyExecLine({ command: 'echo ok', marker, shell: 'cmd.exe', isWindows: true })),
+      [0]
+    )
+    // PowerShell: $LASTEXITCODE is reset, so a cmdlet that never sets it is 0.
+    assert.deepEqual(
+      withStale1('powershell.exe', createPtyExecLine({ command: 'Write-Output ok', marker, shell: 'powershell.exe' })),
+      [0]
+    )
+  })
+})
+
+// The POSIX branch existed before #4946 and must keep working unchanged; `sh -c`
+// parses and runs it the same way an interactive shell does.
+describe('pty exec wrapper on the real POSIX shell', { skip: !hasSh() }, () => {
+  const marker = '__ET_EXEC_sh123__'
+  let createPtyExecLine = null
+  let createPtyExitMatcher = null
+
+  before(async () => {
+    ({ createPtyExecLine, createPtyExitMatcher } = await load())
+  })
+
+  function run (command) {
+    const line = createPtyExecLine({ command, marker, shell: '/bin/sh' })
+    let out
+    try {
+      out = execFileSync('sh', ['-c', line], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    } catch (e) {
+      out = (e.stdout || '') + (e.stderr || '')
+    }
+    const read = createPtyExitMatcher(marker)
+    return out.split(/\r?\n/).map(read).filter(code => code !== null)
+  }
+
+  test('reports the exit status of one command and of several', () => {
+    assert.deepEqual(run('echo first'), [0])
+    assert.deepEqual(run('echo a; echo b'), [0])
+    assert.deepEqual(run('echo a; false'), [1])
+    assert.deepEqual(run('sh -c "exit 7"'), [7])
+  })
+
+  test('a blank command still emits both sentinels', () => {
+    assert.deepEqual(run('   '), [0])
+  })
+})
