@@ -462,15 +462,18 @@ export default class AttachAddonCustom {
 
   matchesExpectPrompt = (prompt, receivedChars) => {
     if (this.disposed || this.outputSuppressed || this.socket.readyState !== 1 ||
-        this._pendingInputLength || this._pendingInputUnknown || this._outputLineTruncated ||
-        this._lastOutputLine.length > receivedChars) return false
-    const line = stripAnsi(this._lastOutputLine, { colorsOnly: true })
-    const expected = prompt.trim()
-    if (line.trim() === expected) return true
-    const partial = partialColor.exec(line)
+        this._pendingInputLength || this._pendingInputUnknown || this._outputLineTruncated || !receivedChars) return false
+    const raw = this._lastOutputLine
+    const partial = partialColor.exec(raw)
+    const line = stripAnsi(partial ? raw.slice(0, partial.index) : raw, { colorsOnly: true })
+    if (/\p{Cc}/u.test(line)) return false
+    // Count only text received while this step was listening, even if a
+    // styling sequence straddled that boundary.
+    const old = raw.slice(0, Math.max(0, raw.length - receivedChars))
+    const oldText = stripAnsi(old.replace(partialColor, ''), { colorsOnly: true })
+    if (!line.slice(oldText.length).includes(prompt)) return false
     // The final byte decides whether this sets a color or changes the screen.
-    if (partial && line.slice(0, partial.index).trim() === expected) return null
-    return false
+    return partial ? null : true
   }
 
   _onEchoCheckTimeout = () => {

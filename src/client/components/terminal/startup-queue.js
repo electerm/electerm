@@ -14,7 +14,7 @@
  *    instead of stealing items from the new queue - that used to silently drop
  *    the remaining run scripts.
  * 2. Ordinary scripts wait for the shell to settle between writes. An Expect
- *    step listens before the preceding write and requires an exact prompt.
+ *    step listens before the preceding write for its literal prompt text.
  */
 import {
   getShellIntegrationCommand,
@@ -66,6 +66,7 @@ export class StartupQueue {
     this.term = term
     this.detectRemoteShell = deps.detectRemoteShell || (() => Promise.resolve('sh'))
     this.hasStartupPrompt = deps.hasStartupPrompt
+    this.warn = deps.warn
     this.queue = []
     this.token = 0
     this.running = false
@@ -261,7 +262,13 @@ export class StartupQueue {
       runScripts
     } = term.props.tab
 
-    const scripts = runScripts ? [...runScripts] : []
+    const scripts = (runScripts || []).filter((step, index) => {
+      if (step?.type !== 'expect') return !!step
+      if (!this.isSsh()) return false
+      if (isExpectText(step.prompt) && step.prompt.trim() && step.prompt.length <= 1024 && isExpectText(step.response)) return true
+      this.warn?.('Skipped startup Expect step ' + (index + 1) + '. Check its prompt and response.')
+      return false
+    })
     const reloadCwd = term.props.config.restoreTerminalSessionOnReload && this.isRestorable()
       ? term.props.tab._reloadState?.cwd
       : ''
@@ -314,9 +321,7 @@ export class StartupQueue {
 
     scripts.forEach((script, i) => {
       if (script.type === 'expect') {
-        if (this.isSsh()) {
-          this.queue.push({ type: 'expect', prompt: script.prompt, response: script.response })
-        }
+        this.queue.push({ type: 'expect', prompt: script.prompt, response: script.response })
         return
       }
       this.queue.push({
@@ -359,10 +364,6 @@ export class StartupQueue {
   runExpectSteps = (first, addon, send, delay) => {
     const steps = [first]
     while (this.queue[0]?.type === 'expect') steps.push(this.queue.shift())
-    if (steps.some(step => !isExpectText(step.prompt) || !step.prompt.trim() ||
-        step.prompt.length > 1024 || !isExpectText(step.response))) {
-      return Promise.resolve(false)
-    }
     return new Promise(resolve => {
       let timer
       const state = {
@@ -378,7 +379,10 @@ export class StartupQueue {
           if (this.expect === state) this.expect = null
           resolve(ok)
         },
-        schedule: (callback = () => state.finish(false), ms = this.expectTimeoutMs) => {
+        schedule: (callback = () => {
+          state.finish(false)
+          this.warn?.('Startup Expect timed out. Remaining startup steps were stopped.')
+        }, ms = this.expectTimeoutMs) => {
           clearTimeout(timer)
           timer = setTimeout(callback, ms)
         }

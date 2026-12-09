@@ -22,24 +22,24 @@ async function expectTerminal (t) {
   return { queue, addon, sent }
 }
 
-test('Expect answers an immediately arriving color prompt split across writes', async t => {
+test('Expect finds literal text anywhere in a split, colored prompt', async t => {
   const { queue, addon, sent } = await expectTerminal(t)
-  const result = queue.runExpectSteps({ prompt: 'Continue?', response: 'yes' }, addon, () => {
+  const result = queue.runExpectSteps({ prompt: '[Continue?]', response: 'yes' }, addon, () => {
     addon.writeToTerminal('\x1b[3')
-    addon.writeToTerminal('6mCon')
-    addon.writeToTerminal('tinue?\x1b[0m ')
+    addon.writeToTerminal('6mDevice [Con')
+    addon.writeToTerminal('tinue?] (yes/no):\x1b[0m ')
   }, 0)
   assert.equal(await result, true)
   assert.deepEqual(sent, ['yes\r'])
 })
 
-test('Expect ignores an old or partial-line match and stops when the user types', async t => {
+test('Expect ignores old text and case mismatches and stops when the user types', async t => {
   const { queue, addon, sent } = await expectTerminal(t)
   addon.writeToTerminal('Ready?')
   const result = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon, null, 0)
   addon.writeToTerminal('\x1b[0m')
   await Promise.resolve()
-  addon.writeToTerminal('\r\nNot Ready?')
+  addon.writeToTerminal('\r\nready?')
   await Promise.resolve()
   addon.writeToTerminal('\r\nReady?\x1b[2K')
   await Promise.resolve()

@@ -75,6 +75,61 @@ const makeQueue = async (options) => {
 }
 
 describe('startup queue', () => {
+  test('skips each invalid Expect and still runs the surrounding commands and valid Expect steps', async () => {
+    const { queue, addon } = await makeQueue({
+      isSsh: true,
+      runScripts: [
+        { script: 'first' },
+        { type: 'expect', prompt: '', response: 'private' },
+        { script: 'login' },
+        { type: 'expect', prompt: 'One', response: 'a' },
+        { type: 'expect', prompt: 'private', response: '' },
+        { type: 'expect', prompt: 'Two', response: 'b' },
+        { script: 'last' }
+      ]
+    })
+    const warnings = []
+    queue.warn = text => warnings.push(text)
+    queue.hasStartupPrompt = async () => true
+    let line
+    addon.matchesExpectPrompt = prompt => line === prompt
+    addon._sendData = data => {
+      addon.sent.push(data)
+      line = { 'login\r': 'One', 'a\r': 'Two', 'b\r': 'shell' }[data]
+      if (line) {
+        queue.onExpectOutput(addon, line.length)
+        queue.onOutputParsed(addon)
+      }
+    }
+    queue.runInitScript()
+    await tick()
+    assert.deepEqual(addon.sent, ['first\r', 'login\r', 'a\r', 'b\r', 'last\r'])
+    assert.deepEqual(warnings, [
+      'Skipped startup Expect step 2. Check its prompt and response.',
+      'Skipped startup Expect step 5. Check its prompt and response.'
+    ])
+    queue.dispose()
+  })
+
+  test('a prompt timeout warns once and stops subsequent commands', async () => {
+    const { queue, addon } = await makeQueue({
+      isSsh: true,
+      runScripts: [
+        { script: 'login' },
+        { type: 'expect', prompt: 'private', response: 'private' },
+        { script: 'last' }
+      ]
+    })
+    const warnings = []
+    queue.warn = text => warnings.push(text)
+    queue.expectTimeoutMs = 1
+    queue.runInitScript()
+    await tick()
+    assert.deepEqual(addon.sent, ['login\r'])
+    assert.deepEqual(warnings, ['Startup Expect timed out. Remaining startup steps were stopped.'])
+    queue.dispose()
+  })
+
   test('restores a saved directory in local pwsh on a non-Windows host', async () => {
     const { queue, addon, host } = await makeQueue({
       config: { restoreTerminalSessionOnReload: true }
