@@ -43,22 +43,20 @@ export function createPtyExecLine ({ command, marker, shell, isWindows }) {
     if (/\p{Cc}/u.test(commandLine)) {
       throw new Error('cmd.exe PTY input cannot contain control characters. Use spaces for indentation.')
     }
-    // Isolate control flow that could swallow or repeat the marker.
-    // Ordinary commands run directly so SET and CD persist in the tab.
-    const control = /(?:^|[&|(])\s*@?\s*(?::|(?:if|for|rem|exit)\b)/i.test(commandLine)
-    // cmd accepts unmatched quotes as data. An open quote or pending
-    // escape would turn our separator and status check into literal text.
-    const openQuote = (commandLine.match(/"/g) || []).length % 2 === 1
+    // Only simple session changes need the parent shell. Run everything
+    // else in a child so CALL, redirections or escapes cannot hide an EXIT
+    // that would close the tab or consume the completion marker.
+    const sessionChange = /^\s*@?(?:(?:set|cd|chdir|pushd|popd)\b|[a-z]:)(?:[^"&|<>^]|"[^"]*")*$/i.test(commandLine)
     let script = ''
-    if (control || openQuote || /\^"|[&^]\s*$/.test(commandLine)) {
+    if (sessionChange) {
+      script = `${commandLine}&`
+    } else if (commandLine) {
       // Defer %NAME% (including %NAME:...% substitutions) to the child:
       // the parent expands variables before it removes carets, when the
       // escaped quotes cannot yet protect an ampersand in the value.
       const escaped = commandLine.replace(/[&|<>"^()%]/g, '^$&')
         .replace(/%(?=[^^])/g, '%^')
       script = `cmd /d /s /c ^"${escaped}^"&`
-    } else if (commandLine) {
-      script = `${commandLine}&`
     }
     // IF ERRORLEVEL tests >=, so negative process statuses need the last
     // branch. Print the line break only after testing the status.

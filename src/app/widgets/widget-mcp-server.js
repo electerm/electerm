@@ -717,7 +717,7 @@ class ElectermMCPServer {
       {
         description: 'Execute a non-interactive shell command and return a structured result: { stdout, stderr, exitCode, durationMs, timedOut, truncated, mode, tabId }. ' +
           'On SSH tabs this uses a dedicated exec channel (mode="exec") with real stdout/stderr/exit code capture — no terminal buffer parsing needed. ' +
-          'Check get_electerm_terminal_status first and use syntax for the target shell. PTY merges stderr into stdout. PowerShell and cmd.exe report 0 for success or 1 for failure. Use one line with & or && in cmd.exe. ' +
+          'Check get_electerm_terminal_status first and use syntax for the target shell. PTY merges stderr into stdout. PowerShell and cmd.exe report 0 for success or 1 for failure. Use one line with & or && in cmd.exe. Compound cmd.exe commands run in a child shell, so changes to variables and directories stay there. ' +
           'After a timeout check status and output before retrying. The command may already have run. ' +
           'Prefer this over send_electerm_terminal_command + wait_for_electerm_terminal_idle for regular commands like git status, docker ps, npm test. ' +
           'For interactive programs (vim, top, ssh) use the terminal send/read tools instead. ' +
