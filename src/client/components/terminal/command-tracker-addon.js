@@ -29,6 +29,7 @@ export class CommandTrackerAddon {
     this.executedCommand = '' // Last executed command
     this.lastExitCode = null
     this.cwd = ''
+    this.powerShellVersion = null
     this.shellIntegrationActive = false
 
     // Event callbacks for shell integration events
@@ -217,7 +218,9 @@ export class CommandTrackerAddon {
         }
         break
       }
-      // Add more properties as needed
+      case 'PowerShellVersion':
+        this.powerShellVersion = /^\d{1,5}(?:\.\d{1,10}){1,3}$/.test(value) ? value : null
+        break
     }
   }
 

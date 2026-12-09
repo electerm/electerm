@@ -161,7 +161,7 @@ export const agentTools = [
     type: 'function',
     function: {
       name: 'send_terminal_command',
-      description: 'Send a command to a terminal tab and wait for it to finish. Returns the command output. For long-running commands (builds, deployments, installations), use run_background_command instead to avoid timeouts.',
+      description: 'Check get_terminal_status first and use syntax for the target shell. Send a command to the visible terminal and wait for idle output. After a timeout inspect status and output before retrying, as the command may already have run. Use run_background_command for long jobs on compatible POSIX shells.',
       parameters: {
         type: 'object',
         properties: {
@@ -487,7 +487,7 @@ export const agentTools = [
     type: 'function',
     function: {
       name: 'get_terminal_status',
-      description: 'Check terminal status: running (actively receiving data), idle, or password prompt. Returns last 20 lines of output. Lightweight, non-blocking.',
+      description: 'Check before choosing shell syntax or retrying. Returns type, platform, shell, shellSource, shellVersion, cwd, default MCP executionMode, activity, password prompt, keepalive and the last 20 lines. Shell hints describe the launch session and may be unknown or differ inside nested shells. Idle only means no recent output.',
       parameters: {
         type: 'object',
         properties: {
@@ -540,7 +540,7 @@ export const agentTools = [
     type: 'function',
     function: {
       name: 'run_background_command',
-      description: 'Run a command in the background using nohup. The terminal is freed immediately. Returns a taskId for monitoring. Use get_background_task_status and get_background_task_log to check progress.',
+      description: 'Check get_terminal_status first. Requires a POSIX environment with bash and nohup. Run a command in the background using nohup. The terminal is freed immediately. Returns a taskId for monitoring. Use get_background_task_status and get_background_task_log to check progress.',
       parameters: {
         type: 'object',
         properties: {

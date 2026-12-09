@@ -15,6 +15,7 @@ import {
   createPtyExitMatcher
 } from '../components/terminal/pty-exec-wrapper'
 import { isWin, isMac } from '../common/platform'
+import { getTerminalContext } from '../components/terminal/terminal-context'
 import deepCopy from 'json-deep-copy'
 import {
   getLocalFileInfo,
@@ -866,6 +867,11 @@ export default Store => {
 
   // ==================== Terminal Status & Cancel ====================
 
+  function terminalContext (tab, term) {
+    const platform = window.et?.isWebApp ? 'unknown' : isWin ? 'win32' : isMac ? 'darwin' : 'linux'
+    return getTerminalContext(tab, term, platform)
+  }
+
   Store.prototype.mcpGetTerminalStatus = function (args) {
     const { store } = window
     const tabId = args.tabId || store.activeTabId
@@ -874,6 +880,7 @@ export default Store => {
     }
 
     const tab = store.tabs.find(t => t.id === tabId)
+    if (!tab) throw new Error(`Tab not found: ${tabId}`)
     const tabRef = refsTabs.get('tab-' + tabId)
     const onData = tabRef?.state.terminalOnData || ''
     const term = refs.get('term-' + tabId)
@@ -902,6 +909,7 @@ export default Store => {
 
     return {
       tabId,
+      ...terminalContext(tab, term),
       isRunning: onData === 'feed',
       hasPasswordPrompt: onData === 'password',
       isIdle: !onData,
@@ -1000,20 +1008,12 @@ export default Store => {
     const lines = []
     for (let i = start; i < end; i++) {
       const line = buffer.getLine(i)
-      lines.push(line ? line.translateToString(true) : '')
+      const text = line ? line.translateToString(true) : ''
+      // A narrow pane can wrap even the completion marker across rows.
+      if (line?.isWrapped && lines.length) lines[lines.length - 1] += text
+      else lines.push(text)
     }
     return lines
-  }
-
-  // The executable a local tab spawned: recorded when the session started,
-  // then the bookmark/global setting for this platform. '' when unset, which
-  // the wrapper resolves to the platform default.
-  function localTabShell (term, tab, config = {}) {
-    const prop = isWin ? 'execWindows' : isMac ? 'execMac' : 'execLinux'
-    return (term && term.localShell) ||
-      (tab && tab[prop]) ||
-      config[prop] ||
-      ''
   }
 
   // PTY fallback for non-SSH tabs: wrap the command with unique begin/end
@@ -1032,20 +1032,14 @@ export default Store => {
       throw new Error('Terminal not found')
     }
     const tab = store.tabs.find(t => t.id === tabId)
-    // Only a local tab runs the shell this platform configures: an ssh tab
-    // talks to a remote login shell and telnet/serial talk to a device CLI,
-    // where the local `exec*` setting says nothing.
-    const local = term.isLocal()
-    // The sentinel wrapper is shell-specific: PowerShell and cmd.exe reject
-    // the POSIX subshell and never print a POSIX end sentinel (issue #4946).
-    // A shell we cannot name (ssh/telnet/serial) stays POSIX.
+    if (!tab) throw new Error(`Tab not found: ${tabId}`)
+    const { shell, platform } = terminalContext(tab, term)
     const wrapped = createPtyExecLine({
       command,
       marker,
-      shell: local ? localTabShell(term, tab, store.config) : '',
-      isWindows: local && isWin
+      shell: shell === 'unknown' ? '' : shell,
+      isWindows: platform === 'win32'
     })
-
     store.runQuickCommand(wrapped, false, tabId)
 
     const start = Date.now()

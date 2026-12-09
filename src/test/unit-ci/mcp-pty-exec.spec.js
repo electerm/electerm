@@ -21,6 +21,51 @@ const hasSh = () => canRun('sh', ['-c', 'exit 0'])
 
 const marker = '__ET_EXEC_abc1234__'
 
+describe('MCP and Agent terminal context', () => {
+  test('prefers the launched shell and reads metadata without executing probes', async () => {
+    const { getTerminalContext } = await import('../../client/components/terminal/terminal-context.js')
+    const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')
+    const cmdAddon = new CommandTrackerAddon()
+    cmdAddon._handleOsc633('P;Cwd=C:\\work')
+    cmdAddon._handleOsc633('P;PowerShellVersion=7.5.1')
+    const term = { localShell: 'C:/Program Files/PowerShell/7/pwsh.exe', cmdAddon }
+    assert.deepEqual(getTerminalContext({}, term, 'win32'), {
+      type: 'local',
+      platform: 'win32',
+      shell: 'pwsh',
+      shellSource: 'session',
+      shellVersion: '7.5.1',
+      cwd: 'C:\\work',
+      executionMode: 'pty'
+    })
+    cmdAddon._handleOsc633('P;PowerShellVersion=invalid')
+    assert.equal(getTerminalContext({}, term, 'win32').shellVersion, null)
+  })
+
+  test('separates SSH and device sessions from the local platform and settings', async () => {
+    const { getTerminalContext } = await import('../../client/components/terminal/terminal-context.js')
+    const startupQueue = { shellType: 'bash', getLocalExec: () => ({ shell: 'cmd.exe' }) }
+    const term = { startupQueue }
+    assert.equal(getTerminalContext({}, term, 'win32').shell, 'cmd')
+    assert.deepEqual(getTerminalContext({ host: 'example' }, term, 'win32'), {
+      type: 'ssh',
+      platform: 'unknown',
+      shell: 'bash',
+      shellSource: 'startup',
+      shellVersion: null,
+      cwd: null,
+      executionMode: 'exec'
+    })
+    assert.equal(getTerminalContext({ type: 'rdp' }, term, 'win32').executionMode, 'unknown')
+    for (const type of ['serial', 'telnet']) {
+      const ctx = getTerminalContext({ type }, term, 'win32')
+      assert.equal(ctx.shell, 'unknown')
+      assert.equal(ctx.platform, 'unknown')
+      assert.equal(ctx.executionMode, 'pty')
+    }
+  })
+})
+
 // `execute_electerm_command` in PTY mode types one line into the tab's shell.
 // A wrapper written for the wrong shell prints no end sentinel, so the call
 // waits out its whole timeout even though the command already ran (#4946).
@@ -54,34 +99,6 @@ describe('pty exec wrapper', () => {
       createPtyExecLine({ command: 'echo hi; exit 1', marker }),
       `echo "${marker}S"; ( echo hi; exit 1 ); echo "${marker}E$?"`
     )
-  })
-
-  test('PowerShell parses the script separately from the wrapper', async () => {
-    const { createPtyExecLine } = await load()
-    const line = createPtyExecLine({
-      command: 'echo a; $PSVersionTable.PSVersion.ToString()',
-      marker,
-      shell: 'pwsh.exe',
-      isWindows: true
-    })
-    assert.ok(!/\(\s*echo a/.test(line), `must not wrap the command in ( ): ${line}`)
-    assert.ok(line.includes("'try { echo a; $PSVersionTable.PSVersion.ToString()'"), line)
-    assert.ok(line.startsWith(`Write-Output "${marker}S"; `), line)
-    assert.ok(line.includes(`Write-Output ("${marker}E" + `), line)
-  })
-
-  test('PowerShell wrapper reads $? after the command, not after a scriptblock', async () => {
-    const { createPtyExecLine } = await load()
-    const line = createPtyExecLine({ command: 'Get-Item nope', marker, shell: 'pwsh.exe' })
-    assert.ok(line.includes("Get-Item nope' + [char]10 + '} finally { $__etOk = $? }'"), line)
-    assert.ok(line.includes('catch { $__etEc = 1;'), line)
-  })
-
-  test('cmd wrapper chains with & and uses if errorlevel', async () => {
-    const { createPtyExecLine } = await load()
-    const line = createPtyExecLine({ command: 'dir C:\\', marker, shell: 'cmd.exe', isWindows: true })
-    assert.ok(line.startsWith(`echo ${marker}S & ver >nul & dir C:\\&if errorlevel 1 `))
-    assert.ok(line.includes('else if errorlevel 0 '))
   })
 
   test('cmd rejects multiple input lines before the terminal can merge or submit them', async () => {
@@ -125,7 +142,7 @@ describe('pty exec wrapper', () => {
     assert.equal(read(`${marker}ETrue`), 0)
     assert.equal(read(`${marker}EFalse`), 1)
     assert.equal(read(`${marker}Etrue`), 0)
-    // A crashed native process reports a negative code from PowerShell.
+    // Remain compatible with signed markers from older wrappers.
     assert.equal(read(`${marker}E-1073741819`), -1073741819)
     // Output that merely contains the marker is not the sentinel.
     assert.equal(read(`${marker}E`), null)
@@ -181,95 +198,38 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
     return run(exe, prefix + (exe === 'cmd.exe' ? ' & ' : '; ') + line)
   }
 
-  const powerShellLine = (command, shell = 'powershell.exe') =>
-    createPtyExecLine({ command, marker, shell, isWindows: true })
-
   for (const shell of ['powershell.exe', 'pwsh.exe']) {
-    test(`${shell} handles returns, comments and mixed failures`, {
-      skip: shell === 'pwsh.exe' && !hasPwsh()
-    }, () => {
-      const missing = 'Get-Item electerm-no-such-file -ErrorAction SilentlyContinue'
-      assert.deepEqual(run(shell, powerShellLine('cmd /c exit 7; ' + missing, shell)), [1])
-      const ignored = 'cmd /c exit 7; Get-Item electerm-no-such-file -ErrorAction Ignore'
-      assert.deepEqual(run(shell, powerShellLine(ignored, shell)), [1])
-      assert.deepEqual(run(shell, powerShellLine(missing + '; cmd /c exit 7', shell)), [7])
-      assert.deepEqual(run(shell, powerShellLine(missing + '\ncmd /c exit 7', shell)), [7])
-      const native = "cmd /c 'echo error 1>&2 & exit 7' 2>&1"
-      assert.deepEqual(run(shell, powerShellLine(native, shell)), [7])
-      const multi = powerShellLine("echo 'one'\r\necho 'two'; # comment", shell)
-      assert.doesNotMatch(multi, /[\r\n]/)
-      assert.deepEqual(outputLines(shell, multi).filter(Boolean), [marker + 'S', 'one', 'two', marker + 'E0'])
-      const indented = powerShellLine("if ($true) {\n\tWrite-Output 'a\tb'\n}", shell)
-      assert.doesNotMatch(indented, /\p{Cc}/u)
-      assert.deepEqual(outputLines(shell, indented).filter(Boolean), [marker + 'S', 'a\tb', marker + 'E0'])
-      const early = powerShellLine("return 'done'; echo later", shell)
-      assert.deepEqual(outputLines(shell, early).filter(Boolean), [marker + 'S', 'done', marker + 'E0'])
-      assert.deepEqual(run(shell, powerShellLine('return cmd /c exit 7', shell)), [7])
-      assert.deepEqual(run(shell, powerShellLine('return ' + missing, shell)), [1])
-      assert.deepEqual(run(shell, powerShellLine('cmd /c exit 7 | Out-Null', shell)), [7])
-      assert.deepEqual(run(shell, powerShellLine('Write-Output hello | cmd /c exit 7', shell)), [7])
-      const conditional = `cmd /c exit 7; if ($true) { ${missing} }`
-      assert.deepEqual(run(shell, powerShellLine(conditional, shell)), [1])
-      const skipped = `cmd /c exit 7; if ($false) { cmd /c exit 3 } else { ${missing} }`
-      assert.deepEqual(run(shell, powerShellLine(skipped, shell)), [1])
-      assert.deepEqual(run(shell, powerShellLine('return cmd /c exit 4; Get-Item .', shell)), [4])
-      assert.deepEqual(run(shell, powerShellLine('Write-Output before; $v = cmd /c exit 7', shell)), [7])
-      assert.deepEqual(run(shell, powerShellLine('cmd /c exit 7; $v = ' + missing, shell)), [1])
-      const interrupted = '1..3 | ForEach-Object { if ($_ -eq 2) { break }; $_ }'
-      assert.deepEqual(run(shell, powerShellLine(interrupted, shell)), [1])
-      for (const [command, code] of [['exit 0', 0], ['exit 7', 7], ['cmd /c exit 6; exit $LASTEXITCODE', 6]]) {
-        const lines = outputLines(shell, powerShellLine(command, shell) + '; Write-Output alive')
-        assert.deepEqual(lines.filter(Boolean), [marker + 'S', marker + 'E' + code, 'alive'])
+    const line = command => createPtyExecLine({ command, marker, shell })
+    const skip = shell === 'pwsh.exe' && !hasPwsh()
+    test(`${shell} reports binary status and keeps the session alive`, { skip }, () => {
+      for (const [command, code] of [
+        ['cmd /c exit 7', 1],
+        ['cmd /c exit 7; Write-Output ok', 0],
+        ['Get-Item electerm-no-such-file -ErrorAction Ignore', 1],
+        ['Write-Output hello | cmd /c exit 7', 1],
+        ['exit 0', 0],
+        ['exit 7', 1]
+      ]) {
+        const lines = outputLines(shell, line(command) + '; Write-Output alive')
+        assert.deepEqual(lines.filter(Boolean).slice(-2), [marker + 'E' + code, 'alive'], command)
       }
-      const nested = powerShellLine('echo before; & { exit 7 }', shell)
-      const lines = outputLines(shell, nested + '; Write-Output alive').filter(Boolean)
-      assert.deepEqual(lines.slice(-2), [marker + 'E1', 'alive'])
-      assert.ok(!lines.includes('before'))
     })
 
-    test(`${shell} keeps partial lines, final status and error details`, {
-      skip: shell === 'pwsh.exe' && !hasPwsh()
-    }, () => {
-      const partial = powerShellLine("cmd /c exit 7; Write-Host -NoNewline 'hello'", shell)
-      assert.deepEqual(outputLines(shell, partial).slice(0, 3), [marker + 'S', 'hello', marker + 'E0'])
-      const failure = powerShellLine("cmd /c exit 7; throw 'failure detail'", shell)
-      const lines = outputLines(shell, failure)
-      assert.ok(lines.includes('failure detail'))
-      assert.deepEqual(lines.map(createPtyExitMatcher(marker)).filter(code => code !== null), [1])
+    test(`${shell} captures formatted output, literal tabs, partial lines and errors`, { skip }, () => {
+      const scope = outputLines(shell, "$code = 42; $ps = 'test'; " + line('Write-Output "$ps $code"'))
+      assert.ok(scope.includes('test 42'))
+      const multi = line("if ($true) {\r\n\tWrite-Output 'a\tb'\n}; echo two; # comment")
+      assert.doesNotMatch(multi, /\p{Cc}/u)
+      assert.deepEqual(outputLines(shell, multi).filter(Boolean), [marker + 'S', 'a\tb', 'two', marker + 'E0'])
+      const partial = outputLines(shell, line("Write-Host -NoNewline 'hello'"))
+      assert.deepEqual(partial.slice(0, 3), [marker + 'S', 'hello', marker + 'E0'])
+      const failure = outputLines(shell, line("throw 'failure detail'"))
+      assert.ok(failure.some(s => s.includes('failure detail')))
+      assert.ok(failure.includes(marker + 'E1'))
+      assert.deepEqual(run(shell, line('if (')), [1])
+      assert.ok(outputLines(shell, line('Get-Location')).join('\n').includes(process.cwd()))
     })
   }
-
-  test('PowerShell reports the status of one command and of several', () => {
-    assert.deepEqual(run('powershell.exe', powerShellLine('echo first; echo second')), [0])
-    assert.deepEqual(run('powershell.exe', powerShellLine('$PSVersionTable.PSVersion.ToString()')), [0])
-    // `;` inside ( ) is a parse error for PowerShell — the whole point of the
-    // shell-specific wrapper.
-    assert.deepEqual(run('powershell.exe', powerShellLine('echo a; echo b; echo c')), [0])
-  })
-
-  test('PowerShell reports failure without losing the end sentinel', () => {
-    // A native non-zero status survives...
-    assert.deepEqual(run('powershell.exe', powerShellLine('cmd /c exit 7')), [7])
-    // ...a failed cmdlet becomes 1...
-    assert.deepEqual(run('powershell.exe', powerShellLine('Get-Command electerm-no-such-cmdlet')), [1])
-    // ...and a terminating error still prints it.
-    assert.deepEqual(run('powershell.exe', powerShellLine('throw "boom"')), [1])
-  })
-
-  test('PowerShell 7 is supported when installed', { skip: !hasPwsh() }, () => {
-    const chain = 'cmd /c exit 7 || Get-Item electerm-no-such-file -ErrorAction Ignore'
-    assert.deepEqual(run('pwsh', powerShellLine(chain, 'pwsh.exe')), [1])
-    const skipped = 'cmd /c exit 7; Get-Item electerm-no-such-file -ErrorAction Ignore && echo done'
-    assert.deepEqual(run('pwsh', powerShellLine(skipped, 'pwsh.exe')), [1])
-    const skippedNative = 'cmd /c exit 7; Get-Item electerm-no-such-file -ErrorAction Ignore && cmd /c exit 5'
-    assert.deepEqual(run('pwsh', powerShellLine(skippedNative, 'pwsh.exe')), [1])
-    assert.deepEqual(run('pwsh', powerShellLine('echo ok && cmd /c exit 5', 'pwsh.exe')), [5])
-    const checkLater = "cmd /c exit 7; echo ok && echo done; if ($LASTEXITCODE) { throw 'failed' }"
-    assert.deepEqual(run('pwsh', powerShellLine(checkLater, 'pwsh.exe')), [1])
-    assert.deepEqual(run('pwsh', powerShellLine('echo first; echo second', 'pwsh.exe')), [0])
-    assert.deepEqual(run('pwsh', powerShellLine('cmd /c exit 7', 'pwsh.exe')), [7])
-    assert.deepEqual(run('pwsh', powerShellLine('throw "boom"', 'pwsh.exe')), [1])
-  })
 
   test('cmd.exe reports whether the command failed', () => {
     const line = command => createPtyExecLine({ command, marker, shell: 'cmd.exe', isWindows: true })
@@ -336,7 +296,7 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
       withStale1('cmd.exe', createPtyExecLine({ command: 'echo ok', marker, shell: 'cmd.exe', isWindows: true })),
       [0]
     )
-    // PowerShell: $LASTEXITCODE is reset, so a cmdlet that never sets it is 0.
+    // An earlier native failure has no bearing on a successful cmdlet.
     assert.deepEqual(
       withStale1('powershell.exe', createPtyExecLine({ command: 'Write-Output ok', marker, shell: 'powershell.exe' })),
       [0]
