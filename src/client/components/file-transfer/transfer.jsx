@@ -12,6 +12,7 @@ import {
 import resolve from '../../common/resolve'
 import sanitizeFilename from '../../common/sanitize-filename'
 import { refsTransfers, refsStatic, refs } from '../common/ref'
+import { notification } from '../common/notification'
 import './transfer.styl'
 
 const { assign } = Object
@@ -138,6 +139,20 @@ export default class TransportAction extends Component {
   onEnd = (update = {}) => {
     if (this.onCancel) {
       return
+    }
+    const { warnings } = update
+    if (warnings?.length) {
+      notification.warning({
+        message: warnings.length === 1 ? '1 entry skipped' : `${warnings.length} entries skipped`,
+        description: (
+          <details>
+            <summary>Show details</summary>
+            <ul>
+              {warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+            </ul>
+          </details>
+        )
+      })
     }
     const {
       transfer,

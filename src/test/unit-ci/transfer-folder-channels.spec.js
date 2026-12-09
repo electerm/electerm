@@ -72,28 +72,37 @@ test('a folder transfer closes the channels a refused exec left open', async t =
   assert.ok(conn.channels.every(c => c.destroyed))
 })
 
-test('a refused exec followed by a channel limit retries over the open SFTP subsystem', async t => {
+test('a refused exec retries over SFTP and reports skipped links with the completed transfer', async t => {
   const Transfer = loadTransfer(t)
   const conn = makeConn((cmd, channel, cb) => {
     const channelLimit = Object.assign(new Error('(SSH) Channel open failure: open failed'), { reason: 2 })
     cb(conn.commands.length === 1 ? new Error('Unable to exec') : channelLimit)
   })
   const root = tempDir(t)
+  let sentEntries = false
   const sftp = Object.assign(new EventEmitter(), {
     readable: true,
     outgoing: { state: 'open' },
     lstat (path, cb) { cb(null, fs.statSync(root)) },
+    realpath (path, cb) { cb(new Error('No such file')) },
     opendir (path, cb) {
       assert.ok(conn.channels.every(c => c.destroyed))
       assert.equal(path, '/r')
       cb(null, Buffer.from(path))
     },
-    readdir (handle, cb) { cb(Object.assign(new Error('EOF'), { code: 1 })) },
+    readdir (handle, cb) {
+      if (sentEntries) return cb(Object.assign(new Error('EOF'), { code: 1 }))
+      sentEntries = true
+      cb(null, [{ filename: 'broken', attrs: { mode: 0o120777 } }])
+    },
     close (handle, cb) { cb(null) }
   })
   const localPath = path.join(root, 'download')
   const msg = await download(Transfer, conn, localPath, sftp)
-  assert.deepEqual(msg, { id: 'transfer:end:t1', data: { transferred: 0, size: 0 } })
+  assert.deepEqual(msg, {
+    id: 'transfer:end:t1',
+    data: { transferred: 0, size: 0, warnings: ['/r/broken: No such file'] }
+  })
   assert.ok(fs.statSync(localPath).isDirectory())
 })
 

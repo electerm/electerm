@@ -138,6 +138,7 @@ class Transfer {
       }
     }
     const folderOpts = { type, remotePath, localPath, chunkSize: this.chunkSize, onProgress }
+    const warnings = []
     let retryOverSftp = false
     try {
       try {
@@ -158,13 +159,16 @@ class Transfer {
       }
 
       if (retryOverSftp && !this.onDestroy) {
-        this.activeTransfer = new SftpFolderDownload(this.sftp, folderOpts)
+        this.activeTransfer = new SftpFolderDownload(this.sftp, {
+          ...folderOpts,
+          onWarning: warning => warnings.push(warning)
+        })
         if (this.pausing) this.activeTransfer.pause()
         await this.activeTransfer.startTransfer()
       }
       if (!this.onDestroy) {
         const { transferred, total } = this.activeTransfer.getState()
-        this.onEnd({ transferred, size: total })
+        this.onEnd({ transferred, size: total, ...(warnings.length && { warnings }) })
       }
     } finally {
       this.folderFinished = true
