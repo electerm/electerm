@@ -277,10 +277,11 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
   })
 
   test('cmd.exe keeps indirect exits inside the child shell', () => {
-    for (const command of ['echo first & call exit /b 2', '>nul exit 1', 'ex^it /b 4']) {
+    for (const command of ['echo first & call exit /b 2', '>nul exit 1', 'ex^it /b 4', 'set NAME=%ET_EXIT_TEST%']) {
       const line = createPtyExecLine({ command, marker, shell: 'cmd.exe' })
       const output = execFileSync('cmd.exe', ['/d', '/q'], {
         input: line + '\r\necho ALIVE\r\nexit 0\r\n',
+        env: { ...process.env, ET_EXIT_TEST: 'foo&exit 7' },
         encoding: 'utf8'
       })
       assert.deepEqual(output.split(/\r?\n/).map(createPtyExitMatcher(marker)).filter(code => code !== null), [1])
