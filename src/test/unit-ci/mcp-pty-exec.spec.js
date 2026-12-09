@@ -205,6 +205,9 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
       for (const [command, code] of [
         ['cmd /c exit 7', 1],
         ['cmd /c exit 7; Write-Output ok', 0],
+        ['cmd /c "echo warning 1>&2 & exit /b 0"', 0],
+        ['cmd /c exit 7; exit 0', 0],
+        ['Write-Error oops; exit 0', 0],
         ['Get-Item electerm-no-such-file -ErrorAction Ignore', 1],
         ['Write-Output hello | cmd /c exit 7', 1],
         ['exit 0', 0],
@@ -216,6 +219,7 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
     })
 
     test(`${shell} captures formatted output, literal tabs, partial lines and errors`, { skip }, () => {
+      assert.deepEqual(withPrefix(shell, 'cmd /c exit 7', line('return 42')), [0])
       const scope = outputLines(shell, "$code = 42; $ps = 'test'; " + line('Write-Output "$ps $code"'))
       assert.ok(scope.includes('test 42'))
       const multi = line("if ($true) {\r\n\tWrite-Output 'a\tb'\n}; echo two; # comment")

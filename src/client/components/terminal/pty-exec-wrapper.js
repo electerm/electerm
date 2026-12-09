@@ -20,11 +20,14 @@ export function createPtyExecLine ({ command, marker, shell, isWindows }) {
     const script = body.replace(/['\u2018-\u201b]/g, '$&$&')
       .replace(/\r\n?/g, '\n')
       .replace(/\p{Cc}/gu, char => `' + [char]${char.charCodeAt(0)} + '`)
-    return `& { Write-Output "${start}"; $__et = @{}; $__etCode = 1; ` +
+    // return leaves the inner block normally. Only exit skips the done flag.
+    // Route errors to Out-Default as in the interactive host: capturing them
+    // separately makes PS 5.1 report failure for native stderr on exit 0.
+    return `& { Write-Output "${start}"; $__et = @{ok=$true; done=$false}; $__etCode = 1; ` +
       '$__etPS = [powershell]::Create("CurrentRunspace"); try { ' +
-      `$__etPS.AddScript('${script}' + [char]10 + '$__et.ok = $?', $true).AddCommand("Out-Default").Invoke(); ` +
-      'foreach ($__etErr in $__etPS.Streams.Error) { Write-Output $__etErr.ToString() }; ' +
-      'if (!$__et.ContainsKey("ok")) { $__et.ok = !$__etPS.HadErrors -and !$LASTEXITCODE }; ' +
+      `$null = $__etPS.AddScript('& { ${script}' + [char]10 + '$__et.ok = $? }; $__et.done = $true', $true).AddCommand("Out-Default"); ` +
+      '$__etPS.Commands.Commands[0].MergeMyResults("Error","Output"); $__etPS.Invoke(); ' +
+      'if (!$__et.done) { $__et.ok = !$LASTEXITCODE }; ' +
       '$__etCode = [int](!$__et.ok) } catch { Write-Output $_.ToString() } ' +
       `finally { $__etPS.Dispose(); Write-Output ""; Write-Output ("${marker}E" + $__etCode) } }`
   }
