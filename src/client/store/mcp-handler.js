@@ -10,6 +10,12 @@ import { settingMap } from '../common/constants'
 import { refs, refsTabs } from '../components/common/ref'
 import { runCmd, execCmd } from '../components/terminal/terminal-apis'
 import { getIdleShellType } from '../components/terminal/idle-shell'
+import {
+  createPtyExecLine,
+  createPtyExitMatcher
+} from '../components/terminal/pty-exec-wrapper'
+import { isWin, isMac } from '../common/platform'
+import { getTerminalContext } from '../components/terminal/terminal-context'
 import deepCopy from 'json-deep-copy'
 import {
   getLocalFileInfo,
@@ -861,6 +867,11 @@ export default Store => {
 
   // ==================== Terminal Status & Cancel ====================
 
+  function terminalContext (tab, term) {
+    const platform = window.et?.isWebApp ? 'unknown' : isWin ? 'win32' : isMac ? 'darwin' : 'linux'
+    return getTerminalContext(tab, term, platform)
+  }
+
   Store.prototype.mcpGetTerminalStatus = function (args) {
     const { store } = window
     const tabId = args.tabId || store.activeTabId
@@ -869,6 +880,7 @@ export default Store => {
     }
 
     const tab = store.tabs.find(t => t.id === tabId)
+    if (!tab) throw new Error(`Tab not found: ${tabId}`)
     const tabRef = refsTabs.get('tab-' + tabId)
     const onData = tabRef?.state.terminalOnData || ''
     const term = refs.get('term-' + tabId)
@@ -897,6 +909,7 @@ export default Store => {
 
     return {
       tabId,
+      ...terminalContext(tab, term),
       isRunning: onData === 'feed',
       hasPasswordPrompt: onData === 'password',
       isIdle: !onData,
@@ -995,7 +1008,12 @@ export default Store => {
     const lines = []
     for (let i = start; i < end; i++) {
       const line = buffer.getLine(i)
-      lines.push(line ? line.translateToString(true) : '')
+      // Trim empty cells left by a wide character wrapping early. An
+      // explicit range preserves literal trailing spaces in xterm's buffer.
+      const text = line ? line.translateToString(true, 0, line.length) : ''
+      // A narrow pane can wrap even the completion marker across rows.
+      if (line?.isWrapped && lines.length) lines[lines.length - 1] += text
+      else lines.push(text)
     }
     return lines
   }
@@ -1009,25 +1027,38 @@ export default Store => {
     const { command, tabId, timeoutMs } = args
     const marker = `__ET_EXEC_${uid()}__`
     const startLine = `${marker}S`
-    // Run in a subshell so commands like `exit`/`exec` cannot kill the outer
-    // shell before the end sentinel is emitted; $? holds the subshell's code.
-    const wrapped = `echo "${startLine}"; ( ${command} ); echo "${marker}E$?"`
-
+    const term = refs.get('term-' + tabId)
+    if (!term) {
+      // Without the terminal there is nothing to type into: fail like the
+      // other terminal tools instead of polling for the whole timeout.
+      throw new Error('Terminal not found')
+    }
+    const tab = store.tabs.find(t => t.id === tabId)
+    if (!tab) throw new Error(`Tab not found: ${tabId}`)
+    const { shell, platform } = terminalContext(tab, term)
+    const wrapped = createPtyExecLine({
+      command,
+      marker,
+      shell: shell === 'unknown' ? '' : shell,
+      isWindows: platform === 'win32'
+    })
     store.runQuickCommand(wrapped, false, tabId)
 
     const start = Date.now()
     const pollInterval = 300
-    const endRe = new RegExp(`^${marker}E(\\d+)$`)
+    const readExitCode = createPtyExitMatcher(marker)
 
     while (Date.now() - start < timeoutMs) {
+      // Read the buffer first: a session that ended can still hold the finished
+      // command's output and its end sentinel, and that answer must win.
       const lines = collectBufferLines(tabId)
       let endIdx = -1
       let exitCode = null
       for (let i = lines.length - 1; i >= 0; i--) {
-        const m = lines[i].trim().match(endRe)
-        if (m) {
+        const code = readExitCode(lines[i])
+        if (code !== null) {
           endIdx = i
-          exitCode = parseInt(m[1], 10)
+          exitCode = code
           break
         }
       }
@@ -1048,6 +1079,16 @@ export default Store => {
           durationMs: Date.now() - start,
           timedOut: false
         }
+      }
+      // A command that ends the shell (`exit`) closes the tab or stops the
+      // session, so the end sentinel is never coming. Report that instead of
+      // polling a dead terminal for the rest of the timeout.
+      const session = refs.get('term-' + tabId)
+      if (!session || session.state?.sessionStopped) {
+        throw new Error(
+          'The terminal session closed before the command finished — ' +
+          'the tab was closed or its shell exited'
+        )
       }
       await new Promise(resolve => setTimeout(resolve, pollInterval))
     }

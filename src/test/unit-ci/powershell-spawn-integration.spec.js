@@ -131,6 +131,7 @@ describe('the injected script', () => {
     )
     assert.ok(script.includes('[Console]::Write('), 'writes to the pty')
     assert.ok(script.includes("]633;P;Cwd='"), 'reports the cwd')
+    assert.ok(script.includes("]633;P;PowerShellVersion='+$PSVersionTable.PSVersion.ToString()"), 'reports the shell version')
     assert.ok(script.includes("]633;A'"), 'reports the prompt')
     assert.ok(script.includes(String.raw`.Replace('\','\\')`), 'doubles the backslashes')
     assert.ok(script.includes(String.raw`.Replace(';','\x3b')`), 'escapes the semicolons')

@@ -62,6 +62,7 @@ const integrationScript = [
   '}catch{};',
   '$x',
   '}',
+  "try{[Console]::Write([string][char]27+']633;P;PowerShellVersion='+$PSVersionTable.PSVersion.ToString()+[char]7)}catch{};",
   "$env:ELECTERM_SHELL_INTEGRATION='1';",
   '}'
 ].join('')

@@ -606,6 +606,11 @@ describe('MCP server integration (live app + in-process SSH server)', () => {
 
     const status = toolPayload(await callTool(sid, 'get_electerm_terminal_status', { tabId }))
     assert.ok('isRunning' in status && 'isIdle' in status)
+    assert.equal(status.type, 'local')
+    assert.equal(status.executionMode, 'pty')
+    assert.equal(typeof status.shell, 'string')
+    assert.ok(['session', 'config', 'unknown'].includes(status.shellSource))
+    assert.ok('platform' in status && 'shellVersion' in status && 'cwd' in status)
 
     const sel = toolPayload(await callTool(sid, 'get_electerm_terminal_selection', { tabId }))
     assert.equal(typeof sel.selection, 'string')

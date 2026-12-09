@@ -579,7 +579,7 @@ class ElectermMCPServer {
     server.registerTool(
       'send_electerm_terminal_command',
       {
-        description: 'Send a command to the active electerm terminal. For non-interactive commands, prefer execute_electerm_command — it returns structured stdout/stderr/exitCode in one call instead of requiring send + wait + read.',
+        description: 'Check get_electerm_terminal_status for the target shell before sending a command. For non-interactive commands, prefer execute_electerm_command — it returns structured stdout/stderr/exitCode in one call instead of requiring send + wait + read.',
         inputSchema: {
           command: z.string().describe('Command to send'),
           tabId: z.string().optional().describe('Optional: specific tab ID'),
@@ -661,7 +661,8 @@ class ElectermMCPServer {
     server.registerTool(
       'get_electerm_terminal_status',
       {
-        description: 'Get the current status of a terminal tab. Returns whether it is actively receiving data (running), idle (no data for 4+ seconds), or has a password prompt, plus whether session keepalive is on. Also returns the last 20 lines of terminal output. This is a lightweight, non-blocking check ideal for monitoring long-running commands.',
+        description: 'Check before choosing shell syntax or retrying a command. Returns type, platform, shell, shellSource, shellVersion, cwd and default executionMode, plus running, idle, password prompt, keepalive and the last 20 lines. ' +
+          'Shell hints describe the launch session and may be unknown or differ inside nested shells. Idle means no recent output, not proof of completion.',
         inputSchema: {
           tabId: z.string().optional().describe('Tab ID to check (default: active tab)')
         }
@@ -716,7 +717,8 @@ class ElectermMCPServer {
       {
         description: 'Execute a non-interactive shell command and return a structured result: { stdout, stderr, exitCode, durationMs, timedOut, truncated, mode, tabId }. ' +
           'On SSH tabs this uses a dedicated exec channel (mode="exec") with real stdout/stderr/exit code capture — no terminal buffer parsing needed. ' +
-          'On other tabs it falls back to sentinel-based PTY capture (mode="pty", stderr merged into stdout). ' +
+          'Check get_electerm_terminal_status first and use syntax for the target shell. PTY merges stderr into stdout. PowerShell and cmd.exe report 0 for success or 1 for failure. Use one line with & or && in cmd.exe. Only simple literal cmd.exe session changes persist. Compound commands and variable expansions run in a child shell. ' +
+          'After a timeout check status and output before retrying. The command may already have run. ' +
           'Prefer this over send_electerm_terminal_command + wait_for_electerm_terminal_idle for regular commands like git status, docker ps, npm test. ' +
           'For interactive programs (vim, top, ssh) use the terminal send/read tools instead. ' +
           'For long-running commands pass wait=false: runs in the background and returns an MCP task handle (poll with tasks/get, stop with tasks/cancel). Requires the MCP Tasks extension.',
