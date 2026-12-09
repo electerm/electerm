@@ -59,8 +59,11 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
     // Parse inside try so syntax errors produce a diagnostic and a marker.
     // PowerShell treats smart quotes as delimiters too. A finally block
     // reads $? even on return. A newline ends any trailing comment.
+    // Keep PSReadLine from interpreting embedded controls as keystrokes
+    // (in particular, tab completion on indented lines).
     const script = body.replace(/['\u2018-\u201b]/g, '$&$&')
-      .replace(/\r\n?|\n/g, "' + [char]10 + '")
+      .replace(/\r\n?/g, '\n')
+      .replace(/\p{Cc}/gu, char => `' + [char]${char.charCodeAt(0)} + '`)
     // A failed cmdlet leaves $LASTEXITCODE untouched. Track the statement
     // that runs, including early returns and conditional branches. Insert
     // from right to left to preserve parser offsets. Leave statements that
@@ -101,6 +104,9 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
       throw new Error('cmd.exe PTY commands must fit on one line. Use & or && between statements.')
     }
     const commandLine = lines[0] || ''
+    if (/\p{Cc}/u.test(commandLine)) {
+      throw new Error('cmd.exe PTY input cannot contain control characters. Use spaces for indentation.')
+    }
     // `&` (not `&&`) so the sentinel is printed even when the command fails.
     // `ver >nul` clears ERRORLEVEL first: an `echo`-like builtin leaves it
     // untouched, so a stale 1 from an earlier command would be reported as

@@ -87,6 +87,7 @@ describe('pty exec wrapper', () => {
   test('cmd rejects multiple input lines before the terminal can merge or submit them', async () => {
     const { createPtyExecLine } = await load()
     const wrap = command => createPtyExecLine({ command, marker, shell: 'cmd.exe' })
+    assert.throws(() => wrap('echo a\tb'), /control characters/)
     for (const newline of ['\n', '\r', '\r\n']) {
       assert.throws(() => wrap('echo one' + newline + 'echo two'), /Use & or &&/)
       assert.equal(wrap('echo one & echo two' + newline), wrap('echo one & echo two'))
@@ -198,6 +199,9 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
       const multi = powerShellLine("echo 'one'\r\necho 'two'; # comment", shell)
       assert.doesNotMatch(multi, /[\r\n]/)
       assert.deepEqual(outputLines(shell, multi).filter(Boolean), [marker + 'S', 'one', 'two', marker + 'E0'])
+      const indented = powerShellLine("if ($true) {\n\tWrite-Output 'a\tb'\n}", shell)
+      assert.doesNotMatch(indented, /\p{Cc}/u)
+      assert.deepEqual(outputLines(shell, indented).filter(Boolean), [marker + 'S', 'a\tb', marker + 'E0'])
       const early = powerShellLine("return 'done'; echo later", shell)
       assert.deepEqual(outputLines(shell, early).filter(Boolean), [marker + 'S', 'done', marker + 'E0'])
       assert.deepEqual(run(shell, powerShellLine('return cmd /c exit 7', shell)), [7])
