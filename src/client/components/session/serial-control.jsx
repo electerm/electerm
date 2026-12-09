@@ -20,6 +20,8 @@ import {
 } from '@ant-design/icons'
 import classnames from 'classnames'
 import { parseSerialInput } from '../../common/serial-input'
+import { serialControlWikiLink } from '../../common/constants'
+import HelpIcon from '../common/help-icon'
 import { refs } from '../common/ref'
 
 const formats = ['ascii', 'hex', 'dec', 'bin'].map(v => ({
@@ -331,6 +333,9 @@ export default function SerialControl ({ tabId, compact }) {
         <Button size='small' icon={<ThunderboltOutlined />} onClick={onBreak}>
           Break
         </Button>
+        {/* the panel is a row of one letter buttons and leds: the wiki page
+            is where the words are, next to the buttons that need them */}
+        <HelpIcon link={serialControlWikiLink} />
       </Space>
       <div className='font12'>
         {['cts', 'dsr', 'dcd'].map(n => led(n, true, 'mg2r'))}
