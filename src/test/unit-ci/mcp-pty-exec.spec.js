@@ -84,6 +84,15 @@ describe('pty exec wrapper', () => {
     assert.ok(line.includes('else if errorlevel 0 '))
   })
 
+  test('cmd rejects multiple input lines before the terminal can merge or submit them', async () => {
+    const { createPtyExecLine } = await load()
+    const wrap = command => createPtyExecLine({ command, marker, shell: 'cmd.exe' })
+    for (const newline of ['\n', '\r', '\r\n']) {
+      assert.throws(() => wrap('echo one' + newline + 'echo two'), /Use & or &&/)
+      assert.equal(wrap('echo one & echo two' + newline), wrap('echo one & echo two'))
+    }
+  })
+
   test('a blank command still emits both sentinels', async () => {
     const { createPtyExecLine } = await load()
     for (const [shell, isWindows] of [['/bin/bash', false], ['powershell.exe', true], ['cmd.exe', true]]) {

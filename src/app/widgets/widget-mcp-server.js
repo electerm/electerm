@@ -716,7 +716,7 @@ class ElectermMCPServer {
       {
         description: 'Execute a non-interactive shell command and return a structured result: { stdout, stderr, exitCode, durationMs, timedOut, truncated, mode, tabId }. ' +
           'On SSH tabs this uses a dedicated exec channel (mode="exec") with real stdout/stderr/exit code capture — no terminal buffer parsing needed. ' +
-          'On other tabs it falls back to sentinel-based PTY capture (mode="pty", stderr merged into stdout) that matches the tab\'s shell: POSIX (bash/zsh/sh), PowerShell 5.1/7, or cmd.exe (cmd can only report exitCode 0 or 1). ' +
+          'On other tabs it falls back to sentinel-based PTY capture (mode="pty", stderr merged into stdout) that matches the tab\'s shell: POSIX (bash/zsh/sh), PowerShell 5.1/7, or cmd.exe (one line, use & or && between statements, exitCode 0 or 1). ' +
           'Prefer this over send_electerm_terminal_command + wait_for_electerm_terminal_idle for regular commands like git status, docker ps, npm test. ' +
           'For interactive programs (vim, top, ssh) use the terminal send/read tools instead. ' +
           'For long-running commands pass wait=false: runs in the background and returns an MCP task handle (poll with tasks/get, stop with tasks/cancel). Requires the MCP Tasks extension.',

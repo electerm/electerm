@@ -81,6 +81,13 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
   }
 
   if (kind === 'cmd') {
+    // ConPTY can drop an LF or submit a CR before the marker is sent.
+    // Replacing newlines with & would also change when %variables% expand.
+    const lines = body.split(/\r\n?|\n/).filter(line => line.trim())
+    if (lines.length > 1) {
+      throw new Error('cmd.exe PTY commands must fit on one line. Use & or && between statements.')
+    }
+    const commandLine = lines[0] || ''
     // `&` (not `&&`) so the sentinel is printed even when the command fails.
     // `ver >nul` clears ERRORLEVEL first: an `echo`-like builtin leaves it
     // untouched, so a stale 1 from an earlier command would be reported as
@@ -89,12 +96,12 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
     // child cmd parse those lines, escaping one level of cmd metacharacters
     // so literal parentheses and quoted arguments reach it intact. Ordinary
     // commands run in the tab, with no extra space appended to SET values.
-    const control = /(?:^|[&|])\s*@?\s*(?:if|for|rem|exit)(?:\s|$)/i.test(body)
+    const control = /(?:^|[&|])\s*@?\s*(?:if|for|rem|exit)(?:\s|$)/i.test(commandLine)
     let script = ''
-    if (control || /&\s*$/.test(body)) {
-      script = `cmd /d /s /c ^"${body.replace(/[&|<>"^()]/g, '^$&')}^"&`
-    } else if (body.trim()) {
-      script = `${body}&`
+    if (control || /&\s*$/.test(commandLine)) {
+      script = `cmd /d /s /c ^"${commandLine.replace(/[&|<>"^()]/g, '^$&')}^"&`
+    } else if (commandLine) {
+      script = `${commandLine}&`
     }
     // IF ERRORLEVEL tests >=, so negative process statuses need the last
     // branch. Print the line break only after testing the status.
