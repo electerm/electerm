@@ -12,6 +12,7 @@ import {
 import resolve from '../../common/resolve'
 import sanitizeFilename from '../../common/sanitize-filename'
 import { refsTransfers, refsStatic, refs } from '../common/ref'
+import { notification } from '../common/notification'
 import './transfer.styl'
 
 const { assign } = Object
@@ -138,6 +139,16 @@ export default class TransportAction extends Component {
   onEnd = (update = {}) => {
     if (this.onCancel) {
       return
+    }
+    if (update.warnings?.length) {
+      notification.warning({
+        message: 'Some entries were skipped during download',
+        description: (
+          <div style={{ whiteSpace: 'pre-wrap', maxHeight: 220, overflowY: 'auto' }}>
+            {update.warnings.join('\n')}
+          </div>
+        )
+      })
     }
     const {
       transfer,

@@ -19,6 +19,7 @@ async function fixture (t) {
   const destination = path.join(base, 'out')
   const tree = new Map()
   const contents = new Map()
+  const links = new Map()
   const directories = new Map()
   const openedFiles = new Map()
   const attrs = { mode: 0o040755, isDirectory: () => true }
@@ -26,6 +27,12 @@ async function fixture (t) {
     readable: true,
     outgoing: { state: 'open' },
     lstat (p, cb) { cb(null, attrs) },
+    realpath (p, cb) { cb(null, links.get(p) ?? p) },
+    stat (p, cb) {
+      if (tree.has(p)) return cb(null, attrs)
+      if (contents.has(p)) return cb(null, { mode: 0o100644, size: contents.get(p).length })
+      cb(new Error('No such file'))
+    },
     opendir (p, cb) {
       const handle = Buffer.from(p)
       directories.set(handle, [tree.get(p)])
@@ -58,7 +65,11 @@ async function fixture (t) {
     return { filename: name, attrs: { mode: 0o100644, size: data.length } }
   }
   const dir = filename => ({ filename, attrs })
-  return { base, destination, sftp, file, dir, tree, download: opts => downloadSftpFolder(sftp, '/root', destination, opts) }
+  function link (filename, target, parent = '/root') {
+    links.set(parent + '/' + filename, target)
+    return { filename, attrs: { mode: 0o120777 } }
+  }
+  return { base, destination, sftp, file, dir, link, tree, download: opts => downloadSftpFolder(sftp, '/root', destination, opts) }
 }
 
 test('merges a tree, preserves unrelated files and reports copied bytes once', async t => {
@@ -123,10 +134,45 @@ test('does not traverse an existing local directory link', async t => {
   assert.deepEqual(await fs.promises.readdir(other), [])
 })
 
-test('reports a symbolic link from the remote listing before copying it', async t => {
-  const { tree, download } = await fixture(t)
-  tree.set('/root', [{ filename: 'link', attrs: { mode: 0o120777 } }])
-  await assert.rejects(download(), /Unsupported SFTP file type.*link/)
+test('downloads linked files and directories under their link names', async t => {
+  const { destination, file, link, tree, download } = await fixture(t)
+  tree.set('/root', [file('original', 'file'), link('alias', '/root/original'), link('sub', '/other')])
+  tree.set('/other', [file('nested', 'data', '/other')])
+  assert.equal(await download(), 12)
+  assert.equal(await fs.promises.readFile(path.join(destination, 'alias'), 'utf8'), 'file')
+  assert.ok((await fs.promises.lstat(path.join(destination, 'alias'))).isFile())
+  assert.equal(await fs.promises.readFile(path.join(destination, 'sub/nested'), 'utf8'), 'data')
+  assert.ok((await fs.promises.lstat(path.join(destination, 'sub'))).isDirectory())
+})
+
+test('reports broken links and directory cycles and continues with other entries', async t => {
+  const { destination, file, dir, link, tree, download } = await fixture(t)
+  tree.set('/root', [link('broken', '/missing'), dir('sub'), file('keep', 'content')])
+  tree.set('/root/sub', [link('loop', '/root', '/root/sub'), file('nested', 'data', '/root/sub')])
+  const warnings = []
+  assert.equal(await download({ onWarning: warning => warnings.push(warning) }), 11)
+  assert.deepEqual(warnings, ['/root/broken: No such file', '/root/sub/loop: Directory symlink cycle'])
+  assert.deepEqual(await fs.promises.readdir(destination), ['keep', 'sub'])
+  assert.deepEqual(await fs.promises.readdir(path.join(destination, 'sub')), ['nested'])
+})
+
+test('a failed symlink read keeps the previous local file and downloads its siblings', async t => {
+  const { destination, file, link, sftp, tree, download } = await fixture(t)
+  file('unreadable', Buffer.alloc(40 * 1024), '/other')
+  tree.set('/root', [link('alias', '/other/unreadable'), file('keep', 'content')])
+  const read = sftp.read
+  sftp.read = (handle, buffer, offset, length, position, cb) => {
+    if (handle.toString() === '/other/unreadable' && position > 0) return cb(new Error('Permission denied'))
+    read(handle, buffer, offset, length, position, cb)
+  }
+  await fs.promises.mkdir(destination)
+  await fs.promises.writeFile(path.join(destination, 'alias'), 'previous')
+  const warnings = []
+  assert.equal(await download({ onWarning: warning => warnings.push(warning) }), 7)
+  assert.deepEqual(warnings, ['/root/alias: Permission denied'])
+  assert.deepEqual(await fs.promises.readdir(destination), ['alias', 'keep'])
+  assert.equal(await fs.promises.readFile(path.join(destination, 'alias'), 'utf8'), 'previous')
+  assert.equal(await fs.promises.readFile(path.join(destination, 'keep'), 'utf8'), 'content')
 })
 
 test('aborting a file leaves its previous contents and removes staging files', async t => {
@@ -188,7 +234,7 @@ for (const [first, second] of [['A', 'a'], ['é', 'e\u0301']]) {
 }
 
 test('resolves a selected directory with missing LSTAT type from its parent listing', async t => {
-  const { sftp, tree, destination } = await fixture(t)
+  const { sftp, tree, destination, link, file } = await fixture(t)
   const seen = []
   sftp.lstat = (p, cb) => {
     seen.push(p)
@@ -199,7 +245,13 @@ test('resolves a selected directory with missing LSTAT type from its parent list
   assert.equal(await downloadSftpFolder(sftp, '/root/', destination), 0)
   assert.deepEqual(seen, ['/root'])
   assert.equal((await fs.promises.lstat(destination)).isDirectory(), true)
-  tree.set('/', [{ filename: 'root', attrs: {}, longname: 'lrwxr-xr-x 1 user group 0 Jan 1 root' }])
+  const symlink = link('root', '/linked', '')
+  tree.set('/', [{ ...symlink, attrs: {}, longname: 'lrwxr-xr-x 1 user group 0 Jan 1 root' }])
+  tree.set('/linked', [file('content', 'test', '/linked')])
+  assert.equal(await downloadSftpFolder(sftp, '/root/', destination), 4)
+  assert.equal(await fs.promises.readFile(path.join(destination, 'content'), 'utf8'), 'test')
+  file('file', 'data', '')
+  link('root', '/file', '')
   await assert.rejects(downloadSftpFolder(sftp, '/root/', destination), /Source is not a directory/)
 })
 

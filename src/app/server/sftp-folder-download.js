@@ -35,6 +35,7 @@ function entryType (entry) {
   const mode = attrs?.mode & 0o170000
   if (mode === 0o040000) return 'd'
   if (mode === 0o100000) return '-'
+  if (mode === 0o120000) return 'l'
   if (mode) return 'other'
   return listingAccess(entry)?.[0]
 }
@@ -145,7 +146,7 @@ async function downloadSftpFolder (sftp, remotePath, localPath, options = {}) {
   }
 }
 
-async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaused }, watch, close, transfer) {
+async function copyFolder (sftp, remotePath, localPath, { onProgress, onWarning, waitIfPaused }, watch, close, transfer) {
   const { signal } = transfer
   const maxBatchBytes = readChunkSize * readsPerWindow
   let smallFileLimit = Math.min(8, sftp.maxOpenHandles || 8)
@@ -230,10 +231,13 @@ async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaus
       }
       // The extra byte checks for growth since READDIR without truncating a
       // changing file and replacing a valid local copy with that partial data.
+      // Keep linked entries independent of sibling requests so a failed read
+      // can skip the entry without cancelling the transfer.
+      const windowSize = entry.throughLink ? 1 : readsPerWindow
       for (let offset = 0; offset <= size;) {
         await checkActive()
         const window = []
-        while (window.length < readsPerWindow && offset <= size) {
+        while (window.length < windowSize && offset <= size) {
           const length = Math.min(readChunkSize, size + 1 - offset)
           window.push(readChunk(offset, length))
           offset += length
@@ -246,7 +250,7 @@ async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaus
       }
     } catch (error) {
       // Stop sibling and short reads even if another request never replies.
-      transfer.abort(error)
+      if (!entry.throughLink) transfer.abort(error)
       throw error
     } finally {
       await waitForSftp(close(handle), signal)
@@ -304,57 +308,96 @@ async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaus
       // Replace the directory entry only after the entire download succeeds.
       // This also avoids modifying other hard links to an overwritten file.
       await fs.promises.rename(temporary, entry.local)
+    } catch (error) {
+      if (entry.throughLink) transferred = startOffset
+      throw error
     } finally {
       await handle.close()
       await fs.promises.rm(temporary, { force: true })
     }
   }
 
-  async function scanDirectory (remoteDir, localDir) {
+  async function followLink (remote, directory) {
+    const target = await metadata('realpath', remote)
+    const attrs = await metadata('stat', target)
+    const type = entryType({ attrs })
+    if (type === 'd') {
+      for (let ancestor = directory; ancestor; ancestor = ancestor.parent) {
+        ancestor.canonical ??= await metadata('realpath', ancestor.remote)
+        if (target === ancestor.canonical) throw new Error('Directory symlink cycle')
+      }
+    }
+    return { remote: target, attrs, type }
+  }
+
+  function skipLinkedEntry (entry, error) {
+    signal.throwIfAborted()
+    if (!entry.throughLink) throw error
+    sizeKnown = false
+    onWarning?.((entry.link ?? entry.remote) + ': ' + error.message)
+  }
+
+  async function scanEntry (entry, directory) {
+    if (entry.filename.includes('\\')) {
+      // Ask the SFTP server whether the backslash denotes a literal character
+      // in this entry or introduces another path component.
+      directory.canonical ??= await metadata('realpath', directory.remote)
+      if (await metadata('realpath', entry.remote) !== directory.canonical.replace(/\/?$/, '/') + entry.filename) {
+        throw new Error('Invalid SFTP entry in ' + directory.remote + ': ' + entry.filename)
+      }
+    }
+    entry.attrs ??= {}
+    if (supportsLstat && (!entry.type || (entry.type === '-' && entry.attrs.mode === undefined))) {
+      try {
+        const attrs = await metadata('lstat', entry.remote)
+        if (attrs.mode !== undefined) entry.attrs.mode = attrs.mode
+        entry.attrs.size ??= attrs.size
+        entry.type = entryType(entry)
+      } catch (error) {
+        // Type is mandatory. A listing that already identifies a regular
+        // file can still be copied when its optional LSTAT is denied.
+        if (!entry.type || (error.code !== 3 && error.code !== 8)) throw error
+        if (error.code === 8) supportsLstat = false
+      }
+    }
+    if (entry.type === 'l') {
+      entry.throughLink = true
+      entry.link = entry.remote
+      Object.assign(entry, await followLink(entry.link, directory))
+    }
+    if (entry.type === 'd') {
+      entry.children = await scanDirectory(entry.remote, entry.local, directory, entry.throughLink)
+    } else if (entry.type === '-') {
+      if (entry.attrs.mode === undefined) {
+        const access = listingAccess(entry)
+        if (!access) throw new Error('Missing SFTP file permissions for ' + entry.remote)
+        // The validated access field has nine rwx bits. Lowercase s/t
+        // include execute permission; uppercase S/T do not.
+        let mode = 0
+        for (const char of access.slice(1)) {
+          mode = (mode << 1) | Number('rwxst'.includes(char))
+        }
+        entry.attrs.mode = mode
+      }
+      if (Number.isSafeInteger(entry.attrs.size) && entry.attrs.size >= 0) total += entry.attrs.size
+      else sizeKnown = false
+    } else {
+      throw new Error('Unsupported SFTP file type: ' + entry.remote)
+    }
+  }
+
+  async function scanDirectory (remoteDir, localDir, parent, throughLink = false) {
     await checkActive()
-    const entries = planEntries(await list(remoteDir), remoteDir, localDir)
-    let canonicalDir
-    for (const entry of entries) {
+    const directory = { remote: remoteDir, parent }
+    const entries = []
+    for (const entry of planEntries(await list(remoteDir), remoteDir, localDir)) {
       await checkActive()
-      if (entry.filename.includes('\\')) {
-        // Ask the SFTP server whether the backslash denotes a literal character
-        // in this entry or introduces another path component.
-        canonicalDir ??= await metadata('realpath', remoteDir)
-        if (await metadata('realpath', entry.remote) !== canonicalDir.replace(/\/?$/, '/') + entry.filename) {
-          throw new Error(`Invalid SFTP entry in ${remoteDir}: ${entry.filename}`)
-        }
-      }
-      entry.attrs ??= {}
-      if (supportsLstat && (!entry.type || (entry.type === '-' && entry.attrs.mode === undefined))) {
-        try {
-          const attrs = await metadata('lstat', entry.remote)
-          if (attrs.mode !== undefined) entry.attrs.mode = attrs.mode
-          entry.attrs.size ??= attrs.size
-          entry.type = entryType(entry)
-        } catch (error) {
-          // Type is mandatory. A listing that already identifies a regular
-          // file can still be copied when its optional LSTAT is denied.
-          if (!entry.type || (error.code !== 3 && error.code !== 8)) throw error
-          if (error.code === 8) supportsLstat = false
-        }
-      }
-      // SFTP directory entries can link outside the tree or form cycles.
-      if (entry.type === 'd') {
-        entry.children = await scanDirectory(entry.remote, entry.local)
-      } else if (entry.type === '-') {
-        if (entry.attrs.mode === undefined) {
-          // The validated access field has nine rwx bits. Lowercase s/t
-          // include execute permission; uppercase S/T do not.
-          let mode = 0
-          for (const char of listingAccess(entry).slice(1)) {
-            mode = (mode << 1) | Number('rwxst'.includes(char))
-          }
-          entry.attrs.mode = mode
-        }
-        if (Number.isSafeInteger(entry.attrs.size) && entry.attrs.size >= 0) total += entry.attrs.size
-        else sizeKnown = false
-      } else {
-        throw new Error(`Unsupported SFTP file type: ${entry.remote}`)
+      entry.throughLink = throughLink || entry.type === 'l'
+      try {
+        await scanEntry(entry, directory)
+        entries.push(entry)
+      } catch (error) {
+        skipLinkedEntry(entry, error)
       }
     }
     return entries
@@ -366,18 +409,22 @@ async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaus
     const written = new Set()
     async function writeEntry (entry, chunks) {
       await checkActive()
-      const target = await localStat(entry.local)
-      // Detect aliases using the actual destination filesystem (case folding,
-      // normalization, and short names can differ even between mounted drives).
-      if (target && written.has(`${target.dev}:${target.ino}`)) throw new Error(`Duplicate destination: ${entry.local}`)
-      if (entry.type === 'd') {
-        await copyDirectory(entry.children, entry.local)
-      } else {
-        if (target && !target.isFile()) throw new Error(`Destination is not a regular file: ${entry.local}`)
-        await copyFile(entry, chunks)
+      try {
+        const target = await localStat(entry.local)
+        // Detect aliases using the actual destination filesystem (case folding,
+        // normalization, and short names can differ even between mounted drives).
+        if (target && written.has(`${target.dev}:${target.ino}`)) throw new Error(`Duplicate destination: ${entry.local}`)
+        if (entry.type === 'd') {
+          await copyDirectory(entry.children, entry.local)
+        } else {
+          if (target && !target.isFile()) throw new Error(`Destination is not a regular file: ${entry.local}`)
+          await copyFile(entry, chunks)
+        }
+        const result = await fs.promises.lstat(entry.local, { bigint: true })
+        written.add(`${result.dev}:${result.ino}`)
+      } catch (error) {
+        skipLinkedEntry(entry, error)
       }
-      const result = await fs.promises.lstat(entry.local, { bigint: true })
-      written.add(`${result.dev}:${result.ino}`)
     }
 
     // Buffer only one run of small siblings. Publishing in listing order keeps
@@ -389,7 +436,7 @@ async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaus
       while (i < entries.length && batch.length < smallFileLimit) {
         const entry = entries[i]
         const size = entry.attrs.size
-        if (entry.type !== '-' || !Number.isSafeInteger(size) || size < 0 ||
+        if (entry.throughLink || entry.type !== '-' || !Number.isSafeInteger(size) || size < 0 ||
             size >= 1024 * 1024 || bytes + size > maxBatchBytes) break
         batch.push(entry)
         bytes += size
@@ -434,8 +481,11 @@ async function copyFolder (sftp, remotePath, localPath, { onProgress, waitIfPaus
     if (source) rootType = entryType(source)
   }
   if (!rootType && denied) throw denied
-  if (rootType !== 'd') throw new Error(`Source is not a directory: ${remotePath}`)
-  const entries = await scanDirectory(rootPath, localPath)
+  const root = rootType === 'l'
+    ? await followLink(rootPath)
+    : { remote: rootPath, type: rootType }
+  if (root.type !== 'd') throw new Error(`Source is not a directory: ${remotePath}`)
+  const entries = await scanDirectory(root.remote, localPath)
   await copyDirectory(entries, localPath)
   if (!sizeKnown) onProgress?.(transferred, transferred)
   return transferred
@@ -456,10 +506,11 @@ class SftpFolderDownload {
   }
 
   async download () {
-    const { remotePath, localPath, onProgress } = this.options
+    const { remotePath, localPath, onProgress, onWarning } = this.options
     try {
       const size = await downloadSftpFolder(this.sftp, remotePath, localPath, {
         signal: this.controller.signal,
+        onWarning,
         waitIfPaused: async () => {
           while (this.paused) await this.paused
         },
