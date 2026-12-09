@@ -163,6 +163,7 @@ export const rightPanelPinnedKey = 'right-panel-pinned'
 export const cmdHistoryInRightPanelKey = 'cmd-history-in-right-panel'
 export const quickCommandsInRightPanelKey = 'quick-commands-in-right-panel'
 export const addPanelWidthLsKey = 'addPanelWidth'
+export const layoutSplitsLsKey = 'layout-splits'
 export const sftpDefaultSortSettingKey = 'sftp-default-sort'
 export const qmSortByFrequencyKey = 'qm-sort-by-frequency'
 export const qmGroupByLabelKey = 'qm-group-by-label'
@@ -416,7 +417,7 @@ export const splitConfig = {
   },
   c2x2: {
     children: 4,
-    handle: 3
+    handle: 2
   },
   c1r2: {
     children: 3,

@@ -20,6 +20,7 @@ import settingExtend from './setting'
 import sidebarExtend from './sidebar'
 import sysMenuExtend from './system-menu'
 import tabExtend from './tab'
+import layoutExtend from './layout'
 import uiThemeExtend from './ui-theme'
 import terminalThemeExtend from './terminal-theme'
 import transferHistoryExtend from './transfer-history'
@@ -367,6 +368,7 @@ settingExtend(Store)
 sidebarExtend(Store)
 sysMenuExtend(Store)
 tabExtend(Store)
+layoutExtend(Store)
 terminalThemeExtend(Store)
 uiThemeExtend(Store)
 transferHistoryExtend(Store)

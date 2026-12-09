@@ -16,6 +16,7 @@ import { isRemoteMonitorBarVisible } from '../remote-monitor/visibility'
 import SessionsWrap from '../session/sessions'
 import QuickCommandsFooterBox from '../quick-commands/quick-commands-box'
 import pixed from './pixed'
+import useLayoutResize from './use-layout-resize'
 import { pick } from 'lodash-es'
 import './layout.styl'
 
@@ -23,10 +24,11 @@ export default auto(function Layout (props) {
   const { store } = props
   const { layout } = store
   const conf = splitConfig[layout]
-
-  const handleMousedown = (e) => {
-
-  }
+  const {
+    onHandlePointerDown,
+    onHandleKeyDown,
+    onHandleDoubleClick
+  } = useLayoutResize()
 
   const calcLayoutStyle = () => {
     const {
@@ -71,14 +73,18 @@ export default auto(function Layout (props) {
     height
   } = layoutSize
   const pixedLayoutStyle = pixed(layoutSize)
-  const styles = layoutAlg(layout, width, height)
+  const splits = store.layoutSplits[layout]
+  const styles = layoutAlg(layout, width, height, splits)
   const layoutProps = {
     layout,
     ...styles,
+    splits,
     layoutStyle: { ...pixedLayoutStyle, '--sidebar-inset': pixedLayoutStyle.left },
-    handleMousedown
+    onHandlePointerDown,
+    onHandleKeyDown,
+    onHandleDoubleClick
   }
-  const sizes = calcSessionSize(layout, width, height)
+  const sizes = calcSessionSize(layout, width, height, splits)
 
   function renderSessions (conf, layout) {
     const {
