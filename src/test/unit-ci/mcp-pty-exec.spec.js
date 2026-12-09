@@ -105,16 +105,17 @@ describe('pty exec wrapper', () => {
     const { createPtyExecLine } = await load()
     const wrap = command => createPtyExecLine({ command, marker, shell: 'cmd.exe' })
     for (const command of ['C:\\tools\\build.cmd', 'C:build.cmd', 'set.cmd', 'cd.bat']) {
-      assert.match(wrap(command), /cmd \/d \/s \/c /)
+      assert.match(wrap(command), /"%ComSpec%" \/d \/s \/c /)
     }
     for (const command of ['C:', 'cd /d C:\\work', 'set "NAME=a&b"']) {
-      assert.doesNotMatch(wrap(command), /cmd \/d \/s \/c /)
+      assert.doesNotMatch(wrap(command), /"%ComSpec%" \/d \/s \/c /)
     }
   })
 
   test('cmd rejects multiple input lines before the terminal can merge or submit them', async () => {
     const { createPtyExecLine } = await load()
     const wrap = command => createPtyExecLine({ command, marker, shell: 'cmd.exe' })
+    assert.throws(() => wrap('echo !D!'), /delayed expansion/)
     assert.throws(() => wrap('echo a\tb'), /control characters/)
     for (const newline of ['\n', '\r', '\r\n']) {
       assert.throws(() => wrap('echo one' + newline + 'echo two'), /Use & or &&/)
@@ -218,6 +219,8 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
         ['cmd /c exit 7; Write-Output ok', 0],
         ['cmd /c "echo warning 1>&2 & exit /b 0"', 0],
         ['cmd /c exit 7; exit 0', 0],
+        ['return cmd /c exit 7', 1],
+        ['return (Get-Item electerm-no-such-file)', 1],
         ['Write-Error oops; exit 0', 0],
         ['Get-Item electerm-no-such-file -ErrorAction Ignore', 1],
         ['Write-Output hello | cmd /c exit 7', 1],

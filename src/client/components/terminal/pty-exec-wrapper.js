@@ -25,7 +25,7 @@ export function createPtyExecLine ({ command, marker, shell, isWindows }) {
     // separately makes PS 5.1 report failure for native stderr on exit 0.
     return `& { Write-Output "${start}"; $__et = @{ok=$true; done=$false}; $__etCode = 1; ` +
       '$__etPS = [powershell]::Create("CurrentRunspace"); try { ' +
-      `$null = $__etPS.AddScript('& { ${script}' + [char]10 + '$__et.ok = $? }; $__et.done = $true', $true).AddCommand("Out-Default"); ` +
+      `$null = $__etPS.AddScript('& { try { ${script}' + [char]10 + '} finally { $__et.ok = $? } }; $__et.done = $true', $true).AddCommand("Out-Default"); ` +
       '$__etPS.Commands.Commands[0].MergeMyResults("Error","Output"); $__etPS.Invoke(); ' +
       'if (!$__et.done) { $__et.ok = !$LASTEXITCODE }; ' +
       '$__etCode = [int](!$__et.ok) } catch { Write-Output $_.ToString() } ' +
@@ -43,6 +43,11 @@ export function createPtyExecLine ({ command, marker, shell, isWindows }) {
     if (/\p{Cc}/u.test(commandLine)) {
       throw new Error('cmd.exe PTY input cannot contain control characters. Use spaces for indentation.')
     }
+    // With /v:on the parent expands !NAME! after escaping, then the child
+    // parses any operators in that value as commands.
+    if (/!.*!/.test(commandLine)) {
+      throw new Error('cmd.exe PTY cannot safely wrap paired exclamation marks. Use send_electerm_terminal_command for delayed expansion.')
+    }
     // Only simple session changes need the parent shell. Run everything
     // else in a child so CALL, redirections or escapes cannot hide an EXIT
     // that would close the tab or consume the completion marker. Variable
@@ -58,7 +63,7 @@ export function createPtyExecLine ({ command, marker, shell, isWindows }) {
       // escaped quotes cannot yet protect an ampersand in the value.
       const escaped = commandLine.replace(/[&|<>"^()%]/g, '^$&')
         .replace(/%(?=[^^])/g, '%^')
-      script = `cmd /d /s /c ^"${escaped}^"&`
+      script = `"%ComSpec%" /d /s /c ^"${escaped}^"&`
     }
     // IF ERRORLEVEL tests >=, so negative process statuses need the last
     // branch. Print the line break only after testing the status.
