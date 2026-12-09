@@ -14,26 +14,17 @@
  *
  * - POSIX (`bash`/`zsh`/`sh`/...): `( ... )` keeps `exit` from taking the tab
  *   down, and `$?` reports the subshell's status.
- * - PowerShell: `;` already separates statements and `( ... )` does not (a
- *   parenthesised command list is a parse error), so the command runs directly
- *   inside `try`, whose `catch` keeps a terminating error from aborting the
- *   rest of the line and losing the end sentinel. `$?` is read right after the
- *   command — it describes the *last* statement, and a scriptblock call such
- *   as `& { ... }` always looks successful. `$LASTEXITCODE` is reset first so
- *   a native exit code can only come from this command.
+ * - PowerShell: capture `$?` inside the script block, before invoking the
+ *   block can mask a failed cmdlet. The caller prints the end marker even
+ *   when the script returns early or throws.
  * - cmd.exe: `&` chains the statements and `if errorlevel` is evaluated when it
  *   runs. `%ERRORLEVEL%` cannot be used: cmd expands `%...%` for the whole
  *   line before anything on it executes, so it would report the status left by
  *   the *previous* command. As in POSIX, the status is that of the last
  *   statement, and only 0 vs nonzero can be reported.
  *
- * Known limits, shared by all branches: the appended statements live on the
- * command's own line, so a trailing `#` comment in the command swallows them —
- * the shell then waits for the rest of an unterminated block (the tab sits at a
- * continuation prompt until Ctrl+C) and the command never runs. `exit` ends the
- * whole tab in PowerShell and cmd.exe, where POSIX has a subshell to absorb it.
- * In cmd.exe a body that itself ends in an `if ... (...) else (...)` or starts
- * with `rem` also takes the trailing `&` with it.
+ * A trailing POSIX comment can swallow the end of the subshell. `exit`
+ * can close a PowerShell or cmd.exe tab.
  */
 
 import { detectShellType } from './shell.js'
@@ -64,15 +55,22 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
   const kind = ptyExecShellKind(shell, isWindows)
 
   if (kind === 'powershell') {
-    // A trailing `;` would leave `;;` in front of our own statement.
-    const script = body.replace(/[;\s]+$/, '') || '$null'
-    // A successful cmdlet leaves an earlier native failure in $LASTEXITCODE.
-    // Read $? first. Keep diagnostics inside the markers, and start the end
-    // marker on a fresh line even after Write-Host -NoNewline.
+    // Parse inside try so syntax errors produce a diagnostic and a marker.
+    // PowerShell treats smart quotes as delimiters too. Put the status read
+    // on a new line inside the block so a trailing comment cannot hide it.
+    const script = body.replace(/['\u2018-\u201b]/g, '$&$&')
+      .replace(/\r\n?|\n/g, "' + [char]10 + '")
+    // A failed cmdlet leaves $LASTEXITCODE untouched. Only override a native
+    // failure for a fresh error from the final statement (the statement
+    // before our appended status read). An early return defaults to success.
     return 'Write-Output "' + start + '"; ' +
-      '$global:LASTEXITCODE = 0; ' +
-      `try { ${script}; $__etOk = $?; ` +
-      '$__etEc = if ($__etOk) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 } ' +
+      '$global:LASTEXITCODE = 0; $__etOk = $true; $__etErr = if ($Error.Count) { $Error[0] }; ' +
+      `try { $__etCmd = [scriptblock]::Create('${script}' + [char]10 + '$__etOk = $?'); ` +
+      '. $__etCmd; $__etEc = if ($__etOk) { 0 } ' +
+      'elseif (!$LASTEXITCODE) { 1 } ' +
+      'elseif ($Error.Count -and $Error[0] -ne $__etErr -and ' +
+      '$Error[0].InvocationInfo.OffsetInLine -ge $__etCmd.Ast.EndBlock.Statements[-2].Extent.StartColumnNumber) { 1 } ' +
+      'else { $LASTEXITCODE } ' +
       '} catch { $__etEc = 1; Write-Output $_.ToString() }; ' +
       `Write-Output ""; Write-Output ("${marker}E" + $__etEc)`
   }
@@ -82,7 +80,14 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
     // `ver >nul` clears ERRORLEVEL first: an `echo`-like builtin leaves it
     // untouched, so a stale 1 from an earlier command would be reported as
     // this command's failure.
-    const script = body.trim() ? `${body} & ` : ''
+    // IF and FOR otherwise consume the marker as part of their body. Avoid
+    // grouping ordinary commands where ')' can be literal, and keep '&'
+    // adjacent because SET preserves every space before it.
+    const control = /(?:^|[&|])\s*@?\s*(?:if|for)\s/i.test(body)
+    let script = ''
+    if (body.trim() && !/^\s*@?rem(?:\s|$)/i.test(body)) {
+      script = control ? `(${body})&` : `${body}&`
+    }
     // IF ERRORLEVEL tests >=, so negative process statuses need the last
     // branch. Print the line break only after testing the status.
     const failure = `(echo.&echo ${marker}E1)`

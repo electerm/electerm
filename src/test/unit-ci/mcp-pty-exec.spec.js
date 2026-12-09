@@ -56,7 +56,7 @@ describe('pty exec wrapper', () => {
     )
   })
 
-  test('PowerShell wrapper runs statements directly instead of in ( )', async () => {
+  test('PowerShell parses the script separately from the wrapper', async () => {
     const { createPtyExecLine } = await load()
     const line = createPtyExecLine({
       command: 'echo a; $PSVersionTable.PSVersion.ToString()',
@@ -65,30 +65,22 @@ describe('pty exec wrapper', () => {
       isWindows: true
     })
     assert.ok(!/\(\s*echo a/.test(line), `must not wrap the command in ( ): ${line}`)
-    assert.ok(line.includes('try { echo a; $PSVersionTable.PSVersion.ToString(); $__etOk = $?;'), line)
+    assert.ok(line.includes("[scriptblock]::Create('echo a; $PSVersionTable.PSVersion.ToString()'"), line)
     assert.ok(line.startsWith(`Write-Output "${marker}S"; `), line)
     assert.ok(line.includes(`Write-Output ("${marker}E" + `), line)
-    // A trailing separator would leave `;;` before the status capture.
-    assert.equal(
-      createPtyExecLine({ command: 'Get-Date;  ', marker, shell: 'powershell.exe' }),
-      createPtyExecLine({ command: 'Get-Date', marker, shell: 'powershell.exe' })
-    )
   })
 
   test('PowerShell wrapper reads $? after the command, not after a scriptblock', async () => {
     const { createPtyExecLine } = await load()
     const line = createPtyExecLine({ command: 'Get-Item nope', marker, shell: 'pwsh.exe' })
-    // `& { ... }` always looks successful to $?; the command has to run in the
-    // try block itself or a failed command reports exit code 0.
-    assert.ok(!line.includes('& {'), line)
-    assert.ok(line.includes('try { Get-Item nope; $__etOk = $?;'), line)
+    assert.ok(line.includes("'Get-Item nope' + [char]10 + '$__etOk = $?'"), line)
     assert.ok(line.includes('catch { $__etEc = 1;'), line)
   })
 
   test('cmd wrapper chains with & and uses if errorlevel', async () => {
     const { createPtyExecLine } = await load()
     const line = createPtyExecLine({ command: 'dir C:\\', marker, shell: 'cmd.exe', isWindows: true })
-    assert.ok(line.startsWith(`echo ${marker}S & ver >nul & dir C:\\ & if errorlevel 1 `))
+    assert.ok(line.startsWith(`echo ${marker}S & ver >nul & dir C:\\&if errorlevel 1 `))
     assert.ok(line.includes('else if errorlevel 0 '))
   })
 
@@ -176,6 +168,19 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
     createPtyExecLine({ command, marker, shell, isWindows: true })
 
   for (const shell of ['powershell.exe', 'pwsh.exe']) {
+    test(`${shell} handles returns, comments and mixed failures`, {
+      skip: shell === 'pwsh.exe' && !hasPwsh()
+    }, () => {
+      const missing = 'Get-Item electerm-no-such-file -ErrorAction SilentlyContinue'
+      assert.deepEqual(run(shell, powerShellLine('cmd /c exit 7; ' + missing, shell)), [1])
+      assert.deepEqual(run(shell, powerShellLine(missing + '; cmd /c exit 7', shell)), [7])
+      const multi = powerShellLine("echo 'one'\r\necho 'two'; # comment", shell)
+      assert.doesNotMatch(multi, /[\r\n]/)
+      assert.deepEqual(outputLines(shell, multi).filter(Boolean), [marker + 'S', 'one', 'two', marker + 'E0'])
+      const early = powerShellLine("return 'done'; echo later", shell)
+      assert.deepEqual(outputLines(shell, early).filter(Boolean), [marker + 'S', 'done', marker + 'E0'])
+    })
+
     test(`${shell} keeps partial lines, final status and error details`, {
       skip: shell === 'pwsh.exe' && !hasPwsh()
     }, () => {
@@ -221,6 +226,17 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
     assert.equal(partial[2], marker + 'E1')
     // A blank command must not leave the caller without a sentinel.
     assert.deepEqual(run('cmd.exe', line('   ')), [0])
+  })
+
+  test('cmd.exe keeps the marker outside conditionals and loops and preserves SET values', () => {
+    const line = command => createPtyExecLine({ command, marker, shell: 'cmd.exe' })
+    assert.deepEqual(run('cmd.exe', line('if 1==2 echo skipped')), [0])
+    assert.deepEqual(run('cmd.exe', line('for %i in (a b) do @echo %i')), [0])
+    const output = execFileSync('cmd.exe', ['/d', '/q'], {
+      input: line('set ET_TEST_VALUE=abc') + '\r\nset ET_TEST_VALUE\r\nexit\r\n',
+      encoding: 'utf8'
+    })
+    assert.match(output, /ET_TEST_VALUE=abc\r?\n/)
   })
 
   test('a stale status from an earlier command is not reported', () => {
