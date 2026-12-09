@@ -65,7 +65,7 @@ describe('pty exec wrapper', () => {
       isWindows: true
     })
     assert.ok(!/\(\s*echo a/.test(line), `must not wrap the command in ( ): ${line}`)
-    assert.ok(line.includes("[scriptblock]::Create('try { echo a; $PSVersionTable.PSVersion.ToString()'"), line)
+    assert.ok(line.includes("'try { echo a; $PSVersionTable.PSVersion.ToString()'"), line)
     assert.ok(line.startsWith(`Write-Output "${marker}S"; `), line)
     assert.ok(line.includes(`Write-Output ("${marker}E" + `), line)
   })
@@ -206,6 +206,9 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
       assert.deepEqual(run(shell, powerShellLine('Write-Output hello | cmd /c exit 7', shell)), [7])
       const conditional = `cmd /c exit 7; if ($true) { ${missing} }`
       assert.deepEqual(run(shell, powerShellLine(conditional, shell)), [1])
+      const skipped = `cmd /c exit 7; if ($false) { cmd /c exit 3 } else { ${missing} }`
+      assert.deepEqual(run(shell, powerShellLine(skipped, shell)), [1])
+      assert.deepEqual(run(shell, powerShellLine('return cmd /c exit 4; Get-Item .', shell)), [4])
     })
 
     test(`${shell} keeps partial lines, final status and error details`, {
@@ -252,6 +255,7 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
     assert.deepEqual(run('cmd.exe', line('echo first & echo second')), [0])
     assert.deepEqual(run('cmd.exe', line('cmd /c exit 7')), [1])
     assert.deepEqual(run('cmd.exe', line('cmd /c exit -1')), [1])
+    assert.deepEqual(run('cmd.exe', line('(exit /b 2)')), [1])
     const partial = outputLines('cmd.exe', line('<nul set /p =hello'))
     assert.equal(partial[1].trim(), 'hello')
     assert.equal(partial[2], marker + 'E1')

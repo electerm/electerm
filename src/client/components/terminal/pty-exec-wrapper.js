@@ -61,15 +61,23 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
     // reads $? even on return. A newline ends any trailing comment.
     const script = body.replace(/['\u2018-\u201b]/g, '$&$&')
       .replace(/\r\n?|\n/g, "' + [char]10 + '")
-    // A failed cmdlet leaves $LASTEXITCODE untouched. $Error can contain
-    // redirected native stderr or omit ignored cmdlet errors. Only trust a
-    // native code if the final statement can actually run a native command.
+    // A failed cmdlet leaves $LASTEXITCODE untouched. Track the statement
+    // that runs, including early returns and conditional branches. Insert
+    // from right to left to preserve parser offsets. Leave statements that
+    // read $? alone because the tracking assignment would change its value.
     return 'Write-Output "' + start + '"; ' +
       '$global:LASTEXITCODE = 0; ' +
-      `try { $__etCmd = [scriptblock]::Create('try { ${script}' + [char]10 + '} finally { $__etOk = $? }'); ` +
-      '. $__etCmd; $__etEc = if ($__etOk) { 0 } ' +
+      `try { $__etSrc = 'try { ${script}' + [char]10 + '} finally { $__etOk = $? }'; ` +
+      '$__etSteps = [scriptblock]::Create($__etSrc).Ast.EndBlock.Statements[0].Body.FindAll({ param($n) ' +
+      '$n.Parent -is [Management.Automation.Language.StatementBlockAst] -and ' +
+      '$n.GetType().Name -in "PipelineAst","PipelineChainAst","ReturnStatementAst" }, $false); ' +
+      '$__etIndex = -1; for ($__etI = $__etSteps.Count - 1; $__etI -ge 0; $__etI--) { ' +
+      '$__etSpan = $__etSteps[$__etI].Extent; ' +
+      "if (!$__etSpan.Text.Contains('$?')) { $__etSrc = $__etSrc.Insert($__etSpan.StartOffset, '$__etIndex=' + $__etI + '; ') } }; " +
+      '. ([scriptblock]::Create($__etSrc)); $__etEc = if ($__etOk) { 0 } ' +
       'elseif (!$LASTEXITCODE) { 1 } ' +
-      'else { $__etLast = $__etCmd.Ast.EndBlock.Statements[0].Body.Statements[-1]; ' +
+      'elseif ($__etIndex -lt 0) { $LASTEXITCODE } ' +
+      'else { $__etLast = $__etSteps[$__etIndex]; ' +
       // A failed || chain ran its right side. A native process can appear
       // at either end of a pipeline or inside a conditional or return.
       'if ($__etLast.GetType().Name -eq "PipelineChainAst" -and $__etLast.Operator -eq "OrOr") ' +
@@ -101,7 +109,7 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
     // child cmd parse those lines, escaping one level of cmd metacharacters
     // so literal parentheses and quoted arguments reach it intact. Ordinary
     // commands run in the tab, with no extra space appended to SET values.
-    const control = /(?:^|[&|])\s*@?\s*(?:if|for|rem|exit)(?:\s|$)/i.test(commandLine)
+    const control = /(?:^|[&|(])\s*@?\s*(?:if|for|rem|exit)(?:\s|[)]|$)/i.test(commandLine)
     let script = ''
     if (control || /&\s*$/.test(commandLine)) {
       // Defer %NAME% (including %NAME:...% substitutions) to the child:
