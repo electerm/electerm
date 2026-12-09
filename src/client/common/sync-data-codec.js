@@ -1,5 +1,3 @@
-import { redactStartupCredentials } from './redact-startup-credentials.js'
-
 // These collections carry credentials and share the sync password on upload,
 // download, and preview. Other collections are always stored as JSON arrays.
 const encryptedDataNames = new Set(['bookmarks', 'profiles', 'aiConfigs'])
@@ -9,10 +7,11 @@ export function isJSONArray (str = '') {
 }
 
 export async function encodeSyncData (items, pass, dataName) {
+  const str = JSON.stringify(items)
   if (pass && encryptedDataNames.has(dataName)) {
-    return window.pre.runGlobalAsync('encryptAsync', JSON.stringify(items), pass)
+    return window.pre.runGlobalAsync('encryptAsync', str, pass)
   }
-  return JSON.stringify(items, redactStartupCredentials)
+  return str
 }
 
 export async function decryptSyncData (str, pass, dataName) {

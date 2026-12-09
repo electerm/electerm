@@ -18,13 +18,11 @@ import fetch from '../common/fetch-from-server'
 import download from '../common/download'
 import { confirmUnencryptedTransfer } from '../components/setting-sync/transfer-confirmation'
 import { fixBookmarks } from '../common/db-fix'
-import { restoreSyncedBookmarks, syncedBookmarkRouteCheck } from '../common/sync-bookmarks.js'
 import { collectUncategorizedBookmarks } from '../common/bookmark-uncategorized'
 import dayjs from 'dayjs'
 import parseJsonSafe from '../common/parse-json-safe'
 import { runImportTask } from '../common/import-task'
 import { encodeSyncData, decryptSyncData, isJSONArray } from '../common/sync-data-codec'
-import { redactStartupCredentials } from '../common/redact-startup-credentials.js'
 
 const e = window.translate
 
@@ -86,22 +84,6 @@ function prepareImportedItems (store, name, rows) {
   if (name === settingMap.terminalThemes) return store.fixThemes(rows)
   if (name === settingMap.bookmarks) return fixBookmarks(rows)
   return rows
-}
-
-async function checkDownloadedBookmarkRoute (store, gist, names, syncConfig, pass) {
-  if (pass || !names.includes(settingMap.bookmarks)) return
-  const profileData = names.includes('profiles') && gist?.files?.['profiles.json']?.content
-  const profiles = profileData && JSON.parse(await decryptSyncData(profileData, pass, 'profiles'))
-  const config = syncConfig && parseJsonSafe(gist?.files?.['userConfig.json']?.content)
-  return syncedBookmarkRouteCheck(store.profiles, profiles, store.config, config)
-}
-
-async function prepareDownloadedItems (store, name, raw, pass, sameRoute) {
-  const rows = JSON.parse(await decryptSyncData(raw, pass, name))
-  if (name === settingMap.bookmarks && isJSONArray(raw)) {
-    return restoreSyncedBookmarks(rows, store.getItems(name), sameRoute)
-  }
-  return prepareImportedItems(store, name, rows)
 }
 
 /**
@@ -637,9 +619,8 @@ export default (Store) => {
         store.syncServerStatus[type] = status
 
         const { names, syncConfig } = store.getDataSyncNames()
-        const sameRoute = await checkDownloadedBookmarkRoute(store, gist, names, syncConfig, pass)
         for (const n of names) {
-          const str = get(gist, `files["${n}.json"].content`)
+          let str = get(gist, `files["${n}.json"].content`)
           if (!str) {
             if (n === settingMap.bookmarks) {
               throw new Error(('Seems you have a empty WebDAV folder, you can try upload first'))
@@ -647,7 +628,8 @@ export default (Store) => {
               continue
             }
           }
-          const arr = await prepareDownloadedItems(store, n, str, pass, sameRoute)
+          str = await decryptSyncData(str, pass, n)
+          const arr = prepareImportedItems(store, n, JSON.parse(str))
           let strOrder = get(gist, `files["${n}.order.json"].content`)
           if (isJSONArray(strOrder)) {
             strOrder = JSON.parse(strOrder)
@@ -690,9 +672,8 @@ export default (Store) => {
       updateSyncServerStatusFromGist(store, gist, type)
     }
     const { names, syncConfig } = store.getDataSyncNames()
-    const sameRoute = await checkDownloadedBookmarkRoute(store, gist, names, syncConfig, pass)
     for (const n of names) {
-      const str = get(gist, `files["${n}.json"].content`)
+      let str = get(gist, `files["${n}.json"].content`)
       if (!str) {
         if (n === settingMap.bookmarks) {
           throw new Error(('Seems you have a empty gist, you can try use existing gist ID or upload first'))
@@ -700,7 +681,8 @@ export default (Store) => {
           continue
         }
       }
-      const arr = await prepareDownloadedItems(store, n, str, pass, sameRoute)
+      str = await decryptSyncData(str, pass, n)
+      const arr = prepareImportedItems(store, n, JSON.parse(str))
       let strOrder = get(gist, `files["${n}.order.json"].content`)
       if (isJSONArray(strOrder)) {
         strOrder = JSON.parse(strOrder)
@@ -787,7 +769,7 @@ export default (Store) => {
       }
     }
     objs.config = store.config
-    const text = JSON.stringify(objs, redactStartupCredentials)
+    const text = JSON.stringify(objs)
     const name = dayjs().format('YYYY-MM-DD-HH-mm-ss') + '-electerm-all-data.json'
     return download(name, text)
   }

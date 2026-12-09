@@ -18,7 +18,6 @@ import {
 import SimpleEditor from '../text-editor/simple-editor'
 import { copy } from '../../common/clipboard'
 import download from '../../common/download'
-import { redactStartupCredentials } from '../../common/redact-startup-credentials.js'
 import { appendMandatoryGuardrails } from '../ai/ai-guardrails'
 import AICategorySelect from './common/ai-category-select.jsx'
 import HelpIcon from '../common/help-icon'
@@ -254,38 +253,24 @@ export default function AIBookmarkForm (props) {
     setEditorText(val)
   }
 
-  const getExportText = () => {
-    try {
-      const parsed = JSON.parse(editorText)
-      if (parsed && (!Array.isArray(parsed) || parsed.length)) {
-        const redacted = JSON.stringify(parsed, redactStartupCredentials, 2)
-        return redacted === JSON.stringify(parsed, null, 2) ? editorText : redacted
-      }
-    } catch {
-      // The editor may contain an unfinished JSON document.
-    }
-    return ''
-  }
-
   const handleCopy = () => {
     if (confirmProgress) {
       return
     }
-    const text = getExportText()
-    if (text) copy(text)
+    copy(editorText)
   }
 
   const handleSaveToFile = async () => {
     if (confirmProgress) {
       return
     }
-    const text = getExportText()
-    if (!text) {
+    const parsed = getGeneratedData()
+    if (!parsed.length) {
       return
     }
     const date = new Date().toISOString().slice(0, 10)
     const fileName = `bookmarks-${date}.json`
-    await download(fileName, text)
+    await download(fileName, editorText)
   }
 
   const renderEditor = () => {
