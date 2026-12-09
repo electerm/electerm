@@ -55,15 +55,6 @@ export function ptyExecShellKind (shell = '', isWindows = false) {
   return kind === 'powershell' || kind === 'cmd' ? kind : 'posix'
 }
 
-function powerShellExitCode () {
-  // A nonzero $LASTEXITCODE can only come from this command (it is reset
-  // before), so it wins; otherwise a failed $? means the command failed
-  // without a native exit code, which is reported as 1 like a shell does.
-  // No [int] cast: a crashed native process reports a negative code here and
-  // the cast would throw instead of printing the sentinel.
-  return '$(if ($__etEc) { $__etEc } else { if ($__etOk) { 0 } else { 1 } })'
-}
-
 /**
  * One line, ready for `runQuickCommand` (which appends the single `\r`).
  */
@@ -75,12 +66,15 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
   if (kind === 'powershell') {
     // A trailing `;` would leave `;;` in front of our own statement.
     const script = body.replace(/[;\s]+$/, '') || '$null'
+    // A successful cmdlet leaves an earlier native failure in $LASTEXITCODE.
+    // Read $? first. Keep diagnostics inside the markers, and start the end
+    // marker on a fresh line even after Write-Host -NoNewline.
     return 'Write-Output "' + start + '"; ' +
       '$global:LASTEXITCODE = 0; ' +
-      '$__etOk = $true; ' +
-      `try { ${script}; $__etOk = $? } catch { $__etOk = $false }; ` +
-      '$__etEc = $LASTEXITCODE; ' +
-      `Write-Output ("${marker}E" + ${powerShellExitCode()})`
+      `try { ${script}; $__etOk = $?; ` +
+      '$__etEc = if ($__etOk) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 } ' +
+      '} catch { $__etEc = 1; Write-Output $_.ToString() }; ' +
+      `Write-Output ""; Write-Output ("${marker}E" + $__etEc)`
   }
 
   if (kind === 'cmd') {
@@ -89,8 +83,12 @@ export function createPtyExecLine ({ command, marker, shell = '', isWindows = fa
     // untouched, so a stale 1 from an earlier command would be reported as
     // this command's failure.
     const script = body.trim() ? `${body} & ` : ''
+    // IF ERRORLEVEL tests >=, so negative process statuses need the last
+    // branch. Print the line break only after testing the status.
+    const failure = `(echo.&echo ${marker}E1)`
+    const success = `(echo.&echo ${marker}E0)`
     return `echo ${start} & ver >nul & ${script}` +
-      `if errorlevel 1 (echo ${marker}E1) else (echo ${marker}E0)`
+      `if errorlevel 1 ${failure} else if errorlevel 0 ${success} else ${failure}`
   }
 
   // Run in a subshell so commands like `exit`/`exec` cannot kill the outer

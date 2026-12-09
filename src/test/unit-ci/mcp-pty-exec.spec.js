@@ -65,7 +65,7 @@ describe('pty exec wrapper', () => {
       isWindows: true
     })
     assert.ok(!/\(\s*echo a/.test(line), `must not wrap the command in ( ): ${line}`)
-    assert.ok(line.includes('try { echo a; $PSVersionTable.PSVersion.ToString(); $__etOk = $? }'), line)
+    assert.ok(line.includes('try { echo a; $PSVersionTable.PSVersion.ToString(); $__etOk = $?;'), line)
     assert.ok(line.startsWith(`Write-Output "${marker}S"; `), line)
     assert.ok(line.includes(`Write-Output ("${marker}E" + `), line)
     // A trailing separator would leave `;;` before the status capture.
@@ -81,16 +81,15 @@ describe('pty exec wrapper', () => {
     // `& { ... }` always looks successful to $?; the command has to run in the
     // try block itself or a failed command reports exit code 0.
     assert.ok(!line.includes('& {'), line)
-    assert.ok(/\$__etOk = \$true; try \{ Get-Item nope; \$__etOk = \$\? \}/.test(line), line)
-    assert.ok(line.includes('catch { $__etOk = $false }'), line)
+    assert.ok(line.includes('try { Get-Item nope; $__etOk = $?;'), line)
+    assert.ok(line.includes('catch { $__etEc = 1;'), line)
   })
 
   test('cmd wrapper chains with & and uses if errorlevel', async () => {
     const { createPtyExecLine } = await load()
-    assert.equal(
-      createPtyExecLine({ command: 'dir C:\\', marker, shell: 'cmd.exe', isWindows: true }),
-      `echo ${marker}S & ver >nul & dir C:\\ & if errorlevel 1 (echo ${marker}E1) else (echo ${marker}E0)`
-    )
+    const line = createPtyExecLine({ command: 'dir C:\\', marker, shell: 'cmd.exe', isWindows: true })
+    assert.ok(line.startsWith(`echo ${marker}S & ver >nul & dir C:\\ & if errorlevel 1 `))
+    assert.ok(line.includes('else if errorlevel 0 '))
   })
 
   test('a blank command still emits both sentinels', async () => {
@@ -101,7 +100,7 @@ describe('pty exec wrapper', () => {
         // An empty statement is a syntax error in all three shells, and a
         // failed line prints no end sentinel at all.
         assert.ok(!/&\s*&/.test(line), `${shell}: empty statement in ${line}`)
-        assert.ok(!/\(\s*\)/.test(line), `${shell}: empty block in ${line}`)
+        assert.ok(!/(?:^|\s)\(\s*\)/.test(line), `${shell}: empty block in ${line}`)
         assert.ok(line.includes(`${marker}S`), line)
         assert.ok(line.includes(`${marker}E`), line)
       }
@@ -150,7 +149,7 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
     ({ createPtyExecLine, createPtyExitMatcher } = await load())
   })
 
-  function run (exe, line) {
+  function outputLines (exe, line) {
     const args = exe === 'cmd.exe' ? ['/c', line] : ['-NoProfile', '-Command', line]
     let out
     try {
@@ -159,8 +158,12 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
       // A nonzero exit status is the point of most of these cases.
       out = (e.stdout || '') + (e.stderr || '')
     }
+    return out.split(/\r?\n/)
+  }
+
+  function run (exe, line) {
     const read = createPtyExitMatcher(marker)
-    return out.split(/\r?\n/).map(read).filter(code => code !== null)
+    return outputLines(exe, line).map(read).filter(code => code !== null)
   }
 
   // Run `prefix` first in the same shell invocation, so the wrapper starts with
@@ -171,6 +174,19 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
 
   const powerShellLine = (command, shell = 'powershell.exe') =>
     createPtyExecLine({ command, marker, shell, isWindows: true })
+
+  for (const shell of ['powershell.exe', 'pwsh.exe']) {
+    test(`${shell} keeps partial lines, final status and error details`, {
+      skip: shell === 'pwsh.exe' && !hasPwsh()
+    }, () => {
+      const partial = powerShellLine("cmd /c exit 7; Write-Host -NoNewline 'hello'", shell)
+      assert.deepEqual(outputLines(shell, partial).slice(0, 3), [marker + 'S', 'hello', marker + 'E0'])
+      const failure = powerShellLine("cmd /c exit 7; throw 'failure detail'", shell)
+      const lines = outputLines(shell, failure)
+      assert.ok(lines.includes('failure detail'))
+      assert.deepEqual(lines.map(createPtyExitMatcher(marker)).filter(code => code !== null), [1])
+    })
+  }
 
   test('PowerShell reports the status of one command and of several', () => {
     assert.deepEqual(run('powershell.exe', powerShellLine('echo first; echo second')), [0])
@@ -199,6 +215,10 @@ describe('pty exec wrapper on real Windows shells', { skip: process.platform !==
     const line = command => createPtyExecLine({ command, marker, shell: 'cmd.exe', isWindows: true })
     assert.deepEqual(run('cmd.exe', line('echo first & echo second')), [0])
     assert.deepEqual(run('cmd.exe', line('cmd /c exit 7')), [1])
+    assert.deepEqual(run('cmd.exe', line('cmd /c exit -1')), [1])
+    const partial = outputLines('cmd.exe', line('<nul set /p =hello'))
+    assert.equal(partial[1].trim(), 'hello')
+    assert.equal(partial[2], marker + 'E1')
     // A blank command must not leave the caller without a sentinel.
     assert.deepEqual(run('cmd.exe', line('   ')), [0])
   })
