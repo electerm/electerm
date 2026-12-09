@@ -1008,9 +1008,9 @@ export default Store => {
     const lines = []
     for (let i = start; i < end; i++) {
       const line = buffer.getLine(i)
-      // Keep spaces at soft wraps, trimming only at a logical line end.
-      const continues = i + 1 < end && buffer.getLine(i + 1)?.isWrapped
-      const text = line ? line.translateToString(!continues) : ''
+      // Trim empty cells left by a wide character wrapping early. An
+      // explicit range preserves literal trailing spaces in xterm's buffer.
+      const text = line ? line.translateToString(true, 0, line.length) : ''
       // A narrow pane can wrap even the completion marker across rows.
       if (line?.isWrapped && lines.length) lines[lines.length - 1] += text
       else lines.push(text)
