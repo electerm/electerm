@@ -73,7 +73,9 @@ export default function LayoutWrap (props) {
             <div
               key={i + 'layout-handle'}
               {...itemProps}
-            />
+            >
+              <div className='layout-handle-grip' />
+            </div>
           )
         })
       }

@@ -13,8 +13,11 @@
   .no-sessions
     left var(--sidebar-inset)
 
-// Split dividers. The box is layoutHandleSize (4px) thick and positioned by
-// layout-splits.js; ::before widens the grab area without widening the line.
+// Split dividers, styled like the side panel resize handle (the antd Splitter
+// dragger): a faint full-length track with a short grip in the middle, tinted
+// with the primary colour on hover and while dragging. The box is
+// layoutHandleSize (4px) thick and positioned by layout-splits.js; ::before
+// widens the grab area to the 6px antd uses without widening the line.
 .layout-handle
   position absolute
   z-index 100
@@ -25,14 +28,14 @@
     content ''
     position absolute
   &::after
-    background var(--main-darker)
+    background unquote('color-mix(in srgb, var(--text) 8%, transparent)')
   &.layout-handle-x
     cursor col-resize
     &::before
       top 0
       bottom 0
-      left -3px
-      right -3px
+      left -1px
+      right -1px
     &::after
       top 0
       bottom 0
@@ -43,8 +46,8 @@
     &::before
       left 0
       right 0
-      top -3px
-      bottom -3px
+      top -1px
+      bottom -1px
     &::after
       left 0
       right 0
@@ -52,10 +55,28 @@
       bottom 1px
   &:hover
   &:focus-visible
-  &.dragging
-    background var(--primary)
     &::after
-      display none
+      background unquote('color-mix(in srgb, var(--primary) 30%, transparent)')
+  &.dragging
+    &::after
+      background unquote('color-mix(in srgb, var(--primary) 45%, transparent)')
+
+.layout-handle-grip
+  position absolute
+  pointer-events none
+  background unquote('color-mix(in srgb, var(--text) 18%, transparent)')
+  .layout-handle-x &
+    width 2px
+    height 20px
+    left 1px
+    top 50%
+    transform translateY(-50%)
+  .layout-handle-y &
+    height 2px
+    width 20px
+    top 1px
+    left 50%
+    transform translateX(-50%)
 
 // While a divider is being dragged the panes must not eat the pointer: xterm
 // reports mouse events and remote desktop canvases capture them.
