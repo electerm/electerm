@@ -2,7 +2,7 @@
  * Generic form renderer driven by config (flattened path)
  */
 import { sshFormValues, syncSavedSshIdentity } from '../../common/ssh-auth-fields.js'
-import React, { useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { Form, Tabs } from 'antd'
 import message from '../common/message'
 import { renderFormItem } from './common/fields'
@@ -311,19 +311,10 @@ export default function FormRenderer ({ config, props, onForm }) {
     (f, index) => renderFormItem(f, config.layout, form, ctxProps, index)
   )
 
-  // Settings-panel look: each tab is a card of labelled rows. A tab may
-  // split into several titled sections (groups), like the settings page.
-  const renderTabBody = tab => {
-    if (tab.groups) {
-      return tab.groups.map((g, i) => (
-        <React.Fragment key={g.title || `section-${i}`}>
-          {g.title ? <h3 className='bf-section-title'>{g.title}</h3> : null}
-          <div className='bf-card'>{renderFields(g.fields)}</div>
-        </React.Fragment>
-      ))
-    }
-    return <div className='bf-card'>{renderFields(tab.fields)}</div>
-  }
+  // Settings-panel look: each tab is one card of labelled rows
+  const renderTabBody = tab => (
+    <div className='bf-card'>{renderFields(tab.fields)}</div>
+  )
 
   let content = null
   if (tabs.length <= 1) {

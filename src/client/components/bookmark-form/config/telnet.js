@@ -7,7 +7,7 @@ import {
   getTerminalBackgroundDefaults,
   getAuthTypeDefault
 } from '../common/init-values.js'
-import { telnetAuthGroups, getTerminalSettings, lineEndingFields, commonFields, quickCommandsTab, triggersTab } from './common-fields.js'
+import { telnetAuthFields, getTerminalSettings, lineEndingFields, commonFields, quickCommandsTab, triggersTab } from './common-fields.js'
 
 const e = window.translate
 
@@ -34,7 +34,7 @@ const telnetConfig = {
     {
       key: 'auth',
       label: e('auth'),
-      groups: telnetAuthGroups()
+      fields: telnetAuthFields
     },
     {
       key: 'settings',
