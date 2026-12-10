@@ -19,7 +19,8 @@ test('osc 0/2 window title shows in front of the tab title', async () => {
     await expect(titleText).toContainText('working demo - ')
 
     // A user-set title hides it again until useTerminalControlledTitle is on.
-    await page.evaluate(id => window.store.updateTab(id, { title: 'my box' }), tabId)
+    // Renaming clears autoTitle, exactly as the tab's handleBlur does.
+    await page.evaluate(id => window.store.updateTab(id, { title: 'my box', autoTitle: undefined }), tabId)
     await expect(titleText).toHaveText('my box')
     await page.evaluate(() => window.store.setConfig({ useTerminalControlledTitle: true }))
     await expect(titleText).toHaveText('working demo - my box')

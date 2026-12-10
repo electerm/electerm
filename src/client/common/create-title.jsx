@@ -19,7 +19,7 @@ function maskHost (hostOrIp = '') {
   }
 }
 
-export default function createTitle (res, hide = true) {
+export default function createTitle (res, hide = true, withOsc = true) {
   if (!res) {
     return ''
   }
@@ -58,7 +58,9 @@ export default function createTitle (res, hide = true) {
     f = `[${type}]${f}`
   }
   const base = f || e(terminalLocalType)
-  const prefix = oscTitlePrefix(res, window.store.config.useTerminalControlledTitle, e('newTerminal'))
+  const prefix = withOsc
+    ? oscTitlePrefix(res, window.store.config.useTerminalControlledTitle)
+    : ''
   return prefix + base
 }
 

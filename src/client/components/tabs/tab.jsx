@@ -363,6 +363,7 @@ class Tab extends Component {
       delete tab.titleTemp
     }
     tab.title = titleTemp
+    delete tab.autoTitle
   }
 
   handleChange = e => {

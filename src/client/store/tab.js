@@ -665,7 +665,8 @@ export default Store => {
       'autoReConnect',
       '_reloadState',
       'isPinned',
-      'oscTitle'
+      'oscTitle',
+      'autoTitle'
     ]
     const { history } = store
     const index = history.filter(d => d.id && d.tab).findIndex(d => {
