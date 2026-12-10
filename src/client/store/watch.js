@@ -164,7 +164,8 @@ export default store => {
     const { activeTabId } = store
     const tab = tabs.find(t => t.id === activeTabId)
     if (tab) {
-      const title = createTitle(tab)
+      // stable OS title: don't re-run setTitle/info-panel refresh on every OSC change
+      const title = createTitle(tab, true, false)
       window.pre.runGlobalAsync('setTitle', title)
       window.store.currentLayoutBatch = tab.batch
     }
