@@ -361,9 +361,11 @@ class Tab extends Component {
     delete tab.isEditting
     if (title === titleTemp) {
       delete tab.titleTemp
+    } else {
+      // only a real rename makes the title user-set, not an unchanged confirm
+      delete tab.autoTitle
     }
     tab.title = titleTemp
-    delete tab.autoTitle
   }
 
   handleChange = e => {

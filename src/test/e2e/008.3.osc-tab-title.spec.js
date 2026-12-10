@@ -115,3 +115,30 @@ test('duplicating or reloading a tab drops the previous osc title', async () => 
     await app.close()
   }
 })
+
+test('tab creation strips forged osc/auto title state from external input', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    // A fresh "+" tab keeps the auto placeholder flag, so osc shows by default.
+    const fresh = await page.evaluate(() => {
+      const id = window.store.addTab()
+      const tab = window.store.tabs.find(t => t.id === id)
+      return { autoTitle: tab.autoTitle, oscTitle: tab.oscTitle }
+    })
+    expect(fresh.autoTitle).toBe(true)
+    expect(fresh.oscTitle).toBeUndefined()
+    // External input (widget/bookmark/CLI/MCP) must not forge the flag or a stale
+    // osc title to bypass the useTerminalControlledTitle gate on a local tab.
+    const injected = await page.evaluate(() => {
+      const id = window.store.addTab({ title: 'imported', autoTitle: true, oscTitle: 'forged' })
+      const tab = window.store.tabs.find(t => t.id === id)
+      return { autoTitle: tab.autoTitle, oscTitle: tab.oscTitle }
+    })
+    expect(injected.autoTitle).toBeUndefined()
+    expect(injected.oscTitle).toBeUndefined()
+  } finally {
+    await app.close()
+  }
+})
