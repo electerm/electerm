@@ -78,8 +78,8 @@ export default class BookmarkIndex2 extends PureComponent {
     return true
   }
 
-  handleChange = (e) => {
-    this.setState({ bookmarkType: e.target.value })
+  handleChange = (event) => {
+    this.setState({ bookmarkType: event.target.value })
   }
 
   // the form instance lives in FormRenderer, the copy menu lives in the header
@@ -114,29 +114,31 @@ export default class BookmarkIndex2 extends PureComponent {
     const filtered = window.et && Array.isArray(window.et.supportSessionTypes)
       ? keys.filter(k => window.et.supportSessionTypes.includes(k))
       : keys
+    const options = filtered.map(value => ({
+      value,
+      label: value === connectionMap.ssh ? 'Ssh/Sftp' : e(value)
+    }))
     return (
       <Radio.Group
+        aria-label={e('type')}
+        optionType='button'
         buttonStyle='solid'
         size='small'
-        className='mg1l'
+        className='bf-pills bf-types'
+        options={options}
         value={bookmarkType}
-        disabled={!isNew}
         onChange={this.handleChange}
-      >
-        {filtered.map(v => {
-          const txt = v === 'ssh' ? 'Ssh/Sftp' : e(v)
-          return (<Radio.Button key={v} value={v}>{txt}</Radio.Button>)
-        })}
-      </Radio.Group>
+      />
     )
   }
 
   renderTitle (formData, isNew) {
     if (isNew) return null
+    const txt = createTitleWithTag(formData)
     return (
-      <b className='mg1x'>
-        {createTitleWithTag(formData)}
-      </b>
+      <span className='bf-title-tag' title={txt}>
+        {txt}
+      </span>
     )
   }
 
@@ -147,7 +149,7 @@ export default class BookmarkIndex2 extends PureComponent {
     return (
       <Button
         size='small'
-        className='mg1l create-ai-btn'
+        className='create-ai-btn'
         icon={<RobotOutlined />}
         onClick={this.handleToggleAIMode}
       >
@@ -162,10 +164,6 @@ export default class BookmarkIndex2 extends PureComponent {
         onCancel={this.handleCancelAiMode}
       />
     )
-  }
-
-  renderCopy () {
-    return <CopyBookmark getValues={this.getFormValues} className='pointer fright' />
   }
 
   renderForm () {
@@ -192,17 +190,21 @@ export default class BookmarkIndex2 extends PureComponent {
     const isNew = id.startsWith(newBookmarkIdPrefix)
     const keys = Object.keys(sessionConfig)
     return (
-      <div className='form-wrap pd1x mg2b'>
-        <div className='form-title pd1t pd1x pd2b bold'>
-          <p>
-            <BookOutlined className='mg1r' />
-            <span>
-              {((!isNew ? e('edit') : e('new')) + ' ' + e(settingMap.bookmarks))}
-            </span>
-            {this.renderTitle(formData, isNew)}
-            {this.renderAIButton(isNew)}
-            {this.renderCopy()}
-          </p>
+      <div className='form-wrap bookmark-form-wrap pd1x'>
+        <div className='form-title bf-header'>
+          <div className='bf-heading'>
+            <h2 className='bf-title'>
+              <BookOutlined />
+              <span>
+                {((!isNew ? e('edit') : e('new')) + ' ' + e(settingMap.bookmarks))}
+              </span>
+              {this.renderTitle(formData, isNew)}
+            </h2>
+            <div className='bf-heading-actions'>
+              {this.renderAIButton(isNew)}
+              <CopyBookmark getValues={this.getFormValues} />
+            </div>
+          </div>
           {this.renderTypes(bookmarkType, isNew, keys)}
         </div>
         {this.renderForm()}

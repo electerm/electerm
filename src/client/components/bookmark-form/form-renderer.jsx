@@ -2,7 +2,7 @@
  * Generic form renderer driven by config (flattened path)
  */
 import { sshFormValues, syncSavedSshIdentity } from '../../common/ssh-auth-fields.js'
-import React, { useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { Form, Tabs } from 'antd'
 import message from '../common/message'
 import { renderFormItem } from './common/fields'
@@ -306,29 +306,34 @@ export default function FormRenderer ({ config, props, onForm }) {
   }
 
   const tabs = typeof config.tabs === 'function' ? (config.tabs() || []) : (config.tabs || [])
-  let content = null
 
+  const renderFields = fields => (fields || []).map(
+    (f, index) => renderFormItem(f, config.layout, form, ctxProps, index)
+  )
+
+  // Settings-panel look: each tab is one card of labelled rows
+  const renderTabBody = tab => (
+    <div className='bf-card'>{renderFields(tab.fields)}</div>
+  )
+
+  let content = null
   if (tabs.length <= 1) {
-    const fields = tabs.length === 1
-      ? (tabs[0].fields || [])
-      : (config.fields || [])
-    content = (
-      <div className='pd1x'>
-        {fields.map((f, index) => renderFormItem(f, config.layout, form, ctxProps, index))}
-      </div>
-    )
+    content = renderTabBody(tabs.length === 1 ? tabs[0] : { fields: config.fields })
   } else {
-    const items = (tabs || []).map(tab => ({
+    const items = tabs.map(tab => ({
       key: tab.key,
       label: tab.label,
       forceRender: true,
-      children: (
-        <div className='pd1x'>
-          {(tab.fields || []).map((f, index) => renderFormItem(f, config.layout, form, ctxProps, index))}
-        </div>
-      )
+      children: renderTabBody(tab)
     }))
-    content = <Tabs items={items} />
+    content = (
+      <Tabs
+        className='bf-tabs'
+        items={items}
+        animated={false}
+        tabBarGutter={0}
+      />
+    )
   }
   const formName = `${config.key}-form`
   return (
@@ -344,6 +349,7 @@ export default function FormRenderer ({ config, props, onForm }) {
         onSaveAndCreateNew={saveAndCreateNew}
         onConnect={connect}
         onTestConnection={testConnection}
+        testing={testing}
       />
     </Form>
   )

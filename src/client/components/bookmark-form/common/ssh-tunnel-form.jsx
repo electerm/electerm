@@ -213,7 +213,7 @@ export default function SshTunnelForm (props) {
         {...formItemLayout}
         required
       >
-        <RadioGroup>
+        <RadioGroup className='ssh-tunnel-directions'>
           <RadioButton value='forwardLocalToRemote'>
             <Tooltip title={renderSshTunnelFlow('localToRemote')}>
               <span>L→R <QuestionCircleOutlined /></span>

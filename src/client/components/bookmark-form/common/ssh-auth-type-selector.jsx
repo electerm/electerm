@@ -25,6 +25,7 @@ export default function SshAuthTypeSelector ({ handleChangeAuthType, filterAuthT
     >
       <RadioGroup
         size='small'
+        className='bf-pills'
         onChange={handleChangeAuthType}
         buttonStyle='solid'
       >

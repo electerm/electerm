@@ -16,15 +16,6 @@
 .number-input
   min-width 210px
 
-// On mobile, stack loginScriptDelay and loginScript vertically instead of
-// horizontally (the antd Space renders them side by side by default).
-.is-mobile
-  .run-scripts-space.ant-space
-    flex-direction column
-    align-items stretch
-    .ant-space-item
-      width 100%
-
 .tree-select-wrapper
   display flex
   flex-direction column
@@ -62,3 +53,250 @@
 @media (prefers-reduced-motion: reduce)
   .btn-flash
     animation none
+
+.bookmark-form-wrap
+  container bookmark-form / inline-size
+  max-width 860px
+  margin 0 auto 16px
+
+.bf-header,
+.bf-actions
+  position sticky
+  background var(--main)
+
+.bf-header
+  top 0
+  z-index 6
+  padding 6px 0 10px
+
+.bf-heading,
+.bf-title,
+.bf-heading-actions
+  display flex
+  align-items center
+  gap 8px
+
+.bf-heading
+  justify-content space-between
+  margin-bottom 10px
+
+.bf-title
+  min-width 0
+  margin 0
+  font-size 20px
+  font-weight 600
+  line-height 1.3
+  .anticon-book
+    color var(--primary)
+    flex none
+  > span:not(.anticon)
+    overflow hidden
+    text-overflow ellipsis
+    white-space nowrap
+
+.bf-title-tag
+  max-width 45%
+  padding 2px 8px
+  border-radius 5px
+  background var(--main-light)
+  color var(--text-dark)
+  font-size 12px
+  font-weight 400
+
+.bf-heading-actions
+  flex none
+  max-width 100%
+  .create-ai-btn
+    min-width 0
+    height auto
+    white-space normal
+    overflow-wrap anywhere
+
+.bookmark-copy-menu
+  max-width calc(100vw - 16px)
+  overflow-wrap anywhere
+
+// Keep bookmark pills consistent with the app's mobile radio overrides.
+.bookmark-form-wrap .bf-pills.ant-radio-group.ant-radio-group-solid
+  display flex
+  flex-wrap wrap
+  gap 2px
+  width fit-content
+  max-width 100%
+  padding 3px
+  border-radius 8px
+  background var(--main-light)
+  .ant-radio-button-wrapper
+    display flex
+    align-items center
+    min-height 26px
+    height auto
+    max-width 100%
+    margin 0
+    padding 4px 10px
+    border 0
+    border-radius 6px
+    color var(--text)
+    background transparent
+    font-size 12px
+    line-height 1.25
+    overflow-wrap anywhere
+    &::before
+      display none
+    &.ant-radio-button-wrapper-checked
+      background var(--primary)
+      color var(--primary-contrast)
+  &.bf-types
+    .is-desktop &
+      flex-wrap nowrap
+      overflow-x auto
+      scrollbar-width thin
+      scrollbar-color var(--main-lighter) transparent
+      .ant-radio-button-wrapper
+        flex none
+        white-space nowrap
+    .is-mobile &
+      gap 6px
+      padding 0
+      background none
+      .ant-radio-button-wrapper
+        min-height 32px
+        border 1px solid var(--main-light)
+
+.bf-tabs > .ant-tabs-nav
+  margin-bottom 12px
+  .ant-tabs-nav-list
+    width 100%
+    flex-wrap wrap
+    gap 4px
+  &::before,
+  .ant-tabs-ink-bar
+    display none
+  .ant-tabs-tab
+    min-width 0
+    padding 5px 12px
+    border-radius 7px
+    white-space normal
+    overflow-wrap anywhere
+    &:hover,
+    &.ant-tabs-tab-active
+      background var(--main-light)
+    &.ant-tabs-tab-active .ant-tabs-tab-btn
+      color var(--text-light)
+      font-weight 600
+
+.bf-card
+  --bf-columns minmax(0, 1fr) minmax(0, 1.1fr)
+  margin-bottom 14px
+  border 1px solid var(--main-light)
+  border-radius 9px
+  overflow-wrap anywhere
+
+  > :not(.hide, .bf-wide:empty)
+    margin-bottom 0
+    padding 10px 14px
+  > :nth-child(n + 2 of :not(.hide, .bf-wide:empty))
+    border-top 1px solid var(--main-light)
+  > .bf-wide:empty
+    display none
+  > .ant-form-item:focus-within
+    background unquote('color-mix(in srgb, var(--primary) 7%, transparent)')
+
+  > .ant-form-item > .ant-form-item-row,
+  > .bf-wide .ant-form-item-row
+    display grid
+    grid-template-columns minmax(0, 1fr)
+    align-items center
+    gap 4px 12px
+    > .ant-form-item-label,
+    > .ant-form-item-control
+      max-width 100%
+      margin-inline-start 0
+    > .ant-form-item-label
+      padding 0
+      text-align start
+      white-space normal
+      > label
+        height auto
+        color var(--text)
+        &::after
+          display none
+
+  > .ant-form-item:not(.bf-stacked) > .ant-form-item-row:has(> .ant-form-item-label + .ant-form-item-control)
+    grid-template-columns var(--bf-columns)
+    &:has(.ant-form-item-control-input-content > :is(.switch-label-wrap, .ant-input-number):only-child)
+      grid-template-columns minmax(0, 1fr) auto
+      .ant-input-number
+        width 110px
+
+  > .ant-form-item .ant-select
+    width 100%
+  .dns-section
+    margin-bottom 4px
+    font-size 12px
+    color var(--text-dark)
+
+  .bf-wide
+    .ant-form-item
+      margin-bottom 0
+    .ant-form-item + .ant-form-item
+      margin-top 12px
+    .ant-space-compact .ant-form-item
+      margin-top 0
+
+.bf-actions
+  bottom 0
+  z-index 5
+  display flex
+  flex-wrap wrap
+  gap 8px
+  padding 12px 2px
+  .bf-action-test
+    margin-inline-end auto
+  .ant-btn
+    height auto
+    min-height 32px
+    padding-inline 8px
+    white-space normal
+    overflow-wrap anywhere
+    .ant-btn-icon
+      flex none
+
+@container bookmark-form (max-width: 540px)
+  .bf-heading
+    flex-wrap wrap
+  .bf-title
+    font-size 18px
+  .bf-tabs > .ant-tabs-nav .ant-tabs-tab
+    padding-inline 8px
+    font-size 13px
+  .bookmark-form-wrap .bf-pills.ant-radio-group.ant-radio-group-solid .ant-radio-button-wrapper
+    min-height 36px
+  .bf-card
+    --bf-columns minmax(0, 1fr)
+  .bf-wide .run-scripts-space
+    flex-direction column
+    align-items stretch
+    :is(.ant-input-number, .ant-select, .ant-space-compact)
+      width 100%
+  .bf-wide .ssh-tunnel-directions .ant-radio-button-wrapper
+    padding-inline 8px
+  .bf-wide .ssh-tunnels-host .ant-space-compact
+    display flex
+    > .ant-form-item:first-child
+      flex 1
+      min-width 0
+  .bf-actions
+    display grid
+    grid-template-columns repeat(2, minmax(0, 1fr))
+    .ant-btn
+      min-width 0
+      min-height 36px
+      margin 0
+    .ant-btn-primary
+      grid-column 1 / -1
+
+@media (max-height: 600px)
+  .bf-header,
+  .bf-actions
+    position static
