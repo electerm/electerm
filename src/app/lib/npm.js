@@ -6,14 +6,18 @@ const { pipeline } = require('stream/promises')
 
 const npmRegistry = (process.env.NPM_REGISTRY || 'https://registry.npmjs.org').replace(/\/$/, '')
 
+// Without a timeout a stalled registry leaves every caller of downloadPackage
+// (customRequire) waiting forever. NPM_TIMEOUT_MS lets tests shorten it.
+const timeout = Number(process.env.NPM_TIMEOUT_MS) || 30000
+
 async function fetchManifest (packageName) {
   const encoded = packageName.replace('/', '%2f')
-  const { data } = await axios.get(`${npmRegistry}/${encoded}/latest`)
+  const { data } = await axios.get(`${npmRegistry}/${encoded}/latest`, { timeout })
   return data
 }
 
 async function extractTarball (tarballUrl, destDir) {
-  const { data: stream } = await axios.get(tarballUrl, { responseType: 'stream' })
+  const { data: stream } = await axios.get(tarballUrl, { responseType: 'stream', timeout })
   fs.mkdirSync(destDir, { recursive: true })
   await pipeline(
     stream,
