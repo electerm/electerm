@@ -44,9 +44,7 @@ const commonRenderTypes = new Set([
   'password'
 ])
 
-// Editors that render a whole sub-form, table or list instead of a single
-// labelled control: they get a full-width stacked block in the card rather
-// than the label-left / control-right row the simple fields use.
+// Editors and notices get a full-width block in the card.
 const wideFieldTypes = new Set([
   'sshAuthTypeSelector',
   'runScripts',
@@ -57,10 +55,7 @@ const wideFieldTypes = new Set([
   'connectionHopping',
   'quickCommands',
   'triggers',
-  'watchers'
-])
-
-const alertFieldTypes = new Set([
+  'watchers',
   'wiki',
   'alert',
   'info',
@@ -150,9 +145,6 @@ export function renderFormItem (item, formItemLayout, form, ctxProps, index) {
   }
   if (wideFieldTypes.has(type)) {
     return <div key={name} className='bf-wide'>{node}</div>
-  }
-  if (alertFieldTypes.has(type)) {
-    return <div key={name} className='bf-alert-row'>{node}</div>
   }
   return node
 }

@@ -2,7 +2,7 @@
  * Copy connection details or the whole bookmark.
  */
 import { useState } from 'react'
-import { Dropdown } from 'antd'
+import { Button, Dropdown } from 'antd'
 import { CopyOutlined, ShareAltOutlined } from '@ant-design/icons'
 import { copy } from '../../common/clipboard'
 import { stringifyQuickConnect } from '../../common/quick-connect-string'
@@ -37,7 +37,7 @@ function label (name, value) {
   )
 }
 
-export default function CopyBookmark ({ getValues, className }) {
+export default function CopyBookmark ({ getValues }) {
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState([])
 
@@ -88,8 +88,9 @@ export default function CopyBookmark ({ getValues, className }) {
       onOpenChange={onOpenChange}
       trigger={['click']}
       placement='bottomRight'
+      classNames={{ root: 'bookmark-copy-menu' }}
     >
-      <ShareAltOutlined className={className} title={e('copy')} />
+      <Button type='text' icon={<ShareAltOutlined />} aria-label={e('copy')} title={e('copy')} />
     </Dropdown>
   )
 }

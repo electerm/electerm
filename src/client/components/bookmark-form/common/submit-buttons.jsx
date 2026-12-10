@@ -32,20 +32,18 @@ export default function SubmitButtons ({
       >
         {e('testConnection')}
       </Button>
-      <div className='bf-actions-main'>
-        <Button icon={<LinkOutlined />} onClick={onConnect}>
-          {e('connect')}
-        </Button>
-        <Button icon={<PlusOutlined />} onClick={onSaveAndCreateNew}>
-          {e('saveAndCreateNew')}
-        </Button>
-        <Button icon={<SaveOutlined />} onClick={onSave}>
-          {e('save')}
-        </Button>
-        <Button type='primary' htmlType='submit' icon={<ThunderboltOutlined />}>
-          {e('saveAndConnect')}
-        </Button>
-      </div>
+      <Button icon={<LinkOutlined />} onClick={onConnect}>
+        {e('connect')}
+      </Button>
+      <Button icon={<PlusOutlined />} onClick={onSaveAndCreateNew}>
+        {e('saveAndCreateNew')}
+      </Button>
+      <Button icon={<SaveOutlined />} onClick={onSave}>
+        {e('save')}
+      </Button>
+      <Button type='primary' htmlType='submit' icon={<ThunderboltOutlined />}>
+        {e('saveAndConnect')}
+      </Button>
     </div>
   )
 }

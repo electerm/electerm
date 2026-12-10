@@ -115,21 +115,18 @@ export default class BookmarkIndex2 extends PureComponent {
       ? keys.filter(k => window.et.supportSessionTypes.includes(k))
       : keys
     return (
-      <div className='bf-types-scroll'>
-        <Radio.Group
-          buttonStyle='solid'
-          size='small'
-          className='bf-pills'
-          value={bookmarkType}
-          disabled={!isNew}
-          onChange={this.handleChange}
-        >
-          {filtered.map(v => {
-            const txt = v === 'ssh' ? 'Ssh/Sftp' : e(v)
-            return (<Radio.Button key={v} value={v}>{txt}</Radio.Button>)
-          })}
-        </Radio.Group>
-      </div>
+      <Radio.Group
+        buttonStyle='solid'
+        size='small'
+        className='bf-pills bf-types'
+        value={bookmarkType}
+        onChange={this.handleChange}
+      >
+        {filtered.map(v => {
+          const txt = v === 'ssh' ? 'Ssh/Sftp' : e(v)
+          return (<Radio.Button key={v} value={v}>{txt}</Radio.Button>)
+        })}
+      </Radio.Group>
     )
   }
 
@@ -167,10 +164,6 @@ export default class BookmarkIndex2 extends PureComponent {
     )
   }
 
-  renderCopy () {
-    return <CopyBookmark getValues={this.getFormValues} className='pointer bf-copy-btn' />
-  }
-
   renderForm () {
     const { bookmarkType, aiMode } = this.state
     if (aiMode) {
@@ -195,7 +188,7 @@ export default class BookmarkIndex2 extends PureComponent {
     const isNew = id.startsWith(newBookmarkIdPrefix)
     const keys = Object.keys(sessionConfig)
     return (
-      <div className='form-wrap bookmark-form-wrap pd1x mg2b'>
+      <div className='form-wrap bookmark-form-wrap pd1x'>
         <div className='form-title bf-header'>
           <div className='bf-heading'>
             <h2 className='bf-title'>
@@ -207,7 +200,7 @@ export default class BookmarkIndex2 extends PureComponent {
             </h2>
             <div className='bf-heading-actions'>
               {this.renderAIButton(isNew)}
-              {this.renderCopy()}
+              <CopyBookmark getValues={this.getFormValues} />
             </div>
           </div>
           {this.renderTypes(bookmarkType, isNew, keys)}

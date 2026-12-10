@@ -66,6 +66,7 @@ export default auto(function SettingModalWrap (props) {
       formData: settingItem,
       type: settingTab,
       hide: store.hideSettingModal,
+      isMobile: store.isMobile,
       ...pick(store, [
         'currentBookmarkGroupId',
         'config'

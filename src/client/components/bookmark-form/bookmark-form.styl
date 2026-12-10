@@ -16,15 +16,6 @@
 .number-input
   min-width 210px
 
-// On mobile, stack loginScriptDelay and loginScript vertically instead of
-// horizontally (the antd Space renders them side by side by default).
-.is-mobile
-  .run-scripts-space.ant-space
-    flex-direction column
-    align-items stretch
-    .ant-space-item
-      width 100%
-
 .tree-select-wrapper
   display flex
   flex-direction column
@@ -63,59 +54,48 @@
   .btn-flash
     animation none
 
-// ---------------------------------------------------------------------------
-// Modern bookmark form: the settings-panel visual language (sticky header,
-// titled sections, cards of label-left / control-right rows, sticky action
-// bar). Scoped to .bookmark-form-wrap / .bookmark-form-ui so the other forms
-// that share .form-wrap (profiles, quick commands, sync) are untouched.
-// ---------------------------------------------------------------------------
-
 .bookmark-form-wrap
-  container-type inline-size
+  container bookmark-form / inline-size
   max-width 860px
-  width 100%
   margin 0 auto 16px
 
-.bf-header
+.bf-header,
+.bf-actions
   position sticky
+  background var(--main)
+
+.bf-header
   top 0
   z-index 6
-  background var(--main)
   padding 6px 0 10px
-  margin-bottom 6px
 
-.bf-heading
-  display flex
-  align-items center
-  justify-content space-between
-  gap 12px
-  margin-bottom 10px
-
-.bf-title
+.bf-heading,
+.bf-title,
+.bf-heading-actions
   display flex
   align-items center
   gap 8px
+
+.bf-heading
+  justify-content space-between
+  margin-bottom 10px
+
+.bf-title
   min-width 0
   margin 0
   font-size 20px
   font-weight 600
   line-height 1.3
   .anticon-book
-    flex-shrink 0
-    font-size 18px
     color var(--primary)
-  > span
+    flex none
+  > span:not(.anticon)
     overflow hidden
     text-overflow ellipsis
     white-space nowrap
 
 .bf-title-tag
-  flex-shrink 1
-  min-width 0
   max-width 45%
-  overflow hidden
-  text-overflow ellipsis
-  white-space nowrap
   padding 2px 8px
   border-radius 5px
   background var(--main-light)
@@ -124,297 +104,186 @@
   font-weight 400
 
 .bf-heading-actions
-  display flex
-  align-items center
-  gap 10px
-  flex-shrink 0
+  flex none
+  max-width 100%
+  .create-ai-btn
+    min-width 0
+    height auto
+    white-space normal
+    overflow-wrap anywhere
 
-.bf-copy-btn
-  font-size 16px
-  color var(--text-dark)
-  &:hover
-    color var(--primary)
+.bookmark-copy-menu
+  max-width calc(100vw - 16px)
+  overflow-wrap anywhere
 
-.bf-types-scroll
-  overflow-x auto
-  overflow-y hidden
-  padding-bottom 2px
-  &::-webkit-scrollbar
-    height 4px
-  &::-webkit-scrollbar-track
-    background transparent
-  &::-webkit-scrollbar-thumb
-    background var(--main-light)
-    border-radius 2px
-    &:hover
-      background var(--main-lighter)
-
-// Segmented-pill radio groups (session type picker, SSH auth type picker).
-// Specificity beats the .is-mobile solid-radio overrides in mobile.styl.
+// Keep bookmark pills consistent with the app's mobile radio overrides.
 .bookmark-form-wrap .bf-pills.ant-radio-group.ant-radio-group-solid
   display flex
-  flex-wrap nowrap
+  flex-wrap wrap
   gap 2px
-  width max-content
+  width fit-content
   max-width 100%
   padding 3px
   border-radius 8px
   background var(--main-light)
   .ant-radio-button-wrapper
-    height 26px
+    display flex
+    align-items center
+    min-height 26px
+    height auto
+    max-width 100%
     margin 0
-    padding 0 12px
+    padding 4px 10px
     border 0
     border-radius 6px
+    color var(--text)
     background transparent
-    color var(--text-dark)
     font-size 12px
-    line-height 26px
-    transition color .15s, background .15s
+    line-height 1.25
+    overflow-wrap anywhere
     &::before
       display none
-    &:hover
-      color var(--text)
     &.ant-radio-button-wrapper-checked
       background var(--primary)
       color var(--primary-contrast)
-      box-shadow none
-      &:hover
-        color var(--primary-contrast)
+  &.bf-types
+    flex-wrap nowrap
+    overflow-x auto
+    scrollbar-width thin
+    scrollbar-color var(--main-lighter) transparent
+    .ant-radio-button-wrapper
+      flex none
+      white-space nowrap
 
-.bookmark-form-ui
-  width 100%
+.bf-tabs > .ant-tabs-nav,
+.bf-tab-picker
+  margin-bottom 12px
 
-  // Tab bar as pill navigation, matching the settings side nav treatment
-  .ant-tabs
-    .ant-tabs-nav
-      margin-bottom 12px
-      &::before
-        border-bottom-color var(--main-light)
-    .ant-tabs-ink-bar
-      display none
-    .ant-tabs-tab
-      margin 0 4px 0 0
-      padding 5px 12px
-      border-radius 7px
-      color var(--text-dark)
-      transition background .15s, color .15s
-      &:hover
-        background var(--main-light)
-        color var(--text)
-      &.ant-tabs-tab-active
-        background var(--main-light)
-        font-weight 600
-        .ant-tabs-tab-btn
-          color var(--text-light)
-    .ant-tabs-tab + .ant-tabs-tab
-      margin 0 4px 0 0
+.bf-tabs > .ant-tabs-nav
+  &::before
+    border-color var(--main-light)
+  .ant-tabs-ink-bar
+    display none
+  .ant-tabs-tab
+    padding 5px 12px
+    border-radius 7px
+    &:hover,
+    &.ant-tabs-tab-active
+      background var(--main-light)
+    &.ant-tabs-tab-active .ant-tabs-tab-btn
+      color var(--text-light)
+      font-weight 600
 
-  .bf-card
-    margin-bottom 14px
-    border 1px solid var(--main-light)
-    border-radius 9px
-    background var(--main)
-    overflow hidden
+.bf-card
+  --bf-columns minmax(0, 1fr) minmax(0, 1.1fr)
+  margin-bottom 14px
+  border 1px solid var(--main-light)
+  border-radius 9px
+  overflow-wrap anywhere
 
-    // every direct child is a row: simple form items, wide editor blocks,
-    // alert wrappers
-    > *
-      margin-bottom 0
-      padding 10px 14px
-      border-bottom 1px solid var(--main-light)
-      &:last-child
-        border-bottom 0
-    > .hide
-      display none
+  > :not(.hide, .bf-wide:empty)
+    margin-bottom 0
+    padding 10px 14px
+  > :nth-child(n + 2 of :not(.hide, .bf-wide:empty))
+    border-top 1px solid var(--main-light)
+  > .bf-wide:empty
+    display none
+  > .ant-form-item:focus-within
+    background unquote('color-mix(in srgb, var(--primary) 7%, transparent)')
+
+  > .ant-form-item > .ant-form-item-row,
+  > .bf-wide .ant-form-item-row
+    display grid
+    grid-template-columns minmax(0, 1fr)
+    align-items center
+    gap 4px 12px
+    > .ant-form-item-label,
+    > .ant-form-item-control
+      max-width 100%
+      margin-inline-start 0
+    > .ant-form-item-label
       padding 0
-      border 0
-    // the hidden `type` field is always last: drop the divider above it
-    > .ant-form-item:nth-last-child(2):has(+ .hide)
-      border-bottom 0
+      text-align start
+      white-space normal
+      > label
+        height auto
+        color var(--text)
+        &::after
+          display none
 
-    > .ant-form-item
-      transition background .15s
-      &:hover
-        background unquote('color-mix(in srgb, var(--main-light) 24%, transparent)')
-      &:focus-within
-        background unquote('color-mix(in srgb, var(--primary) 7%, transparent)')
-      .ant-form-item-row
-        flex-wrap nowrap
-        align-items center
-      .ant-form-item-label
-        flex 1 1 auto
-        max-width none
-        padding-right 16px
-        text-align left
-        > label
-          height auto
-          font-size 14px
-          color var(--text)
-          &::after
-            display none
-      .ant-form-item-control
-        flex 0 1 52%
-        min-width 0
-        max-width none
-      .ant-select
-        width 100%
+  > .ant-form-item:not(.bf-stacked) > .ant-form-item-row:has(> .ant-form-item-label + .ant-form-item-control)
+    grid-template-columns var(--bf-columns)
+    &:has(.ant-form-item-control-input-content > :is(.switch-label-wrap, .ant-input-number):only-child)
+      grid-template-columns minmax(0, 1fr) auto
       .ant-input-number
-        width 100%
-      .ant-form-item-extra
-        margin-top 4px
-        font-size 12px
-        line-height 1.4
-        color var(--text-dark)
-      .ant-form-item-explain
-        font-size 12px
+        width 110px
 
-    // rows without a label (host check, vv-file import): full width
-    > .ant-form-item:not(:has(.ant-form-item-label))
-      .ant-form-item-control
-        flex 1 1 auto
-        max-width 100%
-        margin-inline-start 0
-
-    // compact controls sit on the right edge, like the settings panel
-    > .ant-form-item:has(.ant-form-item-control-input-content > .switch-label-wrap:only-child)
-      .ant-form-item-control
-        flex 0 0 auto
-        margin-left auto
-    > .ant-form-item:has(.ant-form-item-control-input-content > .ant-input-number:only-child)
-      .ant-form-item-control
-        flex 0 0 auto
-        margin-left auto
-        .ant-input-number
-          width 110px
-    > .ant-form-item:has(.ant-form-item-control-input-content > .ant-radio-group:only-child)
-      .ant-form-item-control
-        flex 0 0 auto
-        margin-left auto
-
-    // key/certificate editors: label above a full-width control
-    > .ant-form-item.bf-stacked
-      .ant-form-item-row
-        flex-direction column
-        align-items stretch
-      .ant-form-item-label
-        flex none
-        max-width 100%
-        padding 0 0 6px
-      .ant-form-item-control
-        flex auto
-        width 100%
-        max-width 100%
-
-    // full-width editor blocks (scripts, tunnels, hops, algorithms, ...)
-    > .bf-wide
-      &:empty
-        display none
-      .ant-form-item
-        margin-bottom 0
-      .ant-form-item + .ant-form-item
-        margin-top 12px
-      // compact groups (host+port, exec path+args) sit side by side: no offset
-      .ant-space-compact .ant-form-item + .ant-form-item
-        margin-top 0
-      .ant-form-item-row
-        flex-direction column
-        flex-wrap nowrap
-        align-items stretch
-      .ant-form-item-label
-        flex none
-        max-width 100%
-        padding 0 0 6px
-        text-align left
-        > label
-          height auto
-          font-size 14px
-          color var(--text)
-          &::after
-            display none
-      .ant-form-item-control
-        flex auto
-        width 100%
-        max-width 100%
-        margin-inline-start 0
-      .hide
-        display none
-
-    > .bf-alert-row
-      .ant-alert
-        border-radius 6px
-
+  > .ant-form-item .ant-select
+    width 100%
   .dns-section
     margin-bottom 4px
     font-size 12px
     color var(--text-dark)
 
-// Sticky action bar: test on the left, save/connect on the right, one primary
+  .bf-wide
+    .ant-form-item
+      margin-bottom 0
+    .ant-form-item + .ant-form-item
+      margin-top 12px
+    .ant-space-compact .ant-form-item
+      margin-top 0
+
 .bf-actions
-  position sticky
   bottom 0
   z-index 5
   display flex
   flex-wrap wrap
-  align-items center
   gap 8px
-  margin-top 2px
   padding 12px 2px
-  background var(--main)
   border-top 1px solid var(--main-light)
-  .ant-btn
-    padding-inline 10px
   .bf-action-test
-    margin-right auto
-  .bf-actions-main
-    display flex
-    flex-wrap wrap
-    align-items center
-    justify-content flex-end
-    gap 8px
-
-// Narrow panel: stack label above control, keep toggles/numbers inline
-// (same behaviour as the settings page container queries)
-@container (max-width: 460px)
-  .bookmark-form-wrap
-    .bf-title
-      font-size 18px
-    .bf-heading
-      flex-wrap wrap
-    .bf-title-tag
-      max-width 100%
-  .bookmark-form-ui .bf-card > .ant-form-item
-    .ant-form-item-row
-      flex-direction column
-      align-items stretch
-    .ant-form-item-label
+    margin-inline-end auto
+  .ant-btn
+    height auto
+    min-height 32px
+    padding-inline 8px
+    white-space normal
+    overflow-wrap anywhere
+    .ant-btn-icon
       flex none
-      max-width 100%
-      padding 0 0 4px
-    .ant-form-item-control
-      flex auto
+
+@container bookmark-form (max-width: 540px)
+  .bf-heading
+    flex-wrap wrap
+  .bf-title
+    font-size 18px
+  .bookmark-form-wrap .bf-pills.ant-radio-group.ant-radio-group-solid .ant-radio-button-wrapper
+    min-height 36px
+  .bf-card
+    --bf-columns minmax(0, 1fr)
+  .bf-wide .run-scripts-space
+    flex-direction column
+    align-items stretch
+    :is(.ant-input-number, .ant-select, .ant-space-compact)
       width 100%
-      max-width 100%
-  .bookmark-form-ui .bf-card > .ant-form-item:has(.ant-form-item-control-input-content > .switch-label-wrap:only-child)
-  .bookmark-form-ui .bf-card > .ant-form-item:has(.ant-form-item-control-input-content > .ant-input-number:only-child)
-    .ant-form-item-row
-      flex-direction row
-      align-items center
-    .ant-form-item-label
-      flex 1 1 auto
-      padding 0 16px 0 0
-    .ant-form-item-control
-      flex 0 0 auto
-      width auto
-  // Action bar becomes a tidy two-column sheet, primary spanning the bottom
+  .bf-wide .ssh-tunnel-directions .ant-radio-button-wrapper
+    padding-inline 8px
+  .bf-wide .ssh-tunnels-host .ant-space-compact
+    display flex
+    > .ant-form-item:first-child
+      flex 1
+      min-width 0
   .bf-actions
     display grid
-    grid-template-columns 1fr 1fr
-    .bf-action-test
-      margin-right 0
-    .bf-actions-main
-      display contents
+    grid-template-columns repeat(2, minmax(0, 1fr))
     .ant-btn
-      width 100%
+      min-width 0
+      min-height 36px
+      margin 0
     .ant-btn-primary
       grid-column 1 / -1
+
+@media (max-height: 600px)
+  .bf-header,
+  .bf-actions
+    position static
