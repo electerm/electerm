@@ -2,7 +2,7 @@
  * Config-driven bookmark form (drop-in replacement)
  */
 import { PureComponent } from 'react'
-import { Radio, Button, Select } from 'antd'
+import { Radio, Button } from 'antd'
 import {
   settingMap,
   connectionMap,
@@ -78,8 +78,8 @@ export default class BookmarkIndex2 extends PureComponent {
     return true
   }
 
-  handleChange = (bookmarkType) => {
-    this.setState({ bookmarkType })
+  handleChange = (event) => {
+    this.setState({ bookmarkType: event.target.value })
   }
 
   // the form instance lives in FormRenderer, the copy menu lives in the header
@@ -118,31 +118,16 @@ export default class BookmarkIndex2 extends PureComponent {
       value,
       label: value === connectionMap.ssh ? 'Ssh/Sftp' : e(value)
     }))
-    const label = e('type')
-    if (this.props.isMobile) {
-      return (
-        <Select
-          aria-label={label}
-          prefix={label}
-          className='width-100'
-          size='large'
-          options={options}
-          value={bookmarkType}
-          virtual={false}
-          onChange={this.handleChange}
-        />
-      )
-    }
     return (
       <Radio.Group
-        aria-label={label}
+        aria-label={e('type')}
         optionType='button'
         buttonStyle='solid'
         size='small'
         className='bf-pills bf-types'
         options={options}
         value={bookmarkType}
-        onChange={event => this.handleChange(event.target.value)}
+        onChange={this.handleChange}
       />
     )
   }

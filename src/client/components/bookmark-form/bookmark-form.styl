@@ -147,13 +147,21 @@
       background var(--primary)
       color var(--primary-contrast)
   &.bf-types
-    flex-wrap nowrap
-    overflow-x auto
-    scrollbar-width thin
-    scrollbar-color var(--main-lighter) transparent
-    .ant-radio-button-wrapper
-      flex none
-      white-space nowrap
+    .is-desktop &
+      flex-wrap nowrap
+      overflow-x auto
+      scrollbar-width thin
+      scrollbar-color var(--main-lighter) transparent
+      .ant-radio-button-wrapper
+        flex none
+        white-space nowrap
+    .is-mobile &
+      gap 6px
+      padding 0
+      background none
+      .ant-radio-button-wrapper
+        min-height 32px
+        border 1px solid var(--main-light)
 
 .bf-tabs > .ant-tabs-nav,
 .bf-tab-picker

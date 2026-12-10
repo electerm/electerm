@@ -22,8 +22,12 @@ test('bookmark form fits a phone and keeps the active tab and draft on resize', 
     await page.setViewportSize({ width: 320, height: 700 })
     const picker = form.locator('.bf-tab-picker button')
     await expect(picker).toHaveText(tunnel)
+    const typeButtons = form.getByRole('radiogroup', { name: type, exact: true })
+    const typeRows = await typeButtons.locator('label').evaluateAll(labels =>
+      new Set(labels.map(label => label.getBoundingClientRect().top)).size)
+    expect(typeRows).toBeGreaterThan(1)
     const overflow = await form.evaluate(node => {
-      const parts = node.querySelectorAll('.bf-card, .bf-actions')
+      const parts = node.querySelectorAll('.bf-card, .bf-actions, .bf-types')
       return [node, ...parts].filter(part => part.scrollWidth > part.clientWidth + 1)
         .map(part => part.className)
     })
@@ -39,15 +43,15 @@ test('bookmark form fits a phone and keeps the active tab and draft on resize', 
     await expect(submit).toBeInViewport({ ratio: 1 })
 
     await page.setViewportSize({ width: 320, height: 700 })
-    const header = form.locator('.bf-header')
-    await expect(header).toContainText('Ssh/Sftp')
-    await header.getByRole('combobox', { name: type }).click()
-    await page.getByRole('option', { name: web, exact: true }).click()
+    await expect(typeButtons.getByRole('radio', { name: 'Ssh/Sftp' })).toBeChecked()
+    await typeButtons.getByText(web, { exact: true }).click()
     await expect(form.locator('#web-form_url')).toBeVisible()
-    await expect(header).toContainText(web)
+    const webRadio = typeButtons.getByRole('radio', { name: web, exact: true })
+    await expect(webRadio).toBeChecked()
 
     await page.setViewportSize({ width: 1280, height: 850 })
-    await expect(header.getByRole('radio', { name: web, exact: true })).toBeChecked()
+    await expect(typeButtons).toHaveCSS('flex-wrap', 'nowrap')
+    await expect(webRadio).toBeChecked()
   } finally {
     await app.close()
   }
