@@ -3,7 +3,7 @@ import { formItemLayout } from '../../../common/form-layout.js'
 import { connectionMap, authTypeMap, defaultEnvLang } from '../../../common/constants.js'
 import defaultSetting from '../../../common/default-setting.js'
 import { createBaseInitValues, getTerminalDefaults, getSshDefaults, getTerminalBackgroundDefaults, getAuthTypeDefault } from '../common/init-values.js'
-import { sshAuthFields, sshSettings, quickCommandsTab, triggersTab, watchersTab, sshTunnelTab, connectionHoppingTab } from './common-fields.js'
+import { sshAuthGroups, sshSettings, quickCommandsTab, triggersTab, watchersTab, sshTunnelTab, connectionHoppingTab } from './common-fields.js'
 
 const e = window.translate
 
@@ -40,7 +40,7 @@ const sshConfig = {
     {
       key: 'auth',
       label: e('auth'),
-      fields: sshAuthFields
+      groups: sshAuthGroups()
     },
     {
       key: 'settings',

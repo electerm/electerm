@@ -1,12 +1,18 @@
 /**
  * Common submit buttons component for bookmark forms
- * Provides save, connect, and test functionality
+ * A sticky action bar: test on the left, save/connect actions on the right,
+ * with "save and connect" as the single primary action.
  */
 import React from 'react'
-import { Button, Form } from 'antd'
-import { tailFormItemLayout } from '../../../common/form-layout'
+import { Button } from 'antd'
+import {
+  ExperimentOutlined,
+  LinkOutlined,
+  PlusOutlined,
+  SaveOutlined,
+  ThunderboltOutlined
+} from '@ant-design/icons'
 
-const FormItem = Form.Item
 const e = window.translate
 
 export default function SubmitButtons ({
@@ -14,29 +20,32 @@ export default function SubmitButtons ({
   onSaveAndCreateNew,
   onConnect,
   onTestConnection,
-  onSaveAndConnect
+  testing
 }) {
   return (
-    <FormItem {...tailFormItemLayout}>
-      <p>
-        <Button type='primary' htmlType='submit' className='mg1r mg1b'>
-          {e('saveAndConnect')}
-        </Button>
-        <Button type='primary' className='mg1r mg1b' onClick={onSaveAndCreateNew}>
-          {e('saveAndCreateNew')}
-        </Button>
-        <Button type='dashed' className='mg1r mg1b' onClick={onSave}>
-          {e('save')}
-        </Button>
-      </p>
-      <p>
-        <Button type='dashed' onClick={onConnect} className='mg1r mg1b'>
+    <div className='bf-actions'>
+      <Button
+        className='bf-action-test'
+        icon={<ExperimentOutlined />}
+        loading={testing}
+        onClick={onTestConnection}
+      >
+        {e('testConnection')}
+      </Button>
+      <div className='bf-actions-main'>
+        <Button icon={<LinkOutlined />} onClick={onConnect}>
           {e('connect')}
         </Button>
-        <Button type='dashed' onClick={onTestConnection} className='mg1r mg1b'>
-          {e('testConnection')}
+        <Button icon={<PlusOutlined />} onClick={onSaveAndCreateNew}>
+          {e('saveAndCreateNew')}
         </Button>
-      </p>
-    </FormItem>
+        <Button icon={<SaveOutlined />} onClick={onSave}>
+          {e('save')}
+        </Button>
+        <Button type='primary' htmlType='submit' icon={<ThunderboltOutlined />}>
+          {e('saveAndConnect')}
+        </Button>
+      </div>
+    </div>
   )
 }

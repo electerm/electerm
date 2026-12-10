@@ -306,27 +306,34 @@ export default function FormRenderer ({ config, props, onForm }) {
   }
 
   const tabs = typeof config.tabs === 'function' ? (config.tabs() || []) : (config.tabs || [])
-  let content = null
 
+  const renderFields = fields => (fields || []).map(
+    (f, index) => renderFormItem(f, config.layout, form, ctxProps, index)
+  )
+
+  // Settings-panel look: each tab is a card of labelled rows. A tab may
+  // split into several titled sections (groups), like the settings page.
+  const renderTabBody = tab => {
+    if (tab.groups) {
+      return tab.groups.map((g, i) => (
+        <React.Fragment key={g.title || `section-${i}`}>
+          {g.title ? <h3 className='bf-section-title'>{g.title}</h3> : null}
+          <div className='bf-card'>{renderFields(g.fields)}</div>
+        </React.Fragment>
+      ))
+    }
+    return <div className='bf-card'>{renderFields(tab.fields)}</div>
+  }
+
+  let content = null
   if (tabs.length <= 1) {
-    const fields = tabs.length === 1
-      ? (tabs[0].fields || [])
-      : (config.fields || [])
-    content = (
-      <div className='pd1x'>
-        {fields.map((f, index) => renderFormItem(f, config.layout, form, ctxProps, index))}
-      </div>
-    )
+    content = renderTabBody(tabs.length === 1 ? tabs[0] : { fields: config.fields })
   } else {
-    const items = (tabs || []).map(tab => ({
+    const items = tabs.map(tab => ({
       key: tab.key,
       label: tab.label,
       forceRender: true,
-      children: (
-        <div className='pd1x'>
-          {(tab.fields || []).map((f, index) => renderFormItem(f, config.layout, form, ctxProps, index))}
-        </div>
-      )
+      children: renderTabBody(tab)
     }))
     content = <Tabs items={items} />
   }
@@ -337,6 +344,7 @@ export default function FormRenderer ({ config, props, onForm }) {
       onFinish={handleFinish}
       initialValues={initialValues}
       name={formName}
+      className='bookmark-form-ui'
     >
       {content}
       <SubmitButtons
@@ -344,6 +352,7 @@ export default function FormRenderer ({ config, props, onForm }) {
         onSaveAndCreateNew={saveAndCreateNew}
         onConnect={connect}
         onTestConnection={testConnection}
+        testing={testing}
       />
     </Form>
   )

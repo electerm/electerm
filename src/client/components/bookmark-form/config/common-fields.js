@@ -370,50 +370,78 @@ export const basicAuthFields = [
   commonFields.type
 ]
 
-export const sshAuthFields = [
-  commonFields.category,
-  commonFields.colorTitle,
-  { ...commonFields.host, type: 'sshHostSelector' },
-  commonFields.username,
-  { type: 'sshAuthTypeSelector', name: 'authType', label: '' },
-  { type: 'sshAuthSelector', name: '__auth__', label: '', formItemName: 'password' },
-  commonFields.port,
+// SSH auth tab, split into settings-style sections: the connection basics
+// first, then authentication, then per-session terminal behaviour.
+export const sshAuthGroups = () => [
   {
-    type: 'sshAgent',
-    name: 'useSshAgent'
+    fields: [
+      commonFields.category,
+      commonFields.colorTitle,
+      { ...commonFields.host, type: 'sshHostSelector' },
+      commonFields.port,
+      commonFields.username,
+      commonFields.description
+    ]
   },
-  { type: 'switch', name: 'isMFA', label: () => e('MFA/OTP'), valuePropName: 'checked' },
-  commonFields.usePasswordManager,
-  commonFields.runScripts,
-  commonFields.description,
-  commonFields.setEnv,
-  commonFields.startDirectoryLocal,
-  commonFields.startDirectory,
-  commonFields.envLang,
-  commonFields.encode,
-  commonFields.type
+  {
+    title: e('auth'),
+    fields: [
+      { type: 'sshAuthTypeSelector', name: 'authType', label: '' },
+      { type: 'sshAuthSelector', name: '__auth__', label: '', formItemName: 'password' },
+      { type: 'sshAgent', name: 'useSshAgent' },
+      { type: 'switch', name: 'isMFA', label: () => e('MFA/OTP'), valuePropName: 'checked' },
+      commonFields.usePasswordManager
+    ]
+  },
+  {
+    title: e('terminal'),
+    fields: [
+      commonFields.runScripts,
+      commonFields.setEnv,
+      commonFields.startDirectoryLocal,
+      commonFields.startDirectory,
+      commonFields.envLang,
+      commonFields.encode,
+      commonFields.type
+    ]
+  }
 ]
 
-// Telnet auth fields - similar to SSH but with filtered auth types (no privateKey)
-export const telnetAuthFields = [
-  commonFields.category,
-  commonFields.colorTitle,
-  commonFields.host,
-  commonFields.username,
-  commonFields.password,
-  commonFields.usePasswordManager,
-  commonFields.loginPrompt,
-  commonFields.passwordPrompt,
-  { type: 'profileItem', name: '__profile__', label: '', profileFilter: d => !isEmpty(d.telnet) },
-  commonFields.port,
-  commonFields.runScripts,
-  commonFields.description,
-  commonFields.setEnv,
-  commonFields.startDirectoryLocal,
-  commonFields.startDirectory,
-  commonFields.interactiveValues,
-  commonFields.encode,
-  commonFields.type
+// Telnet auth tab - same section split, with the prompt-based auth fields
+// grouped under authentication (no privateKey auth for telnet).
+export const telnetAuthGroups = () => [
+  {
+    fields: [
+      commonFields.category,
+      commonFields.colorTitle,
+      commonFields.host,
+      commonFields.port,
+      commonFields.username,
+      commonFields.password,
+      commonFields.usePasswordManager,
+      commonFields.description
+    ]
+  },
+  {
+    title: e('auth'),
+    fields: [
+      commonFields.loginPrompt,
+      commonFields.passwordPrompt,
+      { type: 'profileItem', name: '__profile__', label: '', profileFilter: d => !isEmpty(d.telnet) }
+    ]
+  },
+  {
+    title: e('terminal'),
+    fields: [
+      commonFields.runScripts,
+      commonFields.setEnv,
+      commonFields.startDirectoryLocal,
+      commonFields.startDirectory,
+      commonFields.interactiveValues,
+      commonFields.encode,
+      commonFields.type
+    ]
+  }
 ]
 
 // Common tab configurations - functions to ensure translation happens at render time
