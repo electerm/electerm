@@ -4,30 +4,56 @@ const tar = require('tar')
 const axios = require('axios')
 const { pipeline } = require('stream/promises')
 
-const npmRegistry = (process.env.NPM_REGISTRY || 'https://registry.npmjs.org').replace(/\/$/, '')
+const DEFAULT_NPM_REGISTRY = 'https://registry.npmjs.org'
+const DEFAULT_NPM_TIMEOUT_MS = 30000
+
+// Read on every call rather than at module load, so a test can point the
+// registry at a local server after this module has been required.
+const npmRegistry = () =>
+  (process.env.NPM_REGISTRY || DEFAULT_NPM_REGISTRY).replace(/\/$/, '')
 
 // Without a timeout a stalled registry leaves every caller of downloadPackage
 // (customRequire) waiting forever. NPM_TIMEOUT_MS lets tests shorten it.
-const timeout = Number(process.env.NPM_TIMEOUT_MS) || 30000
+const npmTimeoutMs = () => {
+  const ms = Number(process.env.NPM_TIMEOUT_MS)
+  return Number.isFinite(ms) && ms > 0 ? ms : DEFAULT_NPM_TIMEOUT_MS
+}
 
 async function fetchManifest (packageName) {
   const encoded = packageName.replace('/', '%2f')
-  const { data } = await axios.get(`${npmRegistry}/${encoded}/latest`, { timeout })
-  return data
+  try {
+    const { data } = await axios.get(`${npmRegistry()}/${encoded}/latest`, {
+      timeout: npmTimeoutMs()
+    })
+    return data
+  } catch (err) {
+    throw new Error(`Failed to fetch ${packageName} manifest: ${err.message}`, { cause: err })
+  }
 }
 
 async function extractTarball (tarballUrl, destDir) {
-  const { data: stream } = await axios.get(tarballUrl, { responseType: 'stream', timeout })
+  const { data: stream } = await axios.get(tarballUrl, {
+    responseType: 'stream',
+    timeout: npmTimeoutMs()
+  })
   fs.mkdirSync(destDir, { recursive: true })
-  await pipeline(
-    stream,
-    require('zlib').createGunzip(),
-    tar.extract({ cwd: destDir, strip: 1 })
-  )
+  try {
+    await pipeline(
+      stream,
+      require('zlib').createGunzip(),
+      tar.extract({ cwd: destDir, strip: 1 })
+    )
+  } catch (err) {
+    // downloadPackage treats an existing package directory as installed, so a
+    // half-extracted one would keep customRequire broken until it is removed
+    // by hand.
+    fs.rmSync(destDir, { recursive: true, force: true })
+    throw new Error(`Failed to download ${tarballUrl}: ${err.message}`, { cause: err })
+  }
 }
 
 async function installPackage (packageName, targetFolder, visited = new Set()) {
-  const cacheKey = `${packageName}@${npmRegistry}`
+  const cacheKey = `${packageName}@${npmRegistry()}`
   if (visited.has(cacheKey)) {
     return
   }
