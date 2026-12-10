@@ -30,7 +30,6 @@ import './responsive-tabs.styl'
 
 export default auto(function ResponsiveTabs (props) {
   const {
-    id,
     isMobile,
     items = [],
     activeKey,
@@ -45,7 +44,6 @@ export default auto(function ResponsiveTabs (props) {
     return (
       <Tabs
         {...rest}
-        id={id}
         className={className}
         items={items}
         activeKey={activeKey}
@@ -79,7 +77,6 @@ export default auto(function ResponsiveTabs (props) {
         placement='bottomLeft'
       >
         <button
-          id={id}
           type='button'
           className='responsive-tabs-mobile'
         >

@@ -163,17 +163,21 @@
         min-height 32px
         border 1px solid var(--main-light)
 
-.bf-tabs > .ant-tabs-nav,
-.bf-tab-picker
-  margin-bottom 12px
-
 .bf-tabs > .ant-tabs-nav
+  margin-bottom 12px
+  .ant-tabs-nav-list
+    width 100%
+    flex-wrap wrap
+    gap 4px
   &::before,
   .ant-tabs-ink-bar
     display none
   .ant-tabs-tab
+    min-width 0
     padding 5px 12px
     border-radius 7px
+    white-space normal
+    overflow-wrap anywhere
     &:hover,
     &.ant-tabs-tab-active
       background var(--main-light)
@@ -263,6 +267,9 @@
     flex-wrap wrap
   .bf-title
     font-size 18px
+  .bf-tabs > .ant-tabs-nav .ant-tabs-tab
+    padding-inline 8px
+    font-size 13px
   .bookmark-form-wrap .bf-pills.ant-radio-group.ant-radio-group-solid .ant-radio-button-wrapper
     min-height 36px
   .bf-card

@@ -5,7 +5,6 @@ import { sshFormValues, syncSavedSshIdentity } from '../../common/ssh-auth-field
 import { useEffect, useState, useRef } from 'react'
 import { Form, Tabs } from 'antd'
 import message from '../common/message'
-import ResponsiveTabs from '../common/responsive-tabs'
 import { renderFormItem } from './common/fields'
 import SubmitButtons from './common/submit-buttons'
 import { uniq } from 'lodash-es'
@@ -327,24 +326,12 @@ export default function FormRenderer ({ config, props, onForm }) {
       forceRender: true,
       children: renderTabBody(tab)
     }))
-    // Swap only the tab bar so hidden panels stay mounted as the window resizes.
-    const renderMobileTabBar = ({ id, activeKey, onTabClick }) => (
-      <ResponsiveTabs
-        id={id && `${id}-tab-${activeKey}`}
-        isMobile
-        className='bf-tab-picker'
-        items={items}
-        activeKey={activeKey}
-        onChange={onTabClick}
-      />
-    )
     content = (
       <Tabs
         className='bf-tabs'
         items={items}
         animated={false}
-        tabBarGutter={4}
-        renderTabBar={props.isMobile ? renderMobileTabBar : undefined}
+        tabBarGutter={0}
       />
     )
   }

@@ -8,20 +8,39 @@ test('bookmark form fits a phone and keeps the active tab and draft on resize', 
     const page = await app.firstWindow()
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.waitForFunction(() => window.store?.configLoaded === true)
-    await page.setViewportSize({ width: 1280, height: 850 })
+    await page.setViewportSize({ width: 320, height: 700 })
     extendClient(page, app)
     await page.newConnection()
 
     const form = page.locator('.bookmark-form-wrap')
     const host = form.locator('#ssh-form_host')
+    const [tunnel, auth, advanced, type, web] = await page.evaluate(() =>
+      ['sshTunnel', 'auth', 'advanced', 'type', 'web'].map(key => window.translate(key)))
+    const tabBar = form.getByRole('tablist')
+    const authTab = tabBar.getByRole('tab', { name: auth })
+    const advancedTab = tabBar.getByRole('tab', { name: advanced })
+    await expect(advancedTab).toBeInViewport({ ratio: 1 })
+    expect(await tabBar.evaluate(el =>
+      el.getBoundingClientRect().top >= el.closest('.bookmark-form-wrap').querySelector('.bf-header').getBoundingClientRect().bottom
+    )).toBe(true)
+    await expect(host).not.toBeFocused()
+
+    await page.setViewportSize({ width: 1280, height: 850 })
     await host.fill('127.0.0.1')
-    const [tunnel, auth, type, web] = await page.evaluate(() =>
-      ['sshTunnel', 'auth', 'type', 'web'].map(key => window.translate(key)))
-    await form.getByRole('tab', { name: tunnel, exact: true }).click()
+    const tunnelTab = form.getByRole('tab', { name: tunnel, exact: true })
+    await tunnelTab.click()
 
     await page.setViewportSize({ width: 320, height: 700 })
-    const picker = form.locator('.bf-tab-picker button')
-    await expect(picker).toHaveText(tunnel)
+    await expect(tunnelTab).toHaveAttribute('aria-selected', 'true')
+    const tabs = tabBar.getByRole('tab')
+    await expect(tabs).toHaveCount(7)
+    expect(await tabs.evaluateAll(tabs => {
+      const bounds = tabs[0].closest('.ant-tabs-nav-wrap').getBoundingClientRect()
+      return tabs.every(tab => {
+        const rect = tab.getBoundingClientRect()
+        return rect.left >= bounds.left && rect.right <= bounds.right
+      })
+    })).toBe(true)
     const typeButtons = form.getByRole('radiogroup', { name: type, exact: true })
     const typeRows = await typeButtons.locator('label').evaluateAll(labels =>
       new Set(labels.map(label => label.getBoundingClientRect().top)).size)
@@ -33,8 +52,12 @@ test('bookmark form fits a phone and keeps the active tab and draft on resize', 
     })
     expect(overflow).toEqual([])
 
-    await picker.click()
-    await page.getByRole('menuitem', { name: auth, exact: true }).click()
+    await authTab.focus()
+    await authTab.press('ArrowRight')
+    await expect(advancedTab).toBeFocused()
+    await advancedTab.press('Enter')
+    await expect(advancedTab).toHaveAttribute('aria-selected', 'true')
+    await authTab.click()
     await expect(host).toHaveValue('127.0.0.1')
 
     await page.setViewportSize({ width: 568, height: 375 })

@@ -109,7 +109,7 @@ export function renderFormItem (item, formItemLayout, form, ctxProps, index) {
         )
         break
       case 'colorTitle':
-        control = <InputAutoFocus prefix={<ColorPickerItem />} {...item.props} />
+        control = <InputAutoFocus skipOnMobile prefix={<ColorPickerItem />} {...item.props} />
         break
       case 'password':
         control = <Password {...item.props} />
