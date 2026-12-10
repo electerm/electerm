@@ -127,6 +127,8 @@ export default Store => {
     // keepalives, so the flag must not be carried over.
     delete newTab.keepaliveEnabled
     delete newTab.sshTunnelResults
+    // the reloaded shell has not emitted an OSC title yet; don't show the old one
+    delete newTab.oscTitle
     if (reloadState) {
       newTab._reloadState = reloadState
     }
@@ -195,6 +197,7 @@ export default Store => {
     // see reloadTab: keepalive is per-session runtime state, never inherited
     delete duplicatedTab.keepaliveEnabled
     delete duplicatedTab.sshTunnelResults
+    delete duplicatedTab.oscTitle
     if (sessionState) {
       duplicatedTab._reloadState = sessionState
     }
@@ -524,6 +527,7 @@ export default Store => {
       pane: paneMap.terminal
     })
     delete ntb._reloadState
+    delete ntb.oscTitle
     if (sessionState) {
       ntb._reloadState = sessionState
     }
