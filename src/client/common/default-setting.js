@@ -92,6 +92,7 @@ export default {
   switchTabOnHover: false,
   disableTabIndex: false,
   onlyShowTitleInTab: false,
+  useTerminalControlledTitle: false,
   disableShortcutBar: false,
   autoDistributeTabsWhenLayoutChange: false,
   disableConfirmForLargeClipboardContent: false,

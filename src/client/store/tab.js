@@ -664,7 +664,8 @@ export default Store => {
       'displayRaw',
       'autoReConnect',
       '_reloadState',
-      'isPinned'
+      'isPinned',
+      'oscTitle'
     ]
     const { history } = store
     const index = history.filter(d => d.id && d.tab).findIndex(d => {
