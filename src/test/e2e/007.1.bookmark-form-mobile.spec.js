@@ -25,6 +25,14 @@ test('bookmark form fits a phone and keeps the active tab and draft on resize', 
     )).toBe(true)
     await expect(host).not.toBeFocused()
 
+    const noContainer = await page.addStyleTag({ content: '.bookmark-form-wrap { container-type: normal !important }' })
+    const submit = form.locator('.bf-actions button[type=submit]')
+    await expect(form).toHaveCSS('container-type', 'normal')
+    await expect(submit).toHaveCSS('grid-column', '1 / -1')
+    const hostRow = form.locator('.ant-form-item-row:has(#ssh-form_host)')
+    await expect(hostRow).toHaveCSS('grid-template-columns', /^\d+(\.\d+)?px$/)
+    await noContainer.evaluate(style => style.remove())
+
     await page.setViewportSize({ width: 1280, height: 850 })
     await host.fill('127.0.0.1')
     const tunnelTab = form.getByRole('tab', { name: tunnel, exact: true })
@@ -61,7 +69,6 @@ test('bookmark form fits a phone and keeps the active tab and draft on resize', 
     await expect(host).toHaveValue('127.0.0.1')
 
     await page.setViewportSize({ width: 568, height: 375 })
-    const submit = form.locator('.bf-actions button[type=submit]')
     await submit.scrollIntoViewIfNeeded()
     await expect(submit).toBeInViewport({ ratio: 1 })
 

@@ -195,7 +195,7 @@
   > :not(.hide, .bf-wide:empty)
     margin-bottom 0
     padding 10px 14px
-  > :nth-child(n + 2 of :not(.hide, .bf-wide:empty))
+  > :not(.hide, .bf-wide:empty) ~ :not(.hide, .bf-wide:empty)
     border-top 1px solid var(--main-light)
   > .bf-wide:empty
     display none
@@ -262,7 +262,7 @@
     .ant-btn-icon
       flex none
 
-@container bookmark-form (max-width: 540px)
+compact-bookmark-form()
   .bf-heading
     flex-wrap wrap
   .bf-title
@@ -270,7 +270,7 @@
   .bf-tabs > .ant-tabs-nav .ant-tabs-tab
     padding-inline 8px
     font-size 13px
-  .bookmark-form-wrap .bf-pills.ant-radio-group.ant-radio-group-solid .ant-radio-button-wrapper
+  .bf-pills.ant-radio-group.ant-radio-group-solid .ant-radio-button-wrapper
     min-height 36px
   .bf-card
     --bf-columns minmax(0, 1fr)
@@ -295,6 +295,14 @@
       margin 0
     .ant-btn-primary
       grid-column 1 / -1
+
+// Mobile WebViews can use the compact layout without container query support.
+.is-mobile .bookmark-form-wrap
+  compact-bookmark-form()
+
+@container bookmark-form (max-width: 540px)
+  .is-desktop .bookmark-form-wrap
+    compact-bookmark-form()
 
 @media (max-height: 600px)
   .bf-header,
