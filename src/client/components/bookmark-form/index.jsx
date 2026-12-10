@@ -2,7 +2,7 @@
  * Config-driven bookmark form (drop-in replacement)
  */
 import { PureComponent } from 'react'
-import { Radio, Button } from 'antd'
+import { Radio, Button, Select } from 'antd'
 import {
   settingMap,
   connectionMap,
@@ -78,8 +78,8 @@ export default class BookmarkIndex2 extends PureComponent {
     return true
   }
 
-  handleChange = (e) => {
-    this.setState({ bookmarkType: e.target.value })
+  handleChange = (bookmarkType) => {
+    this.setState({ bookmarkType })
   }
 
   // the form instance lives in FormRenderer, the copy menu lives in the header
@@ -114,19 +114,36 @@ export default class BookmarkIndex2 extends PureComponent {
     const filtered = window.et && Array.isArray(window.et.supportSessionTypes)
       ? keys.filter(k => window.et.supportSessionTypes.includes(k))
       : keys
+    const options = filtered.map(value => ({
+      value,
+      label: value === connectionMap.ssh ? 'Ssh/Sftp' : e(value)
+    }))
+    const label = e('type')
+    if (this.props.isMobile) {
+      return (
+        <Select
+          aria-label={label}
+          prefix={label}
+          className='width-100'
+          size='large'
+          options={options}
+          value={bookmarkType}
+          virtual={false}
+          onChange={this.handleChange}
+        />
+      )
+    }
     return (
       <Radio.Group
+        aria-label={label}
+        optionType='button'
         buttonStyle='solid'
         size='small'
         className='bf-pills bf-types'
+        options={options}
         value={bookmarkType}
-        onChange={this.handleChange}
-      >
-        {filtered.map(v => {
-          const txt = v === 'ssh' ? 'Ssh/Sftp' : e(v)
-          return (<Radio.Button key={v} value={v}>{txt}</Radio.Button>)
-        })}
-      </Radio.Group>
+        onChange={event => this.handleChange(event.target.value)}
+      />
     )
   }
 
