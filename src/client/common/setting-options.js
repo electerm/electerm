@@ -33,7 +33,8 @@ export const terminalSettingToggles = [
   'sshSftpSplitView',
   'showCmdSuggestions',
   'autoReconnectTerminal',
-  'restoreTerminalSessionOnReload'
+  'restoreTerminalSessionOnReload',
+  'useTerminalControlledTitle'
 ]
 
 export function isSettingAvailable (name) {

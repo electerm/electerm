@@ -286,11 +286,20 @@
     > *
       flex none
     > .tab-title
-    > .tab-title-text
+    > .tab-title-labels
       flex 0 1 auto
       min-width 0
       overflow hidden
+    // The whole title (OSC status + session name) truncates as one unit; the
+    // leading status stays visible and the full text remains in the tooltip.
+    .tab-title-labels
       text-overflow ellipsis
+      white-space nowrap
+    .tab-osc-sep
+      margin 0 4px
+
+.tab-osc-tooltip
+  overflow-wrap anywhere
 
 .ssh-tunnel-list-wrapper
   max-height 300px

@@ -7,6 +7,7 @@ import {
   loadUnicode11Addon,
   loadImageAddon
 } from '../xterm-loader.js'
+import { throttle } from 'lodash-es'
 import { CommandTrackerAddon } from '../command-tracker-addon.js'
 import { Osc52Addon } from '../osc52-addon.js'
 import { rendererTypes } from '../../../common/constants.js'
@@ -111,6 +112,16 @@ export const initMixin = {
       term.loadAddon(this.imageAddon)
     }
     term.onData(this.onData)
+    // OSC 0/2: a program (shell, agent) reports its status in the window title.
+    // Mirror it onto the tab, throttled so a spinner does not redraw the tab
+    // bar on every frame (#4731).
+    this.onOscTitleChange = throttle(title => {
+      const { tab } = this.props
+      if (!this.onClose && !this.oscTitleStopped && tab.oscTitle !== title) {
+        window.store.updateTab(tab.id, { oscTitle: title })
+      }
+    }, 300)
+    term.onTitleChange(this.onOscTitleChange)
     term.options.mouseEventsRequireAlt = !!this.props.config.mouseEventsRequireAlt
     term.options.scrollOnEraseInDisplay = !!this.props.config.scrollOnEraseInDisplay
     this.term = term

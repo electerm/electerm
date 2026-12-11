@@ -127,6 +127,8 @@ export default Store => {
     // keepalives, so the flag must not be carried over.
     delete newTab.keepaliveEnabled
     delete newTab.sshTunnelResults
+    // the reloaded shell has not emitted an OSC title yet; don't show the old one
+    delete newTab.oscTitle
     if (reloadState) {
       newTab._reloadState = reloadState
     }
@@ -195,6 +197,7 @@ export default Store => {
     // see reloadTab: keepalive is per-session runtime state, never inherited
     delete duplicatedTab.keepaliveEnabled
     delete duplicatedTab.sshTunnelResults
+    delete duplicatedTab.oscTitle
     if (sessionState) {
       duplicatedTab._reloadState = sessionState
     }
@@ -350,17 +353,13 @@ export default Store => {
   Store.prototype.initFirstTab = function (batch) {
     const { store } = window
     if (batch !== undefined) {
-      const newTab = newTerm()
-      newTab.batch = batch // Set batch number
-      store.addTab(newTab)
+      store.addTab(undefined, undefined, batch)
       return
     }
     const { layout } = store
     const batchCount = splitConfig[layout].children || 1
     for (let i = 0; i < batchCount; i++) {
-      const newTab = newTerm()
-      newTab.batch = i // Set batch number
-      store.addTab(newTab)
+      store.addTab(undefined, undefined, i)
     }
   }
 
@@ -395,11 +394,11 @@ export default Store => {
     store[`activeTabId${batch}`] = id
   }
 
-  Store.prototype.addTab = function (
-    newTab = newTerm(),
-    index,
-    batch
-  ) {
+  Store.prototype.addTab = function (newTab, index, batch) {
+    const isFreshTab = newTab === undefined
+    if (isFreshTab) {
+      newTab = newTerm()
+    }
     if (
       (!newTab.type || newTab.type === 'local') &&
       !newTab.host &&
@@ -436,6 +435,12 @@ export default Store => {
     // is not actually sending keepalives.
     delete newTab.keepaliveEnabled
     delete newTab.sshTunnelResults
+    // oscTitle/autoTitle are internal title state, not creation input: strip
+    // them so external callers can't bypass the OSC gate (autoTitle: fresh only)
+    delete newTab.oscTitle
+    if (!isFreshTab) {
+      delete newTab.autoTitle
+    }
     if (!newTab.id) {
       newTab.id = generate()
     }
@@ -535,7 +540,11 @@ export default Store => {
     if (layout === 'c1') {
       store.setLayout('c2', false)
     }
-    store.addTab(ntb)
+    const newId = store.addTab(ntb)
+    // a clone is an internal copy: restore the auto-placeholder flag addTab stripped
+    if (tab.autoTitle) {
+      store.updateTab(newId, { autoTitle: true })
+    }
   }
 
   // Spread tabs over the panes of a layout with more panes.
@@ -664,7 +673,9 @@ export default Store => {
       'displayRaw',
       'autoReConnect',
       '_reloadState',
-      'isPinned'
+      'isPinned',
+      'oscTitle',
+      'autoTitle'
     ]
     const { history } = store
     const index = history.filter(d => d.id && d.tab).findIndex(d => {

@@ -54,6 +54,8 @@ const dangerousTabProps = dangerousSessionFields
 // set_electerm_terminal_keepalive tool — a tab opened through open_tab
 // must not be able to arrive already "keepalive on" while its terminal is
 // not sending anything.
+// `oscTitle`/`autoTitle` are internal title state: a caller-supplied autoTitle
+// would show an OSC title on a tab that useTerminalControlledTitle should gate.
 const tabInternalProps = [
   'batch',
   'id',
@@ -72,7 +74,9 @@ const tabInternalProps = [
   'displayRaw',
   'autoReConnect',
   '_reloadState',
-  'isPinned'
+  'isPinned',
+  'oscTitle',
+  'autoTitle'
 ]
 
 function stripTabInternalProps (obj) {

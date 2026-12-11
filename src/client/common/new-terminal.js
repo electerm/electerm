@@ -20,10 +20,13 @@ export default (removeTitle) => {
     id: uid(),
     status: 'processing',
     pane: paneMap.terminal,
-    title: e('newTerminal')
+    title: e('newTerminal'),
+    // auto-generated placeholder, not a user-set title
+    autoTitle: true
   }
   if (removeTitle) {
     delete res.title
+    delete res.autoTitle
   }
   return res
 }
