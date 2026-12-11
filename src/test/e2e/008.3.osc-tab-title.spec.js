@@ -155,7 +155,7 @@ test('tab creation strips forged osc/auto title state from external input', asyn
   }
 })
 
-test('long OSC status yields to distinct tab names and disappears with Hide IP', async () => {
+test('long OSC status truncates the whole title and disappears with Hide IP', async () => {
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
   try {
     const page = await app.firstWindow()
@@ -174,10 +174,11 @@ test('long OSC status yields to distinct tab names and disappears with Hide IP',
     for (const [index, tab] of tabs.entries()) {
       const label = tab.locator('.tab-title-text')
       const osc = tab.locator('.tab-osc-title')
+      const labels = tab.locator('.tab-title-labels')
       await expect(label).toHaveText(index ? 'QA West' : 'QA East')
       await expect(osc).toContainText(status)
-      expect(await label.evaluate(el => el.clientWidth > 0 && el.clientWidth >= el.scrollWidth)).toBe(true)
-      expect(await osc.evaluate(el => el.clientWidth > 0 && el.clientWidth < el.scrollWidth)).toBe(true)
+      // The whole title truncates as one unit; the full text stays in the tooltip.
+      expect(await labels.evaluate(el => el.clientWidth > 0 && el.clientWidth < el.scrollWidth)).toBe(true)
     }
     await tabs[0].hover()
     await expect(page.getByRole('tooltip')).toContainText('full status tail')
@@ -248,12 +249,18 @@ test('a short OSC program name stays visible ahead of a long SSH session name', 
     })
     const tab = page.locator('.tab[data-id="' + id + '"]')
     const osc = tab.locator('.tab-osc-title')
-    const label = tab.locator('.tab-title-text')
+    const labels = tab.locator('.tab-title-labels')
     await expect(osc).toHaveText('node')
-    // The leading program name must not be squeezed out by the long session name.
-    expect(await osc.evaluate(el => el.clientWidth > 0 && el.clientWidth >= el.scrollWidth)).toBe(true)
-    // The long session name yields instead, keeping its full text in the tooltip.
-    expect(await label.evaluate(el => el.clientWidth < el.scrollWidth)).toBe(true)
+    // The whole title truncates as one unit, but the leading "node" stays visible.
+    expect(await labels.evaluate(el => el.clientWidth < el.scrollWidth)).toBe(true)
+    const oscVisible = await page.evaluate(id => {
+      const t = document.querySelector(`.tab[data-id="${id}"]`)
+      const box = t.querySelector('.tab-title-labels').getBoundingClientRect()
+      const oscRect = t.querySelector('.tab-osc-title').getBoundingClientRect()
+      const textRect = t.querySelector('.tab-title-text').getBoundingClientRect()
+      return oscRect.width > 0 && oscRect.left < textRect.left && oscRect.right <= box.right + 1
+    }, id)
+    expect(oscVisible).toBe(true)
   } finally {
     await app.close()
   }
