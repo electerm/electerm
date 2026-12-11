@@ -91,6 +91,7 @@ ENV NODE_TEST=1 \
     TEST_PORT=2222 \
     TEST_USER=etest \
     TEST_PASS=electerm-test \
+    E2E_RESET_DISPOSABLE_SSH_HOME=1 \
     UNIT_CI_CONCURRENCY=4
 
 CMD ["bash", "-c", "bash src/build/bin/local-ssh-test-server.sh && xvfb-run -a npm run test1"]

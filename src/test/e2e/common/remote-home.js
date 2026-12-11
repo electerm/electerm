@@ -11,13 +11,10 @@
  * re-seed the same entries the local isolated home gets (see ./isolated-data.js).
  * Every test then starts from an identical, pristine home.
  *
- * This is only safe because the account is disposable: CI stands up its own
- * sshd on a fresh runner per job (src/build/bin/local-ssh-test-server.sh), and
- * the suite runs with --workers=1, so no two tests share the server at once.
- * The wipe removes every entry, dotfiles included (.ssh/authorized_keys too),
- * so pointing TEST_HOST/TEST_USER at an account whose home matters destroys it:
- * set E2E_KEEP_REMOTE_HOME=1 to skip the wipe entirely in that case.
+ * Reset is opt-in for the provisioned local fixture only. Arbitrary SSH
+ * targets are preserved, even if they were configured by a stale .env.
  */
+const { readFileSync } = require('node:fs')
 const { Client } = require('@electerm/ssh2')
 const { test } = require('@playwright/test')
 const {
@@ -28,6 +25,8 @@ const {
 } = require('./env')
 const { HOME_SEED_FILES } = require('./isolated-data')
 
+const FIXTURE_HOST_KEY = '/etc/electerm-sshd/host_ed25519_key.pub'
+
 // Refuse an empty $HOME and any landing on /: every path below is relative to
 // the home the login shell actually gave us, never to a path we assembled.
 // `cd -P` / `pwd -P` resolve symlinks first — with the logical path a home that
@@ -36,7 +35,11 @@ const RESEED_COMMAND = `
 set -e
 [ -n "$HOME" ] || exit 1
 cd -P "$HOME" || exit 1
-[ "$(pwd -P)" != / ] || exit 1
+[ "$(pwd -P)" = /home/etest ] || exit 1
+[ "$(id -un)" = etest ] || exit 1
+[ -f /etc/electerm-sshd/disposable-sshd-user ] || exit 1
+[ "$(stat -c %u /etc/electerm-sshd/disposable-sshd-user)" = 0 ] || exit 1
+[ "$(cat /etc/electerm-sshd/disposable-sshd-user)" = "etest:$(id -u):/home/etest" ] || exit 1
 find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 for f in ${HOME_SEED_FILES.join(' ')}; do
   if [ -f "/etc/skel/$f" ]; then cp -f "/etc/skel/$f" "./$f"; else : > "./$f"; fi
@@ -56,7 +59,19 @@ function testKey () {
   }
 }
 
-function exec (command) {
+function fixtureHostKey () {
+  if (process.platform !== 'linux' || TEST_HOST !== '127.0.0.1' ||
+      TEST_USER !== 'etest' || TEST_PORT !== '2222') {
+    throw new Error('Remote home reset requires the local disposable Electerm SSH fixture')
+  }
+  const [type, publicKey] = readFileSync(FIXTURE_HOST_KEY, 'utf8').trim().split(/\s+/)
+  if (type !== 'ssh-ed25519' || !publicKey) {
+    throw new Error('Missing or invalid Electerm SSH fixture host key')
+  }
+  return Buffer.from(publicKey, 'base64')
+}
+
+function exec (command, hostKey) {
   return new Promise((resolve, reject) => {
     const conn = new Client()
     let settled = false
@@ -113,7 +128,7 @@ function exec (command) {
       port: Number(TEST_PORT) || 22,
       username: TEST_USER,
       password: TEST_PASS,
-      hostVerifier: () => true,
+      hostVerifier: key => key.equals(hostKey),
       readyTimeout: 20000
     })
   })
@@ -125,14 +140,14 @@ function exec (command) {
  * created.
  */
 async function ensureFreshRemoteHome () {
-  if (process.env.E2E_KEEP_REMOTE_HOME === '1') {
+  if (process.env.E2E_RESET_DISPOSABLE_SSH_HOME !== '1' || process.env.E2E_KEEP_REMOTE_HOME === '1') {
     return
   }
   const key = testKey()
   if (!done.has(key)) {
     // store the promise, not the result: two concurrent callers in one test
     // must share a single reset
-    done.set(key, exec(RESEED_COMMAND).catch(err => {
+    done.set(key, exec(RESEED_COMMAND, fixtureHostKey()).catch(err => {
       done.delete(key)
       throw err
     }))

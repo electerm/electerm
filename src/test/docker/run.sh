@@ -94,7 +94,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --init --shm-size=1g \
   -e GIST_TOKEN -e GIST_ID -e GITEE_TOKEN -e GITEE_ID \
   -e CUSTOM_SYNC_URL -e CUSTOM_SYNC_USER -e CUSTOM_SYNC_SECRET \
   -e CLOUD_TOKEN -e CLOUD_SYNC_PASSWORD \
-  -e UNIT_CI_CONCURRENCY \
+  -e UNIT_CI_CONCURRENCY -e E2E_RESET_DISPOSABLE_SSH_HOME=1 \
   -v "$(host_path "$root/src/test"):/repo/src/test" \
   -v "$(host_path "$root/src/build/bin"):/repo/src/build/bin" \
   -v "$(host_path "$root/package.json"):/repo/package.json" \

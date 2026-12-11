@@ -55,6 +55,7 @@ jobs:
         NODE_TEST: 1
         TEST_HOST: 127.0.0.1
         TEST_PORT: 2222
+        E2E_RESET_DISPOSABLE_SSH_HOME: '1'
         TEST_USER: etest
         TEST_PASS: electerm-test
         # every group gets all eight sync credentials: test-regroup moves specs

@@ -9,9 +9,9 @@
 #
 #   sudo bash src/build/bin/local-ssh-test-server.sh
 #   TEST_HOST=127.0.0.1 TEST_PORT=2222 TEST_USER=etest \
-#     TEST_PASS=electerm-test npm run test1
+#     TEST_PASS=electerm-test E2E_RESET_DISPOSABLE_SSH_HOME=1 npm run test1
 #
-# It is idempotent: re-running reuses the user, the host key and the port.
+# Re-running reuses only a previously provisioned disposable account.
 # Linux only (it creates a user and starts sshd); the macOS CI jobs do not run
 # the e2e suite. On macOS run it in a container and publish the port:
 #   docker run --rm -d --name electerm-sshd -p 2222:2222 \
@@ -148,9 +148,22 @@ if ! have_trzsz; then
 fi
 
 # ------------------------------------------------------------------- user ---
+mkdir -p "$CONF_DIR"
+chmod 0755 "$CONF_DIR"
+ACCOUNT_MARKER="$CONF_DIR/disposable-sshd-user"
 if ! id "$TEST_USER" >/dev/null 2>&1; then
-  log "creating user $TEST_USER"
+  log "creating disposable user $TEST_USER"
   useradd --create-home --home-dir "$HOME_DIR" --shell /bin/bash "$TEST_USER"
+  install -m 0644 /dev/null "$ACCOUNT_MARKER"
+  printf '%s:%s:%s\n' "$TEST_USER" "$(id -u "$TEST_USER")" "$HOME_DIR" > "$ACCOUNT_MARKER"
+fi
+# Do not adopt an existing account or a home redirected outside the fixture.
+if [ ! -f "$ACCOUNT_MARKER" ] || [ "$(stat -c %u "$ACCOUNT_MARKER")" != 0 ] ||
+   [ "$(cat "$ACCOUNT_MARKER")" != "$TEST_USER:$(id -u "$TEST_USER"):$HOME_DIR" ] ||
+   [ "$(getent passwd "$TEST_USER" | cut -d: -f6)" != "$HOME_DIR" ] ||
+   [ "$(realpath -e "$HOME_DIR")" != "$HOME_DIR" ]; then
+  echo '[local-ssh] refusing an unmanaged user or home; use a fresh fixture/container' >&2
+  exit 1
 fi
 echo "${TEST_USER}:${TEST_PASS}" | chpasswd
 
@@ -175,8 +188,6 @@ chown -R "${TEST_USER}:${TEST_USER}" "$HOME_DIR"
 chmod 0755 "$HOME_DIR"
 
 # ----------------------------------------------------------------- sshd -----
-mkdir -p "$CONF_DIR"
-chmod 0755 "$CONF_DIR"
 
 if [ ! -f "$HOST_KEY" ]; then
   log 'generating host key'
@@ -226,13 +237,9 @@ if [ -f "$PID_FILE" ]; then
   fi
   rm -f "$PID_FILE"
 fi
-# a leftover listener from another host-side sshd would make the new one abort
-if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q ":${PORT} "; then
-  log "port ${PORT} already in use, reusing the running server"
-else
-  log "starting sshd on 127.0.0.1:${PORT}"
-  /usr/sbin/sshd -f "$CONFIG" -E "$LOG_FILE"
-fi
+# Never adopt another SSH listener, even if it accepts the test credentials.
+log "starting sshd on 127.0.0.1:${PORT}"
+/usr/sbin/sshd -f "$CONFIG" -E "$LOG_FILE"
 
 # --------------------------------------------------------------- smoke test --
 for _ in $(seq 1 50); do
@@ -245,6 +252,8 @@ done
 
 node - <<EOF
 const { Client } = require('@electerm/ssh2')
+const { readFileSync } = require('node:fs')
+const fixtureKey = Buffer.from(readFileSync('${HOST_KEY}.pub', 'utf8').trim().split(' ')[1], 'base64')
 const conn = new Client()
 const fail = (msg) => {
   console.error('[local-ssh] smoke test failed: ' + msg)
@@ -289,7 +298,7 @@ conn.connect({
   port: Number(process.env.LOCAL_SSH_PORT || ${PORT}),
   username: '${TEST_USER}',
   password: '${TEST_PASS}',
-  hostVerifier: () => true,
+  hostVerifier: key => key.equals(fixtureKey),
   readyTimeout: 20000
 })
 EOF
