@@ -16,6 +16,9 @@ const onlySupported = (list, available) => list.filter(name => available.include
 
 const algDefault = () => ({
   kex: onlySupported([
+    'mlkem768x25519-sha256',
+    'sntrup761x25519-sha512',
+    'sntrup761x25519-sha512@openssh.com',
     'curve25519-sha256', // (node v13.9.0 or newer)
     'curve25519-sha256@libssh.org', // (node v13.9.0 or newer)
     'diffie-hellman-group14-sha256',

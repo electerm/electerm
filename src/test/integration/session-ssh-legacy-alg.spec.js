@@ -177,6 +177,24 @@ describe('legacy ssh algorithms — in-process server', () => {
     assert.ok(algDefault().kex.includes('diffie-hellman-group-exchange-sha1'))
   })
 
+  const hybridKex = [
+    'mlkem768x25519-sha256',
+    'sntrup761x25519-sha512',
+    'sntrup761x25519-sha512@openssh.com'
+  ].filter(name => SUPPORTED_KEX.includes(name))
+
+  for (const [i, expected] of hybridKex.entries()) {
+    test(`prefers ${expected} when the server also offers classical KEX`, async () => {
+      const kex = ['curve25519-sha256', ...hybridKex.slice(i).reverse()]
+      const term = await connect(await startPinned({ kex }))
+      try {
+        assert.equal(negotiated(term).kex, expected)
+      } finally {
+        closeSession(term)
+      }
+    })
+  }
+
   test('the fixture really is pinned: a modern-only client cannot negotiate', async () => {
     // control test — proves the assertions below are not vacuous
     const port = await startPinned({ kex: ['diffie-hellman-group1-sha1'] })
