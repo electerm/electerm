@@ -225,3 +225,36 @@ test('stopping a terminal clears its OSC status and ignores late titles', async 
     await app.close()
   }
 })
+
+test('a short OSC program name stays visible ahead of a long SSH session name', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    const id = await page.evaluate(() => {
+      const { store } = window
+      store.setConfig({ useTerminalControlledTitle: true, hideIP: false, onlyShowTitleInTab: false })
+      const id = store.activeTabId
+      store.updateTab(id, {
+        type: 'ssh',
+        host: '192.168.100.200',
+        port: 22,
+        username: 'ubuntu',
+        title: 'Ubuntu Server',
+        autoTitle: undefined,
+        oscTitle: 'node'
+      })
+      return id
+    })
+    const tab = page.locator('.tab[data-id="' + id + '"]')
+    const osc = tab.locator('.tab-osc-title')
+    const label = tab.locator('.tab-title-text')
+    await expect(osc).toHaveText('node')
+    // The leading program name must not be squeezed out by the long session name.
+    expect(await osc.evaluate(el => el.clientWidth > 0 && el.clientWidth >= el.scrollWidth)).toBe(true)
+    // The long session name yields instead, keeping its full text in the tooltip.
+    expect(await label.evaluate(el => el.clientWidth < el.scrollWidth)).toBe(true)
+  } finally {
+    await app.close()
+  }
+})

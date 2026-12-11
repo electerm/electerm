@@ -293,11 +293,14 @@
     .tab-title-labels
       display flex
       align-items center
+    // The OSC status leads the tab, so it keeps its width (up to 78px) while the
+    // session name yields with an ellipsis; the full name stays in the tooltip.
     .tab-title-text
-      flex 0 0 auto
+      flex 0 1 auto
+      min-width 0
       max-width 100%
     .tab-osc-title
-      flex 0 1 auto
+      flex 0 0 auto
       min-width 0
       max-width 78px
     .tab-osc-sep
