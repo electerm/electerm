@@ -8,14 +8,7 @@ const appOptions = require('./common/app-options')
 
 describe('auto upgrade check', function () {
   it('auto upgrade check should work', async function () {
-    const electronApp = await electron.launch({
-      ...appOptions,
-      args: [
-        ...appOptions.args.filter(arg => !arg.startsWith('--user-data-dir=')),
-        `--user-data-dir=${it.info().outputPath('profile')}`
-      ],
-      env: { ...appOptions.env, DATA_PATH: it.info().outputPath('data') }
-    })
+    const electronApp = await electron.launch(appOptions)
     try {
       const client = await electronApp.firstWindow()
       await client.waitForFunction(() => {

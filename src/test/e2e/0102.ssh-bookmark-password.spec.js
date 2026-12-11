@@ -57,7 +57,7 @@ test('a saved SSH bookmark reuses only a password the user opted to save after l
       }, 'bookmarks')
     }, port)
     await page.evaluate(() => window.store.openBookmarkEdit(window.store.bookmarks.find(b => b.id === 'prompt-for-account')))
-    await page.getByRole('button', { name: 'Connect', exact: true }).click()
+    await page.locator('#ssh-form .bf-actions').getByText('Connect', { exact: true }).click()
     const prompted = await page.evaluate(() => window.store.activeTabId)
     const login = page.locator('.custom-modal-wrap').filter({ hasText: 'Username' })
     await login.getByRole('textbox').fill(TEST_USERNAME)

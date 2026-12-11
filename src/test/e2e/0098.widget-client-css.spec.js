@@ -1,37 +1,37 @@
 const fs = require('fs')
-const os = require('os')
 const path = require('path')
 
-// Two widgets, installed before the app starts: one that is nothing but a
-// stylesheet, one that has only a UI and restyles the app from it.
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-e2e-widget-css-'))
-const write = (id, pkg, files) => {
-  const dir = path.join(tmp, 'widgets', id)
-  fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2))
-  Object.entries(files).forEach(([name, content]) => {
-    fs.writeFileSync(path.join(dir, name), content)
-  })
-}
-write('probe', {
-  name: 'probe',
-  version: '1.0.0',
-  electerm: {
-    id: 'probe',
-    name: 'Probe',
-    type: 'instance',
-    singleInstance: true,
-    styles: ['style.css']
+// Two widgets, installed into the test's own data dir before the app starts:
+// one that is nothing but a stylesheet, one that has only a UI and restyles the
+// app from it.
+function installProbeWidgets (dataPath) {
+  const write = (id, pkg, files) => {
+    const dir = path.join(dataPath, 'widgets', id)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2))
+    Object.entries(files).forEach(([name, content]) => {
+      fs.writeFileSync(path.join(dir, name), content)
+    })
   }
-}, {
-  'style.css': '.probe-marker { color: rgb(4, 5, 6) }'
-})
-write('uiprobe', {
-  name: 'uiprobe',
-  version: '1.0.0',
-  electerm: { id: 'uiprobe', name: 'UI Probe', ui: 'index.html' }
-}, {
-  'index.html': `<!DOCTYPE html>
+  write('probe', {
+    name: 'probe',
+    version: '1.0.0',
+    electerm: {
+      id: 'probe',
+      name: 'Probe',
+      type: 'instance',
+      singleInstance: true,
+      styles: ['style.css']
+    }
+  }, {
+    'style.css': '.probe-marker { color: rgb(4, 5, 6) }'
+  })
+  write('uiprobe', {
+    name: 'uiprobe',
+    version: '1.0.0',
+    electerm: { id: 'uiprobe', name: 'UI Probe', ui: 'index.html' }
+  }, {
+    'index.html': `<!DOCTYPE html>
 <html><head><meta charset="utf-8"></head><body>
 <div id="done">waiting</div>
 <script>
@@ -43,8 +43,8 @@ write('uiprobe', {
   })
 </script>
 </body></html>`
-})
-process.env.DATA_PATH = tmp
+  })
+}
 
 const { _electron: electron } = require('@playwright/test')
 const { test: it } = require('@playwright/test')
@@ -60,6 +60,7 @@ const cssTag = (id) => `style[data-electerm-widget="${id}"]`
 
 describe('widget css', function () {
   it('is applied by the host, restored after a reload, and removed on stop', async function () {
+    installProbeWidgets(appOptions.env.DATA_PATH)
     const electronApp = await electron.launch(appOptions)
     const client = await electronApp.firstWindow()
     extendClient(client, electronApp)
@@ -213,6 +214,5 @@ describe('widget css', function () {
     await client.evaluate(() => window.store.hideSettingModal())
     await delay(300)
     await electronApp.close()
-    fs.rmSync(tmp, { recursive: true, force: true })
   })
 })

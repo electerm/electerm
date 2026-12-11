@@ -12,7 +12,7 @@
  *     or aes128-cbc/hmac-sha1
  *
  * The host key is a FIXED test-only keypair (embedded below) so the
- * matching known_hosts entry only has to be seeded once — see
+ * matching known_hosts entry is a single line — see
  * ensureKnownHostsEntry(). The key never protects anything real; the
  * server binds 127.0.0.1 and accepts only the test credentials.
  */
@@ -40,10 +40,11 @@ const TEST_PORT = 22022
 
 // electerm verifies host keys against ~/.ssh/known_hosts and asks the user
 // (UI prompt) on unknown hosts — a prompt would hang an automated test run.
-// Seed the fixed test entry once; it stays valid across runs because both
-// the host key and the port are fixed.
-function ensureKnownHostsEntry (port = TEST_PORT, log = () => {}) {
-  const knownHostsPath = path.join(os.homedir(), '.ssh', 'known_hosts')
+// Seed the fixed test entry into the home the launched app will actually read:
+// e2e launches get a throwaway HOME per test, so writing to os.homedir() here
+// would both miss that home and edit the developer's real known_hosts.
+function ensureKnownHostsEntry (port = TEST_PORT, log = () => {}, home = os.homedir()) {
+  const knownHostsPath = path.join(home, '.ssh', 'known_hosts')
   const entry = `[127.0.0.1]:${port} ${HOST_KEY_PUBLIC}`
   let content = ''
   try {

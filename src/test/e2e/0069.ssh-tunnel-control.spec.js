@@ -2,7 +2,6 @@ const { _electron: electron, test, expect } = require('@playwright/test')
 const { once } = require('node:events')
 const fs = require('node:fs/promises')
 const net = require('node:net')
-const os = require('node:os')
 const path = require('node:path')
 const appOptions = require('./common/app-options')
 const { getFreePort } = require('../../app/lib/free-port')
@@ -24,7 +23,7 @@ async function echo (port, message) {
 
 test('manages an individual forward on a connected SSH tab', async () => {
   test.setTimeout(90000)
-  const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'electerm-tunnels-'))
+  const profile = appOptions.env.HOME
   const server = await startTestSshServer({ port: 0 })
   server.on('connection', client => {
     client.on('tcpip', accept => {
@@ -35,7 +34,7 @@ test('manages an individual forward on a connected SSH tab', async () => {
   let app
   try {
     const sshPort = server.address().port
-    await fs.mkdir(path.join(profile, '.ssh'))
+    await fs.mkdir(path.join(profile, '.ssh'), { recursive: true })
     await fs.writeFile(path.join(profile, '.ssh', 'known_hosts'), `[127.0.0.1]:${sshPort} ${HOST_KEY_PUBLIC}\n`)
     const savedPort = await getFreePort({ from: 32000 })
     const extraPort = await getFreePort({ from: savedPort + 1 })
@@ -45,10 +44,7 @@ test('manages an individual forward on a connected SSH tab', async () => {
       sshTunnelLocalPort: String(savedPort),
       sshTunnelRemotePort: 80
     }
-    app = await electron.launch({
-      ...appOptions,
-      env: { ...appOptions.env, HOME: profile, USERPROFILE: profile, DATA_PATH: path.join(profile, 'data') }
-    })
+    app = await electron.launch(appOptions)
     const page = await app.firstWindow()
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.waitForFunction(() => window.store?.configLoaded === true)
@@ -115,6 +111,5 @@ test('manages an individual forward on a connected SSH tab', async () => {
   } finally {
     await app?.close()
     await stopTestSshServer(server)
-    await fs.rm(profile, { recursive: true, force: true })
   }
 })

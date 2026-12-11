@@ -1,20 +1,19 @@
 const { test, expect, _electron: electron } = require('@playwright/test')
-const { mkdirSync, mkdtempSync, realpathSync, rmSync } = require('node:fs')
-const { tmpdir } = require('node:os')
+const { mkdirSync, realpathSync } = require('node:fs')
 const { join } = require('node:path')
 const appOptions = require('./common/app-options')
 
 test('local Follow tracks nested shells and preserves pending input with a custom prompt', async () => {
   test.skip(!['linux', 'darwin'].includes(process.platform), 'Uses the foreground process of a local PTY')
-  const dir = mkdtempSync(join(tmpdir(), 'et-follow-'))
+  const dir = appOptions.env.HOME
   const childDir = join(dir, 'child dir')
   mkdirSync(childDir)
   let app
   try {
     app = await electron.launch({
       ...appOptions,
-      args: [...appOptions.args.filter(arg => !arg.startsWith('--user-data-dir=')), '--user-data-dir=' + join(dir, 'profile')],
-      env: { ...appOptions.env, HOME: dir, ZDOTDIR: dir, TMPDIR: dir, DATA_PATH: join(dir, 'data') }
+      // zsh -f still reads $ZDOTDIR/.zshenv, so keep it inside the isolated home
+      env: { ...appOptions.env, ZDOTDIR: dir }
     })
     const page = await app.firstWindow()
     const follow = page.locator('.session-current .sftp-follow-ssh-icon')
@@ -56,6 +55,5 @@ test('local Follow tracks nested shells and preserves pending input with a custo
     expect(await page.evaluate(() => window.refs.get('term-' + window.store.activeTabId).startupQueue.shellInjected)).toBe(false)
   } finally {
     await app?.close()
-    rmSync(dir, { recursive: true, force: true })
   }
 })

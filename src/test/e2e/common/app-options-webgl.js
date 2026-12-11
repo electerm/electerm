@@ -8,19 +8,17 @@
  * GPU would fall back to SwiftShader (or fail), and every assertion in that
  * spec would be meaningless.
  *
- * Built from ./app-options.js rather than re-listing the arguments: the shared
- * helper owns the launch isolation (fresh user-data dir, NODE_TEST, the
- * explicit ELECTERM_E2E_NO_SANDBOX opt-out, Linux sandbox flags). A hand-copied
- * list drifts as soon as that helper changes -- an earlier version of this file
- * predated the user-data dir, so it launched against the developer's real
- * Electron profile (and, on macOS, a cached stale bundle).
- *
- * This helper and every other E2E launch keep the sandbox: the global default
- * is only overridden when ELECTERM_E2E_NO_SANDBOX is set explicitly.
+ * Both helpers resolve the same per-test root, so this is app-options minus
+ * --disable-gpu and nothing else. Like app-options the properties are getters:
+ * spreading them at module load would freeze one root for the whole worker.
  */
-const base = require('./app-options')
+const { currentTestOptions } = require('./launch-options')
 
 module.exports = {
-  ...base,
-  args: base.args.filter(arg => arg !== '--disable-gpu')
+  get env () {
+    return currentTestOptions({ gpu: true }).env
+  },
+  get args () {
+    return currentTestOptions({ gpu: true }).args
+  }
 }

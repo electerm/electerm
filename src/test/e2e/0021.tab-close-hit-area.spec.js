@@ -1,19 +1,10 @@
 const { _electron: electron, test, expect } = require('@playwright/test')
-const { mkdtempSync, rmSync } = require('node:fs')
-const { tmpdir } = require('node:os')
-const { join, resolve } = require('node:path')
+const { resolve } = require('node:path')
+const appOptions = require('./common/app-options')
 
 test('the full tab close button closes exactly one tab', async () => {
   test.setTimeout(60000)
-  const dataDir = mkdtempSync(join(tmpdir(), 'electerm-tab-close-'))
-  const env = { ...process.env, DATA_PATH: dataDir, NODE_TEST: 'yes' }
-  // 从 electerm 终端运行测试时，不能继承宿主后端及会话服务的端口。
-  for (const key of ['ELECTRON_RUN_AS_NODE', 'electermPort', 'electermHost', 'tokenElecterm', 'requireAuth', 'wsPort', 'type']) {
-    delete env[key]
-  }
-  if (process.platform === 'linux') {
-    env.ELECTRON_DISABLE_SANDBOX = '1'
-  }
+  const env = { ...appOptions.env }
   const app = await electron.launch({
     env,
     args: [
@@ -64,6 +55,5 @@ test('the full tab close button closes exactly one tab', async () => {
     }
   } finally {
     await app.close()
-    rmSync(dataDir, { recursive: true, force: true })
   }
 })

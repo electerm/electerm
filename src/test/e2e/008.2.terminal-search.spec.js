@@ -5,7 +5,7 @@ test('terminal search follows the toolbar when Quick Commands is pinned', async 
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
   try {
     const page = await app.firstWindow()
-    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.searchAddon)
+    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.searchAddon, null, { timeout: 60000 })
     await page.evaluate(() => {
       window.store.moveQuickCommandsToRightPanel()
       window.store.setRightPanelPinned(true)
@@ -28,6 +28,9 @@ test('terminal search follows the toolbar when Quick Commands is pinned', async 
       expect(box.x + box.width).toBeGreaterThanOrEqual(icon.x + icon.width)
       expect(box.x + box.width).toBeLessThanOrEqual((await panel.boundingBox()).x)
     }
+    // The terminal ref is registered in its constructor, before initTerminal
+    // creates the xterm instance, so a remount leaves a window with no .term.
+    await page.waitForFunction(() => window.refs.get('term-' + window.store.activeTabId)?.term)
     await page.evaluate(() => window.refs.get('term-' + window.store.activeTabId).term.writeln('searchable marker'))
     await search.locator('input').fill('searchable marker')
     await expect(search).toContainText('(1/1)')
@@ -58,12 +61,14 @@ test('clicking another terminal keeps keyboard focus there while search is open'
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
   try {
     const page = await app.firstWindow()
-    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    // A fresh profile per test makes the first start slower than the default 30s
+    // action cap, and a longer test timeout does not raise that cap.
+    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData, null, { timeout: 60000 })
     await page.evaluate(() => {
       window.store.setLayout('c2')
       window.store.addTab(undefined, undefined, 1)
     })
-    await page.waitForFunction(() => window.refs.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    await page.waitForFunction(() => window.refs.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData, null, { timeout: 60000 })
     await page.locator('.session-current .term-controls .anticon-search').click()
     const search = page.locator('.term-search-wrap input')
     await expect(search).toBeFocused()

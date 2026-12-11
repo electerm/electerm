@@ -13,24 +13,12 @@
 
 const { _electron: electron, test } = require('@playwright/test')
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const os = require('node:os')
-const path = require('node:path')
 const appOptions = require('./common/app-options')
 
 test.setTimeout(60000)
 
 test('panel pin and drawer behaviour follow isMobile', async () => {
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-panel-pin-'))
-  const app = await electron.launch({
-    ...appOptions,
-    args: [...appOptions.args, `--user-data-dir=${profileRoot}`],
-    env: {
-      ...appOptions.env,
-      DATA_PATH: path.join(profileRoot, 'data'),
-      XDG_CONFIG_HOME: path.join(profileRoot, 'config')
-    }
-  })
+  const app = await electron.launch(appOptions)
   try {
     let page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded').catch(() => {})
@@ -256,6 +244,5 @@ test('panel pin and drawer behaviour follow isMobile', async () => {
     })
   } finally {
     await app.close().catch(() => {})
-    fs.rmSync(profileRoot, { recursive: true, force: true })
   }
 })

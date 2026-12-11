@@ -8,9 +8,9 @@
 const { _electron: electron, test } = require('@playwright/test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
 const appOptions = require('./common/app-options')
+const { currentTestRoot } = require('./common/launch-options')
 const extendClient = require('./common/client-extend')
 const delay = require('./common/wait')
 const {
@@ -22,17 +22,17 @@ const {
   TEST_USERNAME
 } = require('../integration/lib/ssh-test-server')
 
-const execCommands = []
+let execCommands = []
 let sshServer
 let fixtureRoot
-let profileRoot
 
 test.setTimeout(180000)
 
-test.beforeAll(async () => {
-  ensureKnownHostsEntry(TEST_PORT)
-  fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-watcher-fixture-'))
-  profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-watcher-profile-'))
+// A jail and a command log per test: the second test asserts that no exec ran
+// at all, so it must not inherit the first test's server or its history.
+test.beforeEach(async () => {
+  execCommands = []
+  fixtureRoot = fs.mkdtempSync(path.join(currentTestRoot().root, 'electerm-watcher-fixture-'))
   sshServer = await startTestSshServer({
     port: TEST_PORT,
     rootDir: fixtureRoot,
@@ -40,27 +40,20 @@ test.beforeAll(async () => {
   })
 })
 
-test.afterAll(async () => {
+test.afterEach(async () => {
   if (sshServer) {
     await stopTestSshServer(sshServer)
+    sshServer = null
   }
-  for (const dir of [fixtureRoot, profileRoot]) {
-    if (dir) {
-      fs.rmSync(dir, { recursive: true, force: true })
-    }
+  if (fixtureRoot) {
+    fs.rmSync(fixtureRoot, { recursive: true, force: true })
+    fixtureRoot = null
   }
 })
 
 async function launchApp () {
-  const app = await electron.launch({
-    ...appOptions,
-    args: [...appOptions.args, `--user-data-dir=${profileRoot}`],
-    env: {
-      ...appOptions.env,
-      DATA_PATH: path.join(profileRoot, 'data'),
-      XDG_CONFIG_HOME: path.join(profileRoot, 'config')
-    }
-  })
+  ensureKnownHostsEntry(TEST_PORT, console.log, appOptions.env.HOME)
+  const app = await electron.launch(appOptions)
   let page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded').catch(() => {})
   await delay(1000)

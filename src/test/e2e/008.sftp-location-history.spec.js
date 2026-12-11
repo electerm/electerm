@@ -2,7 +2,8 @@ const { test, expect, _electron: electron } = require('@playwright/test')
 const { mkdirSync, mkdtempSync, writeFileSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
-const { isolatedAppOptions, seedIsolatedData } = require('./common/isolated-app-options')
+const { isolatedAppOptions } = require('./common/isolated-app-options')
+const { seedIsolatedData } = require('./common/isolated-data')
 
 test('local history restores a virtualized selection across visits and app launches', async () => {
   test.setTimeout(90000)

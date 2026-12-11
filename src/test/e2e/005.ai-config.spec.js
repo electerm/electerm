@@ -10,8 +10,7 @@ const e = require('./common/lang')
 const { en_us: english } = require('@electerm/electerm-locales')
 const { spawn } = require('child_process')
 const path = require('path')
-const { mkdtempSync, readdirSync, readFileSync, rmSync } = require('fs')
-const { tmpdir } = require('os')
+const { readdirSync, readFileSync } = require('fs')
 
 async function answerTransfer (client, action, buttonKey, beforeAnswer) {
   const dialog = client.locator('.unencrypted-transfer-confirm')
@@ -54,21 +53,16 @@ describe('AI Config and Suggestions', function () {
   })
 
   it.beforeEach(async () => {
-    dataDir = mkdtempSync(path.join(tmpdir(), 'electerm-ai-configs-'))
-    const env = { ...appOptions.env, DATA_PATH: dataDir }
-    electronApp = await electron.launch({ ...appOptions, env })
+    dataDir = appOptions.env.DATA_PATH
+    electronApp = await electron.launch(appOptions)
     client = await electronApp.firstWindow()
     extendClient(client, electronApp)
     await delay(4500)
   })
 
   it.afterEach(async () => {
-    try {
-      await electronApp?.close()
-    } finally {
-      electronApp = undefined
-      if (dataDir) rmSync(dataDir, { recursive: true, force: true })
-    }
+    await electronApp?.close()
+    electronApp = undefined
   })
 
   it('opens the AI settings tab and creates, selects, edits and deletes saved configurations', async function () {

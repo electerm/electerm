@@ -1,15 +1,8 @@
 /**
  * bookmark list keyboard navigation
  * arrow up/down moves a cursor row, enter toggles a category or opens a bookmark
- *
- * runs against its own DATA_PATH so the seeded bookmark data never touches the
- * developer's real bookmark database
  */
 
-const fs = require('fs')
-const { mkdtempSync } = require('fs')
-const { tmpdir } = require('os')
-const { join } = require('path')
 const { _electron: electron } = require('@playwright/test')
 const {
   test: it,
@@ -20,18 +13,7 @@ it.setTimeout(100000)
 const delay = require('./common/wait')
 const log = require('./common/log')
 const extendClient = require('./common/client-extend')
-
-const baseOptions = require('./common/app-options')
-const launchEnv = { ...baseOptions.env }
-// an IDE terminal exports this and Electron then starts as plain node
-delete launchEnv.ELECTRON_RUN_AS_NODE
-const appOptions = {
-  ...baseOptions,
-  env: {
-    ...launchEnv,
-    DATA_PATH: mkdtempSync(join(tmpdir(), 'electerm-kbd-nav-'))
-  }
-}
+const appOptions = require('./common/app-options')
 
 const sidebarWrap = '.sidebar-panel-bookmarks .item-list-wrap'
 const settingWrap = '.setting-wrap .tree-list .item-list-wrap'
@@ -225,7 +207,6 @@ describe('bookmark keyboard nav', function () {
     await category.locator('.tree-expander').click()
     await expect(child).toHaveCount(0)
 
-    fs.rmSync(appOptions.env.DATA_PATH, { recursive: true, force: true })
     await electronApp.close().catch(console.log)
   })
 })

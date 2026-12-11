@@ -1,7 +1,5 @@
 const { test, expect, _electron: electron } = require('@playwright/test')
-const { existsSync, mkdtempSync, rmSync } = require('fs')
-const { tmpdir } = require('os')
-const { join } = require('path')
+const { existsSync, rmSync } = require('fs')
 const appOptions = require('./common/app-options')
 const configureMockAI = require('./common/configure-mock-ai')
 const e = require('./common/lang')
@@ -10,13 +8,8 @@ test.describe('Agent tool approvals', () => {
   let app, client, dialog, dataDir
 
   test.beforeEach(async () => {
-    dataDir = mkdtempSync(join(tmpdir(), 'electerm-agent-approval-'))
-    const args = appOptions.args.filter(arg => !arg.startsWith('--user-data-dir='))
-    app = await electron.launch({
-      ...appOptions,
-      args: [...args, '--user-data-dir=' + join(dataDir, 'profile')],
-      env: { ...appOptions.env, DATA_PATH: dataDir }
-    })
+    dataDir = appOptions.env.DATA_PATH
+    app = await electron.launch(appOptions)
     client = await app.firstWindow()
     await client.waitForFunction(() => window.store?.activeTabId && !window.store.initLoadingData)
     await client.evaluate(configureMockAI)
@@ -62,11 +55,7 @@ test.describe('Agent tool approvals', () => {
   })
 
   test.afterEach(async () => {
-    try {
-      await app?.close()
-    } finally {
-      if (dataDir) rmSync(dataDir, { recursive: true, force: true })
-    }
+    await app?.close()
   })
 
   async function openAISettings () {

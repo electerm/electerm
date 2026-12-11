@@ -5,9 +5,9 @@
 const { _electron: electron, test } = require('@playwright/test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
 const appOptions = require('./common/app-options')
+const { baseDir } = require('./common/launch-options')
 const extendClient = require('./common/client-extend')
 const delay = require('./common/wait')
 const {
@@ -40,14 +40,11 @@ const defaultItems = [
 
 let sshServer
 let fixtureRoot
-let profileRoot
 
 test.setTimeout(180000)
 
 test.beforeAll(async () => {
-  ensureKnownHostsEntry(TEST_PORT)
-  fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-remote-monitor-'))
-  profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-remote-monitor-profile-'))
+  fixtureRoot = fs.mkdtempSync(path.join(baseDir(), 'electerm-remote-monitor-'))
   sshServer = await startTestSshServer({
     port: TEST_PORT,
     rootDir: fixtureRoot
@@ -61,21 +58,11 @@ test.afterAll(async () => {
   if (fixtureRoot) {
     fs.rmSync(fixtureRoot, { recursive: true, force: true })
   }
-  if (profileRoot) {
-    fs.rmSync(profileRoot, { recursive: true, force: true })
-  }
 })
 
 async function launchApp () {
-  const app = await electron.launch({
-    ...appOptions,
-    args: [...appOptions.args, `--user-data-dir=${profileRoot}`],
-    env: {
-      ...appOptions.env,
-      DATA_PATH: path.join(profileRoot, 'data'),
-      XDG_CONFIG_HOME: path.join(profileRoot, 'config')
-    }
-  })
+  ensureKnownHostsEntry(TEST_PORT, console.log, appOptions.env.HOME)
+  const app = await electron.launch(appOptions)
   let page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded').catch(() => {})
   await delay(1000)

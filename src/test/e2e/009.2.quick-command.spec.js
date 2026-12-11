@@ -20,7 +20,9 @@ describe('quick commands execution', function () {
     const client = await electronApp.firstWindow()
     extendClient(client, electronApp)
 
-    await delay(3500)
+    // A fresh profile per test makes the first start slower than a fixed delay
+    // can cover, and the next line reads window.store
+    await client.waitForFunction(() => window.store?.configLoaded === true, null, { timeout: 30000 })
 
     // The quick-command panel has two homes — the footer box and the right side
     // panel — and the choice is a persisted preference, so a developer who left
@@ -69,7 +71,7 @@ describe('quick commands execution', function () {
     const client = await electronApp.firstWindow()
     extendClient(client, electronApp)
 
-    await delay(3500)
+    await client.waitForFunction(() => window.store?.configLoaded === true, null, { timeout: 30000 })
 
     const tabA = await client.evaluate(() => window.store.activeTabId)
     await client.evaluate(() => window.store.addTab())

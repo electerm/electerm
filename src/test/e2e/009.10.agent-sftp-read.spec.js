@@ -16,10 +16,10 @@ const { test: it, expect } = require('@playwright/test')
 const { describe } = it
 const http = require('http')
 const fs = require('fs')
-const os = require('os')
 const path = require('path')
 const delay = require('./common/wait')
 const baseAppOptions = require('./common/app-options')
+const { currentTestRoot } = require('./common/launch-options')
 const extendClient = require('./common/client-extend')
 const configureMockAI = require('./common/configure-mock-ai')
 const { setupSshConnection } = require('./common/common')
@@ -87,30 +87,16 @@ describe('AI agent sftp_read_file', function () {
   let electronApp
   let client
   let sftpRoot
-  let dataDir
 
-  it.beforeAll(async () => {
-    sftpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-agent-sftp-'))
+  // The jail and the stub provider are per test: the second test counts the
+  // provider calls, so it must not see the first test's.
+  it.beforeEach(async () => {
+    sftpRoot = fs.mkdtempSync(path.join(currentTestRoot().root, 'electerm-agent-sftp-'))
     fs.writeFileSync(path.join(sftpRoot, 'hello.txt'), 'hello sftp world\n')
     sshServer = await startTestSshServer({ rootDir: sftpRoot, port: TEST_PORT })
-    ensureKnownHostsEntry(TEST_PORT)
     stub = await startStubAI()
-  })
-
-  it.afterAll(async () => {
-    if (stub) stub.server.close()
-    if (sshServer) await stopTestSshServer(sshServer)
-    if (sftpRoot) fs.rmSync(sftpRoot, { recursive: true, force: true })
-    if (dataDir) fs.rmSync(dataDir, { recursive: true, force: true })
-  })
-
-  it.beforeEach(async () => {
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-agent-data-'))
-    const appOptions = {
-      ...baseAppOptions,
-      env: { ...baseAppOptions.env, DATA_PATH: dataDir }
-    }
-    electronApp = await electron.launch(appOptions)
+    ensureKnownHostsEntry(TEST_PORT, console.log, baseAppOptions.env.HOME)
+    electronApp = await electron.launch(baseAppOptions)
     client = await electronApp.firstWindow()
     extendClient(client, electronApp)
     await delay(4000)
@@ -118,6 +104,9 @@ describe('AI agent sftp_read_file', function () {
 
   it.afterEach(async () => {
     if (electronApp) await electronApp.close()
+    if (stub) stub.server.close()
+    if (sshServer) await stopTestSshServer(sshServer)
+    if (sftpRoot) fs.rmSync(sftpRoot, { recursive: true, force: true })
   })
 
   // Connect an SSH tab to the in-process test server and open the SFTP pane --

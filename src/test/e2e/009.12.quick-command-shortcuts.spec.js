@@ -2,10 +2,12 @@ const { test, expect, _electron: electron } = require('@playwright/test')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
 
 async function activeTerminal (page) {
+  // A fresh profile per test makes the first start slower than the default 30s
+  // action cap, and a longer test timeout does not raise that cap.
   await page.waitForFunction(() => {
     const { store, refs } = window
     return store?.configLoaded && refs.get('term-' + store.activeTabId)?.attachAddon?.hasReceivedInitialData
-  })
+  }, null, { timeout: 60000 })
   return page.evaluate(() => window.store.activeTabId)
 }
 

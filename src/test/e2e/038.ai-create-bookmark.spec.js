@@ -11,13 +11,10 @@ const appOptions = require('./common/app-options')
 const extendClient = require('./common/client-extend')
 const { spawn } = require('child_process')
 const path = require('path')
-const { mkdtempSync, rmSync } = require('fs')
-const { tmpdir } = require('os')
 
 describe('AI Create Bookmark', function () {
   let aiServer
   let electronApp
-  let dataDir
 
   it.beforeAll(async () => {
     const serverPath = path.join(__dirname, 'common', 'ai-api.js')
@@ -32,17 +29,11 @@ describe('AI Create Bookmark', function () {
   })
 
   it.afterEach(async () => {
-    try {
-      await electronApp?.close()
-    } finally {
-      if (dataDir) rmSync(dataDir, { recursive: true, force: true })
-    }
+    await electronApp?.close()
   })
 
   it('should configure AI and create bookmark using AI', async function () {
-    dataDir = mkdtempSync(path.join(tmpdir(), 'electerm-ai-bookmark-'))
-    const env = { ...appOptions.env, DATA_PATH: dataDir }
-    electronApp = await electron.launch({ ...appOptions, env })
+    electronApp = await electron.launch(appOptions)
     const client = await electronApp.firstWindow()
     extendClient(client, electronApp)
     await delay(5500)

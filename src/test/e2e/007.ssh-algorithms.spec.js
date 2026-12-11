@@ -1,15 +1,8 @@
 const { _electron: electron, expect, test } = require('@playwright/test')
-const fs = require('node:fs')
-const os = require('node:os')
-const path = require('node:path')
 const appOptions = require('./common/app-options')
 
 test('reset, reorder and manually edit SSH algorithms on a bookmark', async () => {
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-algorithms-'))
-  const app = await electron.launch({
-    ...appOptions,
-    env: { ...appOptions.env, DATA_PATH: data }
-  })
+  const app = await electron.launch(appOptions)
   try {
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.store?.configLoaded)
@@ -82,13 +75,12 @@ test('reset, reorder and manually edit SSH algorithms on a bookmark', async () =
     await expect(rows.first().getByRole('checkbox')).toHaveAccessibleName('hmac-sha2-256')
     await preferredRow.locator('[draggable]').dragTo(rows.first())
     await list.getByRole('checkbox', { name: disabled, exact: true }).uncheck()
-    await page.locator('#ssh-form').getByRole('button', { name: 'Save', exact: true }).click()
+    await page.locator('#ssh-form .bf-actions').getByText('Save', { exact: true }).click()
     await expect.poll(() => page.evaluate(() => {
       const bookmark = window.store.bookmarks.find(b => b.host === 'router.example')
       return bookmark?.hmac && [bookmark.kex, bookmark.cipher, bookmark.hmac[0], bookmark.hmac.includes('hmac-sha2-512')]
     })).toEqual([[], ['aes128-ctr', 'aes256-ctr', 'retired-cipher'], preferred, false])
   } finally {
     await app.close()
-    fs.rmSync(data, { recursive: true, force: true })
   }
 })
