@@ -139,7 +139,7 @@ describe('ssh profile login', function () {
       const preview = JSON.parse(await json.getAttribute('title'))
       expect([preview.password, preview.privateKeyPath, preview.identityFiles]).deep.equal(['updated password', '/new/key', undefined])
       await copyMenu.click()
-      const save = form.getByRole('button', { name: e('save'), exact: true })
+      const save = form.locator('.bf-actions').getByText(e('save'), { exact: true })
       await save.click()
       await page.waitForFunction(() => {
         const b = window.store.bookmarks.find(b => b.id === 'legacy-mixed')
@@ -187,7 +187,7 @@ describe('ssh profile login', function () {
       const form = page.locator('#ssh-form')
       const auth = form.getByRole('tabpanel', { name: e('auth'), exact: true })
       await auth.locator('input[id$="_privateKeyPath"]').fill('/B')
-      const save = form.getByRole('button', { name: e('save'), exact: true })
+      const save = form.locator('.bf-actions').getByText(e('save'), { exact: true })
       await save.click()
       await page.waitForFunction(() => window.store.bookmarks.find(b => b.id === 'rotate-twice').privateKeyPath === '/B')
       const copyMenu = page.locator('.form-title:visible .anticon-share-alt')

@@ -152,7 +152,7 @@ describe('quick commands', function () {
         window.store.bookmarks.find(b => b.id === 'qm-test-bookmark').quickCommands
       )
       expect((await readSaved())[0].commands).equal(undefined)
-      await bookmark.getByRole('button', { name: e('save'), exact: true }).click()
+      await bookmark.locator('.bf-actions').getByText(e('save'), { exact: true }).click()
       await page.waitForFunction(() => window.store.bookmarks
         .find(b => b.id === 'qm-test-bookmark').quickCommands[0].commands?.length === 2)
       const commands = await readSaved()
