@@ -1,6 +1,3 @@
-const { mkdtempSync } = require('fs')
-const { tmpdir } = require('os')
-const { join } = require('path')
 const { _electron: electron } = require('@playwright/test')
 const {
   test: it
@@ -10,22 +7,9 @@ it.setTimeout(100000)
 const delay = require('./common/wait')
 const log = require('./common/log')
 const { expect } = require('./common/expect')
-const baseOptions = require('./common/app-options')
+const appOptions = require('./common/app-options')
 const e = require('./common/lang')
 const extendClient = require('./common/client-extend')
-
-// this spec creates a theme and switches the active one, so it must not run
-// against the developer's real config
-const launchEnv = { ...baseOptions.env }
-// an IDE terminal exports this and Electron then starts as plain node
-delete launchEnv.ELECTRON_RUN_AS_NODE
-const appOptions = {
-  ...baseOptions,
-  env: {
-    ...launchEnv,
-    DATA_PATH: mkdtempSync(join(tmpdir(), 'electerm-themes-'))
-  }
-}
 
 describe('terminal themes', function () {
   it('all buttons open proper terminal themes tab', async function () {

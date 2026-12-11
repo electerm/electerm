@@ -4,24 +4,12 @@
 
 const { _electron: electron, test } = require('@playwright/test')
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const os = require('node:os')
-const path = require('node:path')
 const appOptions = require('./common/app-options')
 
 test.setTimeout(60000)
 
 test('remote monitor styles, panel geometry and mobile overflow', async () => {
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-remote-monitor-visual-'))
-  const app = await electron.launch({
-    ...appOptions,
-    args: [...appOptions.args, `--user-data-dir=${profileRoot}`],
-    env: {
-      ...appOptions.env,
-      DATA_PATH: path.join(profileRoot, 'data'),
-      XDG_CONFIG_HOME: path.join(profileRoot, 'config')
-    }
-  })
+  const app = await electron.launch(appOptions)
   try {
     let page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded').catch(() => {})
@@ -174,6 +162,5 @@ test('remote monitor styles, panel geometry and mobile overflow', async () => {
     assert.ok(filterBounds.x >= 0 && filterBounds.x + filterBounds.width <= 375)
   } finally {
     await app.close().catch(() => {})
-    fs.rmSync(profileRoot, { recursive: true, force: true })
   }
 })

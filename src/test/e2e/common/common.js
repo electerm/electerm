@@ -11,6 +11,7 @@ const {
   expect
 } = require('./expect')
 const log = require('./log')
+const { ensureFreshRemoteHome } = require('./remote-home')
 
 /**
  * Common file and folder operations for electerm SFTP tests
@@ -418,6 +419,10 @@ async function setupSshConnection (client, options = {}) {
     hostKeyModalTimeout = 15000
   } = options
 
+  if (host === TEST_HOST && username === TEST_USER && String(port) === String(TEST_PORT)) {
+    await ensureFreshRemoteHome()
+  }
+
   if (openForm) {
     await openNewConnectionForm(client)
   }
@@ -491,14 +496,10 @@ async function setupSftpConnection (client) {
 async function resetSftpPath (client, type, timeout = 25000) {
   const section = `.session-current .sftp-${type}-section`
   const pathInputSel = `${section} .sftp-title-wrap input`
-  // Marker entries that only exist in the session home folders and are never
-  // removed by the test suite (see src/build/bin/clean-test-server-home.js).
-  // The local marker is platform specific: macOS homes have Library, Linux
-  // CI homes do not, so fall back to .bashrc there.
-  const isLinuxRunner = process.platform === 'linux'
-  const marker = type === 'remote'
-    ? '.bash_history'
-    : (isLinuxRunner ? '.bashrc' : 'Library')
+  // Both session homes are seeded with .bashrc before the test connects (local
+  // by ./isolated-data.js, remote by ./remote-home.js), and no spec deletes it,
+  // so it is a reliable "we are home" marker on either panel and any platform.
+  const marker = '.bashrc'
   const markerSel = `.session-current .file-list.${type} .sftp-item[title="${marker}"]`
   const listSel = `.session-current .file-list.${type} .sftp-item`
   const atHome = async () => await client.locator(markerSel).count() > 0

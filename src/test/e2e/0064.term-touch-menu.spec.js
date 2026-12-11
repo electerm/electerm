@@ -11,8 +11,6 @@
 
 const { _electron: electron, test } = require('@playwright/test')
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
 require('./common/env')
 const appOptions = require('./common/app-options')
 const extendClient = require('./common/client-extend')
@@ -70,21 +68,7 @@ const closeMenu = async (page) => {
 }
 
 test('touch terminal menu icon opens the terminal context menu', async () => {
-  const profileRoot = path.join(
-    process.cwd(),
-    'temp',
-    `e2e-touch-menu-${Date.now()}`
-  )
-  fs.mkdirSync(profileRoot, { recursive: true })
-  const app = await electron.launch({
-    ...appOptions,
-    args: [...appOptions.args, `--user-data-dir=${profileRoot}`],
-    env: {
-      ...appOptions.env,
-      DATA_PATH: path.join(profileRoot, 'data'),
-      XDG_CONFIG_HOME: path.join(profileRoot, 'config')
-    }
-  })
+  const app = await electron.launch(appOptions)
   try {
     let page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded').catch(() => {})
@@ -173,6 +157,5 @@ test('touch terminal menu icon opens the terminal context menu', async () => {
     await page.waitForSelector(MOBILE_ICON)
   } finally {
     await app.close()
-    fs.rmSync(profileRoot, { recursive: true, force: true })
   }
 })

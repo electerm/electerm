@@ -17,8 +17,8 @@ const {
 const uid = require('./common/uid')
 const appOptions = require('./common/app-options')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
+const { currentTestRoot } = require('./common/launch-options')
 const { mkdirSync, mkdtempSync, writeFileSync } = require('node:fs')
-const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const extendClient = require('./common/client-extend')
 const e = require('./common/lang')
@@ -30,7 +30,7 @@ const { basicTerminalTest } = require('./common/basic-terminal-test')
 
 describe('ssh profile login', function () {
   it('uses the selected profile password and agent identity for bookmarks and jumps', async function () {
-    const electronApp = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-review-'))))
+    const electronApp = await electron.launch(isolatedAppOptions(mkdtempSync(join(currentTestRoot().root, 'ssh-review-'))))
     try {
       const client = await electronApp.firstWindow()
       await client.locator('.btns .anticon-setting').click()
@@ -60,7 +60,7 @@ describe('ssh profile login', function () {
   })
 
   it('keeps a replaced profile key and clears its old certificate across two submits', async function () {
-    const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-profile-rotation-'))))
+    const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(currentTestRoot().root, 'ssh-profile-rotation-'))))
     try {
       const page = await app.firstWindow()
       await page.locator('.btns .anticon-setting').click()
@@ -90,7 +90,7 @@ describe('ssh profile login', function () {
   })
 
   it('keeps edits from both SSH tabs until the user clears a credential', async function () {
-    const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-review-'))))
+    const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(currentTestRoot().root, 'ssh-review-'))))
     try {
       const page = await app.firstWindow()
       await page.waitForFunction(() => window.store?.configLoaded)
@@ -164,7 +164,7 @@ describe('ssh profile login', function () {
   })
 
   it('keeps a retired imported identity and certificate out of subsequent copies and saves', async function () {
-    const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-rotation-'))))
+    const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(currentTestRoot().root, 'ssh-rotation-'))))
     try {
       const page = await app.firstWindow()
       await page.waitForFunction(() => window.store?.configLoaded)
@@ -208,7 +208,7 @@ describe('ssh profile login', function () {
   })
 
   it('infers SSH key authentication after applying CLI JSON options', async function () {
-    const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-review-'))))
+    const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(currentTestRoot().root, 'ssh-review-'))))
     try {
       const client = await app.firstWindow()
       await client.waitForFunction(() => window.store?.addTabFromCommandLine)
@@ -270,7 +270,7 @@ describe('ssh profile login', function () {
   })
 
   it('reconciles destination and jump keys edited in the OpenSSH import preview', async function () {
-    const options = isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-preview-')))
+    const options = isolatedAppOptions(mkdtempSync(join(currentTestRoot().root, 'ssh-preview-')))
     const ssh = join(options.env.HOME, '.ssh')
     mkdirSync(ssh, { recursive: true })
     writeFileSync(join(ssh, 'config'), [
@@ -307,7 +307,7 @@ describe('ssh profile login', function () {
   })
 
   it('redacts imported identity paths and keeps them when MCP changes the editor tab', async function () {
-    const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-review-'))))
+    const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(currentTestRoot().root, 'ssh-review-'))))
     try {
       const client = await app.firstWindow()
       await client.waitForFunction(() => window.store?.initLoadingData === false)

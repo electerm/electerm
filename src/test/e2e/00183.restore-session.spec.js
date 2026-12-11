@@ -4,13 +4,10 @@ const appOptions = require('./common/app-options')
 
 test('restore session saves workspace changes and takes precedence at startup', async () => {
   test.setTimeout(90000)
-  const dataDir = test.info().outputPath('profile')
   const options = {
     ...appOptions,
-    args: [resolve(__dirname, 'common/titlebar-app.js'), ...appOptions.args.slice(1)],
-    env: { ...appOptions.env, DATA_PATH: dataDir }
+    args: [resolve(__dirname, 'common/titlebar-app.js'), ...appOptions.args.slice(1)]
   }
-  delete options.env.ELECTRON_RUN_AS_NODE
   let app
   async function launch () {
     app = await electron.launch(options)

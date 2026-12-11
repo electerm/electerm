@@ -100,10 +100,7 @@ describe('quick commands', function () {
   })
 
   it('stages multi-step edits to legacy commands in the bookmark form', async () => {
-    const app = await electron.launch({
-      ...appOptions,
-      env: { ...appOptions.env, DATA_PATH: it.info().outputPath('data') }
-    })
+    const app = await electron.launch(appOptions)
     try {
       const page = await app.firstWindow()
       await page.waitForFunction(() => window.store?.configLoaded)

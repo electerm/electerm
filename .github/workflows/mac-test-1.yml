@@ -56,10 +56,16 @@ jobs:
         TEST_PORT: 2222
         TEST_USER: etest
         TEST_PASS: electerm-test
+        # every group gets all eight sync credentials: test-regroup moves specs
+        # between groups, and 0192.sync has no skip guard for a missing one
         GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
         GIST_ID: ${{ secrets.GIST_ID }}
         GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
         GITEE_ID: ${{ secrets.GITEE_ID }}
+        CUSTOM_SYNC_URL: ${{ secrets.CUSTOM_SYNC_URL }}
+        CUSTOM_SYNC_USER: ${{ secrets.CUSTOM_SYNC_USER }}
+        CUSTOM_SYNC_SECRET: ${{ secrets.CUSTOM_SYNC_SECRET }}
+        CLOUD_TOKEN: ${{ secrets.CLOUD_TOKEN }}
 
     - name: Upload failure diagnostics
       if: failure()
@@ -67,4 +73,14 @@ jobs:
       with:
         name: diag-mac-test-1
         path: test-results/
+        if-no-files-found: ignore
+
+    # Download every group's timing artifact into test-timings/ and run
+    # `npm run test-regroup` to rebalance src/test/e2e/groups.json.
+    - name: Upload test timings
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: timing-mac-test-1
+        path: test-timings/
         if-no-files-found: ignore

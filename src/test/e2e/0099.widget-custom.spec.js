@@ -7,7 +7,6 @@
 const { _electron: electron, test } = require('@playwright/test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
 const appOptions = require('./common/app-options')
 
@@ -16,16 +15,8 @@ test.setTimeout(90000)
 const WIDGETS = path.resolve(process.cwd(), 'src/test/fixtures/widgets')
 
 test('custom widget UI talks to the host', async () => {
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-widget-e2e-'))
-  const app = await electron.launch({
-    ...appOptions,
-    args: [...appOptions.args, `--user-data-dir=${profileRoot}`],
-    env: {
-      ...appOptions.env,
-      DATA_PATH: path.join(profileRoot, 'data'),
-      XDG_CONFIG_HOME: path.join(profileRoot, 'config')
-    }
-  })
+  const dataPath = appOptions.env.DATA_PATH
+  const app = await electron.launch(appOptions)
   try {
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.store?.configLoaded === true, null, { timeout: 30000 })
@@ -37,7 +28,7 @@ test('custom widget UI talks to the host', async () => {
     )
     assert.deepEqual(imported, { id: 'hello-ui', success: true })
 
-    const installedDir = path.join(profileRoot, 'data', 'widgets', 'hello-ui')
+    const installedDir = path.join(dataPath, 'widgets', 'hello-ui')
     assert.ok(fs.existsSync(path.join(installedDir, 'ui', 'app.js')), 'nested file copied')
     assert.ok(fs.existsSync(path.join(installedDir, 'ui', 'style.css')), 'stylesheet copied')
 
@@ -164,7 +155,7 @@ test('custom widget UI talks to the host', async () => {
     })
     assert.match(await frame.textContent('#out'), /rejected: .*does not export the function notExported/)
 
-    await page.screenshot({ path: '/tmp/widget-panel.png' })
+    await page.screenshot({ path: test.info().outputPath('widget-panel.png') })
 
     // 6. a passbolt-shaped widget: config, file dialog, main-process calls,
     //    and a tab opened with the secret the widget produced
@@ -219,7 +210,7 @@ test('custom widget UI talks to the host', async () => {
 
     // 7. uninstall removes the folder and the entry
     await page.evaluate(() => window.pre.runGlobalAsync('deleteWidget', 'vault-demo'))
-    assert.equal(fs.existsSync(path.join(profileRoot, 'data', 'widgets', 'vault-demo')), false)
+    assert.equal(fs.existsSync(path.join(dataPath, 'widgets', 'vault-demo')), false)
     const after = await page.evaluate(() => window.store.listWidgets())
     assert.equal(after.some(w => w.id === 'vault-demo'), false)
   } finally {

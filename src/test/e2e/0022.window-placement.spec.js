@@ -1,14 +1,11 @@
 const { _electron: electron, test, expect } = require('@playwright/test')
-const { mkdtempSync, rmSync } = require('node:fs')
-const { tmpdir } = require('node:os')
-const { join, resolve } = require('node:path')
+const { resolve } = require('node:path')
+const appOptions = require('./common/app-options')
 
 async function checkWindowPlacement (scale) {
   test.skip(process.platform !== 'win32', 'Windows native window placement')
   test.setTimeout(60000)
-  const dataDir = mkdtempSync(join(tmpdir(), 'electerm-placement-'))
-  const env = { ...process.env, DATA_PATH: dataDir, NODE_TEST: 'yes' }
-  delete env.ELECTRON_RUN_AS_NODE
+  const env = { ...appOptions.env }
   const launch = () => electron.launch({
     env,
     args: [resolve(__dirname, 'common/titlebar-app.js'), '--force-device-scale-factor=' + scale]
@@ -65,7 +62,6 @@ async function checkWindowPlacement (scale) {
     expect(await bounds()).toEqual(movedBounds)
   } finally {
     await app?.close()
-    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5 })
   }
 }
 

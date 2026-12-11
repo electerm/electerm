@@ -11,8 +11,6 @@ const appOptions = require('./common/app-options')
 const extendClient = require('./common/client-extend')
 const configureMockAI = require('./common/configure-mock-ai')
 const { spawn } = require('child_process')
-const fs = require('node:fs')
-const os = require('node:os')
 const path = require('path')
 
 describe('AI Create Quick Command', function () {
@@ -31,18 +29,7 @@ describe('AI Create Quick Command', function () {
   })
 
   it('should create a quick command with AI in the quick command form', async function () {
-    // isolated profile: the quick command generated here must not leak into
-    // other runs, and the profile own http cache can not serve a stale bundle
-    const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-qm-ai-'))
-    const electronApp = await electron.launch({
-      ...appOptions,
-      args: [...appOptions.args, `--user-data-dir=${profileRoot}`],
-      env: {
-        ...appOptions.env,
-        DATA_PATH: path.join(profileRoot, 'data'),
-        XDG_CONFIG_HOME: path.join(profileRoot, 'config')
-      }
-    })
+    const electronApp = await electron.launch(appOptions)
     const client = await electronApp.firstWindow()
     extendClient(client, electronApp)
     await delay(5500)

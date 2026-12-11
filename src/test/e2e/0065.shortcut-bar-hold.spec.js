@@ -11,10 +11,10 @@
 const { _electron: electron, test } = require('@playwright/test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
 require('./common/env')
 const appOptions = require('./common/app-options')
+const { baseDir } = require('./common/launch-options')
 const extendClient = require('./common/client-extend')
 const delay = require('./common/wait')
 const { setupSshConnection } = require('./common/common')
@@ -112,12 +112,9 @@ const clearSent = page => page.evaluate(() => {
 
 let sshServer
 let fixtureRoot
-let profileRoot
 
 test.beforeAll(async () => {
-  ensureKnownHostsEntry(TEST_PORT)
-  fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-sc-hold-'))
-  profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-sc-hold-profile-'))
+  fixtureRoot = fs.mkdtempSync(path.join(baseDir(), 'electerm-sc-hold-'))
   sshServer = await startTestSshServer({ port: TEST_PORT, rootDir: fixtureRoot })
 })
 
@@ -128,21 +125,11 @@ test.afterAll(async () => {
   if (fixtureRoot) {
     fs.rmSync(fixtureRoot, { recursive: true, force: true })
   }
-  if (profileRoot) {
-    fs.rmSync(profileRoot, { recursive: true, force: true })
-  }
 })
 
 test('shortcut bar repeats a key while it is held', async () => {
-  const app = await electron.launch({
-    ...appOptions,
-    args: [...appOptions.args, `--user-data-dir=${profileRoot}`],
-    env: {
-      ...appOptions.env,
-      DATA_PATH: path.join(profileRoot, 'data'),
-      XDG_CONFIG_HOME: path.join(profileRoot, 'config')
-    }
-  })
+  ensureKnownHostsEntry(TEST_PORT, console.log, appOptions.env.HOME)
+  const app = await electron.launch(appOptions)
   try {
     let page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded').catch(() => {})

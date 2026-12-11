@@ -7,7 +7,6 @@
 const { _electron: electron, test } = require('@playwright/test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
 const appOptions = require('./common/app-options')
 const e = require('./common/lang')
@@ -17,16 +16,8 @@ test.setTimeout(90000)
 const WIDGETS = path.resolve(process.cwd(), 'src/test/fixtures/widgets')
 
 test('config mode renders the form and the action result', async () => {
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-widget-form-e2e-'))
-  const app = await electron.launch({
-    ...appOptions,
-    args: [...appOptions.args, `--user-data-dir=${profileRoot}`],
-    env: {
-      ...appOptions.env,
-      DATA_PATH: path.join(profileRoot, 'data'),
-      XDG_CONFIG_HOME: path.join(profileRoot, 'config')
-    }
-  })
+  const dataPath = appOptions.env.DATA_PATH
+  const app = await electron.launch(appOptions)
   try {
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.store?.configLoaded === true, null, { timeout: 30000 })
@@ -197,11 +188,11 @@ test('config mode renders the form and the action result', async () => {
     assert.equal(await page.locator('#keyPath').inputValue(), '/tmp/demo.key')
     assert.equal(await page.locator('#passphrase').inputValue(), '', 'a passphrase is never restored')
 
-    await page.screenshot({ path: '/tmp/widget-config-mode.png' })
+    await page.screenshot({ path: test.info().outputPath('widget-config-mode.png') })
 
     // 7. removing the widget removes its folder
     await page.evaluate(() => window.pre.runGlobalAsync('deleteWidget', 'form-demo'))
-    assert.equal(fs.existsSync(path.join(profileRoot, 'data', 'widgets', 'form-demo')), false)
+    assert.equal(fs.existsSync(path.join(dataPath, 'widgets', 'form-demo')), false)
 
     // 8. the same field renderer still drives built-in widgets, whose configs
     //    use the key as label and may pass plain strings as choices

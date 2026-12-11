@@ -157,10 +157,16 @@ echo "${TEST_USER}:${TEST_PASS}" | chpasswd
 # A fresh CI runner gets an empty home, while the external test server kept a
 # normal login environment there. Seed the shell startup files the way Ubuntu
 # ships them, so interactive terminals and the file manager see the same shape.
+# Keep this list in sync with HOME_SEED_FILES in
+# src/test/e2e/common/isolated-data.js: the e2e suite wipes and re-seeds this
+# home before every test, and both sides must produce the same entries.
 if [ ! -f "${HOME_DIR}/.bashrc" ]; then
   cp -f /etc/skel/.bashrc "${HOME_DIR}/.bashrc" 2>/dev/null || true
   cp -f /etc/skel/.profile "${HOME_DIR}/.profile" 2>/dev/null || true
   cp -f /etc/skel/.bash_logout "${HOME_DIR}/.bash_logout" 2>/dev/null || true
+fi
+if [ ! -f "${HOME_DIR}/.bash_history" ]; then
+  touch "${HOME_DIR}/.bash_history"
 fi
 if [ ! -d "${HOME_DIR}/Documents" ]; then
   mkdir -p "${HOME_DIR}/Documents"

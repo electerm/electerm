@@ -1,11 +1,19 @@
 const { test, expect, _electron: electron } = require('@playwright/test')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
 
+// A fresh profile per test makes the first start slower than the default 30s
+// action cap, and a longer test timeout does not raise that cap.
+const waitTerminalReady = page => page.waitForFunction(
+  () => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData,
+  null,
+  { timeout: 60000 }
+)
+
 test('osc 0/2 window title shows beside the stable tab title', async () => {
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
   try {
     const page = await app.firstWindow()
-    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    await waitTerminalReady(page)
     const tabId = await page.evaluate(() => window.store.activeTabId)
     const statusText = page.locator(`.tab[data-id="${tabId}"] .tab-osc-title`)
     const writeOsc = title => page.evaluate(
@@ -69,7 +77,7 @@ test('a language switch keeps the osc title on a fresh local tab', async () => {
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
   try {
     const page = await app.firstWindow()
-    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    await waitTerminalReady(page)
     const tabId = await page.evaluate(() => window.store.activeTabId)
     const statusText = page.locator(`.tab[data-id="${tabId}"] .tab-osc-title`)
     const writeOsc = t => page.evaluate(
@@ -103,7 +111,7 @@ test('duplicating or reloading a tab drops the previous osc title', async () => 
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
   try {
     const page = await app.firstWindow()
-    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    await waitTerminalReady(page)
     const tabId = await page.evaluate(() => window.store.activeTabId)
     await page.evaluate(
       id => window.refs.get('term-' + id).attachAddon.writeToTerminal('\x1b]0;old program\x07'),
@@ -132,7 +140,7 @@ test('tab creation strips forged osc/auto title state from external input', asyn
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
   try {
     const page = await app.firstWindow()
-    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    await waitTerminalReady(page)
     // A fresh "+" tab keeps the auto placeholder flag, so osc shows by default.
     const fresh = await page.evaluate(() => {
       const id = window.store.addTab()
@@ -159,7 +167,7 @@ test('long OSC status truncates the whole title and disappears with Hide IP', as
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
   try {
     const page = await app.firstWindow()
-    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    await waitTerminalReady(page)
     const status = 'Running '.repeat(52) + 'full status tail'
     const ids = await page.evaluate(text => {
       const { store } = window
@@ -196,7 +204,7 @@ test('stopping a terminal clears its OSC status and ignores late titles', async 
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
   try {
     const page = await app.firstWindow()
-    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    await waitTerminalReady(page)
     const id = await page.evaluate(() => {
       const { store, refs } = window
       store.setConfig({ autoReconnectTerminal: false })
@@ -231,7 +239,7 @@ test('a short OSC program name stays visible ahead of a long SSH session name', 
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
   try {
     const page = await app.firstWindow()
-    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    await waitTerminalReady(page)
     const id = await page.evaluate(() => {
       const { store } = window
       store.setConfig({ useTerminalControlledTitle: true, hideIP: false, onlyShowTitleInTab: false })

@@ -1,15 +1,8 @@
 const { _electron: electron, expect, test } = require('@playwright/test')
-const fs = require('node:fs')
-const os = require('node:os')
-const path = require('node:path')
 const appOptions = require('./common/app-options')
 
 test('reset, reorder and manually edit SSH algorithms on a bookmark', async () => {
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-algorithms-'))
-  const app = await electron.launch({
-    ...appOptions,
-    env: { ...appOptions.env, DATA_PATH: data }
-  })
+  const app = await electron.launch(appOptions)
   try {
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.store?.configLoaded)
@@ -89,6 +82,5 @@ test('reset, reorder and manually edit SSH algorithms on a bookmark', async () =
     })).toEqual([[], ['aes128-ctr', 'aes256-ctr', 'retired-cipher'], preferred, false])
   } finally {
     await app.close()
-    fs.rmSync(data, { recursive: true, force: true })
   }
 })

@@ -42,8 +42,8 @@ const { expect } = require('./common/expect')
 const delay = require('./common/wait')
 const appOptions = require('./common/app-options')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
+const { currentTestRoot } = require('./common/launch-options')
 const { mkdtempSync } = require('node:fs')
-const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const extendClient = require('./common/client-extend')
 
@@ -85,7 +85,7 @@ describe('importAll does not wipe the table on abort (fix verification)', functi
   for (const cancelImport of [true, false]) {
     const outcome = cancelImport ? 'cancelling' : 'completing'
     it(outcome + ' bookmark replacement preserves concurrent edits in memory and SQLite', async function () {
-      const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(tmpdir(), 'ssh-review-'))))
+      const app = await electron.launch(isolatedAppOptions(mkdtempSync(join(currentTestRoot().root, 'ssh-review-'))))
       try {
         const client = await app.firstWindow()
         await client.waitForFunction(() => window.watchbookmarks && window.store.initLoadingData === false)
