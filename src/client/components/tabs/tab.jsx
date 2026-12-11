@@ -587,7 +587,7 @@ class Tab extends Component {
     const title = createName(tab)
     const oscTitle = getOscTitle(tab, config?.useTerminalControlledTitle, config?.hideIP)
     const tooltipLabel = oscTitle
-      ? <>{title}<div className='tab-osc-tooltip'><bdi>{oscTitle}</bdi></div></>
+      ? <><div className='tab-osc-tooltip'><bdi>{oscTitle}</bdi></div>{title}</>
       : title
     const tooltipTitle = status === statusMap.success && sshTunnelResults?.length
       ? this.renderTitle(sshTunnelResults, tooltipLabel)
@@ -671,8 +671,13 @@ class Tab extends Component {
                   )
                 }
                 <span className='mg1r tab-title-labels'>
+                  {oscTitle && (
+                    <>
+                      <bdi className='tab-osc-title'>{oscTitle}</bdi>
+                      <span className='tab-osc-sep'>·</span>
+                    </>
+                  )}
                   <span className='tab-title-text'>{title}</span>
-                  {oscTitle && <bdi className='tab-osc-title'> · {oscTitle}</bdi>}
                 </span>
               </span>
             </div>

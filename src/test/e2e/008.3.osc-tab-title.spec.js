@@ -19,6 +19,14 @@ test('osc 0/2 window title shows beside the stable tab title', async () => {
     // the osc title shows without any setting.
     await writeOsc('working demo')
     await expect(statusText).toContainText('working demo')
+    // The OSC status leads the session name rather than trailing it.
+    const oscLeads = await page.evaluate(id => {
+      const tab = document.querySelector(`.tab[data-id="${id}"]`)
+      const osc = tab.querySelector('.tab-osc-title').getBoundingClientRect()
+      const text = tab.querySelector('.tab-title-text').getBoundingClientRect()
+      return osc.left < text.left
+    }, tabId)
+    expect(oscLeads).toBe(true)
 
     // A user-set title hides it again until useTerminalControlledTitle is on.
     // Renaming clears autoTitle, exactly as the tab's handleBlur does.
