@@ -7,6 +7,11 @@ on:
   push:
     branches: [ build, test, test-only, temp/ubuntu-test-ci ]
 
+# Keep only the newest run of this test group on each branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
 
