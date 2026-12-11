@@ -192,8 +192,7 @@ class Store {
     if (rightPanelTab === 'quickCommands') {
       return window.translate('quickCommands')
     }
-    // stable header: reading oscTitle here re-renders the app shell on every OSC change
-    return createTitle(window.store.currentTab, true, false)
+    return createTitle(window.store.currentTab)
   }
 
   get inActiveTerminal () {

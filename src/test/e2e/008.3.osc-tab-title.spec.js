@@ -1,32 +1,36 @@
 const { test, expect, _electron: electron } = require('@playwright/test')
-const appOptions = require('./common/app-options')
+const { isolatedAppOptions } = require('./common/isolated-app-options')
 
-test('osc 0/2 window title shows in front of the tab title', async () => {
-  const app = await electron.launch(appOptions)
+test('osc 0/2 window title shows beside the stable tab title', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
   try {
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
     const tabId = await page.evaluate(() => window.store.activeTabId)
-    const titleText = page.locator(`.tab[data-id="${tabId}"] .tab-title-text`)
+    const statusText = page.locator(`.tab[data-id="${tabId}"] .tab-osc-title`)
     const writeOsc = title => page.evaluate(
       ({ id, t }) => window.refs.get('term-' + id).attachAddon.writeToTerminal(`\x1b]0;${t}\x07`),
       { id: tabId, t: title }
     )
 
+    const titleText = page.locator('.tab[data-id="' + tabId + '"] .tab-title-text')
+
     // A fresh local tab only carries the auto "new terminal" placeholder, so
     // the osc title shows without any setting.
     await writeOsc('working demo')
-    await expect(titleText).toContainText('working demo - ')
+    await expect(statusText).toContainText('working demo')
 
     // A user-set title hides it again until useTerminalControlledTitle is on.
     // Renaming clears autoTitle, exactly as the tab's handleBlur does.
     await page.evaluate(id => window.store.updateTab(id, { title: 'my box', autoTitle: undefined }), tabId)
     await expect(titleText).toHaveText('my box')
+    await expect(statusText).toHaveCount(0)
     await page.evaluate(() => window.store.setConfig({ useTerminalControlledTitle: true }))
-    await expect(titleText).toHaveText('working demo - my box')
+    await expect(statusText).toContainText('working demo')
 
-    // Clearing the osc title drops the prefix.
+    // Clear the OSC title without changing the stable name.
     await writeOsc('')
+    await expect(statusText).toHaveCount(0)
     await expect(titleText).toHaveText('my box')
 
     // Remote sessions follow the same setting.
@@ -34,9 +38,9 @@ test('osc 0/2 window title shows in front of the tab title', async () => {
     await page.evaluate(id => window.store.updateTab(id, {
       type: 'ssh', host: 'example.com', port: 22, username: 'user'
     }), tabId)
-    await expect(titleText).toContainText('remote status - my box')
+    await expect(statusText).toContainText('remote status')
     await page.evaluate(() => window.store.setConfig({ useTerminalControlledTitle: false }))
-    await expect(titleText).not.toContainText('remote status')
+    await expect(statusText).toHaveCount(0)
 
     // The toggle lives in terminal settings and drives the same behavior.
     await page.evaluate(() => window.store.openSetting())
@@ -47,19 +51,19 @@ test('osc 0/2 window title shows in front of the tab title', async () => {
     await expect(toggle).not.toBeChecked()
     await toggle.click()
     await expect.poll(() => page.evaluate(() => window.store.config.useTerminalControlledTitle)).toBe(true)
-    await expect(titleText).toContainText('remote status - my box')
+    await expect(statusText).toContainText('remote status')
   } finally {
     await app.close()
   }
 })
 
 test('a language switch keeps the osc title on a fresh local tab', async () => {
-  const app = await electron.launch(appOptions)
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
   try {
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
     const tabId = await page.evaluate(() => window.store.activeTabId)
-    const titleText = page.locator(`.tab[data-id="${tabId}"] .tab-title-text`)
+    const statusText = page.locator(`.tab[data-id="${tabId}"] .tab-osc-title`)
     const writeOsc = t => page.evaluate(
       ({ id, t }) => window.refs.get('term-' + id).attachAddon.writeToTerminal(`\x1b]0;${t}\x07`),
       { id: tabId, t }
@@ -72,7 +76,7 @@ test('a language switch keeps the osc title on a fresh local tab', async () => {
       return p
     })
     await writeOsc('before')
-    await expect(titleText).toContainText('before - ')
+    await expect(statusText).toContainText('before')
     // Switching language changes what e('newTerminal') resolves to, while the
     // stored title stays a snapshot — detection must not depend on it matching.
     const changed = await page.evaluate(p => {
@@ -81,14 +85,14 @@ test('a language switch keeps the osc title on a fresh local tab', async () => {
     }, placeholder)
     expect(changed).toBe(true)
     await writeOsc('after')
-    await expect(titleText).toContainText('after - ')
+    await expect(statusText).toContainText('after')
   } finally {
     await app.close()
   }
 })
 
 test('duplicating or reloading a tab drops the previous osc title', async () => {
-  const app = await electron.launch(appOptions)
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
   try {
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
@@ -117,7 +121,7 @@ test('duplicating or reloading a tab drops the previous osc title', async () => 
 })
 
 test('tab creation strips forged osc/auto title state from external input', async () => {
-  const app = await electron.launch(appOptions)
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
   try {
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
@@ -138,6 +142,77 @@ test('tab creation strips forged osc/auto title state from external input', asyn
     })
     expect(injected.autoTitle).toBeUndefined()
     expect(injected.oscTitle).toBeUndefined()
+  } finally {
+    await app.close()
+  }
+})
+
+test('long OSC status yields to distinct tab names and disappears with Hide IP', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    const status = 'Running '.repeat(52) + 'full status tail'
+    const ids = await page.evaluate(text => {
+      const { store } = window
+      store.setConfig({ useTerminalControlledTitle: true, hideIP: false })
+      const east = store.activeTabId
+      const west = store.addTab({ title: 'QA West' })
+      store.updateTab(east, { title: 'QA East', autoTitle: undefined, oscTitle: text })
+      store.updateTab(west, { oscTitle: text })
+      return [east, west]
+    }, status)
+    const tabs = ids.map(id => page.locator('.tab[data-id="' + id + '"]'))
+    for (const [index, tab] of tabs.entries()) {
+      const label = tab.locator('.tab-title-text')
+      const osc = tab.locator('.tab-osc-title')
+      await expect(label).toHaveText(index ? 'QA West' : 'QA East')
+      await expect(osc).toContainText(status)
+      expect(await label.evaluate(el => el.clientWidth > 0 && el.clientWidth >= el.scrollWidth)).toBe(true)
+      expect(await osc.evaluate(el => el.clientWidth > 0 && el.clientWidth < el.scrollWidth)).toBe(true)
+    }
+    await tabs[0].hover()
+    await expect(page.getByRole('tooltip')).toContainText('full status tail')
+    await page.evaluate(() => window.store.setConfig({ hideIP: true }))
+    await expect(tabs[0].locator('.tab-osc-title')).toHaveCount(0)
+    await expect(tabs[1].locator('.tab-osc-title')).toHaveCount(0)
+    await expect(page.getByRole('tooltip')).not.toContainText('full status tail')
+    await expect(tabs[0].locator('.tab-title-text')).toHaveText('QA East')
+  } finally {
+    await app.close()
+  }
+})
+
+test('stopping a terminal clears its OSC status and ignores late titles', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    const id = await page.evaluate(() => {
+      const { store, refs } = window
+      store.setConfig({ autoReconnectTerminal: false })
+      const id = store.activeTabId
+      refs.get('term-' + id).attachAddon.writeToTerminal('\x1b]2;Running\x07')
+      return id
+    })
+    const tab = page.locator('.tab[data-id="' + id + '"]')
+    await expect(tab.locator('.tab-osc-title')).toContainText('Running')
+    await page.evaluate(id => {
+      const pane = window.refs.get('term-' + id)
+      pane.onOscTitleChange('Queued')
+      pane.socket.close()
+    }, id)
+    await expect(tab).toHaveClass(/\berror\b/)
+    await expect(tab.locator('.tab-osc-title')).toHaveCount(0)
+    const titleAfterStop = await page.evaluate(async id => {
+      const pane = window.refs.get('term-' + id)
+      // xterm may still have buffered output when the socket closes.
+      await new Promise(resolve => pane.term.write('\x1b]2;Late status\x07', resolve))
+      pane.onOscTitleChange.flush()
+      return window.store.tabs.find(tab => tab.id === id).oscTitle
+    }, id)
+    expect(titleAfterStop).toBeUndefined()
+    await expect(tab.locator('.tab-osc-title')).toHaveCount(0)
   } finally {
     await app.close()
   }

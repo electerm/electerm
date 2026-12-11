@@ -6,7 +6,6 @@ import {
   terminalLocalType
 } from './constants'
 import ItemIcon from '../components/common/item-icon.jsx'
-import { oscTitlePrefix } from './osc-title.js'
 
 const e = window.translate
 
@@ -19,7 +18,7 @@ function maskHost (hostOrIp = '') {
   }
 }
 
-export default function createTitle (res, hide = true, withOsc = true) {
+export default function createTitle (res, hide = true) {
   if (!res) {
     return ''
   }
@@ -57,11 +56,7 @@ export default function createTitle (res, hide = true, withOsc = true) {
   if (type && type !== 'ssh') {
     f = `[${type}]${f}`
   }
-  const base = f || e(terminalLocalType)
-  const prefix = withOsc
-    ? oscTitlePrefix(res, window.store.config.useTerminalControlledTitle)
-    : ''
-  return prefix + base
+  return f || e(terminalLocalType)
 }
 
 /**

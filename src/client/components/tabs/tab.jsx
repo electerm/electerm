@@ -25,6 +25,7 @@ import Input from '../common/input-auto-focus'
 import formatSshTunnel, { sshTunnelStatusText } from '../../common/format-ssh-tunnel'
 import { statusMap } from '../../common/constants'
 import createName, { createTitleTag } from '../../common/create-title'
+import { getOscTitle } from '../../common/osc-title.js'
 import { addClass, removeClass } from '../../common/class'
 import isDark from '../../common/is-color-dark'
 import { action } from 'manate'
@@ -584,10 +585,13 @@ class Tab extends Component {
       status
     )
     const title = createName(tab)
-    let tooltipTitle = title
-    if (status === statusMap.success && sshTunnelResults?.length) {
-      tooltipTitle = this.renderTitle(sshTunnelResults, title)
-    }
+    const oscTitle = getOscTitle(tab, config?.useTerminalControlledTitle, config?.hideIP)
+    const tooltipLabel = oscTitle
+      ? <>{title}<div className='tab-osc-tooltip'><bdi>{oscTitle}</bdi></div></>
+      : title
+    const tooltipTitle = status === statusMap.success && sshTunnelResults?.length
+      ? this.renderTitle(sshTunnelResults, tooltipLabel)
+      : tooltipLabel
     if (isEditting) {
       return this.renderEditting(tab, cls)
     }
@@ -666,7 +670,10 @@ class Tab extends Component {
                     />
                   )
                 }
-                <span className='mg1r tab-title-text'>{title}</span>
+                <span className='mg1r tab-title-labels'>
+                  <span className='tab-title-text'>{title}</span>
+                  {oscTitle && <bdi className='tab-osc-title'> · {oscTitle}</bdi>}
+                </span>
               </span>
             </div>
           </Dropdown>

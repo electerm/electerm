@@ -117,7 +117,7 @@ export const initMixin = {
     // bar on every frame (#4731).
     this.onOscTitleChange = throttle(title => {
       const { tab } = this.props
-      if (tab.oscTitle !== title) {
+      if (!this.onClose && !this.oscTitleStopped && tab.oscTitle !== title) {
         window.store.updateTab(tab.id, { oscTitle: title })
       }
     }, 300)
