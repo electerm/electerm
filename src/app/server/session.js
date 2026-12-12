@@ -11,6 +11,14 @@ function loadModule (type) {
   return require(`./session-${type}`)
 }
 
+// Historical bookmarks also identify SSH sessions as "remote" or omit the type.
+function sessionType (options) {
+  const type = options.termType || options.type
+  return ['telnet', 'serial', 'local', 'rdp', 'vnc', 'spice', 'ftp'].includes(type) ? type : 'ssh'
+}
+
+exports.sessionType = sessionType
+
 /**
  * Create a terminal session
  * @param {object} initOptions - Terminal initialization options
@@ -18,17 +26,6 @@ function loadModule (type) {
  * @returns {Promise} Terminal session
  */
 exports.startSession = async function (initOptions, ws, func = 'session') {
-  const type = initOptions.termType || initOptions.type || 'ssh'
-  const tail = [
-    'telnet',
-    'serial',
-    'local',
-    'rdp',
-    'vnc',
-    'spice'
-  ].includes(type)
-    ? type
-    : 'ssh'
-  const module = loadModule(tail)
+  const module = loadModule(sessionType(initOptions))
   return module[func](initOptions, ws)
 }

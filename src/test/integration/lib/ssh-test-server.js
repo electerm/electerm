@@ -12,7 +12,7 @@
  *     or aes128-cbc/hmac-sha1
  *
  * The host key is a FIXED test-only keypair (embedded below) so the
- * matching known_hosts entry only has to be seeded once — see
+ * matching known_hosts entry is a single line — see
  * ensureKnownHostsEntry(). The key never protects anything real; the
  * server binds 127.0.0.1 and accepts only the test credentials.
  */
@@ -40,10 +40,11 @@ const TEST_PORT = 22022
 
 // electerm verifies host keys against ~/.ssh/known_hosts and asks the user
 // (UI prompt) on unknown hosts — a prompt would hang an automated test run.
-// Seed the fixed test entry once; it stays valid across runs because both
-// the host key and the port are fixed.
-function ensureKnownHostsEntry (port = TEST_PORT, log = () => {}) {
-  const knownHostsPath = path.join(os.homedir(), '.ssh', 'known_hosts')
+// Seed the fixed test entry into the home the launched app will actually read:
+// e2e launches get a throwaway HOME per test, so writing to os.homedir() here
+// would both miss that home and edit the developer's real known_hosts.
+function ensureKnownHostsEntry (port = TEST_PORT, log = () => {}, home = os.homedir()) {
+  const knownHostsPath = path.join(home, '.ssh', 'known_hosts')
   const entry = `[127.0.0.1]:${port} ${HOST_KEY_PUBLIC}`
   let content = ''
   try {
@@ -362,12 +363,12 @@ function attachSftp (sftp, rootDir) {
   })
 }
 
-function startTestSshServer ({ port = TEST_PORT, rootDir, algorithms } = {}) {
+function startTestSshServer ({ port = TEST_PORT, rootDir, algorithms, onExec, onShell, authenticate } = {}) {
   const clients = new Set()
   const server = new Server({ hostKeys: [HOST_KEY_PRIVATE], algorithms }, (client) => {
     clients.add(client)
     client.on('close', () => clients.delete(client))
-    client.on('authentication', (ctx) => {
+    client.on('authentication', authenticate || (ctx => {
       if (ctx.method === 'password' &&
         ctx.username === TEST_USERNAME &&
         ctx.password === TEST_PASSWORD) {
@@ -375,7 +376,7 @@ function startTestSshServer ({ port = TEST_PORT, rootDir, algorithms } = {}) {
         return
       }
       ctx.reject(['password'])
-    })
+    }))
     client.on('ready', () => {
       client.on('session', (accept) => {
         const session = accept()
@@ -383,9 +384,12 @@ function startTestSshServer ({ port = TEST_PORT, rootDir, algorithms } = {}) {
           if (acceptPty) acceptPty()
         })
         session.on('shell', (acceptShell) => {
-          attachShell(acceptShell())
+          const channel = acceptShell()
+          onShell?.(channel)
+          attachShell(channel)
         })
         session.on('exec', (acceptExec, reject, info) => {
+          onExec?.(info.command)
           attachExec(acceptExec(), info.command)
         })
         session.on('sftp', (acceptSftp) => {
@@ -439,6 +443,7 @@ function stopTestSshServer (server) {
 }
 
 module.exports = {
+  attachSftp,
   startTestSshServer,
   stopTestSshServer,
   ensureKnownHostsEntry,

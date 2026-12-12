@@ -758,7 +758,8 @@ describe('install-command: testability guard', () => {
       path.join(ROOT, 'src/client/components/setting-panel/setting-common.jsx'),
       'utf8'
     )
-    assert.match(src, /isWebApp \? null : <InstallCommand/)
+    assert.match(src, /const desktop = !window\.et\.isWebApp/)
+    assert.match(src, /desktop && \{\s*key: 'installCommand',[\s\S]*?<InstallCommand/)
   })
 
   test('the control takes its labels from electerm-locales', () => {

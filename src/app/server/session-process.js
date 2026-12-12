@@ -1,15 +1,36 @@
+const { supportsLocalCwd } = require('./local-cwd')
 const { fork } = require('child_process')
 const path = require('path')
+const { randomUUID } = require('node:crypto')
 const log = require('../common/log')
 const { getFreePort } = require('../lib/free-port')
+const { sessionType } = require('./session')
+const { createDesktopSessionProxy } = require('./desktop-session-proxy')
+const authorization = require('./desktop-authorization')
+// Only the desktop backend whose parent supervises utility processes sets this.
+const createDesktopSession = process.env.ELECTERM_DESKTOP_SESSION_PORT === '1' && process.send
+  ? createDesktopSessionProxy(process)
+  : null
 
 // Map to store active terminal processes (pid -> {child, port, ws})
 const activeTerminals = new Map()
+
+// A native desktop session belongs to its document even while its worker
+// starts or tests a connection.
+const nativeDocumentWorkers = new Map()
+authorization.on('revoke', documentId => {
+  for (const [child, owner] of nativeDocumentWorkers) {
+    if (owner === documentId) child.kill()
+  }
+})
 
 // Track the last port assigned
 let lastPort = 30975
 const MIN_PORT = 30975
 const MAX_PORT = 65534
+// how many ports to walk from the last one before getFreePort starts probing
+// at random
+const PORT_TRIES = 500
 // Add a set to track ports that are currently being assigned
 const pendingPorts = new Set()
 
@@ -27,53 +48,77 @@ function getPort (fromPort = MIN_PORT) {
 
   // bind probe, not connect probe: see ../lib/free-port.js -- a Windows
   // reserved port looks free to a connect and then refuses to bind
-  return getFreePort({ from: startPort, host: '127.0.0.1' })
+  return getFreePort({
+    from: startPort,
+    host: '127.0.0.1',
+    tries: PORT_TRIES
+  })
     .then(freePort => {
       // Remember this port for next time
       lastPort = freePort
       return freePort
+    })
+    .catch(err => {
+      // we could not bind anywhere, not even at random: do not let the next
+      // attempt walk into the exact same window again
+      lastPort = startPort + PORT_TRIES > MAX_PORT
+        ? MIN_PORT
+        : startPort + PORT_TRIES
+      throw err
     })
     .finally(() => {
       pendingPorts.delete(startPort)
     })
 }
 
-async function runSessionServer (type, port) {
-  return new Promise((resolve, reject) => {
-    const cleanEnv = Object.assign({}, process.env)
-    delete cleanEnv.ELECTRON_RUN_AS_NODE
-    const child = fork(path.resolve(__dirname, './session-server.js'), {
-      env: Object.assign(
-        {
-          wsPort: port,
-          type
-        },
-        cleanEnv
-      ),
+function runSessionServer (type, port, desktopPid, documentId) {
+  let child
+  if (port === undefined) {
+    if (!createDesktopSession) throw new Error('Desktop session supervisor unavailable')
+    child = createDesktopSession(desktopPid, type, documentId)
+  } else {
+    const env = { ...process.env }
+    if (documentId) {
+      // A navigation may have committed while getPort() was waiting.
+      if (!authorization.isAuthorized(documentId)) throw new Error('auth required')
+      env.tokenElecterm = documentId
+    }
+    delete env.ELECTRON_RUN_AS_NODE
+    child = fork(path.resolve(__dirname, './session-server.js'), {
+      env: { wsPort: String(port), type, ...env },
       cwd: process.cwd()
-    }, (error, stdout, stderr) => {
-      if (error || stderr) {
-        console.error('Error in session server:', error || stderr)
-        throw error || stderr
-      }
     })
-    // a server that cannot bind used to leave this promise pending forever, so
-    // the tab just hung with no message -- surface it as a failed connection
-    child.on('message', (m) => {
-      if (!m) {
-        return
-      }
-      if (m.serverInited) {
-        resolve(child)
-      } else if (m.serverInited === false) {
-        reject(new Error(
-          `session server cannot listen on ${port}: ${m.error?.message || 'unknown error'}`
-        ))
-      }
-    })
-    child.once('exit', (code) => {
+    if (documentId) {
+      nativeDocumentWorkers.set(child, documentId)
+      child.once('close', () => nativeDocumentWorkers.delete(child))
+    }
+  }
+  return new Promise((resolve, reject) => {
+    const onExit = code => {
+      cleanup()
       reject(new Error(`session server exited before it was ready (code ${code})`))
-    })
+    }
+    const onError = err => {
+      cleanup()
+      child.kill()
+      reject(err)
+    }
+    const onReady = m => {
+      if (m?.serverInited === true) {
+        cleanup()
+        resolve(child)
+      } else if (m?.serverInited === false) {
+        onError(new Error(m.error?.message || 'Session worker failed to start'))
+      }
+    }
+    function cleanup () {
+      child.removeListener('message', onReady)
+      child.removeListener('exit', onExit)
+      child.removeListener('error', onError)
+    }
+    child.on('message', onReady)
+    child.once('exit', onExit)
+    child.once('error', onError)
   })
 }
 
@@ -187,56 +232,107 @@ function onChildExit (child) {
  * The child can also be gone by the time the user clicks cancel, and
  * `child.send` throws once the IPC channel is closed.
  */
-function forwardInteractive (child, ws) {
+function forwardInteractive (child, ws, connection) {
+  const prompts = new Map()
+  child.once('exit', () => {
+    for (const prompt of prompts.values()) prompt.dispose()
+    prompts.clear()
+  })
   return (m) => {
     const { type, data } = m
     if (type !== 'common') {
       return
     }
-    ws.s(data)
-    if (data?.action !== 'session-interactive') {
+    const peer = ws.currentSessionPeer ? ws.currentSessionPeer() : (connection?.peer || ws)
+    if (data?.action === 'session-interactive-close') {
+      const prompt = prompts.get(data.id)
+      // A prompt belongs to the port that displayed it, including when
+      // two ports briefly overlap during a handoff.
+      const recipient = prompt?.peer || peer
+      recipient?.s(data)
+      prompt?.dispose()
+      prompts.delete(data.id)
       return
     }
-    ws.once((reply) => {
+    peer?.s(data)
+    if (data?.action !== 'session-interactive') return
+    const answer = ({ results }) => {
+      prompts.delete(data.id)
       if (!child.connected) {
         return
       }
       try {
-        child.send(reply)
+        child.send({ id: data.id, results })
       } catch (err) {
         log.warn('send interactive reply to session process failed', err.message)
       }
-    }, data.id)
+    }
+    if (!peer) return answer({ results: [] })
+    const dispose = peer.once(answer, data.id)
+    if (dispose) prompts.set(data.id, { peer, dispose })
   }
 }
 
-exports.terminal = async function (initOptions, ws, uid) {
-  const type = initOptions.termType || initOptions.type || 'terminal'
-  const port = await getPort()
-  const child = await runSessionServer(type, port)
+function ownsSshConnection (connection, ws, pageOwner) {
+  if (!ws || !connection?.peer) return false
+  if (ws === connection.peer) return true
+  if (ws.documentId || connection.peer.documentId) return ws.documentId === connection.peer.documentId
+  return !!pageOwner && pageOwner === connection.pageOwner
+}
+
+exports.terminal = async function (initOptions, ws, uid, sshPageOwner) {
+  const type = sessionType(initOptions)
   const pid = initOptions.uid
-  const isSsh = ![
-    'telnet',
-    'serial',
-    'local',
-    'rdp',
-    'vnc',
-    'spice',
-    'ftp'
-  ].includes(type)
-  if (isSsh) {
-    child.on('message', forwardInteractive(child, ws))
+  const desktop = ws?.isDesktop === true
+  const { shareFrom, ...options } = initOptions
+  const shareToken = type === 'ssh' && options.enableSsh !== false ? randomUUID() : undefined
+  if (shareFrom !== undefined) {
+    const source = activeTerminals.get(shareFrom?.pid)
+    const connection = source?.connection
+    if (!ownsSshConnection(connection, ws, sshPageOwner) || !shareToken || shareFrom.token !== source.shareToken ||
+        desktop !== !!source.child.attachToken || activeTerminals.has(pid)) {
+      throw new Error('Source SSH connection unavailable')
+    }
+    if (ws.documentId && !authorization.isAuthorized(ws.documentId)) throw new Error('Desktop document unavailable')
+    connection.peer = ws
+    const { child, port } = source
+    await sendMsgToChildProcess(child, {
+      id: uid,
+      action: 'share-ssh-terminal',
+      body: { sourcePid: shareFrom.pid, options, shareToken }
+    })
+    if (activeTerminals.has(pid) || (ws.documentId && !authorization.isAuthorized(ws.documentId))) {
+      if (child.connected) child.send({ type: 'release-ssh-shell', pid })
+      throw new Error('SSH tab unavailable')
+    }
+    activeTerminals.set(pid, { child, port, connection, shareToken })
+    return desktop ? { pid, attachToken: shareToken, shareToken } : { pid, port, shareToken }
+  }
+  const port = desktop ? undefined : await getPort()
+  const child = await runSessionServer(type, port, pid, ws?.documentId)
+  const connection = shareToken && { peer: ws, pageOwner: typeof sshPageOwner === 'string' && sshPageOwner }
+  if (type === 'ssh') {
+    child.on('message', forwardInteractive(child, ws, connection))
+    child.on('message', message => {
+      if (message?.type === 'ssh-shell-closed' && activeTerminals.get(message.pid)?.child === child) {
+        activeTerminals.delete(message.pid)
+      }
+    })
   }
   child.on('exit', () => {
     onChildExit(child)
-    activeTerminals.delete(pid)
+    // A reconnect can already have registered the new connection for this tab.
+    for (const [id, entry] of activeTerminals) {
+      if (entry.child === child) activeTerminals.delete(id)
+    }
   })
+  let created
   if (type !== 'ftp') {
     try {
-      await sendMsgToChildProcess(child, {
+      created = await sendMsgToChildProcess(child, {
         id: uid,
         action: 'create-terminal',
-        body: initOptions
+        body: options
       })
     } catch (err) {
       child.kill()
@@ -244,11 +340,18 @@ exports.terminal = async function (initOptions, ws, uid) {
     }
   }
 
-  // Kill any existing child process for this pid before overwriting.
-  // This can happen on reconnects where a new process is spawned for the same tab id.
+  // A slow connection from a previous document must never replace a new
+  // session that has already reopened the same tab.
+  if (ws?.documentId && !authorization.isAuthorized(ws.documentId)) {
+    child.kill()
+    throw new Error('Desktop document unavailable')
+  }
+
+  // Reconnecting a tab replaces its shell. Other tabs can still own the worker.
   const existingEntry = activeTerminals.get(pid)
   if (existingEntry) {
-    existingEntry.child.kill()
+    if (existingEntry.shareToken) existingEntry.child.send({ type: 'release-ssh-shell', pid })
+    else existingEntry.child.kill()
     activeTerminals.delete(pid)
   }
 
@@ -256,41 +359,37 @@ exports.terminal = async function (initOptions, ws, uid) {
   activeTerminals.set(pid, {
     child,
     port,
-    ws
+    connection,
+    shareToken
   })
 
-  return {
-    pid,
-    port
-  }
+  const session = desktop ? { pid, attachToken: child.attachToken } : { pid, port }
+  if (created?.acceptedPasswordPrompt) session.acceptedPasswordPrompt = created.acceptedPasswordPrompt
+  if (shareToken) session.shareToken = shareToken
+  if (type === 'local' && supportsLocalCwd) session.supportsLocalCwd = true
+  return session
 }
 
 exports.testConnection = async function (initOptions, ws, uid) {
-  const type = initOptions.termType || initOptions.type || 'terminal'
-  const port = await getPort()
-  const child = await runSessionServer(type, port)
+  const type = sessionType(initOptions)
+  const desktop = ws?.isDesktop === true
+  const port = desktop ? undefined : await getPort()
+  const child = await runSessionServer(type, port, uid, ws?.documentId)
 
-  const isSsh = ![
-    'telnet',
-    'serial',
-    'local',
-    'rdp',
-    'vnc',
-    'spice',
-    'ftp'
-  ].includes(type)
-  if (isSsh && ws) {
+  if (type === 'ssh' && ws) {
     child.on('message', forwardInteractive(child, ws))
   }
 
-  const res = await sendMsgToChildProcess(child, {
-    id: uid,
-    action: 'test-terminal',
-    body: initOptions
-  }, 60000)
-
-  child.kill()
-  return res
+  child.once('exit', () => onChildExit(child))
+  try {
+    return await sendMsgToChildProcess(child, {
+      id: uid,
+      action: 'test-terminal',
+      body: initOptions
+    }, 60000)
+  } finally {
+    child.kill()
+  }
 }
 
 /**
@@ -321,6 +420,14 @@ exports.terminals = function (pid) {
         action: 'exec-cmd',
         body: { cmd, pid, timeoutMs }
       }, parentTimeout)
+    },
+    manageTunnel: (request, id, ws, pageOwner) => {
+      if (ownsSshConnection(terminal.connection, ws, pageOwner)) terminal.connection.peer = ws
+      return sendMsgToChildProcess(pid, {
+        id,
+        action: 'manage-ssh-tunnel',
+        body: { pid, request }
+      }, 30000)
     },
     resize: (cols, rows, id) => {
       // Fire-and-forget, but bound the pending IPC listener with a timeout

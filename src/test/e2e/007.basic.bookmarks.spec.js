@@ -16,6 +16,7 @@ const {
 } = require('./common/env')
 const e = require('./common/lang')
 const extendClient = require('./common/client-extend')
+const { ensureFreshRemoteHome } = require('./common/remote-home')
 
 describe('bookmarks', function () {
   it('all buttons open proper bookmark tab', async function () {
@@ -52,6 +53,8 @@ describe('bookmarks', function () {
     await client.setValue('.setting-wrap #ssh-form_password', TEST_PASS)
     await client.setValue('.setting-wrap #ssh-form_port', TEST_PORT)
     // const list0 = await client.elements('.setting-wrap .tree-item')
+    // the primary button is "save and connect", so this opens a real session
+    await ensureFreshRemoteHome()
     await client.click('.setting-wrap .ant-btn-primary:visible')
     await delay(1000)
     const bookmarkCount = await client.evaluate(() => {

@@ -36,11 +36,17 @@ function createClient (serverUrl, username, password, proxy, skipVerify = false)
     conf = { proxy: false }
   }
 
+  const origin = new URL(serverUrl).origin
   const auth = Buffer.from(`${username}:${password}`).toString('base64')
 
   return rp.create({
     ...conf,
     baseURL: serverUrl,
+    beforeRedirect (target) {
+      if (new URL(target.href).origin !== origin) {
+        throw new Error('WebDAV redirects must stay on the configured server origin.')
+      }
+    },
     headers: {
       Authorization: `Basic ${auth}`,
       'Content-Type': 'application/json; charset=utf-8'
@@ -189,6 +195,7 @@ async function download (serverUrl, username, password, proxy, skipVerify) {
       'terminalThemes.json',
       'quickCommands.json',
       'profiles.json',
+      'aiConfigs.json',
       'addressBookmarks.json',
       'workspaces.json',
       'userConfig.json',
@@ -199,6 +206,7 @@ async function download (serverUrl, username, password, proxy, skipVerify) {
       'terminalThemes.order.json',
       'quickCommands.order.json',
       'profiles.order.json',
+      'aiConfigs.order.json',
       'addressBookmarks.order.json',
       'workspaces.order.json'
     ]

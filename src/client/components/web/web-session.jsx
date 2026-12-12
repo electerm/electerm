@@ -1,5 +1,6 @@
 import AddressBar from './address-bar'
 import WebAuthModal from './web-auth-modal'
+import { parseWebBookmarkUrl } from '../../common/web-bookmark-url'
 import React, { useState, useRef, useEffect, useCallback } from 'react'
 
 export default function WebSession (props) {
@@ -10,7 +11,6 @@ export default function WebSession (props) {
   const [zoom, setZoom] = useState(1.0)
   const [authRequest, setAuthRequest] = useState(null)
   const webviewRef = useRef(null)
-  const urlRegex = /^[a-z\d.+-]+:\/\/[^\s/$.?#].[^\s]*$/i
 
   const { url = '' } = tab
   const addrProps = {
@@ -95,7 +95,7 @@ export default function WebSession (props) {
   // }, [])
 
   function renderView () {
-    if (!urlRegex.test(tab.url)) {
+    if (!parseWebBookmarkUrl(tab.url)) {
       return (
         <div>
           URL: <b>{url}</b> not valid

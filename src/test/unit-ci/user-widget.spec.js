@@ -47,6 +47,81 @@ after(() => {
 })
 
 describe('user widget registry', () => {
+  it('serves only the declared client assets in manifest order', async () => {
+    const id = 'asset-order'
+    writeWidget(id, {
+      name: id, electerm: { assets: { js: ['b.js', 'a.js'], css: ['theme.css'], images: ['images/icon.png'] } }
+    }, {
+      'a.js': '/* second script */',
+      'b.js': '/* first script */',
+      'theme.css': '.widget-theme { color: blue }',
+      'images/icon.png': 'fixture image',
+      'unused.js': '/* unlisted script */'
+    })
+    const app = require('express')()
+    const { mountWidgetAssets } = require('../../app/widgets/client-assets')
+    mountWidgetAssets(app, widgetsRoot, 'http://127.0.0.1')
+    const server = await new Promise(resolve => {
+      const server = app.listen(0, '127.0.0.1', () => resolve(server))
+    })
+    try {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/api/widget-assets/${id}`)
+      assert.equal(res.status, 200)
+      assert.match(res.headers.get('content-security-policy'), /default-src 'none'/)
+      const html = await res.text()
+      assert.match(html, /first script.*second script/)
+      const css = await fetch(res.url + '/files/theme.css')
+      assert.match(await css.text(), /\.widget-theme/)
+      const image = await fetch(res.url + '/files/images/icon.png')
+      assert.equal(image.headers.get('content-type'), 'image/png')
+      assert.equal(await image.text(), 'fixture image')
+      assert.equal((await fetch(res.url + '/files/unused.js')).status, 404)
+      assert.doesNotMatch(html, /unlisted script/)
+    } finally {
+      await new Promise(resolve => server.close(resolve))
+    }
+  })
+
+  it('activates listed client assets until their instance stops', async () => {
+    const id = 'tab-listener'
+    const dir = writeWidget(id, {
+      name: id,
+      electerm: {
+        assets: { js: ['js/main.js'], settings: ['compact', 'theme', 'size'] },
+        configs: [
+          { name: 'compact', type: 'boolean' },
+          { name: 'theme', type: 'select', default: 'dark', choices: ['dark', 'light'] },
+          { name: 'size', type: 'number', default: 78 },
+          { name: 'secret', type: 'password' }
+        ]
+      }
+    }, { 'js/main.js': 'throw new Error("asset code must never run in Node")' })
+    const changes = []
+    const record = list => changes.push(list)
+    registry.clientAssetEvents.on('change', record)
+    try {
+      const { instanceId } = await registry.runWidget(id, { compact: true, size: 40, secret: 'private' })
+      const active = [{
+        instanceId,
+        widgetId: id,
+        css: [],
+        scripts: true,
+        tokens: ['compact', 'theme-dark'],
+        numbers: { size: 40 }
+      }]
+      assert.deepEqual(registry.widgetAssetInstances(), active)
+      await registry.stopWidget(instanceId)
+      assert.deepEqual(changes, [active, []])
+      assert.deepEqual(registry.widgetAssetInstances(), [])
+    } finally {
+      registry.clientAssetEvents.off('change', record)
+    }
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
+      name: id, electerm: { assets: { js: ['../outside.js'] } }
+    }))
+    assert.equal(userWidget.listUserWidgets().find(w => w.id === id).state, 'error')
+  })
+
   it('lists a widget from its package.json without running it', () => {
     writeWidget('hello-widget', {
       ...simplePkg(),
@@ -67,6 +142,31 @@ describe('user widget registry', () => {
     assert.equal(widget.info.version, '1.2.3')
     assert.equal(widget.info.type, 'once')
     assert.deepEqual(widget.info.configs.map(c => c.name), ['text'])
+  })
+
+  it('copies only display strings from a widget manifest i18n block', () => {
+    writeWidget('i18n-widget', {
+      ...simplePkg(),
+      electerm: {
+        type: 'once',
+        name: 'I18n Widget',
+        configs: [{ name: 'query', type: 'string' }],
+        i18n: {
+          zh_cn: {
+            name: '多语言组件',
+            type: 'instance',
+            configs: { query: { label: '关键词', type: 'password' } }
+          },
+          nope: { name: 'bad locale' }
+        }
+      }
+    }, { 'main.js': '' })
+
+    const widget = registry.listWidgets().find(w => w.id === 'i18n-widget')
+    assert.deepStrictEqual(widget.info.i18n, {
+      zh_cn: { name: '多语言组件', configs: { query: { label: '关键词' } } }
+    })
+    assert.equal(widget.info.name, 'I18n Widget')
   })
 
   it('ignores a folder that has no package.json', () => {
@@ -160,6 +260,25 @@ describe('runWidget', () => {
 })
 
 describe('config mode metadata', () => {
+  it('remembers form values unless the manifest opts out', () => {
+    writeWidget('default-persist-widget', {
+      name: 'default-persist-widget',
+      main: 'main.js',
+      electerm: { id: 'default-persist-widget', type: 'frontend', configs: [] }
+    }, { 'main.js': 'module.exports = {}\n' })
+    writeWidget('no-persist-widget', {
+      name: 'no-persist-widget',
+      main: 'main.js',
+      electerm: { id: 'no-persist-widget', type: 'frontend', persist: false, configs: [] }
+    }, { 'main.js': 'module.exports = {}\n' })
+
+    const widgets = registry.listWidgets()
+    // a config-mode widget has no reason to be re-typed on every visit, so
+    // remembering is the default and `persist: false` is the opt-out
+    assert.equal(widgets.find(w => w.id === 'default-persist-widget').info.persist, true)
+    assert.equal(widgets.find(w => w.id === 'no-persist-widget').info.persist, false)
+  })
+
   it('sanitizes config entries and defaults the action to run', () => {
     writeWidget('form-widget', {
       name: 'form-widget',
@@ -296,5 +415,36 @@ describe('import and delete', () => {
       () => userWidget.resolveUserWidgetEntry('../escape'),
       /Invalid widget ID/
     )
+  })
+})
+
+describe('widget UI calls', () => {
+  it('talks to the running module after the require cache is cleared', async () => {
+    writeWidget('state-widget', {
+      name: 'state-widget',
+      main: 'main.js',
+      electerm: { id: 'state-widget', name: 'State', type: 'instance' }
+    }, {
+      'main.js': `
+        let starts = 0
+        exports.widgetRun = () => ({
+          instanceId: 'state-1',
+          start: async () => { starts += 1; return { success: true } },
+          stop: async () => {}
+        })
+        exports.count = () => starts
+      `
+    })
+    const result = await registry.runWidget('state-widget', {})
+    assert.equal(await registry.callWidgetFunc('state-widget', 'count'), 1)
+
+    // Re-importing a widget purges its require cache. Without binding to the
+    // running instance's module, the panel would call a fresh module whose
+    // state (and proxy listener) is empty, e.g. "not running yet".
+    const { entry } = registry.resolveWidgetModule('state-widget')
+    delete require.cache[require.resolve(entry)]
+    assert.equal(await registry.callWidgetFunc('state-widget', 'count'), 1)
+
+    await registry.stopWidget(result.instanceId)
   })
 })

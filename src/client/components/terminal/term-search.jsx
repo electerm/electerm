@@ -1,8 +1,8 @@
-import { PureComponent } from 'react'
+import { Component } from 'manate/react/class-components'
 import {
+  Input,
   Tooltip
 } from 'antd'
-import InputAutoFocus from '../common/input-auto-focus'
 import {
   ArrowLeftOutlined,
   ArrowRightOutlined,
@@ -14,12 +14,21 @@ import { MatchWholWordIcon } from '../icons/match-whole-word'
 import { RegularExpIcon } from '../icons/regular-exp'
 import classNames from 'classnames'
 import copy from 'json-deep-copy'
+import { debounce } from 'lodash-es'
 import { refsStatic, refs } from '../common/ref'
 import './term-search.styl'
 
 const e = window.translate
 
-export default class TermSearch extends PureComponent {
+/**
+ * A keystroke here used to run a full highlight pass, which costs
+ * matches x the length of the logical line each match sits in (#4726). One
+ * pass after the typing settles keeps the input responsive; Enter and the
+ * prev/next arrows still search immediately.
+ */
+const searchDebounceMs = 150
+
+export default class TermSearch extends Component {
   searchControls = [{
     id: 'matchCase',
     icon: MatchCaseIcon,
@@ -48,12 +57,31 @@ export default class TermSearch extends PureComponent {
     cls: 'mg2l'
   }]
 
+  runSearchDebounced = debounce(v => this.prev(v), searchDebounceMs)
+
+  focusOnOpen = input => {
+    const { store } = this.props
+    if (input && store.termSearchFocusPending) {
+      // Consume the request once. Switching tabs remounts the open field.
+      store.termSearchFocusPending = false
+      input.focus({ cursor: 'all' })
+    }
+  }
+
   componentDidMount () {
     refsStatic.add('term-search', this)
+    if (this.props.store.termSearchOpen && refs.get('term-' + this.props.tab.id)?.isViewPaused()) {
+      this.close()
+    }
+  }
+
+  componentWillUnmount () {
+    refsStatic.remove('term-search')
+    this.runSearchDebounced.cancel()
   }
 
   toggleSearch = () => {
-    const isClosing = this.props.termSearchOpen
+    const isClosing = this.props.store.termSearchOpen
     if (isClosing) {
       this.clearSearch()
     }
@@ -64,35 +92,41 @@ export default class TermSearch extends PureComponent {
   }
 
   prev = (searchTerm) => {
-    const {
-      activeTabId,
-      termSearchOptions
-    } = this.props
-    refs.get('term-' + activeTabId)
+    this.runSearchDebounced.cancel()
+    const { termSearch, termSearchOptions } = this.props.store
+    refs.get('term-' + this.props.tab.id)
       ?.searchPrev(
-        typeof searchTerm === 'string' ? searchTerm : this.props.termSearch,
+        typeof searchTerm === 'string' ? searchTerm : termSearch,
         copy(termSearchOptions)
       )
   }
 
   next = () => {
-    refs.get('term-' + this.props.activeTabId)
+    this.runSearchDebounced.cancel()
+    refs.get('term-' + this.props.tab.id)
       ?.searchNext(
-        this.props.termSearch,
-        copy(this.props.termSearchOptions)
+        this.props.store.termSearch,
+        copy(this.props.store.termSearchOptions)
       )
   }
 
   handleChange = e => {
     const v = e.target.value
     window.store.termSearch = v
-    this.prev(v)
+    if (!v) {
+      // nothing to scan: clearing the highlights can happen right away
+      this.runSearchDebounced.cancel()
+      this.prev(v)
+      return
+    }
+    this.runSearchDebounced(v)
   }
 
   clearSearch = () => {
-    const term = refs.get('term-' + this.props.activeTabId)
-    term?.searchAddon.clearDecorations()
-    term.setState({
+    this.runSearchDebounced.cancel()
+    const term = refs.get('term-' + this.props.tab.id)
+    term?.searchAddon?.clearDecorations()
+    term?.setState({
       searchResults: [],
       matchIndex: -1
     })
@@ -125,9 +159,16 @@ export default class TermSearch extends PureComponent {
     const {
       termSearchMatchCount,
       termSearchMatchIndex
-    } = this.props
+    } = this.props.store
     if (!termSearchMatchCount) {
       return null
+    }
+    // Only the first `highlightLimit` matches are tracked, so a search that
+    // starts from the bottom (findPrevious) often selects a match outside that
+    // window and the addon reports index -1. Show the count alone rather than
+    // a bogus "(0/100)".
+    if (termSearchMatchIndex < 0) {
+      return <span className='mg1x'>({termSearchMatchCount}+)</span>
     }
     return <span className='mg1x'>({termSearchMatchIndex + 1}/{termSearchMatchCount})</span>
   }
@@ -148,7 +189,7 @@ export default class TermSearch extends PureComponent {
   toggle = prop => {
     const {
       termSearchOptions
-    } = this.props
+    } = this.props.store
     const v = termSearchOptions[prop]
     window.store.setTermSearchOption({
       [prop]: !v
@@ -162,7 +203,7 @@ export default class TermSearch extends PureComponent {
       icon: Icon,
       prop
     } = item
-    const v = this.props.termSearchOptions[prop]
+    const v = this.props.store.termSearchOptions[prop]
     const cls = classNames('term-search-opt-icon', {
       'term-search-on': v
     })
@@ -190,16 +231,8 @@ export default class TermSearch extends PureComponent {
   }
 
   render () {
-    const {
-      termSearchOpen,
-      termSearch,
-      currentTab
-    } = this.props
-    if (
-      !termSearchOpen ||
-      !currentTab ||
-      currentTab.pane === paneMap.fileManager
-    ) {
+    const { termSearchOpen, termSearch } = this.props.store
+    if (!termSearchOpen || this.props.tab.pane === paneMap.fileManager) {
       return null
     }
     const props = {
@@ -207,12 +240,12 @@ export default class TermSearch extends PureComponent {
       className: 'iblock',
       onChange: this.handleChange,
       suffix: <>{this.renderSuffix()} {this.renderAfter()}</>,
-      onPressEnter: this.next,
-      selectall: true
+      onPressEnter: this.next
     }
     return (
       <div className='term-search-wrap'>
-        <InputAutoFocus
+        <Input
+          ref={this.focusOnOpen}
           {...props}
         />
       </div>

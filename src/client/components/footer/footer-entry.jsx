@@ -8,6 +8,7 @@ import { BarChartOutlined, TranslationOutlined, DoubleRightOutlined, FunctionOut
 import './footer.styl'
 import { statusMap } from '../../common/constants'
 import BatchInput from './batch-input'
+import TerminalViewButton from './terminal-view-button'
 import encodes from '../bookmark-form/common/encodes'
 import { refs } from '../common/ref'
 import Qm from '../quick-commands/quick-commands-select'
@@ -137,7 +138,8 @@ export default auto(function FooterEntry (props) {
   function renderEncodingInfo () {
     const selectProps = {
       style: {
-        minWidth: 30
+        minWidth: 30,
+        fontSize: 12
       },
       placeholder: e('encode'),
       defaultValue: props.store.currentTab?.encode,
@@ -287,6 +289,12 @@ export default auto(function FooterEntry (props) {
         <QmPrompt store={props.store} />
         {renderTriggers()}
         {renderBatchInputs()}
+        {!isLoading() && (
+          <TerminalViewButton
+            key={props.store.activeTabId}
+            pane={refs.get('term-' + props.store.activeTabId)}
+          />
+        )}
         {renderEncodingInfo()}
         {renderInfoIcon()}
       </div>

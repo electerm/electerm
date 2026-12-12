@@ -11,8 +11,8 @@ import {
   convertTheme,
   convertThemeToText,
   exportTheme,
-  validThemeProps,
-  requiredThemeProps
+  validateThemeText,
+  themeFromText
 } from '../../common/terminal-theme'
 import { defaultThemeId, defaultThemeLightId } from '../../common/theme-defaults'
 import generate from '../../common/uid'
@@ -44,70 +44,9 @@ export default function ThemeForm (props) {
   function applyOnly () {
     props.store.setTheme(props.formData.id)
   }
-  // A function to validate the input text
   async function validateInput (_, value) {
-    const input = value
-      .split('\n')
-      .reduce((p, line) => {
-        const [name, value] = line.split('=')
-        if (!name.trim() || !value.trim()) {
-          return p
-        }
-        p[name.trim()] = value.trim()
-        return p
-      }, {})
-
-    // A regex to test the hex color format
-    const hexColorRegex = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/
-
-    // A regex to test the rgba color format (whitespace after commas is optional)
-    const rgbaColorRegex = /^rgba\(\d{1,3},\s*\d{1,3},\s*\d{1,3},\s*(0|0?\.\d+|1)\)$/
-
-    // A message to store the error message
-    let message = ''
-
-    // Loop through the required props
-    for (const prop of requiredThemeProps) {
-    // Check if the input has the prop
-      if (!input[prop]) {
-      // If not, set the flag to false and append the message
-        message += `Missing prop: ${prop}\n`
-        // Skip the rest of the loop
-        continue
-      }
-
-      // Check if the prop starts with terminal:
-      if (prop.startsWith('terminal:')) {
-      // If yes, check if the prop value is a valid rgba color format
-        if (!rgbaColorRegex.test(input[prop]) && !hexColorRegex.test(input[prop])) {
-        // If not, set the flag to false and append the message
-          message += `Invalid color format for prop: ${prop}\n`
-          // Skip the rest of the loop
-          continue
-        }
-      } else {
-      // If no, check if the prop value is a valid hex color format
-        if (!hexColorRegex.test(input[prop])) {
-        // If not, set the flag to false and append the message
-          message += `Invalid hex color format for prop: ${prop}\n`
-          // Skip the rest of the loop
-          continue
-        }
-      }
-    }
-
-    const keys = Object.keys(input)
-    for (const key of keys) {
-      if (!validThemeProps.includes(key)) {
-        message += `Not supported prop: ${key}\n`
-      }
-    }
-    if (message) {
-      return Promise.reject(message)
-    }
-    // Return an object with the flag and the message
+    validateThemeText(value)
     setTxt(value)
-    return Promise.resolve()
   }
 
   async function handleSubmit (res) {
@@ -119,15 +58,7 @@ export default function ThemeForm (props) {
       themeName,
       themeText
     } = res
-    const converted = convertTheme(themeText)
-
-    if (converted.uiThemeConfig.main !== converted.themeConfig.background) {
-      converted.themeConfig.background = converted.uiThemeConfig.main
-    }
-    const update = {
-      name: themeName,
-      ...converted
-    }
+    const update = { name: themeName, ...themeFromText(themeText) }
     const update1 = {
       ...update,
       id: generate()
@@ -242,8 +173,6 @@ export default function ThemeForm (props) {
         name='themeText'
         hasFeedback
         rules={[{
-          max: 1000, message: '1000 chars max'
-        }, {
           required: true,
           message: 'theme config required'
         }, {

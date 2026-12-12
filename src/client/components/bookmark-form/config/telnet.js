@@ -7,7 +7,7 @@ import {
   getTerminalBackgroundDefaults,
   getAuthTypeDefault
 } from '../common/init-values.js'
-import { telnetAuthFields, terminalSettings, lineEndingFields, commonFields, quickCommandsTab, triggersTab } from './common-fields.js'
+import { telnetAuthFields, getTerminalSettings, lineEndingFields, commonFields, quickCommandsTab, triggersTab } from './common-fields.js'
 
 const e = window.translate
 
@@ -38,12 +38,12 @@ const telnetConfig = {
     },
     {
       key: 'settings',
-      label: e('settings'),
+      label: e('advanced'),
       // Line endings sit with the rest of the terminal behaviour, and the
       // background picker stays last - it is the one field that renders a
       // whole sub-form
       fields: [
-        ...terminalSettings.slice(0, -1),
+        ...getTerminalSettings(),
         ...lineEndingFields,
         commonFields.terminalBackground
       ]

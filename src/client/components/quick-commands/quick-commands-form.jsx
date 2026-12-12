@@ -1,6 +1,27 @@
 import { PureComponent } from 'react'
 import QuickCommandForm from './quick-commands-form-elem'
+import { Form } from 'antd'
+import ShortcutEdit from '../shortcuts/shortcut-editor'
+import { readNativeKeyLayout } from '../shortcuts/native-hotkey'
+import { isShortcutTaken } from '../shortcuts/shortcut-utils'
+import generate from '../../common/uid'
+import message from '../common/message'
 import { LoadingOutlined } from '@ant-design/icons'
+
+const e = window.translate
+
+function ShortcutField ({ commandId, value, onChange, onConfirming }) {
+  return (
+    <ShortcutEdit
+      data={{ name: 'shortcut', shortcut: value }}
+      isTaken={(combo, layout) => isShortcutTaken(combo, layout, { commandId })}
+      onConfirming={onConfirming}
+      updateConfig={(_, shortcut) => onChange(shortcut)}
+      handleClear={() => onChange('')}
+      renderClear
+    />
+  )
+}
 
 export default class QuickCommandFormIndex extends PureComponent {
   state = {
@@ -19,6 +40,35 @@ export default class QuickCommandFormIndex extends PureComponent {
     clearTimeout(this.timer)
   }
 
+  handleConfirming = confirmingShortcut => this.setState({ confirmingShortcut })
+
+  handleSave = async update => {
+    const { store, formData, onSaved } = this.props
+    if (update.shortcut) {
+      const layout = await readNativeKeyLayout()
+      if (isShortcutTaken(update.shortcut, layout, { commandId: formData.id })) {
+        return message.info(e('shortcutAlreadyExists'))
+      }
+    }
+    if (formData.id) {
+      if (formData.command) {
+        update.command = ''
+      }
+      store.editQuickCommand(formData.id, update)
+    } else {
+      const command = { ...update, id: generate() }
+      if (formData.isRecorded) {
+        command.isRecorded = true
+      }
+      store.addQuickCommand(command)
+      if (!onSaved) {
+        store.setSettingItem({ id: '', name: e('newQuickCommand') })
+      }
+    }
+    message.success(e('saved'))
+    onSaved?.()
+  }
+
   render () {
     const { ready } = this.state
     if (!ready) {
@@ -28,6 +78,18 @@ export default class QuickCommandFormIndex extends PureComponent {
         </div>
       )
     }
-    return <QuickCommandForm {...this.props} />
+    const { formData, store } = this.props
+    return (
+      <QuickCommandForm
+        formData={formData}
+        quickCommandTags={store.quickCommandTags}
+        onSave={this.handleSave}
+        disableSubmit={this.state.confirmingShortcut}
+      >
+        <Form.Item label={e('settingShortcuts')} name='shortcut'>
+          <ShortcutField commandId={formData.id} onConfirming={this.handleConfirming} />
+        </Form.Item>
+      </QuickCommandForm>
+    )
   }
 }

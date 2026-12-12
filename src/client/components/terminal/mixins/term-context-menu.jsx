@@ -9,6 +9,10 @@ import {
   getRightClickBehavior,
   rightClickBehaviors
 } from '../../../common/right-click-behavior.js'
+import {
+  isMouseTrackingActive,
+  shouldForwardRightClick
+} from '../right-click-report.js'
 
 const e = window.translate
 
@@ -98,6 +102,12 @@ export const contextMenuMixin = {
         label: e(recording ? 'stopRecord' : 'record')
       }
     ]
+    if (this.state.viewPaused) {
+      return [
+        { key: 'onResumeView', icon: <iconsMap.PlayCircleFilled />, label: e('resume') },
+        ...items.filter(item => ['onCopy', 'onSelectAll', 'onSelectTextMode'].includes(item.key))
+      ]
+    }
     if (isSerial) {
       items.push(
         {
@@ -133,9 +143,46 @@ export const contextMenuMixin = {
     if (this.state.loading) {
       return
     }
-    if (behavior === rightClickBehaviors.paste) {
+    if (behavior === rightClickBehaviors.paste && !this.state.viewPaused) {
       return this.onPaste()
     }
+  },
+
+  /**
+   * Stop a right click that electerm is going to act on from also reaching the
+   * program in the terminal - see ../right-click-report.js for why one click
+   * must have one owner (vim's `'mousemodel'` turns a forwarded right click
+   * into a visual selection, and on Linux the release is lost on top of that).
+   *
+   * Registered in the capture phase on the terminal's own container: that is
+   * the only place left to stop the event, because xterm's `mousedown` listener
+   * sits on the element inside it and encodes the report.
+   */
+  onRightMouseDownCapture (e) {
+    if (e.button !== 2 || !this.term) {
+      return
+    }
+    if (shouldForwardRightClick({
+      config: this.props.config,
+      mouseTrackingActive: isMouseTrackingActive(this.term),
+      altKey: e.altKey
+    })) {
+      return
+    }
+    e.stopPropagation()
+    // xterm's own mousedown handler is also what focuses the terminal, and it
+    // no longer runs.
+    this.term.focus()
+  },
+
+  attachRightClickGuard () {
+    const el = this.domRef?.current
+    el?.addEventListener('mousedown', this.onRightMouseDownCapture, true)
+  },
+
+  detachRightClickGuard () {
+    const el = this.domRef?.current
+    el?.removeEventListener('mousedown', this.onRightMouseDownCapture, true)
   },
 
   onSelection () {
@@ -155,7 +202,7 @@ export const contextMenuMixin = {
   },
 
   copySelectionToClipboard () {
-    this.copyToClipboard(this.term.getSelection())
+    this.copyToClipboard(this.getVisibleTerminal().getSelection())
   },
 
   /**
@@ -170,21 +217,13 @@ export const contextMenuMixin = {
     }
   },
 
-  tryInsertSelected () {
-    const txt = this.term.getSelection()
-    if (txt) {
-      this.attachAddon._sendData(txt)
-    }
-  },
-
   onCopy () {
-    const selected = this.term.getSelection()
-    copy(selected)
-    this.term.focus()
+    this.copySelectionToClipboard()
+    this.getVisibleTerminal().focus()
   },
 
   onSelectAll () {
-    this.term.selectAll()
+    this.getVisibleTerminal().selectAll()
   },
 
   pasteTextTooLong () {
@@ -235,7 +274,9 @@ export const contextMenuMixin = {
 
   onPasteSelected () {
     const selected = this.term.getSelection()
-    this.term.paste(selected || '')
+    if (selected) {
+      this.term.paste(selected)
+    }
     this.term.focus()
   },
 
@@ -299,8 +340,10 @@ export const contextMenuMixin = {
   },
 
   pasteSelectedShortcut (e) {
+    e.preventDefault()
     e.stopPropagation()
-    this.tryInsertSelected()
+    this.onPasteSelected()
+    return false
   },
 
   searchShortcut (e) {
@@ -329,7 +372,9 @@ export const contextMenuMixin = {
   },
 
   showNormalBufferShortcut (e) {
+    e.preventDefault()
     e.stopPropagation()
     this.openNormalBuffer()
+    return false
   }
 }

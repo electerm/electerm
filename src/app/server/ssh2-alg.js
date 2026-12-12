@@ -9,76 +9,27 @@ nodeCrypto.createDiffieHellman = browserDH.createDiffieHellman
 
 // keep this below the crypto patch above: ssh2 captures
 // crypto.createDiffieHellman(Group) when its protocol modules load
-const {
-  SUPPORTED_KEX,
-  SUPPORTED_SERVER_HOST_KEY,
-  SUPPORTED_CIPHER,
-  SUPPORTED_MAC,
-  SUPPORTED_COMPRESSION
-} = require('@electerm/ssh2/lib/protocol/constants.js')
+const { supported, onlySupported, algDefault } = require('./ssh2-supported')
+exports.algDefault = algDefault
 
-/**
- * ssh2 throws "Unsupported algorithm: xxx" as soon as a list contains a name
- * it does not implement, so drop anything this build of ssh2 dropped itself
- * (blowfish-cbc, arcfour* were removed from the fork). Without the filter the
- * legacy retry (algAlt) dies before the handshake with
- * "Unsupported algorithm: blowfish-cbc" instead of connecting to old devices.
- * @param {string[]} list
- * @param {string[]} supported
- * @returns {string[]}
- */
-const onlySupported = (list, supported) => list.filter(name => supported.includes(name))
+const negotiationFailures = {
+  'no matching C->S cipher': 'cipher',
+  'no matching S->C cipher': 'cipher',
+  'no matching C->S MAC': 'hmac',
+  'no matching S->C MAC': 'hmac',
+  'no matching host key format': 'serverHostKey'
+}
 
-exports.algDefault = () => ({
-  kex: onlySupported([
-    'curve25519-sha256', // (node v13.9.0 or newer)
-    'curve25519-sha256@libssh.org', // (node v13.9.0 or newer)
-    'diffie-hellman-group14-sha256',
-    'diffie-hellman-group15-sha512',
-    'diffie-hellman-group16-sha512',
-    'diffie-hellman-group17-sha512',
-    'diffie-hellman-group18-sha512',
-    'ecdh-sha2-nistp256',
-    'ecdh-sha2-nistp384',
-    'ecdh-sha2-nistp521',
-    'diffie-hellman-group-exchange-sha256',
-    // legacy, for old devices/routers: only ever negotiated when the server
-    // has nothing better to offer
-    'diffie-hellman-group14-sha1',
-    'diffie-hellman-group-exchange-sha1',
-    'diffie-hellman-group1-sha1'
-  ], SUPPORTED_KEX),
-  hmac: onlySupported([
-    'hmac-sha2-256',
-    'hmac-sha2-512',
-    'hmac-sha1',
-    'hmac-md5',
-    'hmac-sha2-256-96',
-    'hmac-sha2-512-96',
-    'hmac-ripemd160',
-    'hmac-sha1-96',
-    'hmac-md5-96',
-    'hmac-sha2-256-etm@openssh.com',
-    'hmac-sha2-512-etm@openssh.com',
-    'hmac-sha1-etm@openssh.com'
-  ], SUPPORTED_MAC),
-  compress: onlySupported([
-    'zlib@openssh.com',
-    'zlib',
-    'none'
-  ], SUPPORTED_COMPRESSION)
-})
+exports.canRetryWithAltAlgorithms = (err, bookmark = {}) =>
+  typeof err?.message === 'string' && Object.entries(negotiationFailures).some(
+    ([message, key]) => err.message.includes(message) && !bookmark[key]?.length
+  )
 
-/**
- * the fallback list used by reTryAltAlg() when no algorithm could be
- * negotiated with algDefault(): a strict superset of algDefault() with the
- * pre-RFC 8332 stuff old servers/devices still use (CBC ciphers, ssh-rsa and
- * ssh-dss host keys)
- */
+// A failed negotiation can be retried with the legacy CBC ciphers and
+// ssh-rsa/ssh-dss host keys that older devices still require.
 exports.algAlt = () => ({
-  ...exports.algDefault(),
+  ...algDefault(),
   cipher: onlySupported([
-    // 'chacha20-poly1305@openssh.com',
     'aes128-ctr',
     'aes192-ctr',
     'aes256-ctr',
@@ -89,16 +40,12 @@ exports.algAlt = () => ({
     'aes256-cbc',
     'aes192-cbc',
     'aes128-cbc',
-    'aes128-ctr',
-    'aes192-ctr',
-    'aes256-ctr',
     'blowfish-cbc',
     '3des-cbc',
     'arcfour256',
     'arcfour128',
-    // 'cast128-cbc',
     'arcfour'
-  ], SUPPORTED_CIPHER),
+  ], supported.cipher),
   serverHostKey: onlySupported([
     'ssh-rsa',
     'ssh-ed25519',
@@ -108,5 +55,19 @@ exports.algAlt = () => ({
     'ssh-dss',
     'rsa-sha2-512',
     'rsa-sha2-256'
-  ], SUPPORTED_SERVER_HOST_KEY)
+  ], supported.serverHostKey)
 })
+
+exports.bookmarkAlgorithms = (bookmark, legacy = false) => {
+  const algorithms = legacy ? exports.algAlt() : algDefault()
+  for (const [key, names] of Object.entries(supported)) {
+    const preference = bookmark[key]
+    if (preference == null || preference.length === 0) continue
+    // Imported bookmarks can come from a different runtime. Preserve the
+    // supported subset in order and never widen an explicit list to defaults.
+    const usable = Array.isArray(preference) ? onlySupported(preference, names) : []
+    if (!usable.length) throw new Error(`No supported SSH ${key} algorithm in bookmark: ${preference}`)
+    algorithms[key] = usable
+  }
+  return algorithms
+}

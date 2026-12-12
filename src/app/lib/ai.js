@@ -1,6 +1,7 @@
+const { resolveChatImages } = require('./ai-chat-files')
 const { StringDecoder } = require('string_decoder')
 const log = require('../common/log')
-const defaultSettings = require('../common/config-default')
+const defaultSettings = require('../common/ai-config-defaults.json')
 const { createProxyAgent } = require('./proxy-agent')
 const { errorMessageFromData } = require('./ai-response')
 const {
@@ -16,6 +17,30 @@ const {
 const formatError = (e) => {
   const detail = errorMessageFromData(e.response && e.response.data)
   return detail ? `${e.message}: ${detail}` : e.message
+}
+
+// With responseType 'stream' axios leaves the error body as an unread stream,
+// read it so formatError can show the provider's message
+const readErrorStream = async (e) => {
+  const data = e.response && e.response.data
+  if (!data || typeof data.on !== 'function') {
+    return
+  }
+  try {
+    const decoder = new StringDecoder('utf8')
+    let text = ''
+    for await (const chunk of data) {
+      text += typeof chunk === 'string' ? chunk : decoder.write(chunk)
+    }
+    text += decoder.end()
+    try {
+      e.response.data = JSON.parse(text)
+    } catch (err) {
+      e.response.data = text
+    }
+  } catch (err) {
+    e.response.data = null
+  }
 }
 
 // Store for ongoing streaming sessions
@@ -151,7 +176,7 @@ exports.AIchatWithTools = async (messages, model, baseURL, path, apiKey, proxy, 
     const client = createAIClient(baseURL, apiKey, proxy, authHeaderName, headersForFormat(fmt))
     const requestData = buildRequest(fmt, {
       model,
-      messages,
+      messages: await resolveChatImages(messages),
       tools,
       stream: false
     })
@@ -174,7 +199,7 @@ exports.AIchatWithTools = async (messages, model, baseURL, path, apiKey, proxy, 
     if (controller && controller.signal.aborted) {
       return { aborted: true }
     }
-    log.error('AI chat with tools error', e)
+    log.error('AI chat with tools error', e.message)
     return { error: formatError(e) }
   } finally {
     if (requestId) {
@@ -219,7 +244,7 @@ exports.AIchat = async (
 
     const requestData = buildRequest(fmt, {
       model,
-      messages: requestMessages,
+      messages: await resolveChatImages(requestMessages),
       stream: useStream
     })
 
@@ -263,8 +288,8 @@ exports.AIchat = async (
       }
     }
   } catch (e) {
-    log.error('AI chat error')
-    log.error(e)
+    await readErrorStream(e)
+    log.error('AI chat error', e.message)
     return {
       error: formatError(e),
       stack: e.stack

@@ -6,20 +6,32 @@ import { PureComponent } from 'react'
 import {
   Popover
 } from 'antd'
+import {
+  CodeOutlined,
+  PlusSquareOutlined,
+  BookOutlined,
+  ClockCircleOutlined,
+  BarsOutlined,
+  AppstoreOutlined,
+  InfoCircleOutlined,
+  SettingOutlined,
+  ToolOutlined,
+  MinusOutlined,
+  BorderOutlined,
+  ReloadOutlined,
+  CloudDownloadOutlined,
+  RedoOutlined,
+  CloseOutlined
+} from '@ant-design/icons'
 import logoSvg from '@electerm/electerm-resource/res/imgs/electerm.svg?raw'
 import { shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
 import MenuRender from './sys-menu.jsx'
-import { refsStatic } from '../common/ref.js'
 
 const e = window.translate
 
 class MenuBtn extends PureComponent {
   state = {
     opened: false
-  }
-
-  componentDidMount () {
-    refsStatic.add('menu-btn', this)
   }
 
   // The popover is controlled so a menu entry can dismiss it: clicking an
@@ -33,56 +45,12 @@ class MenuBtn extends PureComponent {
     this.setState({ opened: false })
   }
 
-  onNewSsh = () => {
-    window.store.onNewSsh()
-  }
-
-  addTab = () => {
-    window.store.addTab()
-  }
-
-  openAbout = () => {
-    window.store.openAbout()
-  }
-
-  openSetting = () => {
-    window.store.openSetting()
-  }
-
-  openDevTools = () => {
-    window.pre.runGlobalAsync('openDevTools')
-  }
-
-  minimize = () => {
-    window.pre.runGlobalAsync('minimize')
-  }
-
-  maximize = () => {
-    window.pre.runGlobalAsync('maximize')
-  }
-
-  reload = () => {
-    window.location.reload()
-  }
-
-  onCheckUpdate = () => {
-    window.store.onCheckUpdate()
-  }
-
-  restart = () => {
-    window.store.restart()
-  }
-
-  close = () => {
-    window.store.exit()
-  }
-
   renderContext = () => {
     const items = [
       {
         key: 'onNewSsh',
-        func: 'onNewSsh',
-        icon: 'CodeFilled',
+        action: () => window.store.onNewSsh(),
+        icon: CodeOutlined,
         text: e('newBookmark'),
         subText: this.getShortcut('app_newBookmark')
       }
@@ -90,111 +58,93 @@ class MenuBtn extends PureComponent {
     if (window.store.hasNodePty) {
       items.push({
         key: 'addTab',
-        func: 'addTab',
-        icon: 'RightSquareFilled',
+        action: () => window.store.addTab(),
+        icon: PlusSquareOutlined,
         text: e('newTab'),
         subText: this.getShortcut('app_newTab')
       })
     }
-    // {
-    //   type: 'hr'
-    // },
     items.push({
       key: 'bookmarks',
-      noCloseMenu: true,
-      icon: 'BookOutlined',
+      icon: BookOutlined,
       text: e('bookmarks'),
       submenu: 'Bookmark'
     })
     items.push(
       {
         key: 'history',
-        noCloseMenu: true,
-        icon: 'ClockCircleOutlined',
+        icon: ClockCircleOutlined,
         text: e('history'),
         submenu: 'History'
       },
       {
         key: 'sessions',
-        noCloseMenu: true,
-        icon: 'BarsOutlined',
+        icon: BarsOutlined,
         text: e('sessions'),
         submenu: 'Tabs'
       },
       {
         key: 'layout',
-        icon: 'AppstoreOutlined',
+        icon: AppstoreOutlined,
         text: e('layout'),
         submenu: 'Layout'
       },
-      // {
-      //   type: 'hr'
-      // },
       {
         key: 'openAbout',
-        func: 'openAbout',
-        icon: 'InfoCircleOutlined',
+        action: () => window.store.openAbout(),
+        icon: InfoCircleOutlined,
         text: e('about')
       },
       {
         key: 'openSetting',
-        func: 'openSetting',
-        icon: 'SettingOutlined',
+        action: () => window.store.openSetting(),
+        icon: SettingOutlined,
         text: e('settings')
       },
       {
         key: 'openDevTools',
-        func: 'openDevTools',
-        icon: 'LeftSquareFilled',
+        action: () => window.pre.runGlobalAsync('openDevTools'),
+        icon: ToolOutlined,
         text: e('toggledevtools')
       },
-      // {
-      //   type: 'hr'
-      // },
       {
         key: 'zoom',
         module: 'Zoom'
       },
       {
         key: 'minimize',
-        func: 'minimize',
-        icon: 'SwitcherFilled',
+        action: () => window.pre.runGlobalAsync('minimize'),
+        icon: MinusOutlined,
         text: e('minimize')
       },
       {
         key: 'maximize',
-        func: 'maximize',
-        icon: 'LayoutFilled',
+        action: () => window.pre.runGlobalAsync('maximize'),
+        icon: BorderOutlined,
         text: e('maximize')
       },
       {
         key: 'reload',
-        func: 'reload',
-        icon: 'ReloadOutlined',
+        action: () => window.location.reload(),
+        icon: ReloadOutlined,
         text: e('reload')
       },
-      // {
-      //   type: 'hr'
-      // },
       {
         key: 'onCheckUpdate',
-        func: 'onCheckUpdate',
-        icon: 'UpCircleOutlined',
+        action: () => window.store.onCheckUpdate(),
+        icon: CloudDownloadOutlined,
         text: e('checkForUpdate')
       },
-      // {
-      //   type: 'hr'
-      // },
       {
         key: 'restart',
-        func: 'restart',
-        icon: 'RedoOutlined',
+        action: () => window.store.restart(),
+        icon: RedoOutlined,
         text: e('restart')
       },
       {
         key: 'close',
-        func: 'close',
-        icon: 'CloseOutlined',
+        action: () => window.store.exit(),
+        icon: CloseOutlined,
         text: e('close')
       }
     )
@@ -211,7 +161,7 @@ class MenuBtn extends PureComponent {
     if (!Array.isArray(sysMenus)) {
       return items
     }
-    return items.filter(d => d.type === 'hr' || sysMenus.includes(d.key))
+    return items.filter(d => sysMenus.includes(d.key))
   }
 
   renderMenu () {
@@ -231,6 +181,8 @@ class MenuBtn extends PureComponent {
   render () {
     const pops = {
       className: 'menu-control',
+      type: 'button',
+      'aria-expanded': this.state.opened,
       onMouseDown: evt => evt.preventDefault(),
       title: e('menu')
     }
@@ -238,19 +190,22 @@ class MenuBtn extends PureComponent {
       content: this.renderMenu(),
       open: this.state.opened,
       onOpenChange: this.setOpened,
-      placement: 'right',
+      placement: 'rightTop',
+      arrow: false,
+      destroyOnHidden: true,
+      classNames: { container: 'system-menu-panel' },
       trigger: ['click']
     }
     return (
       <Popover {...popProps}>
-        <div
+        <button
           {...pops}
         >
           <span
             className='menu-logo'
             dangerouslySetInnerHTML={{ __html: logoSvg }}
           />
-        </div>
+        </button>
       </Popover>
     )
   }

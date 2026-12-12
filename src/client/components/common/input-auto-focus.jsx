@@ -5,12 +5,12 @@ import {
 import Password from './password'
 
 export default function InputAutoFocus (props) {
-  const { type, selectall = false, ref, ...rest } = props
+  const { type, selectall = false, skipOnMobile = false, ref, ...rest } = props
   const inputRef = useRef(null)
   const isFirstRender = useRef(true)
 
   useEffect(() => {
-    if (inputRef.current) {
+    if (inputRef.current && !(skipOnMobile && window.store?.isMobile)) {
       const { value } = props
       if (value && selectall && isFirstRender.current) {
         inputRef.current.focus()
@@ -24,7 +24,7 @@ export default function InputAutoFocus (props) {
         inputRef.current.focus()
       }
     }
-  }, [props.selectall])
+  }, [props.selectall, skipOnMobile])
 
   let InputComponent
   switch (type) {

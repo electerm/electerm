@@ -76,8 +76,10 @@ export default class TransferModalUI extends Component {
   }
 
   computePercent = () => {
-    const { all, transfered } = this.getTransferList().reduce((prev, c) => {
-      prev.all += c?.fromFile?.size || 0
+    const transfers = this.getTransferList()
+    if (transfers.some(t => t.totalBytes === null)) return '-'
+    const { all, transfered } = transfers.reduce((prev, c) => {
+      prev.all += c.totalBytes ?? c.fromFile?.size ?? 0
       prev.transfered += (c.transferred || 0)
       return prev
     }, {
@@ -88,11 +90,13 @@ export default class TransferModalUI extends Component {
       ? 0
       : Math.floor(100 * transfered / all)
     percent = percent >= 100 ? 99 : percent
-    return percent
+    return `${percent}%`
   }
 
   computeLeftTime = () => {
-    const sorted = this.getCurrentTransports().sort((b, a) => a.leftTimeInt - b.leftTimeInt)
+    const active = this.getCurrentTransports()
+    if (active.some(t => t.totalBytes === null)) return '-'
+    const sorted = active.sort((b, a) => a.leftTimeInt - b.leftTimeInt)
     return get(sorted, '[0].leftTime') || '-'
   }
 
@@ -174,7 +178,7 @@ export default class TransferModalUI extends Component {
               className='pointer'
               onClick={this.handlePauseOrResumeAll}
             >
-              {this.renderTransportIcon()} {this.computePercent()}%({this.computeLeftTime()})
+              {this.renderTransportIcon()} {this.computePercent()}({this.computeLeftTime()})
               <span className='mg1x'>
                 [{this.getCurrentTransports().length} / {this.getTransferList().length}]
               </span>

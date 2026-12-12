@@ -117,6 +117,7 @@ dist
 /*.gz
 .vscode
 /test-results
+.electerm-test-proxy-*/
 
 ftp-root
 *.asc
@@ -130,6 +131,7 @@ ftp-root
 .catpaw
 .workbuddy-ai
 /test-results*
+/test-timings
 .codeartsdoer
 .kilo
 .cursor

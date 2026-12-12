@@ -11,6 +11,7 @@ import {
   EditOutlined,
   HolderOutlined
 } from '@ant-design/icons'
+import { resolveSshAuth, savedSshAuthFields } from '../../../common/ssh-auth-fields.js'
 import uid from '../../../common/uid'
 import {
   authTypeMap,
@@ -137,7 +138,7 @@ export default function renderConnectionHopping (props) {
   }
 
   function openEdit (record) {
-    setEditingItem(record)
+    setEditingItem(list.find(hop => hop.id === record.id))
     setEditModalVisible(true)
     setTimeout(() => {
       editFormChild.setFieldsValue(record)
@@ -145,10 +146,7 @@ export default function renderConnectionHopping (props) {
   }
 
   function handleEditFinish (data) {
-    const updatedItem = {
-      ...data,
-      id: editingItem.id
-    }
+    const updatedItem = savedSshAuthFields(editingItem, data)
     setList(old => {
       return old.map(item => item.id === editingItem.id ? updatedItem : item)
     })
@@ -189,11 +187,12 @@ export default function renderConnectionHopping (props) {
       title: e('connectionHopping'),
       key: 'connectionHopping',
       render: (k, item) => {
-        const pass = item.password ? ':*****' : ''
-        const ph = item.passphase ? '(passphase:*****)' : ''
-        const pk = item.privateKey ? '(privateKey:*****)' : ''
-        const useProfile = item.profile ? '[profile] ' : ''
-        return <span>{useProfile}{item.username}{pass}@{item.host}:{item.port}{pk}{ph}</span>
+        const active = resolveSshAuth(item, store.profiles)
+        const pass = active.password ? ':*****' : ''
+        const ph = active.passphrase ? '(passphrase:*****)' : ''
+        const pk = active.privateKey || active.privateKeyPath ? '(privateKey:*****)' : ''
+        const useProfile = active.authType === 'profiles' && active.profile ? '[profile] ' : ''
+        return <span>{useProfile}{active.username}{pass}@{item.host}:{item.port}{pk}{ph}</span>
       }
     }, {
       title: e('op'),

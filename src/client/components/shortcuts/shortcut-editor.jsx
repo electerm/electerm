@@ -1,7 +1,8 @@
 import { PureComponent, createRef } from 'react'
 import {
   Button,
-  Input
+  Input,
+  Space
 } from 'antd'
 import message from '../common/message'
 import {
@@ -10,141 +11,147 @@ import {
   CloseOutlined
 } from '@ant-design/icons'
 import { throttle } from 'lodash-es'
-import { getKeyCharacter } from './get-key-char.js'
+import { readNativeKeyLayout } from './native-hotkey.js'
+import { getKeyCombo } from './terminal-key-combo.js'
 
 export default class ShortcutEdit extends PureComponent {
   state = {
     editMode: false,
-    shortcut: '',
-    data: null
+    shortcut: ''
   }
 
   containerRef = createRef()
+  draftRevision = 0
 
   componentWillUnmount () {
+    this.draftRevision++
     this.removeEventListener()
+    this.warnControlKey.cancel()
+    this.warnExist.cancel()
   }
 
   addEventListener = () => {
     document.addEventListener('click', this.handleClickOuter, true)
-    document.addEventListener('keydown', this.handleKeyDown)
-    document.addEventListener('mousewheel', this.handleKeyDown)
+    // Capture the combination before the document's application shortcuts run.
+    window.addEventListener('keydown', this.handleKeyDown, true)
+    window.addEventListener('wheel', this.handleKeyDown, { capture: true, passive: false })
   }
 
   removeEventListener = () => {
     document.removeEventListener('click', this.handleClickOuter, true)
-    document.removeEventListener('keydown', this.handleKeyDown)
-    document.removeEventListener('mousewheel', this.handleKeyDown)
+    window.removeEventListener('keydown', this.handleKeyDown, true)
+    window.removeEventListener('wheel', this.handleKeyDown, true)
   }
 
   handleClickOuter = (e) => {
     const container = this.containerRef.current
-    if (container && !container.contains(e.target)) {
+    if (!this.confirming && container && !container.contains(e.target)) {
       this.handleCancel()
     }
   }
 
   handleEditClick = () => {
     this.setState({
-      editMode: true
+      editMode: true,
+      shortcut: ''
     }, this.addEventListener)
   }
 
   handleCancel = () => {
+    this.draftRevision++
     this.setState({
       editMode: false
     }, this.removeEventListener)
   }
 
-  handleConfirm = () => {
-    const {
-      name
-    } = this.props.data
-    this.props.updateConfig(
-      name, this.state.shortcut
-    )
-    this.handleCancel()
+  handleConfirm = async (shortcut = this.state.shortcut) => {
+    if (this.confirming || !shortcut) return
+    const revision = ++this.draftRevision
+    this.confirming = true
+    this.props.onConfirming?.(true)
+    try {
+      const layout = await readNativeKeyLayout()
+      if (revision !== this.draftRevision) return
+      if (this.props.isTaken(shortcut, layout)) {
+        this.setState({ shortcut: '' })
+        return this.warnExist()
+      }
+      this.props.updateConfig(this.props.data.name, shortcut, layout)
+      this.handleCancel()
+    } finally {
+      this.confirming = false
+      this.props.onConfirming?.(false)
+    }
   }
 
-  warnCtrolKey = throttle(() => {
+  warnControlKey = throttle(() => {
     message.info(
-      'Must have one of Ctrl or Shift or Alt or Meta key',
+      window.translate('required') + ' · Ctrl / Shift / Alt / Meta',
       undefined
     )
   }, 3000)
 
   warnExist = throttle(() => {
     message.info(
-      'Shortcut already exists',
+      window.translate('shortcutAlreadyExists'),
       undefined
     )
   }, 3000)
 
-  handleKeyDown = (e) => {
-    const {
-      code,
-      ctrlKey,
-      shiftKey,
-      metaKey,
-      altKey,
-      wheelDeltaY
-    } = e
+  handleKeyDown = async (e) => {
     e.preventDefault()
     e.stopPropagation()
-    const codeName = e instanceof window.WheelEvent
-      ? (wheelDeltaY > 0 ? 'mouseWheelUp' : 'mouseWheelDown')
-      : code
-    const codeK = getKeyCharacter(codeName)
-    const noControlKey = !ctrlKey && !shiftKey && !metaKey && !altKey
-    if (noControlKey && codeK === 'Escape') {
-      return this.handleCancel()
-    } else if (noControlKey) {
-      return this.warnCtrolKey()
+    if (e.isComposing || e.repeat) return
+    if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+      if (e.code === 'Escape') return this.handleCancel()
+      if (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter') {
+        // Native layout validation can outlast the keypress. Bind Enter to
+        // the current capture rather than clearing it or saving an older one.
+        if (this.pendingDraft?.revision === this.draftRevision) {
+          this.pendingDraft.confirm = true
+          return
+        }
+        if (this.state.shortcut) return this.handleConfirm()
+      }
+      this.draftRevision++
+      this.setState({ shortcut: '' })
+      return this.warnControlKey()
     }
-    const r = (ctrlKey ? 'ctrl+' : '') +
-      (metaKey ? 'meta+' : '') +
-      (shiftKey ? 'shift+' : '') +
-      (altKey ? 'alt+' : '') +
-      codeK.toLowerCase()
-    if (this.props.keysTaken[r]) {
-      return this.warnExist()
-    }
-    this.setState({
-      shortcut: r
-    })
+    const shortcut = getKeyCombo(e)
+    if (!shortcut) return
+    const draft = { revision: ++this.draftRevision, confirm: false }
+    this.pendingDraft = draft
+    this.setState({ shortcut: '' })
+    const layout = await readNativeKeyLayout()
+    if (this.pendingDraft === draft) this.pendingDraft = null
+    if (draft.revision !== this.draftRevision) return
+    if (this.props.isTaken(shortcut, layout)) return this.warnExist()
+    this.setState({ shortcut })
+    if (draft.confirm) return this.handleConfirm(shortcut)
   }
 
   renderStatic () {
-    const {
-      shortcut
-    } = this.props.data
+    const { data, renderClear, handleClear, buttonType } = this.props
     return (
-      <Button
-        className='edit-shortcut-button'
-      >
-        <span>{shortcut}</span>
-        <EditFilled
-          className='shortcut-edit-icon pointer mg1l'
+      <Space.Compact>
+        <Button
+          type={buttonType}
+          className='edit-shortcut-button'
+          aria-label={[window.translate('edit'), data.label, data.shortcut].filter(Boolean).join(' · ')}
           onClick={this.handleEditClick}
-        />
-        {
-          this.renderClear()
-        }
-      </Button>
+        >
+          {data.shortcut && <span>{data.shortcut}</span>}
+          <EditFilled className='shortcut-edit-icon' aria-hidden />
+        </Button>
+        {renderClear && data.shortcut && handleClear && (
+          <Button
+            type={buttonType}
+            aria-label={window.translate('del')} icon={<CloseOutlined />}
+            onClick={handleClear}
+          />
+        )}
+      </Space.Compact>
     )
-  }
-
-  renderClear () {
-    const { renderClear, handleClear, data } = this.props
-    const hasShortcut = data && data.shortcut
-    if (renderClear && hasShortcut && handleClear) {
-      return (
-        <CloseOutlined
-          className='pointer mg1l'
-          onClick={handleClear}
-        />
-      )
-    }
   }
 
   renderAfter () {
@@ -157,10 +164,12 @@ export default class ShortcutEdit extends PureComponent {
     return (
       <>
         <CheckOutlined
-          onClick={this.handleConfirm}
+          aria-label={window.translate('ok')}
+          onClick={() => this.handleConfirm()}
           className='pointer'
         />
         <CloseOutlined
+          aria-label={window.translate('cancel')}
           onClick={this.handleCancel}
           className='pointer mg1l'
         />
@@ -181,6 +190,8 @@ export default class ShortcutEdit extends PureComponent {
         <Input
           suffix={this.renderAfter()}
           value={shortcut}
+          readOnly autoFocus
+          aria-label={this.props.data.label || window.translate('settingShortcuts')}
           className='shortcut-input'
         />
       </div>

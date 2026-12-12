@@ -1,15 +1,8 @@
 /**
  * bookmark list keyboard navigation
  * arrow up/down moves a cursor row, enter toggles a category or opens a bookmark
- *
- * runs against its own DATA_PATH so the seeded bookmark data never touches the
- * developer's real bookmark database
  */
 
-const fs = require('fs')
-const { mkdtempSync } = require('fs')
-const { tmpdir } = require('os')
-const { join } = require('path')
 const { _electron: electron } = require('@playwright/test')
 const {
   test: it,
@@ -20,18 +13,7 @@ it.setTimeout(100000)
 const delay = require('./common/wait')
 const log = require('./common/log')
 const extendClient = require('./common/client-extend')
-
-const baseOptions = require('./common/app-options')
-const launchEnv = { ...baseOptions.env }
-// an IDE terminal exports this and Electron then starts as plain node
-delete launchEnv.ELECTRON_RUN_AS_NODE
-const appOptions = {
-  ...baseOptions,
-  env: {
-    ...launchEnv,
-    DATA_PATH: mkdtempSync(join(tmpdir(), 'electerm-kbd-nav-'))
-  }
-}
+const appOptions = require('./common/app-options')
 
 const sidebarWrap = '.sidebar-panel-bookmarks .item-list-wrap'
 const settingWrap = '.setting-wrap .tree-list .item-list-wrap'
@@ -211,7 +193,20 @@ describe('bookmark keyboard nav', function () {
     await delay(300)
     expect(await kbId(sidebarWrap)).toEqual('kb-e2e-b1')
 
-    fs.rmSync(appOptions.env.DATA_PATH, { recursive: true, force: true })
+    log('a whitespace-only search lets the group caret expand and collapse its children')
+    const search = client.locator('.sidebar-panel-bookmarks .tree-sort-wrap input')
+    const category = client.locator(sidebarWrap).locator('.tree-list-row-group')
+      .filter({ has: client.locator('.tree-item[data-item-id="kb-e2e-cat"]') })
+    const child = client.locator(sidebarWrap).locator('.tree-item[data-item-id="kb-e2e-b2"]')
+    await client.evaluate(() => { window.store.expandedKeys = ['default'] })
+    await search.fill('   ')
+    await expect(category).toBeVisible()
+    await expect(child).toHaveCount(0)
+    await category.locator('.tree-expander').click()
+    await expect(child).toBeVisible()
+    await category.locator('.tree-expander').click()
+    await expect(child).toHaveCount(0)
+
     await electronApp.close().catch(console.log)
   })
 })

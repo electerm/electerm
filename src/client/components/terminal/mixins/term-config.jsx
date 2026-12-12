@@ -22,9 +22,7 @@ export const configMixin = {
       const { name, type } = k
       const prev = this.getValue(prevProps, type, name)
       const curr = this.getValue(props, type, name)
-      if (
-        prev !== curr
-      ) {
+      if (this.term && prev !== curr) {
         this.term.options[name] = curr
         if (['fontFamily', 'fontSize'].includes(name)) {
           this.onResize()
@@ -74,15 +72,23 @@ export const configMixin = {
     const prevRestoreTerminal = prevProps.config.restoreTerminalSessionOnReload
     const currRestoreTerminal = props.config.restoreTerminalSessionOnReload
 
+    if (this.supportsLocalCwd && prevSftpFollow !== currSftpFollow) {
+      this.setLocalCwdFollow(currSftpFollow)
+    }
+    const followWithShellHook = currSftpFollow && !this.supportsLocalCwd
+    if (prevShowSuggestions && !currShowSuggestions) {
+      this._openSuggestionsDebounced?.cancel()
+      this.closeSuggestions()
+    }
     if (
       (!prevShowSuggestions && currShowSuggestions) ||
-      (!prevSftpFollow && currSftpFollow) ||
+      (!prevSftpFollow && followWithShellHook) ||
       (!prevRestoreTerminal && currRestoreTerminal)
     ) {
       // Config was toggled to true, try to inject shell integration if not already done
       if (this.startupQueue.canInjectShellIntegration() && !this.startupQueue.shellInjected) {
-        this.startupQueue.enqueueShellIntegration(currSftpFollow)
-      } else if (this.startupQueue.shellInjected && currSftpFollow) {
+        this.startupQueue.enqueueShellIntegration(followWithShellHook)
+      } else if (this.startupQueue.shellInjected && followWithShellHook) {
         this.getCwd()
       }
     }
@@ -90,7 +96,10 @@ export const configMixin = {
       !prevSftpFollow &&
       currSftpFollow &&
       this.isLocal() &&
-      isWin
+      isWin &&
+      // PowerShell reports its cwd (see shell.js), so the follow feature does
+      // work there; only the shells that cannot report one are unsupported.
+      this.startupQueue.getLocalShellType() !== 'powershell'
     ) {
       return this.warnSftpFollowUnsupported()
     }

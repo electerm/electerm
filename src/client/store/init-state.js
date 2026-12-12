@@ -35,6 +35,7 @@ import {
 import * as ls from '../common/safe-local-storage'
 import { exclude } from 'manate'
 import initSettingItem from '../common/init-setting-item'
+import { loadLayoutSplits } from './layout'
 
 const e = window.translate
 
@@ -98,6 +99,7 @@ export default () => {
 
     // batch input selected tab ids
     _batchInputSelectedTabIds: new Set(),
+    aiConfigs: [],
     aiChatHistory: [],
     agentRunning: false,
     // ask turns and the agent loop compact their conversation when the window
@@ -129,6 +131,7 @@ export default () => {
       }
     }),
     layout,
+    layoutSplits: loadLayoutSplits(),
     prevLayout: layout,
     resizeTrigger: 0,
     currentLayoutBatch: 0,
@@ -143,7 +146,6 @@ export default () => {
     cmdHistoryInRightPanel: ls.getItem(cmdHistoryInRightPanelKey) === 'true',
     quickCommandsInRightPanel: ls.getItem(quickCommandsInRightPanelKey) === 'true',
     _rightPanelWidth: parseInt(ls.getItem(rightSidebarWidthKey), 10) || 500,
-    showAIConfigModal: false,
 
     // for settings related
     settingItem: initSettingItem([], settingMap.bookmarks),
@@ -164,6 +166,7 @@ export default () => {
 
     // term search
     termSearchOpen: false,
+    termSearchFocusPending: false,
     termSearch: '',
     termSearchMatchCount: 0,
     termSearchMatchIndex: 0,
@@ -246,6 +249,10 @@ export default () => {
     // where running widgets write their logs, from the main process
     widgetLogPath: '',
     showSshConfigModal: false,
+    // pending bookmark export request from the AI agent: { filter, ids,
+    // requestedAt }, rendered by components/bookmark-export. Null when the
+    // panel is closed.
+    bookmarkExport: null,
 
     // batch inputs
     batchInputs: ls.getItemJSON(batchInputLsKey, []),

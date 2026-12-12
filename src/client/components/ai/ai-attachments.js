@@ -1,8 +1,18 @@
-// text file attachment support for AI chat
-// only text files are supported: content is read and inlined
-// into the prompt, images/binaries are rejected
-import uid from '../../common/uid'
+const imageTypes = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif'
+}
 
+export function attachmentImageType (file) {
+  if (file.type.startsWith('image/')) return file.type
+  const extension = /\.([a-z]+)$/i.exec(file.name)?.[1].toLowerCase()
+  return Object.hasOwn(imageTypes, extension) ? imageTypes[extension] : ''
+}
+
+export const MAX_IMAGE_TOTAL_SIZE = 5 * 1024 * 1024
 export const MAX_ATTACHMENT_FILE_SIZE = 50 * 1024
 export const MAX_ATTACHMENT_TOTAL_SIZE = 100 * 1024
 
@@ -37,32 +47,29 @@ function stripTrailingBadChars (str) {
   return str.slice(0, end)
 }
 
-export async function readTextAttachment (file) {
+export async function readAttachment (file, imageType) {
+  if (imageType) {
+    if (!Object.values(imageTypes).includes(imageType)) {
+      throw new Error('Supported image formats are PNG, JPEG, WebP and GIF.')
+    }
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result)
+      reader.onerror = () => reject(reader.error)
+      reader.readAsDataURL(file.slice(0, file.size, imageType))
+    })
+    return { dataUrl }
+  }
   const buf = await file.slice(0, MAX_ATTACHMENT_FILE_SIZE).arrayBuffer()
   if (!looksLikeText(buf)) {
-    return {
-      error: 'notTextFile'
-    }
+    throw new Error('Choose a text file or a PNG, JPEG, WebP or GIF image.')
   }
   const truncated = file.size > MAX_ATTACHMENT_FILE_SIZE
   let content = stripTrailingBadChars(decoder.decode(buf))
   if (truncated) {
     content += '\n...[truncated]'
   }
-  return {
-    attachment: {
-      id: uid(),
-      name: file.name,
-      size: file.size,
-      truncated,
-      content
-    }
-  }
-}
-
-export function validateAttachmentTotal (list, extraSize = 0) {
-  const total = list.reduce((s, a) => s + a.size, 0) + extraSize
-  return total <= MAX_ATTACHMENT_TOTAL_SIZE
+  return { content, truncated }
 }
 
 export function formatSize (n) {
@@ -79,7 +86,7 @@ export function buildAttachmentsBlock (attachments) {
   if (!attachments || !attachments.length) {
     return ''
   }
-  return attachments.map(a => {
+  return attachments.filter(a => !a.dataUrl).map(a => {
     const name = String(a.name).replace(/"/g, "'")
     const attr = a.truncated ? ' truncated="true"' : ''
     return `<file name="${name}"${attr}>\n${a.content}\n</file>`

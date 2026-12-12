@@ -27,7 +27,7 @@ export default auto(function BookmarkSelect (props) {
     if (!(store.pinned && !store.isMobile)) {
       store.setOpenedSideBar('')
     }
-    store.onSelectBookmark(item.id)
+    store.openBookmarks([item.id], props.panel)
     // used by the system menu submenu, which has to dismiss its popover
     if (props.onClose) {
       props.onClose()
@@ -47,6 +47,7 @@ export default auto(function BookmarkSelect (props) {
       ? item => setActiveItemId(item.id)
       : openBookmark,
     onDoubleClickItem: openOnDoubleClick ? openBookmark : undefined,
+    panel: props.panel,
     listStyle,
     staticList: true
   }

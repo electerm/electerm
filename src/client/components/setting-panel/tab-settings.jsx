@@ -1,23 +1,34 @@
 import { auto } from 'manate/react'
-import message from '../common/message'
-import SettingCommon from './setting-common'
-import SettingTerminal from './setting-terminal'
+import SettingsPage from './settings-page'
+import SettingAI from './setting-ai'
 import SettingCol from './col'
-import SettingAi from '../ai/ai-config'
 import SyncSetting from '../setting-sync/setting-sync'
 import Shortcuts from '../shortcuts/shortcuts'
 import SettingPasswords from './setting-passwords'
-import List from './list'
+import {
+  CodeOutlined, ControlOutlined, KeyOutlined, RobotOutlined,
+  SwapOutlined, ThunderboltOutlined
+} from '@ant-design/icons'
 import {
   settingMap,
+  settingCommonId,
   settingSyncId,
   settingTerminalId,
-  settingAiId,
+  settingAIId,
   settingShortcutsId,
   settingPasswordsId
 } from '../../common/constants'
-import { aiConfigsArr } from '../ai/ai-config-props'
 import { pick } from 'lodash-es'
+import { isAIDisabled } from '../../common/ai-feature'
+
+const icons = {
+  [settingCommonId]: ControlOutlined,
+  [settingTerminalId]: CodeOutlined,
+  [settingAIId]: RobotOutlined,
+  [settingShortcutsId]: ThunderboltOutlined,
+  [settingSyncId]: SwapOutlined,
+  [settingPasswordsId]: KeyOutlined
+}
 
 export default auto(function TabSettings (props) {
   const {
@@ -33,25 +44,6 @@ export default auto(function TabSettings (props) {
   } = props
   let elem = null
 
-  function getInitialValues () {
-    const res = pick(props.store.config, aiConfigsArr)
-    if (!res.languageAI) {
-      res.languageAI = window.store.getLangName()
-    }
-    return res
-  }
-
-  function handleConfigSubmit (values) {
-    window.store.updateConfig(values)
-    message.success('Saved')
-  }
-
-  const aiConfProps = {
-    initialValues: getInitialValues(),
-    onSubmit: handleConfigSubmit,
-    showAIConfig: true
-  }
-
   const sid = settingItem.id
   if (sid === settingSyncId) {
     const syncProps = pick(store, [
@@ -63,31 +55,15 @@ export default auto(function TabSettings (props) {
       'syncServerStatus'
     ])
     elem = <SyncSetting {...syncProps} />
-  } else if (sid === settingAiId) {
-    elem = <SettingAi {...aiConfProps} />
-  } else if (sid === settingTerminalId) {
-    elem = <SettingTerminal {...listProps} config={store.config} />
+  } else if (sid === settingAIId && !isAIDisabled()) {
+    elem = <SettingAI autoCompress={store.aiAutoCompress} />
   } else if (sid === settingShortcutsId) {
-    const shortcutsProps = {
-      quickCommands: store.quickCommands,
-      config: store.config
-    }
-    elem = <Shortcuts {...shortcutsProps} />
+    elem = <Shortcuts shortcuts={store.config.shortcuts} />
   } else if (sid === settingPasswordsId) {
-    const passwordsProps = {
-      bookmarks: store.bookmarks,
-      editItem: store.editItem,
-      copyToClipboard: window.copyToClipboard
-    }
-    elem = <SettingPasswords {...passwordsProps} />
+    elem = <SettingPasswords bookmarks={store.bookmarks} editItem={store.editItem} />
   } else {
     elem = (
-      <SettingCommon
-        {...listProps}
-        config={store.config}
-        bookmarks={store.bookmarks}
-        bookmarkGroups={store.bookmarkGroups}
-      />
+      <SettingsPage key={sid} terminal={sid === settingTerminalId} config={store.config} store={store} />
     )
   }
 
@@ -96,9 +72,21 @@ export default auto(function TabSettings (props) {
       className='setting-tabs-setting'
     >
       <SettingCol>
-        <List
-          {...listProps}
-        />
+        <nav className='item-type-setting preferences-nav' aria-label={window.translate('settings')}>
+          {listProps.list.map(item => {
+            const Icon = icons[item.id]
+            return (
+              <button
+                key={item.id} type='button' className='item-list-unit'
+                aria-current={sid === item.id ? 'page' : undefined}
+                onClick={() => listProps.onClickItem(item, settingMap.setting)}
+              >
+                {Icon && <Icon />}
+                <span className='list-item-title'>{item.title}</span>
+              </button>
+            )
+          })}
+        </nav>
         {elem}
       </SettingCol>
     </div>

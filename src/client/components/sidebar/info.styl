@@ -1,33 +1,128 @@
-// About page. A title row per link: the name on top, the address muted below.
-// The address is its own line because a url inside a sentence wraps three
-// times on a phone; `.elli` (text utilities) pins it to one line, so this needs
-// no per-breakpoint rules — the same 48px row on a 375px phone and a 1280px
-// window. Spacing, font sizes and truncation come from the utility classes in
-// the JSX.
+.info-modal
+  .custom-modal-container
+    height 100%
+    box-sizing border-box
+    align-items center
 
-// from https://freefrontend.com/css-border-animations/
-.morph-shape
- 	background linear-gradient(45deg, #08c 0%, #09c 100%)
-  border-radius 60% 40% 30% 70% / 60% 30% 70% 40%
-  transition all 1s ease-in-out
-  z-index 5
+  .custom-modal-content
+    display flex
+    flex-direction column
+    height 640px
+    max-height 100%
+    margin-top 0
 
-// commander's helpInformation() has ~100 character lines
+  .custom-modal-body
+    flex 1
+    min-height 0
+    padding-bottom 0
 
-.about-row
-  display flex
-  align-items center
-  gap 10px
-  min-height 48px
-  color var(--text)
-  text-decoration none
-  border-bottom 1px solid var(--main-light)
-  &:last-child
-    border-bottom none
+  .about-wrap, .ant-tabs-body
+    height 100%
 
-.about-row-text
-  flex 1
-  min-width 0
+  .ant-tabs-body-holder
+    min-height 0
 
-.about-row-sub
-  color var(--text-light)
+  .ant-tabs-content
+    height 100%
+    overflow auto
+    overscroll-behavior contain
+    padding 2px 4px 24px
+    box-sizing border-box
+
+  .info-brand, .info-meta, .info-update
+    display flex
+    align-items center
+    gap 12px
+
+  .info-hero
+    text-align center
+    padding 12px 0 0
+
+    p
+      font-size 16px
+      margin 16px 0 8px
+
+  .info-brand, .info-meta
+    justify-content center
+    flex-wrap wrap
+
+  .info-logo
+    padding 12px 20px
+    border-radius 60% 40% 30% 70% / 60% 30% 70% 40%
+    background var(--primary)
+
+    > span
+      display block
+      width clamp(120px, 23vw, 200px)
+      aspect-ratio 766 / 266
+      mask-size contain
+      mask-repeat no-repeat
+      background var(--primary-contrast)
+
+  .info-brand small
+    padding 2px 8px
+    border-radius 12px
+    background var(--main-light)
+    color var(--text)
+    font-size 12px
+    font-weight normal
+
+  .info-update
+    flex-wrap wrap
+
+  .info-meta, .info-link-label small
+    color var(--text-light)
+    font-size 12px
+
+  .info-links
+    display grid
+    grid-template-columns repeat(auto-fit, minmax(unquote('min(100%, 240px)'), 1fr))
+    gap 8px
+    margin 20px 0
+
+    a
+      display flex
+      align-items center
+      gap 12px
+      padding 10px 12px
+      min-width 0
+      border 1px solid var(--main-light)
+      border-radius 8px
+      color var(--text)
+      &:hover, &:focus-visible
+        background var(--main-light)
+        color var(--primary)
+      &:focus-visible
+        outline 2px solid var(--primary)
+
+  .info-link-label
+    flex 1
+    min-width 0
+
+  .info-details
+    margin 0
+    overflow-wrap anywhere
+
+    > div
+      display grid
+      grid-template-columns minmax(0, 1fr) minmax(0, 2fr)
+      gap 16px
+      padding 8px 0
+      border-bottom 1px solid var(--main-light)
+
+    dt
+      font-weight 600
+
+    dd
+      margin 0
+      white-space pre-wrap
+      font-family monospace
+
+  pre
+    margin 0
+    white-space pre-wrap
+    overflow-wrap anywhere
+
+.is-mobile .info-modal .custom-modal-content
+  height 100%
+  min-height 0

@@ -1,0 +1,34 @@
+# Build context for ./Dockerfile, copied to the checkout root by ./run.sh for
+# the duration of the build so the repo carries no root-level ignore file.
+#
+# The host checkout is Windows or macOS, so its node_modules (native modules,
+# the Electron binary) and its compiled work/app must never reach the Linux
+# image: they are rebuilt inside.
+.git
+.github
+node_modules
+work
+work-loong64
+dist
+dist-loong64
+temp
+test-results
+test-results*
+test-timings
+coverage
+*.log
+*.tgz
+*.tar
+*.gz
+# the repo .env points DATA_PATH at one shared temp/data, which is exactly what
+# the per-test isolation removes; CI has no .env either
+.env
+.env.test
+.claude
+.cursor
+.kilo
+.workbuddy
+.workbuddy-ai
+.catpaw
+.codeartsdoer
+AGENTS.md

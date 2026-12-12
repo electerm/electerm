@@ -1,123 +1,59 @@
-import React, { useState } from 'react'
-import {
-  Input,
-  InputNumber,
-  Space,
-  Button,
-  Modal
-} from 'antd'
+import { useState } from 'react'
+import { Input, InputNumber, Space, Modal } from 'antd'
 import { ColorPicker } from '../bookmark-form/common/color-picker.jsx'
 import FontSelect from '../common/font-select'
 
-const { TextArea } = Input
 const e = window.translate
 
-export default function TextBgModal ({
-  visible,
-  onOk,
-  onCancel,
-  initialText = '',
-  initialSize = 48,
-  initialColor = '#ffffff',
-  initialFontFamily = 'Maple Mono'
-}) {
-  const [text, setText] = useState(initialText)
-  const [fontSize, setFontSize] = useState(initialSize)
-  const [color, setColor] = useState(initialColor)
-  const [fontFamily, setFontFamily] = useState(
-    initialFontFamily.split(/, */g).filter(d => d.trim())
-  )
-
-  const handleOk = () => {
-    onOk({
-      text,
-      fontSize,
-      color,
-      fontFamily: fontFamily.join(', ')
-    })
+export default function TextBgModal ({ initial, onLiveChange, onOk, onCancel }) {
+  const [draft, setDraft] = useState(initial)
+  const values = onLiveChange ? initial : draft
+  function change (key, value) {
+    if (onLiveChange) onLiveChange(value, key)
+    else setDraft(previous => ({ ...previous, [key]: value }))
   }
-
-  const handleCancel = () => {
-    onCancel()
-    // Reset to initial values
-    setText(initialText)
-    setFontSize(initialSize)
-    setColor(initialColor)
-    setFontFamily(initialFontFamily.split(/, */g).filter(d => d.trim()))
-  }
-
-  const footer = (
-    <>
-      <Button onClick={handleCancel}>
-        {e('cancel')}
-      </Button>
-      <Button type='primary' onClick={handleOk} className='mg1l'>
-        {e('ok')}
-      </Button>
-    </>
-  )
-
+  const setColor = v => change('terminalBackgroundTextColor', v)
   return (
     <Modal
-      title={e('terminalBackgroundText')}
-      open={visible}
-      onCancel={handleCancel}
-      width={500}
-      footer={footer}
+      title={e('editWithTextEditor')} open onCancel={onCancel} width={500}
+      footer={onLiveChange ? null : undefined} onOk={() => onOk(draft)}
+      okText={e('ok')} cancelText={e('cancel')}
     >
-      <div className='pd1'>
-        <Space orientation='vertical' size='large' className='width-100'>
-          <div>
-            <b>{e('text')}</b>
-            <TextArea
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder={e('enterTextForBackground')}
-              rows={4}
-              maxLength={500}
+      <Space orientation='vertical' size='middle' className='width-100'>
+        <div>
+          <label htmlFor='background-text'>{e('fullContent')}</label>
+          <Input.TextArea
+            id='background-text' value={values.terminalBackgroundText}
+            onChange={ev => change('terminalBackgroundText', ev.target.value)}
+            rows={4} maxLength={500}
+          />
+        </div>
+        <div>
+          <label htmlFor='background-size'>{e('fontSize')}</label>
+          <InputNumber
+            id='background-size' className='width-100' value={values.terminalBackgroundTextSize}
+            onChange={v => Number.isFinite(v) && change('terminalBackgroundTextSize', v)}
+            min={12} max={200}
+          />
+        </div>
+        <div>
+          <label htmlFor='background-color'>{e('color')}</label>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <ColorPicker value={values.terminalBackgroundTextColor} onChange={setColor} />
+            <Input
+              id='background-color' value={values.terminalBackgroundTextColor}
+              onChange={ev => setColor(ev.target.value)} placeholder='#ffffff'
             />
           </div>
-
-          <div>
-            <b>{e('fontSize')}</b>
-            <InputNumber
-              value={fontSize}
-              onChange={setFontSize}
-              min={12}
-              max={200}
-              style={{ width: '100%' }}
-              placeholder={e('fontSize')}
-            />
-          </div>
-
-          <div>
-            <b>{e('textColor')}</b>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <ColorPicker
-                value={color}
-                onChange={setColor}
-              />
-              <Input
-                value={color}
-                onChange={(e) => setColor(e.target.value)}
-                placeholder={e('colorValue')}
-                style={{ flex: 1 }}
-              />
-            </div>
-          </div>
-
-          <div>
-            <b>{e('fontFamily')}</b>
-            <FontSelect
-              value={fontFamily}
-              onChange={setFontFamily}
-              placeholder={e('selectFontFamily')}
-            />
-          </div>
-        </Space>
-      </div>
+        </div>
+        <div>
+          <label htmlFor='background-font'>{e('fontFamily')}</label>
+          <FontSelect
+            id='background-font' value={values.terminalBackgroundTextFontFamily.split(/, */).filter(Boolean)}
+            onChange={fonts => change('terminalBackgroundTextFontFamily', fonts.join(', '))}
+          />
+        </div>
+      </Space>
     </Modal>
   )
 }
-
-TextBgModal.displayName = 'TextBgModal'

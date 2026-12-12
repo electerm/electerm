@@ -26,7 +26,7 @@ export default Store => {
     window.store.editItem(id, updates, settingMap.bookmarkGroups)
   }
 
-  Store.prototype.openAllBookmarkInCategory = function (item) {
+  Store.prototype.openAllBookmarkInCategory = function (item, panel) {
     const { store } = window
     let ids = item.bookmarkIds
     const gids = item.bookmarkGroupIds || []
@@ -40,9 +40,7 @@ export default Store => {
         ]
       }
     }
-    for (const id of ids) {
-      store.onSelectBookmark(id)
-    }
+    store.openBookmarks(ids, panel)
   }
 
   Store.prototype.delBookmarkGroup = action(function ({ id }) {
@@ -100,10 +98,7 @@ export default Store => {
     }
   })
 
-  Store.prototype.fixBookmarkGroups = function () {
-    const { store } = window
-    const { bookmarks, bookmarkGroups } = store
-
+  Store.prototype.fixBookmarkGroups = function ({ bookmarks, bookmarkGroups } = window.store) {
     // Create sets for quick lookup
     const bookmarkIds = new Set(bookmarks.map(b => b.id))
     const groupIds = new Set(bookmarkGroups.map(g => g.id))

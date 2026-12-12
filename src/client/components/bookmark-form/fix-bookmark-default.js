@@ -1,3 +1,4 @@
+import { inferSshAuthType } from '../../common/ssh-auth-fields.js'
 import bookmarkSchema from './bookmark-schema.js'
 
 const defaultValues = {
@@ -52,6 +53,7 @@ const requiredFields = {
   serial: ['path'],
   vnc: ['host'],
   rdp: ['host'],
+  spice: ['host'],
   ftp: ['host'],
   web: ['url']
 }
@@ -77,7 +79,7 @@ export function fixBookmarkData (data) {
   const defaults = defaultValues[type] || {}
   for (const [key, value] of Object.entries(defaults)) {
     if (fixed[key] === undefined || fixed[key] === null) {
-      fixed[key] = value
+      fixed[key] = type === 'ssh' && key === 'authType' ? inferSshAuthType(fixed) : value
     }
   }
 

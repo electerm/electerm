@@ -1,3 +1,4 @@
+import { syncIntervalOptions, syncDirectionOptions } from '../../common/setting-options'
 /**
  * data import/export
  */
@@ -17,23 +18,8 @@ import HelpIcon from '../common/help-icon'
 
 const e = window.translate
 
-const intervalOptions = [
-  { value: 0, label: e('autoSyncOnChange') },
-  { value: 5, label: '5 ' + e('minutes') },
-  { value: 10, label: '10 ' + e('minutes') },
-  { value: 15, label: '15 ' + e('minutes') },
-  { value: 30, label: '30 ' + e('minutes') },
-  { value: 60, label: '1 ' + e('hours') },
-  { value: 120, label: '2 ' + e('hours') },
-  { value: 360, label: '6 ' + e('hours') },
-  { value: 720, label: '12 ' + e('hours') },
-  { value: 1440, label: '24 ' + e('hours') }
-]
-
-const directionOptions = [
-  { value: 'upload', label: e('uploadSettings') },
-  { value: 'download', label: e('downloadSettings') }
-]
+const intervalOptions = syncIntervalOptions(e)
+const directionOptions = syncDirectionOptions(e)
 
 export default function DataTransport (props) {
   const txt = e('autoSync')

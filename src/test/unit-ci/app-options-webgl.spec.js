@@ -1,7 +1,8 @@
 const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
-const { resolve } = require('node:path')
+const { resolve, dirname, join } = require('node:path')
+const { existsSync } = require('node:fs')
 
 // The opt-in WebGL E2E (src/test/e2e/004.webgl-lifecycle.spec.js) must launch
 // with the same upstream plumbing every other E2E gets from ./app-options.js --
@@ -10,11 +11,11 @@ const { resolve } = require('node:path')
 // it was written when app-options.js had no user-data-dir. Pin the inheritance
 // contract instead.
 //
-// Scope: this file covers what the helper inherits from app-options.js. It says
-// nothing about per-launch isolation -- app-options creates its user-data dir
-// once per module load, so two launches in one worker share it. The E2E itself
-// goes through ./common/webgl-test-isolation.js for one data root and profile
-// per launch; that is pinned by webgl-test-isolation.spec.js.
+// Scope: this file covers what the helper inherits from app-options.js, and
+// that both helpers agree on one isolated launch tree. Per-launch isolation for
+// the opt-in WebGL E2E itself (which needs a new tree per launch inside a single
+// test) goes through ./common/webgl-test-isolation.js and is pinned by
+// webgl-test-isolation.spec.js.
 
 const root = resolve(__dirname, '../../..')
 const HELPER = './src/test/e2e/common/app-options-webgl'
@@ -38,7 +39,6 @@ function readOptions (envOverrides = {}) {
   // asserted below are the helper's, not this machine's.
   for (const key of [
     'ELECTERM_E2E_NO_SANDBOX',
-    'ELECTERM_E2E_USER_DATA',
     'ELECTRON_DISABLE_SANDBOX'
   ]) {
     if (!(key in envOverrides)) {
@@ -114,10 +114,25 @@ describe('app-options-webgl', () => {
     assert.equal(noSandbox.webgl.env.NODE_TEST, 'yes')
   })
 
-  it('reuses an explicit ELECTERM_E2E_USER_DATA dir when asked to', () => {
-    const shared = resolve(root, '.tmp-app-options-webgl-noop')
-    const { base, webgl } = readOptions({ ELECTERM_E2E_USER_DATA: shared })
-    assert.equal(userDataDirArg(base.args), `--user-data-dir=${shared}`)
-    assert.equal(userDataDirArg(webgl.args), `--user-data-dir=${shared}`)
+  it('roots the data dir, the home and the profile in one fresh tree', () => {
+    const { base, webgl } = readOptions()
+
+    // --user-data-dir only redirects Chromium's profile; electerm resolves its
+    // own database, config and history from DATA_PATH, and its SFTP local panel
+    // and ssh config from HOME. All three must live in the same throwaway tree,
+    // or a spec reads and writes the developer's real electerm data.
+    const profile = userDataDirArg(base.args).slice('--user-data-dir='.length)
+    const tree = dirname(profile)
+    assert.equal(base.env.DATA_PATH, join(tree, 'data'))
+    assert.equal(base.env.HOME, join(tree, 'home'))
+    assert.equal(base.env.USERPROFILE, join(tree, 'home'))
+    assert.equal(webgl.env.DATA_PATH, base.env.DATA_PATH)
+    assert.equal(webgl.env.HOME, base.env.HOME)
+    assert.equal(userDataDirArg(webgl.args), userDataDirArg(base.args))
+
+    // The tree is already usable when Electron starts: a seeded database, and a
+    // home whose .bashrc is the marker the SFTP helpers wait for.
+    assert.ok(existsSync(join(tree, 'data', 'users')))
+    assert.ok(existsSync(join(tree, 'home', '.bashrc')))
   })
 })

@@ -1,7 +1,8 @@
 /**
  * Generic form renderer driven by config (flattened path)
  */
-import React, { useEffect, useState, useRef } from 'react'
+import { sshFormValues, syncSavedSshIdentity } from '../../common/ssh-auth-fields.js'
+import { useEffect, useState, useRef } from 'react'
 import { Form, Tabs } from 'antd'
 import message from '../common/message'
 import { renderFormItem } from './common/fields'
@@ -15,9 +16,9 @@ import {
 } from '../../common/constants'
 import copy from 'json-deep-copy'
 import generate from '../../common/uid'
-import runIdle from '../../common/run-idle'
 import getInitItem from '../../common/init-setting-item'
 import testCon from '../../common/test-connection'
+import getProxy from '../../common/get-proxy'
 import newTerm from '../../common/new-terminal'
 import { isValidIP } from '../../common/is-ip'
 import { action as manateAction } from 'manate'
@@ -46,6 +47,7 @@ export default function FormRenderer ({ config, props, onForm }) {
     const init = config.initValues(props)
     form.resetFields()
     form.setFieldsValue(init)
+    setAuthType(init.authType || authTypeMap.password)
   }, [
     props.currentBookmarkGroupId,
     props.formData?.id,
@@ -101,9 +103,7 @@ export default function FormRenderer ({ config, props, onForm }) {
     if (!obj.id.startsWith(newBookmarkIdPrefix)) {
       const tar = copy(obj)
       delete tar.id
-      runIdle(() => {
-        editItem(obj.id, tar, settingMap.bookmarks)
-      })
+      editItem(obj.id, tar, settingMap.bookmarks)
       updateBookmarkGroups(
         obj,
         categoryId
@@ -113,9 +113,7 @@ export default function FormRenderer ({ config, props, onForm }) {
       }
     } else {
       obj.id = generate()
-      runIdle(() => {
-        addItem(obj, settingMap.bookmarks)
-      })
+      addItem(obj, settingMap.bookmarks)
       updateBookmarkGroups(
         obj,
         categoryId
@@ -135,6 +133,11 @@ export default function FormRenderer ({ config, props, onForm }) {
     let msg = ''
     setTesting(true)
     options = window.store.applyProfileToTabs(options)
+    delete options.runScripts
+    if (config.key === 'ftp') {
+      options.proxy = getProxy(options, window.store.config)
+      options.readyTimeout = window.store.config.sshReadyTimeout
+    }
     const res = await testCon(options)
       .then(r => r)
       .catch((e) => {
@@ -166,10 +169,7 @@ export default function FormRenderer ({ config, props, onForm }) {
     if (res.enableSsh === false && res.enableSftp === false) {
       return message.warning('SSH and SFTP all disabled')
     }
-    const obj = {
-      ...props.formData,
-      ...res
-    }
+    const obj = config.key === 'ssh' ? sshFormValues(form, res, props.formData) : { ...props.formData, ...res }
     if (!obj.terminalBackground?.terminalBackgroundImagePath) {
       delete obj.terminalBackground
     }
@@ -177,12 +177,18 @@ export default function FormRenderer ({ config, props, onForm }) {
       return test(obj)
     }
     if (evt && evt !== 'connect') {
+      if (config.key === 'ssh') syncSavedSshIdentity(form, obj)
       submit(evt, obj)
     }
     if (evt !== 'save' && evt !== 'saveAndCreateNew') {
       window.store.currentLayoutBatch = window.openTabBatch || 0
       props.store.addTab({
         ...copy(obj),
+        // remember which bookmark this session came from: the tab is a copy of
+        // it, so anything bookmark-owned (watchers, credentials) has to be able
+        // to write back to the original
+        ...(obj.id && !obj.id.startsWith(newBookmarkIdPrefix) && { from: settingMap.bookmarks }),
+        srcId: obj.id,
         ...newTerm(true, true),
         batch: window.openTabBatch ?? window.store.currentLayoutBatch
       })
@@ -285,6 +291,7 @@ export default function FormRenderer ({ config, props, onForm }) {
 
   const ctxProps = {
     ...props,
+    bookmarkType: config.key,
     form,
     authType,
     ips,
@@ -299,29 +306,34 @@ export default function FormRenderer ({ config, props, onForm }) {
   }
 
   const tabs = typeof config.tabs === 'function' ? (config.tabs() || []) : (config.tabs || [])
-  let content = null
 
+  const renderFields = fields => (fields || []).map(
+    (f, index) => renderFormItem(f, config.layout, form, ctxProps, index)
+  )
+
+  // Settings-panel look: each tab is one card of labelled rows
+  const renderTabBody = tab => (
+    <div className='bf-card'>{renderFields(tab.fields)}</div>
+  )
+
+  let content = null
   if (tabs.length <= 1) {
-    const fields = tabs.length === 1
-      ? (tabs[0].fields || [])
-      : (config.fields || [])
-    content = (
-      <div className='pd1x'>
-        {fields.map((f, index) => renderFormItem(f, config.layout, form, ctxProps, index))}
-      </div>
-    )
+    content = renderTabBody(tabs.length === 1 ? tabs[0] : { fields: config.fields })
   } else {
-    const items = (tabs || []).map(tab => ({
+    const items = tabs.map(tab => ({
       key: tab.key,
       label: tab.label,
       forceRender: true,
-      children: (
-        <div className='pd1x'>
-          {(tab.fields || []).map((f, index) => renderFormItem(f, config.layout, form, ctxProps, index))}
-        </div>
-      )
+      children: renderTabBody(tab)
     }))
-    content = <Tabs items={items} />
+    content = (
+      <Tabs
+        className='bf-tabs'
+        items={items}
+        animated={false}
+        tabBarGutter={0}
+      />
+    )
   }
   const formName = `${config.key}-form`
   return (
@@ -337,6 +349,7 @@ export default function FormRenderer ({ config, props, onForm }) {
         onSaveAndCreateNew={saveAndCreateNew}
         onConnect={connect}
         onTestConnection={testConnection}
+        testing={testing}
       />
     </Form>
   )

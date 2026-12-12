@@ -19,7 +19,7 @@ import { Button, Input, Select, Space, Flex } from 'antd'
 import * as ls from '../../common/safe-local-storage'
 import CmdItem from './quick-command-item'
 import QmLabelGroup from './qm-label-group'
-import { groupByLabel, hasLabels } from '../../common/quick-command-groups'
+import { getQuickCommandTags, groupByLabel, hasLabels } from '../../common/quick-command-groups'
 import {
   EditOutlined,
   CloseCircleOutlined,
@@ -72,7 +72,7 @@ export default auto(function QuickCommandsFooterBox (props) {
     'isMobile'
   ])
   const all = store.currentQuickCommands
-  const quickCommandTags = store.quickCommandTags
+  const quickCommandTags = getQuickCommandTags(all)
 
   function handleTogglePinned () {
     const current = !window.store.pinnedQuickCommandBar
@@ -87,6 +87,9 @@ export default auto(function QuickCommandsFooterBox (props) {
     if (id === addQuickCommands) {
       store.handleOpenQuickCommandsSetting()
     } else {
+      if (!inline && !pinnedQuickCommandBar) {
+        store.openQuickCommandBar = false
+      }
       store.runQuickCommandItem(id)
     }
   }

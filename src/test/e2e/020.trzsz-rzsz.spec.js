@@ -20,7 +20,6 @@ const { test: it } = require('@playwright/test')
 const { describe } = it
 it.setTimeout(10000000)
 
-const os = require('os')
 const fs = require('fs')
 const path = require('path')
 
@@ -148,11 +147,11 @@ describe('trzsz-rzsz-transfer', function () {
     const trzszTestFileName = `trzsz-upload-${timestamp}.txt`
     const rzszUploadFileName = `rzsz-upload-${timestamp}.txt`
 
-    const trzszLocalFile = path.join(os.tmpdir(), trzszTestFileName)
-    const rzszLocalFile = path.join(os.tmpdir(), rzszUploadFileName)
+    const trzszLocalFile = path.join(appOptions.env.TMPDIR, trzszTestFileName)
+    const rzszLocalFile = path.join(appOptions.env.TMPDIR, rzszUploadFileName)
 
-    const trzszSaveDir = path.join(os.tmpdir(), `trzsz-save-${timestamp}`)
-    const rzszSaveDir = path.join(os.tmpdir(), `rzsz-save-${timestamp}`)
+    const trzszSaveDir = path.join(appOptions.env.TMPDIR, `trzsz-save-${timestamp}`)
+    const rzszSaveDir = path.join(appOptions.env.TMPDIR, `rzsz-save-${timestamp}`)
 
     // Create local files used for uploads
     fs.writeFileSync(trzszLocalFile, `electerm trzsz test ${timestamp}`)

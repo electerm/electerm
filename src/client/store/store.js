@@ -11,6 +11,7 @@ import appUpgradeExtend from './app-upgrade'
 import bookmarkGroupExtend from './bookmark-group'
 import bookmarkExtend from './bookmark'
 import commonExtend from './common'
+import aiConfigsExtend from './ai-configs'
 import itemExtend from './item'
 import quickCommandExtend from './quick-command'
 import triggerExtend from './trigger'
@@ -19,6 +20,7 @@ import settingExtend from './setting'
 import sidebarExtend from './sidebar'
 import sysMenuExtend from './system-menu'
 import tabExtend from './tab'
+import layoutExtend from './layout'
 import uiThemeExtend from './ui-theme'
 import terminalThemeExtend from './terminal-theme'
 import transferHistoryExtend from './transfer-history'
@@ -30,7 +32,8 @@ import mcpHandlerExtend from './mcp-handler'
 import workspaceExtend from './workspace'
 import isColorDark from '../common/is-color-dark'
 import { getReverseColor } from '../common/reverse-color'
-import { uniq } from 'lodash-es'
+import { getQuickCommandTags } from '../common/quick-command-groups'
+import { bookmarkCommandLabel } from '../common/quick-command-steps'
 import deepCopy from 'json-deep-copy'
 import getBrand from '../components/ai/get-brand'
 import {
@@ -97,6 +100,13 @@ class Store {
     return deepCopy(window.store._config)
   }
 
+  get activeAIConfig () {
+    const { aiConfigs, _config } = window.store
+    // A partial sync can replace the list without syncing preferences.
+    const selected = aiConfigs.find(conf => conf.id === _config.activeAIConfigId) || aiConfigs[0]
+    return selected && { ...selected }
+  }
+
   get currentQuickCommands () {
     const { currentTab } = this
     const { quickCommands } = window.store
@@ -105,6 +115,7 @@ class Store {
     ).map((d, i) => {
       return {
         ...d,
+        name: bookmarkCommandLabel(d, i, window.translate('quickCommand')),
         id: 'tab-qm-' + currentTab.id + '#' + i
       }
     })
@@ -162,14 +173,9 @@ class Store {
   }
 
   get rightPanelTitle () {
-    const {
-      rightPanelTab,
-      config: {
-        baseURLAI,
-        nameAI
-      }
-    } = window.store
+    const { rightPanelTab } = window.store
     if (rightPanelTab === 'ai') {
+      const { baseURLAI, nameAI } = window.store.activeAIConfig || {}
       // A real provider is labelled by its address, so a stale name cannot
       // relabel someone else's endpoint. `nameAI` only fills the gap the URL
       // leaves: getBrand takes the second-to-last hostname label, which a local
@@ -215,15 +221,7 @@ class Store {
   }
 
   get quickCommandTags () {
-    const { quickCommands } = window.store
-    return uniq(
-      quickCommands.reduce((p, q) => {
-        return [
-          ...p,
-          ...(q.labels || [])
-        ]
-      }, [])
-    )
+    return getQuickCommandTags(window.store.quickCommands)
   }
 
   get isTransporting () {
@@ -361,6 +359,7 @@ appUpgradeExtend(Store)
 bookmarkGroupExtend(Store)
 bookmarkExtend(Store)
 commonExtend(Store)
+aiConfigsExtend(Store)
 itemExtend(Store)
 quickCommandExtend(Store)
 triggerExtend(Store)
@@ -369,6 +368,7 @@ settingExtend(Store)
 sidebarExtend(Store)
 sysMenuExtend(Store)
 tabExtend(Store)
+layoutExtend(Store)
 terminalThemeExtend(Store)
 uiThemeExtend(Store)
 transferHistoryExtend(Store)

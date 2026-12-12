@@ -3,10 +3,19 @@
  * Handles IPC requests from the MCP server widget
  */
 
+import { sanitizeBookmark } from '../common/mcp-bookmark.js'
+import { savedSshAuthFields } from '../common/ssh-auth-fields.js'
 import uid from '../common/uid'
 import { settingMap } from '../common/constants'
 import { refs, refsTabs } from '../components/common/ref'
 import { runCmd, execCmd } from '../components/terminal/terminal-apis'
+import { getIdleShellType } from '../components/terminal/idle-shell'
+import {
+  createPtyExecLine,
+  createPtyExitMatcher
+} from '../components/terminal/pty-exec-wrapper'
+import { isWin, isMac } from '../common/platform'
+import { getTerminalContext } from '../components/terminal/terminal-context'
 import deepCopy from 'json-deep-copy'
 import {
   getLocalFileInfo,
@@ -18,6 +27,10 @@ import {
 } from '../components/bookmark-form/fix-bookmark-default'
 import newTerm from '../common/new-terminal'
 import dangerousSessionFields from '../common/dangerous-session-fields'
+import {
+  describeBookmarkExportFilter,
+  filterBookmarksForExport
+} from '../common/bookmark-export-filter'
 import {
   decideTransferApproval,
   normalizeConflictPolicy
@@ -41,6 +54,8 @@ const dangerousTabProps = dangerousSessionFields
 // set_electerm_terminal_keepalive tool — a tab opened through open_tab
 // must not be able to arrive already "keepalive on" while its terminal is
 // not sending anything.
+// `oscTitle`/`autoTitle` are internal title state: a caller-supplied autoTitle
+// would show an OSC title on a tab that useTerminalControlledTitle should gate.
 const tabInternalProps = [
   'batch',
   'id',
@@ -59,7 +74,9 @@ const tabInternalProps = [
   'displayRaw',
   'autoReConnect',
   '_reloadState',
-  'isPinned'
+  'isPinned',
+  'oscTitle',
+  'autoTitle'
 ]
 
 function stripTabInternalProps (obj) {
@@ -322,28 +339,8 @@ export default Store => {
 
   // ==================== Bookmark APIs ====================
 
-  const bookmarkSensitiveFields = [
-    'password', 'privateKey', 'privateKeyPath', 'passphrase', 'certificate',
-    'certificatePath', 'proxy', 'connectionHoppings', 'sshTunnels'
-  ]
-  const bookmarkFeatureFields = [
-    'connectionHoppings', 'sshTunnels', 'quickCommands', 'runScripts'
-  ]
-
-  function sanitizeBookmark (b) {
-    const safe = Object.fromEntries(
-      Object.entries(b).filter(([k]) => !bookmarkSensitiveFields.includes(k))
-    )
-    for (const key of bookmarkFeatureFields) {
-      if (Array.isArray(b[key]) && b[key].length) {
-        safe[`has${key.charAt(0).toUpperCase() + key.slice(1)}`] = true
-      }
-    }
-    return safe
-  }
-
   Store.prototype.mcpListBookmarks = function () {
-    return deepCopy(window.store.bookmarks).map(sanitizeBookmark)
+    return window.store.bookmarks.map(sanitizeBookmark)
   }
 
   Store.prototype.mcpGetBookmark = function (args) {
@@ -352,7 +349,7 @@ export default Store => {
     if (!bookmark) {
       throw new Error(`Bookmark not found: ${args.id}`)
     }
-    return deepCopy(sanitizeBookmark(bookmark))
+    return sanitizeBookmark(bookmark)
   }
 
   Store.prototype.mcpAddBookmark = async function (args) {
@@ -368,7 +365,7 @@ export default Store => {
       throw new Error(errors.join(', '))
     }
 
-    store.addItem(bookmark, settingMap.bookmarks)
+    store.addItem(bookmark.type === 'ssh' ? savedSshAuthFields(null, bookmark) : bookmark, settingMap.bookmarks)
 
     return {
       success: true,
@@ -388,7 +385,10 @@ export default Store => {
 
     const safeUpdates = stripTabInternalProps(stripDangerousTabProps({ ...(updates || {}) }))
     delete safeUpdates.id
-    store.editItem(id, safeUpdates, settingMap.bookmarks)
+    const updated = (safeUpdates.type || bookmark.type || 'ssh') === 'ssh'
+      ? savedSshAuthFields(bookmark, safeUpdates, { editIdentityFiles: true })
+      : safeUpdates
+    store.editItem(id, updated, settingMap.bookmarks)
 
     return {
       success: true,
@@ -418,6 +418,46 @@ export default Store => {
     return {
       success: true,
       message: `Opened bookmark "${bookmark.title}"`
+    }
+  }
+
+  // Open the export panel for a filtered set of bookmarks.
+  //
+  // The caller (the AI agent) only supplies a filter. Matching runs here,
+  // against the live store, and the panel is what the user acts on -- so the
+  // reply can carry counts and nothing else. That is the point: a bookmark
+  // export is exactly the request that would otherwise tempt a model into
+  // reading every credential, and this path never hands one over.
+  Store.prototype.mcpExportBookmarks = function (args) {
+    const { store } = window
+    const { ids, byType, total, filter } = filterBookmarksForExport(
+      store.bookmarks,
+      store.bookmarkGroups,
+      args || {}
+    )
+    const described = describeBookmarkExportFilter(filter)
+
+    if (!total) {
+      return {
+        matched: 0,
+        filter: described,
+        panelOpened: false,
+        message: 'No bookmark matches that filter, so no export panel was opened.'
+      }
+    }
+
+    store.bookmarkExport = {
+      filter,
+      ids,
+      requestedAt: Date.now()
+    }
+
+    return {
+      matched: total,
+      byType,
+      filter: described,
+      panelOpened: true,
+      message: 'The export panel is open with the matches. The user reviews and confirms the export there. Bookmark field values are not available to you.'
     }
   }
 
@@ -831,6 +871,11 @@ export default Store => {
 
   // ==================== Terminal Status & Cancel ====================
 
+  function terminalContext (tab, term) {
+    const platform = window.et?.isWebApp ? 'unknown' : isWin ? 'win32' : isMac ? 'darwin' : 'linux'
+    return getTerminalContext(tab, term, platform)
+  }
+
   Store.prototype.mcpGetTerminalStatus = function (args) {
     const { store } = window
     const tabId = args.tabId || store.activeTabId
@@ -839,6 +884,7 @@ export default Store => {
     }
 
     const tab = store.tabs.find(t => t.id === tabId)
+    if (!tab) throw new Error(`Tab not found: ${tabId}`)
     const tabRef = refsTabs.get('tab-' + tabId)
     const onData = tabRef?.state.terminalOnData || ''
     const term = refs.get('term-' + tabId)
@@ -867,6 +913,7 @@ export default Store => {
 
     return {
       tabId,
+      ...terminalContext(tab, term),
       isRunning: onData === 'feed',
       hasPasswordPrompt: onData === 'password',
       isIdle: !onData,
@@ -965,7 +1012,12 @@ export default Store => {
     const lines = []
     for (let i = start; i < end; i++) {
       const line = buffer.getLine(i)
-      lines.push(line ? line.translateToString(true) : '')
+      // Trim empty cells left by a wide character wrapping early. An
+      // explicit range preserves literal trailing spaces in xterm's buffer.
+      const text = line ? line.translateToString(true, 0, line.length) : ''
+      // A narrow pane can wrap even the completion marker across rows.
+      if (line?.isWrapped && lines.length) lines[lines.length - 1] += text
+      else lines.push(text)
     }
     return lines
   }
@@ -979,25 +1031,38 @@ export default Store => {
     const { command, tabId, timeoutMs } = args
     const marker = `__ET_EXEC_${uid()}__`
     const startLine = `${marker}S`
-    // Run in a subshell so commands like `exit`/`exec` cannot kill the outer
-    // shell before the end sentinel is emitted; $? holds the subshell's code.
-    const wrapped = `echo "${startLine}"; ( ${command} ); echo "${marker}E$?"`
-
+    const term = refs.get('term-' + tabId)
+    if (!term) {
+      // Without the terminal there is nothing to type into: fail like the
+      // other terminal tools instead of polling for the whole timeout.
+      throw new Error('Terminal not found')
+    }
+    const tab = store.tabs.find(t => t.id === tabId)
+    if (!tab) throw new Error(`Tab not found: ${tabId}`)
+    const { shell, platform } = terminalContext(tab, term)
+    const wrapped = createPtyExecLine({
+      command,
+      marker,
+      shell: shell === 'unknown' ? '' : shell,
+      isWindows: platform === 'win32'
+    })
     store.runQuickCommand(wrapped, false, tabId)
 
     const start = Date.now()
     const pollInterval = 300
-    const endRe = new RegExp(`^${marker}E(\\d+)$`)
+    const readExitCode = createPtyExitMatcher(marker)
 
     while (Date.now() - start < timeoutMs) {
+      // Read the buffer first: a session that ended can still hold the finished
+      // command's output and its end sentinel, and that answer must win.
       const lines = collectBufferLines(tabId)
       let endIdx = -1
       let exitCode = null
       for (let i = lines.length - 1; i >= 0; i--) {
-        const m = lines[i].trim().match(endRe)
-        if (m) {
+        const code = readExitCode(lines[i])
+        if (code !== null) {
           endIdx = i
-          exitCode = parseInt(m[1], 10)
+          exitCode = code
           break
         }
       }
@@ -1018,6 +1083,16 @@ export default Store => {
           durationMs: Date.now() - start,
           timedOut: false
         }
+      }
+      // A command that ends the shell (`exit`) closes the tab or stops the
+      // session, so the end sentinel is never coming. Report that instead of
+      // polling a dead terminal for the rest of the timeout.
+      const session = refs.get('term-' + tabId)
+      if (!session || session.state?.sessionStopped) {
+        throw new Error(
+          'The terminal session closed before the command finished — ' +
+          'the tab was closed or its shell exited'
+        )
       }
       await new Promise(resolve => setTimeout(resolve, pollInterval))
     }
@@ -1128,18 +1203,16 @@ export default Store => {
   let bgTaskCounter = 0
 
   async function runMonitorCmd (tabId, cmd) {
-    try {
-      const result = await runCmd(tabId, cmd)
-      return result
-    } catch (e) {
-      // Fallback: send via terminal and wait for idle
-      const { store } = window
-      store.mcpSendTerminalCommand({ command: cmd, tabId })
-      const idle = await store.mcpWaitForTerminalIdle({
-        tabId, timeout: 10000, lines: 10, minWait: 500
-      })
-      return idle.output || ''
+    if (refs.get('term-' + tabId)?.isSsh()) return runCmd(tabId, cmd)
+    // Local monitoring shares the user's PTY. Use the POSIX sentinel capture
+    // only at an empty shell prompt so output excludes the prompt and history.
+    const shell = await getIdleShellType(tabId)
+    if (!['sh', 'bash', 'zsh', 'dash', 'ash'].includes(shell)) {
+      throw new Error('Wait for the terminal to return to an empty POSIX shell prompt, then retry background monitoring.')
     }
+    const result = await window.store.mcpExecuteCommandPty({ command: cmd, tabId, timeoutMs: 10000 })
+    if (result.timedOut) throw new Error('Background monitor command timed out')
+    return result.stdout
   }
 
   Store.prototype.mcpRunBackgroundCommand = function (args) {
@@ -1161,7 +1234,7 @@ export default Store => {
     // The subshell runs the user's command, captures its exit code, then cleans up the PID file.
     const b64 = btoa(args.command)
     const inner = `eval "$(echo ${b64} | base64 --decode)" > ${logFile} 2>&1; e=$?; echo $e > ${exitFile}; rm -f ${pidFile}`
-    const wrapped = `nohup bash -c '${inner}' & echo $! > ${pidFile}; disown`
+    const wrapped = `nohup bash -c '${inner}' </dev/null >/dev/null 2>&1 & echo $! > ${pidFile}; disown`
 
     store.mcpSendTerminalCommand({ command: wrapped, tabId, inputOnly: false })
 
@@ -1188,15 +1261,21 @@ export default Store => {
     }
   }
 
+  async function readTaskPid (task) {
+    const output = await runMonitorCmd(task.tabId,
+      `cat ${task.pidFile} 2>/dev/null`)
+    const pid = output.trim()
+    if (pid && !/^[1-9]\d*$/.test(pid)) throw new Error('Invalid background task PID')
+    return pid
+  }
+
   Store.prototype.mcpGetBackgroundTaskStatus = async function (args) {
     const task = backgroundTasks.get(args.taskId)
     if (!task) {
       throw new Error(`Task ${args.taskId} not found`)
     }
 
-    const pidOutput = await runMonitorCmd(task.tabId,
-      `cat ${task.pidFile} 2>/dev/null`)
-    const pid = pidOutput.trim()
+    const pid = await readTaskPid(task)
 
     if (!pid) {
       // PID file is gone. The wrapper removes it when the command finishes,
@@ -1242,7 +1321,8 @@ export default Store => {
       throw new Error(`Task ${args.taskId} not found`)
     }
 
-    const lines = args.lines || 100
+    const lines = args.lines ?? 100
+    if (!Number.isSafeInteger(lines) || lines < 0) throw new Error('Expected a non-negative integer for lines')
     const output = await runMonitorCmd(task.tabId,
       `tail -n ${lines} ${task.logFile} 2>/dev/null || echo '(no output yet)'`)
 
@@ -1259,9 +1339,7 @@ export default Store => {
       throw new Error(`Task ${args.taskId} not found`)
     }
 
-    const pidOutput = await runMonitorCmd(task.tabId,
-      `cat ${task.pidFile} 2>/dev/null`)
-    const pid = pidOutput.trim()
+    const pid = await readTaskPid(task)
 
     if (pid) {
       await runMonitorCmd(task.tabId,
@@ -1428,12 +1506,13 @@ export default Store => {
     if (!options.autoConfirm || sensitive) {
       return null
     }
-    return normalizeConflictPolicy(spec.conflictPolicy)
+    const { conflictPolicy = 'mergeOrOverwriteAll' } = spec
+    return normalizeConflictPolicy(conflictPolicy)
   }
 
   Store.prototype.mcpSftpUpload = async function (args, transferOptions) {
     const { store } = window
-    const { tab, tabId } = store.mcpGetSshSftpRef(args.tabId)
+    const { sftp, tab, tabId } = store.mcpGetSshSftpRef(args.tabId)
     const localPath = args.localPath
     const remotePath = args.remotePath
     if (!localPath) {
@@ -1444,13 +1523,19 @@ export default Store => {
     }
 
     const fromFile = await getLocalFileInfo(localPath)
+    const destination = fromFile.isDirectory
+      ? null
+      : await getRemoteFileInfo(sftp, remotePath).catch(() => null)
+    const toPath = destination?.isDirectory
+      ? `${remotePath.endsWith('/') ? remotePath : remotePath + '/'}${window.pre.basename(localPath)}`
+      : remotePath
     const transferItem = {
       host: tab.host,
       tabType: tab.type || 'ssh',
       typeFrom: 'local',
       typeTo: 'remote',
       fromPath: localPath,
-      toPath: remotePath,
+      toPath,
       fromFile: {
         ...fromFile,
         host: tab.host,
@@ -1467,7 +1552,7 @@ export default Store => {
     const resolvePolicy = await store.mcpApproveTransfer({
       direction: 'upload',
       fromPath: localPath,
-      toPath: remotePath,
+      toPath,
       conflictPolicy: args.conflictPolicy,
       host: tab.host
     }, transferOptions)
@@ -1479,7 +1564,7 @@ export default Store => {
 
     return {
       success: true,
-      message: `Upload started: ${localPath} → ${tab.host}:${remotePath}`,
+      message: `Upload started: ${localPath} → ${tab.host}:${toPath}`,
       transferId: transferItem.id,
       tabId
     }

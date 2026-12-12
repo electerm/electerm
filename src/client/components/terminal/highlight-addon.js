@@ -1,6 +1,7 @@
 export class KeywordHighlighterAddon {
-  constructor (keywords) {
+  constructor (keywords, isHighlightDisabled = () => false) {
     this.keywords = keywords || []
+    this.isHighlightDisabled = isHighlightDisabled
     this.compiledPatterns = this.compilePatterns()
     // Lines longer than this are written without highlighting. Write coalescing
     // in the attach addon merges ordinary command output (e.g. `show running-config`)
@@ -163,20 +164,17 @@ export class KeywordHighlighterAddon {
     // Store the original write method properly bound to terminal
     this.originalWrite = terminal.write.bind(terminal)
     const self = this
-    terminal.write = function (data) {
-      if (typeof data !== 'string') {
-        return self.originalWrite(data)
-      }
-      if (self.containsDcsSequence(data)) {
-        return self.originalWrite(data)
+    terminal.write = function (data, callback) {
+      if (typeof data !== 'string' || self.containsDcsSequence(data)) {
+        return self.originalWrite(data, callback)
       }
       // displayRaw applies to every write regardless of size: raw mode shows
       // escape sequences as text, so skipping escape() for large chunks would
       // let raw ESC bytes be interpreted by xterm instead of displayed.
       if (terminal.displayRaw) {
-        return self.originalWrite(self.escape(data))
+        return self.originalWrite(self.escape(data), callback)
       }
-      self.originalWrite(self.highlightChunk(data))
+      return self.originalWrite(self.isHighlightDisabled() ? data : self.highlightChunk(data), callback)
     }
   }
 

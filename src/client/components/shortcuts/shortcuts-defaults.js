@@ -1,3 +1,8 @@
+import { numberedTabCombos } from './terminal-key-combo.js'
+import { isMacJs } from '../../common/platform.js'
+
+const keyLabels = { alt: isMacJs ? '⌥' : 'Alt', ctrl: 'Ctrl', meta: isMacJs ? '⌘' : 'Meta', shift: 'Shift', '1-9': '1–9' }
+
 export default () => {
   return [
     {
@@ -119,18 +124,32 @@ export default () => {
     },
     {
       name: 'terminal_zoominTerminal',
+      label: 'zoomin',
       shortcut: 'ctrl+▲',
       shortcutMac: 'meta+▲'
     },
     {
       name: 'terminal_zoomoutTerminal',
+      label: 'zoomout',
       shortcut: 'ctrl+▼',
       shortcutMac: 'meta+▼'
     },
     {
       name: 'terminal_syncSftpPath',
+      label: 'sftpPathFollowSsh',
       shortcut: 'alt+shift+f11',
       shortcutMac: 'alt+shift+f11'
+    },
+    {
+      name: 'app_switchToTab',
+      label: 'tabNumber',
+      labelSuffix: ' (1–9)',
+      shortcut: 'alt+1-9',
+      shortcutMac: 'alt+1-9',
+      options: [...numberedTabCombos.keys()].map(value => ({
+        value,
+        label: value.split('+').map(key => keyLabels[key]).join('+')
+      })).concat({ value: '', label: 'Not set' })
     }
   ]
 }

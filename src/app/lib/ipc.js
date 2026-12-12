@@ -9,33 +9,49 @@ const {
   dialog,
   powerMonitor,
   globalShortcut,
-  shell
+  shell,
+  webContents
 } = require('electron')
 const globalState = require('./glob-state')
+const { isSameOrigin } = require('./nav-guard')
 const log = require('../common/log')
 const ipcSyncFuncs = require('./ipc-sync')
-const { dbAction } = require('./db')
+const { dbAction: databaseAction, tables } = require('./db')
+const { dbAction, saveAIChatImageTurn } = require('./ai-chat-files').withChatFiles(databaseAction)
+const { createLoadInitData } = require('./init-data')
+// The upgrade module owns the "a brand new db has to be seeded before anyone
+// reads it" rule, so the batched read asks it first. Called (not required)
+// lazily: `upgrade` is a getter for the default-data modules, which stay off
+// the pre-window startup path until the renderer actually asks for data.
+const loadInitData = createLoadInitData(dbAction, tables, () => upgrade().ensureDbInit())
 const { listItermThemes } = require('./iterm-theme')
 const installSrc = require('./install-src')
 const { getConfig } = require('./get-config')
 const loadSshConfig = require('./ssh-config')
 const {
   listWidgets,
+  listWidgetInstances,
+  clientAssetEvents,
   runWidget,
   stopWidget,
   runWidgetFunc,
   callWidgetFunc,
   importWidget,
   importWidgetFromSource,
+  importWidgetFromRegistry,
   deleteWidget
 } = require('../widgets/load-widget')
 const widgetLog = require('../widgets/instance-log')
+const cssBus = require('../widgets/css-bus')
+const { getUserWidgetDir } = require('../widgets/paths')
 const {
   checkMigrate,
   migrate
 } = require('../migrate/migrate-1-to-2')
 const {
   setPassword,
+  initPassword,
+  getPasswordState,
   checkPassword
 } = require('./auth')
 const initServer = require('./init-server')
@@ -58,7 +74,9 @@ const { getPendingVvFile } = require('./vv-file-open')
 const {
   packInfo,
   appPath,
+  isDev,
   isMac,
+  isWin,
   exePath,
   isPortable,
   sshKeysPath
@@ -69,18 +87,20 @@ const {
   unmaximize
 } = require('./window-control')
 const { openFileWithEditor } = require('./open-file-with-editor')
+const { launchNativeRdp } = require('./native-rdp-win')
 const { loadFontList } = require('./font-list')
 // `../upgrade` pulls in the whole default-data set (db-defaults,
-// default-local-bookmarks, init-db, version-upgrade) and nothing needs it until
-// the renderer asks -- and it asks only *after* the UI has mounted. Require it
-// lazily so it stays off the pre-window startup path.
+// default-local-bookmarks, init-db, version-upgrade). Not needed to open the
+// window: first use is the renderer's startup db read (loadInitData awaits its
+// ensureDbInit so a fresh db is seeded before the tables are read), later ones
+// are the upgrade calls. Require it lazily so it stays off the pre-window path.
 let upgradeMod
 const upgrade = () => (upgradeMod || (upgradeMod = require('../upgrade')))
 const { listSerialPorts } = require('./serial-port')
 const initApp = require('./init-app')
 const { encryptAsync, decryptAsync } = require('./enc')
 const { safeEncrypt, safeDecrypt } = require('./safe-storage')
-const { initCommandLine } = require('./command-line')
+const { initCommandLine, prepareMcpLaunch, startPendingMcp, relaunch } = require('./command-line')
 const {
   getCommandStatus,
   installCommand,
@@ -129,12 +149,22 @@ function isExportedIpcFunc (obj, name) {
   return Object.prototype.hasOwnProperty.call(obj, name) && typeof obj[name] === 'function'
 }
 
-// Only the main app window's webContents may use the dynamic IPC bridges. This blocks
+// Only the main app window's own document may use the dynamic IPC bridges. This blocks
 // any other renderer frame (webviews, popups, or an attacker page that navigated the
 // window) from reaching runGlobalAsync / runSync (CWE-863 / CWE-749).
+//
+// The webContents identity alone is not enough: a navigated window keeps both
+// that object and the preload bridge, so the sender frame's origin has to
+// still be ours (./nav-guard.js enforces the same thing at the navigation).
+// `event.senderFrame` is null once the frame is gone (reload/crash race).
 function isTrustedIpcSender (event) {
   const win = globalState.get('win')
-  return !!win && event.sender === win.webContents
+  if (!win || win.isDestroyed()) {
+    return false
+  }
+  return event.sender === win.webContents &&
+    !!event.senderFrame &&
+    isSameOrigin(event.senderFrame.url, globalState.get('appOrigin'))
 }
 
 // Electron 43 made file dialogs default to Downloads and stopped the OS from
@@ -148,7 +178,7 @@ const dialogLastDir = createDialogLastDir({
 
 async function initAppServer () {
   const {
-    config
+    credentials, config
   } = await getConfig(globalState.get('serverInited'))
   // must happen before the server child is forked: it opens its own log level
   // from the inherited ELECTERM_DEBUG (see ../server/child-process.js)
@@ -162,8 +192,11 @@ async function initAppServer () {
   config.language = language
   globalState.set('langMap', langMap)
   if (!globalState.get('serverInited')) {
+    await initPassword(credentials)
     const child = await initServer(config, {
       ...process.env,
+      widgetRoot: getUserWidgetDir(),
+      widgetAppOrigin: `http://127.0.0.1:${isDev ? process.env.devPort || 5570 : config.port}`,
       appPath,
       sshKeysPath
     }, sysLocale)
@@ -179,18 +212,49 @@ async function initAppServer () {
   globalState.set('config', config)
 }
 
+// The app renderer is a plain window on http://127.0.0.1:<port>; devtools, the
+// widget iframes (electerm-widget://) and about:blank are webContents too, and
+// styling any of those would be pointless or wrong.
+const NON_APP_SCHEME = /^(devtools|electerm-widget|chrome|chrome-extension|about|data):/i
+
+function appWindows () {
+  return webContents.getAllWebContents().filter(wc => (
+    !wc.isDestroyed() &&
+    wc.getType() === 'window' &&
+    !NON_APP_SCHEME.test(wc.getURL() || '')
+  ))
+}
+
+// Each window applies widget changes locally and reads a snapshot on reload.
+function broadcastWidgetEvent (event, payload) {
+  for (const wc of appWindows()) {
+    try {
+      wc.send(event, payload)
+    } catch (e) {}
+  }
+}
+
 function initIpc () {
+  // Widget stylesheets are applied in the renderer (see
+  // client/common/widget-style-host.js), so a widget's css travels as an ipc
+  // event to every app window. Same code path on desktop and in the web app:
+  // only this transport differs.
+  cssBus.configure(payload => broadcastWidgetEvent('widget-css', payload))
+  clientAssetEvents.on('change', payload => broadcastWidgetEvent('widget-assets', payload))
   powerMonitor.on('resume', () => {
     globalState.get('win').webContents.send('power-resume', null)
   })
-  async function init () {
+  async function init (documents, documentId) {
     const {
       langs,
       langMap
     } = await loadLocales()
     const config = globalState.get('config')
+    const { required: locked, recoveryFile } = getPasswordState()
+    if (!locked && !documents.authorize(documentId)) throw new Error('Desktop document unavailable')
     const globs = {
-      config,
+      passwordRecoveryFile: recoveryFile,
+      config: { ...config, requireAuth: locked, tokenElecterm: documentId },
       langs,
       langMap,
       installSrc,
@@ -201,10 +265,32 @@ function initIpc () {
       // straight off disk (see widgets/instance-log.js)
       widgetLogPath: widgetLog.getLogDir()
     }
-    initApp(langMap, config)
+    globs.menuAccelerators = initApp(langMap, config)
     initShortCut(globalShortcut, globalState.get('win'), config)
     return globs
   }
+
+  ipcMain.on('open-common-channel', (event, token) => {
+    const [port] = event.ports
+    if (!port) return
+    const common = globalState.get('desktopCommon')
+    if (!isTrustedIpcSender(event) || event.senderFrame !== event.sender.mainFrame || !common) {
+      port.postMessage({ action: 'close', error: 'Common channel unavailable' })
+      port.close()
+      return
+    }
+    common.open(event.sender, port, token)
+  })
+
+  function sessionHost (event) {
+    const host = globalState.get('desktopSessions')
+    if (!isTrustedIpcSender(event) || event.senderFrame !== event.sender.mainFrame || !host) {
+      throw new Error('Desktop session unavailable')
+    }
+    return host
+  }
+  ipcMain.handle('attach-session-port', (event, request) => sessionHost(event).attach(event, request))
+  ipcMain.handle('release-session', (event, request) => sessionHost(event).release(event, request))
 
   ipcMain.on('sync-func', (event, { name, args }) => {
     if (!isTrustedIpcSender(event) || !isExportedIpcFunc(ipcSyncFuncs, name)) {
@@ -236,14 +322,13 @@ function initIpc () {
     }
   })
   const asyncGlobals = {
+    startDesktopUpdate: options => require('./desktop-update').startDesktopUpdate(options),
+    cancelDesktopUpdate: () => require('./desktop-update').cancelDesktopUpdate(),
     confirmExit: () => {
       globalState.set('confirmExit', true)
     },
-    setPassword,
-    checkPassword,
     lookup,
     loadSshConfig,
-    init,
     listSerialPorts,
     loadFontList,
     doUpgrade: (...args) => upgrade().doUpgrade(...args),
@@ -260,6 +345,7 @@ function initIpc () {
     safeEncrypt: (str) => safeEncrypt(str),
     safeDecrypt: (str) => safeDecrypt(str),
     dbAction,
+    loadInitData,
     getScreenSize,
     closeApp: (closeAction = '') => {
       globalState.set('closeAction', closeAction)
@@ -273,7 +359,7 @@ function initIpc () {
     restart: (closeAction = '') => {
       globalState.set('closeAction', '')
       globalState.get('win').close()
-      app.relaunch()
+      relaunch()
     },
     setCloseAction: (closeAction = '') => {
       globalState.set('closeAction', closeAction)
@@ -288,9 +374,11 @@ function initIpc () {
       globalState.get('win').webContents.openDevTools()
     },
     setWindowSize: (update) => {
-      lastStateManager.set('windowSize', update)
+      // Windows saves native placement directly from BrowserWindow events.
+      if (!isWin) lastStateManager.set('windowSize', update)
     },
     saveUserConfig,
+    saveAIChatImageTurn,
     AIchat,
     AIchatWithTools,
     AIlistModels,
@@ -325,15 +413,15 @@ function initIpc () {
     watchFile,
     unwatchFile,
     openFileWithEditor,
+    // open an RDP bookmark with the local Windows client, see ./native-rdp-win.js
+    launchNativeRdp,
     listWidgets,
-    runWidget,
-    stopWidget,
-    runWidgetFunc,
     // user widgets: main-process functions their own UI calls, install and
     // uninstall of a widget folder
     callWidgetFunc,
     importWidget,
     importWidgetFromSource,
+    importWidgetFromRegistry,
     deleteWidget,
     registerDeepLink,
     unregisterDeepLink,
@@ -361,14 +449,41 @@ function initIpc () {
       )
     }
   }
-  ipcMain.handle('async', (event, { name, args }) => {
-    if (!isTrustedIpcSender(event) || !isExportedIpcFunc(asyncGlobals, name)) {
-      console.error('[security] blocked IPC call: ' + name)
-      return
+  // Widget results can contain credentials, including the full MCP URL.
+  const authorizedWidgetAction = action => (documents, id, ...args) => {
+    if (!documents.isAuthorized(id)) throw new Error('auth required')
+    return action(...args)
+  }
+  const documentGlobals = {
+    init,
+    listWidgetInstances: authorizedWidgetAction(listWidgetInstances),
+    runWidget: authorizedWidgetAction(runWidget),
+    stopWidget: authorizedWidgetAction(stopWidget),
+    runWidgetFunc: authorizedWidgetAction(runWidgetFunc),
+    prepareMcpLaunch: authorizedWidgetAction(prepareMcpLaunch),
+    startPendingMcp: authorizedWidgetAction(key => startPendingMcp(key, runWidget)),
+    checkPassword: (documents, id, password) => checkPassword(password) && documents.authorize(id),
+    setPassword: (documents, id, password) => {
+      if (!documents.isAuthorized(id)) return false
+      return setPassword(password)
     }
-    return asyncGlobals[name](...args)
+  }
+  ipcMain.handle('async', (event, { name, args }) => {
+    if (isTrustedIpcSender(event)) {
+      if (isExportedIpcFunc(asyncGlobals, name)) return asyncGlobals[name](...args)
+      if (isExportedIpcFunc(documentGlobals, name) && event.senderFrame === event.sender.mainFrame) {
+        const documents = globalState.get('desktopDocuments')
+        if (!documents) throw new Error('Desktop backend unavailable')
+        return documentGlobals[name](documents, documents.current(event.sender), ...args)
+      }
+    }
+    console.error('[security] blocked IPC call: ' + name)
   })
   ipcMain.handle('show-open-dialog-sync', async (event, ...args) => {
+    if (!isTrustedIpcSender(event)) {
+      console.error('[security] blocked IPC call: show-open-dialog-sync')
+      return
+    }
     const win = BrowserWindow.fromWebContents(event.sender)
     const opts = args[0] && typeof args[0] === 'object' ? args[0] : {}
     const res = dialog.showOpenDialogSync(
@@ -379,6 +494,10 @@ function initIpc () {
     return res
   })
   ipcMain.handle('show-save-dialog', async (event, ...args) => {
+    if (!isTrustedIpcSender(event)) {
+      console.error('[security] blocked IPC call: show-save-dialog')
+      return
+    }
     const win = BrowserWindow.fromWebContents(event.sender)
     const res = await dialog.showSaveDialog(
       win,

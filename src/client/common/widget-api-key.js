@@ -20,7 +20,7 @@
  */
 
 import { nanoid } from 'nanoid'
-import { safeGetItem, safeSetItem } from './safe-local-storage'
+import { safeGetItem, safeSetItem } from './safe-local-storage.js'
 
 const KEY_PREFIX = 'widget-api-key:'
 
@@ -44,6 +44,14 @@ export function generateApiKey () {
   return 'ett_' + nanoid()
 }
 
+export function getOrCreateApiKey (widgetId, fieldName, fallback = '') {
+  const stored = readStoredApiKey(widgetId, fieldName)
+  if (stored) return stored
+  const key = typeof fallback === 'string' && fallback ? fallback : generateApiKey()
+  rememberApiKey(widgetId, fieldName, key)
+  return key
+}
+
 /**
  * Fill in every generated-secret field the caller left empty.
  *
@@ -64,13 +72,7 @@ export function withPersistedApiKeys (widgetId, configs, config) {
       rememberApiKey(widgetId, c.name, next[c.name])
       continue
     }
-    const stored = readStoredApiKey(widgetId, c.name)
-    if (stored) {
-      next[c.name] = stored
-      continue
-    }
-    next[c.name] = generateApiKey()
-    rememberApiKey(widgetId, c.name, next[c.name])
+    next[c.name] = getOrCreateApiKey(widgetId, c.name)
   }
   return next
 }

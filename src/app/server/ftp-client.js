@@ -1,3 +1,4 @@
+const loadWindowsIntermediates = require('../lib/windows-intermediates')
 const ftp = require('basic-ftp')
 const iconv = require('iconv-lite')
 
@@ -64,6 +65,9 @@ class FtpClientWrapper {
 
   async access (options) {
     return this.enqueue(async () => {
+      if (options.secure) {
+        await loadWindowsIntermediates()
+      }
       if (options.proxy) {
         return this._accessViaProxy(options)
       }
@@ -132,6 +136,17 @@ class FtpClientWrapper {
       ...item,
       name: this.decodeString(item.name)
     }))
+  }
+
+  async lastMod (path) {
+    if (this.mdtmUnsupported || /[\r\n]/.test(path)) return
+    try {
+      return await this.enqueue(() => this.client.lastMod(this.encodeString(path)))
+    } catch (err) {
+      if (!(err instanceof ftp.FTPError)) throw err
+      // A file or directory can reject MDTM even when other entries support it.
+      if ([500, 502, 504].includes(err.code)) this.mdtmUnsupported = true
+    }
   }
 
   async rename (path, newPath) {

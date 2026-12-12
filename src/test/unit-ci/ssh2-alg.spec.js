@@ -7,10 +7,8 @@
  * whole list (and, for the retry list, the whole fallback path) into a
  * hard failure.
  *
- * Regression this pins: algAlt() still listed blowfish-cbc / arcfour*, which
- * the ssh2 fork dropped, so the legacy retry (old devices that only offer
- * CBC ciphers + hmac-sha1) died with "Unsupported algorithm: blowfish-cbc"
- * before the handshake even started.
+ * Blowfish and ARCFOUR availability depends on the OpenSSL provider.
+ * The retry must include these candidates exactly when ssh2 supports them.
  *
  * Also pins the presence of the legacy kex names old routers still speak:
  * diffie-hellman-group1-sha1, diffie-hellman-group14-sha1 and
@@ -21,7 +19,7 @@ process.env.NODE_ENV = 'development'
 
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
-const { algDefault, algAlt } = require('../../app/server/ssh2-alg')
+const { algDefault, algAlt, bookmarkAlgorithms, canRetryWithAltAlgorithms } = require('../../app/server/ssh2-alg')
 const {
   SUPPORTED_KEX,
   SUPPORTED_SERVER_HOST_KEY,
@@ -40,6 +38,23 @@ const listSpec = [
 ]
 
 describe('ssh2 algorithm lists', () => {
+  test('only recognized negotiation messages qualify for a retry', () => {
+    assert.equal(canRetryWithAltAlgorithms(new Error('Handshake failed: no matching host key format')), true)
+    for (const failure of [null, undefined, 'connection lost', { message: 42 }, new Error('connection lost')]) {
+      assert.equal(canRetryWithAltAlgorithms(failure), false)
+    }
+  })
+
+  test('older bookmarks keep their supported ciphers in order and cannot silently enable others', () => {
+    const unknown = 'unknown-test-cipher'
+    const cipher = ['aes256-ctr', unknown, 'aes128-ctr']
+    for (const legacy of [false, true]) {
+      assert.deepEqual(bookmarkAlgorithms({ cipher }, legacy).cipher, ['aes256-ctr', 'aes128-ctr'])
+      assert.throws(() => bookmarkAlgorithms({ cipher: [unknown] }, legacy), /No supported SSH cipher/)
+      assert.deepEqual(bookmarkAlgorithms({ cipher: [], hmac: [] }, legacy), legacy ? algAlt() : algDefault())
+    }
+  })
+
   test('only contain algorithms this ssh2 build implements', () => {
     for (const [name, supported] of listSpec) {
       for (const list of [algDefault(), algAlt()]) {
@@ -80,6 +95,9 @@ describe('ssh2 algorithm lists', () => {
     assert.ok(alt.cipher.includes('aes128-ctr'))
     assert.ok(alt.cipher.includes('aes128-cbc'))
     assert.ok(alt.cipher.includes('3des-cbc'))
+    for (const cipher of ['blowfish-cbc', 'arcfour256', 'arcfour128', 'arcfour']) {
+      assert.equal(alt.cipher.includes(cipher), SUPPORTED_CIPHER.includes(cipher), cipher)
+    }
     assert.ok(alt.serverHostKey.includes('ssh-ed25519'))
     assert.ok(alt.serverHostKey.includes('ssh-rsa'))
     assert.ok(alt.serverHostKey.includes('ssh-dss'))

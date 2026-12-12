@@ -23,7 +23,6 @@ const e = window.translate
 
 export default function Sidebar (props) {
   const {
-    height,
     upgradeInfo,
     settingTab,
     settingItem,
@@ -140,8 +139,7 @@ export default function Sidebar (props) {
   const sidebarProps = {
     className: `sidebar type-${openedSideBar}${leftSideBarWidth === 0 ? ' collapsed' : ''}`,
     style: {
-      width: leftSideBarWidth,
-      height
+      width: leftSideBarWidth
     }
   }
   const transferProps = {

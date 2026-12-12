@@ -10,6 +10,14 @@ const quickCommandSchema = z.object({
   command: z.string().describe('Command')
 })
 
+const watcherSchema = z.object({
+  id: z.string().describe('Stable id of this watcher'),
+  name: z.string().optional().describe('Display name, defaults to the command name'),
+  command: z.string().describe('Shell command to poll, e.g. `nvidia-smi -i 0`'),
+  interval: z.number().optional().describe('Refresh interval in seconds, default 5'),
+  enabled: z.boolean().optional().describe('Poll this watcher, default is true')
+})
+
 const sshTunnelSchema = z.object({
   sshTunnel: z.enum(['forwardRemoteToLocal', 'forwardLocalToRemote', 'dynamicForward', 'remoteDynamicForward']).describe('Tunnel type'),
   sshTunnelLocalHost: z.string().optional().describe('Local host'),
@@ -19,7 +27,16 @@ const sshTunnelSchema = z.object({
   name: z.string().optional().describe('Tunnel name')
 })
 
+const sshAgentFields = {
+  useSshAgent: z.boolean().optional().describe('Use SSH agent, default is true'),
+  agentIdentity: z.string().optional().describe('Agent public key or SHA256 fingerprint'),
+  identityFiles: z.array(z.string()).optional().describe('OpenSSH IdentityFile paths in preference order'),
+  identitiesOnly: z.boolean().optional().describe('Limit the agent to identityFiles, default true when a list is supplied'),
+  sshAgent: z.string().optional().describe('SSH agent path')
+}
+
 const connectionHoppingSchema = z.object({
+  ...sshAgentFields,
   host: z.string().describe('Host address'),
   port: z.number().optional().describe('Port number'),
   username: z.string().optional().describe('Username'),
@@ -41,7 +58,7 @@ const commonNetworkBookmarkProps = {
   password: z.string().optional().describe('Password'),
   description: z.string().optional().describe('Bookmark description'),
   // runScripts: z.array(runScriptSchema).optional().describe('Run scripts after connected'),
-  startDirectoryRemote: z.string().optional().describe('Remote starting directory'),
+  startDirectory: z.string().optional().describe('Remote starting directory'),
   startDirectoryLocal: z.string().optional().describe('Local starting directory'),
   profile: z.string().optional().describe('Profile id'),
   proxy: z.string().optional().describe('Proxy address (socks5://...)')
@@ -53,7 +70,7 @@ const sshBookmarkSchema = {
   port: z.number().optional().describe('SSH port (default 22)'),
   username: z.string().optional().describe('SSH username'),
   password: z.string().optional().describe('SSH password'),
-  authType: z.enum(['password', 'privateKey', 'profiles']).optional().describe('Authentication type'),
+  authType: z.enum(['password', 'privateKey', 'profiles']).optional().describe('SSH credential editor tab or profile selection'),
   privateKey: z.string().optional().describe('Private key content, used instead of privateKeyPath when both are set'),
   privateKeyPath: z.string().optional().describe('Path of the private key file to read, ignored when privateKey content is set'),
   passphrase: z.string().optional().describe('Passphrase for private key/certificate'),
@@ -61,18 +78,21 @@ const sshBookmarkSchema = {
   certificatePath: z.string().optional().describe('Path of the certificate file to read, ignored when certificate content is set'),
   enableSsh: z.boolean().optional().describe('Enable ssh, default is true'),
   enableSftp: z.boolean().optional().describe('Enable sftp, default is true'),
-  useSshAgent: z.boolean().optional().describe('Use SSH agent, default is true'),
-  sshAgent: z.string().optional().describe('SSH agent path'),
+  disableRemoteMonitoring: z.boolean().optional().describe('Disable remote metrics and custom watchers for this SSH bookmark(some old device do no support)'),
+  ...sshAgentFields,
   agentForward: z.boolean().optional().describe('Enable SSH agent forwarding (like ssh -A), requires SSH agent, default is false'),
+  kex: z.array(z.string()).optional().describe('Key exchange algorithms in preference order'),
+  hmac: z.array(z.string()).optional().describe('MAC algorithms in preference order'),
   serverHostKey: z.array(z.string()).optional().describe('Server host key algorithms'),
   cipher: z.array(z.string()).optional().describe('Cipher list'),
   compress: z.array(z.string()).optional().describe('Compression algorithms'),
   quickCommands: z.array(quickCommandSchema).optional().describe('Quick commands'),
+  watchers: z.array(watcherSchema).optional().describe('Custom monitor watchers shown in the monitor bar and info panel while this session is open'),
   x11: z.boolean().optional().describe('Enable x11 forwarding, default is false'),
   term: z.string().optional().describe('Terminal type, default is xterm-256color'),
   displayRaw: z.boolean().optional().describe('Display raw output, default is false'),
   encode: z.string().optional().describe('Charset, default is utf8'),
-  envLang: z.string().optional().describe('ENV LANG, default is en_US.UTF-8'),
+  envLang: z.string().optional().describe('SSH LANG, empty string uses the remote locale, default is en_US.UTF-8'),
   // setEnv: z.string().optional().describe('Environment variables, format: KEY1=VALUE1 KEY2=VALUE2'),
   color: z.string().optional().describe('Tag color, like #000000'),
   icon: z.string().optional().describe('Icon of the bookmark: `icon:<name>` for a built-in icon (see electerm-icons, e.g. `icon:ubuntu`), or an absolute path of a local image file. Takes precedence over the colour'),

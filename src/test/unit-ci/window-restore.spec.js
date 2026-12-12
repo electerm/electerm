@@ -2,6 +2,7 @@ const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 const {
   restoreWindowBounds,
+  getWindowsWindowState,
   isBoundsVisibleOnAnyDisplay,
   fitBoundsToWorkArea,
   createDisplayRefitter
@@ -131,6 +132,29 @@ function restore ({
   })
   return { bounds, screen }
 }
+
+describe('saving Windows window placement', () => {
+  it('keeps a work-area-sized normal window unmaximized', () => {
+    const primary = display({ x: 0, y: 0, width: 1920, height: 1040 })
+    const state = getWindowsWindowState({
+      isMinimized: () => false,
+      isFullScreen: () => false,
+      isMaximized: () => false,
+      getBounds: () => primary.workArea
+    }, createScreen([primary]))
+    assert.deepEqual(state, {
+      normalBounds: primary.workArea,
+      isMaximized: false,
+      screenWidth: 1920,
+      screenHeight: 1040
+    })
+  })
+
+  it('preserves the last placement while minimized or fullscreen', () => {
+    assert.equal(getWindowsWindowState({ isMinimized: () => true }), null)
+    assert.equal(getWindowsWindowState({ isMinimized: () => false, isFullScreen: () => true }), null)
+  })
+})
 
 describe('window bounds restoration', () => {
   it('uses the matching display work area on first launch', () => {

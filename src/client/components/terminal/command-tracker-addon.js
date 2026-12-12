@@ -29,6 +29,7 @@ export class CommandTrackerAddon {
     this.executedCommand = '' // Last executed command
     this.lastExitCode = null
     this.cwd = ''
+    this.powerShellVersion = null
     this.shellIntegrationActive = false
 
     // Event callbacks for shell integration events
@@ -84,7 +85,43 @@ export class CommandTrackerAddon {
     }
   }
 
+  // An OSC A marks the start of a prompt, so capture its text after xterm
+  // has parsed the rest of the write. OSC B gives an exact end immediately.
+  // A marker follows the row when scrollback is trimmed.
+  trackPrompt (atEnd) {
+    this.clearPrompt()
+    const term = this.terminal
+    const marker = term?.registerMarker?.()
+    if (!marker) return
+    this.promptMarker = marker
+    const capture = () => {
+      this.promptParsed?.dispose()
+      this.promptParsed = null
+      const buf = term.buffer.active
+      if (buf.baseY + buf.cursorY !== marker.line) return
+      this.promptColumn = buf.cursorX
+      this.promptText = buf.getLine(marker.line)?.translateToString(true, 0, buf.cursorX).trimEnd()
+    }
+    if (atEnd) capture()
+    else this.promptParsed = term.onWriteParsed?.(capture)
+  }
+
+  clearPrompt () {
+    this.promptParsed?.dispose()
+    this.promptMarker?.dispose()
+    this.promptParsed = null
+    this.promptMarker = null
+    this.promptText = ''
+  }
+
+  isAtTrackedPrompt (text) {
+    const buf = this.terminal?.buffer.active
+    return !!text && this.promptText === text && this.promptColumn === buf?.cursorX &&
+      this.promptMarker?.line === buf.baseY + buf.cursorY
+  }
+
   dispose () {
+    this.clearPrompt()
     this.terminal = null
     this._promptListeners.clear()
     this._onCommandExecuted = null
@@ -109,6 +146,7 @@ export class CommandTrackerAddon {
 
     switch (command) {
       case 'A': { // Prompt started — the previous command is done
+        this.trackPrompt(false)
         this.shellIntegrationActive = true
         // Reset current command when new prompt appears
         this.currentCommand = ''
@@ -123,9 +161,11 @@ export class CommandTrackerAddon {
       }
 
       case 'B': // Command input started (after prompt)
+        this.trackPrompt(true)
         return true
 
       case 'C': // Command execution started
+        this.clearPrompt()
         return true
 
       case 'D': // Command finished
@@ -138,6 +178,7 @@ export class CommandTrackerAddon {
         return true
 
       case 'E': // Command line
+        this.clearPrompt()
         // The actual command being executed
         this.executedCommand = this._deserializeOscValue(args)
         this.currentCommand = this.executedCommand
@@ -177,21 +218,48 @@ export class CommandTrackerAddon {
         }
         break
       }
-      // Add more properties as needed
+      case 'PowerShellVersion':
+        this.powerShellVersion = /^\d{1,5}(?:\.\d{1,10}){1,3}$/.test(value) ? value : null
+        break
     }
   }
 
   /**
    * Deserialize OSC 633 escaped values
    * Handles: \\ -> \, \x3b -> ;
+   *
+   * Single pass on purpose: two chained regexes cannot tell an escaped
+   * backslash from the start of an escape sequence once they are applied one
+   * after the other. A Windows cwd like `D:\x86\build` (emitted as
+   * `D:\\x86\\build`) was read back as `D:\x86\build` -> `D:V\build`, because
+   * the `\x..` pass ran before `\\` was collapsed.
    * @param {string} value - Escaped value
    * @returns {string} Unescaped value
    */
   _deserializeOscValue (value) {
     if (!value) return ''
-    return value
-      .replace(/\\x([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-      .replace(/\\\\/g, '\\')
+    let out = ''
+    for (let i = 0; i < value.length; i++) {
+      const char = value[i]
+      if (char !== '\\') {
+        out += char
+        continue
+      }
+      const next = value[i + 1]
+      if (next === '\\') {
+        out += '\\'
+        i++
+        continue
+      }
+      const hex = value.substr(i + 2, 2)
+      if (next === 'x' && /^[0-9a-fA-F]{2}$/.test(hex)) {
+        out += String.fromCharCode(parseInt(hex, 16))
+        i += 3
+        continue
+      }
+      out += char
+    }
+    return out
   }
 
   /**

@@ -4,6 +4,7 @@
 import { createRef, lazy, Suspense } from 'react'
 import { Component } from 'manate/react/class-components'
 import Term from '../terminal/terminal.jsx'
+import TermSearch from '../terminal/term-search'
 import Sftp from '../sftp/sftp-entry'
 import {
   FullscreenOutlined
@@ -28,6 +29,8 @@ import { refs } from '../common/ref'
 import sanitizeFilename from '../../common/sanitize-filename.js'
 import { getRightClickBehavior } from '../../common/right-click-behavior.js'
 import SessionControl from './session-control'
+import NativeRdpSession from '../rdp/native-rdp-session.jsx'
+import { isNativeRdpTab } from '../rdp/native-rdp.js'
 import LazyBoundary from '../common/lazy-boundary'
 import './session.styl'
 
@@ -49,8 +52,12 @@ export default class SessionWrapper extends Component {
       splitSize: [50, 50],
       sessionOptions: null,
       broadcastInput: false,
-      wrapDisabled: false
+      wrapDisabled: false,
+      terminalOverrides: {}
     }
+    // File-only sessions have no terminal attachment to trigger a later render.
+    // Select the pane before passing it to the file manager for the first time.
+    if (props.tab.enableSsh === false) props.tab.pane = paneMap.fileManager
     if (props.tab.sshSftpSplitView === undefined) {
       props.tab.sshSftpSplitView = !!props.config.sshSftpSplitView
     }
@@ -247,6 +254,9 @@ export default class SessionWrapper extends Component {
         </LazyBoundary>
       )
     }
+    if (isNativeRdpTab(tab)) {
+      return <NativeRdpSession tab={tab} editTab={this.props.editTab} />
+    }
     if (type === terminalRdpType || type === terminalVncType || type === terminalSpiceType) {
       const rdpProps = {
         tab: this.props.tab,
@@ -328,6 +338,11 @@ export default class SessionWrapper extends Component {
       ...this.props,
       sftpPathFollowSsh,
       themeConfig,
+      config: {
+        ...this.props.config,
+        mouseEventsRequireAlt: !!this.props.config.mouseEventsRequireAlt,
+        ...this.state.terminalOverrides
+      },
       broadcastInput,
       pane,
       ...pick(
@@ -503,6 +518,20 @@ export default class SessionWrapper extends Component {
     term.term.focus()
   }
 
+  handleTerminalSettingChange = (name, value) => {
+    this.setState(prev => {
+      const terminalOverrides = { ...prev.terminalOverrides }
+      if (value === undefined) {
+        delete terminalOverrides[name]
+      } else {
+        terminalOverrides[name] = value
+      }
+      return { terminalOverrides }
+    }, () => {
+      refs.get('term-' + this.props.tab.id)?.term?.focus()
+    })
+  }
+
   toggleWrap = () => {
     const termRef = refs.get('term-' + this.props.tab.id)
     if (!termRef?.term) {
@@ -511,7 +540,7 @@ export default class SessionWrapper extends Component {
     const next = !this.state.wrapDisabled
     // DECAWM escape sequence: ?7l = disable wrap, ?7h = enable wrap
     termRef.term.write(next ? '\x1b[?7l' : '\x1b[?7h')
-    this.setState({ wrapDisabled: next })
+    this.setState({ wrapDisabled: next }, () => termRef.term.focus())
   }
 
   fullscreenIcon = () => {
@@ -603,7 +632,9 @@ export default class SessionWrapper extends Component {
   }
 
   render () {
-    const { pane } = this.props.tab
+    const { tab, activeTabId } = this.props
+    const { pane } = tab
+    const isActive = tab.id === activeTabId
     const cls = classnames(
       'term-sftp-box',
       pane,
@@ -629,6 +660,7 @@ export default class SessionWrapper extends Component {
       >
         <SessionControl
           tab={this.props.tab}
+          isActive={isActive}
           isMobile={window.store.isMobile}
           isTouchDevice={window.store.isTouchDevice}
           isDisabled={this.isDisabled()}
@@ -639,6 +671,9 @@ export default class SessionWrapper extends Component {
           keepaliveEnabled={!!this.props.tab.keepaliveEnabled}
           broadcastInput={this.state.broadcastInput}
           wrapDisabled={this.state.wrapDisabled}
+          config={this.props.config}
+          terminalOverrides={this.state.terminalOverrides}
+          onTerminalSettingChange={this.handleTerminalSettingChange}
           rightClickBehavior={getRightClickBehavior(this.props.config)}
           onChangePane={(pane) => this.onChangePane(pane)}
           toggleCheckSftpPathFollowSsh={this.toggleCheckSftpPathFollowSsh}
@@ -652,6 +687,7 @@ export default class SessionWrapper extends Component {
           onOpenContextMenu={this.handleOpenContextMenu}
           onExitGracefully={this.handleExitGracefully}
         />
+        {isActive && <TermSearch tab={tab} store={window.store} />}
         <Suspense fallback={null}>
           {this.renderViews()}
         </Suspense>

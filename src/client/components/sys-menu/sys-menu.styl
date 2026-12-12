@@ -1,90 +1,85 @@
-.context-menu
-  position: relative
-  width 280px
-
-.context-item
-  -webkit-app-region no-drag
-  position relative
-  height 28px
-  line-height 28px
-  padding 0 16px
-  &:hover
-    background #08c
-    color #eee
-    cursor pointer
-  &.disabled
-    color var(--text-disabled)
-    &:hover
-      color #777
-      background #333
-      cursor not-allowed
-  &.zoom-item
-    height 36px
-    line-height 36px
-    &:hover
-      background transparent
-
-.context-sub-text
-  position absolute
-  right 16px
-  top 0
-  color var(--text-light)
-
-.context-menu
-  hr
-    margin 0
-    border none
-    border-bottom 1px solid var(--main-darker)
-.sub-context-menu
-  display none
-  width 200px
-  position absolute
-  left 100%
-  top 0
+.ant-popover .system-menu-panel
+  padding 4px
+  border 1px solid var(--main-lighter)
+  border-radius 10px
   background var(--main)
-  box-shadow 0px 0px 3px 3px var(--main-darker)
-  max-height 300px
-  overflow-y scroll
   color var(--text)
-.with-sub-menu
-  &:hover
-    .sub-context-menu
-      display block
 
-.sub-context-menu-item
-  cursor pointer
-  padding 5px 16px
-  overflow hidden
-  white-space nowrap
-  text-overflow ellipsis
-  &:hover, &.active
-    background-color #08c
-    color #eee
-.bookmarks-sub-context-menu
-  width 380px
-  padding 20px 10px 10px 20px
+  .context-menu-inner, .sub-context-menu
+    max-width calc(100vw - 32px)
+    overflow-y auto
+
+  .context-menu-inner
+    width 264px
+    // Leave room for the tab strip, the icon's top padding and the panel border.
+    max-height calc(100vh - 64px)
+
+  .sub-context-menu
+    width 224px
+    max-height calc(100vh - 32px)
+
+  .bookmarks-sub-context-menu
+    width 360px
+    padding 6px
+
+  .context-item, .sub-context-menu-item
+    display block
+    width 100%
+    padding 6px 10px
+    border 0
+    border-radius 6px
+    background transparent
+    color inherit
+    font inherit
+    line-height 20px
+    text-align start
+    cursor pointer
+    &:hover, &:focus-visible, &.ant-popover-open
+      background var(--main-light)
+    &:focus-visible
+      outline 1px solid var(--primary)
+      outline-offset -1px
+
+  .context-item
+    display grid
+    grid-template-columns 16px minmax(0, 1fr) auto
+    align-items center
+    gap 10px
+
+  .context-sub-text, .submenu-arrow
+    color var(--text-dark)
+    font-size 12px
+
+  .sub-context-menu-item
+    overflow hidden
+    white-space nowrap
+    text-overflow ellipsis
+    .anticon
+      margin-inline-end 6px
+
+  .zoom-item
+    margin 4px 0
+    padding 6px 10px
+    border-block 1px solid var(--main-light)
 
 .menu-control
+  display inline-flex
+  align-items center
+  justify-content center
   width 28px
   height 28px
-  border-radius 30px
-  color var(--text)
-  font-size 16px
-  text-align center
-  display inline-block
-  line-height 28px
-  cursor pointer
-  color var(--text)
-
-.menu-logo
-  display inline-block
-  width 28px
-  height 28px
-  vertical-align middle
+  padding 0
+  border 0
+  border-radius 6px
+  background transparent
   color var(--text-disabled)
-  &:hover
+  cursor pointer
+  &:hover, &[aria-expanded='true']
     color var(--text)
-  svg
-    fill currentColor
-    width 100%
-    height 100%
+    background var(--main-light)
+
+.menu-logo, .menu-logo svg
+  display block
+  width 100%
+  height 100%
+  fill currentColor

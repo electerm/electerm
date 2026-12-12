@@ -13,46 +13,34 @@
  * such as Ctrl+Shift+V, is unambiguous enough to treat as paste (#4656).
  */
 
-import { getKeyCharacter } from './get-key-char.js'
+import { getKeyCharacter, normalizeShortcut } from './get-key-char.js'
+
+// Keep one setting for the number row, while checking all nine concrete keys
+// when matching an event or looking for conflicts with another binding.
+export const numberedTabCombos = new Map(
+  ['alt', 'ctrl', 'meta', 'ctrl+alt', 'ctrl+shift', 'shift+alt'].map(modifier => [
+    modifier + '+1-9',
+    Array.from({ length: 9 }, (_, i) => modifier + '+' + (i + 1))
+  ])
+)
 
 /**
  * The shortcut string for this event, '' when it carries no modifier at all
  * (a plain key belongs to the running program, not to a shortcut).
  */
 export function getKeyCombo (event) {
-  const {
-    code,
-    ctrlKey,
-    shiftKey,
-    metaKey,
-    altKey,
-    wheelDeltaY,
-    button,
-    type
-  } = event
-  let codeName
-  if (type === 'mousedown' && button === 1) {
-    codeName = 'mouseWheel'
-  } else if (
-    typeof window !== 'undefined' &&
-    typeof window.WheelEvent === 'function' &&
-    event instanceof window.WheelEvent
-  ) {
-    codeName = wheelDeltaY > 0 ? 'mouseWheelUp' : 'mouseWheelDown'
-  } else {
-    codeName = code
-  }
-  if (
-    type !== 'mousedown' &&
-    !ctrlKey &&
-    !shiftKey &&
-    !metaKey &&
-    !altKey
-  ) {
+  const { code, ctrlKey, shiftKey, metaKey, altKey, type } = event
+  if (type === 'mousedown') return event.button === 1 ? 'mouseWheel' : ''
+  if (!ctrlKey && !shiftKey && !metaKey && !altKey) return ''
+
+  let codeName = code
+  if (type === 'wheel') {
+    if (!event.deltaY) return ''
+    codeName = event.deltaY < 0 ? 'mouseWheelUp' : 'mouseWheelDown'
+  } else if (type !== 'keydown' || event.isComposing ||
+    event.getModifierState?.('AltGraph') || !code || code === 'Unidentified' ||
+    /^(?:Control|Shift|Alt|Meta|OS)(?:Left|Right)$/.test(code)) {
     return ''
-  }
-  if (codeName === 'mouseWheel') {
-    return 'mouseWheel'
   }
   return (ctrlKey ? 'ctrl+' : '') +
     (metaKey ? 'meta+' : '') +
@@ -64,11 +52,18 @@ export function getKeyCombo (event) {
 /**
  * A shortcut config value is a comma separated list ('ctrl+v,ctrl+shift+v').
  */
+export function shortcutAlternatives (shortcut) {
+  if (typeof shortcut !== 'string' || !shortcut) return []
+  if (numberedTabCombos.has(shortcut)) return numberedTabCombos.get(shortcut)
+  // A literal comma key can precede the separator, as in "ctrl+,,alt+x".
+  return shortcut.split(/,\s*(?=[^,\s])/).map(value => {
+    const key = value.trim()
+    return normalizeShortcut(key) || key
+  })
+}
+
 export function matchesShortcut (combo, shortcut) {
-  return !!combo && (shortcut || '')
-    .split(',')
-    .filter(Boolean)
-    .includes(combo)
+  return !!combo && (combo === shortcut || shortcutAlternatives(shortcut).includes(combo))
 }
 
 /**

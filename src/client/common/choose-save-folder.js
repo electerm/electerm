@@ -18,9 +18,10 @@ export async function chooseSaveDirectory (opts = {}) {
     defaultPath,
     ...rest
   } = opts
+  const title = window.translate('chooseFolder')
   const savePaths = await openDialog({
-    title: 'Choose a folder to save file(s)',
-    message: 'Choose a folder to save file(s)',
+    title,
+    message: title,
     defaultPath: defaultPath || getItem(lastSaveFolderKey) || undefined,
     properties: [
       'openDirectory',

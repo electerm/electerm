@@ -9,14 +9,15 @@ import Password from '../../common/password.jsx'
 import SwitchLabel from '../../common/switch.jsx'
 import InputAutoFocus from '../../common/input-auto-focus.jsx'
 import ProxyField from './proxy.jsx'
-import X11Field from './x11.jsx'
+import SshAlgorithms from './ssh-algorithms.jsx'
 import SshTunnels from './ssh-tunnels.jsx'
 import SshAgent from './ssh-agent.jsx'
 import ConnectionHopping from './connection-hopping.jsx'
 import TerminalBackgroundField from './terminal-background.jsx'
 import ExecSettingsField from './exec-settings-field.jsx'
-import useQuickCmds from './quick-commands.jsx'
+import BookmarkQuickCommands from './quick-commands.jsx'
 import TriggersField from '../../triggers/triggers-field.jsx'
+import WatcherEditor from './watchers.jsx'
 import ProfileItem from './profile-item.jsx'
 import renderRunScripts from './run-scripts.jsx'
 import SerialPathSelector from './serial-path-selector.jsx'
@@ -41,6 +42,24 @@ const commonRenderTypes = new Set([
   'radio',
   'colorTitle',
   'password'
+])
+
+// Editors and notices get a full-width block in the card.
+const wideFieldTypes = new Set([
+  'sshAuthTypeSelector',
+  'runScripts',
+  'terminalBackground',
+  'execSettings',
+  'sshAlgorithms',
+  'sshTunnels',
+  'connectionHopping',
+  'quickCommands',
+  'triggers',
+  'watchers',
+  'wiki',
+  'alert',
+  'info',
+  'warning'
 ])
 
 /**
@@ -90,7 +109,7 @@ export function renderFormItem (item, formItemLayout, form, ctxProps, index) {
         )
         break
       case 'colorTitle':
-        control = <InputAutoFocus prefix={<ColorPickerItem />} {...item.props} />
+        control = <InputAutoFocus skipOnMobile prefix={<ColorPickerItem />} {...item.props} />
         break
       case 'password':
         control = <Password {...item.props} />
@@ -103,6 +122,7 @@ export function renderFormItem (item, formItemLayout, form, ctxProps, index) {
       ...formItemLayout,
       className: cls,
       label: typeof label === 'string' ? label : label(),
+      extra: item.extra,
       name,
       rules,
       valuePropName,
@@ -119,6 +139,18 @@ export function renderFormItem (item, formItemLayout, form, ctxProps, index) {
   }
 
   // Render complex/custom components directly (no extra wrapper component)
+  const node = renderCustomItem(item, form, ctxProps)
+  if (!node) {
+    return null
+  }
+  if (wideFieldTypes.has(type)) {
+    return <div key={name} className='bf-wide'>{node}</div>
+  }
+  return node
+}
+
+function renderCustomItem (item, form, ctxProps) {
+  const { type, name } = item
   switch (type) {
     case 'wiki':
       return (
@@ -156,12 +188,12 @@ export function renderFormItem (item, formItemLayout, form, ctxProps, index) {
       return <VvFileField key={name} form={form} />
     case 'hostCheck':
       return <HostCheck key={name} form={form} />
-    case 'x11':
-      return <X11Field key={name} form={form} />
+    case 'sshAlgorithms':
+      return <SshAlgorithms key={name} />
     case 'sshTunnels':
       return <SshTunnels key={name} form={form} formData={ctxProps.formData} />
     case 'sshAgent':
-      return <SshAgent key={name} />
+      return <SshAgent key={name} useProfile={ctxProps.authType === 'profiles'} />
     case 'connectionHopping':
       return (
         <ConnectionHopping
@@ -179,11 +211,23 @@ export function renderFormItem (item, formItemLayout, form, ctxProps, index) {
     case 'profileItem':
       return <ProfileItem key={name} store={ctxProps.store} form={form} profileFilter={item.profileFilter} />
     case 'quickCommands':
-      return <Fragment key={name}>{useQuickCmds(form, ctxProps.formData || {})}</Fragment>
+      return (
+        <FormItem key={name} name='quickCommands'>
+          <BookmarkQuickCommands quickCommandTags={ctxProps.store.quickCommandTags} />
+        </FormItem>
+      )
     case 'triggers':
       return <TriggersField key={name} />
+    case 'watchers':
+      // the field name is fixed here (like triggers): the editor owns the list
+      // and antd injects value/onChange into it
+      return (
+        <FormItem key={name} label='Watchers' name='watchers'>
+          <WatcherEditor />
+        </FormItem>
+      )
     case 'runScripts':
-      return <Fragment key={name}>{renderRunScripts()}</Fragment>
+      return <Fragment key={name}>{renderRunScripts(ctxProps.bookmarkType === 'ssh')}</Fragment>
     case 'serialPathSelector':
       return (
         <SerialPathSelector

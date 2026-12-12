@@ -6,7 +6,7 @@ import React from 'react'
 import { Button } from 'antd'
 import Modal from '../common/modal'
 import resolve from '../../common/resolve'
-import time from '../../common/time'
+import { formatFileTime } from '../../common/time'
 import { update } from 'lodash-es'
 import { mode2permission, permission2mode } from '../../common/mode2permission'
 import renderPermission from './permission-render'
@@ -20,7 +20,6 @@ import {
 import { refsStatic, refs } from '../common/ref'
 
 const e = window.translate
-const formatTime = time
 
 export default class FileMode extends React.PureComponent {
   state = {
@@ -44,7 +43,7 @@ export default class FileMode extends React.PureComponent {
     return this.setState(state, cb)
   }
 
-  showFileInfoModal (data) {
+  showFileInfoModal (data, sftp) {
     if (data.pid !== this.remoteExecPid) {
       this.remoteExecPid = data.pid
       this.remoteExecPlatform = null
@@ -54,6 +53,15 @@ export default class FileMode extends React.PureComponent {
       ...data,
       size: 0,
       editPermission: false
+    }, () => {
+      const { file } = data
+      if (!file.rawModifyTime || !sftp) return
+      sftp.stat(resolve(file.path, file.name)).then(stat => {
+        if (!Number.isFinite(stat.modifyTime)) return
+        this.setState(current => current.visible && current.file === file
+          ? { file: { ...file, modifyTime: stat.modifyTime } }
+          : null)
+      }).catch(() => {}) // Keep the listing text if the server cannot provide a precise time.
     })
   }
 
@@ -368,9 +376,9 @@ export default class FileMode extends React.PureComponent {
             <p className='pd1b'>{gidTree['' + group]}</p>
             {this.renderSizeRow()}
             <p className='bold'>{e('accessTime')}:</p>
-            <p className='pd1b'>{formatTime(accessTime)}</p>
+            <p className='pd1b'>{formatFileTime(accessTime)}</p>
             <p className='bold'>{e('modifyTime')}:</p>
-            <p className='pd1b'>{formatTime(modifyTime)}</p>
+            <p className='pd1b'>{formatFileTime(modifyTime, file.rawModifyTime)}</p>
           </div>
         </div>
       </Modal>

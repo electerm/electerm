@@ -1,6 +1,7 @@
+import ListItemActions from '../common/list-item-actions'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import classnames from 'classnames'
-import createTitle, { createTitleWithTag } from '../../common/create-title'
+import createTitle, { createTitleTag } from '../../common/create-title'
 import { DeleteOutlined, BookFilled } from '@ant-design/icons'
 import { refsStatic } from '../common/ref'
 
@@ -66,27 +67,29 @@ export default function HistoryItem (props) {
   if (!item.tab) {
     return null
   }
-  const title = createTitleWithTag(item.tab)
-  const tt = createTitle(item.tab)
+  const title = createTitle(item.tab)
   return (
     <div
       className={classnames('item-list-unit', { active })}
-      title={tt}
+      title={title}
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}
     >
-      <div className='elli pd1y pd2x'>
-        {title}
+      <div className='pd1y pd2x list-item-title history-item-title'>
+        {createTitleTag(item.tab)}
+        <span className='elli'>{title}</span>
       </div>
-      <BookFilled
-        className='list-item-bookmark'
-        title={window.translate('bookmark')}
-        onClick={handleBookmark}
-      />
-      <DeleteOutlined
-        className='list-item-edit'
-        onClick={handleDelete}
-      />
+      <ListItemActions>
+        <BookFilled
+          className='list-item-bookmark'
+          title={window.translate('bookmark')}
+          onClick={handleBookmark}
+        />
+        <DeleteOutlined
+          className='list-item-edit'
+          onClick={handleDelete}
+        />
+      </ListItemActions>
     </div>
   )
 }

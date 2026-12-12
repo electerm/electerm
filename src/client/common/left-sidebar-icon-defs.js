@@ -29,7 +29,7 @@ export const leftSidebarIconIds = new Set(leftSidebarIconOptions.map(o => o.id))
  * unknown ids dropped, missing default ids left to the user's choice.
  */
 export function normalizeLeftSideBarIcons (value) {
-  if (!Array.isArray(value)) {
+  if (!Array.isArray(value) || !value.length) {
     return [...defaultLeftSideBarIcons]
   }
   return value.filter(id => leftSidebarIconIds.has(id))

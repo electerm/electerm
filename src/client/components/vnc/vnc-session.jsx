@@ -1,5 +1,6 @@
 import { PureComponent, createRef } from 'react'
 import { createTerm } from '../terminal/terminal-apis'
+import { graphicsTarget } from '../terminal/terminal-transport.js'
 import deepCopy from 'json-deep-copy'
 import clone from '../../common/to-simple-obj'
 import { handleErr } from '../../common/fetch'
@@ -98,6 +99,7 @@ export default class VncSession extends PureComponent {
   }
 
   componentWillUnmount () {
+    this.channelLifetime?.abort()
     this._detachClipboardSync()
     this.rfb && this.rfb.disconnect()
     delete this.rfb
@@ -204,6 +206,8 @@ export default class VncSession extends PureComponent {
   }
 
   remoteInit = async (term = this.term) => {
+    this.channelLifetime?.abort()
+    const lifetime = this.channelLifetime = new AbortController()
     this.vncFailureReason = ''
     this.setState({
       loading: true,
@@ -211,7 +215,7 @@ export default class VncSession extends PureComponent {
     })
     const { config } = this.props
     const { id } = this.props
-    const tab = window.store.applyProfile(deepCopy(this.props.tab || {}))
+    const tab = window.store.applyProfileToTabs(deepCopy(this.props.tab || {}))
     // a bookmark that asks a password manager for its password, when it has
     // none saved: noVNC and the proxy both take it from here
     Object.assign(tab, credentialOptions(await credentialsFromProvider(tab), 'vnc'))
@@ -236,11 +240,13 @@ export default class VncSession extends PureComponent {
       termType: type,
       ...tab
     })
-    const r = await createTerm(opts)
+    if (lifetime.signal.aborted) return
+    const r = await createTerm(opts, lifetime.signal)
       .catch(err => {
         const text = err.message
         handleErr({ message: text })
       })
+    if (lifetime.signal.aborted) return
     this.setState({
       loading: false
     })
@@ -257,6 +263,8 @@ export default class VncSession extends PureComponent {
     try {
       await loadVncModule()
     } catch (e) {
+      if (lifetime.signal.aborted) return
+      lifetime.abort()
       console.error('[VNC-CLIENT] Failed to load VNC module:', e)
       this.setState({ loading: false })
       this.setStatus(statusMap.error)
@@ -264,7 +272,9 @@ export default class VncSession extends PureComponent {
     }
 
     const { width, height } = this.calcCanvasSize()
-    const wsUrl = this.buildWsUrl(port, 'vnc', `&width=${width}&height=${height}`)
+    if (lifetime.signal.aborted) return
+    const channel = graphicsTarget(r, 'vnc', { width, height },
+      () => this.buildWsUrl(port, 'vnc', `&width=${width}&height=${height}`))
     // noVNC sizes its own canvas (`_screen` fills whatever box it is mounted
     // into, the canvas is centered in it), so scaling is entirely driven by
     // `scaleViewport` plus the size of the mount node.
@@ -286,7 +296,7 @@ export default class VncSession extends PureComponent {
     const RFB = window.novnc.RFB
     const rfb = new RFB(
       this.getDom(),
-      wsUrl,
+      channel,
       vncOpts
     )
     captureFailure(rfb, reason => {

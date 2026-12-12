@@ -12,6 +12,7 @@ import {
 import resolve from '../../common/resolve'
 import sanitizeFilename from '../../common/sanitize-filename'
 import { refsTransfers, refsStatic, refs } from '../common/ref'
+import { notification } from '../common/notification'
 import './transfer.styl'
 
 const { assign } = Object
@@ -60,6 +61,7 @@ export default class TransportAction extends Component {
   }
 
   componentWillUnmount () {
+    this.onCancel = true
     this.transport && this.transport.destroy()
     this.transport = null
     this.fromFile = null
@@ -138,6 +140,20 @@ export default class TransportAction extends Component {
     if (this.onCancel) {
       return
     }
+    const { warnings } = update
+    if (warnings?.length) {
+      notification.warning({
+        message: warnings.length === 1 ? '1 entry skipped' : `${warnings.length} entries skipped`,
+        description: (
+          <details>
+            <summary>Show details</summary>
+            <ul>
+              {warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+            </ul>
+          </details>
+        )
+      })
+    }
     const {
       transfer,
       config
@@ -176,27 +192,27 @@ export default class TransportAction extends Component {
     }
     const { transfer } = this.props
     const fromFile = transfer.fromFile || this.fromFile || {}
-    const transferredValue = typeof transferred === 'object' && transferred !== null
-      ? transferred.transferred
-      : transferred
-    const total = typeof transferred === 'object' && transferred !== null
-      ? (transferred.total || fromFile.size || 0)
-      : (fromFile.size || 0)
-    const up = {}
-    let percent = total === 0
-      ? 100
-      : Math.floor(100 * transferredValue / total)
-    percent = percent >= 100 ? 100 : percent
+    const folderProgress = typeof transferred === 'object' && transferred !== null
+    const transferredValue = folderProgress ? transferred.transferred : transferred
+    const total = folderProgress && transferred.total === null
+      ? null
+      : (folderProgress && transferred.total) || fromFile.size || 0
     this.total = total
-    up.percent = percent
-    up.status = 'active'
-    up.transferred = transferredValue
-    up.startTime = this.startTime
-    up.speed = format(transferredValue, up.startTime)
-    assign(
-      up,
-      computeLeftTime(transferredValue, total, up.startTime)
-    )
+    const up = {
+      status: 'active',
+      transferred: transferredValue,
+      totalBytes: total,
+      startTime: this.startTime,
+      speed: format(transferredValue, this.startTime)
+    }
+    if (total === null) {
+      up.percent = null
+      up.leftTime = null
+      up.leftTimeInt = null
+    } else {
+      up.percent = total === 0 ? 100 : Math.min(100, Math.floor(100 * transferredValue / total))
+      assign(up, computeLeftTime(transferredValue, total, this.startTime))
+    }
     up.passedTime = computePassedTime(up.startTime)
     this.update(up)
   }
@@ -219,10 +235,12 @@ export default class TransportAction extends Component {
   }
 
   pause = () => {
+    this.paused = true
     this.transport?.pause()
   }
 
   resume = () => {
+    this.paused = false
     this.transport?.resume()
   }
 
@@ -285,7 +303,7 @@ export default class TransportAction extends Component {
       : toPath
     const mode = toFile.mode || fromMode
     const sftp = refs.get('sftp-' + this.tabId).sftp
-    this.transport = await sftp[transferType]({
+    const transport = await sftp[transferType]({
       remotePath,
       localPath,
       isDirectory: !!fromFile.isDirectory,
@@ -294,6 +312,11 @@ export default class TransportAction extends Component {
       onError: this.onError,
       onEnd
     })
+    if (this.onCancel) transport.destroy()
+    else {
+      this.transport = transport
+      if (this.paused ?? this.props.pausing) transport.pause()
+    }
   }
 
   isTransferAction = (action) => {
@@ -393,7 +416,7 @@ export default class TransportAction extends Component {
       return this.onEnd()
     }
 
-    if (policy === fileActions.rename) {
+    if (policy === fileActions.rename || policy === fileActions.renameAll) {
       const {
         typeTo,
         toPath
@@ -415,21 +438,20 @@ export default class TransportAction extends Component {
 
   startTransfer = async () => {
     const { fromFile = this.fromFile } = this.props.transfer
-    if (!fromFile) {
+    if (!fromFile || this.onCancel) {
       return
     }
-    if (!fromFile.isDirectory) {
-      return this.transferFile()
+    try {
+      if (this.isFtp && fromFile.isDirectory) {
+        await this.transferFolderRecursive()
+        this.onEnd({ transferred: this.transferred, size: this.total })
+      } else {
+        await this.transferFile()
+      }
+    } catch (error) {
+      // Opening the channel can fail before a transfer has callbacks.
+      if (!this.onCancel) this.onError(error)
     }
-    if (!this.isFtp) {
-      return this.transferFile()
-    } else {
-      await this.transferFolderRecursive()
-    }
-    this.onEnd({
-      transferred: this.transferred,
-      size: this.total
-    })
   }
 
   list = async (type, path, tabId) => {
@@ -440,8 +462,11 @@ export default class TransportAction extends Component {
   handleRename = (fromPath, isRemote) => {
     const { path, base, ext } = getFolderFromFilePath(fromPath, isRemote)
     const newName = `${base}(rename-${generate()})${ext ? '.' + ext : ''}`
+    const newPath = isRemote
+      ? fromPath.slice(0, fromPath.lastIndexOf('/') + 1) + newName
+      : resolve(path, newName)
     return {
-      newPath: resolve(path, newName),
+      newPath,
       newName
     }
   }
@@ -487,7 +512,6 @@ export default class TransportAction extends Component {
     const remotePath = isDown ? fromPath : toPath
     const mode = toFile.mode || fromMode
     const sftp = refs.get('sftp-' + this.tabId).sftp
-
     return new Promise((resolve, reject) => {
       let transport
 

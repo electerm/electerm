@@ -2,6 +2,7 @@
  * Session control bar — pane tabs and action icons.
  * On mobile a menu icon is shown; clicking it toggles the control icons.
  */
+import { useEffect, useState } from 'react'
 import {
   SearchOutlined,
   FullscreenOutlined,
@@ -9,28 +10,33 @@ import {
   ApartmentOutlined,
   MoreOutlined,
   MenuOutlined,
-  ColumnWidthOutlined,
   LogoutOutlined,
   PlusOutlined,
   MinusOutlined
 } from '@ant-design/icons'
-import { Tooltip, Popover } from 'antd'
+import { Popover, Tooltip } from 'antd'
+import { auto } from 'manate/react'
 import classnames from 'classnames'
 import {
   paneMap,
   connectionMap,
+  statusMap,
   terminalSerialType
 } from '../../common/constants'
+import SessionMenuSettings from './session-menu-settings'
 import { SplitViewIcon } from '../icons/split-view'
 import { HeartbeatIcon } from '../icons/heartbeat'
 import { rightClickBehaviors } from '../../common/right-click-behavior'
+import SshTunnelControl from './ssh-tunnel-control'
+import SerialControl from './serial-control'
 import './session-control.styl'
 
 const e = window.translate
 
-export default function SessionControl (props) {
+export default auto(function SessionControl (props) {
   const {
     tab,
+    isActive,
     isMobile,
     isTouchDevice,
     isDisabled,
@@ -41,6 +47,9 @@ export default function SessionControl (props) {
     keepaliveEnabled,
     broadcastInput,
     wrapDisabled,
+    config,
+    terminalOverrides,
+    onTerminalSettingChange,
     rightClickBehavior,
     onChangePane,
     toggleCheckSftpPathFollowSsh,
@@ -55,18 +64,25 @@ export default function SessionControl (props) {
     onZoomFontSize
   } = props
 
-  if (isNotTerminalType) {
+  const [menuOpen, setMenuOpen] = useState(false)
+
+  useEffect(() => {
+    if (!isActive) setMenuOpen(false)
+  }, [isActive])
+
+  const isTelnet = tab.type === connectionMap.telnet
+  if (isNotTerminalType && !isTelnet) {
     return null
   }
 
-  const isSsh = !!tab.authType
+  const isSsh = !isTelnet && !!tab.authType
   const isLocal = !isSsh && (tab.type === connectionMap.local || !tab.type)
   const showSshFeatures = isSsh || isLocal
 
   // ---- sub-renderers ----
 
   function renderPaneControl () {
-    if (isDisabled) {
+    if (isDisabled || isTelnet) {
       return null
     }
     const { sshSftpSplitView, pane } = tab
@@ -207,21 +223,6 @@ export default function SessionControl (props) {
     )
   }
 
-  function renderWrapIcon () {
-    const title = e(wrapDisabled ? 'enableWrap' : 'disableWrap')
-    const iconProps = {
-      className: classnames('sess-icon pointer wrap-toggle-icon', {
-        active: wrapDisabled
-      }),
-      onClick: toggleWrap
-    }
-    return (
-      <Tooltip title={title}>
-        <ColumnWidthOutlined {...iconProps} />
-      </Tooltip>
-    )
-  }
-
   function renderExitGracefullyIcon () {
     if (tab.type !== terminalSerialType) {
       return null
@@ -237,13 +238,32 @@ export default function SessionControl (props) {
     )
   }
 
+  function renderSshTunnelControl () {
+    const isSshTab = tab.host && (!tab.type || tab.type === connectionMap.ssh)
+    if (!isSshTab || isSshDisabled || tab.status !== statusMap.success) return null
+    return <SshTunnelControl key={tab.id} tabId={tab.id} results={tab.sshTunnelResults} compact={isMobile} />
+  }
+
+  // control lines, received data view and raw send, see serial-control.jsx.
+  // mobile has one icon that opens a panel: the toolbar is too narrow for
+  // the row of controls
+  function renderSerialControl () {
+    if (tab.type !== terminalSerialType) {
+      return null
+    }
+    return <SerialControl tabId={tab.id} compact={isMobile} />
+  }
+
   function renderSearchIcon () {
     const title = e('search')
     return (
       <Tooltip title={title} placement='bottomLeft'>
         <SearchOutlined
           className='mg1r icon-info iblock pointer spliter'
-          onClick={onOpenSearch}
+          onClick={() => {
+            setMenuOpen(false)
+            onOpenSearch()
+          }}
         />
       </Tooltip>
     )
@@ -326,30 +346,63 @@ export default function SessionControl (props) {
     )
   }
 
-  // ---- mobile ----
-
-  if (isMobile) {
-    const extraIcons = (
+  function renderMoreMenu () {
+    const showSettings = !isSshDisabled && (tab.pane === paneMap.terminal || (canSplitView && tab.sshSftpSplitView))
+    if (!isMobile && !showSettings) return null
+    const extraIcons = isActive && isMobile && (
       <div className='mobile-control-icons'>
         {renderSftpPathFollowControl()}
         {renderKeepaliveIcon()}
         {renderBroadcastIcon()}
-        {renderWrapIcon()}
         {renderExitGracefullyIcon()}
+        {renderSerialControl()}
+        {renderSshTunnelControl()}
         {renderTermControls(true)}
       </div>
     )
+    const settings = isActive && showSettings && (
+      <SessionMenuSettings
+        config={config}
+        overrides={terminalOverrides}
+        wrapDisabled={wrapDisabled}
+        toggleWrap={() => {
+          setMenuOpen(false)
+          toggleWrap()
+        }}
+        onChange={(name, value) => {
+          setMenuOpen(false)
+          onTerminalSettingChange(name, value)
+        }}
+      />
+    )
+    return (
+      <Popover
+        fresh
+        content={<>{extraIcons}{settings}</>}
+        trigger='click'
+        placement={isMobile ? 'bottomRight' : 'bottomLeft'}
+        open={isActive && menuOpen}
+        onOpenChange={setMenuOpen}
+      >
+        <button
+          type='button'
+          className={classnames('session-more-toggle pointer', isMobile ? 'mobile-control-toggle' : 'sess-icon')}
+          aria-label={e('settings')}
+          aria-expanded={isActive && menuOpen}
+          title={e('settings')}
+        >
+          <MoreOutlined />
+        </button>
+      </Popover>
+    )
+  }
+
+  if (isMobile) {
     return (
       <div className='terminal-control mobile-session-control'>
         {renderPaneControl()}
         {renderContextMenuIcon(true)}
-        <Popover
-          content={extraIcons}
-          trigger='click'
-          placement='bottomRight'
-        >
-          <MoreOutlined className='mobile-control-toggle pointer' />
-        </Popover>
+        {renderMoreMenu()}
       </div>
     )
   }
@@ -362,9 +415,11 @@ export default function SessionControl (props) {
       {renderSplitToggle()}
       {renderKeepaliveIcon()}
       {renderBroadcastIcon()}
-      {renderWrapIcon()}
+      {renderMoreMenu()}
       {renderExitGracefullyIcon()}
+      {renderSerialControl()}
+      {renderSshTunnelControl()}
       {renderTermControls()}
     </div>
   )
-}
+})

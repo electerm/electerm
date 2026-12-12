@@ -12,6 +12,7 @@ export function isRemoteMonitorBarVisible (store) {
   )
   return !!store.config.remoteMonitorBarEnabled &&
     !!isSsh &&
+    tab.disableRemoteMonitoring !== true &&
     pane !== undefined &&
     !store.showModal &&
     !(store.rightPanelVisible && store.rightPanelTab === 'info')

@@ -10,17 +10,19 @@ const { describe } = it
 it.setTimeout(100000)
 const delay = require('./common/wait')
 const log = require('./common/log')
-const appOptions = require('./common/app-options')
+const { isolatedAppOptions } = require('./common/isolated-app-options')
 const extendClient = require('./common/client-extend')
 const { getTerminalContent } = require('./common/basic-terminal-test')
 
 describe('quick commands execution', function () {
   it('should execute quick command when clicked in quick command box', async function () {
-    const electronApp = await electron.launch(appOptions)
+    const electronApp = await electron.launch(isolatedAppOptions(it.info().outputPath('profile')))
     const client = await electronApp.firstWindow()
     extendClient(client, electronApp)
 
-    await delay(3500)
+    // A fresh profile per test makes the first start slower than a fixed delay
+    // can cover, and the next line reads window.store
+    await client.waitForFunction(() => window.store?.configLoaded === true, null, { timeout: 30000 })
 
     // The quick-command panel has two homes — the footer box and the right side
     // panel — and the choice is a persisted preference, so a developer who left
@@ -65,11 +67,11 @@ describe('quick commands execution', function () {
   })
 
   it('should send every step to the tab it started in, even after a tab switch', async function () {
-    const electronApp = await electron.launch(appOptions)
+    const electronApp = await electron.launch(isolatedAppOptions(it.info().outputPath('profile')))
     const client = await electronApp.firstWindow()
     extendClient(client, electronApp)
 
-    await delay(3500)
+    await client.waitForFunction(() => window.store?.configLoaded === true, null, { timeout: 30000 })
 
     const tabA = await client.evaluate(() => window.store.activeTabId)
     await client.evaluate(() => window.store.addTab())
@@ -95,7 +97,9 @@ describe('quick commands execution', function () {
     await delay(500)
 
     log('run quick command in tab A, then switch to tab B mid-run')
-    await client.evaluate((id) => window.store.runQuickCommandItem(id), qmId)
+    await client.evaluate(id => {
+      window.store.runQuickCommandItem(id)
+    }, qmId)
     await delay(1000)
     await client.evaluate((id) => window.store.clickTab(id), tabB)
     await delay(6000)

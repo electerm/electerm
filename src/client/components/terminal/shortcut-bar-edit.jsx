@@ -16,12 +16,12 @@ import { createPortal } from 'react-dom'
 import { Input, Select } from 'antd'
 import {
   CloseOutlined,
-  PlusOutlined,
   ReloadOutlined,
   SearchOutlined
 } from '@ant-design/icons'
 import classnames from 'classnames'
 import Modal from '../common/modal'
+import { useSettingsLocale } from '../setting-panel/settings-antd-locale'
 import {
   defaultActive,
   keyOptions,
@@ -32,6 +32,7 @@ import {
 } from './shortcut-bar-defs'
 
 const e = window.translate
+const modifierKeys = modifierOptions.map(m => m.label).join(' / ')
 
 export default function ShortcutBarEdit (props) {
   const {
@@ -42,6 +43,7 @@ export default function ShortcutBarEdit (props) {
     onSave
   } = props
 
+  const optional = useSettingsLocale(window.store.config.language || window.initLanguage).Form.optional
   const [keyword, setKeyword] = useState('')
   const [customMod1, setCustomMod1] = useState(undefined)
   // second slot takes a modifier OR a bare key: a modifier stacks onto the
@@ -104,7 +106,7 @@ export default function ShortcutBarEdit (props) {
   // third slot offers (so Ctrl+A then D is expressible).
   const secondOptions = [
     {
-      label: e('modifier'),
+      label: modifierKeys,
       options: modifierOptions.map(m => ({
         value: m.id,
         label: m.label,
@@ -171,7 +173,7 @@ export default function ShortcutBarEdit (props) {
       </button>
     </div>
   )
-  const sst = e('keyboardShortcuts')
+  const shortcutsLabel = e('keyboardShortcuts')
   return createPortal(
     <Modal
       open
@@ -183,10 +185,10 @@ export default function ShortcutBarEdit (props) {
       wrapClassName={classnames('shortcut-edit-wrap', { 'is-mobile': isMobile })}
     >
       <div className='shortcut-edit-section'>
-        <div className='shortcut-edit-section-title'>{sst}</div>
+        <div className='shortcut-edit-section-title'>{shortcutsLabel}</div>
         <div className='shortcut-active-list'>
           {active.length === 0 && (
-            <div className='shortcut-active-empty'>0 {sst}</div>
+            <div className='shortcut-active-empty'>0 {shortcutsLabel}</div>
           )}
           {active.map(renderActive)}
         </div>
@@ -209,12 +211,12 @@ export default function ShortcutBarEdit (props) {
       </div>
 
       <div className='shortcut-edit-section'>
-        <div className='shortcut-edit-section-title'>+ {sst}</div>
+        <div className='shortcut-edit-section-title'>+ {shortcutsLabel}</div>
         <div className='shortcut-custom-form'>
           <Select
             value={customMod1}
             onChange={setCustomMod1}
-            placeholder={e('modifier') + ' (' + e('optional') + ')'}
+            placeholder={`${modifierKeys} ${optional}`}
             className='shortcut-custom-select'
             allowClear
             getPopupContainer={popupContainer}
@@ -227,7 +229,7 @@ export default function ShortcutBarEdit (props) {
           <Select
             value={customMod2}
             onChange={setCustomMod2}
-            placeholder={e('modifier') + '/' + e('key') + ' (' + e('optional') + ')'}
+            placeholder={`${modifierKeys} / ${e('key')} ${optional}`}
             className='shortcut-custom-select'
             allowClear
             showSearch
@@ -255,7 +257,7 @@ export default function ShortcutBarEdit (props) {
             disabled={!customKey}
             onClick={handleAddCustom}
           >
-            <PlusOutlined /> {e('add')}
+            + {shortcutsLabel}
           </button>
         </div>
       </div>

@@ -67,6 +67,7 @@ function buildMenu () {
         },
         {
           label: e('settings'),
+          accelerator: process.platform === 'darwin' ? 'Cmd+,' : undefined,
           click () {
             globalState.get('win').webContents.send('openSettings', null)
           }
@@ -132,7 +133,7 @@ function buildMenu () {
           label: e('restart'),
           click () {
             globalState.get('win').close()
-            app.relaunch()
+            require('./command-line').relaunch()
           }
         }
       ]

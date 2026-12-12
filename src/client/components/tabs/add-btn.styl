@@ -26,10 +26,14 @@
     min-height 0
     .sidebar-panel-history
       position relative
-      top auto
-      left auto
-      right auto
-      bottom auto
-      flex 1
-      min-height 0
 
+
+  .context-item
+    -webkit-app-region no-drag
+    position relative
+    height 28px
+    line-height 28px
+    padding 0 16px
+    &:hover
+      background var(--primary)
+      color var(--primary-contrast)

@@ -1,5 +1,5 @@
 const {
-  BrowserWindow, screen, dialog, app
+  BrowserWindow, screen, dialog, app, shell
 } = require('electron')
 const { resolve } = require('path')
 const {
@@ -9,11 +9,13 @@ const {
 const defaults = require('../common/default-setting')
 const {
   getWindowSize,
+  trackWindowsWindowState,
   setWindowPos,
   repairFullScreenGeometry
 } = require('./window-control')
 const {
   ensureWindowVisible,
+  applyWindowsWindowBounds,
   createDisplayRefitter
 } = require('./window-restore')
 const { onClose } = require('./on-close')
@@ -23,6 +25,7 @@ const _ = require('./lodash.js')
 const getPort = require('./get-port')
 const globalState = require('./glob-state')
 const webviewHandler = require('./webview-handler')
+const { installNavGuard } = require('./nav-guard')
 const { getTitleBarOptions, windowBackground } = require('./title-bar')
 
 // A crashed / reloaded renderer leaves the window object alive, and sending to
@@ -41,8 +44,7 @@ function safeSend (win, channel, data) {
 
 exports.createWindow = async function (userConfig) {
   globalState.set('closeAction', 'closeApp')
-  globalState.set('requireAuth', !!userConfig.hashedPassword)
-  const { width, height, x, y } = await getWindowSize()
+  const { maximized, ...bounds } = await getWindowSize()
   const { useSystemTitleBar = defaults.useSystemTitleBar } = userConfig
   // Windows always keeps the native frame (window controls overlay, see
   // title-bar.js), so the renderer must treat the frame as the system one there
@@ -50,10 +52,7 @@ exports.createWindow = async function (userConfig) {
   // chrome.
   globalState.set('systemTitleBar', isWin || !!useSystemTitleBar)
   const win = new BrowserWindow({
-    width,
-    height,
-    x,
-    y,
+    ...bounds,
     fullscreenable: true,
     minWidth: minWindowWidth,
     minHeight: minWindowHeight,
@@ -74,7 +73,12 @@ exports.createWindow = async function (userConfig) {
   })
   // Safety net: verify the window is actually visible on a connected
   // display and move it to the primary display if not.
+  if (isWin) applyWindowsWindowBounds(win, bounds)
   ensureWindowVisible(win, screen)
+  if (isWin) {
+    if (maximized) win.maximize()
+    trackWindowsWindowState(win, screen)
+  }
   // hides the traffic lights
   if (isMac) {
     win.setWindowButtonVisibility(true)
@@ -120,6 +124,10 @@ exports.createWindow = async function (userConfig) {
     ? process.env.devPort || 5570
     : await getPort()
   const opts = `http://127.0.0.1:${port}/index.html?v=${packInfo.version}`
+  // The window keeps its preload bridge across a navigation, so anything but
+  // our own origin must be stopped before it loads; the origin is then reused
+  // by the IPC sender check.
+  globalState.set('appOrigin', installNavGuard(win, opts, shell))
   // If loading the URL fails (e.g. proxy/firewall interference), show error page
   win.webContents.once('did-fail-load', (event, errorCode, errorDescription) => {
     console.error('Failed to load app URL:', errorCode, errorDescription)
@@ -144,16 +152,6 @@ exports.createWindow = async function (userConfig) {
         win.center()
       }
     })
-    win.on('resize', _.debounce(() => {
-      if (!win.isMaximized()) {
-        globalState.set('oldRectangle', win.getBounds())
-      }
-    }, 200))
-    win.on('move', _.debounce(() => {
-      const { x, y } = win.getBounds()
-      setWindowPos({ x, y })
-    }, 100))
-
     // Windows only. Windows keeps a window's size in DIP across a per-monitor
     // DPI boundary and only refits *maximized* windows, so a window dragged
     // from a large monitor onto a smaller one is left hanging off the new
@@ -166,6 +164,16 @@ exports.createWindow = async function (userConfig) {
         minWindowWidth,
         minWindowHeight
       ))
+    } else {
+      win.on('resize', _.debounce(() => {
+        if (!win.isMaximized()) {
+          globalState.set('oldRectangle', win.getBounds())
+        }
+      }, 200))
+      win.on('move', _.debounce(() => {
+        const { x, y } = win.getBounds()
+        setWindowPos({ x, y })
+      }, 100))
     }
 
     win.on('focus', () => {

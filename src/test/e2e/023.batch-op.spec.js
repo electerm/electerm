@@ -21,6 +21,7 @@ const appOptions = require('./common/app-options')
 const extendClient = require('./common/client-extend')
 const { expect } = require('./common/expect')
 const batchOpExample = require('./common/batch-op-example')
+const { setupSshConnection } = require('./common/common')
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -70,6 +71,12 @@ describe('batch-op', function () {
     await delay(500)
     log('023-batch-op: app launched')
 
+    // The workflow's connect step cannot answer a host key dialog, and this
+    // test's home is fresh: trust the server through the UI first. It used to
+    // work only because an earlier spec had saved the key into the shared data
+    // dir. This also resets the remote home.
+    await setupSshConnection(client)
+
     // ── open widgets panel ─────────────────────────────────────────────────
     await openWidgetsPanel(client)
     log('023-batch-op: widgets panel opened')
@@ -97,7 +104,8 @@ describe('batch-op', function () {
     log('023-batch-op: template loaded into editor')
 
     // ── set the full example workflow (connect + commands + sftp) ──────────
-    await setWorkflow(client, batchOpExample)
+    const workflow = batchOpExample()
+    await setWorkflow(client, workflow)
     log('023-batch-op: example workflow JSON set')
 
     // ── execute workflow ───────────────────────────────────────────────────
@@ -122,7 +130,7 @@ describe('batch-op', function () {
 
     // Every step should have a success entry
     const successCount = await client.locator('.batch-op-log-entry.success').count()
-    expect(successCount).equal(batchOpExample.length)
+    expect(successCount).equal(workflow.length)
     log(`023-batch-op: ${successCount} success log entries found`)
 
     // There should be no error entries

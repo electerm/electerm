@@ -1,5 +1,49 @@
 export const defaultAIPresets = [
   {
+    id: 'x6',
+    nameAI: 'x6.ai',
+    baseURLAI: 'https://api.x6.ai/v1',
+    apiPathAI: '/chat/completions',
+    modelAI: 'deepseek/deepseek-flash-discount',
+    pinned: true,
+    authHeaderNameAI: 'Authorization: Bearer',
+    siteUrl: 'https://console.x6.ai/register?code=5LRJSi67',
+    modelAIs: [
+      { value: 'deepseek/deepseek-flash-discount' },
+      { value: 'deepseek/deepseek-v4-pro-discount' }
+    ]
+  },
+  {
+    id: 'shengsuanyun',
+    nameAI: 'Shengsuanyun',
+    baseURLAI: 'https://router.shengsuanyun.com/api/v1',
+    apiPathAI: '/chat/completions',
+    modelAI: 'deepseek/deepseek-v4.1-flash',
+    pinned: true,
+    authHeaderNameAI: 'Authorization: Bearer',
+    siteUrl: 'https://www.shengsuanyun.com/zh/?from=Electerm',
+    modelAIs: [
+      { value: 'deepseek/deepseek-v4.1-flash' },
+      { value: 'deepseek/deepseek-v4-pro' }
+    ]
+  },
+  {
+    id: 'trymorse',
+    nameAI: 'Morse',
+    baseURLAI: 'https://inference.trymorse.ai/v1',
+    apiPathAI: '/chat/completions',
+    modelAI: 'deepseek/deepseek-v4.1-flash',
+    pinned: true,
+    authHeaderNameAI: 'Authorization: Bearer',
+    siteUrl: 'https://trymorse.ai/inference?src=aff-electerm',
+    siteUrlIsReferral: true,
+    modelAIs: [
+      { value: 'deepseek/deepseek-v4.1-flash' },
+      { value: 'moonshotai/kimi-k3.1-pro' },
+      { value: 'qwen/qwen3-coder' }
+    ]
+  },
+  {
     id: 'infistar',
     nameAI: 'Infistar',
     baseURLAI: 'https://infistar.cc/v1',
@@ -14,6 +58,7 @@ export const defaultAIPresets = [
     pinned: true,
     authHeaderNameAI: 'Authorization: Bearer',
     siteUrl: 'https://www.infistar.cc/register?aff=4R4JT29X&ref_source=link',
+    siteUrlIsReferral: true,
     modelAIs: [
       { value: 'deepseek-v4-flash' },
       { value: 'deepseek-v4-pro' },
@@ -29,6 +74,7 @@ export const defaultAIPresets = [
     pinned: true,
     authHeaderNameAI: 'Authorization: Bearer',
     siteUrl: 'https://www.packyapi.ai/register?aff=DOZI',
+    siteUrlIsReferral: true,
     modelAIs: [
       { value: 'deepseek-flash' },
       { value: 'deepseek-v4-pro' }
@@ -109,11 +155,11 @@ export const defaultAIPresets = [
     nameAI: 'Anthropic Claude',
     baseURLAI: 'https://api.anthropic.com/v1',
     apiPathAI: '/messages',
-    modelAI: 'claude-sonnet-4-5',
+    modelAI: 'claude-sonnet-4-6',
     authHeaderNameAI: 'x-api-key',
     modelAIs: [
-      { value: 'claude-sonnet-4-5' },
-      { value: 'claude-opus-4-1' },
+      { value: 'claude-sonnet-4-6' },
+      { value: 'claude-opus-4-8' },
       { value: 'claude-haiku-4-5' }
     ],
     siteUrl: 'https://console.anthropic.com/settings/keys?utm_source=electerm_app&utm_medium=link&utm_campaign=electerm'
@@ -141,7 +187,7 @@ export const defaultAIPresets = [
     nameAI: 'Google Gemini',
     baseURLAI: 'https://generativelanguage.googleapis.com/v1beta/openai',
     apiPathAI: '/chat/completions',
-    modelAI: 'gemini-2.0-flash',
+    modelAI: 'gemini-3.8-flash',
     authHeaderNameAI: 'Authorization: Bearer',
     siteUrl: 'https://aistudio.google.com/apikey'
   },
@@ -181,7 +227,8 @@ export const defaultAIPresets = [
     ignoreCachedModels: true,
     modelAIs: [
       { value: 'MiniMax-M3.1-Flash' },
-      { value: 'MiniMax-M3' }
+      { value: 'MiniMax-M3' },
+      { value: 'MiniMax-M4' }
     ],
     siteUrl: 'https://platform.minimax.io/user-center/basic-information/interface-key?utm_source=electerm_app&utm_medium=link&utm_campaign=electerm'
   },
@@ -200,7 +247,8 @@ export const defaultAIPresets = [
     ignoreCachedModels: true,
     modelAIs: [
       { value: 'MiniMax-M3.1-Flash' },
-      { value: 'MiniMax-M3' }
+      { value: 'MiniMax-M3' },
+      { value: 'MiniMax-M4' }
     ],
     siteUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key?utm_source=electerm_app&utm_medium=link&utm_campaign=electerm'
   },
@@ -230,8 +278,12 @@ export const defaultAIPresets = [
   }
 ]
 
+export function formatAIPresetLinkLabel (label, preset) {
+  return preset?.siteUrlIsReferral === true ? `${label} (referral link)` : label
+}
+
 export function normalizeAIBaseURL (url) {
-  return (url || '').trim().replace(/\/+$/, '')
+  return typeof url === 'string' ? url.trim().replace(/\/+$/, '') : ''
 }
 
 // A provider can be reachable at several hosts (Infistar's two domains,
@@ -252,6 +304,13 @@ export function findAIPreset (url, presets = defaultAIPresets) {
   const target = normalizeAIBaseURL(url)
   return presets.find(p =>
     getPresetBaseURLs(p).some(u => normalizeAIBaseURL(u) === target))
+}
+
+// Built-in provider endpoints require credentials. An injected preset can
+// opt in when its endpoint also needs a key (for example, electerm desktop).
+export function requiresAIKey (url, customPreset = globalThis.window?.et?.defaultAIPreset) {
+  return !!findAIPreset(url) ||
+    (customPreset?.requiresApiKey === true && !!findAIPreset(url, [customPreset]))
 }
 
 // Suggestions do not constrain the editable model value or saved configurations.

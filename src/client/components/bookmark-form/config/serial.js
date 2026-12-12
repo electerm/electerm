@@ -81,7 +81,7 @@ const serialConfig = {
     },
     {
       key: 'settings',
-      label: e('settings'),
+      label: e('advanced'),
       fields: [
         { type: 'terminalBackground', name: 'terminalBackground', label: () => e('terminalBackgroundImage') }
       ]

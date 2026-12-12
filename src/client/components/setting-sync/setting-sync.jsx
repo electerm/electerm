@@ -2,6 +2,7 @@
  * sync setting module entry
  */
 
+import { webdavOrigin } from '../../common/webdav-origin'
 import { Tabs, Spin } from 'antd'
 import { useEffect } from 'react'
 import SyncForm from './setting-sync-form'
@@ -59,6 +60,12 @@ export default auto(function SyncSettingEntry (props) {
       username: syncSetting[type + 'Username'],
       password: syncSetting[type + 'Password'],
       skipVerify: syncSetting[type + 'SkipVerify'] || false
+    }
+    if (type === 'webdav' && syncSetting.webdavAuthOrigin &&
+        syncSetting.webdavAuthOrigin !== webdavOrigin(formData.serverUrl)) {
+      formData.username = ''
+      formData.password = ''
+      formData.skipVerify = false
     }
     return (
       <SyncForm

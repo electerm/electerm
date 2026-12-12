@@ -1,5 +1,6 @@
 import { agentTools, executeToolCall } from './agent-tools'
 import { appendMandatoryGuardrails } from './ai-guardrails'
+import { redactCredential } from './agent-redaction'
 import { buildAgentMessages, summarizeContext, CONTEXT_DANGER_PERCENT } from './ai-context'
 import {
   shouldAutoCompress,
@@ -34,7 +35,10 @@ function buildAgentSystemPrompt (config) {
 You are operating inside electerm, a terminal/SSH client. You have access to tools that let you:
 - Run commands in terminal tabs and read their output
 - Open new terminal tabs (local or SSH)
-- Manage bookmarks (create, list, open connections)
+- Manage bookmarks (create, list, edit, open connections)
+- Export a filtered subset of bookmarks to a file (the user confirms it in a panel, and bookmark credentials are never returned to you)
+- Create custom color themes with add_theme and reusable quick commands with add_quick_command. Only apply a new theme or execute saved commands if the user asks.
+- Change electerm preferences with list_settings and update_setting.
 - Switch between tabs
 - Transfer files via SFTP (upload, download, list, read, delete remote files)
 
@@ -43,6 +47,9 @@ Always explain what you are doing before executing commands.
 If a command produces errors, analyze the output and try to fix the issue.
 Prefer using the active terminal unless the user specifies otherwise.
 For SSH connections, prefer using open_tab to connect directly, or create a bookmark with add_bookmark and open it with open_bookmark if the user wants to save the connection.
+For edits scoped to a folder, use list_bookmark_groups to resolve its members, then pass their IDs to list_bookmarks to check their types. Use edit_bookmark once per matching ID with its direct parent groupId and only the requested changes.
+To export bookmarks, call export_bookmarks once with a filter object (for example type "ssh" plus hasPrivateKey true for "all SSH bookmarks that use a private key") and tell the user the panel is open. Never ask the user to paste a password or private key, and never expect a tool to hand you one.
+For electerm settings, look up the requested key with list_settings, then match the user's intent using the returned labels, behavior descriptions and attributes. Pass the selected value to update_setting. If the choices leave the user's intent unclear, ask a focused question. The interface language key is language. Report any required reload or restart. Only change electerm settings through these tools.
 For file transfers, use the sftp_upload and sftp_download tools. The tab must be an SSH/FTP connection with SFTP initialized.
 
 Reply in ${lang} language.`)
@@ -79,7 +86,7 @@ async function callBackendAIchatWithTools (messages, config, requestId) {
 function publishContext (messages, config, usage) {
   const info = summarizeContext(messages, {
     model: config.modelAI,
-    contextLength: window.store.config.contextLengthAI,
+    contextLength: config.contextLengthAI,
     tools: agentTools
   })
   if (usage && usage.promptTokens) {
@@ -92,7 +99,9 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
   const runId = uid()
   activeRunId = runId
   window.store.agentRunning = true
-  const isAborted = () => !!(abortRef && abortRef.current)
+  const approvalController = new AbortController()
+  if (abortRef) abortRef.approvalController = approvalController
+  const isAborted = () => approvalController.signal.aborted || !!abortRef?.current
   // Auto compression bookkeeping, read by the finally block as well: how many
   // times this run compacted itself, whether it failed on the way, and the
   // size at the last summary attempt (AUTO_COMPRESS_RETRY_GROWTH_PERCENT)
@@ -112,7 +121,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
     const markStopped = () => {
       setIsStreaming(false)
       updateChatEntry(chatEntry, {
-        response: accumulatedContent + '\n\n*(Agent stopped by user)*'
+        response: accumulatedContent + `\n\n*(${window.translate('stopped')})*`
       })
     }
 
@@ -147,9 +156,15 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
       const grewEnough = info &&
         info.tokens - autoCompressAttemptTokens >=
           (info.windowSize || 0) * growthPercent / 100
+      // The first request must carry the actual image even if older turns
+      // need summarizing before the agent can answer.
+      const pendingImage = iteration === 0 && Array.isArray(messages.at(-1)?.content)
+        ? messages.at(-1)
+        : null
+      const context = pendingImage ? messages.slice(0, -1) : messages
       if (
         autoCompressEnabled() &&
-        canCompact(messages) &&
+        canCompact(context) &&
         shouldAutoCompress(info) &&
         grewEnough
       ) {
@@ -158,13 +173,14 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
         // window takes a while, and this badge is the only sign of why the run
         // is waiting. Taken back if the summary comes back unusable.
         updateChatEntry(chatEntry, { autoCompressCount: autoCompressCount + 1 })
-        const summary = await summarizeMessages(messages, config)
+        const summary = await summarizeMessages(context, config)
         if (isAborted()) {
           markStopped()
           return
         }
         if (summary) {
           applySummary(messages, summary)
+          if (pendingImage) messages.push(pendingImage)
           autoCompressCount++
           lastUsage = null
           publishContext(messages, config, null)
@@ -196,6 +212,9 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
 
       if (result.error) {
         runErrored = true
+        if (!iteration && (chatEntry.requestError || conversationMessages?.some(m => Array.isArray(m.content)))) {
+          throw new Error(result.error)
+        }
         setIsStreaming(false)
         updateChatEntry(chatEntry, {
           response: accumulatedContent + `\n\n**Error:** ${result.error}`
@@ -216,19 +235,27 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
       messages.push(assistantMessage)
       publishContext(messages, config, lastUsage)
 
-      if (assistantMessage.content) {
-        accumulatedContent += (accumulatedContent ? '\n\n' : '') + assistantMessage.content
-        updateChatEntry(chatEntry, {
-          response: accumulatedContent
-        })
-      }
-
-      if (!assistantMessage.tool_calls || assistantMessage.tool_calls.length === 0) {
+      const separator = accumulatedContent ? '\n\n' : ''
+      if (!assistantMessage.tool_calls?.length) {
+        // Keep the full text for conversation context. The transcript folds the
+        // earlier narration only when the provider actually sends a final answer.
+        const finalText = assistantMessage.content
+        if (abortRef?.onAnswered && !finalText?.trim()) {
+          runErrored = true
+          throw new Error('The provider finished without an answer.')
+        }
         setIsStreaming(false)
         updateChatEntry(chatEntry, {
-          response: accumulatedContent
+          response: finalText ? accumulatedContent + separator + finalText : accumulatedContent,
+          finalResponseStart: finalText ? accumulatedContent.length + separator.length : 0
         })
+        abortRef?.onAnswered?.()
         return
+      }
+
+      if (assistantMessage.content) {
+        accumulatedContent += separator + assistantMessage.content
+        updateChatEntry(chatEntry, { response: accumulatedContent })
       }
 
       for (const toolCall of assistantMessage.tool_calls) {
@@ -237,47 +264,55 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
           return
         }
 
-        let args
+        const name = toolCall.function.name
+        const index = toolCallsLog.length
+        let args = {}
+        // A fresh object lets the memoized card see each status change.
+        const record = (status, result = null) => {
+          const visibleArgs = JSON.parse(JSON.stringify(args, redactCredential))
+          toolCallsLog[index] = { id: toolCall.id, name, args: visibleArgs, status, result }
+          updateChatEntry(chatEntry, { toolCalls: [...toolCallsLog], requestError: '' })
+        }
         try {
-          args = JSON.parse(toolCall.function.arguments)
+          args = JSON.parse(toolCall.function.arguments || '{}')
         } catch {
-          args = {}
+          // The argument string did not parse, so the reply was cut off or
+          // garbled. Running the tool with `{}` would execute something the
+          // model never asked for, so report it back and let it retry.
+          const errorText = 'Invalid tool arguments JSON'
+          record('error', errorText)
+          messages.push({
+            role: 'tool',
+            tool_call_id: toolCall.id,
+            content: errorText
+          })
+          continue
         }
 
-        toolCallsLog.push({
-          id: toolCall.id,
-          name: toolCall.function.name,
-          args,
-          status: 'running',
-          result: null
-        })
-        updateChatEntry(chatEntry, {
-          toolCalls: [...toolCallsLog]
-        })
-
-        let finished
+        let result
         try {
-          const toolResult = await executeToolCall(toolCall.function.name, args)
-          finished = { status: 'completed', result: toolResult }
+          result = await executeToolCall(name, args, {
+            signal: approvalController.signal,
+            onStart: resolvedArgs => {
+              args = resolvedArgs
+              record('running')
+            }
+          })
+          if (result === null) {
+            approvalController.abort()
+            record('stopped')
+            markStopped()
+            return
+          }
+          record('completed', result)
         } catch (err) {
-          finished = { status: 'error', result: err.message }
+          result = err.message
+          record('error', result)
         }
-
-        // Swap in a new entry object instead of mutating the running one: the
-        // tool call card is memo()'d on that object's identity, so an in-place
-        // mutation would leave the card showing "running" forever.
-        toolCallsLog[toolCallsLog.length - 1] = {
-          ...toolCallsLog[toolCallsLog.length - 1],
-          ...finished
-        }
-        updateChatEntry(chatEntry, {
-          toolCalls: [...toolCallsLog]
-        })
-
         messages.push({
           role: 'tool',
           tool_call_id: toolCall.id,
-          content: finished.result
+          content: result
         })
       }
     }
@@ -289,6 +324,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
   } finally {
     if (abortRef) {
       abortRef.requestId = null
+      abortRef.approvalController = null
     }
     // Only the run that still owns the flag may clear it -- a stopped run
     // unwinds a moment later and must not unlock a newer one.
@@ -322,6 +358,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
 export async function stopAgentRun (abortRef) {
   if (abortRef) {
     abortRef.current = true
+    abortRef.approvalController?.abort()
   }
   const requestId = abortRef && abortRef.requestId
   if (abortRef) {

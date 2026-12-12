@@ -44,16 +44,11 @@ export default auto(function AddrBookmark (props) {
 
   function handleClick (type, addr) {
     setOpen(false)
-    onClickHistory(type, addr)
+    navigate(type, addr)
   }
 
-  const { type, onClickHistory, host } = props
+  const { type, navigate, host } = props
   const { store } = window
-  // const cls = classnames(
-  //   'sftp-history',
-  //   'animated',
-  //   `sftp-history-${type}`
-  // )
   const isLocal = type === typeMap.local
   const addrs = isLocal
     ? store.addressBookmarksLocal

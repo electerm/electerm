@@ -10,10 +10,10 @@ function prefix (n) {
   return str
 }
 
-export default (
+function formatTime (
   time = new Date(),
   format = 'YYYY-MM-DD HH:mm:ss'
-) => {
+) {
   const t = new Date(time)
   const d = t.getDate()
   const y = t.getFullYear()
@@ -28,3 +28,19 @@ export default (
     .replace('mm', prefix(mm))
     .replace('ss', prefix(s))
 }
+
+// FTP provides milliseconds, while SFTP stat attributes use Unix seconds.
+export function remoteStatTimes (stat) {
+  return {
+    accessTime: stat.accessTime ?? (Number.isFinite(stat.atime) ? stat.atime * 1000 : undefined),
+    modifyTime: stat.modifyTime ?? (Number.isFinite(stat.mtime) ? stat.mtime * 1000 : undefined),
+    rawModifyTime: stat.rawModifyTime
+  }
+}
+
+export function formatFileTime (value, rawServerTime) {
+  if (value != null && Number.isFinite(new Date(value).getTime())) return formatTime(value)
+  return rawServerTime ? `${rawServerTime} (${window.translate('remote')})` : '—'
+}
+
+export default formatTime

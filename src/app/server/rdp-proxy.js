@@ -917,6 +917,12 @@ async function performRDPHandshake (host, port, x224Request, options = {}) {
  * @param {TlsTransport} transport
  */
 function setupRelay (ws, transport) {
+  // Posting the handshake response can close a failed desktop port before
+  // the relay installs its close listener.
+  if (ws.readyState !== 1) {
+    transport.destroy()
+    return
+  }
   let wsBytesForwarded = 0
   let tlsBytesForwarded = 0
   let paused = false
@@ -1038,6 +1044,10 @@ function handleConnection (ws, options = {}, bufferedMessages = []) {
         request.x224ConnectionRequest,
         options
       )
+      if (ws.readyState !== 1) {
+        transport.destroy()
+        return
+      }
 
       // Step 6: Build and send RDCleanPath response
       const serverAddr = `${host}:${port}`

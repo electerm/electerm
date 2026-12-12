@@ -6,7 +6,6 @@ class GlobalState {
       win: null,
       config: {},
       closeAction: '',
-      requireAuth: false,
       serverInited: false,
       langMap: null,
       getLang: null,

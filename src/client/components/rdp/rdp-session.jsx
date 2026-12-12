@@ -1,5 +1,6 @@
 import { PureComponent, createRef } from 'react'
 import { createTerm } from '../terminal/terminal-apis'
+import { graphicsTarget } from '../terminal/terminal-transport.js'
 import deepCopy from 'json-deep-copy'
 import { pick } from 'lodash-es'
 import clone from '../../common/to-simple-obj'
@@ -107,6 +108,7 @@ export default class RdpSession extends PureComponent {
   }
 
   cleanup = () => {
+    this.channelLifetime?.abort()
     // a closed/reloaded tab must not leave the app menu ignoring its shortcuts
     this.setMenuShortcutsIgnored(false)
     if (this.session) {
@@ -158,13 +160,14 @@ export default class RdpSession extends PureComponent {
    * @param {object} [credOverride] user name and password from the form
    */
   remoteInit = async (credOverride) => {
+    const lifetime = this.channelLifetime = new AbortController()
     this.setState({
       loading: true
     })
     const { config } = this.props
     const { id } = this.props
     const tab = {
-      ...window.store.applyProfile(deepCopy(this.props.tab || {})),
+      ...window.store.applyProfileToTabs(deepCopy(this.props.tab || {})),
       ...credOverride
     }
     // a bookmark that asks a password manager for its password, when it has
@@ -196,11 +199,13 @@ export default class RdpSession extends PureComponent {
       ...tab
     })
 
-    const r = await createTerm(opts)
+    if (lifetime.signal.aborted) return
+    const r = await createTerm(opts, lifetime.signal)
       .catch(err => {
         const text = err.message
         handleErr({ message: text })
       })
+    if (lifetime.signal.aborted) return
     if (!r) {
       this.setState({ loading: false })
       this.setStatus(statusMap.error)
@@ -213,18 +218,21 @@ export default class RdpSession extends PureComponent {
     this.pid = pid
 
     const { width, height } = this.state
-    const extra = `&width=${width}&height=${height}`
-    const proxyAddress = this.buildWsUrl(port, 'rdp', extra)
 
     try {
       await loadWasmModule()
     } catch (e) {
+      if (lifetime.signal.aborted) return
+      lifetime.abort()
       this.log(`Failed to load WASM module: ${e.message}`, 'error')
       this.setState({ loading: false })
       this.setStatus(statusMap.error)
       return
     }
 
+    if (lifetime.signal.aborted) return
+    const proxyAddress = graphicsTarget(r, 'rdp', { width, height },
+      () => this.buildWsUrl(port, 'rdp', `&width=${width}&height=${height}`))
     this.setStatus(statusMap.success)
 
     const mode = logonSettings(tab)
@@ -327,7 +335,12 @@ export default class RdpSession extends PureComponent {
         canvas.style.cursor = style || 'default'
       })
 
-      this.session = await builder.connect()
+      const session = await builder.connect()
+      if (lifetime.signal.aborted) {
+        session.shutdown()
+        return
+      }
+      this.session = session
       // logged on with a password typed in the form: save or offer it; only
       // NLA proves it, without NLA it is not even sent
       if (credOverride?.password && mode.nla) {
@@ -356,6 +369,8 @@ export default class RdpSession extends PureComponent {
         this.onSessionEnd()
       })
     } catch (e) {
+      if (lifetime.signal.aborted) return
+      lifetime.abort()
       this.showError(e)
       this.setState({
         loading: false,

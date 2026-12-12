@@ -7,25 +7,17 @@
 const { _electron: electron, test } = require('@playwright/test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
 const appOptions = require('./common/app-options')
+const e = require('./common/lang')
 
 test.setTimeout(90000)
 
 const WIDGETS = path.resolve(process.cwd(), 'src/test/fixtures/widgets')
 
 test('config mode renders the form and the action result', async () => {
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-widget-form-e2e-'))
-  const app = await electron.launch({
-    ...appOptions,
-    args: [...appOptions.args, `--user-data-dir=${profileRoot}`],
-    env: {
-      ...appOptions.env,
-      DATA_PATH: path.join(profileRoot, 'data'),
-      XDG_CONFIG_HOME: path.join(profileRoot, 'config')
-    }
-  })
+  const dataPath = appOptions.env.DATA_PATH
+  const app = await electron.launch(appOptions)
   try {
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.store?.configLoaded === true, null, { timeout: 30000 })
@@ -141,8 +133,8 @@ test('config mode renders the form and the action result', async () => {
     // the two facts that matter before consenting: how much of this merges into
     // what is already there, and how many bookmarks carry a secret
     const facts = await page.locator('.wbb .wac-row').allTextContents()
-    assert.ok(facts.some(text => text.includes('Merge1')), facts.join('|'))
-    assert.ok(facts.some(text => text.includes('Password / PrivateKey1')), facts.join('|'))
+    assert.ok(facts.includes(`${e('merge')}1`), facts.join('|'))
+    assert.ok(facts.includes(`${e('password')} / ${e('privateKey')}1`), facts.join('|'))
     // web bookmarks have no host: the address column falls back to the url,
     // and the type defaults (telnet port) are filled in
     const rows = await page.locator('.wbb .ant-table-row').allTextContents()
@@ -180,11 +172,27 @@ test('config mode renders the form and the action result', async () => {
     assert.equal(await page.locator('.wbb .wac-head button').isDisabled(), true)
     assert.equal(await page.locator('.wbb .wac-head button').textContent(), 'Imported')
 
-    await page.screenshot({ path: '/tmp/widget-config-mode.png' })
+    // 6b. the form remembers what it was last used with, and the manifest does
+    //     not have to ask for it: an edit that was never submitted is kept too,
+    //     while a passphrase is the one thing never handed back
+    await page.fill('#port', '2222')
+    await page.fill('#passphrase', 'pw-999')
+    const other = await page.evaluate(async () =>
+      (await window.store.listWidgets()).find(w => w.id === 'local-file-server'))
+    await page.evaluate((w) => window.store.setSettingItem(w), other)
+    await page.waitForSelector('.widget-form')
+    await page.evaluate((w) => window.store.setSettingItem(w), widget)
+    await page.waitForSelector('.custom-widget-form')
+    assert.equal(await page.locator('#host').inputValue(), 'demo.local', 'host is remembered')
+    assert.equal(await page.locator('#port').inputValue(), '2222', 'an unsubmitted edit is remembered')
+    assert.equal(await page.locator('#keyPath').inputValue(), '/tmp/demo.key')
+    assert.equal(await page.locator('#passphrase').inputValue(), '', 'a passphrase is never restored')
+
+    await page.screenshot({ path: test.info().outputPath('widget-config-mode.png') })
 
     // 7. removing the widget removes its folder
     await page.evaluate(() => window.pre.runGlobalAsync('deleteWidget', 'form-demo'))
-    assert.equal(fs.existsSync(path.join(profileRoot, 'data', 'widgets', 'form-demo')), false)
+    assert.equal(fs.existsSync(path.join(dataPath, 'widgets', 'form-demo')), false)
 
     // 8. the same field renderer still drives built-in widgets, whose configs
     //    use the key as label and may pass plain strings as choices
@@ -196,7 +204,22 @@ test('config mode renders the form and the action result', async () => {
     assert.equal(await page.locator('label[for="dotfiles"]').count(), 1)
     assert.equal(
       await page.locator('.ant-select:has(#dotfiles) .ant-select-content').getAttribute('title'),
-      'allow'
+      'deny'
+    )
+
+    // 8b. a built-in run form remembers its values the same way: a file server
+    //     or an MCP server is normally started with the same port every time
+    await page.fill('#port', '3499')
+    const sshServer = await page.evaluate(async () =>
+      (await window.store.listWidgets()).find(w => w.id === 'ssh-server'))
+    await page.evaluate((w) => window.store.setSettingItem(w), sshServer)
+    await page.waitForSelector('#username')
+    await page.evaluate((w) => window.store.setSettingItem(w), builtin)
+    await page.waitForSelector('#maxAge')
+    assert.equal(await page.locator('#port').inputValue(), '3499', 'built-in form values are remembered')
+    assert.equal(
+      await page.locator('.ant-select:has(#dotfiles) .ant-select-content').getAttribute('title'),
+      'deny'
     )
   } finally {
     await app.close()

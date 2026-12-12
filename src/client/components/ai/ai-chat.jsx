@@ -2,13 +2,17 @@ import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { Flex, Input, Segmented, Button, Tag, message, Popover } from 'antd'
 import TabSelect from '../footer/tab-select'
 import AiChatHistory from './ai-chat-history'
+import { startChatRequest } from './ai-chat-request'
 import AiChatSessions from './ai-chat-sessions'
 import AiContextIndicator from './ai-context-indicator'
+import AgentApprovalModeSelect from './agent-approval-mode-select'
+import ActiveAIConfigSelect from './active-ai-config-select'
 import SwitchLabel from '../common/switch'
 import { buildSessionMessages, summarizeContext, getUsageLevel } from './ai-context'
 import { appendMandatoryGuardrails } from './ai-guardrails'
 import uid from '../../common/uid'
-import { pick } from 'lodash-es'
+import { saveChatImageTurn } from '../../common/db'
+import { getAIHistoryConfig } from './ai-config-props'
 import {
   SettingOutlined,
   SendOutlined,
@@ -25,8 +29,10 @@ import { getItem, setItem } from '../../common/safe-local-storage.js'
 import HelpIcon from '../common/help-icon'
 import { refsStatic } from '../common/ref'
 import {
-  readTextAttachment,
-  validateAttachmentTotal,
+  readAttachment,
+  attachmentImageType,
+  MAX_ATTACHMENT_TOTAL_SIZE,
+  MAX_IMAGE_TOTAL_SIZE,
   buildAttachmentsBlock,
   formatSize
 } from './ai-attachments'
@@ -38,18 +44,20 @@ const MAX_HISTORY = 500
 export default function AIChat (props) {
   const [prompt, setPrompt] = useState('')
   const [compressing, setCompressing] = useState(false)
+  const [savingImages, setSavingImages] = useState(false)
+  const savingRef = useRef(false)
   const [attachments, setAttachments] = useState([])
   const [dragOver, setDragOver] = useState(false)
   const fileInputRef = useRef(null)
   const [mode, setMode] = useState(() => getItem(aiChatModeLsKey) || 'ask')
   const isAgent = mode === 'agent'
   const autoCompress = !!props.aiAutoCompress
-  const submitDisabled = isAgent && props.agentRunning
+  const submitDisabled = savingImages || attachments.some(a => a.loading) || (isAgent && props.agentRunning)
 
   const currentChatSessionId = props.currentChatSessionId || ''
 
   useEffect(() => {
-    if (!currentChatSessionId && props.rightPanelTab === 'ai') {
+    if (!window.store.currentChatSessionId && props.rightPanelTab === 'ai') {
       window.store.startNewChat()
     }
   }, [currentChatSessionId, props.rightPanelTab])
@@ -67,7 +75,7 @@ export default function AIChat (props) {
     [props.aiChatHistory, currentChatSessionId]
   )
 
-  const config = props.config || {}
+  const config = props.activeAIConfig || {}
 
   // Size of the context the *next* message will carry: every entry of this
   // session, from the last compression onwards, built by the same helper the
@@ -121,91 +129,90 @@ export default function AIChat (props) {
 
   const e = window.translate
 
-  async function handleFiles (files) {
-    const notText = []
-    let totalTooLarge = false
+  function handleFiles (files) {
+    if (savingRef.current) return
     const next = [...attachments]
     for (const file of Array.from(files)) {
-      if (next.some(a => a.name === file.name && a.size === file.size)) {
+      if (next.some(a => a.name === file.name && a.size === file.size)) continue
+      const imageType = attachmentImageType(file)
+      const limit = imageType ? MAX_IMAGE_TOTAL_SIZE : MAX_ATTACHMENT_TOTAL_SIZE
+      const sameKind = next.filter(a => Boolean(a.imageType) === Boolean(imageType))
+      const total = sameKind.reduce((sum, a) => sum + a.size, file.size)
+      if (total > limit) {
+        message.error(`${imageType ? 'Image' : 'Text'} attachments can total up to ${formatSize(limit)} per message.`)
         continue
       }
-      if (!validateAttachmentTotal(next, file.size)) {
-        totalTooLarge = true
-        continue
-      }
-      const { attachment, error } = await readTextAttachment(file)
-      if (error === 'notTextFile') {
-        notText.push(file.name)
-        continue
-      }
-      if (attachment) {
-        next.push(attachment)
-      }
+      const item = { id: uid(), name: file.name, size: file.size, imageType, loading: true }
+      next.push(item)
+      readAttachment(file, imageType).then(data => {
+        setAttachments(arr => arr.map(a => a.id === item.id ? { ...a, ...data, loading: false } : a))
+      }).catch(error => {
+        setAttachments(arr => arr.filter(a => a.id !== item.id))
+        message.error(`${file.name}: ${error.message}`)
+      })
     }
-    setAttachments(next)
-    if (totalTooLarge) {
-      message.error('attachment too big')
-    }
-    if (notText.length) {
-      message.error(`attachment only support text files: ${notText.join(', ')}`)
-    }
+    const added = next.slice(attachments.length)
+    if (added.length) setAttachments(arr => arr.concat(added))
   }
 
-  const handleSubmit = useCallback(function () {
-    if (window.store.aiConfigMissing()) {
-      window.store.toggleAIConfig()
+  const handleSubmit = useCallback(async function () {
+    const { store } = window
+    if (store.aiConfigMissing()) {
+      store.toggleAIConfig()
+      return
     }
-    // Read the live flag rather than the rendered one. `submitDisabled` can be
-    // stale: the loop sets `agentRunning` from the new turn's mount effect, and
-    // manate's `auto` re-subscribes its listener on every render, so a write
-    // landing in that window never reaches the panel -- leaving the icon looking
-    // enabled while a run is in flight, which let a second agent turn through.
-    if (isAgent && window.store.agentRunning) return
+    if (savingRef.current || submitDisabled || (isAgent && store.agentRunning)) return
     if (!prompt.trim() && !attachments.length) return
 
+    if (!store.currentChatSessionId) store.startNewChat()
+    store.showChatSessions = false
+    const requestConfig = { ...store.activeAIConfig }
     const chatId = uid()
     const block = buildAttachmentsBlock(attachments)
     const promptWithAttachments = block
       ? (prompt.trim() ? prompt + '\n\n' + block : block)
       : prompt
-    const chatEntry = {
+    let chatEntry = {
       prompt,
       promptWithAttachments,
-      attachments: attachments.map(({ name, size, truncated }) => ({
-        name, size, truncated
+      attachments: attachments.map(({ name, size, truncated, dataUrl }) => ({
+        name, size, truncated, dataUrl
       })),
       response: '',
       isStreaming: false,
-      pending: true,
       sessionId: null,
-      chatSessionId: currentChatSessionId,
+      chatSessionId: store.currentChatSessionId,
       mode,
       toolCalls: [],
-      ...pick(props.config, [
-        'nameAI',
-        'modelAI',
-        'roleAI',
-        'baseURLAI',
-        'apiPathAI',
-        'apiKeyAI',
-        'proxyAI',
-        'languageAI',
-        'authHeaderNameAI'
-      ]),
+      ...getAIHistoryConfig(requestConfig),
       timestamp: Date.now(),
       id: chatId
     }
 
+    if (attachments.some(a => a.dataUrl)) {
+      savingRef.current = true
+      setSavingImages(true)
+      try {
+        chatEntry = await saveChatImageTurn(chatEntry)
+        if (chatEntry.chatSessionId !== store.currentChatSessionId || (isAgent && store.agentRunning)) {
+          await window.pre.runGlobalAsync('dbAction', 'aiChatHistory', 'remove', { _id: chatEntry.id })
+          return
+        }
+      } catch (error) {
+        store.onError(error)
+        return
+      } finally {
+        savingRef.current = false
+        setSavingImages(false)
+      }
+    }
     // Reassign rather than push: the store only notifies on a property write,
     // and the transcript is keyed off the array identity.
-    window.store.aiChatHistory = [...window.store.aiChatHistory, chatEntry]
+    store.aiChatHistory = [...store.aiChatHistory, chatEntry].slice(-MAX_HISTORY)
     setPrompt('')
     setAttachments([])
-
-    if (window.store.aiChatHistory.length > MAX_HISTORY) {
-      window.store.aiChatHistory = window.store.aiChatHistory.slice(0, MAX_HISTORY)
-    }
-  }, [prompt, attachments, mode, currentChatSessionId])
+    startChatRequest(chatEntry, requestConfig)
+  }, [prompt, attachments, mode, submitDisabled])
 
   function renderHistory () {
     if (props.showChatSessions) {
@@ -222,6 +229,8 @@ export default function AIChat (props) {
     return (
       <AiChatHistory
         history={sessionHistory}
+        isAgent={isAgent}
+        agentRunning={props.agentRunning}
       />
     )
   }
@@ -295,24 +304,6 @@ export default function AIChat (props) {
     )
   }
 
-  function renderSendIcon () {
-    if (submitDisabled) {
-      return (
-        <SendOutlined
-          className='mg1l send-to-ai-icon disabled'
-          title='Agent is running, please wait'
-        />
-      )
-    }
-    return (
-      <SendOutlined
-        onClick={handleSubmit}
-        className='mg1l pointer icon-hover send-to-ai-icon'
-        title='Enter to send, Shift+Enter for new line'
-      />
-    )
-  }
-
   useEffect(() => {
     refsStatic.add('AIChat', {
       setPrompt,
@@ -330,9 +321,7 @@ export default function AIChat (props) {
   const handleKeyPress = (evt) => {
     if (!evt.shiftKey) {
       evt.preventDefault()
-      if (!submitDisabled) {
-        handleSubmit()
-      }
+      handleSubmit()
     }
   }
   return (
@@ -358,63 +347,65 @@ export default function AIChat (props) {
       </Flex>
 
       <Flex vertical className='ai-chat-input'>
-        <Flex className='ai-chat-toolbar mg1b' align='center' justify='space-between' gap={4}>
-          <Flex align='center' gap={4}>
-            <Button
-              size='small'
-              icon={<PlusOutlined />}
-              onClick={handleNewChat}
-              className='new-chat-btn'
-            >
-              {e('new')}
-            </Button>
-            <Popover
-              content={renderAutoCompressPopover()}
-              trigger='click'
-              placement='topLeft'
-            >
-              <Button
-                size='small'
-                icon={<CompressOutlined />}
-                type={autoCompress ? 'primary' : 'default'}
-                danger={!autoCompress && contextLevel === 'danger'}
-              >
-                {e('autoCompress')}
-              </Button>
-            </Popover>
-            <Button
-              size='small'
-              icon={<HistoryOutlined />}
-              onClick={handleShowHistory}
-              type={props.showChatSessions ? 'primary' : 'default'}
-            >
-              {e('history')}
-            </Button>
-          </Flex>
+        <div className='ai-chat-composer'>
           <AiContextIndicator info={contextInfo} />
-        </Flex>
-        {attachments.length > 0 && (
-          <Flex wrap='wrap' gap={4} className='ai-chat-attachments mg1b'>
-            {attachments.map(a => (
-              <Tag
-                key={a.id}
-                closable
-                onClose={() => setAttachments(arr => arr.filter(x => x.id !== a.id))}
-                title={`${a.name} (${formatSize(a.size)})`}
-              >
-                <PaperClipOutlined /> {a.name}
-              </Tag>
-            ))}
+          {attachments.length > 0 && (
+            <Flex wrap='wrap' gap={4} className='ai-chat-attachments'>
+              {attachments.map(a => (
+                <Tag
+                  key={a.id}
+                  closable={!savingImages}
+                  onClose={() => setAttachments(arr => arr.filter(x => x.id !== a.id))}
+                  title={`${a.name} (${formatSize(a.size)})`}
+                >
+                  <PaperClipOutlined />
+                  <span className='ai-attachment-name'>{a.name}</span>
+                </Tag>
+              ))}
+            </Flex>
+          )}
+          <TextArea
+            readOnly={savingImages}
+            value={prompt}
+            onChange={handlePromptChange}
+            onPressEnter={handleKeyPress}
+            aria-label='Chat message'
+            placeholder={isAgent ? 'Describe a task for the agent…' : 'Ask about your terminal…'}
+            variant='borderless'
+            autoSize={{ minRows: 2, maxRows: 10 }}
+            className='ai-chat-textarea'
+          />
+          <Flex className='ai-chat-terminals' align='flex-end' gap={8}>
+            <Flex align='center' gap={4} wrap='wrap' className='ai-chat-controls'>
+              <Segmented
+                disabled={savingImages}
+                options={['Ask', 'Agent']}
+                value={mode === 'ask' ? 'Ask' : 'Agent'}
+                onChange={handleModeChange}
+                size='small'
+              />
+              {isAgent && <AgentApprovalModeSelect size='small' variant='borderless' />}
+              {renderTabSelect()}
+              <Button
+                type='text'
+                size='small'
+                aria-label='Attach images or text files'
+                title='Attach images or text files'
+                icon={<PaperClipOutlined />}
+                onClick={() => fileInputRef.current?.click()}
+              />
+            </Flex>
+            <Button
+              type='primary'
+              shape='circle'
+              aria-label='Send message'
+              title={isAgent && props.agentRunning ? 'Agent is running, please wait' : 'Enter to send, Shift+Enter for new line'}
+              icon={<SendOutlined />}
+              disabled={submitDisabled}
+              onClick={handleSubmit}
+            />
           </Flex>
-        )}
-        <TextArea
-          value={prompt}
-          onChange={handlePromptChange}
-          onPressEnter={handleKeyPress}
-          placeholder='Enter your prompt here'
-          autoSize={{ minRows: 3, maxRows: 10 }}
-          className='ai-chat-textarea'
-        />
+        </div>
         <input
           type='file'
           multiple
@@ -425,28 +416,60 @@ export default function AIChat (props) {
             evt.target.value = ''
           }}
         />
-        <Flex className='ai-chat-terminals' justify='space-between' align='center'>
-          <Flex align='center'>
-            <Segmented
-              options={['Ask', 'Agent']}
-              value={mode === 'ask' ? 'Ask' : 'Agent'}
-              onChange={handleModeChange}
+        <Flex className='ai-chat-footer' align='center' gap={4}>
+          <Flex className='ai-chat-config-controls' align='center' gap={2}>
+            <ActiveAIConfigSelect
+              className='ai-chat-config-select'
               size='small'
+              variant='borderless'
+              placement='topLeft'
             />
-            {renderTabSelect()}
-            <PaperClipOutlined
-              onClick={() => fileInputRef.current?.click()}
-              className='mg1l pointer icon-hover toggle-ai-attach-icon'
-            />
-            <SettingOutlined
+            <Button
+              type='text'
+              size='small'
+              aria-label={e('settings')}
+              title={e('settings')}
+              icon={<SettingOutlined />}
               onClick={toggleConfig}
-              className='mg1l pointer icon-hover toggle-ai-setting-icon'
+              className='toggle-ai-setting-icon'
             />
-            <HelpIcon
-              link={aiConfigWikiLink}
-            />
+            <HelpIcon link={aiConfigWikiLink} />
           </Flex>
-          {renderSendIcon()}
+          <Flex className='ai-chat-toolbar' align='center' gap={2}>
+            <Button
+              type='text'
+              size='small'
+              icon={<PlusOutlined />}
+              aria-label={e('new')}
+              title={e('new')}
+              onClick={handleNewChat}
+              className='new-chat-btn'
+            />
+            <Button
+              type='text'
+              size='small'
+              icon={<HistoryOutlined />}
+              aria-label={e('history')}
+              aria-pressed={props.showChatSessions}
+              title={e('history')}
+              onClick={handleShowHistory}
+            />
+            <Popover
+              content={renderAutoCompressPopover()}
+              trigger='click'
+              placement='topRight'
+            >
+              <Button
+                type='text'
+                size='small'
+                icon={<CompressOutlined />}
+                aria-label={e('autoCompress')}
+                title={e('autoCompress')}
+                className={autoCompress ? 'ai-auto-compress-on' : undefined}
+                danger={!autoCompress && contextLevel === 'danger'}
+              />
+            </Popover>
+          </Flex>
         </Flex>
       </Flex>
       {window.et.AIDisclamer && (

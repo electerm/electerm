@@ -12,6 +12,7 @@ import {
   BookOutlined,
   CloudSyncOutlined,
   PictureOutlined,
+  PieChartFilled,
   PlusCircleOutlined,
   SettingOutlined,
   ThunderboltOutlined
@@ -20,7 +21,7 @@ import { Badge, Popover } from 'antd'
 import SideIcon from './side-icon'
 import QuickConnect from '../tabs/quick-connect'
 import { settingMap } from '../../common/constants'
-import { defaultLeftSideBarIcons } from '../../common/left-sidebar-icon-defs'
+import { normalizeLeftSideBarIcons } from '../../common/left-sidebar-icon-defs'
 
 const e = window.translate
 
@@ -42,9 +43,7 @@ export default function LeftSidebarIcons (props) {
     widgetInstancesLength
   } = props
 
-  const ids = Array.isArray(iconIds) && iconIds.length
-    ? iconIds
-    : defaultLeftSideBarIcons
+  const ids = normalizeLeftSideBarIcons(iconIds)
 
   const registry = {
     newBookmark: (
@@ -115,11 +114,23 @@ export default function LeftSidebarIcons (props) {
         title={e('settingSync')}
         active={syncActive}
       >
-        <CloudSyncOutlined
-          className='iblock font20 control-icon'
+        <Badge
+          count={isSyncingSetting && <PieChartFilled spin className='font12 color-green' aria-hidden />}
+          className='control-icon'
+          role='button'
+          tabIndex={0}
+          aria-label={e('settingSync')}
+          aria-busy={isSyncingSetting}
           onClick={openSettingSync}
-          spin={isSyncingSetting}
-        />
+          onKeyDown={event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              openSettingSync()
+            }
+          }}
+        >
+          <CloudSyncOutlined className='iblock font20' />
+        </Badge>
       </SideIcon>
     ),
     widgets: (

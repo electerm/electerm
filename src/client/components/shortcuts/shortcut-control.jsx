@@ -5,8 +5,10 @@
 
 import React from 'react'
 import { shortcutExtend } from './shortcut-handler.js'
+import { getKeyCombo } from './terminal-key-combo.js'
 import { throttle } from 'lodash-es'
 import {
+  splitConfig,
   typeMap
 } from '../../common/constants'
 import { refs, refsStatic } from '../common/ref'
@@ -24,18 +26,42 @@ function isInputActive () {
 
 class ShortcutControl extends React.PureComponent {
   componentDidMount () {
-    const onEvent = this.handleKeyboardEvent.bind(this)
     document.addEventListener('keydown', this.onEvent, true)
-    document.addEventListener('mousedown', onEvent)
-    document.addEventListener('mousewheel', onEvent)
+    document.addEventListener('mousedown', this.onMouseDown)
+    document.addEventListener('wheel', this.onTerminalWheel, { capture: true, passive: false })
+    document.addEventListener('wheel', this.onWheel, { passive: false })
+  }
+
+  componentWillUnmount () {
+    document.removeEventListener('keydown', this.onEvent, true)
+    document.removeEventListener('mousedown', this.onMouseDown)
+    document.removeEventListener('wheel', this.onTerminalWheel, true)
+    document.removeEventListener('wheel', this.onWheel)
+  }
+
+  onMouseDown = e => this.handleKeyboardEvent(e)
+
+  onTerminalWheel = e => {
+    if (!getKeyCombo(e)) return
+    const terminal = refs.get('term-' + window.store.activeTabId)
+    const term = terminal?.term
+    if (!term?.element?.contains(e.target) || term.buffer.active.type === 'alternate') return
+    // These protocols report wheel movement to the running program, even in
+    // the normal buffer. X10 reports button presses only.
+    if (['vt200', 'drag', 'any'].includes(term.modes.mouseTrackingMode)) return
+    terminal.handleKeyboardEvent(e)
+    if (!e.cancelBubble) this.handleKeyboardEvent(e)
+  }
+
+  onWheel = e => {
+    // Remote desktops and terminal mouse reporting can claim the wheel at the target.
+    if (!e.defaultPrevented) this.handleKeyboardEvent(e)
   }
 
   onEvent = (e) => {
-    // First check SFTP shortcuts
-    this.handleSftpKeyboardEvent(e)
-    // Then handle extended shortcuts
+    if (e.isComposing || e.getModifierState?.('AltGraph')) return
     this.handleKeyboardEvent(e)
-    this.handleAiChat(e)
+    if (!e.cancelBubble) this.handleSftpKeyboardEvent(e)
   }
 
   getActiveSftp = () => {
@@ -46,29 +72,10 @@ class ShortcutControl extends React.PureComponent {
     return ref
   }
 
-  handleAiChat = (e) => {
-    const { rightPanelTab } = window.store
-    if (rightPanelTab !== 'ai') {
-      return
-    }
-    const elem = document.activeElement
-    if (
-      e.ctrlKey &&
-      e.key === 'Enter' &&
-      !e.shiftKey &&
-      !e.altKey &&
-      !e.metaKey &&
-      elem?.tagName === 'TEXTAREA' &&
-      elem?.classList.contains('ai-chat-textarea')
-    ) {
-      refsStatic.get('AIChat')?.handleSubmit()
-    }
-  }
-
   // SFTP shortcuts handler
   handleSftpKeyboardEvent = (e) => {
     const activeSftp = this.getActiveSftp()
-    if (!activeSftp || activeSftp.state.onDelete || isInputActive()) {
+    if (!activeSftp || activeSftp.onDelete || isInputActive() || e.target.closest?.('.sftp-title button')) {
       return
     }
 
@@ -76,33 +83,32 @@ class ShortcutControl extends React.PureComponent {
       type: typeMap.local
     }
     const { type } = lastClickedFile
-    const { inputFocus } = activeSftp
 
-    if (!inputFocus && activeSftp.handleTypeToFilter(e)) {
+    if (activeSftp.handleTypeToFilter(e)) {
       return
     }
-    if (keyControlPressed(e) && keyPressed(e, 'keyA') && !inputFocus) {
+    if (keyControlPressed(e) && keyPressed(e, 'keyA')) {
       e.stopPropagation()
       activeSftp.selectAll(type, e)
-    } else if (keyPressed(e, 'arrowdown') && !inputFocus) {
+    } else if (keyPressed(e, 'arrowdown')) {
       e.stopPropagation()
       activeSftp.selectNext(type)
-    } else if (keyPressed(e, 'arrowup') && !inputFocus) {
+    } else if (keyPressed(e, 'arrowup')) {
       e.stopPropagation()
       activeSftp.selectPrev(type)
-    } else if (keyPressed(e, 'delete') && !inputFocus && !activeSftp.state.onEditFile) {
+    } else if (keyPressed(e, 'delete') && !activeSftp.state.onEditFile) {
       e.stopPropagation()
       activeSftp.delFiles(type)
-    } else if (keyPressed(e, 'enter') && !inputFocus && !activeSftp.onDelete) {
+    } else if (keyPressed(e, 'enter') && !activeSftp.onDelete) {
       e.stopPropagation()
       activeSftp.enter(type, e)
-    } else if (keyControlPressed(e) && keyPressed(e, 'keyC') && !inputFocus) {
+    } else if (keyControlPressed(e) && keyPressed(e, 'keyC')) {
       e.stopPropagation()
       activeSftp.doCopy(type, e)
-    } else if (keyControlPressed(e) && keyPressed(e, 'keyX') && !inputFocus) {
+    } else if (keyControlPressed(e) && keyPressed(e, 'keyX')) {
       e.stopPropagation()
       activeSftp.doCut(type, e)
-    } else if (keyControlPressed(e) && keyPressed(e, 'keyV') && !inputFocus) {
+    } else if (keyControlPressed(e) && keyPressed(e, 'keyV')) {
       e.stopPropagation()
       activeSftp.doPaste(type, e)
     } else if (keyPressed(e, 'f5')) {
@@ -174,6 +180,17 @@ class ShortcutControl extends React.PureComponent {
     e.stopPropagation()
     window.store.clickNextTab()
   }, 500)
+
+  switchToTabShortcut = e => {
+    const { store } = window
+    let index = Number(e.code.slice(5)) - 1
+    for (let batch = 0; batch < splitConfig[store.layout].children; batch++) {
+      const tabs = refs.get('tab-bar-' + batch)?.getSortedTabs() || []
+      const tab = tabs[index]
+      if (tab) return store.clickTab(tab.id, batch)
+      index -= tabs.length
+    }
+  }
 
   newBookmarkShortcut = throttle((e) => {
     e.stopPropagation()

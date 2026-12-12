@@ -16,6 +16,14 @@ function capitalizeFirstLetter (string) {
   return string.charAt(0).toUpperCase() + string.slice(1)
 }
 
+function menuAccelerators (menu) {
+  return menu.items.flatMap(item => {
+    if (item.submenu) return menuAccelerators(item.submenu)
+    const shortcut = item.userAccelerator || item.accelerator
+    return shortcut ? [shortcut] : []
+  })
+}
+
 function initApp (langMap, config) {
   globalState.set('langMap', langMap)
   globalState.set('getLang', (lang = config.language || 'en_us') => {
@@ -43,6 +51,8 @@ function initApp (langMap, config) {
       notice.show()
     }
   }
+  // AppKit handles these before the focused renderer sees the key.
+  return process.platform === 'darwin' ? menuAccelerators(menu) : []
 }
 
 module.exports = initApp

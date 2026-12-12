@@ -2,10 +2,11 @@
  * load data from db
  */
 
-import { dbNames, getData, fetchInitData } from '../common/db'
+import { dbNames, fetchInitDataAll } from '../common/db'
 import deepCopy from 'json-deep-copy'
 import parseInt10 from '../common/parse-int10'
-import { infoTabs, statusMap, defaultEnvLang } from '../common/constants'
+import { infoTabs, statusMap, defaultEnvLang, startupWorkspaceLsKey } from '../common/constants'
+import { safeGetItemJSON } from '../common/safe-local-storage'
 import generate from '../common/id-with-stamp'
 import { refsStatic } from '../components/common/ref'
 import defaultSettings from '../common/default-setting'
@@ -13,8 +14,10 @@ import encodes from '../components/bookmark-form/common/encodes'
 import { initWsCommon } from '../common/fetch-from-server'
 import safeParse from '../common/parse-json-safe'
 import initWatch from './watch'
+import { initWidgetAssets } from '../common/widget-assets.js'
 import { parseQuickConnect } from '../common/parse-quick-connect'
 import message from '../components/common/message'
+import { cliSshAuthFields, mergeSshIdentity, upgradeSshBookmark } from '../common/ssh-auth-fields.js'
 import fs from '../common/fs'
 import { parseVv, describeVv } from '../common/parse-vv'
 import { vvToTab } from '../common/vv-to-tab'
@@ -97,7 +100,7 @@ export async function addTabFromCommandLine (store, opts) {
   const {
     isHelp,
     helpInfo,
-    options,
+    options = {},
     argv
   } = opts
   if (helpInfo) {
@@ -112,6 +115,23 @@ export async function addTabFromCommandLine (store, opts) {
   if (opts.vvFile) {
     return openVvFile(store, opts.vvFile)
   }
+  const parsedOpts = options.opts && safeParse(options.opts)
+  const overrides = parsedOpts && typeof parsedOpts === 'object' ? parsedOpts : {}
+  function mergeCliOptions (base) {
+    return base.type === 'ssh' ? mergeSshIdentity(base, overrides, { editIdentityFiles: true }) : { ...base, ...overrides }
+  }
+  function applyCliAuth (merged) {
+    if (merged.type !== 'ssh') return merged
+    if (options.privateKeyPath) {
+      const replacement = { privateKeyPath: options.privateKeyPath, privateKey: '' }
+      if (Array.isArray(merged.identityFiles)) {
+        replacement.identityFiles = [options.privateKeyPath]
+        replacement.identitiesOnly = true
+      }
+      merged = mergeSshIdentity(merged, replacement, { editIdentityFiles: true })
+    }
+    return cliSshAuthFields(merged)
+  }
   // Check if argv contains a protocol URL (e.g., ssh://user@host)
   // and use parseQuickConnect for proper parsing
   if (argv && argv.length) {
@@ -119,9 +139,13 @@ export async function addTabFromCommandLine (store, opts) {
       /^(ssh|telnet|rdp|vnc|serial|spice|ftp|http|https|electerm):\/\//i.test(arg)
     )
     if (protocolUrl) {
-      const parsed = parseQuickConnect(protocolUrl)
+      const parsed = parseQuickConnect(protocolUrl, { defaultAuthType: false })
       if (parsed) {
-        return store.ipcOpenTab(parsed)
+        if (parsed.type === 'ssh') {
+          if (options.password) parsed.password = options.password
+          if (options.passphrase) parsed.passphrase = options.passphrase
+        }
+        return store.ipcOpenTab(applyCliAuth(mergeCliOptions(parsed)))
       }
     }
   }
@@ -137,7 +161,6 @@ export async function addTabFromCommandLine (store, opts) {
     encode: encodes[0],
     envLang: defaultEnvLang,
     enableSsh: !options.sftpOnly,
-    authType: 'password',
     pane: options.type || 'terminal',
     term: defaultSettings.terminalType,
     startDirectoryLocal: options.initFolder
@@ -154,27 +177,21 @@ export async function addTabFromCommandLine (store, opts) {
   if (options.port && parseInt10(options.port)) {
     update.port = parseInt10(options.port)
   }
-  if (options.opts) {
-    const opts = safeParse(options.opts)
-    if (opts !== options.opts) {
-      Object.assign(update, opts)
-      update.fromCmdLine = true
-    }
+  if (parsedOpts && typeof parsedOpts === 'object') {
+    Object.assign(update, overrides)
+    update.fromCmdLine = true
   }
   if (options.tp) {
     update.type = options.tp
     update.fromCmdLine = true
   }
   Object.assign(conf, update)
-  if (options.privateKeyPath) {
-    conf.privateKey = await window.fs.readFile(options.privateKeyPath)
-  }
   console.debug('command line opts', conf)
   if (
     (conf.username && conf.host) ||
-    conf.fromCmdLine
+    (conf.fromCmdLine && (conf.host || conf.type !== 'ssh'))
   ) {
-    store.ipcOpenTab(conf)
+    store.ipcOpenTab(applyCliAuth(conf))
   } else {
     // getHost didn't find a match, try parseQuickConnect for shortcut formats
     // that getHost doesn't support (e.g., user:password@host)
@@ -182,7 +199,7 @@ export async function addTabFromCommandLine (store, opts) {
     if (argv && argv.length) {
       for (const arg of argv) {
         if (/^-/.test(arg)) continue
-        const result = parseQuickConnect(arg)
+        const result = parseQuickConnect(arg, { defaultAuthType: false })
         if (result && result.host) {
           parsedFallback = result
           break
@@ -199,23 +216,15 @@ export async function addTabFromCommandLine (store, opts) {
       if (options.setEnv) parsedFallback.setEnv = options.setEnv
       if (options.sftpOnly) parsedFallback.enableSsh = false
       if (options.initFolder) parsedFallback.startDirectoryLocal = options.initFolder
-      if (options.opts) {
-        const optsParsed = safeParse(options.opts)
-        if (optsParsed !== options.opts) {
-          Object.assign(parsedFallback, optsParsed)
-          parsedFallback.fromCmdLine = true
-        }
-      }
+      const merged = mergeCliOptions(parsedFallback)
       if (options.tp) {
-        parsedFallback.type = options.tp
-        parsedFallback.fromCmdLine = true
+        merged.type = options.tp
+        merged.fromCmdLine = true
       }
-      if (options.privateKeyPath) {
-        parsedFallback.privateKey = await window.fs.readFile(options.privateKeyPath)
-      }
-      store.ipcOpenTab(parsedFallback)
+      store.ipcOpenTab(applyCliAuth(merged))
     } else if (
       options.initFolder &&
+      !store.config.restoreSessionOnStart &&
       !(store.config.onStartSessions || []).length &&
       store.config.initDefaultTabOnStart
     ) {
@@ -230,10 +239,11 @@ export async function addTabFromCommandLine (store, opts) {
 export default (Store) => {
   Store.prototype.openInitSessions = function () {
     const { store } = window
-    const onStartSessions = store.config.onStartSessions
+    const { restoreSessionOnStart, onStartSessions, initDefaultTabOnStart } = store.config
 
-    // If onStartSessions is a string, it's a workspace ID
-    if (typeof onStartSessions === 'string' && onStartSessions) {
+    if (restoreSessionOnStart) {
+      store.loadWorkspaceState(safeGetItemJSON(startupWorkspaceLsKey))
+    } else if (typeof onStartSessions === 'string' && onStartSessions) {
       store.loadWorkspace(onStartSessions)
     } else {
       // Otherwise, it's an array of bookmark IDs
@@ -241,7 +251,7 @@ export default (Store) => {
       for (const s of arr) {
         store.onSelectBookmark(s)
       }
-      if (!arr.length && store.config.initDefaultTabOnStart) {
+      if (!arr.length && initDefaultTabOnStart) {
         store.initFirstTab()
       }
     }
@@ -278,6 +288,7 @@ export default (Store) => {
     store.isPortable = globs.isPortable
     store.widgetLogPath = globs.widgetLogPath || ''
     store._config = globs.config
+    window.et.menuAccelerators = globs.menuAccelerators || []
     window.et.langs = globs.langs
     store.zoom(store.config.zoom, false, true)
     await initWsCommon()
@@ -286,40 +297,34 @@ export default (Store) => {
     const { store } = window
     store.initLoadingData = true
     try {
-      await store.initApp()
-      const ext = {}
-      const all = dbNames.map(async name => {
-        const data = await fetchInitData(name)
-        return {
-          name,
-          data
-        }
-      })
-      await Promise.all(all)
-        .then(arr => {
-          for (const { name, data } of arr) {
-            const dt = JSON.parse(data || '[]')
-            // seed the watcher snapshot with a *copy* - manate wraps the exact
-            // array assigned into the store, so seeding with `dt` itself would
-            // alias snapshot and store to one backing array; the watcher's
-            // no-change early-return would then skip DB writes forever
-            refsStatic.add('oldState-' + name, deepCopy(dt))
-            if (name === 'bookmarks') {
-              ext.bookmarksMap = new Map(
-                dt.map(d => [d.id, d])
-              )
-            }
-            ext[name] = dt
-          }
-        })
-      ext.lastDataUpdateTime = await getData('lastDataUpdateTime') || 0
+      // initApp() loads locales/config and waits for the common websocket
+      // handshake; the DB read needs neither. Measured cold start: awaiting
+      // initApp first queued the whole DB read behind it. Keep the DB read
+      // first in the array so its IPC is dispatched before init's.
+      const [ext] = await Promise.all([
+        fetchInitDataAll(),
+        store.initApp()
+      ])
+      await store.migrateAIConfigs(ext).catch(store.onError)
+      for (const name of dbNames) {
+        // seed the watcher snapshot with a *copy* - manate wraps the exact
+        // array assigned into the store, so seeding with `ext[name]` itself
+        // would alias snapshot and store to one backing array; the watcher's
+        // no-change early-return would then skip DB writes forever
+        refsStatic.add('oldState-' + name, deepCopy(ext[name]))
+      }
+      ext.bookmarks = ext.bookmarks.map(upgradeSshBookmark)
+      ext.bookmarksMap = new Map(
+        ext.bookmarks.map(d => [d.id, d])
+      )
       ext.initLoadingData = false
       Object.assign(store, ext)
       store.loadFontList()
       store.fetchItermThemes()
+      initWidgetAssets()
       store.openInitSessions()
       store.fetchSshConfigItems()
-      store.initCommandLine().catch(store.onError)
+      const commandLine = store.initCommandLine().catch(store.onError)
       initWatch(store)
       setTimeout(
         () => {
@@ -337,9 +342,18 @@ export default (Store) => {
       if (store.config.checkUpdateOnStart) {
         store.onCheckUpdate(false)
       }
-      store.startAutoRunWidgets().catch(err => {
-        console.error('Failed to start autorun widgets:', err)
-      })
+      // What the main process is already running, then autorun: a reloaded
+      // window has to adopt the live instances before deciding what to start,
+      // or it would start duplicates of them (refreshWidgetInstances).
+      store.refreshWidgetInstances()
+        .catch(err => {
+          console.error('Failed to list widget instances:', err)
+        })
+        .then(() => commandLine)
+        .then(mcp => store.startAutoRunWidgets(mcp))
+        .catch(err => {
+          console.error('Failed to start autorun widgets:', err)
+        })
       // is a password manager widget installed (bookmark form)
       store.listWidgets().catch(err => {
         console.error('Failed to list widgets:', err)
@@ -351,7 +365,8 @@ export default (Store) => {
   }
   Store.prototype.initCommandLine = async function () {
     const opts = await window.pre.runGlobalAsync('initCommandLine')
-    addTabFromCommandLine(window.store, opts)
+    addTabFromCommandLine(window.store, opts).catch(window.store.onError)
+    return opts?.options?.mcp
   }
   Store.prototype.addTabFromCommandLine = (event, opts) => {
     addTabFromCommandLine(window.store, opts)

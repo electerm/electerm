@@ -1,9 +1,8 @@
 const { _electron: electron, test, expect } = require('@playwright/test')
 const { execFile } = require('node:child_process')
 const { promisify } = require('node:util')
-const { mkdtempSync, rmSync } = require('node:fs')
-const { tmpdir } = require('node:os')
-const { join, resolve } = require('node:path')
+const { resolve } = require('node:path')
+const appOptions = require('./common/app-options')
 
 const HTCLIENT = 1
 const HTCAPTION = 2
@@ -12,12 +11,9 @@ const HTMAXBUTTON = 9
 test('Windows keeps the empty titlebar draggable next to a tab with a long title', async () => {
   test.skip(process.platform !== 'win32', 'Windows native caption hit testing')
   test.setTimeout(60000)
-  // Its own app name and data dir, so it runs beside an open electerm
-  const dataDir = mkdtempSync(join(tmpdir(), 'electerm-titlebar-'))
-  const env = { ...process.env, DATA_PATH: dataDir, NODE_TEST: 'yes' }
-  delete env.ELECTRON_RUN_AS_NODE
+  // Its own app name, so it runs beside an open electerm
   const app = await electron.launch({
-    env,
+    env: appOptions.env,
     args: [resolve(__dirname, 'common/titlebar-app.js')]
   })
   try {
@@ -78,6 +74,5 @@ test('Windows keeps the empty titlebar draggable next to a tab with a long title
     expect(await hitTest(geometry.maximize)).toBe(HTMAXBUTTON)
   } finally {
     await app.close()
-    rmSync(dataDir, { recursive: true, force: true })
   }
 })

@@ -27,7 +27,7 @@ export function sanitizeSshCwd (cwd) {
   if (typeof cwd !== 'string' || !cwd || cwd.length > maxCwdLength) {
     return ''
   }
-  if (/[\0\r\n]/.test(cwd)) {
+  if (Array.from(cwd).some(char => char < ' ' || char === '\x7f')) {
     return ''
   }
   return cwd
@@ -48,52 +48,82 @@ export function createRestoreCwdCommand (cwd) {
 
 // The shell setting is hand-entered config, so tolerate a quoted or padded
 // executable path before deciding which shell we are looking at.
-export function isPowerShellExecutable (shell = '') {
-  const shellPath = String(shell || '').trim().replace(/^"|"$/g, '')
-  return /(?:^|[/\\])(?:powershell|pwsh)(?:\.exe)?$/i.test(shellPath)
+export function shellName (shell) {
+  const path = String(shell || '').trim().replace(/^"|"$/g, '')
+  if (/(?:^|[/\\])(?:system32|sysnative|syswow64|wsl)[/\\]bash(?:\.exe)?$/i.test(path)) {
+    return 'wsl'
+  }
+  return path.split(/[/\\]/).pop().toLowerCase().replace(/\.exe$/, '')
 }
 
-export function createWindowsRestoreCwdCommand (cwd, shell = '') {
+export function isPowerShellExecutable (shell = '') {
+  const name = shellName(shell)
+  return name === 'powershell' || name === 'pwsh'
+}
+
+// Keep path characters out of PowerShell source, including typographic quotes.
+function powerShellCdCommand (dir) {
+  const bytes = new TextEncoder().encode(dir)
+  const encoded = btoa(String.fromCharCode(...bytes))
+  return `Set-Location -LiteralPath ([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('${encoded}')))`
+}
+
+function cmdCdCommand (dir) {
+  // Quotes delimit the argument. Paired percent signs and delayed expansion
+  // can interpolate environment variables even inside double quotes.
+  return /["!]|%[^%]*%/.test(dir) ? '' : `cd /d "${dir}"`
+}
+
+/**
+ * Build a directory change for the local Windows shell used by the file panel
+ * or startup queue. Directory names may come from an untrusted source.
+ * An empty result means callers must skip the command. Never interpolate
+ * the raw directory as a fallback.
+ */
+export function createWindowsCdCommand (cwd, shell = '') {
   const safeCwd = sanitizeSshCwd(cwd)
   if (!safeCwd) {
     return ''
   }
   if (isPowerShellExecutable(shell)) {
-    // -LiteralPath keeps `[`, `]` and `*` in a directory name from being read
-    // as a wildcard; '' is PowerShell's escape for a literal single quote.
-    return `Set-Location -LiteralPath '${safeCwd.replace(/'/g, "''")}'`
+    return powerShellCdCommand(safeCwd)
   }
-  // Strip control chars already handled by sanitize; escape embedded double
-  // quotes for CMD.
-  const escaped = safeCwd.replace(/"/g, '""')
-  return `cd /d "${escaped}"`
+  const name = shellName(shell)
+  if (name === 'cmd') {
+    return cmdCdCommand(safeCwd)
+  }
+
+  const drive = /^([a-z]):[\\/]/i.exec(safeCwd)
+  if (name === 'wsl') {
+    // The launcher does not identify the distribution's interactive shell.
+    // Limit accepted paths before quoting them for a POSIX shell.
+    const path = drive
+      ? '/mnt/' + drive[1].toLowerCase() + '/' + safeCwd.slice(3).replace(/\\/g, '/')
+      : safeCwd
+    return /^\/[\p{L}\p{N} /._()[\]+=#,@&';~-]*$/u.test(path) ? createRestoreCwdCommand(path) : ''
+  }
+  if (['bash', 'sh', 'zsh'].includes(name)) {
+    const path = drive || safeCwd.startsWith('\\\\') ? safeCwd.replace(/\\/g, '/') : safeCwd
+    return createRestoreCwdCommand(path)
+  }
+  return ''
 }
 
-/**
- * The `cd <dir>` command for a terminal session, used when the user sends a
- * directory from the file panel to the terminal.
- *
- * A local session knows which shell it spawned, so it can emit syntax that
- * shell actually understands (PowerShell rejects CMD's `cd /d`). A remote tab
- * cannot: the far side's shell is unknown from here, so it keeps the CMD form.
- * Every branch quotes the path with the target shell's own rules - a directory
- * name is attacker-influenced (it can come out of an unpacked archive), so a
- * bare `cd "..."` would let `$(...)` and backticks run.
- *
- * Returns '' when the path is unusable. Callers must not fall back to
- * interpolating the raw path into a command.
- */
-export function createCdCommand (dir, { remote = false, shell = '' } = {}) {
+// File-panel navigation and startup share the local Windows shell policy.
+export function createCdCommand (dir, { remote = false, shell = '', windows = false } = {}) {
   const safeDir = sanitizeSshCwd(dir)
   if (!safeDir) {
     return ''
   }
-  if (!/^[a-zA-Z]:\\/.test(safeDir)) {
-    return `cd ${quotePosixShellArg(safeDir)}`
+  const drivePath = /^[a-z]:[\\/]/i.test(safeDir)
+  if (!remote && (windows || drivePath || isPowerShellExecutable(shell))) {
+    return createWindowsCdCommand(safeDir, shell)
   }
-  return remote
-    ? `cd /d "${safeDir.replace(/"/g, '""')}"`
-    : createWindowsRestoreCwdCommand(safeDir, shell)
+  if (remote && drivePath) {
+    // The remote shell may interpret substitutions or smart double quotes.
+    return /[$`\u201c-\u201f]/.test(safeDir) ? '' : cmdCdCommand(safeDir)
+  }
+  return `cd ${quotePosixShellArg(safeDir)}`
 }
 
 export function shouldCaptureTerminalReloadState (tab, config = {}) {

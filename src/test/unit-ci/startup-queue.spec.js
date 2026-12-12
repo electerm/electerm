@@ -1,5 +1,6 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
+const expectedPowerShellCd = require('./powershell-cd-expected')
 
 global.window = global.window || {}
 global.window.store = { triggerResize: () => {} }
@@ -29,7 +30,8 @@ const makeAddon = ({ holdInitialData = false, autoEndSuppression = true } = {}) 
       addon.endSuppression = () => {
         addon.outputSuppressed = false
         if (onEnd) {
-          onEnd()
+          // autoEndSuppression simulates the shell confirming via OSC 633
+          onEnd(true)
         }
       }
       if (autoEndSuppression) {
@@ -64,10 +66,85 @@ const makeQueue = async (options) => {
   const { StartupQueue } = await loadModule()
   const addon = makeAddon(options)
   const host = makeHost(addon, options)
-  return { queue: new StartupQueue(host), addon, host }
+  const queue = new StartupQueue(host)
+  // These tests are about what gets typed and in which order; the "wait until
+  // the shell has drawn a prompt" gate has its own spec
+  // (startup-queue-injection.spec.js), with a clock to test against.
+  queue.waitForFirstPrompt = () => Promise.resolve(true)
+  return { queue, addon, host }
 }
 
 describe('startup queue', () => {
+  test('an invalid Expect stops its command group and later steps with a numbered warning', async () => {
+    const { queue, addon } = await makeQueue({
+      isSsh: true,
+      runScripts: [
+        { script: 'first' },
+        { script: 'login' },
+        { type: 'expect', prompt: 'One', response: 'a' },
+        { type: 'expect', prompt: 'private', response: '' },
+        { script: 'last' }
+      ]
+    })
+    const warnings = []
+    queue.warn = text => warnings.push(text)
+    queue.runInitScript()
+    await tick()
+    assert.deepEqual(addon.sent, ['first\r'])
+    assert.deepEqual(warnings, ['Invalid response in Expect step 4. Startup stopped.'])
+    assert.equal(queue.queue.length, 0)
+    queue.dispose()
+  })
+
+  test('an invalid first prompt stops startup before any later command', async () => {
+    const { queue, addon } = await makeQueue({
+      isSsh: true,
+      runScripts: [
+        { type: 'expect', prompt: '  ', response: 'private' },
+        { script: 'last' }
+      ]
+    })
+    const warnings = []
+    queue.warn = text => warnings.push(text)
+    queue.runInitScript()
+    await tick()
+    assert.deepEqual(addon.sent, [])
+    assert.deepEqual(warnings, ['Invalid prompt in Expect step 1. Startup stopped.'])
+    queue.dispose()
+  })
+
+  test('a prompt timeout warns once and stops subsequent commands', async () => {
+    const { queue, addon } = await makeQueue({
+      isSsh: true,
+      runScripts: [
+        { script: 'login' },
+        { type: 'expect', prompt: 'private', response: 'private' },
+        { script: 'last' }
+      ]
+    })
+    const warnings = []
+    queue.warn = text => warnings.push(text)
+    queue.expectTimeoutMs = 1
+    queue.runInitScript()
+    await tick()
+    assert.deepEqual(addon.sent, ['login\r'])
+    assert.deepEqual(warnings, ['Startup Expect timed out. Remaining startup steps were stopped.'])
+    queue.dispose()
+  })
+
+  test('restores a saved directory in local pwsh on a non-Windows host', async () => {
+    const { queue, addon, host } = await makeQueue({
+      config: { restoreTerminalSessionOnReload: true }
+    })
+    const cwd = '/tmp/O’Brien [資料]'
+    host.localShell = '/usr/bin/pwsh'
+    host.props.tab._reloadState = { cwd }
+    queue.runInitScript()
+    await tick()
+    assert.equal(addon.sent.at(-1), expectedPowerShellCd(cwd) + '\r')
+    queue.dispose()
+  })
+
   test('runs every script once, in order', async () => {
     const { queue, addon } = await makeQueue({
       runScripts: [

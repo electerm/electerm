@@ -6,9 +6,8 @@
 import { Component } from 'react'
 import { Button } from 'antd'
 import Modal from '../common/modal'
-import { isString } from 'lodash-es'
 import AnimateText from '../common/animate-text'
-import formatTime from '../../common/time'
+import { formatFileTime } from '../../common/time'
 import { FolderOutlined, FileOutlined } from '@ant-design/icons'
 import {
   fileActions
@@ -16,16 +15,6 @@ import {
 import { refsStatic, refsTransfers } from '../common/ref'
 
 const e = window.translate
-
-function formatTimeAuto (strOrDigit) {
-  if (isString(strOrDigit)) {
-    return formatTime(strOrDigit)
-  }
-  if (strOrDigit > 9999999999) {
-    return formatTime(strOrDigit)
-  }
-  return formatTime(strOrDigit * 1000)
-}
 
 export default class ConfirmModalStore extends Component {
   constructor (props) {
@@ -120,11 +109,13 @@ export default class ConfirmModalStore extends Component {
         isDirectory,
         name,
         modifyTime: modifyTimeFrom,
+        rawModifyTime: rawModifyTimeFrom,
         size: sizeFrom,
         type: typeFrom
       },
       toFile: {
         modifyTime: modifyTimeTo,
+        rawModifyTime: rawModifyTimeTo,
         size: sizeTo,
         type: typeTo
       }
@@ -144,7 +135,7 @@ export default class ConfirmModalStore extends Component {
             {typeTitle} {typeTxt}: <Icon className='mg1r' />{name}
           </p>
           <p className='font13'>
-            {e('size')}: {sizeTo}, {e('modifyTime')}: {formatTimeAuto(modifyTimeTo)}
+            {e('size')}: {sizeTo}, {e('modifyTime')}: {formatFileTime(modifyTimeTo, rawModifyTimeTo)}
           </p>
           <p className='pd1b'>
             ({toPath})
@@ -156,7 +147,7 @@ export default class ConfirmModalStore extends Component {
             {otherTypeTitle} {typeTxt}: <Icon className='mg1r' />{name}
           </p>
           <p className='font13'>
-            {e('size')}: {sizeFrom}, {e('modifyTime')}: {formatTimeAuto(modifyTimeFrom)}
+            {e('size')}: {sizeFrom}, {e('modifyTime')}: {formatFileTime(modifyTimeFrom, rawModifyTimeFrom)}
           </p>
           <p className='pd1b'>
             ({fromPath})

@@ -183,9 +183,15 @@ function onEvent (e) {
   }
 }
 
-window.worker.addEventListener('message', onEvent)
+window.worker?.addEventListener('message', onEvent)
 
-export default (type, id, sftpId = '', persist, port) => {
+export default (type, id, sftpId = '', persist, port, session) => {
+  if ((type === 'sftp' || type === 'transfer') && window.et?.openFileSocket) {
+    if (!session?.attachToken) return Promise.reject(new Error('Desktop file session unavailable'))
+    const query = type === 'transfer' ? { sftpId } : {}
+    return window.et.openFileSocket(session, { route: type, id, query, protocols: [] })
+  }
+  if (!window.worker) return Promise.reject(new Error('Unsupported session channel: ' + type))
   const opts = pick(window.store.config, [
     'host',
     'port',

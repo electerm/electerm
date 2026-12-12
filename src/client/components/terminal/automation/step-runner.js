@@ -104,6 +104,22 @@ export function runSteps (steps, {
     return null
   }
 
+  function sendText (text, enter) {
+    if (enter) {
+      send(text + '\r')
+      return
+    }
+    // Clipboard expansion can introduce Enter even when the saved step is a single line.
+    const lineBreak = text.search(/[\r\n]/)
+    if (lineBreak !== -1) {
+      if (/[^\r\n]/.test(text.slice(lineBreak))) {
+        throw new Error('Quick command steps with Enter disabled require a single line of text')
+      }
+      text = text.slice(0, lineBreak)
+    }
+    if (text) send(text)
+  }
+
   // returns why the run has to end, or nothing to go on
   async function runStep (step, index) {
     if (step.type === 'text') {
@@ -112,10 +128,7 @@ export function runSteps (steps, {
       if (stopped || !isAlive()) {
         return 'stopped'
       }
-      const data = text + (step.enter ? '\r' : '')
-      if (data) {
-        send(data)
-      }
+      sendText(text, step.enter)
     } else if (step.type === 'key') {
       const seq = keySequence(step.value, getKeyOptions())
       if (seq) {
@@ -135,10 +148,7 @@ export function runSteps (steps, {
       if (value === null || stopped || !isAlive()) {
         return 'cancelled'
       }
-      const data = value + (step.enter ? '\r' : '')
-      if (data) {
-        send(data)
-      }
+      sendText(value, step.enter)
     }
   }
 

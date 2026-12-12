@@ -27,8 +27,11 @@ const termOfUseTypes = {
   }
 }
 
-function isConfirmed (type) {
-  return ls.getItem(termOfUseTypes[type].lsKey) === 'yes'
+export function pendingTermOfUse (type) {
+  const { etKey, lsKey } = termOfUseTypes[type]
+  const content = window.et?.[etKey]
+  const text = typeof content === 'string' ? content.trim() : ''
+  return text && ls.getItem(lsKey) !== 'yes' ? text : ''
 }
 
 /**
@@ -38,10 +41,9 @@ function isConfirmed (type) {
  * `onConfirmed` only runs when the user confirms it.
  */
 export function requireTermOfUse (type, onConfirmed) {
-  const { etKey, lsKey } = termOfUseTypes[type]
-  const content = window.et?.[etKey]
-  const text = typeof content === 'string' ? content.trim() : ''
-  if (!text || isConfirmed(type)) {
+  const { lsKey } = termOfUseTypes[type]
+  const text = pendingTermOfUse(type)
+  if (!text) {
     return onConfirmed()
   }
   Modal.confirm({

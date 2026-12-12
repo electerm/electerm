@@ -10,11 +10,9 @@ import {
   ArrowRightOutlined
 } from '@ant-design/icons'
 import classnames from 'classnames'
-import copy from 'json-deep-copy'
-import { pick, some } from 'lodash-es'
+import { rangeSelection } from './directory-view'
 import Input from '../common/input-auto-focus'
 import resolve from '../../common/resolve'
-import normalizeRemotePath from '../../common/normalize-remote-path'
 import { addClass, removeClass } from '../../common/class'
 import {
   mode2permission,
@@ -27,19 +25,23 @@ import {
   paneMap,
   isMacJs, maxEditFileSize, ctrlOrCmd
 } from '../../common/constants'
-import sorter from '../../common/index-sorter'
 import { getFolderFromFilePath, getLocalFileInfo } from './file-read'
 import { readClipboard, copy as copyToClipboard, hasFileInClipboardText } from '../../common/clipboard'
 import { getDropFileList } from '../../common/file-drop-utils'
-import time from '../../common/time'
+import { formatFileTime } from '../../common/time'
 import { filesize } from 'filesize'
 import { createTransferProps } from './transfer-common'
 import generate from '../../common/uid'
 import sanitizeFilename from '../../common/sanitize-filename'
+import {
+  clickRenameDelay,
+  shouldArmClickRename
+} from '../../common/click-rename'
 import { openTextEditor } from '../text-editor/open-text-editor'
 import { refsStatic, refs, filesRef } from '../common/ref'
 import iconsMap from '../sys-menu/icons-map'
 import message from '../common/message'
+import { chooseSaveDirectory } from '../../common/choose-save-folder'
 
 const e = window.translate
 
@@ -51,34 +53,24 @@ const onMultiDragCls = 'sftp-dragover-multi'
 export default class FileSection extends React.Component {
   constructor (props) {
     super(props)
-    this.state = {
-      file: props.file,
-      overwriteStrategy: '',
-      dropdownOpen: false
-    }
-    // Create ref
+    this.state = { draft: null }
     this.domRef = React.createRef()
     this.id = 'file-' + this.props.file.id
   }
 
   componentDidMount () {
     filesRef.add(this.id, this)
-    this.applyStyle()
   }
 
-  componentDidUpdate (prevProps, prevState) {
-    if (
-      !prevState.file.id &&
-      this.state.file.id
-    ) {
-      this.applyStyle()
-    }
+  get file () {
+    return this.state.draft || this.props.file
   }
 
   componentWillUnmount () {
     filesRef.remove(this.id)
     clearTimeout(this.timer)
     this.timer = null
+    this.cancelClickRename()
     this.domRef = null
     this.dropTarget = null
     this.removeFileEditEvent()
@@ -92,34 +84,8 @@ export default class FileSection extends React.Component {
     return refsStatic.get('text-editor')
   }
 
-  // handleDropdownOpenChange = (open) => {
-  //   if (open) {
-  //     this.forceUpdate()
-  //   }
-  // }
-
-  applyStyle = () => {
-    if (!this.domRef) {
-      return
-    }
-    const {
-      id,
-      type
-    } = this.props
-    const headers = document.querySelectorAll(
-      `#id-${id} .${type} .sftp-file-table-header .sftp-header-box`
-    )
-    this.domRef.current?.querySelectorAll('.sftp-file-prop').forEach((n, i) => {
-      const h = headers[i]
-      if (h) {
-        const s = pick(h.style, ['width', 'left'])
-        Object.assign(n.style, s)
-      }
-    })
-  }
-
   onCopy = (targetFiles, isCut) => {
-    const { file } = this.state
+    const { file } = this
     const selected = this.isSelected(file.id)
     const files = targetFiles ||
       (
@@ -138,7 +104,7 @@ export default class FileSection extends React.Component {
   }
 
   onCopyPath = (targetFiles) => {
-    const { file } = this.state
+    const { file } = this
     const selected = this.isSelected(file.id)
     const files = targetFiles ||
       (
@@ -163,7 +129,7 @@ export default class FileSection extends React.Component {
   }
 
   onPaste = async () => {
-    const { type } = this.state.file
+    const { type } = this.file
     const path = this.props[type + 'Path']
     const clickBoardText = readClipboard()
     const fileNames = clickBoardText.split('\n')
@@ -193,6 +159,7 @@ export default class FileSection extends React.Component {
   }
 
   onDragStart = e => {
+    this.cancelClickRename()
     this.props.modifier({
       onDrag: true
     })
@@ -364,31 +331,50 @@ export default class FileSection extends React.Component {
   }
 
   doRename = () => {
-    const file = copy(this.state.file)
-    file.nameTemp = file.name
-    file.isEditing = true
-    this.props.modifier({
-      onEditFile: true
-    })
-    this.setState({
-      file
-    })
+    this.props.modifier({ onEditFile: true })
+    this.setState({ draft: { ...this.file, nameTemp: this.file.name, isEditing: true } })
+  }
+
+  cancelClickRename = () => {
+    clearTimeout(this.renameTimer)
+    this.renameTimer = null
+  }
+
+  // Click an already selected item to rename it, like the OS file managers.
+  // The rename is delayed by the double-click interval so a double click
+  // (open file / enter directory) cancels it instead.
+  armClickRename = () => {
+    this.cancelClickRename()
+    this.renameTimer = setTimeout(this.commitClickRename, clickRenameDelay)
+  }
+
+  commitClickRename = () => {
+    this.renameTimer = null
+    // Selection may have moved on while the timer was pending
+    if (!shouldArmClickRename({
+      file: this.file,
+      selectedIds: this.props.selectedFiles,
+      isMobile: !!window.store.isMobile
+    })) {
+      return
+    }
+    this.doRename()
   }
 
   editPermission = () => {
-    this.openFileModeModal(this.state.file)
+    this.openFileModeModal(this.file)
   }
 
   showInfo = () => {
     const { type } = this.props
     refsStatic.get('file-modal')?.showFileInfoModal({
-      file: this.state.file,
+      file: this.file,
       tab: this.props.tab,
       visible: true,
       pid: this.props.pid,
       uidTree: this.props[`${type}UidTree`],
       gidTree: this.props[`${type}GidTree`]
-    })
+    }, this.props.sftp)
   }
 
   getExt = (name = '') => {
@@ -480,26 +466,8 @@ export default class FileSection extends React.Component {
     return this[`${type}CreateNew`](file)
   }
 
-  getShiftSelected (file, type) {
-    const indexs = this.props.getSelectedFiles().map(
-      this.props.getIndex
-    )
-    const i = this.props.getIndex(file)
-    const lastI = this.props.getIndex(this.props.lastClickedFile)
-    const arr = [...indexs, i].sort(sorter)
-    const last = arr.length - 1
-    const from = arr[0]
-    const to = arr[last]
-    let [start, end] = [from, to]
-    if (indexs.includes(i)) {
-      const other = lastI > i ? from : to
-      ;[start, end] = [other, i].sort(sorter)
-    }
-    return this.props.getFileList(type).slice(start, end + 1)
-  }
-
   onClick = e => {
-    const { file } = this.state
+    const { file } = this
     const {
       id,
       type,
@@ -507,42 +475,38 @@ export default class FileSection extends React.Component {
       isEmpty
     } = file
     if (isEmpty || isParent) {
+      this.cancelClickRename()
       return this.props.modifier({
         selectedFiles: new Set()
       })
     }
-    this.props.modifier({
-      lastClickedFile: file
-    })
+    // Selection before this click decides whether this is the "second click"
+    const selectedBefore = this.props.selectedFiles
     this.onDragEnd(e)
-    const selectedFilesOld = this.props.getSelectedFiles()
-    const isSameSide = selectedFilesOld.length &&
-      type === selectedFilesOld[0].type
-    let selectedFiles = [file]
-    if (isSameSide) {
-      if (
-        (e.ctrlKey && !isMacJs) ||
-        (e.metaKey && isMacJs)
-      ) {
-        const isSelected = some(
-          selectedFilesOld,
-          s => s.id === id
-        )
-        selectedFiles = isSelected
-          ? selectedFilesOld.filter(s => s.id !== id)
-          : [
-              ...copy(selectedFilesOld),
-              file
-            ]
-      } else if (e.shiftKey) {
-        selectedFiles = this.getShiftSelected(file, type)
-      }
+    const sameSide = type === this.props.selectedType && selectedBefore.size > 0
+    let selectedFiles = new Set([id])
+    if (sameSide && (isMacJs ? e.metaKey : e.ctrlKey)) {
+      selectedFiles = new Set(selectedBefore)
+      if (selectedFiles.has(id)) selectedFiles.delete(id)
+      else selectedFiles.add(id)
+    } else if (sameSide && e.shiftKey) {
+      selectedFiles = rangeSelection(this.props.getFileList(type), selectedBefore, file, this.props.lastClickedFile)
     }
     this.props.modifier({
-      selectedFiles: new Set(selectedFiles.map(f => f.id)),
+      selectedFiles,
       selectedType: type,
       lastClickedFile: file
     })
+    if (shouldArmClickRename({
+      file,
+      selectedIds: selectedBefore,
+      modifierKey: e.ctrlKey || e.metaKey || e.shiftKey,
+      isMobile: !!window.store.isMobile
+    })) {
+      this.armClickRename()
+    } else {
+      this.cancelClickRename()
+    }
   }
 
   changeFileMode = async (file) => {
@@ -566,23 +530,27 @@ export default class FileSection extends React.Component {
         uidTree: this.props[`${type}UidTree`],
         gidTree: this.props[`${type}GidTree`]
       },
-      this.state.file,
+      this.file,
       this.id
     )
   }
 
   handleBlur = () => {
-    const file = copy(this.state.file)
-    const { nameTemp, name, type, id } = this.state.file
+    const { file } = this
+    const { nameTemp, name, type, id } = file
     if (name === nameTemp) {
+      // Edit ended without a change, so nothing will refresh the list and
+      // clear the flag that turns off type-to-filter/Enter while editing.
       if (!id) {
+        this.props.modifier({
+          onEditFile: false
+        })
         return this.cancelNew(type)
       }
-      delete file.nameTemp
-      delete file.isEditing
-      return this.setState({
-        file
+      this.props.modifier({
+        onEditFile: false
       })
+      return this.setState({ draft: null })
     }
     if (!id) {
       return this.createNew(file)
@@ -617,31 +585,15 @@ export default class FileSection extends React.Component {
 
   handleChange = e => {
     const nameTemp = e.target.value
-    const file = copy(this.state.file)
-    file.nameTemp = nameTemp
-    this.setState({
-      file
-    })
+    this.setState({ draft: { ...this.file, nameTemp } })
   }
 
-  enterDirectory = (e, file = this.state.file) => {
-    e && e.stopPropagation && e.stopPropagation()
+  enterDirectory = (e, file = this.file) => {
+    e?.stopPropagation?.()
+    this.cancelClickRename()
     const { type, name, isParent } = file
-    const n = `${type}Path`
-    const path = isParent ? file.path : this.props[n]
-    let np = resolve(path, name)
-    if (type === typeMap.remote) {
-      np = normalizeRemotePath(np)
-    }
-    const op = this.props[type + 'Path']
-    this.props.modifier({
-      [n]: np,
-      [n + 'Temp']: np
-    }, () => this.props[`${type}List`](
-      undefined,
-      undefined,
-      op
-    ))
+    const path = isParent ? file.path : this.props[type + 'Path']
+    return this.props.navigate(type, resolve(path, name))
   }
 
   openFile = file => {
@@ -665,7 +617,7 @@ export default class FileSection extends React.Component {
       path,
       name,
       type
-    } = this.state.file
+    } = this.file
     let tempPath = ''
     if (type === typeMap.local) {
       tempPath = window.pre.resolve(path, name)
@@ -691,7 +643,7 @@ export default class FileSection extends React.Component {
       path,
       name,
       type
-    } = this.state.file
+    } = this.file
     let tempPath = ''
     if (type === typeMap.local) {
       tempPath = window.pre.resolve(path, name)
@@ -732,7 +684,7 @@ export default class FileSection extends React.Component {
   gotoFolderInTerminal = () => {
     const {
       path, name
-    } = this.state.file
+    } = this.file
     let rp = path ? resolve(path, name) : this.props[`${this.props.type}Path`]
     if (this.props.type === typeMap.remote) {
       rp = this.convertSftpPathToTerminalPath(rp)
@@ -789,12 +741,14 @@ export default class FileSection extends React.Component {
     // editor is lazy loaded, this will mount it on demand
     openTextEditor({
       id: this.id,
-      file: this.state.file
+      file: this.file
     })
   }
 
   transferOrEnterDirectory = async (e, edit) => {
-    const { file } = this.state
+    // Double click means open, never rename
+    this.cancelClickRename()
+    const { file } = this
     const { isDirectory, type, size } = file
     const isLocal = type === typeMap.local
     const isRemote = type === typeMap.remote
@@ -802,7 +756,7 @@ export default class FileSection extends React.Component {
       return this.enterDirectory(e)
     }
     if (!edit && isLocal) {
-      return this.openFile(this.state.file)
+      return this.openFile(this.file)
     }
     const remoteEdit = !edit && isRemote && size < maxEditFileSize
     if (
@@ -872,12 +826,22 @@ export default class FileSection extends React.Component {
   }
 
   transfer = async (mapper) => {
-    const { file } = this.state
+    const { file } = this
     const arr = await this.getTransferList(file)
     if (mapper) {
       arr.forEach(mapper)
     }
     this.props.addTransferList(arr)
+  }
+
+  transferWithDirectoryDialog = async () => {
+    const { file } = this
+    const defaultPath = this.props[typeMap.local + 'Path']
+    const toPathBase = await chooseSaveDirectory({ defaultPath })
+    if (!toPathBase) {
+      return
+    }
+    await this.doTransferSelected(undefined, [file], toPathBase, typeMap.local)
   }
 
   doEnterDirectory = (e) => {
@@ -923,13 +887,13 @@ export default class FileSection extends React.Component {
   }
 
   showInDefaultFileManager = () => {
-    const { path, name } = this.state.file
+    const { path, name } = this.file
     const p = resolve(path, name)
     window.pre.showItemInFolder(p)
   }
 
   downloadFromBrowser = async () => {
-    const { path, name, isDirectory } = this.state.file
+    const { path, name, isDirectory } = this.file
     const p = resolve(path, name)
     if (window.et.downloadFromBrowser) {
       return window.et.downloadFromBrowser(p)
@@ -949,17 +913,16 @@ export default class FileSection extends React.Component {
   }
 
   newItem = (isDirectory) => {
-    const { type } = this.state.file
-    const list = copy(this.props[type])
-    list.unshift({
+    const { type } = this.file
+    const draft = {
       name: '',
       nameTemp: '',
       isDirectory,
       isEditing: true,
       type
-    })
+    }
     this.props.modifier({
-      [type]: list,
+      [type]: [draft, ...this.props[type]],
       onEditFile: true
     })
   }
@@ -984,7 +947,7 @@ export default class FileSection extends React.Component {
 
   handleContextMenuCapture = (e) => {
     this.props.setClickFileId(this.id)
-    if (!this.isSelected(this.state.file.id)) {
+    if (!this.isSelected(this.file.id)) {
       this.onClick(e)
     }
     this.contextMenuPosition = {
@@ -1074,7 +1037,7 @@ export default class FileSection extends React.Component {
       res.push({
         func: 'doEnterDirectory',
         icon: 'EnterOutlined',
-        text: e('enter')
+        text: e('open')
       })
     }
     if (shouldShowSelectedMenu && hasHost) {
@@ -1103,6 +1066,20 @@ export default class FileSection extends React.Component {
         func: 'doTransfer',
         icon: iconType,
         text: transferText
+      })
+    }
+    if (
+      !isDirectory &&
+      isRealFile &&
+      isRemote &&
+      hasHost &&
+      !shouldShowSelectedMenu &&
+      !window.et.isWebApp
+    ) {
+      res.push({
+        func: 'transferWithDirectoryDialog',
+        icon: 'DownloadOutlined',
+        text: e('downloadToSelectedFolder') + '...'
       })
     }
     if (!isDirectory && isRealFile && isLocal) {
@@ -1241,6 +1218,7 @@ export default class FileSection extends React.Component {
         <Input
           value={nameTemp}
           prefix={pre}
+          selectall
           onChange={this.handleChange}
           onBlur={this.handleBlur}
           onPressEnter={this.handleBlur}
@@ -1250,7 +1228,7 @@ export default class FileSection extends React.Component {
   }
 
   renderProp = ({ id, size }) => {
-    const { file } = this.state
+    const { file } = this
     let value = file[id]
     let typeIcon = null
     let symbolicLinkText = null
@@ -1271,9 +1249,6 @@ export default class FileSection extends React.Component {
       value = this.props[`${type}GidTree`]['' + value] || value
     }
     if (id === 'name') {
-      // const Icon = isDirectory
-      //   ? FolderOutlined
-      //   : FileOutlined
       typeIcon = <ExtIcon file={file} className='mg1r' />
       symbolicLinkText = isSymbolicLink
         ? <sup className='color-blue symbolic-link-icon'>*</sup>
@@ -1281,7 +1256,7 @@ export default class FileSection extends React.Component {
     } else if (id === 'mode') {
       value = permission2mode(mode2permission(value))
     } else if (id.toLowerCase().includes('time')) {
-      value = time(value)
+      value = formatFileTime(value, id === 'modifyTime' && file.rawModifyTime)
     }
     const divProps = {
       className: `sftp-file-prop noise shi-${id}`,
@@ -1311,7 +1286,7 @@ export default class FileSection extends React.Component {
 
   render () {
     const { type, selectedFiles, draggable = true, properties = [], onDragStart, cls = '' } = this.props
-    const { file } = this.state
+    const { file } = this
     const {
       isDirectory,
       id,

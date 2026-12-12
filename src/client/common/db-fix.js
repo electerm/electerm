@@ -1,4 +1,5 @@
 // make old data imported compatible
+import { upgradeSshBookmark } from './ssh-auth-fields.js'
 import { buildProxyString } from './build-proxy.js'
 import { buildSshTunnels } from './build-ssh-tunnel.js'
 import { buildRunScripts } from './build-run-scripts.js'
@@ -19,6 +20,6 @@ export function fixBookmarks (arr) {
       delete bookmark.loginScript
       delete bookmark.loginScriptDelay
     }
-    return bookmark
+    return upgradeSshBookmark(bookmark)
   })
 }

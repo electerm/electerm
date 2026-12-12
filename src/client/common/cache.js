@@ -10,8 +10,16 @@ class MapCache {
     this.limit = limit
     this.key = key
     this.cache = new Map()
+    this.listeners = new Set()
     this.load()
   }
+
+  subscribe = listener => {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  getSize = () => this.cache.size
 
   load () {
     const data = safeGetItem(this.key)
@@ -32,6 +40,7 @@ class MapCache {
       })
     }
     safeSetItem(this.key, JSON.stringify(arr))
+    for (const listener of this.listeners) listener()
   }
 
   set (key, value) {

@@ -9,7 +9,7 @@ import {
   paneMap,
   maxHistory
 } from '../common/constants'
-import { refs, refsTabs } from '../components/common/ref'
+import { refs, refsTabs, sharedSshRequests } from '../components/common/ref'
 import message from '../components/common/message'
 import * as ls from '../common/safe-local-storage'
 import deepCopy from 'json-deep-copy'
@@ -20,6 +20,8 @@ import { action } from 'manate'
 import { shouldCaptureTerminalReloadState } from '../components/terminal/ssh-reload-state.js'
 import dangerousSessionFields from '../common/dangerous-session-fields'
 import { distributeTabsEvenly } from '../common/distribute-tabs'
+import { isNativeRdpTab } from '../components/rdp/native-rdp.js'
+import { publishTabEvent } from '../common/widget-tab-events'
 
 function captureSshSessionState (tab, config) {
   return shouldCaptureTerminalReloadState(tab, config)
@@ -41,6 +43,7 @@ export default Store => {
     store.tabs.forEach(tab => {
       if (tab.host && tab.status !== statusMap.error) {
         tab.status = statusMap.error
+        publishTabEvent('tabStatusChange', tab)
       }
     })
   }
@@ -115,7 +118,7 @@ export default Store => {
       ...oldTab,
       tabCount: store.nextTabCount(),
       id: generate(), // Need to create new ID
-      status: statusMap.processing // Reset status
+      status: isNativeRdpTab(oldTab) ? statusMap.default : statusMap.processing
     }
     delete newTab._reloadState
     // Keepalive is per-session runtime state (the toolbar heartbeat icon /
@@ -123,6 +126,9 @@ export default Store => {
     // reloaded session starts with a fresh terminal that is not sending
     // keepalives, so the flag must not be carried over.
     delete newTab.keepaliveEnabled
+    delete newTab.sshTunnelResults
+    // the reloaded shell has not emitted an OSC title yet; don't show the old one
+    delete newTab.oscTitle
     if (reloadState) {
       newTab._reloadState = reloadState
     }
@@ -151,6 +157,7 @@ export default Store => {
       store[batchProp] = newTab.id
     }
 
+    publishTabEvent('tabOpen', newTab)
     return newTab
   }
 
@@ -165,7 +172,7 @@ export default Store => {
     })
   }
 
-  Store.prototype.duplicateTab = function (tabId) {
+  Store.prototype.duplicateTab = function (tabId, reuseConnection = false) {
     const { store } = window
     const { tabs } = store
 
@@ -176,28 +183,34 @@ export default Store => {
     }
 
     const sourceTab = tabs[targetIndex]
-    const sessionState = captureSshSessionState(sourceTab, store.config)
+    const source = reuseConnection && refs.get(`term-${tabId}`)?.sshShareToken
+    if (reuseConnection && !source) return
+    const sessionState = !reuseConnection && captureSshSessionState(sourceTab, store.config)
     const duplicatedTab = {
       ...deepCopy(sourceTab),
       id: generate(),
       tabCount: store.nextTabCount(),
-      status: statusMap.processing,
+      status: isNativeRdpTab(sourceTab) ? statusMap.default : statusMap.processing,
       isTransporting: undefined
     }
     delete duplicatedTab._reloadState
     // see reloadTab: keepalive is per-session runtime state, never inherited
     delete duplicatedTab.keepaliveEnabled
+    delete duplicatedTab.sshTunnelResults
+    delete duplicatedTab.oscTitle
     if (sessionState) {
       duplicatedTab._reloadState = sessionState
     }
 
     // Insert the duplicated tab after the source tab
     tabs.splice(targetIndex + 1, 0, duplicatedTab)
+    if (reuseConnection) sharedSshRequests.set(tabs[targetIndex + 1], { pid: tabId, token: source })
     store.updateHistory(duplicatedTab)
 
     // Set the duplicated tab as current
     store.activeTabId = duplicatedTab.id
     store[`activeTabId${sourceTab.batch}`] = duplicatedTab.id
+    publishTabEvent('tabOpen', duplicatedTab)
   }
 
   // only toggles the flag: the tabs bar renders pinned tabs first,
@@ -340,17 +353,13 @@ export default Store => {
   Store.prototype.initFirstTab = function (batch) {
     const { store } = window
     if (batch !== undefined) {
-      const newTab = newTerm()
-      newTab.batch = batch // Set batch number
-      store.addTab(newTab)
+      store.addTab(undefined, undefined, batch)
       return
     }
     const { layout } = store
     const batchCount = splitConfig[layout].children || 1
     for (let i = 0; i < batchCount; i++) {
-      const newTab = newTerm()
-      newTab.batch = i // Set batch number
-      store.addTab(newTab)
+      store.addTab(undefined, undefined, i)
     }
   }
 
@@ -364,7 +373,12 @@ export default Store => {
       return
     }
     // Directly update the tab properties
-    Object.assign(tabs[targetIndex], update)
+    const tab = tabs[targetIndex]
+    const previousStatus = tab.status
+    Object.assign(tab, update)
+    if (tab.status !== previousStatus) {
+      publishTabEvent('tabStatusChange', tab)
+    }
   }
 
   Store.prototype.clickTab = function (id, batch) {
@@ -380,11 +394,11 @@ export default Store => {
     store[`activeTabId${batch}`] = id
   }
 
-  Store.prototype.addTab = function (
-    newTab = newTerm(),
-    index,
-    batch
-  ) {
+  Store.prototype.addTab = function (newTab, index, batch) {
+    const isFreshTab = newTab === undefined
+    if (isFreshTab) {
+      newTab = newTerm()
+    }
     if (
       (!newTab.type || newTab.type === 'local') &&
       !newTab.host &&
@@ -420,6 +434,13 @@ export default Store => {
     // a brand-new tab must not render as keepalive-on while its terminal
     // is not actually sending keepalives.
     delete newTab.keepaliveEnabled
+    delete newTab.sshTunnelResults
+    // oscTitle/autoTitle are internal title state, not creation input: strip
+    // them so external callers can't bypass the OSC gate (autoTitle: fresh only)
+    delete newTab.oscTitle
+    if (!isFreshTab) {
+      delete newTab.autoTitle
+    }
     if (!newTab.id) {
       newTab.id = generate()
     }
@@ -438,6 +459,8 @@ export default Store => {
     store.activeTabId = newTab.id
     store.currentLayoutBatch = batchNum
     store.updateHistory(newTab)
+    publishTabEvent('tabOpen', newTab)
+    return newTab.id
   }
 
   Store.prototype.ipcOpenTab = function (parsed) {
@@ -517,7 +540,11 @@ export default Store => {
     if (layout === 'c1') {
       store.setLayout('c2', false)
     }
-    store.addTab(ntb)
+    const newId = store.addTab(ntb)
+    // a clone is an internal copy: restore the auto-placeholder flag addTab stripped
+    if (tab.autoTitle) {
+      store.updateTab(newId, { autoTitle: true })
+    }
   }
 
   // Spread tabs over the panes of a layout with more panes.
@@ -646,7 +673,9 @@ export default Store => {
       'displayRaw',
       'autoReConnect',
       '_reloadState',
-      'isPinned'
+      'isPinned',
+      'oscTitle',
+      'autoTitle'
     ]
     const { history } = store
     const index = history.filter(d => d.id && d.tab).findIndex(d => {

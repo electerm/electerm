@@ -192,6 +192,7 @@ export default class TextEditor extends PureComponent {
     }
     const title = `${e('edit')} ${e('remote')} ${e('file')}: ${path}`
     const propsAll = {
+      className: 'file-edit-modal',
       footer: null,
       title,
       maskClosable: false,
@@ -211,7 +212,10 @@ export default class TextEditor extends PureComponent {
       <Modal
         {...propsAll}
       >
-        <Spin spinning={loading}>
+        <Spin
+          spinning={loading}
+          classNames={{ root: 'file-edit-spin', container: 'file-edit-spin-content' }}
+        >
           <TextEditorForm
             {...pops}
           />

@@ -2,6 +2,7 @@
  * setting modal
  */
 
+import { upgradeSshBookmark } from '../common/ssh-auth-fields.js'
 import message from '../components/common/message'
 import copy from 'json-deep-copy'
 import {
@@ -55,14 +56,14 @@ export default Store => {
   Store.prototype.onSelectHistory = function (tab) {
     const { store } = window
     store.addTab({
-      ...copy(tab),
+      ...upgradeSshBookmark(copy(tab)),
       ...newTerm(true, true),
       batch: window.openTabBatch ?? store.currentLayoutBatch
     })
     delete window.openTabBatch
   }
 
-  Store.prototype.onSelectBookmark = function (id) {
+  Store.prototype.onSelectBookmark = function (id, batch, sshSftpSplitView) {
     const { store } = window
     const bookmarks = store.bookmarks
     const item = copy(
@@ -71,15 +72,17 @@ export default Store => {
     if (!item) {
       return
     }
-    store.addTab({
+    const tabId = store.addTab({
       ...item,
       from: 'bookmarks',
       srcId: item.id,
       ...newTerm(true, true),
-      batch: window.openTabBatch ?? store.currentLayoutBatch
+      ...(sshSftpSplitView !== undefined && { sshSftpSplitView }),
+      batch: batch ?? window.openTabBatch ?? store.currentLayoutBatch
     })
 
     delete window.openTabBatch
+    return tabId
   }
 
   Store.prototype.openSetting = function () {
@@ -177,6 +180,9 @@ export default Store => {
 
   Store.prototype.handleChangeSettingTab = function (settingTab) {
     const { store } = window
+    if (settingTab === settingMap.aiConfigs) {
+      return store.toggleAIConfig(false)
+    }
     const arr = store.getItems(settingTab)
     const item = getInitItem(arr, settingTab)
     store.storeAssign({

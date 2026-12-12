@@ -4,7 +4,7 @@
 
 import { createRef } from 'react'
 import { Component } from 'manate/react/class-components'
-import { refsTabs } from '../common/ref'
+import { refs, refsTabs } from '../common/ref'
 import {
   CloseOutlined,
   Loading3QuartersOutlined,
@@ -22,13 +22,17 @@ import message from '../common/message'
 import classnames from 'classnames'
 import { pick } from 'lodash-es'
 import Input from '../common/input-auto-focus'
+import formatSshTunnel, { sshTunnelStatusText } from '../../common/format-ssh-tunnel'
+import { statusMap } from '../../common/constants'
 import createName, { createTitleTag } from '../../common/create-title'
+import { getOscTitle } from '../../common/osc-title.js'
 import { addClass, removeClass } from '../../common/class'
 import isDark from '../../common/is-color-dark'
 import { action } from 'manate'
 import iconsMap from '../sys-menu/icons-map.jsx'
 import { shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
 import { isDropAfterHalf } from '../../common/drop-position'
+import getSourceBookmark from '../../common/get-source-bookmark'
 
 const e = window.translate
 const onDragCls = 'ondrag-tab'
@@ -49,6 +53,7 @@ class Tab extends Component {
 
   componentWillUnmount () {
     refsTabs.remove(this.id)
+    this.handlePressEnd()
     clearTimeout(this.timer)
     this.timer = null
   }
@@ -122,6 +127,58 @@ class Tab extends Component {
 
   handleClick = (e) => {
     window.store.clickTab(this.props.tab.id, this.props.batch)
+  }
+
+  handlePressEnd = () => {
+    clearTimeout(this.pressTimer)
+    this.pressStart = null
+  }
+
+  handleTouchStart = e => {
+    this.handlePressEnd()
+    if (e.touches.length !== 1) return
+    const { clientX, clientY } = e.touches[0]
+    const title = e.currentTarget
+    this.pressStart = { clientX, clientY }
+    this.pressTimer = setTimeout(() => {
+      title.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY
+      }))
+    }, 450)
+  }
+
+  handleTouchMove = e => {
+    if (!this.pressStart) return
+    const { clientX, clientY } = e.touches[0]
+    if (Math.hypot(clientX - this.pressStart.clientX, clientY - this.pressStart.clientY) > 12) {
+      this.handlePressEnd()
+    }
+  }
+
+  handleContextMenuCapture = e => {
+    if (!this.pressStart) return
+    clearTimeout(this.pressTimer)
+    // WebKit's host can also synthesize contextmenu when the finger lifts.
+    if (this.pressOpenedMenu) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    this.pressOpenedMenu = true
+  }
+
+  handlePointerDown = () => {
+    this.pressOpenedMenu = false
+  }
+
+  handleClickCapture = e => {
+    if (this.pressOpenedMenu && e.detail) {
+      e.stopPropagation()
+      e.preventDefault()
+      this.pressOpenedMenu = false
+    }
   }
 
   onMouseEnter = () => {
@@ -274,6 +331,10 @@ class Tab extends Component {
     )
   }
 
+  newTabOnSameConnection = () => {
+    window.store.duplicateTab(this.props.tab.id, true)
+  }
+
   cloneToNextLayout = () => {
     window.store.cloneToNextLayout(this.props.tab)
   }
@@ -301,6 +362,9 @@ class Tab extends Component {
     delete tab.isEditting
     if (title === titleTemp) {
       delete tab.titleTemp
+    } else {
+      // only a real rename makes the title user-set, not an unchanged confirm
+      delete tab.autoTitle
     }
     tab.title = titleTemp
   }
@@ -328,6 +392,14 @@ class Tab extends Component {
     window.store.pinTab(tab.id, !tab.isPinned)
   }
 
+  editBookmark = () => {
+    const item = getSourceBookmark(this.props.tab, window.store)
+    if (!item) {
+      return
+    }
+    window.store.openBookmarkEdit(item)
+  }
+
   renderContext = () => {
     const { tabs, tabIndex, tab } = this.props
     const len = tabs.length
@@ -339,6 +411,7 @@ class Tab extends Component {
     const duplicateShortcut = this.getShortcut('app_duplicateTab')
     const reloadAllShortcut = this.getShortcut('app_reloadAll')
     const qmRunning = !!window.store.runningQuickCommands[tab.id]
+    const hasSourceBookmark = !!getSourceBookmark(tab, window.store)
 
     const x = [
       qmRunning && {
@@ -375,6 +448,11 @@ class Tab extends Component {
         label: e('duplicate'),
         extra: duplicateShortcut
       },
+      tab.status === statusMap.success && refs.get(`term-${tab.id}`)?.sshShareToken && {
+        key: 'newTabOnSameConnection',
+        icon: <iconsMap.CodeOutlined />,
+        label: e('newTabOnSameConnection')
+      },
       {
         key: 'cloneToNextLayout',
         icon: <iconsMap.CopyOutlined />,
@@ -385,6 +463,11 @@ class Tab extends Component {
         key: 'doRename',
         icon: <iconsMap.EditOutlined />,
         label: e('rename')
+      },
+      hasSourceBookmark && {
+        key: 'editBookmark',
+        icon: <iconsMap.ContainerOutlined />,
+        label: e('edit') + ' ' + e('bookmarks')
       },
       !window.store.isMobile && {
         key: 'togglePin',
@@ -443,32 +526,14 @@ class Tab extends Component {
   }
 
   renderTitle = (sshTunnelResults, title) => {
-    const list = sshTunnelResults.map(({ sshTunnel: obj, error }, i) => {
-      const {
-        sshTunnelLocalPort,
-        sshTunnelRemoteHost = '127.0.0.1',
-        sshTunnelRemotePort,
-        sshTunnel,
-        sshTunnelLocalHost = '127.0.0.1',
-        name
-      } = obj
-      let tunnel
-      if (sshTunnel === 'dynamicForward') {
-        tunnel = `socks5://${sshTunnelLocalHost}:${sshTunnelLocalPort}`
-      } else if (sshTunnel === 'remoteDynamicForward') {
-        tunnel = `socks5://${sshTunnelRemoteHost}:${sshTunnelRemotePort} (${e('remote')})`
-      } else {
-        tunnel = sshTunnel === 'forwardRemoteToLocal'
-          ? `-> ${e('remote')}:${sshTunnelRemoteHost}:${sshTunnelRemotePort} -> ${sshTunnelLocalHost}:${sshTunnelLocalPort}`
-          : `-> ${e('local')}:${sshTunnelLocalHost}:${sshTunnelLocalPort} -> ${sshTunnelRemoteHost}:${sshTunnelRemotePort}`
-      }
-      if (error) {
-        tunnel = `error: ${tunnel}`
-      }
-      if (name) {
-        tunnel = `[${name}] ${tunnel}`
-      }
-      return <div key={tunnel + '-' + i} className='ssh-tunnel-item'>{tunnel}</div>
+    const list = sshTunnelResults.map(({ id, sshTunnel, status, error }, i) => {
+      const statusText = sshTunnelStatusText(status)
+      return (
+        <div key={id || i} className='ssh-tunnel-item'>
+          {sshTunnel.name && `[${sshTunnel.name}] `}{formatSshTunnel(sshTunnel)}
+          {statusText && ` · ${statusText}`}{error && ` · ${error}`}
+        </div>
+      )
     })
     return (
       <>
@@ -482,14 +547,15 @@ class Tab extends Component {
 
   renderCloseIcon () {
     return (
-      <span className='tab-close pointer'>
-        <CloseOutlined onClick={this.handleClose} />
+      <span className='tab-close pointer' onClick={this.handleClose}>
+        <CloseOutlined />
       </span>
     )
   }
 
   render () {
     const {
+      isMobile,
       isLast,
       tab,
       currentBatchTabId,
@@ -505,6 +571,7 @@ class Tab extends Component {
     const {
       terminalOnData
     } = this.state
+    const dragEnabled = !isMobile && !window.store.isTouchDevice
     const active = id === currentBatchTabId
     const activeAll = id === window.store.activeTabId
     const cls = classnames(
@@ -518,10 +585,13 @@ class Tab extends Component {
       status
     )
     const title = createName(tab)
-    let tooltipTitle = title
-    if (sshTunnelResults) {
-      tooltipTitle = this.renderTitle(sshTunnelResults, title)
-    }
+    const oscTitle = getOscTitle(tab, config?.useTerminalControlledTitle, config?.hideIP)
+    const tooltipLabel = oscTitle
+      ? <><div className='tab-osc-tooltip'><bdi>{oscTitle}</bdi></div>{title}</>
+      : title
+    const tooltipTitle = status === statusMap.success && sshTunnelResults?.length
+      ? this.renderTitle(sshTunnelResults, tooltipLabel)
+      : tooltipLabel
     if (isEditting) {
       return this.renderEditting(tab, cls)
     }
@@ -547,12 +617,12 @@ class Tab extends Component {
       >
         <div
           className={cls}
-          draggable
+          draggable={dragEnabled}
           ref={this.tabRef}
           data-id={id}
-          {...pick(this, [
+          onMouseEnter={config?.switchTabOnHover ? this.onMouseEnter : undefined}
+          {...dragEnabled && pick(this, [
             'onDrag',
-            ...(config && config.switchTabOnHover ? ['onMouseEnter'] : []),
             'onDragEnter',
             'onDragExit',
             'onDragLeave',
@@ -565,6 +635,13 @@ class Tab extends Component {
           <Dropdown {...dropdownProps}>
             <div
               className='tab-title elli'
+              onPointerDownCapture={this.handlePointerDown}
+              onTouchStart={this.handleTouchStart}
+              onTouchMove={this.handleTouchMove}
+              onTouchCancel={this.handlePressEnd}
+              onTouchEnd={this.handlePressEnd}
+              onContextMenuCapture={this.handleContextMenuCapture}
+              onClickCapture={this.handleClickCapture}
               onClick={this.handleClick}
               onDoubleClick={this.handleDup}
             >
@@ -584,7 +661,7 @@ class Tab extends Component {
                     )
                   : null}
                 {tab.isPinned && <PushpinFilled className='tab-pin' />}
-                {(tab.color || tab.icon) && <span className='mg1r'>{createTitleTag(tab)}</span>}
+                {tab.icon && createTitleTag(tab)}
                 {
                   runningQm && (
                     <LoadingOutlined
@@ -593,7 +670,15 @@ class Tab extends Component {
                     />
                   )
                 }
-                <span className='mg1r tab-title-text'>{title}</span>
+                <span className='mg1r tab-title-labels'>
+                  {oscTitle && (
+                    <>
+                      <bdi className='tab-osc-title'>{oscTitle}</bdi>
+                      <span className='tab-osc-sep'>·</span>
+                    </>
+                  )}
+                  <span className='tab-title-text'>{title}</span>
+                </span>
               </span>
             </div>
           </Dropdown>

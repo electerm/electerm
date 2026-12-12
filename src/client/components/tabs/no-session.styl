@@ -29,23 +29,16 @@
   min-height 0
   display flex
   flex-direction column
+  align-items center
   overflow hidden
+  // Constrain the whole panel, not just the row text: on a wide window the
+  // hover background, header rule and scrollbar used to stretch edge to edge
+  // while the titles sat in a 400px column in the middle.
   .sidebar-panel-history
-    // override the global sidebar absolute positioning (top:112px) so the
-    // history fills this flex item instead.
-    position static
-    flex 1
-    min-height 0
-    .pd2x
-      width 400px
-      margin 0 auto
+    width 100%
+    max-width 460px
 .is-mobile
   .no-sessions
     padding 20px 0
   .no-session-logo
     padding 8px 0
-  .no-session-history
-    .sidebar-panel-history
-      .pd2x
-        width auto
-        max-width 400px

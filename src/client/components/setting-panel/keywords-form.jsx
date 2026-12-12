@@ -1,141 +1,56 @@
-import {
-  Form,
-  Select,
-  Space,
-  Button
-} from 'antd'
-import { formItemLayout } from '../../common/form-layout'
-import {
-  MinusCircleOutlined,
-  PlusOutlined
-} from '@ant-design/icons'
-import { useEffect } from 'react'
-import InputConfirm from '../common/input-confirm'
+import { Button, Form, Input, Select } from 'antd'
+import { MinusCircleOutlined, PlusOutlined } from '@ant-design/icons'
+import { keywordColors } from '../../common/setting-options'
 
-const FormItem = Form.Item
-const FormList = Form.List
-const OptionSel = Select.Option
 const e = window.translate
 
-export default function KeywordForm (props) {
-  const {
-    formData
-  } = props
-  const [formChild] = Form.useForm()
-  function handleTrigger () {
-    formChild.submit()
+function checkPattern (value) {
+  try {
+    RegExp(value || '', 'gi')
+    return true
+  } catch {
+    return false
   }
+}
 
-  function handleFinish (data) {
-    props.submit(data)
-  }
-
-  function checker (_, value) {
-    try {
-      return Promise.resolve(!!new RegExp(`(${value})`, 'gi'))
-    } catch (e) {
-      console.log(e, 'check keyword error')
-      return Promise.reject(e)
-    }
-  }
-
-  function renderItem (field, i, add, remove) {
-    return (
-      <Space.Compact
-        align='center'
-        key={field.key}
-        className='mg3r mg2b'
-      >
-        <FormItem
-          noStyle
-          required
-          name={[field.name, 'keyword']}
-          rules={[{ validator: checker }]}
-        >
-          <InputConfirm
-            addonBefore={renderBefore(field.name)}
-            onChange={handleTrigger}
-          />
-        </FormItem>
-        <Button
-          icon={<MinusCircleOutlined />}
-          onClick={() => remove(field.name)}
-        />
-      </Space.Compact>
-    )
-  }
-
-  function renderBefore (name) {
-    const colors = ['red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white']
-    const { themeConfig } = props
-    return (
-      <FormItem name={[name, 'color']} noStyle>
-        <Select
-          onChange={handleTrigger}
-        >
-          {
-            colors.map(color => {
-              const ps = {
-                className: 'color-picker-choose iblock',
-                style: {
-                  backgroundColor: themeConfig[color]
-                }
-              }
-              return (
-                <OptionSel key={color} value={color}>
-                  <span
-                    {...ps}
-                  />
-                </OptionSel>
-              )
-            })
-          }
-        </Select>
-      </FormItem>
-    )
-  }
-
-  useEffect(() => {
-    formChild.resetFields()
-  }, [props.keywordFormReset])
-
+export default function KeywordForm ({ formData, submit, themeConfig }) {
+  const colors = keywordColors.map(color => ({
+    value: color,
+    label: <span className='color-picker-choose iblock' title={color} style={{ backgroundColor: themeConfig[color] }} />
+  }))
   return (
     <Form
-      form={formChild}
-      onValuesChange={handleTrigger}
       initialValues={formData}
-      onFinish={handleFinish}
+      onValuesChange={(_, { keywords = [] }) => {
+        if (keywords.every(rule => checkPattern(rule?.keyword))) submit({ keywords })
+      }}
     >
-      <FormItem {...formItemLayout}>
-        <FormList
-          name='keywords'
-        >
-          {
-            (fields, { add, remove }, { errors }) => {
-              return (
-                <>
-                  {
-                    fields.map((field, i) => {
-                      return renderItem(field, i, add, remove)
-                    })
-                  }
-                  <FormItem>
-                    <Button
-                      type='dashed'
-                      onClick={() => add({
-                        color: 'red'
-                      })}
-                      icon={<PlusOutlined />}
-                    >
-                      {e('keyword')}
-                    </Button>
-                  </FormItem>
-                </>
-              )
-            }
-          }
-        </FormList>
-      </FormItem>
+      <Form.List name='keywords'>
+        {(fields, { add, remove }) => (
+          <>
+            {fields.map(({ key, name }) => (
+              <div key={key} className='settings-keyword'>
+                <Form.Item name={[name, 'color']} noStyle>
+                  <Select aria-label={e('color')} options={colors} />
+                </Form.Item>
+                <Form.Item
+                  name={[name, 'keyword']}
+                  rules={[{ type: 'regexp' }]} messageVariables={{ label: e('keyword') }}
+                >
+                  <Input aria-label={e('keyword')} />
+                </Form.Item>
+                <Button aria-label={e('del')} icon={<MinusCircleOutlined />} onClick={() => remove(name)} />
+              </div>
+            ))}
+            <Button
+              className='mg1t' type='dashed' icon={<PlusOutlined />}
+              onClick={() => add({ color: 'red', keyword: '' })}
+            >
+              {e('keyword')}
+            </Button>
+          </>
+        )}
+      </Form.List>
     </Form>
   )
 }

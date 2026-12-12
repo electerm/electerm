@@ -36,7 +36,7 @@ export function ColorPicker ({ value, onChange, ref, disabled, isRgba, inline })
                     handleChange(color)
                   }
                 }
-                return <div {...p} key={color}>● {color}</div>
+                return <div {...p} key={color}>● {color === 'random' ? window.translate('generate') : color}</div>
               })
             }
           </div>

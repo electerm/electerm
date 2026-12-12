@@ -2,8 +2,11 @@ const { _electron: electron } = require('@playwright/test')
 const { test: it, expect } = require('@playwright/test')
 const { describe } = it
 const delay = require('./common/wait')
-const appOptions = require('./common/app-options')
+const { isolatedAppOptions } = require('./common/isolated-app-options')
+const { mkdir, mkdtemp, rm, writeFile, truncate } = require('node:fs/promises')
+const { tmpdir } = require('node:os')
 const extendClient = require('./common/client-extend')
+const configureMockAI = require('./common/configure-mock-ai')
 const { spawn } = require('child_process')
 const path = require('path')
 
@@ -11,6 +14,8 @@ describe('AI Config and Suggestions', function () {
   let aiServer
   let electronApp
   let client
+  let testRoot
+  let dataPath
 
   // Start AI API server before all tests
   it.beforeAll(async () => {
@@ -27,17 +32,190 @@ describe('AI Config and Suggestions', function () {
   })
 
   it.beforeEach(async () => {
-    electronApp = await electron.launch(appOptions)
+    testRoot = await mkdtemp(path.join(tmpdir(), 'electerm-ai-chat-'))
+    const options = isolatedAppOptions(testRoot)
+    dataPath = options.env.DATA_PATH
+    electronApp = await electron.launch(options)
     client = await electronApp.firstWindow()
     extendClient(client, electronApp)
     await delay(4500)
   })
 
   it.afterEach(async () => {
-    await electronApp.close()
+    try {
+      await electronApp?.close()
+    } finally {
+      electronApp = null
+      if (testRoot) await rm(testRoot, { recursive: true, force: true })
+    }
+  })
+
+  for (const mode of ['Ask', 'Agent']) {
+    it(`retries a rejected ${mode} image message with the selected model`, async () => {
+      const apiPathAI = '/images/chat/completions'
+      await client.evaluate(configureMockAI, { apiPathAI, modelAI: 'custom-vision' })
+      await client.evaluate(configureMockAI, { apiPathAI, id: 'reject-images', nameAI: 'Text only', modelAI: 'text-only' })
+      await client.click('.terminal-footer-ai .ai-icon')
+      const chat = client.locator('.ai-chat-container')
+      await chat.locator('.new-chat-btn').click()
+      await chat.locator('.ant-segmented').getByText(mode, { exact: true }).click()
+      const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jL1sAAAAASUVORK5CYII='
+      await chat.locator('input[type=file]').setInputFiles([
+        { name: 'terminal.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
+        { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('exit 1') }
+      ])
+      const composer = chat.getByRole('textbox', { name: 'Chat message' })
+      await composer.fill('Explain this screenshot')
+      await chat.getByRole('button', { name: 'Send message' }).click()
+      const turn = chat.locator('.chat-history-item').filter({ hasText: 'Explain this screenshot' })
+      await expect(turn.getByRole('alert')).toContainText('Image input is unsupported')
+      const promptBubble = turn.locator('.ai-prompt-bubble')
+      const attachments = turn.getByRole('list', { name: 'Attachments' })
+      await expect(promptBubble).toHaveText('Explain this screenshot')
+      await expect(attachments.getByRole('listitem')).toHaveText(['terminal.png', 'notes.txt'])
+      const bubbleBox = await promptBubble.boundingBox()
+      expect((await attachments.boundingBox()).y).toBeGreaterThanOrEqual(bubbleBox.y + bubbleBox.height)
+      const persisted = await client.evaluate(async () => {
+        const { store } = window
+        const entry = store.aiChatHistory.at(-1)
+        // Reload only once both the reference and the provider error are durable.
+        const read = () => window.pre.runGlobalAsync('dbAction', 'aiChatHistory', 'findOne', { _id: entry.id })
+        return { id: entry.id, sessionId: entry.chatSessionId, attachment: (await read()).attachments[0] }
+      })
+      expect(persisted.attachment.imageFile).toBeTruthy()
+      expect(persisted.attachment).not.toHaveProperty('dataUrl')
+      await expect.poll(() => client.evaluate(async id => {
+        const row = await window.pre.runGlobalAsync('dbAction', 'aiChatHistory', 'findOne', { _id: id })
+        return Boolean(row?.requestError)
+      }, persisted.id)).toBe(true)
+      await client.reload()
+      await client.waitForFunction(() => window.store?.activeAIConfig)
+      if (!await chat.isVisible()) await client.click('.terminal-footer-ai .ai-icon')
+      await expect(turn.getByRole('alert')).toContainText('Image input is unsupported')
+      if (mode === 'Agent') {
+        await chat.locator('.ant-segmented').getByText('Ask', { exact: true }).click()
+        await expect(turn.getByRole('button', { name: 'Switch to Agent to retry' })).toBeDisabled()
+        await chat.locator('.ant-segmented').getByText('Agent', { exact: true }).click()
+      }
+      // A summary taken after this rejection could not have included the answer.
+      await client.evaluate(() => {
+        const { store } = window
+        store.aiChatHistory = [...store.aiChatHistory, {
+          id: 'summary-after-rejection',
+          chatSessionId: store.currentChatSessionId,
+          compressed: true,
+          prompt: 'Summary',
+          response: 'Previous turns',
+          timestamp: Date.now()
+        }]
+      })
+      if (mode === 'Ask') {
+        const retry = turn.getByRole('button', { name: 'Retry with selected model' })
+        await client.evaluate(configureMockAI, { id: 'pending', nameAI: 'Pending stream', apiPathAI, modelAI: 'pending-stream' })
+        await retry.click()
+        await turn.getByTitle('Stop this AI request').click()
+        await expect(retry).toBeEnabled()
+        await expect.poll(() => client.evaluate(async id => {
+          const row = await window.pre.runGlobalAsync('dbAction', 'aiChatHistory', 'findOne', { _id: id })
+          return row?.modelAI === 'pending-stream' && !row.isStreaming && !!row.requestError
+        }, persisted.id)).toBe(true)
+        await client.reload()
+        await client.waitForFunction(() => window.store?.activeAIConfig)
+        if (!await chat.isVisible()) await client.click('.terminal-footer-ai .ai-icon')
+        await expect(retry).toBeEnabled()
+        await client.evaluate(configureMockAI, { id: 'empty', nameAI: 'Empty stream', apiPathAI, modelAI: 'empty-stream' })
+        await retry.click()
+        await expect(turn.getByRole('alert')).toContainText('finished without an answer')
+        await expect(chat.locator('.chat-history-item').filter({ hasText: 'Previous turns' })).toBeVisible()
+      }
+      await composer.fill('A separate draft')
+      await chat.locator('.ai-chat-config-select').click()
+      await client.locator('.ant-select-item-option').getByText('Mock chat provider', { exact: true }).click()
+      await turn.getByRole('button', { name: 'Retry with selected model' }).click()
+      await expect(turn.locator('.ai-answer-text')).toContainText('exit 1')
+      await expect(composer).toHaveValue('A separate draft')
+      const saved = await client.evaluate(() => {
+        const { aiChatHistory, currentChatSessionId } = window.store
+        return aiChatHistory.filter(h => h.chatSessionId === currentChatSessionId)
+      })
+      expect(saved).toHaveLength(1)
+      expect(saved[0].modelAI).toBe('custom-vision')
+      expect(JSON.parse(saved[0].response)).toEqual([[
+        { type: 'text', text: 'Explain this screenshot\n\n<file name="notes.txt">\nexit 1\n</file>' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,' + png } }
+      ]])
+      await composer.fill('Follow up')
+      await chat.getByRole('button', { name: 'Send message' }).click()
+      await expect(chat.locator('.chat-history-item').last().locator('.ai-answer-text')).toContainText(png)
+      const followUp = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).response))
+      expect(followUp.map(m => m.role)).toEqual(['user', 'assistant', 'user'])
+      expect(followUp[1].content).toBe(saved[0].response)
+      if (mode === 'Ask') {
+        await client.evaluate(() => window.store.deleteChatSession(window.store.currentChatSessionId))
+      } else {
+        // Fill the retention window with newer turns in another chat. The
+        // next send prunes the oldest image-bearing turn.
+        await client.evaluate(() => {
+          const { store } = window
+          store.aiChatHistory = [...store.aiChatHistory, ...Array.from({ length: 500 }, (_, i) => ({
+            id: 'retention-' + i, chatSessionId: 'other', timestamp: Date.now() + i, prompt: 'text'
+          }))]
+          store.startNewChat()
+        })
+        await composer.fill('New turn')
+        await chat.getByRole('button', { name: 'Send message' }).click()
+      }
+      const file = path.join(dataPath, 'ai-chat', persisted.sessionId, persisted.attachment.imageFile)
+      await expect.poll(() => require('fs').existsSync(file)).toBe(false)
+    })
+  }
+
+  it('retries an oversized image context with the current attachment and earlier text', async () => {
+    await client.evaluate(configureMockAI, { apiPathAI: '/images/chat/completions' })
+    await client.click('.terminal-footer-ai .ai-icon')
+    const chat = client.locator('.ai-chat-container')
+    await chat.locator('.new-chat-btn').click()
+    const sessionId = await client.evaluate(() => window.store.currentChatSessionId)
+    const dir = path.join(dataPath, 'ai-chat', sessionId)
+    await mkdir(dir, { recursive: true })
+    const file = 'a'.repeat(36) + '.image'
+    await writeFile(path.join(dir, file), '')
+    await truncate(path.join(dir, file), 5 * 1024 * 1024 + 28)
+    await client.evaluate(({ sessionId, file }) => {
+      const { store } = window
+      store.aiChatHistory = Array.from({ length: 4 }, (_, i) => ({
+        id: 'older-' + i,
+        chatSessionId: sessionId,
+        timestamp: Date.now() - 10 + i,
+        prompt: 'Earlier message ' + i,
+        response: 'Earlier answer',
+        attachments: [{ name: 'old.png', size: 5 * 1024 * 1024, imageFile: file, imageType: 'image/png' }]
+      }))
+    }, { sessionId, file })
+    await chat.locator('input[type=file]').setInputFiles({
+      name: 'current.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3])
+    })
+    await chat.getByRole('button', { name: 'Send message' }).click()
+    const turn = chat.locator('.chat-history-item').last()
+    await expect(turn.getByRole('alert')).toContainText('exceed 20 MiB')
+    await expect(turn.locator('.ai-prompt-bubble')).toHaveCount(0)
+    await expect(turn.getByRole('list', { name: 'Attachments' })).toHaveText('current.png')
+    await turn.getByRole('button', { name: 'Retry without earlier images' }).click()
+    await expect(turn.locator('.ai-answer-text')).toContainText('Earlier message 0')
+    const reply = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).response))
+    expect(reply.slice(0, 4)).toEqual(Array.from({ length: 4 }, (_, i) => 'Earlier message ' + i))
+    expect(reply.at(-1)).toEqual([
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,AQID' } }
+    ])
   })
 
   it('should verify AI functionality after configuration', async function () {
+    const selectedId = await client.evaluate(configureMockAI)
+    await client.evaluate(configureMockAI, {
+      id: 'e2e-initial-provider',
+      nameAI: 'Initial provider',
+      apiPathAI: '/initial/chat/completions'
+    })
     // Open AI chat
     await client.click('.terminal-footer-ai .ai-icon')
     await delay(1000)
@@ -51,6 +229,16 @@ describe('AI Config and Suggestions', function () {
     // Enter a test prompt
     const testPrompt = 'Hello, AI assistant! Please provide a long response.'
     await client.fill('.ai-chat-textarea', testPrompt)
+    // Switch after typing, with the draft already held by the submit callback.
+    const configControls = client.locator('.ai-chat-config-controls')
+    const selector = configControls.locator('.ai-chat-config-select')
+    await expect(selector).toContainText('Initial provider')
+    const inputBox = await client.locator('.ai-chat-textarea').boundingBox()
+    const configBox = await selector.boundingBox()
+    expect(configBox.y).toBeGreaterThanOrEqual(inputBox.y + inputBox.height - 1)
+    await selector.click()
+    await client.locator('.ant-select-item-option').getByText('Mock chat provider', { exact: true }).click()
+    await expect(selector).toContainText('Mock chat provider')
 
     // Submit the prompt
     await client.click('.ai-chat-terminals .anticon-send')
@@ -66,7 +254,7 @@ describe('AI Config and Suggestions', function () {
 
     // Verify the last chat history item contains the test prompt
     const lastChatItem = await client.locator('.chat-history-item').last()
-    const promptContent = await lastChatItem.locator('.ant-alert-title').textContent()
+    const promptContent = await lastChatItem.locator('.ai-prompt-text').textContent()
     expect(promptContent).toContain(testPrompt)
 
     // The mock answer ends with a GFM table. react-markdown only parses
@@ -74,6 +262,10 @@ describe('AI Config and Suggestions', function () {
     // as literal `| a | b |` text and never becomes a <table> at all.
     const table = client.locator('.ai-stream-output table').last()
     await expect(table).toBeVisible({ timeout: 15000 })
+    const savedTurn = await client.evaluate(() => ({ ...window.store.aiChatHistory.at(-1) }))
+    expect(savedTurn.aiConfigId).toBe(selectedId)
+    expect(savedTurn).not.toHaveProperty('apiKeyAI')
+    expect(savedTurn).not.toHaveProperty('proxyAI')
     expect(await table.locator('thead th').count()).toBe(3)
     expect(await table.locator('tbody tr').count()).toBe(2)
     expect(await table.locator('thead th').first().textContent()).toBe('Name')
@@ -90,5 +282,11 @@ describe('AI Config and Suggestions', function () {
     // Verify that the chat history is now empty
     const finalHistoryCount = await client.locator('.chat-history-item').count()
     expect(finalHistoryCount).toBe(0)
+
+    await configControls.locator('.anticon-question-circle').hover()
+    await expect(client.getByRole('link', { name: /AI-model-config-guide/ })).toBeVisible()
+    await configControls.locator('.toggle-ai-setting-icon').click()
+    await expect(client.getByRole('tab', { name: 'AI Settings', exact: true, selected: true })).toBeVisible()
+    await expect(client.getByRole('textbox', { name: 'Enter API provider URL', exact: true })).toHaveValue(savedTurn.baseURLAI)
   })
 })

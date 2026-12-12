@@ -13,7 +13,9 @@
 const {
   resolveAIResponse,
   errorMessageFromData,
-  stringifyData
+  stringifyData,
+  toolArgumentsComplete,
+  normalizeToolArguments
 } = require('./ai-response')
 
 const FORMAT_OPENAI_CHAT = 'openai-chat'
@@ -146,6 +148,33 @@ function buildOpenAIChatBody ({ model, messages, tools, stream }) {
   return body
 }
 
+// The renderer uses Chat Completions content parts for local attachments.
+function userContentForFormat (content, format) {
+  const responses = format === FORMAT_OPENAI_RESPONSES
+  if (!Array.isArray(content) || !content.some(part => part?.type === 'image_url')) {
+    const text = textFromContent(content)
+    return responses ? text : [{ type: 'text', text }]
+  }
+  return content.map(part => {
+    if (part?.type === 'image_url') {
+      const url = part.image_url.url
+      if (responses) {
+        return { type: 'input_image', image_url: url }
+      }
+      const prefix = /^data:(image\/[\w.+-]+);base64,/.exec(url)
+      if (!prefix) throw new Error('Expected a base64 image attachment.')
+      return {
+        type: 'image',
+        source: { type: 'base64', media_type: prefix[1], data: url.slice(prefix[0].length) }
+      }
+    }
+    return {
+      type: responses ? 'input_text' : 'text',
+      text: textFromContent([part])
+    }
+  })
+}
+
 // OpenAI Responses: system prompts go to `instructions`, tools are flattened.
 function buildResponsesBody ({ model, messages, tools, stream }) {
   const instructions = []
@@ -188,7 +217,9 @@ function buildResponsesBody ({ model, messages, tools, stream }) {
     }
     input.push({
       role,
-      content: textFromContent(m.content)
+      content: role === 'user'
+        ? userContentForFormat(m.content, FORMAT_OPENAI_RESPONSES)
+        : textFromContent(m.content)
     })
   }
   const body = {
@@ -209,6 +240,7 @@ function buildResponsesBody ({ model, messages, tools, stream }) {
       if (fn.description) {
         out.description = fn.description
       }
+      if (typeof fn.strict === 'boolean') out.strict = fn.strict
       if (fn.parameters) {
         out.parameters = fn.parameters
       }
@@ -276,10 +308,7 @@ function buildAnthropicBody ({ model, messages, tools, stream, maxTokens }) {
       continue
     }
     // user (default)
-    pushMessage('user', [{
-      type: 'text',
-      text: textFromContent(m.content)
-    }])
+    pushMessage('user', userContentForFormat(m.content, FORMAT_ANTHROPIC))
   }
 
   const body = {
@@ -429,14 +458,22 @@ function parseResponsesResponse (data) {
     role: 'assistant',
     content: text || null
   }
-  if (toolCalls.length) {
-    message.tool_calls = toolCalls
+  const calls = normalizeToolArguments(toolCalls)
+  if (calls.length) {
+    message.tool_calls = calls
   }
-  if (!text && !toolCalls.length) {
-    if (data.status === 'incomplete') {
-      const reason = data.incomplete_details && data.incomplete_details.reason
+  // An incomplete response may hold a function call whose arguments were cut
+  // off; the agent would run it with empty input.
+  if (data.status === 'incomplete') {
+    const reason = data.incomplete_details && data.incomplete_details.reason
+    if (calls.length || !text) {
       return { error: `AI response incomplete${reason ? `: ${reason}` : ''}` }
     }
+  }
+  if (calls.length && !toolArgumentsComplete(calls)) {
+    return { error: 'AI response truncated (incomplete tool call)' }
+  }
+  if (!text && !calls.length) {
     return {
       error: `Unexpected AI response(no message): ${stringifyData(data)}`
     }
@@ -473,6 +510,12 @@ function parseAnthropicResponse (data) {
         }))
       }
     }
+  }
+  // max_tokens means the model was cut off. A tool_use block in that reply
+  // can carry a partial input, and the agent would run it. A stop_reason of
+  // tool_use means the call finished; that one is returned below.
+  if (data.stop_reason === 'max_tokens' && toolCalls.length) {
+    return { error: 'AI response truncated (max_tokens)' }
   }
   const message = {
     role: 'assistant',
@@ -579,6 +622,11 @@ function createStreamParser (format) {
     }
     if (choice.finish_reason) {
       state.completed = true
+      // Same cut-off as the non-streaming chat parser: 'length' means the
+      // provider stopped at the token limit, so a tool input may be partial.
+      if (choice.finish_reason === 'length' && toolCalls.size) {
+        setError('AI response truncated (length)')
+      }
     }
   }
 
@@ -607,6 +655,14 @@ function createStreamParser (format) {
       ) {
         const call = getToolCall(`b:${data.index}`)
         call.function.arguments += delta.partial_json
+      }
+    } else if (type === 'message_delta') {
+      // Same cut-off as the non-streaming parser: a proxy that ignores
+      // stream:false still delivers the reply as SSE, and a partial tool
+      // argument must not be executed.
+      const reason = data.delta && data.delta.stop_reason
+      if (reason === 'max_tokens' && toolCalls.size) {
+        setError('AI response truncated (max_tokens)')
       }
     } else if (type === 'message_stop') {
       state.completed = true
@@ -638,6 +694,16 @@ function createStreamParser (format) {
       }
     } else if (type === 'response.completed') {
       state.completed = true
+    } else if (type === 'response.incomplete') {
+      // Partial text is still worth showing, but a function call whose
+      // arguments were cut off must not be run.
+      state.completed = true
+      if (toolCalls.size || !state.content) {
+        const resp = data.response
+        const details = resp && resp.incomplete_details
+        const reason = details && details.reason
+        setError(`AI response incomplete${reason ? `: ${reason}` : ''}`)
+      }
     } else if (type === 'response.failed' || type === 'error') {
       const resp = data.response
       const msg = (resp && resp.error && resp.error.message) ||

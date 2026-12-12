@@ -18,16 +18,19 @@ const {
   getScreenSize
 } = require('./window-control')
 const _ = require('./lodash.js')
+const { requiresPassword } = require('./auth')
 const { getStorageKey } = require('./storage-key')
+const widgetLoader = require('../widgets/load-widget')
 
 const isMaximized = () => {
+  const win = globalState.get('win')
+  if (constants.isWin) return win.isMaximized()
   const {
     width: widthMax,
     height: heightMax,
     x: sx,
     y: sy
   } = getScreenSize()
-  const win = globalState.get('win')
   const { width, height, x, y } = win.getBounds()
   return widthMax === width &&
     heightMax === height &&
@@ -47,6 +50,11 @@ module.exports = {
   },
   // the title bar the window was created with - a changed setting only applies after restart
   isSystemTitleBar: () => !!globalState.get('systemTitleBar'),
+  // The css of every running widget, derived from the instances (nothing is
+  // stored), so a renderer that just loaded can rebuild it without waiting for
+  // a widget to re-apply (client/common/widget-style-host.js).
+  getWidgetStyles: () => widgetLoader.runningCss(),
+  getWidgetAssetInstances: () => widgetLoader.widgetAssetInstances(),
   readClipboard: () => {
     return clipboard.readText()
   },
@@ -65,7 +73,7 @@ module.exports = {
   getArgs: () => {
     return globalState.get('rawArgs')
   },
-  shouldAuth: () => globalState.get('requireAuth'),
+  shouldAuth: requiresPassword,
   getLoadTime: () => {
     return globalState.get('loadTime')
       ? { loadTime: globalState.get('loadTime') }

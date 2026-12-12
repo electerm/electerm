@@ -2,7 +2,7 @@
  * export test username/password/host/port
  */
 require('dotenv').config({
-  override: true
+  override: false
 })
 const os = require('os').platform()
 const {
