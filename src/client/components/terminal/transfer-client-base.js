@@ -164,6 +164,7 @@ export class TransferClientBase {
    * Handle session end
    */
   onSessionEnd () {
+    this.clearMcpSelection()
     this.isActive = false
     this.currentTransfer = null
     this.savePath = null
@@ -171,6 +172,18 @@ export class TransferClientBase {
       this.terminal.term.focus()
       this.terminal.term.write('\r\n')
     }
+  }
+
+  // Keep automatic selections on the specific terminal and protocol that
+  // requested them. A missing remote binary may never start a handshake.
+  setMcpSelection (selection) {
+    this.pendingMcpSelection = selection
+    this.mcpSelectionTimer = setTimeout(() => this.clearMcpSelection(), 30000)
+  }
+
+  clearMcpSelection () {
+    clearTimeout(this.mcpSelectionTimer)
+    this.pendingMcpSelection = null
   }
 
   /**
@@ -187,13 +200,14 @@ export class TransferClientBase {
       message = 'Choose some files to send'
     } = options
 
-    let files
-    if (window._apiControlSelectFile) {
+    let files = this.pendingMcpSelection?.files
+    this.clearMcpSelection()
+    if (!files && window._apiControlSelectFile) {
       files = Array.isArray(window._apiControlSelectFile)
         ? window._apiControlSelectFile
         : [window._apiControlSelectFile]
       delete window._apiControlSelectFile
-    } else {
+    } else if (!files) {
       const properties = [
         directory ? 'openDirectory' : 'openFile',
         'multiSelections',
@@ -229,6 +243,9 @@ export class TransferClientBase {
    * @returns {Promise<string>} - Selected folder path
    */
   openSaveFolderSelect = async () => {
+    const saveFolder = this.pendingMcpSelection?.saveFolder
+    this.clearMcpSelection()
+    if (saveFolder) return saveFolder
     if (window._apiControlSelectFolder) {
       const folder = window._apiControlSelectFolder
       delete window._apiControlSelectFolder
@@ -259,6 +276,7 @@ export class TransferClientBase {
    * Clean up resources
    */
   destroy () {
+    this.clearMcpSelection()
     if (this.socket && this.messageHandler) {
       this.socket.removeEventListener('message', this.messageHandler)
       this.messageHandler = null
