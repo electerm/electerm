@@ -48,6 +48,35 @@ const isAsciiRedraw = buf => Buffer.isBuffer(buf) &&
   buf.toString('latin1').startsWith('\x1b[H\x1b[2J')
 
 describe('serial event', () => {
+  test('toolbar text uses the selected encoding while raw bytes stay intact', async () => {
+    const { term, ws, writes, sets, sent } = setup()
+    term.txLineEnding = '\r\n'
+    await term.serialEvent({ cmd: 'encoding', encode: 'gbk' }, ws)
+    assert.deepEqual(sets, [])
+    await term.serialEvent({ cmd: 'encoding', encode: 'invalid-encoding' }, ws)
+    assert.match(sent.at(-1).error, /Unsupported serial encoding/)
+    await term.serialEvent({ cmd: 'send', text: '中文' }, ws)
+    assert.deepEqual([...writes[0]], [0xd6, 0xd0, 0xce, 0xc4])
+    const bytes = [0, 13, 0xfe, 0xff]
+    await term.serialEvent({ cmd: 'send', data: bytes }, ws)
+    term.writeRaw(Buffer.from(bytes))
+    term.write(Buffer.from([0x80, 0xff]))
+    assert.deepEqual(writes.slice(1), [Buffer.from(bytes), Buffer.from(bytes), Buffer.from([0x80, 0xff])])
+  })
+
+  test('serial options support both terminal decoding and server encoding', async () => {
+    const { serialEncodes, serialEncoding } = await import('../../client/components/bookmark-form/common/encodes.js')
+    const iconv = require('iconv-lite')
+    for (const label of serialEncodes) {
+      assert.ok(iconv.encodingExists(label), label)
+      assert.equal(new TextDecoder(label).decode(iconv.encode('A\r\n', label)), 'A\r\n')
+    }
+    assert.equal(serialEncoding('GBK'), 'gbk')
+    assert.equal(serialEncoding('gb18030'), 'gb18030')
+    assert.equal(serialEncoding(), 'utf-8')
+    assert.equal(serialEncoding('unsupported'), 'utf-8')
+  })
+
   test('set dtr / rts: the port gets all three, the reply has the status lines', async () => {
     const { term, ws, sets, sent } = setup()
     await term.serialEvent({ cmd: 'set', dtr: false }, ws)

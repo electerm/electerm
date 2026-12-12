@@ -342,6 +342,26 @@ describe('session-serial transport flows', () => {
     assert.equal(globalState.getSession('serial-session-ci'), undefined)
   })
 
+  test('serial text uses the bookmark encoding and switches on the open port', async () => {
+    term = await sessionSerial.session({
+      uid: 'serial-encoding-ci',
+      path: SERIAL_PATH,
+      encode: 'gbk',
+      txLineEnding: '\r\n'
+    })
+    const echo = async () => {
+      const received = once(term.port, 'data')
+      term.write('中文\r')
+      const [data] = await received
+      return data
+    }
+    const gbk = await echo()
+    assert.deepEqual([...gbk], [0xd6, 0xd0, 0xce, 0xc4, 13, 10])
+    assert.equal(new TextDecoder('gbk').decode(gbk), '中文\r\n')
+    await term.serialEvent({ cmd: 'encoding', encode: 'utf-8' }, { readyState: 1, s: msg => assert.ifError(msg.error) })
+    assert.deepEqual(await echo(), Buffer.from('中文\r\n'))
+  })
+
   test('reports serial connectivity through the exported test helper', async () => {
     assert.equal(await sessionSerial.test({
       path: SERIAL_PATH,

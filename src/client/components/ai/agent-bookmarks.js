@@ -14,7 +14,7 @@ import { isEqual } from 'lodash-es'
 import { getBookmarkType } from '../../common/bookmark-export-filter'
 import { z } from '../../common/zod'
 import { validateBookmarkData } from '../bookmark-form/fix-bookmark-default'
-import encodes from '../bookmark-form/common/encodes'
+import encodes, { serialEncodes, supportsTerminalEncoding, terminalEncodings } from '../bookmark-form/common/encodes'
 import { parseTelnetPrompt } from '../../common/telnet-prompt.mjs'
 import uid from '../../common/uid'
 
@@ -53,15 +53,6 @@ export const editBookmarkTool = {
 
 const port = { type: 'integer', minimum: 1, maximum: 65535 }
 const algorithmFields = ['kex', 'serverHostKey', 'cipher', 'hmac', 'compress']
-function supportsTerminalEncoding (label) {
-  try {
-    return Boolean(new TextDecoder(label || 'utf-8').encoding)
-  } catch {
-    return false
-  }
-}
-
-const terminalEncodings = encodes.filter(supportsTerminalEncoding)
 const level = { type: 'integer', minimum: 0, maximum: 9 }
 const string = { type: 'string' }
 const bookmarkCommand = {
@@ -101,6 +92,7 @@ export async function loadBookmarkEditOptions ({ type, updates }) {
   const needsLayout = Array.isArray(updates?.quickCommands) && updates.quickCommands.some(cmd => cmd?.shortcut)
   let labels
   if (type === 'ssh') labels = terminalEncodings
+  else if (type === 'serial') labels = serialEncodes
   else if (type === 'ftp') labels = encodes
   else if (typeof updates?.encode === 'string' && updates.encode) labels = [updates.encode]
   const [choices, layout, serverEncodings] = await Promise.all([

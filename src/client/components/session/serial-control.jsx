@@ -1,7 +1,7 @@
 /**
  * Serial tab controls in the session toolbar: DTR / RTS / break, CTS / DSR /
  * DCD leds, the view of received data (ascii / hex / dec / bin, frame bytes,
- * byte cursor) and raw byte send. Talks to TerminalSerial.serialEvent
+ * byte cursor), text encoding and text / raw byte send. Talks to TerminalSerial.serialEvent
  * (app/server/session-serial.js) over the tab's terminal socket.
  *
  * One icon in the toolbar, one panel behind it: the toolbar row is 32px high
@@ -23,13 +23,16 @@ import { parseSerialInput } from '../../common/serial-input'
 import { serialControlWikiLink } from '../../common/constants'
 import HelpIcon from '../common/help-icon'
 import { refs } from '../common/ref'
+import { serialEncoding, serialEncodingOptions } from '../bookmark-form/common/encodes'
 
 const formats = ['ascii', 'hex', 'dec', 'bin'].map(v => ({
   value: v,
   label: v.toUpperCase()
 }))
+const sendFormats = [...formats, { value: 'text', label: 'TEXT' }]
 
 const placeholders = {
+  text: 'text',
   hex: '1B 41 0D',
   dec: '27 65 13',
   bin: '00011011 01000001',
@@ -146,7 +149,7 @@ function sameState (a, b) {
   return x === y || (!!x && !!y && x.offset === y.offset && x.byte === y.byte)
 }
 
-export default function SerialControl ({ tabId, compact }) {
+export default function SerialControl ({ tabId, encode, compact }) {
   const [st, setSt] = useState({})
   const [inputFormat, setInputFormat] = useState('hex')
   const [text, setText] = useState('')
@@ -212,9 +215,9 @@ export default function SerialControl ({ tabId, compact }) {
 
   function onSend () {
     try {
-      const data = parseSerialInput(text, inputFormat)
+      const payload = inputFormat === 'text' ? { text } : { data: parseSerialInput(text, inputFormat) }
       setInputError('')
-      send({ cmd: 'send', data })
+      send({ cmd: 'send', ...payload })
     } catch (e) {
       setInputError(e.message)
     }
@@ -283,7 +286,7 @@ export default function SerialControl ({ tabId, compact }) {
         <Select
           size='small'
           value={inputFormat}
-          options={formats}
+          options={sendFormats}
           onChange={setInputFormat}
           popupMatchSelectWidth={false}
           style={{ width: 78 }}
@@ -341,6 +344,17 @@ export default function SerialControl ({ tabId, compact }) {
         {['cts', 'dsr', 'dcd'].map(n => led(n, true, 'mg2r'))}
       </div>
       <Divider style={{ margin: '4px 0' }} />
+      <Space size='small'>
+        <span className='font12'>{window.translate('encode')}</span>
+        <Select
+          size='small'
+          aria-label={window.translate('encode')}
+          value={serialEncoding(encode)}
+          options={serialEncodingOptions}
+          onChange={value => getTerminal()?.switchEncoding(value)}
+          style={{ width: 140 }}
+        />
+      </Space>
       {viewBody}
       <Divider style={{ margin: '4px 0' }} />
       {sendBody(false)}
@@ -357,7 +371,7 @@ export default function SerialControl ({ tabId, compact }) {
 
   const trigger = onClick => (
     // no tooltip while the panel is open: it paints over the panel
-    <Tooltip title={open ? undefined : 'Serial: DTR / RTS / break, view of received data, send bytes'}>
+    <Tooltip title={open ? undefined : 'Serial: DTR / RTS / break, encoding, view received data, send text or bytes'}>
       <SlidersOutlined
         className={litIf(mode !== 'ascii' || framed || brk, 'sess-icon pointer')}
         onClick={onClick}
