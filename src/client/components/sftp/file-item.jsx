@@ -717,7 +717,7 @@ export default class FileSection extends React.Component {
       data.text = ''
     }
     this.clearRef()
-    this.editor?.setState(data)
+    this.editor?.setStateProxy(data)
     if (r && !noClose) {
       this.props[`${type}List`]()
     }

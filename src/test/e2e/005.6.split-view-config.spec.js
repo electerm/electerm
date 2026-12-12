@@ -1,9 +1,12 @@
-const { _electron: electron } = require('@playwright/test')
-const { test: it } = require('@playwright/test')
-const { expect } = require('./common/expect')
+const { _electron: electron, test: it, expect } = require('@playwright/test')
 const delay = require('./common/wait')
 const appOptions = require('./common/app-options')
 const extendClient = require('./common/client-extend')
+const fs = require('node:fs')
+const { join } = require('node:path')
+const {
+  startTestSshServer, stopTestSshServer, ensureKnownHostsEntry, TEST_USERNAME, TEST_PASSWORD
+} = require('../integration/lib/ssh-test-server')
 
 it('should respect default split view setting when creating new tabs', async () => {
   const electronApp = await electron.launch(appOptions)
@@ -53,4 +56,49 @@ it('should respect default split view setting when creating new tabs', async () 
   await expect(sftpSection).toBeHidden()
 
   await electronApp.close().catch(console.log)
+})
+
+it('copies terminal selections after saving a remote file in split view', async () => {
+  const rootDir = fs.mkdtempSync(join(appOptions.env.TEMP, 'sftp-'))
+  const file = join(rootDir, 'sample.txt')
+  fs.writeFileSync(file, 'original')
+  const server = await startTestSshServer({ port: 0, rootDir })
+  let app
+  try {
+    const { port } = server.address()
+    ensureKnownHostsEntry(port, () => {}, appOptions.env.HOME)
+    app = await electron.launch(appOptions)
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
+    await page.evaluate(({ port, username, password }) => {
+      const { store } = window
+      store._config.sshSftpSplitView = true
+      store._config.copyWhenSelect = true
+      store.addItem({
+        id: 'split-ssh', type: 'ssh', host: '127.0.0.1', port, username, password, useSshAgent: false
+      }, 'bookmarks')
+      store.onSelectBookmark('split-ssh')
+    }, { port, username: TEST_USERNAME, password: TEST_PASSWORD })
+
+    await page.locator('.session-current .file-list.remote .sftp-item[title="sample.txt"]').dblclick()
+    const editor = page.locator('.simple-editor-edit textarea')
+    await expect(editor).toHaveValue('original')
+    await editor.fill('edited')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(editor).toBeHidden()
+    expect(fs.readFileSync(file, 'utf8')).toBe('edited')
+
+    // Select the SSH fixture's greeting without overwriting the system clipboard.
+    const copied = await page.evaluate(() => {
+      const pane = window.refs.get('term-' + window.store.activeTabId)
+      let text = ''
+      pane.copyToClipboard = value => { text = value }
+      pane.term.select(0, 0, 'Welcome'.length)
+      return text
+    })
+    expect(copied).toBe('Welcome')
+  } finally {
+    await app?.close()
+    await stopTestSshServer(server)
+  }
 })
