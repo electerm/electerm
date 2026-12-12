@@ -14,30 +14,37 @@ function menuEntries (exe) {
   }))
 }
 
-// Keep paths out of PowerShell source and compare Unicode command lines in
-// the registry itself. A moved installation or a missing verb can be repaired.
+// Windows 7 ships PowerShell 2 without JSON cmdlets. Pass each path as data
+// and compare Unicode command lines here so only an ASCII status crosses stdout.
 const script = String.raw`
 $ErrorActionPreference = 'Stop'
 $root = [Microsoft.Win32.Registry]::CurrentUser
-$entries = ConvertFrom-Json $env:ELECTERM_MENU_ENTRIES
+$entries = @{
+  $env:ELECTERM_FOLDER_KEY = $env:ELECTERM_FOLDER_COMMAND
+  $env:ELECTERM_BACKGROUND_KEY = $env:ELECTERM_BACKGROUND_COMMAND
+}
 $installed = $true
 $present = $false
-foreach ($entry in $entries) {
-  $key = $entry.key
+foreach ($key in $entries.Keys) {
   if ($env:ELECTERM_MENU_ACTION -eq 'install') {
     $verb = $root.CreateSubKey($key)
     $verb.SetValue('', 'Open in Electerm')
     $verb.SetValue('Icon', $env:ELECTERM_MENU_ICON)
-    $verb.CreateSubKey('command').SetValue('', $entry.command)
+    $cmd = $verb.CreateSubKey('command')
+    $cmd.SetValue('', $entries[$key])
   } elseif ($env:ELECTERM_MENU_ACTION -eq 'uninstall') {
-    $root.DeleteSubKeyTree($key, $false)
+    $verb = $root.OpenSubKey($key)
+    if ($verb) {
+      $verb.Close()
+      $root.DeleteSubKeyTree($key)
+    }
   }
   $verb = $root.OpenSubKey($key)
   if ($verb) { $present = $true }
   $cmd = $root.OpenSubKey($key + '\command')
-  if (!$cmd -or $cmd.GetValue('') -ne $entry.command) { $installed = $false }
+  if (!$cmd -or $cmd.GetValue('') -ne $entries[$key]) { $installed = $false }
 }
-@{ installed = $installed; present = $present } | ConvertTo-Json -Compress
+if ($installed) { 'installed' } elseif ($present) { 'stale' } else { 'absent' }
 `
 
 async function explorerContextMenu (action, packaged, {
@@ -49,17 +56,23 @@ async function explorerContextMenu (action, packaged, {
   if (platform !== 'win32' || !packaged) return null
   if (!['status', 'install', 'uninstall'].includes(action)) throw new Error('Invalid context menu action')
   const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  const [folder, background] = menuEntries(exe)
   const { stdout } = await run(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], {
     windowsHide: true,
     timeout: 20000,
     env: {
       ...process.env,
       ELECTERM_MENU_ACTION: action,
-      ELECTERM_MENU_ENTRIES: JSON.stringify(menuEntries(exe)),
+      ELECTERM_FOLDER_KEY: folder.key,
+      ELECTERM_FOLDER_COMMAND: folder.command,
+      ELECTERM_BACKGROUND_KEY: background.key,
+      ELECTERM_BACKGROUND_COMMAND: background.command,
       ELECTERM_MENU_ICON: `"${exe}",0`
     }
   })
-  return JSON.parse(stdout)
+  const status = stdout.trim()
+  if (!['installed', 'stale', 'absent'].includes(status)) throw new Error('Unexpected context menu status')
+  return { installed: status === 'installed', present: status !== 'absent' }
 }
 
 module.exports = { explorerContextMenu, menuEntries }

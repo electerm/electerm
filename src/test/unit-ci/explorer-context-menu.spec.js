@@ -35,9 +35,10 @@ test('install, detect, repair and remove both verbs in an isolated HKCU key', {
   const root = `Software\\ElectermMenuTest-${randomUUID()}`
   // Redirect every registry operation away from Explorer's live keys.
   async function run (program, args, options) {
-    const entries = JSON.parse(options.env.ELECTERM_MENU_ENTRIES)
-    for (const entry of entries) entry.key = root + '\\' + entry.key
-    options.env.ELECTERM_MENU_ENTRIES = JSON.stringify(entries)
+    assert.doesNotMatch(args.at(-1), /Convert(?:From|To)-Json/i)
+    for (const name of ['ELECTERM_FOLDER_KEY', 'ELECTERM_BACKGROUND_KEY']) {
+      options.env[name] = root + '\\' + options.env[name]
+    }
     return execFile(program, args, options)
   }
   const menu = (action, target = exe) => explorerContextMenu(action, true, { exe: target, run })
