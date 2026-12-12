@@ -11,6 +11,7 @@ import {
 } from '@ant-design/icons'
 import classnames from 'classnames'
 import { rangeSelection } from './directory-view'
+import { getDropTargetPath } from './drop-target-path'
 import Input from '../common/input-auto-focus'
 import resolve from '../../common/resolve'
 import { addClass, removeClass } from '../../common/class'
@@ -232,7 +233,6 @@ export default class FileSection extends React.Component {
   onDropFile = async (fromFiles, toFile, fromFileManager) => {
     const { type: fromType } = fromFiles[0]
     const {
-      id,
       type: toType,
       isDirectory: isDirectoryTo
     } = toFile
@@ -263,13 +263,6 @@ export default class FileSection extends React.Component {
     // drop from file manager
     if (fromFileManager && toType === typeMap.local) {
       operation = fileOperationsMap.cp
-      if (id) {
-        toFile = {
-          ...toFile,
-          ...getFolderFromFilePath(this.getDropTargetPath(toFile)),
-          id: undefined
-        }
-      }
     }
 
     // same side and drop to folder, do mv
@@ -277,12 +270,20 @@ export default class FileSection extends React.Component {
       operation = fileOperationsMap.mv
     }
 
-    // other side, do transfer
+    // The pane can navigate while we read files from the file manager.
+    const targetPath = getDropTargetPath(
+      toFile,
+      this.props[toType + 'Path'],
+      isWin && toType === typeMap.local
+    )
+    if (!targetPath) {
+      return
+    }
     let files = fromFiles
     if (fromFileManager) {
       files = await this.filterFiles(fromFiles)
     }
-    this.transferDrop(files, toFile, operation)
+    this.transferDrop(files, targetPath, toType, operation)
   }
 
   filterFiles = async (files) => {
@@ -299,29 +300,15 @@ export default class FileSection extends React.Component {
     return res
   }
 
-  // The row a file is dropped on is not always a folder: a plain file row, the
-  // "empty" placeholder row (name: '', not in the file tree) and the
-  // file-system root all mean "put it in the folder I am looking at". Resolving
-  // an empty name gives a literal `unnamed` folder
-  // (`resolve('', sanitizeFilename('')) === '/unnamed'`), and at the root there
-  // is no name to resolve at all, so use the current path in those cases.
-  getDropTargetPath = (toFile) => {
-    const { name, path, type } = toFile
-    if (!name) {
-      return this.props[type + 'Path'] || path || '/'
-    }
-    return resolve(path, sanitizeFilename(name))
-  }
-
-  transferDrop = (fromFiles, toFile, operation) => {
+  transferDrop = (fromFiles, targetPath, toType, operation) => {
     const files = this.isSelected(fromFiles[0]?.id)
       ? this.props.getSelectedFiles()
       : fromFiles
     return this.doTransferSelected(
       null,
       files,
-      this.getDropTargetPath(toFile),
-      toFile.type,
+      targetPath,
+      toType,
       operation
     )
   }
