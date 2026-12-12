@@ -29,18 +29,20 @@ export const attachMixin = {
   },
 
   switchEncoding (encode) {
-    if (!this.attachAddon) return
     const decoder = new TextDecoder(encode)
     if (this.isSerial()) {
+      // Reselecting the current label must preserve a partially received character.
+      if (encode === serialEncoding(this.props.tab.encode)) return
       // Keep the control frame ahead of the next keystroke and off broadcast.
-      if (this.socket?.readyState !== 1) return
+      if (!this.attachAddon || this.socket?.readyState !== 1) return
       const sent = this.sendControl(JSON.stringify({ action: 'serial-event', cmd: 'encoding', encode }))
       if (sent === false) return
       this.props.editTab(this.props.tab.id, { encode })
     } else {
+      // The footer is available while the terminal is still connecting.
       this.encode = encode
     }
-    this.attachAddon.decoder = decoder
+    if (this.attachAddon) this.attachAddon.decoder = decoder
   },
 
   toggleKeepalive () {

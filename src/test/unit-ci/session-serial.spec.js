@@ -72,9 +72,28 @@ describe('serial event', () => {
       assert.equal(new TextDecoder(label).decode(iconv.encode('A\r\n', label)), 'A\r\n')
     }
     assert.equal(serialEncoding('GBK'), 'gbk')
+    assert.equal(serialEncoding('GB2312'), 'gb2312')
+    assert.equal(serialEncoding('x-gbk'), 'gbk')
+    assert.equal(serialEncoding('shift_jis'), 'shift-jis')
+    assert.equal(serialEncoding('big5-hkscs'), 'big5')
     assert.equal(serialEncoding('gb18030'), 'gb18030')
     assert.equal(serialEncoding(), 'utf-8')
     assert.equal(serialEncoding('unsupported'), 'utf-8')
+  })
+
+  test('serial logs decode split text and reset the decoder on a live encoding change', async t => {
+    const { term, ws } = setup()
+    const lines = []
+    term.sessionLogger = { write: line => lines.push(line) }
+    term._initVtParser()
+    t.after(() => term._vtTerm.dispose())
+    await term.serialEvent({ cmd: 'encoding', encode: 'gbk' }, ws)
+    term.writeLog(Buffer.from([0xd6]))
+    term.writeLog(Buffer.from([0xd0, 0xce, 0xc4, 13, 10, 0xd6]))
+    await term.serialEvent({ cmd: 'encoding', encode: 'utf-8' }, ws)
+    term.writeLog(Buffer.from('你好\r\n'))
+    await new Promise(resolve => term._vtTerm.write('', resolve))
+    assert.deepEqual(lines, ['中文\n', '你好\n'])
   })
 
   test('set dtr / rts: the port gets all three, the reply has the status lines', async () => {

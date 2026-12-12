@@ -137,6 +137,8 @@ export default auto(function FooterEntry (props) {
     const tab = props.store.currentTab
     const serial = tab?.type === terminalSerialType
     const options = serial ? serialEncodingOptions : encodingOptions
+    // Other terminals keep live decoder overrides on the pane, not the tab.
+    const current = serial ? serialEncoding(tab.encode) : refs.get('term-' + tab?.id)?.encode || tab?.encode
     const selectProps = {
       style: {
         minWidth: 30,
@@ -144,7 +146,7 @@ export default auto(function FooterEntry (props) {
       },
       placeholder: e('encode'),
       options,
-      ...(serial ? { value: serialEncoding(tab.encode) } : { defaultValue: tab?.encode }),
+      ...(serial ? { value: current } : { defaultValue: current }),
       onSelect: handleSwitchEncoding,
       size: 'small',
       variant: 'borderless',
@@ -161,7 +163,7 @@ export default auto(function FooterEntry (props) {
       return (
         <div className='terminal-footer-unit terminal-footer-info'>
           <Dropdown
-            menu={{ items, selectedKeys: serial ? [selectProps.value] : [] }}
+            menu={{ items, selectedKeys: serial ? [current] : [] }}
             placement='topRight'
             trigger={['click']}
           >
@@ -175,7 +177,7 @@ export default auto(function FooterEntry (props) {
     return (
       <div className='terminal-footer-unit terminal-footer-info'>
         <div className='fleft relative'>
-          <Select key={serial ? 'serial' : 'terminal'} {...selectProps} />
+          <Select key={tab?.id} {...selectProps} />
         </div>
       </div>
     )

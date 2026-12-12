@@ -3,7 +3,7 @@ import { terminalSerialType, commonBaudRates, commonDataBits, commonStopBits, co
 import defaultSettings from '../../../common/default-setting.js'
 import { createBaseInitValues, getTerminalBackgroundDefaults } from '../common/init-values.js'
 import { commonFields, lineEndingFields, triggersTab } from './common-fields.js'
-import { serialEncodingOptions } from '../common/encodes.js'
+import { serialEncoding, serialEncodingOptions } from '../common/encodes.js'
 
 const e = window.translate
 
@@ -11,9 +11,8 @@ const serialConfig = {
   key: 'serial',
   type: terminalSerialType,
   initValues: (props) => {
-    return createBaseInitValues(props, terminalSerialType, {
+    const values = createBaseInitValues(props, terminalSerialType, {
       baudRate: 9600,
-      encode: 'utf-8',
       dataBits: 8,
       lock: true,
       stopBits: 1,
@@ -32,6 +31,8 @@ const serialConfig = {
       ignoreKeyboardInteractive: false,
       ...getTerminalBackgroundDefaults(defaultSettings)
     })
+    values.encode = serialEncoding(values.encode)
+    return values
   },
   layout: formItemLayout,
   tabs: () => [

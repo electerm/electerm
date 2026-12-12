@@ -196,6 +196,22 @@ class TerminalSerial extends TerminalBase {
     }
   }
 
+  _initVtParser () {
+    super._initVtParser()
+    this._logDecoder = null
+  }
+
+  writeLog (data) {
+    if (!this.sessionLogger || !this._vtTerm) return
+    // The headless terminal interprets byte input as UTF-8. Decode the
+    // serial stream separately so split characters survive log flushes.
+    if (Buffer.isBuffer(data)) {
+      this._logDecoder ||= iconv.getDecoder(this.encode || 'utf-8')
+      data = this._logDecoder.write(data)
+    }
+    if (data) super.writeLog(data)
+  }
+
   encodeText (text) {
     // SerialPort already writes strings as UTF-8.
     return !this.encode || this.encode === 'utf-8' ? text : iconv.encode(text, this.encode)
@@ -259,7 +275,10 @@ class TerminalSerial extends TerminalBase {
         if (typeof msg.encode !== 'string' || !iconv.encodingExists(msg.encode)) {
           throw new Error('Unsupported serial encoding')
         }
-        this.encode = msg.encode
+        if (this.encode !== msg.encode) {
+          this.encode = msg.encode
+          this._logDecoder = null
+        }
       } else if (msg.cmd === 'view') {
         if (this.view.set(msg)) {
           // the ascii view goes on from the end of the redrawn data

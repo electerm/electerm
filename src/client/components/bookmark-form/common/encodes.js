@@ -66,7 +66,21 @@ const unsupportedSerial = new Set([
 export const serialEncodes = terminalEncodings.filter(label => !unsupportedSerial.has(label))
 export const serialEncodingOptions = serialEncodes.map(value => ({ value, label: value.toUpperCase() }))
 
+// Imported bookmarks can use aliases such as shift_jis. Keep explicit menu
+// labels (GB2312 and GBK share a decoder) and map aliases to the first match.
+const serialLabels = new Map()
+for (const label of serialEncodes) {
+  const name = new TextDecoder(label).encoding
+  if (!serialLabels.has(name)) serialLabels.set(name, label)
+}
+
 export function serialEncoding (label) {
-  const value = typeof label === 'string' && label.toLowerCase()
-  return serialEncodes.includes(value) ? value : 'utf-8'
+  if (typeof label !== 'string' || !label) return 'utf-8'
+  const value = label.trim().toLowerCase()
+  if (serialEncodes.includes(value)) return value
+  try {
+    return serialLabels.get(new TextDecoder(value).encoding) || 'utf-8'
+  } catch {
+    return 'utf-8'
+  }
 }
