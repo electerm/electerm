@@ -32,6 +32,28 @@ describe('getKeyCombo', () => {
     assert.equal(getKeyCombo(key({ metaKey: true })), 'meta+v')
   })
 
+  test('Win+V can send Ctrl+V without a physical key code (#2725)', async () => {
+    const { getKeyCombo, isAltBufferPasteCombo } = await load()
+    for (const code of ['', 'Unidentified', undefined]) {
+      const combo = getKeyCombo(key({ code, ctrlKey: true, keyCode: 86 }))
+      assert.equal(combo, 'ctrl+v')
+      assert.equal(isAltBufferPasteCombo(combo, 'ctrl+v,ctrl+shift+v', false), false)
+    }
+  })
+
+  test('the missing-code fallback is limited to plain Ctrl+V keydown', async () => {
+    const { getKeyCombo } = await load()
+    const paste = key({ code: '', ctrlKey: true, keyCode: 86 })
+    for (const init of [
+      { key: 'c', keyCode: 67 }, { ctrlKey: false }, { altKey: true },
+      { metaKey: true }, { shiftKey: true }, { type: 'keyup' }, { isComposing: true },
+      { getModifierState: name => name === 'AltGraph' }
+    ]) {
+      assert.equal(getKeyCombo({ ...paste, ...init }), '')
+    }
+    assert.equal(getKeyCombo({ ...paste, code: 'KeyB' }), 'ctrl+b')
+  })
+
   test('a key with no modifier belongs to the program, not a shortcut', async () => {
     const { getKeyCombo } = await load()
     assert.equal(getKeyCombo(key()), '')
