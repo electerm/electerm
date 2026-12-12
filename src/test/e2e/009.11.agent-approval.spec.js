@@ -201,7 +201,8 @@ test.describe('Agent tool approvals', () => {
     })
     for (const [id, updates] of [
       ['vnc', { qualityLevel: 10 }], ['spice', { host: '' }],
-      ['serial', { dataBits: 9 }], ['serial', { stopBits: 3 }], ['web', { url: 'example.com' }],
+      ['serial', { dataBits: 9 }], ['serial', { stopBits: 3 }], ['serial', { encode: 'utf-16le' }],
+      ['web', { url: 'example.com' }],
       ['web', { url: 'ftp://example.com' }], ['telnet', { loginPrompt: '[' }], ['telnet', { passwordPrompt: '/password/ii' }],
       ['ftp', { encode: 'utf-88' }]
     ]) {
@@ -209,11 +210,11 @@ test.describe('Agent tool approvals', () => {
       await expectDispatched([])
       expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
     }
-    await requestTool('edit_bookmark', { id: 'serial', updates: { dataBits: 7, stopBits: 2 } })
+    await requestTool('edit_bookmark', { id: 'serial', updates: { dataBits: 7, stopBits: 2, encode: 'gbk' } })
     await expect(dialog).toContainText('COM2')
     await confirm()
     await expectDispatched([])
-    expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'serial'))).toMatchObject({ dataBits: 7, stopBits: 2 })
+    expect(await client.evaluate(() => window.store.bookmarks.find(b => b.id === 'serial'))).toMatchObject({ dataBits: 7, stopBits: 2, encode: 'gbk' })
     await requestTool('edit_bookmark', { id: 'ftp', updates: { encode: 'utf-32', host: ' ftp.example ' } })
     await confirm()
     await expectDispatched([])

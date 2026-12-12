@@ -74,13 +74,13 @@ for (const label of serialEncodes) {
   if (!serialLabels.has(name)) serialLabels.set(name, label)
 }
 
-export function serialEncoding (label) {
-  if (typeof label !== 'string' || !label) return 'utf-8'
+export function serialEncoding (label, fallback = 'utf-8') {
+  if (typeof label !== 'string' || !label) return fallback
   const value = label.trim().toLowerCase()
   if (serialEncodes.includes(value)) return value
   try {
-    return serialLabels.get(new TextDecoder(value).encoding) || 'utf-8'
+    return serialLabels.get(new TextDecoder(value).encoding) || fallback
   } catch {
-    return 'utf-8'
+    return fallback
   }
 }

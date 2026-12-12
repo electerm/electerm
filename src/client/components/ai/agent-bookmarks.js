@@ -14,7 +14,7 @@ import { isEqual } from 'lodash-es'
 import { getBookmarkType } from '../../common/bookmark-export-filter'
 import { z } from '../../common/zod'
 import { validateBookmarkData } from '../bookmark-form/fix-bookmark-default'
-import encodes, { serialEncodes, supportsTerminalEncoding, terminalEncodings } from '../bookmark-form/common/encodes'
+import encodes, { serialEncodes, serialEncoding, supportsTerminalEncoding, terminalEncodings } from '../bookmark-form/common/encodes'
 import { parseTelnetPrompt } from '../../common/telnet-prompt.mjs'
 import uid from '../../common/uid'
 
@@ -211,6 +211,9 @@ export function validateBookmarkEdit ({ id, groupId, updates }, options) {
   const next = { ...bookmark, ...updates, type }
   if (updates.encode && !options.serverEncodings?.includes(updates.encode)) {
     throw new Error('Unsupported encoding on the connection backend')
+  }
+  if (type === 'serial' && updates.encode && !serialEncoding(updates.encode, null)) {
+    throw new Error('Unsupported serial encoding')
   }
   if (type === 'telnet') {
     for (const key of ['loginPrompt', 'passwordPrompt']) {

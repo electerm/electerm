@@ -48,6 +48,13 @@ const isAsciiRedraw = buf => Buffer.isBuffer(buf) &&
   buf.toString('latin1').startsWith('\x1b[H\x1b[2J')
 
 describe('serial event', () => {
+  test('encoding changes mark the receive stream before the next port read', async () => {
+    const { term, ws, sent } = setup()
+    const change = term.serialEvent({ cmd: 'encoding', encode: 'gbk' }, ws)
+    assert.deepEqual(sent, [{ action: 'serial-encoding', encode: 'gbk' }])
+    await change
+  })
+
   test('toolbar text uses the selected encoding while raw bytes stay intact', async () => {
     const { term, ws, writes, sets, sent } = setup()
     term.txLineEnding = '\r\n'

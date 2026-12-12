@@ -279,6 +279,10 @@ class TerminalSerial extends TerminalBase {
           this.encode = msg.encode
           this._logDecoder = null
         }
+        // Mark the boundary between old and new bytes before any asynchronous
+        // line-status polling can let another chunk pass this reply.
+        if (ws.readyState === 1) ws.s({ action: 'serial-encoding', encode: this.encode })
+        return
       } else if (msg.cmd === 'view') {
         if (this.view.set(msg)) {
           // the ascii view goes on from the end of the redrawn data
