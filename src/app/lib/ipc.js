@@ -106,6 +106,7 @@ const {
   installCommand,
   uninstallCommand
 } = require('./install-command')
+const { explorerContextMenu } = require('./explorer-context-menu')
 const { watchFile, unwatchFile } = require('./watch-file')
 const lookup = require('../common/lookup')
 const {
@@ -410,6 +411,7 @@ function initIpc () {
       installCommand({ packaged: app.isPackaged }),
     uninstallElectermCommand: () =>
       uninstallCommand({ packaged: app.isPackaged }),
+    explorerContextMenu: action => explorerContextMenu(action, app.isPackaged),
     watchFile,
     unwatchFile,
     openFileWithEditor,
