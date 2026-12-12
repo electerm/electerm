@@ -104,7 +104,10 @@ export default function AddBtnMenu ({
       <div className='add-menu-header'>
         <div
           className={cls}
-          onClick={onNewSsh}
+          onClick={() => {
+            onClose()
+            onNewSsh()
+          }}
         >
           <CodeFilled /> {e('newBookmark')}
         </div>
