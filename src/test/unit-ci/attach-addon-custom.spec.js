@@ -22,6 +22,19 @@ async function expectTerminal (t) {
   return { queue, addon, sent }
 }
 
+test('ConPTY reports leave idle input alone without clearing a history recall', async t => {
+  const { addon, sent } = await expectTerminal(t)
+  addon._lastInputTime = 42
+  const reports = ['\x1b[?1;2c', '\x1b[O', '\x1b[1;1R', '\x1b[I']
+  for (const report of reports) addon.sendToServer(report)
+  assert.deepEqual(sent, reports)
+  assert.equal(addon._lastInputTime, 42)
+  assert.equal(addon._pendingInputUnknown, false)
+  addon.sendToServer('\x1b[A')
+  addon.sendToServer('\x1b[2;25R')
+  assert.equal(addon._pendingInputUnknown, true)
+})
+
 test('Expect finds literal text anywhere in a split, colored prompt', async t => {
   const { queue, addon, sent } = await expectTerminal(t)
   const result = queue.runExpectSteps({ prompt: '[Continue?]', response: 'yes' }, addon, () => {

@@ -36,6 +36,7 @@ import {
   normalizeConflictPolicy
 } from '../common/mcp-transfer-guard.js'
 import confirmMcpTransfer from '../components/common/mcp-transfer-approval.jsx'
+import { prepareZmodem, startZmodem } from './mcp-zmodem.js'
 
 // Dangerous props that must not be accepted from MCP/AI tool calls.
 // Shared with src/client/store/tab.js and the quick connect parser so the
@@ -309,11 +310,12 @@ export default Store => {
           break
 
         // Zmodem (trzsz/rzsz) operations
-        case 'zmodem_upload':
-          result = store.mcpZmodemUpload(args)
+        case 'prepare_zmodem':
+          result = await prepareZmodem(args)
           break
+        case 'zmodem_upload':
         case 'zmodem_download':
-          result = store.mcpZmodemDownload(args)
+          result = await startZmodem(toolName === 'zmodem_upload' ? 'upload' : 'download', args, transferPolicy)
           break
 
         // Settings operations
@@ -1629,90 +1631,5 @@ export default Store => {
 
   Store.prototype.mcpSftpTransferHistory = function () {
     return deepCopy(window.store.transferHistory)
-  }
-
-  // ==================== Zmodem (trzsz/rzsz) APIs ====================
-
-  Store.prototype.mcpZmodemUpload = function (args) {
-    const { store } = window
-    const tabId = args.tabId || store.activeTabId
-    if (!tabId) {
-      throw new Error('No active tab')
-    }
-    const tab = store.tabs.find(t => t.id === tabId)
-    if (!tab) {
-      throw new Error(`Tab not found: ${tabId}`)
-    }
-
-    const files = args.files
-    if (!files || !Array.isArray(files) || files.length === 0) {
-      throw new Error('files array is required (list of local file paths to upload)')
-    }
-
-    const protocol = args.protocol || 'rzsz'
-    const uploadCmd = protocol === 'trzsz' ? 'trz' : 'rz'
-
-    // Set the control variable to bypass native file dialog
-    window._apiControlSelectFile = files
-
-    const term = refs.get('term-' + tabId)
-    if (!term) {
-      throw new Error(`Terminal not found for tab: ${tabId}`)
-    }
-    term.runQuickCommand(uploadCmd)
-
-    return {
-      success: true,
-      protocol,
-      command: uploadCmd,
-      message: `${uploadCmd} upload initiated for ${files.length} file(s)`,
-      files,
-      tabId
-    }
-  }
-
-  Store.prototype.mcpZmodemDownload = function (args) {
-    const { store } = window
-    const tabId = args.tabId || store.activeTabId
-    if (!tabId) {
-      throw new Error('No active tab')
-    }
-    const tab = store.tabs.find(t => t.id === tabId)
-    if (!tab) {
-      throw new Error(`Tab not found: ${tabId}`)
-    }
-
-    const saveFolder = args.saveFolder
-    if (!saveFolder) {
-      throw new Error('saveFolder is required (local folder to save downloaded files)')
-    }
-
-    const remoteFiles = args.remoteFiles
-    if (!remoteFiles || !Array.isArray(remoteFiles) || remoteFiles.length === 0) {
-      throw new Error('remoteFiles array is required (list of remote file paths to download)')
-    }
-
-    const protocol = args.protocol || 'rzsz'
-    const downloadCmd = protocol === 'trzsz' ? 'tsz' : 'sz'
-
-    // Set the control variable to bypass native folder dialog
-    window._apiControlSelectFolder = saveFolder
-
-    const term = refs.get('term-' + tabId)
-    if (!term) {
-      throw new Error(`Terminal not found for tab: ${tabId}`)
-    }
-    const quotedFiles = remoteFiles.map(f => `"${f}"`).join(' ')
-    term.runQuickCommand(`${downloadCmd} ${quotedFiles}`)
-
-    return {
-      success: true,
-      protocol,
-      command: downloadCmd,
-      message: `${downloadCmd} download initiated for ${remoteFiles.length} file(s) to ${saveFolder}`,
-      remoteFiles,
-      saveFolder,
-      tabId
-    }
   }
 }
