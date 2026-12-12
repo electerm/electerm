@@ -6,10 +6,10 @@ import {
 } from 'antd'
 import { BarChartOutlined, TranslationOutlined, DoubleRightOutlined, FunctionOutlined } from '@ant-design/icons'
 import './footer.styl'
-import { statusMap } from '../../common/constants'
+import { statusMap, terminalSerialType } from '../../common/constants'
 import BatchInput from './batch-input'
 import TerminalViewButton from './terminal-view-button'
-import encodes from '../bookmark-form/common/encodes'
+import encodes, { serialEncoding, serialEncodingOptions } from '../bookmark-form/common/encodes'
 import { refs } from '../common/ref'
 import Qm from '../quick-commands/quick-commands-select'
 import TriggerSessionModal from '../triggers/trigger-session-modal'
@@ -23,9 +23,7 @@ import QmPrompt from '../quick-commands/qm-prompt'
 
 const e = window.translate
 
-const {
-  Option
-} = Select
+const encodingOptions = encodes.map(value => ({ value, label: value.toUpperCase() }))
 
 export default auto(function FooterEntry (props) {
   function handleInfoPanel () {
@@ -136,30 +134,36 @@ export default auto(function FooterEntry (props) {
   }
 
   function renderEncodingInfo () {
+    const tab = props.store.currentTab
+    const serial = tab?.type === terminalSerialType
+    const options = serial ? serialEncodingOptions : encodingOptions
+    // Other terminals keep live decoder overrides on the pane, not the tab.
+    const current = serial ? serialEncoding(tab.encode) : refs.get('term-' + tab?.id)?.encode || tab?.encode
     const selectProps = {
       style: {
         minWidth: 30,
         fontSize: 12
       },
       placeholder: e('encode'),
-      defaultValue: props.store.currentTab?.encode,
+      options,
+      ...(serial ? { value: current } : { defaultValue: current }),
       onSelect: handleSwitchEncoding,
       size: 'small',
       variant: 'borderless',
       popupMatchSelectWidth: false
     }
     if (props.store.isMobile) {
-      const items = encodes.map(k => {
+      const items = options.map(({ value, label }) => {
         return {
-          key: k,
-          label: k.toUpperCase(),
-          onClick: () => handleSwitchEncoding(k)
+          key: value,
+          label,
+          onClick: () => handleSwitchEncoding(value)
         }
       })
       return (
         <div className='terminal-footer-unit terminal-footer-info'>
           <Dropdown
-            menu={{ items }}
+            menu={{ items, selectedKeys: serial ? [current] : [] }}
             placement='topRight'
             trigger={['click']}
           >
@@ -173,19 +177,7 @@ export default auto(function FooterEntry (props) {
     return (
       <div className='terminal-footer-unit terminal-footer-info'>
         <div className='fleft relative'>
-          <Select
-            {...selectProps}
-          >
-            {
-              encodes.map(k => {
-                return (
-                  <Option key={k} value={k}>
-                    {k.toUpperCase()}
-                  </Option>
-                )
-              })
-            }
-          </Select>
+          <Select key={tab?.id} {...selectProps} />
         </div>
       </div>
     )

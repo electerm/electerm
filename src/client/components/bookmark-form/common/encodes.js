@@ -1,4 +1,4 @@
-export default [
+const encodes = [
   'utf-8',
   'gbk',
   'gb2312',
@@ -43,3 +43,44 @@ export default [
   'x-user-defined',
   'replacement'
 ]
+
+export default encodes
+
+export function supportsTerminalEncoding (label) {
+  try {
+    return Boolean(new TextDecoder(label || 'utf-8').encoding)
+  } catch {
+    return false
+  }
+}
+
+export const terminalEncodings = encodes.filter(supportsTerminalEncoding)
+
+// Serial framing, line endings and the byte views use ASCII control bytes.
+// Exclude UTF-16 and labels without an iconv-lite encoder on the server.
+const unsupportedSerial = new Set([
+  'utf-16be', 'utf-16le', 'hz-gb-2312', 'iso-2022-jp', 'iso-2022-kr',
+  'x-mac-cyrillic', 'x-user-defined', 'replacement'
+])
+
+export const serialEncodes = terminalEncodings.filter(label => !unsupportedSerial.has(label))
+export const serialEncodingOptions = serialEncodes.map(value => ({ value, label: value.toUpperCase() }))
+
+// Imported bookmarks can use aliases such as shift_jis. Keep explicit menu
+// labels (GB2312 and GBK share a decoder) and map aliases to the first match.
+const serialLabels = new Map()
+for (const label of serialEncodes) {
+  const name = new TextDecoder(label).encoding
+  if (!serialLabels.has(name)) serialLabels.set(name, label)
+}
+
+export function serialEncoding (label, fallback = 'utf-8') {
+  if (typeof label !== 'string' || !label) return fallback
+  const value = label.trim().toLowerCase()
+  if (serialEncodes.includes(value)) return value
+  try {
+    return serialLabels.get(new TextDecoder(value).encoding) || fallback
+  } catch {
+    return fallback
+  }
+}

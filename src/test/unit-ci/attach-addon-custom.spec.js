@@ -137,6 +137,16 @@ const makeAddon = async () => {
   return { addon, written }
 }
 
+test('serial encoding replies separate in-flight bytes from newly encoded output', async () => {
+  const { addon, written } = await makeAddon()
+  addon.decoder = new TextDecoder('gbk')
+  addon.onMsg({ data: Uint8Array.of(0xbe) })
+  addon.onMsg({ data: Uint8Array.of(0xc9) })
+  addon.onMsg({ data: JSON.stringify({ action: 'serial-encoding', encode: 'utf-8' }) })
+  addon.onMsg({ data: Buffer.from('新') })
+  assert.equal(written.join(''), '旧新')
+})
+
 describe('output suppression', () => {
   test('a second suppression replaces the first instead of overlapping', async () => {
     const { addon } = await makeAddon()

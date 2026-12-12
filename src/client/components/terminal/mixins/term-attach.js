@@ -6,6 +6,7 @@ import { createTriggerManager } from '../automation/index.js'
 import { isWin } from '../../../common/constants.js'
 import { isUnsafeFilename } from '../../../common/file-drop-utils.js'
 import { createCdCommand } from '../ssh-reload-state.js'
+import { serialEncodes, serialEncoding } from '../../bookmark-form/common/encodes.js'
 
 /**
  * Everything that writes to the session: the socket attach addon, encoding,
@@ -19,16 +20,31 @@ export const attachMixin = {
       this.socket,
       isWin && !this.isRemote()
     )
+    const { encode } = this.props.tab
     this.attachAddon.decoder = new TextDecoder(
-      this.encode || this.props.tab.encode || 'utf-8'
+      this.isSerial() ? serialEncoding(encode) : this.encode || encode || 'utf-8'
     )
     await this.attachAddon.activate(this.term)
     this.initTriggerManager()
   },
 
   switchEncoding (encode) {
+    if (this.isSerial()) {
+      // Reselecting the current label must preserve a partially received character.
+      if (!serialEncodes.includes(encode) || encode === serialEncoding(this.props.tab.encode)) return
+      // Keep the control frame ahead of the next keystroke and off broadcast.
+      if (!this.attachAddon?._sendData || this.socket?.readyState !== 1) return
+      const sent = this.sendControl(JSON.stringify({ action: 'serial-event', cmd: 'encoding', encode }))
+      if (sent === false) return
+      this.props.editTab(this.props.tab.id, { encode })
+      // The attach addon switches decoders when the serial-encoding reply
+      // arrives, after any data already in flight from the device.
+      return
+    }
+    // The footer is available while the terminal is still connecting.
+    const decoder = new TextDecoder(encode)
     this.encode = encode
-    this.attachAddon.decoder = new TextDecoder(encode)
+    if (this.attachAddon) this.attachAddon.decoder = decoder
   },
 
   toggleKeepalive () {

@@ -555,6 +555,11 @@ if (type === 'rdp') {
             }
             if (parsed.action === 'serial-event') {
               if (typeof term.serialEvent === 'function') {
+                // Log pending bytes with the encoding they arrived under.
+                if (parsed.cmd === 'encoding' && dataBuffer.length) {
+                  clearTimeout(sendTimeout)
+                  flushBufferedData()
+                }
                 term.serialEvent(parsed, ws)
                   .catch(err => log.error('serial-event', err))
               }

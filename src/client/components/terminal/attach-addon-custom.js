@@ -410,6 +410,10 @@ export default class AttachAddonCustom {
     if (typeof ev.data === 'string') {
       try {
         const msg = JSON.parse(ev.data)
+        if (msg.action === 'serial-encoding') {
+          this.decoder = new TextDecoder(msg.encode)
+          return
+        }
         const controlActions = [
           'zmodem-event',
           'trzsz-event',

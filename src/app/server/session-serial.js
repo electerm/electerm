@@ -6,6 +6,7 @@ const { createRxConverter, convertTx } = require('./line-ending')
 const log = require('../common/log')
 const globalState = require('./global-state')
 const { SerialView } = require('./serial-view')
+const iconv = require('iconv-lite')
 // const { MockBinding } = require('@serialport/binding-mock')
 // MockBinding.createPort('/dev/ROBOT', { echo: true, record: true })
 
@@ -19,6 +20,7 @@ class TerminalSerial extends TerminalBase {
     const {
       autoOpen = true,
       baudRate = 9600,
+      encode,
       dataBits = 8,
       lock = true,
       stopBits = 1,
@@ -31,6 +33,7 @@ class TerminalSerial extends TerminalBase {
       rxLineEnding = 'none',
       path
     } = this.initOptions
+    this.encode = typeof encode === 'string' && iconv.encodingExists(encode) ? encode : 'utf-8'
     this.txLineEnding = txLineEnding
     this.rxLineEnding = rxLineEnding
     this.rxConverter = createRxConverter(rxLineEnding)
@@ -193,6 +196,27 @@ class TerminalSerial extends TerminalBase {
     }
   }
 
+  _initVtParser () {
+    super._initVtParser()
+    this._logDecoder = null
+  }
+
+  writeLog (data) {
+    if (!this.sessionLogger || !this._vtTerm) return
+    // The headless terminal interprets byte input as UTF-8. Decode the
+    // serial stream separately so split characters survive log flushes.
+    if (Buffer.isBuffer(data)) {
+      this._logDecoder ||= iconv.getDecoder(this.encode || 'utf-8')
+      data = this._logDecoder.write(data)
+    }
+    if (data) super.writeLog(data)
+  }
+
+  encodeText (text) {
+    // SerialPort already writes strings as UTF-8.
+    return !this.encode || this.encode === 'utf-8' ? text : iconv.encode(text, this.encode)
+  }
+
   write (data) {
     try {
       const isBuffer = Buffer.isBuffer(data)
@@ -206,7 +230,7 @@ class TerminalSerial extends TerminalBase {
         isBuffer ? data.toString('latin1') : String(data),
         this.txLineEnding
       )
-      this.port.write(isBuffer ? Buffer.from(str, 'latin1') : str)
+      this.port.write(isBuffer ? Buffer.from(str, 'latin1') : this.encodeText(str))
     } catch (e) {
       log.error(e)
     }
@@ -228,7 +252,7 @@ class TerminalSerial extends TerminalBase {
    * serial controls of the session toolbar: control lines, rx view, raw bytes
    * @param {{cmd: string}} msg set {dtr, rts, brk: true is a pulse}
    *   | view {mode, ascii, start, stop} (frame bytes, null: off)
-   *   | send {data: number[]} | get
+   *   | encoding {encode} | send {data: number[]} | send {text} | get
    */
   async serialEvent (msg, ws) {
     let error
@@ -247,6 +271,18 @@ class TerminalSerial extends TerminalBase {
           }
           await this.setSignals()
         }
+      } else if (msg.cmd === 'encoding') {
+        if (typeof msg.encode !== 'string' || !iconv.encodingExists(msg.encode)) {
+          throw new Error('Unsupported serial encoding')
+        }
+        if (this.encode !== msg.encode) {
+          this.encode = msg.encode
+          this._logDecoder = null
+        }
+        // Mark the boundary between old and new bytes before any asynchronous
+        // line-status polling can let another chunk pass this reply.
+        if (ws.readyState === 1) ws.s({ action: 'serial-encoding', encode: this.encode })
+        return
       } else if (msg.cmd === 'view') {
         if (this.view.set(msg)) {
           // the ascii view goes on from the end of the redrawn data
@@ -257,6 +293,8 @@ class TerminalSerial extends TerminalBase {
           }
           this.show(out)
         }
+      } else if (msg.cmd === 'send' && typeof msg.text === 'string') {
+        this.writeRaw(this.encodeText(msg.text))
       } else if (msg.cmd === 'send' && Array.isArray(msg.data)) {
         const bytes = msg.data.filter(b => Number.isInteger(b) && b >= 0 && b <= 255)
         this.writeRaw(Buffer.from(bytes))

@@ -251,7 +251,7 @@ export default auto(function SessionControl (props) {
     if (tab.type !== terminalSerialType) {
       return null
     }
-    return <SerialControl tabId={tab.id} compact={isMobile} />
+    return <SerialControl tabId={tab.id} encode={tab.encode} compact={isMobile} />
   }
 
   function renderSearchIcon () {
