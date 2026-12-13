@@ -2,13 +2,15 @@ import {
   CloseOutlined,
   CopyOutlined,
   EditOutlined,
+  EllipsisOutlined,
   FolderAddOutlined,
   FolderOpenOutlined,
   RightSquareOutlined
 } from '@ant-design/icons'
 import {
-  Popconfirm,
-  Tooltip
+  Button,
+  Dropdown,
+  Popconfirm
 } from 'antd'
 import { useState } from 'react'
 import CopyBookmark from '../bookmark-form/copy-bookmark'
@@ -88,12 +90,26 @@ export default function TreeItemOp (props) {
 
   if (isGroup && staticList) {
     buttons.push(
-      <Tooltip title={e('openAll')} key='open-all-tooltip'>
-        <FolderOpenOutlined
-          key='open-all-tree'
-          onClick={handleOpenAll}
+      <Dropdown
+        key='group-menu'
+        trigger={['click']}
+        placement='bottomRight'
+        menu={{
+          items: [{
+            key: 'open-all-tree',
+            icon: <FolderOpenOutlined />,
+            label: e('openAll'),
+            onClick: handleOpenAll
+          }]
+        }}
+      >
+        <Button
+          type='text'
+          icon={<EllipsisOutlined />}
+          aria-label={e('menu')}
+          aria-haspopup='menu'
         />
-      </Tooltip>
+      </Dropdown>
     )
   }
 
