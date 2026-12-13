@@ -276,10 +276,13 @@ export class TransferClientBase {
       return folder
     }
 
-    if (isAbsoluteLocalPath(request?.directory, { isWin })) {
+    let directory = request?.directory
+    // A typed UNC path may use forward slashes, unlike a native picker result.
+    if (isWin && typeof directory === 'string') directory = directory.replace(/\//g, '\\')
+    if (isAbsoluteLocalPath(directory, { isWin })) {
       try {
-        await checkWritableDirectory(request.directory)
-        return request.directory
+        await checkWritableDirectory(directory)
+        return directory
       } catch {
         // If the configured folder is no longer accessible, ask where to save.
         if (request !== this.pendingReceive) return null

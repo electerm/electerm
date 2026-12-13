@@ -119,6 +119,19 @@ for (const command of ['sz', 'tsz']) {
   })
 }
 
+test('Windows accepts a UNC download folder entered with forward slashes', { skip: process.platform !== 'win32' }, async t => {
+  const { client, sent } = setup(t, clients.tsz, '//fileserver/share/incoming')
+  const directory = '\\\\fileserver\\share\\incoming'
+  // Exercise path handling without contacting a network share.
+  window.fs.openCustom = t.mock.fn(async () => 42)
+  window.fs.closeCustom = async () => {}
+  window.fs.unlink = async () => {}
+  await client.onReceiveStart()
+  assert.deepEqual(sent, [{ event: 'set-save-path', path: directory }])
+  assert.equal(path.dirname(window.fs.openCustom.mock.calls[0].arguments[0]), directory)
+  assert.equal(picker.mock.callCount(), 0)
+})
+
 test('trz still prompts for the upload source with a saved download folder', async t => {
   const { client, sent } = setup(t, clients.tsz, tmpdir())
   await client.onSendStart()
