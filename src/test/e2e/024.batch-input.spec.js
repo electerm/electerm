@@ -11,6 +11,49 @@ const extendClient = require('./common/client-extend')
 const { getTerminalContent } = require('./common/basic-terminal-test')
 
 describe('batch input', function () {
+  it('pastes multiline input using the terminal paste mode before submitting', async () => {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => {
+        const { store, refs } = window
+        return store?.configLoaded && refs.get('term-' + store.activeTabId)?.attachAddon?.hasReceivedInitialData
+      })
+      // Capture the actual xterm output without relying on the host shell's
+      // readline configuration or running the commands.
+      const writes = await page.evaluate(async () => {
+        const terminal = window.refs.get('term-' + window.store.activeTabId)
+        const { term, attachAddon } = terminal
+        const setMode = enabled => new Promise(resolve =>
+          term.write(enabled ? '\x1b[?2004h' : '\x1b[?2004l', resolve))
+        const output = []
+        const send = attachAddon._sendData
+        try {
+          attachAddon._sendData = data => output.push(data)
+          await setMode(true)
+          terminal.batchInput('echo one\necho two')
+          terminal.batchInput('echo single')
+          terminal.batchInput('echo end\n')
+          await setMode(false)
+          terminal.batchInput('echo three\r\necho four')
+          terminal.batchInput('echo last\n')
+          return output.join('')
+        } finally {
+          attachAddon._sendData = send
+        }
+      })
+      expect(writes).toBe([
+        '\x1b[200~echo one\recho two\x1b[201~\r',
+        'echo single\r',
+        '\x1b[200~echo end\r\x1b[201~\r',
+        'echo three\recho four\r',
+        'echo last\r'
+      ].join(''))
+    } finally {
+      await app.close()
+    }
+  })
+
   it('should execute ls command in selected tabs', async function () {
     const electronApp = await electron.launch(appOptions)
     const client = await electronApp.firstWindow()

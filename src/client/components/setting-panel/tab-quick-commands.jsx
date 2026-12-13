@@ -1,12 +1,15 @@
 import { auto } from 'manate/react'
+import { useState } from 'react'
 import SettingCol from './col'
 import QuickCommandsList from '../quick-commands/quick-commands-list'
 import QuickCommandsForm from '../quick-commands/quick-commands-form'
 import {
-  settingMap
+  settingMap,
+  settingPanelMobileBreakpoint
 } from '../../common/constants'
 
 export default auto(function TabQuickCommands (props) {
+  const [saveContainer, setSaveContainer] = useState(null)
   const {
     settingTab
   } = props
@@ -24,14 +27,18 @@ export default auto(function TabQuickCommands (props) {
       className='setting-tabs-quick-commands'
     >
       <SettingCol>
-        <QuickCommandsList
-          {...listProps}
-          quickCommandId={store.quickCommandId}
-          groupByLabel={store.qmGroupByLabel}
-          collapsedLabels={store.qmCollapsedLabels}
-        />
+        <>
+          <div ref={setSaveContainer} className='qm-save-container' />
+          <QuickCommandsList
+            {...listProps}
+            quickCommandId={store.quickCommandId}
+            groupByLabel={store.qmGroupByLabel}
+            collapsedLabels={store.qmCollapsedLabels}
+          />
+        </>
         <QuickCommandsForm
           {...formProps}
+          saveContainer={store.innerWidth > settingPanelMobileBreakpoint ? saveContainer : null}
           quickCommandTags={store.quickCommandTags}
           key={settingItem.id}
         />

@@ -70,6 +70,18 @@ export const attachMixin = {
   },
 
   batchInput (cmd) {
+    if (/[\r\n]/.test(cmd)) {
+      // Let each terminal normalize line endings and bracket the paste if
+      // its shell requested it. Enter must be outside the pasted block.
+      const { term } = this
+      const bracketed = term.modes.bracketedPasteMode && !term.options.ignoreBracketedPasteMode
+      term.paste(cmd)
+      // Without brackets a trailing newline already submits the last line.
+      if (bracketed || !/[\r\n]$/.test(cmd)) {
+        term.input('\r')
+      }
+      return
+    }
     this.attachAddon._sendData(cmd + '\r')
   },
 

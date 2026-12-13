@@ -48,10 +48,20 @@ describe('quick commands', function () {
       store.editQuickCommandItem(command.id)
       return command.id
     })
-    await client.locator('.setting-tabs-quick-commands #commands_0_command').fill('ls -a')
-    await client.click('.setting-tabs-quick-commands button[type="submit"]')
-    await client.waitForFunction(id =>
-      window.store.quickCommands.find(q => q.id === id)?.commands[0].command === 'ls -a', id)
+    const settings = client.locator('.setting-tabs-quick-commands')
+    const editor = settings.locator('#commands_0_command')
+    const script = Array.from({ length: 100 }, (_, i) => 'echo ' + i).join('\n')
+    await editor.fill(script)
+    await client.waitForFunction(() => {
+      const el = document.querySelector('.setting-tabs-quick-commands #commands_0_command')
+      const scrollbar = window.getComputedStyle(el, '::-webkit-scrollbar')
+      return el.scrollHeight > el.clientHeight && parseFloat(scrollbar.width) > 0
+    }, null, { timeout: 5000 })
+    const save = settings.locator('.setting-row-left button[type="submit"]')
+    await expect(save).toBeInViewport()
+    await save.click()
+    await client.waitForFunction(({ id, script }) =>
+      window.store.quickCommands.find(q => q.id === id)?.commands[0].command === script, { id, script })
     await client.evaluate(() => {
       window.store.updateTab(window.store.activeTabId, {
         quickCommands: [

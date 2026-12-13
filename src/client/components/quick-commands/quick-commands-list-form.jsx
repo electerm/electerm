@@ -132,7 +132,7 @@ function StepRow (props) {
     return (
       <FormItem name={[field.name, 'command']} noStyle>
         <Input.TextArea
-          autoSize={{ minRows: 1 }}
+          autoSize={{ minRows: 1, maxRows: 10 }}
           placeholder={e('command')}
           className='qm-input'
           spellCheck={false}
