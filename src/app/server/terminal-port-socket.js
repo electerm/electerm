@@ -96,13 +96,18 @@ class TerminalPortSocket extends EventEmitter {
     this.waitForRenderer()
   }
 
+  shouldDrain (bufferedBytes) {
+    return this.opened && this.outputStreams && this.outputBytes + bufferedBytes >= drainIntervalBytes
+  }
+
   // Only pause this shell's readable streams. Other shells may share its
   // SSH transport, and input (including Ctrl+C) must remain writable.
   trackOutput (bytes) {
     if (!this.opened || !this.outputStreams || this.pausedStreams.length) return
     this.outputBytes += bytes
     if (this.outputBytes < drainIntervalBytes) return
-    this.outputBytes = 0
+    // Count the end of a packet crossing the boundary toward the next batch.
+    this.outputBytes -= drainIntervalBytes
     // Let the next batch travel while xterm parses the previous one.
     if (!this.post({ type: 'drain' })) return
     if (++this.pendingDrains < 2) return

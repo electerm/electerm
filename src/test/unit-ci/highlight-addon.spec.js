@@ -17,14 +17,14 @@ function fakeTerminal () {
 }
 
 describe('keyword highlight addon', () => {
-  test('forwards the post-parse callback on every write path', async () => {
+  test('forwards the post-parse callback on every write path', async t => {
     const { KeywordHighlighterAddon } = await loadAddon()
     const pending = []
     const term = { write: (data, callback) => pending.push(callback) }
     let disabled = false
     const addon = new KeywordHighlighterAddon([{ keyword: 'down' }], () => disabled)
     addon.activate(term)
-    const afterParse = () => {}
+    const afterParse = t.mock.fn()
     term.write('down', afterParse)
     disabled = true
     term.write('plain', afterParse)
@@ -32,7 +32,9 @@ describe('keyword highlight addon', () => {
     term.write('raw', afterParse)
     term.write('\x1bPdata\x1b\\', afterParse)
     term.write(Uint8Array.of(65), afterParse)
-    assert.deepEqual(pending, Array(5).fill(afterParse))
+    assert.equal(pending.length, 5)
+    for (const done of pending) done()
+    assert.equal(afterParse.mock.callCount(), 5)
   })
 
   test('highlights writes larger than the per-line limit line by line', async () => {
@@ -51,20 +53,21 @@ describe('keyword highlight addon', () => {
     assert.equal(out.split(`${RED}down${RESET}`).length - 1, 400)
   })
 
-  test('splits large formatted writes without splitting Unicode or firing the callback early', async () => {
+  test('splits large formatted writes without splitting Unicode or firing the callback early', async t => {
     const { KeywordHighlighterAddon } = await loadAddon()
     const chunks = []
     const term = { write: (data, done) => chunks.push({ data, done }) }
     const addon = new KeywordHighlighterAddon([])
     addon.activate(term)
     const text = 'a'.repeat(8191) + '😀' + '\r\n'.repeat(20000)
-    const afterParse = () => {}
+    const afterParse = t.mock.fn()
     term.write(text, afterParse)
     assert.ok(chunks.length > 1)
     assert.equal(chunks.map(c => c.data).join(''), text)
     assert.ok(chunks.every(c => c.data.length <= 8192 && c.data.isWellFormed()))
     assert.ok(chunks.slice(0, -1).every(c => !c.done))
-    assert.equal(chunks.at(-1).done, afterParse)
+    chunks.at(-1).done()
+    assert.equal(afterParse.mock.callCount(), 1)
   })
 
   test('a resize between parser slices does not replay completed lines', async t => {
@@ -86,9 +89,28 @@ describe('keyword highlight addon', () => {
     term.write('ab\r\n'.repeat(5000), parsed)
     await firstSlice
     assert.equal(parsed.mock.callCount(), 0)
+    const resized = new Promise(resolve => term.onResize(resolve))
     term.resize(81, 24)
+    await resized
     assert.equal(parsed.mock.callCount(), 1)
     assert.equal(term.buffer.active.baseY + term.buffer.active.cursorY, 5000)
+  })
+
+  test('resizing around an async image leaves later writes and acknowledgements ordered', async t => {
+    const { Terminal } = require('@xterm/xterm')
+    const { KeywordHighlighterAddon } = await loadAddon()
+    const term = new Terminal({ allowProposedApi: true })
+    t.after(() => term.dispose())
+    term.loadAddon(new KeywordHighlighterAddon([]))
+    const events = []
+    term.parser.registerOscHandler(1337, async () => true)
+    term.onResize(({ cols }) => events.push(cols))
+    term.write('\x1b]1337;img\x07' + 'a'.repeat(12000), () => events.push('image'))
+    term.resize(81, 24)
+    term.resize(82, 24)
+    term.write('tail', () => events.push('tail'))
+    await new Promise(resolve => term.write(new Uint8Array(0), resolve))
+    assert.deepEqual(events, ['image', 82, 'tail'])
   })
 
   test('leaves a single over-long line unhighlighted but still highlights its neighbours', async () => {

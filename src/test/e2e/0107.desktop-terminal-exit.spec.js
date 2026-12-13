@@ -53,7 +53,14 @@ test('a busy SSH tab drains stdout and stderr before exit without blocking anoth
     for (const [i, channel] of channels.entries()) {
       await reads.evaluate((states, i) => { states[i].bytes = 0 }, i)
       const stream = i === 0 ? channel : channel.stderr
-      stream.write(data)
+      // Exercise both the coalesced small-packet path and direct SSH frames.
+      if (i === 0) {
+        for (let start = 0; start < data.length; start += 8192) {
+          stream.write(data.slice(start, start + 8192))
+        }
+      } else {
+        stream.write(data)
+      }
       // Both streams share one ordered SSH channel even while reads pause.
       channel.stderr.write('err1 ')
       channel.write('out2 ')
@@ -67,7 +74,8 @@ test('a busy SSH tab drains stdout and stderr before exit without blocking anoth
         expect(await input).toBe('x')
         await page.waitForFunction(reads => reads[1].echo, reads)
       }
-      expect(await reads.evaluate((states, i) => states[i].bytes, i)).toBeLessThan(data.length)
+      // Two 64 KiB batches plus at most one 32 KiB packet of overshoot.
+      expect(await reads.evaluate((states, i) => states[i].bytes, i)).toBeLessThanOrEqual(160 * 1024)
       await reads.evaluate((states, i) => states[i].release(), i)
       await page.waitForFunction(id => window.refs.get('term-' + id).sessionExit?.code === 1, ids[i])
       expect(await reads.evaluate((states, i) => states[i].bytes, i)).toBe(data.length + tail.length)

@@ -2,21 +2,6 @@
 // so a busy pane cannot monopolize the renderer for an entire merged batch.
 const writeSize = 8 * 1024
 
-// @electerm/xterm 6.1.0-beta.292-electerm.6 retains the parsed prefix
-// between time slices, but its resize flush reads from index zero. Mirror
-// the parser's own queue compaction before resize until flushSync honors
-// the offset. The parser already deducted these entries from pendingData.
-function compactParsedWrites (terminal) {
-  const queue = terminal._core?._writeBuffer
-  const offset = queue?._bufferOffset
-  if (!Number.isInteger(offset) || offset <= 0 ||
-      !Array.isArray(queue._writeBuffer) || !Array.isArray(queue._callbacks) ||
-      offset >= queue._writeBuffer.length || queue._callbacks.length !== queue._writeBuffer.length) return
-  queue._writeBuffer = queue._writeBuffer.slice(offset)
-  queue._callbacks = queue._callbacks.slice(offset)
-  queue._bufferOffset = 0
-}
-
 export class KeywordHighlighterAddon {
   constructor (keywords, isHighlightDisabled = () => false) {
     this.keywords = keywords || []
@@ -182,27 +167,63 @@ export class KeywordHighlighterAddon {
     this.terminal = terminal
     // Store the original write method properly bound to terminal
     this.originalWrite = terminal.write.bind(terminal)
-    const self = this
     this.originalResize = terminal.resize
-    terminal.resize = function (cols, rows) {
-      compactParsedWrites(terminal)
-      return self.originalResize.call(terminal, cols, rows)
-    }
-    terminal.write = function (data, callback) {
-      if (typeof data !== 'string') return self.originalWrite(data, callback)
-      if (!self.containsDcsSequence(data)) {
-        if (terminal.displayRaw) data = self.escape(data)
-        else if (!self.isHighlightDisabled()) data = self.highlightChunk(data)
+    // xterm's synchronous resize flush can replay completed slices or
+    // interrupt an async image handler. Wait for the current writes, holding
+    // later output behind the resize so a continuous stream cannot starve it.
+    let pending = 0
+    let resize
+    const finishResize = () => {
+      if (!this.terminal) return
+      const { cols, rows, writes } = resize
+      try {
+        this.originalResize.call(terminal, cols, rows)
+      } finally {
+        resize = null
+        for (const [data, callback] of writes) write(data, callback)
       }
+    }
+    terminal.resize = (cols, rows) => {
+      if (!pending && !resize) return this.originalResize.call(terminal, cols, rows)
+      resize = { cols, rows, writes: resize?.writes || [] }
+    }
+    const writeSlices = (data, done) => {
+      if (typeof data !== 'string') return this.originalWrite(data, done)
       let start = 0
       while (data.length - start > writeSize) {
         let end = start + writeSize
         const next = data.charCodeAt(end)
         if (next >= 0xdc00 && next <= 0xdfff) end--
-        self.originalWrite(data.slice(start, end))
+        this.originalWrite(data.slice(start, end))
         start = end
       }
-      return self.originalWrite(data.slice(start), callback)
+      return this.originalWrite(data.slice(start), done)
+    }
+    const write = (data, callback) => {
+      pending++
+      let completed = false
+      const finish = () => {
+        completed = true
+        // xterm removes the completed write after invoking its callback.
+        if (--pending === 0 && resize) queueMicrotask(finishResize)
+      }
+      try {
+        writeSlices(data, () => {
+          try { callback?.() } finally { finish() }
+        })
+      } catch (error) {
+        // A rejected write has no completion callback to unblock resize.
+        if (!completed) finish()
+        throw error
+      }
+    }
+    terminal.write = (data, callback) => {
+      if (typeof data === 'string' && !this.containsDcsSequence(data)) {
+        if (terminal.displayRaw) data = this.escape(data)
+        else if (!this.isHighlightDisabled()) data = this.highlightChunk(data)
+      }
+      if (resize) resize.writes.push([data, callback])
+      else write(data, callback)
     }
   }
 

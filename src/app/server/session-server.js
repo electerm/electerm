@@ -195,6 +195,7 @@ if (type === 'rdp') {
     log.debug('attached to terminal ->', pid)
 
     const dataBuffer = []
+    let bufferedBytes = 0
     let sendTimeout = null
     // Time of the last actual flush. Lets a chunk arriving after an idle gap
     // (keystroke echo, command result) skip the coalescing delay entirely,
@@ -214,7 +215,9 @@ if (type === 'rdp') {
         return
       }
       lastFlushTime = Date.now()
-      const combinedData = Buffer.concat(dataBuffer.splice(0).map(d => Buffer.isBuffer(d) ? d : Buffer.from(d)))
+      const combinedData = Buffer.concat(dataBuffer, bufferedBytes)
+      dataBuffer.length = 0
+      bufferedBytes = 0
 
       // Write to log (keep this)
       term.writeLog(combinedData)
@@ -364,6 +367,14 @@ if (type === 'rdp') {
 
       // Buffer incoming data instead of sending immediately for normal text workload
       dataBuffer.push(chunk)
+      bufferedBytes += chunk.length
+      // A fast SSH peer can fill several batches within the 10 ms timer.
+      // Flush at the next acknowledgement boundary so reads pause in time.
+      if (ws.shouldDrain?.(bufferedBytes)) {
+        clearTimeout(sendTimeout)
+        flushBufferedData()
+        return
+      }
 
       // Idle fast path: if nothing has been flushed within the coalescing
       // window, this is the start of a new burst (or a lone interactive
