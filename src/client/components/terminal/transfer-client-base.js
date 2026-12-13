@@ -4,13 +4,10 @@
  */
 
 import { chooseSaveDirectory } from '../../common/choose-save-folder.js'
+import { checkWritableDirectory } from '../../common/check-writable-directory.js'
 import { getLocalFileInfo } from '../sftp/file-read.js'
 import { isAbsoluteLocalPath } from './local-path-links.js'
 import { isWin } from '../../common/platform.js'
-
-// Node fs.access flags for creating files in a directory.
-const W_OK = 2
-const X_OK = 1
 
 /**
  * TransferClientBase class - abstract base for file transfer protocols
@@ -169,6 +166,7 @@ export class TransferClientBase {
    * Handle session end
    */
   onSessionEnd () {
+    this.pendingReceive = null
     this.clearMcpSelection()
     this.isActive = false
     this.currentTransfer = null
@@ -246,8 +244,12 @@ export class TransferClientBase {
     this.isActive = true
     this.writeBanner('RECEIVE', banner)
 
-    const savePath = await this.openSaveFolderSelect(window.store.config.terminalDownloadDirectory)
-    if (!this.isActive) return
+    // The folder check or picker may outlive this transfer and even its successor.
+    const request = { directory: window.store.config.terminalDownloadDirectory }
+    this.pendingReceive = request
+    const savePath = await this.openSaveFolderSelect(request)
+    if (request !== this.pendingReceive) return
+    this.pendingReceive = null
     if (!savePath) {
       this.sendToServer({ event: 'cancel' })
       this.onSessionEnd()
@@ -261,10 +263,10 @@ export class TransferClientBase {
    * Open save folder select dialog
    * Supports window._apiControlSelectFolder for e2e testing
    * Set window._apiControlSelectFolder = '/path/to/folder' to bypass native dialog
-   * @param {string} [defaultDirectory] - Save automatically if this folder is usable
+   * @param {{directory: string}} [request] - Current sz/tsz receive request
    * @returns {Promise<string>} - Selected folder path
    */
-  openSaveFolderSelect = async (defaultDirectory) => {
+  openSaveFolderSelect = async (request) => {
     const saveFolder = this.pendingMcpSelection?.saveFolder
     this.clearMcpSelection()
     if (saveFolder) return saveFolder
@@ -274,17 +276,14 @@ export class TransferClientBase {
       return folder
     }
 
-    if (isAbsoluteLocalPath(defaultDirectory, { isWin })) {
+    if (isAbsoluteLocalPath(request?.directory, { isWin })) {
       try {
-        const stat = await window.fs.statAsync(defaultDirectory)
-        if (stat.isDirectory) {
-          await window.fs.access(defaultDirectory, W_OK | X_OK)
-          return defaultDirectory
-        }
+        await checkWritableDirectory(request.directory)
+        return request.directory
       } catch {
         // If the configured folder is no longer accessible, ask where to save.
+        if (request !== this.pendingReceive) return null
       }
-      if (!this.isActive) return null
     }
 
     // Last saved path is remembered by chooseSaveDirectory in localStorage
@@ -311,6 +310,7 @@ export class TransferClientBase {
    * Clean up resources
    */
   destroy () {
+    this.pendingReceive = null
     this.clearMcpSelection()
     if (this.socket && this.messageHandler) {
       this.socket.removeEventListener('message', this.messageHandler)

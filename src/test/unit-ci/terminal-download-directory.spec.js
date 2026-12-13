@@ -11,7 +11,7 @@ const clients = {}
 let picker
 before(async () => {
   global.window = {
-    pre: { isWin: process.platform === 'win32' },
+    pre: { isWin: process.platform === 'win32', resolve: path.resolve },
     api: { openDialog: options => picker(options) },
     translate: key => key,
     localStorage: { getItem: () => '', setItem: () => {} }
@@ -37,7 +37,7 @@ before(async () => {
 
 function setup (t, Client, directory, tab = {}) {
   window.store = { config: { terminalDownloadDirectory: directory } }
-  window.fs = { statAsync: fsExport.statAsync, access: fsExport.access }
+  window.fs = { ...fsExport }
   picker = t.mock.fn(async () => ['manual'])
   const client = new Client({ props: { tab } })
   const sent = []
@@ -75,7 +75,9 @@ for (const command of ['sz', 'tsz']) {
       ['relative', '.'],
       ['missing', path.join(tmpdir(), 'missing-directory')],
       ['a file', __filename],
-      ['unwritable', tmpdir(), () => { window.fs.access = async () => { throw new Error('EACCES') } }]
+      ['readable but denies file creation', tmpdir(), () => {
+        window.fs.openCustom = async () => { throw new Error('EPERM') }
+      }]
     ]) {
       test('asks for a folder when the destination is ' + reason, async t => {
         const { client, sent } = setup(t, clients[command], directory)
@@ -93,6 +95,19 @@ for (const command of ['sz', 'tsz']) {
       assert.deepEqual(sent, [{ event: 'set-save-path', path: 'approved' }])
       assert.equal(picker.mock.callCount(), 0)
     })
+
+    for (const [result, directory] of [['success', tmpdir()], ['failure', __filename]]) {
+      test(`ignores a cancelled folder check's late ${result} during the next transfer`, async t => {
+        const { client, sent } = setup(t, clients[command], directory)
+        const pending = client.onReceiveStart()
+        client.cancel()
+        client.setMcpSelection({ saveFolder: 'approved' })
+        await client.onReceiveStart()
+        await pending
+        assert.deepEqual(sent, [{ event: 'cancel' }, { event: 'set-save-path', path: 'approved' }])
+        assert.equal(picker.mock.callCount(), 0)
+      })
+    }
 
     test('cancelling the fallback picker ends the receive session', async t => {
       const { client, sent } = setup(t, clients[command], __filename)
