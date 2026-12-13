@@ -171,10 +171,13 @@ test('a dropped port reattaches the same socket and discards input typed in the 
   parsed()
   socket.send('after resume')
   assert.deepEqual(await input, [{ type: 'data', data: 'after resume' }])
-  socket.onTerminalDrain = done => done()
+  socket.onTerminalDrain = done => { done(); done() }
   const ack = once(second, 'message')
   second.postMessage({ type: 'drain' })
   assert.deepEqual(await ack, [{ type: 'drained' }])
+  const afterDrain = once(second, 'message')
+  socket.send('after drain')
+  assert.deepEqual(await afterDrain, [{ type: 'data', data: 'after drain' }])
   const retryAgain = once(socket, 'reattaching')
   second.close()
   await retryAgain

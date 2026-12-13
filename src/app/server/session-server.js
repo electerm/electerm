@@ -623,9 +623,14 @@ if (type === 'rdp') {
       const term = terminals(pid)
       if (term.initOptions.enableSsh !== false) {
         const socket = new TerminalPortSocket(markConnected)
-        if (sshShells.has(pid) || term.isLocal) socket.outputStreams = term.outputStreams
-        if (sshShells.has(pid)) socket.waitForRenderer()
-        else terminalSocket = socket
+        if (sshShells.has(pid)) {
+          socket.outputStreams = term.outputStreams
+          socket.waitForRenderer()
+        } else {
+          // node-pty may destroy a paused socket shortly after process exit,
+          // before the renderer has acknowledged the last batch.
+          terminalSocket = socket
+        }
         attachTerminal(socket, term)
       }
       return pid

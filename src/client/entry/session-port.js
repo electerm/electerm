@@ -134,9 +134,12 @@ class SessionPortSocket extends EventTarget {
     } else if (message.type === 'close') {
       this.finish(false, message.code, message.reason)
     } else if (message.type === 'drain' && this.attached && this.route === 'terminals') {
-      const port = this.port
+      let port = this.port
       const done = () => {
-        if (this.port === port && this.attached) port.postMessage({ type: 'drained' })
+        // A resize can replay callbacks from a partially parsed batch.
+        if (!port || this.port !== port || !this.attached) return
+        port.postMessage({ type: 'drained' })
+        port = null
       }
       if (this.onTerminalDrain) this.onTerminalDrain(done)
       else done()

@@ -747,7 +747,9 @@ export default class AttachAddonCustom {
   _drainOutput = (done) => {
     clearTimeout(this._flushTimer)
     this._flushWrites()
-    this.term.write('', done)
+    // xterm's synchronous resize flush stops at a falsy chunk and discards
+    // the rest of the queue. An empty byte array survives that flush.
+    this.term.write(new Uint8Array(0), done)
   }
 
   _flushWrites = () => {

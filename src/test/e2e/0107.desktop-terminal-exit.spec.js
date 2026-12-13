@@ -43,15 +43,22 @@ test('a busy SSH tab drains stdout and stderr before exit without blocking anoth
       }
       pane.attachAddon.addDataTap(data => {
         state.bytes += data.length
+        state.tail = ((state.tail || '') + data).slice(-100)
         if (data.endsWith('x')) state.echo = true
       })
       return state
     }), ids)
-    const data = '12345678\r\n'.repeat(50000) + 'last line\r\n'
+    const data = '12345678\r\n'.repeat(50000)
+    const tail = 'err1 out2 err3 last line\r\n'
     for (const [i, channel] of channels.entries()) {
       await reads.evaluate((states, i) => { states[i].bytes = 0 }, i)
       const stream = i === 0 ? channel : channel.stderr
-      stream.write(data, () => { channel.exit(1); channel.end() })
+      stream.write(data)
+      // Both streams share one ordered SSH channel even while reads pause.
+      channel.stderr.write('err1 ')
+      channel.write('out2 ')
+      channel.stderr.write('err3 ')
+      channel.write('last line\r\n', () => { channel.exit(1); channel.end() })
       await page.waitForFunction(({ reads, i }) => reads[i].pending.length >= 2, { reads, i })
       if (i === 0) {
         const input = new Promise(resolve => channels[1].once('data', chunk => resolve(chunk.toString())))
@@ -62,14 +69,17 @@ test('a busy SSH tab drains stdout and stderr before exit without blocking anoth
       }
       expect(await reads.evaluate((states, i) => states[i].bytes, i)).toBeLessThan(data.length)
       await reads.evaluate((states, i) => states[i].release(), i)
+      await page.waitForFunction(id => window.refs.get('term-' + id).sessionExit?.code === 1, ids[i])
+      expect(await reads.evaluate((states, i) => states[i].bytes, i)).toBe(data.length + tail.length)
+      const output = await reads.evaluate((states, i) => states[i].tail, i)
+      expect(output.slice(-tail.length)).toBe(tail)
       await page.waitForFunction(id => {
         const pane = window.refs.get('term-' + id)
         const b = pane.term.buffer.active
         // The stopped-session notice can leave another empty row at the end.
-        return pane.sessionExit?.code === 1 && [1, 2].some(offset =>
-          b.getLine(b.baseY + b.cursorY - offset)?.translateToString(true) === 'last line')
+        return [1, 2].some(offset =>
+          b.getLine(b.baseY + b.cursorY - offset)?.translateToString(true) === 'err1 out2 err3 last line')
       }, ids[i])
-      expect(await reads.evaluate((states, i) => states[i].bytes, i)).toBe(data.length)
     }
   } finally {
     await app?.close()

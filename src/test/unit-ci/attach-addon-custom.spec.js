@@ -174,6 +174,21 @@ test('drain waits for queued writes and exit sends the final coalesced text', as
   assert.equal(writes.map(w => w.data).join(''), 'firstsecondlast')
 })
 
+test('resizing with a pending drain preserves the acknowledgement and following text', async t => {
+  const { Terminal } = require('@xterm/xterm')
+  const { default: AttachAddon } = await loadModule()
+  const term = new Terminal()
+  const addon = new AttachAddon(term, {})
+  t.after(() => { addon.dispose(); term.dispose() })
+  const parsed = t.mock.fn()
+  addon.writeToTerminal('before')
+  addon._drainOutput(parsed)
+  addon.writeToTerminal('after')
+  term.resize(term.cols + 1, term.rows)
+  assert.equal(parsed.mock.callCount(), 1)
+  assert.equal(term.buffer.active.getLine(0).translateToString(true), 'beforeafter')
+})
+
 test('serial encoding replies separate in-flight bytes from newly encoded output', async () => {
   const { addon, written } = await makeAddon()
   addon.decoder = new TextDecoder('gbk')
