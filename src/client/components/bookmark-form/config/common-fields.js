@@ -137,7 +137,7 @@ export const commonFields = {
   zmodemDownloadDirectory: {
     type: 'directory',
     name: 'zmodemDownloadDirectory',
-    label: () => `ZMODEM (sz) ${e('downloadToSelectedFolder')}`,
+    label: () => `sz / tsz ${e('downloadToSelectedFolder')}`,
     props: { placeholder: `${e('default')}: ${e('ask')}` }
   },
 

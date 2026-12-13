@@ -36,6 +36,6 @@ export default [
   // injects interactive prompts / auto-answers terminal output
   'interactiveValues',
   'triggers',
-  // lets a remote ZMODEM sender save files without a directory prompt
+  // lets a remote sz or tsz sender save files without a directory prompt
   'zmodemDownloadDirectory'
 ]
