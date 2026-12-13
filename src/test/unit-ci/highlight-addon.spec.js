@@ -86,6 +86,22 @@ describe('keyword highlight addon', () => {
     assert.equal(afterParse.mock.callCount(), 1)
   })
 
+  test('protects control payloads across every possible drain boundary and resumes highlighting', async () => {
+    const { KeywordHighlighterAddon } = await loadAddon()
+    const addon = new KeywordHighlighterAddon([{ keyword: 'server|31|m' }], undefined, true)
+    const term = fakeTerminal()
+    addon.activate(term)
+    for (const control of ['\x1b]0;server\x07', '\x1b]0;server\x1b\\', '\x1bPqserver\x1b\\', '\x1b[31m']) {
+      for (let i = 1; i < control.length; i++) {
+        term.written.length = 0
+        term.write(control.slice(0, i))
+        term.write(control.slice(i))
+        term.write('server')
+        assert.deepEqual(term.written, [control.slice(0, i), control.slice(i), RED + 'server' + RESET])
+      }
+    }
+  })
+
   test('a resize between parser slices does not replay completed lines', async t => {
     const { Terminal } = require('@xterm/xterm')
     const { KeywordHighlighterAddon } = await loadAddon()

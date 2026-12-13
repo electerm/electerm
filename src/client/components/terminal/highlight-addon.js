@@ -2,6 +2,12 @@
 // so a busy pane cannot monopolize the renderer for an entire merged batch.
 const writeSize = 8 * 1024
 
+// Match the introducer and body, leaving the terminator for the next step.
+// OSC ends on BEL too. ESC interrupts the current sequence and starts another.
+/* eslint-disable no-control-regex */
+const controls = /(\x1b\]|\x9d)[^\x07\x18\x1a\x1b\x9c]*|(\x1b[PX^_]|[\x90\x98\x9e\x9f])[^\x18\x1a\x1b\x9c]*|(\x1b\[|\x9b)[ -?]*|(\x1b)[ -/]*/g
+/* eslint-enable no-control-regex */
+
 export class KeywordHighlighterAddon {
   constructor (keywords, isHighlightDisabled = () => false, flowControlled = false) {
     this.keywords = keywords || []
@@ -164,6 +170,32 @@ export class KeywordHighlighterAddon {
     }).join('\n')
   }
 
+  // A drain can fall anywhere in an OSC title, an image or a CSI command.
+  // Forward every fragment immediately, retaining just its introducer so
+  // that a highlight escape can never interrupt the payload on the next write.
+  highlightStream (data, enabled) {
+    const prefix = this.controlPrefix || ''
+    const text = prefix + data
+    this.controlPrefix = ''
+    let pos = prefix.length
+    let result = ''
+    const format = enabled && data.length <= this.maxHighlightChunkLength
+    controls.lastIndex = 0
+    let match
+    while ((match = controls.exec(text))) {
+      if (match.index > pos && format) result += this.highlightChunk(text.slice(pos, match.index))
+      let end = controls.lastIndex
+      if (end === text.length) {
+        this.controlPrefix = match[1] || match[2] || match[3] || match[4]
+      } else if (text[end] !== '\x1b') {
+        controls.lastIndex = ++end
+      }
+      if (format) result += text.slice(Math.max(pos, match.index), end)
+      pos = end
+    }
+    return format ? result + this.highlightChunk(text.slice(pos)) : data
+  }
+
   activate (terminal) {
     this.terminal = terminal
     // Store the original write method properly bound to terminal
@@ -171,9 +203,12 @@ export class KeywordHighlighterAddon {
     // Only hold output across a resize when the sender bounds pending bytes.
     const write = this.flowControlled ? this.createPacedWriter(terminal) : this.originalWrite
     terminal.write = (data, callback) => {
-      if (typeof data === 'string' && !this.containsDcsSequence(data)) {
-        if (terminal.displayRaw) data = this.escape(data)
-        else if (!this.isHighlightDisabled()) data = this.highlightChunk(data)
+      if (typeof data === 'string') {
+        const dcs = this.containsDcsSequence(data)
+        const highlight = !dcs && !terminal.displayRaw && !this.isHighlightDisabled()
+        if (this.flowControlled && this.compiledPatterns.length) data = this.highlightStream(data, highlight)
+        else if (highlight) data = this.highlightChunk(data)
+        if (!dcs && terminal.displayRaw) data = this.escape(data)
       }
       return write(data, callback)
     }

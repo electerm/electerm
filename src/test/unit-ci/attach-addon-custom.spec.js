@@ -174,6 +174,27 @@ test('drain waits for queued writes and exit sends the final coalesced text', as
   assert.equal(writes.map(w => w.data).join(''), 'firstsecondlast')
 })
 
+test('a drain inside an OSC title does not highlight its continuation as screen text', async t => {
+  const { Terminal } = require('@xterm/xterm')
+  const { default: AttachAddon } = await loadModule()
+  const { KeywordHighlighterAddon } = await import('../../client/components/terminal/highlight-addon.js')
+  const term = new Terminal()
+  term.loadAddon(new KeywordHighlighterAddon([{ keyword: 'server' }], undefined, true))
+  const addon = new AttachAddon(term, {})
+  t.after(() => { addon.dispose(); term.dispose() })
+  const titles = []
+  term.onTitleChange(title => titles.push(title))
+  addon.writeToTerminal('a'.repeat(32768))
+  addon.writeToTerminal('b'.repeat(32759) + '\r\n\x1b]0;my-')
+  const drained = new Promise(resolve => addon._drainOutput(resolve))
+  addon.writeToTerminal('server\x07ok')
+  await drained
+  await new Promise(resolve => addon._drainOutput(resolve))
+  assert.deepEqual(titles, ['my-server'])
+  const b = term.buffer.active
+  assert.equal(b.getLine(b.baseY + b.cursorY).translateToString(true), 'ok')
+})
+
 test('resizing with a pending drain preserves the acknowledgement and following text', async t => {
   const { Terminal } = require('@xterm/xterm')
   const { default: AttachAddon } = await loadModule()
