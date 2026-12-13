@@ -125,6 +125,24 @@ describe('user widget registry', () => {
     assert.equal(userWidget.listUserWidgets().find(w => w.id === id).state, 'error')
   })
 
+  it('falls back to the manifest color when auto-run supplies an obsolete choice', async () => {
+    const id = 'color-upgrade'
+    writeWidget(id, {
+      name: id,
+      electerm: {
+        assets: { js: ['theme.js'], settings: ['background'] },
+        configs: [{ name: 'background', type: 'color', default: '#123456' }]
+      }
+    }, { 'theme.js': '' })
+    const { instanceId } = await registry.runWidget(id, { background: 'dark' })
+    try {
+      const instance = registry.widgetAssetInstances().find(i => i.instanceId === instanceId)
+      assert.deepEqual(instance.settings, { background: '#123456' })
+    } finally {
+      await registry.stopWidget(instanceId)
+    }
+  })
+
   it('lists a widget from its package.json without running it', () => {
     writeWidget('hello-widget', {
       ...simplePkg(),

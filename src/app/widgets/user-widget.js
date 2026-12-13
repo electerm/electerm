@@ -135,6 +135,10 @@ function sanitizeChoices (choices) {
   return list.length ? list : undefined
 }
 
+function widgetColor (value, fallback = '#000000') {
+  return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value) ? value : fallback
+}
+
 /**
  * One config entry becomes one form row.
  *
@@ -161,9 +165,7 @@ function sanitizeConfigs (configs) {
       }
       // A native color input shows black for an absent or invalid value.
       // Keep the untouched form value and auto-run settings in sync with it.
-      if (type === 'color' && (typeof res.default !== 'string' || !/^#[\da-f]{6}$/i.test(res.default))) {
-        res.default = '#000000'
-      }
+      if (type === 'color') res.default = widgetColor(item.default)
       const choices = sanitizeChoices(item.choices)
       if (choices) {
         res.choices = choices
@@ -614,6 +616,7 @@ module.exports = {
   importWidgetFromSource,
   removeUserWidget,
   normalizeWidgetId,
+  widgetColor,
   getUserWidgetDir,
   sanitizeCredentialProvider
 }

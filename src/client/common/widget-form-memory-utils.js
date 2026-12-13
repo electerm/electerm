@@ -46,7 +46,9 @@ export function pickRemembered (configs, stored) {
   const list = configs || []
   list.forEach(config => {
     if (isRemembered(config) && has(stored, config.name)) {
-      res[config.name] = stored[config.name]
+      const value = stored[config.name]
+      if (config.type === 'color' && (typeof value !== 'string' || !/^#[\da-f]{6}$/i.test(value))) return
+      res[config.name] = value
     }
   })
   return res

@@ -11,6 +11,7 @@ const {
   importWidget,
   importWidgetFromSource,
   removeUserWidget,
+  widgetColor,
   getUserWidgetDir
 } = require('./user-widget')
 const { importWidgetFromRegistry } = require('./widget-registry')
@@ -355,8 +356,10 @@ async function runWidget (widgetId, config) {
             } else if (field.type === 'number' && Number.isFinite(Number(value))) {
               numbers[name] = Number(value)
               settings[name] = numbers[name]
-            } else if (field.type === 'color' && typeof value === 'string' && /^#[\da-f]{6}$/i.test(value)) {
-              settings[name] = value
+            } else if (field.type === 'color') {
+              // Auto-run may restore a value saved before this was a color field.
+              settings[name] = widgetColor(value, field.default)
+              instance.config[name] = settings[name]
             }
           }
           instance.clientAssets = { css: info.assetCss, scripts: info.assetScripts, tokens, numbers, settings }
