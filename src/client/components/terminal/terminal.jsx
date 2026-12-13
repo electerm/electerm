@@ -433,7 +433,6 @@ class Term extends Component {
     const prps1 = {
       className: cls,
       style: {
-        '--terminal-background': this.props.themeConfig.background,
         height,
         width,
         left,

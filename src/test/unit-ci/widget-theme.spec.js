@@ -18,6 +18,7 @@ test('effective background follows UI main until the terminal explicitly overrid
   overrides.uiThemeConfig.main = '#444'
   const effective = resolveTheme(base, overrides)
   assert.equal(effective.themeConfig.background, '#222')
+  assert.equal(effective.uiThemeConfig['terminal-background'], '#222')
   assert.equal(effective.uiThemeConfig.main, '#444')
   assert.equal(base.themeConfig.background, '#333')
   assert.equal(base.uiThemeConfig.main, '#fff')
@@ -65,7 +66,7 @@ test('theme hooks compose in mount order, validate colors and roll back independ
   await tick()
   assert.deepEqual(results, [{
     themeConfig: { foreground: '#abc', background: '#456', selectionBackground: 'rgba(1, 2, 3, 0.5)' },
-    uiThemeConfig: { main: '#222', text: '#111' }
+    uiThemeConfig: { main: '#222', text: '#111', 'terminal-background': '#456' }
   }])
   second.unsubscribe()
   first.reply(first.messages[1], { uiThemeConfig: { main: '#666' } })
@@ -75,6 +76,26 @@ test('theme hooks compose in mount order, validate colors and roll back independ
   assert.equal(results[2], null)
   assert.equal(base.themeConfig.background, '#333')
   assert.equal(base.uiThemeConfig.main, '#fff')
+})
+
+test('hooks see rgba terminal colors and can reuse them without changing opaque backgrounds', async () => {
+  const { createWidgetThemeHost } = await import('../../client/common/widget-theme.js')
+  const results = []
+  const host = createWidgetThemeHost(theme => results.push(theme))
+  const client = worker(host)
+  client.subscribe()
+  const foreground = 'rgba(230, 220, 210, 1)'
+  const cursor = 'rgba(1,2,3,0.8)'
+  host.setTheme({ ...base, themeConfig: { foreground, cursor } })
+  const [message] = client.messages
+  assert.deepEqual(message.detail.themeConfig, { foreground, cursor, background: '#fff' })
+  client.reply(message, {
+    themeConfig: { cursor: foreground, background: cursor },
+    uiThemeConfig: { main: cursor }
+  })
+  await tick()
+  assert.deepEqual(results[0].themeConfig, { foreground, cursor: foreground, background: '#fff' })
+  assert.equal(results[0].uiThemeConfig.main, '#fff')
 })
 
 test('stale, unrelated and stopped workers cannot commit a theme', async () => {

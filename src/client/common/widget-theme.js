@@ -3,12 +3,14 @@ import { resolveTheme } from './resolve-theme.js'
 
 const fields = defaultTheme()
 const hex = /^#(?:[\da-f]{3}|[\da-f]{6})$/i
-const rgba = /^rgba\((\d{1,3}), *(\d{1,3}), *(\d{1,3}), *(?:0|0?\.\d+|1)\)$/
+const rgba = /^rgba\((\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3}),\s*(?:0|0?\.\d+|1)\)$/
 
-function validColor (key, value) {
+function validColor (group, key, value) {
   if (typeof value !== 'string' || value.length > 64) return false
   if (hex.test(value)) return true
-  if (key !== 'selectionBackground') return false
+  // The theme editor supports rgba for terminal colors. Keep the visible
+  // background opaque for WebGL, selection blending and OSC 11.
+  if (group !== 'themeConfig' || key === 'background') return false
   const match = rgba.exec(value)
   return !!match && match.slice(1).every(n => Number(n) <= 255)
 }
@@ -19,7 +21,7 @@ function colors (group, source) {
   const result = {}
   for (const key of Object.keys(fields[group])) {
     const value = source?.[key]
-    if (validColor(key, value)) result[key] = value
+    if (validColor(group, key, value)) result[key] = value
   }
   return result
 }

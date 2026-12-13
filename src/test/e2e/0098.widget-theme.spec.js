@@ -67,6 +67,10 @@ test('terminal background widget follows theme changes and restores the current 
       webgl: '#123456'
     }
     await expect.poll(read).toEqual(expected)
+    // Existing CSS widgets can customize --main locally on a terminal.
+    // An explicit terminal color takes precedence until the widget stops.
+    const custom = await page.addStyleTag({ content: '.term-wrap { --main: #203040 }' })
+    expect((await read()).css).toBe('rgb(18, 52, 86)')
     // The active theme uses a translucent selection. The xterm selection
     // should be composited over #123456, even on the transparent DOM renderer.
     await expect.poll(() => page.evaluate(() => {
@@ -84,6 +88,8 @@ test('terminal background widget follows theme changes and restores the current 
       const { store } = window
       return store.stopWidget(store.widgetInstances.find(w => w.widgetId === 'terminal-background').id)
     })
+    await expect.poll(async () => (await read())?.css).toBe('rgb(32, 48, 64)')
+    await custom.evaluate(el => el.remove())
     await expect.poll(read).toEqual({
       css: 'rgb(237, 237, 237)',
       main: '#ededed',

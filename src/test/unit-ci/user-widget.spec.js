@@ -87,10 +87,11 @@ describe('user widget registry', () => {
     const dir = writeWidget(id, {
       name: id,
       electerm: {
-        assets: { js: ['js/main.js'], settings: ['compact', 'theme', 'size'] },
+        assets: { js: ['js/main.js'], settings: ['compact', 'theme', 'size', 'accent'] },
         configs: [
           { name: 'compact', type: 'boolean' },
           { name: 'theme', type: 'select', default: 'dark', choices: ['dark', 'light'] },
+          { name: 'accent', type: 'select', choices: ['#123456', '#abcdef'] },
           { name: 'size', type: 'number', default: 78 },
           { name: 'secret', type: 'password' }
         ]
@@ -100,7 +101,7 @@ describe('user widget registry', () => {
     const record = list => changes.push(list)
     registry.clientAssetEvents.on('change', record)
     try {
-      const { instanceId } = await registry.runWidget(id, { compact: true, size: 40, secret: 'private' })
+      const { instanceId } = await registry.runWidget(id, { compact: true, size: 40, accent: '#123456', secret: 'private' })
       const active = [{
         instanceId,
         widgetId: id,
@@ -108,7 +109,7 @@ describe('user widget registry', () => {
         scripts: true,
         tokens: ['compact', 'theme-dark'],
         numbers: { size: 40 },
-        settings: { compact: true, theme: 'dark', size: 40 }
+        settings: { compact: true, theme: 'dark', size: 40, accent: '#123456' }
       }]
       assert.deepEqual(registry.widgetAssetInstances(), active)
       await registry.stopWidget(instanceId)

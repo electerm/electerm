@@ -349,9 +349,9 @@ async function runWidget (widgetId, config) {
             if (field.type === 'boolean' && typeof value === 'boolean') {
               settings[name] = value
               if (value) tokens.push(name)
-            } else if (field.type === 'select' && field.choices?.some(c => c.value === value) && /^[\w-]+$/.test(value)) {
-              tokens.push(name + '-' + value)
+            } else if (field.type === 'select' && field.choices?.some(c => c.value === value)) {
               settings[name] = value
+              if (/^[\w-]+$/.test(value)) tokens.push(name + '-' + value)
             } else if (field.type === 'number' && Number.isFinite(Number(value))) {
               numbers[name] = Number(value)
               settings[name] = numbers[name]
