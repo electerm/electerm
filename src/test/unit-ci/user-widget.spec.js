@@ -107,7 +107,8 @@ describe('user widget registry', () => {
         css: [],
         scripts: true,
         tokens: ['compact', 'theme-dark'],
-        numbers: { size: 40 }
+        numbers: { size: 40 },
+        settings: { compact: true, theme: 'dark', size: 40 }
       }]
       assert.deepEqual(registry.widgetAssetInstances(), active)
       await registry.stopWidget(instanceId)

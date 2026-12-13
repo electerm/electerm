@@ -27,7 +27,8 @@ export const CONFIG_FIELD_TYPES = [
   'password',
   'file',
   'directory',
-  'select'
+  'select',
+  'color'
 ]
 
 function labelOf (config) {
@@ -91,6 +92,8 @@ export function renderConfigItem (config, form) {
   )
 
   switch (type) {
+    case 'color':
+      return wrap(<Input type='color' />)
     case 'boolean':
       return (
         <Form.Item

@@ -45,9 +45,7 @@ export default Store => {
   }
 
   Store.prototype.getThemeConfig = function () {
-    const { store } = window
-    const all = store.getSidebarList(settingMap.terminalThemes)
-    return (all.find(d => d.id === store.config.theme) || {}).themeConfig || {}
+    return { ...window.store.getEffectiveTheme().themeConfig }
   }
 
   Store.prototype.fixThemes = function (themes) {

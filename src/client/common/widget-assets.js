@@ -4,7 +4,7 @@ import { webUrl } from './web-url.js'
 
 const mounted = new Map()
 
-function mount ({ instanceId, widgetId, css, scripts, numbers }) {
+function mount ({ instanceId, widgetId, css, scripts, numbers, settings }) {
   const path = '/api/widget-assets/' + encodeURIComponent(widgetId)
   const base = window.et.isWebApp ? webUrl(path) : `http://127.0.0.1:${window.store.config.port}${path}`
   const links = css.map(name => {
@@ -25,7 +25,7 @@ function mount ({ instanceId, widgetId, css, scripts, numbers }) {
     frame.hidden = true
     frame.setAttribute('sandbox', 'allow-scripts')
     frame.src = base
-    channel = widgetTabChannel()
+    channel = widgetTabChannel(settings)
     frame.addEventListener('load', () => channel.connect(frame), { once: true })
     document.body.appendChild(frame)
   }

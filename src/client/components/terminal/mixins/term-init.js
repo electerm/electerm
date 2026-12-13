@@ -7,7 +7,7 @@ import {
   loadUnicode11Addon,
   loadImageAddon
 } from '../xterm-loader.js'
-import { throttle } from 'lodash-es'
+import { isEqual, throttle } from 'lodash-es'
 import { CommandTrackerAddon } from '../command-tracker-addon.js'
 import { Osc52Addon } from '../osc52-addon.js'
 import { rendererTypes } from '../../../common/constants.js'
@@ -37,7 +37,7 @@ export const initMixin = {
     // Always start with the built-in DOM renderer's theme: the terminal begins
     // on DOM, and the lifecycle controller activates WebGL lazily once it is
     // really visible and re-applies the theme there.
-    const tc = this.getRendererThemeConfig(themeConfig, rendererTypes.dom)
+    const tc = this.getRendererThemeConfig(rendererTypes.dom)
     const Terminal = await loadTerminal()
     const term = new Terminal({
       allowProposedApi: true,
@@ -125,6 +125,12 @@ export const initMixin = {
     term.options.mouseEventsRequireAlt = !!this.props.config.mouseEventsRequireAlt
     term.options.scrollOnEraseInDisplay = !!this.props.config.scrollOnEraseInDisplay
     this.term = term
+    // The theme can change while addons load, before componentDidUpdate
+    // has a terminal to refresh.
+    if (!isEqual(themeConfig, this.props.themeConfig)) {
+      this.registerTerminalColorQueryHandlers(term, this.props.themeConfig)
+      this.applyTerminalTheme()
+    }
     term.onSelectionChange(this.onSelectionChange)
     term.attachCustomKeyEventHandler(this.handleKeyboardEvent.bind(this))
     this.initOsc8LinkHandler(term)

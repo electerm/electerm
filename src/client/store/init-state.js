@@ -274,6 +274,7 @@ export default () => {
     // widgets
     widgets: [],
     widgetInstances: [],
+    widgetTheme: null,
     autoRunWidgets: [],
     // name of the installed password manager widget, '' without one (the
     // bookmark form shows "Ignore password manager" with one)

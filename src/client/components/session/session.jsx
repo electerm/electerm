@@ -14,7 +14,6 @@ import {
   Splitter
 } from 'antd'
 import { pick } from 'lodash-es'
-import copy from 'json-deep-copy'
 import classnames from 'classnames'
 import {
   paneMap,
@@ -332,12 +331,11 @@ export default class SessionWrapper extends Component {
       width,
       height
     } = this.calcTermWidthHeight()
-    const themeConfig = copy(window.store.getThemeConfig())
     const logName = sanitizeFilename(`${tab.title ? tab.title + '_' : ''}${tab.host ? tab.host + '_' : ''}${tab.id}`)
     const pops = {
       ...this.props,
       sftpPathFollowSsh,
-      themeConfig,
+      themeConfig: window.store.getThemeConfig(),
       config: {
         ...this.props.config,
         mouseEventsRequireAlt: !!this.props.config.mouseEventsRequireAlt,

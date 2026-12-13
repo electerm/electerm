@@ -19,6 +19,8 @@ import { debounce, isEmpty } from 'lodash-es'
 import deepCopy from 'json-deep-copy'
 import { refsStatic } from '../components/common/ref'
 import dataCompare from '../common/data-compare'
+import { widgetThemeHost } from '../common/widget-theme.js'
+import equal from 'fast-deep-equal'
 
 export default store => {
   autoRun(() => {
@@ -122,6 +124,17 @@ export default store => {
     }
     return store.config
   }, func => debounce(func, 100)).start()
+
+  // Observe in-place theme edits as well as switches. Only the saved theme
+  // is an input, so committing a widget result cannot trigger another run.
+  let lastTheme
+  autoRun(() => {
+    const theme = store.getBaseTheme()
+    if (!equal(lastTheme, theme)) {
+      lastTheme = theme
+      widgetThemeHost.setTheme(theme)
+    }
+  }).start()
 
   autoRun(() => {
     store.updateLastDataUpdateTime()

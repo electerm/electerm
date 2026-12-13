@@ -49,7 +49,7 @@ export const viewPauseMixin = {
       cols: live.cols,
       rows: live.rows,
       scrollback: live.options.scrollback,
-      theme: this.getRendererThemeConfig(this.props.themeConfig, rendererTypes.dom),
+      theme: this.getRendererThemeConfig(rendererTypes.dom),
       fontFamily: live.options.fontFamily,
       fontSize: live.options.fontSize,
       allowTransparency: true,

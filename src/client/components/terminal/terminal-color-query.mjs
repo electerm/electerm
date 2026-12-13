@@ -188,11 +188,11 @@ export function resolveRendererThemeType (hasWebglAddon, rendererTypes) {
   return hasWebglAddon ? rendererTypes.webGL : rendererTypes.dom
 }
 
-export function createRendererThemeConfig (themeConfig = {}, rendererType, visibleBackground) {
+export function createRendererThemeConfig (themeConfig = {}, rendererType) {
   return {
     ...themeConfig,
-    background: rendererType === 'webGL' && colorToOscRgb(visibleBackground)
-      ? visibleBackground
+    background: rendererType === 'webGL' && colorToOscRgb(themeConfig.background)
+      ? themeConfig.background
       : 'rgba(0,0,0,0)'
   }
 }
