@@ -67,6 +67,30 @@ describe('keyword highlight addon', () => {
     assert.equal(chunks.at(-1).done, afterParse)
   })
 
+  test('a resize between parser slices does not replay completed lines', async t => {
+    const { Terminal } = require('@xterm/xterm')
+    const { KeywordHighlighterAddon } = await loadAddon()
+    const term = new Terminal({ scrollback: 10000 })
+    t.after(() => term.dispose())
+    term.loadAddon(new KeywordHighlighterAddon([]))
+    // Force xterm's time budget to expire after the first slice on any CPU.
+    let now = 0
+    t.mock.method(performance, 'now', () => { now += 20; return now })
+    const firstSlice = new Promise(resolve => {
+      const listener = term.onWriteParsed(() => {
+        listener.dispose()
+        resolve()
+      })
+    })
+    const parsed = t.mock.fn()
+    term.write('ab\r\n'.repeat(5000), parsed)
+    await firstSlice
+    assert.equal(parsed.mock.callCount(), 0)
+    term.resize(81, 24)
+    assert.equal(parsed.mock.callCount(), 1)
+    assert.equal(term.buffer.active.baseY + term.buffer.active.cursorY, 5000)
+  })
+
   test('leaves a single over-long line unhighlighted but still highlights its neighbours', async () => {
     const { KeywordHighlighterAddon } = await loadAddon()
     const addon = new KeywordHighlighterAddon([{ keyword: 'up', color: 'green' }])

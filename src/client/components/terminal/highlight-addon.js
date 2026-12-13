@@ -2,6 +2,21 @@
 // so a busy pane cannot monopolize the renderer for an entire merged batch.
 const writeSize = 8 * 1024
 
+// @electerm/xterm 6.1.0-beta.292-electerm.6 retains the parsed prefix
+// between time slices, but its resize flush reads from index zero. Mirror
+// the parser's own queue compaction before resize until flushSync honors
+// the offset. The parser already deducted these entries from pendingData.
+function compactParsedWrites (terminal) {
+  const queue = terminal._core?._writeBuffer
+  const offset = queue?._bufferOffset
+  if (!Number.isInteger(offset) || offset <= 0 ||
+      !Array.isArray(queue._writeBuffer) || !Array.isArray(queue._callbacks) ||
+      offset >= queue._writeBuffer.length || queue._callbacks.length !== queue._writeBuffer.length) return
+  queue._writeBuffer = queue._writeBuffer.slice(offset)
+  queue._callbacks = queue._callbacks.slice(offset)
+  queue._bufferOffset = 0
+}
+
 export class KeywordHighlighterAddon {
   constructor (keywords, isHighlightDisabled = () => false) {
     this.keywords = keywords || []
@@ -168,6 +183,11 @@ export class KeywordHighlighterAddon {
     // Store the original write method properly bound to terminal
     this.originalWrite = terminal.write.bind(terminal)
     const self = this
+    this.originalResize = terminal.resize
+    terminal.resize = function (cols, rows) {
+      compactParsedWrites(terminal)
+      return self.originalResize.call(terminal, cols, rows)
+    }
     terminal.write = function (data, callback) {
       if (typeof data !== 'string') return self.originalWrite(data, callback)
       if (!self.containsDcsSequence(data)) {
@@ -189,6 +209,8 @@ export class KeywordHighlighterAddon {
   dispose () {
     // Restore the original write method when disposing the addon
     this.terminal.write = this.originalWrite
+    this.terminal.resize = this.originalResize
+    this.originalResize = null
     this.originalWrite = null
     this.terminal = null
   }
