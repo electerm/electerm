@@ -6,7 +6,6 @@ const { open } = require('fs/promises')
 const path = require('path')
 const log = require('../common/log')
 const sanitizeFilename = require('../common/sanitize-filename')
-const { TrzszTransfer } = require('trzsz2')
 
 const TRZSZ_STATE = {
   IDLE: 'idle',
@@ -361,6 +360,7 @@ class TrzszSession {
   }
 
   createTransfer () {
+    const { TrzszTransfer } = require('trzsz2')
     this.transfer = new TrzszTransfer((data) => {
       this.writeToTerminal(typeof data === 'string' ? data : Buffer.from(data))
     }, false)

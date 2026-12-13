@@ -6,10 +6,6 @@ const loadWindowsIntermediates = require('../lib/windows-intermediates')
 const log = require('../common/log')
 const rp = require('axios')
 const { createProxyAgent } = require('../lib/proxy-agent')
-const {
-  electermSync
-} = require('electerm-sync')
-const doWebdavSync = require('./webdav-sync')
 
 rp.defaults.proxy = false
 
@@ -17,7 +13,7 @@ async function doSync (type, func, args, token, proxy) {
   await loadWindowsIntermediates()
   // Handle WebDAV sync separately
   if (type === 'webdav') {
-    return doWebdavSync(func, args, token, proxy)
+    return require('./webdav-sync')(func, args, token, proxy)
   }
 
   const agent = createProxyAgent(proxy)
@@ -33,6 +29,7 @@ async function doSync (type, func, args, token, proxy) {
   if (type === 'cloud') {
     args[0] = ''
   }
+  const { electermSync } = require('electerm-sync')
   return electermSync(axiosInst, type, func, args, token)
     .then(r => {
       return r
