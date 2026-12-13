@@ -95,6 +95,7 @@ describe('deep link opts encoding', function () {
 const EXEC_FIELDS = [
   'proxyCommand',
   'runScripts',
+  'watchers',
   'execLinux',
   'execMac',
   'execWindows',
