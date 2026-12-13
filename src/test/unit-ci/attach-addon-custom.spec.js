@@ -150,6 +150,30 @@ const makeAddon = async () => {
   return { addon, written }
 }
 
+test('drain waits for queued writes and exit sends the final coalesced text', async t => {
+  const { default: AttachAddon } = await loadModule()
+  const writes = []
+  const addon = new AttachAddon({ write: (data, done) => writes.push({ data, done }) }, {})
+  const hidden = document.hidden
+  t.after(() => { document.hidden = hidden; addon.dispose() })
+  document.hidden = false
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  addon.writeToTerminal('first')
+  addon.writeToTerminal('second')
+  assert.equal(writes.length, 1)
+  const parsed = t.mock.fn()
+  addon._drainOutput(parsed)
+  assert.equal(writes.map(w => w.data).join(''), 'firstsecond')
+  assert.equal(parsed.mock.callCount(), 0)
+  writes.at(-1).done()
+  assert.equal(parsed.mock.callCount(), 1)
+  addon.writeToTerminal('last')
+  addon.onMsg({ data: '{"action":"session-exit"}' })
+  assert.equal(writes.at(-1).data, 'last')
+  t.mock.timers.tick(100)
+  assert.equal(writes.map(w => w.data).join(''), 'firstsecondlast')
+})
+
 test('serial encoding replies separate in-flight bytes from newly encoded output', async () => {
   const { addon, written } = await makeAddon()
   addon.decoder = new TextDecoder('gbk')

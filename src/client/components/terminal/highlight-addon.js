@@ -1,3 +1,7 @@
+// xterm checks its time budget only between writes. Split after formatting
+// so a busy pane cannot monopolize the renderer for an entire merged batch.
+const writeSize = 8 * 1024
+
 export class KeywordHighlighterAddon {
   constructor (keywords, isHighlightDisabled = () => false) {
     this.keywords = keywords || []
@@ -165,16 +169,20 @@ export class KeywordHighlighterAddon {
     this.originalWrite = terminal.write.bind(terminal)
     const self = this
     terminal.write = function (data, callback) {
-      if (typeof data !== 'string' || self.containsDcsSequence(data)) {
-        return self.originalWrite(data, callback)
+      if (typeof data !== 'string') return self.originalWrite(data, callback)
+      if (!self.containsDcsSequence(data)) {
+        if (terminal.displayRaw) data = self.escape(data)
+        else if (!self.isHighlightDisabled()) data = self.highlightChunk(data)
       }
-      // displayRaw applies to every write regardless of size: raw mode shows
-      // escape sequences as text, so skipping escape() for large chunks would
-      // let raw ESC bytes be interpreted by xterm instead of displayed.
-      if (terminal.displayRaw) {
-        return self.originalWrite(self.escape(data), callback)
+      let start = 0
+      while (data.length - start > writeSize) {
+        let end = start + writeSize
+        const next = data.charCodeAt(end)
+        if (next >= 0xdc00 && next <= 0xdfff) end--
+        self.originalWrite(data.slice(start, end))
+        start = end
       }
-      return self.originalWrite(self.isHighlightDisabled() ? data : self.highlightChunk(data), callback)
+      return self.originalWrite(data.slice(start), callback)
     }
   }
 

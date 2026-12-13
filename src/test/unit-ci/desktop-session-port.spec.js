@@ -149,6 +149,9 @@ test('a dropped port reattaches the same socket and discards input typed in the 
   const opened = once(socket, 'open')
   first.postMessage({ type: 'open' })
   await opened
+  const pending = new Promise(resolve => { socket.onTerminalDrain = resolve })
+  first.postMessage({ type: 'drain' })
+  const parsed = await pending
   const retry = once(socket, 'reattaching')
   first.close()
   await retry
@@ -164,8 +167,14 @@ test('a dropped port reattaches the same socket and discards input typed in the 
   await resumed
   assert.equal(opens, 1)
   const input = once(second, 'message')
+  // Completing the old parse must not credit the replacement port.
+  parsed()
   socket.send('after resume')
   assert.deepEqual(await input, [{ type: 'data', data: 'after resume' }])
+  socket.onTerminalDrain = done => done()
+  const ack = once(second, 'message')
+  second.postMessage({ type: 'drain' })
+  assert.deepEqual(await ack, [{ type: 'drained' }])
   const retryAgain = once(socket, 'reattaching')
   second.close()
   await retryAgain

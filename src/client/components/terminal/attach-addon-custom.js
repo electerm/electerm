@@ -395,7 +395,8 @@ export default class AttachAddonCustom {
 
   activate = async (terminal = this.term) => {
     await this._initBase()
-    this.addSocketListener(this._socket, 'message', this.onMsg)
+    this._disposables.push(this.addSocketListener(this._socket, 'message', this.onMsg))
+    if (this._socket.route === 'terminals') this._socket.onTerminalDrain = this._drainOutput
 
     if (this._bidirectional) {
       this._disposables.push(terminal.onData((data) => this.sendToServer(data)))
@@ -410,6 +411,12 @@ export default class AttachAddonCustom {
     if (typeof ev.data === 'string') {
       try {
         const msg = JSON.parse(ev.data)
+        if (msg.action === 'session-exit') {
+          // The socket closes immediately afterwards, cancelling the timer.
+          clearTimeout(this._flushTimer)
+          this._flushWrites()
+          return
+        }
         if (msg.action === 'serial-encoding') {
           this.decoder = new TextDecoder(msg.encode)
           return
@@ -420,8 +427,6 @@ export default class AttachAddonCustom {
           'xmodem-event',
           // serial line status, see session/serial-control.jsx
           'serial-event',
-          // how the pty ended, consumed by the terminal component
-          'session-exit',
           'local-cwd'
         ]
         if (controlActions.includes(msg.action)) {
@@ -736,6 +741,15 @@ export default class AttachAddonCustom {
     }
   }
 
+  // The worker's drain request follows its last data frame. Put the
+  // acknowledgement behind both coalesced text and any pending xterm writes,
+  // even if the last frame was suppressed or contained a partial character.
+  _drainOutput = (done) => {
+    clearTimeout(this._flushTimer)
+    this._flushWrites()
+    this.term.write('', done)
+  }
+
   _flushWrites = () => {
     this._flushScheduled = false
     this._flushTimer = null
@@ -929,6 +943,7 @@ export default class AttachAddonCustom {
       return
     }
     this.disposed = true
+    if (this._socket.onTerminalDrain === this._drainOutput) this._socket.onTerminalDrain = null
     this.term?.parent?.startupQueue?.cancelExpect?.(this)
     this._stopKeepalive()
     clearTimeout(this._echoCheckTimer)

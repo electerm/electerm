@@ -203,6 +203,11 @@ if (type === 'rdp') {
     let lastFlushTime = 0
     const flushIntervalMs = 10
 
+    const sendOutput = chunk => {
+      ws.send(chunk)
+      ws.trackOutput?.(chunk.length)
+    }
+
     const flushBufferedData = () => {
       if (!dataBuffer.length) {
         sendTimeout = null
@@ -241,7 +246,7 @@ if (type === 'rdp') {
       }
 
       // Not zmodem, trzsz, or xmodem data, send to WebSocket
-      ws.send(combinedData)
+      sendOutput(combinedData)
       sendTimeout = null
     }
 
@@ -353,7 +358,7 @@ if (type === 'rdp') {
         if (xmodemConsumed) {
           return
         }
-        ws.send(chunk)
+        sendOutput(chunk)
         return
       }
 
@@ -444,6 +449,11 @@ if (type === 'rdp') {
 
     function onClose () {
       if (onCloseCalled) return
+      // ssh2 closes stdout and stderr separately. The idle side may close
+      // first while the other still holds paused data. Its own close follows
+      // the final read. Explicit port closure must still tear down at once.
+      if (shell && ws.readyState === 1 &&
+          term.outputStreams.some(stream => stream?.readableLength && !stream.destroyed)) return
       onCloseCalled = true
       cwdWatcher?.close()
       if (ws.readyState === 1) {
@@ -613,6 +623,7 @@ if (type === 'rdp') {
       const term = terminals(pid)
       if (term.initOptions.enableSsh !== false) {
         const socket = new TerminalPortSocket(markConnected)
+        if (sshShells.has(pid) || term.isLocal) socket.outputStreams = term.outputStreams
         if (sshShells.has(pid)) socket.waitForRenderer()
         else terminalSocket = socket
         attachTerminal(socket, term)
