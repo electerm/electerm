@@ -126,16 +126,19 @@ test('async hooks see edits, ignore failed handlers and leave saved colors intac
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
     name: 'theme-probe',
-    electerm: { assets: { js: ['probe.js'] } }
+    electerm: {
+      configs: [{ name: 'cursor', type: 'color', required: true }],
+      assets: { js: ['probe.js'], settings: ['cursor'] }
+    }
   }))
   fs.writeFileSync(path.join(dir, 'probe.js'), `
     const unsubscribe = electerm.onThemeApply(() => ({ uiThemeConfig: { main: '#bad' } }))
     unsubscribe()
     electerm.onThemeApply(async () => { throw new Error('expected test rejection') })
-    electerm.onThemeApply(async ({ id, uiThemeConfig }) => {
+    electerm.onThemeApply(async ({ id, uiThemeConfig, settings }) => {
       if (id === 'custom') return {
         uiThemeConfig: { main: uiThemeConfig.primary },
-        themeConfig: { foreground: uiThemeConfig.main }
+        themeConfig: { foreground: uiThemeConfig.main, cursor: settings.cursor }
       }
     })
   `)
@@ -151,8 +154,16 @@ test('async hooks see edits, ignore failed handlers and leave saved colors intac
       theme.uiThemeConfig.primary = '#445566'
       store.addTheme(theme)
       store.setTheme(theme.id)
-      await store.runWidget('theme-probe', {})
+      const widget = (await store.listWidgets()).find(w => w.id === 'theme-probe')
+      store.storeAssign({ settingTab: 'widgets' })
+      store.setSettingItem(widget)
+      store.openSettingModal()
     })
+    // Submit the displayed swatch without picking another color first.
+    await expect(page.locator('.widget-form input[type=color]')).toHaveValue('#000000')
+    await page.locator('.widget-form button[type=submit]').click()
+    await expect.poll(() => page.evaluate(() => window.store.getThemeConfig().cursor)).toBe('#000000')
+    await page.evaluate(() => window.store.hideSettingModal())
     const read = () => page.evaluate(() => [
       window.getComputedStyle(document.documentElement).getPropertyValue('--main').trim(),
       window.store.getThemeConfig().foreground,

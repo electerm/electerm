@@ -159,6 +159,11 @@ function sanitizeConfigs (configs) {
         required: !!item.required,
         default: item.default
       }
+      // A native color input shows black for an absent or invalid value.
+      // Keep the untouched form value and auto-run settings in sync with it.
+      if (type === 'color' && (typeof res.default !== 'string' || !/^#[\da-f]{6}$/i.test(res.default))) {
+        res.default = '#000000'
+      }
       const choices = sanitizeChoices(item.choices)
       if (choices) {
         res.choices = choices
