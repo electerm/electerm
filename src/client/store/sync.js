@@ -608,79 +608,30 @@ export default (Store) => {
     }
     const pass = store.getSyncPassword(type)
 
-    // Handle WebDAV download differently
-    if (type === syncTypes.webdav) {
-      const gist = await fetchData(
-        type,
-        'download',
-        [],
-        token,
-        store.getSyncProxy(type)
-      )
-      if (gist && gist.files) {
-        const statusContent = get(gist, 'files["electerm-status.json"].content')
-        const status = statusContent ? parseJsonSafe(statusContent) : undefined
-        store.syncServerStatus[type] = status
-
-        const { names, syncConfig } = store.getDataSyncNames()
-        for (const n of names) {
-          let str = get(gist, `files["${n}.json"].content`)
-          if (!str) {
-            if (n === settingMap.bookmarks) {
-              throw new Error(('Seems you have a empty WebDAV folder, you can try upload first'))
-            } else {
-              continue
-            }
-          }
-          str = await decryptSyncData(str, pass, n)
-          const arr = prepareImportedItems(store, n, JSON.parse(str))
-          let strOrder = get(gist, `files["${n}.order.json"].content`)
-          if (isJSONArray(strOrder)) {
-            strOrder = JSON.parse(strOrder)
-            arr.sort((a, b) => {
-              const ai = strOrder.findIndex(r => r === a.id)
-              const bi = strOrder.findIndex(r => r === b.id)
-              return ai - bi
-            })
-          }
-          store.setItems(n, arr)
-        }
-        if (syncConfig) {
-          const userConfig = parseJsonSafe(
-            get(gist, 'files["userConfig.json"].content')
-          )
-          applyImportedConfig(store, userConfig)
-        }
-
-        const up = {
-          [type + 'LastSyncTime']: Date.now()
-        }
-        if (pass) {
-          up[type + 'SyncPassword'] = pass
-        }
-        store.updateSyncSetting(up)
-      }
+    const webdav = type === syncTypes.webdav
+    const gist = await fetchData(
+      type,
+      webdav ? 'download' : 'getOne',
+      webdav ? [] : [gistId],
+      token,
+      store.getSyncProxy(type)
+    )
+    if (webdav && !gist?.files) {
       store.isSyncingSetting = false
       store.isSyncDownload = false
       return
     }
-
-    const gist = await fetchData(
-      type,
-      'getOne',
-      [gistId],
-      token,
-      store.getSyncProxy(type)
-    )
-    if (gist) {
-      updateSyncServerStatusFromGist(store, gist, type)
-    }
+    // Validate the whole selection before replacing any local collection.
+    // For example, groups can fail validation after bookmarks have decoded.
     const { names, syncConfig } = store.getDataSyncNames()
+    const staged = new Map()
     for (const n of names) {
       let str = get(gist, `files["${n}.json"].content`)
       if (!str) {
         if (n === settingMap.bookmarks) {
-          throw new Error(('Seems you have a empty gist, you can try use existing gist ID or upload first'))
+          throw new Error(webdav
+            ? 'No bookmarks found in the WebDAV folder. Upload your bookmarks first.'
+            : 'No bookmarks found in the gist. Check the gist ID or upload your bookmarks first.')
         } else {
           continue
         }
@@ -696,8 +647,12 @@ export default (Store) => {
           return ai - bi
         })
       }
-      store.setItems(n, arr)
+      staged.set(n, arr)
     }
+    action(() => {
+      for (const [name, rows] of staged) store.setItems(name, rows)
+      if (gist) updateSyncServerStatusFromGist(store, gist, type)
+    })()
     if (syncConfig) {
       const userConfig = parseJsonSafe(
         get(gist, 'files["userConfig.json"].content')
@@ -708,7 +663,7 @@ export default (Store) => {
     const up = {
       [type + 'LastSyncTime']: Date.now()
     }
-    if (type !== syncTypes.custom) {
+    if (!webdav && type !== syncTypes.custom) {
       Object.assign(up, {
         [type + 'GistId']: gist.id,
         [type + 'Url']: gist.html_url

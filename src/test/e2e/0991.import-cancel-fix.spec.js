@@ -46,6 +46,7 @@ const { currentTestRoot } = require('./common/launch-options')
 const { mkdtempSync } = require('node:fs')
 const { join } = require('node:path')
 const extendClient = require('./common/client-extend')
+const startWebdav = require('./common/test-webdav')
 
 // Enough items that the chunked import takes long enough to cancel mid-way
 // (batch is 200 in importAll, so this is ~25 batches).
@@ -82,6 +83,39 @@ async function seed (client, ids) {
 }
 
 describe('importAll does not wipe the table on abort (fix verification)', function () {
+  it('keeps local bookmarks if the downloaded groups fail validation', async function () {
+    const app = await electron.launch(appOptions)
+    const webdav = await startWebdav()
+    try {
+      const client = await app.firstWindow()
+      await client.waitForFunction(() => window.watchbookmarks && !window.store.initLoadingData)
+      webdav.files.set('/electerm/bookmarks.json', JSON.stringify([{ id: 'remote', host: 'remote' }]))
+      webdav.files.set('/electerm/bookmarkGroups.json', JSON.stringify([{ id: ['bad'], bookmarkIds: ['remote'] }]))
+      const result = await client.evaluate(async webdavServerUrl => {
+        const { store } = window
+        store.setConfig({ dataSyncSelected: 'bookmarks', syncSetting: { webdavServerUrl } })
+        store.setItems('bookmarks', [{ id: 'local', host: 'local' }])
+        store.setItems('bookmarkGroups', [{ id: 'default', bookmarkIds: ['local'] }])
+        const error = await store.downloadSettingAction('webdav').catch(err => err.message)
+        return { error, ids: store.bookmarks.map(b => b.id), group: store.bookmarkGroups[0].bookmarkIds }
+      }, webdav.url)
+      expect(result.error).toContain('bookmarkGroups[0].id')
+      expect(result.ids).toEqual(['local'])
+      expect(result.group).toEqual(['local'])
+
+      webdav.files.set('/electerm/bookmarkGroups.json', JSON.stringify([{ id: 'default', bookmarkIds: ['remote'] }]))
+      const restored = await client.evaluate(async () => {
+        const { store } = window
+        await store.downloadSettingAction('webdav')
+        return [store.bookmarks[0].id, store.bookmarkGroups[0].bookmarkIds]
+      })
+      expect(restored).toEqual(['remote', ['remote']])
+    } finally {
+      await webdav.close()
+      await app.close()
+    }
+  })
+
   it('rejects an invalid batch before replacing bookmarks and accepts a corrected retry', async function () {
     const app = await electron.launch(appOptions)
     try {

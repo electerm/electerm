@@ -33,13 +33,15 @@ export default Store => {
   Store.prototype.addSshConfigs = function (items) {
     const { store } = window
 
-    const bookmarksToAdd = items.map(t => {
+    // OpenSSH imports create new bookmarks. The editable preview must not
+    // supply either the group membership ID or the database key.
+    const bookmarksToAdd = items.map(({ id, _id, ...config }) => {
       return {
         term: 'xterm-256color',
         id: uid(),
         type: 'ssh',
         color: '#0088cc',
-        ...t
+        ...config
       }
     })
     const ids = bookmarksToAdd.map(d => d.id)
