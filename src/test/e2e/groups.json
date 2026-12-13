@@ -94,6 +94,7 @@
         "src/test/e2e/009.4.upgrade.check.spec.js",
         "src/test/e2e/009.8.file-op-with-keyboard.spec.js",
         "src/test/e2e/0098.widget-client-css.spec.js",
+        "src/test/e2e/0098.widget-theme.spec.js",
         "src/test/e2e/0099.widget-custom.spec.js",
         "src/test/e2e/0101.timeout-setting.spec.js",
         "src/test/e2e/0102.ssh-bookmark-password.spec.js",

@@ -1,4 +1,5 @@
 import { canUseNativeRdp } from './platform.js'
+import { widgetThemeHost } from './widget-theme.js'
 
 const ports = new Set()
 const panels = new Map()
@@ -71,8 +72,9 @@ export function publishTabEvent (event, tab) {
 
 // A port belongs to one widget document in one app window. Messages queue
 // while its scripts are loading, and removing the frame revokes the port.
-export function widgetTabChannel () {
+export function widgetTabChannel (settings) {
   const { port1, port2 } = new MessageChannel()
+  const theme = widgetThemeHost.attach(port1, settings)
   ports.add(port1)
   port1.onmessage = ({ data }) => {
     if (!ports.has(port1)) {
@@ -82,6 +84,8 @@ export function widgetTabChannel () {
       window.store.delTab(data.id)
     } else if (data?.method === 'closePanel') {
       panels.get(data.id)?.()
+    } else {
+      theme.receive(data)
     }
   }
   return {
@@ -90,6 +94,7 @@ export function widgetTabChannel () {
     },
     dispose () {
       ports.delete(port1)
+      theme.dispose()
       port1.close()
       port2.close()
     }

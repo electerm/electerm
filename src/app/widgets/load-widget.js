@@ -11,6 +11,7 @@ const {
   importWidget,
   importWidgetFromSource,
   removeUserWidget,
+  widgetColor,
   getUserWidgetDir
 } = require('./user-widget')
 const { importWidgetFromRegistry } = require('./widget-registry')
@@ -342,18 +343,26 @@ async function runWidget (widgetId, config) {
           instance.hasClientAssets = true
           const tokens = []
           const numbers = {}
+          const settings = {}
           for (const name of info.assetSettings) {
             const field = info.configs.find(field => field.name === name)
             const value = instance.config[name] ?? field.default
-            if (field.type === 'boolean' && value === true) {
-              tokens.push(name)
-            } else if (field.type === 'select' && field.choices?.some(c => c.value === value) && /^[\w-]+$/.test(value)) {
-              tokens.push(name + '-' + value)
+            if (field.type === 'boolean' && typeof value === 'boolean') {
+              settings[name] = value
+              if (value) tokens.push(name)
+            } else if (field.type === 'select' && field.choices?.some(c => c.value === value)) {
+              settings[name] = value
+              if (/^[\w-]+$/.test(value)) tokens.push(name + '-' + value)
             } else if (field.type === 'number' && Number.isFinite(Number(value))) {
               numbers[name] = Number(value)
+              settings[name] = numbers[name]
+            } else if (field.type === 'color') {
+              // Auto-run may restore a value saved before this was a color field.
+              settings[name] = widgetColor(value, field.default)
+              instance.config[name] = settings[name]
             }
           }
-          instance.clientAssets = { css: info.assetCss, scripts: info.assetScripts, tokens, numbers }
+          instance.clientAssets = { css: info.assetCss, scripts: info.assetScripts, tokens, numbers, settings }
           clientAssetEvents.emit('change', widgetAssetInstances())
         }
         return {

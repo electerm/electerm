@@ -1,6 +1,5 @@
 import message from '../../common/message'
 import { logTerminalRender } from '../terminal-render-diagnostics.mjs'
-import deepCopy from 'json-deep-copy'
 import { loadWebglAddon } from '../xterm-loader.js'
 import { rendererTypes } from '../../../common/constants.js'
 import {
@@ -112,7 +111,7 @@ export const themeMixin = {
     // window is ~0. The gain is that the frame which activates does not flash
     // "transparent DOM -> opaque WebGL" (applying it afterwards would paint
     // once with the DOM theme in the same frame). Do not "fix" this back.
-    this.applyTerminalTheme(false, this.term, rendererTypes.webGL)
+    this.applyTerminalTheme(rendererTypes.webGL)
     let activated
     try {
       activated = await activateWebglAddon({
@@ -146,21 +145,25 @@ export const themeMixin = {
       // activateWebglAddon disposes the addon before rethrowing when
       // onActivated throws, so this.webglAddon can still point at a *released*
       // addon. The reference must be dropped here (same as
-      // deactivateWebglRenderer) or applyTerminalTheme()'s default argument
+      // deactivateWebglRenderer) or getRendererThemeConfig()'s default argument
       // (!!this.webglAddon) hands this terminal an opaque WebGL theme, the
       // diagnostics' state.webgl lies, and a later deactivateWebglRenderer
       // disposes the addon twice.
       this.webglAddon = null
       this.webglContextLossDisposable = null
-      this.applyTerminalTheme(false, this.term, rendererTypes.dom)
+      this.applyTerminalTheme(rendererTypes.dom)
       notifyWebglFallback()
       throw error
     }
     if (!activated) {
       // The helper already released the stale addon; no reference may survive.
       logTerminalRender(this, 'webgl-activation-stale', { reason })
-      this.applyTerminalTheme(false, this.term, rendererTypes.dom)
+      this.applyTerminalTheme(rendererTypes.dom)
       return false
+    }
+    // An intervening theme update sees DOM until the addon is published.
+    if (this.term.options.theme.background !== this.props.themeConfig.background) {
+      this.applyTerminalTheme(rendererTypes.webGL)
     }
     invalidateWebglGlyphTextures(this.webglAddon)
     this.fitAndRefresh()
@@ -189,7 +192,7 @@ export const themeMixin = {
     if (this.term && !this.onClose) {
       // applyTerminalTheme already repaints the whole viewport; fitAndRefresh
       // below recomputes cols/rows for the DOM metrics.
-      this.applyTerminalTheme(false, this.term, rendererTypes.dom)
+      this.applyTerminalTheme(rendererTypes.dom)
       // Spec 8.3 step 5: after falling back, a visible terminal has to be fit
       // and refreshed, which is one of the mechanical guarantees behind "the
       // text is complete after the DOM recovery". fitAndRefresh carries its own
@@ -246,52 +249,26 @@ export const themeMixin = {
     this.terminalColorQueryDisposables.length = 0
   },
 
-  getVisibleTerminalBackground () {
-    const uiThemeConfig = window.store?.getUiThemeConfig?.() || {}
-    // The store value (uiThemeConfig.main) is always immediately up-to-date
-    // when the theme changes, because it reads directly from store.config.theme.
-    // The CSS --main variable lags behind because UiTheme's useEffect runs
-    // asynchronously after componentDidUpdate. So we prioritise the store
-    // value, and only fall back to CSS (for custom-CSS edge cases) or the
-    // terminal theme background (last resort).
-    const root = document.documentElement
-    const cssMain = root && window.getComputedStyle
-      ? window.getComputedStyle(root).getPropertyValue('--main').trim()
-      : ''
-    return uiThemeConfig.main || cssMain || this.props.themeConfig.background
-  },
-
-  getVisibleTerminalForeground () {
-    const uiThemeConfig = window.store?.getUiThemeConfig?.() || {}
-    return uiThemeConfig.text
-  },
-
   registerTerminalColorQueryHandlers (term, themeConfig = {}) {
     this.disposeTerminalColorQueryHandlers()
     if (!term?.parser?.registerOscHandler) {
       return
     }
-    const background = this.getVisibleTerminalBackground()
-    const foregroundFallback = this.getVisibleTerminalForeground()
+    // Looking up the UI theme is expensive. Normal OSC 10 queries can
+    // answer directly from the terminal palette without consulting the store.
+    const foregroundFallback = () => window.store?.getUiThemeConfig?.()?.text
     this.terminalColorQueryDisposables.push(
       term.parser.registerOscHandler(10, data => {
         return handleTerminalColorQuery(term, 10, themeConfig.foreground, foregroundFallback, data)
       }),
       term.parser.registerOscHandler(11, data => {
-        return handleTerminalColorQuery(term, 11, background, themeConfig.background, data)
+        return handleTerminalColorQuery(term, 11, themeConfig.background, undefined, data)
       })
     )
   },
 
-  getRendererThemeConfig (
-    themeConfig = this.props.themeConfig,
-    rendererType = resolveRendererThemeType(!!this.webglAddon, rendererTypes)
-  ) {
-    return createRendererThemeConfig(
-      deepCopy(themeConfig),
-      rendererType,
-      this.getVisibleTerminalBackground()
-    )
+  getRendererThemeConfig (rendererType = resolveRendererThemeType(!!this.webglAddon, rendererTypes)) {
+    return createRendererThemeConfig(this.props.themeConfig, rendererType)
   },
 
   /**
@@ -303,43 +280,19 @@ export const themeMixin = {
    * Callers that know the renderer they are switching to (the activation and
    * fallback paths in `activateVisibleWebglRenderer`/`deactivateWebglRenderer`)
    * must pass it explicitly; the default reads the addon actually held.
-   *
-   * When `deferred` is true and the renderer is WebGL, a second repaint is
-   * scheduled on the next animation frame so the theme picks up CSS --main
-   * changes that UiTheme's useEffect applies asynchronously after
-   * componentDidUpdate. The optional `term` parameter is used during
-   * initTerminal, where this.term hasn't been assigned yet.
    */
-  applyTerminalTheme (
-    deferred = false,
-    term = this.term,
-    rendererType = resolveRendererThemeType(!!this.webglAddon, rendererTypes)
-  ) {
+  applyTerminalTheme (rendererType) {
+    const { term } = this
     if (!term || this.onClose) {
       return
     }
-    term.options.theme = this.getRendererThemeConfig(this.props.themeConfig, rendererType)
+    term.options.theme = this.getRendererThemeConfig(rendererType)
     this.fixSelectionColors(term)
     if (this.pausedTerm) {
-      this.pausedTerm.options.theme = this.getRendererThemeConfig(this.props.themeConfig, rendererTypes.dom)
+      this.pausedTerm.options.theme = this.getRendererThemeConfig(rendererTypes.dom)
       this.fixSelectionColors(this.pausedTerm)
     }
     term.refresh(0, term.rows - 1)
-    if (deferred && rendererType === rendererTypes.webGL) {
-      window.cancelAnimationFrame(this.timers.themeRaf)
-      this.timers.themeRaf = window.requestAnimationFrame(() => {
-        if (!this.term || this.onClose) {
-          return
-        }
-        // Re-resolve instead of reusing the captured `rendererType`: a
-        // terminal that got hidden or fell back inside this frame must not
-        // have the opaque WebGL background written back over its DOM renderer.
-        const current = resolveRendererThemeType(!!this.webglAddon, rendererTypes)
-        this.term.options.theme = this.getRendererThemeConfig(this.props.themeConfig, current)
-        this.fixSelectionColors(this.term)
-        this.term.refresh(0, this.term.rows - 1)
-      })
-    }
   },
 
   /**
@@ -358,20 +311,19 @@ export const themeMixin = {
     if (!themeService?.modifyColors) {
       return
     }
-    const visibleBackground = this.getVisibleTerminalBackground()
     // xterm's DEFAULT_SELECTION, used when the theme omits a selection color
     const selectionFallback = 'rgba(255, 255, 255, 0.3)'
     const inactiveFallback = themeConfig.selectionBackground || selectionFallback
     themeService.modifyColors((c) => {
       const active = blendSelectionOverBackground(
-        visibleBackground,
+        themeConfig.background,
         themeConfig.selectionBackground || selectionFallback
       )
       if (active) {
         c.selectionBackgroundOpaque = active
       }
       const inactive = blendSelectionOverBackground(
-        visibleBackground,
+        themeConfig.background,
         themeConfig.selectionInactiveBackground || inactiveFallback
       )
       if (inactive) {

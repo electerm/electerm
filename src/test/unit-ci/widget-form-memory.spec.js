@@ -56,6 +56,12 @@ describe('widget form memory', () => {
     assert.deepStrictEqual(pickRemembered(CONFIGS, stored), { host: 'h' })
   })
 
+  test('an old select value cannot replace the current color picker default', () => {
+    const fields = [{ name: 'background', type: 'color', default: '#123456' }]
+    assert.deepEqual(pickRemembered(fields, { background: 'dark' }), {})
+    assert.deepEqual(pickRemembered(fields, { background: '#AbCdEf' }), { background: '#AbCdEf' })
+  })
+
   test('a write merges, so a widget’s own state under the same key survives', () => {
     // the same key is the config store a UI widget reads through getConfig
     const stored = mergeRemembered(CONFIGS, { host: 'new' }, { autoRun: true, host: 'old' })
