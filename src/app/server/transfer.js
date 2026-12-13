@@ -523,11 +523,4 @@ class Transfer {
   // end
 }
 
-module.exports = {
-  Transfer,
-  transferKeys: [
-    'pause',
-    'resume',
-    'destroy'
-  ]
-}
+module.exports = { Transfer }

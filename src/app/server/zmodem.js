@@ -28,9 +28,6 @@ const log = require('../common/log')
 const generate = require('../common/uid')
 const sanitizeFilename = require('../common/sanitize-filename')
 
-// Import zmodem2 (pure JS, no WASM)
-const { Sender, Receiver, SenderEvent, ReceiverEvent } = require('zmodem2')
-
 // Zmodem state constants
 const ZMODEM_STATE = {
   IDLE: 'idle',
@@ -515,6 +512,8 @@ class ZmodemSession {
       // Pausing a serial reader only slows the peer when receive-side flow control is enabled.
       const { type, initOptions } = this.term || {}
       const streaming = type !== 'serial' || initOptions?.rtscts === true || initOptions?.xoff === true
+      const { Receiver, ReceiverEvent } = require('zmodem2')
+      this.ReceiverEvent = ReceiverEvent
       this.receiver = new Receiver({ streaming })
       this.transferredBytes = 0
       this.currentMtime = 0
@@ -644,17 +643,17 @@ class ZmodemSession {
       let event
       while ((event = this.receiver.pollEvent()) !== null) {
         didWork = true
-        if (event === ReceiverEvent.FileStart) {
+        if (event === this.ReceiverEvent.FileStart) {
           this.handleFileStart(
             this.receiver.getFileName(),
             this.receiver.getFileSize(),
             this.receiver.getFileMtime()
           )
           if (!this.receiver) return true
-        } else if (event === ReceiverEvent.FileComplete) {
+        } else if (event === this.ReceiverEvent.FileComplete) {
           this.handleFileComplete()
           return true
-        } else if (event === ReceiverEvent.SessionComplete) {
+        } else if (event === this.ReceiverEvent.SessionComplete) {
           // Drain the queued ZFIN ack BEFORE resetting: the remote
           // waits for it to leave state 6 and print its exit message.
           const finalReply = this.receiver.drainOutgoing()
@@ -788,6 +787,8 @@ class ZmodemSession {
     try {
       this.state = ZMODEM_STATE.WAITING_FILES
       // Non-initiator: remote sent ZRINIT first
+      const { Sender, SenderEvent } = require('zmodem2')
+      this.SenderEvent = SenderEvent
       this.sender = new Sender(false)
       this.carry = initialData && initialData.length
         ? Buffer.from(initialData)
@@ -882,9 +883,9 @@ class ZmodemSession {
       let event
       while ((event = this.sender.pollEvent()) !== null) {
         didWork = true
-        if (event === SenderEvent.FileComplete) {
+        if (event === this.SenderEvent.FileComplete) {
           this.handleSendFileComplete()
-        } else if (event === SenderEvent.SessionComplete) {
+        } else if (event === this.SenderEvent.SessionComplete) {
           this.endSession(true)
           return true
         }

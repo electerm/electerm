@@ -1,6 +1,4 @@
-const { Sftp } = require('./session-sftp')
-const { instSftpKeys } = require('../common/constants')
-const { Ftp } = require('./session-ftp')
+const { instSftpKeys, transferKeys } = require('../common/constants')
 const {
   sftp,
   transfer,
@@ -9,8 +7,6 @@ const {
   terminals,
   cleanAllSessions
 } = require('./remote-common')
-const { Transfer, transferKeys } = require('./transfer')
-const { Transfer: FtpTransfer } = require('./ftp-transfer')
 const app = process.parentPort ? null : require('express')()
 const log = require('../common/log')
 const {
@@ -645,7 +641,7 @@ if (type === 'rdp') {
       if (action === 'sftp-new') {
         const { id, terminalId, type } = msg
         trackFileSocket(terminalId, ws)
-        const Cls = type === 'ftp' ? Ftp : Sftp
+        const Cls = type === 'ftp' ? require('./session-ftp').Ftp : require('./session-sftp').Sftp
         sftp(id, new Cls({
           uid: id,
           terminalId,
@@ -717,8 +713,8 @@ if (type === 'rdp') {
           ws,
           encode
         })
-        const Cls = isFtp ? FtpTransfer : Transfer
-        transfer(id, sftpId, new Cls(opts))
+        const { Transfer } = isFtp ? require('./ftp-transfer') : require('./transfer')
+        transfer(id, sftpId, new Transfer(opts))
       } else if (action === 'transfer-func') {
         const { id, func, args, sftpId } = msg
         if (func === 'destroy') {

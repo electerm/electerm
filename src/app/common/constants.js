@@ -29,6 +29,8 @@ exports.serverManagedConfigKeys = [
   'terminalTypes'
 ]
 
+exports.transferKeys = ['pause', 'resume', 'destroy']
+
 exports.instSftpKeys = [
   'connect',
   'list',
