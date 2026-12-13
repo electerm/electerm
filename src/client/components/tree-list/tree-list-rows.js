@@ -58,6 +58,8 @@ export function buildVisibleTreeRows ({
   const expandedKeySet = new Set(expandedKeys || [])
   const parsedKeyword = parseSearchKeywords(keyword)
   const hasFilter = hasSearchKeywords(parsedKeyword)
+  // store.config returns a deep copy. Share one snapshot for this search.
+  const titleConfig = hasFilter ? window.store.config : null
   const bookmarkMatchCache = new Map()
   const groupMatchCache = new Map()
   const groupMatchInProgress = new Set()
@@ -75,7 +77,7 @@ export function buildVisibleTreeRows ({
       item &&
       (!hasFilter ||
         matchesSearchKeywords(
-          `${createName(item)} ${item.description || ''}`,
+          `${createName(item, true, titleConfig)} ${item.description || ''}`,
           parsedKeyword
         ))
     )
