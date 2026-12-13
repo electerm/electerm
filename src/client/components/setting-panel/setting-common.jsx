@@ -1,10 +1,14 @@
-import { Input, Select, Space } from 'antd'
+import { Input, Select, Space, Switch } from 'antd'
 import { MoonOutlined, SunOutlined } from '@ant-design/icons'
 import { isWin, proxyHelpLink } from '../../common/constants'
 import createEditLangLink from '../../common/create-lang-edit-link'
 import { uiThemes } from '../../common/setting-options'
 import isColorDark from '../../common/is-color-dark'
 import Link from '../common/external-link'
+import {
+  CUSTOM_EDITOR_AUTO_OPEN_LS_KEY, CUSTOM_EDITOR_COMMAND_LS_KEY,
+  useCustomEditorAutoOpen, useCustomEditorCommand
+} from '../text-editor/custom-editor'
 import DeepLinkControl from './deep-link-control'
 import ExplorerContextMenu from './explorer-context-menu'
 import InstallCommand from './install-command'
@@ -13,6 +17,16 @@ import LoginPassword from './login-password'
 import StartSession from './start-session-select'
 
 const e = window.translate
+
+function EditorCommand ({ id }) {
+  const [command, setCommand] = useCustomEditorCommand()
+  return <Input id={id} value={command} onChange={event => setCommand(event.target.value)} />
+}
+
+function EditorAutoOpen ({ id }) {
+  const [autoOpen, setAutoOpen] = useCustomEditorAutoOpen()
+  return <Switch id={id} checked={autoOpen} onChange={setAutoOpen} />
+}
 
 export default function commonGroups ({ config, store, save }) {
   const desktop = !window.et.isWebApp
@@ -103,6 +117,23 @@ export default function commonGroups ({ config, store, save }) {
         { key: 'sshReadyTimeout', step: 200, label: e('timeoutDesc') },
         { key: 'keepaliveInterval', step: 1000, label: e('keepaliveIntervalDesc') + ' (ms)' },
         'keyword2FA', 'showHiddenFilesOnSftpStart', 'autoRefreshWhenSwitchToSftp'
+      ]
+    },
+    {
+      title: `SFTP · ${e('editWithTextEditor')}`,
+      rows: [
+        desktop && {
+          key: CUSTOM_EDITOR_COMMAND_LS_KEY,
+          label: e('editorTip'),
+          aliases: ['external editor'],
+          render: props => <EditorCommand id={props.id} />
+        },
+        desktop && {
+          key: CUSTOM_EDITOR_AUTO_OPEN_LS_KEY,
+          label: e('autoOpen'),
+          aliases: ['external editor'],
+          render: props => <EditorAutoOpen id={props.id} />
+        }
       ]
     },
     {
