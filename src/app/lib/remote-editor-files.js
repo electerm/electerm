@@ -67,8 +67,14 @@ async function createRemoteEditorFile (documents, id, name, text) {
   if (!documents.isAuthorized(id)) throw new Error('auth required')
   if (!name || /[\\/:]/.test(name)) throw new Error('Invalid editor filename')
   const path = join(tmpdir(), tempName(name))
-  await fs.promises.writeFile(path, text, { flag: 'wx', mode: 0o600 })
+  // Only clean up after exclusive creation has established ownership.
+  const handle = await fs.promises.open(path, 'wx', 0o600)
   try {
+    try {
+      await handle.writeFile(text)
+    } finally {
+      await handle.close()
+    }
     const owner = documents.owner(id)
     if (!owner) throw new Error('Desktop document closed')
     const files = filesForDocument(documents, id)

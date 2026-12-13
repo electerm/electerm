@@ -1,6 +1,8 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const { tmpdir } = require('node:os')
+const { basename } = require('node:path')
 const { EventEmitter } = require('node:events')
 const { registerHooks } = require('node:module')
 const { setTimeout: wait } = require('node:timers/promises')
@@ -163,7 +165,7 @@ test('long remote names fit a local filename and retain the editor extension', a
     await session.open({ ...file, name: stem + '.txt' }, 'code')
     const [path] = opened.at(-1)
     assert.ok(path.endsWith('.txt'))
-    assert.ok(Buffer.byteLength(require('node:path').basename(path)) <= 255)
+    assert.ok(Buffer.byteLength(basename(path)) <= 255)
   }
   session.close()
 })
@@ -223,6 +225,19 @@ test('launch errors and document teardown remove only managed copies', async t =
   await session.open(file, 'code')
   owner.emit('did-navigate')
   assert.equal(fs.existsSync(opened[1][0]), false)
+})
+
+test('a failed initial write removes its partial temporary copy', async t => {
+  const { session, sftp, opened } = await fixture(t)
+  const name = `partial-${process.pid}.txt`
+  // Node's writeFile accepts an async iterable, so fail after the first chunk.
+  sftp.readFile = async function * () {
+    yield 'partial text'
+    throw new Error('disk full')
+  }
+  await assert.rejects(session.open({ ...file, name }, 'code'), /disk full/)
+  assert.equal(opened.length, 0)
+  assert.deepEqual(fs.readdirSync(tmpdir()).filter(f => f.endsWith('-' + name)), [])
 })
 
 test('closing before the next poll retains a save that has not reached the server', async t => {
