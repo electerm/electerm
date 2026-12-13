@@ -7,6 +7,7 @@ import { throttle } from 'lodash-es'
 import { filesize } from 'filesize'
 import { TransferClientBase } from './transfer-client-base.js'
 import { transferTypeMap } from '../../common/constants.js'
+import getSourceBookmark from '../../common/get-source-bookmark.js'
 
 /**
  * ZmodemClient class handles zmodem UI and client-side logic
@@ -79,8 +80,14 @@ export class ZmodemClient extends TransferClientBase {
     this.isActive = true
     this.writeBanner('RECEIVE', 'Recommend use trzsz instead: https://github.com/trzsz/trzsz')
 
-    // Ask user for save directory
-    const savePath = await this.openSaveFolderSelect()
+    // Only use a saved opt-in that still matches the session's bookmark.
+    const tab = this.terminal.props.tab
+    const bookmark = getSourceBookmark(tab, window.store)
+    const directory = bookmark?.zmodemDownloadDirectory
+    const savePath = await this.openSaveFolderSelect(
+      directory === tab.zmodemDownloadDirectory ? directory : undefined
+    )
+    if (!this.isActive) return
     if (savePath) {
       this.savePath = savePath
       this.sendToServer({

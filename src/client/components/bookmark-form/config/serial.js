@@ -87,6 +87,7 @@ const serialConfig = {
       key: 'settings',
       label: e('advanced'),
       fields: [
+        commonFields.zmodemDownloadDirectory,
         { type: 'terminalBackground', name: 'terminalBackground', label: () => e('terminalBackgroundImage') }
       ]
     },

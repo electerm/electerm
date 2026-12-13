@@ -3,9 +3,14 @@
  * Provides common functionality for UI interactions and server communication
  */
 
-// import { transferTypeMap } from '../../common/constants.js'
 import { chooseSaveDirectory } from '../../common/choose-save-folder.js'
 import { getLocalFileInfo } from '../sftp/file-read.js'
+import { isAbsoluteLocalPath } from './local-path-links.js'
+import { isWin } from '../../common/platform.js'
+
+// Node fs.access flags for creating files in a directory.
+const W_OK = 2
+const X_OK = 1
 
 /**
  * TransferClientBase class - abstract base for file transfer protocols
@@ -240,9 +245,10 @@ export class TransferClientBase {
    * Open save folder select dialog
    * Supports window._apiControlSelectFolder for e2e testing
    * Set window._apiControlSelectFolder = '/path/to/folder' to bypass native dialog
+   * @param {string} [defaultDirectory] - Save automatically if this folder is usable
    * @returns {Promise<string>} - Selected folder path
    */
-  openSaveFolderSelect = async () => {
+  openSaveFolderSelect = async (defaultDirectory) => {
     const saveFolder = this.pendingMcpSelection?.saveFolder
     this.clearMcpSelection()
     if (saveFolder) return saveFolder
@@ -250,6 +256,19 @@ export class TransferClientBase {
       const folder = window._apiControlSelectFolder
       delete window._apiControlSelectFolder
       return folder
+    }
+
+    if (isAbsoluteLocalPath(defaultDirectory, { isWin })) {
+      try {
+        const stat = await window.fs.statAsync(defaultDirectory)
+        if (stat.isDirectory) {
+          await window.fs.access(defaultDirectory, W_OK | X_OK)
+          return defaultDirectory
+        }
+      } catch {
+        // A bookmark may have been synced from another machine.
+      }
+      if (!this.isActive) return null
     }
 
     // Last saved path is remembered by chooseSaveDirectory in localStorage

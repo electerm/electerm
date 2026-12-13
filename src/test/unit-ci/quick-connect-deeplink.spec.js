@@ -107,6 +107,11 @@ const EXEC_FIELDS = [
 ]
 
 describe('deep link surface: unsafe fields are dropped', function () {
+  test('cannot enable automatic ZMODEM downloads', () => {
+    const result = parseQuickConnect(withOpts({ zmodemDownloadDirectory: '/downloads' }))
+    assert.ok(!('zmodemDownloadDirectory' in result))
+  })
+
   test('drops proxyCommand set by a deep link', () => {
     const result = parseQuickConnect(withOpts({
       username: 'x',
