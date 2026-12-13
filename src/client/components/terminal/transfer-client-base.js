@@ -7,7 +7,6 @@ import { chooseSaveDirectory } from '../../common/choose-save-folder.js'
 import { getLocalFileInfo } from '../sftp/file-read.js'
 import { isAbsoluteLocalPath } from './local-path-links.js'
 import { isWin } from '../../common/platform.js'
-import getSourceBookmark from '../../common/get-source-bookmark.js'
 
 // Node fs.access flags for creating files in a directory.
 const W_OK = 2
@@ -242,18 +241,12 @@ export class TransferClientBase {
     return r
   }
 
-  // sz and tsz share the bookmark folder. XMODEM handles its own receive flow.
+  // Read the current global folder for each sz or tsz download, even on existing tabs.
   async onReceiveStart (banner) {
     this.isActive = true
     this.writeBanner('RECEIVE', banner)
 
-    // Only use a saved opt-in that still matches the session's bookmark.
-    const tab = this.terminal.props.tab
-    const bookmark = getSourceBookmark(tab, window.store)
-    const directory = bookmark?.zmodemDownloadDirectory
-    const savePath = await this.openSaveFolderSelect(
-      directory === tab.zmodemDownloadDirectory ? directory : undefined
-    )
+    const savePath = await this.openSaveFolderSelect(window.store.config.terminalDownloadDirectory)
     if (!this.isActive) return
     if (!savePath) {
       this.sendToServer({ event: 'cancel' })
@@ -289,7 +282,7 @@ export class TransferClientBase {
           return defaultDirectory
         }
       } catch {
-        // A bookmark may have been synced from another machine.
+        // If the configured folder is no longer accessible, ask where to save.
       }
       if (!this.isActive) return null
     }

@@ -48,7 +48,6 @@ const localConfig = {
         commonFields.fontFamily,
         commonFields.fontSize,
         commonFields.keepaliveInterval,
-        commonFields.zmodemDownloadDirectory,
         commonFields.terminalBackground,
         // Exec settings - stored as flat properties on bookmark
         { type: 'execSettings' }

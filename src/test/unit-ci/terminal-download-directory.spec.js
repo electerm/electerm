@@ -35,22 +35,20 @@ before(async () => {
   }
 })
 
-function setup (t, Client, directory) {
-  const bookmark = { id: 'one', zmodemDownloadDirectory: directory }
-  const tab = { ...bookmark, from: 'bookmarks', srcId: bookmark.id }
-  window.store = { bookmarks: [bookmark] }
+function setup (t, Client, directory, tab = {}) {
+  window.store = { config: { terminalDownloadDirectory: directory } }
   window.fs = { statAsync: fsExport.statAsync, access: fsExport.access }
   picker = t.mock.fn(async () => ['manual'])
   const client = new Client({ props: { tab } })
   const sent = []
   client.sendToServer = msg => sent.push(msg)
   t.after(() => client.destroy())
-  return { client, sent, bookmark, tab }
+  return { client, sent }
 }
 
 for (const command of ['sz', 'tsz']) {
   describe(command, () => {
-    test('reuses a writable bookmark directory across downloads without prompting', async t => {
+    test('reuses the global folder across downloads without a bookmark', async t => {
       const { client, sent } = setup(t, clients[command], tmpdir())
       await client.onReceiveStart()
       client.onSessionEnd()
@@ -59,26 +57,36 @@ for (const command of ['sz', 'tsz']) {
       assert.equal(picker.mock.callCount(), 0)
     })
 
+    test('an open bookmark follows global changes and cannot override them', async t => {
+      const tab = { id: 'one', from: 'bookmarks', srcId: 'saved', zmodemDownloadDirectory: tmpdir() }
+      const { client, sent } = setup(t, clients[command], '', tab)
+      window.store.bookmarks = [{ ...tab, id: tab.srcId }]
+      for (const directory of ['', tmpdir(), '']) {
+        window.store.config.terminalDownloadDirectory = directory
+        await client.onReceiveStart()
+        client.onSessionEnd()
+      }
+      assert.deepEqual(sent.map(msg => msg.path), ['manual', tmpdir(), 'manual'])
+      assert.equal(picker.mock.callCount(), 2)
+    })
+
     for (const [reason, directory, change] of [
       ['unset', ''],
       ['relative', '.'],
       ['missing', path.join(tmpdir(), 'missing-directory')],
       ['a file', __filename],
-      ['unwritable', tmpdir(), () => { window.fs.access = async () => { throw new Error('EACCES') } }],
-      ['cleared', tmpdir(), ({ bookmark }) => { bookmark.zmodemDownloadDirectory = '' }],
-      ['a history entry', tmpdir(), ({ tab }) => { delete tab.from }]
+      ['unwritable', tmpdir(), () => { window.fs.access = async () => { throw new Error('EACCES') } }]
     ]) {
       test('asks for a folder when the destination is ' + reason, async t => {
-        const session = setup(t, clients[command], directory)
-        change?.(session)
-        const { client, sent } = session
+        const { client, sent } = setup(t, clients[command], directory)
+        change?.()
         await client.onReceiveStart()
         assert.deepEqual(sent, [{ event: 'set-save-path', path: 'manual' }])
         assert.equal(picker.mock.callCount(), 1)
       })
     }
 
-    test('an explicit one-shot destination takes precedence over the bookmark', async t => {
+    test('an explicit one-shot destination takes precedence over the global folder', async t => {
       const { client, sent } = setup(t, clients[command], tmpdir())
       client.setMcpSelection({ saveFolder: 'approved' })
       await client.onReceiveStart()

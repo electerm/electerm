@@ -49,7 +49,9 @@ const localConfigKeys = [
   'wsHost',
   'wsPort',
   'useSystemTitleBar',
-  'sessionLogPath'
+  'sessionLogPath',
+  // Automatic downloads must be enabled locally, not by an imported path.
+  'terminalDownloadDirectory'
 ]
 
 function stripLocalConfigKeys (conf) {

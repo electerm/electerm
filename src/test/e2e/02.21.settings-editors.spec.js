@@ -139,6 +139,18 @@ async function checkEditors (labels) {
 
     await page.locator('.item-type-setting').getByText(terminalName, { exact: true }).click()
     await expect(panel.locator('#setting-fontSize')).toBeVisible()
+    await search.fill('trzsz')
+    const download = panel.locator('[data-setting=terminalDownloadDirectory]')
+    const folder = download.getByRole('textbox')
+    await expect(folder).toHaveValue('')
+    await app.evaluate(({ dialog }, directory) => {
+      dialog.showOpenDialogSync = () => [directory]
+    }, root)
+    await download.getByRole('button', { name: await page.evaluate(() => window.translate('chooseFolder')) }).click()
+    await expect(folder).toHaveValue(root)
+    await folder.fill('')
+    expect(await read('terminalDownloadDirectory')).toBe('')
+    await folder.fill(root)
     const background = panel.locator('[data-setting=terminalBackgroundImagePath]')
     for (const filter of labels.backgroundFilters) {
       await search.fill(filter)
@@ -157,6 +169,7 @@ async function checkEditors (labels) {
     expect(await read('fontSize')).toBe(19)
     await json()
     const terminal = JSON.parse(await editor.inputValue())
+    expect(terminal.terminalDownloadDirectory).toBe(root)
     expect(terminal.fontSize).toBe(19)
     expect(terminal).not.toHaveProperty('keyword2FA')
     await editor.fill('{"fontSize":20,"keywords":[{"keyword":"[","color":"red"}]}')
@@ -233,6 +246,7 @@ async function checkEditors (labels) {
     app = await electron.launch(options)
     const reopened = await app.firstWindow()
     await reopened.waitForFunction(() => window.store?.config.cursorBlink)
+    expect(await reopened.evaluate(() => window.store.config.terminalDownloadDirectory)).toBe(root)
     expect(await reopened.evaluate(() => window.store.config.fontSize)).toBe(22)
     expect(await reopened.evaluate(() => window.store.config.keyword2FA)).toBe('updated')
   } finally {

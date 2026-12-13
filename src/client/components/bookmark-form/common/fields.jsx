@@ -3,9 +3,7 @@
  * Maps field types to React components
  */
 import React from 'react'
-import { Form, Input, InputNumber, Select, AutoComplete, Alert, Radio, Button } from 'antd'
-import { FolderOpenOutlined } from '@ant-design/icons'
-import { chooseSaveDirectory } from '../../../common/choose-save-folder.js'
+import { Form, Input, InputNumber, Select, AutoComplete, Alert, Radio } from 'antd'
 import { ColorPickerItem } from './color-picker-item.jsx'
 import Password from '../../common/password.jsx'
 import SwitchLabel from '../../common/switch.jsx'
@@ -36,7 +34,6 @@ const FormItem = Form.Item
 const { TextArea } = Input
 const commonRenderTypes = new Set([
   'input',
-  'directory',
   'textarea',
   'number',
   'switch',
@@ -85,31 +82,6 @@ export function renderFormItem (item, formItemLayout, form, ctxProps, index) {
       case 'input':
         control = <Input {...item.props} />
         break
-      case 'directory': {
-        const choose = async () => {
-          const dir = await chooseSaveDirectory({
-            defaultPath: form.getFieldValue(name),
-            noBrowserTransfer: true
-          }).catch(window.store.onError)
-          if (dir) form.setFieldValue(name, dir)
-        }
-        control = (
-          <Input
-            {...item.props}
-            allowClear
-            suffix={
-              <Button
-                type='text'
-                size='small'
-                title={window.translate('chooseFolder')}
-                icon={<FolderOpenOutlined />}
-                onClick={choose}
-              />
-            }
-          />
-        )
-        break
-      }
       case 'textarea':
         control = <TextArea autoSize={{ minRows: 1 }} {...item.props} />
         break

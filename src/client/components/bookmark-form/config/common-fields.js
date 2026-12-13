@@ -134,13 +134,6 @@ export const commonFields = {
     label: `${e('startDirectory')}:${e('remote')}`
   },
 
-  zmodemDownloadDirectory: {
-    type: 'directory',
-    name: 'zmodemDownloadDirectory',
-    label: () => `sz / tsz ${e('downloadToSelectedFolder')}`,
-    props: { placeholder: `${e('default')}: ${e('ask')}` }
-  },
-
   interactiveValues: {
     type: 'textarea',
     name: 'interactiveValues',
@@ -309,8 +302,7 @@ export function getTerminalSettings (...additionalProxyFields) {
     commonFields.displayRaw,
     commonFields.fontFamily,
     commonFields.fontSize,
-    commonFields.keepaliveInterval,
-    commonFields.zmodemDownloadDirectory
+    commonFields.keepaliveInterval
   ]
 }
 

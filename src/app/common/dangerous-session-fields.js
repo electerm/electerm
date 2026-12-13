@@ -3,7 +3,7 @@
  * URL, CLI `--opts`, an MCP/AI tool call, or a shortcut file.
  *
  * Every entry reaches one of: child_process.spawn(), a shell, the process
- * environment, the terminal input stream, or automatic local file writes.
+ * environment, or the terminal input stream.
  *
  * Why this is a shared module and not a local array: `proxyCommand` was added
  * by a later feature and reached spawn() from a single clicked link because the
@@ -35,7 +35,5 @@ module.exports = [
   'setEnv',
   // injects interactive prompts / auto-answers terminal output
   'interactiveValues',
-  'triggers',
-  // lets a remote sz or tsz sender save files without a directory prompt
-  'zmodemDownloadDirectory'
+  'triggers'
 ]
