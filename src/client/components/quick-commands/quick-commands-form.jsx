@@ -84,6 +84,7 @@ export default class QuickCommandFormIndex extends PureComponent {
         formData={formData}
         quickCommandTags={store.quickCommandTags}
         onSave={this.handleSave}
+        saveContainer={this.props.saveContainer}
         disableSubmit={this.state.confirmingShortcut}
       >
         <Form.Item label={e('settingShortcuts')} name='shortcut'>

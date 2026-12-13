@@ -70,7 +70,28 @@ export const attachMixin = {
   },
 
   batchInput (cmd) {
-    this.attachAddon._sendData(cmd + '\r')
+    // xterm fires onData synchronously. The caller already selected the
+    // destinations, and this input isn't a keystroke to record or broadcast.
+    this.sendingBatchInput = true
+    try {
+      if (!/[\r\n]/.test(cmd)) {
+        this.attachAddon._sendData(cmd + '\r')
+        return
+      }
+      // Let each terminal normalize line endings and bracket the paste if
+      // its shell requested it. Enter must be outside the pasted block.
+      const { term } = this
+      const bracketed = term.modes.bracketedPasteMode && !term.options.ignoreBracketedPasteMode
+      term.paste(cmd)
+      // Without brackets a trailing newline already submits the last line.
+      if (bracketed || !/[\r\n]$/.test(cmd)) {
+        term.input('\r')
+      }
+    } finally {
+      this.sendingBatchInput = false
+      this.resetTypedLine()
+      this.clearUserTypeExit()
+    }
   },
 
   runQuickCommand (cmd, inputOnly = false) {
