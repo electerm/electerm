@@ -1042,6 +1042,69 @@ describe('session-ssh auth flows', () => {
     }
   })
 
+  // #3827: OpenSSH advertises only the next required method. A public key
+  // probe does not complete a factor until the client signs on that connection.
+  for (const order of [['publickey', 'password'], ['password', 'publickey']]) {
+    for (const saved of ['both', 'password', 'key', 'neither']) {
+      test(`AuthenticationMethods ${order} with ${saved} saved`, async t => {
+        const key = utils.generateKeyPairSync('ed25519')
+        const hasKey = saved === 'both' || saved === 'key'
+        const hasPassword = saved === 'both' || saved === 'password'
+        if (!hasKey) {
+          const file = path.join(process.env.sshKeysPath, 'id_ed25519')
+          fs.writeFileSync(file, key.private)
+          // Standard identities also work without a companion public file.
+          if (!hasPassword) fs.writeFileSync(file + '.pub', key.public)
+        }
+        let stage = 0
+        const accepted = []
+        const server = await startServer(ctx => {
+          if (ctx.method === 'none') stage = 0
+          if (ctx.method !== order[stage]) return ctx.reject([order[stage]])
+          if (ctx.method === 'publickey') {
+            if (!matchesPublicKey(ctx, key.public)) return ctx.reject(['publickey'])
+            if (!ctx.signature) return ctx.accept()
+          } else if (ctx.password !== PASSWORD) return ctx.reject(['password'])
+          accepted.push(ctx.method)
+          if (++stage === order.length) return ctx.accept()
+          ctx.reject([order[stage]], true)
+        })
+        t.after(() => server.close())
+        const ws = createPromptWs(() => [PASSWORD])
+        const term = await session({
+          ...passwordSessionOptions(server.port),
+          password: hasPassword ? PASSWORD : '',
+          privateKey: hasKey ? key.private : ''
+        }, ws)
+        term.kill()
+        assert.deepEqual(accepted, order)
+        assert.deepEqual(ws.prompts.map(p => p.prompts[0].prompt), hasPassword ? [] : ['password'])
+      })
+    }
+  }
+
+  test('required publickey respects explicit identities and skips unrelated files with a saved password', async t => {
+    const key = utils.generateKeyPairSync('ed25519')
+    const offers = []
+    const server = await startServer(ctx => {
+      if (ctx.method === 'publickey') offers.push(ctx.key.data)
+      ctx.reject(['publickey'])
+    })
+    t.after(() => server.close())
+
+    const custom = path.join(process.env.sshKeysPath, 'unrelated')
+    fs.writeFileSync(custom, key.private)
+    fs.writeFileSync(custom + '.pub', key.public)
+    const options = passwordSessionOptions(server.port)
+    await assert.rejects(session(options, createPromptWs(() => [''])), /authentication methods failed/i)
+    assert.equal(offers.length, 0)
+
+    fs.writeFileSync(path.join(process.env.sshKeysPath, 'id_ed25519'), key.private)
+    const restricted = { ...options, identitiesOnly: true, identityFiles: ['none'] }
+    await assert.rejects(session(restricted, createPromptWs(() => [''])), /authentication methods failed/i)
+    assert.equal(offers.length, 0)
+  })
+
   test('a saved second-factor password still permits local and jump-host key discovery', async t => {
     const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
     let accountPassword = PASSWORD
