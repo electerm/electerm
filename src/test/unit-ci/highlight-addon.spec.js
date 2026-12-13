@@ -86,6 +86,17 @@ describe('keyword highlight addon', () => {
     assert.equal(afterParse.mock.callCount(), 1)
   })
 
+  test('paced writes skip long ANSI lines but track their unfinished controls', async () => {
+    const { KeywordHighlighterAddon } = await loadAddon()
+    const addon = new KeywordHighlighterAddon([{ keyword: 'down' }], undefined, true)
+    const term = fakeTerminal()
+    addon.activate(term)
+    const line = 'down\x1b[32m'.repeat(7000)
+    term.write('down\n' + line + '\x1b]0;')
+    term.write('down\x07down')
+    assert.equal(term.written.join(''), RED + 'down' + RESET + '\n' + line + '\x1b]0;down\x07' + RED + 'down' + RESET)
+  })
+
   test('protects control payloads across every possible drain boundary and resumes highlighting', async () => {
     const { KeywordHighlighterAddon } = await loadAddon()
     const addon = new KeywordHighlighterAddon([{ keyword: 'server|31|m' }], undefined, true)

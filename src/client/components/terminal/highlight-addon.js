@@ -156,34 +156,35 @@ export class KeywordHighlighterAddon {
 
   // Highlight a write of any size: small writes in one pass, larger ones line
   // by line so a long line can't make the whole chunk skip highlighting.
-  highlightChunk = (text) => {
-    if (this.compiledPatterns.length === 0 || text.length > this.maxHighlightChunkLength) {
-      return text
+  highlightChunk = (text, enabled = true) => {
+    if (!this.compiledPatterns.length) return text
+    if (!enabled || text.length > this.maxHighlightChunkLength) {
+      return this.flowControlled ? this.highlightStream(text, false) : text
     }
-    if (text.length <= this.maxHighlightLength) {
-      return this.highlightKeywords(text)
-    }
-    return text.split('\n').map(line => {
-      return line.length > this.maxHighlightLength
-        ? line
-        : this.highlightKeywords(line)
-    }).join('\n')
+    if (text.length <= this.maxHighlightLength) return this.highlightLine(text)
+    return text.split('\n').map(this.highlightLine).join('\n')
+  }
+
+  highlightLine = (line) => {
+    // Apply the limit to the entire line before splitting out ANSI codes.
+    const format = line.length <= this.maxHighlightLength
+    if (this.flowControlled) return this.highlightStream(line, format)
+    return format ? this.highlightKeywords(line) : line
   }
 
   // A drain can fall anywhere in an OSC title, an image or a CSI command.
   // Forward every fragment immediately, retaining just its introducer so
   // that a highlight escape can never interrupt the payload on the next write.
-  highlightStream (data, enabled) {
+  highlightStream (data, format) {
     const prefix = this.controlPrefix || ''
     const text = prefix + data
     this.controlPrefix = ''
     let pos = prefix.length
     let result = ''
-    const format = enabled && data.length <= this.maxHighlightChunkLength
     controls.lastIndex = 0
     let match
     while ((match = controls.exec(text))) {
-      if (match.index > pos && format) result += this.highlightChunk(text.slice(pos, match.index))
+      if (match.index > pos && format) result += this.highlightKeywords(text.slice(pos, match.index))
       let end = controls.lastIndex
       if (end === text.length) {
         this.controlPrefix = match[1] || match[2] || match[3] || match[4]
@@ -193,7 +194,7 @@ export class KeywordHighlighterAddon {
       if (format) result += text.slice(Math.max(pos, match.index), end)
       pos = end
     }
-    return format ? result + this.highlightChunk(text.slice(pos)) : data
+    return format ? result + this.highlightKeywords(text.slice(pos)) : data
   }
 
   activate (terminal) {
@@ -206,8 +207,7 @@ export class KeywordHighlighterAddon {
       if (typeof data === 'string') {
         const dcs = this.containsDcsSequence(data)
         const highlight = !dcs && !terminal.displayRaw && !this.isHighlightDisabled()
-        if (this.flowControlled && this.compiledPatterns.length) data = this.highlightStream(data, highlight)
-        else if (highlight) data = this.highlightChunk(data)
+        data = this.highlightChunk(data, highlight)
         if (!dcs && terminal.displayRaw) data = this.escape(data)
       }
       return write(data, callback)
