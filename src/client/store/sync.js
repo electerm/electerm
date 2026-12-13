@@ -22,6 +22,7 @@ import { collectUncategorizedBookmarks } from '../common/bookmark-uncategorized'
 import dayjs from 'dayjs'
 import parseJsonSafe from '../common/parse-json-safe'
 import { runImportTask } from '../common/import-task'
+import { validateImportIds } from '../common/validate-import-ids.js'
 import { encodeSyncData, decryptSyncData, isJSONArray } from '../common/sync-data-codec'
 
 const e = window.translate
@@ -83,6 +84,7 @@ function applyImportedConfig (store, config, { fromBackup = false } = {}) {
 }
 
 function prepareImportedItems (store, name, rows) {
+  validateImportIds(rows, name)
   if (name === settingMap.terminalThemes) return store.fixThemes(rows)
   if (name === settingMap.bookmarks) return fixBookmarks(rows)
   return rows
@@ -787,8 +789,13 @@ export default (Store) => {
     // the active configuration in settings. Keep other local configurations.
     const names = allNames.filter(n => n !== settingMap.aiConfigs || n in objs)
     const fixed = {}
-    for (const n of names) {
-      fixed[n] = prepareImportedItems(store, n, objs[n] || [])
+    try {
+      for (const n of names) {
+        fixed[n] = prepareImportedItems(store, n, objs[n] || [])
+      }
+    } catch (err) {
+      store.onError(err)
+      return
     }
     // Import replaces data sets, so the store has to end up holding exactly
     // `fixed`. Keep a copy of what it holds now: if the import is cancelled or

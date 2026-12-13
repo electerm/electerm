@@ -60,6 +60,18 @@ describe('parseBookmarkImport', () => {
     assert.deepStrictEqual(parseBookmarkImport(web).bookmarks, [web])
   })
 
+  test('rejects a malformed row ID before applying any part of a batch', () => {
+    const valid = bookmark('first')
+    const bad = { host: 'bad.example', id: { bad: 1 } }
+    assert.throws(() => parseBookmarkImport([valid, bad]), /bookmarks\[1\]\.id/)
+    assert.throws(() => parseBookmarkImport({ ...valid, _id: true }), /bookmarks\[0\]\._id/)
+    assert.throws(() => parseBookmarkImport({
+      bookmarks: [valid], bookmarkGroups: [{ id: ['bad'] }]
+    }), /bookmarkGroups\[0\]\.id/)
+    const compatible = [{ host: 'new.example' }, { host: 'legacy.example', id: 42 }]
+    assert.deepEqual(parseBookmarkImport(compatible).bookmarks, compatible)
+  })
+
   test('an object that is not bookmarks is reported instead of importing nothing', () => {
     assert.throws(() => parseBookmarkImport({}), /Unsupported bookmarks file/)
     assert.throws(() => parseBookmarkImport({ config: {} }), /Unsupported bookmarks file/)

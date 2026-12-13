@@ -82,6 +82,37 @@ async function seed (client, ids) {
 }
 
 describe('importAll does not wipe the table on abort (fix verification)', function () {
+  it('rejects an invalid batch before replacing bookmarks and accepts a corrected retry', async function () {
+    const app = await electron.launch(appOptions)
+    try {
+      const client = await app.firstWindow()
+      await client.waitForFunction(() => window.watchbookmarks && !window.store.initLoadingData)
+      await client.evaluate(() => window.store.addItem({ id: 'keep', host: 'original' }, 'bookmarks'))
+      await client.waitForFunction(() => window.store.bookmarksMap.has('keep'))
+      const bookmarks = [{ id: 'first', host: 'one' }, { id: { bad: 1 }, host: 'two' }]
+      const result = await client.evaluate(async bookmarks => {
+        const store = window.store
+        const errors = []
+        store.onError = err => errors.push(err.message)
+        await store.importAll({ fileContent: JSON.stringify({ bookmarks }) })
+        return { errors, ids: store.bookmarks.map(b => b.id) }
+      }, bookmarks)
+      expect(result.errors[0]).toContain('bookmarks[1].id')
+      expect(result.ids).toContain('keep')
+      expect(result.ids).not.toContain('first')
+      expect(await readIds(client)).toContain('keep')
+
+      bookmarks[1].id = 'second'
+      await client.evaluate(bookmarks => window.store.importAll({
+        fileContent: JSON.stringify({ bookmarks })
+      }), bookmarks)
+      await client.waitForFunction(() => window.store.bookmarksMap.has('second'))
+      expect((await readIds(client)).sort()).toEqual(['first', 'second'])
+    } finally {
+      await app.close()
+    }
+  })
+
   for (const cancelImport of [true, false]) {
     const outcome = cancelImport ? 'cancelling' : 'completing'
     it(outcome + ' bookmark replacement preserves concurrent edits in memory and SQLite', async function () {
