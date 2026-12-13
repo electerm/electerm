@@ -67,6 +67,16 @@ test('terminal background widget follows theme changes and restores the current 
       webgl: '#123456'
     }
     await expect.poll(read).toEqual(expected)
+    // The plain-text overlay uses the UI text color. Keep its matching
+    // background even when the terminal has an independent color.
+    await page.evaluate(() => {
+      const ref = [...window.refs.values()].find(r => r.term && r.domRef?.current)
+      ref.openNormalBuffer()
+    })
+    const overlay = page.locator('.terminal-normal-buffer')
+    await expect(overlay).toHaveCSS('background-color', 'rgb(18, 18, 20)')
+    await expect(overlay).toHaveCSS('color', 'rgb(221, 221, 221)')
+    await overlay.locator('.terminal-normal-buffer-close').click()
     // Existing CSS widgets can customize --main locally on a terminal.
     // An explicit terminal color takes precedence until the widget stops.
     const custom = await page.addStyleTag({ content: '.term-wrap { --main: #203040 }' })
