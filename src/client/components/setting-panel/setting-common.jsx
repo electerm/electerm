@@ -16,9 +16,6 @@ const e = window.translate
 
 export default function commonGroups ({ config, store, save }) {
   const desktop = !window.et.isWebApp
-  const contextMenuLabel = window.getLang()?.addToContextMenu
-    ? e('addToContextMenu')
-    : 'Add Electerm to context menu'
   function shell (key, platform) {
     const args = key + 'Args'
     const argumentsLabel = e('settingsArguments')
@@ -143,10 +140,10 @@ export default function commonGroups ({ config, store, save }) {
         },
         desktop && isWin && {
           key: 'addToContextMenu',
-          label: contextMenuLabel,
-          aliases: ['Windows Explorer', e('uninstall')],
+          label: e('context'),
+          aliases: ['Windows Explorer', 'Electerm', e('install'), e('uninstall')],
           selfLabeled: true,
-          render: () => <ExplorerContextMenu label={contextMenuLabel} />
+          render: () => <ExplorerContextMenu />
         },
         desktop && {
           key: 'installCommand',

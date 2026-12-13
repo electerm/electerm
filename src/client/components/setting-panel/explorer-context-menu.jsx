@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Button, Space } from 'antd'
-import { CheckOutlined } from '@ant-design/icons'
+import { ArrowRightOutlined, CheckOutlined } from '@ant-design/icons'
 import message from '../common/message'
 
 const e = window.translate
 
-export default function ExplorerContextMenu ({ label }) {
+export default function ExplorerContextMenu () {
   const [status, setStatus] = useState(null)
   const [pending, setPending] = useState('')
+  const label = <>Electerm <ArrowRightOutlined aria-hidden='true' /> {e('context')}</>
 
   async function run (action) {
     setPending(action)
@@ -15,7 +16,7 @@ export default function ExplorerContextMenu ({ label }) {
       setStatus(await window.pre.runGlobalAsync('explorerContextMenu', action))
     } catch (err) {
       console.error('Explorer context menu:', err)
-      message.error(label + ' · ' + e('error'))
+      message.error(<>{label} · {e('error')}</>)
       setStatus({ failed: true })
     } finally {
       setPending('')
@@ -39,7 +40,7 @@ export default function ExplorerContextMenu ({ label }) {
         loading={pending === 'install'}
         onClick={() => run('install')}
       >
-        {label}
+        {!status.installed && e('install')} {label}
       </Button>
       {status.present && (
         <Button
