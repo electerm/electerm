@@ -435,6 +435,9 @@ function initIpc () {
   }
   const documentGlobals = {
     init,
+    createRemoteEditorFile: (...args) => require('./remote-editor-files').createRemoteEditorFile(...args),
+    remoteEditorSaved: (...args) => require('./remote-editor-files').remoteEditorSaved(...args),
+    closeRemoteEditorFile: (...args) => require('./remote-editor-files').closeRemoteEditorFile(...args),
     listWidgetInstances: authorizedWidgetAction(listWidgetInstances),
     runWidget: authorizedWidgetAction(runWidget),
     stopWidget: authorizedWidgetAction(stopWidget),

@@ -167,18 +167,47 @@ Keyword appears one final time here.`
     await delay(5000)
   }
 
-  // Final verification: Reopen the file
-  await client.rightClick(`.session-current .file-list.${type} .sftp-item[title="${testFileName}"]`, 10, 10)
-  await delay(1000)
-  await client.click('.ant-dropdown:not(.ant-dropdown-hidden) .ant-dropdown-menu-item:has-text("Edit")')
-  await delay(3000)
+  // With auto-open enabled, Edit launches the configured command directly.
+  // Only stub the program launch, so remote edits still prepare a real copy.
+  const row = `.session-current .file-list.${type} .sftp-item[title="${testFileName}"]`
+  await client.evaluate(() => {
+    window.localStorage.setItem('customEditorCommand', 'test-editor')
+    window.localStorage.setItem('customEditorAutoOpen', 'true')
+    const run = window.pre.runGlobalAsync
+    window.pre.runGlobalAsync = async (name, ...args) => {
+      if (name !== 'openFileWithEditor') return run(name, ...args)
+      window.editorLaunch = args
+    }
+    window.restoreEditor = () => {
+      window.pre.runGlobalAsync = run
+      window.localStorage.removeItem('customEditorCommand')
+      window.localStorage.removeItem('customEditorAutoOpen')
+      delete window.editorLaunch
+      delete window.restoreEditor
+    }
+  })
+  try {
+    await client.withContextMenu(row, '.ant-dropdown-menu-item:has-text("Edit"):not(:has-text("Electerm"))')
+    await client.waitForFunction(() => window.editorLaunch, null, { timeout: 10000 })
+    const [path, command] = await client.evaluate(() => window.editorLaunch)
+    expect(command).toBe('test-editor')
+    const name = path.split(/[\\/]/).pop()
+    if (type === 'remote') {
+      expect(name.startsWith('electerm-temp-') && name.endsWith(testFileName)).toBe(true)
+    } else {
+      expect(name).toBe(testFileName)
+    }
+    await expect(client.locator('.file-edit-form')).toBeHidden()
 
-  // Get the value from the editor to verify the content
-  const editorValue = await client.getValue('.custom-modal-wrap .custom-modal-body textarea')
-  if (type === 'remote' && testDoubleClick) {
-    expect(editorValue).toBe(testContent + '\nAdded through double-click access.')
-  } else {
-    expect(editorValue).toBe(testContent)
+    // The built-in editor remains accessible to change the preference.
+    await expect(client.locator('.ant-dropdown:not(.ant-dropdown-hidden)')).toHaveCount(0)
+    await client.withContextMenu(row, '.ant-dropdown-menu-item:has-text("Electerm")')
+    const expected = type === 'remote' && testDoubleClick
+      ? testContent + '\nAdded through double-click access.'
+      : testContent
+    await expect(client.locator('.file-edit-form textarea')).toHaveValue(expected)
+  } finally {
+    await client.evaluate(() => window.restoreEditor())
   }
 
   // Close the editor using cancel button

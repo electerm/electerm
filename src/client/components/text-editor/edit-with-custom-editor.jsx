@@ -5,9 +5,11 @@
 import { useState } from 'react'
 import { Button, Input, Space } from 'antd'
 import { safeGetItem, safeSetItem } from '../../common/safe-local-storage.js'
+import {
+  CUSTOM_EDITOR_AUTO_OPEN_LS_KEY,
+  CUSTOM_EDITOR_COMMAND_LS_KEY
+} from './custom-editor'
 
-export const CUSTOM_EDITOR_COMMAND_LS_KEY = 'customEditorCommand'
-export const CUSTOM_EDITOR_AUTO_OPEN_LS_KEY = 'customEditorAutoOpen'
 const e = window.translate
 
 export default function EditWithCustomEditor ({ loading, editWithCustom }) {

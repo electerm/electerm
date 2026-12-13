@@ -10,6 +10,7 @@ import Modal from '../common/modal'
 import clone from '../../common/to-simple-obj'
 import { some, pick, debounce } from 'lodash-es'
 import FileSection from './file-item'
+import { createRemoteEditors } from './remote-editors'
 import resolve from '../../common/resolve'
 import wait from '../../common/wait'
 import { handleErr } from '../../common/fetch'
@@ -524,6 +525,8 @@ export default class Sftp extends Component {
   closeRemote = () => {
     this.connection = null
     this.requests.remote = null
+    this.remoteEditors?.close()
+    this.remoteEditors = null
     this.sftp?.destroy()
     this.sftp = null
     this.histories.remote = createLocationHistory(undefined, maxSftpHistory)
@@ -550,6 +553,7 @@ export default class Sftp extends Component {
         if (this.connection !== connection) return
         if (connected) {
           this.sftp = client
+          this.remoteEditors = createRemoteEditors(client)
           // Older servers acknowledge with "ok". Keep their history in this
           // pane until a server can identify the authenticated account.
           this.histories.remote = createLocationHistory(historyKey(typeMap.remote, tab, connected.username), maxSftpHistory)
@@ -802,6 +806,7 @@ export default class Sftp extends Component {
       type,
       ...pick(this, [
         'sftp',
+        'remoteEditors',
         'modifier',
         'localList',
         'remoteList',
