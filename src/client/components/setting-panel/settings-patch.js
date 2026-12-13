@@ -2,8 +2,7 @@ import equal from 'fast-deep-equal'
 import defaultSettings from '../../common/default-setting'
 import { getRightClickBehavior } from '../../common/right-click-behavior'
 import { normalizeLeftSideBarIcons } from '../../common/left-sidebar-icon-defs'
-import { osResolve } from '../../common/resolve'
-import uid from '../../common/uid'
+import { checkWritableDirectory } from '../../common/check-writable-directory'
 import { defaultValidationMessages, resolveField, validateValue, validationError } from './page-settings'
 import { notifyLanguageChange } from './save-language'
 import message from '../common/message'
@@ -37,13 +36,7 @@ export function parseSettingsPatch (text, baseline, fields, messages = defaultVa
 
 async function checkLogDirectory (path) {
   try {
-    const probe = osResolve(path, '.electerm-' + uid() + '.tmp')
-    const fd = await window.fs.openCustom(probe, 'wx', 0o600)
-    try {
-      await window.fs.closeCustom(fd)
-    } finally {
-      await window.fs.unlink(probe)
-    }
+    await checkWritableDirectory(path)
   } catch {
     throw new Error(window.translate('settingsLogFolderError'))
   }

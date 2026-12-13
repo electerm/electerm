@@ -47,7 +47,7 @@ export function pageSettings () {
   ]
   const textFields = [
     'customCss', 'keyword2FA', 'execWindows', 'execLinux', 'execMac', 'startDirectoryLocal',
-    'terminalWordSeparator', 'shiftEnterMode', 'terminalBackgroundTextColor'
+    'terminalDownloadDirectory', 'terminalWordSeparator', 'shiftEnterMode', 'terminalBackgroundTextColor'
   ]
   const font = { ...string, description: 'Comma-separated font families', suggestions: () => et.fonts || [] }
   return {

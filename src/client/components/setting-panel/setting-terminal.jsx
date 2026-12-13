@@ -1,5 +1,6 @@
-import { AutoComplete } from 'antd'
+import { AutoComplete, Button, Input, Space } from 'antd'
 import { useState } from 'react'
+import { chooseSaveDirectory } from '../../common/choose-save-folder'
 import { regexHelpLink, terminalTypes } from '../../common/constants'
 import defaultSettings from '../../common/default-setting'
 import FontSelect from '../common/font-select'
@@ -12,6 +13,25 @@ const e = window.translate
 const backgroundKeys = Object.keys(defaultSettings).filter(key =>
   key.startsWith('terminalBackground') && key !== 'terminalBackgroundImagePath'
 )
+
+function DownloadDirectory ({ value, onChange, ...props }) {
+  async function choose () {
+    const directory = await chooseSaveDirectory({
+      defaultPath: value,
+      noBrowserTransfer: true
+    }).catch(window.store.onError)
+    if (directory) onChange(directory)
+  }
+  return (
+    <Space.Compact block>
+      <Input
+        {...props} allowClear value={value} placeholder={`${e('default')}: ${e('ask')}`}
+        onChange={event => onChange(event.target.value)}
+      />
+      <Button onClick={choose}>{e('chooseFolder')}</Button>
+    </Space.Compact>
+  )
+}
 
 function TerminalKeywords ({ config, store, save }) {
   const [revision, setRevision] = useState(0)
@@ -83,6 +103,12 @@ export default function terminalGroups ({ config, store, save }) {
           render: props => <AutoComplete {...props} options={terminalTypes.map(value => ({ value }))} />
         },
         { key: 'startDirectoryLocal', label: `${e('startDirectory')} (${e('local')})` },
+        {
+          key: 'terminalDownloadDirectory',
+          label: `sz / tsz ${e('downloadToSelectedFolder')}`,
+          aliases: ['ZMODEM', 'trzsz'],
+          render: props => <DownloadDirectory {...props} />
+        },
         'showCmdSuggestions', 'sftpPathFollowSsh', 'sshSftpSplitView', 'autoReconnectTerminal',
         'restoreTerminalSessionOnReload', 'useTerminalControlledTitle',
         { key: 'remoteMonitorBarEnabled', label: e('monitorBar') },
