@@ -421,7 +421,7 @@ export const socketMixin = {
   },
 
   broadcastSocketData (data) {
-    if (!this.isActiveTerminal() || !this.props.broadcastInput) {
+    if (this.sendingBatchInput || !this.isActiveTerminal() || !this.props.broadcastInput) {
       return
     }
 

@@ -11,44 +11,61 @@ const extendClient = require('./common/client-extend')
 const { getTerminalContent } = require('./common/basic-terminal-test')
 
 describe('batch input', function () {
-  it('pastes multiline input using the terminal paste mode before submitting', async () => {
+  it('pastes once per target using its own paste mode, even with broadcast enabled', async () => {
     const app = await electron.launch(appOptions)
     try {
       const page = await app.firstWindow()
-      await page.waitForFunction(() => {
+      const waitForTerminal = previous => page.waitForFunction(id => {
         const { store, refs } = window
-        return store?.configLoaded && refs.get('term-' + store.activeTabId)?.attachAddon?.hasReceivedInitialData
-      })
-      // Capture the actual xterm output without relying on the host shell's
-      // readline configuration or running the commands.
-      const writes = await page.evaluate(async () => {
-        const terminal = window.refs.get('term-' + window.store.activeTabId)
-        const { term, attachAddon } = terminal
-        const setMode = enabled => new Promise(resolve =>
-          term.write(enabled ? '\x1b[?2004h' : '\x1b[?2004l', resolve))
-        const output = []
-        const send = attachAddon._sendData
-        try {
-          attachAddon._sendData = data => output.push(data)
-          await setMode(true)
-          terminal.batchInput('echo one\necho two')
-          terminal.batchInput('echo single')
-          terminal.batchInput('echo end\n')
-          await setMode(false)
-          terminal.batchInput('echo three\r\necho four')
-          terminal.batchInput('echo last\n')
-          return output.join('')
-        } finally {
-          attachAddon._sendData = send
+        return store?.configLoaded && store.activeTabId !== id &&
+          refs.get('term-' + store.activeTabId)?.attachAddon?.hasReceivedInitialData
+      }, previous)
+      await waitForTerminal()
+      const first = await page.evaluate(() => window.store.activeTabId)
+      await page.evaluate(() => window.store.addTab())
+      await waitForTerminal(first)
+      await page.locator('.session-current .broadcast-icon').click()
+      await expect(page.locator('.session-current .broadcast-icon')).toHaveClass(/active/)
+      const result = await page.evaluate(async first => {
+        const { refs, store } = window
+        const plain = refs.get('term-' + first)
+        const active = refs.get('term-' + store.activeTabId)
+        // Reinstall the real broadcast wrapper over a recording transport.
+        // No test command reaches the host shell.
+        const capture = async (target, mode) => {
+          await new Promise(resolve => target.term.write(mode + '\r\x1b[2K<router1>', resolve))
+          const output = []
+          target.socket.send = data => output.push(data)
+          target.initSocketEvents()
+          target.shouldUseManualHistory = () => true
+          return output
         }
-      })
-      expect(writes).toBe([
+        const a = await capture(active, '\x1b[?2004h')
+        const b = await capture(plain, '\x1b[?2004l')
+        const history = []
+        store.addCmdHistory = cmd => history.push(cmd)
+        active.batchInput('echo one\necho two')
+        active.batchInput('echo single')
+        active.batchInput('echo end\n')
+        plain.batchInput('echo three\r\necho four')
+        plain.batchInput('echo last\n')
+        const batch = { active: a.join(''), plain: b.join(''), history: history.slice() }
+        // Ordinary input must still broadcast, and a pasted trailing newline
+        // must leave a fresh line for detecting a typed exit.
+        b.length = 0
+        for (const key of 'exit\r') plain.term.input(key)
+        active.term.input('x')
+        return { batch, typed: b.join(''), exit: plain.isUserTypeExit() }
+      }, first)
+      expect(result.batch.active).toBe([
         '\x1b[200~echo one\recho two\x1b[201~\r',
         'echo single\r',
-        '\x1b[200~echo end\r\x1b[201~\r',
-        'echo three\recho four\r',
-        'echo last\r'
+        '\x1b[200~echo end\r\x1b[201~\r'
       ].join(''))
+      expect(result.batch.plain).toBe('echo three\recho four\recho last\r')
+      expect(result.batch.history).toEqual([])
+      expect(result.typed).toBe('exit\rx')
+      expect(result.exit).toBe(true)
     } finally {
       await app.close()
     }
