@@ -195,6 +195,7 @@ if (type === 'rdp') {
     log.debug('attached to terminal ->', pid)
 
     const dataBuffer = []
+    let bufferedBytes = 0
     let sendTimeout = null
     // Time of the last actual flush. Lets a chunk arriving after an idle gap
     // (keystroke echo, command result) skip the coalescing delay entirely,
@@ -203,13 +204,20 @@ if (type === 'rdp') {
     let lastFlushTime = 0
     const flushIntervalMs = 10
 
+    const sendOutput = chunk => {
+      ws.send(chunk)
+      ws.trackOutput?.(chunk.length)
+    }
+
     const flushBufferedData = () => {
       if (!dataBuffer.length) {
         sendTimeout = null
         return
       }
       lastFlushTime = Date.now()
-      const combinedData = Buffer.concat(dataBuffer.splice(0).map(d => Buffer.isBuffer(d) ? d : Buffer.from(d)))
+      const combinedData = Buffer.concat(dataBuffer, bufferedBytes)
+      dataBuffer.length = 0
+      bufferedBytes = 0
 
       // Write to log (keep this)
       term.writeLog(combinedData)
@@ -241,7 +249,7 @@ if (type === 'rdp') {
       }
 
       // Not zmodem, trzsz, or xmodem data, send to WebSocket
-      ws.send(combinedData)
+      sendOutput(combinedData)
       sendTimeout = null
     }
 
@@ -353,12 +361,20 @@ if (type === 'rdp') {
         if (xmodemConsumed) {
           return
         }
-        ws.send(chunk)
+        sendOutput(chunk)
         return
       }
 
       // Buffer incoming data instead of sending immediately for normal text workload
       dataBuffer.push(chunk)
+      bufferedBytes += chunk.length
+      // A fast SSH peer can fill several batches within the 10 ms timer.
+      // Flush at the next acknowledgement boundary so reads pause in time.
+      if (ws.shouldDrain?.(bufferedBytes)) {
+        clearTimeout(sendTimeout)
+        flushBufferedData()
+        return
+      }
 
       // Idle fast path: if nothing has been flushed within the coalescing
       // window, this is the start of a new burst (or a lone interactive
@@ -444,6 +460,11 @@ if (type === 'rdp') {
 
     function onClose () {
       if (onCloseCalled) return
+      // ssh2 closes stdout and stderr separately. The idle side may close
+      // first while the other still holds paused data. Its own close follows
+      // the final read. Explicit port closure must still tear down at once.
+      if (shell && ws.readyState === 1 &&
+          term.outputStreams.some(stream => stream?.readableLength && !stream.destroyed)) return
       onCloseCalled = true
       cwdWatcher?.close()
       if (ws.readyState === 1) {
@@ -613,8 +634,14 @@ if (type === 'rdp') {
       const term = terminals(pid)
       if (term.initOptions.enableSsh !== false) {
         const socket = new TerminalPortSocket(markConnected)
-        if (sshShells.has(pid)) socket.waitForRenderer()
-        else terminalSocket = socket
+        if (sshShells.has(pid)) {
+          socket.outputStreams = term.outputStreams
+          socket.waitForRenderer()
+        } else {
+          // node-pty may destroy a paused socket shortly after process exit,
+          // before the renderer has acknowledged the last batch.
+          terminalSocket = socket
+        }
         attachTerminal(socket, term)
       }
       return pid

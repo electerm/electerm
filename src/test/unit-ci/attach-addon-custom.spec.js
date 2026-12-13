@@ -150,6 +150,66 @@ const makeAddon = async () => {
   return { addon, written }
 }
 
+test('drain waits for queued writes and exit sends the final coalesced text', async t => {
+  const { default: AttachAddon } = await loadModule()
+  const writes = []
+  const addon = new AttachAddon({ write: (data, done) => writes.push({ data, done }) }, {})
+  const hidden = document.hidden
+  t.after(() => { document.hidden = hidden; addon.dispose() })
+  document.hidden = false
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  addon.writeToTerminal('first')
+  addon.writeToTerminal('second')
+  assert.equal(writes.length, 1)
+  const parsed = t.mock.fn()
+  addon._drainOutput(parsed)
+  assert.equal(writes.map(w => w.data).join(''), 'firstsecond')
+  assert.equal(parsed.mock.callCount(), 0)
+  writes.at(-1).done()
+  assert.equal(parsed.mock.callCount(), 1)
+  addon.writeToTerminal('last')
+  addon.onMsg({ data: '{"action":"session-exit"}' })
+  assert.equal(writes.at(-1).data, 'last')
+  t.mock.timers.tick(100)
+  assert.equal(writes.map(w => w.data).join(''), 'firstsecondlast')
+})
+
+test('a drain inside an OSC title does not highlight its continuation as screen text', async t => {
+  const { Terminal } = require('@xterm/xterm')
+  const { default: AttachAddon } = await loadModule()
+  const { KeywordHighlighterAddon } = await import('../../client/components/terminal/highlight-addon.js')
+  const term = new Terminal()
+  term.loadAddon(new KeywordHighlighterAddon([{ keyword: 'server' }], undefined, true))
+  const addon = new AttachAddon(term, {})
+  t.after(() => { addon.dispose(); term.dispose() })
+  const titles = []
+  term.onTitleChange(title => titles.push(title))
+  addon.writeToTerminal('a'.repeat(32768))
+  addon.writeToTerminal('b'.repeat(32759) + '\r\n\x1b]0;my-')
+  const drained = new Promise(resolve => addon._drainOutput(resolve))
+  addon.writeToTerminal('server\x07ok')
+  await drained
+  await new Promise(resolve => addon._drainOutput(resolve))
+  assert.deepEqual(titles, ['my-server'])
+  const b = term.buffer.active
+  assert.equal(b.getLine(b.baseY + b.cursorY).translateToString(true), 'ok')
+})
+
+test('resizing with a pending drain preserves the acknowledgement and following text', async t => {
+  const { Terminal } = require('@xterm/xterm')
+  const { default: AttachAddon } = await loadModule()
+  const term = new Terminal()
+  const addon = new AttachAddon(term, {})
+  t.after(() => { addon.dispose(); term.dispose() })
+  const parsed = t.mock.fn()
+  addon.writeToTerminal('before')
+  addon._drainOutput(parsed)
+  addon.writeToTerminal('after')
+  term.resize(term.cols + 1, term.rows)
+  assert.equal(parsed.mock.callCount(), 1)
+  assert.equal(term.buffer.active.getLine(0).translateToString(true), 'beforeafter')
+})
+
 test('serial encoding replies separate in-flight bytes from newly encoded output', async () => {
   const { addon, written } = await makeAddon()
   addon.decoder = new TextDecoder('gbk')

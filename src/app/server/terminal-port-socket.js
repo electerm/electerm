@@ -5,6 +5,9 @@ const { postPortFrame, portData } = require('./session-port-frame')
 // renderer replaces its MessagePort. Only output during a detach is buffered.
 const maxReplayBytes = 1024 * 1024
 const maxReplayFrames = 1024
+// Bound the work queued ahead of an interactive tab. A port accepts writes
+// even while the renderer is several seconds behind parsing them.
+const drainIntervalBytes = 64 * 1024
 const detachGraceMs = 120000
 const truncationNotice = new TextEncoder().encode(
   '\x18\r\n[Electerm: earlier output was lost while the terminal was detached]\r\n'
@@ -22,6 +25,9 @@ class TerminalPortSocket extends EventEmitter {
     this.replayBytes = 0
     this.truncated = false
     this.expiry = null
+    this.outputBytes = 0
+    this.pendingDrains = 0
+    this.pausedStreams = []
   }
 
   attach (port) {
@@ -60,6 +66,9 @@ class TerminalPortSocket extends EventEmitter {
         this.expiry = null
         this.onOpen()
         if (this.readyState === 2) this.close()
+      } else if (frame.type === 'drained' && this.opened && this.pendingDrains) {
+        this.pendingDrains--
+        this.resumeOutput()
       } else if (frame.type === 'data' && this.opened) {
         const { data } = frame
         if (typeof data === 'string') {
@@ -83,7 +92,45 @@ class TerminalPortSocket extends EventEmitter {
     if (this.port !== port) return
     this.port = null
     this.opened = false
+    this.resetOutput()
     this.waitForRenderer()
+  }
+
+  shouldDrain (bufferedBytes) {
+    return this.opened && this.outputStreams && this.outputBytes + bufferedBytes >= drainIntervalBytes
+  }
+
+  // Only pause this shell's readable streams. Other shells may share its
+  // SSH transport, and input (including Ctrl+C) must remain writable.
+  trackOutput (bytes) {
+    if (!this.opened || !this.outputStreams || this.pausedStreams.length) return
+    this.outputBytes += bytes
+    if (this.outputBytes < drainIntervalBytes) return
+    // Count the end of a packet crossing the boundary toward the next batch.
+    this.outputBytes -= drainIntervalBytes
+    // Let the next batch travel while xterm parses the previous one.
+    if (!this.post({ type: 'drain' })) return
+    if (++this.pendingDrains < 2) return
+    for (const stream of this.outputStreams) {
+      if (!stream?.pause || !stream.resume || stream.destroyed || stream.isPaused?.()) continue
+      stream.pause()
+      this.pausedStreams.push(stream)
+    }
+  }
+
+  resetOutput () {
+    this.outputBytes = 0
+    this.pendingDrains = 0
+    this.resumeOutput()
+  }
+
+  resumeOutput () {
+    if (!this.pausedStreams.length) return
+    const streams = this.pausedStreams
+    this.pausedStreams = []
+    for (const stream of streams) {
+      if (!stream.destroyed) stream.resume()
+    }
   }
 
   post (frame) {
@@ -98,6 +145,7 @@ class TerminalPortSocket extends EventEmitter {
     const port = this.port
     this.port = null
     this.opened = false
+    this.resetOutput()
     if (port) {
       // Superseded renderers must not mistake the handoff for a detached
       // endpoint and try to take this session back.

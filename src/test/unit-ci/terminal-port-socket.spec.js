@@ -44,6 +44,45 @@ test('port handshake precedes output and preserves binary boundaries and control
   socket.close()
 })
 
+test('terminal output waits for parsing without blocking input or resuming unrelated streams', () => {
+  const socket = new TerminalPortSocket(() => {})
+  const port = new Port()
+  const calls = []
+  const stream = { pause: () => calls.push('pause'), resume: () => calls.push('resume') }
+  socket.outputStreams = [stream, { pause: assert.fail, resume: assert.fail, isPaused: () => true }]
+  socket.attach(port)
+  port.receive({ type: 'open' })
+  const batch = 64 * 1024
+  socket.trackOutput(batch - 1)
+  assert.equal(socket.shouldDrain(1), true)
+  assert.equal(port.sent.length, 1)
+  socket.trackOutput(8193)
+  assert.equal(socket.shouldDrain(batch - 8193), false)
+  assert.equal(socket.shouldDrain(batch - 8192), true)
+  assert.deepEqual(calls, [])
+  socket.trackOutput(batch - 8192)
+  assert.deepEqual(port.sent.map(f => f.type), ['open', 'drain', 'drain'])
+  socket.on('message', input => calls.push(input))
+  port.receive({ type: 'data', data: '\x03' })
+  port.receive({ type: 'drained' })
+  assert.deepEqual(calls, ['pause', '\x03', 'resume'])
+  socket.trackOutput(batch)
+  port.close()
+  assert.deepEqual(calls.slice(3), ['pause', 'resume'])
+
+  const next = new Port()
+  socket.attach(next)
+  next.receive({ type: 'open' })
+  socket.trackOutput(batch)
+  assert.equal(calls.length, 5)
+  socket.trackOutput(batch)
+  port.receive({ type: 'drained' })
+  assert.equal(calls.at(-1), 'pause')
+  next.receive({ type: 'drained' })
+  assert.equal(calls.at(-1), 'resume')
+  socket.close()
+})
+
 test('endpoint loss allows reattachment with bounded replay and stale-port events have no effect', () => {
   const socket = new TerminalPortSocket(() => {})
   const first = new Port()

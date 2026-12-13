@@ -1,6 +1,17 @@
+// xterm checks its time budget only between writes. Split after formatting
+// so a busy pane cannot monopolize the renderer for an entire merged batch.
+const writeSize = 8 * 1024
+
+// Match the introducer and body, leaving the terminator for the next step.
+// OSC ends on BEL too. ESC interrupts the current sequence and starts another.
+/* eslint-disable no-control-regex */
+const controls = /(\x1b\]|\x9d)[^\x07\x18\x1a\x1b\x9c]*|(\x1b[PX^_]|[\x90\x98\x9e\x9f])[^\x18\x1a\x1b\x9c]*|(\x1b\[|\x9b)[ -?]*|(\x1b)[ -/]*/g
+/* eslint-enable no-control-regex */
+
 export class KeywordHighlighterAddon {
-  constructor (keywords, isHighlightDisabled = () => false) {
+  constructor (keywords, isHighlightDisabled = () => false, flowControlled = false) {
     this.keywords = keywords || []
+    this.flowControlled = flowControlled
     this.isHighlightDisabled = isHighlightDisabled
     this.compiledPatterns = this.compilePatterns()
     // Lines longer than this are written without highlighting. Write coalescing
@@ -145,42 +156,126 @@ export class KeywordHighlighterAddon {
 
   // Highlight a write of any size: small writes in one pass, larger ones line
   // by line so a long line can't make the whole chunk skip highlighting.
-  highlightChunk = (text) => {
-    if (this.compiledPatterns.length === 0 || text.length > this.maxHighlightChunkLength) {
-      return text
+  highlightChunk = (text, enabled = true) => {
+    if (!this.compiledPatterns.length) return text
+    if (!enabled || text.length > this.maxHighlightChunkLength) {
+      return this.flowControlled ? this.highlightStream(text, false) : text
     }
-    if (text.length <= this.maxHighlightLength) {
-      return this.highlightKeywords(text)
+    if (text.length <= this.maxHighlightLength) return this.highlightLine(text)
+    return text.split('\n').map(this.highlightLine).join('\n')
+  }
+
+  highlightLine = (line) => {
+    // Apply the limit to the entire line before splitting out ANSI codes.
+    const format = line.length <= this.maxHighlightLength
+    if (this.flowControlled) return this.highlightStream(line, format)
+    return format ? this.highlightKeywords(line) : line
+  }
+
+  // A drain can fall anywhere in an OSC title, an image or a CSI command.
+  // Forward every fragment immediately, retaining just its introducer so
+  // that a highlight escape can never interrupt the payload on the next write.
+  highlightStream (data, format) {
+    const prefix = this.controlPrefix || ''
+    const text = prefix + data
+    this.controlPrefix = ''
+    let pos = prefix.length
+    let result = ''
+    controls.lastIndex = 0
+    let match
+    while ((match = controls.exec(text))) {
+      if (match.index > pos && format) result += this.highlightKeywords(text.slice(pos, match.index))
+      let end = controls.lastIndex
+      if (end === text.length) {
+        this.controlPrefix = match[1] || match[2] || match[3] || match[4]
+      } else if (text[end] !== '\x1b') {
+        controls.lastIndex = ++end
+      }
+      if (format) result += text.slice(Math.max(pos, match.index), end)
+      pos = end
     }
-    return text.split('\n').map(line => {
-      return line.length > this.maxHighlightLength
-        ? line
-        : this.highlightKeywords(line)
-    }).join('\n')
+    return format ? result + this.highlightKeywords(text.slice(pos)) : data
   }
 
   activate (terminal) {
     this.terminal = terminal
     // Store the original write method properly bound to terminal
     this.originalWrite = terminal.write.bind(terminal)
-    const self = this
-    terminal.write = function (data, callback) {
-      if (typeof data !== 'string' || self.containsDcsSequence(data)) {
-        return self.originalWrite(data, callback)
+    // Only hold output across a resize when the sender bounds pending bytes.
+    const write = this.flowControlled ? this.createPacedWriter(terminal) : this.originalWrite
+    terminal.write = (data, callback) => {
+      if (typeof data === 'string') {
+        const dcs = this.containsDcsSequence(data)
+        const highlight = !dcs && !terminal.displayRaw && !this.isHighlightDisabled()
+        data = this.highlightChunk(data, highlight)
+        if (!dcs && terminal.displayRaw) data = this.escape(data)
       }
-      // displayRaw applies to every write regardless of size: raw mode shows
-      // escape sequences as text, so skipping escape() for large chunks would
-      // let raw ESC bytes be interpreted by xterm instead of displayed.
-      if (terminal.displayRaw) {
-        return self.originalWrite(self.escape(data), callback)
+      return write(data, callback)
+    }
+  }
+
+  createPacedWriter (terminal) {
+    this.originalResize = terminal.resize
+    // xterm's synchronous resize flush can replay completed slices or
+    // interrupt an async image handler. Wait for the current writes, holding
+    // later output behind the resize so a continuous stream cannot starve it.
+    let pending = 0
+    let resize
+    const finishResize = () => {
+      if (!this.terminal) return
+      const { cols, rows, writes } = resize
+      try {
+        this.originalResize.call(terminal, cols, rows)
+      } finally {
+        resize = null
+        for (const [data, callback] of writes) write(data, callback)
       }
-      return self.originalWrite(self.isHighlightDisabled() ? data : self.highlightChunk(data), callback)
+    }
+    terminal.resize = (cols, rows) => {
+      if (!pending && !resize) return this.originalResize.call(terminal, cols, rows)
+      resize = { cols, rows, writes: resize?.writes || [] }
+    }
+    const writeSlices = (data, done) => {
+      if (typeof data !== 'string') return this.originalWrite(data, done)
+      let start = 0
+      while (data.length - start > writeSize) {
+        let end = start + writeSize
+        const next = data.charCodeAt(end)
+        if (next >= 0xdc00 && next <= 0xdfff) end--
+        this.originalWrite(data.slice(start, end))
+        start = end
+      }
+      return this.originalWrite(data.slice(start), done)
+    }
+    const write = (data, callback) => {
+      pending++
+      let completed = false
+      const finish = () => {
+        completed = true
+        // xterm removes the completed write after invoking its callback.
+        if (--pending === 0 && resize) queueMicrotask(finishResize)
+      }
+      try {
+        writeSlices(data, () => {
+          try { callback?.() } finally { finish() }
+        })
+      } catch (error) {
+        // A rejected write has no completion callback to unblock resize.
+        if (!completed) finish()
+        throw error
+      }
+    }
+    return (data, callback) => {
+      if (resize) resize.writes.push([data, callback])
+      else write(data, callback)
     }
   }
 
   dispose () {
     // Restore the original write method when disposing the addon
     this.terminal.write = this.originalWrite
+    if (this.flowControlled) this.terminal.resize = this.originalResize
+    this.originalResize = null
     this.originalWrite = null
     this.terminal = null
   }
