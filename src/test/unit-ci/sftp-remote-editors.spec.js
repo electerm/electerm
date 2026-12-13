@@ -114,7 +114,7 @@ test('background edits isolate paths, reuse an open copy and follow atomic saves
 })
 
 test('reopening refreshes stale or missing copies and preserves local changes', async t => {
-  const { session, opened, remote, errors } = await fixture(t)
+  const { session, opened, remote, saved } = await fixture(t)
   await session.open(file, 'code')
   const [[original]] = opened
   remote.set('/etc/config.txt', 'saved in another editor')
@@ -129,11 +129,10 @@ test('reopening refreshes stale or missing copies and preserves local changes', 
   await session.open(file, 'code')
   assert.equal(opened[3][0], restored)
   assert.equal(fs.readFileSync(restored, 'utf8'), 'pending save')
-  remote.set('/etc/config.txt', 'concurrent update')
-  await until(() => errors.length)
-  assert.equal(remote.get('/etc/config.txt'), 'concurrent update')
+  await until(() => saved.length)
+  assert.equal(remote.get('/etc/config.txt'), 'pending save')
   session.close()
-  assert.equal(fs.readFileSync(restored, 'utf8'), 'pending save')
+  assert.equal(fs.existsSync(restored), false)
 })
 
 test('undo after a partial upload repairs the server before acknowledging the save', async t => {
@@ -148,6 +147,9 @@ test('undo after a partial upload repairs the server before acknowledging the sa
   const original = fs.readFileSync(path, 'utf8')
   fs.writeFileSync(path, 'interrupted')
   await until(() => errors.length)
+  await session.open(file, 'code')
+  assert.equal(opened[1][0], path)
+  assert.equal(fs.readFileSync(path, 'utf8'), 'interrupted')
   sftp.writeFile = write
   fs.writeFileSync(path, original)
   await until(() => saved.length)

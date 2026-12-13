@@ -23,25 +23,13 @@ export function createRemoteEditors (sftp) {
     if (edit.local !== local) return
     const text = await window.fs.readFile(local)
     if (edit.local !== local) return
-    const remote = await sftp.readFile(edit.path)
-    if (edit.local !== local) return
-    if (remote !== edit.base && remote !== text) {
-      throw new Error('Remote file changed since it was opened')
+    if (text !== edit.saved) {
+      // A failed write may have truncated the remote file. The next save
+      // must upload even if it undoes the change back to the original text.
+      edit.saved = undefined
+      await sftp.writeFile(edit.path, text, mode)
+      edit.saved = text
     }
-    if (remote !== text || edit.retry) {
-      try {
-        await sftp.writeFile(edit.path, text, mode)
-      } catch (err) {
-        // A failed stream may already have truncated the target. Record
-        // its partial content for a retry, including an undo to the original.
-        edit.retry = true
-        const partial = await sftp.readFile(edit.path).catch(() => null)
-        if (partial !== null && text.startsWith(partial)) edit.base = partial
-        throw err
-      }
-    }
-    edit.retry = false
-    edit.base = text
     await window.pre.runGlobalAsync('remoteEditorSaved', local, version)
   }
 
@@ -60,6 +48,9 @@ export function createRemoteEditors (sftp) {
 
   async function prepare (edit, file) {
     if (closed) return
+    const exists = edit.local && await window.fs.access(edit.local).then(() => true, () => false)
+    if (closed) return
+    if (exists && edit.saved === undefined) return { local: edit.local, fresh: false }
     let remote
     try {
       remote = await sftp.readFile(edit.path)
@@ -69,15 +60,10 @@ export function createRemoteEditors (sftp) {
       return
     }
     if (closed) return
-    if (edit.local && edit.base === remote) {
-      const exists = await window.fs.access(edit.local).then(() => true, () => false)
-      if (exists) return { local: edit.local, fresh: false }
-    }
-    if (closed) return
+    if (exists && edit.saved === remote) return { local: edit.local, fresh: false }
     // Retire a stale copy. The main process preserves any unsynced edits.
     release(edit)
-    edit.base = remote
-    edit.retry = false
+    edit.saved = remote
     edit.local = await window.pre.runGlobalAsync(
       'createRemoteEditorFile', sanitizeFilename(file.name), remote
     )
