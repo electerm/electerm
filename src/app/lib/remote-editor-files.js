@@ -1,11 +1,24 @@
 const fs = require('original-fs')
 const { randomUUID } = require('node:crypto')
 const { tmpdir } = require('node:os')
-const { join } = require('node:path')
+const { extname, join } = require('node:path')
 
 // Background edits outlive the file list and must not share the modal
 // editor's single watchFile / file-change subscription.
 const sessions = new Map()
+
+function tempName (name) {
+  const prefix = `electerm-temp-${randomUUID()}-`
+  if (Buffer.byteLength(prefix + name) <= 255) return prefix + name
+  const suffix = extname(name)
+  const extension = Buffer.byteLength(suffix) < 255 - prefix.length ? suffix : ''
+  let stem = prefix
+  for (const char of name) {
+    if (Buffer.byteLength(stem + char + extension) > 255) break
+    stem += char
+  }
+  return stem + extension
+}
 
 function revision (stat) {
   return [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':')
@@ -53,7 +66,7 @@ function filesForDocument (documents, id) {
 async function createRemoteEditorFile (documents, id, name, text) {
   if (!documents.isAuthorized(id)) throw new Error('auth required')
   if (!name || /[\\/:]/.test(name)) throw new Error('Invalid editor filename')
-  const path = join(tmpdir(), `electerm-temp-${randomUUID()}-${name}`)
+  const path = join(tmpdir(), tempName(name))
   await fs.promises.writeFile(path, text, { flag: 'wx', mode: 0o600 })
   try {
     const owner = documents.owner(id)

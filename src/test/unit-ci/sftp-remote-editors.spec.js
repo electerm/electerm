@@ -35,7 +35,10 @@ async function fixture (t, launch) {
   const errors = []
   global.window = {
     store: { onError: err => errors.push(err) },
-    fs: { readFile: path => fs.promises.readFile(path, 'utf8') },
+    fs: {
+      readFile: path => fs.promises.readFile(path, 'utf8'),
+      access: path => fs.promises.access(path)
+    },
     pre: {
       ipcOnEvent: (event, listener) => ipc.on(event, listener),
       async runGlobalAsync (action, ...args) {
@@ -55,11 +58,15 @@ async function fixture (t, launch) {
   })
   const { createRemoteEditors } = await editors
   const writes = []
+  const remote = new Map()
   const sftp = {
-    readFile: async path => 'from ' + path,
-    writeFile: async (...args) => writes.push(args)
+    readFile: async path => remote.get(path) ?? 'from ' + path,
+    writeFile: async (path, text, mode) => {
+      writes.push([path, text, mode])
+      remote.set(path, text)
+    }
   }
-  return { opened, writes, errors, saved, sftp, owner, session: createRemoteEditors(sftp) }
+  return { opened, writes, errors, saved, remote, sftp, owner, session: createRemoteEditors(sftp) }
 }
 
 test('auto-open requires a desktop editor command and explicit opt-in', async t => {
@@ -106,14 +113,68 @@ test('background edits isolate paths, reuse an open copy and follow atomic saves
   assert.deepEqual(errors, [])
 })
 
+test('reopening refreshes stale or missing copies and preserves local changes', async t => {
+  const { session, opened, remote, errors } = await fixture(t)
+  await session.open(file, 'code')
+  const [[original]] = opened
+  remote.set('/etc/config.txt', 'saved in another editor')
+  await session.open(file, 'code')
+  const [fresh] = opened[1]
+  assert.equal(fs.readFileSync(fresh, 'utf8'), 'saved in another editor')
+  assert.equal(fs.existsSync(original), false)
+  fs.unlinkSync(fresh)
+  await session.open(file, 'code')
+  const [restored] = opened[2]
+  fs.writeFileSync(restored, 'pending save')
+  await session.open(file, 'code')
+  assert.equal(opened[3][0], restored)
+  assert.equal(fs.readFileSync(restored, 'utf8'), 'pending save')
+  remote.set('/etc/config.txt', 'concurrent update')
+  await until(() => errors.length)
+  assert.equal(remote.get('/etc/config.txt'), 'concurrent update')
+  session.close()
+  assert.equal(fs.readFileSync(restored, 'utf8'), 'pending save')
+})
+
+test('undo after a partial upload repairs the server before acknowledging the save', async t => {
+  const { session, opened, sftp, remote, errors, saved } = await fixture(t)
+  await session.open(file, 'code')
+  const [[path]] = opened
+  const write = sftp.writeFile
+  sftp.writeFile = async path => {
+    remote.set(path, '')
+    throw new Error('interrupted after truncation')
+  }
+  const original = fs.readFileSync(path, 'utf8')
+  fs.writeFileSync(path, 'interrupted')
+  await until(() => errors.length)
+  sftp.writeFile = write
+  fs.writeFileSync(path, original)
+  await until(() => saved.length)
+  assert.equal(remote.get('/etc/config.txt'), original)
+  session.close()
+})
+
+test('long remote names fit a local filename and retain the editor extension', async t => {
+  const { session, opened } = await fixture(t)
+  for (const stem of ['a'.repeat(210), '文'.repeat(82)]) {
+    await session.open({ ...file, name: stem + '.txt' }, 'code')
+    const [path] = opened.at(-1)
+    assert.ok(path.endsWith('.txt'))
+    assert.ok(Buffer.byteLength(require('node:path').basename(path)) <= 255)
+  }
+  session.close()
+})
+
 test('the watcher runs during launch and uploads cannot overtake one another', async t => {
   const gate = Promise.withResolvers()
-  const { session, opened, sftp, saved } = await fixture(t, () => gate.promise)
+  const { session, opened, sftp, saved, remote } = await fixture(t, () => gate.promise)
   const first = Promise.withResolvers()
   const writes = []
-  sftp.writeFile = async (_, text) => {
+  sftp.writeFile = async (path, text) => {
     writes.push(text)
     if (text === 'first') await first.promise
+    remote.set(path, text)
   }
   const opening = session.open(file, 'code --wait')
   await until(() => opened.length)

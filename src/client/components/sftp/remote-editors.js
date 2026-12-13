@@ -11,11 +11,38 @@ export function createRemoteEditors (sftp) {
   let closed = false
 
   function release (edit) {
-    edits.delete(edit.path)
-    if (!edit.local) return
-    changes.delete(edit.local)
-    window.pre.runGlobalAsync('closeRemoteEditorFile', edit.local)
+    const { local } = edit
+    if (!local) return
+    edit.local = null
+    changes.delete(local)
+    window.pre.runGlobalAsync('closeRemoteEditorFile', local)
       .catch(window.store.onError)
+  }
+
+  async function save (edit, local, mode, version) {
+    if (edit.local !== local) return
+    const text = await window.fs.readFile(local)
+    if (edit.local !== local) return
+    const remote = await sftp.readFile(edit.path)
+    if (edit.local !== local) return
+    if (remote !== edit.base && remote !== text) {
+      throw new Error('Remote file changed since it was opened')
+    }
+    if (remote !== text || edit.retry) {
+      try {
+        await sftp.writeFile(edit.path, text, mode)
+      } catch (err) {
+        // A failed stream may already have truncated the target. Record
+        // its partial content for a retry, including an undo to the original.
+        edit.retry = true
+        const partial = await sftp.readFile(edit.path).catch(() => null)
+        if (partial !== null && text.startsWith(partial)) edit.base = partial
+        throw err
+      }
+    }
+    edit.retry = false
+    edit.base = text
+    await window.pre.runGlobalAsync('remoteEditorSaved', local, version)
   }
 
   function watch (edit, mode) {
@@ -23,42 +50,50 @@ export function createRemoteEditors (sftp) {
       window.pre.ipcOnEvent('remote-editor-change', (_, path, version) => changes.get(path)?.(version))
       listening = true
     }
-    // Serialize saves per file. A later save must win even on a slow link.
-    let pending = Promise.resolve()
-    changes.set(edit.local, version => {
-      pending = pending.then(async () => {
-        if (!changes.has(edit.local)) return
-        const text = await window.fs.readFile(edit.local)
-        if (!changes.has(edit.local)) return
-        if (text !== edit.saved) {
-          await sftp.writeFile(edit.path, text, mode)
-          edit.saved = text
-        }
-        await window.pre.runGlobalAsync('remoteEditorSaved', edit.local, version)
-      }).catch(err => {
-        window.store.onError(new Error(`${edit.path}: ${err.message} (${edit.local})`))
-      })
+    const { local } = edit
+    changes.set(local, version => {
+      edit.pending = edit.pending
+        .then(() => save(edit, local, mode, version))
+        .catch(err => window.store.onError(new Error(`${edit.path}: ${err.message} (${local})`)))
     })
   }
 
-  async function launch (edit, file, command) {
-    const fresh = !edit.local
+  async function prepare (edit, file) {
+    if (closed) return
+    let remote
     try {
-      if (fresh) {
-        edit.saved = await sftp.readFile(edit.path)
-        if (closed) return
-        edit.local = await window.pre.runGlobalAsync(
-          'createRemoteEditorFile', sanitizeFilename(file.name), edit.saved
-        )
-        if (closed) return release(edit)
-        watch(edit, file.mode)
-      }
-      await window.pre.runGlobalAsync('openFileWithEditor', edit.local, command)
+      remote = await sftp.readFile(edit.path)
+    } catch (err) {
+      // The built-in editor cannot recover a failed remote read either.
+      if (!closed) window.store.onError(err)
+      return
+    }
+    if (closed) return
+    if (edit.local && edit.base === remote) {
+      const exists = await window.fs.access(edit.local).then(() => true, () => false)
+      if (exists) return { local: edit.local, fresh: false }
+    }
+    if (closed) return
+    // Retire a stale copy. The main process preserves any unsynced edits.
+    release(edit)
+    edit.base = remote
+    edit.retry = false
+    edit.local = await window.pre.runGlobalAsync(
+      'createRemoteEditorFile', sanitizeFilename(file.name), remote
+    )
+    if (closed) return release(edit)
+    watch(edit, file.mode)
+    return { local: edit.local, fresh: true }
+  }
+
+  async function launch (edit, prepared, command) {
+    const copy = await prepared
+    if (!copy || closed) return
+    try {
+      await window.pre.runGlobalAsync('openFileWithEditor', copy.local, command)
     } catch (err) {
       if (closed) return
-      if (fresh) release(edit)
-      // The built-in editor cannot recover a failed remote read either.
-      if (edit.saved === undefined) return window.store.onError(err)
+      if (copy.fresh) release(edit)
       throw err
     }
   }
@@ -66,11 +101,15 @@ export function createRemoteEditors (sftp) {
   function open (file, command) {
     if (closed) return
     const path = resolve(file.path, file.name)
-    const edit = edits.get(path) || { path }
+    const edit = edits.get(path) || { path, pending: Promise.resolve() }
     if (edit.opening) return edit.opening
     edits.set(path, edit)
-    edit.opening = launch(edit, file, command).finally(() => {
+    // Serialize refreshes with writes, but allow saves during editor startup.
+    const prepared = edit.pending.then(() => prepare(edit, file))
+    edit.pending = prepared.catch(() => {})
+    edit.opening = launch(edit, prepared, command).finally(() => {
       edit.opening = null
+      if (!edit.local) edits.delete(path)
     })
     return edit.opening
   }
@@ -78,6 +117,7 @@ export function createRemoteEditors (sftp) {
   function close () {
     closed = true
     for (const edit of edits.values()) release(edit)
+    edits.clear()
   }
 
   return { open, close }
