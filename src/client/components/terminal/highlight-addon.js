@@ -3,8 +3,9 @@
 const writeSize = 8 * 1024
 
 export class KeywordHighlighterAddon {
-  constructor (keywords, isHighlightDisabled = () => false) {
+  constructor (keywords, isHighlightDisabled = () => false, flowControlled = false) {
     this.keywords = keywords || []
+    this.flowControlled = flowControlled
     this.isHighlightDisabled = isHighlightDisabled
     this.compiledPatterns = this.compilePatterns()
     // Lines longer than this are written without highlighting. Write coalescing
@@ -167,6 +168,18 @@ export class KeywordHighlighterAddon {
     this.terminal = terminal
     // Store the original write method properly bound to terminal
     this.originalWrite = terminal.write.bind(terminal)
+    // Only hold output across a resize when the sender bounds pending bytes.
+    const write = this.flowControlled ? this.createPacedWriter(terminal) : this.originalWrite
+    terminal.write = (data, callback) => {
+      if (typeof data === 'string' && !this.containsDcsSequence(data)) {
+        if (terminal.displayRaw) data = this.escape(data)
+        else if (!this.isHighlightDisabled()) data = this.highlightChunk(data)
+      }
+      return write(data, callback)
+    }
+  }
+
+  createPacedWriter (terminal) {
     this.originalResize = terminal.resize
     // xterm's synchronous resize flush can replay completed slices or
     // interrupt an async image handler. Wait for the current writes, holding
@@ -217,11 +230,7 @@ export class KeywordHighlighterAddon {
         throw error
       }
     }
-    terminal.write = (data, callback) => {
-      if (typeof data === 'string' && !this.containsDcsSequence(data)) {
-        if (terminal.displayRaw) data = this.escape(data)
-        else if (!this.isHighlightDisabled()) data = this.highlightChunk(data)
-      }
+    return (data, callback) => {
       if (resize) resize.writes.push([data, callback])
       else write(data, callback)
     }
@@ -230,7 +239,7 @@ export class KeywordHighlighterAddon {
   dispose () {
     // Restore the original write method when disposing the addon
     this.terminal.write = this.originalWrite
-    this.terminal.resize = this.originalResize
+    if (this.flowControlled) this.terminal.resize = this.originalResize
     this.originalResize = null
     this.originalWrite = null
     this.terminal = null

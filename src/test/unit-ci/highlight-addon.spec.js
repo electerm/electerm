@@ -53,11 +53,27 @@ describe('keyword highlight addon', () => {
     assert.equal(out.split(`${RED}down${RESET}`).length - 1, 400)
   })
 
+  test('unpaced terminals forward output during resize even with a pending write', async t => {
+    const { KeywordHighlighterAddon } = await loadAddon()
+    const term = fakeTerminal()
+    const resize = term.resize = t.mock.fn()
+    const addon = new KeywordHighlighterAddon([])
+    addon.activate(term)
+    const chunk = 'x'.repeat(65536)
+    term.write(chunk)
+    term.resize(81, 24)
+    term.write('tail')
+    assert.equal(resize.mock.callCount(), 1)
+    assert.deepEqual(term.written, [chunk, 'tail'])
+    addon.dispose()
+    assert.equal(term.resize, resize)
+  })
+
   test('splits large formatted writes without splitting Unicode or firing the callback early', async t => {
     const { KeywordHighlighterAddon } = await loadAddon()
     const chunks = []
     const term = { write: (data, done) => chunks.push({ data, done }) }
-    const addon = new KeywordHighlighterAddon([])
+    const addon = new KeywordHighlighterAddon([], undefined, true)
     addon.activate(term)
     const text = 'a'.repeat(8191) + '😀' + '\r\n'.repeat(20000)
     const afterParse = t.mock.fn()
@@ -75,7 +91,7 @@ describe('keyword highlight addon', () => {
     const { KeywordHighlighterAddon } = await loadAddon()
     const term = new Terminal({ scrollback: 10000 })
     t.after(() => term.dispose())
-    term.loadAddon(new KeywordHighlighterAddon([]))
+    term.loadAddon(new KeywordHighlighterAddon([], undefined, true))
     // Force xterm's time budget to expire after the first slice on any CPU.
     let now = 0
     t.mock.method(performance, 'now', () => { now += 20; return now })
@@ -101,7 +117,7 @@ describe('keyword highlight addon', () => {
     const { KeywordHighlighterAddon } = await loadAddon()
     const term = new Terminal({ allowProposedApi: true })
     t.after(() => term.dispose())
-    term.loadAddon(new KeywordHighlighterAddon([]))
+    term.loadAddon(new KeywordHighlighterAddon([], undefined, true))
     const events = []
     term.parser.registerOscHandler(1337, async () => true)
     term.onResize(({ cols }) => events.push(cols))

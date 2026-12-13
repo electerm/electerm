@@ -258,6 +258,12 @@ export const socketMixin = {
     this.clearUserTypeExit()
     this.resetTypedLine()
     this.sessionExit = null
+    // Only SSH shells get a shareToken, and only desktop ports pace output.
+    const flowControlled = desktop && !!r.shareToken
+    term.displayRaw = displayRaw
+    term.loadAddon(
+      new KeywordHighlighterAddon(keywords, () => this.props.config.disableKeywordHighlight, flowControlled)
+    )
     const socket = openSocket(r)
     socket.onclose = this.oncloseSocket
     socket.onerror = this.onerrorSocket
@@ -323,10 +329,6 @@ export const socketMixin = {
     // size forever. Sending explicitly here, keyed off the real pid,
     // guarantees the remote pty/ssh channel is told the true current size.
     resizeTerm(this.pid, term.cols, term.rows)
-    term.displayRaw = displayRaw
-    term.loadAddon(
-      new KeywordHighlighterAddon(keywords, () => this.props.config.disableKeywordHighlight)
-    )
   },
 
   handleError ({ message: errorMessage, from, srcId }) {
