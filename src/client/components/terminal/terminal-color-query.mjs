@@ -157,7 +157,8 @@ export function blendSelectionOverBackground (visibleBackground, selectionColor)
 }
 
 export function buildOscColorResponse (identifier, color, fallbackColor) {
-  const oscColor = colorToOscRgb(color) || colorToOscRgb(fallbackColor)
+  const oscColor = colorToOscRgb(color) ||
+    colorToOscRgb(typeof fallbackColor === 'function' ? fallbackColor() : fallbackColor)
   return oscColor
     ? `${ESC}]${identifier};${oscColor}${ST}`
     : ''

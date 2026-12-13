@@ -249,19 +249,17 @@ export const themeMixin = {
     this.terminalColorQueryDisposables.length = 0
   },
 
-  getVisibleTerminalForeground () {
-    const uiThemeConfig = window.store?.getUiThemeConfig?.() || {}
-    return uiThemeConfig.text
-  },
-
   registerTerminalColorQueryHandlers (term, themeConfig = {}) {
     this.disposeTerminalColorQueryHandlers()
     if (!term?.parser?.registerOscHandler) {
       return
     }
+    // Looking up the UI theme is expensive. Normal OSC 10 queries can
+    // answer directly from the terminal palette without consulting the store.
+    const foregroundFallback = () => window.store?.getUiThemeConfig?.()?.text
     this.terminalColorQueryDisposables.push(
       term.parser.registerOscHandler(10, data => {
-        return handleTerminalColorQuery(term, 10, themeConfig.foreground, this.getVisibleTerminalForeground(), data)
+        return handleTerminalColorQuery(term, 10, themeConfig.foreground, foregroundFallback, data)
       }),
       term.parser.registerOscHandler(11, data => {
         return handleTerminalColorQuery(term, 11, themeConfig.background, undefined, data)

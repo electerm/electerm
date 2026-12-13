@@ -39,6 +39,23 @@ describe('terminal OSC color query helpers', () => {
     ])
   })
 
+  test('OSC 10 only reads the UI fallback for a query with an unusable foreground', async () => {
+    const { handleTerminalColorQuery } = await import('../../client/components/terminal/terminal-color-query.mjs')
+    const replies = []
+    const term = { input: value => replies.push(value) }
+    let reads = 0
+    const fallback = () => {
+      reads++
+      return '#abcdef'
+    }
+    assert.equal(handleTerminalColorQuery(term, 10, undefined, fallback, '#123456'), false)
+    assert.equal(handleTerminalColorQuery(term, 10, '#123456', fallback, '?'), true)
+    assert.equal(reads, 0)
+    assert.equal(handleTerminalColorQuery(term, 10, 'transparent', fallback, '?'), true)
+    assert.equal(reads, 1)
+    assert.deepEqual(replies, ['\x1b]10;rgb:12/34/56\x1b\\', '\x1b]10;rgb:ab/cd/ef\x1b\\'])
+  })
+
   test('keeps xterm transparent except when webgl needs an opaque clear background', async () => {
     const { createRendererThemeConfig } = await import('../../../src/client/components/terminal/terminal-color-query.mjs')
     const themeConfig = {
