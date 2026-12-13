@@ -12,6 +12,42 @@ const e = require('./common/lang')
 const extendClient = require('./common/client-extend')
 
 describe('bookmark groups', function () {
+  it('opens all bookmarks only after selecting the action from the group menu', async function () {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.watchbookmarks && !window.store.initLoadingData)
+      const openAllLabel = await page.evaluate(() => {
+        const store = window.store
+        store.setItems('bookmarks', [{ id: 'local-test', title: 'Local', type: 'local' }])
+        store.setItems('bookmarkGroups', [
+          { id: 'default', title: 'Default', bookmarkIds: [] },
+          { id: 'test-group', title: 'Test group', bookmarkIds: ['local-test'] }
+        ])
+        window.openedGroups = []
+        store.openAllBookmarkInCategory = group => window.openedGroups.push(group.id)
+        store.pinned = true
+        store.setOpenedSideBar('bookmarks')
+        return window.translate('openAll')
+      })
+
+      const group = page.locator('.sidebar-panel-bookmarks .tree-list-row-group')
+        .filter({ has: page.locator('[data-item-id="test-group"]') })
+      const openAll = page.getByRole('menuitem', { name: openAllLabel })
+      await group.hover()
+      await expect(group.locator('.tree-item-op-wrap .anticon-folder-open')).toHaveCount(0)
+      await expect(openAll).toBeHidden()
+      await group.getByRole('button', { name: e('menu') }).click()
+      await expect(openAll).toBeVisible()
+      expect(await page.evaluate(() => window.openedGroups)).toEqual([])
+      await openAll.click()
+      await expect(openAll).toBeHidden()
+      expect(await page.evaluate(() => window.openedGroups)).toEqual(['test-group'])
+    } finally {
+      await app.close()
+    }
+  })
+
   it('all buttons open proper bookmark tab', async function () {
     const electronApp = await electron.launch(appOptions)
     const client = await electronApp.firstWindow()
