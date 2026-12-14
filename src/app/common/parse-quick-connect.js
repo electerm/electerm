@@ -162,6 +162,15 @@ function inferSshAuthType (values) {
   return hasSshIdentity(values) && !values.password ? 'privateKey' : 'password'
 }
 
+// A user editing a copied URL may type a literal percent sign in one field.
+function decodeUserInfo (value) {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
 /**
  * Parse a quick connect string into connection options
  * @param {string} str - The connection string
@@ -268,8 +277,14 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       } else {
         username = authPart
       }
+      // Split before decoding. Older Copy Bookmark links used literal
+      // percent sequences, so only decode explicitly marked SSH URLs.
+      if (protocolMatch && protocol === 'ssh' && new URLSearchParams(queryStr).get('encodedUserInfo') === '1') {
+        username = decodeUserInfo(username)
+        password = decodeUserInfo(password)
+      }
       // Parse host:port from hostPart
-      const hostColonIndex = hostPart.lastIndexOf(':')
+      const hostColonIndex = hostPart.endsWith(']') ? -1 : hostPart.lastIndexOf(':')
       if (hostColonIndex !== -1) {
         hostOrPath = hostPart.slice(0, hostColonIndex)
         port = hostPart.slice(hostColonIndex + 1)
@@ -437,7 +452,8 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       opts.url = url
     } else {
       // SSH, Telnet, VNC, RDP, Spice, FTP
-      opts.host = hostOrPath
+      // IPv6 brackets delimit the URL host but are not part of the address.
+      opts.host = finalProtocol === 'ssh' ? hostOrPath.replace(/^\[(.*:.*)\]$/, '$1') : hostOrPath
       if (port) {
         opts.port = parseInt(port, 10)
       }

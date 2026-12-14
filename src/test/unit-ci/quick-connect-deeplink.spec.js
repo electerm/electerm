@@ -363,6 +363,35 @@ test('copying a quick-connect URL preserves an empty identity allowlist and expl
   }
 })
 
+test('SSH URLs decode user info once and leave shortcut notation literal', async () => {
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const bookmark = { type: 'ssh', host: 'example.test', username: 'dev+name', password: 'p%2F@ss:word/?' }
+  const parsed = parseQuickConnect(stringifyQuickConnect(bookmark))
+  assert.equal(parsed.username, bookmark.username)
+  assert.equal(parsed.password, bookmark.password)
+  // Older Copy Bookmark links carried literal percent sequences.
+  assert.equal(parseQuickConnect('ssh://user:p%2F@example.test').password, 'p%2F')
+  assert.equal(parseQuickConnect('user:p%2F@example.test').password, 'p%2F')
+  assert.equal(parseQuickConnect('ssh://user:100%@example.test').password, '100%')
+  // A hand-edited field with a stray percent does not invalidate the other.
+  const edited = parseQuickConnect('ssh://demo%20user:100%@example.test?encodedUserInfo=1')
+  assert.equal(edited.username, 'demo user')
+  assert.equal(edited.password, '100%')
+})
+
+test('SSH URLs pass bare IPv6 addresses to the connection and keep brackets in URLs', async () => {
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  for (const port of [22, 22225]) {
+    const link = `ssh://user:pass@[::1]${port === 22 ? '' : ':' + port}`
+    const parsed = parseQuickConnect(link)
+    assert.equal(parsed.host, '::1')
+    assert.equal(parsed.port, port)
+    assert.equal(stringifyQuickConnect(parsed), link)
+  }
+  assert.equal(parseQuickConnect('ssh://[::1]:22225').host, '::1')
+  assert.equal(parseQuickConnect('electerm://user@[::1]?type=ssh').host, '::1')
+})
+
 test('copying an SSH bookmark preserves its remote locale choice', async () => {
   const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
   const bookmark = { type: 'ssh', host: 'example.test' }

@@ -236,6 +236,10 @@ export default Store => {
     const index = list.findIndex(w => w.widgetId === widgetId)
     if (enabled && index < 0) {
       list.push({ id: generate(), widgetId, config: deepCopy(config || {}) })
+    } else if (enabled && config && (widgetId === 'ssh-server' || widgetId === 'local-ftp-server')) {
+      // A successful Run replaces the old launch password. Form memory
+      // deliberately omits it, so the previous snapshot would keep winning.
+      list[index].config = deepCopy(config)
     } else if (!enabled && index > -1) {
       list.splice(index, 1)
     }
