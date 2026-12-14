@@ -227,10 +227,22 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await navigate('/sort')
     await expect.poll(() => large.closed).toBe(true)
     large.release()
+    const sorting = listings.at(-1)
+    sorting.pause = true
     await pane.locator('.shi-name.sftp-header-box').click()
+    await expect.poll(() => !!sorting.release).toBe(true)
+    await first.click({ button: 'right' })
+    const rename = page.locator('.ant-dropdown-menu-item[data-menu-id$="doRename"]:visible')
+    await expect(rename).toHaveClass(/disabled/)
+    await page.keyboard.press('Escape')
+    sorting.pause = false
+    sorting.release()
     await expect(more).toHaveCount(0)
     await expect(first).toHaveAttribute('title', 'file-000720')
     expect(listings.at(-1).closed).toBe(true)
+    await first.click({ button: 'right' })
+    await expect(rename).toBeEnabled()
+    await page.keyboard.press('Escape')
 
     // A refresh of this same directory should preserve the requested sort.
     const beforeRefresh = listings.length

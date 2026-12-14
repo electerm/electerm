@@ -319,6 +319,7 @@ export default class FileSection extends React.Component {
   }
 
   doRename = () => {
+    if (this.props.renameDisabled) return
     this.props.modifier({ onEditFile: true })
     this.setState({ draft: { ...this.file, nameTemp: this.file.name, isEditing: true } })
   }
@@ -1152,6 +1153,7 @@ export default class FileSection extends React.Component {
     if (isRealFile) {
       res.push({
         func: 'doRename',
+        disabled: this.props.renameDisabled,
         icon: 'EditOutlined',
         text: e('rename')
       })

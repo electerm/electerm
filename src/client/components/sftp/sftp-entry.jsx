@@ -611,6 +611,9 @@ export default class Sftp extends Component {
     }
   })
 
+  needsFullListing = task => !!(task?.expand || task?.select === this.state.selectedFiles ||
+    this.state.remoteKeyword || this.state.remoteExplicitSort)
+
   // Scroll reads one page. Filtering, explicit sorting and select-all need
   // the entire directory. Upgrade an in-flight read instead of racing it.
   loadRemotePage = async (options = {}) => {
@@ -624,8 +627,7 @@ export default class Sftp extends Component {
     const task = { ...options }
     // A filter may be cleared while a response is in flight. Finish the
     // current batch but only continue if a full listing is still needed.
-    const needsAll = () => !!(task.expand || task.select === this.state.selectedFiles ||
-      this.state.remoteKeyword || this.state.remoteExplicitSort)
+    const needsAll = () => this.needsFullListing(task)
     this.reading = task
     this.setState({ remoteReading: true })
     const added = []
@@ -1109,6 +1111,8 @@ export default class Sftp extends Component {
       ...this.props,
       file,
       type,
+      // A pending reorder can unmount the row and discard its rename draft.
+      renameDisabled: type === typeMap.remote && this.state.remoteReading && this.needsFullListing(this.reading),
       ...pick(this, [
         'sftp',
         'remoteEditors',
