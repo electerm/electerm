@@ -1,7 +1,8 @@
 const { test, expect, _electron: electron } = require('@playwright/test')
 const { Server, utils } = require('@electerm/ssh2')
 const { once } = require('node:events')
-const { mkdtempSync, mkdirSync, symlinkSync, writeFileSync, rmSync } = require('node:fs')
+const { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } = require('node:fs')
+const { rm } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
@@ -125,7 +126,7 @@ test('remote history respects the authenticated user, pane selection and late li
   } finally {
     await app?.close()
     server.close()
-    rmSync(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 })
 
@@ -413,6 +414,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await expect(more).toContainText(/retry/i)
     await more.click()
     await expect.poll(selectionSize).toBe(2)
+    expect(await position()).toBe(0)
 
     // Return to a selection that is outside the first page. Read only
     // enough to restore it, then continue scrolling from that same handle.
@@ -460,6 +462,6 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
   } finally {
     await app?.close()
     server.close()
-    rmSync(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 })

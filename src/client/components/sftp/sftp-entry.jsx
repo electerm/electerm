@@ -641,7 +641,8 @@ export default class Sftp extends Component {
         if (visible.length) {
           update.selectedType = typeMap.remote
           update.selectedFiles = new Set(visible.map(file => file.id))
-          update.lastClickedFile = update.remoteReveal = visible.find(f => f.name === task.item) || visible[0]
+          update.lastClickedFile = visible.find(f => f.name === task.item) || visible[0]
+          if (state.remoteRestore.reveal) update.remoteReveal = update.lastClickedFile
         }
       }
       return update
@@ -880,6 +881,7 @@ export default class Sftp extends Component {
     const missingItem = item && !files.some(file => file.name === item)
     const restore = new Set()
     let names
+    let reveal = replace
     if (replace) {
       const ownsSelection = this.state.selectedType === type
       const file = (activate || ownsSelection) && visible.find(file => file.name === item)
@@ -896,6 +898,7 @@ export default class Sftp extends Component {
       // Listings get fresh IDs on refresh. Keep only surviving selections.
       const pending = this.state.remoteRestore
       const recovering = type === typeMap.remote && pending?.selection === this.state.selectedFiles
+      reveal = recovering && pending.reveal
       names = recovering
         ? pending.names
         : new Set(this.getSelectedFiles().map(f => f.name))
@@ -907,14 +910,16 @@ export default class Sftp extends Component {
       update.selectedFiles = new Set(selected.map(file => file.id))
       const anchor = recovering ? item : this.state.lastClickedFile?.name
       update.lastClickedFile = selected.find(f => f.name === anchor) || selected[0] || { type }
-      if (recovering && !restore.size && selected.length) update.remoteReveal = update.lastClickedFile
+      if (reveal && !restore.size && selected.length) update.remoteReveal = update.lastClickedFile
     }
     if (restore.size) {
       // Keep the full set of names for retry, but expose no actionable
       // subset until the remaining names are found or we reach EOF.
       update.selectedFiles = new Set()
       update.lastClickedFile = { type }
-      update.remoteRestore = { selection: update.selectedFiles, names: names || new Set(restore) }
+      // Explicit history navigation reveals the target. Ordinary refreshes
+      // restore selection without scrolling away from the current viewport.
+      update.remoteRestore = { selection: update.selectedFiles, names: names || new Set(restore), reveal }
     }
     if ((changed && (current || !visit)) || (missingItem && !cursor)) {
       this.histories[type].remember(path, missingItem && !cursor ? undefined : item)
