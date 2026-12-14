@@ -351,6 +351,17 @@ export default class Sftp extends Component {
     }
     // A failed deletion can mean another client removed the item first.
     // Refresh the affected folder, but only forget confirmed removals.
+    const request = this.requests.remote
+    if (request?.path && request.path !== path && attempted.some(file => file?.path === request.path)) {
+      // The pending destination may already contain a stale snapshot even
+      // though its first page has not reached the visible pane yet.
+      const missing = files.some(file => file?.path === request.path && file.name === request.item)
+      return this.listDirectory(typeMap.remote, {
+        path: request.path,
+        item: missing ? undefined : request.item,
+        activate: request.activate
+      })
+    }
     if (!attempted.some(file => file?.path === path)) return
     this.setState(state => {
       if (state.remotePath !== path || state.selectedType !== typeMap.remote) return null
@@ -362,7 +373,6 @@ export default class Sftp extends Component {
     })
     // A refresh already in flight may have captured the old name. Replace
     // that read immediately, but do not interrupt a move to another folder.
-    const request = this.requests.remote
     if (request && request.path !== path) request.refreshOnFailure = true
     else this.remoteList()
   }
@@ -802,7 +812,7 @@ export default class Sftp extends Component {
     const remote = type === typeMap.remote
     if (remote ? window.et.openFileSocket && !this.sessionEndpoint : !window.fs) return
     const current = this.state[type + 'Path']
-    const request = { path: home ? undefined : path || this.requests[type]?.path || current }
+    const request = { path: home ? undefined : path || this.requests[type]?.path || current, item, activate }
     if (!returnList) {
       this.requests[type] = request
       this.setState({ [type + 'Loading']: true })

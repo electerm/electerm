@@ -323,17 +323,22 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     // Finish a removal after a refresh has already captured the old rows.
     await navigate('/removed')
     await first.click()
-    await page.evaluate(() => {
-      const panel = window.refs.get('sftp-' + window.store.activeTabId)
-      const read = panel.sftp.listPage
-      panel.sftp.listPage = async (...args) => {
-        panel.sftp.listPage = read
-        const snapshot = await read(...args)
-        return new Promise(resolve => { window.releaseListing = () => resolve(snapshot) })
-      }
-      panel.remoteList()
-    })
-    await page.waitForFunction(() => !!window.releaseListing)
+    const holdListing = async destination => {
+      await page.evaluate(destination => {
+        const panel = window.refs.get('sftp-' + window.store.activeTabId)
+        const read = panel.sftp.listPage
+        window.releaseListing = null
+        panel.sftp.listPage = async (...args) => {
+          panel.sftp.listPage = read
+          const snapshot = await read(...args)
+          return new Promise(resolve => { window.releaseListing = () => resolve(snapshot) })
+        }
+        if (destination) panel.navigate('remote', destination, 'file-000001')
+        else panel.remoteList()
+      }, destination)
+      await page.waitForFunction(() => !!window.releaseListing)
+    }
+    await holdListing()
     removed = true
     await page.evaluate(() => {
       const panel = window.refs.get('sftp-' + window.store.activeTabId)
@@ -369,6 +374,20 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await pane.getByRole('button', { name: 'History', exact: true }).click()
     await expect(pane.getByRole('button', { name: '/removed', exact: true })).toBeVisible()
     await address.press('Escape')
+
+    // The mutation may finish while returning to the original directory,
+    // after its listing was captured but before it reaches the renderer.
+    removed = false
+    await holdListing('/removed')
+    removed = true
+    await page.evaluate(() => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      panel.refreshAfterRemoval([{ path: '/removed', name: 'file-000001' }])
+      window.releaseListing()
+    })
+    await expect(first).toHaveAttribute('title', 'file-000002')
+    await expect(more).toContainText('200+')
+    expect(await selectionSize()).toBe(0)
 
     // Another client may have removed the file first. Refresh on failure
     // too, so the stale row does not remain selected.
