@@ -13,6 +13,7 @@ export const contentMixin = {
   },
 
   onSearchResultsChange ({ resultIndex, resultCount }) {
+    if (!resultCount) this.releaseSearchViewport?.()
     window.store.storeAssign({
       termSearchMatchCount: resultCount,
       termSearchMatchIndex: resultIndex
@@ -34,15 +35,43 @@ export const contentMixin = {
   },
 
   searchPrev (searchInput, options) {
-    this.searchAddon.findPrevious(
-      searchInput, options
-    )
+    if (this.searchAddon.findPrevious(searchInput, options)) this.holdSearchViewport()
   },
 
   searchNext (searchInput, options) {
-    this.searchAddon.findNext(
-      searchInput, options
-    )
+    if (this.searchAddon.findNext(searchInput, options)) this.holdSearchViewport()
+  },
+
+  holdSearchViewport () {
+    const term = this.term
+    const buffer = term.buffer.active
+    const match = term.getSelectionPosition()
+    if (!match || buffer.type !== 'normal' || buffer.viewportY !== buffer.baseY) return
+
+    // A visible match leaves xterm following the live tail. Scroll back once
+    // on the first write that moves it, then let xterm handle scrollback and
+    // manual scrolling. The marker follows the line even in a full buffer.
+    this.releaseSearchViewport?.(false)
+    const row = match.start.y - buffer.viewportY
+    const marker = term.registerMarker(row - buffer.cursorY)
+    const viewportTop = () => Math.max(0, marker.line - row)
+    const listener = term.onWriteParsed(() => {
+      if (marker.isDisposed || term.buffer.active !== buffer || buffer.viewportY !== buffer.baseY) {
+        this.releaseSearchViewport(false)
+      } else if (viewportTop() < buffer.viewportY) {
+        listener.dispose()
+        term.scrollToLine(viewportTop())
+      }
+    })
+    this.releaseSearchViewport = (resume = true) => {
+      listener.dispose()
+      // Resume following only if the user hasn't scrolled away.
+      if (resume && term.buffer.active === buffer && buffer.viewportY === viewportTop()) {
+        term.scrollToBottom()
+      }
+      marker.dispose()
+      this.releaseSearchViewport = null
+    }
   },
 
   openNormalBuffer () {
