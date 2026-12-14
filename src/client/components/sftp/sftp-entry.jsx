@@ -80,7 +80,13 @@ export default class Sftp extends Component {
       this.pendingMove = null
       if (this.reading) this.reading.move = null
     }
-    if (filterChanged && this.reading) this.reading.select = null
+    if (filterChanged) {
+      if (this.reading) this.reading.select = null
+      const failed = this.state.remotePageError
+      if (failed?.select || failed?.move) {
+        this.setState({ remotePageError: { expand: failed.expand } })
+      }
+    }
     if (this.state.remoteCursor && (
       (this.state.remoteKeyword && this.state.remoteKeyword !== prevState.remoteKeyword) ||
       this.state['sortProp.remote'] !== prevState['sortProp.remote'] ||
@@ -282,9 +288,9 @@ export default class Sftp extends Component {
       // Clear stale rows even when a failed read requires a manual retry.
       const select = new Set()
       const update = { selectedType: type, selectedFiles: select, lastClickedFile }
-      const { remotePageError, remoteKeyword, remoteShowHiddenFile } = this.state
+      const { remotePageError } = this.state
       if (remotePageError) {
-        update.remotePageError = { ...remotePageError, select, remoteKeyword, remoteShowHiddenFile }
+        update.remotePageError = { expand: remotePageError.expand, select }
         return this.setState(update)
       }
       this.setState(update)
@@ -673,12 +679,9 @@ export default class Sftp extends Component {
       if (this.reading !== task) return
       this.reading = null
       if (task.move === this.pendingMove) this.pendingMove = null
-      const { remoteKeyword, remoteShowHiddenFile } = this.state
       this.setState({
         remoteReading: false,
-        remotePageError: {
-          expand: task.expand, select: task.select, move: task.move, remoteKeyword, remoteShowHiddenFile
-        }
+        remotePageError: { expand: task.expand, select: task.select, move: task.move }
       })
       window.store.onError(error)
       return
@@ -929,11 +932,12 @@ export default class Sftp extends Component {
       // A transfer can refresh this directory during a long read. Carry
       // active whole-directory actions over to the replacement cursor.
       const sameDirectory = remote && current === request.path && !item
-      const interrupted = sameDirectory ? retry || this.reading : null
-      const move = sameDirectory && (retry?.move || this.pendingMove)
-      const sameFilter = retry
-        ? retry.remoteKeyword === this.state.remoteKeyword && retry.remoteShowHiddenFile === this.state.remoteShowHiddenFile
-        : !path || !this.state.remoteKeyword
+      // Read the current retry action. A filter edit cancels it even if
+      // the user restores the original text while the request is running.
+      const action = retry ? this.state.remotePageError : this.reading
+      const interrupted = sameDirectory ? action : null
+      const move = sameDirectory && (retry ? action?.move : this.pendingMove)
+      const sameFilter = !!retry || !path || !this.state.remoteKeyword
       const resumeSelect = interrupted?.select === this.state.selectedFiles && sameFilter
       const resumeMove = move?.selection === this.state.selectedFiles && sameFilter
       if (remote) {

@@ -567,7 +567,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await expect(selected).toHaveAttribute('title', 'file-000720')
 
     // Retry a failed Select all only if it is still the current action.
-    for (const action of ['original', 'repeat', 'replace']) {
+    for (const action of ['original', 'repeat', 'replace', 'filter']) {
       await navigate('/retry-select-' + action)
       listings.at(-1).fail = true
       await first.click()
@@ -575,8 +575,15 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
       await expect(more).toContainText(/retry/i)
       if (action === 'replace') await pane.locator('.real-file-item[title="file-000002"]').click()
       if (action === 'repeat') await page.keyboard.press('ControlOrMeta+a')
+      if (action === 'filter') {
+        await page.keyboard.type('001')
+        await page.keyboard.press('Escape')
+      }
       await more.click()
-      if (action === 'replace') {
+      if (action === 'filter') {
+        await expect(more).toContainText('500+')
+        await expect.poll(selectionSize).toBe(0)
+      } else if (action === 'replace') {
         await expect(more).toContainText('500+')
         await expect(selected).toHaveAttribute('title', 'file-000002')
       } else {
