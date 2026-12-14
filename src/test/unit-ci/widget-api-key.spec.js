@@ -70,3 +70,40 @@ test('MCP autorun uses the remembered key across launches', async t => {
   assert.match(generated, /^ett_.+/)
   assert.equal(await launch(''), generated)
 })
+
+test('a stored key that is still the shipped default is replaced, not reused', async t => {
+  const values = new Map()
+  global.window = {
+    et: { isWebApp: true },
+    localStorage: {
+      getItem: key => values.get(key),
+      setItem: (key, value) => values.set(key, value)
+    }
+  }
+  t.after(() => { delete global.window })
+  const {
+    withPersistedApiKeys,
+    readStoredApiKey
+  } = await import('../../client/common/widget-api-key.js')
+  const configs = [{
+    name: 'password',
+    type: 'string',
+    showGenerator: true,
+    legacyDefault: 'test'
+  }]
+
+  // pressing Run on the old default stored it as if it were a user choice
+  const shipped = withPersistedApiKeys('ssh-server', configs, { password: 'test' })
+  assert.equal(shipped.password, 'test')
+  assert.equal(readStoredApiKey('ssh-server', 'password'), 'test')
+
+  // an empty field must not restore the published credential
+  const renewed = withPersistedApiKeys('ssh-server', configs, { password: '' })
+  assert.match(renewed.password, /^ett_.+/)
+  assert.equal(withPersistedApiKeys('ssh-server', configs, {}).password, renewed.password)
+
+  // a real user choice still wins and is still remembered
+  const chosen = withPersistedApiKeys('ssh-server', configs, { password: 'my-own-secret' })
+  assert.equal(chosen.password, 'my-own-secret')
+  assert.equal(withPersistedApiKeys('ssh-server', configs, {}).password, 'my-own-secret')
+})

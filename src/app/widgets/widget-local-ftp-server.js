@@ -73,6 +73,7 @@ const widgetInfo = {
       type: 'string',
       default: '',
       showGenerator: true,
+      legacyDefault: LEGACY_PASSWORD,
       description: 'Password for FTP authentication (used when anonymous is false). Generate a unique one before starting; the old shipped default is rejected.'
     },
     {

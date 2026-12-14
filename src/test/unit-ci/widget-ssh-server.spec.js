@@ -1,0 +1,222 @@
+/**
+ * The built-in SSH server shipped test/test credentials with $HOME as its root
+ * and handed every authenticated client a shell and arbitrary exec. These tests
+ * pin the hardened defaults, make sure saved instances with the old password
+ * cannot start after an upgrade, and drive a real client to prove the shell and
+ * exec gates are enforced on the wire rather than only in the form.
+ */
+
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('fs')
+const net = require('net')
+const os = require('os')
+const path = require('path')
+const { Client } = require('@electerm/ssh2')
+
+const { widgetInfo, widgetRun } = require('../../app/widgets/widget-ssh-server')
+
+function defaultOf (name) {
+  return widgetInfo.configs.find(config => config.name === name).default
+}
+
+function freePort () {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address()
+      server.close(() => resolve(port))
+    })
+  })
+}
+
+function makeWidget (config = {}, ctx = {}) {
+  return widgetRun({
+    host: '127.0.0.1',
+    port: 0,
+    directory: os.tmpdir(),
+    ...config
+  }, { log: () => {}, event: () => {}, ...ctx })
+}
+
+// port 0 is what makeWidget asks for, so the real port only exists in the
+// reported URL — reading it back also pins that the URL is not left at :0.
+function portOf (url) {
+  return Number(url.match(/:(\d+)$/)[1])
+}
+
+function connect (port, password) {
+  const conn = new Client()
+  return new Promise((resolve, reject) => {
+    conn.once('ready', () => resolve(conn))
+    conn.once('error', reject)
+    conn.connect({
+      host: '127.0.0.1',
+      port,
+      username: 'test',
+      password,
+      readyTimeout: 10000
+    })
+  })
+}
+
+function tempShare (prefix) {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+  return { base, directory: path.join(base, 'share') }
+}
+
+test('defaults are loopback-only, non-home, without a shipped password or command execution', () => {
+  assert.equal(defaultOf('host'), '127.0.0.1')
+  assert.equal(defaultOf('directory'), path.join(os.homedir(), 'electerm-ssh-share'))
+  assert.equal(defaultOf('password'), '')
+  assert.equal(defaultOf('enableShell'), false)
+  assert.equal(defaultOf('enableExec'), false)
+})
+
+test('refuses to start without a password', async () => {
+  const widget = makeWidget()
+  await assert.rejects(() => widget.start(), /Set an SSH password/)
+})
+
+test('refuses the old shipped password even in saved instances', async () => {
+  const widget = makeWidget({ password: 'test' })
+  await assert.rejects(() => widget.start(), /shipped default SSH password/)
+})
+
+test('a generated password works, creates the share dir and stays out of status text', async () => {
+  const { base, directory } = tempShare('electerm-ssh-hardened-')
+  const password = 'ett_a1b2c3d4e5f6'
+  const widget = makeWidget({ directory, password })
+  try {
+    const result = await widget.start()
+    const port = portOf(result.serverInfo.url)
+    assert.ok(port > 0)
+    assert.ok(fs.statSync(directory).isDirectory())
+    assert.equal(result.serverInfo.path, directory)
+    assert.equal(result.serverInfo.url, `ssh://test:${password}@127.0.0.1:${port}`)
+    assert.equal(result.msg, `SSH Server is running at ssh://127.0.0.1:${port}`)
+    assert.doesNotMatch(result.msg, new RegExp(password))
+  } finally {
+    await widget.stop()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('escapes credentials in the copyable URL', async () => {
+  const { base, directory } = tempShare('electerm-ssh-escaped-')
+  const password = 'ett_p@ss:w/rd'
+  const widget = makeWidget({ directory, password, username: 'user name' })
+  try {
+    const result = await widget.start()
+    const port = portOf(result.serverInfo.url)
+    assert.equal(
+      result.serverInfo.url,
+      `ssh://user%20name:ett_p%40ss%3Aw%2Frd@127.0.0.1:${port}`
+    )
+    assert.doesNotMatch(result.msg, /ett_/)
+  } finally {
+    await widget.stop()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('warns when the root is the whole home directory', async () => {
+  const warnings = []
+  const widget = makeWidget(
+    { directory: os.homedir(), password: 'ett_home123456' },
+    { log: (level, msg) => { if (level === 'warn') warnings.push(msg) } }
+  )
+  try {
+    await widget.start()
+    assert.ok(warnings.some(msg => /whole home directory/.test(msg)))
+  } finally {
+    await widget.stop()
+  }
+})
+
+test('rejects a wrong password over a real connection', async () => {
+  const { base, directory } = tempShare('electerm-ssh-auth-')
+  const widget = makeWidget({ directory, password: 'ett_right123456' })
+  try {
+    const result = await widget.start()
+    await assert.rejects(
+      () => connect(portOf(result.serverInfo.url), 'ett_wrong123456'),
+      /All configured authentication methods failed/
+    )
+  } finally {
+    await widget.stop()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('refuses a shell and exec by default', async () => {
+  const { base, directory } = tempShare('electerm-ssh-gated-')
+  const password = 'ett_gated123456'
+  const widget = makeWidget({ directory, password })
+  let conn
+  try {
+    const result = await widget.start()
+    conn = await connect(portOf(result.serverInfo.url), password)
+    // shell(false) skips the pty request so the gate is what answers
+    const shellErr = await new Promise(resolve => conn.shell(false, err => resolve(err)))
+    assert.match(shellErr.message, /Unable to open shell/)
+    const execErr = await new Promise(resolve => conn.exec('echo should-not-run', err => resolve(err)))
+    assert.ok(execErr instanceof Error)
+  } finally {
+    if (conn) conn.end()
+    await widget.stop()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('runs exec once explicitly enabled, in the configured directory', async () => {
+  const { base, directory } = tempShare('electerm-ssh-exec-')
+  const password = 'ett_exec123456'
+  const port = await freePort()
+  const widget = makeWidget({ directory, password, port, enableExec: true })
+  let conn
+  try {
+    await widget.start()
+    conn = await connect(port, password)
+    const stdout = await new Promise((resolve, reject) => {
+      conn.exec('echo electerm-exec-ok', (err, stream) => {
+        if (err) return reject(err)
+        let out = ''
+        stream.on('data', chunk => { out += chunk })
+        stream.on('close', () => resolve(out))
+      })
+    })
+    assert.match(stdout, /electerm-exec-ok/)
+  } finally {
+    if (conn) conn.end()
+    await widget.stop()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('still serves SFTP with shell and exec disabled', async () => {
+  const { base, directory } = tempShare('electerm-ssh-sftp-')
+  const password = 'ett_sftp123456'
+  const widget = makeWidget({ directory, password })
+  let conn
+  try {
+    const result = await widget.start()
+    fs.writeFileSync(path.join(directory, 'hello.txt'), 'sftp-ok')
+    conn = await connect(portOf(result.serverInfo.url), password)
+    const body = await new Promise((resolve, reject) => {
+      conn.sftp((err, sftp) => {
+        if (err) return reject(err)
+        sftp.readFile('hello.txt', 'utf8', (readErr, data) => {
+          if (readErr) return reject(readErr)
+          resolve(data)
+        })
+      })
+    })
+    assert.equal(body, 'sftp-ok')
+  } finally {
+    if (conn) conn.end()
+    await widget.stop()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
