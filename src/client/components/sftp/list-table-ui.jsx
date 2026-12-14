@@ -113,6 +113,11 @@ export default class FileListTable extends Component {
     this.checkForMore()
   }
 
+  visibleEnd () {
+    const { scrollTop, clientHeight } = this.containerRef.current
+    return scrollTop ? Math.ceil((scrollTop + clientHeight) / rowHeight) : 0
+  }
+
   checkForMore = () => {
     const content = this.containerRef.current
     if (this.props.loadMore && content.clientHeight &&

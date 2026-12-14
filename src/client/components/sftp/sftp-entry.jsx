@@ -1,4 +1,4 @@
-import { Component } from 'react'
+import { Component, createRef } from 'react'
 import { refs } from '../common/ref'
 import generate from '../../common/uid'
 import { ftpListTimeSortKey } from '../../common/file-modify-time-sort'
@@ -152,6 +152,7 @@ export default class Sftp extends Component {
 
   views = { local: createDirectoryView(), remote: createDirectoryView() }
   requests = {}
+  remoteTable = createRef()
   histories = {
     local: createLocationHistory(historyKey(typeMap.local), maxSftpHistory),
     remote: createLocationHistory(undefined, maxSftpHistory)
@@ -793,23 +794,24 @@ export default class Sftp extends Component {
       let files
       let cursor = null
       if (remote && this.canPage && !returnList) {
-        const page = await client.listPage(request.path)
-        files = this.remoteFiles(page.items, request.path)
-        cursor = page.cursor
-        if (this.disposed || this.requests[type] !== request) return
+        // Keep the current rows mounted until a refresh can fill the same
+        // viewport. Retry also goes beyond the point where reading failed.
+        const end = current === request.path ? this.remoteTable.current?.visibleEnd() || 0 : 0
+        const expand = !!(retry?.expand || (end && !this.state.remoteServerOrder))
+        const previous = expand ? Infinity : retry ? this.state.remote.length : -1
+        let visible = 0
+        files = []
+        do {
+          const page = await client.listPage(request.path, cursor, expand)
+          if (this.disposed || this.requests[type] !== request) return
+          for (const file of this.remoteFiles(page.items, request.path)) {
+            files.push(file)
+            if (this.state.remoteShowHiddenFile || !file.name.startsWith('.')) visible++
+          }
+          cursor = page.cursor
+        } while (cursor && (files.length <= previous || visible < end))
         // The file socket processes this before any subsequent reads.
         client.acceptDirectory(cursor).catch(window.store.onError)
-        if (retry) {
-          // Failed handles cannot resume. Replay into a fresh list while the
-          // previous rows stay mounted so scrolling does not jump to page one.
-          const previous = this.state.remote.length
-          while (cursor && (retry.expand || files.length <= previous)) {
-            const next = await client.listPage(request.path, cursor, !!retry.expand)
-            if (this.disposed || this.requests[type] !== request) return
-            for (const file of this.remoteFiles(next.items, request.path)) files.push(file)
-            cursor = next.cursor
-          }
-        }
       } else if (remote) {
         files = this.remoteFiles(await client.list(request.path), request.path)
       } else {
@@ -824,7 +826,7 @@ export default class Sftp extends Component {
         activate,
         item,
         cursor,
-        keepOrder: retry && !retry.expand && this.state.remoteServerOrder && !this.state.remoteKeyword
+        keepOrder: current === request.path && !retry?.expand && this.state.remoteServerOrder && !this.state.remoteKeyword
       }, () => {
         if (remote && this.type !== 'ftp') this.resolveLinks(files, request.path, client)
       })
@@ -1177,6 +1179,7 @@ export default class Sftp extends Component {
       type,
       parentItem: this.renderParentItem(type),
       ...this.props,
+      ref: type === typeMap.remote ? this.remoteTable : undefined,
       ...pick(
         this,
         [

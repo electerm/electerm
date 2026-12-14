@@ -145,7 +145,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
           sftp.status(id, utils.sftp.STATUS_CODE.OK)
         })
         sftp.on('OPENDIR', (id, path) => {
-          const total = path === '/large' ? 508030 : path.startsWith('/cancel') ? 6000 : 720
+          const total = path === '/large' ? 508030 : ['/cancel', '/cancel-select', '/scroll-refresh'].includes(path) ? 6000 : 720
           const index = listings.push({ total, sent: 0, offset: path === '/removed' && removed ? 1 : 0 }) - 1
           sftp.handle(id, Buffer.from(String(index)))
         })
@@ -353,6 +353,33 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     expect(listings.at(-1).sent).toBe(720)
     expect(listings.at(-1).closed).toBe(true)
 
+    // A same-path refresh with no selected file should keep the viewport.
+    await navigate('/scroll-refresh')
+    await scroll()
+    await expect(more).toContainText('500+')
+    await scroll()
+    await expect(more).toContainText('800+')
+    await scroll()
+    await expect(more).toContainText('1100+')
+    await pane.locator('.sftp-table-content').evaluate(el => { el.scrollTop = 1000 * 36 })
+    const middle = pane.locator('.real-file-item[title="file-001001"]')
+    await expect(middle).toBeInViewport()
+    const prior = listings.at(-1)
+    pauseHistory = true
+    await address.press('Enter')
+    await expect.poll(() => !!listings.at(-1).release).toBe(true)
+    await expect(middle).toBeInViewport()
+    expect(prior.closed).toBeFalsy()
+    pauseHistory = false
+    listings.at(-1).pause = false
+    listings.at(-1).release()
+    await expect.poll(() => listings.at(-1).sent).toBe(1100)
+    await expect(more).not.toHaveClass(/ant-btn-loading/)
+    await expect(more).toContainText('1100+')
+    await expect(middle).toBeInViewport()
+    await expect.poll(() => prior.closed).toBe(true)
+    await expect.poll(() => pane.locator('.sftp-table-content').evaluate(el => el.scrollTop)).toBe(36000)
+
     await navigate('/scroll-retry')
     await scroll()
     await expect(more).toContainText('500+')
@@ -375,6 +402,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await expect(more).toContainText('500+')
     await pane.locator('.real-file-item[title="file-000201"]').click({ modifiers: ['ControlOrMeta'] })
     expect(await selectionSize()).toBe(2)
+    await pane.locator('.sftp-table-content').evaluate(el => { el.scrollTop = 0 })
     pauseHistory = true
     await address.press('Enter')
     await expect.poll(() => !!listings.at(-1).release).toBe(true)

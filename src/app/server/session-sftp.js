@@ -484,7 +484,10 @@ class Sftp extends TerminalBase {
   // navigation fails, and never expose a raw SFTP handle to the renderer.
   async listPage (path, cursor, bulk = false) {
     const { sftp } = this
-    let directory = this.directory
+    // A same-path refresh may need several pages to cover the viewport
+    // before the renderer accepts the replacement.
+    const pending = !cursor || this.pendingDirectory?.cursor === cursor
+    let directory = pending ? this.pendingDirectory : this.directory
     if (cursor) {
       if (!directory || directory.cursor !== cursor || directory.path !== path || directory.reading) {
         throw new Error('Directory listing expired. Refresh the directory.')
@@ -522,7 +525,7 @@ class Sftp extends TerminalBase {
           break
         }
       }
-      if (this.closed || (cursor ? this.directory : this.pendingDirectory) !== directory) {
+      if (this.closed || (pending ? this.pendingDirectory : this.directory) !== directory) {
         throw new Error('Directory listing cancelled')
       }
       if (done) this.closeDirectory(directory)
