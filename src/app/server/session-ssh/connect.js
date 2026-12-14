@@ -184,6 +184,9 @@ async function connectEndpoint (session, base, candidates, settings) {
     }
   }
 
+  // Replacing a saved password cannot help if it was accepted already
+  // or if the server will only consider a key at this stage.
+  if (passwordState.accepted || (base.password && passwordState.keyRequired)) throw lastError
   // A forwarded endpoint that requires a password first has not tried
   // its explicit key yet. Keep failures of supplied credentials final.
   if (upstream && (base.password || (base.privateKey && !passwordState.requiredFirst))) throw lastError

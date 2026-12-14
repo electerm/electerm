@@ -1140,6 +1140,23 @@ describe('session-ssh auth flows', () => {
     }
   })
 
+  test('a rejected key does not restart an accepted password factor', async t => {
+    const key = utils.generateKeyPairSync('ed25519')
+    fs.writeFileSync(path.join(process.env.sshKeysPath, 'id_ed25519'), key.private)
+    const methods = []
+    const server = await startServer(ctx => {
+      methods.push(ctx.method)
+      if (ctx.method === 'none') return ctx.reject(['password'])
+      if (ctx.method === 'password' && ctx.password === PASSWORD) return ctx.reject(['publickey'], true)
+      ctx.reject(['publickey'])
+    })
+    t.after(() => server.close())
+    const ws = createPromptWs(() => [PASSWORD])
+    await assert.rejects(session(passwordSessionOptions(server.port), ws), /authentication methods failed/i)
+    assert.deepEqual(methods, ['none', 'password', 'publickey'])
+    assert.equal(ws.prompts.length, 0)
+  })
+
   test('required publickey respects explicit identities and skips unrelated files with a saved password', async t => {
     const key = utils.generateKeyPairSync('ed25519')
     const offers = []
@@ -1153,7 +1170,9 @@ describe('session-ssh auth flows', () => {
     fs.writeFileSync(custom, key.private)
     fs.writeFileSync(custom + '.pub', key.public)
     const options = passwordSessionOptions(server.port)
-    await assert.rejects(session(options, createPromptWs(() => [''])), /authentication methods failed/i)
+    const ws = createPromptWs(() => [''])
+    await assert.rejects(session(options, ws), /authentication methods failed/i)
+    assert.equal(ws.prompts.length, 0, 'the server only accepts keys at this stage')
     assert.equal(offers.length, 0)
 
     fs.writeFileSync(path.join(process.env.sshKeysPath, 'id_ed25519'), key.private)

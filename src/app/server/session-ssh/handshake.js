@@ -41,6 +41,7 @@ function authentication (options, passwordState, passwordPromptId, requestPasswo
       passwordState.rejected = true
     }
     if (partialSuccess) {
+      if (previousMethod === 'password' && allowed?.includes('publickey')) passwordState.accepted = true
       if (allowed?.includes('password') && ['publickey', 'agent', 'discovered-key'].includes(previousMethod)) {
         passwordState.passwordAfterKey = true
       }
@@ -51,10 +52,10 @@ function authentication (options, passwordState, passwordPromptId, requestPasswo
     }
     lastPasswordPrompt = undefined
     const offered = allowed?.length ? allowed : methods
-    const keyRequired = allowed?.length === 1 && allowed[0] === 'publickey'
+    passwordState.keyRequired = allowed?.length === 1 && allowed[0] === 'publickey'
     const next = methods.find(method =>
       !attempted.has(method) &&
-      (method !== 'discovered-key' || keyRequired || options.discoverSshKeysWithPassword === true) &&
+      (method !== 'discovered-key' || passwordState.keyRequired || options.discoverSshKeysWithPassword === true) &&
       (method !== 'password' || !passwordState.rejected || partiallyAuthenticated) &&
       (offered.includes(method) || (['agent', 'discovered-key'].includes(method) && offered.includes('publickey')))
     )
