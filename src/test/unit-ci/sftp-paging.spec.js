@@ -11,6 +11,7 @@ function fixture (...responses) {
   const session = new Sftp({}, null, true)
   const closed = []
   session.sftp = {
+    maxOpenHandles: Infinity,
     opendir (path, cb) { cb(null, Buffer.from(path)) },
     readdir (handle, cb) {
       const response = responses.shift()
@@ -31,6 +32,7 @@ test('paging requires room to open a replacement directory before closing the vi
   session.client = { config: { username: 'test' } }
   session.remoteInitSftp = async () => 'ok'
   const connect = () => session.connect({}, { returnAccount: true })
+  session.sftp.maxOpenHandles = undefined
   assert.equal((await connect()).listPage, true)
   session.sftp.maxOpenHandles = 1
   assert.equal((await connect()).listPage, false)
@@ -69,28 +71,35 @@ test('small packets bound first-page latency and bulk reads continue from the sa
   assert.deepEqual(closed, ['/small'])
 })
 
-test('an unadvertised single-handle limit falls back to full listings on navigation', async () => {
-  const { session, closed } = fixture(batch, batch, batch, batch, eof, batch, batch, eof)
-  const { opendir } = session.sftp
-  let opened = 0
+test('an unadvertised single-handle limit leaves room for files and navigation', async () => {
+  const { session, closed } = fixture(batch, batch, eof, batch, batch, eof)
+  session.sftp.maxOpenHandles = undefined
+  const handles = new Set()
   session.sftp.opendir = (path, cb) => {
-    if (opened > closed.length) return cb(Object.assign(new Error('Failure'), { code: 4 }))
-    opened++
-    opendir(path, cb)
+    if (handles.size) return cb(Object.assign(new Error('Failure'), { code: 4 }))
+    if (path === '/missing') return cb(Object.assign(new Error('Missing'), { code: 2 }))
+    handles.add(path)
+    cb(null, path)
+  }
+  session.sftp.open = (path, flags, cb) => session.sftp.opendir(path, cb)
+  session.sftp.close = (handle, cb) => {
+    handles.delete(handle)
+    closed.push(handle)
+    cb()
   }
   const first = await session.listPage('/large')
-  assert.ok(first.cursor)
+  assert.equal(first.items.length, 200)
   await session.acceptDirectory(first.cursor)
-  const next = await session.listPage('/other')
-  assert.equal(next.items.length, 200)
-  assert.equal(next.cursor, null)
-  await session.acceptDirectory(next.cursor)
+  await session.touch('/large/new')
+  assert.equal(first.cursor, null)
+  await assert.rejects(session.listPage('/missing'), /Missing/)
   assert.equal((await session.listPage('/other')).cursor, null)
-  assert.deepEqual(closed, ['/large', '/other', '/other'])
+  assert.deepEqual(closed, ['/large', '/large/new', '/other'])
 })
 
 test('a path-specific OPENDIR failure keeps the visible cursor usable', async () => {
   const { session, closed } = fixture(batch, batch, batch, eof)
+  session.sftp.maxOpenHandles = undefined
   const { opendir } = session.sftp
   session.sftp.opendir = (path, cb) => path === '/bad'
     ? cb(Object.assign(new Error('Failure'), { code: 4 }))

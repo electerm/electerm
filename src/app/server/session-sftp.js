@@ -481,35 +481,21 @@ class Sftp extends TerminalBase {
     return true
   }
 
-  async openDirectory (directory) {
-    const { sftp, path } = directory
-    const open = promisify(sftp.opendir.bind(sftp))
-    const active = this.directory
-    try {
-      return await open(path)
-    } catch (error) {
-      // Some SFTP v3 servers omit limits@openssh.com and report a
-      // generic failure when a second directory is opened. Check the
-      // known path before sacrificing a working cursor for a bad path.
-      const current = () => !this.closed && this.pendingDirectory === directory && this.directory === active
-      if (error.code !== 4 || !active || sftp.maxOpenHandles != null || !current()) throw error
-      if (path !== active.path) {
-        let probe
-        try {
-          probe = await open(active.path)
-        } catch (check) {
-          if (check.code !== 4 || !current()) throw error
-        }
-        if (probe) {
-          sftp.close(probe, () => {})
-          throw error
-        }
+  // SFTP v3 servers may omit limits@openssh.com. Before retaining the
+  // first partial listing, check once that files and other directories
+  // can still be opened. Never read entries from the extra handle.
+  async canRetainDirectory ({ sftp, path }) {
+    if (sftp.maxOpenHandles != null) return Number(sftp.maxOpenHandles) !== 1
+    if (this.multipleHandles === undefined) {
+      try {
+        const handle = await promisify(sftp.opendir.bind(sftp))(path)
+        sftp.close(handle, () => {})
+        this.multipleHandles = true
+      } catch {
+        this.multipleHandles = false
       }
-      this.closeDirectory(active)
-      const handle = await open(path)
-      this.singleHandle = true
-      return handle
     }
+    return this.multipleHandles
   }
 
   // One active browser per SFTP session. Keep the old handle usable if
@@ -539,12 +525,18 @@ class Sftp extends TerminalBase {
     const batchLimit = bulk ? Infinity : 4
     let batches = 0
     try {
-      if (!cursor) directory.handle = await this.openDirectory(directory)
+      if (!cursor) directory.handle = await promisify(sftp.opendir.bind(sftp))(path)
       // Some servers send only a few entries per response. Bound round
       // trips too, so a slow link can paint a shorter page and fill it in.
-      while (this.singleHandle || (entries.length < target && batches < batchLimit)) {
+      let full = false
+      while (true) {
         if (this.closed || directory.closed || (!cursor && this.pendingDirectory !== directory)) {
           throw new Error('Directory listing cancelled')
+        }
+        if (!full && (entries.length >= target || batches >= batchLimit)) {
+          if (await this.canRetainDirectory(directory)) break
+          full = true
+          continue
         }
         try {
           // ssh2 filters dot entries. Only SSH_FX_EOF ends the listing.
