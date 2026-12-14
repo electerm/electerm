@@ -190,7 +190,15 @@ async function connectEndpoint (session, base, candidates, settings) {
   // A prompted password can be the first factor. Keep local identities
   // available for the next stage without introducing them on a remote hop.
   const credentials = upstream ? configuredCredentials : localCredentials
-  const retry = credentials({ ...base, password }).next().value.options
+  const input = { ...base, password }
+  // ssh2 may have asked to unlock a single explicit key before learning
+  // the server requires a password first. Reuse that exact key and answer.
+  const previous = !upstream && session.connectOptions
+  if (previous?.privateKey && previous.passphrase) {
+    input.privateKey = previous.privateKey
+    input.passphrase = previous.passphrase
+  }
+  const retry = credentials(input).next().value.options
   return connectWithCredentials(session, retry, { ...settings, keyName: base.privateKeyPath, passwordPromptId: promptId })
 }
 

@@ -1048,16 +1048,18 @@ describe('session-ssh auth flows', () => {
     'both saved': { hasKey: true, hasPassword: true },
     'only a password': { hasPassword: true },
     'only a key': { hasKey: true },
+    'an encrypted inline key': { hasKey: true, encrypted: true },
+    'an encrypted key file': { hasKey: true, encrypted: true, fromFile: true },
     'neither saved': {},
     'a password saved after key discovery': { hasPassword: true, discoverSshKeysWithPassword: true }
   }
   for (const order of [['publickey', 'password'], ['password', 'publickey']]) {
     for (const [name, credentials] of Object.entries(savedCredentials)) {
       test(`AuthenticationMethods ${order} with ${name}`, async t => {
-        const key = utils.generateKeyPairSync('ed25519')
-        const { hasKey, hasPassword, discoverSshKeysWithPassword } = credentials
-        if (!hasKey) {
-          const file = path.join(process.env.sshKeysPath, 'id_ed25519')
+        const { hasKey, hasPassword, discoverSshKeysWithPassword, encrypted, fromFile } = credentials
+        const key = utils.generateKeyPairSync('ed25519', encrypted ? { cipher: 'aes256-ctr', passphrase: PASSPHRASE } : {})
+        const file = fromFile ? path.join(tmpDir, 'selected') : path.join(process.env.sshKeysPath, 'id_ed25519')
+        if (fromFile || !hasKey) {
           fs.writeFileSync(file, key.private)
           // Standard identities also work without a companion public file.
           if (!hasPassword) fs.writeFileSync(file + '.pub', key.public)
@@ -1076,16 +1078,19 @@ describe('session-ssh auth flows', () => {
           ctx.reject([order[stage]], true)
         })
         t.after(() => server.close())
-        const ws = createPromptWs(() => [PASSWORD])
+        const ws = createPromptWs(options => [options.prompts[0].prompt === 'passphrase' ? PASSPHRASE : PASSWORD])
         const term = await session({
           ...passwordSessionOptions(server.port),
           discoverSshKeysWithPassword,
           password: hasPassword ? PASSWORD : '',
-          privateKey: hasKey ? key.private : ''
+          privateKey: hasKey && !fromFile ? key.private : '',
+          privateKeyPath: fromFile ? file : ''
         }, ws)
         term.kill()
         assert.deepEqual(accepted, order)
-        assert.deepEqual(ws.prompts.map(p => p.prompts[0].prompt), hasPassword ? [] : ['password'])
+        const expected = hasPassword ? [] : ['password']
+        if (encrypted) expected.push('passphrase')
+        assert.deepEqual(ws.prompts.map(p => p.prompts[0].prompt).sort(), expected.sort())
       })
     }
   }
