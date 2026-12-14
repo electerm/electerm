@@ -21,6 +21,43 @@ function loadTransfer (t) {
   return Transfer
 }
 
+test('a shared transfer respects the handle limit during directory replacement', async t => {
+  const Transfer = loadTransfer(t)
+  const { Sftp } = require('../../app/server/session-sftp')
+  const session = new Sftp({}, null, true)
+  const handles = new Set()
+  const open = (path, cb) => {
+    if (handles.size === 2) return cb(new Error('Too many handles'))
+    handles.add(path)
+    cb(null, path)
+  }
+  session.sftp = {
+    maxOpenHandles: 2,
+    opendir: open,
+    readdir (handle, cb) { cb(null, Array.from({ length: 160 }, (_, i) => ({ filename: String(i) }))) },
+    open (path, mode, cb) { open(path, cb) },
+    fstat () {}, // Hold the download open while navigating.
+    close (handle, cb) { handles.delete(handle); cb() }
+  }
+  const first = await session.listPage('/current')
+  await session.acceptDirectory(first.cursor)
+  const transfer = new Transfer({
+    remotePath: '/current/file',
+    conn: { sftp (cb) { cb(new Error('No spare channel')) } },
+    sftp: session.sftp,
+    fileSession: session
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(handles.size, 2)
+  const next = session.listPage('/next')
+  transfer.destroy()
+  transfer.kill()
+  await session.acceptDirectory((await next).cursor)
+  assert.deepEqual([...handles], ['/next'])
+  session.kill()
+  assert.equal(handles.size, 0)
+})
+
 // Opens a session channel per exec, like ssh2, then lets respond() reply.
 function makeConn (respond) {
   const conn = {
@@ -40,7 +77,7 @@ function makeConn (respond) {
   return conn
 }
 
-function download (Transfer, conn, localPath, sftp) {
+function download (Transfer, conn, localPath, sftp, fileSession) {
   return new Promise(resolve => {
     // eslint-disable-next-line no-new
     new Transfer({
@@ -50,6 +87,7 @@ function download (Transfer, conn, localPath, sftp) {
       isDirectory: true,
       conn,
       sftp,
+      fileSession,
       ws: { s: msg => msg.id.startsWith('transfer:data:') || resolve(msg), close () {} }
     })
   })
@@ -98,7 +136,11 @@ test('a refused exec retries over SFTP and reports skipped links with the comple
     close (handle, cb) { cb(null) }
   })
   const localPath = path.join(root, 'download')
-  const msg = await download(Transfer, conn, localPath, sftp)
+  const { Sftp } = require('../../app/server/session-sftp')
+  const session = new Sftp({}, null, true)
+  session.sftp = sftp
+  const msg = await download(Transfer, conn, localPath, sftp, session)
+  assert.equal(session.handlesInUse, 0)
   assert.deepEqual(msg, {
     id: 'transfer:end:t1',
     data: { transferred: 0, size: 0, warnings: ['/r/broken: No such file'] }

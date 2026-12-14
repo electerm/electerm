@@ -478,6 +478,49 @@ class Sftp extends TerminalBase {
     }
   }
 
+  // Transfers normally use their own channel. When a second channel is
+  // refused, coordinate each OPEN/OPENDIR with this pane until CLOSE.
+  transferChannel (cancelled) {
+    // Folder downloads share a single set of disconnect listeners.
+    if (!cancelled && this.folderChannel) return this.folderChannel
+    const { sftp } = this
+    const handles = new Set()
+    const open = method => (...args) => {
+      const callback = args.pop()
+      const acquire = async () => {
+        const wait = this.reserveHandle()
+        if (wait) await wait
+        try {
+          if (this.closed || cancelled?.()) throw new Error('Transfer cancelled')
+          const handle = await promisify(sftp[method].bind(sftp))(...args)
+          handles.add(handle)
+          return handle
+        } catch (error) {
+          this.releaseHandle()
+          throw error
+        }
+      }
+      acquire().then(handle => callback(null, handle), callback)
+    }
+    const close = (handle, callback) => {
+      if (!handles.delete(handle)) return callback()
+      sftp.close(handle, error => {
+        this.releaseHandle()
+        callback(error)
+      })
+    }
+    const methods = { open: open('open'), opendir: open('opendir'), close }
+    const channel = new Proxy(sftp, {
+      get (target, key) {
+        if (Object.hasOwn(methods, key)) return methods[key]
+        const value = target[key]
+        return typeof value === 'function' ? value.bind(target) : value
+      }
+    })
+    if (!cancelled) this.folderChannel = channel
+    return channel
+  }
+
   /**
    * list remote directory
    *
