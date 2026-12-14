@@ -32,12 +32,19 @@ function authentication (options, passwordState, passwordPromptId, requestPasswo
   let acceptedDiscoveredKey = false
   let acceptedPasswordPrompt
   let previousMethod
-  let prompted = false
+  let passwordPrompts = 0
   function nextMethod (allowed, partialSuccess, send) {
+    if (previousMethod === 'none') {
+      passwordState.requiredFirst = allowed?.length === 1 && allowed[0] === 'password'
+    }
     if (previousMethod === 'password' && !partialSuccess && !partiallyAuthenticated) {
       passwordState.rejected = true
     }
     if (partialSuccess) {
+      if (previousMethod === 'password' && allowed?.includes('publickey')) passwordState.accepted = true
+      if (allowed?.includes('password') && ['publickey', 'agent', 'discovered-key'].includes(previousMethod)) {
+        passwordState.passwordAfterKey = true
+      }
       if (previousMethod === 'publickey' && options.discoveredSigningKey) acceptedDiscoveredKey = true
       if (lastPasswordPrompt) acceptedPasswordPrompt = lastPasswordPrompt
       partiallyAuthenticated = true
@@ -45,16 +52,20 @@ function authentication (options, passwordState, passwordPromptId, requestPasswo
     }
     lastPasswordPrompt = undefined
     const offered = allowed?.length ? allowed : methods
+    passwordState.keyRequired = allowed?.length === 1 && allowed[0] === 'publickey'
     const next = methods.find(method =>
       !attempted.has(method) &&
+      (method !== 'discovered-key' || passwordState.keyRequired || options.discoverSshKeysWithPassword === true) &&
       (method !== 'password' || !passwordState.rejected || partiallyAuthenticated) &&
       (offered.includes(method) || (['agent', 'discovered-key'].includes(method) && offered.includes('publickey')))
     )
     previousMethod = next
+    // Allow one correction on this connection, counting a saved password
+    // as the first attempt. Reconnecting would require signing again.
+    const promptLimit = passwordState.passwordAfterKey && !options.password ? 2 : 1
     if (!next && partiallyAuthenticated &&
-        offered.includes('password') && !prompted) {
-      // Keep the connection on which the server accepted the signing key.
-      prompted = true
+        offered.includes('password') && passwordPrompts < promptLimit) {
+      passwordPrompts++
       requestPassword(({ password, promptId }) => {
         lastPasswordPrompt = promptId
         send(password ? { type: 'password', username: options.username, password } : false)

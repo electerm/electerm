@@ -1042,6 +1042,163 @@ describe('session-ssh auth flows', () => {
     }
   })
 
+  // #3827: OpenSSH advertises only the next required method. A public key
+  // probe does not complete a factor until the client signs on that connection.
+  const savedCredentials = {
+    'both saved': { hasKey: true, hasPassword: true },
+    'only a password': { hasPassword: true },
+    'only a key': { hasKey: true },
+    'an encrypted inline key': { hasKey: true, encrypted: true },
+    'an encrypted key file': { hasKey: true, encrypted: true, fromFile: true },
+    'an inline destination key through a jump host': { hasKey: true, viaHop: true },
+    'an encrypted destination key file through a jump host': { hasKey: true, encrypted: true, fromFile: true, viaHop: true },
+    'neither saved': {},
+    'a password saved after key discovery': { hasPassword: true, discoverSshKeysWithPassword: true }
+  }
+  for (const order of [['publickey', 'password'], ['password', 'publickey']]) {
+    for (const [name, credentials] of Object.entries(savedCredentials)) {
+      test(`AuthenticationMethods ${order} with ${name}`, async t => {
+        const { hasKey, hasPassword, discoverSshKeysWithPassword, encrypted, fromFile } = credentials
+        const key = utils.generateKeyPairSync('ed25519', encrypted ? { cipher: 'aes256-ctr', passphrase: PASSPHRASE } : {})
+        const file = fromFile ? path.join(tmpDir, 'selected') : path.join(process.env.sshKeysPath, 'id_ed25519')
+        if (fromFile || !hasKey) {
+          fs.writeFileSync(file, key.private)
+          // Standard identities also work without a companion public file.
+          if (!hasPassword) fs.writeFileSync(file + '.pub', key.public)
+        }
+        let stage = 0
+        const accepted = []
+        const server = await startServer(ctx => {
+          if (ctx.method === 'none') stage = 0
+          if (ctx.method !== order[stage]) return ctx.reject([order[stage]])
+          if (ctx.method === 'publickey') {
+            if (!matchesPublicKey(ctx, key.public)) return ctx.reject(['publickey'])
+            if (!ctx.signature) return ctx.accept()
+          } else if (ctx.password !== PASSWORD) return ctx.reject(['password'])
+          accepted.push(ctx.method)
+          if (++stage === order.length) return ctx.accept()
+          ctx.reject([order[stage]], true)
+        })
+        t.after(() => server.close())
+        const hops = []
+        if (credentials.viaHop) {
+          const hop = await startServer(ctx => {
+            if (ctx.method === 'password' && ctx.password === 'jump-password') return ctx.accept()
+            ctx.reject(['password'])
+          }, server.port)
+          t.after(() => hop.close())
+          hops.push({ host: '127.0.0.1', port: hop.port, username: USERNAME, password: 'jump-password' })
+        }
+        const ws = createPromptWs(options => [options.prompts[0].prompt === 'passphrase' ? PASSPHRASE : PASSWORD])
+        const term = await session({
+          ...passwordSessionOptions(server.port),
+          hasHopping: !!hops.length,
+          connectionHoppings: hops,
+          discoverSshKeysWithPassword,
+          password: hasPassword ? PASSWORD : '',
+          privateKey: hasKey && !fromFile ? key.private : '',
+          privateKeyPath: fromFile ? file : ''
+        }, ws)
+        term.kill()
+        assert.deepEqual(accepted, order)
+        const expected = hasPassword ? [] : ['password']
+        if (encrypted) expected.push('passphrase')
+        assert.deepEqual(ws.prompts.map(p => p.prompts[0].prompt).sort(), expected.sort())
+      })
+    }
+  }
+
+  test('a password correction keeps the accepted encrypted key and is bounded', async t => {
+    const key = utils.generateKeyPairSync('ed25519', { cipher: 'aes256-ctr', passphrase: PASSPHRASE })
+    fs.writeFileSync(path.join(process.env.sshKeysPath, 'id_ed25519'), key.private)
+    let signed
+    let signatures = 0
+    const server = await startServer(ctx => {
+      if (ctx.method === 'none') signed = false
+      if (!signed && ctx.method === 'publickey' && matchesPublicKey(ctx, key.public)) {
+        if (!ctx.signature) return ctx.accept()
+        signed = true
+        signatures++
+        return ctx.reject(['password'], true)
+      }
+      if (signed && ctx.method === 'password' && ctx.password === PASSWORD) return ctx.accept()
+      ctx.reject([signed ? 'password' : 'publickey'])
+    })
+    t.after(() => server.close())
+    for (const correction of [PASSWORD, 'still wrong']) {
+      const before = signatures
+      let answers = 0
+      const ws = createPromptWs(options => {
+        if (options.prompts[0].prompt === 'passphrase') return [PASSPHRASE]
+        return [answers++ === 0 ? 'typo' : correction]
+      })
+      const login = session({ ...passwordSessionOptions(server.port), password: '' }, ws)
+      if (correction === PASSWORD) (await login).kill()
+      else await assert.rejects(login, /authentication methods failed/i)
+      assert.equal(signatures, before + 1)
+      assert.deepEqual(ws.prompts.map(p => p.prompts[0].prompt), ['passphrase', 'password', 'password'])
+    }
+  })
+
+  test('a rejected key does not restart an accepted password factor', async t => {
+    const key = utils.generateKeyPairSync('ed25519')
+    fs.writeFileSync(path.join(process.env.sshKeysPath, 'id_ed25519'), key.private)
+    const methods = []
+    const server = await startServer(ctx => {
+      methods.push(ctx.method)
+      if (ctx.method === 'none') return ctx.reject(['password'])
+      if (ctx.method === 'password' && ctx.password === PASSWORD) return ctx.reject(['publickey'], true)
+      ctx.reject(['publickey'])
+    })
+    t.after(() => server.close())
+    const ws = createPromptWs(() => [PASSWORD])
+    await assert.rejects(session(passwordSessionOptions(server.port), ws), /authentication methods failed/i)
+    assert.deepEqual(methods, ['none', 'password', 'publickey'])
+    assert.equal(ws.prompts.length, 0)
+  })
+
+  test('a key-only rejection never asks for a password or repeats the default key', async t => {
+    const key = utils.generateKeyPairSync('ed25519')
+    const file = path.join(process.env.sshKeysPath, 'id_ed25519')
+    fs.writeFileSync(file, key.private)
+    fs.writeFileSync(file + '.pub', key.public)
+    const methods = []
+    const server = await startServer(ctx => {
+      methods.push(ctx.method)
+      ctx.reject(['publickey'])
+    })
+    t.after(() => server.close())
+    const ws = createPromptWs(() => [PASSWORD])
+    const options = { ...passwordSessionOptions(server.port), password: '' }
+    await assert.rejects(session(options, ws), /authentication methods failed/i)
+    assert.deepEqual(methods, ['none', 'publickey'])
+    assert.equal(ws.prompts.length, 0)
+  })
+
+  test('required publickey respects explicit identities and skips unrelated files with a saved password', async t => {
+    const key = utils.generateKeyPairSync('ed25519')
+    const offers = []
+    const server = await startServer(ctx => {
+      if (ctx.method === 'publickey') offers.push(ctx.key.data)
+      ctx.reject(['publickey'])
+    })
+    t.after(() => server.close())
+
+    const custom = path.join(process.env.sshKeysPath, 'unrelated')
+    fs.writeFileSync(custom, key.private)
+    fs.writeFileSync(custom + '.pub', key.public)
+    const options = passwordSessionOptions(server.port)
+    const ws = createPromptWs(() => [''])
+    await assert.rejects(session(options, ws), /authentication methods failed/i)
+    assert.equal(ws.prompts.length, 0, 'the server only accepts keys at this stage')
+    assert.equal(offers.length, 0)
+
+    fs.writeFileSync(path.join(process.env.sshKeysPath, 'id_ed25519'), key.private)
+    const restricted = { ...options, identitiesOnly: true, identityFiles: ['none'] }
+    await assert.rejects(session(restricted, createPromptWs(() => [''])), /authentication methods failed/i)
+    assert.equal(offers.length, 0)
+  })
+
   test('a saved second-factor password still permits local and jump-host key discovery', async t => {
     const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
     let accountPassword = PASSWORD
