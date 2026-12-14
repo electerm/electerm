@@ -232,9 +232,13 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await navigate('/select')
     await first.click()
     await page.keyboard.press('ControlOrMeta+a')
-    await expect.poll(() => page.evaluate(() =>
-      window.refs.get('sftp-' + window.store.activeTabId).state.selectedFiles.size
-    )).toBe(720)
+    const selectionSize = () => page.evaluate(() =>
+      window.refs.get('sftp-' + window.store.activeTabId).state.selectedFiles.size)
+    await expect.poll(selectionSize).toBe(720)
+    // The original file-000001 is now last in the sorted view. Shift-click
+    // the second row to shrink the selection from the end of the list.
+    await pane.locator('.real-file-item[title="file-000719"]').click({ modifiers: ['Shift'] })
+    await expect.poll(selectionSize).toBe(2)
 
     await navigate('/removed')
     await first.click()
@@ -289,7 +293,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
       window.copied, window.deleteAttempted,
       window.refs.get('sftp-' + window.store.activeTabId).state.selectedFiles.size
     ])).toEqual([undefined, undefined, 0])
-    await more.click()
+    await more.press('Space')
     await expect(first).toHaveAttribute('title', 'file-000720')
 
     // Navigation by keyboard wraps at the directory boundaries, not at
@@ -312,7 +316,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await expect(selected).toHaveAttribute('title', 'file-000720')
 
     await navigate('/expand')
-    await more.click()
+    await more.press('Enter')
     await expect(more).toHaveCount(0)
     expect(listings.at(-1).sent).toBe(720)
     expect(listings.at(-1).closed).toBe(true)
@@ -324,8 +328,6 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await scroll()
     await expect(more).toContainText('500+')
     await pane.locator('.real-file-item[title="file-000201"]').click({ modifiers: ['ControlOrMeta'] })
-    const selectionSize = () => page.evaluate(() =>
-      window.refs.get('sftp-' + window.store.activeTabId).state.selectedFiles.size)
     expect(await selectionSize()).toBe(2)
     pauseHistory = true
     await address.press('Enter')

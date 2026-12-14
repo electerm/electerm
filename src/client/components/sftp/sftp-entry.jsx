@@ -274,15 +274,16 @@ export default class Sftp extends Component {
 
   selectAll = (type, e) => {
     e?.preventDefault?.()
+    const lastClickedFile = this.state.lastClickedFile?.type === type ? this.state.lastClickedFile : { type }
     if (type === typeMap.remote && this.state.remoteCursor) {
       // Clear stale rows even when a failed read requires a manual retry.
       const select = new Set()
-      this.setState({ selectedType: type, selectedFiles: select, lastClickedFile: { type } })
+      this.setState({ selectedType: type, selectedFiles: select, lastClickedFile })
       return this.loadRemotePage(true, { select, move: null })
     }
     this.setState({
       selectedType: type,
-      lastClickedFile: this.state.lastClickedFile?.type === type ? this.state.lastClickedFile : { type },
+      lastClickedFile,
       selectedFiles: new Set(this.getFileList(type).map(f => f.id))
     })
   }
@@ -622,8 +623,12 @@ export default class Sftp extends Component {
       }
       if (task.select === state.selectedFiles) {
         update.selectedType = typeMap.remote
-        update.selectedFiles = new Set(this.getFileList(typeMap.remote, remote, state.remoteKeyword, false).map(f => f.id))
-        update.lastClickedFile = { type: typeMap.remote }
+        const visible = this.getFileList(typeMap.remote, remote, state.remoteKeyword, false)
+        update.selectedFiles = new Set(visible.map(f => f.id))
+        // Preserve the anchor for Shift-click even if sorting moved it.
+        if (!update.selectedFiles.has(state.lastClickedFile?.id)) {
+          update.lastClickedFile = visible[0] || { type: typeMap.remote }
+        }
       } else if (state.remoteRestore?.selection === state.selectedFiles) {
         const { names } = state.remoteRestore
         const visible = this.getFileList(typeMap.remote, remote, state.remoteKeyword, !task.all)

@@ -75,7 +75,7 @@ class ShortcutControl extends React.PureComponent {
   // SFTP shortcuts handler
   handleSftpKeyboardEvent = (e) => {
     const activeSftp = this.getActiveSftp()
-    if (!activeSftp || activeSftp.onDelete || isInputActive() || e.target.closest?.('.sftp-title button')) {
+    if (!activeSftp || activeSftp.onDelete || isInputActive() || e.target.closest?.('.sftp-title button, .sftp-expand-all')) {
       return
     }
 
