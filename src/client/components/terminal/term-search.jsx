@@ -76,15 +76,13 @@ export default class TermSearch extends Component {
   }
 
   componentWillUnmount () {
+    refs.get('term-' + this.props.tab.id)?.releaseSearchViewport?.()
     refsStatic.remove('term-search')
     this.runSearchDebounced.cancel()
   }
 
   toggleSearch = () => {
     const isClosing = this.props.store.termSearchOpen
-    if (isClosing) {
-      this.clearSearch()
-    }
     window.store.toggleTerminalSearch()
     if (isClosing) {
       setTimeout(window.store.focus, 200)
@@ -125,6 +123,7 @@ export default class TermSearch extends Component {
   clearSearch = () => {
     this.runSearchDebounced.cancel()
     const term = refs.get('term-' + this.props.tab.id)
+    term?.releaseSearchViewport?.()
     term?.searchAddon?.clearDecorations()
     term?.setState({
       searchResults: [],
