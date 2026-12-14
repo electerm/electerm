@@ -1157,6 +1157,24 @@ describe('session-ssh auth flows', () => {
     assert.equal(ws.prompts.length, 0)
   })
 
+  test('a key-only rejection never asks for a password or repeats the default key', async t => {
+    const key = utils.generateKeyPairSync('ed25519')
+    const file = path.join(process.env.sshKeysPath, 'id_ed25519')
+    fs.writeFileSync(file, key.private)
+    fs.writeFileSync(file + '.pub', key.public)
+    const methods = []
+    const server = await startServer(ctx => {
+      methods.push(ctx.method)
+      ctx.reject(['publickey'])
+    })
+    t.after(() => server.close())
+    const ws = createPromptWs(() => [PASSWORD])
+    const options = { ...passwordSessionOptions(server.port), password: '' }
+    await assert.rejects(session(options, ws), /authentication methods failed/i)
+    assert.deepEqual(methods, ['none', 'publickey'])
+    assert.equal(ws.prompts.length, 0)
+  })
+
   test('required publickey respects explicit identities and skips unrelated files with a saved password', async t => {
     const key = utils.generateKeyPairSync('ed25519')
     const offers = []

@@ -856,7 +856,7 @@ describe('SSH agent auth', () => {
       onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offered.push(ctx.key.data) }
     })
     t.after(() => retired.close())
-    await assert.rejects(session({ ...options, port: retired.port }, makeWs()), /User cancel/)
+    await assert.rejects(session({ ...options, port: retired.port }, makeWs()), { message: 'All configured authentication methods failed' })
     assert.deepEqual(offered, [parseKey(selected.publicKey).getPublicSSH()])
   })
 
@@ -885,7 +885,7 @@ describe('SSH agent auth', () => {
     const first = await session({ ...original, ...options }, makeWs())
     first.kill()
     offers.length = 0
-    await assert.rejects(session({ ...edited, ...options }, makeWs()), /User cancel/)
+    await assert.rejects(session({ ...edited, ...options }, makeWs()), { message: 'All configured authentication methods failed' })
     assert.deepEqual(offers, [parseKey(selected.publicKey).getPublicSSH()])
   })
 
@@ -1087,7 +1087,7 @@ describe('SSH agent auth', () => {
     const secondBlob = parseKey(second.publicKey).getPublicSSH()
     assert.deepEqual(offers, [[firstBlob, false], [secondBlob, false], [secondBlob, true]])
     offers.length = 0
-    await assert.rejects(session({ ...base, agentIdentity: first.publicKey }, makeWs()), /User cancel/)
+    await assert.rejects(session({ ...base, agentIdentity: first.publicKey }, makeWs()), { message: 'All configured authentication methods failed' })
     assert.deepEqual(offers, [[firstBlob, false]])
   })
 
@@ -1168,7 +1168,7 @@ describe('SSH agent auth', () => {
     const edited = savedSshAuthFields({ privateKeyPath: old.keyPath }, { privateKeyPath: rotated.keyPath })
     const reopened = JSON.parse(JSON.stringify(edited))
     const base = { host: '127.0.0.1', port: server.port, username: USERNAME, enableSsh: false, sshAgent: agent.env.SSH_AUTH_SOCK }
-    await assert.rejects(session({ ...base, ...reopened }, makeWs()), /User cancel/)
+    await assert.rejects(session({ ...base, ...reopened }, makeWs()), { message: 'All configured authentication methods failed' })
     assert.deepEqual(offers, [parseKey(rotated.publicKey).getPublicSSH()])
     offers.length = 0
     const cleared = savedSshAuthFields(reopened, { privateKeyPath: '' })
@@ -1267,7 +1267,7 @@ describe('SSH agent auth', () => {
     const options = {
       host: '127.0.0.1', port: server.port, username: USERNAME, enableSsh: false, useSshAgent: true, sshAgent: path.join(tmpDir, 'stale.sock')
     }
-    await assert.rejects(session(options, makeWs()), /User cancel/)
+    await assert.rejects(session(options, makeWs()), { message: 'All configured authentication methods failed' })
     assert.deepEqual(offers, [])
     const login = await session({ ...options, privateKeyPath: custom.keyPath }, makeWs())
     login.kill()
@@ -1503,7 +1503,7 @@ describe('SSH agent auth', () => {
       port: server.port,
       username: 'admin',
       agentIdentity: missing.publicKey
-    }, makeWs()), /User cancel/)
+    }, makeWs()), { message: 'All configured authentication methods failed' })
     assert.deepEqual(offered, [])
   })
 
