@@ -581,22 +581,37 @@ class Sftp extends TerminalBase {
     const { sftp } = this
     if (this.closed || sftp.maxOpenHandles != null || this.reachedLimit) return
     if (this.checkingHandle) return this.checkingHandle
-    const pending = this.pendingDirectory
-    const path = this.directory?.path || (pending?.handle && pending.path) || this.lastDirectoryPath || pending?.path || '.'
+    // A directory may have been renamed or become inaccessible. A
+    // failed path lookup tells us nothing about the handle limit.
+    const paths = new Set([this.directory?.path, this.pendingDirectory?.path, this.lastDirectoryPath, '.'])
+    const open = promisify(sftp.opendir.bind(sftp))
     this.handlesInUse++
-    const finish = () => {
+    const finish = (opened) => {
       this.checkingHandle = null
       this.releaseHandle()
-      if (this.handleQueue.length) this.checkSpareHandle()
+      if (opened && this.handleQueue.length) this.checkSpareHandle()
       this.releaseIdleDirectory()
     }
-    this.checkingHandle = promisify(sftp.opendir.bind(sftp))(path).then(handle => {
-      this.verifiedHandles = Math.max(this.verifiedHandles, this.handlesInUse)
-      sftp.close(handle, finish)
-    }, () => {
-      this.reachedLimit = true
-      finish()
-    })
+    const check = async () => {
+      let failed = false
+      for (const path of paths) {
+        if (!path || this.closed) continue
+        let handle
+        try {
+          handle = await open(path)
+        } catch (error) {
+          if (error.code === 4) failed = true
+          if ([2, 3, 4].includes(error.code)) continue
+          break
+        }
+        this.verifiedHandles = Math.max(this.verifiedHandles, this.handlesInUse)
+        sftp.close(handle, () => finish(true))
+        return
+      }
+      this.reachedLimit = failed
+      finish(false)
+    }
+    this.checkingHandle = check()
     return this.checkingHandle
   }
 

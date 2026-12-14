@@ -172,10 +172,18 @@ test('a paused shared transfer does not block spare unadvertised handles', { tim
   const open = require('node:util').promisify(channel.open)
   await session.listPage('/small')
   const paused = await open('/paused', 'r')
+  // A renamed directory no longer works as a capacity check. This can
+  // happen both before and after the first partial page is accepted.
+  const missing = new Set(['/small'])
+  const opendir = sftp.opendir
+  sftp.opendir = (path, cb) => missing.has(path)
+    ? cb(Object.assign(new Error('No such file'), { code: 2 }))
+    : opendir(path, cb)
   try {
     const large = await session.listPage('/large')
     assert.ok(large.cursor)
     await session.acceptDirectory(large.cursor)
+    missing.add('/large')
     const next = await session.listPage('/next')
     assert.equal(next.items.length, 100)
     await session.acceptDirectory(next.cursor)
