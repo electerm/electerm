@@ -185,6 +185,30 @@ test('a paused shared transfer does not block spare unadvertised handles', { tim
   assert.equal(session.handlesInUse, 0)
 })
 
+test('a paused transfer can borrow the visible directory slot and resume after failed navigation', { timeout: 3000 }, async () => {
+  const { session, closed } = fixture(batch, batch, batch, eof)
+  const { sftp } = session
+  sftp.maxOpenHandles = 2
+  const open = sftp.opendir
+  sftp.opendir = (path, cb) => path === '/missing' ? cb(new Error('Missing')) : open(path, cb)
+  sftp.open = (path, mode, cb) => open(path, cb)
+  const first = await session.listPage('/large')
+  await session.acceptDirectory(first.cursor)
+  const channel = session.transferChannel()
+  const paused = await require('node:util').promisify(channel.open)('/paused', 'r')
+  try {
+    await assert.rejects(session.listPage('/missing'), /Missing/)
+    assert.equal((await session.listPage('/large', first.cursor)).restart, true)
+    const next = await session.listPage('/next')
+    assert.equal(next.items.length, 100)
+    await session.acceptDirectory(next.cursor)
+  } finally {
+    channel.close(paused, () => {})
+  }
+  assert.deepEqual(closed, ['/large', '/next', '/paused'])
+  assert.equal(session.handlesInUse, 0)
+})
+
 test('a path-specific OPENDIR failure keeps the visible cursor usable', async () => {
   const { session, closed } = fixture(batch, batch, batch, eof)
   session.sftp.maxOpenHandles = undefined

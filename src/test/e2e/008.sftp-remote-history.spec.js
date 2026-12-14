@@ -709,6 +709,31 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     moving.release()
     await expect(selected).toHaveAttribute('title', 'file-000501')
 
+    // A transfer can reclaim the idle handle. Resume automatically and
+    // leave manual Retry available if opening the directory also fails.
+    for (const fail of [false, true]) {
+      await navigate('/reclaim-' + fail)
+      await first.click()
+      await page.evaluate(fail => {
+        const client = window.refs.get('sftp-' + window.store.activeTabId).sftp
+        const listPage = client.listPage
+        client.listPage = async (...args) => {
+          if (args[1]) return { restart: true }
+          client.listPage = listPage
+          if (fail) throw new Error('reopen failed')
+          return listPage(...args)
+        }
+      }, fail)
+      await scroll()
+      if (fail) {
+        await expect(more).toContainText(/retry/i)
+        await more.click()
+      }
+      await expect(more).toContainText('500+')
+      await expect.poll(selectionSize).toBe(1)
+      await expect(pane.locator('.real-file-item[title="file-000200"]')).toBeInViewport()
+    }
+
     await navigate('/scroll-retry')
     await scroll()
     await expect(more).toContainText('500+')

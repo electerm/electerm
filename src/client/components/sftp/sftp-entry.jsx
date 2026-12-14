@@ -654,6 +654,18 @@ export default class Sftp extends Component {
   needsFullListing = task => !!(task?.expand || task?.select === this.state.selectedFiles ||
     this.state.remoteKeyword || this.state.remoteExplicitSort)
 
+  interruptPage = (task, restart = false) => {
+    if (this.reading !== task) return
+    this.reading = null
+    if (task.move === this.pendingMove) this.pendingMove = null
+    const remotePageError = { expand: task.expand, select: task.select, move: task.move }
+    this.setState({ remoteReading: false, remotePageError }, () => {
+      // A shared transfer can reclaim an idle cursor. Reuse retry's
+      // viewport and selection restoration unless already navigating.
+      if (restart && !this.state.remoteLoading && this.state.remotePageError === remotePageError) this.retryRemote()
+    })
+  }
+
   // Scroll reads one page. Filtering, explicit sorting and select-all need
   // the entire directory. Upgrade an in-flight read instead of racing it.
   loadRemotePage = async (options = {}) => {
@@ -678,6 +690,7 @@ export default class Sftp extends Component {
         const wrap = task.move?.step < 0 && task.move.selection === this.state.selectedFiles
         const page = await client.listPage(remotePath, cursor, needsAll() || wrap)
         if (this.reading !== task) return
+        if (page.restart) return this.interruptPage(task, true)
         const files = this.remoteFiles(page.items, remotePath)
         for (const file of files) {
           added.push(file)
@@ -693,12 +706,7 @@ export default class Sftp extends Component {
         (task.restore?.size && task.selection === this.state.selectedFiles)))
     } catch (error) {
       if (this.reading !== task) return
-      this.reading = null
-      if (task.move === this.pendingMove) this.pendingMove = null
-      this.setState({
-        remoteReading: false,
-        remotePageError: { expand: task.expand, select: task.select, move: task.move }
-      })
+      this.interruptPage(task)
       window.store.onError(error)
       return
     }

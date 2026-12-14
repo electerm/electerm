@@ -447,6 +447,17 @@ class Sftp extends TerminalBase {
   handleQueue = []
   handlesInUse = 0
   verifiedHandles = 1
+  transferHandles = 0
+
+  // A paused transfer may hold the last spare slot indefinitely. An idle
+  // browser cursor can be replayed if the user stays in this directory.
+  releaseIdleDirectory () {
+    const active = this.directory
+    if (!this.handleQueue.length || !this.transferHandles || !active || active.reading ||
+        this.checkingHandle || this.pendingDirectory?.handle) return
+    this.releasedDirectory = { path: active.path, cursor: active.cursor }
+    this.closeDirectory(active)
+  }
 
   get handleLimit () {
     return Number(this.sftp.maxOpenHandles) || this.verifiedHandles
@@ -457,6 +468,7 @@ class Sftp extends TerminalBase {
     if (this.handlesInUse >= this.handleLimit) {
       const wait = new Promise((resolve, reject) => this.handleQueue.push({ resolve, reject }))
       this.checkSpareHandle()
+      this.releaseIdleDirectory()
       return wait
     }
     this.handlesInUse++
@@ -497,6 +509,8 @@ class Sftp extends TerminalBase {
           if (this.closed || cancelled?.()) throw new Error('Transfer cancelled')
           const handle = await promisify(sftp[method].bind(sftp))(...args)
           handles.add(handle)
+          this.transferHandles++
+          this.releaseIdleDirectory()
           return handle
         } catch (error) {
           this.releaseHandle()
@@ -507,6 +521,7 @@ class Sftp extends TerminalBase {
     }
     const close = (handle, callback) => {
       if (!handles.delete(handle)) return callback()
+      this.transferHandles--
       sftp.close(handle, error => {
         this.releaseHandle()
         callback(error)
@@ -553,7 +568,9 @@ class Sftp extends TerminalBase {
     if ((next?.cursor ?? null) !== cursor || next?.reading) return false
     this.closeDirectory(this.directory)
     this.directory = next
+    this.releasedDirectory = null
     this.pendingDirectory = null
+    this.releaseIdleDirectory()
     return true
   }
 
@@ -571,6 +588,7 @@ class Sftp extends TerminalBase {
       this.checkingHandle = null
       this.releaseHandle()
       if (this.handleQueue.length) this.checkSpareHandle()
+      this.releaseIdleDirectory()
     }
     this.checkingHandle = promisify(sftp.opendir.bind(sftp))(path).then(handle => {
       this.verifiedHandles = Math.max(this.verifiedHandles, this.handlesInUse)
@@ -591,6 +609,9 @@ class Sftp extends TerminalBase {
     const pending = !cursor || this.pendingDirectory?.cursor === cursor
     let directory = pending ? this.pendingDirectory : this.directory
     if (cursor) {
+      if (this.releasedDirectory?.cursor === cursor && this.releasedDirectory.path === path) {
+        return { restart: true }
+      }
       if (!directory || directory.cursor !== cursor || directory.path !== path || directory.reading) {
         throw new Error('Directory listing expired. Refresh the directory.')
       }
@@ -655,6 +676,7 @@ class Sftp extends TerminalBase {
       throw error
     } finally {
       directory.reading = false
+      this.releaseIdleDirectory()
     }
   }
 
