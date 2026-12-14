@@ -369,8 +369,8 @@ export default class Sftp extends Component {
     return func(p).then(() => file).catch(error => { window.store.onError(error) })
   }
 
-  refreshAfterRemoval = (files, attempted = files) => {
-    // A successful delete or rename makes the old name impossible to
+  forgetRemovedFiles = files => {
+    // A successful delete, move or rename makes the old name impossible to
     // restore. Forget it before refreshing, including in location history.
     if (this.disposed) return
     const path = this.state.remotePath
@@ -382,20 +382,7 @@ export default class Sftp extends Component {
       if (items.get(file.path) === file.name) history.remember(file.path)
       if (file.path === path) removed.add(file.name)
     }
-    // A failed deletion can mean another client removed the item first.
-    // Refresh the affected folder, but only forget confirmed removals.
-    const request = this.requests.remote
-    if (request?.path && request.path !== path && attempted.some(file => file?.path === request.path)) {
-      // The pending destination may already contain a stale snapshot even
-      // though its first page has not reached the visible pane yet.
-      const missing = files.some(file => file?.path === request.path && file.name === request.item)
-      return this.listDirectory(typeMap.remote, {
-        path: request.path,
-        item: missing ? undefined : request.item,
-        activate: request.activate
-      })
-    }
-    if (!attempted.some(file => file?.path === path)) return
+    if (!removed.size) return
     this.setState(state => {
       if (state.remotePath !== path || state.selectedType !== typeMap.remote) return null
       // A cross-page refresh holds the selection by name until every
@@ -412,6 +399,26 @@ export default class Sftp extends Component {
       }
       return selectedFiles.size === state.selectedFiles.size ? null : { selectedFiles }
     })
+  }
+
+  refreshAfterRemoval = (files, attempted = files) => {
+    if (this.disposed) return
+    this.forgetRemovedFiles(files)
+    const path = this.state.remotePath
+    // A failed deletion can mean another client removed the item first.
+    // Refresh the affected folder, but only forget confirmed removals.
+    const request = this.requests.remote
+    if (request?.path && request.path !== path && attempted.some(file => file?.path === request.path)) {
+      // The pending destination may already contain a stale snapshot even
+      // though its first page has not reached the visible pane yet.
+      const missing = files.some(file => file?.path === request.path && file.name === request.item)
+      return this.listDirectory(typeMap.remote, {
+        path: request.path,
+        item: missing ? undefined : request.item,
+        activate: request.activate
+      })
+    }
+    if (!attempted.some(file => file?.path === path)) return
     // A refresh already in flight may have captured the old name. Replace
     // that read immediately, but do not interrupt a move to another folder.
     if (request && request.path !== path) request.refreshOnFailure = true

@@ -161,7 +161,8 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
           if (path === '/wrap-retry') total = 350
           if (['/cancel', '/cancel-select', '/scroll-refresh', '/dotfiles'].includes(path)) total = 6000
           const missing = (path === '/removed' && removed) || (path === '/already-gone' && alreadyGone) ||
-            (path === '/multi' && missingFirst)
+            (path === '/multi' && missingFirst) ||
+            (path === '/move-source' && listings.some(dir => dir.path === path))
           const skip = (path === '/pending-removal' && listings.filter(l => l.path === path).length >= 2) ||
             (path === '/multi' && missingMulti)
           const index = listings.push({ path, total, skip, sent: 0, offset: missing ? 1 : 0 }) - 1
@@ -379,6 +380,34 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
       expect(listings.at(-1).sent).toBe(720)
       if (action === 'select') expect(await selectionSize()).toBe(720)
     }
+
+    // A successful remote move removes the selected source. Its refresh
+    // should not scan the entire directory looking for the old filename.
+    await navigate('/move-source')
+    await first.click()
+    await page.evaluate(() => {
+      const tabId = window.store.activeTabId
+      const panel = window.refs.get('sftp-' + tabId)
+      panel.sftp.mv = async (from, to) => { window.moved = [from, to] }
+      panel.addTransferList([{
+        id: 'paging-move',
+        tabId,
+        typeFrom: 'remote',
+        typeTo: 'remote',
+        fromFile: panel.getSelectedFiles()[0],
+        fromPath: '/move-source/file-000001',
+        toPath: '/move-source/sub/file-000001',
+        operation: 'mv'
+      }])
+    })
+    await expect.poll(() => failedStats.length).toBe(1)
+    failedStats.pop()()
+    await expect.poll(() => page.evaluate(() => window.moved))
+      .toEqual(['/move-source/file-000001', '/move-source/sub/file-000001'])
+    await expect(first).toHaveAttribute('title', 'file-000002')
+    await expect(more).not.toHaveClass(/ant-btn-loading/)
+    expect(listings.at(-1).sent).toBe(200)
+    expect(await selectionSize()).toBe(0)
 
     // A removal finishing while Select all is pending must not invalidate
     // its empty selection token if no selected ID was removed.
