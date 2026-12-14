@@ -98,7 +98,17 @@ export const initMixin = {
       // An invalid regex can throw before the addon fires onAfterSearch.
       queueMicrotask(endSearch)
     })
-    this.searchAddon.onAfterSearch(endSearch)
+    this.searchAddon.onAfterSearch(() => {
+      endSearch()
+      // xterm's clearSelection leaves its last notified range cached. Forget
+      // the search range so selecting the same text by hand still fires an
+      // event, without changing the visible selection or search position.
+      const selection = term._core?._selectionService
+      if (selection?._oldSelectionStart && term.hasSelection()) {
+        selection._oldSelectionStart = undefined
+        selection._oldSelectionEnd = undefined
+      }
+    })
     term.onSelectionChange(() => {
       if (!searching) this.onSelection()
     })
