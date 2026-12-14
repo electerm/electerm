@@ -135,7 +135,8 @@ export function stringifyQuickConnect (bookmark = {}) {
   const urlHost = type === 'ssh' && !host.startsWith('[') && host.indexOf(':') !== host.lastIndexOf(':')
     ? `[${host}]`
     : host
-  return appendOpts(`${type}://${auth}${urlHost}${portStr}`, bookmark, type)
+  const query = type === 'ssh' && auth.includes('%') ? '?encodedUserInfo=1' : ''
+  return appendOpts(`${type}://${auth}${urlHost}${portStr}${query}`, bookmark, type)
 }
 
 export default stringifyQuickConnect

@@ -392,12 +392,21 @@ function widgetRun (instanceConfig, ctx = {}) {
     if (config.enableShell || config.enableExec) {
       log('warn', `${widgetInfo.name} grants command execution as the electerm user`)
     }
-    fs.mkdirSync(directory, { recursive: true })
+    // Windows rejects recursive mkdir on an existing drive root.
+    const share = fs.statSync(directory, { throwIfNoEntry: false })
+    if (!share) {
+      fs.mkdirSync(directory, { recursive: true })
+    } else if (!share.isDirectory()) {
+      throw new Error('The SSH share path must be a directory')
+    }
 
     const credentials = `${encodeURIComponent(config.username)}:${encodeURIComponent(config.password)}`
+    const params = new URLSearchParams()
+    if (credentials.includes('%')) params.set('encodedUserInfo', '1')
     // Quick Connect otherwise opens a shell before the file manager and
     // closes the whole connection when a file-only server declines it.
-    const query = config.enableShell ? '' : '?opts=' + encodeURIComponent(JSON.stringify({ enableSsh: false }))
+    if (!config.enableShell) params.set('opts', JSON.stringify({ enableSsh: false }))
+    const query = params.size ? '?' + params : ''
     const { private: hostKey } = utils.generateKeyPairSync('ed25519')
 
     return new Promise((resolve, reject) => {

@@ -162,15 +162,6 @@ function inferSshAuthType (values) {
   return hasSshIdentity(values) && !values.password ? 'privateKey' : 'password'
 }
 
-// Older, hand-written SSH URLs can contain a literal percent sign.
-function decodeUserInfo (value) {
-  try {
-    return decodeURIComponent(value)
-  } catch {
-    return value
-  }
-}
-
 /**
  * Parse a quick connect string into connection options
  * @param {string} str - The connection string
@@ -277,11 +268,11 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       } else {
         username = authPart
       }
-      // Split first so encoded delimiters stay inside their own field.
-      // Bare user:password@host shortcuts are literal, unlike ssh:// URLs.
-      if (protocolMatch && protocol === 'ssh') {
-        username = decodeUserInfo(username)
-        password = decodeUserInfo(password)
+      // Split before decoding. Older Copy Bookmark links used literal
+      // percent sequences, so only decode explicitly marked SSH URLs.
+      if (protocolMatch && protocol === 'ssh' && new URLSearchParams(queryStr).get('encodedUserInfo') === '1') {
+        username = decodeURIComponent(username)
+        password = decodeURIComponent(password)
       }
       // Parse host:port from hostPart
       const hostColonIndex = hostPart.endsWith(']') ? -1 : hostPart.lastIndexOf(':')

@@ -96,6 +96,34 @@ test('a generated password works, creates the share dir and stays out of status 
   }
 })
 
+test('reuses an existing share without trying to create it again', async t => {
+  const { base, directory } = tempShare('electerm-ssh-existing-')
+  fs.mkdirSync(directory)
+  // On Windows recursive mkdir throws EPERM for an existing drive root.
+  const mkdir = t.mock.method(fs, 'mkdirSync')
+  const widget = makeWidget({ directory, password: 'ett_existing' })
+  try {
+    const result = await widget.start()
+    assert.equal(result.serverInfo.path, directory)
+    assert.equal(mkdir.mock.calls.some(call => call.arguments[0] === directory), false)
+  } finally {
+    await widget.stop()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('rejects a share path that is a regular file', async () => {
+  const { base, directory } = tempShare('electerm-ssh-file-')
+  fs.writeFileSync(directory, 'fixture')
+  const widget = makeWidget({ directory, password: 'ett_existing' })
+  try {
+    await assert.rejects(widget.start(), /must be a directory/)
+  } finally {
+    await widget.stop()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
+
 test('escapes credentials and keeps Quick Connect shell support when enabled', async () => {
   const { base, directory } = tempShare('electerm-ssh-escaped-')
   const password = 'ett_p@ss:w/rd'
@@ -105,7 +133,7 @@ test('escapes credentials and keeps Quick Connect shell support when enabled', a
     const port = portOf(result.serverInfo.url)
     assert.equal(
       result.serverInfo.url,
-      `ssh://user%20name:ett_p%40ss%3Aw%2Frd@127.0.0.1:${port}`
+      `ssh://user%20name:ett_p%40ss%3Aw%2Frd@127.0.0.1:${port}?encodedUserInfo=1`
     )
     assert.doesNotMatch(result.msg, /ett_/)
     const parsed = parseQuickConnect(result.serverInfo.url)

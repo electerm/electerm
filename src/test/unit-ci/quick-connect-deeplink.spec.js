@@ -369,6 +369,8 @@ test('SSH URLs decode user info once and leave shortcut notation literal', async
   const parsed = parseQuickConnect(stringifyQuickConnect(bookmark))
   assert.equal(parsed.username, bookmark.username)
   assert.equal(parsed.password, bookmark.password)
+  // Older Copy Bookmark links carried literal percent sequences.
+  assert.equal(parseQuickConnect('ssh://user:p%2F@example.test').password, 'p%2F')
   assert.equal(parseQuickConnect('user:p%2F@example.test').password, 'p%2F')
   assert.equal(parseQuickConnect('ssh://user:100%@example.test').password, '100%')
 })
