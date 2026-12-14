@@ -145,7 +145,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
           sftp.status(id, utils.sftp.STATUS_CODE.OK)
         })
         sftp.on('OPENDIR', (id, path) => {
-          const total = path === '/large' ? 508030 : path === '/cancel' ? 6000 : 720
+          const total = path === '/large' ? 508030 : path.startsWith('/cancel') ? 6000 : 720
           const index = listings.push({ total, sent: 0, offset: path === '/removed' && removed ? 1 : 0 }) - 1
           sftp.handle(id, Buffer.from(String(index)))
         })
@@ -243,6 +243,20 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     expect(cancelled.sent).toBe(4300)
     await scroll()
     await expect(more).toContainText('4600+')
+
+    await navigate('/cancel-select')
+    const superseded = listings.at(-1)
+    superseded.pause = true
+    await first.click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await expect.poll(() => !!superseded.release).toBe(true)
+    const replacement = pane.locator('.real-file-item[title="file-000002"]')
+    await replacement.click()
+    superseded.pause = false
+    superseded.release()
+    await expect(more).not.toHaveClass(/ant-btn-loading/)
+    await expect(replacement).toHaveClass(/selected/)
+    expect(superseded.sent).toBeLessThan(superseded.total)
 
     await navigate('/select')
     await first.click()
@@ -396,6 +410,21 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await expect(row).toHaveClass(/selected/)
     await expect(row).toBeInViewport()
     expect(listings.at(-1).sent).toBe(500)
+
+    // Retry can include the target in its replayed prefix. It must still
+    // scroll the restored file into view before shortcuts can act on it.
+    await navigate('/away')
+    pauseHistory = true
+    await pane.getByRole('button', { name: 'History', exact: true }).click()
+    await pane.getByRole('button', { name: '/history file-000201', exact: true }).click()
+    await expect.poll(() => !!listings.at(-1).release).toBe(true)
+    pauseHistory = false
+    listings.at(-1).fail = true
+    listings.at(-1).release()
+    await expect(more).toContainText(/retry/i)
+    await more.click()
+    await expect(row).toHaveClass(/selected/)
+    await expect(row).toBeInViewport()
     await scroll()
     await expect(more).toHaveCount(0)
     await scroll()

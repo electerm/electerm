@@ -585,7 +585,8 @@ export default class Sftp extends Component {
     const task = { ...options }
     // A filter may be cleared while a response is in flight. Finish the
     // current batch but only continue if a full listing is still needed.
-    const needsAll = () => !!(task.expand || task.select || this.state.remoteKeyword || this.state.remoteExplicitSort)
+    const needsAll = () => !!(task.expand || task.select === this.state.selectedFiles ||
+      this.state.remoteKeyword || this.state.remoteExplicitSort)
     this.reading = task
     this.setState({ remoteReading: true })
     const added = []
@@ -892,7 +893,8 @@ export default class Sftp extends Component {
     } else if (this.state.selectedType === type) {
       // Listings get fresh IDs on refresh. Keep only surviving selections.
       const pending = this.state.remoteRestore
-      names = type === typeMap.remote && pending?.selection === this.state.selectedFiles
+      const recovering = type === typeMap.remote && pending?.selection === this.state.selectedFiles
+      names = recovering
         ? pending.names
         : new Set(this.getSelectedFiles().map(f => f.name))
       const selected = visible.filter(file => names.has(file.name))
@@ -901,7 +903,9 @@ export default class Sftp extends Component {
         for (const file of files) restore.delete(file.name)
       }
       update.selectedFiles = new Set(selected.map(file => file.id))
-      update.lastClickedFile = selected.find(f => f.name === this.state.lastClickedFile?.name) || selected[0] || { type }
+      const anchor = recovering ? item : this.state.lastClickedFile?.name
+      update.lastClickedFile = selected.find(f => f.name === anchor) || selected[0] || { type }
+      if (recovering && !restore.size && selected.length) update.remoteReveal = update.lastClickedFile
     }
     if (restore.size) {
       // Keep the full set of names for retry, but expose no actionable
