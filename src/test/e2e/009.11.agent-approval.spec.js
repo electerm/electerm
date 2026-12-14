@@ -365,6 +365,28 @@ test.describe('Agent tool approvals', () => {
     expect(keys.join(' ')).not.toMatch(/password|accessToken|apiKey/i)
   })
 
+  // GHSA-h54f-h7c8-5h3p: the agent catalog spread the whole settings page, so one
+  // update_setting call could choose the shell that every later local tab spawns.
+  test('rejects agent changes to the local shell binary and its arguments', async () => {
+    const execKeys = ['execWindows', 'execLinux', 'execMac', 'execWindowsArgs', 'execLinuxArgs', 'execMacArgs']
+    const stored = keys => client.evaluate(list => list.map(key => window.store.config[key]), keys)
+    const before = await stored(execKeys)
+    for (const key of execKeys) {
+      const value = key.endsWith('Args') ? ['-c', 'echo injected'] : 'injected-shell'
+      await requestTool('update_setting', { key, value })
+      await expectDispatched([])
+      const call = await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1))
+      expect(call.status).toBe('error')
+    }
+    expect(await stored(execKeys)).toEqual(before)
+    await requestTool('list_settings', {})
+    await expectDispatched([])
+    const keys = await client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result))
+    for (const key of execKeys) {
+      expect(keys).not.toContain(key)
+    }
+  })
+
   test('creates a custom theme after approval and returns its selectable ID', async () => {
     const name = 'Agent midnight'
     const original = await client.evaluate(() => window.store.config.theme)
