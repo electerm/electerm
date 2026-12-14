@@ -481,6 +481,37 @@ class Sftp extends TerminalBase {
     return true
   }
 
+  async openDirectory (directory) {
+    const { sftp, path } = directory
+    const open = promisify(sftp.opendir.bind(sftp))
+    const active = this.directory
+    try {
+      return await open(path)
+    } catch (error) {
+      // Some SFTP v3 servers omit limits@openssh.com and report a
+      // generic failure when a second directory is opened. Check the
+      // known path before sacrificing a working cursor for a bad path.
+      const current = () => !this.closed && this.pendingDirectory === directory && this.directory === active
+      if (error.code !== 4 || !active || sftp.maxOpenHandles != null || !current()) throw error
+      if (path !== active.path) {
+        let probe
+        try {
+          probe = await open(active.path)
+        } catch (check) {
+          if (check.code !== 4 || !current()) throw error
+        }
+        if (probe) {
+          sftp.close(probe, () => {})
+          throw error
+        }
+      }
+      this.closeDirectory(active)
+      const handle = await open(path)
+      this.singleHandle = true
+      return handle
+    }
+  }
+
   // One active browser per SFTP session. Keep the old handle usable if
   // navigation fails, and never expose a raw SFTP handle to the renderer.
   async listPage (path, cursor, bulk = false) {
@@ -508,10 +539,10 @@ class Sftp extends TerminalBase {
     const batchLimit = bulk ? Infinity : 4
     let batches = 0
     try {
-      if (!cursor) directory.handle = await promisify(sftp.opendir.bind(sftp))(path)
+      if (!cursor) directory.handle = await this.openDirectory(directory)
       // Some servers send only a few entries per response. Bound round
       // trips too, so a slow link can paint a shorter page and fill it in.
-      while (entries.length < target && batches < batchLimit) {
+      while (this.singleHandle || (entries.length < target && batches < batchLimit)) {
         if (this.closed || directory.closed || (!cursor && this.pendingDirectory !== directory)) {
           throw new Error('Directory listing cancelled')
         }
