@@ -683,10 +683,14 @@ export default class Sftp extends Component {
       }
       return update
     }, () => {
-      this.resolveLinks(added, remotePath, client)
-      if (task.move?.selection === this.state.selectedFiles && this.state.remoteCursor === cursor) {
-        this.moveSelection(typeMap.remote, task.move.step)
-      }
+      // A dangling link at the page boundary disappears after stat.
+      // Choose the adjacent row only once the new rows have settled.
+      this.resolveLinks(added, remotePath, client, () => {
+        if (task.move?.selection === this.state.selectedFiles && this.state.remoteCursor === cursor &&
+          this.state.remotePath === remotePath) {
+          this.moveSelection(typeMap.remote, task.move.step)
+        }
+      })
       if (task.restore?.has(task.item) && !cursor && this.state.selectedFiles === task.selection) {
         this.histories.remote.remember(remotePath)
       }
@@ -748,8 +752,8 @@ export default class Sftp extends Component {
     }
   }
 
-  resolveLinks = async (files, path, client) => {
-    if (!files.some(file => file.isSymbol)) return
+  resolveLinks = async (files, path, client, done) => {
+    if (!files.some(file => file.isSymbol)) return done?.()
     const links = new Map()
     await Promise.all(files.filter(file => file.isSymbol).map(async file => {
       try {
@@ -765,8 +769,18 @@ export default class Sftp extends Component {
     this.setState(state => {
       if (state.remotePath !== path) return null
       const remote = state.remote.map(f => links.has(f) ? links.get(f) : f).filter(Boolean)
-      return { remote, remoteFileTree: this.buildTree(remote, typeMap.remote, path) }
-    })
+      const update = { remote, remoteFileTree: this.buildTree(remote, typeMap.remote, path) }
+      if (state.selectedType === typeMap.remote && remote.length < state.remote.length) {
+        const selectedFiles = new Set([...state.selectedFiles].filter(id => update.remoteFileTree.has(id)))
+        if (selectedFiles.size !== state.selectedFiles.size) {
+          update.selectedFiles = selectedFiles
+          if (!selectedFiles.has(state.lastClickedFile?.id)) {
+            update.lastClickedFile = update.remoteFileTree.get(selectedFiles.values().next().value) || { type: typeMap.remote }
+          }
+        }
+      }
+      return update
+    }, done)
   }
 
   getLocalHome = () => {

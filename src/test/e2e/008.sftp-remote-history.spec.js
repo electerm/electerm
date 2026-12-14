@@ -156,7 +156,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
         sftp.on('OPENDIR', (id, path) => {
           const total = path === '/large' ? 508030 : ['/cancel', '/cancel-select', '/scroll-refresh'].includes(path) ? 6000 : 720
           const missing = (path === '/removed' && removed) || (path === '/already-gone' && alreadyGone)
-          const index = listings.push({ total, sent: 0, offset: missing ? 1 : 0 }) - 1
+          const index = listings.push({ path, total, sent: 0, offset: missing ? 1 : 0 }) - 1
           sftp.handle(id, Buffer.from(String(index)))
         })
         sftp.on('READDIR', (id, handle) => {
@@ -166,7 +166,8 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
           if (dir.sent === dir.total) return sftp.status(id, utils.sftp.STATUS_CODE.EOF)
           const batch = Array.from({ length: Math.min(100, dir.total - dir.sent) }, () => {
             const filename = 'file-' + String(++dir.sent + dir.offset).padStart(6, '0')
-            const mode = brokenLinks && dir.sent <= 50 ? 0o120777 : 0o100644
+            const dangling = dir.path === '/wrap-link' && dir.sent === dir.total
+            const mode = dangling || (brokenLinks && dir.sent <= 50) ? 0o120777 : 0o100644
             return { filename, longname: filename, attrs: { mode } }
           })
           if (dir.pause) dir.release = () => dir.fail ? sftp.status(id, utils.sftp.STATUS_CODE.FAILURE) : sftp.name(id, batch)
@@ -456,6 +457,14 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     const selected = pane.locator('.selected.real-file-item')
     await expect(selected).toHaveAttribute('title', 'file-000201')
     await expect(more).toContainText('500+')
+    // Do not wrap onto a dangling link while the last page is resolving.
+    await navigate('/wrap-link')
+    await first.click()
+    await page.keyboard.press('ArrowUp')
+    await expect.poll(() => failedStats.length).toBe(1)
+    failedStats.pop()()
+    await expect(selected).toHaveAttribute('title', 'file-000719')
+
     await navigate('/wrap-retry')
     await first.click()
     listings.at(-1).fail = true
