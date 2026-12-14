@@ -136,6 +136,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
   let removed = false
   let alreadyGone = false
   let pauseHistory = false
+  let missingMulti = false
   let brokenLinks = false
   const failedStats = []
   const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').private] }, client => {
@@ -159,7 +160,8 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
           if (path === '/wrap-retry') total = 350
           if (['/cancel', '/cancel-select', '/scroll-refresh', '/dotfiles'].includes(path)) total = 6000
           const missing = (path === '/removed' && removed) || (path === '/already-gone' && alreadyGone)
-          const skip = path === '/pending-removal' && listings.filter(l => l.path === path).length >= 2
+          const skip = (path === '/pending-removal' && listings.filter(l => l.path === path).length >= 2) ||
+            (path === '/multi' && missingMulti)
           const index = listings.push({ path, total, skip, sent: 0, offset: missing ? 1 : 0 }) - 1
           sftp.handle(id, Buffer.from(String(index)))
         })
@@ -700,6 +702,16 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await more.click()
     await expect.poll(selectionSize).toBe(2)
     expect(await position()).toBe(0)
+
+    // A surviving selection must not keep a missing history target alive.
+    const historyItem = () => page.evaluate(() => window.refs.get('sftp-' + window.store.activeTabId)
+      .histories.remote.read().find(entry => entry.path === '/multi')?.item)
+    expect(await historyItem()).toBe('file-000201')
+    missingMulti = true
+    await address.press('Enter')
+    await expect.poll(selectionSize).toBe(1)
+    await expect(selected).toHaveAttribute('title', 'file-000001')
+    expect(await historyItem()).toBeUndefined()
 
     // Return to a selection that is outside the first page. Read only
     // enough to restore it, then continue scrolling from that same handle.

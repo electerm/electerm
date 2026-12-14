@@ -721,8 +721,13 @@ export default class Sftp extends Component {
       return update
     }, () => {
       this.resolveLinks(added, remotePath, client, task.move)
-      if (task.restore?.has(task.item) && !cursor && this.state.selectedFiles === task.selection) {
-        this.histories.remote.remember(remotePath)
+      // Restoring surviving rows replaces the selection. Check the
+      // history entry itself before forgetting a missing target.
+      if (!cursor && task.restore?.has(task.item) && this.state.remotePath === remotePath) {
+        const history = this.histories.remote
+        if (history.read().find(entry => entry.path === remotePath)?.item === task.item) {
+          history.remember(remotePath)
+        }
       }
     })
   }
