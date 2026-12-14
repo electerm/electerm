@@ -146,6 +146,23 @@ test('escapes credentials and keeps Quick Connect shell support when enabled', a
   }
 })
 
+test('keeps encoded user info and SFTP mode on legacy Electron builds', async t => {
+  // Electron 22 uses Node 16, where URLSearchParams has no size property.
+  if ('size' in URLSearchParams.prototype) {
+    t.mock.getter(URLSearchParams.prototype, 'size', () => undefined)
+  }
+  const widget = makeWidget({ username: 'user name', password: 'ett_legacy' })
+  try {
+    const { serverInfo } = await widget.start()
+    const parsed = parseQuickConnect(serverInfo.url)
+    assert.equal(parsed.username, 'user name')
+    assert.equal(parsed.enableSsh, false)
+    assert.equal(parsed.enableSftp, true)
+  } finally {
+    await widget.stop()
+  }
+})
+
 test('preserves the interface name when binding a scoped IPv6 address', async t => {
   const host = 'fe80::1234%DevLAN'
   // Capture the bind without requiring this interface on the test machine.
