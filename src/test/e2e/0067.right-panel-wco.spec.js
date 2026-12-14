@@ -85,6 +85,7 @@ test('pinned right panel clears the Windows caption buttons', async () => {
 
     // pinned without the overlay class: a full-height dock that starts at the
     // window's top edge — the geometry that put the header under the buttons
+    await page.evaluate(() => document.querySelector('.is-desktop').classList.remove('wco'))
     const pinned = await probe()
     assert.equal(pinned.panel.top, 0)
     assert.equal(pinned.panel.bottom, pinned.viewport.height)
@@ -113,9 +114,13 @@ test('pinned right panel clears the Windows caption buttons', async () => {
     // the band is the tab bar's colour, so the strip reads as one title bar
     assert.equal(wco.band, wco.tabBar)
 
+    // Only overflowing tabs have controls at the right end of the bar.
+    await page.addStyleTag({ content: '.tabs-row { min-width: 1500px }' })
+    await page.waitForSelector('.tabs-extra')
+
     // Pinned, the tab bar stops at the panel's left edge, so the caption strip
     // is the panel's business — the bar must not reserve it. It used to keep
-    // .wco-bar anyway, which pushed the add/layout buttons a whole caption
+    // .wco-bar anyway, which pushed the overflow buttons a whole caption
     // strip left of the panel and left that space empty.
     //
     // Off Windows (where the overlay always exists) the right end of the bar

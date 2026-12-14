@@ -215,14 +215,6 @@ export default class Tabs extends Component {
     )
   }
 
-  renderNoExtra () {
-    return (
-      <div className='tabs-extra pd1x'>
-        {this.renderLayoutMenu()}
-      </div>
-    )
-  }
-
   renderExtra () {
     return (
       <div className='tabs-extra pd1x'>
@@ -236,33 +228,31 @@ export default class Tabs extends Component {
           onClick={this.handleScrollRight}
         />
         {this.renderSessionList(this.getSortedTabs())}
-        {
-          this.renderLayoutMenu()
-        }
       </div>
     )
   }
 
   renderContent () {
-    if (window.store.hasNativeTitleStrip) {
-      return this.renderContentInner()
-    }
-    return (
-      <AppDrag>
+    const { batch, layout } = this.props
+    const content = (
+      <>
+        {batch === 0 && <LayoutMenu key={layout} layout={layout} />}
         {this.renderContentInner()}
-      </AppDrag>
+      </>
     )
+    if (window.store.hasNativeTitleStrip) {
+      return content
+    }
+    return <AppDrag>{content}</AppDrag>
   }
 
   renderContentInner () {
     const tabs = this.getSortedTabs()
     const len = tabs.length
     const { overflow } = this.state
-    const w1 = isMacJs && (window.store.isSystemTitleBar || window.et.isWebApp)
-      ? 30
-      : this.getExtraTabWidth()
+    const controlsWidth = isMacJs ? 0 : this.getExtraTabWidth()
     const style = {
-      width: `max(0px, calc(100% - ${w1 + 166}px))`
+      width: `max(0px, calc(100% - ${controlsWidth + 166}px))`
     }
     return (
       <div
@@ -302,15 +292,6 @@ export default class Tabs extends Component {
           </div>
         </div>
       </div>
-    )
-  }
-
-  renderLayoutMenu = () => {
-    return (
-      <LayoutMenu
-        layout={this.props.layout}
-        visible={this.shouldRenderWindowControl()}
-      />
     )
   }
 
@@ -449,11 +430,7 @@ export default class Tabs extends Component {
         {
           this.renderWindowControl()
         }
-        {
-          overflow
-            ? this.renderExtra()
-            : this.renderNoExtra()
-        }
+        {overflow && this.renderExtra()}
       </div>
     )
   }

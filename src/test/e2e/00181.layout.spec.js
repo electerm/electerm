@@ -74,6 +74,12 @@ describe('layouts', function () {
         return document.querySelectorAll('.layout-item').length
       })
       expect(layoutAfterCount).equal(expectedTabCount)
+      const icon = client.locator('.tabs .layout-dd-icon')
+      await expect(icon).toHaveCount(1)
+      const menu = await icon.boundingBox()
+      const strip = await client.locator('.layout-item.v1 .tabs-inner').boundingBox()
+      expect(menu.x + menu.width).toBeLessThanOrEqual(strip.x)
+      expect(menu.y).equal(strip.y)
     }
 
     // Test each layout type

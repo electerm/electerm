@@ -8,13 +8,13 @@
   ::-webkit-scrollbar
     width 0
     display none
-.not-system-ui.is-mac .layout-item.v1 .tabs-inner
-  margin-left 42px
-.not-system-ui.is-mac.not-webapp .layout-item.v1
-  .tabs-inner
-    margin-left 72px
+// Reserve the traffic lights before sizing the menu and scrollable tabs.
+.not-system-ui.is-mac .layout-item.v1 .tabs:not(.mobile-tabs)
+  padding-left 42px
+.not-system-ui.is-mac.not-webapp .layout-item.v1 .tabs:not(.mobile-tabs)
+  padding-left 72px
 .not-system-ui.not-mac.not-webapp
-  .tabs-extra
+  .window-controls + .tabs-extra
     right 96px
 .wco
   // Only the pane whose tab bar sits under those buttons has to clear them —
@@ -191,8 +191,6 @@
   line-height 40px
   z-index 20
 
-  .tabs-dd-icon
-    font-size 12px
   .tabs-add-btn
     margin-top 0
 
@@ -379,6 +377,7 @@
   .window-control-box
   .tab-close
   .tab-reload
+  .layout-dd-icon
   .tabs-extra
     -webkit-app-region no-drag
 
@@ -393,19 +392,25 @@
     background var(--main-dark)
 
 .session-list-trigger
-.tabs-extra .layout-dd-icon
+.layout-dd-icon
   display inline-flex
   align-items center
   justify-content center
+  cursor pointer
+
+.session-list-trigger
   width 32px
   height 32px
   vertical-align middle
-  cursor pointer
+
+.layout-dd-icon
+  width 36px
+  height var(--tabs-height)
+  vertical-align top
+  font-size 12px
 
 .tabs-extra .session-list-trigger
   font-size 16px
-  + .layout-dd-icon
-    margin-left 8px
 
 .session-list-popup
   width 344px

@@ -15,12 +15,8 @@ import HelpIcon from '../common/help-icon'
 const e = window.translate
 
 export default function LayoutMenu (props) {
-  const { layout, visible } = props
+  const { layout } = props
   const [activeTab, setActiveTab] = useState('layout')
-
-  if (!visible) {
-    return null
-  }
 
   const tabItems = [
     {
@@ -59,7 +55,7 @@ export default function LayoutMenu (props) {
   return (
     <Dropdown
       popupRender={() => dropdownContent}
-      placement='bottomRight'
+      placement='bottomLeft'
       trigger={['click']}
     >
       <span className='tabs-dd-icon layout-dd-icon' title={e('layout')}>
