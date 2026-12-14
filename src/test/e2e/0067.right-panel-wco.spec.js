@@ -126,10 +126,8 @@ test('pinned right panel clears the Windows caption buttons', async () => {
     // Off Windows (where the overlay always exists) the right end of the bar
     // can belong to the app's own min/max/close instead: without the native
     // frame, window-control.jsx draws them at the bar's right edge and
-    // tabs.styl reserves their strip (.not-system-ui.not-mac.not-webapp
-    // .tabs-extra { right 96px }). That strip is not empty, so it does not
-    // count as the dead gap this checks for — the CI runner is Linux, and it
-    // would otherwise read those 96px as a regression.
+    // tabs.styl reserves their strip. Exclude the buttons themselves from
+    // the empty space measured below.
     const tabBarGap = () => page.evaluate(() => {
       const bar = document.querySelector('.tabs')
       const extra = document.querySelector('.tabs-extra')

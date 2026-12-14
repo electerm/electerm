@@ -233,10 +233,10 @@ export default class Tabs extends Component {
   }
 
   renderContent () {
-    const { batch, layout } = this.props
+    const { showLayoutMenu, layout } = this.props
     const content = (
       <>
-        {batch === 0 && <LayoutMenu key={layout} layout={layout} />}
+        {showLayoutMenu && <LayoutMenu key={layout} layout={layout} />}
         {this.renderContentInner()}
       </>
     )
@@ -250,15 +250,10 @@ export default class Tabs extends Component {
     const tabs = this.getSortedTabs()
     const len = tabs.length
     const { overflow } = this.state
-    const controlsWidth = isMacJs ? 0 : this.getExtraTabWidth()
-    const style = {
-      width: `max(0px, calc(100% - ${controlsWidth + 166}px))`
-    }
     return (
       <div
         className='tabs-inner'
         ref={this.domRef}
-        style={style}
       >
         <div
           className='tabs-wrapper relative'
@@ -332,28 +327,22 @@ export default class Tabs extends Component {
     return !pinnedRightPanel
   }
 
-  getExtraTabWidth = () => {
-    if (!this.shouldRenderWindowControl()) {
-      return 0
-    }
-    // not the overlay: the buttons are ours, drawn inside this pane's tab bar,
-    // so they take their room whether the right panel is docked or not
-    if (!window.store.isWindowControlsOverlay) {
-      return windowControlWidth
-    }
-    return this.wcoBarNeedsClearance()
-      ? getWindowControlsOverlayWidth()
-      : 0
-  }
-
   tabBarProps (extra) {
     const clearsOverlay = this.wcoBarNeedsClearance()
+    const hasWindowControls = !isMacJs && !window.store.isSystemTitleBar && this.shouldRenderWindowControl()
+    const style = { paddingLeft: this.props.tabBarInset }
+    if (clearsOverlay) {
+      style['--wco-controls-width'] = `${getWindowControlsOverlayWidth()}px`
+    } else if (hasWindowControls) {
+      style['--tab-controls-width'] = `${windowControlWidth}px`
+    }
     return {
-      className: classNames('tabs', extra, { 'wco-bar': clearsOverlay }),
+      className: classNames('tabs', extra, {
+        'wco-bar': clearsOverlay,
+        'has-layout-menu': this.props.showLayoutMenu && !this.props.isMobile
+      }),
       ref: this.tabsRef,
-      style: clearsOverlay
-        ? { '--wco-controls-width': `${getWindowControlsOverlayWidth()}px` }
-        : undefined
+      style
     }
   }
 

@@ -130,6 +130,26 @@ export function getPaneRects (layout, w, h, splits) {
   })
 }
 
+// Only the first bar extends over the sidebar. On a narrow Mac window the
+// traffic lights can span multiple panes, so use the first top bar with room
+// for the menu, or the widest remaining space if all of them are smaller.
+export function getTabBarLayout (wrapStyles, layoutSize, leftControls) {
+  let menuBatch = 0
+  let bestWidth = 0
+  const bars = wrapStyles.map(({ left, top, right }, i) => {
+    const start = i === 0 ? 0 : layoutSize.left + left
+    const tabBarInset = top === 0 ? Math.max(0, leftControls - start) : 0
+    const available = layoutSize.left + layoutSize.width - right - start - tabBarInset
+    if (top === 0 && bestWidth < 36 && available > bestWidth) {
+      menuBatch = i
+      bestWidth = available
+    }
+    return { tabBarInset, showLayoutMenu: false }
+  })
+  bars[menuBatch].showLayoutMenu = true
+  return bars
+}
+
 // A divider only spans the panes it actually separates: in c1r2 the horizontal
 // handle lives inside the right column, in r1c2 the vertical one inside the
 // bottom row, and in the 2x2 grid both cross the whole area.

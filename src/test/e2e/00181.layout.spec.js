@@ -116,6 +116,14 @@ describe('layouts', function () {
       await bar.locator('.session-list-trigger').waitFor()
       await bar.locator('.layout-dd-icon').click({ timeout: 5000 })
       await expect(page.locator('.layout-workspace-dropdown')).toBeVisible()
+
+      // A single pane shares its bar with the custom Linux window buttons.
+      await page.locator('.layout-menu-item').first().click()
+      await expect(page.locator('.layout-item')).toHaveCount(1)
+      await page.setViewportSize({ width: 700, height: 768 })
+      await page.waitForFunction(() => window.store.width === 700)
+      await bar.locator('.layout-dd-icon').click({ timeout: 5000 })
+      await expect(page.locator('.layout-workspace-dropdown')).toBeVisible()
     } finally {
       await app.close()
     }
