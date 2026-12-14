@@ -158,7 +158,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
             const filename = 'file-' + String(++dir.sent + dir.offset).padStart(6, '0')
             return { filename, longname: filename, attrs: { mode: 0o100644 } }
           })
-          if (dir.pause) dir.release = () => sftp.name(id, batch)
+          if (dir.pause) dir.release = () => dir.fail ? sftp.status(id, utils.sftp.STATUS_CODE.FAILURE) : sftp.name(id, batch)
           else sftp.name(id, batch)
         })
         sftp.on('CLOSE', (id, handle) => {
@@ -213,6 +213,15 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await expect(more).toHaveCount(0)
     await expect(first).toHaveAttribute('title', 'file-000720')
     expect(listings.at(-1).closed).toBe(true)
+
+    // A refresh of this same directory should preserve the requested sort.
+    const beforeRefresh = listings.length
+    await address.press('Enter')
+    await expect.poll(() => listings.length).toBeGreaterThan(beforeRefresh)
+    await expect.poll(() => listings.at(-1).sent).toBe(720)
+    await expect(more).toHaveCount(0)
+    await expect(first).toHaveAttribute('title', 'file-000720')
+    await expect(pane.locator('.shi-name.sftp-header-box')).toHaveClass(/is-sorting/)
 
     await navigate('/filter')
     await first.click()
@@ -307,6 +316,27 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await expect(more).toHaveCount(0)
     expect(listings.at(-1).sent).toBe(720)
     expect(listings.at(-1).closed).toBe(true)
+
+    // A refresh must publish a cross-page selection atomically, even if
+    // its continuation fails and has to be retried.
+    await navigate('/multi')
+    await first.click()
+    await scroll()
+    await expect(more).toContainText('500+')
+    await pane.locator('.real-file-item[title="file-000201"]').click({ modifiers: ['ControlOrMeta'] })
+    const selectionSize = () => page.evaluate(() =>
+      window.refs.get('sftp-' + window.store.activeTabId).state.selectedFiles.size)
+    expect(await selectionSize()).toBe(2)
+    pauseHistory = true
+    await address.press('Enter')
+    await expect.poll(() => !!listings.at(-1).release).toBe(true)
+    expect(await selectionSize()).toBe(0)
+    pauseHistory = false
+    listings.at(-1).fail = true
+    listings.at(-1).release()
+    await expect(more).toContainText(/retry/i)
+    await more.click()
+    await expect.poll(selectionSize).toBe(2)
 
     // Return to a selection that is outside the first page. Read only
     // enough to restore it, then continue scrolling from that same handle.

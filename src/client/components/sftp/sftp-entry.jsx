@@ -492,7 +492,9 @@ export default class Sftp extends Component {
       const item = selectedFiles.has(file.id) ? file.name : undefined
       this.histories[file.type].remember(this.state[file.type + 'Path'], item)
     }
-    this.setState(update['sortProp.remote'] ? { ...update, remoteServerOrder: false } : update, callback)
+    this.setState(update['sortProp.remote']
+      ? { ...update, remoteServerOrder: false, remoteExplicitSort: true }
+      : update, callback)
   }
 
   addTransferList = list => {
@@ -584,7 +586,6 @@ export default class Sftp extends Component {
     this.reading = task
     this.setState({ remoteReading: true })
     const added = []
-    const restored = []
     let cursor = remoteCursor
     try {
       do {
@@ -594,7 +595,7 @@ export default class Sftp extends Component {
         const files = this.remoteFiles(page.items, remotePath)
         for (const file of files) {
           added.push(file)
-          if (task.restore?.delete(file.name)) restored.push(file)
+          task.restore?.delete(file.name)
         }
         cursor = page.cursor
       } while (cursor && (task.all ||
@@ -614,6 +615,7 @@ export default class Sftp extends Component {
       const update = {
         remote,
         remoteCursor: cursor,
+        remoteRestore: null,
         remoteServerOrder: !task.all,
         remoteReading: false,
         remoteFileTree: this.buildTree(remote, typeMap.remote, remotePath)
@@ -622,12 +624,13 @@ export default class Sftp extends Component {
         update.selectedType = typeMap.remote
         update.selectedFiles = new Set(this.getFileList(typeMap.remote, remote, state.remoteKeyword, false).map(f => f.id))
         update.lastClickedFile = { type: typeMap.remote }
-      } else if (restored.length && task.selection === state.selectedFiles) {
-        const visible = this.getFileList(typeMap.remote, restored, state.remoteKeyword, !task.all)
+      } else if (state.remoteRestore?.selection === state.selectedFiles) {
+        const { names } = state.remoteRestore
+        const visible = this.getFileList(typeMap.remote, remote, state.remoteKeyword, !task.all)
+          .filter(f => names.has(f.name))
         if (visible.length) {
           update.selectedType = typeMap.remote
-          update.selectedFiles = new Set(task.replace ? [] : state.selectedFiles)
-          for (const file of visible) update.selectedFiles.add(file.id)
+          update.selectedFiles = new Set(visible.map(file => file.id))
           update.lastClickedFile = update.remoteReveal = visible.find(f => f.name === task.item) || visible[0]
         }
       }
@@ -825,16 +828,27 @@ export default class Sftp extends Component {
       onEditFile: false
     }
     if (type === typeMap.remote) {
-      Object.assign(update, { remoteCursor: cursor, remoteServerOrder: !!cursor, remoteReading: false, remotePageError: false })
+      // Preserve a user-requested global sort on refresh or retry. A new
+      // directory starts in server order so it can be browsed immediately.
+      const remoteExplicitSort = !changed && this.state.remoteExplicitSort
+      Object.assign(update, {
+        remoteCursor: cursor,
+        remoteExplicitSort,
+        remoteRestore: null,
+        remoteServerOrder: !!cursor && !remoteExplicitSort,
+        remoteReading: false,
+        remotePageError: false
+      })
     }
     if (changed || navigate) {
       update[pathKey + 'Temp'] = path
       update[type + 'Keyword'] = ''
     }
-    const visible = this.getFileList(type, files, update[type + 'Keyword'], !!cursor)
+    const visible = this.getFileList(type, files, update[type + 'Keyword'], update.remoteServerOrder)
     const replace = !!((current && changed) || requestedItem)
     const missingItem = item && !files.some(file => file.name === item)
     const restore = new Set()
+    let names
     if (replace) {
       const ownsSelection = this.state.selectedType === type
       const file = (activate || ownsSelection) && visible.find(file => file.name === item)
@@ -849,14 +863,24 @@ export default class Sftp extends Component {
       update[type + 'Reveal'] = file
     } else if (this.state.selectedType === type) {
       // Listings get fresh IDs on refresh. Keep only surviving selections.
-      const names = new Set(this.getSelectedFiles().map(f => f.name))
+      const pending = this.state.remoteRestore
+      names = type === typeMap.remote && pending?.selection === this.state.selectedFiles
+        ? pending.names
+        : new Set(this.getSelectedFiles().map(f => f.name))
       const selected = visible.filter(file => names.has(file.name))
       if (cursor) {
-        for (const file of files) names.delete(file.name)
         for (const name of names) restore.add(name)
+        for (const file of files) restore.delete(file.name)
       }
       update.selectedFiles = new Set(selected.map(file => file.id))
       update.lastClickedFile = selected.find(f => f.name === this.state.lastClickedFile?.name) || selected[0] || { type }
+    }
+    if (restore.size) {
+      // Keep the full set of names for retry, but expose no actionable
+      // subset until the remaining names are found or we reach EOF.
+      update.selectedFiles = new Set()
+      update.lastClickedFile = { type }
+      update.remoteRestore = { selection: update.selectedFiles, names: names || new Set(restore) }
     }
     if ((changed && (current || !visit)) || (missingItem && !cursor)) {
       this.histories[type].remember(path, missingItem && !cursor ? undefined : item)
@@ -864,9 +888,10 @@ export default class Sftp extends Component {
     this.setState(update, () => {
       callback()
       if (!cursor) return
-      if (this.state.remoteKeyword || restore.size) {
-        this.loadRemotePage(!!this.state.remoteKeyword, {
-          restore, replace, item, selection: this.state.selectedFiles
+      const all = !!(this.state.remoteKeyword || this.state.remoteExplicitSort)
+      if (all || restore.size) {
+        this.loadRemotePage(all, {
+          restore, item, selection: this.state.selectedFiles
         })
       }
     })
