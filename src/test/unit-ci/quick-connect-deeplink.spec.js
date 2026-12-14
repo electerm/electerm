@@ -283,10 +283,11 @@ describe('the dangerous-field guard is single sourced', function () {
   const GUARD_FILES = [
     'src/client/store/tab.js',
     'src/client/store/mcp-handler.js',
+    'src/client/components/ai/agent-settings.js',
     'src/app/widgets/widget-mcp-server.js'
   ]
 
-  test('no tab guard keeps a private copy of the list', () => {
+  test('no guard keeps a private copy of the list', () => {
     for (const file of GUARD_FILES) {
       assert.ok(
         !/const dangerousTabProps = \[/.test(read(file)),
