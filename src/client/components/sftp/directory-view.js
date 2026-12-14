@@ -27,7 +27,9 @@ export function createDirectoryView () {
       (showHidden || !name.startsWith('.')) && (!query || name.toLowerCase().includes(query))
     )
     const order = direction === 'desc' ? -1 : 1
-    result.sort((a, b) => compareEntries(a, b, prop, order))
+    // Keep server order while scrolling a partial directory. Sorting each
+    // prefix could insert unseen files above the viewport on every append.
+    if (prop) result.sort((a, b) => compareEntries(a, b, prop, order))
     previous = { files, showHidden, keyword, prop, direction }
     return result
   }

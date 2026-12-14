@@ -13,7 +13,7 @@ test('remote history respects the authenticated user, pane selection and late li
   const options = isolatedAppOptions(root)
   const remote = join(root, 'remote')
   mkdirSync(join(remote, 'many'), { recursive: true })
-  symlinkSync(remote, join(remote, 'many', 'zz-link'), 'dir')
+  symlinkSync(remote, join(remote, 'many', 'zz-link'), process.platform === 'win32' ? 'junction' : 'dir')
   for (let i = 0; i < 140; i++) writeFileSync(join(remote, 'many', String(i)), '')
   writeFileSync(join(options.env.HOME, 'local-file'), '')
   const shared = join(root, 'shared')
@@ -122,6 +122,126 @@ test('remote history respects the authenticated user, pane selection and late li
     await open('alice')
     await history('remote').click()
     await expect(remotePane.getByRole('button', { name: '/many zz-link', exact: true })).toBeVisible()
+  } finally {
+    await app?.close()
+    server.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('SFTP reads only the visible prefix until scrolling or a whole-directory action', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'sftp-paging-'))
+  const listings = []
+  const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').private] }, client => {
+    client.on('error', () => {})
+    client.on('authentication', auth => auth.accept())
+    client.on('ready', () => client.on('session', accept => {
+      accept().on('sftp', accept => {
+        const sftp = accept()
+        sftp.on('OPENDIR', (id, path) => {
+          const total = path === '/large' ? 508030 : 720
+          const index = listings.push({ total, sent: 0 }) - 1
+          sftp.handle(id, Buffer.from(String(index)))
+        })
+        sftp.on('READDIR', (id, handle) => {
+          const dir = listings[Number(handle)]
+          if (dir.sent === dir.total) return sftp.status(id, utils.sftp.STATUS_CODE.EOF)
+          const batch = Array.from({ length: Math.min(100, dir.total - dir.sent) }, () => {
+            const filename = 'file-' + String(++dir.sent).padStart(6, '0')
+            return { filename, longname: filename, attrs: { mode: 0o100644 } }
+          })
+          if (dir.pause) dir.release = () => sftp.name(id, batch)
+          else sftp.name(id, batch)
+        })
+        sftp.on('CLOSE', (id, handle) => {
+          listings[Number(handle)].closed = true
+          sftp.status(id, utils.sftp.STATUS_CODE.OK)
+        })
+      })
+    }))
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  let app
+  try {
+    app = await electron.launch(isolatedAppOptions(root))
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded)
+    await page.evaluate(port => window.store.addTab({
+      type: 'ssh',
+      host: '127.0.0.1',
+      username: 'test',
+      password: 'test',
+      port,
+      enableSftp: true,
+      enableSsh: false,
+      startDirectory: '/large'
+    }), server.address().port)
+    await page.getByRole('button', { name: 'Trust and Save' }).click()
+    const pane = page.locator('.session-current .sftp-remote-section')
+    const address = pane.locator('.sftp-title input')
+    const first = pane.locator('.real-file-item').first()
+    const more = pane.locator('.sftp-expand-all')
+    const scroll = () => pane.locator('.sftp-table-content').evaluate(el => { el.scrollTop = el.scrollHeight })
+    const navigate = async path => {
+      await address.fill(path)
+      await address.press('Enter')
+      await expect(more).toContainText('200+')
+    }
+    await expect(first).toHaveAttribute('title', 'file-000001')
+    await expect(more).toContainText('200+')
+    const [large] = listings
+    expect(large.sent).toBe(200)
+    await scroll()
+    await expect(more).toContainText('500+')
+    expect(large.sent).toBe(500)
+    large.pause = true
+    await scroll()
+    await expect.poll(() => !!large.release).toBe(true)
+    await navigate('/sort')
+    expect(large.closed).toBe(true)
+    large.release()
+    await pane.locator('.shi-name.sftp-header-box').click()
+    await expect(more).toHaveCount(0)
+    await expect(first).toHaveAttribute('title', 'file-000720')
+    expect(listings.at(-1).closed).toBe(true)
+
+    await navigate('/filter')
+    await first.click()
+    await page.keyboard.type('720')
+    await expect(first).toHaveAttribute('title', 'file-000720')
+    await expect(pane.locator('.real-file-item')).toHaveCount(1)
+
+    await navigate('/select')
+    await first.click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await expect.poll(() => page.evaluate(() =>
+      window.refs.get('sftp-' + window.store.activeTabId).state.selectedFiles.size
+    )).toBe(720)
+
+    await navigate('/expand')
+    await more.click()
+    await expect(more).toHaveCount(0)
+    expect(listings.at(-1).sent).toBe(720)
+    expect(listings.at(-1).closed).toBe(true)
+
+    // Return to a selection that is outside the first page. Read only
+    // enough to restore it, then continue scrolling from that same handle.
+    await navigate('/history')
+    await scroll()
+    await expect(more).toContainText('500+')
+    const row = pane.locator('.real-file-item[title="file-000201"]')
+    await row.click()
+    await navigate('/other')
+    await pane.getByRole('button', { name: 'History', exact: true }).click()
+    await pane.getByRole('button', { name: '/history file-000201', exact: true }).click()
+    await expect(row).toHaveClass(/selected/)
+    await expect(row).toBeInViewport()
+    expect(listings.at(-1).sent).toBe(500)
+    await scroll()
+    await expect(more).toHaveCount(0)
+    await scroll()
+    await expect(pane.locator('.real-file-item').last()).toHaveAttribute('title', 'file-000720')
   } finally {
     await app?.close()
     server.close()

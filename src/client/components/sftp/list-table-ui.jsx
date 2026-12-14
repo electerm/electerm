@@ -95,6 +95,7 @@ export default class FileListTable extends Component {
 
   componentDidMount () {
     this.revealItem()
+    this.checkForMore()
   }
 
   componentDidUpdate (prevProps) {
@@ -105,9 +106,18 @@ export default class FileListTable extends Component {
       prevProps.keyword !== this.props.keyword || prevProps.showHidden !== this.props.showHidden ||
       (prevProps.fileList !== this.props.fileList && this.props.fileList[0]?.isEditing)) {
       this.containerRef.current.scrollTop = 0
-    } else if (reveal && prevProps.fileList !== fileList) {
+    } else if (reveal && prevProps.fileList !== fileList && !prevProps.serverOrder) {
       // Resolving a directory symlink can move the restored row across the list.
       this.revealItem()
+    }
+    this.checkForMore()
+  }
+
+  checkForMore = () => {
+    const content = this.containerRef.current
+    if (this.props.loadMore && content.clientHeight &&
+      content.scrollHeight - content.scrollTop - content.clientHeight < 10 * rowHeight) {
+      this.props.loadMore()
     }
   }
 
@@ -210,7 +220,7 @@ export default class FileListTable extends Component {
       onResize: this.onResize,
       properties: this.getRenderProperties(),
       sortDirection: this.props.sortDirection,
-      sortProp: this.props.sortProp,
+      sortProp: this.props.serverOrder ? null : this.props.sortProp,
       maxWidth: this.props.width
     }
     return (

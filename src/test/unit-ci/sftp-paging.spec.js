@@ -1,0 +1,89 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { Sftp } = require('../../app/server/session-sftp')
+
+const eof = Object.assign(new Error('EOF'), { code: 1 })
+const batch = Array.from({ length: 100 }, (_, i) => ({
+  filename: String(i), attrs: { mode: 0o40755, mtime: i }
+}))
+
+function fixture (...responses) {
+  const session = new Sftp({}, null, true)
+  const closed = []
+  session.sftp = {
+    opendir (path, cb) { cb(null, Buffer.from(path)) },
+    readdir (handle, cb) {
+      const response = responses.shift()
+      if (typeof response === 'function') return response(cb)
+      if (response instanceof Error) return cb(response)
+      cb(null, response)
+    },
+    close (handle, cb) {
+      closed.push(handle.toString())
+      cb()
+    }
+  }
+  return { session, closed }
+}
+
+test('empty READDIR batches do not end a listing and EOF closes the handle', async () => {
+  const { session, closed } = fixture([], batch, batch, [], batch.slice(0, 1), eof)
+  const { items, cursor } = await session.listPage('/a')
+  assert.equal(items.length, 200)
+  assert.equal(items[1].type, 'd')
+  assert.equal(items[1].modifyTime, 1000)
+  assert.ok(cursor)
+  assert.deepEqual(closed, [])
+  await assert.rejects(session.listPage('/b', cursor), /expired/)
+  const last = await session.listPage('/a', cursor)
+  assert.equal(last.items.length, 1)
+  assert.equal(last.cursor, null)
+  assert.deepEqual(closed, ['/a'])
+  await assert.rejects(session.listPage('/a', cursor), /expired/)
+})
+
+test('small packets bound first-page latency and bulk reads continue from the same handle', async () => {
+  const packets = Array.from({ length: 12 }, (_, i) => [batch[i]])
+  const { session, closed } = fixture(...packets, eof)
+  const first = await session.listPage('/small')
+  assert.equal(first.items.length, 4)
+  const rest = await session.listPage('/small', first.cursor, true)
+  assert.equal(rest.cursor, null)
+  assert.deepEqual(first.items.concat(rest.items).map(file => file.name), packets.map(([entry]) => entry.filename))
+  assert.deepEqual(closed, ['/small'])
+})
+
+test('failed navigation preserves the previous cursor and a read error releases it', async () => {
+  const { session, closed } = fixture(batch, batch, new Error('denied'), new Error('read failed'))
+  const { cursor } = await session.listPage('/a')
+  await assert.rejects(session.listPage('/b'), /denied/)
+  assert.deepEqual(closed, ['/b'])
+  await assert.rejects(session.listPage('/a', cursor), /read failed/)
+  assert.deepEqual(closed, ['/b', '/a'])
+})
+
+test('late reads cannot replace a newer directory or double-close a handle', async () => {
+  let release
+  const { session, closed } = fixture(batch, batch, cb => { release = cb }, batch, batch)
+  const { cursor } = await session.listPage('/old')
+  const pending = session.listPage('/old', cursor)
+  await assert.rejects(session.listPage('/old', cursor), /expired/)
+  await session.listPage('/new')
+  release(null, batch)
+  await assert.rejects(pending, /cancelled/)
+  session.kill()
+  assert.deepEqual(closed, ['/old', '/new'])
+})
+
+test('an OPENDIR that completes after a switch is released without reading', async () => {
+  const { session, closed } = fixture(eof)
+  const open = session.sftp.opendir
+  let release
+  session.sftp.opendir = (path, cb) => { release = cb }
+  const pending = session.listPage('/slow')
+  session.sftp.opendir = open
+  await session.listPage('/empty')
+  release(null, Buffer.from('/slow'))
+  await assert.rejects(pending, /cancelled/)
+  assert.deepEqual(closed, ['/empty', '/slow'])
+})

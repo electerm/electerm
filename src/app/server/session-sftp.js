@@ -5,6 +5,8 @@ const {
   readRemoteFile,
   writeRemoteFile
 } = require('./sftp-file')
+const { promisify } = require('util')
+const generate = require('../common/uid')
 const { commonExtends } = require('./session-common.js')
 const { TerminalBase } = require('./session-base.js')
 const {
@@ -18,10 +20,49 @@ const modeDirectoryMask = 0o170000
 const modeDirectoryValue = 0o040000
 const modeSymbolicValue = 0o120000
 
+function fileItems (list) {
+  const reg = /-/g
+  return list.map(item => {
+    const {
+      filename,
+      longname = '',
+      attrs = {}
+    } = item
+    const {
+      size, mtime, atime, uid, gid, mode
+    } = attrs
+    // trust mode type bits first, longname may be filename only on some servers
+    const typeByMode = typeof mode === 'number'
+      ? {
+          [modeDirectoryValue]: 'd',
+          [modeSymbolicValue]: 'l'
+        }[mode & modeDirectoryMask]
+      : undefined
+    // from https://github.com/jyu213/ssh2-sftp-client/blob/master/src/index.js
+    return {
+      type: typeByMode || longname.substr(0, 1) || '-',
+      name: filename,
+      size,
+      modifyTime: Number.isFinite(mtime) ? mtime * 1000 : undefined,
+      accessTime: Number.isFinite(atime) ? atime * 1000 : undefined,
+      mode,
+      rights: {
+        user: longname.substr(1, 3).replace(reg, ''),
+        group: longname.substr(4, 3).replace(reg, ''),
+        other: longname.substr(7, 3).replace(reg, '')
+      },
+      owner: uid,
+      group: gid
+    }
+  })
+}
+
 class Sftp extends TerminalBase {
   async connect (initOptions, { returnAccount } = {}) {
     const result = await this.remoteInitSftp(initOptions)
-    return returnAccount ? { username: this.client.config.username } : result
+    return returnAccount
+      ? { username: this.client.config.username, listPage: !this.isSshFsFallback }
+      : result
   }
 
   applySshFsOverride = (sshFs) => {
@@ -92,6 +133,8 @@ class Sftp extends TerminalBase {
     if (this.closed) return
     this.closed = true
     this.opening?.abort()
+    this.closeDirectory(this.pendingDirectory)
+    this.closeDirectory(this.directory)
     const keys = Object.keys(this.transfers || {})
     for (const k of keys) {
       const jj = this.transfers[k]
@@ -412,43 +455,76 @@ class Sftp extends TerminalBase {
         if (err) {
           return reject(err)
         }
-        const reg = /-/g
-        const items = list.map(item => {
-          const {
-            filename,
-            longname = '',
-            attrs = {}
-          } = item
-          const {
-            size, mtime, atime, uid, gid, mode
-          } = attrs
-          // trust mode type bits first, longname may be filename only on some servers
-          const typeByMode = typeof mode === 'number'
-            ? {
-                [modeDirectoryValue]: 'd',
-                [modeSymbolicValue]: 'l'
-              }[mode & modeDirectoryMask]
-            : undefined
-          // from https://github.com/jyu213/ssh2-sftp-client/blob/master/src/index.js
-          return {
-            type: typeByMode || longname.substr(0, 1) || '-',
-            name: filename,
-            size,
-            modifyTime: Number.isFinite(mtime) ? mtime * 1000 : undefined,
-            accessTime: Number.isFinite(atime) ? atime * 1000 : undefined,
-            mode,
-            rights: {
-              user: longname.substr(1, 3).replace(reg, ''),
-              group: longname.substr(4, 3).replace(reg, ''),
-              other: longname.substr(7, 3).replace(reg, '')
-            },
-            owner: uid,
-            group: gid
-          }
-        })
-        resolve(items)
+        resolve(fileItems(list))
       })
     })
+  }
+
+  closeDirectory (directory) {
+    if (!directory || directory.closed) return
+    if (this.pendingDirectory === directory) this.pendingDirectory = null
+    if (!directory.handle) return
+    directory.closed = true
+    if (this.directory === directory) this.directory = null
+    directory.sftp.close(directory.handle, () => {})
+  }
+
+  // One active browser per SFTP session. Keep the old handle usable if
+  // navigation fails, and never expose a raw SFTP handle to the renderer.
+  async listPage (path, cursor, bulk = false) {
+    const { sftp } = this
+    let directory = this.directory
+    if (cursor) {
+      if (!directory || directory.cursor !== cursor || directory.path !== path || directory.reading) {
+        throw new Error('Directory listing expired. Refresh the directory.')
+      }
+    } else {
+      this.closeDirectory(this.pendingDirectory)
+      directory = { sftp, path, cursor: generate() }
+      this.pendingDirectory = directory
+    }
+    directory.reading = true
+    const read = promisify(sftp.readdir.bind(sftp))
+    const entries = []
+    // READDIR batch sizes are server-defined. Stop after enough rows for
+    // the first screen, then amortize IPC on scroll or a full-directory action.
+    const target = bulk ? 4096 : cursor ? 256 : 160
+    let done = false
+    const batchLimit = bulk ? Infinity : 4
+    let batches = 0
+    try {
+      if (!cursor) directory.handle = await promisify(sftp.opendir.bind(sftp))(path)
+      // Some servers send only a few entries per response. Bound round
+      // trips too, so a slow link can paint a shorter page and fill it in.
+      while (entries.length < target && batches < batchLimit) {
+        if (this.closed || directory.closed || (!cursor && this.pendingDirectory !== directory)) {
+          throw new Error('Directory listing cancelled')
+        }
+        try {
+          // ssh2 filters dot entries. Only SSH_FX_EOF ends the listing.
+          const batch = await read(directory.handle)
+          if (batch.length) batches++
+          for (const entry of batch) entries.push(entry)
+        } catch (error) {
+          if (error.code !== 1) throw error
+          done = true
+          break
+        }
+      }
+      if (!cursor && this.pendingDirectory === directory && !this.closed) {
+        this.pendingDirectory = null
+        this.closeDirectory(this.directory)
+        this.directory = directory
+      }
+      if (this.directory !== directory) throw new Error('Directory listing cancelled')
+      if (done) this.closeDirectory(directory)
+      return { items: fileItems(entries), cursor: done ? null : directory.cursor }
+    } catch (error) {
+      this.closeDirectory(directory)
+      throw error
+    } finally {
+      directory.reading = false
+    }
   }
 
   /**
