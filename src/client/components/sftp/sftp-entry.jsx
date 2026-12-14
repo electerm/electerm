@@ -319,6 +319,7 @@ export default class Sftp extends Component {
     // links are still unresolved. Resume when this exact entry settles.
     if (type === typeMap.remote && this.type !== 'ftp' && file?.isSymbol && !file.isSymbolicLink) {
       this.pendingMove = { selection, step, waitFor: file }
+      if (this.state.remoteServerOrder) this.bufferedLinks.get(file)?.()
       return
     }
     if (file) {
@@ -779,27 +780,45 @@ export default class Sftp extends Component {
     }
   }
 
+  bufferedLinks = new WeakMap()
+
   resolveLinks = async (files, path, client, move) => {
-    // A dangling link at the boundary disappears after stat. Wait for it
-    // on both new pages and retries. Prefetch may advance the cursor, but
-    // a new selection or listing invalidates the move by identity.
-    const links = new Map()
-    const done = () => {
+    // Prefetch may advance the cursor, but a new selection or listing
+    // invalidates the move by identity.
+    const resume = (batch) => {
       const pending = this.pendingMove
-      if (!pending || (pending !== move && !links.has(pending.waitFor))) return
+      if (!pending || (pending !== move && !batch?.has(pending.waitFor))) return
       this.pendingMove = null
       this.moveSelection(typeMap.remote, pending.step)
     }
-    if (!files.some(file => file.isSymbol)) return done()
-    await Promise.all(files.filter(file => file.isSymbol).map(async file => {
+    const symbols = files.filter(file => file.isSymbol)
+    if (!symbols.length) return resume()
+    // In server order, only the destination's own stat can affect the
+    // move. In sorted views a link may turn out to be a directory.
+    if (this.state.remoteServerOrder) resume()
+    let links = new Map()
+    const flush = () => {
+      if (!links.size || this.disposed || this.sftp !== client) return
+      const batch = links
+      for (const file of batch.keys()) this.bufferedLinks.delete(file)
+      links = new Map()
+      this.applyLinks(path, batch, () => resume(batch))
+    }
+    await Promise.all(symbols.map(async file => {
       try {
         const target = await getRemoteFileInfo(client, resolve(path, file.name))
         links.set(file, { ...file, isSymbolicLink: true, isDirectory: target.isDirectory })
       } catch {
         links.set(file, null)
       }
+      // Batch the results unless keyboard navigation needs this one.
+      this.bufferedLinks.set(file, flush)
+      if (this.state.remoteServerOrder && this.pendingMove?.waitFor === file) flush()
     }))
-    if (this.disposed || this.sftp !== client) return
+    flush()
+  }
+
+  applyLinks = (path, links, done) => {
     // Other pages can arrive while stat is pending. Only replace the exact
     // entries from this batch, never a later listing of the same path.
     this.setState(state => {

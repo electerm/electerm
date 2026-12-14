@@ -175,7 +175,8 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
             const prefix = hidden ? '.file-' : 'file-'
             const filename = prefix + String(++dir.sent + dir.offset).padStart(6, '0')
             const dangling = (['/wrap-link', '/wrap-retry'].includes(dir.path) && dir.sent === dir.total) ||
-              (dir.path === '/keys' && [201, 501].includes(dir.sent))
+              (dir.path === '/keys' && [201, 501].includes(dir.sent)) ||
+              (dir.path === '/keys-regular' && [202, 204, 206].includes(dir.sent))
             const mode = dangling || (brokenLinks && dir.sent <= 50) ? 0o120777 : 0o100644
             return { filename, longname: filename, attrs: { mode } }
           })
@@ -510,6 +511,32 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await checkPendingMove()
     failedStats.pop()()
     await expect(selected).toHaveAttribute('title', 'file-000502')
+
+    // A regular destination must not wait for an unrelated link.
+    await navigate('/keys-regular')
+    const regular = listings.at(-1)
+    regular.pause = true
+    await scroll()
+    await expect.poll(() => !!regular.release).toBe(true)
+    await pane.locator('.real-file-item[title="file-000200"]').click()
+    await page.keyboard.press('ArrowDown')
+    regular.pause = false
+    regular.release()
+    await expect.poll(() => failedStats.length).toBe(3)
+    await expect(selected).toHaveAttribute('title', 'file-000201')
+    await page.keyboard.press('ArrowDown')
+    await checkPendingMove()
+    failedStats.shift()()
+    await expect(selected).toHaveAttribute('title', 'file-000203')
+    failedStats.shift()()
+    await page.waitForFunction(() => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      return panel.bufferedLinks.has(panel.state.remote.find(file => file.name === 'file-000204'))
+    })
+    await page.keyboard.press('ArrowDown')
+    await expect(selected).toHaveAttribute('title', 'file-000205')
+    failedStats.pop()()
+
     // Do not wrap onto a dangling link while the last page is resolving.
     await navigate('/wrap-link')
     await first.click()
