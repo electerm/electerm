@@ -409,6 +409,25 @@
   vertical-align top
   font-size 12px
 
+// A pinned panel can squeeze a split below the width of its controls.
+// Measure the space left after the macOS traffic lights.
+.layout-item.v1 .tabs:not(.mobile-tabs)
+  container-name first-tab-bar
+  container-type inline-size
+
+@container first-tab-bar (max-width: 150px)
+  .tabs-extra
+    padding 0
+    .tab-scroll-icon
+      display none
+
+@container first-tab-bar (max-width: 90px)
+  .tabs-extra .tabs-add-btn
+    display none
+  .layout-dd-icon
+  .tabs-extra .session-list-trigger
+    width unquote('min(32px, 50cqw)')
+
 .tabs-extra .session-list-trigger
   font-size 16px
 

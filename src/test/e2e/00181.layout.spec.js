@@ -96,4 +96,28 @@ describe('layouts', function () {
 
     await electronApp.close().catch(console.log)
   })
+
+  it('keeps the layout menu clickable beside overflow controls in a narrow split', async () => {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.store?.configLoaded && window.store.tabs.length)
+      await page.setViewportSize({ width: 760, height: 768 })
+      await page.evaluate(() => {
+        const { store } = window
+        store.setLayout('c3')
+        store.rightPanelTab = 'info'
+        store.rightPanelVisible = true
+        store.setRightSidePanelWidth(500)
+        store.setRightPanelPinned(true)
+      })
+      const bar = page.locator('.layout-item.v1 .tabs')
+      await page.waitForSelector('.right-side-panel-pinned')
+      await bar.locator('.session-list-trigger').waitFor()
+      await bar.locator('.layout-dd-icon').click({ timeout: 5000 })
+      await expect(page.locator('.layout-workspace-dropdown')).toBeVisible()
+    } finally {
+      await app.close()
+    }
+  })
 })
