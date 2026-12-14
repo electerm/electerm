@@ -179,7 +179,7 @@ async function connectEndpoint (session, base, candidates, settings) {
     } catch (err) {
       if (session.prompts.aborted || typeof err?.message !== 'string') throw err
       if (!options.signingFiles && options !== base && err.message.includes('passphrase')) continue
-      if (!err.message.includes('All configured authentication methods failed')) throw err
+      if (passwordState.passwordAfterKey || !err.message.includes('All configured authentication methods failed')) throw err
       lastError = err
     }
   }

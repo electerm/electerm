@@ -1108,6 +1108,38 @@ describe('session-ssh auth flows', () => {
     }
   }
 
+  test('a password correction keeps the accepted encrypted key and is bounded', async t => {
+    const key = utils.generateKeyPairSync('ed25519', { cipher: 'aes256-ctr', passphrase: PASSPHRASE })
+    fs.writeFileSync(path.join(process.env.sshKeysPath, 'id_ed25519'), key.private)
+    let signed
+    let signatures = 0
+    const server = await startServer(ctx => {
+      if (ctx.method === 'none') signed = false
+      if (!signed && ctx.method === 'publickey' && matchesPublicKey(ctx, key.public)) {
+        if (!ctx.signature) return ctx.accept()
+        signed = true
+        signatures++
+        return ctx.reject(['password'], true)
+      }
+      if (signed && ctx.method === 'password' && ctx.password === PASSWORD) return ctx.accept()
+      ctx.reject([signed ? 'password' : 'publickey'])
+    })
+    t.after(() => server.close())
+    for (const correction of [PASSWORD, 'still wrong']) {
+      const before = signatures
+      let answers = 0
+      const ws = createPromptWs(options => {
+        if (options.prompts[0].prompt === 'passphrase') return [PASSPHRASE]
+        return [answers++ === 0 ? 'typo' : correction]
+      })
+      const login = session({ ...passwordSessionOptions(server.port), password: '' }, ws)
+      if (correction === PASSWORD) (await login).kill()
+      else await assert.rejects(login, /authentication methods failed/i)
+      assert.equal(signatures, before + 1)
+      assert.deepEqual(ws.prompts.map(p => p.prompts[0].prompt), ['passphrase', 'password', 'password'])
+    }
+  })
+
   test('required publickey respects explicit identities and skips unrelated files with a saved password', async t => {
     const key = utils.generateKeyPairSync('ed25519')
     const offers = []
