@@ -55,7 +55,6 @@ export const initMixin = {
     })
 
     term.parent = this
-    term.onSelectionChange(this.onSelection)
     term.open(this.domRef.current, true)
     this.registerTerminalColorQueryHandlers(term, themeConfig)
     this.fixSelectionColors(term)
@@ -89,6 +88,29 @@ export const initMixin = {
     const SearchAddon = await loadSearchAddon()
     this.searchAddon = new SearchAddon({
       highlightLimit: termSearchHighlightLimit
+    })
+    // Search selects matches synchronously, including when output or a resize
+    // refreshes the results. Keep mouse copying active between searches.
+    let searching = false
+    const endSearch = () => { searching = false }
+    this.searchAddon.onBeforeSearch(() => {
+      searching = true
+      // An invalid regex can throw before the addon fires onAfterSearch.
+      queueMicrotask(endSearch)
+    })
+    this.searchAddon.onAfterSearch(() => {
+      endSearch()
+      // xterm's clearSelection leaves its last notified range cached. Forget
+      // the search range so selecting the same text by hand still fires an
+      // event, without changing the visible selection or search position.
+      const selection = term._core?._selectionService
+      if (selection?._oldSelectionStart && term.hasSelection()) {
+        selection._oldSelectionStart = undefined
+        selection._oldSelectionEnd = undefined
+      }
+    })
+    term.onSelectionChange(() => {
+      if (!searching) this.onSelection()
     })
     const LigaturesAddon = await loadLigaturesAddon()
     const ligtureAddon = new LigaturesAddon()
