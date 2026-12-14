@@ -125,6 +125,42 @@ test('parallel recursive deletions share the handle left by a paged directory', 
   }
 })
 
+test('file opens and replacement directory handles share a two-handle limit in either order', async () => {
+  const { session } = fixture(batch, batch, batch, batch)
+  const { sftp } = session
+  sftp.maxOpenHandles = 2
+  const opened = new Set()
+  sftp.opendir = (path, cb) => {
+    if (opened.size >= 2) return cb(new Error('Too many handles'))
+    opened.add(path)
+    cb(null, path)
+  }
+  let finish
+  sftp.open = (path, flags, cb) => sftp.opendir(path, (error, handle) => {
+    if (error) return cb(error)
+    if (path === '/held') finish = () => cb(null, handle)
+    else cb(null, handle)
+  })
+  sftp.close = (handle, cb) => {
+    opened.delete(handle)
+    cb()
+  }
+  const first = await session.listPage('/large')
+  await session.acceptDirectory(first.cursor)
+  const writing = session.touch('/held')
+  await new Promise(resolve => setImmediate(resolve))
+  const reading = session.listPage('/next')
+  finish()
+  const [next] = await Promise.all([reading, writing])
+  assert.equal(opened.size, 2)
+  const queued = session.touch('/new')
+  await session.acceptDirectory(next.cursor)
+  await queued
+  assert.deepEqual([...opened], ['/next'])
+  session.kill()
+  assert.equal(opened.size, 0)
+})
+
 test('a path-specific OPENDIR failure keeps the visible cursor usable', async () => {
   const { session, closed } = fixture(batch, batch, batch, eof)
   session.sftp.maxOpenHandles = undefined

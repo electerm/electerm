@@ -134,6 +134,7 @@ class Sftp extends TerminalBase {
     if (this.closed) return
     this.closed = true
     this.opening?.abort()
+    for (const task of this.handleQueue.splice(0)) task.reject(new Error('SFTP session closed'))
     this.closeDirectory(this.pendingDirectory)
     this.closeDirectory(this.directory)
     const keys = Object.keys(this.transfers || {})
@@ -441,26 +442,39 @@ class Sftp extends TerminalBase {
       : getSizeCount(output)
   }
 
-  // A paged directory holds one handle between requests. If the server
-  // didn't report a limit, we only know that one more handle is available.
+  // Browser handles stay reserved between pages, including while the
+  // renderer decides whether to accept a replacement listing.
   handleQueue = []
   handlesInUse = 0
 
-  async withFileHandle (operation) {
-    const limit = Number(this.sftp.maxOpenHandles) || 2
-    if (!this.directory && !this.pendingDirectory) return operation()
-    if (this.handlesInUse >= Math.max(1, limit - 1)) {
-      await new Promise(resolve => this.handleQueue.push(resolve))
-    } else {
-      this.handlesInUse++
+  get handleLimit () {
+    return Number(this.sftp.maxOpenHandles) || (this.multipleHandles ? 2 : 1)
+  }
+
+  reserveHandle () {
+    if (this.closed) throw new Error('SFTP session closed')
+    if (this.handlesInUse >= this.handleLimit) {
+      return new Promise((resolve, reject) => this.handleQueue.push({ resolve, reject }))
     }
+    this.handlesInUse++
+  }
+
+  releaseHandle = () => {
+    this.handlesInUse--
+    if (this.handleQueue.length && this.handlesInUse < this.handleLimit) {
+      this.handlesInUse++
+      this.handleQueue.shift().resolve()
+    }
+  }
+
+  async withFileHandle (operation) {
+    const wait = this.reserveHandle()
+    if (wait) await wait
     try {
       if (this.closed) throw new Error('SFTP session closed')
       return await operation()
     } finally {
-      const next = this.handleQueue.shift()
-      if (next) next()
-      else this.handlesInUse--
+      this.releaseHandle()
     }
   }
 
@@ -483,7 +497,7 @@ class Sftp extends TerminalBase {
     if (!directory.handle) return
     directory.closed = true
     if (this.directory === directory) this.directory = null
-    directory.sftp.close(directory.handle, () => {})
+    directory.sftp.close(directory.handle, this.releaseHandle)
   }
 
   // Only retire the visible directory after the renderer accepts the new
@@ -503,12 +517,16 @@ class Sftp extends TerminalBase {
   async canRetainDirectory ({ sftp, path }) {
     if (sftp.maxOpenHandles != null) return Number(sftp.maxOpenHandles) !== 1
     if (this.multipleHandles === undefined) {
+      // Only this check may exceed the single known slot. Keep normal
+      // operations queued until the extra handle is released.
+      this.handlesInUse++
       try {
         const handle = await promisify(sftp.opendir.bind(sftp))(path)
-        sftp.close(handle, () => {})
         this.multipleHandles = true
+        sftp.close(handle, this.releaseHandle)
       } catch {
         this.multipleHandles = false
+        this.releaseHandle()
       }
     }
     return this.multipleHandles
@@ -541,7 +559,17 @@ class Sftp extends TerminalBase {
     const batchLimit = bulk ? Infinity : 4
     let batches = 0
     try {
-      if (!cursor) directory.handle = await promisify(sftp.opendir.bind(sftp))(path)
+      if (!cursor) {
+        const wait = this.reserveHandle()
+        if (wait) await wait
+        try {
+          if (this.closed || this.pendingDirectory !== directory) throw new Error('Directory listing cancelled')
+          directory.handle = await promisify(sftp.opendir.bind(sftp))(path)
+        } catch (error) {
+          this.releaseHandle()
+          throw error
+        }
+      }
       // Some servers send only a few entries per response. Bound round
       // trips too, so a slow link can paint a shorter page and fill it in.
       let full = false
