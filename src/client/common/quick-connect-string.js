@@ -11,8 +11,7 @@
  * goes into `opts`. Fields that would reach spawn() or a shell never do - they
  * are in DANGEROUS_SESSION_FIELDS and parseQuickConnect() drops them anyway.
  *
- * Known limit, inherited from the parser: username/password are not
- * percent-encoded, so a credential containing '@' or ':' will not round-trip.
+ * Only SSH URLs use percent-encoded usernames and passwords.
  */
 import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields.js'
 import { DEFAULT_PORTS, TYPE_DEFAULT_VALUES, hasSshIdentity } from './parse-quick-connect.js'
@@ -123,8 +122,9 @@ export function stringifyQuickConnect (bookmark = {}) {
   }
 
   const name = username || user
+  const encode = value => type === 'ssh' ? encodeURIComponent(value) : value
   const auth = name
-    ? name + (isBlank(password) ? '' : `:${password}`) + '@'
+    ? encode(name) + (isBlank(password) ? '' : `:${encode(password)}`) + '@'
     : ''
 
   // a default port is restored by the parser, so leave it out

@@ -363,6 +363,16 @@ test('copying a quick-connect URL preserves an empty identity allowlist and expl
   }
 })
 
+test('SSH URLs decode user info once and leave shortcut notation literal', async () => {
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const bookmark = { type: 'ssh', host: 'example.test', username: 'dev+name', password: 'p%2F@ss:word/?' }
+  const parsed = parseQuickConnect(stringifyQuickConnect(bookmark))
+  assert.equal(parsed.username, bookmark.username)
+  assert.equal(parsed.password, bookmark.password)
+  assert.equal(parseQuickConnect('user:p%2F@example.test').password, 'p%2F')
+  assert.equal(parseQuickConnect('ssh://user:100%@example.test').password, '100%')
+})
+
 test('copying an SSH bookmark preserves its remote locale choice', async () => {
   const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
   const bookmark = { type: 'ssh', host: 'example.test' }

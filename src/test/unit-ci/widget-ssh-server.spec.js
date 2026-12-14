@@ -9,26 +9,15 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('fs')
-const net = require('net')
 const os = require('os')
 const path = require('path')
 const { Client } = require('@electerm/ssh2')
 
+const { parseQuickConnect } = require('../../app/common/parse-quick-connect')
 const { widgetInfo, widgetRun } = require('../../app/widgets/widget-ssh-server')
 
 function defaultOf (name) {
   return widgetInfo.configs.find(config => config.name === name).default
-}
-
-function freePort () {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer()
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address()
-      server.close(() => resolve(port))
-    })
-  })
 }
 
 function makeWidget (config = {}, ctx = {}) {
@@ -115,6 +104,9 @@ test('escapes credentials in the copyable URL', async () => {
       `ssh://user%20name:ett_p%40ss%3Aw%2Frd@127.0.0.1:${port}`
     )
     assert.doesNotMatch(result.msg, /ett_/)
+    const parsed = parseQuickConnect(result.serverInfo.url)
+    assert.equal(parsed.username, 'user name')
+    assert.equal(parsed.password, password)
   } finally {
     await widget.stop()
     fs.rmSync(base, { recursive: true, force: true })
@@ -173,21 +165,22 @@ test('refuses a shell and exec by default', async () => {
 test('runs exec once explicitly enabled, in the configured directory', async () => {
   const { base, directory } = tempShare('electerm-ssh-exec-')
   const password = 'ett_exec123456'
-  const port = await freePort()
-  const widget = makeWidget({ directory, password, port, enableExec: true })
+  const widget = makeWidget({ directory, password, enableExec: true })
   let conn
   try {
-    await widget.start()
-    conn = await connect(port, password)
+    const result = await widget.start()
+    fs.writeFileSync(path.join(directory, 'fixture.txt'), 'electerm-exec-ok')
+    conn = await connect(portOf(result.serverInfo.url), password)
     const stdout = await new Promise((resolve, reject) => {
-      conn.exec('echo electerm-exec-ok', (err, stream) => {
+      const read = process.platform === 'win32' ? 'type' : 'cat'
+      conn.exec(`${read} fixture.txt`, (err, stream) => {
         if (err) return reject(err)
         let out = ''
         stream.on('data', chunk => { out += chunk })
         stream.on('close', () => resolve(out))
       })
     })
-    assert.match(stdout, /electerm-exec-ok/)
+    assert.equal(stdout, 'electerm-exec-ok')
   } finally {
     if (conn) conn.end()
     await widget.stop()
