@@ -627,6 +627,23 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await expect.poll(() => prior.closed).toBe(true)
     await expect.poll(() => pane.locator('.sftp-table-content').evaluate(el => el.scrollTop)).toBe(36000)
 
+    // A refresh at the top can replace the listing while a boundary
+    // move is waiting for a row beyond the new first page.
+    await navigate('/move-refresh')
+    await scroll()
+    await expect(more).toContainText('500+')
+    const moving = listings.at(-1)
+    moving.pause = true
+    await scroll()
+    await expect.poll(() => !!moving.release).toBe(true)
+    await pane.locator('.real-file-item[title="file-000500"]').click()
+    await page.keyboard.press('ArrowDown')
+    await pane.locator('.sftp-table-content').evaluate(el => { el.scrollTop = 0 })
+    await page.evaluate(() => window.refs.get('sftp-' + window.store.activeTabId).remoteList())
+    await expect.poll(() => moving.closed).toBe(true)
+    moving.release()
+    await expect(selected).toHaveAttribute('title', 'file-000501')
+
     await navigate('/scroll-retry')
     await scroll()
     await expect(more).toContainText('500+')

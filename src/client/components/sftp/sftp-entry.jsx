@@ -909,16 +909,32 @@ export default class Sftp extends Component {
         const expand = !!(retry?.expand || (end && !this.state.remoteServerOrder))
         const previous = expand ? Infinity : retry ? this.state.remote.length : -1
         let visible = 0
+        let anchorSelection
+        let anchors
         files = []
         do {
           const page = await client.listPage(request.path, cursor, expand)
           if (this.disposed || this.requests[type] !== request) return
+          // A refresh may start with the viewport above a pending
+          // keyboard move. Keep its selection mounted until the fresh
+          // listing contains the original rows, or the move is cancelled.
+          const pending = current === request.path && !item &&
+            (retry ? this.state.remotePageError?.move : this.pendingMove)
+          const selection = pending?.selection === this.state.selectedFiles ? pending.selection : undefined
+          if (selection !== anchorSelection) {
+            anchorSelection = selection
+            anchors = selection && new Set(this.getSelectedFiles().map(file => file.name))
+            if (anchors) {
+              for (const file of files) anchors.delete(file.name)
+            }
+          }
           for (const file of this.remoteFiles(page.items, request.path)) {
             files.push(file)
+            anchors?.delete(file.name)
             if (this.state.remoteShowHiddenFile || !file.name.startsWith('.')) visible++
           }
           cursor = page.cursor
-        } while (cursor && (files.length <= previous || visible < end))
+        } while (cursor && (files.length <= previous || visible < end || anchors?.size))
         // The file socket processes this before any subsequent reads.
         client.acceptDirectory(cursor).catch(window.store.onError)
       } else if (remote) {
