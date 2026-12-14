@@ -839,7 +839,9 @@ export default class Sftp extends Component {
       const ownsSelection = this.state.selectedType === type
       const file = (activate || ownsSelection) && visible.find(file => file.name === item)
       if (cursor && missingItem && (activate || ownsSelection)) restore.add(item)
-      if (file || ownsSelection) {
+      // A requested history item can be several pages away. Route shortcuts
+      // to this pane immediately while its selection is being restored.
+      if (file || ownsSelection || restore.size) {
         update.selectedFiles = new Set(file ? [file.id] : [])
         update.selectedType = type
         update.lastClickedFile = file || { type }

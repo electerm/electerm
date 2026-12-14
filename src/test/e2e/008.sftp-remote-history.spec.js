@@ -133,6 +133,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
   const root = mkdtempSync(join(tmpdir(), 'sftp-paging-'))
   const listings = []
   let removed = false
+  let pauseHistory = false
   const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').private] }, client => {
     client.on('error', () => {})
     client.on('authentication', auth => auth.accept())
@@ -150,6 +151,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
         })
         sftp.on('READDIR', (id, handle) => {
           const dir = listings[Number(handle)]
+          if (pauseHistory && dir.sent === 200) dir.pause = true
           if (dir.fail) return sftp.status(id, utils.sftp.STATUS_CODE.FAILURE)
           if (dir.sent === dir.total) return sftp.status(id, utils.sftp.STATUS_CODE.EOF)
           const batch = Array.from({ length: Math.min(100, dir.total - dir.sent) }, () => {
@@ -314,8 +316,19 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     const row = pane.locator('.real-file-item[title="file-000201"]')
     await row.click()
     await navigate('/other')
+    const local = page.locator('.session-current .sftp-local-section .real-file-item[title="Documents"]')
+    await local.click()
+    await expect(local).toHaveClass(/selected/)
+    pauseHistory = true
     await pane.getByRole('button', { name: 'History', exact: true }).click()
     await pane.getByRole('button', { name: '/history file-000201', exact: true }).click()
+    await expect.poll(() => !!listings.at(-1).release).toBe(true)
+    await expect(local).not.toHaveClass(/selected/)
+    await page.keyboard.press('ControlOrMeta+c')
+    expect(await page.evaluate(() => window.copied)).toBeUndefined()
+    pauseHistory = false
+    listings.at(-1).pause = false
+    listings.at(-1).release()
     await expect(row).toHaveClass(/selected/)
     await expect(row).toBeInViewport()
     expect(listings.at(-1).sent).toBe(500)
