@@ -134,6 +134,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
   const root = mkdtempSync(join(tmpdir(), 'sftp-paging-'))
   const listings = []
   let removed = false
+  let alreadyGone = false
   let pauseHistory = false
   let brokenLinks = false
   const failedStats = []
@@ -145,12 +146,17 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
         const sftp = accept()
         sftp.on('STAT', id => failedStats.push(() => sftp.status(id, utils.sftp.STATUS_CODE.NO_SUCH_FILE)))
         sftp.on('REMOVE', (id, path) => {
+          if (path === '/already-gone/file-000001') {
+            alreadyGone = true
+            return sftp.status(id, utils.sftp.STATUS_CODE.NO_SUCH_FILE)
+          }
           removed = path === '/removed/file-000001'
           sftp.status(id, utils.sftp.STATUS_CODE.OK)
         })
         sftp.on('OPENDIR', (id, path) => {
           const total = path === '/large' ? 508030 : ['/cancel', '/cancel-select', '/scroll-refresh'].includes(path) ? 6000 : 720
-          const index = listings.push({ total, sent: 0, offset: path === '/removed' && removed ? 1 : 0 }) - 1
+          const missing = (path === '/removed' && removed) || (path === '/already-gone' && alreadyGone)
+          const index = listings.push({ total, sent: 0, offset: missing ? 1 : 0 }) - 1
           sftp.handle(id, Buffer.from(String(index)))
         })
         sftp.on('READDIR', (id, handle) => {
@@ -298,6 +304,22 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
       if (action === 'select') expect(await selectionSize()).toBe(720)
     }
 
+    // A removal finishing while Select all is pending must not invalidate
+    // its empty selection token if no selected ID was removed.
+    await navigate('/remove-during-select')
+    const selecting = listings.at(-1)
+    selecting.pause = true
+    await first.click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await expect.poll(() => !!selecting.release).toBe(true)
+    await page.evaluate(() => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      panel.refreshAfterRemoval([{ path: panel.state.remotePath, name: 'other' }])
+    })
+    await expect.poll(() => selecting.closed).toBe(true)
+    selecting.release()
+    await expect.poll(selectionSize).toBe(720)
+
     // Finish a removal after a refresh has already captured the old rows.
     await navigate('/removed')
     await first.click()
@@ -347,6 +369,14 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await pane.getByRole('button', { name: 'History', exact: true }).click()
     await expect(pane.getByRole('button', { name: '/removed', exact: true })).toBeVisible()
     await address.press('Escape')
+
+    // Another client may have removed the file first. Refresh on failure
+    // too, so the stale row does not remain selected.
+    await navigate('/already-gone')
+    await first.click()
+    await page.keyboard.press('Delete')
+    await expect(first).toHaveAttribute('title', 'file-000002')
+    await expect.poll(selectionSize).toBe(0)
 
     // A changed filter cancels pending Select all. Copy and Delete must
     // never consume the previous selection while the rest is in flight.

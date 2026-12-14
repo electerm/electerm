@@ -336,7 +336,7 @@ export default class Sftp extends Component {
     return func(p).then(() => file).catch(error => { window.store.onError(error) })
   }
 
-  refreshAfterRemoval = (files) => {
+  refreshAfterRemoval = (files, attempted = files) => {
     // A successful delete or rename makes the old name impossible to
     // restore. Forget it before refreshing, including in location history.
     if (this.disposed) return
@@ -349,14 +349,16 @@ export default class Sftp extends Component {
       if (items.get(file.path) === file.name) history.remember(file.path)
       if (file.path === path) removed.add(file.name)
     }
-    if (!removed.size) return
+    // A failed deletion can mean another client removed the item first.
+    // Refresh the affected folder, but only forget confirmed removals.
+    if (!attempted.some(file => file?.path === path)) return
     this.setState(state => {
       if (state.remotePath !== path || state.selectedType !== typeMap.remote) return null
       const selectedFiles = new Set(state.selectedFiles)
       for (const id of selectedFiles) {
         if (removed.has(state.remoteFileTree.get(id)?.name)) selectedFiles.delete(id)
       }
-      return { selectedFiles }
+      return selectedFiles.size === state.selectedFiles.size ? null : { selectedFiles }
     })
     // A refresh already in flight may have captured the old name. Replace
     // that read immediately, but do not interrupt a move to another folder.
@@ -399,7 +401,7 @@ export default class Sftp extends Component {
     const removed = await Promise.all(files.map(f => func(f)))
     if (type === typeMap.remote) {
       await wait(500)
-      return this.refreshAfterRemoval(removed)
+      return this.refreshAfterRemoval(removed, files)
     }
     this[type + 'List']()
   }
