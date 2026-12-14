@@ -8,28 +8,14 @@
   ::-webkit-scrollbar
     width 0
     display none
-.not-system-ui.is-mac .layout-item.v1 .tabs-inner
-  margin-left 42px
-.not-system-ui.is-mac.not-webapp .layout-item.v1
-  .tabs-inner
-    margin-left 72px
-.not-system-ui.not-mac.not-webapp
-  .tabs-extra
-    right 96px
-.wco
-  // Only the pane whose tab bar sits under those buttons has to clear them —
-  // the same pane that owns the window controls (shouldRenderWindowControl in
-  // index.jsx), and only while the bar really reaches the window's right edge.
-  // A pinned right panel ends it earlier, and wcoBarNeedsClearance () in
-  // index.jsx drops the class then. In a split layout the other panes' tab
-  // bars are not under the buttons, so their own buttons stay at their own
-  // right edge.
-  .tabs.wco-bar
-    .tabs-extra
-      right var(--wco-controls-width)
+.tabs.wco-bar
+  --tab-controls-width var(--wco-controls-width)
+.tabs:not(.mobile-tabs)
+  padding-right var(--tab-controls-width, 0px)
 .tabs-inner
   position relative
   z-index 2
+  width unquote('max(0px, calc(100% - 166px))')
   padding 0
   margin-top 0
   display inline-block
@@ -187,12 +173,10 @@
   position absolute
   height 40px
   top 0
-  right 0
+  right var(--tab-controls-width, 0px)
   line-height 40px
   z-index 20
 
-  .tabs-dd-icon
-    font-size 12px
   .tabs-add-btn
     margin-top 0
 
@@ -379,6 +363,7 @@
   .window-control-box
   .tab-close
   .tab-reload
+  .layout-dd-icon
   .tabs-extra
     -webkit-app-region no-drag
 
@@ -393,19 +378,44 @@
     background var(--main-dark)
 
 .session-list-trigger
-.tabs-extra .layout-dd-icon
+.layout-dd-icon
   display inline-flex
   align-items center
   justify-content center
+  cursor pointer
+
+.session-list-trigger
   width 32px
   height 32px
   vertical-align middle
-  cursor pointer
+
+.layout-dd-icon
+  width 36px
+  height var(--tabs-height)
+  vertical-align top
+  font-size 12px
+
+// A pinned panel can squeeze a split below the width of its controls.
+// Measure the space left after the window controls on either side.
+.tabs.has-layout-menu
+  container-name layout-menu-bar
+  container-type inline-size
+
+@container layout-menu-bar (max-width: 150px)
+  .tabs-extra
+    padding 0
+    .tab-scroll-icon
+      display none
+
+@container layout-menu-bar (max-width: 90px)
+  .tabs-extra .tabs-add-btn
+    display none
+  .layout-dd-icon
+  .tabs-extra .session-list-trigger
+    width unquote('min(32px, 50cqw)')
 
 .tabs-extra .session-list-trigger
   font-size 16px
-  + .layout-dd-icon
-    margin-left 8px
 
 .session-list-popup
   width 344px

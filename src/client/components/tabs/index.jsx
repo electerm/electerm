@@ -215,14 +215,6 @@ export default class Tabs extends Component {
     )
   }
 
-  renderNoExtra () {
-    return (
-      <div className='tabs-extra pd1x'>
-        {this.renderLayoutMenu()}
-      </div>
-    )
-  }
-
   renderExtra () {
     return (
       <div className='tabs-extra pd1x'>
@@ -236,39 +228,32 @@ export default class Tabs extends Component {
           onClick={this.handleScrollRight}
         />
         {this.renderSessionList(this.getSortedTabs())}
-        {
-          this.renderLayoutMenu()
-        }
       </div>
     )
   }
 
   renderContent () {
-    if (window.store.hasNativeTitleStrip) {
-      return this.renderContentInner()
-    }
-    return (
-      <AppDrag>
+    const { showLayoutMenu, layout } = this.props
+    const content = (
+      <>
+        {showLayoutMenu && <LayoutMenu key={layout} layout={layout} />}
         {this.renderContentInner()}
-      </AppDrag>
+      </>
     )
+    if (window.store.hasNativeTitleStrip) {
+      return content
+    }
+    return <AppDrag>{content}</AppDrag>
   }
 
   renderContentInner () {
     const tabs = this.getSortedTabs()
     const len = tabs.length
     const { overflow } = this.state
-    const w1 = isMacJs && (window.store.isSystemTitleBar || window.et.isWebApp)
-      ? 30
-      : this.getExtraTabWidth()
-    const style = {
-      width: `max(0px, calc(100% - ${w1 + 166}px))`
-    }
     return (
       <div
         className='tabs-inner'
         ref={this.domRef}
-        style={style}
       >
         <div
           className='tabs-wrapper relative'
@@ -302,15 +287,6 @@ export default class Tabs extends Component {
           </div>
         </div>
       </div>
-    )
-  }
-
-  renderLayoutMenu = () => {
-    return (
-      <LayoutMenu
-        layout={this.props.layout}
-        visible={this.shouldRenderWindowControl()}
-      />
     )
   }
 
@@ -351,28 +327,22 @@ export default class Tabs extends Component {
     return !pinnedRightPanel
   }
 
-  getExtraTabWidth = () => {
-    if (!this.shouldRenderWindowControl()) {
-      return 0
-    }
-    // not the overlay: the buttons are ours, drawn inside this pane's tab bar,
-    // so they take their room whether the right panel is docked or not
-    if (!window.store.isWindowControlsOverlay) {
-      return windowControlWidth
-    }
-    return this.wcoBarNeedsClearance()
-      ? getWindowControlsOverlayWidth()
-      : 0
-  }
-
   tabBarProps (extra) {
     const clearsOverlay = this.wcoBarNeedsClearance()
+    const hasWindowControls = !isMacJs && !window.store.isSystemTitleBar && this.shouldRenderWindowControl()
+    const style = { paddingLeft: this.props.tabBarInset }
+    if (clearsOverlay) {
+      style['--wco-controls-width'] = `${getWindowControlsOverlayWidth()}px`
+    } else if (hasWindowControls) {
+      style['--tab-controls-width'] = `${windowControlWidth}px`
+    }
     return {
-      className: classNames('tabs', extra, { 'wco-bar': clearsOverlay }),
+      className: classNames('tabs', extra, {
+        'wco-bar': clearsOverlay,
+        'has-layout-menu': this.props.showLayoutMenu && !this.props.isMobile
+      }),
       ref: this.tabsRef,
-      style: clearsOverlay
-        ? { '--wco-controls-width': `${getWindowControlsOverlayWidth()}px` }
-        : undefined
+      style
     }
   }
 
@@ -449,11 +419,7 @@ export default class Tabs extends Component {
         {
           this.renderWindowControl()
         }
-        {
-          overflow
-            ? this.renderExtra()
-            : this.renderNoExtra()
-        }
+        {overflow && this.renderExtra()}
       </div>
     )
   }

@@ -30,6 +30,18 @@ test('default splits keep the even geometry the layouts had before resizing', as
   assert.deepEqual(thirds.map(r => r.left), [0, 302, 602])
 })
 
+test('the layout menu uses the first top bar with room after the traffic lights', async () => {
+  const { getTabBarLayout } = await load()
+  const { default: layoutAlg } = await import('../../client/components/layout/layout-alg.js')
+  const { wrapStyles } = layoutAlg('c3', 200, 600)
+  const bars = getTabBarLayout(wrapStyles, { left: 0, width: 200 }, 72)
+  assert.deepEqual(bars.map(b => b.showLayoutMenu), [false, true, false])
+  assert.equal(bars[1].tabBarInset, 72 - wrapStyles[1].left)
+  const withSidebar = getTabBarLayout(wrapStyles, { left: 48, width: 200 }, 72)
+  assert.deepEqual(withSidebar.map(b => b.showLayoutMenu), [true, false, false])
+  assert.equal(withSidebar[1].tabBarInset, 0)
+})
+
 test('panes and handles tile the layout area without overlapping', async () => {
   const { getPaneRects, getHandleRects } = await load()
   const w = 1000
