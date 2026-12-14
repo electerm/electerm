@@ -154,7 +154,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
           sftp.status(id, utils.sftp.STATUS_CODE.OK)
         })
         sftp.on('OPENDIR', (id, path) => {
-          const total = path === '/large' ? 508030 : ['/cancel', '/cancel-select', '/scroll-refresh'].includes(path) ? 6000 : 720
+          const total = path === '/large' ? 508030 : ['/cancel', '/cancel-select', '/scroll-refresh', '/dotfiles'].includes(path) ? 6000 : 720
           const missing = (path === '/removed' && removed) || (path === '/already-gone' && alreadyGone)
           const skip = path === '/pending-removal' && listings.filter(l => l.path === path).length >= 2
           const index = listings.push({ path, total, skip, sent: 0, offset: missing ? 1 : 0 }) - 1
@@ -167,7 +167,8 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
           if (dir.sent === dir.total) return sftp.status(id, utils.sftp.STATUS_CODE.EOF)
           const batch = Array.from({ length: Math.min(100, dir.total - dir.sent) }, () => {
             if (dir.skip && dir.sent === 200) dir.offset = 1
-            const filename = 'file-' + String(++dir.sent + dir.offset).padStart(6, '0')
+            const prefix = dir.path === '/dotfiles' && dir.sent < 2900 ? '.file-' : 'file-'
+            const filename = prefix + String(++dir.sent + dir.offset).padStart(6, '0')
             const dangling = dir.path === '/wrap-link' && dir.sent === dir.total
             const mode = dangling || (brokenLinks && dir.sent <= 50) ? 0o120777 : 0o100644
             return { filename, longname: filename, attrs: { mode } }
@@ -239,6 +240,23 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await expect(more).toHaveCount(0)
     await expect(first).toHaveAttribute('title', 'file-000720')
     await expect(pane.locator('.shi-name.sftp-header-box')).toHaveClass(/is-sorting/)
+
+    // Do not rebuild the whole index for every page of hidden entries.
+    await page.evaluate(() => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      panel.setState({ remoteShowHiddenFile: false })
+      const build = panel.buildTree
+      window.indexSizes = []
+      panel.buildTree = (rows, type, path) => {
+        if (type === 'remote' && path === '/dotfiles') window.indexSizes.push(rows.length)
+        return build(rows, type, path)
+      }
+    })
+    await address.fill('/dotfiles')
+    await address.press('Enter')
+    await expect(first).toHaveAttribute('title', 'file-002901')
+    expect(await page.evaluate(() => window.indexSizes)).toEqual([200, 3200])
+    expect(listings.at(-1).sent).toBe(3200)
 
     await navigate('/filter')
     await first.click()

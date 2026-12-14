@@ -629,6 +629,7 @@ export default class Sftp extends Component {
     this.reading = task
     this.setState({ remoteReading: true })
     const added = []
+    let hasVisibleEntry = false
     let cursor = remoteCursor
     try {
       do {
@@ -638,10 +639,14 @@ export default class Sftp extends Component {
         const files = this.remoteFiles(page.items, remotePath)
         for (const file of files) {
           added.push(file)
+          if (!file.name.startsWith('.')) hasVisibleEntry = true
           task.restore?.delete(file.name)
         }
         cursor = page.cursor
+        // A page of dotfiles cannot fill the viewport. Buffer these pages
+        // instead of rebuilding and filtering the entire prefix each time.
       } while (cursor && (needsAll() ||
+        (!hasVisibleEntry && !this.state.remoteShowHiddenFile) ||
         (task.move?.step < 0 && task.move.selection === this.state.selectedFiles) ||
         (task.restore?.size && task.selection === this.state.selectedFiles)))
     } catch (error) {
