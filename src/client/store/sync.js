@@ -569,10 +569,12 @@ export default (Store) => {
         [type + 'LastSyncTime']: now
       })
       updateSyncServerStatusFromGist(store, gistData, type)
-      if (type === syncTypes.cloud && res.storageWarning) {
-        message.warning(storageLimitMessage(res.storageWarning))
-      } else if (uploadWarning) {
-        message.warning(uploadWarning)
+      const warning = type === syncTypes.cloud && res.storageWarning
+        ? storageLimitMessage(res.storageWarning)
+        : uploadWarning
+      if (warning) {
+        // Auto-sync can finish several uploads while the warning is visible.
+        message.warning({ key: `sync-limit-${type}`, content: warning })
       }
     }
     return !!res
