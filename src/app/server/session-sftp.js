@@ -60,9 +60,10 @@ function fileItems (list) {
 class Sftp extends TerminalBase {
   async connect (initOptions, { returnAccount } = {}) {
     const result = await this.remoteInitSftp(initOptions)
-    return returnAccount
-      ? { username: this.client.config.username, listPage: !this.isSshFsFallback }
-      : result
+    if (!returnAccount) return result
+    // Replacing a partial listing briefly needs two open directories.
+    const listPage = !this.isSshFsFallback && Number(this.sftp.maxOpenHandles) !== 1
+    return { username: this.client.config.username, listPage }
   }
 
   applySshFsOverride = (sshFs) => {

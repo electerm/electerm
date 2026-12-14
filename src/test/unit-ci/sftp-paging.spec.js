@@ -26,6 +26,20 @@ function fixture (...responses) {
   return { session, closed }
 }
 
+test('paging requires room to open a replacement directory before closing the visible one', async () => {
+  const { session } = fixture()
+  session.client = { config: { username: 'test' } }
+  session.remoteInitSftp = async () => 'ok'
+  const connect = () => session.connect({}, { returnAccount: true })
+  assert.equal((await connect()).listPage, true)
+  session.sftp.maxOpenHandles = 1
+  assert.equal((await connect()).listPage, false)
+  session.sftp.maxOpenHandles = 2
+  assert.equal((await connect()).listPage, true)
+  session.isSshFsFallback = true
+  assert.equal((await connect()).listPage, false)
+})
+
 test('empty READDIR batches do not end a listing and EOF closes the handle', async () => {
   const { session, closed } = fixture([], batch, batch, [], batch.slice(0, 1), eof)
   const { items, cursor } = await session.listPage('/a')
