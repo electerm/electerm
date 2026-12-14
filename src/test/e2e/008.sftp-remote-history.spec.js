@@ -199,6 +199,9 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     const navigate = async path => {
       await address.fill(path)
       await address.press('Enter')
+      await expect.poll(() => page.evaluate(() =>
+        window.refs.get('sftp-' + window.store.activeTabId).state.remotePath
+      )).toBe(path)
       await expect(more).toContainText('200+')
     }
     await expect(first).toHaveAttribute('title', 'file-000001')
@@ -295,6 +298,30 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
       if (action === 'select') expect(await selectionSize()).toBe(720)
     }
 
+    // Finish a removal after a refresh has already captured the old rows.
+    await navigate('/removed')
+    await first.click()
+    await page.evaluate(() => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      const read = panel.sftp.listPage
+      panel.sftp.listPage = async (...args) => {
+        panel.sftp.listPage = read
+        const snapshot = await read(...args)
+        return new Promise(resolve => { window.releaseListing = () => resolve(snapshot) })
+      }
+      panel.remoteList()
+    })
+    await page.waitForFunction(() => !!window.releaseListing)
+    removed = true
+    await page.evaluate(() => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      panel.refreshAfterRemoval(panel.getSelectedFiles())
+      window.releaseListing()
+    })
+    await expect(first).toHaveAttribute('title', 'file-000002')
+    expect(await selectionSize()).toBe(0)
+    removed = false
+    await navigate('/before-delete')
     await navigate('/removed')
     await first.click()
     await page.evaluate(() => {

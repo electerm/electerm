@@ -349,7 +349,7 @@ export default class Sftp extends Component {
       if (items.get(file.path) === file.name) history.remember(file.path)
       if (file.path === path) removed.add(file.name)
     }
-    if (!removed.size || this.state.remoteLoading) return
+    if (!removed.size) return
     this.setState(state => {
       if (state.remotePath !== path || state.selectedType !== typeMap.remote) return null
       const selectedFiles = new Set(state.selectedFiles)
@@ -357,7 +357,12 @@ export default class Sftp extends Component {
         if (removed.has(state.remoteFileTree.get(id)?.name)) selectedFiles.delete(id)
       }
       return { selectedFiles }
-    }, () => this.remoteList())
+    })
+    // A refresh already in flight may have captured the old name. Replace
+    // that read immediately, but do not interrupt a move to another folder.
+    const request = this.requests.remote
+    if (request && request.path !== path) request.refreshOnFailure = true
+    else this.remoteList()
   }
 
   confirmDelete = (files) => {
@@ -869,6 +874,7 @@ export default class Sftp extends Component {
         request.path = current
         this.setState({ [type + 'PathTemp']: current })
         window.store.onError(error)
+        if (remote && request.refreshOnFailure) this.remoteList()
       }
     } finally {
       if (!returnList && !this.disposed && this.requests[type] === request) {
