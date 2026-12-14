@@ -57,7 +57,6 @@ const widgetInfo = {
       type: 'string',
       default: '',
       showGenerator: true,
-      legacyDefault: LEGACY_PASSWORD,
       description: 'Password for SSH authentication. Generated and remembered on first start; the old shipped default is rejected.'
     },
     {

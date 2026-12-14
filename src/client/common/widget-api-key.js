@@ -44,11 +44,10 @@ export function generateApiKey () {
   return 'ett_' + nanoid()
 }
 
-export function getOrCreateApiKey (widgetId, fieldName, fallback = '', legacyDefault = '') {
+export function getOrCreateApiKey (widgetId, fieldName, fallback = '') {
   const stored = readStoredApiKey(widgetId, fieldName)
-  if (stored && stored !== legacyDefault) return stored
-  const usable = typeof fallback === 'string' && fallback && fallback !== legacyDefault
-  const key = usable ? fallback : generateApiKey()
+  if (stored) return stored
+  const key = typeof fallback === 'string' && fallback ? fallback : generateApiKey()
   rememberApiKey(widgetId, fieldName, key)
   return key
 }
@@ -59,11 +58,6 @@ export function getOrCreateApiKey (widgetId, fieldName, fallback = '', legacyDef
  * An empty field means "use the saved key", never "no key": an unauthenticated
  * server is the vulnerability, so there is no way to ask for one. A non-empty
  * value is the user's own choice and replaces what was stored.
- *
- * A config entry can name the default it used to ship via `legacyDefault`.
- * Pressing Run on those old defaults stored them as if they were a user choice,
- * so a stored key equal to it is discarded rather than reused — otherwise
- * clearing the field would keep restoring the published credential.
  */
 export function withPersistedApiKeys (widgetId, configs, config) {
   const secretConfigs = (configs || []).filter(c => c.showGenerator)
@@ -78,7 +72,7 @@ export function withPersistedApiKeys (widgetId, configs, config) {
       rememberApiKey(widgetId, c.name, next[c.name])
       continue
     }
-    next[c.name] = getOrCreateApiKey(widgetId, c.name, '', c.legacyDefault)
+    next[c.name] = getOrCreateApiKey(widgetId, c.name)
   }
   return next
 }
