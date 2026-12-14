@@ -279,7 +279,13 @@ export default class Sftp extends Component {
     if (type === typeMap.remote && this.state.remoteCursor) {
       // Clear stale rows even when a failed read requires a manual retry.
       const select = new Set()
-      this.setState({ selectedType: type, selectedFiles: select, lastClickedFile })
+      const update = { selectedType: type, selectedFiles: select, lastClickedFile }
+      const { remotePageError, remoteKeyword, remoteShowHiddenFile } = this.state
+      if (remotePageError) {
+        update.remotePageError = { ...remotePageError, select, remoteKeyword, remoteShowHiddenFile }
+        return this.setState(update)
+      }
+      this.setState(update)
       return this.loadRemotePage({ select, move: null })
     }
     this.setState({
