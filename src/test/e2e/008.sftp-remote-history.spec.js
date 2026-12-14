@@ -263,7 +263,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     sorting.release()
     await expect(more).toHaveCount(0)
     await expect(first).toHaveAttribute('title', 'file-000720')
-    expect(listings.at(-1).closed).toBe(true)
+    await expect.poll(() => sorting.closed).toBe(true)
     await first.click({ button: 'right' })
     await expect(rename).toBeEnabled()
     await page.keyboard.press('Escape')
@@ -675,8 +675,9 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await expectRetry()
     await more.click()
     await expect(more).toHaveCount(0)
-    expect(listings.at(-1).sent).toBe(720)
-    expect(listings.at(-1).closed).toBe(true)
+    const expanded = listings.at(-1)
+    expect(expanded.sent).toBe(720)
+    await expect.poll(() => expanded.closed).toBe(true)
 
     // A same-path refresh with no selected file should keep the viewport.
     await navigate('/scroll-refresh')
