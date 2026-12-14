@@ -660,7 +660,7 @@ export default class Sftp extends Component {
     } catch (error) {
       if (this.reading !== task) return
       this.reading = null
-      this.pendingMove = null
+      if (task.move === this.pendingMove) this.pendingMove = null
       const { remoteKeyword, remoteShowHiddenFile } = this.state
       this.setState({
         remoteReading: false,
@@ -710,9 +710,9 @@ export default class Sftp extends Component {
       this.resolveLinks(added, remotePath, client, () => {
         if (!task.move || this.pendingMove !== task.move) return
         this.pendingMove = null
-        if (this.state.remoteCursor === cursor && this.state.remotePath === remotePath) {
-          this.moveSelection(typeMap.remote, task.move.step)
-        }
+        // Prefetch can advance the cursor while STAT is pending. A new
+        // listing or selection already invalidates the move by identity.
+        this.moveSelection(typeMap.remote, task.move.step)
       })
       if (task.restore?.has(task.item) && !cursor && this.state.selectedFiles === task.selection) {
         this.histories.remote.remember(remotePath)

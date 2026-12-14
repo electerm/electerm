@@ -167,9 +167,12 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
           if (dir.sent === dir.total) return sftp.status(id, utils.sftp.STATUS_CODE.EOF)
           const batch = Array.from({ length: Math.min(100, dir.total - dir.sent) }, () => {
             if (dir.skip && dir.sent === 200) dir.offset = 1
-            const prefix = dir.path === '/dotfiles' && dir.sent < 2900 ? '.file-' : 'file-'
+            const hidden = (dir.path === '/dotfiles' && dir.sent < 2900) ||
+              (dir.path === '/keys' && dir.sent >= 204 && dir.sent < 500)
+            const prefix = hidden ? '.file-' : 'file-'
             const filename = prefix + String(++dir.sent + dir.offset).padStart(6, '0')
-            const dangling = dir.path === '/wrap-link' && dir.sent === dir.total
+            const dangling = (dir.path === '/wrap-link' && dir.sent === dir.total) ||
+              (dir.path === '/keys' && dir.sent === 204)
             const mode = dangling || (brokenLinks && dir.sent <= 50) ? 0o120777 : 0o100644
             return { filename, longname: filename, attrs: { mode } }
           })
@@ -493,8 +496,13 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     keys.pause = false
     keys.release()
     const selected = pane.locator('.selected.real-file-item')
+    // Only four more rows are visible, so prefetch reaches EOF while
+    // the link on the second page is still waiting for STAT.
+    await expect.poll(() => failedStats.length).toBe(1)
+    await expect(more).toHaveCount(0)
+    await checkPendingMove()
+    failedStats.pop()()
     await expect(selected).toHaveAttribute('title', 'file-000201')
-    await expect(more).toContainText('500+')
     // Do not wrap onto a dangling link while the last page is resolving.
     await navigate('/wrap-link')
     await first.click()
