@@ -388,8 +388,7 @@ class Sftp extends TerminalBase {
   }
 
   touchFile = (remotePath) => {
-    return this.openFile(remotePath)
-      .then(this.closeFile)
+    return this.withFileHandle(() => this.openFile(remotePath).then(this.closeFile))
   }
 
   /**
@@ -442,6 +441,29 @@ class Sftp extends TerminalBase {
       : getSizeCount(output)
   }
 
+  // A paged directory holds one handle between requests. If the server
+  // didn't report a limit, we only know that one more handle is available.
+  handleQueue = []
+  handlesInUse = 0
+
+  async withFileHandle (operation) {
+    const limit = Number(this.sftp.maxOpenHandles) || 2
+    if (!this.directory && !this.pendingDirectory) return operation()
+    if (this.handlesInUse >= Math.max(1, limit - 1)) {
+      await new Promise(resolve => this.handleQueue.push(resolve))
+    } else {
+      this.handlesInUse++
+    }
+    try {
+      if (this.closed) throw new Error('SFTP session closed')
+      return await operation()
+    } finally {
+      const next = this.handleQueue.shift()
+      if (next) next()
+      else this.handlesInUse--
+    }
+  }
+
   /**
    * list remote directory
    *
@@ -449,15 +471,9 @@ class Sftp extends TerminalBase {
    * @return {Promise} list
    */
   list (remotePath) {
-    return new Promise((resolve, reject) => {
+    return this.withFileHandle(async () => {
       const { sftp } = this
-
-      sftp.readdir(remotePath, (err, list) => {
-        if (err) {
-          return reject(err)
-        }
-        resolve(fileItems(list))
-      })
+      return fileItems(await promisify(sftp.readdir.bind(sftp))(remotePath))
     })
   }
 
@@ -757,7 +773,7 @@ class Sftp extends TerminalBase {
    * @return {Promise}
    */
   readFile (remotePath) {
-    return readRemoteFile(this.sftp, remotePath)
+    return this.withFileHandle(() => readRemoteFile(this.sftp, remotePath))
   }
 
   /**
@@ -768,7 +784,7 @@ class Sftp extends TerminalBase {
    * @return {Promise}
    */
   writeFile (remotePath, str, mode) {
-    return writeRemoteFile(this.sftp, remotePath, str, mode)
+    return this.withFileHandle(() => writeRemoteFile(this.sftp, remotePath, str, mode))
   }
   // end
 }

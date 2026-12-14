@@ -97,6 +97,34 @@ test('an unadvertised single-handle limit leaves room for files and navigation',
   assert.deepEqual(closed, ['/large', '/large/new', '/other'])
 })
 
+test('parallel recursive deletions share the handle left by a paged directory', async () => {
+  for (const limit of [2, undefined]) {
+    const { session } = fixture(batch, batch)
+    const { sftp } = session
+    sftp.maxOpenHandles = limit
+    const first = await session.listPage('/large')
+    await session.acceptDirectory(first.cursor)
+    const removed = []
+    let busy = false
+    sftp.readdir = (path, cb) => {
+      if (busy) return cb(Object.assign(new Error('Too many open handles'), { code: 4 }))
+      busy = true
+      setImmediate(() => {
+        busy = false
+        cb(null, [])
+      })
+    }
+    sftp.rmdir = (path, cb) => {
+      removed.push(path)
+      cb()
+    }
+    await Promise.all(['/large/a', '/large/b'].map(path => session.removeDirectoryRecursively(path)))
+    assert.deepEqual(removed.sort(), ['/large/a', '/large/b'])
+    assert.equal(session.directory.cursor, first.cursor)
+    session.kill()
+  }
+})
+
 test('a path-specific OPENDIR failure keeps the visible cursor usable', async () => {
   const { session, closed } = fixture(batch, batch, batch, eof)
   session.sftp.maxOpenHandles = undefined
