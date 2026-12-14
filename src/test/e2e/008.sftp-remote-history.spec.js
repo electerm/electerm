@@ -150,6 +150,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
         })
         sftp.on('READDIR', (id, handle) => {
           const dir = listings[Number(handle)]
+          if (dir.fail) return sftp.status(id, utils.sftp.STATUS_CODE.FAILURE)
           if (dir.sent === dir.total) return sftp.status(id, utils.sftp.STATUS_CODE.EOF)
           const batch = Array.from({ length: Math.min(100, dir.total - dir.sent) }, () => {
             const filename = 'file-' + String(++dir.sent + dir.offset).padStart(6, '0')
@@ -204,7 +205,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await scroll()
     await expect.poll(() => !!large.release).toBe(true)
     await navigate('/sort')
-    expect(large.closed).toBe(true)
+    await expect.poll(() => large.closed).toBe(true)
     large.release()
     await pane.locator('.shi-name.sftp-header-box').click()
     await expect(more).toHaveCount(0)
@@ -262,6 +263,23 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
       window.copied, window.deleteAttempted,
       window.refs.get('sftp-' + window.store.activeTabId).state.selectedFiles.size
     ])).toEqual([undefined, undefined, 0])
+
+    // A failed continuation invalidates its cursor. Select all must
+    // still clear the previously selected (now filtered out) row.
+    await navigate('/failed')
+    listings.at(-1).fail = true
+    await first.click()
+    await page.keyboard.type('720')
+    await expect(more).toContainText(/retry/i)
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('ControlOrMeta+c')
+    await page.keyboard.press('Delete')
+    expect(await page.evaluate(() => [
+      window.copied, window.deleteAttempted,
+      window.refs.get('sftp-' + window.store.activeTabId).state.selectedFiles.size
+    ])).toEqual([undefined, undefined, 0])
+    await more.click()
+    await expect(first).toHaveAttribute('title', 'file-000720')
 
     // Navigation by keyboard wraps at the directory boundaries, not at
     // the last item that has arrived while a page is in flight.

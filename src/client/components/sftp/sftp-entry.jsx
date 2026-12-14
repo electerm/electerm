@@ -275,8 +275,7 @@ export default class Sftp extends Component {
   selectAll = (type, e) => {
     e?.preventDefault?.()
     if (type === typeMap.remote && this.state.remoteCursor) {
-      if (this.state.remotePageError) return
-      // Do not leave the old selection actionable during a slow Select all.
+      // Clear stale rows even when a failed read requires a manual retry.
       const select = new Set()
       this.setState({ selectedType: type, selectedFiles: select, lastClickedFile: { type } })
       return this.loadRemotePage(true, { select, move: null })
@@ -788,7 +787,12 @@ export default class Sftp extends Component {
       if (returnList) return files
       if (this.disposed || this.requests[type] !== request) return
 
-      if (remote) this.reading = null
+      if (remote) {
+        this.reading = null
+        // The file socket processes this before any subsequent reads. Don't
+        // yield between choosing this response and showing the directory.
+        if (this.canPage) client.acceptDirectory(cursor).catch(window.store.onError)
+      }
       this.showDirectory(type, request.path, files, { navigate: !!(path || home), activate, item, cursor }, () => {
         if (remote && this.type !== 'ftp') this.resolveLinks(files, request.path, client)
       })

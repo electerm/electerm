@@ -469,6 +469,17 @@ class Sftp extends TerminalBase {
     directory.sftp.close(directory.handle, () => {})
   }
 
+  // Only retire the visible directory after the renderer accepts the new
+  // one. A successful response can be superseded while still in transit.
+  async acceptDirectory (cursor) {
+    const next = this.pendingDirectory
+    if ((next?.cursor ?? null) !== cursor || next?.reading) return false
+    this.closeDirectory(this.directory)
+    this.directory = next
+    this.pendingDirectory = null
+    return true
+  }
+
   // One active browser per SFTP session. Keep the old handle usable if
   // navigation fails, and never expose a raw SFTP handle to the renderer.
   async listPage (path, cursor, bulk = false) {
@@ -511,12 +522,9 @@ class Sftp extends TerminalBase {
           break
         }
       }
-      if (!cursor && this.pendingDirectory === directory && !this.closed) {
-        this.pendingDirectory = null
-        this.closeDirectory(this.directory)
-        this.directory = directory
+      if (this.closed || (cursor ? this.directory : this.pendingDirectory) !== directory) {
+        throw new Error('Directory listing cancelled')
       }
-      if (this.directory !== directory) throw new Error('Directory listing cancelled')
       if (done) this.closeDirectory(directory)
       return { items: fileItems(entries), cursor: done ? null : directory.cursor }
     } catch (error) {

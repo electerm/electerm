@@ -29,6 +29,7 @@ function fixture (...responses) {
 test('empty READDIR batches do not end a listing and EOF closes the handle', async () => {
   const { session, closed } = fixture([], batch, batch, [], batch.slice(0, 1), eof)
   const { items, cursor } = await session.listPage('/a')
+  await session.acceptDirectory(cursor)
   assert.equal(items.length, 200)
   assert.equal(items[1].type, 'd')
   assert.equal(items[1].modifyTime, 1000)
@@ -46,6 +47,7 @@ test('small packets bound first-page latency and bulk reads continue from the sa
   const packets = Array.from({ length: 12 }, (_, i) => [batch[i]])
   const { session, closed } = fixture(...packets, eof)
   const first = await session.listPage('/small')
+  await session.acceptDirectory(first.cursor)
   assert.equal(first.items.length, 4)
   const rest = await session.listPage('/small', first.cursor, true)
   assert.equal(rest.cursor, null)
@@ -56,19 +58,34 @@ test('small packets bound first-page latency and bulk reads continue from the sa
 test('failed navigation preserves the previous cursor and a read error releases it', async () => {
   const { session, closed } = fixture(batch, batch, new Error('denied'), new Error('read failed'))
   const { cursor } = await session.listPage('/a')
+  await session.acceptDirectory(cursor)
   await assert.rejects(session.listPage('/b'), /denied/)
   assert.deepEqual(closed, ['/b'])
   await assert.rejects(session.listPage('/a', cursor), /read failed/)
   assert.deepEqual(closed, ['/b', '/a'])
 })
 
+test('a discarded first page followed by failed navigation leaves the visible cursor readable', async () => {
+  const { session, closed } = fixture(batch, batch, batch, batch, new Error('denied'), batch, eof)
+  const visible = await session.listPage('/visible')
+  await session.acceptDirectory(visible.cursor)
+  await session.listPage('/discarded')
+  await assert.rejects(session.listPage('/denied'), /denied/)
+  const next = await session.listPage('/visible', visible.cursor)
+  assert.equal(next.items.length, 100)
+  assert.equal(next.cursor, null)
+  assert.deepEqual(closed, ['/discarded', '/denied', '/visible'])
+})
+
 test('late reads cannot replace a newer directory or double-close a handle', async () => {
   let release
   const { session, closed } = fixture(batch, batch, cb => { release = cb }, batch, batch)
   const { cursor } = await session.listPage('/old')
+  await session.acceptDirectory(cursor)
   const pending = session.listPage('/old', cursor)
   await assert.rejects(session.listPage('/old', cursor), /expired/)
-  await session.listPage('/new')
+  const next = await session.listPage('/new')
+  await session.acceptDirectory(next.cursor)
   release(null, batch)
   await assert.rejects(pending, /cancelled/)
   session.kill()
