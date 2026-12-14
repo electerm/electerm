@@ -275,9 +275,18 @@ export default class TransportAction extends Component {
           this.onError(e)
         })
     }
-    const sftp = refs.get('sftp-' + tabId)?.sftp
+    const panel = refs.get('sftp-' + tabId)
+    const sftp = panel.sftp
     return sftp[operation](fromPath, finalToPath)
-      .then(this.onEnd)
+      .then(result => {
+        // Keep the batched refresh, but drop moved names before it
+        // tries to restore the source selection across remote pages.
+        if (operation === fileOperationsMap.mv && panel.sftp === sftp && fromPath !== finalToPath) {
+          const { path, name } = getFolderFromFilePath(fromPath, true)
+          panel.forgetRemovedFiles([{ path: path || '/', name }])
+        }
+        this.onEnd(result)
+      })
       .catch(e => {
         this.onEnd()
         this.onError(e)

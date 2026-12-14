@@ -1,5 +1,6 @@
 const { test, expect, _electron: electron } = require('@playwright/test')
-const { mkdirSync, mkdtempSync, writeFileSync, rmSync } = require('node:fs')
+const { mkdirSync, mkdtempSync, writeFileSync } = require('node:fs')
+const { rm } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
@@ -55,7 +56,7 @@ test('local history restores a virtualized selection across visits and app launc
     await revisit()
   } finally {
     await app?.close()
-    rmSync(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 })
 
@@ -95,6 +96,6 @@ test('late listings, background reads and failed navigation preserve the visible
     await expect(page.locator('.session-current .sftp-local-section .ant-spin-spinning')).toHaveCount(0)
   } finally {
     await app?.close()
-    rmSync(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 })

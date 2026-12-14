@@ -734,6 +734,7 @@ if (type === 'rdp') {
         const encode = session.initOptions?.encode || 'utf8'
         const opts = Object.assign({}, msg, {
           sftp: session.sftp,
+          fileSession: isFtp || session.isSshFsFallback ? null : session,
           conn: session.client,
           ftpSession: isFtp ? session : null,
           sftpId,

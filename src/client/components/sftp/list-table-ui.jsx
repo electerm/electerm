@@ -95,6 +95,7 @@ export default class FileListTable extends Component {
 
   componentDidMount () {
     this.revealItem()
+    this.checkForMore()
   }
 
   componentDidUpdate (prevProps) {
@@ -106,8 +107,24 @@ export default class FileListTable extends Component {
       (prevProps.fileList !== this.props.fileList && this.props.fileList[0]?.isEditing)) {
       this.containerRef.current.scrollTop = 0
     } else if (reveal && prevProps.fileList !== fileList) {
-      // Resolving a directory symlink can move the restored row across the list.
-      this.revealItem()
+      // Appending a page leaves the target in place. Resolving symlinks
+      // can move it or remove rows above it, even in server order.
+      const previous = prevProps.fileList.findIndex(file => file.id === reveal.id)
+      if (previous >= 0 && fileList[previous]?.id !== reveal.id) this.revealItem()
+    }
+    this.checkForMore()
+  }
+
+  visibleEnd () {
+    const { scrollTop, clientHeight } = this.containerRef.current
+    return scrollTop ? Math.ceil((scrollTop + clientHeight) / rowHeight) : 0
+  }
+
+  checkForMore = () => {
+    const content = this.containerRef.current
+    if (this.props.loadMore && content.clientHeight &&
+      content.scrollHeight - content.scrollTop - content.clientHeight < 10 * rowHeight) {
+      this.props.loadMore()
     }
   }
 
@@ -210,7 +227,7 @@ export default class FileListTable extends Component {
       onResize: this.onResize,
       properties: this.getRenderProperties(),
       sortDirection: this.props.sortDirection,
-      sortProp: this.props.sortProp,
+      sortProp: this.props.serverOrder ? null : this.props.sortProp,
       maxWidth: this.props.width
     }
     return (

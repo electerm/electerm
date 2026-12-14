@@ -34,6 +34,8 @@ exports.transferKeys = ['pause', 'resume', 'destroy']
 exports.instSftpKeys = [
   'connect',
   'list',
+  'listPage',
+  'acceptDirectory',
   'download',
   'upload',
   'mkdir',

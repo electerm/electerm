@@ -354,6 +354,8 @@ export const modals = {
 export const instSftpKeys = [
   'connect',
   'list',
+  'listPage',
+  'acceptDirectory',
   'download',
   'upload',
   'mkdir',
