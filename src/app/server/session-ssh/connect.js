@@ -155,6 +155,11 @@ function * localCredentials (options) {
       log.warn('could not list local SSH keys', err.message)
     }
     const paths = files.filter(isIdentityPublicKey).map(file => path.join(dir, file.slice(0, -4)))
+    // A standard identity still works if its .pub file was never copied
+    // or was removed after the bookmark saved its second factor.
+    for (const name of defaultIdentities) {
+      if (files.includes(name) && !files.includes(name + '.pub')) paths.push(path.join(dir, name))
+    }
     yield * configuredCredentials({ ...options, discoveredSigningKey: true }, paths)
     return
   }

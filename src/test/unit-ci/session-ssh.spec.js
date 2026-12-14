@@ -1044,12 +1044,18 @@ describe('session-ssh auth flows', () => {
 
   // #3827: OpenSSH advertises only the next required method. A public key
   // probe does not complete a factor until the client signs on that connection.
+  const savedCredentials = {
+    'both saved': { hasKey: true, hasPassword: true },
+    'only a password': { hasPassword: true },
+    'only a key': { hasKey: true },
+    'neither saved': {},
+    'a password saved after key discovery': { hasPassword: true, discoverSshKeysWithPassword: true }
+  }
   for (const order of [['publickey', 'password'], ['password', 'publickey']]) {
-    for (const saved of ['both', 'password', 'key', 'neither']) {
-      test(`AuthenticationMethods ${order} with ${saved} saved`, async t => {
+    for (const [name, credentials] of Object.entries(savedCredentials)) {
+      test(`AuthenticationMethods ${order} with ${name}`, async t => {
         const key = utils.generateKeyPairSync('ed25519')
-        const hasKey = saved === 'both' || saved === 'key'
-        const hasPassword = saved === 'both' || saved === 'password'
+        const { hasKey, hasPassword, discoverSshKeysWithPassword } = credentials
         if (!hasKey) {
           const file = path.join(process.env.sshKeysPath, 'id_ed25519')
           fs.writeFileSync(file, key.private)
@@ -1073,6 +1079,7 @@ describe('session-ssh auth flows', () => {
         const ws = createPromptWs(() => [PASSWORD])
         const term = await session({
           ...passwordSessionOptions(server.port),
+          discoverSshKeysWithPassword,
           password: hasPassword ? PASSWORD : '',
           privateKey: hasKey ? key.private : ''
         }, ws)
