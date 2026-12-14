@@ -74,6 +74,11 @@ export default class Sftp extends Component {
   }
 
   componentDidUpdate (prevProps, prevState) {
+    if (this.reading && (this.state.remoteKeyword !== prevState.remoteKeyword ||
+      this.state.remoteShowHiddenFile !== prevState.remoteShowHiddenFile)) {
+      this.reading.select = null
+      this.reading.move = null
+    }
     if (this.state.remoteCursor && (
       (this.state.remoteKeyword && this.state.remoteKeyword !== prevState.remoteKeyword) ||
       this.state['sortProp.remote'] !== prevState['sortProp.remote'] ||
@@ -270,7 +275,11 @@ export default class Sftp extends Component {
   selectAll = (type, e) => {
     e?.preventDefault?.()
     if (type === typeMap.remote && this.state.remoteCursor) {
-      return this.loadRemotePage(true, { select: this.state.selectedFiles })
+      if (this.state.remotePageError) return
+      // Do not leave the old selection actionable during a slow Select all.
+      const select = new Set()
+      this.setState({ selectedType: type, selectedFiles: select, lastClickedFile: { type } })
+      return this.loadRemotePage(true, { select, move: null })
     }
     this.setState({
       selectedType: type,
@@ -280,7 +289,14 @@ export default class Sftp extends Component {
   }
 
   moveSelection = (type, step) => {
-    const file = adjacentFile(this.getFileList(type), this.state.selectedFiles, step)
+    const list = this.getFileList(type)
+    const selection = this.state.selectedFiles
+    const edge = step > 0 ? list[list.length - 1] : list[0]
+    if (type === typeMap.remote && this.state.remoteCursor && edge && selection.has(edge.id)) {
+      // Down needs the next visible item. Up from the first row needs EOF.
+      return this.loadRemotePage(false, { move: { selection, step } })
+    }
+    const file = adjacentFile(list, selection, step)
     if (file) {
       this.modifier({
         selectedFiles: new Set([file.id]),
@@ -310,7 +326,24 @@ export default class Sftp extends Component {
       ? sftp.rmdir
       : sftp.rm
     const p = resolve(path, name)
-    await func(p).catch(window.store.onError)
+    return func(p).then(() => file).catch(error => { window.store.onError(error) })
+  }
+
+  refreshAfterRemoval = (files) => {
+    // A successful delete or rename makes the old name impossible to
+    // restore. Forget it before refreshing, including in location history.
+    const path = this.state.remotePath
+    const removed = new Set(files.filter(f => f?.path === path).map(f => f.name))
+    const history = this.histories.remote.read().find(entry => entry.path === path)
+    if (removed.has(history?.item)) this.histories.remote.remember(path)
+    this.setState(state => {
+      if (state.remotePath !== path || state.selectedType !== typeMap.remote) return null
+      const selectedFiles = new Set(state.selectedFiles)
+      for (const id of selectedFiles) {
+        if (removed.has(state.remoteFileTree.get(id)?.name)) selectedFiles.delete(id)
+      }
+      return { selectedFiles }
+    }, () => this.remoteList())
   }
 
   confirmDelete = (files) => {
@@ -335,6 +368,7 @@ export default class Sftp extends Component {
   }
 
   delFiles = async (_type, files = this.getSelectedFiles()) => {
+    if (!files.length) return
     this.onDelete = true
     const confirm = await this.confirmDelete(files)
     this.onDelete = false
@@ -343,9 +377,10 @@ export default class Sftp extends Component {
     }
     const type = files[0]?.type || _type
     const func = this[type + 'Del']
-    await Promise.all(files.map(f => func(f)))
+    const removed = await Promise.all(files.map(f => func(f)))
     if (type === typeMap.remote) {
       await wait(500)
+      return this.refreshAfterRemoval(removed)
     }
     this[type + 'List']()
   }
@@ -395,12 +430,12 @@ export default class Sftp extends Component {
 
   doCopy = (type, e) => {
     const selectedFiles = this.getSelectedFiles()
-    this[type + 'Dom'].onCopy(selectedFiles)
+    if (selectedFiles.length) this[type + 'Dom'].onCopy(selectedFiles)
   }
 
   doCut = (type, e) => {
     const selectedFiles = this.getSelectedFiles()
-    this[type + 'Dom'].onCut(selectedFiles)
+    if (selectedFiles.length) this[type + 'Dom'].onCut(selectedFiles)
   }
 
   doPaste = (type) => {
@@ -554,7 +589,8 @@ export default class Sftp extends Component {
     let cursor = remoteCursor
     try {
       do {
-        const page = await client.listPage(remotePath, cursor, task.all)
+        const wrap = task.move?.step < 0 && task.move.selection === this.state.selectedFiles
+        const page = await client.listPage(remotePath, cursor, task.all || wrap)
         if (this.reading !== task) return
         const files = this.remoteFiles(page.items, remotePath)
         for (const file of files) {
@@ -562,7 +598,9 @@ export default class Sftp extends Component {
           if (task.restore?.delete(file.name)) restored.push(file)
         }
         cursor = page.cursor
-      } while (cursor && (task.all || (task.restore?.size && task.selection === this.state.selectedFiles)))
+      } while (cursor && (task.all ||
+        (task.move?.step < 0 && task.move.selection === this.state.selectedFiles) ||
+        (task.restore?.size && task.selection === this.state.selectedFiles)))
     } catch (error) {
       if (this.reading !== task) return
       this.reading = null
@@ -597,6 +635,9 @@ export default class Sftp extends Component {
       return update
     }, () => {
       this.resolveLinks(added, remotePath, client)
+      if (task.move?.selection === this.state.selectedFiles && this.state.remoteCursor === cursor) {
+        this.moveSelection(typeMap.remote, task.move.step)
+      }
       if (task.restore?.has(task.item) && !cursor && this.state.selectedFiles === task.selection) {
         this.histories.remote.remember(remotePath)
       }
@@ -930,6 +971,7 @@ export default class Sftp extends Component {
         'remoteList',
         'localDel',
         'remoteDel',
+        'refreshAfterRemoval',
         'delFiles',
         'navigate',
         'selectAll',

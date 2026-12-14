@@ -132,22 +132,27 @@ test('remote history respects the authenticated user, pane selection and late li
 test('SFTP reads only the visible prefix until scrolling or a whole-directory action', async () => {
   const root = mkdtempSync(join(tmpdir(), 'sftp-paging-'))
   const listings = []
+  let removed = false
   const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').private] }, client => {
     client.on('error', () => {})
     client.on('authentication', auth => auth.accept())
     client.on('ready', () => client.on('session', accept => {
       accept().on('sftp', accept => {
         const sftp = accept()
+        sftp.on('REMOVE', (id, path) => {
+          removed = path === '/removed/file-000001'
+          sftp.status(id, utils.sftp.STATUS_CODE.OK)
+        })
         sftp.on('OPENDIR', (id, path) => {
           const total = path === '/large' ? 508030 : 720
-          const index = listings.push({ total, sent: 0 }) - 1
+          const index = listings.push({ total, sent: 0, offset: path === '/removed' && removed ? 1 : 0 }) - 1
           sftp.handle(id, Buffer.from(String(index)))
         })
         sftp.on('READDIR', (id, handle) => {
           const dir = listings[Number(handle)]
           if (dir.sent === dir.total) return sftp.status(id, utils.sftp.STATUS_CODE.EOF)
           const batch = Array.from({ length: Math.min(100, dir.total - dir.sent) }, () => {
-            const filename = 'file-' + String(++dir.sent).padStart(6, '0')
+            const filename = 'file-' + String(++dir.sent + dir.offset).padStart(6, '0')
             return { filename, longname: filename, attrs: { mode: 0o100644 } }
           })
           if (dir.pause) dir.release = () => sftp.name(id, batch)
@@ -218,6 +223,64 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await expect.poll(() => page.evaluate(() =>
       window.refs.get('sftp-' + window.store.activeTabId).state.selectedFiles.size
     )).toBe(720)
+
+    await navigate('/removed')
+    await first.click()
+    await page.evaluate(() => {
+      const pane = window.refs.get('sftp-' + window.store.activeTabId)
+      pane.confirmDelete = async () => true
+    })
+    await page.keyboard.press('Delete')
+    await expect(first).toHaveAttribute('title', 'file-000002')
+    await expect(more).toContainText('200+')
+    expect(listings.at(-1).sent).toBe(200)
+
+    // A changed filter cancels pending Select all. Copy and Delete must
+    // never consume the previous selection while the rest is in flight.
+    await navigate('/deferred')
+    const deferred = listings.at(-1)
+    deferred.pause = true
+    await first.click()
+    await page.keyboard.type('001')
+    await expect.poll(() => !!deferred.release).toBe(true)
+    await page.evaluate(() => {
+      window.pre.writeClipboard = text => { window.copied = text }
+      const pane = window.refs.get('sftp-' + window.store.activeTabId)
+      pane.confirmDelete = async () => {
+        window.deleteAttempted = true
+        return false
+      }
+    })
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('ControlOrMeta+c')
+    await page.keyboard.press('Delete')
+    await page.keyboard.press('Escape')
+    deferred.pause = false
+    deferred.release()
+    await expect(more).toHaveCount(0)
+    expect(await page.evaluate(() => [
+      window.copied, window.deleteAttempted,
+      window.refs.get('sftp-' + window.store.activeTabId).state.selectedFiles.size
+    ])).toEqual([undefined, undefined, 0])
+
+    // Navigation by keyboard wraps at the directory boundaries, not at
+    // the last item that has arrived while a page is in flight.
+    await navigate('/keys')
+    const keys = listings.at(-1)
+    keys.pause = true
+    await scroll()
+    await expect.poll(() => !!keys.release).toBe(true)
+    await pane.locator('.real-file-item[title="file-000200"]').click()
+    await page.keyboard.press('ArrowDown')
+    keys.pause = false
+    keys.release()
+    const selected = pane.locator('.selected.real-file-item')
+    await expect(selected).toHaveAttribute('title', 'file-000201')
+    await expect(more).toContainText('500+')
+    await navigate('/wrap')
+    await first.click()
+    await page.keyboard.press('ArrowUp')
+    await expect(selected).toHaveAttribute('title', 'file-000720')
 
     await navigate('/expand')
     await more.click()

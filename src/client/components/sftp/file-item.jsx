@@ -563,10 +563,11 @@ export default class FileSection extends React.Component {
     const { remotePath, sftp } = this.props
     const p1 = resolve(remotePath, oldname)
     const p2 = resolve(remotePath, newname)
-    const res = await sftp.rename(p1, p2)
-      .catch(window.store.onError)
-      .then(() => true)
-    if (res) {
+    try {
+      await sftp.rename(p1, p2)
+      this.props.refreshAfterRemoval([{ path: remotePath, name: oldname }])
+    } catch (error) {
+      window.store.onError(error)
       this.props.remoteList()
     }
   }
