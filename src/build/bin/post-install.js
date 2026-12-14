@@ -46,8 +46,7 @@ if (isWin && ['x64', 'arm64'].includes(process.arch)) {
   const pty = resolve(__dirname, '../../../node_modules/node-pty')
   const release = resolve(pty, 'build/Release')
   const vendor = resolve(pty, 'third_party/conpty')
-  // Windows CI temporarily uninstalls node-pty, then pins a legacy build
-  // that uses the system ConPTY and has no vendored runtime to restore.
+  // The Windows 7 build still uses a legacy node-pty without a vendored runtime.
   if (existsSync(resolve(release, 'conpty.node')) && existsSync(vendor)) {
     const [version] = readdirSync(vendor)
     const dest = resolve(release, 'conpty')
