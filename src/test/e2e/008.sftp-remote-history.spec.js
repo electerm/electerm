@@ -137,6 +137,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
   let alreadyGone = false
   let pauseHistory = false
   let missingMulti = false
+  let missingFirst = false
   let brokenLinks = false
   const failedStats = []
   const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').private] }, client => {
@@ -159,7 +160,8 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
           if (path === '/large') total = 508030
           if (path === '/wrap-retry') total = 350
           if (['/cancel', '/cancel-select', '/scroll-refresh', '/dotfiles'].includes(path)) total = 6000
-          const missing = (path === '/removed' && removed) || (path === '/already-gone' && alreadyGone)
+          const missing = (path === '/removed' && removed) || (path === '/already-gone' && alreadyGone) ||
+            (path === '/multi' && missingFirst)
           const skip = (path === '/pending-removal' && listings.filter(l => l.path === path).length >= 2) ||
             (path === '/multi' && missingMulti)
           const index = listings.push({ path, total, skip, sent: 0, offset: missing ? 1 : 0 }) - 1
@@ -713,6 +715,21 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await expect(selected).toHaveAttribute('title', 'file-000001')
     expect(await historyItem()).toBeUndefined()
 
+    // A background refresh also validates history at EOF, without
+    // taking selection away from the local pane or forcing an early scan.
+    await first.click()
+    const local = page.locator('.session-current .sftp-local-section .real-file-item[title="Documents"]')
+    await local.click()
+    expect(await historyItem()).toBe('file-000001')
+    missingFirst = true
+    await page.evaluate(() => window.refs.get('sftp-' + window.store.activeTabId).remoteList())
+    await expect(more).toContainText('200+')
+    expect(listings.at(-1).sent).toBe(200)
+    await more.click()
+    await expect(more).toHaveCount(0)
+    await expect(local).toHaveClass(/selected/)
+    expect(await historyItem()).toBeUndefined()
+
     // Return to a selection that is outside the first page. Read only
     // enough to restore it, then continue scrolling from that same handle.
     await navigate('/history')
@@ -721,7 +738,6 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     const row = pane.locator('.real-file-item[title="file-000201"]')
     await row.click()
     await navigate('/other')
-    const local = page.locator('.session-current .sftp-local-section .real-file-item[title="Documents"]')
     await local.click()
     await expect(local).toHaveClass(/selected/)
     pauseHistory = true

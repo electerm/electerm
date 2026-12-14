@@ -721,13 +721,12 @@ export default class Sftp extends Component {
       return update
     }, () => {
       this.resolveLinks(added, remotePath, client, task.move)
-      // Restoring surviving rows replaces the selection. Check the
-      // history entry itself before forgetting a missing target.
-      if (!cursor && task.restore?.has(task.item) && this.state.remotePath === remotePath) {
+      // History can refer to a row outside the selection, including
+      // when the local pane is active. Validate it only at EOF.
+      if (!cursor && this.state.remotePath === remotePath) {
         const history = this.histories.remote
-        if (history.read().find(entry => entry.path === remotePath)?.item === task.item) {
-          history.remember(remotePath)
-        }
+        const item = history.read().find(entry => entry.path === remotePath)?.item
+        if (item && !this.state.remote.some(file => file.name === item)) history.remember(remotePath)
       }
     })
   }
