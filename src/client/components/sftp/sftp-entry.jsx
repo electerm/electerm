@@ -83,7 +83,7 @@ export default class Sftp extends Component {
       (this.state.remoteKeyword && this.state.remoteKeyword !== prevState.remoteKeyword) ||
       this.state['sortProp.remote'] !== prevState['sortProp.remote'] ||
       this.state['sortDirection.remote'] !== prevState['sortDirection.remote']
-    )) this.loadRemotePage(true)
+    )) this.loadRemotePage()
 
     if (
       this.props.config.autoRefreshWhenSwitchToSftp &&
@@ -279,7 +279,7 @@ export default class Sftp extends Component {
       // Clear stale rows even when a failed read requires a manual retry.
       const select = new Set()
       this.setState({ selectedType: type, selectedFiles: select, lastClickedFile })
-      return this.loadRemotePage(true, { select, move: null })
+      return this.loadRemotePage({ select, move: null })
     }
     this.setState({
       selectedType: type,
@@ -294,7 +294,7 @@ export default class Sftp extends Component {
     const edge = step > 0 ? list[list.length - 1] : list[0]
     if (type === typeMap.remote && this.state.remoteCursor && edge && selection.has(edge.id)) {
       // Down needs the next visible item. Up from the first row needs EOF.
-      return this.loadRemotePage(false, { move: { selection, step } })
+      return this.loadRemotePage({ move: { selection, step } })
     }
     const file = adjacentFile(list, selection, step)
     if (file) {
@@ -574,16 +574,18 @@ export default class Sftp extends Component {
 
   // Scroll reads one page. Filtering, explicit sorting and select-all need
   // the entire directory. Upgrade an in-flight read instead of racing it.
-  loadRemotePage = async (all = false, options = {}) => {
+  loadRemotePage = async (options = {}) => {
     const { remoteCursor, remotePath, remotePageError } = this.state
     if (!remoteCursor || remotePageError || !this.sftp) return
     if (this.reading) {
-      if (all) this.reading.all = true
       Object.assign(this.reading, options)
       return
     }
     const client = this.sftp
-    const task = { all, ...options }
+    const task = { ...options }
+    // A filter may be cleared while a response is in flight. Finish the
+    // current batch but only continue if a full listing is still needed.
+    const needsAll = () => !!(task.expand || task.select || this.state.remoteKeyword || this.state.remoteExplicitSort)
     this.reading = task
     this.setState({ remoteReading: true })
     const added = []
@@ -591,7 +593,7 @@ export default class Sftp extends Component {
     try {
       do {
         const wrap = task.move?.step < 0 && task.move.selection === this.state.selectedFiles
-        const page = await client.listPage(remotePath, cursor, task.all || wrap)
+        const page = await client.listPage(remotePath, cursor, needsAll() || wrap)
         if (this.reading !== task) return
         const files = this.remoteFiles(page.items, remotePath)
         for (const file of files) {
@@ -599,17 +601,18 @@ export default class Sftp extends Component {
           task.restore?.delete(file.name)
         }
         cursor = page.cursor
-      } while (cursor && (task.all ||
+      } while (cursor && (needsAll() ||
         (task.move?.step < 0 && task.move.selection === this.state.selectedFiles) ||
         (task.restore?.size && task.selection === this.state.selectedFiles)))
     } catch (error) {
       if (this.reading !== task) return
       this.reading = null
-      this.setState({ remoteReading: false, remotePageError: true })
+      this.setState({ remoteReading: false, remotePageError: { expand: task.expand } })
       window.store.onError(error)
       return
     }
     this.reading = null
+    const serverOrder = !needsAll()
     this.setState(state => {
       if (remoteCursor !== state.remoteCursor) return null
       const remote = state.remote.concat(added)
@@ -617,7 +620,7 @@ export default class Sftp extends Component {
         remote,
         remoteCursor: cursor,
         remoteRestore: null,
-        remoteServerOrder: !task.all,
+        remoteServerOrder: serverOrder,
         remoteReading: false,
         remoteFileTree: this.buildTree(remote, typeMap.remote, remotePath)
       }
@@ -631,7 +634,7 @@ export default class Sftp extends Component {
         }
       } else if (state.remoteRestore?.selection === state.selectedFiles) {
         const { names } = state.remoteRestore
-        const visible = this.getFileList(typeMap.remote, remote, state.remoteKeyword, !task.all)
+        const visible = this.getFileList(typeMap.remote, remote, state.remoteKeyword, serverOrder)
           .filter(f => names.has(f.name))
         if (visible.length) {
           update.selectedType = typeMap.remote
@@ -761,7 +764,12 @@ export default class Sftp extends Component {
 
   navigate = (type, path, item) => this.listDirectory(type, { path, item, activate: true })
 
-  listDirectory = async (type, { path, home, item, returnList, activate }) => {
+  retryRemote = () => this.listDirectory(typeMap.remote, {
+    path: this.state.remotePath,
+    retry: this.state.remotePageError
+  })
+
+  listDirectory = async (type, { path, home, item, returnList, activate, retry }) => {
     const remote = type === typeMap.remote
     if (remote ? window.et.openFileSocket && !this.sessionEndpoint : !window.fs) return
     const current = this.state[type + 'Path']
@@ -787,6 +795,20 @@ export default class Sftp extends Component {
         const page = await client.listPage(request.path)
         files = this.remoteFiles(page.items, request.path)
         cursor = page.cursor
+        if (this.disposed || this.requests[type] !== request) return
+        // The file socket processes this before any subsequent reads.
+        client.acceptDirectory(cursor).catch(window.store.onError)
+        if (retry) {
+          // Failed handles cannot resume. Replay into a fresh list while the
+          // previous rows stay mounted so scrolling does not jump to page one.
+          const previous = this.state.remote.length
+          while (cursor && (retry.expand || files.length <= previous)) {
+            const next = await client.listPage(request.path, cursor, !!retry.expand)
+            if (this.disposed || this.requests[type] !== request) return
+            for (const file of this.remoteFiles(next.items, request.path)) files.push(file)
+            cursor = next.cursor
+          }
+        }
       } else if (remote) {
         files = this.remoteFiles(await client.list(request.path), request.path)
       } else {
@@ -795,13 +817,14 @@ export default class Sftp extends Component {
       if (returnList) return files
       if (this.disposed || this.requests[type] !== request) return
 
-      if (remote) {
-        this.reading = null
-        // The file socket processes this before any subsequent reads. Don't
-        // yield between choosing this response and showing the directory.
-        if (this.canPage) client.acceptDirectory(cursor).catch(window.store.onError)
-      }
-      this.showDirectory(type, request.path, files, { navigate: !!(path || home), activate, item, cursor }, () => {
+      if (remote) this.reading = null
+      this.showDirectory(type, request.path, files, {
+        navigate: !retry && !!(path || home),
+        activate,
+        item,
+        cursor,
+        keepOrder: retry && !retry.expand && this.state.remoteServerOrder && !this.state.remoteKeyword
+      }, () => {
         if (remote && this.type !== 'ftp') this.resolveLinks(files, request.path, client)
       })
     } catch (error) {
@@ -818,7 +841,7 @@ export default class Sftp extends Component {
     }
   }
 
-  showDirectory = (type, path, files, { navigate, activate, item: requestedItem, cursor }, callback) => {
+  showDirectory = (type, path, files, { navigate, activate, item: requestedItem, cursor, keepOrder }, callback) => {
     const pathKey = type + 'Path'
     const current = this.state[pathKey]
     const changed = current !== path
@@ -840,7 +863,7 @@ export default class Sftp extends Component {
         remoteCursor: cursor,
         remoteExplicitSort,
         remoteRestore: null,
-        remoteServerOrder: !!cursor && !remoteExplicitSort,
+        remoteServerOrder: !!(cursor || keepOrder) && !remoteExplicitSort,
         remoteReading: false,
         remotePageError: false
       })
@@ -893,9 +916,8 @@ export default class Sftp extends Component {
     this.setState(update, () => {
       callback()
       if (!cursor) return
-      const all = !!(this.state.remoteKeyword || this.state.remoteExplicitSort)
-      if (all || restore.size) {
-        this.loadRemotePage(all, {
+      if (this.state.remoteKeyword || this.state.remoteExplicitSort || restore.size) {
+        this.loadRemotePage({
           restore, item, selection: this.state.selectedFiles
         })
       }
@@ -1118,7 +1140,7 @@ export default class Sftp extends Component {
               className='sftp-expand-all'
               type='link' size='small'
               loading={this.state.remoteReading}
-              onClick={() => this.state.remotePageError ? this.remoteList() : this.loadRemotePage(true)}
+              onClick={() => this.state.remotePageError ? this.retryRemote() : this.loadRemotePage({ expand: true })}
             >
               {this.state.remote.length}+ {e(this.state.remotePageError ? 'retry' : 'expandAll')}
             </Button>

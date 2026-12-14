@@ -145,7 +145,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
           sftp.status(id, utils.sftp.STATUS_CODE.OK)
         })
         sftp.on('OPENDIR', (id, path) => {
-          const total = path === '/large' ? 508030 : 720
+          const total = path === '/large' ? 508030 : path === '/cancel' ? 6000 : 720
           const index = listings.push({ total, sent: 0, offset: path === '/removed' && removed ? 1 : 0 }) - 1
           sftp.handle(id, Buffer.from(String(index)))
         })
@@ -228,6 +228,21 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await page.keyboard.type('720')
     await expect(first).toHaveAttribute('title', 'file-000720')
     await expect(pane.locator('.real-file-item')).toHaveCount(1)
+
+    // Clearing a filter stops a full scan after the in-flight batch.
+    await navigate('/cancel')
+    const cancelled = listings.at(-1)
+    cancelled.pause = true
+    await first.click()
+    await page.keyboard.type('z')
+    await expect.poll(() => !!cancelled.release).toBe(true)
+    await page.keyboard.press('Escape')
+    cancelled.pause = false
+    cancelled.release()
+    await expect(more).toContainText('4300+')
+    expect(cancelled.sent).toBe(4300)
+    await scroll()
+    await expect(more).toContainText('4600+')
 
     await navigate('/select')
     await first.click()
@@ -316,10 +331,27 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await expect(selected).toHaveAttribute('title', 'file-000720')
 
     await navigate('/expand')
+    listings.at(-1).fail = true
     await more.press('Enter')
+    await expect(more).toContainText(/retry/i)
+    await more.click()
     await expect(more).toHaveCount(0)
     expect(listings.at(-1).sent).toBe(720)
     expect(listings.at(-1).closed).toBe(true)
+
+    await navigate('/scroll-retry')
+    await scroll()
+    await expect(more).toContainText('500+')
+    listings.at(-1).fail = true
+    await scroll()
+    await expect(more).toContainText(/retry/i)
+    const position = () => pane.locator('.sftp-table-content').evaluate(el => el.scrollTop)
+    const beforeRetry = await position()
+    await more.click()
+    await expect(more).toHaveCount(0)
+    expect(await position()).toBeGreaterThanOrEqual(beforeRetry - 36)
+    await expect(pane.locator('.real-file-item[title="file-000500"]')).toBeInViewport()
+    expect(listings.at(-1).sent).toBe(720)
 
     // A refresh must publish a cross-page selection atomically, even if
     // its continuation fails and has to be retried.
