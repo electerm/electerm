@@ -1,7 +1,7 @@
 const { test, expect, _electron: electron } = require('@playwright/test')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
 
-test('search matches leave the clipboard alone while mouse selections still copy', async () => {
+test('search matches leave the clipboard alone while mouse and touch selections still copy', async () => {
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
   try {
     const page = await app.firstWindow()
@@ -32,15 +32,24 @@ test('search matches leave the clipboard alone while mouse selections still copy
     expect(await term.evaluate(t => t.getSelection())).toBe('find3324')
     expect(await writes()).toEqual([])
 
-    // Double-click the first word on the matched line with search still open.
+    // A double tap can reselect exactly the range that search highlighted.
     const position = await term.evaluate(t => {
+      const pane = window.refs.get('term-' + window.store.activeTabId)
       const box = t.element.querySelector('.xterm-screen').getBoundingClientRect()
-      const row = t.getSelectionPosition().start.y - t.buffer.active.viewportY
-      return {
-        x: 3.5 * box.width / t.cols,
-        y: (row + 0.5) * box.height / t.rows
+      const { x, y } = t.getSelectionPosition().start
+      const rowCenter = (y - t.buffer.active.viewportY + 0.5) * box.height / t.rows
+      const touch = {
+        clientX: box.left + (x + 0.5) * box.width / t.cols,
+        clientY: box.top + rowCenter
       }
+      pane.handleTap(touch)
+      pane.handleTap(touch)
+      return { x: 3.5 * box.width / t.cols, y: rowCenter }
     })
+    expect(await term.evaluate(t => t.getSelection())).toBe('find3324')
+    expect(await writes()).toEqual(['find3324'])
+
+    // Double-click the first word on the matched line with search still open.
     await page.locator('.session-current .xterm-screen').dblclick({ position })
     await expect.poll(writes).toContain('manual3324')
   } finally {

@@ -372,7 +372,21 @@ export const touchMixin = {
       end++
     }
     if (end > start) {
-      term.select(start, absRow, end - start)
+      // xterm can deduplicate a double tap on the exact search match even
+      // after the first tap cleared it. Deliver the missing event once.
+      let notified = false
+      const listener = this.tapCount === 2
+        ? term.onSelectionChange(() => { notified = true })
+        : null
+      try {
+        term.select(start, absRow, end - start)
+      } finally {
+        listener?.dispose()
+      }
+      if (listener && !notified && term.hasSelection()) {
+        this.onSelection()
+        this.onSelectionChange()
+      }
     }
     return { col: start, absRow }
   },
