@@ -156,7 +156,8 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
         sftp.on('OPENDIR', (id, path) => {
           const total = path === '/large' ? 508030 : ['/cancel', '/cancel-select', '/scroll-refresh'].includes(path) ? 6000 : 720
           const missing = (path === '/removed' && removed) || (path === '/already-gone' && alreadyGone)
-          const index = listings.push({ path, total, sent: 0, offset: missing ? 1 : 0 }) - 1
+          const skip = path === '/pending-removal' && listings.filter(l => l.path === path).length >= 2
+          const index = listings.push({ path, total, skip, sent: 0, offset: missing ? 1 : 0 }) - 1
           sftp.handle(id, Buffer.from(String(index)))
         })
         sftp.on('READDIR', (id, handle) => {
@@ -165,6 +166,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
           if (dir.fail) return sftp.status(id, utils.sftp.STATUS_CODE.FAILURE)
           if (dir.sent === dir.total) return sftp.status(id, utils.sftp.STATUS_CODE.EOF)
           const batch = Array.from({ length: Math.min(100, dir.total - dir.sent) }, () => {
+            if (dir.skip && dir.sent === 200) dir.offset = 1
             const filename = 'file-' + String(++dir.sent + dir.offset).padStart(6, '0')
             const dangling = dir.path === '/wrap-link' && dir.sent === dir.total
             const mode = dangling || (brokenLinks && dir.sent <= 50) ? 0o120777 : 0o100644
@@ -545,6 +547,28 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     expect(await position()).toBeGreaterThanOrEqual(beforeRetry - 36)
     await expect(pane.locator('.real-file-item[title="file-000500"]')).toBeInViewport()
     expect(listings.at(-1).sent).toBe(720)
+
+    // An item deleted while its selection is being restored must not
+    // trigger an exhaustive search on the next refresh.
+    await navigate('/pending-removal')
+    await scroll()
+    await expect(more).toContainText('500+')
+    await pane.locator('.real-file-item[title="file-000201"]').click()
+    await pane.locator('.sftp-table-content').evaluate(el => { el.scrollTop = 0 })
+    pauseHistory = true
+    await address.press('Enter')
+    await expect.poll(() => !!listings.at(-1).release).toBe(true)
+    const pendingRemoval = listings.at(-1)
+    pauseHistory = false
+    await page.evaluate(() => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      panel.refreshAfterRemoval([{ path: panel.state.remotePath, name: 'file-000201' }])
+    })
+    await expect.poll(() => pendingRemoval.closed).toBe(true)
+    pendingRemoval.release()
+    await expect(more).not.toHaveClass(/ant-btn-loading/)
+    await expect(more).toContainText('200+')
+    expect(await selectionSize()).toBe(0)
 
     // A refresh must publish a cross-page selection atomically, even if
     // its continuation fails and has to be retried.

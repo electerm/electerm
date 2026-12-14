@@ -365,6 +365,14 @@ export default class Sftp extends Component {
     if (!attempted.some(file => file?.path === path)) return
     this.setState(state => {
       if (state.remotePath !== path || state.selectedType !== typeMap.remote) return null
+      // A cross-page refresh holds the selection by name until every
+      // selected row has arrived. Its visible selection is still empty.
+      const pending = state.remoteRestore
+      if (pending?.selection === state.selectedFiles) {
+        const names = new Set(pending.names)
+        for (const name of removed) names.delete(name)
+        return { remoteRestore: names.size ? { ...pending, names } : null }
+      }
       const selectedFiles = new Set(state.selectedFiles)
       for (const id of selectedFiles) {
         if (removed.has(state.remoteFileTree.get(id)?.name)) selectedFiles.delete(id)
