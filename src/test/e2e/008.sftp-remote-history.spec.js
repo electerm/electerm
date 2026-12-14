@@ -157,7 +157,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
         })
         sftp.on('OPENDIR', (id, path) => {
           let total = 720
-          if (path === '/large') total = 508030
+          if (path === '/large' && !listings.length) total = 508030
           if (path === '/wrap-retry') total = 350
           if (['/cancel', '/cancel-select', '/scroll-refresh', '/dotfiles'].includes(path)) total = 6000
           const missing = (path === '/removed' && removed) || (path === '/already-gone' && alreadyGone) ||
@@ -281,11 +281,28 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     expect(await page.evaluate(() => window.indexSizes)).toEqual([200, 3200])
     expect(listings.at(-1).sent).toBe(3200)
 
-    await navigate('/filter')
-    await first.click()
-    await page.keyboard.type('720')
-    await expect(first).toHaveAttribute('title', 'file-000720')
-    await expect(pane.locator('.real-file-item')).toHaveCount(1)
+    const selectionSize = () => page.evaluate(() =>
+      window.refs.get('sftp-' + window.store.activeTabId).state.selectedFiles.size)
+    for (const query of ['720', 'missing']) {
+      await navigate('/filter-' + query)
+      const filtering = listings.at(-1)
+      filtering.pause = true
+      await first.click()
+      await page.keyboard.type(query)
+      await expect.poll(() => !!filtering.release).toBe(true)
+      await page.keyboard.press('ArrowDown')
+      expect(await selectionSize()).toBe(0)
+      filtering.pause = false
+      filtering.release()
+      await expect(more).toHaveCount(0)
+      if (query === '720') {
+        await expect(first).toHaveAttribute('title', 'file-000720')
+        await expect(first).toHaveClass(/selected/)
+        await expect(pane.locator('.real-file-item')).toHaveCount(1)
+      } else {
+        expect(await selectionSize()).toBe(0)
+      }
+    }
 
     // Clearing a filter stops a full scan after the in-flight batch.
     await navigate('/cancel')
@@ -319,13 +336,28 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await navigate('/select')
     await first.click()
     await page.keyboard.press('ControlOrMeta+a')
-    const selectionSize = () => page.evaluate(() =>
-      window.refs.get('sftp-' + window.store.activeTabId).state.selectedFiles.size)
     await expect.poll(selectionSize).toBe(720)
     // The original file-000001 is now last in the sorted view. Shift-click
     // the second row to shrink the selection from the end of the list.
     await pane.locator('.real-file-item[title="file-000719"]').click({ modifiers: ['Shift'] })
     await expect.poll(selectionSize).toBe(2)
+
+    // Home clears the filter even when the path stays the same. Never
+    // apply an interrupted filtered Select all to the entire directory.
+    await navigate('/large')
+    const home = listings.at(-1)
+    home.pause = true
+    await first.click()
+    await page.keyboard.type('001')
+    await expect.poll(() => !!home.release).toBe(true)
+    await page.keyboard.press('ControlOrMeta+a')
+    await pane.locator('.sftp-title .anticon-home').click({ timeout: 5000 })
+    await expect.poll(() => home.closed).toBe(true)
+    home.release()
+    await expect.poll(() => page.evaluate(() =>
+      window.refs.get('sftp-' + window.store.activeTabId).state.remoteReading)).toBe(false)
+    expect(await selectionSize()).toBe(0)
+    await expect(more).toContainText('200+')
 
     // A background refresh (for example after a transfer) replaces the
     // cursor while a whole-directory action is waiting for another page.

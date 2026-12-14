@@ -312,7 +312,16 @@ export default class Sftp extends Component {
     const list = this.getFileList(type)
     const selection = this.state.selectedFiles
     const edge = step > 0 ? list[list.length - 1] : list[0]
-    if (type === typeMap.remote && this.state.remoteCursor && edge && selection.has(edge.id)) {
+    if (type === typeMap.remote && !edge && this.state.remoteKeyword &&
+      (selection.size || this.reading?.select === selection || this.state.remoteRestore?.selection === selection)) {
+      // A filter can hide the old selection before its first match arrives.
+      // Drop that selection even if the search later fails or finds nothing.
+      const cleared = new Set()
+      return this.setState({ selectedFiles: cleared, selectedType: type, lastClickedFile: { type } }, () => {
+        if (this.state.selectedFiles === cleared) this.moveSelection(type, step)
+      })
+    }
+    if (type === typeMap.remote && this.state.remoteCursor && (!edge || selection.has(edge.id))) {
       // Down needs the next visible item. Up from the first row needs EOF.
       if (this.state.remotePageError || !this.sftp) return
       // Keep the anchor for navigation, but do not act on it while waiting
@@ -957,7 +966,8 @@ export default class Sftp extends Component {
       const action = retry ? this.state.remotePageError : this.reading
       const interrupted = sameDirectory ? action : null
       const move = sameDirectory && (retry ? action?.move : this.pendingMove)
-      const sameFilter = !!retry || !path || !this.state.remoteKeyword
+      const navigate = !retry && !!(path || home)
+      const sameFilter = !navigate || !this.state.remoteKeyword
       const resumeSelect = interrupted?.select === this.state.selectedFiles && sameFilter
       const resumeMove = move?.selection === this.state.selectedFiles && sameFilter
       if (remote) {
@@ -965,14 +975,14 @@ export default class Sftp extends Component {
         this.reading = null
       }
       this.showDirectory(type, request.path, files, {
-        navigate: !retry && !!(path || home),
+        navigate,
         activate,
         item,
         cursor,
         keepOrder: current === request.path && !retry?.expand && this.state.remoteServerOrder && !this.state.remoteKeyword
       }, () => {
         if (remote && this.type !== 'ftp') {
-          if (resumeMove && this.state.selectedFiles.size) {
+          if (resumeMove && (this.state.selectedFiles.size || !move.selection.size)) {
             this.pendingMove = { selection: this.state.selectedFiles, step: move.step }
           }
           this.resolveLinks(files, request.path, client, this.pendingMove)
