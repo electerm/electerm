@@ -74,11 +74,13 @@ export default class Sftp extends Component {
   }
 
   componentDidUpdate (prevProps, prevState) {
-    if (this.reading && (this.state.remoteKeyword !== prevState.remoteKeyword ||
-      this.state.remoteShowHiddenFile !== prevState.remoteShowHiddenFile)) {
-      this.reading.select = null
-      this.reading.move = null
+    const filterChanged = this.state.remoteKeyword !== prevState.remoteKeyword ||
+      this.state.remoteShowHiddenFile !== prevState.remoteShowHiddenFile
+    if (filterChanged || this.state.selectedFiles !== prevState.selectedFiles) {
+      this.pendingMove = null
+      if (this.reading) this.reading.move = null
     }
+    if (filterChanged && this.reading) this.reading.select = null
     if (this.state.remoteCursor && (
       (this.state.remoteKeyword && this.state.remoteKeyword !== prevState.remoteKeyword) ||
       this.state['sortProp.remote'] !== prevState['sortProp.remote'] ||
@@ -301,7 +303,11 @@ export default class Sftp extends Component {
     const edge = step > 0 ? list[list.length - 1] : list[0]
     if (type === typeMap.remote && this.state.remoteCursor && edge && selection.has(edge.id)) {
       // Down needs the next visible item. Up from the first row needs EOF.
-      return this.loadRemotePage({ move: { selection, step } })
+      if (this.state.remotePageError || !this.sftp) return
+      // Keep the anchor for navigation, but do not act on it while waiting
+      // for the destination page and any symlinks in it to resolve.
+      this.pendingMove = { selection, step }
+      return this.loadRemotePage({ move: this.pendingMove })
     }
     const file = adjacentFile(list, selection, step)
     if (file) {
@@ -654,6 +660,7 @@ export default class Sftp extends Component {
     } catch (error) {
       if (this.reading !== task) return
       this.reading = null
+      this.pendingMove = null
       const { remoteKeyword, remoteShowHiddenFile } = this.state
       this.setState({
         remoteReading: false,
@@ -701,8 +708,9 @@ export default class Sftp extends Component {
       // A dangling link at the page boundary disappears after stat.
       // Choose the adjacent row only once the new rows have settled.
       this.resolveLinks(added, remotePath, client, () => {
-        if (task.move?.selection === this.state.selectedFiles && this.state.remoteCursor === cursor &&
-          this.state.remotePath === remotePath) {
+        if (!task.move || this.pendingMove !== task.move) return
+        this.pendingMove = null
+        if (this.state.remoteCursor === cursor && this.state.remotePath === remotePath) {
           this.moveSelection(typeMap.remote, task.move.step)
         }
       })
@@ -713,6 +721,7 @@ export default class Sftp extends Component {
   }
 
   closeRemote = () => {
+    this.pendingMove = null
     this.reading = null
     this.connection = null
     this.requests.remote = null
@@ -896,7 +905,10 @@ export default class Sftp extends Component {
       const resumeMove = interrupted?.move?.selection === this.state.selectedFiles && sameFilter
         ? interrupted.move.step
         : null
-      if (remote) this.reading = null
+      if (remote) {
+        this.pendingMove = null
+        this.reading = null
+      }
       this.showDirectory(type, request.path, files, {
         navigate: !retry && !!(path || home),
         activate,

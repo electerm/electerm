@@ -483,7 +483,13 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await scroll()
     await expect.poll(() => !!keys.release).toBe(true)
     await pane.locator('.real-file-item[title="file-000200"]').click()
+    const checkPendingMove = async () => {
+      await page.keyboard.press('ControlOrMeta+c')
+      await page.keyboard.press('Delete')
+      expect(await page.evaluate(() => [window.copied, window.deleteAttempted])).toEqual([undefined, undefined])
+    }
     await page.keyboard.press('ArrowDown')
+    await checkPendingMove()
     keys.pause = false
     keys.release()
     const selected = pane.locator('.selected.real-file-item')
@@ -494,9 +500,13 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await first.click()
     await page.keyboard.press('ArrowUp')
     await expect.poll(() => failedStats.length).toBe(1)
+    await checkPendingMove()
     failedStats.pop()()
     await expect(selected).toHaveAttribute('title', 'file-000719')
+    await page.keyboard.press('ControlOrMeta+c')
+    expect(await page.evaluate(() => window.copied)).toBe('remote:/wrap-link/file-000719')
 
+    await page.evaluate(() => { delete window.copied })
     await navigate('/wrap-retry')
     await first.click()
     listings.at(-1).fail = true
