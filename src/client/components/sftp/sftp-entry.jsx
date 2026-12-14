@@ -609,7 +609,13 @@ export default class Sftp extends Component {
     } catch (error) {
       if (this.reading !== task) return
       this.reading = null
-      this.setState({ remoteReading: false, remotePageError: { expand: task.expand } })
+      const { remoteKeyword, remoteShowHiddenFile } = this.state
+      this.setState({
+        remoteReading: false,
+        remotePageError: {
+          expand: task.expand, select: task.select, remoteKeyword, remoteShowHiddenFile
+        }
+      })
       window.store.onError(error)
       return
     }
@@ -823,9 +829,11 @@ export default class Sftp extends Component {
 
       // A transfer can refresh this directory during a long read. Carry
       // active whole-directory actions over to the replacement cursor.
-      const interrupted = remote && current === request.path && !item ? this.reading : null
-      const resumeSelect = interrupted?.select === this.state.selectedFiles &&
-        (!path || !this.state.remoteKeyword)
+      const interrupted = remote && current === request.path && !item ? retry || this.reading : null
+      const sameFilter = retry
+        ? retry.remoteKeyword === this.state.remoteKeyword && retry.remoteShowHiddenFile === this.state.remoteShowHiddenFile
+        : !path || !this.state.remoteKeyword
+      const resumeSelect = interrupted?.select === this.state.selectedFiles && sameFilter
       if (remote) this.reading = null
       this.showDirectory(type, request.path, files, {
         navigate: !retry && !!(path || home),

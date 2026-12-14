@@ -370,6 +370,23 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await page.keyboard.press('ArrowUp')
     await expect(selected).toHaveAttribute('title', 'file-000720')
 
+    // Retry a failed Select all only if it is still the current action.
+    for (const replace of [false, true]) {
+      await navigate('/retry-select-' + replace)
+      listings.at(-1).fail = true
+      await first.click()
+      await page.keyboard.press('ControlOrMeta+a')
+      await expect(more).toContainText(/retry/i)
+      if (replace) await pane.locator('.real-file-item[title="file-000002"]').click()
+      await more.click()
+      if (replace) {
+        await expect(more).toContainText('500+')
+        await expect(selected).toHaveAttribute('title', 'file-000002')
+      } else {
+        await expect.poll(selectionSize).toBe(720)
+      }
+    }
+
     await navigate('/expand')
     listings.at(-1).fail = true
     await more.press('Enter')
