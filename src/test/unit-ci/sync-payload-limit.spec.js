@@ -2,15 +2,7 @@
  * Unit tests for the electerm-cloud sync upload cap
  * (src/client/common/sync-payload-limit.js).
  *
- * The server refuses a payload above its cap with a 413, and that surfaces in
- * the UI as a bare HTTPError with no size and no limit. This module is what
- * turns it into a message the user can act on, so the properties that matter
- * are:
- *   - the size measured is the *wire* size (UTF-8 bytes), not the character
- *     count, because a Chinese bookmark set is ~3x longer in bytes
- *   - the boundaries are exact, so a payload at the cap is not refused early
- *     and one byte over is
- *   - an ordinary bookmark set does not warn
+ * The raw upload limit and the server's stored size warning are independent.
  *
  * Run with: node --test src/test/unit-ci/sync-payload-limit.spec.js
  */
@@ -25,6 +17,7 @@ let payloadSize
 let checkSyncPayloadSize
 let tooLargeMessage
 let nearLimitMessage
+let storageLimitMessage
 
 before(async () => {
   const mod = await import('../../client/common/sync-payload-limit.js')
@@ -35,6 +28,7 @@ before(async () => {
   checkSyncPayloadSize = mod.checkSyncPayloadSize
   tooLargeMessage = mod.tooLargeMessage
   nearLimitMessage = mod.nearLimitMessage
+  storageLimitMessage = mod.storageLimitMessage
 })
 
 /**
@@ -58,12 +52,12 @@ function cjkPayload (totalBytes) {
 }
 
 describe('sync payload limit: constants', () => {
-  test('the cap is 280KB, matching electerm-cloud', () => {
+  test('the cap is 2048KB, matching electerm-cloud', () => {
     // electerm-cloud/src/server/control/sync-limits.ts. The server publishes
     // this as X-Sync-Max-KB; if that ever disagrees, this is the number that
     // makes the client refuse uploads the server would have accepted.
-    assert.equal(maxSyncPayloadKb, 280)
-    assert.equal(maxSyncPayload, 280 * 1024)
+    assert.equal(maxSyncPayloadKb, 2048)
+    assert.equal(maxSyncPayload, 2048 * 1024)
   })
 
   test('the warn threshold sits below the cap', () => {
@@ -99,6 +93,10 @@ describe('sync payload limit: checkSyncPayloadSize', () => {
     assert.equal(r.level, 'ok')
     assert.equal(r.bytes, 1024)
     assert.equal(r.kb, 1)
+  })
+
+  test('allows an upload above the previous 280 KiB cap', () => {
+    assert.equal(checkSyncPayloadSize(asciiPayload(512 * 1024)).level, 'ok')
   })
 
   test('a payload exactly at the cap is accepted, not refused', () => {
@@ -161,21 +159,29 @@ describe('sync payload limit: checkSyncPayloadSize', () => {
     const r = checkSyncPayloadSize(body)
     assert.equal(r.level, 'ok')
     // and it is genuinely a large payload, not a trivially small one: 400
-    // bookmarks is ~67KB, still well clear of the 224KB warn threshold
+    // bookmarks is ~67KB, still well clear of the warning threshold
     assert.ok(r.bytes > 60 * 1024)
   })
 })
 
 describe('sync payload limit: messages', () => {
   test('the refusal names the size and the limit', () => {
-    const msg = tooLargeMessage(350)
-    assert.match(msg, /350KB/)
-    assert.match(msg, /max 280KB/)
+    const msg = tooLargeMessage(2200)
+    assert.match(msg, /2200KB/)
+    assert.match(msg, /max 2048KB/)
+  })
+
+  test('the storage warning uses the server limit and confirms success', () => {
+    const msg = storageLimitMessage({ kb: 371, maxKb: 400 })
+    assert.match(msg, /succeeded/)
+    assert.match(msg, /371KB/)
+    assert.match(msg, /400KB/)
+    assert.doesNotMatch(msg, /2048KB/)
   })
 
   test('the warning names the size and the limit', () => {
-    const msg = nearLimitMessage(240)
-    assert.match(msg, /240KB/)
-    assert.match(msg, /280KB/)
+    const msg = nearLimitMessage(1800)
+    assert.match(msg, /1800KB/)
+    assert.match(msg, /2048KB/)
   })
 })

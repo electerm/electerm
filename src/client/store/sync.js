@@ -11,8 +11,9 @@ import {
   settingMap, packInfo, syncTypes, syncDataMaps
 } from '../common/constants'
 import {
-  checkSyncPayloadSize, tooLargeMessage, nearLimitMessage
+  checkSyncPayloadSize, tooLargeMessage, nearLimitMessage, storageLimitMessage
 } from '../common/sync-payload-limit'
+import message from '../components/common/message'
 import { update, getData } from '../common/db'
 import fetch from '../common/fetch-from-server'
 import download from '../common/download'
@@ -90,18 +91,6 @@ function prepareImportedItems (store, name, rows) {
   return rows
 }
 
-/**
- * Refuse an upload the electerm-cloud API is certain to reject, and warn about
- * one it may reject.
- *
- * The server's cap is applied to the raw payload *before* it is compressed, so
- * it is a hard ceiling on how much data can be synced at all — a payload over
- * it comes back as a 413 that surfaces here as a bare HTTPError. Checking
- * locally turns that into a message naming the actual size and the limit.
- *
- * Only the electerm-cloud API has this cap; github/gitee gists and WebDAV have
- * their own, unrelated ones.
- */
 function checkCloudPayloadSize (type, gistData) {
   if (type !== syncTypes.cloud && type !== syncTypes.custom) {
     return
@@ -111,9 +100,7 @@ function checkCloudPayloadSize (type, gistData) {
     throw new Error(tooLargeMessage(kb))
   }
   if (level === 'warn') {
-    // Still under the cap, so the upload proceeds — but it is close enough
-    // that the user should hear about it before it starts failing.
-    window.store.onError(new Error(nearLimitMessage(kb)))
+    return nearLimitMessage(kb)
   }
 }
 
@@ -569,7 +556,7 @@ export default (Store) => {
         }
       }
     }
-    checkCloudPayloadSize(type, gistData)
+    const uploadWarning = checkCloudPayloadSize(type, gistData)
     const res = await fetchData(
       type,
       'update',
@@ -582,6 +569,13 @@ export default (Store) => {
         [type + 'LastSyncTime']: now
       })
       updateSyncServerStatusFromGist(store, gistData, type)
+      const warning = type === syncTypes.cloud && res.storageWarning
+        ? storageLimitMessage(res.storageWarning)
+        : uploadWarning
+      if (warning) {
+        // Auto-sync can finish several uploads while the warning is visible.
+        message.warning({ key: `sync-limit-${type}`, content: warning })
+      }
     }
     return !!res
   }
