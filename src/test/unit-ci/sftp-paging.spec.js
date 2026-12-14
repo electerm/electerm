@@ -106,6 +106,8 @@ test('parallel recursive deletions share the handle left by a paged directory', 
     await session.acceptDirectory(first.cursor)
     const removed = []
     let busy = false
+    // The paged directory and recursive listing occupy both slots.
+    sftp.opendir = (path, cb) => cb(Object.assign(new Error('Too many open handles'), { code: 4 }))
     sftp.readdir = (path, cb) => {
       if (busy) return cb(Object.assign(new Error('Too many open handles'), { code: 4 }))
       busy = true
@@ -159,6 +161,28 @@ test('file opens and replacement directory handles share a two-handle limit in e
   assert.deepEqual([...opened], ['/next'])
   session.kill()
   assert.equal(opened.size, 0)
+})
+
+test('a paused shared transfer does not block spare unadvertised handles', { timeout: 3000 }, async () => {
+  const { session } = fixture(batch, eof, batch, batch, batch, eof)
+  const { sftp } = session
+  sftp.maxOpenHandles = undefined
+  sftp.open = (path, mode, cb) => sftp.opendir(path, cb)
+  const channel = session.transferChannel()
+  const open = require('node:util').promisify(channel.open)
+  await session.listPage('/small')
+  const paused = await open('/paused', 'r')
+  try {
+    const large = await session.listPage('/large')
+    assert.ok(large.cursor)
+    await session.acceptDirectory(large.cursor)
+    const next = await session.listPage('/next')
+    assert.equal(next.items.length, 100)
+    await session.acceptDirectory(next.cursor)
+  } finally {
+    channel.close(paused, () => {})
+  }
+  assert.equal(session.handlesInUse, 0)
 })
 
 test('a path-specific OPENDIR failure keeps the visible cursor usable', async () => {

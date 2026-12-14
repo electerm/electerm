@@ -446,15 +446,18 @@ class Sftp extends TerminalBase {
   // renderer decides whether to accept a replacement listing.
   handleQueue = []
   handlesInUse = 0
+  verifiedHandles = 1
 
   get handleLimit () {
-    return Number(this.sftp.maxOpenHandles) || (this.multipleHandles ? 2 : 1)
+    return Number(this.sftp.maxOpenHandles) || this.verifiedHandles
   }
 
   reserveHandle () {
     if (this.closed) throw new Error('SFTP session closed')
     if (this.handlesInUse >= this.handleLimit) {
-      return new Promise((resolve, reject) => this.handleQueue.push({ resolve, reject }))
+      const wait = new Promise((resolve, reject) => this.handleQueue.push({ resolve, reject }))
+      this.checkSpareHandle()
+      return wait
     }
     this.handlesInUse++
   }
@@ -554,25 +557,29 @@ class Sftp extends TerminalBase {
     return true
   }
 
-  // SFTP v3 servers may omit limits@openssh.com. Before retaining the
-  // first partial listing, check once that files and other directories
-  // can still be opened. Never read entries from the extra handle.
-  async canRetainDirectory ({ sftp, path }) {
-    if (sftp.maxOpenHandles != null) return Number(sftp.maxOpenHandles) !== 1
-    if (this.multipleHandles === undefined) {
-      // Only this check may exceed the single known slot. Keep normal
-      // operations queued until the extra handle is released.
-      this.handlesInUse++
-      try {
-        const handle = await promisify(sftp.opendir.bind(sftp))(path)
-        this.multipleHandles = true
-        sftp.close(handle, this.releaseHandle)
-      } catch {
-        this.multipleHandles = false
-        this.releaseHandle()
-      }
+  // SFTP v3 servers may omit limits@openssh.com. Test one extra slot
+  // before retaining a cursor, then only when an operation would block.
+  // A paused transfer can otherwise starve navigation indefinitely.
+  checkSpareHandle () {
+    const { sftp } = this
+    if (this.closed || sftp.maxOpenHandles != null || this.reachedLimit) return
+    if (this.checkingHandle) return this.checkingHandle
+    const pending = this.pendingDirectory
+    const path = this.directory?.path || (pending?.handle && pending.path) || this.lastDirectoryPath || pending?.path || '.'
+    this.handlesInUse++
+    const finish = () => {
+      this.checkingHandle = null
+      this.releaseHandle()
+      if (this.handleQueue.length) this.checkSpareHandle()
     }
-    return this.multipleHandles
+    this.checkingHandle = promisify(sftp.opendir.bind(sftp))(path).then(handle => {
+      this.verifiedHandles = Math.max(this.verifiedHandles, this.handlesInUse)
+      sftp.close(handle, finish)
+    }, () => {
+      this.reachedLimit = true
+      finish()
+    })
+    return this.checkingHandle
   }
 
   // One active browser per SFTP session. Keep the old handle usable if
@@ -621,7 +628,8 @@ class Sftp extends TerminalBase {
           throw new Error('Directory listing cancelled')
         }
         if (!full && (entries.length >= target || batches >= batchLimit)) {
-          if (await this.canRetainDirectory(directory)) break
+          if (this.handleLimit === 1) await this.checkSpareHandle()
+          if (this.handleLimit > 1) break
           full = true
           continue
         }
@@ -639,6 +647,7 @@ class Sftp extends TerminalBase {
       if (this.closed || (pending ? this.pendingDirectory : this.directory) !== directory) {
         throw new Error('Directory listing cancelled')
       }
+      this.lastDirectoryPath = path
       if (done) this.closeDirectory(directory)
       return { items: fileItems(entries), cursor: done ? null : directory.cursor }
     } catch (error) {
