@@ -297,6 +297,11 @@ export default class Sftp extends Component {
     })
   }
 
+  get movingSelection () {
+    return !!this.pendingMove ||
+      (this.state.remoteLoading && this.state.remotePageError?.move?.selection === this.state.selectedFiles)
+  }
+
   moveSelection = (type, step) => {
     const list = this.getFileList(type)
     const selection = this.state.selectedFiles
@@ -705,15 +710,7 @@ export default class Sftp extends Component {
       }
       return update
     }, () => {
-      // A dangling link at the page boundary disappears after stat.
-      // Choose the adjacent row only once the new rows have settled.
-      this.resolveLinks(added, remotePath, client, () => {
-        if (!task.move || this.pendingMove !== task.move) return
-        this.pendingMove = null
-        // Prefetch can advance the cursor while STAT is pending. A new
-        // listing or selection already invalidates the move by identity.
-        this.moveSelection(typeMap.remote, task.move.step)
-      })
+      this.resolveLinks(added, remotePath, client, task.move)
       if (task.restore?.has(task.item) && !cursor && this.state.selectedFiles === task.selection) {
         this.histories.remote.remember(remotePath)
       }
@@ -776,8 +773,16 @@ export default class Sftp extends Component {
     }
   }
 
-  resolveLinks = async (files, path, client, done) => {
-    if (!files.some(file => file.isSymbol)) return done?.()
+  resolveLinks = async (files, path, client, move) => {
+    // A dangling link at the boundary disappears after stat. Wait for it
+    // on both new pages and retries. Prefetch may advance the cursor, but
+    // a new selection or listing invalidates the move by identity.
+    const done = () => {
+      if (!move || this.pendingMove !== move) return
+      this.pendingMove = null
+      this.moveSelection(typeMap.remote, move.step)
+    }
+    if (!files.some(file => file.isSymbol)) return done()
     const links = new Map()
     await Promise.all(files.filter(file => file.isSymbol).map(async file => {
       try {
@@ -897,14 +902,14 @@ export default class Sftp extends Component {
 
       // A transfer can refresh this directory during a long read. Carry
       // active whole-directory actions over to the replacement cursor.
-      const interrupted = remote && current === request.path && !item ? retry || this.reading : null
+      const sameDirectory = remote && current === request.path && !item
+      const interrupted = sameDirectory ? retry || this.reading : null
+      const move = sameDirectory && (retry?.move || this.pendingMove)
       const sameFilter = retry
         ? retry.remoteKeyword === this.state.remoteKeyword && retry.remoteShowHiddenFile === this.state.remoteShowHiddenFile
         : !path || !this.state.remoteKeyword
       const resumeSelect = interrupted?.select === this.state.selectedFiles && sameFilter
-      const resumeMove = interrupted?.move?.selection === this.state.selectedFiles && sameFilter
-        ? interrupted.move.step
-        : null
+      const resumeMove = move?.selection === this.state.selectedFiles && sameFilter
       if (remote) {
         this.pendingMove = null
         this.reading = null
@@ -916,9 +921,13 @@ export default class Sftp extends Component {
         cursor,
         keepOrder: current === request.path && !retry?.expand && this.state.remoteServerOrder && !this.state.remoteKeyword
       }, () => {
-        if (remote && this.type !== 'ftp') this.resolveLinks(files, request.path, client)
+        if (remote && this.type !== 'ftp') {
+          if (resumeMove && this.state.selectedFiles.size) {
+            this.pendingMove = { selection: this.state.selectedFiles, step: move.step }
+          }
+          this.resolveLinks(files, request.path, client, this.pendingMove)
+        }
         if (resumeSelect) this.selectAll(type)
-        else if (resumeMove && this.state.selectedFiles.size) this.moveSelection(type, resumeMove)
         else if (interrupted?.expand && cursor) this.loadRemotePage({ expand: true })
       })
     } catch (error) {

@@ -154,7 +154,10 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
           sftp.status(id, utils.sftp.STATUS_CODE.OK)
         })
         sftp.on('OPENDIR', (id, path) => {
-          const total = path === '/large' ? 508030 : ['/cancel', '/cancel-select', '/scroll-refresh', '/dotfiles'].includes(path) ? 6000 : 720
+          let total = 720
+          if (path === '/large') total = 508030
+          if (path === '/wrap-retry') total = 350
+          if (['/cancel', '/cancel-select', '/scroll-refresh', '/dotfiles'].includes(path)) total = 6000
           const missing = (path === '/removed' && removed) || (path === '/already-gone' && alreadyGone)
           const skip = path === '/pending-removal' && listings.filter(l => l.path === path).length >= 2
           const index = listings.push({ path, total, skip, sent: 0, offset: missing ? 1 : 0 }) - 1
@@ -171,7 +174,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
               (dir.path === '/keys' && dir.sent >= 204 && dir.sent < 500)
             const prefix = hidden ? '.file-' : 'file-'
             const filename = prefix + String(++dir.sent + dir.offset).padStart(6, '0')
-            const dangling = (dir.path === '/wrap-link' && dir.sent === dir.total) ||
+            const dangling = (['/wrap-link', '/wrap-retry'].includes(dir.path) && dir.sent === dir.total) ||
               (dir.path === '/keys' && dir.sent === 204)
             const mode = dangling || (brokenLinks && dir.sent <= 50) ? 0o120777 : 0o100644
             return { filename, longname: filename, attrs: { mode } }
@@ -521,7 +524,11 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await page.keyboard.press('ArrowUp')
     await expect(more).toContainText(/retry/i)
     await more.click()
-    await expect(selected).toHaveAttribute('title', 'file-000720')
+    await expect.poll(() => failedStats.length).toBe(1)
+    await expect(selected).toHaveAttribute('title', 'file-000001')
+    await checkPendingMove()
+    failedStats.pop()()
+    await expect(selected).toHaveAttribute('title', 'file-000349')
 
     await navigate('/wrap')
     await first.click()

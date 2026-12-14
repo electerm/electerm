@@ -87,7 +87,7 @@ class ShortcutControl extends React.PureComponent {
     if (activeSftp.handleTypeToFilter(e)) {
       return
     }
-    if (activeSftp.pendingMove && (
+    if (activeSftp.movingSelection && (
       keyPressed(e, 'delete') || keyPressed(e, 'enter') ||
       (keyControlPressed(e) && (keyPressed(e, 'keyC') || keyPressed(e, 'keyX')))
     )) {
