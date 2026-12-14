@@ -376,7 +376,7 @@ function widgetRun (instanceConfig, ctx = {}) {
       throw new Error('Server is already running')
     }
 
-    const bindHost = String(config.host || '127.0.0.1').trim().toLowerCase()
+    const bindHost = String(config.host || '').trim() || '127.0.0.1'
     if (!config.password) {
       throw new Error('Set an SSH password before starting the server')
     }

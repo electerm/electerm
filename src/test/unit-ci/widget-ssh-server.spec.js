@@ -11,7 +11,7 @@ const assert = require('node:assert/strict')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const { Client } = require('@electerm/ssh2')
+const { Client, Server } = require('@electerm/ssh2')
 
 const { parseQuickConnect } = require('../../app/common/parse-quick-connect')
 const { widgetInfo, widgetRun } = require('../../app/widgets/widget-ssh-server')
@@ -144,6 +144,17 @@ test('escapes credentials and keeps Quick Connect shell support when enabled', a
     await widget.stop()
     fs.rmSync(base, { recursive: true, force: true })
   }
+})
+
+test('preserves the interface name when binding a scoped IPv6 address', async t => {
+  const host = 'fe80::1234%DevLAN'
+  // Capture the bind without requiring this interface on the test machine.
+  const listen = t.mock.method(Server.prototype, 'listen', () => {
+    throw new Error('mock bind')
+  })
+  const widget = makeWidget({ host, password: 'ett_scoped' })
+  await assert.rejects(widget.start(), /mock bind/)
+  assert.equal(listen.mock.calls[0].arguments[1], host)
 })
 
 test('warns when the root is the whole home directory', async () => {
