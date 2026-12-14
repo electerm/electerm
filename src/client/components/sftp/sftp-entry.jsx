@@ -339,10 +339,17 @@ export default class Sftp extends Component {
   refreshAfterRemoval = (files) => {
     // A successful delete or rename makes the old name impossible to
     // restore. Forget it before refreshing, including in location history.
+    if (this.disposed) return
     const path = this.state.remotePath
-    const removed = new Set(files.filter(f => f?.path === path).map(f => f.name))
-    const history = this.histories.remote.read().find(entry => entry.path === path)
-    if (removed.has(history?.item)) this.histories.remote.remember(path)
+    const history = this.histories.remote
+    const items = new Map(history.read().map(entry => [entry.path, entry.item]))
+    const removed = new Set()
+    for (const file of files) {
+      if (!file) continue
+      if (items.get(file.path) === file.name) history.remember(file.path)
+      if (file.path === path) removed.add(file.name)
+    }
+    if (!removed.size || this.state.remoteLoading) return
     this.setState(state => {
       if (state.remotePath !== path || state.selectedType !== typeMap.remote) return null
       const selectedFiles = new Set(state.selectedFiles)
@@ -619,7 +626,7 @@ export default class Sftp extends Component {
       this.setState({
         remoteReading: false,
         remotePageError: {
-          expand: task.expand, select: task.select, remoteKeyword, remoteShowHiddenFile
+          expand: task.expand, select: task.select, move: task.move, remoteKeyword, remoteShowHiddenFile
         }
       })
       window.store.onError(error)
@@ -840,6 +847,9 @@ export default class Sftp extends Component {
         ? retry.remoteKeyword === this.state.remoteKeyword && retry.remoteShowHiddenFile === this.state.remoteShowHiddenFile
         : !path || !this.state.remoteKeyword
       const resumeSelect = interrupted?.select === this.state.selectedFiles && sameFilter
+      const resumeMove = interrupted?.move?.selection === this.state.selectedFiles && sameFilter
+        ? interrupted.move.step
+        : null
       if (remote) this.reading = null
       this.showDirectory(type, request.path, files, {
         navigate: !retry && !!(path || home),
@@ -850,6 +860,7 @@ export default class Sftp extends Component {
       }, () => {
         if (remote && this.type !== 'ftp') this.resolveLinks(files, request.path, client)
         if (resumeSelect) this.selectAll(type)
+        else if (resumeMove && this.state.selectedFiles.size) this.moveSelection(type, resumeMove)
         else if (interrupted?.expand && cursor) this.loadRemotePage({ expand: true })
       })
     } catch (error) {

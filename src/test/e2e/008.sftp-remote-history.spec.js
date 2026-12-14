@@ -306,6 +306,21 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     await expect(more).toContainText('200+')
     expect(listings.at(-1).sent).toBe(200)
 
+    // A completion for the previous directory should clear its history
+    // target without replacing the currently displayed listing.
+    const removedInBackground = await page.evaluate(async () => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      const file = panel.state.remote[0]
+      panel.histories.remote.remember(file.path, file.name)
+      await panel.navigate('remote', '/elsewhere')
+      return file
+    })
+    await expect(address).toHaveValue('/elsewhere')
+    await page.evaluate(file => window.refs.get('sftp-' + window.store.activeTabId).refreshAfterRemoval([file]), removedInBackground)
+    await pane.getByRole('button', { name: 'History', exact: true }).click()
+    await expect(pane.getByRole('button', { name: '/removed', exact: true })).toBeVisible()
+    await address.press('Escape')
+
     // A changed filter cancels pending Select all. Copy and Delete must
     // never consume the previous selection while the rest is in flight.
     await navigate('/deferred')
@@ -365,6 +380,14 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     const selected = pane.locator('.selected.real-file-item')
     await expect(selected).toHaveAttribute('title', 'file-000201')
     await expect(more).toContainText('500+')
+    await navigate('/wrap-retry')
+    await first.click()
+    listings.at(-1).fail = true
+    await page.keyboard.press('ArrowUp')
+    await expect(more).toContainText(/retry/i)
+    await more.click()
+    await expect(selected).toHaveAttribute('title', 'file-000720')
+
     await navigate('/wrap')
     await first.click()
     await page.keyboard.press('ArrowUp')
