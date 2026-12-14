@@ -1,6 +1,53 @@
 const { test, expect, _electron: electron } = require('@playwright/test')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
 
+test('search matches leave the clipboard alone while mouse selections still copy', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData, null, { timeout: 60000 })
+    const term = await page.evaluateHandle(() => {
+      window.clipboardWrites = []
+      window.pre.writeClipboard = text => window.clipboardWrites.push(text)
+      window.store.updateConfig({ copyWhenSelect: true })
+      return window.refs.get('term-' + window.store.activeTabId).term
+    })
+    const writes = () => page.evaluate(() => window.clipboardWrites)
+    await term.evaluate(t => t.write('\r\nold find3324\r\nnew find3324\r\n'))
+    await page.locator('.session-current .term-controls .anticon-search').click()
+    const search = page.locator('.term-search-wrap')
+    await search.locator('input').fill('find3324')
+    await expect(search).toContainText('(2/2)')
+    await search.locator('.anticon-arrow-left').click()
+    await expect(search).toContainText('(1/2)')
+    await search.locator('.anticon-arrow-right').click()
+    await expect(search).toContainText('(2/2)')
+
+    // New output makes the addon repeat the search without a toolbar action.
+    await term.evaluate(t => {
+      t.clearSelection()
+      t.write('\r\nmanual3324 find3324\r\n')
+    })
+    await expect(search).toContainText('(3/3)')
+    expect(await term.evaluate(t => t.getSelection())).toBe('find3324')
+    expect(await writes()).toEqual([])
+
+    // Double-click the first word on the matched line with search still open.
+    const position = await term.evaluate(t => {
+      const box = t.element.querySelector('.xterm-screen').getBoundingClientRect()
+      const row = t.getSelectionPosition().start.y - t.buffer.active.viewportY
+      return {
+        x: 3.5 * box.width / t.cols,
+        y: (row + 0.5) * box.height / t.rows
+      }
+    })
+    await page.locator('.session-current .xterm-screen').dblclick({ position })
+    await expect.poll(writes).toContain('manual3324')
+  } finally {
+    await app.close()
+  }
+})
+
 test('terminal search follows the toolbar when Quick Commands is pinned', async () => {
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
   try {
