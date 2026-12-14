@@ -106,9 +106,11 @@ export default class FileListTable extends Component {
       prevProps.keyword !== this.props.keyword || prevProps.showHidden !== this.props.showHidden ||
       (prevProps.fileList !== this.props.fileList && this.props.fileList[0]?.isEditing)) {
       this.containerRef.current.scrollTop = 0
-    } else if (reveal && prevProps.fileList !== fileList && !prevProps.serverOrder) {
-      // Resolving a directory symlink can move the restored row across the list.
-      this.revealItem()
+    } else if (reveal && prevProps.fileList !== fileList) {
+      // Appending a page leaves the target in place. Resolving symlinks
+      // can move it or remove rows above it, even in server order.
+      const previous = prevProps.fileList.findIndex(file => file.id === reveal.id)
+      if (previous >= 0 && fileList[previous]?.id !== reveal.id) this.revealItem()
     }
     this.checkForMore()
   }

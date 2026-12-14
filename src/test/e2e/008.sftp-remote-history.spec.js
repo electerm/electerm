@@ -135,12 +135,15 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
   const listings = []
   let removed = false
   let pauseHistory = false
+  let brokenLinks = false
+  const failedStats = []
   const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').private] }, client => {
     client.on('error', () => {})
     client.on('authentication', auth => auth.accept())
     client.on('ready', () => client.on('session', accept => {
       accept().on('sftp', accept => {
         const sftp = accept()
+        sftp.on('STAT', id => failedStats.push(() => sftp.status(id, utils.sftp.STATUS_CODE.NO_SUCH_FILE)))
         sftp.on('REMOVE', (id, path) => {
           removed = path === '/removed/file-000001'
           sftp.status(id, utils.sftp.STATUS_CODE.OK)
@@ -157,7 +160,8 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
           if (dir.sent === dir.total) return sftp.status(id, utils.sftp.STATUS_CODE.EOF)
           const batch = Array.from({ length: Math.min(100, dir.total - dir.sent) }, () => {
             const filename = 'file-' + String(++dir.sent + dir.offset).padStart(6, '0')
-            return { filename, longname: filename, attrs: { mode: 0o100644 } }
+            const mode = brokenLinks && dir.sent <= 50 ? 0o120777 : 0o100644
+            return { filename, longname: filename, attrs: { mode } }
           })
           if (dir.pause) dir.release = () => dir.fail ? sftp.status(id, utils.sftp.STATUS_CODE.FAILURE) : sftp.name(id, batch)
           else sftp.name(id, batch)
@@ -269,6 +273,27 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     // the second row to shrink the selection from the end of the list.
     await pane.locator('.real-file-item[title="file-000719"]').click({ modifiers: ['Shift'] })
     await expect.poll(selectionSize).toBe(2)
+
+    // A background refresh (for example after a transfer) replaces the
+    // cursor while a whole-directory action is waiting for another page.
+    for (const action of ['select', 'expand']) {
+      await navigate('/refresh-' + action)
+      const interrupted = listings.at(-1)
+      interrupted.pause = true
+      if (action === 'select') {
+        await first.click()
+        await page.keyboard.press('ControlOrMeta+a')
+      } else {
+        await more.click()
+      }
+      await expect.poll(() => !!interrupted.release).toBe(true)
+      await page.evaluate(() => window.refs.get('sftp-' + window.store.activeTabId).remoteList())
+      await expect.poll(() => interrupted.closed).toBe(true)
+      interrupted.release()
+      await expect(more).toHaveCount(0)
+      expect(listings.at(-1).sent).toBe(720)
+      if (action === 'select') expect(await selectionSize()).toBe(720)
+    }
 
     await navigate('/removed')
     await first.click()
@@ -444,6 +469,7 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     // Retry can include the target in its replayed prefix. It must still
     // scroll the restored file into view before shortcuts can act on it.
     await navigate('/away')
+    brokenLinks = true
     pauseHistory = true
     await pane.getByRole('button', { name: 'History', exact: true }).click()
     await pane.getByRole('button', { name: '/history file-000201', exact: true }).click()
@@ -452,8 +478,14 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     listings.at(-1).fail = true
     listings.at(-1).release()
     await expect(more).toContainText(/retry/i)
+    await expect.poll(() => failedStats.length).toBe(50)
+    for (const fail of failedStats.splice(0)) fail()
     await more.click()
     await expect(row).toHaveClass(/selected/)
+    await expect(row).toBeInViewport()
+    await expect.poll(() => failedStats.length).toBe(50)
+    for (const fail of failedStats.splice(0)) fail()
+    await expect(more).toContainText('450+')
     await expect(row).toBeInViewport()
     await scroll()
     await expect(more).toHaveCount(0)

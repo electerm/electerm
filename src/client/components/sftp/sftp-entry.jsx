@@ -821,6 +821,11 @@ export default class Sftp extends Component {
       if (returnList) return files
       if (this.disposed || this.requests[type] !== request) return
 
+      // A transfer can refresh this directory during a long read. Carry
+      // active whole-directory actions over to the replacement cursor.
+      const interrupted = remote && current === request.path && !item ? this.reading : null
+      const resumeSelect = interrupted?.select === this.state.selectedFiles &&
+        (!path || !this.state.remoteKeyword)
       if (remote) this.reading = null
       this.showDirectory(type, request.path, files, {
         navigate: !retry && !!(path || home),
@@ -830,6 +835,8 @@ export default class Sftp extends Component {
         keepOrder: current === request.path && !retry?.expand && this.state.remoteServerOrder && !this.state.remoteKeyword
       }, () => {
         if (remote && this.type !== 'ftp') this.resolveLinks(files, request.path, client)
+        if (resumeSelect) this.selectAll(type)
+        else if (interrupted?.expand && cursor) this.loadRemotePage({ expand: true })
       })
     } catch (error) {
       if (returnList) throw error
