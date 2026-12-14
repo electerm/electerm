@@ -394,6 +394,10 @@ function widgetRun (instanceConfig, ctx = {}) {
     }
     fs.mkdirSync(directory, { recursive: true })
 
+    const credentials = `${encodeURIComponent(config.username)}:${encodeURIComponent(config.password)}`
+    // Quick Connect otherwise opens a shell before the file manager and
+    // closes the whole connection when a file-only server declines it.
+    const query = config.enableShell ? '' : '?opts=' + encodeURIComponent(JSON.stringify({ enableSsh: false }))
     const { private: hostKey } = utils.generateKeyPairSync('ed25519')
 
     return new Promise((resolve, reject) => {
@@ -457,7 +461,7 @@ function widgetRun (instanceConfig, ctx = {}) {
         const baseUrl = `ssh://${urlHost(bindHost)}:${boundPort}`
         // The copyable URL keeps the credentials; the status message and
         // console log must not leak them into notifications or log files.
-        const url = `ssh://${encodeURIComponent(config.username)}:${encodeURIComponent(config.password)}@${urlHost(bindHost)}:${boundPort}`
+        const url = `ssh://${credentials}@${urlHost(bindHost)}:${boundPort}${query}`
         const serverInfo = {
           url,
           path: directory

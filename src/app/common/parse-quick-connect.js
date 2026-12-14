@@ -284,7 +284,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
         password = decodeUserInfo(password)
       }
       // Parse host:port from hostPart
-      const hostColonIndex = hostPart.lastIndexOf(':')
+      const hostColonIndex = hostPart.endsWith(']') ? -1 : hostPart.lastIndexOf(':')
       if (hostColonIndex !== -1) {
         hostOrPath = hostPart.slice(0, hostColonIndex)
         port = hostPart.slice(hostColonIndex + 1)
@@ -452,7 +452,8 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       opts.url = url
     } else {
       // SSH, Telnet, VNC, RDP, Spice, FTP
-      opts.host = hostOrPath
+      // IPv6 brackets delimit the URL host but are not part of the address.
+      opts.host = finalProtocol === 'ssh' ? hostOrPath.replace(/^\[(.*:.*)\]$/, '$1') : hostOrPath
       if (port) {
         opts.port = parseInt(port, 10)
       }

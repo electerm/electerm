@@ -373,6 +373,18 @@ test('SSH URLs decode user info once and leave shortcut notation literal', async
   assert.equal(parseQuickConnect('ssh://user:100%@example.test').password, '100%')
 })
 
+test('SSH URLs pass bare IPv6 addresses to the connection and keep brackets in URLs', async () => {
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  for (const port of [22, 22225]) {
+    const link = `ssh://user:pass@[::1]${port === 22 ? '' : ':' + port}`
+    const parsed = parseQuickConnect(link)
+    assert.equal(parsed.host, '::1')
+    assert.equal(parsed.port, port)
+    assert.equal(stringifyQuickConnect(parsed), link)
+  }
+  assert.equal(parseQuickConnect('ssh://[::1]:22225').host, '::1')
+})
+
 test('copying an SSH bookmark preserves its remote locale choice', async () => {
   const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
   const bookmark = { type: 'ssh', host: 'example.test' }

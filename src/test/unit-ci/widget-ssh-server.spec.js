@@ -32,7 +32,7 @@ function makeWidget (config = {}, ctx = {}) {
 // port 0 is what makeWidget asks for, so the real port only exists in the
 // reported URL — reading it back also pins that the URL is not left at :0.
 function portOf (url) {
-  return Number(url.match(/:(\d+)$/)[1])
+  return Number(new URL(url).port)
 }
 
 function connect (port, password) {
@@ -83,7 +83,11 @@ test('a generated password works, creates the share dir and stays out of status 
     assert.ok(port > 0)
     assert.ok(fs.statSync(directory).isDirectory())
     assert.equal(result.serverInfo.path, directory)
-    assert.equal(result.serverInfo.url, `ssh://test:${password}@127.0.0.1:${port}`)
+    const parsed = parseQuickConnect(result.serverInfo.url)
+    assert.equal(parsed.username, 'test')
+    assert.equal(parsed.password, password)
+    assert.equal(parsed.enableSsh, false)
+    assert.equal(parsed.enableSftp, true)
     assert.equal(result.msg, `SSH Server is running at ssh://127.0.0.1:${port}`)
     assert.doesNotMatch(result.msg, new RegExp(password))
   } finally {
@@ -92,10 +96,10 @@ test('a generated password works, creates the share dir and stays out of status 
   }
 })
 
-test('escapes credentials in the copyable URL', async () => {
+test('escapes credentials and keeps Quick Connect shell support when enabled', async () => {
   const { base, directory } = tempShare('electerm-ssh-escaped-')
   const password = 'ett_p@ss:w/rd'
-  const widget = makeWidget({ directory, password, username: 'user name' })
+  const widget = makeWidget({ directory, password, username: 'user name', enableShell: true })
   try {
     const result = await widget.start()
     const port = portOf(result.serverInfo.url)
@@ -107,6 +111,7 @@ test('escapes credentials in the copyable URL', async () => {
     const parsed = parseQuickConnect(result.serverInfo.url)
     assert.equal(parsed.username, 'user name')
     assert.equal(parsed.password, password)
+    assert.equal(parsed.enableSsh, true)
   } finally {
     await widget.stop()
     fs.rmSync(base, { recursive: true, force: true })
@@ -196,7 +201,8 @@ test('still serves SFTP with shell and exec disabled', async () => {
   try {
     const result = await widget.start()
     fs.writeFileSync(path.join(directory, 'hello.txt'), 'sftp-ok')
-    conn = await connect(portOf(result.serverInfo.url), password)
+    const parsed = parseQuickConnect(result.serverInfo.url)
+    conn = await connect(parsed.port, parsed.password)
     const body = await new Promise((resolve, reject) => {
       conn.sftp((err, sftp) => {
         if (err) return reject(err)
