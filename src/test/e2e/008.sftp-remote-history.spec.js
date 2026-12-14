@@ -171,11 +171,11 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
           const batch = Array.from({ length: Math.min(100, dir.total - dir.sent) }, () => {
             if (dir.skip && dir.sent === 200) dir.offset = 1
             const hidden = (dir.path === '/dotfiles' && dir.sent < 2900) ||
-              (dir.path === '/keys' && dir.sent >= 204 && dir.sent < 500)
+              (dir.path === '/keys' && dir.sent >= 201 && dir.sent < 500)
             const prefix = hidden ? '.file-' : 'file-'
             const filename = prefix + String(++dir.sent + dir.offset).padStart(6, '0')
             const dangling = (['/wrap-link', '/wrap-retry'].includes(dir.path) && dir.sent === dir.total) ||
-              (dir.path === '/keys' && dir.sent === 204)
+              (dir.path === '/keys' && [201, 501].includes(dir.sent))
             const mode = dangling || (brokenLinks && dir.sent <= 50) ? 0o120777 : 0o100644
             return { filename, longname: filename, attrs: { mode } }
           })
@@ -499,13 +499,17 @@ test('SFTP reads only the visible prefix until scrolling or a whole-directory ac
     keys.pause = false
     keys.release()
     const selected = pane.locator('.selected.real-file-item')
-    // Only four more rows are visible, so prefetch reaches EOF while
-    // the link on the second page is still waiting for STAT.
-    await expect.poll(() => failedStats.length).toBe(1)
+    // Only one more row is visible, so prefetch reaches EOF. Both
+    // subsequent pages start with a dangling link still awaiting STAT.
+    await expect.poll(() => failedStats.length).toBe(2)
     await expect(more).toHaveCount(0)
     await checkPendingMove()
+    failedStats.shift()()
+    await expect(pane.locator('.real-file-item[title="file-000201"]')).toHaveCount(0)
+    await expect(selected).toHaveAttribute('title', 'file-000200')
+    await checkPendingMove()
     failedStats.pop()()
-    await expect(selected).toHaveAttribute('title', 'file-000201')
+    await expect(selected).toHaveAttribute('title', 'file-000502')
     // Do not wrap onto a dangling link while the last page is resolving.
     await navigate('/wrap-link')
     await first.click()

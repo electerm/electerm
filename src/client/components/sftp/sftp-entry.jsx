@@ -315,6 +315,12 @@ export default class Sftp extends Component {
       return this.loadRemotePage({ move: this.pendingMove })
     }
     const file = adjacentFile(list, selection, step)
+    // The next candidate may belong to another prefetched page whose
+    // links are still unresolved. Resume when this exact entry settles.
+    if (type === typeMap.remote && this.type !== 'ftp' && file?.isSymbol && !file.isSymbolicLink) {
+      this.pendingMove = { selection, step, waitFor: file }
+      return
+    }
     if (file) {
       this.modifier({
         selectedFiles: new Set([file.id]),
@@ -777,13 +783,14 @@ export default class Sftp extends Component {
     // A dangling link at the boundary disappears after stat. Wait for it
     // on both new pages and retries. Prefetch may advance the cursor, but
     // a new selection or listing invalidates the move by identity.
+    const links = new Map()
     const done = () => {
-      if (!move || this.pendingMove !== move) return
+      const pending = this.pendingMove
+      if (!pending || (pending !== move && !links.has(pending.waitFor))) return
       this.pendingMove = null
-      this.moveSelection(typeMap.remote, move.step)
+      this.moveSelection(typeMap.remote, pending.step)
     }
     if (!files.some(file => file.isSymbol)) return done()
-    const links = new Map()
     await Promise.all(files.filter(file => file.isSymbol).map(async file => {
       try {
         const target = await getRemoteFileInfo(client, resolve(path, file.name))
