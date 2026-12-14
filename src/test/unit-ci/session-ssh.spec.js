@@ -1050,6 +1050,8 @@ describe('session-ssh auth flows', () => {
     'only a key': { hasKey: true },
     'an encrypted inline key': { hasKey: true, encrypted: true },
     'an encrypted key file': { hasKey: true, encrypted: true, fromFile: true },
+    'an inline destination key through a jump host': { hasKey: true, viaHop: true },
+    'an encrypted destination key file through a jump host': { hasKey: true, encrypted: true, fromFile: true, viaHop: true },
     'neither saved': {},
     'a password saved after key discovery': { hasPassword: true, discoverSshKeysWithPassword: true }
   }
@@ -1078,9 +1080,20 @@ describe('session-ssh auth flows', () => {
           ctx.reject([order[stage]], true)
         })
         t.after(() => server.close())
+        const hops = []
+        if (credentials.viaHop) {
+          const hop = await startServer(ctx => {
+            if (ctx.method === 'password' && ctx.password === 'jump-password') return ctx.accept()
+            ctx.reject(['password'])
+          }, server.port)
+          t.after(() => hop.close())
+          hops.push({ host: '127.0.0.1', port: hop.port, username: USERNAME, password: 'jump-password' })
+        }
         const ws = createPromptWs(options => [options.prompts[0].prompt === 'passphrase' ? PASSPHRASE : PASSWORD])
         const term = await session({
           ...passwordSessionOptions(server.port),
+          hasHopping: !!hops.length,
+          connectionHoppings: hops,
           discoverSshKeysWithPassword,
           password: hasPassword ? PASSWORD : '',
           privateKey: hasKey && !fromFile ? key.private : '',

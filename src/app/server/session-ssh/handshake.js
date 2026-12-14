@@ -34,6 +34,9 @@ function authentication (options, passwordState, passwordPromptId, requestPasswo
   let previousMethod
   let prompted = false
   function nextMethod (allowed, partialSuccess, send) {
+    if (previousMethod === 'none') {
+      passwordState.requiredFirst = allowed?.length === 1 && allowed[0] === 'password'
+    }
     if (previousMethod === 'password' && !partialSuccess && !partiallyAuthenticated) {
       passwordState.rejected = true
     }

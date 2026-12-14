@@ -102,6 +102,9 @@ async function connectWithCredentials (session, credentials, endpoint) {
         const [answer] = await session.prompts.ask(prompt, null, upstream)
         if (!answer) throw err
         options.passphrase = answer
+        // The same endpoint may still need its account password. Never
+        // carry an answer from one discovered candidate to another.
+        if (options.privateKey && !options.discoveredSigningKey) settings.passwordState.keyPassphrase = answer
       } else {
         throw err
       }
@@ -181,8 +184,9 @@ async function connectEndpoint (session, base, candidates, settings) {
     }
   }
 
-  // A jump host with explicit credentials reports its authentication error.
-  if (upstream && (base.password || base.privateKey)) throw lastError
+  // A forwarded endpoint that requires a password first has not tried
+  // its explicit key yet. Keep failures of supplied credentials final.
+  if (upstream && (base.password || (base.privateKey && !passwordState.requiredFirst))) throw lastError
   // Ask once after exhausting the available credentials. A rejected saved
   // password can contain a spent OTP, so only a fresh answer can be retried.
   const { password, promptId } = await askAccountPassword(session, target, base.username, settings.bookmarkEndpoint, upstream)
@@ -191,13 +195,7 @@ async function connectEndpoint (session, base, candidates, settings) {
   // available for the next stage without introducing them on a remote hop.
   const credentials = upstream ? configuredCredentials : localCredentials
   const input = { ...base, password }
-  // ssh2 may have asked to unlock a single explicit key before learning
-  // the server requires a password first. Reuse that exact key and answer.
-  const previous = !upstream && session.connectOptions
-  if (previous?.privateKey && previous.passphrase) {
-    input.privateKey = previous.privateKey
-    input.passphrase = previous.passphrase
-  }
+  if (passwordState.keyPassphrase) input.passphrase = passwordState.keyPassphrase
   const retry = credentials(input).next().value.options
   return connectWithCredentials(session, retry, { ...settings, keyName: base.privateKeyPath, passwordPromptId: promptId })
 }
