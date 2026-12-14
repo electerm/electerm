@@ -42,6 +42,75 @@ test('paging requires room to open a replacement directory before closing the vi
   assert.equal((await connect()).listPage, false)
 })
 
+test('OpenSSH listings send both initial reads before either reply and preserve request order', async () => {
+  const replies = []
+  const hold = cb => replies.push(cb)
+  const { session, closed } = fixture(hold, hold, [{ filename: 'last' }], eof)
+  session.sftp._isOpenSSH = true
+  const pending = session.listPage('/large')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(replies.length, 2)
+  const second = batch.map(entry => ({ filename: 'next-' + entry.filename }))
+  replies[1](null, second)
+  replies[0](null, batch)
+  const first = await pending
+  assert.deepEqual(first.items.map(item => item.name), batch.concat(second).map(entry => entry.filename))
+  assert.ok(first.cursor)
+  await session.acceptDirectory(first.cursor)
+  const last = await session.listPage('/large', first.cursor)
+  assert.deepEqual(last.items.map(item => item.name), ['last'])
+  assert.equal(last.cursor, null)
+  assert.deepEqual(closed, ['/large'])
+})
+
+test('an early OpenSSH EOF waits for the first reply, including filtered dot entries', async () => {
+  for (const entries of [[], batch.slice(0, 3)]) {
+    let release
+    const { session, closed } = fixture(cb => { release = cb }, eof)
+    session.sftp._isOpenSSH = true
+    session.sftp.maxOpenHandles = undefined
+    const pending = session.listPage('/small')
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(closed, [])
+    release(null, entries)
+    const page = await pending
+    assert.equal(page.items.length, entries.length)
+    assert.equal(page.cursor, null)
+    assert.deepEqual(closed, ['/small'])
+    assert.equal(session.handlesInUse, 0)
+  }
+})
+
+test('a failed pipelined read closes the directory once and discards the late reply', { timeout: 3000 }, async () => {
+  let release
+  const { session, closed } = fixture(cb => { release = cb }, new Error('read failed'))
+  session.sftp._isOpenSSH = true
+  await assert.rejects(session.listPage('/failed'), /read failed/)
+  release(null, batch)
+  assert.deepEqual(closed, ['/failed'])
+  assert.equal(session.handlesInUse, 0)
+})
+
+test('other servers and bulk reads keep one READDIR in flight', async () => {
+  for (const [openSSH, bulk] of [[false, false], [true, true]]) {
+    let release
+    let secondRead = false
+    const { session } = fixture(cb => { release = cb }, cb => {
+      secondRead = true
+      cb(eof)
+    })
+    session.sftp._isOpenSSH = openSSH
+    const pending = session.listPage('/small', null, bulk)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(secondRead, false)
+    release(null, batch)
+    const page = await pending
+    assert.equal(secondRead, true)
+    assert.equal(page.items.length, 100)
+    assert.equal(page.cursor, null)
+  }
+})
+
 test('empty READDIR batches do not end a listing and EOF closes the handle', async () => {
   const { session, closed } = fixture([], batch, batch, [], batch.slice(0, 1), eof)
   const { items, cursor } = await session.listPage('/a')

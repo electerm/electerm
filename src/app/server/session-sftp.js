@@ -637,6 +637,11 @@ class Sftp extends TerminalBase {
     }
     directory.reading = true
     const read = promisify(sftp.readdir.bind(sftp))
+    const readBatch = () => read(directory.handle).catch(error => {
+      // ssh2 filters dot entries. Only SSH_FX_EOF ends the listing.
+      if (error.code !== 1) throw error
+      return null
+    })
     const entries = []
     // READDIR batch sizes are server-defined. Stop after enough rows for
     // the first screen, then amortize IPC on scroll or a full-directory action.
@@ -659,6 +664,10 @@ class Sftp extends TerminalBase {
       // Some servers send only a few entries per response. Bound round
       // trips too, so a slow link can paint a shorter page and fill it in.
       let full = false
+      // OpenSSH returns at most 100 entries per READDIR. The first page
+      // needs a second batch or EOF, so send both requests in one round
+      // trip. Keep other servers and subsequent pages sequential.
+      let pipeline = !cursor && !bulk && sftp._isOpenSSH
       while (true) {
         if (this.closed || directory.closed || (!cursor && this.pendingDirectory !== directory)) {
           throw new Error('Directory listing cancelled')
@@ -669,16 +678,19 @@ class Sftp extends TerminalBase {
           full = true
           continue
         }
-        try {
-          // ssh2 filters dot entries. Only SSH_FX_EOF ends the listing.
-          const batch = await read(directory.handle)
+        const responses = pipeline
+          ? await Promise.all([readBatch(), readBatch()])
+          : [await readBatch()]
+        pipeline = false
+        for (const batch of responses) {
+          if (batch === null) {
+            done = true
+            break
+          }
           if (batch.length) batches++
           for (const entry of batch) entries.push(entry)
-        } catch (error) {
-          if (error.code !== 1) throw error
-          done = true
-          break
         }
+        if (done) break
       }
       if (this.closed || (pending ? this.pendingDirectory : this.directory) !== directory) {
         throw new Error('Directory listing cancelled')
