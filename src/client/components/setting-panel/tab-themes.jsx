@@ -18,6 +18,7 @@ export default function TabThemes (props) {
     formProps,
     store
   } = props
+  const { theme, favoriteThemeIds } = store.config
   return (
     <div
       className='setting-tabs-terminal-themes'
@@ -25,7 +26,8 @@ export default function TabThemes (props) {
       <SettingCol>
         <TerminalThemeList
           {...listProps}
-          theme={store.config.theme}
+          theme={theme}
+          favoriteIds={favoriteThemeIds}
         />
         <TerminalThemeForm {...formProps} key={settingItem.id} />
       </SettingCol>

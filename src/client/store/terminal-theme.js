@@ -41,7 +41,18 @@ export default Store => {
   }
 
   Store.prototype.delTheme = function ({ id }) {
-    window.store.delItem({ id }, settingMap.terminalThemes)
+    const { store } = window
+    store.delItem({ id }, settingMap.terminalThemes)
+    if (store.config.favoriteThemeIds?.includes(id)) {
+      store.toggleThemeFavorite(id)
+    }
+  }
+
+  Store.prototype.toggleThemeFavorite = function (id) {
+    const { store } = window
+    const ids = new Set(store.config.favoriteThemeIds)
+    if (!ids.delete(id)) ids.add(id)
+    store.updateConfig({ favoriteThemeIds: [...ids] })
   }
 
   Store.prototype.getThemeConfig = function () {
@@ -72,10 +83,12 @@ export default Store => {
   Store.prototype.fetchItermThemes = async function () {
     const list = await window.pre.runGlobalAsync('listItermThemes')
     window.store.setItermThemes(
-      list.map(d => {
-        const obj = convertTheme(d)
+      list.map(theme => {
+        // Older hosts can still supply the 1.x array of raw theme strings.
+        const obj = convertTheme(theme.text ?? theme)
         return {
           ...obj,
+          tags: theme.tags || [],
           id: 'iterm#' + obj.name,
           readonly: true,
           type: 'iterm'

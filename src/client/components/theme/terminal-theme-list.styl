@@ -2,5 +2,49 @@
 .theme-item.current
   border-left 3px solid var(--success)
 
+.theme-tabs.ant-tabs > .ant-tabs-nav
+  margin-bottom 4px
+
 .list-item-apply-previewing
   color var(--success)
+
+.theme-filter, .theme-favorite
+  padding 0 4px
+  border 0
+  background transparent
+  color inherit
+  cursor pointer
+  &:focus-visible
+    outline 1px solid currentColor
+    outline-offset -2px
+
+.theme-filter
+  display inline-flex
+  align-items center
+  justify-content center
+  min-width 24px
+  height 22px
+  gap 3px
+  &:hover, &:has(.anticon + span)
+    color var(--primary)
+
+.theme-filter-options
+  width 282px
+  max-width 75vw
+  max-height 60vh
+  overflow-y auto
+
+.theme-filter-header, .theme-filter-group
+  display flex
+  align-items center
+  flex-wrap wrap
+  gap 6px
+
+.theme-filter-header
+  justify-content space-between
+
+.theme-filter-group
+  margin-top 10px
+
+.theme-favorite[aria-pressed=true]
+  color var(--warn)
