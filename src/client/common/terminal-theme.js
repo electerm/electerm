@@ -2,8 +2,8 @@
  * theme control
  */
 
-import { settingMap } from '../common/constants'
 import download from '../common/download'
+import sanitizeFilename from './sanitize-filename'
 import {
   defaultTheme
 } from './theme-defaults'
@@ -170,18 +170,14 @@ export const verifyTheme = (themeConfig) => {
 
 /**
  * export theme as txt
- * @param {string} themeId
+ * @param {object} item
  */
-export const exportTheme = (themeId) => {
-  const themes = window.store.getSidebarList(settingMap.terminalThemes)
-  const theme = themes.find(d => d.id === themeId)
-  if (!theme) {
-    console.error('export error', themeId)
-    return
-  }
+export const exportTheme = (item) => {
+  // The form holds a snapshot. Prefer the latest saved version after edits.
+  const theme = window.store.terminalThemes.find(t => t.id === item.id) || item
   const text = convertThemeToText(theme, true)
   download(
-    `${theme.name}.txt`,
+    `${sanitizeFilename(theme.name)}.txt`,
     text
   )
 }

@@ -1,19 +1,14 @@
 import List from '../setting-panel/list'
-import { LoadingOutlined, CheckCircleOutlined, StarFilled, UnorderedListOutlined } from '@ant-design/icons'
-import { Empty, Pagination, Tabs } from 'antd'
+import { CloudOutlined, LoadingOutlined, CheckCircleFilled, PlusOutlined, StarFilled, UnorderedListOutlined } from '@ant-design/icons'
+import { Button, Empty, Pagination, Tabs } from 'antd'
 import Search from '../common/search'
-import ThemeListItem from './theme-list-item'
+import ThemeListItem, { themeName } from './theme-list-item'
+import OnlineThemes from './online-themes'
 import ThemeFilter, { matchesTheme } from './theme-filter'
-import { settingMap } from '../../common/constants'
-import { defaultThemeId } from '../../common/theme-defaults'
-import getInitItem from '../../common/init-setting-item'
+import { buildNewTheme } from '../../common/terminal-theme'
 import './terminal-theme-list.styl'
 
 const e = window.translate
-
-function themeName (item) {
-  return item.id === defaultThemeId ? e(item.id) : item.name
-}
 
 export default class ThemeList extends List {
   state = { ...this.state, filters: [], tab: 'list' }
@@ -27,20 +22,6 @@ export default class ThemeList extends List {
     this.setState({ page, pageSize })
   }
 
-  renderCurrentTheme () {
-    const { theme, list } = this.props
-    const item = list.find(d => d.id === theme)
-    if (!item) {
-      return null
-    }
-    return (
-      <div className='pd2'>
-        <CheckCircleOutlined className='mg1r' />
-        {themeName(item)}
-      </div>
-    )
-  }
-
   render () {
     const { ready, page, pageSize, filters, keyword, tab } = this.state
     if (!ready) {
@@ -51,7 +32,7 @@ export default class ThemeList extends List {
       )
     }
     const {
-      list = [], type, listStyle, onClickItem, theme, activeItemId, favoriteIds
+      list = [], type, listStyle, onClickItem, active, activeItemId, favoriteIds, store
     } = this.props
     const favorites = new Set(favoriteIds)
     const saved = list.filter(item => favorites.has(item.id))
@@ -62,7 +43,6 @@ export default class ThemeList extends List {
     )
     const current = Math.min(page, Math.max(1, Math.ceil(results.length / pageSize)))
     const visible = results.slice((current - 1) * pageSize, current * pageSize)
-    if (tab === 'list') visible.unshift(getInitItem([], settingMap.terminalThemes))
     const content = (
       <>
         <div className='pd1y'>
@@ -79,19 +59,18 @@ export default class ThemeList extends List {
             value={keyword}
           />
         </div>
-        {tab === 'list' && this.renderCurrentTheme()}
         <div className='item-list-wrap' style={listStyle}>
           {visible.map(item => (
             <ThemeListItem
-              key={item.id || 'new-theme'}
+              key={item.id}
               item={item}
               activeItemId={activeItemId}
-              theme={theme}
+              applied={active?.id === item.id}
               keyword={query}
               onClickItem={onClickItem}
+              onApply={item => store.setTheme(item.id)}
               renderDelBtn={this.renderDelBtn}
               favorite={favorites.has(item.id)}
-              favoriteLabel={favoriteLabel}
             />
           ))}
           {!results.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />}
@@ -107,27 +86,67 @@ export default class ThemeList extends List {
       </>
     )
     return (
-      <Tabs
-        className={`item-list item-type-${type} theme-tabs`}
-        size='small'
-        destroyOnHidden
-        activeKey={tab}
-        onChange={tab => this.setState({ tab, page: 1 })}
-        items={[
-          {
-            key: 'list',
-            label: e('list'),
-            icon: <UnorderedListOutlined />,
-            children: content
-          },
-          {
-            key: 'favorites',
-            label: `${favoriteLabel} (${saved.length})`,
-            icon: <StarFilled />,
-            children: content
-          }
-        ]}
-      />
+      <>
+        <div className='theme-toolbar'>
+          {active && (
+            <button
+              className='theme-current'
+              type='button'
+              aria-label={e('selected') + ' · ' + themeName(active)}
+              aria-current='true'
+              title={themeName(active)}
+              onClick={() => onClickItem(active)}
+            >
+              <CheckCircleFilled aria-hidden='true' />
+              <strong className='elli'>{themeName(active)}</strong>
+            </button>
+          )}
+          <Button
+            className='theme-create'
+            title={e('newTheme')}
+            aria-label={e('newTheme')}
+            icon={<PlusOutlined />}
+            onClick={() => onClickItem(buildNewTheme())}
+          >
+            <span className='theme-create-label'>{e('newTheme')}</span>
+          </Button>
+        </div>
+        <Tabs
+          className={`item-list item-type-${type} theme-tabs`}
+          size='small'
+          tabBarGutter={12}
+          destroyOnHidden
+          activeKey={tab}
+          onChange={tab => this.setState({ tab, page: 1 })}
+          items={[
+            {
+              key: 'list',
+              label: e('list'),
+              icon: <UnorderedListOutlined />,
+              children: content
+            },
+            {
+              key: 'favorites',
+              label: `${favoriteLabel} (${saved.length})`,
+              icon: <StarFilled />,
+              children: content
+            },
+            {
+              key: 'online',
+              label: e('online'),
+              icon: <CloudOutlined />,
+              children: (
+                <OnlineThemes
+                  store={store}
+                  activeItemId={activeItemId}
+                  onClickItem={onClickItem}
+                  current={active}
+                />
+              )
+            }
+          ]}
+        />
+      </>
     )
   }
 }

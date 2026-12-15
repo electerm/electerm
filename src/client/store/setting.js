@@ -11,7 +11,6 @@ import {
   settingSyncId,
   modals
 } from '../common/constants'
-import { buildNewTheme } from '../common/terminal-theme'
 import getInitItem from '../common/init-setting-item'
 import newTerm from '../common/new-terminal'
 import settingList from '../common/setting-list'
@@ -125,14 +124,11 @@ export default Store => {
     const { store } = window
     if (
       store.settingTab === settingMap.terminalThemes &&
-      store.settingItem.id === ''
+      store.showModal === modals.setting
     ) {
       return store.hideSettingModal()
     }
-    store.storeAssign({
-      settingTab: settingMap.terminalThemes
-    })
-    store.setSettingItem(buildNewTheme())
+    store.handleChangeSettingTab(settingMap.terminalThemes)
     store.openSettingModal()
   }
 

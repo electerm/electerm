@@ -125,8 +125,8 @@ export default store => {
     return store.config
   }, func => debounce(func, 100)).start()
 
-  // Observe in-place theme edits as well as switches. Only the saved theme
-  // is an input, so committing a widget result cannot trigger another run.
+  // Observe edits, switches and previews. The base theme excludes widget
+  // results, so committing a widget result cannot trigger another run.
   let lastTheme
   autoRun(() => {
     const theme = store.getBaseTheme()

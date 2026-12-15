@@ -74,6 +74,7 @@ export default () => {
     bookmarkGroups: getDefaultBookmarkGroups([]),
     _config: {},
     terminalThemes: [],
+    themePreview: null,
     itermThemes: exclude([]),
     currentBookmarkGroupId: defaultBookmarkGroupId,
     expandedKeys: ls.getItemJSON(expandedKeysLsKey, [

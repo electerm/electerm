@@ -9,13 +9,11 @@ export default Store => {
   // Always read the unmodified theme here, including when a hook is active.
   Store.prototype.getBaseTheme = function () {
     const { store } = window
-    const id = store._config.theme
-    // Only snapshot the selected palette. The sidebar list deep-copies
-    // hundreds of bundled themes, even when the default theme is active.
-    const theme = store.getTerminalThemes().find(d => d.id === id) ||
-      store.itermThemes.find(d => d.id === id)
+    // A preview can come from the gallery before it has a local ID. Keep it
+    // out of the saved selection and the collection watched by the database.
+    const theme = store.themePreview || store.getActiveTheme()
     return {
-      id,
+      id: theme.id,
       themeConfig: { ...theme?.themeConfig },
       uiThemeConfig: { ...(theme?.uiThemeConfig || defaultTheme().uiThemeConfig) }
     }
