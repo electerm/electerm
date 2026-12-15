@@ -153,6 +153,17 @@ describe('getContextWindow', () => {
   })
 
   it('knows the current model families', () => {
+    assert.equal(m.getContextWindow('deepseek-flash').size, 1000000)
+    assert.equal(m.getContextWindow('deepseek/deepseek-flash-discount').size, 1000000)
+    assert.equal(m.getContextWindow('deepseek-ai/DeepSeek-V4.1-Flash').size, 1000000)
+    assert.equal(m.getContextWindow('deepseek-chat').size, 65536)
+    assert.equal(m.getContextWindow('claude-haiku-5-5').size, 1000000)
+    assert.equal(m.getContextWindow('MiniMax-M4').size, 1000000)
+    assert.equal(m.getContextWindow('mistral-large-4-0').size, 1000000)
+    assert.equal(m.getContextWindow('zai-org/glm-5.4').size, 1048576)
+    assert.equal(m.getContextWindow('grok-4.7').size, 500000)
+    assert.equal(m.getContextWindow('openai/gpt-oss-120b').size, 131072)
+    assert.equal(m.getContextWindow('qwen/qwen3-coder').size, 262144)
     assert.equal(m.getContextWindow('deepseek-v4-flash-0731').size, 1000000)
     assert.equal(m.getContextWindow('claude-sonnet-5').size, 1000000)
     assert.equal(m.getContextWindow('claude-3-5-sonnet-20241022').size, 200000)
