@@ -1,5 +1,5 @@
 import { loadAttachAddon } from './xterm-loader.js'
-import { stripAnsi } from './automation/strip-ansi.js'
+import { promptText } from './automation/strip-ansi.js'
 
 // Cursor-positioning sequences stripped from the head of surviving output
 // after a drop. These are either relative (ESC[nA rewinds n rows) or restore
@@ -18,7 +18,11 @@ const CURSOR_ESC_FINALS = new Set(['7', '8', 'D', 'E', 'M'])
 const MAX_SUPPRESSED_CHARS = 200000
 // A 1024-character Expect prompt can also contain terminal styling.
 const MAX_RAW_PROMPT_CHARS = 4096
-const partialColor = /\x1b(?:\[[\d;:]*)?$/ // eslint-disable-line no-control-regex
+
+function isTerminalReport (data) {
+  return typeof data === 'string' && data.startsWith(ESC) &&
+    /^\[(?:[IO]|\d+;\d+R|\?1;2c)$/.test(data.slice(1))
+}
 
 // OSC 633 frames are recognised as a stream, not per chunk: the pty splits
 // output at arbitrary byte boundaries, so the prefix, the payload and the
@@ -257,7 +261,7 @@ export default class AttachAddonCustom {
     const base = new AttachAddon(this._socket, { bidirectional: this._bidirectional })
     this._sendData = (data, startupWrite = false) => {
       if (!startupWrite) {
-        if (typeof data === 'string' && data) {
+        if (typeof data === 'string' && data && !isTerminalReport(data)) {
           this.term?.parent?.startupQueue?.cancelExpect?.(this)
         }
         base._sendData(data)
@@ -374,6 +378,11 @@ export default class AttachAddonCustom {
       clearTimeout(this.suppressTimeout)
       this.suppressTimeout = null
     }
+    if (discard && this.outputSuppressed) {
+      // Discarded command echo must never become a startup prompt.
+      this._lastOutputLine = ''
+      this._outputLineTruncated = false
+    }
     this.outputSuppressed = false
     this._osc633Carry = ''
 
@@ -469,20 +478,24 @@ export default class AttachAddonCustom {
     return ''
   }
 
+  get currentPromptLength () {
+    return this._lastOutputLine.length
+  }
+
   matchesExpectPrompt = (prompt, receivedChars) => {
     if (this.disposed || this.outputSuppressed || this.socket.readyState !== 1 ||
+        this.term?.buffer?.active?.type === 'alternate' ||
         this._pendingInputLength || this._pendingInputUnknown || this._outputLineTruncated || !receivedChars) return false
     const raw = this._lastOutputLine
-    const partial = partialColor.exec(raw)
-    const line = stripAnsi(partial ? raw.slice(0, partial.index) : raw, { colorsOnly: true })
+    const { text: line, incomplete } = promptText(raw)
     if (/\p{Cc}/u.test(line.replaceAll('\t', ''))) return false
     // Count only text received while this step was listening, even if a
     // styling sequence straddled that boundary.
     const old = raw.slice(0, Math.max(0, raw.length - receivedChars))
-    const oldText = stripAnsi(old.replace(partialColor, ''), { colorsOnly: true })
+    const oldText = promptText(old).text
     if (!line.slice(oldText.length).includes(prompt)) return false
-    // The final byte decides whether this sets a color or changes the screen.
-    return partial ? null : true
+    // Wait for the final byte before deciding whether a control is harmless.
+    return incomplete ? null : true
   }
 
   _onEchoCheckTimeout = () => {
@@ -646,7 +659,9 @@ export default class AttachAddonCustom {
         this.outputSuppressed = false
         this.suppressedData = []
         this.suppressedChars = 0
-        this._enqueueWrite('\r\n' + buf.slice(frame.start))
+        const visible = '\r\n' + buf.slice(frame.start)
+        this._passwordPromptLine(visible)
+        this._enqueueWrite(visible)
         return
       }
       if (wasHidden) {
@@ -809,8 +824,7 @@ export default class AttachAddonCustom {
     // xterm sends focus, cursor-position and device-attribute reports through
     // onData too. ConPTY requests them before the first PowerShell prompt.
     // Forward them without turning a clean input line into a history recall.
-    if (typeof data === 'string' && data.startsWith(ESC) &&
-        /^\[(?:[IO]|\d+;\d+R|\?1;2c)$/.test(data.slice(1))) {
+    if (isTerminalReport(data)) {
       this._sendData(data)
       return
     }

@@ -2,15 +2,21 @@
 const OSC = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
 const CSI = /\x1b\[[0-?]*[ -/]*[@-~]/g
 const OTHER = /\x1b[@-Z\\-_]/g
-const SGR = /\x1b\[[\d;:]*m/g
+// Expect only ignores styling, bracketed paste mode, window titles and
+// prompt metadata. Moving the cursor or erasing text invalidates the line.
+const promptControl = /\x1b(?:\[(?:[\d;:]*m|\?2004[hl])|\](?:[012];[^\p{Cc}]*|633;(?:[AB]|P;Cwd=[^\p{Cc}]*))(?:\x07|\x1b\\))/gu
+const partialPromptControl = /\x1b(?:\[\??[\d;:]*|\][^\p{Cc}]*\x1b?)?$/u
 
-export const stripAnsi = (s, { colorsOnly = false } = {}) => {
+export function promptText (raw) {
+  const partial = partialPromptControl.exec(raw)
+  const complete = partial ? raw.slice(0, partial.index) : raw
+  return { text: complete.replace(promptControl, ''), incomplete: !!partial }
+}
+
+export const stripAnsi = (s) => {
   if (!s) {
     return ''
   }
-  // Expect may ignore styling, but erasing or moving the cursor changes
-  // the meaning of the prompt text that precedes it.
-  if (colorsOnly) return s.replace(SGR, '')
   return s.replace(OSC, '').replace(CSI, '').replace(OTHER, '')
 }
 

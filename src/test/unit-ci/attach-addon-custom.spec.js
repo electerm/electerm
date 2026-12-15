@@ -1,21 +1,26 @@
 const { describe, test } = require('node:test')
+const { setImmediate: nextTurn } = require('node:timers/promises')
 const assert = require('node:assert/strict')
 
 global.window = global.window || { xtermAddons: {} }
 global.window.xtermAddons = global.window.xtermAddons || {}
+global.window.store = { triggerResize () {} }
 // A hidden document makes _enqueueWrite flush synchronously, so a test can
 // hand output to the terminal and read the buffer straight back.
 global.document = global.document || { hidden: true }
 
 const loadModule = () => import('../../client/components/terminal/attach-addon-custom.js')
 
-async function expectTerminal (t) {
+async function expectTerminal (t, tab = {}) {
   const { default: AttachAddon } = await loadModule()
   const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
   const sent = []
   const term = { write () {} }
   const addon = new AttachAddon(term, { readyState: 1, send: data => sent.push(data) })
-  const queue = new StartupQueue({ attachAddon: addon })
+  const queue = new StartupQueue({
+    attachAddon: addon,
+    props: { tab: { type: 'ssh', ...tab }, config: {} }
+  })
   term.parent = { startupQueue: queue, notifyOnData () {} }
   await addon._initBase()
   t.after(() => { queue.dispose(); addon.dispose() })
@@ -41,7 +46,7 @@ test('Expect finds literal text anywhere in a split, colored prompt', async t =>
     addon.writeToTerminal('\x1b[3')
     addon.writeToTerminal('6mDevice\t[Con')
     addon.writeToTerminal('tinue?]\t(yes/no):\x1b[0m ')
-  }, 0)
+  })
   assert.equal(await result, true)
   assert.deepEqual(sent, ['yes\r'])
 })
@@ -49,7 +54,7 @@ test('Expect finds literal text anywhere in a split, colored prompt', async t =>
 test('Expect ignores old text and case mismatches and stops when the user types', async t => {
   const { queue, addon, sent } = await expectTerminal(t)
   addon.writeToTerminal('Ready?')
-  const result = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon, null, 0)
+  const result = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon)
   addon.writeToTerminal('\x1b[0m')
   await Promise.resolve()
   addon.writeToTerminal('\r\nready?')
@@ -62,19 +67,121 @@ test('Expect ignores old text and case mismatches and stops when the user types'
   assert.deepEqual(sent, ['x'])
 })
 
-test('Expect waits for the end of a split control when the response delay expires', async t => {
+test('Expect rechecks a split control before sending the queued response', async t => {
   const { queue, addon, sent } = await expectTerminal(t)
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
   const step = { prompt: 'Continue?', response: 'yes' }
   for (const [ending, expected] of [['2K', false], ['0m ', true]]) {
-    const result = queue.runExpectSteps(step, addon, () => addon.writeToTerminal('\r\n\x1b[32mContinue?'), 500)
+    const result = queue.runExpectSteps(step, addon, () => addon.writeToTerminal('\r\n\x1b[32mContinue?'))
     addon.writeToTerminal('\x1b[')
-    t.mock.timers.tick(500)
+    await nextTurn()
     assert.deepEqual(sent, [])
     addon.writeToTerminal(ending)
     assert.equal(await result, expected)
   }
   assert.deepEqual(sent, ['yes\r'])
+})
+
+test('consecutive SSH Expect steps respond without a timer, even with legacy delays', async t => {
+  const { queue, addon, sent } = await expectTerminal(t, {
+    runScripts: [
+      { type: 'expect', prompt: ']$', response: 'start', delay: 500 },
+      { type: 'expect', prompt: '[Continue?]', response: 'yes', delay: 500 }
+    ]
+  })
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  queue.runInitScript()
+  addon.sendToServer('\x1b[I')
+  addon.writeToTerminal('\x1b]0;[Continue?]\x07\x1b[?20')
+  addon.writeToTerminal('04h\x1b[32m[user@host ~]$\x1b[0m ')
+  await nextTurn()
+  assert.deepEqual(sent, ['\x1b[I', 'start\r'])
+  addon.writeToTerminal('start\r\n[Cont')
+  addon.writeToTerminal('inue?] ')
+  await nextTurn()
+  assert.deepEqual(sent, ['\x1b[I', 'start\r', 'yes\r'])
+  assert.equal(queue.running, false)
+})
+
+test('Expect ignores hidden payloads, unknown controls and cursor changes', async t => {
+  const { queue, addon, sent } = await expectTerminal(t)
+  queue.runExpectSteps({ prompt: ']$', response: 'start' }, addon)
+  for (const line of [
+    '\x1b]0;]$\x07', '\x1b]633;P;Cwd=/]$\x07', ']$\x1b[2K', ']$\x1b[1D',
+    '\x1b]99;unknown\x07]$', ']$\x1b]2;unfinished\x1b'
+  ]) {
+    addon.writeToTerminal('\r\n' + line)
+    await nextTurn()
+    assert.deepEqual(sent, [])
+  }
+  addon.writeToTerminal('\\')
+  await nextTurn()
+  assert.deepEqual(sent, ['start\r'])
+})
+
+test('the leading Expect can use a prompt split across startup', async t => {
+  const { queue, addon, sent } = await expectTerminal(t, {
+    runScripts: [{ type: 'expect', prompt: ']$', response: 'start' }]
+  })
+  addon.writeToTerminal('[user@host ~]')
+  queue.runInitScript()
+  addon.writeToTerminal('$ ')
+  await nextTurn()
+  assert.deepEqual(sent, ['start\r'])
+})
+
+test('Expect sees the prompt drawn during cd, but never reuses it for the next step', async t => {
+  const { queue, addon, sent } = await expectTerminal(t, {
+    startDirectory: '/tmp',
+    runScripts: [
+      { type: 'expect', prompt: ']$', response: 'first' },
+      { type: 'expect', prompt: ']$', response: 'second' }
+    ]
+  })
+  addon.waitForOutputIdle = async () => true
+  queue.runInitScript()
+  addon.writeToTerminal('[user@host tmp]$ ')
+  await nextTurn()
+  assert.match(sent[0], /cd .*\/tmp/)
+  assert.deepEqual(sent.slice(1), ['first\r'])
+  addon.writeToTerminal('[user@host tmp]$ ')
+  await nextTurn()
+  assert.deepEqual(sent.slice(1), ['first\r', 'second\r'])
+})
+
+test('Expect sees only the visible prompt after split shell integration confirmation', async t => {
+  const { queue, addon, sent } = await expectTerminal(t, {
+    runScripts: [{ type: 'expect', prompt: ']$', response: 'start' }]
+  })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  queue.term.props.config.showCmdSuggestions = true
+  queue.detectRemoteShell = async () => 'bash'
+  queue.waitForFirstPrompt = async () => true
+  addon.waitForOutputIdle = async () => true
+  addon.writeToTerminal('[user@host ~]$ ')
+  queue.runInitScript()
+  await nextTurn()
+  assert.equal(addon.outputSuppressed, true)
+  addon.writeToTerminal('hidden echo\x1b[2K\x1b]633;P;')
+  addon.writeToTerminal('Cwd=/tmp\x07\x1b]633;A\x07\x1b[?2004h[user@host ~]$ \x1b]633;B\x07')
+  await nextTurn()
+  assert.equal(queue.shellInjected, true)
+  assert.deepEqual(sent.slice(1), ['start\r'])
+})
+
+test('the leading Expect cannot reuse discarded echo or a previous connection', async t => {
+  const { queue, addon, sent } = await expectTerminal(t, {
+    runScripts: [{ type: 'expect', prompt: ']$', response: 'start' }]
+  })
+  addon.startOutputSuppression()
+  addon.writeToTerminal('hidden ]$')
+  addon.stopOutputSuppression(true)
+  queue.runInitScript()
+  await nextTurn()
+  assert.deepEqual(sent, [])
+  addon.writeToTerminal('visible ]$')
+  queue.term.attachAddon = null
+  await nextTurn()
+  assert.deepEqual(sent, [])
 })
 
 describe('terminal output truncation', () => {

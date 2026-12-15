@@ -363,7 +363,7 @@ export class StartupQueue {
     }
   }
 
-  runExpectSteps = (first, addon, send, delay) => {
+  runExpectSteps = (first, addon, send) => {
     const steps = [first]
     while (this.queue[0]?.type === 'expect') steps.push(this.queue.shift())
     // Validate the whole interaction before sending the command that starts it.
@@ -382,25 +382,32 @@ export class StartupQueue {
         steps,
         phase: 'prompt',
         receivedChars: 0,
-        respondAfter: Date.now() + delay,
         waitForShell: this.queue.length > 0,
         finish: (ok) => {
           clearTimeout(timer)
           if (this.expect === state) this.expect = null
           resolve(ok)
         },
-        schedule: (callback = () => {
-          state.finish(false)
-          this.warn?.('Startup Expect timed out. Remaining startup steps were stopped.')
-        }, ms = this.expectTimeoutMs) => {
+        schedule: () => {
           clearTimeout(timer)
-          timer = setTimeout(callback, ms)
+          timer = setTimeout(() => {
+            state.finish(false)
+            const where = state.step ? 'at step ' + state.step.row : 'waiting for the shell'
+            this.warn?.('Startup Expect timed out ' + where + '. Remaining startup steps were stopped.')
+          }, this.expectTimeoutMs)
         }
       }
       this.expect = state
       state.schedule()
       try {
-        send?.(true)
+        if (send) {
+          send(true)
+        } else if (first.row === 1 && addon.currentPromptLength) {
+          // Shell integration or the initial cd may have already drawn the
+          // prompt while we waited for idle. Only the first bookmark row can
+          // use that line. Every subsequent step requires fresh output.
+          this.onExpectOutput(addon, addon.currentPromptLength)
+        }
       } catch {
         state.finish(false)
       }
@@ -426,7 +433,6 @@ export class StartupQueue {
     }
     if (state.phase !== 'prompt' || !matches) return
     state.phase = 'matched'
-    const deadline = Math.max(Date.now(), state.respondAfter) + this.expectTimeoutMs
     const respond = () => {
       if (this.expect !== state) return
       const current = addon.matchesExpectPrompt(state.step.prompt, state.receivedChars)
@@ -436,7 +442,6 @@ export class StartupQueue {
       }
       if (current === null) {
         state.resumeResponse = respond
-        state.schedule(undefined, Math.max(0, deadline - Date.now()))
         return
       }
       const { response } = state.step
@@ -444,7 +449,6 @@ export class StartupQueue {
       state.step = state.steps.shift()
       state.phase = state.step ? 'prompt' : state.waitForShell ? 'shell' : 'done'
       state.receivedChars = 0
-      state.respondAfter = 0
       state.schedule()
       try {
         addon._sendData(response + '\r', true)
@@ -454,9 +458,7 @@ export class StartupQueue {
       }
       if (state.phase === 'done') state.finish(true)
     }
-    const delay = state.respondAfter - Date.now()
-    if (delay > 0) state.schedule(respond, delay)
-    else queueMicrotask(respond)
+    queueMicrotask(respond)
   }
 
   cancelExpect = (addon) => {
@@ -580,8 +582,7 @@ export class StartupQueue {
       ? item
       : !item.startupDirectory && this.queue[0]?.type === 'expect' && this.queue.shift()
     if (expect) {
-      const delay = Math.max(0, Math.min(65535, Number(item.delay) || 0))
-      const ok = await this.runExpectSteps(expect, addon, item.execute, delay)
+      const ok = await this.runExpectSteps(expect, addon, item.execute)
       if (token === this.token && (!ok || addon !== this.addon || addon.disposed)) this.queue = []
       return
     }
