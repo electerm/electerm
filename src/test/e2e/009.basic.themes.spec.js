@@ -19,10 +19,10 @@ describe('terminal themes', function () {
       const client = await app.firstWindow()
       const theme = {
         id: 'ocean',
-        name: 'Deep Ocean',
+        name: 'Deep Ocean with a long community theme name',
         likeCount: 42,
-        uiThemeConfig: { main: '#123456', extra: 'ignored' },
-        themeConfig: { foreground: '#abcdef' }
+        uiThemeConfig: { main: 'rgb(18, 52, 86)', primary: '#000000ff', extra: 'ignored' },
+        themeConfig: { foreground: '#abcdef', background: '#000000' }
       }
       let requests = 0
       await client.route('https://theme.electerm.org/api/themes/hot', route => {
@@ -34,6 +34,7 @@ describe('terminal themes', function () {
             themes: [
               theme,
               { ...theme, id: 'sky', name: 'Sky' },
+              { ...theme, id: 'alpha', uiThemeConfig: { main: '#00000080' } },
               { ...theme, id: 'bad', uiThemeConfig: { main: 'invalid' } }
             ]
           }
@@ -77,6 +78,13 @@ describe('terminal themes', function () {
       await popup.getByRole('button', { name: e('apply') }).click()
       await expect(panel.locator('.online-theme.current')).toHaveCount(1)
       await expect(panel.locator('.theme-current')).toHaveText(theme.name)
+      // Saving the local copy unchanged must not detach it from the gallery.
+      await panel.locator('.theme-current').click()
+      await panel.getByRole('tab', { name: e('editWithTextEditor') }).click()
+      await panel.getByRole('button', { name: e('save'), exact: true }).click()
+      await expect(client.locator('.message-item.success .message-content')).toHaveText(e('saved'))
+      await expect(panel.locator('.online-theme.current')).toHaveCount(1)
+      expect(await client.evaluate(() => window.store.getUiThemeConfig().primary)).equal('#000000')
       await rows.hover()
       await expect(preview).toBeVisible()
       await preview.click()

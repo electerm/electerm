@@ -1,31 +1,46 @@
 import equal from 'fast-deep-equal'
 import generate from './uid'
 import { defaultTheme } from './theme-defaults'
+import { convertThemeToText, maxThemeNameLength, maxThemeTextLength } from './terminal-theme'
 
 export const themeSite = 'https://theme.electerm.org'
 
 // Community palettes become CSS variables. Accept only known color slots and
 // literal colors, never arbitrary properties or CSS from a published theme.
-function palette (source, defaults) {
+function palette (source, defaults, allowAlpha = false) {
   const colors = {}
+  let context
   for (const key of Object.keys(defaults)) {
-    const value = source?.[key] ?? defaults[key]
-    if (typeof value !== 'string' || value.length > 64 ||
-        !/^(?:#[a-f\d]{3,8}|rgba?\([\d.,% ]+\))$/i.test(value) ||
+    const raw = source?.[key] ?? defaults[key]
+    if (typeof raw !== 'string' || raw.length > 64) return null
+    const value = raw.trim()
+    if (/^#(?:[a-f\d]{3}|[a-f\d]{6})$/i.test(value)) {
+      colors[key] = value
+      continue
+    }
+    if (!/^(?:#[a-f\d]{4,8}|rgba?\([\d.,% ]+\))$/i.test(value) ||
         !window.CSS.supports('color', value)) return null
-    colors[key] = value
+    // Canvas serializes opaque RGB as hex for UI contrast calculations.
+    // Only the terminal palette supports translucent rgba() values.
+    context ??= document.createElement('canvas').getContext('2d')
+    context.fillStyle = value
+    if (!allowAlpha && !context.fillStyle.startsWith('#')) return null
+    colors[key] = context.fillStyle
   }
   return colors
 }
 
 function onlineTheme (item) {
   if (typeof item?.id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(item.id) ||
-      typeof item.name !== 'string' || !item.name.trim() || item.name.length > 50 ||
+      typeof item.name !== 'string' || !item.name.trim() || item.name.length > maxThemeNameLength ||
       !item.uiThemeConfig?.main || !item.themeConfig?.foreground) return null
   const defaults = defaultTheme()
   const uiThemeConfig = palette(item.uiThemeConfig, defaults.uiThemeConfig)
-  const themeConfig = palette(item.themeConfig, defaults.themeConfig)
+  const themeConfig = palette(item.themeConfig, defaults.themeConfig, true)
   if (!uiThemeConfig || !themeConfig) return null
+  // Match the editor's save rule so a no-op save keeps the online identity.
+  themeConfig.background = uiThemeConfig.main
+  if (convertThemeToText({ themeConfig, uiThemeConfig }).length > maxThemeTextLength) return null
   return {
     id: 'online#' + item.id,
     onlineId: item.id,

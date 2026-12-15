@@ -11,6 +11,7 @@ import {
 const e = window.translate
 const terminalPrefix = 'terminal:'
 export const maxThemeTextLength = 1000
+export const maxThemeNameLength = 50
 export const requiredThemeProps = [
   'main',
   'main-dark',
@@ -102,7 +103,7 @@ export const convertTheme = (themeTxt) => {
       return prev
     }
     if (key === 'themeName') {
-      prev.name = value.slice(0, 50)
+      prev.name = value.slice(0, maxThemeNameLength)
     } else {
       const isTerminal = key.startsWith(terminalPrefix)
       key = key.replace(terminalPrefix, '')

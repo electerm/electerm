@@ -13,6 +13,7 @@ import {
   convertTheme,
   convertThemeToText,
   exportTheme,
+  maxThemeNameLength,
   validateThemeText,
   themeFromText
 } from '../../common/terminal-theme'
@@ -205,7 +206,7 @@ export default function ThemeForm (props) {
               name='themeName'
               hasFeedback
               rules={[{
-                max: 30, message: '30 chars max'
+                max: maxThemeNameLength, message: maxThemeNameLength + ' chars max'
               }, {
                 required: true, message: 'theme name required'
               }]}
