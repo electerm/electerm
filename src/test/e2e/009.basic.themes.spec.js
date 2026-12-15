@@ -1,6 +1,6 @@
 const { _electron: electron } = require('@playwright/test')
 const {
-  test: it
+  test: it, expect: playwrightExpect
 } = require('@playwright/test')
 const { describe } = it
 it.setTimeout(100000)
@@ -13,6 +13,197 @@ const e = require('./common/lang')
 const extendClient = require('./common/client-extend')
 
 describe('terminal themes', function () {
+  it('browses hot themes on demand and keeps an applied copy offline', async function () {
+    let app = await electron.launch(appOptions)
+    try {
+      const client = await app.firstWindow()
+      const theme = {
+        id: 'ocean',
+        name: 'Deep Ocean with a long community theme name',
+        likeCount: 42,
+        uiThemeConfig: { main: 'rgb(18, 52, 86)', primary: '#000000ff', extra: 'ignored' },
+        themeConfig: { foreground: '#abcdef', background: '#000000' }
+      }
+      let requests = 0
+      await client.route('https://theme.electerm.org/api/themes/hot', route => {
+        requests++
+        if (requests === 1) return route.abort()
+        return route.fulfill({
+          headers: { 'Access-Control-Allow-Origin': '*' },
+          json: {
+            themes: [
+              theme,
+              { ...theme, id: 'sky', name: 'Sky' },
+              { ...theme, id: 'alpha', uiThemeConfig: { main: '#00000080' } },
+              { ...theme, id: 'bad', uiThemeConfig: { main: 'invalid' } }
+            ]
+          }
+        })
+      })
+      await client.click('.btns .anticon-picture')
+      const panel = client.locator('.setting-tabs-terminal-themes')
+      const tab = panel.getByRole('tab', { name: e('online') })
+      await tab.waitFor()
+      expect(requests).equal(0)
+      const before = await client.evaluate(() => window.store.terminalThemes.length)
+      await tab.click()
+      await panel.getByRole('button', { name: e('retry') }).click()
+      const rows = panel.locator('.online-theme')
+      await expect(rows).toHaveCount(2)
+      await panel.locator('.theme-tabs input.ant-input').fill('ocean')
+      await expect(rows).toHaveCount(1)
+      await expect(rows.locator('.theme-swatch')).toHaveCount(7)
+      await expect(rows.locator('.theme-favorite')).toHaveCount(0)
+      await rows.locator('.list-item-title').click()
+      await expect(panel.locator('.theme-editor-head h2')).toHaveText(theme.name)
+      await expect(panel.locator('.theme-terminal-sample .theme-sample-tag')).toHaveText(e('preview'))
+      await expect(panel.locator('.theme-terminal-sample')).toHaveCSS('background-color', 'rgb(18, 52, 86)')
+      await expect(panel.locator('.theme-current')).toHaveText(e('default'))
+      expect(await client.evaluate(() => window.store.terminalThemes.length)).equal(before)
+
+      const original = await client.evaluate(() => window.store.getUiThemeConfig().main)
+      const preview = rows.locator('.theme-preview')
+      const popup = client.locator('.ant-tooltip:visible')
+      await rows.hover()
+      await expect(preview).toBeVisible()
+      await preview.click()
+      await playwrightExpect.poll(() => client.evaluate(() => window.store.getUiThemeConfig().main)).toBe('#123456')
+      await expect(panel.locator('.theme-current')).toHaveText(e('default'))
+      await popup.getByRole('button', { name: e('cancel') }).click()
+      await playwrightExpect.poll(() => client.evaluate(() => window.store.getUiThemeConfig().main)).toBe(original)
+      expect(await client.evaluate(() => window.store.terminalThemes.length)).equal(before)
+      await rows.hover()
+      await expect(preview).toBeVisible()
+      await preview.click()
+      await popup.getByRole('button', { name: e('apply') }).click()
+      await expect(panel.locator('.online-theme.current')).toHaveCount(1)
+      await expect(panel.locator('.theme-current')).toHaveText(theme.name)
+      // Saving the local copy unchanged must not detach it from the gallery.
+      await panel.locator('.theme-current').click()
+      await panel.getByRole('tab', { name: e('editWithTextEditor') }).click()
+      await panel.getByRole('button', { name: e('save'), exact: true }).click()
+      await expect(client.locator('.message-item.success .message-content')).toHaveText(e('saved'))
+      await expect(panel.locator('.online-theme.current')).toHaveCount(1)
+      expect(await client.evaluate(() => window.store.getUiThemeConfig().primary)).equal('#000000')
+      await rows.hover()
+      await expect(preview).toBeVisible()
+      await preview.click()
+      await popup.getByRole('button', { name: e('apply') }).click()
+      await panel.locator('.theme-create').click()
+      await expect(panel.locator('#terminal-theme-form_themeName')).toHaveValue(e('newTheme'))
+      await expect(rows).toHaveCount(1)
+      await panel.locator('.theme-current').click()
+      await expect(panel.locator('#terminal-theme-form_themeName')).toHaveValue(theme.name)
+      await expect(panel.locator('.theme-tabs input.ant-input')).toHaveValue('ocean')
+      const saved = await client.evaluate(() => {
+        const { store } = window
+        const item = store.terminalThemes.find(t => t.id === store.config.theme)
+        return { count: store.terminalThemes.length, name: item.name, extra: item.uiThemeConfig.extra }
+      })
+      expect(saved).equal({ count: before + 1, name: theme.name, extra: undefined })
+      await panel.getByRole('tab', { name: e('list') }).click()
+      const current = panel.locator('.theme-item.current')
+      await expect(current.locator('.elli')).toHaveText(theme.name)
+      await expect(current.locator('.theme-swatch')).toHaveCount(7)
+      await current.locator('.list-item-title').click()
+      await expect(panel.locator('#terminal-theme-form_themeName')).toBeEnabled()
+      // The config watcher debounces writes, so wait for the saved selection.
+      await playwrightExpect.poll(() => client.evaluate(async () => {
+        const config = await window.pre.runGlobalAsync('dbAction', 'data', 'findOne', { _id: 'userConfig' })
+        return config?.theme === window.store.config.theme
+      })).toBe(true)
+      await app.close()
+      seedIsolatedData(appOptions.env.DATA_PATH)
+      app = await electron.launch(appOptions)
+      const reopened = await app.firstWindow()
+      await reopened.click('.btns .anticon-picture')
+      await expect(reopened.locator('.theme-current')).toHaveText(theme.name)
+      const nameInput = reopened.locator('#terminal-theme-form_themeName')
+      await expect(nameInput).toHaveValue(e('newTheme'))
+      await expect(nameInput).toBeEnabled()
+      await reopened.locator('.theme-current').click()
+      await expect(nameInput).toHaveValue(theme.name)
+      expect(await reopened.evaluate(() => {
+        const { themeConfig, uiThemeConfig } = window.store.getEffectiveTheme()
+        return [uiThemeConfig.main, themeConfig.foreground]
+      })).equal(['#123456', '#abcdef'])
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('updates the preview and editor when a published palette changes under the same ID', async function () {
+    const app = await electron.launch(appOptions)
+    try {
+      const client = await app.firstWindow()
+      let main = '#123456'
+      await client.route('https://theme.electerm.org/api/themes/hot', route => route.fulfill({
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        json: {
+          themes: [{
+            id: 'sky',
+            name: 'Sky',
+            uiThemeConfig: { main },
+            themeConfig: { foreground: '#abcdef' }
+          }]
+        }
+      }))
+      await client.click('.btns .anticon-picture')
+      const panel = client.locator('.setting-tabs-terminal-themes')
+      const online = panel.getByRole('tab', { name: e('online') })
+      const row = panel.locator('.online-theme .list-item-title')
+      const sample = panel.locator('.theme-terminal-sample')
+      await online.click()
+      await row.click()
+      await expect(sample).toHaveCSS('background-color', 'rgb(18, 52, 86)')
+      await panel.getByRole('tab', { name: e('list') }).click()
+      main = '#654321'
+      await online.click()
+      await expect(row).toBeVisible()
+      await expect(sample).toHaveCSS('background-color', 'rgb(101, 67, 33)')
+      await panel.getByRole('tab', { name: e('editWithTextEditor') }).click()
+      await expect(panel.locator('textarea')).toHaveValue(/main=#654321/)
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('keeps an invalid text draft intact until it can be opened in the picker', async function () {
+    const app = await electron.launch(appOptions)
+    try {
+      const client = await app.firstWindow()
+      await client.click('.btns .anticon-picture')
+      const panel = client.locator('.setting-tabs-terminal-themes')
+      const textTab = panel.getByRole('tab', { name: e('editWithTextEditor') })
+      const picker = panel.getByRole('tab', { name: e('editWithColorPicker') })
+      await textTab.click()
+      const text = panel.locator('textarea')
+      const draft = (await text.inputValue()).replace(/^main=.+$/m, 'main=#234567').replace(/^primary=.+$/m, 'primary=#12')
+      await text.fill(draft)
+      await picker.click()
+      await expect(panel.locator('.ant-form-item-explain-error')).toBeVisible()
+      await expect(text).toHaveValue(draft)
+      await text.fill(draft.replace('primary=#12', 'primary=#123'))
+      await picker.click()
+      await expect(panel.locator('.theme-edit-slot')).toHaveCount(33)
+      await expect(panel.locator('.theme-terminal-sample')).toHaveCSS('background-color', 'rgb(35, 69, 103)')
+
+      // An existing incomplete theme can still be inspected in both editors.
+      await client.evaluate(() => {
+        const { store } = window
+        const [legacy] = store.fixThemes([{ id: 'legacy', name: 'Legacy', uiThemeConfig: { main: '#123456' } }])
+        store.addTheme(legacy)
+      })
+      await panel.locator('.theme-item').getByText('Legacy', { exact: true }).click()
+      await textTab.click()
+      await expect(text).toHaveValue('main=#123456')
+      await picker.click()
+      await expect(panel.locator('.theme-edit-slot')).toHaveCount(1)
+    } finally {
+      await app.close()
+    }
+  })
+
   it('combines tags and search with favorites that survive a restart', async function () {
     let app
     async function openThemes () {
@@ -39,38 +230,53 @@ describe('terminal themes', function () {
       await options.locator('[data-theme-tag="networking"]').click()
       await expect(rows).toHaveCount(5)
       await options.locator('[data-theme-tag="light"]').click()
-      await expect(rows).toHaveText(['Piatto Light'])
+      await expect(rows.locator('.elli')).toHaveText(['Piatto Light'])
       await options.locator('[data-theme-tag="dark"]').click()
       await expect(rows).toHaveCount(4)
       await search.click()
       await search.fill('ir_Black')
-      await expect(rows).toHaveText(['IR_Black'])
+      await expect(rows.locator('.elli')).toHaveText(['IR_Black'])
       const before = await client.evaluate(() => [window.store.config.theme, window.store.settingItem.id])
       const favorite = rows.locator('.list-item-actions .theme-favorite')
-      const apply = rows.locator('.list-item-actions .anticon-check-circle')
+      const preview = rows.locator('.theme-preview')
+      const popup = client.locator('.ant-tooltip:visible')
+      await expect(rows.locator('.theme-swatch')).toHaveCount(7)
       await expect(favorite).toBeHidden()
-      await expect(apply).toBeHidden()
+      await expect(preview).toBeHidden()
       await rows.hover()
-      await expect(apply).toBeVisible()
+      await expect(preview).toBeVisible()
+      await preview.click()
+      expect(await client.evaluate(() => window.store.getBaseTheme().id)).equal('iterm#IR_Black')
+      await popup.getByRole('button', { name: e('cancel') }).click()
+      expect(await client.evaluate(() => window.store.getBaseTheme().id)).equal(before[0])
+      await rows.hover()
       await favorite.click()
       await expect(favorite).toHaveAttribute('aria-pressed', 'true')
       await search.hover()
       await expect(favorite).toBeHidden()
-      await expect(apply).toBeHidden()
+      await expect(preview).toBeHidden()
       await client.evaluate(() => { window.store.isTouchDevice = true })
       await expect(favorite).toBeVisible()
-      await expect(apply).toBeVisible()
+      await expect(preview).toBeVisible()
       const after = await client.evaluate(() => [window.store.config.theme, window.store.settingItem.id])
       expect(after).equal(before)
       await panel.getByRole('tab', { name: e('favorites') }).click()
-      await expect(rows).toHaveText(['IR_Black'])
+      await expect(rows.locator('.elli')).toHaveText(['IR_Black'])
+      await expect(rows.locator('.theme-swatch')).toHaveCount(7)
+      await rows.hover()
+      await expect(preview).toBeVisible()
+      await preview.click()
+      await popup.getByRole('button', { name: e('apply') }).click()
+      expect(await client.evaluate(() => window.store.config.theme)).equal('iterm#IR_Black')
       await expect(search).toHaveValue('ir_Black')
       await expect(filter).toHaveText('2')
       await filter.click()
       await options.locator('[data-theme-tag="linux"]').click()
       await expect(rows).toHaveCount(0)
+      await expect(panel.locator('.theme-current')).toHaveText('IR_Black')
+      await expect(panel.locator('.theme-create')).toBeVisible()
       await options.locator('.theme-filter-header button').click()
-      await expect(rows).toHaveText(['IR_Black'])
+      await expect(rows.locator('.elli')).toHaveText(['IR_Black'])
       await app.close()
       app = null
       // Restore the test profile's multi-instance flag before relaunching.
@@ -79,7 +285,8 @@ describe('terminal themes', function () {
       const reopened = await openThemes()
       await reopened.panel.getByRole('tab', { name: e('favorites') }).click()
       const saved = reopened.panel.locator('.theme-item:has(.theme-favorite)')
-      await expect(saved).toHaveText(['IR_Black'])
+      await expect(saved.locator('.elli')).toHaveText(['IR_Black'])
+      await expect(reopened.panel.locator('.theme-item:has(.anticon-plus)')).toHaveCount(0)
       await saved.hover()
       await saved.locator('.theme-favorite').click()
       await expect(saved).toHaveCount(0)
@@ -91,13 +298,13 @@ describe('terminal themes', function () {
     }
   })
 
-  it('all buttons open proper terminal themes tab', async function () {
+  it('opens a new theme form from the sidebar and Settings and applies saved themes', async function () {
     const electronApp = await electron.launch(appOptions)
     const client = await electronApp.firstWindow()
     extendClient(client, electronApp)
     await delay(3500)
 
-    log('button:edit')
+    log('open themes')
     await client.click('.btns .anticon-picture')
     await delay(500)
     const sel = '.setting-wrap .ant-tabs-nav-list .ant-tabs-tab-active'
@@ -106,12 +313,21 @@ describe('terminal themes', function () {
     const text = await client.getText(sel)
     expect(text).equal(e('uiThemes'))
 
-    const v = await client.getValue('.setting-wrap #terminal-theme-form_themeName')
-    const tx = await client.getText('.setting-wrap .item-list-unit.active')
-    const txd = await client.getText('.setting-wrap .item-list-unit.current')
-    expect(v).equal(e('newTheme'))
-    expect(tx).equal(e('newTheme'))
-    expect(txd).equal(e('default'))
+    const panel = client.locator('.setting-tabs-terminal-themes')
+    const nameInput = panel.locator('#terminal-theme-form_themeName')
+    await expect(nameInput).toHaveValue(e('newTheme'))
+    await expect(nameInput).toBeEnabled()
+    await expect(panel.locator('.theme-current')).toHaveText(e('default'))
+    await expect(panel.locator('.theme-tabs .theme-create')).toHaveCount(0)
+    await expect(panel.locator('.theme-item')).toHaveCount(10)
+    await expect(panel.locator('.theme-edit-slot')).toHaveCount(33)
+    await panel.locator('.theme-current').click()
+    await expect(panel.locator('.theme-editor-head h2')).toHaveText(e('default'))
+    const tabs = client.locator('.setting-tabs')
+    await tabs.getByRole('tab', { name: e('setting'), exact: true }).click()
+    await tabs.getByRole('tab', { name: e('uiThemes'), exact: true }).click()
+    await expect(nameInput).toHaveValue(e('newTheme'))
+    await expect(nameInput).toBeEnabled()
 
     // create theme
     log('create theme')
@@ -137,10 +353,8 @@ describe('terminal themes', function () {
       `.setting-wrap .item-list-unit .elli:text-is("${e('default')}")`
     )
     await delay(500)
-    const nameDisabled = await client
-      .locator('.setting-wrap #terminal-theme-form_themeName')
-      .isDisabled()
-    expect(nameDisabled).equal(true)
+    await expect(panel.locator('.theme-editor-head h2')).toHaveText(e('default'))
+    await expect(panel.locator('#terminal-theme-form_themeName')).toHaveCount(0)
     const applyBtn = client
       .locator('.setting-wrap .ant-btn-primary:visible')
       .nth(0)
@@ -159,15 +373,8 @@ describe('terminal themes', function () {
       const all = window.store.terminalThemes
       return all[all.length - 1].id
     })
-    // the "+ new theme" placeholder carries the same label but has no id (so
-    // nothing to apply), pick the row that is an actual theme
-    await client.evaluate(name => {
-      const rows = [...document.querySelectorAll('.setting-wrap .item-list-unit')]
-      const row = rows.find(d => (
-        !d.querySelector('.anticon-plus') && d.innerText.trim() === name
-      ))
-      row.click()
-    }, e('newTheme'))
+    await client.locator('.setting-wrap .theme-item:has(.theme-preview)')
+      .getByText(e('newTheme'), { exact: true }).first().click()
     await delay(500)
     const userApply = client
       .locator('.setting-wrap #terminal-theme-form button')

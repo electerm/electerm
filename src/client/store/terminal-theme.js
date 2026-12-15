@@ -24,6 +24,13 @@ export default Store => {
     ]
   }
 
+  Store.prototype.getActiveTheme = function () {
+    const { store } = window
+    const id = store._config.theme
+    return store.getTerminalThemes().find(item => item.id === id) ||
+      store.itermThemes.find(item => item.id === id) || defaultTheme()
+  }
+
   Store.prototype.setTheme = function (id) {
     window.store.updateConfig({
       theme: id
@@ -43,6 +50,8 @@ export default Store => {
   Store.prototype.delTheme = function ({ id }) {
     const { store } = window
     store.delItem({ id }, settingMap.terminalThemes)
+    if (store.config.theme === id) store.setTheme(defaultTheme().id)
+    if (store.settingItem.id === id) store.setSettingItem(store.getActiveTheme())
     if (store.config.favoriteThemeIds?.includes(id)) {
       store.toggleThemeFavorite(id)
     }
