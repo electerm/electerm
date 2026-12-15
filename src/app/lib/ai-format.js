@@ -337,7 +337,7 @@ function buildAnthropicBody ({ model, messages, tools, stream, maxTokens }) {
   return body
 }
 
-function buildRequest (format, { model, messages, tools, stream, maxTokens } = {}) {
+function buildRequest (format, { baseURL, model, messages, tools, stream, maxTokens } = {}) {
   const msgs = Array.isArray(messages) ? messages : []
   if (format === FORMAT_ANTHROPIC) {
     return buildAnthropicBody({
@@ -349,12 +349,18 @@ function buildRequest (format, { model, messages, tools, stream, maxTokens } = {
     })
   }
   if (format === FORMAT_OPENAI_RESPONSES) {
-    return buildResponsesBody({
+    const body = buildResponsesBody({
       model,
       messages: msgs,
       tools,
       stream
     })
+    // Perplexity's Agent API requires an explicit search tool to retain
+    // Sonar's built-in web search when selecting the model directly.
+    if (model === 'perplexity/sonar' && /^https:\/\/api\.perplexity\.ai\/?$/.test(baseURL)) {
+      body.tools = [{ type: 'web_search' }, ...(body.tools || [])]
+    }
+    return body
   }
   return buildOpenAIChatBody({
     model,
