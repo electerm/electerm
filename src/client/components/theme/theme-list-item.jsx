@@ -17,8 +17,8 @@ export function themeName (item) {
 }
 
 function ThemeSwatches ({ item }) {
-  const { main, text, primary } = item.uiThemeConfig
-  const { red, green, yellow, blue, magenta, cyan } = item.themeConfig
+  const { main, text, primary } = item.uiThemeConfig ?? {}
+  const { red, green, yellow, blue, magenta, cyan } = item.themeConfig ?? {}
   return (
     <span className='theme-swatches' style={{ backgroundColor: main, color: text }} aria-hidden='true'>
       {isColorDark(main) ? <MoonOutlined /> : <SunOutlined />}

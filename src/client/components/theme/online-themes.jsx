@@ -17,14 +17,24 @@ export default function OnlineThemes ({ store, activeItemId, onClickItem, curren
     let active = true
     const timer = setTimeout(() => controller.abort(), 15000)
     loadOnlineThemes(controller.signal)
-      .then(items => { if (active) setThemes(items) })
+      .then(items => {
+        if (!active) return
+        setThemes(items)
+        // Refresh only the still-selected online snapshot. Selecting a row
+        // through onClickItem would also open the editor on narrow screens.
+        const selected = store.settingItem
+        if (selected.type === 'online') {
+          const updated = items.find(item => item.id === selected.id)
+          if (updated) store.setSettingItem(updated)
+        }
+      })
       .catch(() => { if (active) setFailed(true) })
       .finally(() => clearTimeout(timer))
     return () => {
       active = false
       controller.abort()
     }
-  }, [attempt])
+  }, [attempt, store])
 
   function retry () {
     setFailed(false)

@@ -159,10 +159,34 @@ describe('terminal themes', function () {
       await panel.getByRole('tab', { name: e('list') }).click()
       main = '#654321'
       await online.click()
-      await row.click()
+      await expect(row).toBeVisible()
       await expect(sample).toHaveCSS('background-color', 'rgb(101, 67, 33)')
       await panel.getByRole('tab', { name: e('editWithTextEditor') }).click()
       await expect(panel.locator('textarea')).toHaveValue(/main=#654321/)
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('keeps an invalid text draft intact until it can be opened in the picker', async function () {
+    const app = await electron.launch(appOptions)
+    try {
+      const client = await app.firstWindow()
+      await client.click('.btns .anticon-picture')
+      const panel = client.locator('.setting-tabs-terminal-themes')
+      const textTab = panel.getByRole('tab', { name: e('editWithTextEditor') })
+      const picker = panel.getByRole('tab', { name: e('editWithColorPicker') })
+      await textTab.click()
+      const text = panel.locator('textarea')
+      const draft = (await text.inputValue()).replace(/^main=.+$/m, 'main=#234567').replace(/^primary=.+$/m, 'primary=#12')
+      await text.fill(draft)
+      await picker.click()
+      await expect(panel.locator('.ant-form-item-explain-error')).toBeVisible()
+      await expect(text).toHaveValue(draft)
+      await text.fill(draft.replace('primary=#12', 'primary=#123'))
+      await picker.click()
+      await expect(panel.locator('.theme-edit-slot')).toHaveCount(33)
+      await expect(panel.locator('.theme-terminal-sample')).toHaveCSS('background-color', 'rgb(35, 69, 103)')
     } finally {
       await app.close()
     }
@@ -279,6 +303,12 @@ describe('terminal themes', function () {
 
     const panel = client.locator('.setting-tabs-terminal-themes')
     const nameInput = panel.locator('#terminal-theme-form_themeName')
+    await client.evaluate(() => {
+      const { store } = window
+      const [legacy] = store.fixThemes([{ id: 'legacy', name: 'Legacy', uiThemeConfig: { main: '#123456' } }])
+      store.addTheme(legacy)
+    })
+    await expect(panel.locator('.theme-item').getByText('Legacy', { exact: true })).toBeVisible()
     await expect(nameInput).toHaveValue(e('newTheme'))
     await expect(nameInput).toBeEnabled()
     await expect(panel.locator('.theme-current')).toHaveText(e('default'))

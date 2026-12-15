@@ -57,6 +57,19 @@ export default function ThemeForm (props) {
     setTxt(value)
   }
 
+  async function changeEditor (next) {
+    // The picker only knows the last valid palette. Keep an invalid draft
+    // visible so a picker edit cannot silently replace it.
+    if (editor === 'theme-editor-txt' && !disabled) {
+      try {
+        await form.validateFields(['themeText'])
+      } catch {
+        return
+      }
+    }
+    setEditor(next)
+  }
+
   async function handleSubmit (res) {
     if (!res.themeText) {
       res.themeText = txt
@@ -186,7 +199,7 @@ export default function ThemeForm (props) {
   ]
   const tabsProps = {
     activeKey: editor,
-    onChange: setEditor,
+    onChange: changeEditor,
     size: 'small',
     items: tabItems
   }
