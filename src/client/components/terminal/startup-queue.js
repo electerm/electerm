@@ -84,6 +84,7 @@ export class StartupQueue {
 
   dispose = () => {
     this.token++
+    this.cancelDelay?.()
     this.expect?.finish(false)
     this.pausedForPassword = null
     for (const t of this.timers) {
@@ -238,16 +239,15 @@ export class StartupQueue {
     return getPowerShellSpawnArgs(shell, args) !== null
   }
 
-  sleep = (ms) => {
-    if (ms <= 0) {
-      return Promise.resolve()
-    }
+  waitForScriptDelay = (ms) => {
     return new Promise(resolve => {
-      const timer = setTimeout(() => {
-        this.timers.delete(timer)
+      const finish = () => {
+        clearTimeout(timer)
+        this.cancelDelay = null
         resolve()
-      }, ms)
-      this.timers.add(timer)
+      }
+      const timer = setTimeout(finish, ms)
+      this.cancelDelay = finish
     })
   }
 
@@ -306,6 +306,7 @@ export class StartupQueue {
     }
 
     const token = ++this.token
+    this.cancelDelay?.()
     this.expect?.finish(false)
     this.pausedForPassword = null
     this.queue = []
@@ -516,7 +517,16 @@ export class StartupQueue {
       ) {
         if (this.addon?._passwordPromptDetected) this.pauseForPassword(this.addon)
         if (this.pausedForPassword) break
-        const item = this.queue.shift()
+        const item = this.queue[0]
+        if (item.type === 'delayed_script' && item.delay > 0) {
+          const addon = this.addon
+          await this.waitForScriptDelay(item.delay)
+          if (token === this.token && (addon !== this.addon || addon?.disposed)) this.queue = []
+          // Recheck the connection and any password prompt before sending.
+          item.delay = 0
+          continue
+        }
+        this.queue.shift()
         try {
           await this.runItem(item)
         } catch (error) {
@@ -579,7 +589,6 @@ export class StartupQueue {
     if (item.isLast) {
       return
     }
-    await this.sleep(item.delay)
     // Never type the next script into a shell that is still busy. Bounded, so
     // a script that never returns can not block the rest of the queue.
     await this.waitForSettle()
