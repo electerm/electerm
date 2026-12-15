@@ -102,10 +102,6 @@ export default class BookmarkIndex2 extends PureComponent {
   }
 
   handleToggleAIMode = () => {
-    if (window.store.aiConfigMissing()) {
-      window.store.toggleAIConfig()
-      return
-    }
     this.setState(prev => ({ aiMode: !prev.aiMode }))
   }
 

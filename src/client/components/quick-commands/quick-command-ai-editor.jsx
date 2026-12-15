@@ -161,13 +161,10 @@ export default function QuickCommandAiEditor (props) {
   }, [description])
 
   async function handleGenerate () {
-    if (window.store.aiConfigMissing()) {
-      window.store.toggleAIConfig()
-      return
-    }
     if (!description.trim()) {
       return message.warning(e('description') + ' ' + e('required'))
     }
+    if (!window.store.ensureAIConfig()) return
     setLoading(true)
     try {
       const config = window.store.activeAIConfig

@@ -1,5 +1,7 @@
 import { aiConfigDefaults as defaults, isAIConfigMissing } from '../components/ai/ai-config-props'
 import uid from '../common/uid'
+import { isAIDisabled } from '../common/ai-feature'
+import { requireTermOfUse } from '../common/term-of-use'
 import { safeGetItemJSON } from '../common/safe-local-storage'
 
 const fields = Object.keys(defaults)
@@ -43,6 +45,18 @@ export default Store => {
 
   Store.prototype.aiConfigMissing = function () {
     return isAIConfigMissing(window.store.activeAIConfig)
+  }
+
+  // A generator inside Settings must keep its tab and unsaved draft mounted.
+  // Check on submission so users can describe what they want before setup.
+  Store.prototype.ensureAIConfig = function () {
+    const { store } = window
+    if (isAIDisabled()) return false
+    if (!store.aiConfigMissing()) return true
+    requireTermOfUse('ai', () => {
+      store.showAIConfigModal = true
+    })
+    return false
   }
 
   Store.prototype.applyAIConfig = function (id) {
