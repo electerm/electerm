@@ -77,7 +77,9 @@
  * `importWidget`, so the rules below hold for either.
  */
 
+const { randomUUID } = require('crypto')
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
 const { assetFiles } = require('./client-assets')
 const {
@@ -597,6 +599,31 @@ async function importWidgetFromSource (input, overwrite = false) {
   }
 }
 
+// The model supplies only the page. Keep file names, identity and the
+// frontend-only manifest under host control, even after source edits.
+function installGeneratedWidget (name, html) {
+  if (typeof name !== 'string' || !name.trim()) {
+    throw new Error('Give the widget a name')
+  }
+  if (typeof html !== 'string' || !/<html\b/i.test(html) || !/<\/html>\s*$/i.test(html)) {
+    throw new Error('Expected a complete HTML document')
+  }
+  const id = 'ai-' + randomUUID()
+  const pkg = {
+    name: id,
+    version: '1.0.0',
+    electerm: { id, name: name.trim(), type: 'frontend', ui: 'index.html' }
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-widget-'))
+  try {
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2))
+    fs.writeFileSync(path.join(dir, 'index.html'), html)
+    return importWidget(dir)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 function removeUserWidget (id) {
   const dir = resolveUserWidgetDir(id)
   if (!fs.existsSync(dir)) {
@@ -614,6 +641,7 @@ module.exports = {
   purgeRequireCache,
   importWidget,
   importWidgetFromSource,
+  installGeneratedWidget,
   removeUserWidget,
   normalizeWidgetId,
   widgetColor,

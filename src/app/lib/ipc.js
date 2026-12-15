@@ -36,6 +36,7 @@ const {
   callWidgetFunc,
   importWidget,
   importWidgetFromSource,
+  installGeneratedWidget,
   importWidgetFromRegistry,
   deleteWidget
 } = require('../widgets/load-widget')
@@ -400,6 +401,7 @@ function initIpc () {
     callWidgetFunc,
     importWidget,
     importWidgetFromSource,
+    installGeneratedWidget,
     importWidgetFromRegistry,
     deleteWidget,
     registerDeepLink,

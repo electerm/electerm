@@ -5,6 +5,7 @@ import ListItemActions from '../common/list-item-actions'
 import React, { useState, useEffect } from 'react'
 import {
   Button,
+  Dropdown,
   Input,
   Popconfirm,
   Tabs,
@@ -12,7 +13,10 @@ import {
 } from 'antd'
 import {
   CloseOutlined,
+  DownOutlined,
   ImportOutlined,
+  PlusOutlined,
+  RobotOutlined,
   WarningOutlined
 } from '@ant-design/icons'
 import WidgetInstances from './widget-instances'
@@ -23,9 +27,8 @@ import classnames from 'classnames'
 import highlight from '../common/highlight'
 import Modal from '../common/modal'
 import message from '../common/message'
-import {
-  settingPanelMobileBreakpoint
-} from '../../common/constants'
+import { isAIDisabled } from '../../common/ai-feature'
+import { WidgetContact, generateLabel } from './widget-generator'
 import {
   auto
 } from 'manate/react'
@@ -34,10 +37,11 @@ const e = window.translate
 
 const WIDGET_WIKI = 'https://github.com/electerm/electerm/wiki/User-widget-guide'
 
-export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) {
+export default auto(function WidgetsList ({
+  activeItemId, store, onClickItem, widgets, loadWidgets, afterInstall
+}) {
   const { widgetInstances } = store
   const [tab, setTab] = useState('widgets') // widgets, online or instances
-  const [widgets, setWidgets] = useState([])
   const [keyword, setKeyword] = useState('')
   const [ready, setReady] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
@@ -46,20 +50,11 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
     const timer = setTimeout(() => {
       setReady(true)
     }, 200)
-    loadWidgets()
+    loadWidgets().catch(error => console.error('Failed to load widgets:', error))
     return () => {
       clearTimeout(timer)
     }
   }, [])
-
-  const loadWidgets = async () => {
-    try {
-      const widgets = await window.store.listWidgets()
-      setWidgets(widgets)
-    } catch (error) {
-      console.error('Failed to load widgets:', error)
-    }
-  }
 
   const handleSearch = (e) => {
     setKeyword(e.target.value)
@@ -67,17 +62,6 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
 
   const handleTabChange = (key) => {
     setTab(key)
-  }
-
-  const onClickWidget = (widget) => {
-    if (onClickItem) {
-      return onClickItem(widget)
-    }
-    window.store.setSettingItem(widget)
-    // narrow panels drill into the right col content after picking a widget
-    if (window.store.innerWidth <= settingPanelMobileBreakpoint) {
-      window.store.settingMobileView = 'content'
-    }
   }
 
   // Install: pick a widget folder, copy it whole into <data dir>/widgets/<id>/
@@ -130,16 +114,6 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
       return
     }
     await afterInstall(result)
-  }
-
-  const afterInstall = async (result) => {
-    const installed = await window.store.listWidgets()
-    setWidgets(installed)
-    const item = installed.find(w => w.id === result.id)
-    if (item) {
-      onClickWidget(item)
-      await window.store.startInstalledAssetWidget(item)
-    }
   }
 
   const handleChooseFolder = async () => {
@@ -232,7 +206,7 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
       <div
         key={widget.id}
         className={cls}
-        onClick={() => onClickWidget(widget)}
+        onClick={() => onClickItem(widget)}
       >
         <div
           title={widget.error || title}
@@ -248,13 +222,37 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
   }
 
   const renderWidgetsList = () => {
+    const items = [
+      { key: 'contact', label: <WidgetContact /> }
+    ]
+    if (!isAIDisabled()) {
+      items.unshift({
+        key: 'generate',
+        icon: <RobotOutlined />,
+        label: generateLabel,
+        onClick: () => {
+          if (store.aiConfigMissing()) {
+            store.toggleAIConfig()
+            return
+          }
+          setKeyword('')
+          onClickItem({ id: '', name: generateLabel, generate: true })
+        }
+      })
+    }
     const filteredWidgets = keyword
       ? widgets.filter(widget => widget.info.name.toLowerCase().includes(keyword.toLowerCase()))
       : widgets
 
     return (
       <div className='item-list item-type-widgets'>
-        {/* Keep import on its own row so it stays distinct from search. */}
+        <div className='pd1y widgets-new-row'>
+          <Dropdown menu={{ items }} trigger={['click']}>
+            <Button block icon={<PlusOutlined />}>
+              {e('new')} <DownOutlined />
+            </Button>
+          </Dropdown>
+        </div>
         <div className='pd1y widgets-import-row'>
           <Button
             block

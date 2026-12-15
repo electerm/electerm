@@ -4,20 +4,17 @@
 import React, { useState } from 'react'
 import { Alert } from 'antd'
 import WidgetForm from './widget-form'
+import WidgetGenerator from './widget-generator'
 import CustomWidgetPanel from './custom-widget-panel'
 import CustomWidgetForm from './custom-widget-form'
 import { showMsg } from './widget-notification-with-details'
 import { withPersistedApiKeys } from '../../common/widget-api-key'
 
-export default function WidgetControl ({ formData, widgetInstancesLength }) {
+export default function WidgetControl ({ formData, widgetInstancesLength, afterInstall }) {
   const [loading, setLoading] = useState(false)
   const widget = formData
   if (!widget.id) {
-    return (
-      <div className='widget-control-empty aligncenter pd3'>
-        <p>{window.translate('selectWidgetToConfigure')}</p>
-      </div>
-    )
+    return <WidgetGenerator selection={widget} afterInstall={afterInstall} />
   }
 
   // A widget folder that failed to load is listed on purpose: silence here is

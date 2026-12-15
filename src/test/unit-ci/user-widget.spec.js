@@ -378,6 +378,30 @@ describe('import and delete', () => {
     return dir
   }
 
+  it('installs generated HTML as a distinct frontend widget without a Node entry', () => {
+    const html = '<html><body>Clock</body></html>'
+    const name = ' 时钟 / Clock '
+    const { id } = registry.installGeneratedWidget(name, html)
+    const other = registry.installGeneratedWidget(name, '<html>Another clock</html>')
+    assert.notEqual(id, other.id)
+    const dir = path.join(widgetsRoot, id)
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['index.html', 'package.json'])
+    assert.equal(fs.readFileSync(path.join(dir, 'index.html'), 'utf8'), html)
+    const { info } = registry.listWidgets().find(w => w.id === id)
+    assert.equal(info.name, name.trim())
+    assert.equal(info.type, 'frontend')
+    assert.equal(info.ui, 'index.html')
+    assert.equal(info.autoRun, false)
+    assert.equal(userWidget.resolveUserWidgetEntry(id), '')
+  })
+
+  it('rejects missing widget names and incomplete generated pages before install', () => {
+    const before = fs.readdirSync(widgetsRoot)
+    assert.throws(() => registry.installGeneratedWidget(' ', '<html></html>'), /name/)
+    assert.throws(() => registry.installGeneratedWidget('Clock', '<html>'), /HTML/)
+    assert.deepEqual(fs.readdirSync(widgetsRoot), before)
+  })
+
   it('copies the whole folder, nested files included', async () => {
     const from = makeSource()
     const result = await registry.importWidget(from)

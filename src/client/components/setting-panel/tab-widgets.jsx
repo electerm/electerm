@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import SettingCol from './col'
 import WidgetControl from '../widgets/widget-control'
 import WidgetInstanceDetail from '../widgets/widget-instance-detail'
@@ -8,6 +9,7 @@ import {
 } from '../../common/constants'
 
 export default auto(function TabWidgets (props) {
+  const [widgets, setWidgets] = useState([])
   const {
     settingTab
   } = props
@@ -20,6 +22,22 @@ export default auto(function TabWidgets (props) {
     formProps,
     store
   } = props
+  const loadWidgets = async () => {
+    const installed = await store.listWidgets()
+    setWidgets(installed)
+    return installed
+  }
+
+  // Imports in the list and generation in the empty panel both install widgets.
+  const afterInstall = async ({ id }) => {
+    const installed = await loadWidgets()
+    const item = installed.find(w => w.id === id)
+    if (item) {
+      listProps.onClickItem(item)
+      await store.startInstalledAssetWidget(item)
+    }
+  }
+
   // The right column shows whatever the list selected: a widget definition (run
   // form) or a running instance (its detail + log). A definition has `info`, an
   // instance has `widgetId` — and an instance that has been stopped stays the
@@ -32,6 +50,9 @@ export default auto(function TabWidgets (props) {
       <SettingCol>
         <WidgetList
           {...listProps}
+          widgets={widgets}
+          loadWidgets={loadWidgets}
+          afterInstall={afterInstall}
         />
         {
           isInstance
@@ -45,6 +66,7 @@ export default auto(function TabWidgets (props) {
             : (
               <WidgetControl
                 {...formProps}
+                afterInstall={afterInstall}
                 key={settingItem.id}
               />
               )

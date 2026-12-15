@@ -4,11 +4,12 @@
  * the window.electerm bridge wired to the host.
  */
 
-const { _electron: electron, test } = require('@playwright/test')
+const { _electron: electron, test, expect } = require('@playwright/test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const appOptions = require('./common/app-options')
+const configureMockAI = require('./common/configure-mock-ai')
 
 test.setTimeout(90000)
 
@@ -220,6 +221,76 @@ test('custom widget UI talks to the host', async () => {
     assert.equal(fs.existsSync(path.join(dataPath, 'widgets', 'vault-demo')), false)
     const after = await page.evaluate(() => window.store.listWidgets())
     assert.equal(after.some(w => w.id === 'vault-demo'), false)
+  } finally {
+    await app.close()
+  }
+})
+
+test('generate and review a frontend widget from the empty panel or the list', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded === true)
+    await page.evaluate(configureMockAI)
+    const html = '<html><head><title>Counter</title></head><body>Count 0</body></html>'
+    await page.evaluate(html => {
+      const run = window.pre.runGlobalAsync
+      window.pre.runGlobalAsync = async (method, ...args) => {
+        if (method !== 'AIchat') return run(method, ...args)
+        return { response: args[0] === 'Counter' ? '```html\n' + html + '\n```' : 'incomplete' }
+      }
+      window.pre.openExternal = url => { window.openedURL = url }
+      window.store.openWidgetsModal()
+    }, html)
+    const form = page.locator('.widget-generator')
+    const contact = 'Just ask electerm author to create one for you'
+    const url = 'https://electerm.org/contact'
+    await expect(form).toBeVisible()
+    await expect(page.locator('.widget-control-empty a', { hasText: contact })).toHaveAttribute('href', url)
+    const menu = page.locator('.widgets-new-row button')
+    await menu.click()
+    await page.getByRole('menuitem', { name: contact }).click()
+    assert.equal(await page.evaluate(() => window.openedURL), url)
+
+    await page.locator('.item-type-widgets .item-list-unit').first().click()
+    await expect(form).toBeHidden()
+    await menu.click()
+    await page.getByRole('menuitem', { name: 'Generate widget with AI' }).click()
+    const generate = form.getByRole('button', { name: 'Generate' })
+    await expect(generate).toBeDisabled()
+    await form.locator('textarea').fill('Invalid result')
+    await generate.click()
+    await expect(form.locator('.ant-alert-error')).toBeVisible()
+    await form.locator('textarea').fill('Counter')
+    await generate.click()
+    const source = form.getByLabel('index.html')
+    await expect(source).toHaveValue(html)
+    assert.equal(await page.evaluate(async () => (await window.store.listWidgets()).some(w => w.info.name === 'Counter')), false)
+    await source.fill(html.replace('Count 0', 'Count 1'))
+    await form.getByRole('button', { name: 'Install' }).click()
+    await expect(page.locator('.item-type-widgets .item-list-unit.active')).toHaveText('Counter')
+    await expect(page.frameLocator('.cwp-frame').locator('body')).toHaveText('Count 1')
+  } finally {
+    await app.close()
+  }
+})
+
+test('widget creation offers AI setup and keeps the contact link when AI is disabled', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded === true)
+    await page.evaluate(() => window.store.openWidgetsModal())
+    await page.locator('.widget-generator').getByRole('button', { name: 'AI Settings' }).click()
+    await expect(page.locator('.ai-config-form')).toBeVisible()
+    await page.evaluate(() => {
+      window.et.disableAIFeature = true
+      window.store.openWidgetsModal()
+    })
+    await page.locator('.widgets-new-row button').click()
+    await expect(page.locator('.widget-generator')).toHaveCount(0)
+    await expect(page.getByRole('menuitem', { name: 'Generate widget with AI' })).toHaveCount(0)
+    await expect(page.getByRole('menuitem', { name: 'Just ask electerm author to create one for you' })).toBeVisible()
   } finally {
     await app.close()
   }

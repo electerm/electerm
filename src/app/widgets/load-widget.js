@@ -10,6 +10,7 @@ const {
   isUserWidget,
   importWidget,
   importWidgetFromSource,
+  installGeneratedWidget,
   removeUserWidget,
   widgetColor,
   getUserWidgetDir
@@ -615,6 +616,7 @@ module.exports = {
   callWidgetFunc,
   importWidget: importWidgetFolder,
   importWidgetFromSource: importWidgetFromUrl,
+  installGeneratedWidget,
   importWidgetFromRegistry,
   deleteWidget,
   resolveWidgetModule,
