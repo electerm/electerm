@@ -20,8 +20,19 @@ const MAX_SUPPRESSED_CHARS = 200000
 const MAX_RAW_PROMPT_CHARS = 4096
 
 function isTerminalReport (data) {
-  return typeof data === 'string' && data.startsWith(ESC) &&
-    /^\[(?:[IO]|\d+;\d+R|\?1;2c)$/.test(data.slice(1))
+  if (typeof data !== 'string' || !data.startsWith(ESC)) return false
+  const report = data.slice(1)
+  // xterm answers queries via onData while parsing the write. Match only
+  // complete replies so keys, pastes and mixed input still cancel Expect.
+  if (report.startsWith('[')) {
+    const csi = report.slice(1)
+    return /^(?:[IO]|0n|\??\d+;\d+R|\?(?:1;2|6)c|>\d+;\d+;\d+c)$/.test(csi) ||
+      /^(?:\??\d+;\d+\$y|\?997;\d+n|\?\d+u|[468];\d+;\d+t)$/.test(csi)
+  }
+  if (!report.endsWith(ESC + '\\')) return false
+  const payload = report.slice(0, -2)
+  return /^\](?:1[012]|4;\d+);rgb:[\da-f]{2,4}(?:\/[\da-f]{2,4}){2}$/i.test(payload) ||
+    /^P(?:>\|xterm\.js\([\w.-]+\)|0\$r|1\$r[\d; "]+[mpqr])$/.test(payload)
 }
 
 // OSC 633 frames are recognised as a stream, not per chunk: the pty splits
@@ -215,7 +226,7 @@ export default class AttachAddonCustom {
     // blocking the main thread on every WebSocket message.
     this._writeBuffer = []
     this._bufferChars = 0
-    this._pendingWrites = 0
+    this._pendingWrite = null
     this._flushScheduled = false
     this._flushTimer = null
     // Coalescing window. Output is flushed at most once per interval.
@@ -488,7 +499,7 @@ export default class AttachAddonCustom {
         this._pendingInputLength || this._pendingInputUnknown || this._outputLineTruncated || !receivedChars) return false
     // The raw line can already be on a different screen than xterm's last
     // parsed write. Wait for the callback of the newest batch before replying.
-    if (this._bufferChars || this._pendingWrites) return null
+    if (this._bufferChars || this._pendingWrite) return null
     if (this.term?.buffer?.active?.type === 'alternate') return false
     const raw = this._lastOutputLine
     const { text: line, incomplete } = promptText(raw)
@@ -588,8 +599,19 @@ export default class AttachAddonCustom {
     if (!term || term.parent?.onZmodem) {
       return
     }
-    this._pendingWrites++
-    return term.write(data, this._recordLineBaseline)
+    return this._writeWithBaseline(data)
+  }
+
+  _writeWithBaseline = (data) => {
+    // A synchronous resize can replay earlier xterm callbacks. Only the
+    // newest write can confirm that the screen matches the current raw line.
+    const parsed = () => {
+      if (this._pendingWrite !== parsed) return
+      this._pendingWrite = null
+      this._recordLineBaseline()
+    }
+    this._pendingWrite = parsed
+    return this.term.write(data, parsed)
   }
 
   writeToTerminal = (data) => {
@@ -786,8 +808,7 @@ export default class AttachAddonCustom {
     // The callback fires once xterm has parsed the chunk into the buffer; that
     // is the moment the prompt (and any echo) is actually on screen, which is
     // what _recordLineBaseline samples.
-    this._pendingWrites++
-    term.write(data, this._recordLineBaseline)
+    this._writeWithBaseline(data)
     // Notify parent that the terminal buffer has been updated (echo received),
     // once per flush instead of once per chunk.
     term.parent?.onOutputActivity?.(this._lastFlushTime, this._lastInputTime, data.length)
@@ -873,7 +894,6 @@ export default class AttachAddonCustom {
   // Skipped while input is pending or of unknown length, so the echo of what
   // the user typed (or a recalled command) never becomes the new reference.
   _recordLineBaseline = () => {
-    this._pendingWrites--
     if (this.disposed || this._pendingInputLength > 0 || this._pendingInputUnknown) {
       return
     }

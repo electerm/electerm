@@ -29,7 +29,10 @@ async function expectTerminal (t, tab = {}, term = { write (data, done) { done?.
 test('ConPTY reports leave idle input alone without clearing a history recall', async t => {
   const { addon, sent } = await expectTerminal(t)
   addon._lastInputTime = 42
-  const reports = ['\x1b[?1;2c', '\x1b[O', '\x1b[1;1R', '\x1b[I']
+  const reports = [
+    '\x1b[?1;2c', '\x1b[O', '\x1b[1;1R', '\x1b[I', '\x1b[?2;25R',
+    '\x1b[?2004;1$y', '\x1b]11;rgb:20/11/1b\x1b\\', '\x1bP1$r0m\x1b\\'
+  ]
   for (const report of reports) addon.sendToServer(report)
   assert.deepEqual(sent, reports)
   assert.equal(addon._lastInputTime, 42)
@@ -149,6 +152,42 @@ test('Expect checks the buffer after xterm parses a screen switch', async t => {
   await flush()
   assert.equal(term.buffer.active.type, 'normal')
   assert.deepEqual(sent, ['start\r'])
+})
+
+test('Expect waits for the newest write when a resize replays older callbacks', async t => {
+  const callbacks = []
+  const { queue, addon, sent } = await expectTerminal(t, {
+    runScripts: [{ type: 'expect', prompt: 'Ready?', response: 'yes' }]
+  }, { write: (data, done) => callbacks.push(done) })
+  queue.runInitScript()
+  addon.writeToTerminal('banner\r\n')
+  addon.writeToTerminal('Ready?')
+  callbacks[0]()
+  callbacks[0]()
+  await nextTurn()
+  assert.deepEqual(sent, [])
+  callbacks[1]()
+  await nextTurn()
+  assert.deepEqual(sent, ['yes\r'])
+})
+
+test('xterm replies to device queries without cancelling Expect', async t => {
+  const { Terminal } = require('@xterm/headless')
+  const term = new Terminal({ allowProposedApi: true })
+  t.after(() => term.dispose())
+  const { queue, addon, sent } = await expectTerminal(t, {
+    runScripts: [{ type: 'expect', prompt: 'Ready?', response: 'yes' }]
+  }, term)
+  term.onData(addon.sendToServer)
+  queue.runInitScript()
+  addon.writeToTerminal('\x1b[>c\x1b[5n\r\nReady?')
+  await new Promise(resolve => addon._drainOutput(resolve))
+  await nextTurn()
+  assert.match(sent[0], /^\u001b\[>\d+;\d+;\d+c$/) // eslint-disable-line no-control-regex
+  assert.deepEqual(sent.slice(1), ['\x1b[0n', 'yes\r'])
+  const result = queue.runExpectSteps({ prompt: 'Again?', response: 'yes' }, addon)
+  addon.sendToServer(sent[0] + 'x')
+  assert.equal(await result, false)
 })
 
 test('Expect sees the prompt drawn during cd, but never reuses it for the next step', async t => {
