@@ -46,3 +46,19 @@
     cursor pointer
   .item-list-unit:focus-within .list-item-actions
     display flex
+
+// The standalone editor sits inside a dialog, without the settings tab bar.
+.ai-config-modal
+  .setting-col
+    position relative
+    inset auto
+    height 75vh
+  .setting-row
+    top 0
+    padding 0
+    min-height 0
+  @media (min-width: 801px)
+    .setting-row-left
+      width 28%
+    .setting-row-right
+      left 30%

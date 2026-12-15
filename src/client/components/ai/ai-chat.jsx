@@ -157,12 +157,9 @@ export default function AIChat (props) {
 
   const handleSubmit = useCallback(async function () {
     const { store } = window
-    if (store.aiConfigMissing()) {
-      store.toggleAIConfig()
-      return
-    }
     if (savingRef.current || submitDisabled || (isAgent && store.agentRunning)) return
     if (!prompt.trim() && !attachments.length) return
+    if (!store.ensureAIConfig()) return
 
     if (!store.currentChatSessionId) store.startNewChat()
     store.showChatSessions = false

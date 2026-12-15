@@ -275,22 +275,73 @@ test('generate and review a frontend widget from the empty panel or the list', a
   }
 })
 
-test('widget creation offers AI setup and keeps the contact link when AI is disabled', async () => {
+test('widget setup preserves the draft on close or save and keeps contact available without AI', async () => {
   const app = await electron.launch(appOptions)
   try {
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.store?.configLoaded === true)
     await page.evaluate(() => window.store.openWidgetsModal())
-    await page.locator('.widget-generator').getByRole('button', { name: 'AI Settings' }).click()
-    await expect(page.locator('.ai-config-form')).toBeVisible()
+    const form = page.locator('.widget-generator')
+    const modal = page.locator('.ai-config-modal')
+    await page.locator('.widgets-new-row button').click()
+    await page.getByRole('menuitem', { name: 'Generate widget with AI' }).click()
+    await form.locator('textarea').fill('Keep this widget description')
+    await expect(modal).toHaveCount(0)
+    const generate = form.getByRole('button', { name: 'Generate' })
+    await generate.click()
+    await expect(modal.locator('.item-type-aiConfigs')).toBeVisible()
+    await expect(modal.locator('.ai-config-form')).toBeVisible()
+    await modal.locator('.ant-modal-close').click()
+    await expect(form.locator('textarea')).toHaveValue('Keep this widget description')
+    await generate.click()
+    await modal.locator('#baseURLAI').fill('http://127.0.0.1:43434')
+    await modal.locator('#nameAI').fill('Local provider')
+    await modal.locator('.ai-config-form button[type=submit]').click()
+    await expect(modal).toHaveCount(0)
+    await expect(form.locator('textarea')).toHaveValue('Keep this widget description')
+    assert.equal(await page.evaluate(() => window.store.activeAIConfig.nameAI), 'Local provider')
+    assert.equal(await page.evaluate(() => window.store.settingTab), 'widgets')
     await page.evaluate(() => {
+      window.store.hideSettingModal()
       window.et.disableAIFeature = true
+    })
+    await expect(form).toHaveCount(0)
+    await page.evaluate(() => {
       window.store.openWidgetsModal()
     })
     await page.locator('.widgets-new-row button').click()
     await expect(page.locator('.widget-generator')).toHaveCount(0)
     await expect(page.getByRole('menuitem', { name: 'Generate widget with AI' })).toHaveCount(0)
     await expect(page.getByRole('menuitem', { name: 'Just ask electerm author to create one for you' })).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})
+
+test('the AI profile list has its own mobile navigation over a widget draft', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded === true)
+    await page.setViewportSize({ width: 480, height: 800 })
+    await page.waitForFunction(() => window.store.innerWidth <= 800)
+    await page.evaluate(configureMockAI, { id: 'local', nameAI: 'Local provider' })
+    await page.evaluate(configureMockAI, { id: 'incomplete', nameAI: 'Incomplete', modelAI: '' })
+    await page.evaluate(() => window.store.openWidgetsModal())
+    await page.locator('.widgets-new-row button').click()
+    await page.getByRole('menuitem', { name: 'Generate widget with AI' }).click()
+    const draft = page.locator('.widget-generator textarea')
+    await draft.fill('Make a timer')
+    await page.locator('.widget-generator button').click()
+    const modal = page.locator('.ai-config-modal')
+    await expect(modal.locator('#nameAI')).toHaveValue('Incomplete')
+    await modal.locator('.setting-mobile-back-btn').click()
+    await modal.getByRole('button', { name: 'Local provider', exact: true }).click()
+    await modal.getByRole('button', { name: 'Apply', exact: true }).click()
+    await expect(modal).toHaveCount(0)
+    await expect(draft).toBeVisible()
+    await expect(draft).toHaveValue('Make a timer')
+    assert.equal(await page.evaluate(() => window.store.activeAIConfig.id), 'local')
   } finally {
     await app.close()
   }

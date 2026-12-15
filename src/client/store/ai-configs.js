@@ -1,5 +1,8 @@
 import { aiConfigDefaults as defaults, isAIConfigMissing } from '../components/ai/ai-config-props'
 import uid from '../common/uid'
+import { isAIDisabled } from '../common/ai-feature'
+import { requireTermOfUse } from '../common/term-of-use'
+import message from '../components/common/message'
 import { safeGetItemJSON } from '../common/safe-local-storage'
 
 const fields = Object.keys(defaults)
@@ -41,8 +44,20 @@ export default Store => {
     return { ...defaults, languageAI: window.store.getLangName() }
   }
 
-  Store.prototype.aiConfigMissing = function () {
-    return isAIConfigMissing(window.store.activeAIConfig)
+  // Called by AI actions at submit time. Leave the prompt in its editor
+  // so the user can return to it and choose when to send it.
+  Store.prototype.ensureAIConfig = function (config = window.store.activeAIConfig) {
+    if (isAIDisabled()) return false
+    if (!isAIConfigMissing(config)) return true
+    const { store } = window
+    if (store.isSecondInstance) {
+      message.warning(window.translate('sencondInstanceTip'))
+      return false
+    }
+    requireTermOfUse('ai', () => {
+      store.showAIConfigModal = true
+    })
+    return false
   }
 
   Store.prototype.applyAIConfig = function (id) {

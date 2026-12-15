@@ -231,10 +231,6 @@ export default auto(function WidgetsList ({
         icon: <RobotOutlined />,
         label: generateLabel,
         onClick: () => {
-          if (store.aiConfigMissing()) {
-            store.toggleAIConfig()
-            return
-          }
           setKeyword('')
           onClickItem({ id: '', name: generateLabel, generate: true })
         }

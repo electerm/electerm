@@ -66,16 +66,25 @@ describe('AI Config and Suggestions', function () {
   })
 
   it('opens the AI settings tab and creates, selects, edits and deletes saved configurations', async function () {
-    // Click AI button to open settings
+    // Opening chat does not interrupt the user with setup. Submitting does.
     await client.evaluate(() => {
       return window.store.setConfig({
         showCmdSuggestions: true
       })
     })
     await client.click('.terminal-footer-ai .ai-icon')
-    await delay(1000)
+    const composer = client.getByRole('textbox', { name: 'Chat message' })
+    await composer.fill('Keep this prompt')
+    const modal = client.locator('.ai-config-modal')
+    await expect(modal).toHaveCount(0)
+    await client.getByRole('button', { name: 'Send message' }).click()
+    await expect(modal.locator('.ai-config-form')).toBeVisible()
+    await client.keyboard.press('Escape')
+    await expect(modal).toHaveCount(0)
+    await expect(composer).toHaveValue('Keep this prompt')
 
-    // Verify AI setting page is open
+    // Explicit settings navigation still opens the profile management tab.
+    await client.locator('.toggle-ai-setting-icon').click()
     const panel = client.locator('.setting-tabs-ai-configs')
     const form = panel.locator('.ai-config-form')
     const list = panel.locator('.item-type-aiConfigs')

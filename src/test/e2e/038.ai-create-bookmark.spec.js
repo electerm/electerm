@@ -47,13 +47,13 @@ describe('AI Create Bookmark', function () {
     const text = await client.getText(sel)
     expect(text).equal('Bookmarks')
 
-    log('click AI create bookmark button - should open AI config')
-    const aiCreateBtn = client.locator('.create-ai-btn')
-    await aiCreateBtn.click()
-    await delay(1000)
-
-    log('verify AI config form is shown')
-    await client.hasElem('.setting-tabs-ai-configs .ai-config-form')
+    log('enter the bookmark description before setting up AI')
+    await client.locator('.create-ai-btn').click()
+    const testDescription = 'A test SSH server for development'
+    await client.setValue('.ai-bookmark-form textarea', testDescription)
+    const generateBtn = client.locator('.ai-bookmark-form button:has-text("Submit")')
+    await generateBtn.click()
+    await client.locator('.ai-config-modal .ai-config-form').waitFor()
 
     log('fill AI configuration form')
     await client.setValue('#baseURLAI', 'http://localhost:43434')
@@ -65,28 +65,10 @@ describe('AI Create Bookmark', function () {
 
     log('save AI configuration')
     await client.click('.ai-config-form button[type="submit"]')
-    await delay(1000)
+    await client.locator('.ai-config-modal').waitFor({ state: 'hidden' })
+    expect(await client.getValue('.ai-bookmark-form textarea')).equal(testDescription)
 
-    await client.click('.setting-wrap .close-setting-wrap')
-
-    log('open bookmarks page again')
-    await client.newConnection()
-    await delay(2500)
-
-    log('click AI create bookmark button again')
-    const aiCreateBtn2 = client.locator('.create-ai-btn')
-    await aiCreateBtn2.click()
-    await delay(1000)
-
-    log('verify AI bookmark form is shown')
-    await client.hasElem('.ai-bookmark-form')
-
-    log('enter description for bookmark')
-    const testDescription = 'A test SSH server for development'
-    await client.setValue('.ai-bookmark-form textarea', testDescription)
-
-    log('click generate button')
-    const generateBtn = client.locator('.ai-bookmark-form button:has-text("Submit")')
+    log('submit the preserved bookmark description')
     await generateBtn.click()
     await delay(1500)
 

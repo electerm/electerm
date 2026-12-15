@@ -51,15 +51,11 @@ export default function AIBookmarkForm (props) {
   }, [description])
 
   const handleGenerate = async () => {
-    if (window.store.aiConfigMissing()) {
-      window.store.toggleAIConfig()
-      return
-    }
-
     if (!description.trim()) {
       return message.warning(e('description') + ' required')
     }
 
+    if (!window.store.ensureAIConfig()) return
     setLoading(true)
 
     try {

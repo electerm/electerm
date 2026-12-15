@@ -60,10 +60,7 @@ export default class TerminalCmdSuggestions extends Component {
   getAiSuggestions = async (event) => {
     event.stopPropagation()
     const { cmd } = this.state
-    if (window.store.aiConfigMissing()) {
-      window.store.toggleAIConfig()
-      return
-    }
+    if (!window.store.ensureAIConfig()) return
     this.setState({
       loadingAiSuggestions: true
     })

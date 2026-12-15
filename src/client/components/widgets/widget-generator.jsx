@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Input, Space } from 'antd'
 import { RobotOutlined } from '@ant-design/icons'
 import ExternalLink from '../common/external-link'
-import { getAIConfigsLabel, isAIDisabled } from '../../common/ai-feature'
+import { isAIDisabled } from '../../common/ai-feature'
 import { appendMandatoryGuardrails } from '../ai/ai-guardrails'
 
 const e = window.translate
@@ -55,6 +55,7 @@ function GeneratorForm ({ selection, afterInstall }) {
   }
 
   async function submit () {
+    if (!reviewing && !window.store.ensureAIConfig()) return
     setBusy(true)
     setError('')
     try {
@@ -137,29 +138,16 @@ function GeneratorForm ({ selection, afterInstall }) {
   )
 }
 
-function Generator (props) {
-  return (
-    <div className='widget-generator'>
-      <h3><RobotOutlined /> {generateLabel}</h3>
-      {window.store.aiConfigMissing()
-        ? (
-          <div>
-            <p>Set up an AI provider to generate a widget from a description.</p>
-            <Button type='primary' onClick={() => window.store.toggleAIConfig()}>
-              {getAIConfigsLabel()}
-            </Button>
-          </div>
-          )
-        : <GeneratorForm {...props} />}
-    </div>
-  )
-}
-
 export default function WidgetGenerator (props) {
   return (
     <div className='widget-control-empty'>
       <p>{e('selectWidgetToConfigure')}</p>
-      {!isAIDisabled() && <Generator {...props} />}
+      {!isAIDisabled() && (
+        <div className='widget-generator'>
+          <h3><RobotOutlined /> {generateLabel}</h3>
+          <GeneratorForm {...props} />
+        </div>
+      )}
       <WidgetContact />
     </div>
   )

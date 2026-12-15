@@ -39,7 +39,7 @@ export default memo(function RightSidePanel (
       return
     }
     function onKeyDown (event) {
-      if (event.key !== 'Escape' || window.store.showModal) {
+      if (event.key !== 'Escape' || window.store.showModal || window.store.showAIConfigModal) {
         return
       }
       const { target } = event

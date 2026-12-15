@@ -121,10 +121,7 @@ export async function startChatRequest (item, config, onAnswered) {
 export function retryImageRequest (item, isAgent, omitEarlierImages = false) {
   const { store } = window
   if (!item.requestError || item.toolCalls?.length || liveRequests.has(item.id) || (item.mode === 'agent' && (!isAgent || store.agentRunning))) return
-  if (store.aiConfigMissing()) {
-    store.toggleAIConfig()
-    return
-  }
+  if (!store.ensureAIConfig()) return
   const config = { ...store.activeAIConfig }
   const updates = {
     ...getAIHistoryConfig(config),

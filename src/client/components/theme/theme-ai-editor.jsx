@@ -146,13 +146,10 @@ export default function ThemeAiEditor (props) {
     if (disabled) {
       return
     }
-    if (window.store.aiConfigMissing()) {
-      window.store.toggleAIConfig()
-      return
-    }
     if (!description.trim()) {
       return message.warning(e('description') + ' required')
     }
+    if (!window.store.ensureAIConfig()) return
     setLoading(true)
     try {
       const config = window.store.activeAIConfig

@@ -402,19 +402,8 @@ export default Store => {
     const { store } = window
     store.rightPanelVisible = true
     store.rightPanelTab = 'ai'
-    // Ask for AI config right away when AI is not configured yet.
-    // This has to happen here (a plain user action) instead of from
-    // AIChat's mount effect: a write issued there lands in the very commit
-    // that opened the panel, and that update is dropped, so the config
-    // editor never showed up on first open.
-    if (store.aiConfigMissing()) {
-      store.toggleAIConfig()
-    }
   }
 
-  // Same toggle contract as toggleInfoPanel: the footer AI button opens and
-  // closes its own panel. The open path must go through handleOpenAIPanel so
-  // the missing-config prompt still fires; closing must not touch config.
   Store.prototype.toggleAIPanel = function () {
     const { store } = window
     if (store.rightPanelVisible && store.rightPanelTab === 'ai') {
@@ -532,10 +521,7 @@ export default Store => {
       return
     }
 
-    if (!config) {
-      store.toggleAIConfig()
-      return
-    }
+    if (!store.ensureAIConfig(config)) return
     const lang = config.languageAI || store.getLangName()
     // Same message list the chat turn would send (including the response of
     // every entry), so the summary describes the conversation the model
