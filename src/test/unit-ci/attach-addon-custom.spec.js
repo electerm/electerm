@@ -11,11 +11,10 @@ global.document = global.document || { hidden: true }
 
 const loadModule = () => import('../../client/components/terminal/attach-addon-custom.js')
 
-async function expectTerminal (t, tab = {}) {
+async function expectTerminal (t, tab = {}, term = { write (data, done) { done?.() } }) {
   const { default: AttachAddon } = await loadModule()
   const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
   const sent = []
-  const term = { write () {} }
   const addon = new AttachAddon(term, { readyState: 1, send: data => sent.push(data) })
   const queue = new StartupQueue({
     attachAddon: addon,
@@ -95,7 +94,7 @@ test('consecutive SSH Expect steps respond without a timer, even with legacy del
   addon.writeToTerminal('04h\x1b[32m[user@host ~]$\x1b[0m ')
   await nextTurn()
   assert.deepEqual(sent, ['\x1b[I', 'start\r'])
-  addon.writeToTerminal('start\r\n[Cont')
+  addon.writeToTerminal('start\r\n\x1b]633;E;start\x07\x1b]633;C\x07[Cont')
   addon.writeToTerminal('inue?] ')
   await nextTurn()
   assert.deepEqual(sent, ['\x1b[I', 'start\r', 'yes\r'])
@@ -106,7 +105,8 @@ test('Expect ignores hidden payloads, unknown controls and cursor changes', asyn
   const { queue, addon, sent } = await expectTerminal(t)
   queue.runExpectSteps({ prompt: ']$', response: 'start' }, addon)
   for (const line of [
-    '\x1b]0;]$\x07', '\x1b]633;P;Cwd=/]$\x07', ']$\x1b[2K', ']$\x1b[1D',
+    '\x1b]0;]$\x07', '\x1b]633;P;Cwd=/]$\x07', '\x1b]633;E;echo ]$\x07',
+    ']$\x1b[2K', ']$\x1b[1D',
     '\x1b]99;unknown\x07]$', ']$\x1b]2;unfinished\x1b'
   ]) {
     addon.writeToTerminal('\r\n' + line)
@@ -129,6 +129,28 @@ test('the leading Expect can use a prompt split across startup', async t => {
   assert.deepEqual(sent, ['start\r'])
 })
 
+test('Expect checks the buffer after xterm parses a screen switch', async t => {
+  const { Terminal } = require('@xterm/headless')
+  const term = new Terminal({ allowProposedApi: true })
+  t.after(() => term.dispose())
+  const { queue, addon, sent } = await expectTerminal(t, {
+    runScripts: [{ type: 'expect', prompt: ']$', response: 'start' }]
+  }, term)
+  const flush = async () => {
+    await new Promise(resolve => addon._drainOutput(resolve))
+    await nextTurn()
+  }
+  queue.runInitScript()
+  addon.writeToTerminal('\x1b[?1049h\r\n[alternate]$ ')
+  await flush()
+  assert.equal(term.buffer.active.type, 'alternate')
+  assert.deepEqual(sent, [])
+  addon.writeToTerminal('\x1b[?1049l\r\n[normal]$ ')
+  await flush()
+  assert.equal(term.buffer.active.type, 'normal')
+  assert.deepEqual(sent, ['start\r'])
+})
+
 test('Expect sees the prompt drawn during cd, but never reuses it for the next step', async t => {
   const { queue, addon, sent } = await expectTerminal(t, {
     startDirectory: '/tmp',
@@ -139,7 +161,8 @@ test('Expect sees the prompt drawn during cd, but never reuses it for the next s
   })
   addon.waitForOutputIdle = async () => true
   queue.runInitScript()
-  addon.writeToTerminal('[user@host tmp]$ ')
+  addon.writeToTerminal('cd /tmp\r\n\x1b]633;E;cd /tmp\x07\x1b]633;C\x07\x1b]633;D;0\x07')
+  addon.writeToTerminal('\x1b]633;P;Cwd=/tmp\x07\x1b]633;A\x07[user@host tmp]$ \x1b]633;B\x07')
   await nextTurn()
   assert.match(sent[0], /cd .*\/tmp/)
   assert.deepEqual(sent.slice(1), ['first\r'])

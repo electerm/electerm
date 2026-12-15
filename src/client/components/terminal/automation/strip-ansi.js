@@ -2,15 +2,19 @@
 const OSC = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
 const CSI = /\x1b\[[0-?]*[ -/]*[@-~]/g
 const OTHER = /\x1b[@-Z\\-_]/g
-// Expect only ignores styling, bracketed paste mode, window titles and
-// prompt metadata. Moving the cursor or erasing text invalidates the line.
-const promptControl = /\x1b(?:\[(?:[\d;:]*m|\?2004[hl])|\](?:[012];[^\p{Cc}]*|633;(?:[AB]|P;Cwd=[^\p{Cc}]*))(?:\x07|\x1b\\))/gu
+// Only ignore styling, bracketed paste mode, titles and the metadata emitted
+// by shell.js. Silent commands can put all of E, C, D, P and A on one line.
+const promptControl = /\x1b(?:\[(?:[\d;:]*m|\?2004[hl])|\]([^\p{Cc}]*)(?:\x07|\x1b\\))/gu
+const promptMetadata = /^(?:[012];|633;(?:[ABC]$|D;\d+$|E;|P;Cwd=))/
 const partialPromptControl = /\x1b(?:\[\??[\d;:]*|\][^\p{Cc}]*\x1b?)?$/u
 
 export function promptText (raw) {
   const partial = partialPromptControl.exec(raw)
   const complete = partial ? raw.slice(0, partial.index) : raw
-  return { text: complete.replace(promptControl, ''), incomplete: !!partial }
+  const text = complete.replace(promptControl, (control, osc) => {
+    return osc === undefined || promptMetadata.test(osc) ? '' : control
+  })
+  return { text, incomplete: !!partial }
 }
 
 export const stripAnsi = (s) => {

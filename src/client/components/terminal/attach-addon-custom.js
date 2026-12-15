@@ -215,6 +215,7 @@ export default class AttachAddonCustom {
     // blocking the main thread on every WebSocket message.
     this._writeBuffer = []
     this._bufferChars = 0
+    this._pendingWrites = 0
     this._flushScheduled = false
     this._flushTimer = null
     // Coalescing window. Output is flushed at most once per interval.
@@ -484,8 +485,11 @@ export default class AttachAddonCustom {
 
   matchesExpectPrompt = (prompt, receivedChars) => {
     if (this.disposed || this.outputSuppressed || this.socket.readyState !== 1 ||
-        this.term?.buffer?.active?.type === 'alternate' ||
         this._pendingInputLength || this._pendingInputUnknown || this._outputLineTruncated || !receivedChars) return false
+    // The raw line can already be on a different screen than xterm's last
+    // parsed write. Wait for the callback of the newest batch before replying.
+    if (this._bufferChars || this._pendingWrites) return null
+    if (this.term?.buffer?.active?.type === 'alternate') return false
     const raw = this._lastOutputLine
     const { text: line, incomplete } = promptText(raw)
     if (/\p{Cc}/u.test(line.replaceAll('\t', ''))) return false
@@ -584,10 +588,8 @@ export default class AttachAddonCustom {
     if (!term || term.parent?.onZmodem) {
       return
     }
-    if (typeof data === 'string') {
-      return term.write(data, this._recordLineBaseline)
-    }
-    term.write(data, this._recordLineBaseline)
+    this._pendingWrites++
+    return term.write(data, this._recordLineBaseline)
   }
 
   writeToTerminal = (data) => {
@@ -678,7 +680,6 @@ export default class AttachAddonCustom {
     // Automation taps run here on the decoded string, before coalescing
     // (and after the suppression early-return above, so suppressed
     // keepalive/shell-integration echo never triggers automations).
-    term.parent?.startupQueue?.onExpectOutput?.(this, str.length)
     if (this._dataTaps.size) {
       for (const fn of this._dataTaps) {
         try {
@@ -700,6 +701,7 @@ export default class AttachAddonCustom {
     }
     this._writeBuffer.push(str)
     this._bufferChars += str.length
+    this.term.parent?.startupQueue?.onExpectOutput?.(this, str.length)
     if (this._bufferChars > this._maxBufferChars) {
       this._dropOldestUntil()
     }
@@ -784,6 +786,7 @@ export default class AttachAddonCustom {
     // The callback fires once xterm has parsed the chunk into the buffer; that
     // is the moment the prompt (and any echo) is actually on screen, which is
     // what _recordLineBaseline samples.
+    this._pendingWrites++
     term.write(data, this._recordLineBaseline)
     // Notify parent that the terminal buffer has been updated (echo received),
     // once per flush instead of once per chunk.
@@ -870,6 +873,7 @@ export default class AttachAddonCustom {
   // Skipped while input is pending or of unknown length, so the echo of what
   // the user typed (or a recalled command) never becomes the new reference.
   _recordLineBaseline = () => {
+    this._pendingWrites--
     if (this.disposed || this._pendingInputLength > 0 || this._pendingInputUnknown) {
       return
     }

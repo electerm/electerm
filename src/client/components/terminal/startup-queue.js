@@ -477,6 +477,10 @@ export class StartupQueue {
   // was installed. Also check the rendered line using the idle-shell rules.
   onOutputParsed = async (addon) => {
     const state = this.expect
+    if (state && state.addon === addon && (state.phase === 'prompt' || state.phase === 'matched')) {
+      this.onExpectOutput(addon, 0)
+      return
+    }
     if (state && state.addon === addon && state.phase === 'shell' && state.sawOutput) {
       if (!this.hasStartupPrompt) return
       if (state.checkingShell) {
