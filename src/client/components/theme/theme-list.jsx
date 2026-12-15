@@ -3,7 +3,7 @@ import { LoadingOutlined, CheckCircleOutlined, StarFilled, UnorderedListOutlined
 import { Empty, Pagination, Tabs } from 'antd'
 import Search from '../common/search'
 import ThemeListItem from './theme-list-item'
-import ThemeFilter, { matchesTheme, themeLabel } from './theme-filter'
+import ThemeFilter, { matchesTheme } from './theme-filter'
 import { settingMap } from '../../common/constants'
 import { defaultThemeId } from '../../common/theme-defaults'
 import getInitItem from '../../common/init-setting-item'
@@ -51,11 +51,11 @@ export default class ThemeList extends List {
       )
     }
     const {
-      list = [], type, listStyle, onClickItem, theme, activeItemId, favoriteIds, language
+      list = [], type, listStyle, onClickItem, theme, activeItemId, favoriteIds
     } = this.props
     const favorites = new Set(favoriteIds)
     const saved = list.filter(item => favorites.has(item.id))
-    const favoriteLabel = themeLabel('favorites', language)
+    const favoriteLabel = e('favorites')
     const query = keyword.trim().toLowerCase()
     const results = (tab === 'favorites' ? saved : list).filter(item =>
       themeName(item).toLowerCase().includes(query) && matchesTheme(item, filters)
@@ -69,7 +69,6 @@ export default class ThemeList extends List {
           <Search
             prefix={
               <ThemeFilter
-                language={language}
                 filters={filters}
                 onChange={filters => this.setState({ filters, page: 1 })}
               />
@@ -117,7 +116,7 @@ export default class ThemeList extends List {
         items={[
           {
             key: 'list',
-            label: themeLabel('list', language),
+            label: e('list'),
             icon: <UnorderedListOutlined />,
             children: content
           },

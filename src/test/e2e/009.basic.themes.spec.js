@@ -32,6 +32,10 @@ describe('terminal themes', function () {
       await panel.locator('.ant-pagination-next').click()
       await filter.click()
       const options = client.locator('.theme-filter-options:visible')
+      await expect(options.locator('[data-theme-tag="high-contrast"]')).toHaveText(e('highContrast'))
+      await expect(options.locator('.theme-filter-group').first().locator('button')).toHaveText([
+        'Networking', 'Linux', 'Development'
+      ])
       await options.locator('[data-theme-tag="networking"]').click()
       await expect(rows).toHaveCount(5)
       await options.locator('[data-theme-tag="light"]').click()
@@ -58,7 +62,7 @@ describe('terminal themes', function () {
       await expect(apply).toBeVisible()
       const after = await client.evaluate(() => [window.store.config.theme, window.store.settingItem.id])
       expect(after).equal(before)
-      await panel.getByRole('tab', { name: /Favorites/ }).click()
+      await panel.getByRole('tab', { name: e('favorites') }).click()
       await expect(rows).toHaveText(['IR_Black'])
       await expect(search).toHaveValue('ir_Black')
       await expect(filter).toHaveText('2')
@@ -73,14 +77,14 @@ describe('terminal themes', function () {
       seedIsolatedData(appOptions.env.DATA_PATH)
 
       const reopened = await openThemes()
-      await reopened.panel.getByRole('tab', { name: /Favorites/ }).click()
+      await reopened.panel.getByRole('tab', { name: e('favorites') }).click()
       const saved = reopened.panel.locator('.theme-item:has(.theme-favorite)')
       await expect(saved).toHaveText(['IR_Black'])
       await saved.hover()
       await saved.locator('.theme-favorite').click()
       await expect(saved).toHaveCount(0)
       await expect(reopened.panel.locator('.ant-empty')).toBeVisible()
-      await reopened.panel.getByRole('tab', { name: 'List' }).click()
+      await reopened.panel.getByRole('tab', { name: e('list') }).click()
       await expect(saved).toHaveCount(10)
     } finally {
       await app?.close()
