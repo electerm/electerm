@@ -122,6 +122,7 @@ export default function ThemeForm (props) {
   }
 
   function renderTxt () {
+    if (disabled) return <TextArea rows={33} value={initialValues.themeText} disabled />
     return (
       <FormItem
         noStyle
@@ -134,7 +135,7 @@ export default function ThemeForm (props) {
           validator: validateInput
         }]}
       >
-        <TextArea rows={33} disabled={disabled} />
+        <TextArea rows={33} />
       </FormItem>
     )
   }
@@ -150,9 +151,10 @@ export default function ThemeForm (props) {
     themeText: convertThemeToText(props.formData)
   }
   const siteUrl = props.formData.onlineId ? themeSite + '/theme/' + props.formData.onlineId : themeSite
-  const colors = convertTheme(txt)
   const isDefaultTheme = id === defaultThemeId || id === defaultThemeLightId
   const disabled = readonly || isDefaultTheme
+  // The gallery may refresh a palette without changing the theme ID.
+  const colors = convertTheme(disabled ? initialValues.themeText : txt)
   const pickerProps = {
     onChange: onPickerChange,
     colors,

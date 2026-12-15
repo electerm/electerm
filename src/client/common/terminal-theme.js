@@ -175,7 +175,7 @@ export const verifyTheme = (themeConfig) => {
  */
 export const exportTheme = (item) => {
   // The form holds a snapshot. Prefer the latest saved version after edits.
-  const theme = window.store.terminalThemes.find(t => t.id === item.id) || item
+  const theme = window.store.getTerminalThemes().find(t => t.id === item.id) || item
   const text = convertThemeToText(theme, true)
   download(
     `${sanitizeFilename(theme.name)}.txt`,

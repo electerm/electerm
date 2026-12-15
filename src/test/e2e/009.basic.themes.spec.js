@@ -132,6 +132,42 @@ describe('terminal themes', function () {
     }
   })
 
+  it('updates the preview and editor when a published palette changes under the same ID', async function () {
+    const app = await electron.launch(appOptions)
+    try {
+      const client = await app.firstWindow()
+      let main = '#123456'
+      await client.route('https://theme.electerm.org/api/themes/hot', route => route.fulfill({
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        json: {
+          themes: [{
+            id: 'sky',
+            name: 'Sky',
+            uiThemeConfig: { main },
+            themeConfig: { foreground: '#abcdef' }
+          }]
+        }
+      }))
+      await client.click('.btns .anticon-picture')
+      const panel = client.locator('.setting-tabs-terminal-themes')
+      const online = panel.getByRole('tab', { name: e('online') })
+      const row = panel.locator('.online-theme .list-item-title')
+      const sample = panel.locator('.theme-terminal-sample')
+      await online.click()
+      await row.click()
+      await expect(sample).toHaveCSS('background-color', 'rgb(18, 52, 86)')
+      await panel.getByRole('tab', { name: e('list') }).click()
+      main = '#654321'
+      await online.click()
+      await row.click()
+      await expect(sample).toHaveCSS('background-color', 'rgb(101, 67, 33)')
+      await panel.getByRole('tab', { name: e('editWithTextEditor') }).click()
+      await expect(panel.locator('textarea')).toHaveValue(/main=#654321/)
+    } finally {
+      await app.close()
+    }
+  })
+
   it('combines tags and search with favorites that survive a restart', async function () {
     let app
     async function openThemes () {
