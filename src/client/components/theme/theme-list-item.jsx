@@ -8,6 +8,8 @@ import {
   CheckCircleOutlined,
   CloseOutlined,
   PlusOutlined,
+  StarFilled,
+  StarOutlined,
   SunOutlined,
   MoonOutlined
 } from '@ant-design/icons'
@@ -22,6 +24,8 @@ const e = window.translate
 export default function ThemeListItem (props) {
   const {
     item,
+    favorite,
+    favoriteLabel,
     activeItemId,
     theme,
     keyword
@@ -188,6 +192,21 @@ export default function ThemeListItem (props) {
         }
         {renderTag()}{title}
       </div>
+      {id && (
+        <button
+          type='button'
+          className='theme-favorite'
+          title={favoriteLabel}
+          aria-label={favoriteLabel + ' · ' + name}
+          aria-pressed={favorite}
+          onClick={event => {
+            event.stopPropagation()
+            store.toggleThemeFavorite(id)
+          }}
+        >
+          {favorite ? <StarFilled /> : <StarOutlined />}
+        </button>
+      )}
       <ListItemActions>
         {
           id === defaultTheme().id || type === 'iterm'

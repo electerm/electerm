@@ -8,10 +8,72 @@ const delay = require('./common/wait')
 const log = require('./common/log')
 const { expect } = require('./common/expect')
 const appOptions = require('./common/app-options')
+const { seedIsolatedData } = require('./common/isolated-data')
 const e = require('./common/lang')
 const extendClient = require('./common/client-extend')
 
 describe('terminal themes', function () {
+  it('combines tags and search with favorites that survive a restart', async function () {
+    let app
+    async function openThemes () {
+      app = await electron.launch(appOptions)
+      const client = await app.firstWindow()
+      await client.click('.btns .anticon-picture')
+      const panel = client.locator('.setting-tabs-terminal-themes')
+      const filter = panel.locator('.ant-input-prefix .theme-filter')
+      await filter.waitFor()
+      return { client, panel, filter }
+    }
+
+    try {
+      const { client, panel, filter } = await openThemes()
+      const search = panel.locator('.item-list input.ant-input')
+      const rows = panel.locator('.theme-item:has(.theme-favorite)')
+      await panel.locator('.ant-pagination-next').click()
+      await filter.click()
+      const options = client.locator('.theme-filter-options:visible')
+      await options.locator('[data-theme-tag="networking"]').click()
+      await expect(rows).toHaveCount(5)
+      await options.locator('[data-theme-tag="light"]').click()
+      await expect(rows).toHaveText(['Piatto Light'])
+      await options.locator('[data-theme-tag="dark"]').click()
+      await expect(rows).toHaveCount(4)
+      await search.click()
+      await search.fill('ir_Black')
+      await expect(rows).toHaveText(['IR_Black'])
+      const before = await client.evaluate(() => [window.store.config.theme, window.store.settingItem.id])
+      await rows.locator('.theme-favorite').click()
+      await expect(rows.locator('.theme-favorite')).toHaveAttribute('aria-pressed', 'true')
+      const after = await client.evaluate(() => [window.store.config.theme, window.store.settingItem.id])
+      expect(after).equal(before)
+      await panel.getByRole('tab', { name: /Favorites/ }).click()
+      await expect(rows).toHaveText(['IR_Black'])
+      await expect(search).toHaveValue('ir_Black')
+      await expect(filter).toHaveText('2')
+      await filter.click()
+      await options.locator('[data-theme-tag="linux"]').click()
+      await expect(rows).toHaveCount(0)
+      await options.locator('.theme-filter-header button').click()
+      await expect(rows).toHaveText(['IR_Black'])
+      await app.close()
+      app = null
+      // Restore the test profile's multi-instance flag before relaunching.
+      seedIsolatedData(appOptions.env.DATA_PATH)
+
+      const reopened = await openThemes()
+      await reopened.panel.getByRole('tab', { name: /Favorites/ }).click()
+      const saved = reopened.panel.locator('.theme-item:has(.theme-favorite)')
+      await expect(saved).toHaveText(['IR_Black'])
+      await saved.locator('.theme-favorite').click()
+      await expect(saved).toHaveCount(0)
+      await expect(reopened.panel.locator('.ant-empty')).toBeVisible()
+      await reopened.panel.getByRole('tab', { name: 'List' }).click()
+      await expect(saved).toHaveCount(10)
+    } finally {
+      await app?.close()
+    }
+  })
+
   it('all buttons open proper terminal themes tab', async function () {
     const electronApp = await electron.launch(appOptions)
     const client = await electronApp.firstWindow()
