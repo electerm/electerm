@@ -129,7 +129,7 @@ describe('startup queue', () => {
     queue.runInitScript()
     await tick()
     assert.deepEqual(addon.sent, ['login\r'])
-    assert.deepEqual(warnings, ['Startup Expect timed out. Remaining startup steps were stopped.'])
+    assert.deepEqual(warnings, ['Startup Expect timed out at step 2. Remaining startup steps were stopped.'])
     queue.dispose()
   })
 

@@ -2,15 +2,29 @@
 const OSC = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
 const CSI = /\x1b\[[0-?]*[ -/]*[@-~]/g
 const OTHER = /\x1b[@-Z\\-_]/g
-const SGR = /\x1b\[[\d;:]*m/g
+// Only ignore styling, bracketed paste mode, read-only terminal queries,
+// titles and shell.js metadata. A silent command can emit E, C, D, P and A
+// on one line. Keep unknown controls so Expect rejects the entire line.
+const promptControl = /\x1b(?:\[([0-?]*[ -/]*[@-~])|\]([^\p{Cc}]*)(?:\x07|\x1b\\)|P\$q(?:[mr]|"[pq]| q)\x1b\\)/gu
+const promptCsi = /^(?:[\d;:]*m|\?2004[hl]|>?0?c|>0?q|5n|\??6n|\??\d+\$p|\?996n|\?u|1[468]t)$/
+const promptMetadata = /^(?:[012];|633;(?:[ABC]$|D;\d+$|E;|P;Cwd=)|(?:1[012]|4;\d+);\?$)/
+const partialPromptControl = /\x1b(?:\[[0-?]*[ -/]*|[\]P][^\p{Cc}]*\x1b?)?$/u
 
-export const stripAnsi = (s, { colorsOnly = false } = {}) => {
+export function promptText (raw) {
+  const partial = partialPromptControl.exec(raw)
+  const complete = partial ? raw.slice(0, partial.index) : raw
+  const text = complete.replace(promptControl, (control, csi, osc) => {
+    if (csi && !promptCsi.test(csi)) return control
+    if (osc !== undefined && !promptMetadata.test(osc)) return control
+    return ''
+  })
+  return { text, incomplete: !!partial }
+}
+
+export const stripAnsi = (s) => {
   if (!s) {
     return ''
   }
-  // Expect may ignore styling, but erasing or moving the cursor changes
-  // the meaning of the prompt text that precedes it.
-  if (colorsOnly) return s.replace(SGR, '')
   return s.replace(OSC, '').replace(CSI, '').replace(OTHER, '')
 }
 
