@@ -192,28 +192,25 @@ export default function ThemeListItem (props) {
         }
         {renderTag()}{title}
       </div>
-      {id && (
-        <button
-          type='button'
-          className='theme-favorite'
-          title={favoriteLabel}
-          aria-label={favoriteLabel + ' · ' + name}
-          aria-pressed={favorite}
-          onClick={event => {
-            event.stopPropagation()
-            store.toggleThemeFavorite(id)
-          }}
-        >
-          {favorite ? <StarFilled /> : <StarOutlined />}
-        </button>
-      )}
       <ListItemActions>
         {
           id === defaultTheme().id || type === 'iterm'
             ? null
             : props.renderDelBtn(item)
         }
-        {renderApplyBtn(item)}
+        {id && (
+          <button
+            type='button'
+            className='theme-favorite'
+            title={favoriteLabel}
+            aria-label={favoriteLabel + ' · ' + name}
+            aria-pressed={favorite}
+            onClick={() => store.toggleThemeFavorite(id)}
+          >
+            {favorite ? <StarFilled /> : <StarOutlined />}
+          </button>
+        )}
+        {renderApplyBtn()}
       </ListItemActions>
     </div>
   )

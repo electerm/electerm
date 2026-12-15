@@ -9,11 +9,6 @@
   color var(--success)
 
 .theme-filter, .theme-favorite
-  display inline-flex
-  align-items center
-  justify-content center
-  flex none
-  min-width 24px
   padding 0 4px
   border 0
   background transparent
@@ -24,6 +19,10 @@
     outline-offset -2px
 
 .theme-filter
+  display inline-flex
+  align-items center
+  justify-content center
+  min-width 24px
   height 22px
   gap 3px
   &:hover, &:has(.anticon + span)
@@ -47,12 +46,5 @@
 .theme-filter-group
   margin-top 10px
 
-.theme-favorite
-  width 30px
-  font-size 14px
-  order 1
-  opacity .55
-  &[aria-pressed=true], &:hover, &:focus-visible
-    opacity 1
-  &[aria-pressed=true]
-    color var(--warn)
+.theme-favorite[aria-pressed=true]
+  color var(--warn)
