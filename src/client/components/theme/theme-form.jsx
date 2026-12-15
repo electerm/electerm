@@ -58,9 +58,9 @@ export default function ThemeForm (props) {
   }
 
   async function changeEditor (next) {
-    // The picker only knows the last valid palette. Keep an invalid draft
-    // visible so a picker edit cannot silently replace it.
-    if (editor === 'theme-editor-txt' && !disabled) {
+    // Guard unsynced text edits only. Existing themes and picker output
+    // can contain colors the stricter text validator doesn't recognize.
+    if (editor === 'theme-editor-txt' && !disabled && form.getFieldValue('themeText') !== txt) {
       try {
         await form.validateFields(['themeText'])
       } catch {

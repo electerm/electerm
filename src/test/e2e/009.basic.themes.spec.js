@@ -187,6 +187,18 @@ describe('terminal themes', function () {
       await picker.click()
       await expect(panel.locator('.theme-edit-slot')).toHaveCount(33)
       await expect(panel.locator('.theme-terminal-sample')).toHaveCSS('background-color', 'rgb(35, 69, 103)')
+
+      // An existing incomplete theme can still be inspected in both editors.
+      await client.evaluate(() => {
+        const { store } = window
+        const [legacy] = store.fixThemes([{ id: 'legacy', name: 'Legacy', uiThemeConfig: { main: '#123456' } }])
+        store.addTheme(legacy)
+      })
+      await panel.locator('.theme-item').getByText('Legacy', { exact: true }).click()
+      await textTab.click()
+      await expect(text).toHaveValue('main=#123456')
+      await picker.click()
+      await expect(panel.locator('.theme-edit-slot')).toHaveCount(1)
     } finally {
       await app.close()
     }
@@ -303,12 +315,6 @@ describe('terminal themes', function () {
 
     const panel = client.locator('.setting-tabs-terminal-themes')
     const nameInput = panel.locator('#terminal-theme-form_themeName')
-    await client.evaluate(() => {
-      const { store } = window
-      const [legacy] = store.fixThemes([{ id: 'legacy', name: 'Legacy', uiThemeConfig: { main: '#123456' } }])
-      store.addTheme(legacy)
-    })
-    await expect(panel.locator('.theme-item').getByText('Legacy', { exact: true })).toBeVisible()
     await expect(nameInput).toHaveValue(e('newTheme'))
     await expect(nameInput).toBeEnabled()
     await expect(panel.locator('.theme-current')).toHaveText(e('default'))
