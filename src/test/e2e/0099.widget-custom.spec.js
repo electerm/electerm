@@ -4,7 +4,7 @@
  * the window.electerm bridge wired to the host.
  */
 
-const { _electron: electron, test } = require('@playwright/test')
+const { _electron: electron, test, expect } = require('@playwright/test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -47,6 +47,11 @@ test('custom widget UI talks to the host', async () => {
     //    user widgets, revealed on hover like every other list action
     await page.evaluate(() => window.store.openWidgetsModal())
     await page.waitForSelector('.item-type-widgets .item-list-unit')
+    const contact = page.getByRole('link', { name: 'Just ask electerm author to create one for you(free)' })
+    await expect(contact).toHaveAttribute('href', 'https://electerm.org/contact')
+    await page.evaluate(() => { window.pre.openExternal = url => { window.widgetContactURL = url } })
+    await contact.click()
+    assert.equal(await page.evaluate(() => window.widgetContactURL), 'https://electerm.org/contact')
     assert.equal(await page.locator('.item-type-widgets .anticon-import').count(), 1)
     const importRow = await page.evaluate(() => {
       const list = document.querySelector('.item-type-widgets')
@@ -115,6 +120,7 @@ test('custom widget UI talks to the host', async () => {
       window.store.settingTab = 'widgets'
       window.store.setSettingItem(widget)
     }, hello)
+    await expect(contact).toHaveCount(0)
 
     const frame = await (async () => {
       for (let i = 0; i < 100; i++) {
