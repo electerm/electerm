@@ -270,6 +270,14 @@ export class StartupQueue {
         scripts.push(step)
       }
     }
+    // The SSH form initially contains an empty command with a default delay.
+    // When Expect is the first actual step, keep its original warning number
+    // but don't let empty placeholders consume the initial prompt.
+    const first = scripts.findIndex(step => step.type === 'expect' || step.script)
+    if (scripts[first]?.type === 'expect') {
+      scripts.splice(0, first)
+      scripts[0].useCurrentPrompt = true
+    }
     const reloadCwd = term.props.config.restoreTerminalSessionOnReload && this.isRestorable()
       ? term.props.tab._reloadState?.cwd
       : ''
@@ -402,9 +410,9 @@ export class StartupQueue {
       try {
         if (send) {
           send(true)
-        } else if (first.row === 1 && addon.currentPromptLength) {
+        } else if (first.useCurrentPrompt && addon.currentPromptLength) {
           // Shell integration or the initial cd may have already drawn the
-          // prompt while we waited for idle. Only the first bookmark row can
+          // prompt while we waited for idle. Only the first actual step can
           // use that line. Every subsequent step requires fresh output.
           this.onExpectOutput(addon, addon.currentPromptLength)
         }

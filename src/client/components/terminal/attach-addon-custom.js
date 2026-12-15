@@ -273,7 +273,10 @@ export default class AttachAddonCustom {
     const base = new AttachAddon(this._socket, { bidirectional: this._bidirectional })
     this._sendData = (data, startupWrite = false) => {
       if (!startupWrite) {
-        if (typeof data === 'string' && data && !isTerminalReport(data)) {
+        // Query replies are generated while parsing a write. Outside that
+        // window only focus events can arrive independently of output.
+        const report = this._pendingWrite ? isTerminalReport(data) : data === ESC + '[I' || data === ESC + '[O'
+        if (typeof data === 'string' && data && !report) {
           this.term?.parent?.startupQueue?.cancelExpect?.(this)
         }
         base._sendData(data)
@@ -420,6 +423,11 @@ export default class AttachAddonCustom {
     if (this._socket.route === 'terminals') this._socket.onTerminalDrain = this._drainOutput
 
     if (this._bidirectional) {
+      // Modified F3 and a cursor position report can have identical bytes.
+      // A key event is unambiguous even while an xterm write is pending.
+      if (terminal.onKey) {
+        this._disposables.push(terminal.onKey(() => terminal.parent?.startupQueue?.cancelExpect?.(this)))
+      }
       this._disposables.push(terminal.onData((data) => this.sendToServer(data)))
       this._disposables.push(terminal.onBinary((data) => this.sendToServer(new Uint8Array(data))))
     }

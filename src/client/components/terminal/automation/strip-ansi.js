@@ -2,17 +2,20 @@
 const OSC = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
 const CSI = /\x1b\[[0-?]*[ -/]*[@-~]/g
 const OTHER = /\x1b[@-Z\\-_]/g
-// Only ignore styling, bracketed paste mode, titles and the metadata emitted
-// by shell.js. Silent commands can put all of E, C, D, P and A on one line.
-const promptControl = /\x1b(?:\[(?:[\d;:]*m|\?2004[hl])|\]([^\p{Cc}]*)(?:\x07|\x1b\\))/gu
-const promptMetadata = /^(?:[012];|633;(?:[ABC]$|D;\d+$|E;|P;Cwd=))/
-const partialPromptControl = /\x1b(?:\[\??[\d;:]*|\][^\p{Cc}]*\x1b?)?$/u
+// Only ignore styling, bracketed paste mode, read-only terminal queries,
+// titles and shell.js metadata. A silent command can emit E, C, D, P and A
+// on one line. Keep unknown controls so Expect rejects the entire line.
+const promptControl = /\x1b(?:\[([0-?]*[ -/]*[@-~])|\]([^\p{Cc}]*)(?:\x07|\x1b\\))/gu
+const promptCsi = /^(?:[\d;:]*m|\?2004[hl]|>?0?c|5n|\??6n|\??\d+\$p)$/
+const promptMetadata = /^(?:[012];|633;(?:[ABC]$|D;\d+$|E;|P;Cwd=)|(?:1[012]|4;\d+);\?$)/
+const partialPromptControl = /\x1b(?:\[[0-?]*[ -/]*|\][^\p{Cc}]*\x1b?)?$/u
 
 export function promptText (raw) {
   const partial = partialPromptControl.exec(raw)
   const complete = partial ? raw.slice(0, partial.index) : raw
-  const text = complete.replace(promptControl, (control, osc) => {
-    return osc === undefined || promptMetadata.test(osc) ? '' : control
+  const text = complete.replace(promptControl, (control, csi, osc) => {
+    const ignored = csi ? promptCsi.test(csi) : promptMetadata.test(osc)
+    return ignored ? '' : control
   })
   return { text, incomplete: !!partial }
 }

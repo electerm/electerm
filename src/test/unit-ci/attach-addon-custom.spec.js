@@ -180,14 +180,59 @@ test('xterm replies to device queries without cancelling Expect', async t => {
   }, term)
   term.onData(addon.sendToServer)
   queue.runInitScript()
-  addon.writeToTerminal('\x1b[>c\x1b[5n\r\nReady?')
+  addon.writeToTerminal('\x1b[>c\x1b[5nReady?\x1b[6n')
   await new Promise(resolve => addon._drainOutput(resolve))
   await nextTurn()
   assert.match(sent[0], /^\u001b\[>\d+;\d+;\d+c$/) // eslint-disable-line no-control-regex
-  assert.deepEqual(sent.slice(1), ['\x1b[0n', 'yes\r'])
+  assert.deepEqual(sent.slice(1), ['\x1b[0n', '\x1b[1;7R', 'yes\r'])
   const result = queue.runExpectSteps({ prompt: 'Again?', response: 'yes' }, addon)
   addon.sendToServer(sent[0] + 'x')
   assert.equal(await result, false)
+})
+
+test('a modified F3 cancels Expect even though it looks like a cursor report', async t => {
+  const { queue, addon, sent } = await expectTerminal(t)
+  const result = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon)
+  addon.sendToServer('\x1b[1;2R')
+  addon.writeToTerminal('Ready?')
+  assert.equal(await result, false)
+  assert.deepEqual(sent, ['\x1b[1;2R'])
+
+  // The key can also arrive before a queued xterm write finishes parsing.
+  const term = addon.term
+  const listeners = {}
+  let parsed
+  term.write = (_, done) => { parsed = done }
+  for (const name of ['onKey', 'onData', 'onBinary']) {
+    term[name] = fn => {
+      listeners[name] = fn
+      return { dispose () {} }
+    }
+  }
+  addon.socket.addEventListener = () => {}
+  addon.socket.removeEventListener = () => {}
+  await addon.activate()
+  const pending = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon)
+  addon.writeToTerminal('\r\nReady?')
+  listeners.onKey({ key: '\x1b[1;2R' })
+  listeners.onData('\x1b[1;2R')
+  parsed()
+  assert.equal(await pending, false)
+  assert.deepEqual(sent, ['\x1b[1;2R', '\x1b[1;2R'])
+})
+
+test('the default empty SSH command does not hide or delay a leading Expect', async t => {
+  const { queue, addon, sent } = await expectTerminal(t, {
+    runScripts: [
+      { delay: 500, script: '' },
+      { type: 'expect', prompt: 'Ready?', response: 'yes' }
+    ]
+  })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  addon.writeToTerminal('Ready?')
+  queue.runInitScript()
+  await nextTurn()
+  assert.deepEqual(sent, ['yes\r'])
 })
 
 test('Expect sees the prompt drawn during cd, but never reuses it for the next step', async t => {
