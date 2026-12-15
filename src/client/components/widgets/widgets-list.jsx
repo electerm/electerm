@@ -32,8 +32,6 @@ import {
 
 const e = window.translate
 
-// Where "how do I write one / where do I get one" is answered. Kept next to the
-// import button because that is the moment the question comes up.
 const WIDGET_WIKI = 'https://github.com/electerm/electerm/wiki/User-widget-guide'
 
 export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) {
@@ -256,10 +254,7 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
 
     return (
       <div className='item-list item-type-widgets'>
-        {/* its own row, above the search box: as a search addon the import
-            icon looked like part of the search feature. The help icon points at
-            the wiki page from the same row, so "where do I get a widget?" is
-            answered where the button is. */}
+        {/* Keep import on its own row so it stays distinct from search. */}
         <div className='pd1y widgets-import-row'>
           <Button
             block
@@ -267,8 +262,10 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
             onClick={() => setImportOpen(true)}
           >
             {e('import')}
+            <span onClick={event => event.stopPropagation()}>
+              <HelpIcon link={WIDGET_WIKI} />
+            </span>
           </Button>
-          <HelpIcon link={WIDGET_WIKI} />
         </div>
         <div className='pd1y'>
           <Input.Search

@@ -59,11 +59,10 @@ test('custom widget UI talks to the host', async () => {
         text: btn.innerText.trim(),
         groupedWithSearch: !!btn.closest('.ant-input-search, .ant-space-compact'),
         aboveSearch: b.bottom <= input.top,
-        // the help icon takes its ~17px out of the row, nothing else should
-        fillsRow: Math.abs(b.width - (r.width - 17)) <= 4,
+        fillsRow: Math.abs(b.width - r.width) < 1,
         rowWidth: Math.round(r.width),
         listWidth: Math.round(list.getBoundingClientRect().width),
-        helpIcons: row.querySelectorAll('.anticon-question-circle').length
+        helpIcons: btn.querySelectorAll('.anticon-question-circle').length
       }
     })
     assert.equal(importRow.text, 'Import', 'import carries a label, not just an icon')
@@ -71,9 +70,10 @@ test('custom widget UI talks to the host', async () => {
     assert.equal(importRow.aboveSearch, true, 'own row above the search box')
     assert.equal(importRow.fillsRow, true)
     assert.equal(importRow.rowWidth, importRow.listWidth, 'the row itself is list-wide')
-    assert.equal(importRow.helpIcons, 1, 'wiki help icon sits next to it')
+    assert.equal(importRow.helpIcons, 1, 'wiki help icon sits inside the import button')
     // the icon must link at the wiki page, not just exist
-    const helpBox = await page.locator('.widgets-import-row .anticon-question-circle').boundingBox()
+    const helpIcon = page.locator('.widgets-import-row .anticon-question-circle')
+    const helpBox = await helpIcon.boundingBox()
     let helpHref = ''
     for (let i = 0; i < 10 && !helpHref; i++) {
       await page.mouse.move(helpBox.x + helpBox.width / 2, helpBox.y + helpBox.height / 2)
@@ -84,6 +84,13 @@ test('custom widget UI talks to the host', async () => {
       })
     }
     assert.equal(helpHref, 'https://github.com/electerm/electerm/wiki/User-widget-guide')
+    const repoInput = page.getByPlaceholder('owner/repo or https://github.com/owner/repo')
+    await helpIcon.click()
+    assert.equal(await repoInput.isVisible(), false, 'help does not open the import dialog')
+    await page.locator('.widgets-import-row button').click()
+    await repoInput.waitFor()
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await repoInput.waitFor({ state: 'hidden' })
     const row = page.locator('.item-type-widgets .item-list-unit', { hasText: 'Hello UI' })
     assert.equal(await row.count(), 1)
     const builtinRow = page.locator('.item-type-widgets .item-list-unit', { hasText: 'SSH Server' })
