@@ -376,7 +376,8 @@ export default class FileListTable extends Component {
 
   render () {
     const { fileList, height, type } = this.props
-    const containerHeight = height - 42 - 30 - 32 - 90
+    // Session already removed the tab strip and terminal controls for SSH.
+    const containerHeight = Math.max(0, height - 42 - 30 - 32 - (this.props.isFtp ? 90 : 22))
     const props = {
       ref: this.containerRef,
       className: 'sftp-table-content overscroll-y relative',

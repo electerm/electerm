@@ -4,17 +4,13 @@
  */
 import { useEffect, useState } from 'react'
 import {
-  SearchOutlined,
-  FullscreenOutlined,
-  PaperClipOutlined,
-  ApartmentOutlined,
-  MoreOutlined,
-  MenuOutlined,
-  LogoutOutlined,
-  PlusOutlined,
-  MinusOutlined
+  CheckOutlined,
+  DownOutlined,
+  EyeOutlined,
+  EyeInvisibleOutlined,
+  MoreOutlined
 } from '@ant-design/icons'
-import { Popover, Tooltip } from 'antd'
+import { Dropdown, Popover, Tooltip } from 'antd'
 import { auto } from 'manate/react'
 import classnames from 'classnames'
 import {
@@ -25,7 +21,7 @@ import {
 } from '../../common/constants'
 import SessionMenuSettings from './session-menu-settings'
 import { SplitViewIcon } from '../icons/split-view'
-import { HeartbeatIcon } from '../icons/heartbeat'
+import SessionIcon from './session-icon'
 import { rightClickBehaviors } from '../../common/right-click-behavior'
 import SshTunnelControl from './ssh-tunnel-control'
 import SerialControl from './serial-control'
@@ -75,7 +71,7 @@ export default auto(function SessionControl (props) {
     return null
   }
 
-  const isSsh = !isTelnet && !!tab.authType
+  const isSsh = !isTelnet && (tab.type === connectionMap.ssh || !!tab.authType)
   const isLocal = !isSsh && (tab.type === connectionMap.local || !tab.type)
   const showSshFeatures = isSsh || isLocal
 
@@ -128,36 +124,22 @@ export default auto(function SessionControl (props) {
     )
   }
 
-  function renderSftpPathFollowControl () {
-    if (isDisabled) {
-      return null
-    }
-    const { enableSsh } = tab
-    const checkTxt = e('sftpPathFollowSsh')
-    const checkProps = {
-      onClick: toggleCheckSftpPathFollowSsh,
-      className: classnames(
-        'sftp-follow-ssh-icon sess-icon pointer',
-        {
-          active: sftpPathFollowSsh
-        }
-      )
-    }
+  function tool (name, title, onClick, cls, active) {
     return (
-      <>
-        {
-          (isSsh && enableSsh) || isLocal
-            ? (
-              <Tooltip title={checkTxt}>
-                <span {...checkProps}>
-                  <PaperClipOutlined />
-                </span>
-              </Tooltip>
-              )
-            : null
-        }
-      </>
+      <Tooltip title={title} placement='bottom'>
+        <button
+          type='button' className={classnames('sess-icon', cls, { active })}
+          aria-label={title} aria-pressed={active} onClick={onClick}
+        >
+          <SessionIcon name={name} />
+        </button>
+      </Tooltip>
     )
+  }
+
+  function renderSftpPathFollowControl () {
+    if (isDisabled || !((isSsh && tab.enableSsh) || isLocal)) return null
+    return tool('follow', e('sftpPathFollowSsh'), toggleCheckSftpPathFollowSsh, 'sftp-follow-ssh-icon', sftpPathFollowSsh)
   }
 
   function renderSplitToggle () {
@@ -167,7 +149,7 @@ export default auto(function SessionControl (props) {
     if (!canSplitView || isNotTerminalType || !showSshFeatures) {
       return null
     }
-    const title = e('sshSftpSplitView')
+    const { terminalPosition, resolvedPosition, terminalSize, hideLocal } = props
     const { sshSftpSplitView } = tab
     const cls = classnames(
       'pointer sess-icon split-view-toggle',
@@ -175,67 +157,89 @@ export default auto(function SessionControl (props) {
         active: sshSftpSplitView
       }
     )
-    return (
-      <Tooltip title={title} placement='bottomLeft'>
-        <span
-          className={cls}
-          onClick={onSshSftpSplitView}
-        >
-          <SplitViewIcon />
+    const zh = /^zh/i.test(window.store.config.language || window.initLanguage)
+    const positions = ['auto', 'left', 'right', 'top', 'bottom']
+    const labels = zh
+      ? ['自动布局', '终端在左', '终端在右', '终端在上', '终端在下']
+      : ['Automatic', 'Terminal left', 'Terminal right', 'Terminal above', 'Terminal below']
+    const automatic = terminalPosition === 'auto'
+    const activeLabel = labels[positions.indexOf(resolvedPosition)]
+    const title = sshSftpSplitView
+      ? [automatic && (zh ? '自动' : 'Auto'), activeLabel + ' ' + Math.round(terminalSize) + '%', hideLocal && (zh ? '仅远程' : 'Remote only')].filter(Boolean).join(' · ')
+      : e('sshSftpSplitView')
+    const local = props.hideLocal ? (zh ? '显示本地窗格' : 'Show local pane') : (zh ? '隐藏本地窗格' : 'Hide local pane')
+    const percent = Math.round(terminalSize)
+    const items = positions.map((key, index) => ({
+      key,
+      label: (
+        <span className='split-choice'>
+          <SplitViewIcon position={key} />
+          <span>
+            {labels[index]}
+            {key === 'auto' && <small>{zh ? '根据窗口宽高比切换方向' : 'Adapt to window proportions'}</small>}
+          </span>
+          {terminalPosition === key && <CheckOutlined />}
         </span>
-      </Tooltip>
+      )
+    }))
+    if (tab.host) {
+      items.push({ type: 'divider' }, {
+        key: 'local',
+        label: (
+          <span className='split-choice'>
+            {hideLocal ? <EyeOutlined /> : <EyeInvisibleOutlined />}
+            {local}
+          </span>
+        )
+      })
+    }
+    const renderMenu = menu => (
+      <div className='split-options'>
+        <div className='split-ratio'>
+          <span>{zh ? '终端' : 'Terminal'} {percent}%</span>
+          <span>SFTP {100 - percent}%</span>
+          <div><i style={{ width: percent + '%' }} /></div>
+        </div>
+        {menu}
+      </div>
+    )
+    return (
+      <div className={classnames('split-tools', { enabled: sshSftpSplitView })}>
+        <Tooltip title={title} placement='bottomLeft'>
+          <button type='button' className={cls} aria-label={title} aria-pressed={sshSftpSplitView} onClick={onSshSftpSplitView}>
+            <SplitViewIcon position={resolvedPosition} size={terminalSize} remoteOnly={hideLocal} />
+            {sshSftpSplitView && automatic && <small>{zh ? '自动' : 'Auto'}</small>}
+          </button>
+        </Tooltip>
+        {sshSftpSplitView && (
+          <Dropdown
+            trigger={['click']}
+            classNames={{ root: 'split-layout-menu' }}
+            popupRender={renderMenu}
+            menu={{ items, selectable: true, selectedKeys: [terminalPosition], onClick: ({ key }) => props.selectLayout(key) }}
+          >
+            <button type='button' className='sess-icon pointer split-layout' aria-label={zh ? '分屏布局' : 'Split layout'}>
+              <DownOutlined />
+            </button>
+          </Dropdown>
+        )}
+      </div>
     )
   }
 
   function renderKeepaliveIcon () {
-    if (isSshDisabled || !showSshFeatures) {
-      return null
-    }
-    const title = e('keepalive')
-    const iconProps = {
-      className: classnames('sess-icon pointer keepalive-icon', {
-        active: keepaliveEnabled
-      }),
-      onClick: toggleKeepalive
-    }
-    return (
-      <Tooltip title={title}>
-        <HeartbeatIcon {...iconProps} />
-      </Tooltip>
-    )
+    if (isSshDisabled || !showSshFeatures) return null
+    return tool('pulse', e('keepalive'), toggleKeepalive, 'keepalive-icon', keepaliveEnabled)
   }
 
   function renderBroadcastIcon () {
-    if (isSshDisabled || !showSshFeatures) {
-      return null
-    }
-    const title = e('broadcastInput')
-    const iconProps = {
-      className: classnames('sess-icon pointer broadcast-icon', {
-        active: broadcastInput
-      }),
-      onClick: toggleBroadcastInput
-    }
-    return (
-      <Tooltip title={title}>
-        <ApartmentOutlined {...iconProps} />
-      </Tooltip>
-    )
+    if (isSshDisabled || !showSshFeatures) return null
+    return tool('broadcast', e('broadcastInput'), toggleBroadcastInput, 'broadcast-icon', broadcastInput)
   }
 
   function renderExitGracefullyIcon () {
-    if (tab.type !== terminalSerialType) {
-      return null
-    }
-    const title = e('exitGracefully')
-    return (
-      <Tooltip title={title}>
-        <LogoutOutlined
-          className='sess-icon pointer exit-gracefully-icon'
-          onClick={onExitGracefully}
-        />
-      </Tooltip>
-    )
+    if (tab.type !== terminalSerialType) return null
+    return tool('exit', e('exitGracefully'), onExitGracefully, 'exit-gracefully-icon')
   }
 
   function renderSshTunnelControl () {
@@ -255,30 +259,14 @@ export default auto(function SessionControl (props) {
   }
 
   function renderSearchIcon () {
-    const title = e('search')
-    return (
-      <Tooltip title={title} placement='bottomLeft'>
-        <SearchOutlined
-          className='mg1r icon-info iblock pointer spliter'
-          onClick={() => {
-            setMenuOpen(false)
-            onOpenSearch()
-          }}
-        />
-      </Tooltip>
-    )
+    return tool('search', e('search'), () => {
+      setMenuOpen(false)
+      onOpenSearch()
+    }, 'anticon-search')
   }
 
   function renderFullscreenIcon () {
-    const title = e('fullscreen')
-    return (
-      <Tooltip title={title} placement='bottomLeft'>
-        <FullscreenOutlined
-          className='mg1r icon-info iblock pointer spliter fullscreen-control-icon'
-          onClick={onFullscreen}
-        />
-      </Tooltip>
-    )
+    return tool('fullscreen', e('fullscreen'), onFullscreen, 'fullscreen-control-icon')
   }
 
   function renderFontSizeIcons () {
@@ -288,17 +276,11 @@ export default auto(function SessionControl (props) {
     if (!isTouchDevice) {
       return null
     }
-    const cls = 'mg1r icon-info iblock pointer spliter font-size-control-icon'
+    const cls = 'font-size-control-icon'
     return (
       <>
-        <MinusOutlined
-          className={cls}
-          onClick={() => onZoomFontSize(-1)}
-        />
-        <PlusOutlined
-          className={cls}
-          onClick={() => onZoomFontSize(1)}
-        />
+        {tool('minus', e('fontSize') + ' −', () => onZoomFontSize(-1), cls)}
+        {tool('plus', e('fontSize') + ' +', () => onZoomFontSize(1), cls)}
       </>
     )
   }
@@ -319,16 +301,9 @@ export default auto(function SessionControl (props) {
     ) {
       return null
     }
-    const cls = classnames(
-      'iblock pointer spliter context-menu-control-icon',
-      inMobileBar ? 'mobile-context-menu-toggle' : 'mg1r icon-info'
-    )
-    return (
-      <MenuOutlined
-        className={cls}
-        onClick={onOpenContextMenu}
-      />
-    )
+    const cls = classnames('context-menu-control-icon', { 'mobile-context-menu-toggle': inMobileBar })
+    const zh = /^zh/i.test(window.store.config.language || window.initLanguage)
+    return tool('menu', zh ? '终端菜单' : 'Terminal menu', onOpenContextMenu, cls)
   }
 
   function renderTermControls (skipContextMenuIcon) {
@@ -391,7 +366,7 @@ export default auto(function SessionControl (props) {
           aria-expanded={isActive && menuOpen}
           title={e('settings')}
         >
-          <MoreOutlined />
+          {isMobile ? <MoreOutlined /> : <SessionIcon name='settings' />}
         </button>
       </Popover>
     )
@@ -409,16 +384,16 @@ export default auto(function SessionControl (props) {
 
   // ---- desktop ----
   return (
-    <div className='terminal-control fix'>
+    <div className='terminal-control session-toolbar'>
       {renderPaneControl()}
       {renderSftpPathFollowControl()}
       {renderSplitToggle()}
       {renderKeepaliveIcon()}
       {renderBroadcastIcon()}
-      {renderMoreMenu()}
-      {renderExitGracefullyIcon()}
-      {renderSerialControl()}
       {renderSshTunnelControl()}
+      {renderSerialControl()}
+      {renderExitGracefullyIcon()}
+      {renderMoreMenu()}
       {renderTermControls()}
     </div>
   )

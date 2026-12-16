@@ -33,7 +33,7 @@ export default function Transporter (props) {
     passedTime,
     id
   } = props.transfer
-  const { index } = props
+  const { index, zh } = props
   const onDragCls = 'ondrag-tr'
   const onDragOverCls = 'dragover-tr'
   function moveToTop () {
@@ -188,6 +188,9 @@ export default function Transporter (props) {
         />
       </Tag>
       <div className='transfer-stats'>
+        {!queued && typeFrom === 'local' && typeTo === 'remote' && (
+          <span>{pausing ? (zh ? '已暂停' : 'Paused') : props.transfer.status === 'active' ? (zh ? '上传中' : 'Uploading') : (zh ? '准备中' : 'Preparing')}</span>
+        )}
         {percent !== null && (
           <div className='transfer-track'>
             <div className={pausing ? 'paused' : ''} style={{ width: `${percent || 0}%` }} />

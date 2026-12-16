@@ -9,6 +9,7 @@ import {
   CUSTOM_EDITOR_AUTO_OPEN_LS_KEY, CUSTOM_EDITOR_COMMAND_LS_KEY,
   useCustomEditorAutoOpen, useCustomEditorCommand
 } from '../text-editor/custom-editor'
+import { TransferPreference } from '../sidebar/transfer-options'
 import DeepLinkControl from './deep-link-control'
 import ExplorerContextMenu from './explorer-context-menu'
 import InstallCommand from './install-command'
@@ -29,6 +30,7 @@ function EditorAutoOpen ({ id }) {
 }
 
 export default function commonGroups ({ config, store, save }) {
+  const zh = /^zh/i.test(config.language || window.initLanguage)
   const desktop = !window.et.isWebApp
   function shell (key, platform) {
     const args = key + 'Args'
@@ -117,6 +119,21 @@ export default function commonGroups ({ config, store, save }) {
         { key: 'sshReadyTimeout', step: 200, label: e('timeoutDesc') },
         { key: 'keepaliveInterval', step: 1000, label: e('keepaliveIntervalDesc') + ' (ms)' },
         'keyword2FA', 'showHiddenFilesOnSftpStart', 'autoRefreshWhenSwitchToSftp'
+      ]
+    },
+    {
+      title: `SFTP · ${e('fileTransfers')}`,
+      rows: [
+        {
+          key: 'openTransferOnDrop',
+          label: zh ? '拖入文件上传时打开传输窗口' : 'Open transfers on upload drop',
+          render: ({ id }) => <TransferPreference id={id} name='autoOpen' zh={zh} />
+        },
+        {
+          key: 'transferCloseDelay',
+          label: zh ? '传输列表清空后自动关闭' : 'Close after queue empties',
+          render: ({ id }) => <TransferPreference id={id} name='delay' zh={zh} />
+        }
       ]
     },
     {

@@ -23,9 +23,8 @@ export default function EditWithCustomEditor ({ loading, editWithCustom }) {
   }
 
   return (
-    <Space.Compact className='mg1b'>
+    <Space.Compact>
       <Button
-        type='primary'
         disabled={loading || !editorCommand.trim()}
         onClick={handleClick}
       >

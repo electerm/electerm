@@ -72,20 +72,121 @@
 .session-v-info
   line-height 30px
 
-.not-split-view > .ant-splitter-bar .ant-splitter-bar-dragger
-  display none
-
-.sess-icon
-  margin-right 10px
-  &.active
-    color var(--warn)
-
-.split-view-toggle
-  &.active
-    color var(--success)
 .external-rdp-session
   display grid
   place-items center
   height 100%
   padding 16px
   text-align center
+
+.session-split-view, .not-split-view
+  display flex
+  > .session-panel
+    flex none
+    min-width 0
+    min-height 0
+    overflow hidden
+
+.session-divider
+  position relative
+  z-index 10
+  flex none
+  touch-action none
+  user-select none
+  &::after
+    content ''
+    position absolute
+    inset 0
+    background var(--window-seam)
+  &[aria-orientation=vertical]
+    width 8px
+    margin 0 -4px
+    cursor col-resize
+    &::after
+      left 3px
+      right 3px
+  &[aria-orientation=horizontal]
+    height 8px
+    margin -4px 0
+    cursor row-resize
+    &::after
+      top 3px
+      bottom 3px
+  &:hover, &:focus-visible, &:active
+    &::after
+      background var(--primary)
+
+.split-layout-menu.ant-dropdown
+  .split-options
+    width 252px
+    max-width calc(100vw - 24px)
+    max-height calc(100dvh - 24px)
+    box-sizing border-box
+    overflow auto
+    background var(--main)
+    color var(--text)
+    border 1px solid var(--window-edge)
+    box-shadow var(--window-shadow)
+    border-radius 11px
+  .split-ratio
+    display flex
+    flex-wrap wrap
+    align-items center
+    justify-content space-between
+    gap 8px
+    font-size 12px
+    font-variant-numeric tabular-nums
+    padding 12px 16px
+    background var(--window-header)
+    border-bottom 1px solid var(--window-seam)
+    > div
+      flex 0 0 100%
+      height 3px
+      border-radius 2px
+      background var(--window-edge)
+      overflow hidden
+      i
+        display block
+        height 100%
+        background var(--success)
+  .ant-dropdown-menu
+    box-shadow none
+    background transparent
+    padding 6px
+    border-radius 0
+  .ant-dropdown-menu-item
+    padding 0
+    border-radius 6px
+    color var(--text)
+    &:hover, &.ant-dropdown-menu-item-active
+      background var(--window-header)
+  .ant-dropdown-menu-item-selected
+    &, &:hover
+      background unquote('color-mix(in srgb, var(--success) 12%, transparent)')
+      color var(--text)
+    .split-choice > svg, .anticon-check
+      color var(--success)
+  .split-choice
+    display grid
+    grid-template-columns 24px minmax(0, 1fr) 16px
+    gap 11px
+    align-items center
+    padding 9px 10px
+    font-size 14px
+    line-height 20px
+    white-space normal
+    overflow-wrap anywhere
+    > svg
+      width 24px
+      height 20px
+    > .anticon
+      justify-self center
+      font-size 17px
+    > .anticon-check
+      font-size 14px
+    small
+      display block
+      font-size 12px
+      line-height 18px
+      font-weight 400
+      opacity .72

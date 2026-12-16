@@ -1,7 +1,7 @@
+import SessionIcon from './session-icon'
 import { useEffect, useRef, useState } from 'react'
 import { Button, Form, Modal, Popover, Spin, Tooltip } from 'antd'
 import {
-  ApiOutlined,
   LoadingOutlined,
   MinusCircleFilled,
   PlusOutlined
@@ -127,15 +127,14 @@ export default function SshTunnelControl ({ tabId, compact, results = [] }) {
     </div>
   )
   const trigger = (
-    <Button
-      type='text'
-      size='small'
-      className='sess-icon'
+    <button
+      type='button' className='sess-icon ssh-tunnel-trigger'
       aria-label={title}
       aria-expanded={open}
-      icon={<ApiOutlined />}
       onClick={compact ? () => onOpenChange(true) : undefined}
-    />
+    >
+      <SessionIcon name='tunnel' />
+    </button>
   )
   return compact
     ? (

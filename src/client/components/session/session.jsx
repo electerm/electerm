@@ -9,10 +9,7 @@ import Sftp from '../sftp/sftp-entry'
 import {
   FullscreenOutlined
 } from '@ant-design/icons'
-import {
-  Tooltip,
-  Splitter
-} from 'antd'
+import { Tooltip } from 'antd'
 import { pick } from 'lodash-es'
 import classnames from 'classnames'
 import {
@@ -38,7 +35,20 @@ const VncSession = lazy(() => import('../vnc/vnc-session'))
 const WebSession = lazy(() => import('../web/web-session.jsx'))
 const SpiceSession = lazy(() => import('../spice/spice-session'))
 const e = window.translate
-const SplitterPane = Splitter.Panel
+const splitKey = 'sftp.splitLayout'
+
+function initialSplit (tab) {
+  let saved
+  try { saved = JSON.parse(window.localStorage.getItem(splitKey)) } catch {}
+  const size = Number.isFinite(saved?.terminalSize) && saved.terminalSize >= 20 && saved.terminalSize <= 80
+    ? saved.terminalSize
+    : 50
+  return {
+    splitSize: [size, 100 - size],
+    terminalPosition: ['left', 'right', 'top', 'bottom'].includes(saved?.terminalPosition) ? saved.terminalPosition : 'auto',
+    hideLocal: !!tab.host && saved?.hideLocal === true
+  }
+}
 
 export default class SessionWrapper extends Component {
   constructor (props) {
@@ -48,7 +58,7 @@ export default class SessionWrapper extends Component {
       cwd: '',
       sftpPathFollowSsh: !!props.config.sftpPathFollowSsh,
       key: Math.random(),
-      splitSize: [50, 50],
+      ...initialSplit(props.tab),
       sessionOptions: null,
       broadcastInput: false,
       wrapDisabled: false,
@@ -102,21 +112,34 @@ export default class SessionWrapper extends Component {
       height > this.minHeightForSplit
   }
 
-  getSplitDirection = () => {
-    const {
-      sshSftpSplitView
-    } = this.props.tab
-    if (!sshSftpSplitView || !this.canSplitView()) {
-      return 'tabed'
+  rememberSplit = () => {
+    const { splitSize, terminalPosition, hideLocal } = this.state
+    try {
+      window.localStorage.setItem(splitKey, JSON.stringify({ terminalPosition, hideLocal, terminalSize: splitSize[0] }))
+    } catch {}
+  }
+
+  selectLayout = position => {
+    if (position === 'local') {
+      this.setState(state => ({ hideLocal: !state.hideLocal }), this.rememberSplit)
+    } else {
+      this.setState({ terminalPosition: position, hideLocal: false }, this.rememberSplit)
     }
-    const {
-      width,
-      height
-    } = this.props
-    const ratio = width / height
-    const baseRatio = this.minWithForSplit / this.minHeightForSplit
-    const wider = ratio > baseRatio
-    return wider ? 'leftRight' : 'topDown'
+  }
+
+  resolvedPosition = () => {
+    const { terminalPosition, hideLocal } = this.state
+    if (hideLocal) return 'top'
+    if (terminalPosition !== 'auto') return terminalPosition
+    const { width, height } = this.props
+    return width / height > this.minWithForSplit / this.minHeightForSplit ? 'left' : 'top'
+  }
+
+  reversed = () => ['right', 'bottom'].includes(this.resolvedPosition())
+
+  getSplitDirection = () => {
+    if (!this.props.tab.sshSftpSplitView || !this.canSplitView()) return 'tabed'
+    return ['left', 'right'].includes(this.resolvedPosition()) ? 'leftRight' : 'topDown'
   }
 
   handleClick = () => {
@@ -407,10 +430,8 @@ export default class SessionWrapper extends Component {
   }
 
   calcSftpWidthHeight = () => {
-    const {
-      width,
-      height
-    } = this.props
+    const { width } = this.props
+    const height = this.props.computeHeight(this.props.height)
     if (!this.canSplitView() || !this.props.tab.sshSftpSplitView) {
       return {
         width,
@@ -462,9 +483,6 @@ export default class SessionWrapper extends Component {
     ) {
       return null
     }
-    const height = this.props.computeHeight(
-      this.props.height
-    )
     const cls = pane === paneMap.fileManager ||
     (sshSftpSplitView && this.canSplitView())
       ? ''
@@ -474,10 +492,10 @@ export default class SessionWrapper extends Component {
       sftpPathFollowSsh,
       sshSftpSplitView,
       cwd,
+      hideLocal: this.state.hideLocal && sshSftpSplitView && this.canSplitView(),
       pid: id,
       enableSftp,
       sessionOptions,
-      height,
       pane,
       ...this.calcSftpWidthHeight()
     }
@@ -584,74 +602,80 @@ export default class SessionWrapper extends Component {
     return tab.authType
   }
 
-  onSplitResize = (sizes) => {
-    const direction = this.getSplitDirection()
-    const {
-      width,
-      height
-    } = this.props
-    const all = direction === 'leftRight' ? width : height
-    const size = sizes.map(d => d * 100 / all)
-    this.setState({
-      splitSize: size
-    })
+  resizeSplit = (size, save) => {
+    const terminal = Math.max(20, Math.min(80, size))
+    this.setState({ splitSize: [terminal, 100 - terminal] }, save ? this.rememberSplit : undefined)
+  }
+
+  handleSplitPointerDown = event => {
+    if (event.button !== 0 || !event.isPrimary) return
+    const grip = event.currentTarget
+    const horizontal = this.getSplitDirection() === 'leftRight'
+    const bounds = grip.parentElement.getBoundingClientRect()
+    const total = horizontal ? bounds.width : bounds.height
+    if (!total) return
+    const axis = horizontal ? 'clientX' : 'clientY'
+    const start = event[axis]
+    const from = this.state.splitSize[0]
+    const scale = (this.reversed() ? -100 : 100) / total
+    const sizeAt = e => from + (e[axis] - start) * scale
+    const id = event.pointerId
+    grip.setPointerCapture(id)
+    grip.onpointermove = e => {
+      if (e.pointerId === id) this.resizeSplit(sizeAt(e))
+    }
+    grip.onpointerup = e => {
+      if (e.pointerId === id && e[axis] !== start) this.resizeSplit(sizeAt(e), true)
+    }
+    grip.onlostpointercapture = e => {
+      if (e.pointerId !== id) return
+      grip.onpointermove = grip.onpointerup = grip.onlostpointercapture = null
+    }
+  }
+
+  handleSplitKey = event => {
+    const horizontal = this.getSplitDirection() === 'leftRight'
+    const keys = horizontal ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
+    if (!keys.includes(event.key)) return
+    event.preventDefault()
+    event.stopPropagation()
+    const delta = (event.key === keys[0] ? -1 : 1) * (this.reversed() ? -1 : 1)
+    this.resizeSplit(this.state.splitSize[0] + delta * (event.shiftKey ? 10 : 2), true)
   }
 
   renderViews = () => {
-    if (this.isNotTerminalType()) {
-      return this.renderTerminals()
-    }
-    const notSplitVew = !this.canSplitView() || !this.props.tab.sshSftpSplitView
-    const { pane } = this.props.tab
-    const show1 = notSplitVew && pane === paneMap.terminal
-    const show2 = notSplitVew && pane === paneMap.fileManager
+    if (this.isNotTerminalType()) return this.renderTerminals()
     const direction = this.getSplitDirection()
-    const layout = direction === 'leftRight' ? 'horizontal' : 'vertical'
-    const [size1, size2] = this.state.splitSize
-    const splitterProps = {
-      orientation: layout,
-      onResize: this.onSplitResize,
-      onResizeEnd: this.onSplitResize,
-      className: notSplitVew ? 'not-split-view' : '',
-      style: {
-        width: this.props.width + 'px',
-        height: this.props.height + 'px'
-      }
-    }
-    const paneProps = {
-      min: '20%',
-      max: '80%',
-      style: {
-        overflow: 'hidden'
-      }
-    }
-    const s1 = show1
-      ? '100%'
-      : show2
-        ? '0%'
-        : size1 + '%'
-    const s2 = show2
-      ? '100%'
-      : show1
-        ? '0%'
-        : size2 + '%'
-    const paneProps1 = {
-      ...paneProps,
-      size: s1
-    }
-    const paneProps2 = {
-      ...paneProps,
-      size: s2
+    const split = direction !== 'tabed'
+    const horizontal = direction === 'leftRight'
+    const reverse = split && this.reversed()
+    const terminal = split
+      ? this.state.splitSize[0]
+      : this.props.tab.pane === paneMap.fileManager ? 0 : 100
+    // Keep the same children mounted when switching axes or hiding a pane.
+    // Both the divider and the contents use the same percentage of the live axis.
+    const style = {
+      width: this.props.width,
+      height: this.props.computeHeight(this.props.height),
+      flexDirection: (horizontal ? 'row' : 'column') + (reverse ? '-reverse' : '')
     }
     return (
-      <Splitter {...splitterProps}>
-        <SplitterPane {...paneProps1}>
+      <div className={split ? 'session-split-view' : 'not-split-view'} style={style}>
+        <div className='session-panel' style={{ flexBasis: terminal + '%' }}>
           {this.renderTerminals()}
-        </SplitterPane>
-        <SplitterPane {...paneProps2}>
+        </div>
+        <div
+          className='session-divider' role='separator' hidden={!split}
+          tabIndex={split ? 0 : -1}
+          aria-label={e('sshSftpSplitView')}
+          aria-orientation={horizontal ? 'vertical' : 'horizontal'}
+          aria-valuemin={20} aria-valuemax={80} aria-valuenow={Math.round(reverse ? 100 - terminal : terminal)}
+          onPointerDown={this.handleSplitPointerDown} onKeyDown={this.handleSplitKey}
+        />
+        <div className='session-panel' style={{ flexBasis: (100 - terminal) + '%' }}>
           {this.renderSftp()}
-        </SplitterPane>
-      </Splitter>
+        </div>
+      </div>
     )
   }
 
@@ -703,6 +727,11 @@ export default class SessionWrapper extends Component {
           rightClickBehavior={getRightClickBehavior(this.props.config)}
           onChangePane={(pane) => this.onChangePane(pane)}
           toggleCheckSftpPathFollowSsh={this.toggleCheckSftpPathFollowSsh}
+          selectLayout={this.selectLayout}
+          terminalPosition={this.state.hideLocal ? 'top' : this.state.terminalPosition}
+          resolvedPosition={this.resolvedPosition()}
+          terminalSize={this.state.splitSize[0]}
+          hideLocal={this.state.hideLocal}
           onSshSftpSplitView={this.handleSshSftpSplitView}
           toggleKeepalive={this.toggleKeepalive}
           toggleBroadcastInput={this.toggleBroadcastInput}

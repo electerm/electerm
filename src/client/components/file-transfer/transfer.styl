@@ -26,3 +26,82 @@
 .transports-title
   border-bottom 1px solid var(--primary)
   padding 10px 15px
+
+body .ant-modal.sudo-dialog
+  --sudo-muted unquote('color-mix(in srgb, var(--text) 72%, transparent)')
+  padding-bottom 0
+  max-width calc(100vw - 24px)
+  .ant-modal-container
+    padding 0
+    overflow hidden
+    display flex
+    flex-direction column
+    max-height calc(100dvh - 24px)
+    border-radius 12px
+  .ant-modal-header, .ant-modal-footer:not(:empty)
+    background var(--window-header)
+    padding 14px 20px
+    margin 0
+    flex none
+  .ant-modal-body
+    padding 18px 20px
+    overflow auto
+  .sudo-title
+    display flex
+    align-items center
+    gap 9px
+    padding-right 28px
+    .anticon
+      color var(--warn)
+      font-size 20px
+  .sudo-upload
+    display grid
+    grid-template-columns minmax(0, 1fr)
+    gap 10px
+    overflow-wrap anywhere
+    .ant-select, .ant-input-affix-wrapper
+      width 100%
+      min-height 36px
+    .ant-select-placeholder, input::placeholder
+      color var(--sudo-muted)
+    .ant-select-prefix, .ant-input-prefix
+      color var(--sudo-muted)
+      margin-right 8px
+  .sudo-target
+    display grid
+    grid-template-columns minmax(0, 1fr)
+    gap 7px
+    padding 12px 14px
+    border 1px solid var(--window-seam)
+    background unquote('color-mix(in srgb, var(--text) 4%, transparent)')
+    border-radius 8px
+    > div
+      display grid
+      grid-template-columns auto minmax(0, 1fr)
+      gap 12px
+      font-size 13px
+      span
+        color var(--sudo-muted)
+      code
+        font 13px/1.55 ui-monospace, Menlo, monospace
+        white-space pre-wrap
+  .sudo-label, .sudo-memory
+    display flex
+    flex-wrap wrap
+    gap 4px
+    justify-content space-between
+    align-items center
+  .sudo-label
+    margin-top 6px
+    span
+      color var(--sudo-muted)
+      font-size 12px
+  .sudo-note, details, .sudo-memory, .ant-checkbox-wrapper
+    font-size 13px
+  .sudo-note, details
+    color var(--sudo-muted)
+  details summary
+    cursor pointer
+    width fit-content
+    &:hover
+      color var(--primary)

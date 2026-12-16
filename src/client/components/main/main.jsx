@@ -7,7 +7,6 @@ import UpdateCheck from './upgrade'
 import SettingModal from '../setting-panel/setting-modal'
 import TextEditor from '../text-editor/text-editor-entry'
 import Sidebar from '../sidebar'
-import { TransferContext } from '../sidebar/transfer-modal'
 import CssOverwrite from '../bg/css-overwrite'
 import UiTheme from './ui-theme'
 import TitleBarOverlay from './title-bar-overlay'
@@ -178,9 +177,7 @@ export default auto(function Index (props) {
     // in the footer — docked in the right panel it renders there instead
     'qm-pinned': pinnedQuickCommandBar && !quickCommandsInRightPanel,
     fullscreen,
-    'fs-with-footer': fullscreen && (store.inActiveFileManager
-      ? store.transferCount > 0 || store.transferHistory.length > 0
-      : store.inActiveTerminal),
+    'fs-with-footer': fullscreen && (store.inActiveFileManager || store.inActiveTerminal),
     'is-main': !isSecondInstance,
     'is-mobile': store.isMobile,
     'is-desktop': !store.isMobile,
@@ -349,10 +346,8 @@ export default auto(function Index (props) {
         <div
           id='outside-context'
         >
-          <TransferContext.Provider value={copiedTransfer}>
-            <Sidebar {...sidebarProps} />
-            <Layout store={store} />
-          </TransferContext.Provider>
+          <Sidebar {...sidebarProps} />
+          <Layout store={store} />
         </div>
         <ConfirmModalStore
           transferToConfirm={transferToConfirm}

@@ -18,8 +18,8 @@
       background var(--main)
   &:hover
     .sftp-file-prop
-      background-color var(--primary)
-      color var(--primary-contrast)
+      background-color unquote('color-mix(in srgb, var(--primary) 16%, var(--main))')
+      color var(--text)
   &.selected
     .sftp-file-prop
       background-color var(--primary)
