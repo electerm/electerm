@@ -127,7 +127,7 @@ export default class SessionWrapper extends Component {
   focusSplitPane = (event) => {
     const { tab } = this.props
     if (!tab.sshSftpSplitView || !this.canSplitView()) return
-    const target = event.target.closest('.sftp-wrap, .terms-box')
+    const target = event.target.closest('.sftp-wrap, .terms-box, .term-search-wrap')
     if (!target) return
     const pane = target.classList.contains('sftp-wrap') ? paneMap.fileManager : paneMap.terminal
     const { store } = window

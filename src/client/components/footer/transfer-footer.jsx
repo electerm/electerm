@@ -3,21 +3,31 @@ import { auto } from 'manate/react'
 import { Button, Popover } from 'antd'
 import { HistoryOutlined, SwapOutlined } from '@ant-design/icons'
 import TransferModal from '../sidebar/transfer-modal'
-import { transferSpeed } from '../file-transfer/transfer-speed-format'
+import { transferSummary } from '../file-transfer/transfer-speed-format'
 
 const e = window.translate
 
 // Sample outside Manate's render tracking so progress events don't re-render
 // the footer. This component only exists while a visible footer has tasks.
-const Speed = memo(function Speed () {
+const TransferStatus = memo(function TransferStatus () {
   const [speed, setSpeed] = useState('')
+  const [progress, setProgress] = useState('')
   useEffect(() => {
-    const update = () => setSpeed(transferSpeed(window.store.fileTransfers))
+    const update = () => {
+      const sample = transferSummary(window.store.fileTransfers)
+      setProgress(sample.progress)
+      setSpeed(sample.speed)
+    }
     update()
     const timer = setInterval(update, 1000)
     return () => clearInterval(timer)
   }, [])
-  return <span className='transfer-speed' title={e('speed')}>{speed}</span>
+  return (
+    <>
+      <span className='transfer-progress'>{progress}</span>
+      <span className='transfer-speed' title={e('speed')}>{speed}</span>
+    </>
+  )
 })
 
 function TransferButton ({ tab, icon, label, count, children }) {
@@ -56,7 +66,7 @@ export default auto(function TransferFooter ({ store }) {
   return (
     <div className='transfer-footer'>
       <TransferButton tab='transfer' label={e('fileTransfers')} icon={<SwapOutlined />} count={count}>
-        {count > 0 && <Speed />}
+        {count > 0 && <TransferStatus />}
       </TransferButton>
       <TransferButton tab='history' label={e('transferHistory')} icon={<HistoryOutlined />} count={historyCount} />
     </div>

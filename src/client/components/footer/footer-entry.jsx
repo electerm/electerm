@@ -67,7 +67,7 @@ export default auto(function FooterEntry (props) {
       isMobile: store.isMobile
     }
     return (
-      <div className='terminal-footer-unit terminal-footer-center'>
+      <div className='terminal-footer-unit terminal-footer-center' hidden={inActiveFileManager}>
         <BatchInput
           {...batchProps}
         />
@@ -258,40 +258,30 @@ export default auto(function FooterEntry (props) {
     className: 'main-footer',
     style: footerStyle
   }
-  if (inActiveFileManager || !inActiveTerminal) {
-    return (
-      <div {...sideProps}>
-        <div className='terminal-footer-flex'>
-          {showSidebarIcon}
-          {inActiveFileManager && <TransferFooter key={props.store.activeTabId} store={props.store} />}
-          <QmRunInTabs store={props.store} />
-          <QmRecordStatus store={props.store} />
-          <QmPrompt store={props.store} />
-        </div>
-      </div>
-    )
-  }
+  const showTerminal = inActiveTerminal && !inActiveFileManager
   return (
     <div {...sideProps}>
       <div className='terminal-footer-flex'>
         {showSidebarIcon}
-        {!isAIDisabled() && renderAIIcon()}
-        {renderCmdHistory()}
-        {renderQuickCommands()}
-        <QmRunStatus store={props.store} />
+        {inActiveFileManager && <TransferFooter key={props.store.activeTabId} store={props.store} />}
+        {showTerminal && !isAIDisabled() && renderAIIcon()}
+        {showTerminal && renderCmdHistory()}
+        {showTerminal && renderQuickCommands()}
+        {showTerminal && <QmRunStatus store={props.store} />}
         <QmRunInTabs store={props.store} />
         <QmRecordStatus store={props.store} />
         <QmPrompt store={props.store} />
-        {renderTriggers()}
-        {renderBatchInputs()}
-        {!isLoading() && (
+        {showTerminal && renderTriggers()}
+        {/* Keep an unsent batch command when focus moves to the file side of a split. */}
+        {inActiveTerminal && renderBatchInputs()}
+        {showTerminal && !isLoading() && (
           <TerminalViewButton
             key={props.store.activeTabId}
             pane={refs.get('term-' + props.store.activeTabId)}
           />
         )}
-        {renderEncodingInfo()}
-        {renderInfoIcon()}
+        {showTerminal && renderEncodingInfo()}
+        {showTerminal && renderInfoIcon()}
       </div>
     </div>
   )
