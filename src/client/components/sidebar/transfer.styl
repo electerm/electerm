@@ -4,16 +4,80 @@
   .ant-badge-multiple-words
     padding 0 3px
 .transfer-list-card
-  width calc(100vw - 48px)
-  // sits on the tabs row, right-aligned; the popover is click-toggled so this
-  // is the obvious way out of it
-  .transfer-modal-close
+  width 640px
+  max-width calc(100vw - 56px)
+  --transfer-divider unquote('color-mix(in srgb, var(--text) 14%, transparent)')
+  .ant-popover-container
+    border 1px solid var(--transfer-divider)
+    color var(--text)
+  .transfer-panel
+    padding-bottom 2px
+    max-height calc(100dvh - 108px - var(--shortcut-bar-kb-offset, 0px))
+    overflow-y auto
+    font-variant-numeric tabular-nums
+    .ant-tabs-nav
+      margin-bottom 8px
+    .ant-tabs-tab
+      padding 4px 0 10px
+    .ant-tabs-tab + .ant-tabs-tab
+      margin-left 18px
+    .ant-tabs-tab .anticon
+      margin-right 0
+    .ant-tabs-tab-icon
+      margin-inline-end 6px
+  .transfer-toolbar
+    display flex
+    align-items center
+    flex-wrap wrap
+    gap 6px
+    padding 0 2px 8px
+    .ant-select
+      min-width 104px
+      max-width 40%
+  .transfer-push
+    margin-left auto
+  .transfer-meta, .transfer-stats, .transfer-host, .transfer-route
+    color unquote('color-mix(in srgb, var(--text) 78%, var(--main))')
+    font-size 12px
+  .transfer-rows
+    overflow-y auto
+    max-height min(440px, 59vh)
+  .transfer-row
+    padding 9px 8px
     &:hover
-      color var(--primary)
-.sftp-file
-  max-width calc(50vw - 250px)
-  overflow hidden
-  text-overflow ellipsis
-  white-space nowrap
-  &.history-file
-    max-width calc(50vw - 440px)
+      background unquote('color-mix(in srgb, var(--text) 6%, var(--main))')
+    & + .transfer-row
+      border-top 1px solid var(--transfer-divider)
+  .transfer-stats
+    display flex
+    align-items center
+    gap 10px
+    margin-top 4px
+    white-space nowrap
+    strong
+      color var(--text)
+      font-weight 500
+  .transfer-track
+    flex 1
+    background var(--transfer-divider)
+    height 4px
+    border-radius 2px
+    overflow hidden
+    > div
+      height 100%
+      background var(--primary)
+      &.paused
+        background var(--text-disabled)
+  @media (max-width: 480px)
+    max-width calc(100vw - 16px)
+    .transfer-row
+      padding 8px 2px
+    .transfer-stats
+      flex-wrap wrap
+      gap 4px 8px
+    .transfer-track
+      flex-basis 100%
+    .transfer-panel .ant-tabs-tab-icon
+      display none
+    .transfer-host
+      display none

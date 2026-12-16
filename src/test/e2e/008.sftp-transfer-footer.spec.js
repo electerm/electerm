@@ -42,6 +42,7 @@ test('file manager footer follows focus and opens transfers and history', async 
     await queue.press('Enter')
     await expect(panel.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true')
     await expect(panel.locator('.sftp-transport')).toContainText('50%')
+    await expect(panel.locator('.transfer-track > div')).toHaveAttribute('style', /width: 50%/)
     await panel.getByRole('tab').last().press('Enter')
     await expect(panel.getByRole('tab').last()).toHaveAttribute('aria-selected', 'true')
     await panel.getByRole('tab').first().press('Space')
@@ -78,16 +79,37 @@ test('file manager footer follows focus and opens transfers and history', async 
     await expect(history.locator('b')).toHaveText('1')
     await history.click()
     await expect(panel.getByRole('tab').last()).toHaveAttribute('aria-selected', 'true')
-    await expect(panel.locator('.ant-table')).toContainText('/source')
+    await expect(panel.locator('.transfer-history-rows')).toContainText('/source')
     await session.locator('.split-view-toggle').click()
     await expect(footer).toHaveCount(0)
     await expect(panel).toHaveCount(0)
     await page.locator('.sidebar .anticon-swap.control-icon').click()
-    await expect(panel.locator('.ant-table')).toContainText('/source')
+    await expect(panel.locator('.transfer-history-rows')).toContainText('/source')
     await panel.locator('.transfer-modal-close').click()
 
     await session.locator('.fileManager.type-tab').click()
     await history.click()
+    await page.evaluate(() => {
+      for (let i = 1; i <= 5; i++) {
+        window.store.addTransferHistory({
+          id: 'upload-' + i,
+          typeFrom: 'local',
+          typeTo: 'remote',
+          fromPath: '/local/' + i,
+          toPath: '/remote/' + i,
+          finishTime: Date.now() + i
+        })
+      }
+    })
+    const rows = panel.locator('.transfer-history-rows .transfer-row')
+    await expect(rows).toHaveCount(5)
+    await expect(rows.first()).toContainText('/remote/5')
+    await panel.locator('.ant-pagination-item-2').click()
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText('/source')
+    await panel.getByRole('button', { name: 'Descending' }).click()
+    await expect(rows).toHaveCount(5)
+    await expect(rows.first()).toContainText('/source')
     await panel.getByText('Clear', { exact: true }).click()
     await expect(footer).toHaveCount(0)
     await expect(panel).toHaveCount(0)

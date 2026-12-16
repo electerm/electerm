@@ -39,6 +39,7 @@ function TransferButton ({ tab, icon, label, count, children }) {
   return (
     <Popover
       placement='top'
+      color='var(--main)'
       destroyOnHidden
       classNames={{ root: 'transfer-list-card' }}
       content={<TransferModal showEmpty onClose={() => setOpen(false)} />}

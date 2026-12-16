@@ -33,6 +33,7 @@ export default auto(function TransferList () {
   }
   const popProps = {
     placement: 'right',
+    color: 'var(--main)',
     destroyOnHidden: true,
     classNames: { root: 'transfer-list-card' },
     content: <TransferModal onClose={() => setOpen(false)} />,
