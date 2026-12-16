@@ -32,6 +32,9 @@ module.exports = async function globalSetup ({ workers }) {
   if (!Number.isInteger(slots) || slots < 1 || slots > 4 || workers > slots) {
     throw new Error('Parallel E2E needs a local SSH fixture per worker. Provision --workers N and set E2E_WORKERS=N.')
   }
+  // Electron installs its binary on first require. Resolve it once before
+  // workers can race to extract or execute the same binary on a fresh runner.
+  if (workers > 1) require('electron')
   process.env.E2E_RUN_ROOT = mkdtempSync(join(tmpdir(), `${ROOT_PREFIX}run-`))
   if (!process.env.E2E_WORKERS) return
   const servers = []
