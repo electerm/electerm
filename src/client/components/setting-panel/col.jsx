@@ -23,13 +23,13 @@ function SettingCol (props) {
     name
   } = store.settingItem
   const label = title || name || e('new')
-  const viewCls = store.settingMobileView === 'content'
+  const viewCls = (props.mobileView || store.settingMobileView) === 'content'
     ? 'setting-view-content'
     : 'setting-view-menu'
   return (
     <div className={`setting-col ${viewCls}`}>
       <SettingMobileBreadcrumb
-        onBack={() => store.backToSettingMenu()}
+        onBack={props.onBack || store.backToSettingMenu}
         parentLabel={props.parentLabel || e(store.settingTab)}
         currentLabel={props.currentLabel || label}
       />
@@ -40,9 +40,11 @@ function SettingCol (props) {
         <div className='setting-col-content'>
           {props.children[1]}
         </div>
-        <div className='setting-col-placeholder'>
-          <Placeholder />
-        </div>
+        {!props.hidePlaceholder && (
+          <div className='setting-col-placeholder'>
+            <Placeholder />
+          </div>
+        )}
       </div>
     </div>
   )

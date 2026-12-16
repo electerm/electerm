@@ -20,9 +20,9 @@ export default class AIConfigList extends List {
 
   del = (item, evt) => {
     evt.stopPropagation()
-    const { store } = this.props
+    const { store, activeItemId, setSelection } = this.props
     store.deleteAIConfig(item.id)
-    if (item.id === store.settingItem.id) store.setSettingItem(store.newAIConfig())
+    if (item.id === activeItemId) setSelection(store.newAIConfig())
   }
 
   filter = list => {
@@ -31,7 +31,7 @@ export default class AIConfigList extends List {
   }
 
   renderItem = item => {
-    const { appliedId, activeItemId, onClickItem, store } = this.props
+    const { appliedId, activeItemId, onClickItem, onApply } = this.props
     const { id } = item
     const applied = !!id && id === appliedId
     const name = id ? getAIConfigName(item) : e('new')
@@ -44,7 +44,7 @@ export default class AIConfigList extends List {
         </button>
         <ListItemActions>
           {id && !applied && (
-            <button type='button' title={e('apply')} onClick={() => store.applyAIConfig(id)}>
+            <button type='button' title={e('apply')} onClick={() => onApply(id)}>
               <CheckCircleOutlined aria-hidden />
             </button>
           )}

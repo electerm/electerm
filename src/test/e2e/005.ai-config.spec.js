@@ -155,6 +155,20 @@ describe('AI Config and Suggestions', function () {
     expect(await client.evaluate(() => window.localStorage.getItem('ai_config_history'))).toBeNull()
   })
 
+  it('stays on the mobile profile list after deleting the selected configuration', async () => {
+    await client.setViewportSize({ width: 480, height: 800 })
+    await client.waitForFunction(() => window.store.innerWidth <= 800)
+    await client.evaluate(configureMockAI)
+    await client.evaluate(() => window.store.toggleAIConfig(false))
+    const list = client.locator('.setting-wrap .item-type-aiConfigs')
+    const current = list.locator('.current')
+    await current.hover()
+    await current.getByTitle(e('del')).click()
+    await client.getByRole('button', { name: e('del'), exact: true }).click()
+    await expect(current).toHaveCount(0)
+    await expect(list).toBeVisible()
+  })
+
   it('should verify AI functionality after configuration', async function () {
     // Click AI button after configuration
     await client.evaluate(configureMockAI)

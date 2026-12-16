@@ -16,6 +16,7 @@ import {
   WarningOutlined
 } from '@ant-design/icons'
 import WidgetInstances from './widget-instances'
+import WidgetContact from './widget-contact'
 import WidgetImportModal from './widget-import-modal'
 import OnlineWidgets from './online-widgets'
 import HelpIcon from '../common/help-icon'
@@ -254,7 +255,10 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
 
     return (
       <div className='item-list item-type-widgets'>
-        {/* Keep import on its own row so it stays distinct from search. */}
+        {/* On narrow screens the empty detail panel is hidden behind the list. */}
+        {!activeItemId && store.innerWidth <= settingPanelMobileBreakpoint && (
+          <div className='pd1y'><WidgetContact /></div>
+        )}
         <div className='pd1y widgets-import-row'>
           <Button
             block
