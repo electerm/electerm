@@ -15,12 +15,25 @@ export default (bytes, startTime) => {
   if (now <= startTime) {
     now = startTime + 1
   }
-  const speed = bytes / ((now - startTime) / 1000)
+  return formatSpeed(bytes / ((now - startTime) / 1000))
+}
+
+function formatSpeed (speed) {
   if (speed > m1) {
     return (speed / m1).toFixed(1) + 'MB/s'
   } else {
     return (speed / k1).toFixed(1) + 'KB/s'
   }
+}
+
+// Sum each running task's average rate, using the same units as the transfer panel.
+export function transferSpeed (transfers, now = Date.now()) {
+  let speed = 0
+  for (const task of transfers) {
+    if (!task.inited || task.pausing || task.error || !task.startTime || !task.transferred) continue
+    speed += task.transferred * sec / Math.max(1, now - task.startTime)
+  }
+  return formatSpeed(speed)
 }
 
 function formatTime (ms) {

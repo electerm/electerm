@@ -1,0 +1,75 @@
+const { test, expect, _electron: electron } = require('@playwright/test')
+const appOptions = require('./common/app-options')
+
+test('file manager footer follows focus and opens transfers and history', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    const session = page.locator('.session-current')
+    const footer = page.locator('.transfer-footer')
+    const queue = footer.getByRole('button', { name: /File transfers/i })
+    const history = footer.getByRole('button', { name: /Transfer history/i })
+    const panel = page.locator('.transfer-list-card:visible')
+    await session.locator('.fileManager.type-tab').click()
+    await expect(queue.locator('b')).toHaveText('0')
+    await expect(footer.locator('.transfer-speed')).toHaveCount(0)
+    await queue.press('Enter')
+    await expect(panel.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true')
+    await panel.locator('.transfer-modal-close').click()
+
+    // Hold a download open without a server, driving the real transfer queue.
+    await page.evaluate(() => {
+      const { store } = window
+      const tabId = store.activeTabId
+      window.refs.get('sftp-' + tabId).sftp = {
+        download (callbacks) {
+          window.download = callbacks
+          callbacks.onData(500000)
+          return { destroy () {}, pause () {}, resume () {} }
+        },
+        destroy () {}
+      }
+      store.addTransferList([{
+        id: 'footer-download',
+        tabId,
+        typeFrom: 'remote',
+        typeTo: 'local',
+        fromPath: '/source',
+        toPath: tabId + '-target',
+        fromFile: { size: 1000000 }
+      }])
+    })
+    await expect(queue.locator('b')).toHaveText('1')
+    await expect(queue.locator('.transfer-speed')).toHaveText(/^[1-9][\d.]*[KM]B\/s$/)
+    await queue.click()
+    await expect(panel.locator('.sftp-transport')).toContainText('50%')
+    await panel.locator('.anticon-pause-circle.transfer-control-icon').click()
+    await expect(queue.locator('.transfer-speed')).toHaveText('0.0KB/s')
+    await panel.locator('.transfer-modal-close').click()
+
+    await session.locator('.terminal.type-tab').click()
+    await expect(footer).toHaveCount(0)
+    await session.locator('.split-view-toggle').click()
+    await expect(session.locator('.sftp-section')).toBeVisible()
+    await expect(footer).toHaveCount(0)
+    await session.locator('.sftp-title input').focus()
+    await expect(queue.locator('b')).toHaveText('1')
+    await session.locator('.term-wrap').click()
+    await expect(footer).toHaveCount(0)
+    await session.locator('.sftp-panel-title').click()
+    await page.evaluate(() => window.download.onEnd())
+    await expect(queue.locator('b')).toHaveText('0')
+    await expect(footer.locator('.transfer-speed')).toHaveCount(0)
+    await expect(history.locator('b')).toHaveText('1')
+    await history.click()
+    await expect(panel.getByRole('tab').last()).toHaveAttribute('aria-selected', 'true')
+    await expect(panel.locator('.ant-table')).toContainText('/source')
+    await session.locator('.split-view-toggle').click()
+    await expect(footer).toHaveCount(0)
+    await expect(panel).toHaveCount(0)
+    await page.locator('.sidebar .anticon-swap.control-icon').click()
+    await expect(panel.locator('.ant-table')).toContainText('/source')
+  } finally {
+    await app.close()
+  }
+})

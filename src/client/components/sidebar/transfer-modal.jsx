@@ -3,7 +3,12 @@ import {
 } from 'antd'
 import { CloseOutlined } from '@ant-design/icons'
 import Transports from './transfer-list-control'
-import { memo, lazy, Suspense } from 'react'
+import { createContext, lazy, Suspense, useContext } from 'react'
+import { auto } from 'manate/react'
+
+// Reuse Main's queue snapshot for the sidebar badge and open panels.
+// The footer buttons only observe counts and don't subscribe to progress.
+export const TransferContext = createContext([])
 
 // the history tab is an antd Table (~137 kB minified) that nobody needs before
 // they actually open it: keep it out of the startup bundle. Only rendered when
@@ -12,43 +17,39 @@ const TransportHistory = lazy(() => import('./transfer-history-modal'))
 
 const e = window.translate
 
-export default memo(function TransferModal (props) {
+export default auto(function TransferModal ({ onClose, showEmpty = false }) {
+  const fileTransfers = useContext(TransferContext)
+  const { transferHistory, transferTab } = window.store
   const renderTransfer = () => {
+    if (!fileTransfers.length) return <div className='pd2 aligncenter'>{e('noData')}</div>
     return (
       <Transports
-        fileTransfers={props.fileTransfers}
+        fileTransfers={fileTransfers}
       />
     )
   }
 
   const renderHistory = () => {
+    if (!transferHistory.length) return <div className='pd2 aligncenter'>{e('noData')}</div>
     return (
       <Suspense fallback={null}>
-        <TransportHistory
-          transferHistory={props.transferHistory}
-        />
+        <TransportHistory />
       </Suspense>
     )
   }
 
-  const {
-    fileTransfers,
-    transferHistory,
-    transferTab,
-    onClose
-  } = props
-  if (!fileTransfers.length && !transferHistory.length) {
+  if (!showEmpty && !fileTransfers.length && !transferHistory.length) {
     return null
   }
   const tabs = []
-  if (fileTransfers.length) {
+  if (showEmpty || fileTransfers.length) {
     tabs.push({
       title: e('fileTransfers'),
       id: 'transfer',
       render: renderTransfer
     })
   }
-  if (transferHistory.length) {
+  if (showEmpty || transferHistory.length) {
     tabs.push({
       title: e('transferHistory'),
       id: 'history',

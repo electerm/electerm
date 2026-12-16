@@ -8,6 +8,7 @@ import { BarChartOutlined, TranslationOutlined, DoubleRightOutlined, FunctionOut
 import './footer.styl'
 import { statusMap, terminalSerialType } from '../../common/constants'
 import BatchInput from './batch-input'
+import TransferFooter from './transfer-footer'
 import TerminalViewButton from './terminal-view-button'
 import encodes, { serialEncoding, serialEncodingOptions } from '../bookmark-form/common/encodes'
 import { refs } from '../common/ref'
@@ -219,6 +220,7 @@ export default auto(function FooterEntry (props) {
     leftSideBarWidth,
     openedSideBar,
     inActiveTerminal,
+    inActiveFileManager,
     rightPanelVisible,
     rightPanelPinned,
     rightPanelWidth,
@@ -256,15 +258,16 @@ export default auto(function FooterEntry (props) {
     className: 'main-footer',
     style: footerStyle
   }
-  if (
-    !inActiveTerminal
-  ) {
+  if (inActiveFileManager || !inActiveTerminal) {
     return (
-      <div className='main-footer' {...sideProps}>
-        {showSidebarIcon}
-        <QmRunInTabs store={props.store} />
-        <QmRecordStatus store={props.store} />
-        <QmPrompt store={props.store} />
+      <div {...sideProps}>
+        <div className='terminal-footer-flex'>
+          {showSidebarIcon}
+          {inActiveFileManager && <TransferFooter key={props.store.activeTabId} store={props.store} />}
+          <QmRunInTabs store={props.store} />
+          <QmRecordStatus store={props.store} />
+          <QmPrompt store={props.store} />
+        </div>
       </div>
     )
   }

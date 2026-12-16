@@ -2,7 +2,9 @@
  * transfer-history-modal
  */
 
-import { memo, useState } from 'react'
+import { useState } from 'react'
+import { auto } from 'manate/react'
+import deepCopy from 'json-deep-copy'
 import { CloseOutlined } from '@ant-design/icons'
 import { Table } from 'antd'
 import time from '../../common/time'
@@ -18,7 +20,7 @@ const sorterFactory = prop => {
     return _get(a, prop) > _get(b, prop) ? 1 : -1
   }
 }
-export default memo(function TransferHistoryModal (props) {
+export default auto(function TransferHistoryModal () {
   const [pageSize, setPageSize] = useState(5)
 
   const handlePageSizeChange = (page, pageSize) => {
@@ -28,7 +30,8 @@ export default memo(function TransferHistoryModal (props) {
   const {
     clearTransferHistory
   } = window.store
-  const transferHistory = props.transferHistory
+  // Snapshot history only while its table is mounted, independently of live progress.
+  const transferHistory = deepCopy(window.store.transferHistory)
   const columns = [{
     title: e('startTime'),
     dataIndex: 'startTime',
