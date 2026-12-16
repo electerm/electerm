@@ -19,7 +19,9 @@ describe('terminal', function () {
       const page = await app.firstWindow()
       await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
       const pane = await page.evaluateHandle(() => window.refs.get('term-' + window.store.activeTabId))
-      await pane.evaluate(({ term }) => new Promise(resolve => {
+      await pane.evaluate(({ term, attachAddon }) => new Promise(resolve => {
+        // Late startup output from the local shell can overwrite the fixture.
+        attachAddon.dispose()
         term.write('\x1b[?1049h\x1b[H!8496：be83f11d583（webauth 密码\r\n提交be83f11d583完成\r\n提交a.b完成', resolve)
       }))
       const point = (col, row) => pane.evaluate((p, { col, row }) => {
