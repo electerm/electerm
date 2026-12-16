@@ -34,9 +34,9 @@ function closeRemoteEditorFile (documents, id, path) {
   const file = files?.get(path)
   if (!file) return
   files.delete(path)
+  clearTimeout(file.poll)
   clearTimeout(file.timer)
-  fs.unwatchFile(path, file.listener)
-  // A save may still be in flight or too recent for watchFile to have fired.
+  // A save may still be in flight or too recent for the next poll.
   const stat = fs.statSync(path, { throwIfNoEntry: false })
   if (!stat) return
   if (revision(stat) !== file.saved) throw new Error(`Unsynced changes kept in ${path}`)
@@ -63,6 +63,28 @@ function filesForDocument (documents, id) {
   return files
 }
 
+function watchEditorFile (files, path, file, owner) {
+  // watchFile takes its own initial snapshot asynchronously and can miss a
+  // fast first save. Start polling from the revision we saw at creation.
+  let observed = file.saved
+  function schedulePoll () {
+    // Stat the path each time so atomic replacements are tracked too.
+    file.poll = setTimeout(() => fs.stat(path, onStat), 500).unref()
+  }
+  function onStat (err, stat) {
+    if (!files.has(path)) return
+    schedulePoll()
+    if (err || !stat.nlink) return
+    const version = revision(stat)
+    if (version === observed) return
+    observed = version
+    file.timer = setTimeout(() => {
+      owner.send('remote-editor-change', path, version)
+    }, 200)
+  }
+  schedulePoll()
+}
+
 async function createRemoteEditorFile (documents, id, name, text) {
   if (!documents.isAuthorized(id)) throw new Error('auth required')
   if (!name || /[\\/:]/.test(name)) throw new Error('Invalid editor filename')
@@ -79,16 +101,8 @@ async function createRemoteEditorFile (documents, id, name, text) {
     if (!owner) throw new Error('Desktop document closed')
     const files = filesForDocument(documents, id)
     const file = { saved: revision(fs.statSync(path)) }
-    // Watch the path so editors that replace the inode on save keep working.
-    file.listener = stat => {
-      clearTimeout(file.timer)
-      if (!stat.nlink || !files.has(path)) return
-      file.timer = setTimeout(() => {
-        owner.send('remote-editor-change', path, revision(stat))
-      }, 200)
-    }
-    fs.watchFile(path, { interval: 500, persistent: false }, file.listener)
     files.set(path, file)
+    watchEditorFile(files, path, file, owner)
     return path
   } catch (err) {
     fs.rmSync(path, { force: true })

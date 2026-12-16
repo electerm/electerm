@@ -86,6 +86,23 @@ test('auto-open requires a desktop editor command and explicit opt-in', async t 
   assert.equal(command(), '')
 })
 
+test('a save between the initial revision and the first poll reaches the server', async t => {
+  const { session, writes, saved, errors } = await fixture(t)
+  const { statSync } = fs
+  // Force the edit into the startup gap without relying on worker scheduling.
+  t.mock.method(fs, 'statSync', path => {
+    const initial = statSync(path)
+    assert.match(basename(path), /^electerm-temp-.*-config\.txt$/)
+    fs.writeFileSync(path, 'immediate save')
+    return initial
+  }, { times: 1 })
+  await session.open(file, 'code')
+  await until(() => saved.length)
+  assert.deepEqual(writes, [['/etc/config.txt', 'immediate save', file.mode]])
+  session.close()
+  assert.deepEqual(errors, [])
+})
+
 test('background edits isolate paths, reuse an open copy and follow atomic saves', async t => {
   const { opened, writes, errors, saved, session } = await fixture(t)
   await Promise.all([session.open(file, 'code'), session.open(file, 'code')])
