@@ -116,6 +116,7 @@ test('file manager footer follows focus and opens transfers and history', async 
       for (let i = 1; i <= 5; i++) {
         window.store.addTransferHistory({
           id: 'upload-' + i,
+          host: 'server-' + i + '.example.com',
           typeFrom: 'local',
           typeTo: 'remote',
           fromPath: '/local/' + i,
@@ -127,6 +128,10 @@ test('file manager footer follows focus and opens transfers and history', async 
     const rows = panel.locator('.transfer-history-rows .transfer-row')
     await expect(rows).toHaveCount(5)
     await expect(rows.first()).toContainText('/remote/5')
+    await page.setViewportSize({ width: 390, height: 740 })
+    const host = rows.first().locator('.transfer-host')
+    await expect(host).toBeVisible()
+    await expect(host).toHaveText('server-5.example.com')
     await panel.locator('.ant-pagination-item-2').click()
     await expect(rows).toHaveCount(1)
     await expect(rows.first()).toContainText('/source')

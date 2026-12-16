@@ -79,5 +79,12 @@
       flex-basis 100%
     .transfer-panel .ant-tabs-tab-icon
       display none
+    .transfer-heading
+      display grid
+      grid-template-columns auto minmax(0, 1fr) auto
+      row-gap 2px
     .transfer-host
-      display none
+      grid-area 2 / 1 / 3 / -1
+      max-width 100%
+      white-space normal
+      overflow-wrap anywhere
