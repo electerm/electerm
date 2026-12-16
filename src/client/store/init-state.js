@@ -117,7 +117,6 @@ export default () => {
     // sftp
     splitPaneFocus: null,
     fileOperation: fileOperationsMap.cp, // cp or mv
-    pauseAllTransfer: false,
     transferTab: 'transfer',
     transferHistory: [],
     fileTransfers: [],

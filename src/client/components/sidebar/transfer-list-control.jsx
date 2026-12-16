@@ -17,11 +17,6 @@ export default class TransferModalUI extends Component {
     filter: 'all'
   }
 
-  handlePauseOrResumeAll = () => {
-    const { store } = window
-    store.pauseAllTransfer ? store.resumeAll() : store.pauseAll()
-  }
-
   render () {
     const { fileTransfers } = this.props
     const groups = new Map()
@@ -31,7 +26,7 @@ export default class TransferModalUI extends Component {
     const active = transfers.filter(t => t.inited)
     const longest = active.reduce((prev, t) => (t.leftTimeInt > (prev?.leftTimeInt ?? -1) ? t : prev), null)
     const remaining = active.some(t => t.totalBytes === null) ? null : longest?.leftTime
-    const paused = window.store.pauseAllTransfer
+    const paused = fileTransfers.every(t => t.pausing || t.typeFrom === t.typeTo)
     const pauseLabel = e(paused ? 'resume' : 'pause') + ' · ' + e('all')
     return (
       <>
@@ -52,7 +47,8 @@ export default class TransferModalUI extends Component {
           <Button
             className='transfer-push' type='text' size='small'
             title={pauseLabel} aria-label={pauseLabel}
-            onClick={this.handlePauseOrResumeAll}
+            disabled={!fileTransfers.some(t => t.typeFrom !== t.typeTo)}
+            onClick={paused ? window.store.resumeAll : window.store.pauseAll}
             icon={paused ? <PlayCircleOutlined /> : <PauseCircleOutlined />}
           />
           <Button danger type='text' size='small' onClick={() => window.store.cancelAll()}>

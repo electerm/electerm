@@ -123,14 +123,18 @@ export default class SessionWrapper extends Component {
     window.store.activeTabId = this.props.tab.id
   }
 
-  // Split focus must not switch the selected tabbed pane or trigger a directory refresh.
-  focusSplitPane = (event) => {
-    const { tab } = this.props
-    if (!tab.sshSftpSplitView || !this.canSplitView()) return
+  focusSessionPane = (event) => {
+    const { tab, currentBatchTabId } = this.props
+    if (currentBatchTabId !== tab.id) return
     const target = event.target.closest('.sftp-wrap, .terms-box, .term-search-wrap')
     if (!target) return
-    const pane = target.classList.contains('sftp-wrap') ? paneMap.fileManager : paneMap.terminal
     const { store } = window
+    // Focus can move between visible sessions without a bubbling click, e.g.
+    // by tabbing into an address field or pressing its reload button.
+    if (store.activeTabId !== tab.id) store.activeTabId = tab.id
+    if (!tab.sshSftpSplitView || !this.canSplitView()) return
+    // Changing tab.pane here would also trigger a directory refresh.
+    const pane = target.classList.contains('sftp-wrap') ? paneMap.fileManager : paneMap.terminal
     if (store.splitPaneFocus?.id !== tab.id || store.splitPaneFocus.pane !== pane) {
       store.splitPaneFocus = { id: tab.id, pane }
     }
@@ -671,8 +675,8 @@ export default class SessionWrapper extends Component {
       onDragLeave: this.onDragLeave,
       onDrop: this.onDrop,
       onDragEnd: this.onDragEnd,
-      onPointerDownCapture: this.focusSplitPane,
-      onFocusCapture: this.focusSplitPane,
+      onPointerDownCapture: this.focusSessionPane,
+      onFocusCapture: this.focusSessionPane,
       onClick: this.handleClick
     }
     return (

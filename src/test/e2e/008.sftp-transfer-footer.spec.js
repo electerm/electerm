@@ -49,6 +49,12 @@ test('file manager footer follows focus and opens transfers and history', async 
     await expect(panel.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true')
     await panel.locator('.anticon-pause-circle.transfer-control-icon').click()
     await expect(queue.locator('.transfer-speed')).toHaveText('0.0KB/s')
+    const toolbar = panel.locator('.transfer-toolbar:visible')
+    await toolbar.locator('.anticon-play-circle').click()
+    await expect(panel.locator('.sftp-transport .anticon-pause-circle')).toBeVisible()
+    await toolbar.locator('.anticon-pause-circle').click()
+    await panel.locator('.sftp-transport .anticon-play-circle').click()
+    await expect(toolbar.locator('.anticon-pause-circle')).toBeVisible()
     await panel.locator('.transfer-modal-close').click()
 
     await session.locator('.terminal.type-tab').click()
@@ -113,6 +119,34 @@ test('file manager footer follows focus and opens transfers and history', async 
     await panel.getByText('Clear', { exact: true }).click()
     await expect(footer).toHaveCount(0)
     await expect(panel).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})
+
+test('transfer footer follows focus between visible sessions without a bubbling click', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.locator('.session-current .split-view-toggle').click()
+    const address = page.locator('.session-batch-active .sftp-title input')
+    await expect(address).toBeVisible()
+    const other = await page.evaluate(() => {
+      const { store } = window
+      store.addTransferHistory({ id: 'previous', typeFrom: 'local', typeTo: 'remote' })
+      store.setLayout('c2', false)
+      return store.addTab(undefined, undefined, 1)
+    })
+    const terminal = page.locator(`.session-${other} .term-wrap`)
+    await terminal.click()
+    const footer = page.locator('.transfer-footer')
+    await expect(footer).toHaveCount(0)
+    await address.focus()
+    await expect(footer).toBeVisible()
+    await terminal.click()
+    await expect(footer).toHaveCount(0)
+    await page.locator('.session-batch-active .sftp-title .anticon-reload').click()
+    await expect(footer).toBeVisible()
   } finally {
     await app.close()
   }
