@@ -1,6 +1,18 @@
 const { test, expect, _electron: electron } = require('@playwright/test')
 const appOptions = require('./common/app-options')
 
+async function expectMobileSheet (page) {
+  const sheet = page.locator('.transfer-list-card:visible .ant-popover-container')
+  await expect.poll(async () => {
+    const box = await sheet.boundingBox()
+    const footer = await page.locator('.main-footer').boundingBox()
+    return box && footer && box.x === 0 && box.width === page.viewportSize().width &&
+      Math.abs(box.y + box.height - footer.y) < 1
+  }).toBe(true)
+  // Only the file list should scroll, keeping the tabs and pagination in view.
+  await expect.poll(() => sheet.locator('.transfer-panel').evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
+}
+
 test('file manager footer follows focus and opens transfers and history', async () => {
   const app = await electron.launch(appOptions)
   try {
@@ -128,7 +140,8 @@ test('file manager footer follows focus and opens transfers and history', async 
     const rows = panel.locator('.transfer-history-rows .transfer-row')
     await expect(rows).toHaveCount(5)
     await expect(rows.first()).toContainText('/remote/5')
-    await page.setViewportSize({ width: 390, height: 740 })
+    await page.setViewportSize({ width: 390, height: 530 })
+    await expectMobileSheet(page)
     const host = rows.first().locator('.transfer-host')
     await expect(host).toBeVisible()
     await expect(host).toHaveText('server-5.example.com')
@@ -183,6 +196,12 @@ test('transfer footer distinguishes queued files from downloads awaiting data', 
     await page.evaluate(() => window.downloads[0].onEnd())
     await expect(rows).toHaveCount(5)
     await expect(rows.last()).toContainText('0%')
+    await page.locator('.transfer-modal-close').click()
+    await page.setViewportSize({ width: 600, height: 530 })
+    await page.locator('.sidebar .anticon-swap.control-icon').click()
+    await expectMobileSheet(page)
+    const list = page.locator('.transfer-list-card:visible .transfer-rows')
+    await expect.poll(() => list.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
     await page.evaluate(() => window.store.cancelAll())
   } finally {
     await app.close()

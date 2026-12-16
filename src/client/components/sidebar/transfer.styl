@@ -68,10 +68,46 @@
       background var(--primary)
       &.paused
         background var(--text-disabled)
-  @media (max-width: 480px)
-    max-width calc(100vw - 16px)
+  // Both triggers open the same edge-to-edge sheet above the mobile footer.
+  // The popover portal is outside .is-mobile (mobileBreakpoint is 600px).
+  @media (max-width: 600px)
+    --transfer-bottom calc(36px + var(--shortcut-bar-h, 0px) + var(--shortcut-bar-kb-offset, 0px))
+    position fixed
+    inset auto 0 var(--transfer-bottom) !important
+    width 100%
+    max-width none
+    transform-origin bottom center !important
+    .ant-popover-arrow
+      display none
+    .ant-popover-container
+      border-width 1px 0
+      border-radius 12px 12px 0 0
+      padding 8px 14px 10px
+      box-shadow 0 -4px 18px rgba(0, 0, 0, .16)
+    .transfer-panel
+      max-height calc(100dvh - var(--transfer-bottom) - 72px)
+      .ant-tabs-tab
+        padding 10px 0
+      .ant-tabs-body-holder, .ant-tabs-body, .ant-tabs-content-active
+        display flex
+        flex-direction column
+        min-height 0
+      .ant-btn-sm
+        min-width 32px
+        height 32px
+    .transfer-toolbar .ant-select
+      min-width 72px
+      height 32px
+    .transfer-actions
+      gap 4px
+    .transfer-rows
+      min-height 60px
+      overscroll-behavior contain
+      scrollbar-width thin
+      scrollbar-color var(--transfer-divider) transparent
     .transfer-row
-      padding 8px 2px
+      padding 10px 2px
+  @media (max-width: 480px)
     .transfer-stats
       flex-wrap wrap
       gap 4px 8px
