@@ -9,24 +9,10 @@ const log = require('./common/log')
 const { expect } = require('./common/expect')
 const appOptions = require('./common/app-options')
 const extendClient = require('./common/client-extend')
-const configureMockAI = require('./common/configure-mock-ai')
-const { spawn } = require('child_process')
-const path = require('path')
+const useMockAI = require('./common/ai-api')
 
 describe('AI Create Quick Command', function () {
-  let aiServer
-
-  it.beforeAll(async () => {
-    const serverPath = path.join(__dirname, 'common', 'ai-api.js')
-    aiServer = spawn('node', [serverPath])
-    await new Promise(resolve => setTimeout(resolve, 1000))
-  })
-
-  it.afterAll(() => {
-    if (aiServer) {
-      aiServer.kill()
-    }
-  })
+  const ai = useMockAI(it)
 
   it('opens the AI Settings tab for recorded commands outside Settings', async () => {
     const app = await electron.launch(appOptions)
@@ -82,7 +68,7 @@ describe('AI Create Quick Command', function () {
     await playwrightExpect(draft).toHaveValue(description)
 
     log('configure AI')
-    await client.evaluate(configureMockAI, {
+    await ai.configure(client, {
       roleAI: 'You are a helpful assistant',
       languageAI: 'English'
     })

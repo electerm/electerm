@@ -9,25 +9,11 @@ const log = require('./common/log')
 const { expect } = require('./common/expect')
 const appOptions = require('./common/app-options')
 const extendClient = require('./common/client-extend')
-const configureMockAI = require('./common/configure-mock-ai')
-const { spawn } = require('child_process')
-const path = require('path')
+const useMockAI = require('./common/ai-api')
 
 describe('AI Create Bookmark', function () {
-  let aiServer
+  const ai = useMockAI(it)
   let electronApp
-
-  it.beforeAll(async () => {
-    const serverPath = path.join(__dirname, 'common', 'ai-api.js')
-    aiServer = spawn('node', [serverPath])
-    await new Promise(resolve => setTimeout(resolve, 1000))
-  })
-
-  it.afterAll(() => {
-    if (aiServer) {
-      aiServer.kill()
-    }
-  })
 
   it.afterEach(async () => {
     await electronApp?.close()
@@ -66,7 +52,7 @@ describe('AI Create Bookmark', function () {
     await playwrightExpect(modal.locator('.ai-config-form')).toBeVisible()
 
     log('fill AI configuration form')
-    await client.setValue('#baseURLAI', 'http://localhost:43434')
+    await client.setValue('#baseURLAI', ai.url)
     await client.setValue('#apiPathAI', '/chat/completions')
     await client.setValue('#modelAI', 'gpt-3.5-turbo')
     await client.setValue('#apiKeyAI', 'test-api-key')
@@ -178,8 +164,8 @@ describe('AI Create Bookmark', function () {
     await page.waitForFunction(() => window.store?.configLoaded === true)
     await page.setViewportSize({ width: 480, height: 800 })
     await page.waitForFunction(() => window.store.innerWidth <= 800)
-    await page.evaluate(configureMockAI, { id: 'local', nameAI: 'Local provider' })
-    await page.evaluate(configureMockAI, { id: 'incomplete', nameAI: 'Incomplete', modelAI: '' })
+    await ai.configure(page, { id: 'local', nameAI: 'Local provider' })
+    await ai.configure(page, { id: 'incomplete', nameAI: 'Incomplete', modelAI: '' })
     await page.evaluate(() => window.store.onNewSshAI())
     const draft = page.locator('.ai-bookmark-form textarea')
     await draft.fill('Development server')

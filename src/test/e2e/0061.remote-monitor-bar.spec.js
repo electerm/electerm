@@ -15,14 +15,13 @@ const {
   startTestSshServer,
   stopTestSshServer,
   TEST_PASSWORD,
-  TEST_PORT,
   TEST_USERNAME
 } = require('../integration/lib/ssh-test-server')
 
 // NOTE: do NOT copy the in-process fixture credentials into process.env here.
-// Playwright shares one process.env across every spec file in the run, so
+// Playwright shares process.env across spec files in a worker, so
 // mutating TEST_HOST/TEST_USER/TEST_PASS/TEST_PORT would hijack all later
-// SSH/SFTP specs (005/008/009*) to dial 127.0.0.1:22022. This spec passes
+// SSH/SFTP specs (005/008/009*) to dial the mock listener. This spec passes
 // the fixture credentials explicitly via connectFixture() instead.
 const { setupSshConnection } = require('./common/common')
 
@@ -46,7 +45,7 @@ test.setTimeout(180000)
 test.beforeAll(async () => {
   fixtureRoot = fs.mkdtempSync(path.join(baseDir(), 'electerm-remote-monitor-'))
   sshServer = await startTestSshServer({
-    port: TEST_PORT,
+    port: 0,
     rootDir: fixtureRoot
   })
 })
@@ -61,7 +60,7 @@ test.afterAll(async () => {
 })
 
 async function launchApp () {
-  ensureKnownHostsEntry(TEST_PORT, console.log, appOptions.env.HOME)
+  ensureKnownHostsEntry(sshServer.address().port, console.log, appOptions.env.HOME)
   const app = await electron.launch(appOptions)
   let page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded').catch(() => {})
@@ -80,7 +79,7 @@ async function connectFixture (page) {
     host: '127.0.0.1',
     username: TEST_USERNAME,
     password: TEST_PASSWORD,
-    port: String(TEST_PORT),
+    port: String(sshServer.address().port),
     waitAfterConnect: 1000
   })
   await page.waitForFunction(() => window.store.currentTab?.status === 'success')

@@ -6,30 +6,15 @@ const { isolatedAppOptions } = require('./common/isolated-app-options')
 const { mkdir, mkdtemp, rm, writeFile, truncate } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const extendClient = require('./common/client-extend')
-const configureMockAI = require('./common/configure-mock-ai')
-const { spawn } = require('child_process')
+const useMockAI = require('./common/ai-api')
 const path = require('path')
 
 describe('AI Config and Suggestions', function () {
-  let aiServer
+  const ai = useMockAI(it)
   let electronApp
   let client
   let testRoot
   let dataPath
-
-  // Start AI API server before all tests
-  it.beforeAll(async () => {
-    const serverPath = path.join(__dirname, 'common', 'ai-api.js')
-    aiServer = spawn('node', [serverPath])
-    await new Promise(resolve => setTimeout(resolve, 1000)) // Wait for server to start
-  })
-
-  // Stop AI API server after all tests
-  it.afterAll(() => {
-    if (aiServer) {
-      aiServer.kill()
-    }
-  })
 
   it.beforeEach(async () => {
     testRoot = await mkdtemp(path.join(tmpdir(), 'electerm-ai-chat-'))
@@ -53,8 +38,8 @@ describe('AI Config and Suggestions', function () {
   for (const mode of ['Ask', 'Agent']) {
     it(`retries a rejected ${mode} image message with the selected model`, async () => {
       const apiPathAI = '/images/chat/completions'
-      await client.evaluate(configureMockAI, { apiPathAI, modelAI: 'custom-vision' })
-      await client.evaluate(configureMockAI, { apiPathAI, id: 'reject-images', nameAI: 'Text only', modelAI: 'text-only' })
+      await ai.configure(client, { apiPathAI, modelAI: 'custom-vision' })
+      await ai.configure(client, { apiPathAI, id: 'reject-images', nameAI: 'Text only', modelAI: 'text-only' })
       await client.click('.terminal-footer-ai .ai-icon')
       const chat = client.locator('.ai-chat-container')
       await chat.locator('.new-chat-btn').click()
@@ -111,7 +96,7 @@ describe('AI Config and Suggestions', function () {
       })
       if (mode === 'Ask') {
         const retry = turn.getByRole('button', { name: 'Retry with selected model' })
-        await client.evaluate(configureMockAI, { id: 'pending', nameAI: 'Pending stream', apiPathAI, modelAI: 'pending-stream' })
+        await ai.configure(client, { id: 'pending', nameAI: 'Pending stream', apiPathAI, modelAI: 'pending-stream' })
         await retry.click()
         await turn.getByTitle('Stop this AI request').click()
         await expect(retry).toBeEnabled()
@@ -123,7 +108,7 @@ describe('AI Config and Suggestions', function () {
         await client.waitForFunction(() => window.store?.activeAIConfig)
         if (!await chat.isVisible()) await client.click('.terminal-footer-ai .ai-icon')
         await expect(retry).toBeEnabled()
-        await client.evaluate(configureMockAI, { id: 'empty', nameAI: 'Empty stream', apiPathAI, modelAI: 'empty-stream' })
+        await ai.configure(client, { id: 'empty', nameAI: 'Empty stream', apiPathAI, modelAI: 'empty-stream' })
         await retry.click()
         await expect(turn.getByRole('alert')).toContainText('finished without an answer')
         await expect(chat.locator('.chat-history-item').filter({ hasText: 'Previous turns' })).toBeVisible()
@@ -171,7 +156,7 @@ describe('AI Config and Suggestions', function () {
   }
 
   it('retries an oversized image context with the current attachment and earlier text', async () => {
-    await client.evaluate(configureMockAI, { apiPathAI: '/images/chat/completions' })
+    await ai.configure(client, { apiPathAI: '/images/chat/completions' })
     await client.click('.terminal-footer-ai .ai-icon')
     const chat = client.locator('.ai-chat-container')
     await chat.locator('.new-chat-btn').click()
@@ -210,8 +195,8 @@ describe('AI Config and Suggestions', function () {
   })
 
   it('should verify AI functionality after configuration', async function () {
-    const selectedId = await client.evaluate(configureMockAI)
-    await client.evaluate(configureMockAI, {
+    const selectedId = await ai.configure(client)
+    await ai.configure(client, {
       id: 'e2e-initial-provider',
       nameAI: 'Initial provider',
       apiPathAI: '/initial/chat/completions'

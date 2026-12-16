@@ -1,7 +1,7 @@
 /**
  * Give every test a completely fresh remote home.
  *
- * All real-server specs log into one account (TEST_USER) and used to share its
+ * Real-server specs in a worker log into one account (TEST_USER) and share its
  * home: file-manager specs created folders at the home root, 020.trzsz-rzsz
  * uploaded straight into ~, 009.5 selected *every* entry in the home listing,
  * and leftovers from earlier specs (or earlier runs) changed what those tests
@@ -25,7 +25,10 @@ const {
 } = require('./env')
 const { HOME_SEED_FILES } = require('./isolated-data')
 
-const FIXTURE_HOST_KEY = '/etc/electerm-sshd/host_ed25519_key.pub'
+const { workerFixture } = require('./worker-fixture')
+const fixture = workerFixture(process.env)
+const FIXTURE_HOST_KEY = `${fixture.dir}/host_ed25519_key.pub`
+const marker = `${fixture.dir}/disposable-sshd-user`
 
 // Refuse an empty $HOME and any landing on /: every path below is relative to
 // the home the login shell actually gave us, never to a path we assembled.
@@ -35,11 +38,11 @@ const RESEED_COMMAND = `
 set -e
 [ -n "$HOME" ] || exit 1
 cd -P "$HOME" || exit 1
-[ "$(pwd -P)" = /home/etest ] || exit 1
-[ "$(id -un)" = etest ] || exit 1
-[ -f /etc/electerm-sshd/disposable-sshd-user ] || exit 1
-[ "$(stat -c %u /etc/electerm-sshd/disposable-sshd-user)" = 0 ] || exit 1
-[ "$(cat /etc/electerm-sshd/disposable-sshd-user)" = "etest:$(id -u):/home/etest" ] || exit 1
+[ "$(pwd -P)" = /home/${fixture.user} ] || exit 1
+[ "$(id -un)" = ${fixture.user} ] || exit 1
+[ -f ${marker} ] || exit 1
+[ "$(stat -c %u ${marker})" = 0 ] || exit 1
+[ "$(cat ${marker})" = "${fixture.user}:$(id -u):/home/${fixture.user}" ] || exit 1
 find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 for f in ${HOME_SEED_FILES.join(' ')}; do
   if [ -f "/etc/skel/$f" ]; then cp -f "/etc/skel/$f" "./$f"; else : > "./$f"; fi
@@ -61,7 +64,7 @@ function testKey () {
 
 function fixtureHostKey () {
   if (process.platform !== 'linux' || TEST_HOST !== '127.0.0.1' ||
-      TEST_USER !== 'etest' || TEST_PORT !== '2222') {
+      TEST_USER !== fixture.user || TEST_PORT !== fixture.port) {
     throw new Error('Remote home reset requires the local disposable Electerm SSH fixture')
   }
   const [type, publicKey] = readFileSync(FIXTURE_HOST_KEY, 'utf8').trim().split(/\s+/)

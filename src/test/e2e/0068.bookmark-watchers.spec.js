@@ -18,7 +18,6 @@ const {
   startTestSshServer,
   stopTestSshServer,
   TEST_PASSWORD,
-  TEST_PORT,
   TEST_USERNAME
 } = require('../integration/lib/ssh-test-server')
 
@@ -34,7 +33,7 @@ test.beforeEach(async () => {
   execCommands = []
   fixtureRoot = fs.mkdtempSync(path.join(currentTestRoot().root, 'electerm-watcher-fixture-'))
   sshServer = await startTestSshServer({
-    port: TEST_PORT,
+    port: 0,
     rootDir: fixtureRoot,
     onExec: command => execCommands.push(command)
   })
@@ -52,7 +51,7 @@ test.afterEach(async () => {
 })
 
 async function launchApp () {
-  ensureKnownHostsEntry(TEST_PORT, console.log, appOptions.env.HOME)
+  ensureKnownHostsEntry(sshServer.address().port, console.log, appOptions.env.HOME)
   const app = await electron.launch(appOptions)
   let page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded').catch(() => {})
@@ -107,7 +106,7 @@ test('watchers saved on a bookmark drive the monitor bar and info panel', async 
     await page.fill('#ssh-form_host', '127.0.0.1')
     await page.fill('#ssh-form_username', TEST_USERNAME)
     await page.fill('#ssh-form_password', TEST_PASSWORD)
-    await page.fill('#ssh-form_port', String(TEST_PORT))
+    await page.fill('#ssh-form_port', String(sshServer.address().port))
 
     // the watcher section lives on its own tab, next to triggers
     assert.equal(await page.locator('.setting-wrap .ant-tabs-tab', { hasText: 'Watchers' }).count(), 1)
@@ -244,7 +243,7 @@ test('a bookmark can disable all monitor execs while the global bar is enabled',
     await page.fill('#ssh-form_host', '127.0.0.1')
     await page.fill('#ssh-form_username', TEST_USERNAME)
     await page.fill('#ssh-form_password', TEST_PASSWORD)
-    await page.fill('#ssh-form_port', String(TEST_PORT))
+    await page.fill('#ssh-form_port', String(sshServer.address().port))
     const form = page.locator('#ssh-form')
     await form.getByRole('tab', { name: 'Watchers', exact: true }).click()
     await addWatcher(page, { name: 'Uptime', command: 'echo watcher-uptime', interval: 1 })

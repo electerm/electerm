@@ -4,6 +4,7 @@
 #
 #   bash src/test/docker/run.sh unit-ci
 #   bash src/test/docker/run.sh 1
+#   E2E_WORKERS=4 bash src/test/docker/run.sh 1   # isolated CI workers
 #   bash src/test/docker/run.sh 2 --grep bookmark
 #   bash src/test/docker/run.sh --build 1        # force an image rebuild
 #
@@ -94,12 +95,18 @@ MSYS_NO_PATHCONV=1 docker run --rm --init --shm-size=1g \
   -e GIST_TOKEN -e GIST_ID -e GITEE_TOKEN -e GITEE_ID \
   -e CUSTOM_SYNC_URL -e CUSTOM_SYNC_USER -e CUSTOM_SYNC_SECRET \
   -e CLOUD_TOKEN -e CLOUD_SYNC_PASSWORD \
-  -e UNIT_CI_CONCURRENCY -e E2E_RESET_DISPOSABLE_SSH_HOME=1 \
+  -e UNIT_CI_CONCURRENCY -e E2E_WORKERS -e E2E_RESET_DISPOSABLE_SSH_HOME=1 \
   -v "$(host_path "$root/src/test"):/repo/src/test" \
   -v "$(host_path "$root/src/build/bin"):/repo/src/build/bin" \
   -v "$(host_path "$root/package.json"):/repo/package.json" \
   -v "$(host_path "$root/temp/docker-timings"):/repo/test-timings" \
   -v "$(host_path "$root/temp/docker-results/$target"):/repo/test-results" \
   -w /repo "$image" \
-  bash -c 'set -e; bash src/build/bin/local-ssh-test-server.sh; xvfb-run -a npm run '"$script"' -- "$@"' \
-  electerm-test "$@"
+  bash -ec '
+    if [[ -n ${E2E_WORKERS:-} ]]; then
+      bash src/build/bin/local-ssh-test-server.sh --workers "$E2E_WORKERS"
+      exec npm run "$@"
+    fi
+    bash src/build/bin/local-ssh-test-server.sh
+    exec xvfb-run -a npm run "$@"
+  ' electerm-test "$script" -- "$@"
