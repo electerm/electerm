@@ -101,7 +101,6 @@ export default () => {
     // batch input selected tab ids
     _batchInputSelectedTabIds: new Set(),
     aiConfigs: [],
-    showAIConfigModal: false,
     aiChatHistory: [],
     agentRunning: false,
     // ask turns and the agent loop compact their conversation when the window

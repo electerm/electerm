@@ -60,7 +60,6 @@ import { initWidgetStyleHost } from '../../common/widget-style-host'
 import './term-fullscreen.styl'
 
 const Resolutions = lazy(() => import('../rdp/resolution-edit'))
-const AIConfigModal = lazy(() => import('../ai/ai-config-modal'))
 const InfoModal = lazy(() => import('../sidebar/info-modal.jsx'))
 // window opacity is electron-only: lazy so the web app never loads the chunk
 const Opacity = lazy(() => import('../common/opacity'))
@@ -378,13 +377,6 @@ export default auto(function Index (props) {
           <LazyBoundary>
             <Suspense fallback={null}>
               <InfoModal {...infoModalProps} />
-            </Suspense>
-          </LazyBoundary>
-        )}
-        {!isAIDisabled() && store.showAIConfigModal && (
-          <LazyBoundary>
-            <Suspense fallback={null}>
-              <AIConfigModal store={store} />
             </Suspense>
           </LazyBoundary>
         )}

@@ -46,7 +46,7 @@ function getInitialValues (data) {
 }
 
 export default function QuickCommandForm ({
-  formData, quickCommandTags = [], onSave, children, requireCommand, disableSubmit, saveContainer
+  formData, quickCommandTags = [], onSave, children, requireCommand, disableSubmit, saveContainer, onMissingAIConfig
 }) {
   const formId = useId()
   const [form] = Form.useForm()
@@ -160,7 +160,7 @@ export default function QuickCommandForm ({
       <ResponsiveTabs {...tabsProps} />
       {
         tab === aiTab
-          ? <QuickCommandAiEditor onChange={handleAiGenerated} />
+          ? <QuickCommandAiEditor onChange={handleAiGenerated} onMissingAIConfig={onMissingAIConfig} />
           : manualPane
       }
     </>

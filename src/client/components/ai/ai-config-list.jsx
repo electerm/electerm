@@ -20,9 +20,9 @@ export default class AIConfigList extends List {
 
   del = (item, evt) => {
     evt.stopPropagation()
-    const { store, activeItemId, onClickItem } = this.props
+    const { store, activeItemId, setSelection } = this.props
     store.deleteAIConfig(item.id)
-    if (item.id === activeItemId) onClickItem(store.newAIConfig())
+    if (item.id === activeItemId) setSelection(store.newAIConfig())
   }
 
   filter = list => {

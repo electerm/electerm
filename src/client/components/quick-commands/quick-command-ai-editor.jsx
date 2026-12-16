@@ -14,6 +14,7 @@ import {
   LoadingOutlined
 } from '@ant-design/icons'
 import message from '../common/message'
+import { useAIConfig } from '../ai/ai-config-modal'
 import { appendMandatoryGuardrails } from '../ai/ai-guardrails'
 import AiHistory, { addHistoryItem } from '../ai/ai-history.jsx'
 import HelpIcon from '../common/help-icon'
@@ -152,6 +153,7 @@ export function normalizeQuickCommand (raw) {
 
 export default function QuickCommandAiEditor (props) {
   const { onChange } = props
+  const { ensureAIConfig, configModal } = useAIConfig(props.onMissingAIConfig)
   const [description, setDescription] = useState(() => getItem(STORAGE_KEY_DESC) || '')
   const [loading, setLoading] = useState(false)
   const [preview, setPreview] = useState('')
@@ -164,7 +166,7 @@ export default function QuickCommandAiEditor (props) {
     if (!description.trim()) {
       return message.warning(e('description') + ' ' + e('required'))
     }
-    if (!window.store.ensureAIConfig()) return
+    if (!ensureAIConfig()) return
     setLoading(true)
     try {
       const config = window.store.activeAIConfig
@@ -217,6 +219,7 @@ export default function QuickCommandAiEditor (props) {
 
   return (
     <div className='qm-ai-editor'>
+      {configModal}
       <div className='pd1b'>
         <Alert
           type='info'

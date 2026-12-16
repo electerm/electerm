@@ -9,7 +9,7 @@ import SettingCol from './col'
 const e = window.translate
 
 export default auto(function TabAIConfigs ({
-  store, settingItem, listProps, colProps, onApplied
+  store, settingItem, listProps, colProps, onApplied, setSelection = store.setSettingItem
 }) {
   const appliedId = store.activeAIConfig?.id
   // The selected item is a snapshot. Sync can replace or delete its table row
@@ -24,7 +24,7 @@ export default auto(function TabAIConfigs ({
 
   function save (values, apply) {
     const saved = store.saveAIConfig({ ...values, id: config.id })
-    listProps.onClickItem(deepCopy(saved))
+    setSelection(deepCopy(saved))
     if (apply) applyConfig(saved.id)
     message.success(e('saved'))
   }
@@ -41,6 +41,7 @@ export default auto(function TabAIConfigs ({
           activeItemId={config.id}
           appliedId={appliedId}
           onApply={applyConfig}
+          setSelection={setSelection}
         />
         <AIConfigForm
           key={config.id || 'new'}

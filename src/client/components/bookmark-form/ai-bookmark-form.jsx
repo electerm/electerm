@@ -18,6 +18,7 @@ import {
 import SimpleEditor from '../text-editor/simple-editor'
 import { copy } from '../../common/clipboard'
 import download from '../../common/download'
+import { useAIConfig } from '../ai/ai-config-modal'
 import { appendMandatoryGuardrails } from '../ai/ai-guardrails'
 import AICategorySelect from './common/ai-category-select.jsx'
 import HelpIcon from '../common/help-icon'
@@ -38,6 +39,7 @@ const e = window.translate
 
 export default function AIBookmarkForm (props) {
   const { onCancel } = props
+  const { ensureAIConfig, configModal } = useAIConfig()
   const [description, setDescription] = useState(() => getItem(STORAGE_KEY_DESC) || '')
   const [loading, setLoading] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
@@ -55,7 +57,7 @@ export default function AIBookmarkForm (props) {
       return message.warning(e('description') + ' required')
     }
 
-    if (!window.store.ensureAIConfig()) return
+    if (!ensureAIConfig()) return
     setLoading(true)
 
     try {
@@ -404,6 +406,7 @@ export default function AIBookmarkForm (props) {
 
   return (
     <div className='ai-bookmark-form pd2'>
+      {configModal}
       <div className='pd1b ai-bookmark-header'>
         <span className='ai-title'>
           <RobotOutlined className='mg1r' />
