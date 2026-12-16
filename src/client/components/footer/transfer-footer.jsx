@@ -30,46 +30,47 @@ const TransferStatus = memo(function TransferStatus () {
   )
 })
 
-function TransferButton ({ tab, icon, label, count, children, openTab, setOpenTab }) {
-  const open = openTab === tab
-  function toggle (next) {
-    if (next) window.store.handleTransferTab(tab)
-    setOpenTab(next ? tab : null)
-  }
-  return (
-    <Popover
-      placement='top'
-      color='var(--main)'
-      destroyOnHidden
-      classNames={{ root: 'transfer-list-card' }}
-      content={<TransferModal showEmpty onClose={() => toggle(false)} />}
-      trigger='click'
-      open={open}
-      onOpenChange={toggle}
-    >
+function TransferButtons ({ count, historyCount, transferTab }) {
+  const [open, setOpen] = useState(false)
+
+  function renderButton (tab, icon, label, total, children) {
+    const selected = open && transferTab === tab
+    function toggle (event) {
+      // The trigger surrounds both buttons. Switching tabs must keep it open.
+      event.stopPropagation()
+      if (!selected) window.store.handleTransferTab(tab)
+      setOpen(!selected)
+    }
+    return (
       <Button
         type='text' size='small' icon={icon} title={label}
-        aria-label={`${label} ${count}`} aria-expanded={open}
+        aria-label={`${label} ${total}`} aria-expanded={selected}
+        onClick={toggle}
       >
         <span className='transfer-label'>{label}</span>
-        <b>{count}</b>
+        <b>{total}</b>
         {children}
       </Button>
-    </Popover>
-  )
-}
+    )
+  }
 
-function TransferButtons ({ count, historyCount }) {
-  // Keyboard activation doesn't fire the outside pointer event that normally
-  // dismisses the other popover. Only one trigger can own the panel.
-  const [openTab, setOpenTab] = useState(null)
-  const controls = { openTab, setOpenTab }
   return (
     <div className='transfer-footer'>
-      <TransferButton {...controls} tab='transfer' label={e('fileTransfers')} icon={<SwapOutlined />} count={count}>
-        {count > 0 && <TransferStatus />}
-      </TransferButton>
-      <TransferButton {...controls} tab='history' label={e('transferHistory')} icon={<HistoryOutlined />} count={historyCount} />
+      <Popover
+        placement='top'
+        color='var(--main)'
+        destroyOnHidden
+        classNames={{ root: 'transfer-list-card' }}
+        content={<TransferModal showEmpty onClose={() => setOpen(false)} />}
+        trigger='click'
+        open={open}
+        onOpenChange={setOpen}
+      >
+        <div className='transfer-buttons'>
+          {renderButton('transfer', <SwapOutlined />, e('fileTransfers'), count, count > 0 && <TransferStatus />)}
+          {renderButton('history', <HistoryOutlined />, e('transferHistory'), historyCount)}
+        </div>
+      </Popover>
     </div>
   )
 }
@@ -78,5 +79,5 @@ export default auto(function TransferFooter ({ store }) {
   const count = store.transferCount
   const historyCount = store.transferHistory.length
   if (!count && !historyCount) return null
-  return <TransferButtons count={count} historyCount={historyCount} />
+  return <TransferButtons count={count} historyCount={historyCount} transferTab={store.transferTab} />
 })
