@@ -29,12 +29,25 @@ test('only packaged Windows builds can change the menu', async () => {
   await assert.rejects(explorerContextMenu('other', true, options), /Invalid context menu action/)
 })
 
+test('send EOF to PowerShell before waiting for the menu status', async () => {
+  let ended = false
+  function run () {
+    const pending = Promise.resolve().then(() => {
+      assert.equal(ended, true)
+      return { stdout: 'absent\r\n' }
+    })
+    pending.child = { stdin: { end: () => { ended = true } } }
+    return pending
+  }
+  await explorerContextMenu('status', true, { platform: 'win32', exe, run })
+})
+
 test('install, detect, repair and remove both verbs in an isolated HKCU key', {
   skip: process.platform !== 'win32'
 }, async t => {
   const root = `Software\\ElectermMenuTest-${randomUUID()}`
   // Redirect every registry operation away from Explorer's live keys.
-  async function run (program, args, options) {
+  function run (program, args, options) {
     assert.doesNotMatch(args.at(-1), /Convert(?:From|To)-Json/i)
     for (const name of ['ELECTERM_FOLDER_KEY', 'ELECTERM_BACKGROUND_KEY']) {
       options.env[name] = root + '\\' + options.env[name]

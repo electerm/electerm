@@ -40,6 +40,7 @@ module.exports = {
   isTest: !!NODE_TEST,
   isDev,
   isWin,
+  isWin7: isWin && os.release().startsWith('6.1.'),
   isMac,
   isArm,
   isLinux,

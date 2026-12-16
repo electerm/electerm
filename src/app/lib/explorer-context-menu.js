@@ -57,7 +57,7 @@ async function explorerContextMenu (action, packaged, {
   if (!['status', 'install', 'uninstall'].includes(action)) throw new Error('Invalid context menu action')
   const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
   const [folder, background] = menuEntries(exe)
-  const { stdout } = await run(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], {
+  const pending = run(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], {
     windowsHide: true,
     timeout: 20000,
     env: {
@@ -70,6 +70,9 @@ async function explorerContextMenu (action, packaged, {
       ELECTERM_MENU_ICON: `"${exe}",0`
     }
   })
+  // PowerShell 2 can print the result and then wait for EOF on redirected stdin.
+  pending.child.stdin.end()
+  const { stdout } = await pending
   const status = stdout.trim()
   if (!['installed', 'stale', 'absent'].includes(status)) throw new Error('Unexpected context menu status')
   return { installed: status === 'installed', present: status !== 'absent' }
