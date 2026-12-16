@@ -116,7 +116,18 @@ export default function commonGroups ({ config, store, save }) {
         { key: 'proxy', placeholder: 'socks5://127.0.0.1:1080' },
         { key: 'sshReadyTimeout', step: 200, label: e('timeoutDesc') },
         { key: 'keepaliveInterval', step: 1000, label: e('keepaliveIntervalDesc') + ' (ms)' },
-        'keyword2FA', 'showHiddenFilesOnSftpStart', 'autoRefreshWhenSwitchToSftp'
+        'keyword2FA'
+      ]
+    },
+    {
+      title: 'SFTP',
+      rows: [
+        'showHiddenFilesOnSftpStart', 'autoRefreshWhenSwitchToSftp',
+        {
+          key: 'sftpFileSizeUnit',
+          label: e('size'),
+          aliases: ['MB', 'MiB', 'bytes']
+        }
       ]
     },
     {

@@ -54,6 +54,11 @@ export function pageSettings () {
     ...Object.fromEntries(toggles.map(k => [k, bool])),
     ...Object.fromEntries(textFields.map(k => [k, string])),
     proxy: string,
+    sftpFileSizeUnit: select([
+      { value: 'si', label: 'MB (1000 × 1000 B)' },
+      { value: 'iec', label: 'MiB (1024 × 1024 B)' },
+      { value: 'bytes', label: 'B' }
+    ]),
     onStartSessions: { type: 'bookmarks or workspace' },
     useSystemTitleBar: { ...bool, restartRequired: true },
     language: {

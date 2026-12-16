@@ -30,7 +30,7 @@ import { getFolderFromFilePath, getLocalFileInfo } from './file-read'
 import { readClipboard, copy as copyToClipboard, hasFileInClipboardText } from '../../common/clipboard'
 import { getDropFileList } from '../../common/file-drop-utils'
 import { formatFileTime } from '../../common/time'
-import { filesize } from 'filesize'
+import { formatFileSize } from './file-size'
 import { createTransferProps } from './transfer-common'
 import generate from '../../common/uid'
 import sanitizeFilename from '../../common/sanitize-filename'
@@ -1254,7 +1254,7 @@ export default class FileSection extends React.Component {
     if (isDirectory && id === 'size') {
       value = null
     } else if (!isDirectory && id === 'size') {
-      value = filesize(Number(value) || 0)
+      value = formatFileSize(value, this.props.config.sftpFileSizeUnit)
     } else if (id === 'owner') {
       const { type } = this.props
       value = this.props[`${type}UidTree`]['' + value] || value

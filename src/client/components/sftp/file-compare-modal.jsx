@@ -10,7 +10,7 @@ import resolve from '../../common/resolve'
 import { formatFileTime } from '../../common/time'
 import { mode2permission, permission2mode } from '../../common/mode2permission'
 import FileIcon from './file-icon'
-import { filesize } from 'filesize'
+import { formatFileSize } from './file-size'
 import { refsStatic } from '../common/ref'
 import LazyBoundary from '../common/lazy-boundary'
 import './file-compare-modal.styl'
@@ -105,8 +105,8 @@ export default class FileCompareModal extends React.PureComponent {
       ],
       [
         e('size'),
-        file1.isDirectory ? '-' : `${filesize(file1.size || 0)}(${file1.size || 0}byte)`,
-        file2.isDirectory ? '-' : `${filesize(file2.size || 0)}(${file2.size || 0}byte)`
+        file1.isDirectory ? '-' : formatFileSize(file1.size, window.store.config.sftpFileSizeUnit, true),
+        file2.isDirectory ? '-' : formatFileSize(file2.size, window.store.config.sftpFileSizeUnit, true)
       ],
       [e('mode'), permission1, permission2],
       [e('fullPath'), ffp1, ffp2],
