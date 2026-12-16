@@ -1,0 +1,29 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+
+test('footer sums active transfer rates before rounding and ignores inactive tasks', async () => {
+  const { transferSummary } = await import('../../client/components/file-transfer/transfer-speed-format.js')
+  const now = 5000
+  const task = { inited: true, startTime: 4000, transferred: 750000 }
+  assert.equal(transferSummary([], now).speed, '0.0KB/s')
+  assert.equal(transferSummary([
+    { ...task, inited: false },
+    { ...task, pausing: true },
+    { ...task, error: 'failed' },
+    { inited: true },
+    { ...task, transferred: 1040 },
+    { ...task, transferred: 2080, startTime: 3000 }
+  ], now).speed, '2.1KB/s')
+  assert.equal(transferSummary([task, { ...task, startTime: 2000, transferred: 2250000 }], now).speed, '1.5MB/s')
+})
+
+test('footer shows queue progress by size and falls back to bytes for unknown totals', async () => {
+  const { transferSummary } = await import('../../client/components/file-transfer/transfer-speed-format.js')
+  const upload = { transferred: 300, totalBytes: 500 }
+  const folder = { fromFile: { isDirectory: true, size: 4096 } }
+  assert.equal(transferSummary([upload]).progress, '60%')
+  assert.equal(transferSummary([upload, { fromFile: { size: 1000 } }]).progress, '20%')
+  assert.equal(transferSummary([upload, folder]).progress, '300 B')
+  assert.equal(transferSummary([{ ...upload, totalBytes: null, fromFile: { size: 500 } }]).progress, '300 B')
+  assert.equal(transferSummary([upload, { ...folder, totalBytes: 500 }]).progress, '30%')
+})

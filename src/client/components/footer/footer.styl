@@ -15,6 +15,26 @@
   display flex
   .terminal-footer-unit .ant-select-selector .ant-select-selection-placeholder
     line-height 24px
+.transfer-footer
+  display flex
+  align-items center
+  height 36px
+  margin 0 6px
+  font-variant-numeric tabular-nums
+  container-type inline-size
+  flex 1
+  .transfer-buttons
+    display flex
+    gap 6px
+    button[aria-expanded=true]
+      color var(--primary)
+  .transfer-speed
+    color var(--text-light)
+    min-width 9ch
+    text-align right
+  @container (max-width: 440px)
+    .transfer-label
+      display none
 .terminal-footer-unit
   margin-left 10px
   line-height 39px

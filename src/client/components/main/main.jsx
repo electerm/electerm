@@ -7,6 +7,7 @@ import UpdateCheck from './upgrade'
 import SettingModal from '../setting-panel/setting-modal'
 import TextEditor from '../text-editor/text-editor-entry'
 import Sidebar from '../sidebar'
+import { TransferContext } from '../sidebar/transfer-modal'
 import CssOverwrite from '../bg/css-overwrite'
 import UiTheme from './ui-theme'
 import TitleBarOverlay from './title-bar-overlay'
@@ -146,7 +147,6 @@ export default auto(function Index (props) {
     installSrc,
     fileTransfers,
     uiThemeConfig,
-    transferHistory,
     transferToConfirm,
     openResolutionEdit,
     rightPanelTitle,
@@ -178,9 +178,9 @@ export default auto(function Index (props) {
     // in the footer — docked in the right panel it renders there instead
     'qm-pinned': pinnedQuickCommandBar && !quickCommandsInRightPanel,
     fullscreen,
-    // terminal fullscreen keeps the footer visible (rdp/vnc/spice fullscreen
-    // does not — the footer would be an empty bar there)
-    'fs-with-footer': fullscreen && store.inActiveTerminal,
+    'fs-with-footer': fullscreen && (store.inActiveFileManager
+      ? store.transferCount > 0 || store.transferHistory.length > 0
+      : store.inActiveTerminal),
     'is-main': !isSecondInstance,
     'is-mobile': store.isMobile,
     'is-desktop': !store.isMobile,
@@ -230,7 +230,6 @@ export default auto(function Index (props) {
     themeConfig: store.getUiThemeConfig()
   }
   const copiedTransfer = deepCopy(fileTransfers)
-  const copiedHistory = deepCopy(transferHistory)
   const sidebarProps = {
     ...pick(store, [
       'activeItemId',
@@ -243,13 +242,10 @@ export default auto(function Index (props) {
       'isSyncingSetting',
       'leftSidePanelWidth',
       'leftSideBarWidth',
-      'transferTab',
       'sidebarPanelTab',
       'openWidgetsModal'
     ]),
     zoom: config.zoom,
-    fileTransfers: copiedTransfer,
-    transferHistory: copiedHistory,
     upgradeInfo,
     pinned,
     isMobile: store.isMobile,
@@ -353,10 +349,10 @@ export default auto(function Index (props) {
         <div
           id='outside-context'
         >
-          <Sidebar {...sidebarProps} />
-          <Layout
-            store={store}
-          />
+          <TransferContext.Provider value={copiedTransfer}>
+            <Sidebar {...sidebarProps} />
+            <Layout store={store} />
+          </TransferContext.Provider>
         </div>
         <ConfirmModalStore
           transferToConfirm={transferToConfirm}

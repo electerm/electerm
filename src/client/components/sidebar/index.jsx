@@ -32,10 +32,7 @@ export default function Sidebar (props) {
     // far-left icon bar (43px; 0 when hidden)
     leftSideBarWidth,
     pinned,
-    fileTransfers,
     openedSideBar,
-    transferHistory,
-    transferTab,
     showModal,
     showInfoModal,
     sidebarPanelTab,
@@ -142,11 +139,6 @@ export default function Sidebar (props) {
       width: leftSideBarWidth
     }
   }
-  const transferProps = {
-    fileTransfers,
-    transferTab,
-    transferHistory
-  }
   return (
     <div {...sidebarProps}>
       <div className='sidebar-bar btns'>
@@ -169,7 +161,7 @@ export default function Sidebar (props) {
           isSyncingSetting={isSyncingSetting}
           widgetInstancesLength={widgetInstancesLength}
         />
-        <TransferList {...transferProps} />
+        <TransferList />
         <SideIcon
           title={e('about')}
           active={showInfoModal}

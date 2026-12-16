@@ -1,125 +1,78 @@
-/**
- * transfer-history-modal
- */
-
-import { memo, useState } from 'react'
-import { CloseOutlined } from '@ant-design/icons'
-import { Table } from 'antd'
+import { useState } from 'react'
+import { auto } from 'manate/react'
+import { ClearOutlined, SortAscendingOutlined, SortDescendingOutlined } from '@ant-design/icons'
+import { Button, Pagination, Select } from 'antd'
 import time from '../../common/time'
 import Tag from '../sftp/transfer-tag'
-import './transfer-history.styl'
-import { get as _get } from 'lodash-es'
 import { filesize } from 'filesize'
+import './transfer-history.styl'
 
 const e = window.translate
-const timeRender = t => time(t)
-const sorterFactory = prop => {
-  return (a, b) => {
-    return _get(a, prop) > _get(b, prop) ? 1 : -1
-  }
+const sortKeys = ['finishTime', 'startTime', 'typeFrom', 'host', 'fromPath', 'toPath', 'size', 'speed']
+const options = sortKeys.map(value => ({ value, label: e(value === 'typeFrom' ? 'type' : value) }))
+
+function timeRange ({ startTime, finishTime }) {
+  const start = startTime && time(startTime)
+  const end = finishTime && time(finishTime)
+  if (!start || !end) return start || end
+  return start + ' → ' + (start.slice(0, 10) === end.slice(0, 10) ? end.slice(11) : end)
 }
-export default memo(function TransferHistoryModal (props) {
+
+export default auto(function TransferHistoryModal () {
   const [pageSize, setPageSize] = useState(5)
-
-  const handlePageSizeChange = (page, pageSize) => {
-    setPageSize(pageSize)
-  }
-
-  const {
-    clearTransferHistory
-  } = window.store
-  const transferHistory = props.transferHistory
-  const columns = [{
-    title: e('startTime'),
-    dataIndex: 'startTime',
-    key: 'startTime',
-    sorter: sorterFactory('startTime'),
-    render: timeRender
-  }, {
-    title: e('finishTime'),
-    dataIndex: 'finishTime',
-    key: 'finishTime',
-    sorter: sorterFactory('finishTime'),
-    render: timeRender
-  }, {
-    title: e('type'),
-    dataIndex: 'type',
-    key: 'typeFrom',
-    sorter: sorterFactory('typeFrom'),
-    render: (type, inst) => {
-      return (
-        <Tag transfer={inst} variant='solid' />
-      )
-    }
-  }, {
-    title: e('host'),
-    dataIndex: 'host',
-    key: 'host',
-    sorter: sorterFactory('host')
-  }, {
-    title: e('fromPath'),
-    dataIndex: 'fromPath',
-    key: 'fromPath',
-    render: (txt, inst) => {
-      const t = inst.fromPathReal || txt
-      return (
-        <div className='sftp-file history-file' title={t}>{t}</div>
-      )
-    },
-    sorter: sorterFactory('fromPath')
-  }, {
-    title: e('toPath'),
-    dataIndex: 'toPath',
-    key: 'toPath',
-    render: (txt, inst) => {
-      const t = inst.toPathReal || txt
-      return (
-        <div className='sftp-file history-file' title={t}>{t}</div>
-      )
-    },
-    sorter: sorterFactory('toPath')
-  }, {
-    title: e('size'),
-    dataIndex: 'size',
-    key: 'size',
-    sorter: sorterFactory('size'),
-    render: (v) => filesize(v || 0)
-  }, {
-    title: e('speed'),
-    dataIndex: 'speed',
-    key: 'speed',
-    sorter: sorterFactory('speed')
-  }]
-  const tabConf = {
-    dataSource: transferHistory,
-    columns,
-    bordered: true,
-    pagination: {
-      pageSize,
-      showSizeChanger: true,
-      pageSizeOptions: [5, 10, 20, 50, 100],
-      placement: 'topEnd',
-      onChange: handlePageSizeChange
-    },
-    size: 'small',
-    rowKey: 'id'
-  }
+  const [page, setPage] = useState(1)
+  const [sort, setSort] = useState('finishTime')
+  const [descending, setDescending] = useState(true)
+  const { transferHistory, clearTransferHistory } = window.store
+  // History is already newest-first. Only copy it for a custom ordering.
+  const history = sort === 'finishTime' && descending
+    ? transferHistory
+    : transferHistory.slice().sort((a, b) => {
+      const x = a[sort] ?? ''
+      const y = b[sort] ?? ''
+      if (x === y) return 0
+      return (x > y ? 1 : -1) * (descending ? -1 : 1)
+    })
+  const start = (page - 1) * pageSize
+  const direction = e(descending ? 'descending' : 'ascending')
   return (
-    <div className='pd2'>
-      <div>
-        <span
-          className='iblock pointer'
-          onClick={clearTransferHistory}
-        >
-          <CloseOutlined className='mg1r' />
-          {e('clear')}
-        </span>
-      </div>
-      <div className='table-scroll-wrap'>
-        <Table
-          {...tabConf}
+    <>
+      <div className='transfer-toolbar'>
+        <Select
+          size='small' value={sort} options={options}
+          onChange={key => { setSort(key); setPage(1) }}
+          popupMatchSelectWidth={false}
+          aria-label={e('sort')}
         />
+        <Button
+          size='small' type='text' title={direction} aria-label={direction}
+          icon={descending ? <SortDescendingOutlined /> : <SortAscendingOutlined />}
+          onClick={() => { setDescending(!descending); setPage(1) }}
+        />
+        <Button
+          className='transfer-push' size='small' type='text'
+          icon={<ClearOutlined />} onClick={clearTransferHistory}
+        >
+          {e('clear')}
+        </Button>
       </div>
-    </div>
+      <div className='transfer-rows transfer-history-rows' key={start}>
+        {history.slice(start, start + pageSize).map(transfer => (
+          <div className='transfer-row' key={transfer.id}>
+            <Tag transfer={transfer}>
+              <span>{filesize(transfer.size || 0)}</span>
+              {transfer.speed && <span className='transfer-meta'>{transfer.speed}</span>}
+            </Tag>
+            <div className='transfer-stats'>{timeRange(transfer)}</div>
+          </div>
+        ))}
+      </div>
+      <Pagination
+        size='small' current={page} pageSize={pageSize} total={history.length}
+        pageSizeOptions={[5, 10, 20, 50, 100]} showSizeChanger
+        hideOnSinglePage={history.length <= 5}
+        onChange={(page, size) => { setPage(page); setPageSize(size) }}
+      />
+    </>
   )
 })

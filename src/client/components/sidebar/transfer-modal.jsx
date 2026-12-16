@@ -1,90 +1,54 @@
-import {
-  Tabs
-} from 'antd'
-import { CloseOutlined } from '@ant-design/icons'
+import { Button, Empty, Tabs } from 'antd'
+import { CloseOutlined, HistoryOutlined, SwapOutlined } from '@ant-design/icons'
+import { createContext, lazy, Suspense, useContext } from 'react'
+import { auto } from 'manate/react'
 import Transports from './transfer-list-control'
-import { memo, lazy, Suspense } from 'react'
 
-// the history tab is an antd Table (~137 kB minified) that nobody needs before
-// they actually open it: keep it out of the startup bundle. Only rendered when
-// there is history, and only mounted on the history tab.
+// Reuse Main's queue snapshot for the sidebar badge and open panels.
+// The footer buttons only observe counts and don't subscribe to progress.
+export const TransferContext = createContext([])
 const TransportHistory = lazy(() => import('./transfer-history-modal'))
-
 const e = window.translate
 
-export default memo(function TransferModal (props) {
-  const renderTransfer = () => {
-    return (
-      <Transports
-        fileTransfers={props.fileTransfers}
-      />
-    )
-  }
-
-  const renderHistory = () => {
-    return (
-      <Suspense fallback={null}>
-        <TransportHistory
-          transferHistory={props.transferHistory}
-        />
-      </Suspense>
-    )
-  }
-
-  const {
-    fileTransfers,
-    transferHistory,
-    transferTab,
-    onClose
-  } = props
-  if (!fileTransfers.length && !transferHistory.length) {
-    return null
-  }
-  const tabs = []
-  if (fileTransfers.length) {
-    tabs.push({
-      title: e('fileTransfers'),
-      id: 'transfer',
-      render: renderTransfer
+export default auto(function TransferModal ({ onClose, showEmpty = false }) {
+  const fileTransfers = useContext(TransferContext)
+  const { transferHistory, transferTab, handleTransferTab } = window.store
+  const empty = <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
+  const items = []
+  if (showEmpty || fileTransfers.length) {
+    items.push({
+      key: 'transfer',
+      icon: <SwapOutlined />,
+      label: e('fileTransfers'),
+      children: fileTransfers.length ? <Transports fileTransfers={fileTransfers} /> : empty
     })
   }
-  if (transferHistory.length) {
-    tabs.push({
-      title: e('transferHistory'),
-      id: 'history',
-      render: renderHistory
+  if (showEmpty || transferHistory.length) {
+    items.push({
+      key: 'history',
+      icon: <HistoryOutlined />,
+      label: e('transferHistory'),
+      children: transferHistory.length
+        ? <Suspense fallback={null}><TransportHistory /></Suspense>
+        : empty
     })
   }
-  const activeTab = tabs.map(d => d.id).includes(transferTab)
-    ? transferTab
-    : tabs[0].id
-  const items = tabs.map(tab => {
-    return {
-      key: tab.id,
-      label: tab.title,
-      children: tab.render()
-    }
-  })
+  if (!items.length) return null
+  const close = (
+    <Button
+      className='transfer-modal-close' type='text' size='small'
+      title={e('close')} aria-label={e('close')}
+      icon={<CloseOutlined />} onClick={onClose}
+    />
+  )
   return (
-    <div
-      className='pd1'
-    >
-      <Tabs
-        activeKey={activeTab}
-        onChange={window.store.handleTransferTab}
-        items={items}
-        tabBarExtraContent={{
-          right: (
-            <span
-              className='pointer transfer-modal-close'
-              title={e('close')}
-              onClick={onClose}
-            >
-              <CloseOutlined />
-            </span>
-          )
-        }}
-      />
-    </div>
+    <Tabs
+      className='transfer-panel'
+      size='small'
+      activeKey={items.some(item => item.key === transferTab) ? transferTab : items[0].key}
+      onChange={handleTransferTab}
+      items={items}
+      tabBarExtraContent={{ right: close }}
+    />
   )
 })

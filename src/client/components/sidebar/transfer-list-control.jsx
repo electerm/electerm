@@ -1,15 +1,14 @@
 import { Component } from 'react'
 import {
-  Select
+  Button, Select
 } from 'antd'
 import Transport from './transport-ui'
+import { transferSummary } from '../file-transfer/transfer-speed-format'
 import {
   PlayCircleOutlined,
-  PauseCircleOutlined
+  PauseCircleOutlined,
+  ClockCircleOutlined
 } from '@ant-design/icons'
-import { get } from 'lodash-es'
-
-const { Option } = Select
 
 const e = window.translate
 
@@ -18,181 +17,50 @@ export default class TransferModalUI extends Component {
     filter: 'all'
   }
 
-  getCurrentTransports = () => {
-    return this.getTransferList().filter(t => t.inited)
-  }
-
-  handlePauseOrResumeAll = () => {
-    const { store } = window
-    store.pauseAllTransfer ? store.resumeAll() : store.pauseAll()
-  }
-
-  handleCancelAll = () => {
-    window.store.cancelAll()
-  }
-
-  getGroups = () => {
-    const { fileTransfers } = this.props
-    const tree = fileTransfers.reduce((p, k) => {
-      const {
-        id,
-        title,
-        tabId
-      } = k
-      if (!p[tabId]) {
-        p[tabId] = {
-          title,
-          transfers: []
-        }
-      }
-      p[tabId].transfers.push(id)
-      return p
-    }, {})
-    return Object.keys(tree)
-      .map(id => {
-        const { transfers, title } = tree[id]
-        return {
-          id,
-          transfers,
-          title
-        }
-      })
-  }
-
-  handleFilter = (filter) => {
-    this.setState({
-      filter
-    })
-  }
-
-  getTransferList = () => {
-    const {
-      filter
-    } = this.state
-    const fileTransfers = this.props.fileTransfers
-    return filter === 'all'
-      ? fileTransfers
-      : fileTransfers.filter(d => d.tabId === filter)
-  }
-
-  computePercent = () => {
-    const transfers = this.getTransferList()
-    if (transfers.some(t => t.totalBytes === null)) return '-'
-    const { all, transfered } = transfers.reduce((prev, c) => {
-      prev.all += c.totalBytes ?? c.fromFile?.size ?? 0
-      prev.transfered += (c.transferred || 0)
-      return prev
-    }, {
-      all: 0,
-      transfered: 0
-    })
-    let percent = all === 0
-      ? 0
-      : Math.floor(100 * transfered / all)
-    percent = percent >= 100 ? 99 : percent
-    return `${percent}%`
-  }
-
-  computeLeftTime = () => {
-    const active = this.getCurrentTransports()
-    if (active.some(t => t.totalBytes === null)) return '-'
-    const sorted = active.sort((b, a) => a.leftTimeInt - b.leftTimeInt)
-    return get(sorted, '[0].leftTime') || '-'
-  }
-
-  computePausing = () => {
-    return this.getCurrentTransports().reduce((prev, c) => {
-      return prev && c.pausing
-    }, true)
-  }
-
-  renderTransportIcon = () => {
-    const pausing = this.computePausing()
-    const Icon = pausing ? PlayCircleOutlined : PauseCircleOutlined
-    return <Icon className='font14' />
-  }
-
-  renderTransfers = () => {
-    return (
-      <div className='transports-content overscroll-y'>
-        {
-          this.getTransferList().map((t, i) => {
-            const { id } = t
-            return (
-              <Transport
-                transfer={t}
-                index={i}
-                key={id}
-              />
-            )
-          })
-        }
-      </div>
-    )
-  }
-
-  renderFilters = () => {
-    const groups = this.getGroups()
-    const all = [
-      {
-        id: 'all',
-        title: 'All'
-      },
-      ...groups
-    ]
-    return (
-      <Select
-        value={this.state.filter}
-        onChange={this.handleFilter}
-        popupMatchSelectWidth={false}
-      >
-        {
-          all.map(item => {
-            return (
-              <Option
-                key={item.id}
-                value={item.id}
-              >
-                {item.title}
-              </Option>
-            )
-          })
-        }
-      </Select>
-    )
-  }
-
   render () {
+    const { fileTransfers } = this.props
+    const groups = new Map()
+    for (const task of fileTransfers) groups.set(task.tabId, task.title)
+    const filter = groups.has(this.state.filter) ? this.state.filter : 'all'
+    const transfers = filter === 'all' ? fileTransfers : fileTransfers.filter(t => t.tabId === filter)
+    const active = transfers.filter(t => t.inited)
+    const longest = active.reduce((prev, t) => (t.leftTimeInt > (prev?.leftTimeInt ?? -1) ? t : prev), null)
+    const remaining = active.some(t => t.totalBytes === null) ? null : longest?.leftTime
+    const paused = fileTransfers.every(t => t.pausing || t.typeFrom === t.typeTo)
+    const pauseLabel = e(paused ? 'resume' : 'pause') + ' · ' + e('all')
     return (
-      <div className='pd1t'>
-        <div className='transports-wrap-side fix pd1y'>
-          <div
-            className='fleft'
-          >
-            {
-              this.renderFilters()
-            }
-          </div>
-          <div className='fright'>
-            <span
-              className='pointer'
-              onClick={this.handlePauseOrResumeAll}
-            >
-              {this.renderTransportIcon()} {this.computePercent()}({this.computeLeftTime()})
-              <span className='mg1x'>
-                [{this.getCurrentTransports().length} / {this.getTransferList().length}]
-              </span>
-            </span>
-            <span
-              className='color-red pointer'
-              onClick={this.handleCancelAll}
-            >
-              {e('cancelAll')}
-            </span>
-          </div>
+      <>
+        <div className='transfer-toolbar'>
+          <Select
+            size='small'
+            value={filter}
+            onChange={filter => this.setState({ filter })}
+            popupMatchSelectWidth={false}
+            options={[
+              { value: 'all', label: e('all') },
+              ...Array.from(groups, ([value, label]) => ({ value, label }))
+            ]}
+          />
+          <span className='transfer-meta'>{active.length} / {transfers.length}</span>
+          <span className='transfer-meta'>{transferSummary(transfers).progress}</span>
+          {remaining && <span className='transfer-meta'><ClockCircleOutlined /> {remaining}</span>}
+          <Button
+            className='transfer-push' type='text' size='small'
+            title={pauseLabel} aria-label={pauseLabel}
+            disabled={!fileTransfers.some(t => t.typeFrom !== t.typeTo)}
+            onClick={paused ? window.store.resumeAll : window.store.pauseAll}
+            icon={paused ? <PlayCircleOutlined /> : <PauseCircleOutlined />}
+          />
+          <Button danger type='text' size='small' onClick={() => window.store.cancelAll()}>
+            {e('cancelAll')}
+          </Button>
         </div>
-        {this.renderTransfers()}
-      </div>
+        <div className='transfer-rows'>
+          {transfers.map((transfer, index) => (
+            <Transport transfer={transfer} index={index} key={transfer.id} />
+          ))}
+        </div>
+      </>
     )
   }
 }

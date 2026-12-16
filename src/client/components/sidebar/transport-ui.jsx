@@ -3,10 +3,12 @@
  */
 import { useRef } from 'react'
 import Tag from '../sftp/transfer-tag'
-import { Flex } from 'antd'
+import { Button } from 'antd'
 import { filesize } from 'filesize'
 import {
-  CloseCircleOutlined,
+  ClockCircleOutlined,
+  CloseOutlined,
+  HourglassOutlined,
   PlayCircleOutlined,
   PauseCircleOutlined,
   VerticalAlignTopOutlined
@@ -22,10 +24,6 @@ const e = window.translate
 export default function Transporter (props) {
   const dom = useRef()
   const {
-    fromPath,
-    toPath,
-    fromPathReal,
-    toPathReal,
     typeTo,
     typeFrom,
     percent,
@@ -33,8 +31,6 @@ export default function Transporter (props) {
     pausing = false,
     leftTime,
     passedTime,
-    error,
-    inited,
     id
   } = props.transfer
   const { index } = props
@@ -153,104 +149,57 @@ export default function Transporter (props) {
     e && e.dataTransfer && e.dataTransfer.clearData()
   }
   const isTransfer = typeTo !== typeFrom
+  const queued = !props.transfer.inited && !props.transfer.error
   const Icon = !pausing ? PauseCircleOutlined : PlayCircleOutlined
   const pauseTitle = pausing ? e('resume') : e('pause')
-  const cls = 'sftp-transport mg1b pd1x'
-  const typeFromTitle = e(typeFrom)
-  const typeToTitle = e(typeTo)
   const progress = percent === null ? filesize(props.transfer.transferred || 0) : `${percent || 0}%`
-  const title = `${typeFromTitle}→${typeToTitle}: ${fromPath} -> ${toPath} ${speed || ''} ${progress}`
-  const cancelIcon = (
-    <CloseCircleOutlined
-      className='transfer-control-icon transfer-control-cancel pointer hover-black font14'
-      onClick={cancel}
-      title={e('cancel')}
-    />
-  )
-  const toTopIcon = index === 0
-    ? null
-    : (
-      <VerticalAlignTopOutlined
-        className='transfer-control-icon pointer hover-black font14'
-        onClick={moveToTop}
-      />
-      )
-  const controlIcon = isTransfer
-    ? (
-      <Icon
-        className='flex-child transfer-control-icon pointer hover-black font14'
-        onClick={handlePauseOrResume}
-        title={pauseTitle}
-      />
-      )
-    : null
-  const flexProps = {
-    className: cls,
-    gap: 3,
-    title,
-    ref: dom,
-    id: `transfer-unit-${id}`,
-    draggable: true,
-    'data-id': id,
-    onDrag,
-    onDragEnter,
-    onDragExit,
-    onDragLeave,
-    onDragOver,
-    onDragStart,
-    onDrop,
-    onDragEnd
-  }
   return (
-    <Flex
-      {...flexProps}
+    <div
+      className='sftp-transport transfer-row'
+      ref={dom}
+      id={`transfer-unit-${id}`}
+      draggable
+      data-id={id}
+      onDrag={onDrag}
+      onDragEnter={onDragEnter}
+      onDragExit={onDragExit}
+      onDragLeave={onDragLeave}
+      onDragOver={onDragOver}
+      onDragStart={onDragStart}
+      onDrop={onDrop}
+      onDragEnd={onDragEnd}
     >
-      <Flex>
-        <Tag
-          transfer={{
-            typeTo,
-            typeFrom,
-            error,
-            inited
-          }}
+      <Tag transfer={props.transfer}>
+        {index > 0 && (
+          <Button
+            size='small' type='text' icon={<VerticalAlignTopOutlined />}
+            title={e('top')} aria-label={e('top')} onClick={moveToTop}
+          />
+        )}
+        {isTransfer && (
+          <Button
+            size='small' type='text' icon={<Icon className='transfer-control-icon' />}
+            title={pauseTitle} aria-label={pauseTitle} onClick={handlePauseOrResume}
+          />
+        )}
+        <Button
+          size='small' type='text' icon={<CloseOutlined />}
+          title={e('cancel')} aria-label={e('cancel')} onClick={cancel}
         />
-      </Flex>
-      <Flex>
-        <span
-          className='sftp-file sftp-local-file elli'
-          title={fromPath}
-        >{fromPathReal || fromPath}
-        </span>
-      </Flex>
-      <Flex>
-        <span className='sftp-transfer-arrow'>
-          →
-        </span>
-      </Flex>
-      <Flex>
-        <span
-          className='sftp-file sftp-remote-file elli'
-        >{toPathReal || toPath}
-        </span>
-      </Flex>
-      <Flex>
-        <span
-          className='sftp-file-percent'
-        >
-          {progress}
-          {speed ? `(${speed})` : null}
-        </span>
-      </Flex>
-      <Flex>
-        <span
-          className='sftp-file-percent'
-        >
-          {passedTime || '-'}|{leftTime || '-'}
-        </span>
-      </Flex>
-      <Flex>{controlIcon}</Flex>
-      <Flex>{cancelIcon}</Flex>
-      <Flex>{toTopIcon}</Flex>
-    </Flex>
+      </Tag>
+      <div className='transfer-stats'>
+        {percent !== null && (
+          <div className='transfer-track'>
+            <div className={pausing ? 'paused' : ''} style={{ width: `${percent || 0}%` }} />
+          </div>
+        )}
+        {queued
+          ? <span><HourglassOutlined /> {e('queued')}</span>
+          : <strong>{progress}</strong>}
+        {speed && !pausing && <span>{speed}</span>}
+        {passedTime && <span><ClockCircleOutlined /> {passedTime}</span>}
+        {leftTime && !pausing && <span><HourglassOutlined /> {leftTime}</span>}
+      </div>
+    </div>
   )
 }

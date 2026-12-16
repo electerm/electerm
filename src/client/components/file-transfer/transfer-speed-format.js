@@ -2,6 +2,8 @@
  * format transfer speed
  */
 
+import { filesize } from 'filesize'
+
 const m1 = 1000 * 1000
 const k1 = 1000
 const sec = 1000
@@ -15,12 +17,40 @@ export default (bytes, startTime) => {
   if (now <= startTime) {
     now = startTime + 1
   }
-  const speed = bytes / ((now - startTime) / 1000)
+  return formatSpeed(bytes / ((now - startTime) / 1000))
+}
+
+function formatSpeed (speed) {
   if (speed > m1) {
     return (speed / m1).toFixed(1) + 'MB/s'
   } else {
     return (speed / k1).toFixed(1) + 'KB/s'
   }
+}
+
+// Sample the queue once for both metrics. A directory's own size isn't the
+// size of its contents, so show bytes until the server supplies a total.
+export function transferSummary (transfers, now = Date.now()) {
+  let speed = 0
+  let transferred = 0
+  let total = 0
+  let known = true
+  for (const task of transfers) {
+    const bytes = task.transferred || 0
+    transferred += bytes
+    const size = task.totalBytes === undefined && !task.fromFile?.isDirectory
+      ? task.fromFile?.size
+      : task.totalBytes
+    if (size == null) known = false
+    else total += size
+    if (task.inited && !task.pausing && !task.error && task.startTime && bytes) {
+      speed += bytes * sec / Math.max(1, now - task.startTime)
+    }
+  }
+  const progress = known && total > 0
+    ? Math.min(99, Math.floor(100 * transferred / total)) + '%'
+    : filesize(transferred)
+  return { progress, speed: formatSpeed(speed) }
 }
 
 function formatTime (ms) {
