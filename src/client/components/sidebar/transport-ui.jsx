@@ -149,6 +149,7 @@ export default function Transporter (props) {
     e && e.dataTransfer && e.dataTransfer.clearData()
   }
   const isTransfer = typeTo !== typeFrom
+  const queued = !props.transfer.inited && !props.transfer.error
   const Icon = !pausing ? PauseCircleOutlined : PlayCircleOutlined
   const pauseTitle = pausing ? e('resume') : e('pause')
   const progress = percent === null ? filesize(props.transfer.transferred || 0) : `${percent || 0}%`
@@ -192,7 +193,9 @@ export default function Transporter (props) {
             <div className={pausing ? 'paused' : ''} style={{ width: `${percent || 0}%` }} />
           </div>
         )}
-        <strong>{progress}</strong>
+        {queued
+          ? <span><HourglassOutlined /> {e('queued')}</span>
+          : <strong>{progress}</strong>}
         {speed && !pausing && <span>{speed}</span>}
         {passedTime && <span><ClockCircleOutlined /> {passedTime}</span>}
         {leftTime && !pausing && <span><HourglassOutlined /> {leftTime}</span>}

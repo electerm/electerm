@@ -147,6 +147,48 @@ test('file manager footer follows focus and opens transfers and history', async 
   }
 })
 
+test('transfer footer distinguishes queued files from downloads awaiting data', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.locator('.session-current .fileManager.type-tab').click()
+    await expect(page.locator('.session-current .sftp-section')).toBeVisible()
+    await page.evaluate(() => {
+      const { store } = window
+      const tabId = store.activeTabId
+      window.downloads = []
+      window.refs.get('sftp-' + tabId).sftp = {
+        download (callbacks) {
+          window.downloads.push(callbacks)
+          return { destroy () {} }
+        },
+        destroy () {}
+      }
+      // Keep all five transfer slots occupied before the first progress event.
+      store.addTransferList(Array.from({ length: 6 }, (_, i) => ({
+        id: 'pending-' + i,
+        tabId,
+        typeFrom: 'remote',
+        typeTo: 'local',
+        fromPath: '/source-' + i,
+        toPath: tabId + '-target-' + i,
+        fromFile: { size: 1000000 }
+      })))
+    })
+    await page.waitForFunction(() => window.downloads.length === 5)
+    await page.locator('.transfer-footer button').first().click()
+    const rows = page.locator('.transfer-list-card .sftp-transport')
+    await expect(rows.first()).toContainText('0%')
+    await expect(rows.last()).toContainText('Queued')
+    await page.evaluate(() => window.downloads[0].onEnd())
+    await expect(rows).toHaveCount(5)
+    await expect(rows.last()).toContainText('0%')
+    await page.evaluate(() => window.store.cancelAll())
+  } finally {
+    await app.close()
+  }
+})
+
 test('FTP folder uploads count each completed file once across batches', async () => {
   const app = await electron.launch(appOptions)
   try {
