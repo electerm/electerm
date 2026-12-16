@@ -24,10 +24,10 @@ authorization.on('revoke', documentId => {
   }
 })
 
-// Track the last port assigned
-let lastPort = 30975
 const MIN_PORT = 30975
 const MAX_PORT = 65534
+// Start native WebSocket sessions in the same worker range as the test app.
+let lastPort = (process.env.NODE_TEST && Number(process.env.E2E_SERVER_PORT)) || MIN_PORT
 // how many ports to walk from the last one before getFreePort starts probing
 // at random
 const PORT_TRIES = 500

@@ -23,7 +23,10 @@ function workerEnvironment (env) {
   if (!display) throw new Error(`Missing Xvfb display for E2E worker ${slot}`)
   const root = mkdtempSync(join(env.E2E_RUN_ROOT, 'worker-'))
   const home = join(root, 'home')
-  const tmp = join(root, 'tmp')
+  // Specs nest another profile under TMPDIR. Chromium adds a scoped directory
+  // and SingletonSocket below that, with only 107 path bytes on Linux. Use a
+  // short sibling of the worker root, unique even when a worker is restarted.
+  const tmp = join(env.E2E_RUN_ROOT, 't' + Number(env.TEST_WORKER_INDEX))
   const data = join(root, 'data')
   for (const dir of [home, tmp, data]) mkdirSync(dir)
   return {

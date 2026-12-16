@@ -45,6 +45,9 @@ function checkRoot () {
     expect(env.HOME).not.toBe(process.env.HOME)
     expect(env.TMPDIR).not.toBe(process.env.TMPDIR)
     expect(env.DATA_PATH).not.toBe(process.env.DATA_PATH)
+    // Model a long spec-owned root followed by Chromium's Linux socket.
+    const socket = join(process.env.TMPDIR, 'electerm-settings-tab-switch-XXXXXX', 'tmp', 'scoped_dirXXXXXX', 'SingletonSocket')
+    expect(Buffer.byteLength(socket)).toBeLessThan(108)
   }
 
   // nothing shared with another test, and nothing in the repo or the real home
