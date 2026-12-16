@@ -178,7 +178,9 @@ export default auto(function Index (props) {
     // in the footer — docked in the right panel it renders there instead
     'qm-pinned': pinnedQuickCommandBar && !quickCommandsInRightPanel,
     fullscreen,
-    'fs-with-footer': fullscreen && (store.inActiveTerminal || store.inActiveFileManager),
+    'fs-with-footer': fullscreen && (store.inActiveFileManager
+      ? store.transferCount > 0 || store.transferHistory.length > 0
+      : store.inActiveTerminal),
     'is-main': !isSecondInstance,
     'is-mobile': store.isMobile,
     'is-desktop': !store.isMobile,

@@ -108,6 +108,9 @@ test('file manager footer follows focus and opens transfers and history', async 
     await panel.locator('.transfer-modal-close').click()
 
     await session.locator('.fileManager.type-tab').click()
+    await page.evaluate(() => window.store.toggleSessFullscreen(true))
+    const fullscreenFooter = page.locator('.fullscreen .main-footer')
+    await expect(fullscreenFooter).toBeVisible()
     await history.click()
     await page.evaluate(() => {
       for (let i = 1; i <= 5; i++) {
@@ -133,6 +136,7 @@ test('file manager footer follows focus and opens transfers and history', async 
     await panel.getByText('Clear', { exact: true }).click()
     await expect(footer).toHaveCount(0)
     await expect(panel).toHaveCount(0)
+    await expect(fullscreenFooter).toBeHidden()
   } finally {
     await app.close()
   }
