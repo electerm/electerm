@@ -17,6 +17,8 @@ jobs:
 
     runs-on: ubuntu-latest
     environment: build
+    env:
+      E2E_WORKERS: '4'
     if: ${{ !contains(github.event.head_commit.message, '[skip test]') && !contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, '[skip test4]') }}
 
     steps:
@@ -45,24 +47,14 @@ jobs:
     - name: Run pb
       run: npm run pb
 
-    # Stand up the ssh/sftp test server on 127.0.0.1: the e2e specs need a real
-    # sshd with password auth, and a local one removes the shared external host
-    # (and its secrets) from the pipeline. Fresh runner, fresh user, so no
-    # cleanup step is needed.
-    - name: Start local ssh test server
-      run: sudo bash src/build/bin/local-ssh-test-server.sh
+    - name: Start isolated SSH fixtures
+      run: sudo bash src/build/bin/local-ssh-test-server.sh --workers "$E2E_WORKERS"
 
     - name: test
-      uses: GabrielBB/xvfb-action@v1
-      with:
-        run: npm run test4
+      run: npm run test4
       env:
         NODE_TEST: 1
-        TEST_HOST: 127.0.0.1
-        TEST_PORT: 2222
         E2E_RESET_DISPOSABLE_SSH_HOME: '1'
-        TEST_USER: etest
-        TEST_PASS: electerm-test
         # every group gets all eight sync credentials: test-regroup moves specs
         # between groups, and 0192.sync has no skip guard for a missing one
         GIST_TOKEN: ${{ secrets.GIST_TOKEN }}

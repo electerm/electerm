@@ -1,6 +1,7 @@
 const express = require('express')
+const { once } = require('node:events')
+const configureMockAI = require('./configure-mock-ai')
 const app = express()
-const port = 43434
 
 // Middleware for JSON parsing
 app.use(express.json())
@@ -201,6 +202,24 @@ app.post('/chat/completions', (req, res) => {
   }
 })
 
-app.listen(port, '127.0.0.1', () => {
-  console.log(`Mock AI API server running at http://127.0.0.1:${port}`)
-})
+// Bind port zero and wait for the actual listener instead of sleeping while
+// another Node process starts. Pending streaming responses must also close.
+module.exports = function useMockAI (test) {
+  let server
+  test.beforeEach(async () => {
+    server = app.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+  })
+  test.afterEach(() => {
+    server?.close()
+    server?.closeAllConnections()
+  })
+  return {
+    get url () {
+      return `http://127.0.0.1:${server.address().port}`
+    },
+    configure (page, overrides) {
+      return page.evaluate(configureMockAI, { baseURLAI: this.url, ...overrides })
+    }
+  }
+}

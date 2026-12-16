@@ -11,6 +11,10 @@
 #   TEST_HOST=127.0.0.1 TEST_PORT=2222 TEST_USER=etest \
 #     TEST_PASS=electerm-test E2E_RESET_DISPOSABLE_SSH_HOME=1 npm run test1
 #
+# On a disposable Linux runner with Xvfb, provision one fixture per worker:
+#   sudo bash src/build/bin/local-ssh-test-server.sh --workers 4
+#   E2E_WORKERS=4 E2E_RESET_DISPOSABLE_SSH_HOME=1 npm run test1
+#
 # Re-running reuses only a previously provisioned disposable account.
 # Linux only (it creates a user and starts sshd); the macOS CI jobs do not run
 # the e2e suite. On macOS run it in a container and publish the port:
@@ -36,6 +40,23 @@ TEST_USER="${LOCAL_SSH_USER:-etest}"
 TEST_PASS="${LOCAL_SSH_PASS:-electerm-test}"
 HOME_DIR="/home/${TEST_USER}"
 CONF_DIR="/etc/electerm-sshd"
+# Each Playwright parallel index owns a listener, account, key and marker.
+# Keep the no-argument fixture independent of the CI pool.
+if [[ ${1:-} == --workers ]]; then
+  [[ ${2:-} =~ ^[1-4]$ ]] || { echo 'Expected 1..4 workers' >&2; exit 1; }
+  for ((slot = 0; slot < $2; slot++)); do
+    bash "$0" --slot "$slot"
+  done
+  exit 0
+elif [[ ${1:-} == --slot ]]; then
+  [[ ${2:-} =~ ^[0-3]$ ]] || exit 1
+  TEST_USER="etest$2"
+  TEST_PASS=electerm-test
+  HOME_DIR="/home/$TEST_USER"
+  PORT=$((2230 + $2))
+  BIND_ADDR=127.0.0.1
+  CONF_DIR="/etc/electerm-sshd-$2"
+fi
 HOST_KEY="${CONF_DIR}/host_ed25519_key"
 CONFIG="${CONF_DIR}/sshd_config"
 PID_FILE="${CONF_DIR}/sshd.pid"
@@ -295,7 +316,7 @@ conn.on('ready', () => {
 conn.on('error', e => fail(e.message))
 conn.connect({
   host: '127.0.0.1',
-  port: Number(process.env.LOCAL_SSH_PORT || ${PORT}),
+  port: Number('${PORT}'),
   username: '${TEST_USER}',
   password: '${TEST_PASS}',
   hostVerifier: key => key.equals(fixtureKey),
