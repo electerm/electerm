@@ -11,11 +11,8 @@ test('file manager footer follows focus and opens transfers and history', async 
     const history = footer.getByRole('button', { name: /Transfer history/i })
     const panel = page.locator('.transfer-list-card:visible')
     await session.locator('.fileManager.type-tab').click()
-    await expect(queue.locator('b')).toHaveText('0')
-    await expect(footer.locator('.transfer-speed')).toHaveCount(0)
-    await queue.press('Enter')
-    await expect(panel.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true')
-    await panel.locator('.transfer-modal-close').click()
+    await expect(session.locator('.sftp-section')).toBeVisible()
+    await expect(footer).toHaveCount(0)
 
     // Hold a download open without a server, driving the real transfer queue.
     await page.evaluate(() => {
@@ -41,7 +38,8 @@ test('file manager footer follows focus and opens transfers and history', async 
     })
     await expect(queue.locator('b')).toHaveText('1')
     await expect(queue.locator('.transfer-speed')).toHaveText(/^[1-9][\d.]*[KM]B\/s$/)
-    await queue.click()
+    await queue.press('Enter')
+    await expect(panel.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true')
     await expect(panel.locator('.sftp-transport')).toContainText('50%')
     await panel.locator('.anticon-pause-circle.transfer-control-icon').click()
     await expect(queue.locator('.transfer-speed')).toHaveText('0.0KB/s')
@@ -69,6 +67,13 @@ test('file manager footer follows focus and opens transfers and history', async 
     await expect(panel).toHaveCount(0)
     await page.locator('.sidebar .anticon-swap.control-icon').click()
     await expect(panel.locator('.ant-table')).toContainText('/source')
+    await panel.locator('.transfer-modal-close').click()
+
+    await session.locator('.fileManager.type-tab').click()
+    await history.click()
+    await panel.getByText('Clear', { exact: true }).click()
+    await expect(footer).toHaveCount(0)
+    await expect(panel).toHaveCount(0)
   } finally {
     await app.close()
   }

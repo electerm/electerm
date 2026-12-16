@@ -50,12 +50,15 @@ function TransferButton ({ tab, icon, label, count, children }) {
 
 export default auto(function TransferFooter ({ store }) {
   const count = store.transferCount
+  const historyCount = store.transferHistory.length
+  if (!count && !historyCount) return null
+
   return (
     <div className='transfer-footer'>
       <TransferButton tab='transfer' label={e('fileTransfers')} icon={<SwapOutlined />} count={count}>
         {count > 0 && <Speed />}
       </TransferButton>
-      <TransferButton tab='history' label={e('transferHistory')} icon={<HistoryOutlined />} count={store.transferHistory.length} />
+      <TransferButton tab='history' label={e('transferHistory')} icon={<HistoryOutlined />} count={historyCount} />
     </div>
   )
 })
