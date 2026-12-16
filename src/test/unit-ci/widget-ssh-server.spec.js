@@ -275,3 +275,96 @@ test('still serves SFTP with shell and exec disabled', async () => {
     fs.rmSync(base, { recursive: true, force: true })
   }
 })
+
+// Every refused path must come back as an SFTP status. confine() throws, and
+// these handlers run inside ssh2's emit, so before the guard a rejected path
+// left the client waiting forever instead of getting an error.
+function sftpCall (fn, ...args) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('no SFTP reply within 5s')), 5000)
+    fn(...args, (err, data) => {
+      clearTimeout(timer)
+      if (err) return reject(err)
+      resolve(data)
+    })
+  })
+}
+
+test('SFTP stays inside the share for traversal, backslash paths and symlinks out', async () => {
+  const { base, directory } = tempShare('electerm-ssh-confine-')
+  const outside = path.join(base, 'outside.txt')
+  const widget = makeWidget({ directory, password: 'ett_confine12345' })
+  let conn
+  let linked = true
+  try {
+    const { serverInfo } = await widget.start()
+    fs.writeFileSync(path.join(directory, 'hello.txt'), 'sftp-ok')
+    fs.mkdirSync(path.join(directory, 'sub'))
+    fs.writeFileSync(path.join(directory, 'sub', 'nested.txt'), 'nested-ok')
+    fs.writeFileSync(outside, 'outside-secret')
+    try {
+      fs.symlinkSync(outside, path.join(directory, 'out-link.txt'), 'file')
+      fs.symlinkSync(path.join(directory, 'sub'), path.join(directory, 'in-link'), 'dir')
+    } catch (e) {
+      // Windows needs privileges to create symlinks; the rest still applies.
+      linked = false
+    }
+    const parsed = parseQuickConnect(serverInfo.url)
+    conn = await connect(parsed.port, parsed.password)
+    const sftp = await new Promise((resolve, reject) => {
+      conn.sftp((err, s) => err ? reject(err) : resolve(s))
+    })
+    const read = p => sftpCall(sftp.readFile.bind(sftp), p, 'utf8')
+
+    assert.equal(await read('hello.txt'), 'sftp-ok')
+    assert.equal(await read('sub/nested.txt'), 'nested-ok')
+    // a path that does not exist yet must still be creatable
+    await sftpCall(sftp.writeFile.bind(sftp), 'created.txt', 'created-ok')
+    assert.equal(fs.readFileSync(path.join(directory, 'created.txt'), 'utf8'), 'created-ok')
+
+    // '..' is collapsed into the share, and a Windows-style '..\..' must not
+    // reach the parent either — both are refused, neither reads outside.
+    const refused = [
+      '../outside.txt',
+      '../../outside.txt',
+      'sub/../../outside.txt',
+      '..\\..\\outside.txt',
+      '..\\..',
+      '..\\..\\..\\outside.txt'
+    ]
+    if (linked) {
+      refused.push('out-link.txt', 'in-link/../outside.txt')
+      assert.equal(await read('in-link/nested.txt'), 'nested-ok')
+    }
+    for (const p of refused) {
+      await assert.rejects(() => read(p), `expected ${JSON.stringify(p)} to be refused`)
+    }
+    assert.equal(fs.readFileSync(outside, 'utf8'), 'outside-secret')
+  } finally {
+    if (conn) conn.end()
+    await widget.stop()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('a refused SFTP path leaves the connection usable', async () => {
+  const { base, directory } = tempShare('electerm-ssh-alive-')
+  const widget = makeWidget({ directory, password: 'ett_alive12345' })
+  let conn
+  try {
+    const { serverInfo } = await widget.start()
+    fs.writeFileSync(path.join(directory, 'hello.txt'), 'sftp-ok')
+    const parsed = parseQuickConnect(serverInfo.url)
+    conn = await connect(parsed.port, parsed.password)
+    const sftp = await new Promise((resolve, reject) => {
+      conn.sftp((err, s) => err ? reject(err) : resolve(s))
+    })
+    const read = p => sftpCall(sftp.readFile.bind(sftp), p, 'utf8')
+    await assert.rejects(() => read('..\\..\\outside.txt'))
+    assert.equal(await read('hello.txt'), 'sftp-ok')
+  } finally {
+    if (conn) conn.end()
+    await widget.stop()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})

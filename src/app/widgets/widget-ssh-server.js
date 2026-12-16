@@ -109,14 +109,50 @@ function attachSftp (sftp, rootDir) {
   const openFiles = new Map()
   const openDirs = new Map()
 
-  const fail = (reqID, err) => {
-    sftp.status(reqID, err && err.code === 'ENOENT' ? STATUS_CODE.NO_SUCH_FILE : STATUS_CODE.FAILURE)
+  const realRoot = fs.realpathSync(rootDir)
+  const escapeError = () => {
+    const err = new Error('path escapes root')
+    err.code = 'EACCES'
+    return err
   }
+  const fail = (reqID, err) => {
+    const code = err && err.code
+    sftp.status(reqID, code === 'ENOENT'
+      ? STATUS_CODE.NO_SUCH_FILE
+      : code === 'EACCES' ? STATUS_CODE.PERMISSION_DENIED : STATUS_CODE.FAILURE)
+  }
+  // confine() throws, and these handlers run inside ssh2's EventEmitter emit,
+  // so an exception would unwind through the packet parser and leave the client
+  // waiting for a reply that never comes. Answer with a status instead.
+  const guard = (name, fn) => sftp.on(name, (reqID, ...args) => {
+    try {
+      fn(reqID, ...args)
+    } catch (err) {
+      fail(reqID, err)
+    }
+  })
   const confine = (p) => {
-    const rel = path.posix.normalize(`/${p || '/'}`)
+    // A Windows client may send backslashes. Fold them before normalizing so
+    // posix.normalize collapses '..' the same way path.join will on Windows;
+    // otherwise '..\..' survives normalization as one literal name.
+    const rel = path.posix.normalize(`/${String(p || '/').replace(/\\/g, '/')}`)
     const abs = path.join(rootDir, rel)
-    if (!abs.startsWith(rootDir)) {
-      throw new Error('path escapes root')
+    if (abs !== rootDir && !abs.startsWith(rootDir + path.sep)) {
+      throw escapeError()
+    }
+    // A symlink inside the share must not hand out files outside it. Resolve the
+    // nearest existing ancestor so a file that does not exist yet can be created.
+    let cur = abs
+    while (!fs.existsSync(cur)) {
+      const parent = path.dirname(cur)
+      if (parent === cur) {
+        break
+      }
+      cur = parent
+    }
+    const real = fs.realpathSync(cur)
+    if (real !== realRoot && !real.startsWith(realRoot + path.sep)) {
+      throw escapeError()
     }
     return abs
   }
@@ -157,25 +193,26 @@ function attachSftp (sftp, rootDir) {
     sftp.name(reqID, [{ filename: path.posix.normalize(`/${p || '/'}`), longname: '', attrs: {} }])
   })
 
-  sftp.on('STAT', (reqID, p) => {
+  guard('STAT', (reqID, p) => {
     fs.stat(confine(p), (err, st) => {
       if (err) return fail(reqID, err)
       sftp.attrs(reqID, toAttrs(st))
     })
   })
 
-  sftp.on('LSTAT', (reqID, p) => {
+  guard('LSTAT', (reqID, p) => {
     fs.lstat(confine(p), (err, st) => {
       if (err) return fail(reqID, err)
       sftp.attrs(reqID, toAttrs(st))
     })
   })
 
-  sftp.on('OPENDIR', (reqID, p) => {
-    fs.readdir(confine(p), { withFileTypes: true }, (err, entries) => {
+  guard('OPENDIR', (reqID, p) => {
+    const dirPath = confine(p)
+    fs.readdir(dirPath, { withFileTypes: true }, (err, entries) => {
       if (err) return fail(reqID, err)
       const handle = Buffer.from(`dir-${++handleCount}`)
-      openDirs.set(handle.toString(), { entries, dirPath: confine(p), sent: false })
+      openDirs.set(handle.toString(), { entries, dirPath, sent: false })
       sftp.handle(reqID, handle)
     })
   })
@@ -206,7 +243,7 @@ function attachSftp (sftp, rootDir) {
       .then(names => sftp.name(reqID, names))
   })
 
-  sftp.on('OPEN', (reqID, filename, pflags) => {
+  guard('OPEN', (reqID, filename, pflags) => {
     const flags = utils.sftp.flagsToString(pflags)
     fs.open(confine(filename), flags, (err, fd) => {
       if (err) return fail(reqID, err)
@@ -245,14 +282,14 @@ function attachSftp (sftp, rootDir) {
     fs.close(f.fd, () => sftp.status(reqID, STATUS_CODE.OK))
   })
 
-  sftp.on('REMOVE', (reqID, p) => {
+  guard('REMOVE', (reqID, p) => {
     fs.unlink(confine(p), (err) => {
       if (err) return fail(reqID, err)
       sftp.status(reqID, STATUS_CODE.OK)
     })
   })
 
-  sftp.on('MKDIR', (reqID, p) => {
+  guard('MKDIR', (reqID, p) => {
     fs.mkdir(confine(p), { recursive: true }, (err) => {
       if (err) return fail(reqID, err)
       sftp.status(reqID, STATUS_CODE.OK)

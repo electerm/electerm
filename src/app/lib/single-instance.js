@@ -9,24 +9,29 @@ const path = require('path')
 const { app } = require('electron')
 const globalState = require('./glob-state')
 
-// Get socket path based on platform
+// Get socket path based on platform. Resolved on use, not at require time:
+// create-app.js sets the app name after this module is loaded, and the name is
+// part of the path.
 function getSocketPath () {
   const appName = app.getName()
   if (process.platform === 'win32') {
     return `\\\\.\\pipe\\${appName}-instance-lock`
   }
-  // Unix socket
-  const tmpDir = app.getPath('temp')
-  return path.join(tmpDir, `${appName}-instance.sock`)
+  // Never a shared /tmp: any local account could pre-create the socket there
+  // and read the CLI secrets (--password/--passphrase/--private-key-path) that
+  // a second launch sends before the single-instance lock is taken. The sticky
+  // bit on /tmp also stops cleanupSocket() from removing someone else's file.
+  // XDG_RUNTIME_DIR and userData are both per-user; the run/ subdirectory is
+  // created 0700 so no other account can reach the socket at all.
+  const base = process.env.XDG_RUNTIME_DIR || app.getPath('userData')
+  return path.join(base, 'run', `${appName}-instance.sock`)
 }
-
-const socketPath = getSocketPath()
 
 // Clean up stale socket file on Unix
 function cleanupSocket () {
-  if (process.platform !== 'win32' && fs.existsSync(socketPath)) {
+  if (process.platform !== 'win32' && fs.existsSync(getSocketPath())) {
     try {
-      fs.unlinkSync(socketPath)
+      fs.unlinkSync(getSocketPath())
     } catch (e) {
       // Ignore errors
     }
@@ -38,6 +43,10 @@ function cleanupSocket () {
  * @param {Function} onSecondInstance - Callback when second instance sends data
  */
 function startSocketServer (onSecondInstance) {
+  const socketPath = getSocketPath()
+  if (process.platform !== 'win32') {
+    fs.mkdirSync(path.dirname(socketPath), { recursive: true, mode: 0o700 })
+  }
   cleanupSocket()
 
   const server = net.createServer((socket) => {
@@ -60,7 +69,15 @@ function startSocketServer (onSecondInstance) {
     console.error('Socket server error:', err)
   })
 
-  server.listen(socketPath)
+  server.listen(socketPath, () => {
+    if (process.platform !== 'win32') {
+      try {
+        fs.chmodSync(socketPath, 0o600)
+      } catch (e) {
+        // The 0700 parent directory is what actually keeps other users out.
+      }
+    }
+  })
 
   // Clean up on app quit
   app.on('will-quit', () => {
@@ -78,7 +95,7 @@ function startSocketServer (onSecondInstance) {
  */
 function sendToFirstInstance (data) {
   return new Promise((resolve) => {
-    const client = net.createConnection(socketPath, () => {
+    const client = net.createConnection(getSocketPath(), () => {
       client.end(JSON.stringify(data))
     })
 
