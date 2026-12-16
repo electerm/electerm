@@ -30,11 +30,11 @@ const TransferStatus = memo(function TransferStatus () {
   )
 })
 
-function TransferButton ({ tab, icon, label, count, children }) {
-  const [open, setOpen] = useState(false)
+function TransferButton ({ tab, icon, label, count, children, openTab, setOpenTab }) {
+  const open = openTab === tab
   function toggle (next) {
     if (next) window.store.handleTransferTab(tab)
-    setOpen(next)
+    setOpenTab(next ? tab : null)
   }
   return (
     <Popover
@@ -42,7 +42,7 @@ function TransferButton ({ tab, icon, label, count, children }) {
       color='var(--main)'
       destroyOnHidden
       classNames={{ root: 'transfer-list-card' }}
-      content={<TransferModal showEmpty onClose={() => setOpen(false)} />}
+      content={<TransferModal showEmpty onClose={() => toggle(false)} />}
       trigger='click'
       open={open}
       onOpenChange={toggle}
@@ -59,17 +59,24 @@ function TransferButton ({ tab, icon, label, count, children }) {
   )
 }
 
+function TransferButtons ({ count, historyCount }) {
+  // Keyboard activation doesn't fire the outside pointer event that normally
+  // dismisses the other popover. Only one trigger can own the panel.
+  const [openTab, setOpenTab] = useState(null)
+  const controls = { openTab, setOpenTab }
+  return (
+    <div className='transfer-footer'>
+      <TransferButton {...controls} tab='transfer' label={e('fileTransfers')} icon={<SwapOutlined />} count={count}>
+        {count > 0 && <TransferStatus />}
+      </TransferButton>
+      <TransferButton {...controls} tab='history' label={e('transferHistory')} icon={<HistoryOutlined />} count={historyCount} />
+    </div>
+  )
+}
+
 export default auto(function TransferFooter ({ store }) {
   const count = store.transferCount
   const historyCount = store.transferHistory.length
   if (!count && !historyCount) return null
-
-  return (
-    <div className='transfer-footer'>
-      <TransferButton tab='transfer' label={e('fileTransfers')} icon={<SwapOutlined />} count={count}>
-        {count > 0 && <TransferStatus />}
-      </TransferButton>
-      <TransferButton tab='history' label={e('transferHistory')} icon={<HistoryOutlined />} count={historyCount} />
-    </div>
-  )
+  return <TransferButtons count={count} historyCount={historyCount} />
 })

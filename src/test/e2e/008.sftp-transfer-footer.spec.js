@@ -43,6 +43,15 @@ test('file manager footer follows focus and opens transfers and history', async 
     await expect(panel.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true')
     await expect(panel.locator('.sftp-transport')).toContainText('50%')
     await expect(panel.locator('.transfer-track > div')).toHaveAttribute('style', /width: 50%/)
+    await page.keyboard.press('Tab')
+    await expect(history).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(queue).toHaveAttribute('aria-expanded', 'false')
+    await expect(history).toHaveAttribute('aria-expanded', 'true')
+    await expect(panel).toHaveCount(1)
+    await expect(panel.getByRole('tab').last()).toHaveAttribute('aria-selected', 'true')
+    await panel.getByRole('tab').first().press('Enter')
+    await expect(panel.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true')
     await panel.getByRole('tab').last().press('Enter')
     await expect(panel.getByRole('tab').last()).toHaveAttribute('aria-selected', 'true')
     await panel.getByRole('tab').first().press('Space')
@@ -119,6 +128,47 @@ test('file manager footer follows focus and opens transfers and history', async 
     await panel.getByText('Clear', { exact: true }).click()
     await expect(footer).toHaveCount(0)
     await expect(panel).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})
+
+test('FTP folder uploads count each completed file once across batches', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.locator('.session-current .fileManager.type-tab').click()
+    await page.evaluate(() => {
+      const { store } = window
+      const tabId = store.activeTabId
+      const pane = window.refs.get('sftp-' + tabId)
+      pane.type = 'ftp'
+      pane.localList = async () => [{ name: 'small', size: 500 }, { name: 'large', size: 2000000 }]
+      pane.sftp = {
+        stat: async () => { throw new Error('Missing') },
+        mkdir: async () => {},
+        upload ({ localPath, onEnd }) {
+          if (localPath.endsWith('small')) setTimeout(onEnd, 1)
+          else window.finishLargeUpload = onEnd
+          return Promise.resolve({ destroy () {} })
+        },
+        destroy () {}
+      }
+      store.addTransferList([{
+        id: 'folder',
+        tabId,
+        typeFrom: 'local',
+        typeTo: 'remote',
+        fromPath: '/folder',
+        toPath: '/uploaded',
+        fromFile: { isDirectory: true, size: 4096 }
+      }])
+    })
+    await page.waitForFunction(() => !!window.finishLargeUpload)
+    await expect(page.locator('.transfer-progress')).toHaveText('500 B')
+    await page.evaluate(() => window.finishLargeUpload())
+    await expect(page.locator('.transfer-progress')).toHaveCount(0)
+    expect(await page.evaluate(() => window.store.transferHistory[0].size)).toBe(2000500)
   } finally {
     await app.close()
   }
