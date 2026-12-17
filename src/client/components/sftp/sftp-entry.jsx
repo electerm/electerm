@@ -74,6 +74,12 @@ export default class Sftp extends Component {
   }
 
   componentDidUpdate (prevProps, prevState) {
+    if (this.remoteOnly) {
+      if (this.hoverType === typeMap.local) this.hoverType = null
+      if (this.state.selectedType === typeMap.local) {
+        this.setState({ selectedFiles: new Set(), selectedType: '', lastClickedFile: null })
+      }
+    }
     const filterChanged = this.state.remoteKeyword !== prevState.remoteKeyword ||
       this.state.remoteShowHiddenFile !== prevState.remoteShowHiddenFile
     if (filterChanged || this.state.selectedFiles !== prevState.selectedFiles) {
@@ -207,10 +213,13 @@ export default class Sftp extends Component {
     this.hoverType = type
   }
 
-  getTypeToFilterTarget = () => {
-    return this.hoverType ||
-      this.state.lastClickedFile?.type ||
-      typeMap.local
+  get remoteOnly () {
+    return this.props.hideLocal && this.shouldRenderRemote()
+  }
+
+  getShortcutTarget = hoverType => {
+    if (this.remoteOnly) return typeMap.remote
+    return hoverType || this.state.lastClickedFile?.type || typeMap.local
   }
 
   // Type-to-filter: plain keystrokes edit the keyword of the hovered
@@ -223,7 +232,7 @@ export default class Sftp extends Component {
     ) {
       return false
     }
-    const type = this.getTypeToFilterTarget()
+    const type = this.getShortcutTarget(this.hoverType)
     const prop = `${type}Keyword`
     let edit
     if (e.key === 'Backspace') {
@@ -1057,7 +1066,8 @@ export default class Sftp extends Component {
     const restore = new Set()
     let names
     let reveal = replace
-    if (replace) {
+    // A local history request can finish after its pane was hidden.
+    if (replace && !(type === typeMap.local && this.remoteOnly)) {
       const ownsSelection = this.state.selectedType === type
       const file = (activate || ownsSelection) && visible.find(file => file.name === item)
       if (cursor && missingItem && (activate || ownsSelection)) restore.add(item)

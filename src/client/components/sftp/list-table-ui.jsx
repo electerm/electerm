@@ -21,6 +21,11 @@ const onDragCls = 'sftp-ondrag'
 const onDragOverCls = 'sftp-dragover'
 const onMultiDragCls = 'sftp-dragover-multi'
 
+// Leave space for the parent directory and two file rows below the controls.
+const controlsHeight = 42 + 30 + 32
+const sftpControlsHeight = controlsHeight + 22
+export const minSftpHeight = sftpControlsHeight + 3 * rowHeight
+
 export default class FileListTable extends Component {
   constructor (props) {
     super(props)
@@ -377,7 +382,7 @@ export default class FileListTable extends Component {
   render () {
     const { fileList, height, type } = this.props
     // Session already removed the tab strip and terminal controls for SSH.
-    const containerHeight = Math.max(0, height - 42 - 30 - 32 - (this.props.isFtp ? 90 : 22))
+    const containerHeight = Math.max(0, height - (this.props.isFtp ? controlsHeight + 90 : sftpControlsHeight))
     const props = {
       ref: this.containerRef,
       className: 'sftp-table-content overscroll-y relative',

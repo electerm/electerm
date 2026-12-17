@@ -103,8 +103,9 @@ it('copies terminal selections after saving a remote file in split view', async 
   }
 })
 
-it('switches split positions without replacing the SSH terminal and restores the layout', async () => {
+async function withSplitSession (run) {
   const rootDir = fs.mkdtempSync(join(appOptions.env.TEMP, 'split-'))
+  fs.writeFileSync(join(rootDir, 'remote.txt'), 'sample')
   const server = await startTestSshServer({ port: 0, rootDir })
   let app
   try {
@@ -132,6 +133,16 @@ it('switches split positions without replacing the SSH terminal and restores the
     await expect(remote).toBeVisible()
     await expect(local).toBeVisible()
     await expect(terminal).toBeVisible()
+    await expect(remote.locator('.sftp-item[title="remote.txt"]')).toBeVisible()
+    await run({ page, session, local, remote, terminal, divider, menu })
+  } finally {
+    await app?.close()
+    await stopTestSshServer(server)
+  }
+}
+
+it('switches split positions without replacing the SSH terminal and restores the layout', async () => {
+  await withSplitSession(async ({ page, session, local, remote, terminal, divider, menu }) => {
     const original = await terminal.elementHandle()
     await session.locator('.session-more-toggle').click()
     for (const [position, axis, sign] of [['left', 'x', -1], ['bottom', 'y', 1], ['top', 'y', -1], ['right', 'x', 1]]) {
@@ -173,8 +184,88 @@ it('switches split positions without replacing the SSH terminal and restores the
     await expect(divider).toHaveAttribute('aria-orientation', 'horizontal')
     await page.setViewportSize({ width: 1500, height: 720 })
     await expect(divider).toHaveAttribute('aria-orientation', 'vertical')
-  } finally {
-    await app?.close()
-    await stopTestSshServer(server)
-  }
+  })
+})
+
+it('drops the hidden local selection and sends shortcuts to remote files', async () => {
+  await withSplitSession(async ({ page, session, local, remote, menu }) => {
+    const folder = local.locator('.sftp-item[title="Documents"]')
+    await folder.click()
+    await expect(folder).toHaveClass(/selected/)
+    await session.locator('.session-more-toggle').click()
+    await menu.getByRole('checkbox').check()
+    await expect(local).toBeHidden()
+    await session.locator('.session-more-toggle').click()
+    await page.evaluate(() => {
+      const pane = window.refs.get('sftp-' + window.store.activeTabId)
+      pane.confirmDelete = async () => {
+        window.deleteAttempted = true
+        return false
+      }
+      pane.remoteDom.onCopy = files => { window.copied = files.map(f => f.name) }
+    })
+    await page.keyboard.press('Delete')
+    expect(await page.evaluate(() => !!window.deleteAttempted)).toBe(false)
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('ControlOrMeta+c')
+    expect(await page.evaluate(() => window.copied)).toEqual(['remote.txt'])
+    await page.keyboard.type('rem')
+    await expect(remote.locator('.sftp-keyword-bar')).toHaveText('rem')
+  })
+})
+
+it('routes stacked divider arrow keys to resizing without selecting files', async () => {
+  await withSplitSession(async ({ page, session, divider, menu }) => {
+    for (const position of ['top', 'bottom']) {
+      await session.locator('.session-more-toggle').click()
+      await menu.locator('.split-preview.' + position).click()
+      await session.locator('.session-more-toggle').click()
+      const start = (await divider.boundingBox()).y
+      await divider.focus()
+      await page.keyboard.press('ArrowDown')
+      await expect.poll(async () => (await divider.boundingBox()).y).toBeGreaterThan(start)
+      await page.keyboard.press('ArrowUp')
+      await expect.poll(async () => (await divider.boundingBox()).y).toBeCloseTo(start, 0)
+      await expect(session.locator('.sftp-item.selected')).toHaveCount(0)
+    }
+  })
+})
+
+it('keeps file rows visible after dragging and restoring a stacked split', async () => {
+  await withSplitSession(async ({ page, session, divider, remote, menu }) => {
+    await page.setViewportSize({ width: 1500, height: 720 })
+    await session.locator('.session-more-toggle').click()
+    await menu.locator('.split-preview.top').click()
+    await session.locator('.session-more-toggle').click()
+    await expect(divider).toHaveAttribute('aria-orientation', 'horizontal')
+    const rect = await divider.boundingBox()
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(rect.x + rect.width / 2, 710, { steps: 5 })
+    await page.mouse.up()
+    const listHeight = () => remote.locator('.sftp-table-content').evaluate(el => el.clientHeight)
+    await expect.poll(async () => (await divider.boundingBox()).y).toBeGreaterThan(rect.y)
+    await expect.poll(listHeight).toBeGreaterThanOrEqual(72)
+    await expect(remote.locator('.sftp-item[title="remote.txt"]')).toBeInViewport()
+
+    // A saved split from a taller window may exceed the current limit.
+    const previous = await page.evaluate(() => {
+      const id = window.store.activeTabId
+      window.localStorage.setItem('session.splitView', JSON.stringify({ position: 'bottom', size: 80 }))
+      window.store.onSelectBookmark('layout-ssh')
+      return id
+    })
+    await page.waitForFunction(id => window.store.activeTabId !== id, previous)
+    await expect(remote.locator('.sftp-item[title="remote.txt"]')).toBeVisible()
+    await expect.poll(listHeight).toBeGreaterThanOrEqual(72)
+    const before = (await divider.boundingBox()).y
+    await divider.press('ArrowDown')
+    await expect.poll(async () => (await divider.boundingBox()).y).toBeGreaterThan(before)
+
+    await page.setViewportSize({ width: 1500, height: 360 })
+    await expect(divider).toHaveAttribute('aria-orientation', 'vertical')
+    await expect.poll(listHeight).toBeGreaterThanOrEqual(72)
+    await page.setViewportSize({ width: 1500, height: 720 })
+    await expect(divider).toHaveAttribute('aria-orientation', 'horizontal')
+  })
 })
