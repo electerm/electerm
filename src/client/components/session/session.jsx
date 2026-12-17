@@ -119,10 +119,6 @@ export default class SessionWrapper extends Component {
 
   isSplitReversed = () => ['right', 'bottom'].includes(this.state.split.position)
 
-  get tooShortToStack () {
-    return this.props.computeHeight(this.props.height) * 0.8 < minSftpHeight
-  }
-
   getSplitDirection = () => {
     const {
       sshSftpSplitView
@@ -132,7 +128,7 @@ export default class SessionWrapper extends Component {
     }
     // Short cells in multi-session grids may not fit a stacked file list
     // even with the terminal at its 20% minimum. Keep the saved preference.
-    if (this.tooShortToStack) return 'leftRight'
+    if (this.props.computeHeight(this.props.height) * 0.8 < minSftpHeight) return 'leftRight'
     const { position } = this.state.split
     if (position === 'auto') {
       const { width, height } = this.props
@@ -573,10 +569,11 @@ export default class SessionWrapper extends Component {
     if (direction === 'topDown') {
       return Math.max(20, Math.min(80, 100 - minSftpHeight * 100 / computeHeight(height)))
     }
-    if (direction === 'leftRight' && this.tooShortToStack) {
-      // A stacked proportion can leave no room for filenames when used horizontally.
+    if (direction === 'leftRight') {
+      // Reserve space per visible file pane regardless of window height.
+      // On narrow screens keep at least the 20–40% terminal range adjustable.
       const count = tab.host && !this.state.split.hideLocal ? 2 : 1
-      return Math.max(20, Math.min(80, 100 - count * minFilePaneWidth * 100 / width))
+      return Math.max(40, Math.min(80, 100 - count * minFilePaneWidth * 100 / width))
     }
     return 80
   }

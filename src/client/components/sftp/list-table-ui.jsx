@@ -105,10 +105,12 @@ export default class FileListTable extends Component {
 
   componentDidUpdate (prevProps) {
     const { reveal, fileList, path } = this.props
-    if (prevProps.path !== path || (reveal && prevProps.reveal !== reveal)) {
+    const filterChanged = prevProps.keyword !== this.props.keyword
+    const reposition = this.props.scrollSection && (filterChanged || prevProps.scrollSection !== this.props.scrollSection)
+    if (prevProps.path !== path || (reveal && (prevProps.reveal !== reveal || reposition))) {
       this.revealItem()
     } else if (prevProps.sortProp !== this.props.sortProp || prevProps.sortDirection !== this.props.sortDirection ||
-      prevProps.keyword !== this.props.keyword || prevProps.showHidden !== this.props.showHidden ||
+      filterChanged || prevProps.showHidden !== this.props.showHidden ||
       (prevProps.fileList !== this.props.fileList && this.props.fileList[0]?.isEditing)) {
       this.containerRef.current.scrollTop = 0
     } else if (reveal && prevProps.fileList !== fileList) {

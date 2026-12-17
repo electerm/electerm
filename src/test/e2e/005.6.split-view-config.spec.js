@@ -265,6 +265,17 @@ it('keeps file rows visible after dragging and restoring a stacked split', async
     await expect.poll(listHeight).toBeGreaterThanOrEqual(72)
     const name = remote.locator('.real-file-item .shi-name').first()
     await expect.poll(async () => (await name.boundingBox()).width).toBeGreaterThan(60)
+
+    // Restoring 80% must leave room for filenames even as the automatic
+    // layout crosses the height threshold and stays side by side.
+    await session.locator('.session-more-toggle').click()
+    await menu.locator('label:has(input[value=auto])').click()
+    await page.setViewportSize({ width: 960, height: 500 })
+    await expect.poll(async () => (await remote.boundingBox()).height).toBeGreaterThan(300)
+    await expect.poll(async () => (await name.boundingBox()).width).toBeGreaterThan(60)
+    await menu.locator('.split-preview.bottom').click()
+    await session.locator('.session-more-toggle').click()
+
     await page.setViewportSize({ width: 1500, height: 720 })
     await expect(divider).toHaveAttribute('aria-orientation', 'horizontal')
     const before = (await divider.boundingBox()).y
@@ -298,5 +309,11 @@ it('keeps file rows reachable in short multi-session grids', async () => {
       await expect(selected).toHaveClass(/selected/)
       await expect(selected).toBeInViewport({ ratio: 0.95 })
     }
+    await page.keyboard.press('ArrowDown')
+    const second = remote.locator('.real-file-item').nth(1)
+    await expect(second).toHaveClass(/selected/)
+    await page.keyboard.type('r')
+    await expect(remote.locator('.sftp-keyword-bar')).toHaveText('r')
+    await expect(second).toBeInViewport({ ratio: 0.95 })
   })
 })
