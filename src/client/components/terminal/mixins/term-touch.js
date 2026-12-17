@@ -53,8 +53,6 @@ import {
   shouldOpenContextMenu
 } from '../../../common/right-click-behavior.js'
 
-const DEFAULT_WORD_SEPARATOR = './\\()"\'-:,.;<>~!@#$%^&*|+=[]{}`~ ?'
-
 // the select-text overlay; its own native selection must stay out of the
 // terminal gesture layer
 const SELECT_TEXT_CLASS = '.terminal-select-text'
@@ -347,34 +345,16 @@ export const touchMixin = {
       return null
     }
     const { col, absRow } = coords
-    const anchor = { col, absRow }
-    const line = term.buffer.active.getLine(absRow)
-    if (!line) {
-      return anchor
+    // Use the same cell boundaries as double click, including wide glyphs
+    // and soft wraps. Blanks and separators still give a valid drag anchor.
+    const range = term.getWordRangeAt(col, absRow)
+    if (!range) {
+      return { col, absRow }
     }
-    const text = line.translateToString(true)
-    const wordSeparator = this.props.config.terminalWordSeparator ||
-      DEFAULT_WORD_SEPARATOR
-
-    // touched a blank/separator cell: nothing to expand, but it is still a
-    // valid place to start dragging from
-    const char = col < text.length ? text[col] : ''
-    if (!char || wordSeparator.includes(char)) {
-      return anchor
-    }
-
-    let start = col
-    while (start > 0 && !wordSeparator.includes(text[start - 1])) {
-      start--
-    }
-    let end = col
-    while (end < text.length && !wordSeparator.includes(text[end])) {
-      end++
-    }
-    if (end > start) {
-      term.select(start, absRow, end - start)
-    }
-    return { col: start, absRow }
+    const { start, end } = range
+    const length = (end.y - start.y) * term.cols + end.x - start.x
+    term.select(start.x, start.y, length)
+    return { col: start.x, absRow: start.y }
   },
 
   /**
