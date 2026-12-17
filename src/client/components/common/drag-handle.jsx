@@ -49,6 +49,7 @@ export default function DragHandle ({
     let position = start
     let frame = 0
     let lastValue = value
+    const pressedPens = new Set()
 
     function resize (finished) {
       const next = clamp(value + (position - start) * scale)
@@ -62,8 +63,10 @@ export default function DragHandle ({
     function move (event) {
       // VirtualBox on Linux can report a USB tablet as a mouse on press
       // and release, but as a pen with a different ID during movement.
+      // Those moves still target the handle and have no separate pen press.
       const tabletMove = pointerType === 'mouse' && event.pointerType === 'pen' &&
-        event.isPrimary && (event.buttons & 1)
+        event.isPrimary && (event.buttons & 1) && event.target === el &&
+        !pressedPens.has(event.pointerId)
       if (event.pointerId !== pointerId && !tabletMove) return
       // Release may have happened outside the window after capture was lost.
       if (!(event.buttons & 1)) return finish(event)
@@ -78,7 +81,13 @@ export default function DragHandle ({
     }
 
     function finish (event) {
-      if (event.type !== 'blur' && event.pointerId !== pointerId) return
+      if (event.type !== 'blur' && event.pointerId !== pointerId) {
+        if (event.pointerType === 'pen') {
+          if (event.type === 'pointerdown') pressedPens.add(event.pointerId)
+          else pressedPens.delete(event.pointerId)
+        }
+        return
+      }
       cleanup.current()
       if (event.type === 'pointerup') position = event[coordinate]
       resize(true)
