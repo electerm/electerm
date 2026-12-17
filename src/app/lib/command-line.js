@@ -106,16 +106,21 @@ PROXY_SERVER="socks5://127.0.0.1:1080" electerm
   // Chromium can reorder switches before positional values in a native
   // second-instance event. Do not consume another switch as a filename or
   // interpret the displaced value as a connection target.
+  let splitValue = false
   if (argv) {
     for (const [i, arg] of argv.entries()) {
       if (arg === '--') break
       const option = prog.options.find(opt => opt.is(arg))
       if (!option?.required && !option?.optional) continue
       if (argv[i + 1]?.startsWith('-')) return null
+      splitValue = true
     }
   }
   try {
     prog.parse(argv, options)
+    // A displaced password can look like a host. Only attached option values
+    // (e.g. --title=name) are unambiguous alongside positional arguments.
+    if (splitValue && prog.args.length) return null
   } catch (err) {
     // Parsing a second launch must never exit the running application.
     if (argv) return null

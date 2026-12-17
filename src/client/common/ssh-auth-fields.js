@@ -144,6 +144,17 @@ function launchSshFile (file, cwd, literal = false) {
   return /^~(?:$|[/\\])/.test(value) ? value : resolveLaunchFile(value, cwd)
 }
 
+function resolveLaunchIdentity (values, cwd) {
+  const result = { ...values }
+  const files = Array.isArray(values.identityFiles) && values.identityFiles
+  if (values.privateKeyPath) {
+    result.privateKeyPath = launchSshFile(values.privateKeyPath, cwd, files && files.includes(values.privateKeyPath))
+  }
+  if (files) result.identityFiles = files.map(file => launchSshFile(file, cwd, true))
+  if (values.certificatePath) result.certificatePath = launchSshFile(values.certificatePath, cwd)
+  return result
+}
+
 export function cliSshAuthFields (values, privateKeyPath, cwd) {
   if (privateKeyPath) {
     // Compare the original -i with identities from URLs and --opts before
@@ -155,14 +166,10 @@ export function cliSshAuthFields (values, privateKeyPath, cwd) {
     }
     values = mergeSshIdentity(values, replacement, { editIdentityFiles: true })
   }
-  const result = { ...values }
-  if (cwd) {
-    const files = Array.isArray(values.identityFiles) && values.identityFiles
-    if (values.privateKeyPath) {
-      result.privateKeyPath = launchSshFile(values.privateKeyPath, cwd, files && files.includes(values.privateKeyPath))
-    }
-    if (files) result.identityFiles = files.map(file => launchSshFile(file, cwd, true))
-    if (values.certificatePath) result.certificatePath = launchSshFile(values.certificatePath, cwd)
+  const result = cwd ? resolveLaunchIdentity(values, cwd) : { ...values }
+  if (cwd && Array.isArray(values.connectionHoppings)) {
+    result.connectionHoppings = values.connectionHoppings.map(hop =>
+      hop && typeof hop === 'object' ? resolveLaunchIdentity(hop, cwd) : hop)
   }
   result.authType = inferSshAuthType(result)
   return result

@@ -79,7 +79,7 @@ describe('second instance .vv dispatch', () => {
     emit(['--title', 'label.vv', 'user@example.org'], { progs })
     emit(['console.vv'], { progs: { vvFile: path.join(cwd, 'parsed.vv') } })
     emit(['console.vv'])
-    emit(['--title', 'label.vv', 'user@example.org'])
+    emit(['--title=label.vv', 'user@example.org'])
     emit(['ssh://user@example.org'])
     emit(['--mcp'])
     assert.deepEqual(opened, [path.join(cwd, 'parsed.vv'), path.join(cwd, 'console.vv')])
@@ -106,11 +106,12 @@ describe('second instance .vv dispatch', () => {
     }
     assert.deepEqual(files(forwarded[3]), resolved)
     assert.deepEqual(files(forwarded[4]), resolved)
-    const paired = { identityFiles: ['id'], privateKeyPath: 'id', certificatePath: 'id-cert.pub' }
+    const jump = { identityFiles: ['jump'], privateKeyPath: 'jump', certificatePath: 'jump-cert.pub' }
+    const paired = { identityFiles: ['id'], privateKeyPath: 'id', certificatePath: 'id-cert.pub', connectionHoppings: [jump] }
     const url = 'ssh://alice@host.example?opts=' + encodeURIComponent(JSON.stringify(paired))
-    emit(['-i', 'id', '--opts', JSON.stringify(paired), 'user@example.org'])
-    emit(['-i', 'id', url])
-    emit(['--opts', JSON.stringify(paired), 'user@example.org'])
+    emit(['--private-key-path=id', '--opts=' + JSON.stringify(paired), 'user@example.org'])
+    emit(['--private-key-path=id', url])
+    emit(['--opts=' + JSON.stringify(paired), 'user@example.org'])
     emit([url])
     for (const launch of forwarded.slice(-4)) {
       const tab = launch.options.opts ? JSON.parse(launch.options.opts) : parseQuickConnect(launch.argv[0])
@@ -118,6 +119,11 @@ describe('second instance .vv dispatch', () => {
       assert.equal(merged.privateKeyPath, path.join(cwd, 'id'))
       assert.equal(merged.certificatePath, path.join(cwd, 'id-cert.pub'))
       assert.deepEqual(merged.identityFiles, [path.join(cwd, 'id')])
+      assert.deepEqual(merged.connectionHoppings[0], {
+        privateKeyPath: path.join(cwd, 'jump'),
+        certificatePath: path.join(cwd, 'jump-cert.pub'),
+        identityFiles: [path.join(cwd, 'jump')]
+      })
       assert.equal(cliSshAuthFields(tab, 'other', cwd).certificatePath, '')
     }
     emit(['-i', '  ~/.ssh/id  '])
@@ -127,7 +133,8 @@ describe('second instance .vv dispatch', () => {
     assert.deepEqual(literal.identityFiles, [literal.privateKeyPath])
     assert.deepEqual(cliSshAuthFields({ identityFiles: [] }, 'none', cwd).identityFiles, ['none'])
     emit(['--title', '--allow-file-access-from-files', 'name.vv', 'user@example.org'])
-    assert.equal(forwarded.at(-1), undefined)
+    emit(['--password', 'user@example.org', 'displaced-value'])
+    assert.deepEqual(forwarded.slice(-2), [undefined, undefined])
     assert.equal(opened.length, 2)
     emit(['-i', '   '])
     assert.equal(files(forwarded.at(-1)).privateKeyPath, '')
