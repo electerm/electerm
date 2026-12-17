@@ -1,6 +1,10 @@
 const fs = require('fs')
 const path = require('path')
 
+// Let the OS follow nested links before evaluating '..' in a link target.
+// The JS implementation can collapse it against the link's parent instead.
+const realPath = process.platform === 'win32' ? fs.realpathSync : fs.realpathSync.native
+
 function virtualPath (input) {
   // On Unix a backslash is a literal character, including in READDIR results.
   const name = process.platform === 'win32' ? input.replace(/\\/g, '/') : input
@@ -32,8 +36,8 @@ function confine (root, input, operation) {
   while (cur !== root && !fs.lstatSync(cur, { throwIfNoEntry: false })) {
     cur = path.dirname(cur)
   }
-  checkInside(root, fs.realpathSync(cur))
+  checkInside(root, realPath(cur))
   return target
 }
 
-module.exports = { virtualPath, confine }
+module.exports = { virtualPath, confine, realPath }

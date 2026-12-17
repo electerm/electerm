@@ -4,7 +4,7 @@ const path = require('path')
 const { exec } = require('child_process')
 const uid = require('../common/uid')
 const { Server, utils } = require('@electerm/ssh2')
-const { virtualPath, confine } = require('./sftp-path')
+const { virtualPath, confine, realPath } = require('./sftp-path')
 
 // The shipped test/test credentials rooted at $HOME handed anyone who could
 // reach the port a shell as the electerm user. Same treatment as the FTP
@@ -405,7 +405,7 @@ function widgetRun (instanceConfig, ctx = {}) {
       throw new Error('The SSH share path must be a directory')
     }
 
-    const sftpRoot = fs.realpathSync(directory)
+    const sftpRoot = realPath(directory)
     const credentials = `${encodeURIComponent(config.username)}:${encodeURIComponent(config.password)}`
     const params = new URLSearchParams()
     if (credentials.includes('%')) params.set('encodedUserInfo', '1')

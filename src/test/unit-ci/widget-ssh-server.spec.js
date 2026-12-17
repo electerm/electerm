@@ -298,6 +298,31 @@ test('SFTP accepts children of a filesystem root', () => {
   assert.equal(confine(root, path.relative(root, dir)), dir)
 })
 
+test('SFTP follows nested links before parent segments in the share target', { skip: process.platform === 'win32' }, async () => {
+  const { base, directory } = tempShare('electerm-ssh-links-')
+  const releases = path.join(base, 'releases')
+  const widget = makeWidget({ directory, password: 'ett_links12345' })
+  let conn
+  try {
+    fs.mkdirSync(path.join(releases, 'v1'), { recursive: true })
+    fs.symlinkSync('releases/v1', path.join(base, 'current'))
+    fs.symlinkSync('current/..', directory)
+    fs.writeFileSync(path.join(releases, 'version'), 'expected')
+    fs.symlinkSync('../current/../version', path.join(releases, 'latest'))
+    const { serverInfo } = await widget.start()
+    const parsed = parseQuickConnect(serverInfo.url)
+    conn = await connect(parsed.port, parsed.password)
+    const sftp = await sftpCall(conn.sftp.bind(conn))
+    for (const file of ['version', 'latest']) {
+      assert.equal(await sftpCall(sftp.readFile.bind(sftp), file, 'utf8'), 'expected')
+    }
+  } finally {
+    if (conn) conn.end()
+    await widget.stop()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
+
 test('SFTP stays inside the share for traversal, backslash paths and symlinks out', async () => {
   const { base, directory } = tempShare('electerm-ssh-confine-')
   const outside = path.join(base, 'outside.txt')
