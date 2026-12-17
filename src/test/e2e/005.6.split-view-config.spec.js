@@ -249,6 +249,13 @@ it('keeps file rows visible after dragging and restoring a stacked split', async
     await expect.poll(async () => (await divider.boundingBox()).y).toBeGreaterThan(rect.y)
     await expect.poll(listHeight).toBeGreaterThanOrEqual(72)
     await expect(remote.locator('.sftp-item[title="remote.txt"]')).toBeInViewport()
+    const rows = remote.locator('.real-file-item')
+    await rows.nth(1).click()
+    await page.keyboard.press('ArrowDown')
+    await expect(rows.last()).toHaveClass(/selected/)
+    await page.keyboard.type('r')
+    await expect(remote.locator('.sftp-keyword-bar')).toHaveText('r')
+    await expect(rows.last()).toBeInViewport({ ratio: 0.95 })
 
     // A saved split from a taller window may exceed the current limit.
     const previous = await page.evaluate(() => {
@@ -294,26 +301,27 @@ it('keeps file rows reachable in short multi-session grids', async () => {
     await expect(divider).toHaveAttribute('aria-orientation', 'vertical')
     await expect(remote).toHaveCSS('overflow-y', 'auto')
     await expect.poll(() => remote.locator('.sftp-table-content').evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(72)
-    const file = remote.locator('.real-file-item').first()
+    const rows = remote.locator('.real-file-item')
+    const file = rows.first()
     await file.click({ timeout: 5000 })
     await expect(file).toBeInViewport()
     await expect(file).toHaveClass(/selected/)
 
-    // In a cell shorter than the list, wrapping must also scroll the section.
+    // Keep the keyboard selection visible as the outer section shrinks.
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await expect(rows.last()).toHaveClass(/selected/)
     await page.setViewportSize({ width: 1280, height: 432 })
     await expect.poll(async () => (await remote.boundingBox()).height).toBeLessThan(72)
-    await remote.evaluate(el => { el.scrollTop = el.scrollHeight })
-    for (const index of [1, 2, 0]) {
+    await expect(rows.last()).toBeInViewport({ ratio: 0.95 })
+    for (const index of [0, 1, 2, 0, 1]) {
       await page.keyboard.press('ArrowDown')
-      const selected = remote.locator('.real-file-item').nth(index)
+      const selected = rows.nth(index)
       await expect(selected).toHaveClass(/selected/)
       await expect(selected).toBeInViewport({ ratio: 0.95 })
     }
-    await page.keyboard.press('ArrowDown')
-    const second = remote.locator('.real-file-item').nth(1)
-    await expect(second).toHaveClass(/selected/)
     await page.keyboard.type('r')
     await expect(remote.locator('.sftp-keyword-bar')).toHaveText('r')
-    await expect(second).toBeInViewport({ ratio: 0.95 })
+    await expect(rows.nth(1)).toBeInViewport({ ratio: 0.95 })
   })
 })
