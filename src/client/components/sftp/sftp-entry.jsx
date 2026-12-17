@@ -1465,6 +1465,9 @@ export default class Sftp extends Component {
         }, width)
       )
     }
+    if (this.props.hideLocal) {
+      return this.renderSection(typeMap.remote, { width, height, left: 0, top: 0 }, width)
+    }
     return arr.map((t, i) => {
       const style = {
         width: width / 2,

@@ -72,8 +72,42 @@
 .session-v-info
   line-height 30px
 
-.not-split-view > .ant-splitter-bar .ant-splitter-bar-dragger
-  display none
+.session-split-view, .not-split-view
+  display flex
+  > .session-panel
+    flex none
+    min-width 0
+    min-height 0
+    overflow hidden
+
+.session-divider
+  position relative
+  z-index 10
+  flex none
+  touch-action none
+  user-select none
+  &::after
+    content ''
+    position absolute
+    inset 0
+    background var(--main-lighter)
+  &[aria-orientation=vertical]
+    width 8px
+    margin 0 -4px
+    cursor col-resize
+    &::after
+      left 3px
+      right 3px
+  &[aria-orientation=horizontal]
+    height 8px
+    margin -4px 0
+    cursor row-resize
+    &::after
+      top 3px
+      bottom 3px
+  &:hover, &:focus-visible, &:active
+    &::after
+      background var(--primary)
 
 .sess-icon
   margin-right 10px
