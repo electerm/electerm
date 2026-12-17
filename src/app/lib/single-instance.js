@@ -132,29 +132,30 @@ function sendToFirstInstance (data) {
  */
 async function handleSingleInstance (progs) {
   // Try to send to existing instance first via socket
-  const sent = await sendToFirstInstance(progs?.options?.mcp ? undefined : progs)
+  const data = progs?.options?.mcp ? undefined : progs
+  if (await sendToFirstInstance(data)) return false
   // Claim the native lock before binding the socket. Two fresh launches
   // racing to start must not remove each other's socket.
-  if (sent || !app.requestSingleInstanceLock()) return false
+  // When the socket is unavailable, Electron can also carry the parsed CLI.
+  if (!app.requestSingleInstanceLock(data ? { progs: data } : {})) return false
 
   // We are the primary instance, start socket server
-  startSocketServer((data) => {
-    // Older launchers can still send the full payload instead of an empty probe.
-    if (data?.options?.mcp) return
-    const win = globalState.get('win')
-    if (win) {
-      if (win.isMinimized()) {
-        win.restore()
-      }
-      win.focus()
-      win.webContents.send('add-tab-from-command-line', data)
-    }
-  })
-
+  startSocketServer(forwardSecondInstance)
   return true
 }
 
+function forwardSecondInstance (data) {
+  // Older launchers can still send the full payload instead of an empty probe.
+  if (data?.options?.mcp) return
+  const win = globalState.get('win')
+  if (!win) return
+  if (win.isMinimized()) win.restore()
+  win.focus()
+  if (data) win.webContents.send('add-tab-from-command-line', data)
+}
+
 module.exports = {
+  forwardSecondInstance,
   handleSingleInstance,
   sendToFirstInstance,
   startSocketServer

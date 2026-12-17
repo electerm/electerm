@@ -332,6 +332,8 @@ test('SFTP stays inside the share for traversal, backslash paths and symlinks ou
     } else {
       fs.writeFileSync(path.join(directory, 'sub\\nested.txt'), 'literal')
       assert.equal(await read('sub\\nested.txt'), 'literal')
+      await assert.rejects(sftpCall(sftp.unlink.bind(sftp), 'hello.txt/'), { code: STATUS_CODE.FAILURE })
+      assert.equal(await read('hello.txt'), 'sftp-ok')
     }
     // a path that does not exist yet must still be creatable
     await sftpCall(sftp.writeFile.bind(sftp), 'created.txt', 'created-ok')
@@ -347,6 +349,13 @@ test('SFTP stays inside the share for traversal, backslash paths and symlinks ou
     ]
     if (linked) {
       await assert.rejects(read('out-link.txt'), { code: STATUS_CODE.PERMISSION_DENIED })
+      const broken = path.join(directory, 'broken')
+      fs.symlinkSync('missing.txt', broken, 'file')
+      const attrs = await sftpCall(sftp.lstat.bind(sftp), 'broken')
+      assert.ok(attrs.isSymbolicLink())
+      await assert.rejects(read('broken'), { code: STATUS_CODE.NO_SUCH_FILE })
+      await sftpCall(sftp.unlink.bind(sftp), 'broken')
+      assert.equal(fs.lstatSync(broken, { throwIfNoEntry: false }), undefined)
       refused.push('in-link/../outside.txt')
       assert.equal(await read('in-link/nested.txt'), 'nested-ok')
     }

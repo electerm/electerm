@@ -17,12 +17,18 @@ function checkInside (root, target) {
 }
 
 // root is the canonical directory captured at server startup.
-function confine (root, input) {
-  const target = path.resolve(root, '.' + virtualPath(input))
+function confine (root, input, operation) {
+  const target = path.join(root, virtualPath(input))
   checkInside(root, target)
+  // LSTAT and REMOVE act on the link itself, including a broken link. A
+  // trailing separator requires directory resolution even for those calls.
+  const noFollow = operation === 'LSTAT' || operation === 'REMOVE'
+  let cur = path.resolve(target)
+  if (noFollow && cur !== root && !target.endsWith(path.sep)) {
+    cur = path.dirname(cur)
+  }
   // Allow creation below an existing directory. lstat stops at dangling links
   // so realpath rejects them instead of treating them as new filenames.
-  let cur = target
   while (cur !== root && !fs.lstatSync(cur, { throwIfNoEntry: false })) {
     cur = path.dirname(cur)
   }

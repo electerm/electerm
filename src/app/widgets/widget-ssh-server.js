@@ -121,7 +121,7 @@ function attachSftp (sftp, rootDir) {
   // waiting for a reply that never comes. Answer with a status instead.
   const guard = (name, fn) => sftp.on(name, (reqID, p, ...args) => {
     try {
-      fn(reqID, confine(rootDir, p), ...args)
+      fn(reqID, confine(rootDir, p, name), ...args)
     } catch (err) {
       fail(reqID, err)
     }

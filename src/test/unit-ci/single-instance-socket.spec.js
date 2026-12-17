@@ -110,8 +110,23 @@ test('without a private socket directory the native lock still works', { skip: i
   t.after(() => app.emit('will-quit'))
   assert.equal(await single.handleSingleInstance({}), true)
   assert.deepEqual(fs.readdirSync(dir), [])
-  app.requestSingleInstanceLock = () => false
-  assert.equal(await single.handleSingleInstance({}), false)
+  const state = require('../../app/lib/glob-state')
+  const messages = []
+  const previous = state.get('win')
+  t.after(() => state.set('win', previous))
+  state.set('win', {
+    isMinimized: () => false,
+    focus: () => {},
+    webContents: { send: (...args) => messages.push(args) }
+  })
+  app.requestSingleInstanceLock = data => {
+    single.forwardSecondInstance(data.progs)
+    return false
+  }
+  const progs = { argv: ['user@example.org'], options: {} }
+  assert.equal(await single.handleSingleInstance(progs), false)
+  assert.equal(await single.handleSingleInstance({ options: { mcp: true } }), false)
+  assert.deepEqual(messages, [['add-tab-from-command-line', progs]])
 })
 
 test('the socket directory is 0700 and the socket 0600', { skip: isWin }, async t => {
