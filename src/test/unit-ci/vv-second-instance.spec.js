@@ -45,27 +45,45 @@ describe('second instance .vv dispatch', () => {
     assert.strictEqual(findVvFile(['electerm.exe', 'root@example.com']), null)
   })
 
-  it('create-app forwards a .vv from second-instance to the renderer', () => {
-    const src = fs.readFileSync(
-      path.join(ROOT, 'src/app/lib/create-app.js'),
-      'utf8'
-    )
-    const body = src.slice(src.indexOf("app.on('second-instance'"))
-
-    // the handler must consult findVvFile, not just focus the window
-    assert.match(
-      body,
-      /findVvFile\(commandLine\)/,
-      'second-instance must scan its command line for a .vv'
-    )
-    assert.match(
-      body,
-      /openVvFileFromOs\(/,
-      'second-instance must hand the .vv to the renderer, not drop it'
-    )
-    // and it must import both, or the calls above cannot resolve
-    assert.match(src, /require\('\.\/vv-file-open'\)/)
-    assert.match(src, /require\('\.\.\/common\/vv-file'\)/)
+  it('dispatches parsed and legacy second-instance events with the sender cwd', async t => {
+    const { EventEmitter } = require('node:events')
+    const Module = require('node:module')
+    const noop = () => {}
+    const app = Object.assign(new EventEmitter(), {
+      setName: noop,
+      whenReady: () => new Promise(() => {})
+    })
+    const opened = []
+    const forwarded = []
+    const mocks = {
+      electron: { app },
+      '../common/runtime-constants': { packInfo: { name: 'electerm' } },
+      '../common/app-props': { isTest: true, packInfo: { version: '1' } },
+      './create-window': { createWindow: noop },
+      './window-control': {},
+      './get-config': { getUserConfigNoEnc: () => ({}) },
+      './deep-link': { setupDeepLinkHandlers: noop },
+      './vv-file-open': { setupVvFileHandlers: noop, openVvFileFromOs: file => opened.push(file) },
+      './single-instance': { handleSingleInstance: () => true, forwardSecondInstance: data => forwarded.push(data) },
+      './crash-reporter': { setupCrashReporter: noop, setupCommandLineSwitches: noop },
+      '../widgets/protocol': { registerWidgetScheme: noop }
+    }
+    const load = Module._load
+    t.mock.method(Module, '_load', function (id, ...args) {
+      return mocks[id] || load.call(this, id, ...args)
+    })
+    await require('../../app/lib/create-app').createApp()
+    const cwd = path.resolve('second-launch')
+    const emit = (argv, data) => app.emit('second-instance', {}, ['electerm', ...argv], cwd, data)
+    const progs = { argv: ['user@example.org'], options: { title: 'label.vv' }, vvFile: null }
+    emit(['--title', 'label.vv', 'user@example.org'], { progs })
+    emit(['console.vv'], { progs: { vvFile: path.join(cwd, 'parsed.vv') } })
+    emit(['console.vv'])
+    emit(['--title', 'label.vv', 'user@example.org'])
+    emit(['ssh://user@example.org'])
+    emit(['--mcp'])
+    assert.deepEqual(opened, [path.join(cwd, 'parsed.vv'), path.join(cwd, 'console.vv')])
+    assert.deepEqual(forwarded, [progs, progs, { argv: ['ssh://user@example.org'], options: {}, vvFile: null }])
   })
 
   it('the socket path and the event path both reach the same entry point', () => {

@@ -106,6 +106,8 @@ PROXY_SERVER="socks5://127.0.0.1:1080" electerm
   try {
     prog.parse(argv, options)
   } catch (err) {
+    // Parsing a second launch must never exit the running application.
+    if (argv) return null
     if (err.code === 'commander.optionMissingArgument' && err.message.includes('--mcp-config-file')) {
       exitWithMcpError(err.message)
     }
@@ -131,6 +133,20 @@ exports.initCommandLine = function () {
     argv: program.args,
     vvFile: findVvFile(program.args),
     helpInfo
+  }
+}
+
+// The sender already resolved positional .vv paths in its own working
+// directory. Older Electron builds can omit additionalData, so parse their
+// argv separately without changing the primary process's launch options.
+exports.secondInstanceCommandLine = function (commandLine, cwd, additionalData) {
+  if (additionalData?.progs) return additionalData.progs
+  const prog = parseCommandLine(commandLine.slice(1), { from: 'user' })
+  if (!prog) return
+  return {
+    options: prog.opts(),
+    argv: prog.args,
+    vvFile: findVvFile(prog.args, cwd)
   }
 }
 

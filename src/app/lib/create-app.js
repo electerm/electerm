@@ -7,14 +7,13 @@ const {
   isWin,
   packInfo
 } = require('../common/runtime-constants')
-const { initCommandLine, configureMcpLaunch, exitWithMcpError, withoutMcpLaunchArgs } = require('./command-line')
+const { initCommandLine, configureMcpLaunch, exitWithMcpError, withoutMcpLaunchArgs, secondInstanceCommandLine } = require('./command-line')
 const globalState = require('./glob-state')
 const { getUserConfigNoEnc, getDbConfig } = require('./get-config')
 const {
   setupDeepLinkHandlers
 } = require('./deep-link')
 const { setupVvFileHandlers, openVvFileFromOs } = require('./vv-file-open')
-const { findVvFile } = require('../common/vv-file')
 const { handleSingleInstance, forwardSecondInstance } = require('./single-instance')
 const { setupCrashReporter, setupCommandLineSwitches } = require('./crash-reporter')
 const { registerWidgetScheme, initWidgetProtocol } = require('../widgets/protocol')
@@ -83,12 +82,12 @@ exports.createApp = async function () {
     //
     // The socket path above (single-instance.js) already forwards the same
     // payload; this is the fallback for when only Electron's own lock fired.
-    const vvFile = findVvFile(commandLine)
-    if (vvFile) {
-      openVvFileFromOs(vvFile)
+    const launch = secondInstanceCommandLine(commandLine, cwd, additionalData)
+    if (launch?.vvFile) {
+      openVvFileFromOs(launch.vvFile)
       return
     }
-    forwardSecondInstance(additionalData?.progs)
+    forwardSecondInstance(launch)
   })
   configureMcpLaunch(allowMultiInstance)
   app.whenReady().then(async () => {

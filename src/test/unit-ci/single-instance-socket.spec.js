@@ -56,7 +56,7 @@ function fixture (t) {
     userData: path.join(base, 'user-data')
   }
   fs.mkdirSync(paths.temp, { recursive: true })
-  fs.mkdirSync(paths.userData, { recursive: true })
+  fs.mkdirSync(paths.userData, { recursive: true, mode: 0o700 })
   return { base, paths }
 }
 
@@ -75,7 +75,7 @@ test('the instance socket is never placed in the shared temp directory', { skip:
 test('XDG_RUNTIME_DIR is preferred over userData when present', { skip: isWin }, async t => {
   const { base, paths } = fixture(t)
   const runtime = path.join(base, 'runtime')
-  fs.mkdirSync(runtime, { recursive: true })
+  fs.mkdirSync(runtime, { recursive: true, mode: 0o700 })
   const { app, single } = load(t, paths, runtime)
   const server = single.startSocketServer(() => {})
   t.after(() => app.emit('will-quit'))
