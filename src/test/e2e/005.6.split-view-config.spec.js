@@ -360,5 +360,22 @@ it('resizes adjacent SFTP columns without sorting or selecting files', async () 
     await handle.press('ArrowDown')
     await expect(remote.locator('.sftp-item.selected')).toHaveCount(0)
     expect(await sorting()).toEqual(order)
+
+    // At the 2% minimum, a column can be narrower than its normal padding.
+    await page.setViewportSize({ width: 860, height: 800 })
+    await expect.poll(async () => (await header.boundingBox()).width).toBeLessThan(500)
+    const other = header.getByRole('separator').nth(1)
+    const otherX = (await other.boundingBox()).x
+    const grip = await handle.boundingBox()
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(5, grip.y + grip.height / 2)
+    await page.mouse.up()
+    await expect(handle).toHaveAttribute('aria-valuenow', '2')
+    expect((await other.boundingBox()).x).toBeCloseTo(otherX, 0)
+    for (const row of [header, remote.locator('.real-file-item .file-props-div').first()]) {
+      const column = await row.locator('.shi-name').boundingBox()
+      expect(column.width).toBeCloseTo((await row.boundingBox()).width * 0.02, 0)
+    }
   })
 })
