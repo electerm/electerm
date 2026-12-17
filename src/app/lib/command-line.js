@@ -140,7 +140,8 @@ if (!isTest) {
 // before they cross either IPC transport, leaving SSH home expansion intact.
 function resolveLaunchOptions (options, cwd) {
   const result = { ...options }
-  for (const key of ['batchOp', 'privateKeyPath', 'initFolder']) {
+  // initFolder belongs to the selected shell, which may be WSL or Git Bash.
+  for (const key of ['batchOp', 'privateKeyPath']) {
     const file = result[key]
     if (!file) continue
     // A single leading slash on Windows still needs the sender's drive.

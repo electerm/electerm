@@ -91,7 +91,7 @@ describe('second instance .vv dispatch', () => {
     const resolved = {
       batchOp: path.join(cwd, 'batch.json'),
       privateKeyPath: path.join(cwd, 'keys/id'),
-      initFolder: path.join(cwd, 'work')
+      initFolder: 'work'
     }
     assert.deepEqual(forwarded[3].options, resolved)
     assert.deepEqual(forwarded[4].options, resolved)
@@ -100,6 +100,9 @@ describe('second instance .vv dispatch', () => {
     emit(['--title', '--allow-file-access-from-files', 'name.vv', 'user@example.org'])
     assert.equal(forwarded[6], undefined)
     assert.equal(opened.length, 2)
+    const { createWindowsCdCommand } = await import('../../client/components/terminal/ssh-reload-state.js')
+    emit(['--tp', 'local', '--init-folder', '/home/alice'])
+    assert.equal(createWindowsCdCommand(forwarded.at(-1).options.initFolder, 'wsl.exe'), "cd -- '/home/alice'")
     if (process.platform === 'win32') {
       const args = ['electerm', '-i', '/keys/id', '--batch-op', 'C:\\jobs\\batch.json', '-d', '\\\\host\\share']
       app.emit('second-instance', {}, args, 'D:\\sender')
