@@ -98,12 +98,11 @@ export function pageSettings () {
       ...select(Object.keys(rendererTypes)),
       description: 'dom uses HTML elements to draw the terminal. webGL requests GPU rendering.'
     },
-    // Labels stay English until keys exist in electerm-locales.
     terminalBell: {
       ...select([
-        { value: terminalBellModes.off, label: 'Off' },
-        { value: terminalBellModes.tabIcon, label: 'Tab icon only' },
-        { value: terminalBellModes.tabIconAndDesktop, label: 'Tab icon + desktop notification' }
+        { value: terminalBellModes.off, label: e('turnOff') },
+        { value: terminalBellModes.tabIcon, label: e('terminalBellTabIcon') },
+        { value: terminalBellModes.tabIconAndDesktop, label: e('terminalBellTabIconAndDesktop') }
       ]),
       description: 'When a terminal rings the bell (BEL) in a tab you are not looking at, tabIcon shows a bell icon on the tab until you view it. tabIconAndDesktop also shows a desktop notification when electerm is not focused. off ignores the bell.'
     },
@@ -111,12 +110,11 @@ export function pageSettings () {
       ...select(backspaceModes),
       description: 'For Backspace, ^? sends DEL (127) and ^H sends BS (8). Shift+Backspace sends the other byte.'
     },
-    // Labels stay English until keys exist in electerm-locales.
     unseenTabOutput: {
       ...select([
-        { value: unseenOutputModes.off, label: 'Off' },
-        { value: unseenOutputModes.temporary, label: 'Temporary (4 seconds)' },
-        { value: unseenOutputModes.untilViewed, label: 'Until viewed' }
+        { value: unseenOutputModes.off, label: e('turnOff') },
+        { value: unseenOutputModes.temporary, label: e('unseenTabOutputTemporary') },
+        { value: unseenOutputModes.untilViewed, label: e('unseenTabOutputUntilViewed') }
       ]),
       description: 'Output in a tab shows an icon for 4 seconds (temporary). untilViewed also keeps a dot on a tab that printed output while not shown, until you view it. off shows neither.'
     },

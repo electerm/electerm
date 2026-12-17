@@ -103,18 +103,32 @@ test('desktop bell permission is requested from settings, never from a bell', as
   try {
     const page = await app.firstWindow()
     await ready(page)
-    await page.evaluate(() => {
+    const labels = await page.evaluate(() => {
       window.requests = 0
       window.Notification = class {
         static permission = 'default'
         static async requestPermission () { window.requests++ }
       }
+      window.store.setConfig({ language: 'zh_cn' })
       window.store.openSetting()
+      return window.getLang()
     })
-    const label = await page.evaluate(() => window.translate('terminal'))
-    await page.locator('.preferences-nav').getByText(label, { exact: true }).click()
+    await page.locator('.preferences-nav').getByText(labels.terminal, { exact: true }).click()
+    const output = page.locator('[data-setting="unseenTabOutput"]')
+    const bell = page.locator('[data-setting="terminalBell"]')
+    await expect(output.locator('label')).toHaveText(labels.unseenTabOutput)
+    await expect(output).toContainText(labels.unseenTabOutputTemporary)
+    await page.locator('#setting-unseenTabOutput').click()
+    const options = page.locator('.ant-select-dropdown:visible')
+    await expect(options).toContainText(labels.turnOff)
+    await options.getByText(labels.unseenTabOutputUntilViewed, { exact: true }).click()
+    await expect(bell.locator('label')).toHaveText(labels.terminalBell)
+    await expect(bell).toContainText(labels.terminalBellTabIcon)
+    await bell.locator('.anticon-question-circle').hover()
+    await expect(page.getByRole('tooltip')).toHaveText(labels.terminalBellTip)
     await page.locator('#setting-terminalBell').click()
-    await page.getByText('Tab icon + desktop notification', { exact: true }).click()
+    await expect(options).toContainText(labels.turnOff)
+    await options.getByText(labels.terminalBellTabIconAndDesktop, { exact: true }).click()
     expect(await page.evaluate(() => window.requests)).toBe(1)
     await page.evaluate(() => {
       document.hasFocus = () => false
