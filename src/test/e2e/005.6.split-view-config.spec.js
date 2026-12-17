@@ -182,7 +182,7 @@ it('switches split positions without replacing the SSH terminal and restores the
     await session.locator('.session-more-toggle').click()
     await menu.getByRole('checkbox').uncheck()
     await expect(local).toBeVisible()
-    await menu.locator('label:has(input[value=auto])').click()
+    await menu.getByText('Auto', { exact: true }).click()
     await expect(divider).toHaveAttribute('aria-orientation', 'horizontal')
     await page.setViewportSize({ width: 1500, height: 720 })
     await expect(divider).toHaveAttribute('aria-orientation', 'vertical')
