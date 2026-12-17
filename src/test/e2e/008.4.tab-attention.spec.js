@@ -19,7 +19,6 @@ test('unseen output and bells follow a background tab across panes until viewed'
     await ready(page)
     const tab = page.locator(`.tab[data-id="${id}"]`)
     const output = tab.locator('.tab-terminal-feed:not(.password)')
-    const password = tab.locator('.tab-terminal-feed.password')
     const bell = tab.locator('.tab-bell-icon')
     // Wait for the shell's startup output to settle before hiding the tab.
     await expect(output).toBeVisible({ timeout: 15000 })
@@ -35,7 +34,7 @@ test('unseen output and bells follow a background tab across panes until viewed'
     }, id)
     await expect(tab).not.toHaveClass(/\bactive\b/)
     await page.evaluate(id => window.refs.get('term-' + id)._notifyOnDataDebounced.flush(), id)
-    const activity = () => page.evaluate(id => window.refsTabs.get('tab-' + id).state.terminalOnData, id)
+    const activity = () => page.evaluate(id => window.store.mcpListTabs().find(t => t.id === id).onData, id)
     await expect.poll(activity).toBe('feed')
     await expect(output).toHaveCount(0)
 
@@ -50,11 +49,6 @@ test('unseen output and bells follow a background tab across panes until viewed'
     await expect(output).toBeVisible()
     // The MCP activity signal expires independently of the unread icon.
     await expect.poll(activity, { timeout: 10000 }).toBe('')
-    await expect(output).toBeVisible()
-    await page.evaluate(id => window.store.notifyTabPasswordPrompt(id), id)
-    await expect(password).toBeVisible()
-    await expect(output).toHaveCount(0)
-    await page.evaluate(id => window.store.clearTabPasswordPrompt(id), id)
     await expect(output).toBeVisible()
     await page.evaluate(id => {
       window.notices = []
@@ -96,12 +90,51 @@ test('unseen output and bells follow a background tab across panes until viewed'
     await expect(bell).toHaveCount(0)
     const retained = await page.evaluate(id => {
       const { store } = window
-      window.refs.get('term-' + id).notifyOnData()
+      const term = window.refs.get('term-' + id)
+      term.notifyOnData()
       store.notifyTabBell(id)
       store.delTab(id)
-      return store.unseenTabIds.has(id) || store.ringingTabIds.has(id)
+      // A buffered write can flush between removal and React unmount.
+      term.notifyOnData()
+      term._notifyOnDataDebounced.flush()
+      return store.unseenTabIds.has(id) || store.ringingTabIds.has(id) || store.tabActivity.has(id)
     }, id)
     expect(retained).toBe(false)
+  } finally {
+    await app.close()
+  }
+})
+
+test('a pending password keeps priority over unread output across a pane collapse', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
+  try {
+    const page = await app.firstWindow()
+    await ready(page)
+    const id = await page.evaluate(() => {
+      const { store } = window
+      store.setConfig({ unseenTabOutput: 'untilViewed' })
+      store.setLayout('c2')
+      return store.addTab(undefined, undefined, 1)
+    })
+    await ready(page)
+    await page.evaluate(id => {
+      window.store.addTab(undefined, undefined, 1)
+      window.refs.get('term-' + id).attachAddon.writeToTerminal('\r\nPassword: ')
+    }, id)
+    const tab = page.locator(`.tab[data-id="${id}"]`)
+    const password = tab.locator('.tab-terminal-feed.password')
+    const output = tab.locator('.tab-terminal-feed:not(.password)')
+    await expect(password).toBeVisible()
+    await page.evaluate(() => window.store.setLayout('c1'))
+    await expect(page.locator('.tabs-inner')).toHaveCount(1)
+    await expect(password).toBeVisible()
+    await expect(output).toHaveCount(0)
+    const status = () => page.evaluate(tabId => window.store.mcpGetTerminalStatus({ tabId }), id)
+    expect(await status()).toMatchObject({ hasPasswordPrompt: true, isIdle: false })
+    await page.evaluate(id => window.refs.get('term-' + id).attachAddon._sendData('\x03'), id)
+    await expect(password).toHaveCount(0)
+    await expect(output).toBeVisible()
+    expect(await status()).toMatchObject({ hasPasswordPrompt: false })
   } finally {
     await app.close()
   }

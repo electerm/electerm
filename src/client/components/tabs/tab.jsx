@@ -45,11 +45,6 @@ const onDragOverAfterCls = 'dragover-tab-after'
 class Tab extends Component {
   constructor (props) {
     super(props)
-    this.state = {
-      // Read by the MCP tools to tell whether a command is still printing:
-      // keep it in step with output whatever the unseenTabOutput setting.
-      terminalOnData: ''
-    }
     this.id = 'tab-' + this.props.tab.id
     refsTabs.add(this.id, this)
   }
@@ -59,44 +54,6 @@ class Tab extends Component {
   componentWillUnmount () {
     refsTabs.remove(this.id)
     this.handlePressEnd()
-    clearTimeout(this.timer)
-    this.timer = null
-  }
-
-  notifyOnData = () => {
-    if (this.state.terminalOnData === 'password') {
-      return
-    }
-    if (this.timer) {
-      clearTimeout(this.timer)
-      this.timer = null
-    }
-    this.setState({
-      terminalOnData: 'feed'
-    })
-    this.timer = setTimeout(this.clearTerminalOnData, 4000)
-  }
-
-  clearTerminalOnData = () => {
-    this.setState({
-      terminalOnData: ''
-    })
-  }
-
-  notifyPasswordPrompt = () => {
-    if (this.timer) {
-      clearTimeout(this.timer)
-      this.timer = null
-    }
-    this.setState({
-      terminalOnData: 'password'
-    })
-  }
-
-  clearPasswordPrompt = () => {
-    this.setState({
-      terminalOnData: ''
-    })
   }
 
   // shouldComponentUpdate (nextProps) {
@@ -573,7 +530,7 @@ class Tab extends Component {
       isTransporting,
       sshTunnelResults
     } = tab
-    const { terminalOnData } = this.state
+    const terminalOnData = window.store.tabActivity.get(id)?.type
     const dragEnabled = !isMobile && !window.store.isTouchDevice
     const active = id === currentBatchTabId
     const bellIcon = !active && window.store.ringingTabIds.has(id) &&

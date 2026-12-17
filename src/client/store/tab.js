@@ -9,7 +9,7 @@ import {
   paneMap,
   maxHistory
 } from '../common/constants'
-import { refs, refsTabs, sharedSshRequests } from '../components/common/ref'
+import { refs, sharedSshRequests } from '../components/common/ref'
 import message from '../components/common/message'
 import * as ls from '../common/safe-local-storage'
 import deepCopy from 'json-deep-copy'
@@ -766,11 +766,15 @@ export default Store => {
     store._batchInputSelectedTabIds.add(store.activeTabId)
   })
 
+  // The header can remount during a layout change. Keep its lock and the
+  // four-second activity signal read by MCP with the live session instead.
   Store.prototype.notifyTabOnData = function (tabId) {
-    const tab = refsTabs.get('tab-' + tabId)
-    if (tab) {
-      tab.notifyOnData()
-    }
+    const { tabActivity, tabs } = window.store
+    const current = tabActivity.get(tabId)
+    if (current?.type === 'password' || !tabs.some(t => t.id === tabId)) return
+    clearTimeout(current?.timer)
+    const timer = setTimeout(() => tabActivity.delete(tabId), 4000)
+    tabActivity.set(tabId, { type: 'feed', timer })
   }
 
   // The terminal in a tab rang the bell (BEL). Shows a bell icon on the tab
@@ -797,17 +801,15 @@ export default Store => {
   }
 
   Store.prototype.notifyTabPasswordPrompt = function (tabId) {
-    const tab = refsTabs.get('tab-' + tabId)
-    if (tab) {
-      tab.notifyPasswordPrompt()
-    }
+    const { tabActivity, tabs } = window.store
+    if (!tabs.some(t => t.id === tabId)) return
+    clearTimeout(tabActivity.get(tabId)?.timer)
+    tabActivity.set(tabId, { type: 'password' })
   }
 
   Store.prototype.clearTabPasswordPrompt = function (tabId) {
-    const tab = refsTabs.get('tab-' + tabId)
-    if (tab) {
-      tab.clearPasswordPrompt()
-    }
+    const { tabActivity } = window.store
+    if (tabActivity.get(tabId)?.type === 'password') tabActivity.delete(tabId)
   }
 
   Store.prototype.remoteList = function (tabId) {

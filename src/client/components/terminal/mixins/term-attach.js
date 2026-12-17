@@ -180,7 +180,7 @@ export const attachMixin = {
     if (!store.unseenTabIds.has(id) && shouldMarkUnseenOutput({
       mode: store._config.unseenTabOutput,
       visible: store[`activeTabId${batch}`] === id
-    })) {
+    }) && store.tabs.some(t => t.id === id)) {
       store.unseenTabIds.add(id)
     }
     // Preserve the existing temporary icon and MCP activity signal.

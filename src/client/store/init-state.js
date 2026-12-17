@@ -65,6 +65,7 @@ export default () => {
     lastDataUpdateTime: 0,
     tabs: [],
     // Runtime only. A tab may move between panes or have no mounted tab header.
+    tabActivity: new Map(),
     unseenTabIds: new Set(),
     ringingTabIds: new Set(),
     activeTabId: '',

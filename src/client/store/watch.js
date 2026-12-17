@@ -38,6 +38,8 @@ export default store => {
     }
     for (const id of previousIds) {
       if (ids.has(id)) continue
+      clearTimeout(store.tabActivity.get(id)?.timer)
+      store.tabActivity.delete(id)
       store.unseenTabIds.delete(id)
       store.ringingTabIds.delete(id)
       forgetBellNotify(id)

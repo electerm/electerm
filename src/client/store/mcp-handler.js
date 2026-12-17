@@ -7,7 +7,7 @@ import { sanitizeBookmark } from '../common/mcp-bookmark.js'
 import { savedSshAuthFields } from '../common/ssh-auth-fields.js'
 import uid from '../common/uid'
 import { settingMap } from '../common/constants'
-import { refs, refsTabs } from '../components/common/ref'
+import { refs } from '../components/common/ref'
 import { runCmd, execCmd } from '../components/terminal/terminal-apis'
 import { getIdleShellType } from '../components/terminal/idle-shell'
 import {
@@ -569,7 +569,7 @@ export default Store => {
         mcpStatus: t.mcpStatus || '',
         keepalive: !!t.keepaliveEnabled,
         isTransporting: t.isTransporting,
-        onData: refsTabs.get('tab-' + t.id)?.state.terminalOnData,
+        onData: store.tabActivity.get(t.id)?.type || '',
         batch: t.batch
       }
     })
@@ -839,11 +839,9 @@ export default Store => {
       return { output: lines.join('\n'), lineCount: lines.length }
     }
 
-    // Poll until onData becomes false (4s idle debounce in tab.jsx)
+    // A persistent unread mark does not count as terminal activity.
     while (Date.now() - start < timeout) {
-      const tabRef = refsTabs.get('tab-' + tabId)
-      const onData = tabRef?.state.terminalOnData
-      if (!onData) {
+      if (!store.tabActivity.has(tabId)) {
         const { output, lineCount } = collectOutput()
         setTabMcpStatusAuto(tabId, 'done')
         return {
@@ -887,8 +885,7 @@ export default Store => {
 
     const tab = store.tabs.find(t => t.id === tabId)
     if (!tab) throw new Error(`Tab not found: ${tabId}`)
-    const tabRef = refsTabs.get('tab-' + tabId)
-    const onData = tabRef?.state.terminalOnData || ''
+    const onData = store.tabActivity.get(tabId)?.type || ''
     const term = refs.get('term-' + tabId)
 
     let output = ''
