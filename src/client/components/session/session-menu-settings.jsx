@@ -99,7 +99,7 @@ export default function SessionMenuSettings ({
             value={split.position}
             onChange={event => updateSplit({ position: event.target.value })}
           >
-            <Radio.Button value='auto'>{e('default')}</Radio.Button>
+            <Radio.Button value='auto'>{e('auto')}</Radio.Button>
             {Object.entries({ left: '←', right: '→', top: '↑', bottom: '↓' }).map(([position, arrow]) => (
               <Radio.Button
                 key={position}

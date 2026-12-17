@@ -6,6 +6,7 @@ import { Component } from 'manate/react/class-components'
 import Term from '../terminal/terminal.jsx'
 import TermSearch from '../terminal/term-search'
 import Sftp from '../sftp/sftp-entry'
+import { minSftpHeight } from '../sftp/list-table-ui'
 import {
   FullscreenOutlined
 } from '@ant-design/icons'
@@ -37,6 +38,7 @@ const WebSession = lazy(() => import('../web/web-session.jsx'))
 const SpiceSession = lazy(() => import('../spice/spice-session'))
 const e = window.translate
 const splitKey = 'session.splitView'
+const minFilePaneWidth = 240
 
 function initialSplit () {
   const { position, hideLocal, size } = getItemJSON(splitKey, {})
@@ -124,6 +126,9 @@ export default class SessionWrapper extends Component {
     if (!sshSftpSplitView || !this.canSplitView()) {
       return 'tabed'
     }
+    // Short cells in multi-session grids may not fit a stacked file list
+    // even with the terminal at its 20% minimum. Keep the saved preference.
+    if (this.props.computeHeight(this.props.height) * 0.8 < minSftpHeight) return 'leftRight'
     const { position } = this.state.split
     if (position === 'auto') {
       const { width, height } = this.props
@@ -261,7 +266,7 @@ export default class SessionWrapper extends Component {
     }
   }
 
-  renderTerminals = () => {
+  renderTerminals = percent => {
     const {
       sessionOptions,
       sftpPathFollowSsh,
@@ -365,7 +370,7 @@ export default class SessionWrapper extends Component {
     const {
       width,
       height
-    } = this.paneSize(this.state.split.size)
+    } = this.paneSize(percent)
     const logName = sanitizeFilename(`${tab.title ? tab.title + '_' : ''}${tab.host ? tab.host + '_' : ''}${tab.id}`)
     const pops = {
       ...this.props,
@@ -425,7 +430,7 @@ export default class SessionWrapper extends Component {
     }
   }
 
-  renderSftp = () => {
+  renderSftp = percent => {
     const {
       sessionOptions,
       enableSftp,
@@ -453,7 +458,7 @@ export default class SessionWrapper extends Component {
       sessionOptions,
       hideLocal: this.state.split.hideLocal && sshSftpSplitView && this.canSplitView(),
       pane,
-      ...this.paneSize(100 - this.state.split.size)
+      ...this.paneSize(percent)
     }
     return (
       <div className={cls}>
@@ -558,9 +563,29 @@ export default class SessionWrapper extends Component {
     return tab.authType
   }
 
+  get maxTerminalSize () {
+    const direction = this.getSplitDirection()
+    const { width, height, computeHeight, tab } = this.props
+    if (direction === 'topDown') {
+      return Math.max(20, Math.min(80, 100 - minSftpHeight * 100 / computeHeight(height)))
+    }
+    if (direction === 'leftRight') {
+      // Reserve space per visible file pane regardless of window height.
+      // On narrow screens keep at least the 20–40% terminal range adjustable.
+      const count = tab.host && !this.state.split.hideLocal ? 2 : 1
+      return Math.max(40, Math.min(80, 100 - count * minFilePaneWidth * 100 / width))
+    }
+    return 80
+  }
+
+  // A saved proportion may come from a taller window or a side-by-side layout.
+  // Start each interaction at the rendered divider, even when clamped.
+  get terminalSize () {
+    return Math.min(this.state.split.size, this.maxTerminalSize)
+  }
+
   resizeSplit = (size, save = false) => {
-    const terminal = Math.max(20, Math.min(80, size))
-    this.updateSplit({ size: terminal }, save)
+    this.updateSplit({ size: Math.max(20, Math.min(this.maxTerminalSize, size)) }, save)
   }
 
   handleSplitPointerDown = event => {
@@ -573,7 +598,7 @@ export default class SessionWrapper extends Component {
     if (!total) return
     const axis = horizontal ? 'clientX' : 'clientY'
     const start = event[axis]
-    const from = this.state.split.size
+    const from = this.terminalSize
     const scale = (this.isSplitReversed() ? -100 : 100) / total
     const sizeAt = e => from + (e[axis] - start) * scale
     const id = event.pointerId
@@ -597,17 +622,17 @@ export default class SessionWrapper extends Component {
     event.preventDefault()
     event.stopPropagation()
     const delta = (event.key === keys[0] ? -1 : 1) * (this.isSplitReversed() ? -1 : 1)
-    this.resizeSplit(this.state.split.size + delta * (event.shiftKey ? 10 : 2), true)
+    this.resizeSplit(this.terminalSize + delta * (event.shiftKey ? 10 : 2), true)
   }
 
   renderViews = () => {
-    if (this.isNotTerminalType()) return this.renderTerminals()
+    if (this.isNotTerminalType()) return this.renderTerminals(100)
     const direction = this.getSplitDirection()
     const split = direction !== 'tabed'
     const horizontal = direction === 'leftRight'
     const reverse = split && this.isSplitReversed()
     const terminal = split
-      ? this.state.split.size
+      ? this.terminalSize
       : this.props.tab.pane === paneMap.fileManager ? 0 : 100
     // Reordering Splitter.Panel children remounts their index-keyed contents.
     // Reverse only the flex direction so both live connections stay mounted.
@@ -619,18 +644,20 @@ export default class SessionWrapper extends Component {
     return (
       <div className={split ? 'session-split-view' : 'not-split-view'} style={style}>
         <div className='session-panel' style={{ flexBasis: terminal + '%' }}>
-          {this.renderTerminals()}
+          {this.renderTerminals(terminal)}
         </div>
         <div
           className='session-divider' role='separator' hidden={!split}
           tabIndex={split ? 0 : -1}
           aria-label={e('sshSftpSplitView')}
           aria-orientation={horizontal ? 'vertical' : 'horizontal'}
-          aria-valuemin={20} aria-valuemax={80} aria-valuenow={Math.round(reverse ? 100 - terminal : terminal)}
+          aria-valuemin={reverse ? Math.round(100 - this.maxTerminalSize) : 20}
+          aria-valuemax={reverse ? 80 : Math.round(this.maxTerminalSize)}
+          aria-valuenow={Math.round(reverse ? 100 - terminal : terminal)}
           onPointerDown={this.handleSplitPointerDown} onKeyDown={this.handleSplitKey}
         />
         <div className='session-panel' style={{ flexBasis: (100 - terminal) + '%' }}>
-          {this.renderSftp()}
+          {this.renderSftp(100 - terminal)}
         </div>
       </div>
     )
