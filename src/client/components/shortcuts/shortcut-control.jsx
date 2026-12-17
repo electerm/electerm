@@ -60,6 +60,9 @@ class ShortcutControl extends React.PureComponent {
 
   onEvent = (e) => {
     if (e.isComposing || e.getModifierState?.('AltGraph')) return
+    // This capture listener runs before the dialog can stop propagation.
+    // In split view a focused dialog button would also trigger SFTP actions.
+    if (e.target.closest?.('dialog.custom-modal-wrap')) return
     this.handleKeyboardEvent(e)
     if (!e.cancelBubble) this.handleSftpKeyboardEvent(e)
   }

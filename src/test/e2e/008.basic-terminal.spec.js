@@ -13,6 +13,79 @@ const extendClient = require('./common/client-extend')
 // }
 
 describe('terminal', function () {
+  it('keeps keyboard input in the paste confirmation over a full-screen terminal (#5021)', async () => {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+      // Both panes have document-level shortcuts that must leave the dialog alone.
+      await page.evaluate(() => {
+        const { store } = window
+        store.updateTab(store.activeTabId, { sshSftpSplitView: true })
+        store.rightPanelTab = 'info'
+        store.rightPanelVisible = true
+        store.setRightPanelPinned(true)
+      })
+      const panel = page.locator('.right-side-panel-pinned')
+      await expect(panel).toBeVisible()
+      await expect(page.locator('.session-current .sftp-section')).toBeVisible()
+      const text = 'paste preview\n'.repeat(40)
+      const input = await page.evaluateHandle(async text => {
+        const { term, attachAddon } = window.refs.get('term-' + window.store.activeTabId)
+        // Isolate the terminal from shell startup and the system clipboard.
+        attachAddon.dispose()
+        window.pre.readClipboard = () => text
+        // Enter vi's alternate screen with bracketed paste and focus reports off.
+        await new Promise(resolve => term.write('\x1b[?1049h\x1b[?2004l\x1b[?1004l', resolve))
+        term.focus()
+        const sent = []
+        term.onData(data => sent.push(data))
+        return sent
+      }, text)
+      const sentText = () => input.evaluate(chunks => chunks.join(''))
+      const terminal = page.locator('.session-current .xterm-helper-textarea')
+      const modal = page.locator('.custom-modal-wrap').filter({ has: page.locator('.paste-text') })
+      const ok = modal.locator('.custom-modal-ok-btn')
+      const paste = async () => {
+        await expect(terminal).toBeFocused()
+        await page.keyboard.press(platform === 'darwin' ? 'Meta+v' : 'Control+Shift+v')
+        await expect(ok).toBeFocused()
+      }
+
+      await paste()
+      await page.keyboard.press('Tab')
+      await expect(modal.locator('.custom-modal-close')).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(ok).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(modal.locator('.custom-modal-cancel-btn')).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(modal).toHaveCount(0)
+      expect(await sentText()).toBe('')
+
+      await paste()
+      await page.keyboard.press('Escape')
+      await expect(modal).toHaveCount(0)
+      await expect(panel).toBeVisible()
+      expect(await sentText()).toBe('')
+
+      await paste()
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Space')
+      await expect(modal).toHaveCount(0)
+      expect(await sentText()).toBe('')
+
+      await paste()
+      await page.keyboard.press('Enter')
+      await expect(modal).toHaveCount(0)
+      await expect(terminal).toBeFocused()
+      expect(await sentText()).toBe(text.replace(/\n/g, '\r'))
+    } finally {
+      await app.close()
+    }
+  })
+
   it('selects only the commit ID next to Chinese text and punctuation (#5014)', async () => {
     const app = await electron.launch(appOptions)
     try {
