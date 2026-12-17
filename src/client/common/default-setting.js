@@ -97,6 +97,7 @@ export default {
   unseenTabOutput: 'temporary',
   useTerminalControlledTitle: false,
   disableShortcutBar: false,
+  terminalBell: 'tabIcon',
   autoDistributeTabsWhenLayoutChange: false,
   disableConfirmForLargeClipboardContent: false,
   doubleClickToOpenBookmark: false,

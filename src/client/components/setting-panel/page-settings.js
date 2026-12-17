@@ -8,6 +8,7 @@ import isColorDark from '../../common/is-color-dark'
 import { leftSidebarIconOptions } from '../../common/left-sidebar-icon-defs'
 import { terminalDropOptions } from '../../common/terminal-drop-uploads'
 import { rightClickBehaviorList } from '../../common/right-click-behavior'
+import { terminalBellModes } from '../../common/tab-bell'
 import { unseenOutputModes } from '../../common/tab-attention'
 
 export const bool = { type: 'boolean' }
@@ -96,6 +97,15 @@ export function pageSettings () {
     rendererType: {
       ...select(Object.keys(rendererTypes)),
       description: 'dom uses HTML elements to draw the terminal. webGL requests GPU rendering.'
+    },
+    // Labels stay English until keys exist in electerm-locales.
+    terminalBell: {
+      ...select([
+        { value: terminalBellModes.off, label: 'Off' },
+        { value: terminalBellModes.tabIcon, label: 'Tab icon only' },
+        { value: terminalBellModes.tabIconAndDesktop, label: 'Tab icon + desktop notification' }
+      ]),
+      description: 'When a terminal rings the bell (BEL) in a tab you are not looking at, tabIcon shows a bell icon on the tab until you view it. tabIconAndDesktop also shows a desktop notification when electerm is not focused. off ignores the bell.'
     },
     backspaceMode: {
       ...select(backspaceModes),
