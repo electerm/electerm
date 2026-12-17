@@ -217,8 +217,9 @@ export default function Sidebar (props) {
         sideProps={sideProps}
         setLeftSidePanelWidth={setLeftSidePanelWidth}
         leftSidePanelWidth={leftSidePanelWidth}
-        leftSideBarWidth={leftSideBarWidth}
+        maxLeftSidePanelWidth={props.maxLeftSidePanelWidth}
         isMobile={isMobile}
+        pinned={pinnedActive}
       >
         <SideBarPanel
           pinned={pinnedActive}

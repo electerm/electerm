@@ -18,7 +18,6 @@ import { isRemoteMonitorBarVisible } from '../remote-monitor/visibility'
 import SessionsWrap from '../session/sessions'
 import QuickCommandsFooterBox from '../quick-commands/quick-commands-box'
 import pixed from './pixed'
-import useLayoutResize from './use-layout-resize'
 import { pick } from 'lodash-es'
 import './layout.styl'
 
@@ -26,12 +25,6 @@ export default auto(function Layout (props) {
   const { store } = props
   const { layout } = store
   const conf = splitConfig[layout]
-  const {
-    onHandlePointerDown,
-    onHandleKeyDown,
-    onHandleDoubleClick
-  } = useLayoutResize()
-
   const calcLayoutStyle = () => {
     const {
       width,
@@ -78,13 +71,11 @@ export default auto(function Layout (props) {
   const splits = store.layoutSplits[layout]
   const styles = layoutAlg(layout, width, height, splits)
   const layoutProps = {
+    store,
     layout,
     ...styles,
     splits,
-    layoutStyle: { ...pixedLayoutStyle, '--sidebar-inset': pixedLayoutStyle.left },
-    onHandlePointerDown,
-    onHandleKeyDown,
-    onHandleDoubleClick
+    layoutStyle: { ...pixedLayoutStyle, '--sidebar-inset': pixedLayoutStyle.left }
   }
   const sizes = calcSessionSize(layout, width, height, splits)
   const leftControls = isMac && !store.isSystemTitleBar && !store.isMobile

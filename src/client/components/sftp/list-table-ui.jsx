@@ -219,19 +219,16 @@ export default class FileListTable extends Component {
     ]
   }
 
-  onResize = size => {
+  // Only the columns touching the handle exchange space. Both the header
+  // and the file rows use the same percentages.
+  onResize = (index, size) => {
     this.setState(old => {
-      const { properties } = old
-      const total = size.reduce((a, b) => a + b, 0)
-      const newProps = properties.map((d, i) => {
-        return {
-          ...d,
-          size: size[i] * 100 / total
-        }
-      })
-      return {
-        properties: newProps
-      }
+      const properties = old.properties.slice()
+      const left = properties[index]
+      const right = properties[index + 1]
+      properties[index] = { ...left, size }
+      properties[index + 1] = { ...right, size: left.size + right.size - size }
+      return { properties }
     })
   }
 
@@ -243,8 +240,7 @@ export default class FileListTable extends Component {
       onResize: this.onResize,
       properties: this.getRenderProperties(),
       sortDirection: this.props.sortDirection,
-      sortProp: this.props.serverOrder ? null : this.props.sortProp,
-      maxWidth: this.props.width
+      sortProp: this.props.serverOrder ? null : this.props.sortProp
     }
     return (
       <FileListTableHeader {...headerProps} />
