@@ -12,7 +12,6 @@ import { CommandTrackerAddon } from '../command-tracker-addon.js'
 import { Osc52Addon } from '../osc52-addon.js'
 import { rendererTypes } from '../../../common/constants.js'
 import { isWin } from '../../../common/platform.js'
-import { bindWin7Punctuation } from '../win7-punctuation.js'
 import { fileUrlToPath } from '../local-path-links.js'
 import { refsStatic } from '../../common/ref.js'
 import keyControlPressed from '../../../common/key-control-pressed.js'
@@ -57,7 +56,6 @@ export const initMixin = {
 
     term.parent = this
     term.open(this.domRef.current, true)
-    if (window.pre?.isWin7) bindWin7Punctuation(term)
     this.registerTerminalColorQueryHandlers(term, themeConfig)
     this.fixSelectionColors(term)
     // The theme is intentionally not re-applied here based on

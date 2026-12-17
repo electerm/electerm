@@ -29,17 +29,11 @@ test('only packaged Windows builds can change the menu', async () => {
   await assert.rejects(explorerContextMenu('other', true, options), /Invalid context menu action/)
 })
 
-test('send EOF to PowerShell before waiting for the menu status', async () => {
-  let ended = false
-  function run () {
-    const pending = Promise.resolve().then(() => {
-      assert.equal(ended, true)
-      return { stdout: 'absent\r\n' }
-    })
-    pending.child = { stdin: { end: () => { ended = true } } }
-    return pending
+test('registry launch errors and failed writes reach the settings panel', async () => {
+  for (const [action, code] of [['status', 'ENOENT'], ['install', 1]]) {
+    const run = async () => { throw Object.assign(new Error('failed'), { code }) }
+    await assert.rejects(explorerContextMenu(action, true, { platform: 'win32', exe, run }), { code })
   }
-  await explorerContextMenu('status', true, { platform: 'win32', exe, run })
 })
 
 test('install, detect, repair and remove both verbs in an isolated HKCU key', {
@@ -48,10 +42,9 @@ test('install, detect, repair and remove both verbs in an isolated HKCU key', {
   const root = `Software\\ElectermMenuTest-${randomUUID()}`
   // Redirect every registry operation away from Explorer's live keys.
   function run (program, args, options) {
-    assert.doesNotMatch(args.at(-1), /Convert(?:From|To)-Json/i)
-    for (const name of ['ELECTERM_FOLDER_KEY', 'ELECTERM_BACKGROUND_KEY']) {
-      options.env[name] = root + '\\' + options.env[name]
-    }
+    assert.match(program, /\\System32\\reg\.exe$/i)
+    assert.ok(args[1].startsWith('HKCU\\Software\\Classes\\'))
+    args[1] = 'HKCU\\' + root + args[1].slice(4)
     return execFile(program, args, options)
   }
   const menu = (action, target = exe) => explorerContextMenu(action, true, { exe: target, run })
