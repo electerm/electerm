@@ -96,9 +96,11 @@ class ShortcutControl extends React.PureComponent {
       e.stopPropagation()
       activeSftp.selectAll(type, e)
     } else if (keyPressed(e, 'arrowdown')) {
+      e.preventDefault()
       e.stopPropagation()
       activeSftp.selectNext(type)
     } else if (keyPressed(e, 'arrowup')) {
+      e.preventDefault()
       e.stopPropagation()
       activeSftp.selectPrev(type)
     } else if (keyPressed(e, 'delete') && !activeSftp.state.onEditFile) {

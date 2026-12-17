@@ -38,6 +38,7 @@ const WebSession = lazy(() => import('../web/web-session.jsx'))
 const SpiceSession = lazy(() => import('../spice/spice-session'))
 const e = window.translate
 const splitKey = 'session.splitView'
+const minFilePaneWidth = 240
 
 function initialSplit () {
   const { position, hideLocal, size } = getItemJSON(splitKey, {})
@@ -118,6 +119,10 @@ export default class SessionWrapper extends Component {
 
   isSplitReversed = () => ['right', 'bottom'].includes(this.state.split.position)
 
+  get tooShortToStack () {
+    return this.props.computeHeight(this.props.height) * 0.8 < minSftpHeight
+  }
+
   getSplitDirection = () => {
     const {
       sshSftpSplitView
@@ -127,10 +132,10 @@ export default class SessionWrapper extends Component {
     }
     // Short cells in multi-session grids may not fit a stacked file list
     // even with the terminal at its 20% minimum. Keep the saved preference.
-    const { width, height, computeHeight } = this.props
-    if (computeHeight(height) * 0.8 < minSftpHeight) return 'leftRight'
+    if (this.tooShortToStack) return 'leftRight'
     const { position } = this.state.split
     if (position === 'auto') {
+      const { width, height } = this.props
       return width / height > this.minWithForSplit / this.minHeightForSplit ? 'leftRight' : 'topDown'
     }
     return position === 'left' || position === 'right' ? 'leftRight' : 'topDown'
@@ -563,9 +568,17 @@ export default class SessionWrapper extends Component {
   }
 
   get maxTerminalSize () {
-    if (this.getSplitDirection() !== 'topDown') return 80
-    const height = this.props.computeHeight(this.props.height)
-    return Math.max(20, Math.min(80, 100 - minSftpHeight * 100 / height))
+    const direction = this.getSplitDirection()
+    const { width, height, computeHeight, tab } = this.props
+    if (direction === 'topDown') {
+      return Math.max(20, Math.min(80, 100 - minSftpHeight * 100 / computeHeight(height)))
+    }
+    if (direction === 'leftRight' && this.tooShortToStack) {
+      // A stacked proportion can leave no room for filenames when used horizontally.
+      const count = tab.host && !this.state.split.hideLocal ? 2 : 1
+      return Math.max(20, Math.min(80, 100 - count * minFilePaneWidth * 100 / width))
+    }
+    return 80
   }
 
   // A saved proportion may come from a taller window or a side-by-side layout.

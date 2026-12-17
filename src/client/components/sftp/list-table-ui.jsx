@@ -144,6 +144,15 @@ export default class FileListTable extends Component {
       if (top < content.scrollTop || top + rowHeight > content.scrollTop + content.clientHeight) {
         content.scrollTop = top
       }
+      if (this.props.scrollSection) {
+        // Virtualized rows may not be mounted yet. Use the row offset after
+        // scrolling the list to also reveal it within the outer section.
+        const section = content.closest('.sftp-section')
+        const offset = content.getBoundingClientRect().top - section.getBoundingClientRect().top
+        const y = offset + top - content.scrollTop
+        if (y < 0) section.scrollTop += y
+        else if (y + rowHeight > section.clientHeight) section.scrollTop += y + rowHeight - section.clientHeight
+      }
     }
   }
 
@@ -382,7 +391,10 @@ export default class FileListTable extends Component {
   render () {
     const { fileList, height, type } = this.props
     // Session already removed the tab strip and terminal controls for SSH.
-    const containerHeight = Math.max(0, height - (this.props.isFtp ? controlsHeight + 90 : sftpControlsHeight))
+    const reserved = this.props.isFtp
+      ? controlsHeight + 90
+      : sftpControlsHeight + (this.props.keyword ? rowHeight : 0)
+    const containerHeight = Math.max(0, height - reserved)
     const props = {
       ref: this.containerRef,
       className: 'sftp-table-content overscroll-y relative',

@@ -105,7 +105,9 @@ it('copies terminal selections after saving a remote file in split view', async 
 
 async function withSplitSession (run) {
   const rootDir = fs.mkdtempSync(join(appOptions.env.TEMP, 'split-'))
-  fs.writeFileSync(join(rootDir, 'remote.txt'), 'sample')
+  for (const name of ['remote.txt', 'remote1.txt', 'remote2.txt']) {
+    fs.writeFileSync(join(rootDir, name), 'sample')
+  }
   const server = await startTestSshServer({ port: 0, rootDir })
   let app
   try {
@@ -208,7 +210,7 @@ it('drops the hidden local selection and sends shortcuts to remote files', async
     expect(await page.evaluate(() => !!window.deleteAttempted)).toBe(false)
     await page.keyboard.press('ControlOrMeta+a')
     await page.keyboard.press('ControlOrMeta+c')
-    expect(await page.evaluate(() => window.copied)).toEqual(['remote.txt'])
+    expect(await page.evaluate(() => window.copied.sort())).toEqual(['remote.txt', 'remote1.txt', 'remote2.txt'])
     await page.keyboard.type('rem')
     await expect(remote.locator('.sftp-keyword-bar')).toHaveText('rem')
   })
@@ -258,15 +260,16 @@ it('keeps file rows visible after dragging and restoring a stacked split', async
     await page.waitForFunction(id => window.store.activeTabId !== id, previous)
     await expect(remote.locator('.sftp-item[title="remote.txt"]')).toBeVisible()
     await expect.poll(listHeight).toBeGreaterThanOrEqual(72)
+    await page.setViewportSize({ width: 960, height: 360 })
+    await expect(divider).toHaveAttribute('aria-orientation', 'vertical')
+    await expect.poll(listHeight).toBeGreaterThanOrEqual(72)
+    const name = remote.locator('.real-file-item .shi-name').first()
+    await expect.poll(async () => (await name.boundingBox()).width).toBeGreaterThan(60)
+    await page.setViewportSize({ width: 1500, height: 720 })
+    await expect(divider).toHaveAttribute('aria-orientation', 'horizontal')
     const before = (await divider.boundingBox()).y
     await divider.press('ArrowDown')
     await expect.poll(async () => (await divider.boundingBox()).y).toBeGreaterThan(before)
-
-    await page.setViewportSize({ width: 1500, height: 360 })
-    await expect(divider).toHaveAttribute('aria-orientation', 'vertical')
-    await expect.poll(listHeight).toBeGreaterThanOrEqual(72)
-    await page.setViewportSize({ width: 1500, height: 720 })
-    await expect(divider).toHaveAttribute('aria-orientation', 'horizontal')
   })
 })
 
@@ -280,9 +283,20 @@ it('keeps file rows reachable in short multi-session grids', async () => {
     await expect(divider).toHaveAttribute('aria-orientation', 'vertical')
     await expect(remote).toHaveCSS('overflow-y', 'auto')
     await expect.poll(() => remote.locator('.sftp-table-content').evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(72)
-    const file = remote.locator('.sftp-item[title="remote.txt"]')
+    const file = remote.locator('.real-file-item').first()
     await file.click({ timeout: 5000 })
     await expect(file).toBeInViewport()
     await expect(file).toHaveClass(/selected/)
+
+    // In a cell shorter than the list, wrapping must also scroll the section.
+    await page.setViewportSize({ width: 1280, height: 432 })
+    await expect.poll(async () => (await remote.boundingBox()).height).toBeLessThan(72)
+    await remote.evaluate(el => { el.scrollTop = el.scrollHeight })
+    for (const index of [1, 2, 0]) {
+      await page.keyboard.press('ArrowDown')
+      const selected = remote.locator('.real-file-item').nth(index)
+      await expect(selected).toHaveClass(/selected/)
+      await expect(selected).toBeInViewport({ ratio: 0.95 })
+    }
   })
 })

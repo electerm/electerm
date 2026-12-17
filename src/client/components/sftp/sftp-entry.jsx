@@ -1374,6 +1374,7 @@ export default class Sftp extends Component {
       type,
       parentItem: this.renderParentItem(type),
       ...this.props,
+      scrollSection,
       height: scrollSection ? minSftpHeight : style.height,
       ref: type === typeMap.remote ? this.remoteTable : undefined,
       ...pick(
