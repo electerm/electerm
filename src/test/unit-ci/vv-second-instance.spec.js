@@ -45,27 +45,125 @@ describe('second instance .vv dispatch', () => {
     assert.strictEqual(findVvFile(['electerm.exe', 'root@example.com']), null)
   })
 
-  it('create-app forwards a .vv from second-instance to the renderer', () => {
-    const src = fs.readFileSync(
-      path.join(ROOT, 'src/app/lib/create-app.js'),
-      'utf8'
-    )
-    const body = src.slice(src.indexOf("app.on('second-instance'"))
+  it('dispatches parsed and legacy second-instance events with the sender cwd', async t => {
+    const { EventEmitter } = require('node:events')
+    const Module = require('node:module')
+    const noop = () => {}
+    const app = Object.assign(new EventEmitter(), {
+      setName: noop,
+      whenReady: () => new Promise(() => {})
+    })
+    const opened = []
+    const forwarded = []
+    const mocks = {
+      electron: { app },
+      '../common/runtime-constants': { packInfo: { name: 'electerm' } },
+      '../common/app-props': { isTest: true, packInfo: { version: '1' } },
+      './create-window': { createWindow: noop },
+      './window-control': {},
+      './get-config': { getUserConfigNoEnc: () => ({}) },
+      './deep-link': { setupDeepLinkHandlers: noop },
+      './vv-file-open': { setupVvFileHandlers: noop, openVvFileFromOs: file => opened.push(file) },
+      './single-instance': { handleSingleInstance: () => true, forwardSecondInstance: data => forwarded.push(data) },
+      './crash-reporter': { setupCrashReporter: noop, setupCommandLineSwitches: noop },
+      '../widgets/protocol': { registerWidgetScheme: noop }
+    }
+    const load = Module._load
+    t.mock.method(Module, '_load', function (id, ...args) {
+      return mocks[id] || load.call(this, id, ...args)
+    })
+    await require('../../app/lib/create-app').createApp()
+    const cwd = path.resolve('second-launch')
+    const emit = (argv, data) => app.emit('second-instance', {}, ['electerm', ...argv], cwd, data)
+    const progs = { argv: ['user@example.org'], options: { title: 'label.vv' }, vvFile: null }
+    emit(['--title', 'label.vv', 'user@example.org'], { progs })
+    emit(['console.vv'], { progs: { vvFile: path.join(cwd, 'parsed.vv') } })
+    emit(['console.vv'])
+    emit(['--title=label.vv', 'user@example.org'])
+    emit(['ssh://user@example.org'])
+    emit(['--mcp'])
+    assert.deepEqual(opened, [path.join(cwd, 'parsed.vv'), path.join(cwd, 'console.vv')])
+    assert.deepEqual(forwarded, [{ ...progs, cwd }, { ...progs, cwd }, { cwd, argv: ['ssh://user@example.org'], options: {}, vvFile: null }])
 
-    // the handler must consult findVvFile, not just focus the window
-    assert.match(
-      body,
-      /findVvFile\(commandLine\)/,
-      'second-instance must scan its command line for a .vv'
-    )
-    assert.match(
-      body,
-      /openVvFileFromOs\(/,
-      'second-instance must hand the .vv to the renderer, not drop it'
-    )
-    // and it must import both, or the calls above cannot resolve
-    assert.match(src, /require\('\.\/vv-file-open'\)/)
-    assert.match(src, /require\('\.\.\/common\/vv-file'\)/)
+    const options = { batchOp: 'batch.json', privateKeyPath: 'keys/id', initFolder: 'work' }
+    emit([], { progs: { options } })
+    emit(['--batch-op', 'batch.json', '-i', 'keys/id', '--init-folder', 'work'])
+    const prev = global.window
+    global.window = { et: {}, pre: { isWin: process.platform === 'win32', resolve: path.resolve } }
+    t.after(() => { global.window = prev })
+    const { cliSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+    const { resolveLaunchFile } = await import('../../client/common/resolve.js')
+    const { parseQuickConnect } = await import('../../client/common/parse-quick-connect.js')
+    const files = ({ options, cwd }) => ({
+      batchOp: resolveLaunchFile(options.batchOp, cwd),
+      privateKeyPath: cliSshAuthFields({}, options.privateKeyPath, cwd).privateKeyPath,
+      initFolder: options.initFolder
+    })
+    const resolved = {
+      batchOp: path.join(cwd, 'batch.json'),
+      privateKeyPath: path.join(cwd, 'keys/id'),
+      initFolder: 'work'
+    }
+    assert.deepEqual(files(forwarded[3]), resolved)
+    assert.deepEqual(files(forwarded[4]), resolved)
+    const jump = { identityFiles: ['jump'], privateKeyPath: 'jump', certificatePath: 'jump-cert.pub' }
+    const paired = { identityFiles: ['id'], privateKeyPath: 'id', certificatePath: 'id-cert.pub', connectionHoppings: [jump] }
+    const url = 'ssh://alice@host.example?opts=' + encodeURIComponent(JSON.stringify(paired))
+    emit(['--private-key-path=id', '--opts=' + JSON.stringify(paired), 'user@example.org'])
+    emit(['--private-key-path=id', url])
+    emit(['--opts=' + JSON.stringify(paired), 'user@example.org'])
+    emit([url])
+    for (const launch of forwarded.slice(-4)) {
+      const tab = launch.options.opts ? JSON.parse(launch.options.opts) : parseQuickConnect(launch.argv[0])
+      const merged = cliSshAuthFields(tab, launch.options.privateKeyPath, launch.cwd)
+      assert.equal(merged.privateKeyPath, path.join(cwd, 'id'))
+      assert.equal(merged.certificatePath, path.join(cwd, 'id-cert.pub'))
+      assert.deepEqual(merged.identityFiles, [path.join(cwd, 'id')])
+      assert.deepEqual(merged.connectionHoppings[0], {
+        privateKeyPath: path.join(cwd, 'jump'),
+        certificatePath: path.join(cwd, 'jump-cert.pub'),
+        identityFiles: [path.join(cwd, 'jump')]
+      })
+      assert.equal(cliSshAuthFields(tab, 'other', cwd).certificatePath, '')
+    }
+    emit(['-i', '  ~/.ssh/id  '])
+    assert.equal(files(forwarded.at(-1)).privateKeyPath, '~/.ssh/id')
+    const literal = cliSshAuthFields({ identityFiles: [' key'] }, ' key', cwd)
+    assert.equal(literal.privateKeyPath, path.join(cwd, ' key'))
+    assert.deepEqual(literal.identityFiles, [literal.privateKeyPath])
+    assert.deepEqual(cliSshAuthFields({ identityFiles: [] }, 'none', cwd).identityFiles, ['none'])
+    emit(['--title', '--allow-file-access-from-files', 'name.vv', 'user@example.org'])
+    emit(['--password', 'user@example.org', 'displaced-value'])
+    assert.deepEqual(forwarded.slice(-2), [undefined, undefined])
+    assert.equal(opened.length, 2)
+    emit(['--title', 'label', '--', 'explicit.vv'])
+    assert.equal(opened.at(-1), path.join(cwd, 'explicit.vv'))
+    emit(['--allow-file-access-from-files', '--title', 'label', '--', 'chromium.vv'])
+    assert.equal(opened.at(-1), path.join(cwd, 'chromium.vv'))
+    emit(['--disable-gpu', '--batch-op', 'batch.json'])
+    assert.equal(files(forwarded.at(-1)).batchOp, path.join(cwd, 'batch.json'))
+    emit(['--password', 'user@example.org', 'displaced-value', '--', 'ignored.vv'])
+    assert.equal(opened.length, 4)
+    emit(['--title', '--', 'untitled.vv'])
+    emit(['first.vv', '--title', 'name'])
+    assert.deepEqual(opened.slice(-2), [path.join(cwd, 'untitled.vv'), path.join(cwd, 'first.vv')])
+    emit(['-i', '   '])
+    assert.equal(files(forwarded.at(-1)).privateKeyPath, '')
+    const { createWindowsCdCommand } = await import('../../client/components/terminal/ssh-reload-state.js')
+    emit(['--tp', 'local', '--init-folder', '/home/alice'])
+    assert.equal(createWindowsCdCommand(forwarded.at(-1).options.initFolder, 'wsl.exe'), "cd -- '/home/alice'")
+    if (process.platform !== 'win32') {
+      emit(['--batch-op', 'current/../jobs.json'])
+      assert.equal(files(forwarded.at(-1)).batchOp, cwd + '/current/../jobs.json')
+    } else {
+      const args = ['electerm', '-i', '/keys/id', '--batch-op', 'C:\\jobs\\batch.json', '-d', '\\\\host\\share']
+      app.emit('second-instance', {}, args, 'D:\\sender')
+      assert.deepEqual(files(forwarded.at(-1)), {
+        privateKeyPath: 'D:\\keys\\id',
+        batchOp: 'C:\\jobs\\batch.json',
+        initFolder: '\\\\host\\share'
+      })
+    }
   })
 
   it('the socket path and the event path both reach the same entry point', () => {

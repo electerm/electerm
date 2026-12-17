@@ -217,9 +217,25 @@ test('custom widget UI talks to the host', async () => {
     await vaultFrame.waitForFunction(() => document.getElementById('status').textContent.includes('opened ssh'))
     const tab = await page.evaluate(() => {
       const t = window.store.tabs.find(t => t.from === 'widget:vault-demo')
-      return t ? { host: t.host, username: t.username, password: t.password } : null
+      if (!t) return null
+      return {
+        host: t.host,
+        username: t.username,
+        password: t.password,
+        // the fixture sends these; a sandboxed widget UI must not get exec
+        dangerous: [
+          'execLinux', 'execMac', 'execWindows', 'execLinuxArgs',
+          'proxyCommand', 'runScripts', 'setEnv', 'interactiveValues',
+          'triggers', 'watchers'
+        ].filter(k => k in t)
+      }
     })
-    assert.deepEqual(tab, { host: '10.0.0.12', username: 'root', password: 's3cret' })
+    assert.deepEqual(tab, {
+      host: '10.0.0.12',
+      username: 'root',
+      password: 's3cret',
+      dangerous: []
+    })
 
     // 7. uninstall removes the folder and the entry
     await page.evaluate(() => window.pre.runGlobalAsync('deleteWidget', 'vault-demo'))

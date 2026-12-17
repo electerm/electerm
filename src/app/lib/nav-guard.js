@@ -69,3 +69,4 @@ function installNavGuard (win, appURL, shell) {
 exports.parseOrigin = parseOrigin
 exports.isSameOrigin = isSameOrigin
 exports.installNavGuard = installNavGuard
+exports.openInBrowser = openInBrowser
