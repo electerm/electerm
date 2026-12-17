@@ -30,7 +30,7 @@ import { hasFileInClipboardText } from '../../common/clipboard'
 import { credentialsFromProvider } from '../../common/credential-provider.jsx'
 import { credentialOptions } from '../../common/credential-provider-utils.js'
 import Client from '../../common/sftp'
-import ListTable from './list-table-ui'
+import ListTable, { minSftpHeight } from './list-table-ui'
 import deepCopy from 'json-deep-copy'
 import isValidPath from '../../common/is-valid-path'
 import normalizeRemotePath from '../../common/normalize-remote-path'
@@ -1365,12 +1365,16 @@ export default class Sftp extends Component {
     const arr = this.getFileList(type)
     const loading = this.state[`${type}Loading`]
     const { host, username } = this.props.tab
+    // A short grid cell can be smaller than the controls alone. Let the
+    // whole section scroll so the file list is still reachable.
+    const scrollSection = !this.props.isFtp && style.height < minSftpHeight
     const listProps = {
       store: window.store,
       id,
       type,
       parentItem: this.renderParentItem(type),
       ...this.props,
+      height: scrollSection ? minSftpHeight : style.height,
       ref: type === typeMap.remote ? this.remoteTable : undefined,
       ...pick(
         this,
@@ -1423,7 +1427,7 @@ export default class Sftp extends Component {
     return (
       <div
         className={`sftp-section sftp-${type}-section tw-${type}`}
-        style={style}
+        style={scrollSection ? { ...style, overflowY: 'auto', overflowX: 'hidden' } : style}
         key={type}
         onMouseEnter={() => this.onMouseEnterSection(type)}
       >

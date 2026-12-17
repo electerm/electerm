@@ -269,3 +269,20 @@ it('keeps file rows visible after dragging and restoring a stacked split', async
     await expect(divider).toHaveAttribute('aria-orientation', 'horizontal')
   })
 })
+
+it('keeps file rows reachable in short multi-session grids', async () => {
+  await withSplitSession(async ({ page, session, menu, divider, remote }) => {
+    await session.locator('.session-more-toggle').click()
+    await menu.locator('.split-preview.top').click()
+    await session.locator('.session-more-toggle').click()
+    await page.setViewportSize({ width: 1280, height: 600 })
+    await page.evaluate(() => window.store.setLayout('r3'))
+    await expect(divider).toHaveAttribute('aria-orientation', 'vertical')
+    await expect(remote).toHaveCSS('overflow-y', 'auto')
+    await expect.poll(() => remote.locator('.sftp-table-content').evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(72)
+    const file = remote.locator('.sftp-item[title="remote.txt"]')
+    await file.click({ timeout: 5000 })
+    await expect(file).toBeInViewport()
+    await expect(file).toHaveClass(/selected/)
+  })
+})
