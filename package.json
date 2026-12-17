@@ -1,6 +1,6 @@
 {
   "name": "electerm",
-  "version": "6.6.6",
+  "version": "6.6.9",
   "description": "Open-sourced terminal/ssh/sftp/telnet/serialport/RDP/VNC/Spice/ftp client(Linux, Mac, Windows, Android, HarmonyOS, iOS).",
   "main": "app.js",
   "scripts": {
@@ -76,7 +76,7 @@
     "@xterm/addon-unicode11": "0.10.0-beta.292",
     "@xterm/addon-web-links": "0.13.0-beta.292",
     "@xterm/addon-webgl": "0.20.0-beta.291",
-    "@xterm/xterm": "npm:@electerm/xterm@6.1.0-beta.292-electerm.6",
+    "@xterm/xterm": "npm:@electerm/xterm@6.1.0-beta.292-electerm.8",
     "antd": "6.5.1",
     "classnames": "2.5.1",
     "codemirror": "^6.0.2",

@@ -14,39 +14,6 @@ function menuEntries (exe) {
   }))
 }
 
-// Windows 7 ships PowerShell 2 without JSON cmdlets. Pass each path as data
-// and compare Unicode command lines here so only an ASCII status crosses stdout.
-const script = String.raw`
-$ErrorActionPreference = 'Stop'
-$root = [Microsoft.Win32.Registry]::CurrentUser
-$entries = @{
-  $env:ELECTERM_FOLDER_KEY = $env:ELECTERM_FOLDER_COMMAND
-  $env:ELECTERM_BACKGROUND_KEY = $env:ELECTERM_BACKGROUND_COMMAND
-}
-$installed = $true
-$present = $false
-foreach ($key in $entries.Keys) {
-  if ($env:ELECTERM_MENU_ACTION -eq 'install') {
-    $verb = $root.CreateSubKey($key)
-    $verb.SetValue('', 'Open in Electerm')
-    $verb.SetValue('Icon', $env:ELECTERM_MENU_ICON)
-    $cmd = $verb.CreateSubKey('command')
-    $cmd.SetValue('', $entries[$key])
-  } elseif ($env:ELECTERM_MENU_ACTION -eq 'uninstall') {
-    $verb = $root.OpenSubKey($key)
-    if ($verb) {
-      $verb.Close()
-      $root.DeleteSubKeyTree($key)
-    }
-  }
-  $verb = $root.OpenSubKey($key)
-  if ($verb) { $present = $true }
-  $cmd = $root.OpenSubKey($key + '\command')
-  if (!$cmd -or $cmd.GetValue('') -ne $entries[$key]) { $installed = $false }
-}
-if ($installed) { 'installed' } elseif ($present) { 'stale' } else { 'absent' }
-`
-
 async function explorerContextMenu (action, packaged, {
   platform = process.platform,
   exe = process.execPath,
@@ -55,24 +22,41 @@ async function explorerContextMenu (action, packaged, {
   // In development the executable is Electron itself.
   if (platform !== 'win32' || !packaged) return null
   if (!['status', 'install', 'uninstall'].includes(action)) throw new Error('Invalid context menu action')
-  const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-  const [folder, background] = menuEntries(exe)
-  const { stdout } = await run(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], {
-    windowsHide: true,
-    timeout: 20000,
-    env: {
-      ...process.env,
-      ELECTERM_MENU_ACTION: action,
-      ELECTERM_FOLDER_KEY: folder.key,
-      ELECTERM_FOLDER_COMMAND: folder.command,
-      ELECTERM_BACKGROUND_KEY: background.key,
-      ELECTERM_BACKGROUND_COMMAND: background.command,
-      ELECTERM_MENU_ICON: `"${exe}",0`
+  const reg = path.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32', 'reg.exe')
+  const exec = (...args) => run(reg, args, { windowsHide: true, timeout: 10000 })
+
+  // Let reg.exe compare Unicode values directly. Its redirected output uses
+  // the system code page, which may not represent the install path.
+  async function query (key, ...args) {
+    try {
+      await exec('query', key, ...args)
+      return true
+    } catch (err) {
+      if (err.code === 1) return false
+      throw err
     }
-  })
-  const status = stdout.trim()
-  if (!['installed', 'stale', 'absent'].includes(status)) throw new Error('Unexpected context menu status')
-  return { installed: status === 'installed', present: status !== 'absent' }
+  }
+
+  let installed = true
+  let present = false
+  for (const entry of menuEntries(exe)) {
+    const key = 'HKCU\\' + entry.key
+    const command = key + '\\command'
+    if (action === 'install') {
+      await exec('add', key, '/ve', '/d', 'Open in Electerm', '/f')
+      await exec('add', key, '/v', 'Icon', '/d', `"${exe}",0`, '/f')
+      await exec('add', command, '/ve', '/d', entry.command, '/f')
+    } else if (action === 'uninstall' && await query(key)) {
+      await exec('delete', key, '/f')
+    }
+    if (await query(key)) {
+      present = true
+      if (!await query(command, '/f', entry.command, '/d', '/e')) installed = false
+    } else {
+      installed = false
+    }
+  }
+  return { installed, present }
 }
 
 module.exports = { explorerContextMenu, menuEntries }

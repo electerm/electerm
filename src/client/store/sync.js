@@ -889,6 +889,7 @@ export default (Store) => {
       'autoRefreshWhenSwitchToSftp',
       'addTimeStampToTermLog',
       'showHiddenFilesOnSftpStart',
+      'sftpFileSizeUnit',
       'terminalInfos',
       'remoteMonitorBarEnabled',
       'remoteMonitorBarItems',
