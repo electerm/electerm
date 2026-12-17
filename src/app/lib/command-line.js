@@ -3,6 +3,7 @@
  */
 
 const { app, dialog } = require('electron')
+const path = require('path')
 const { packInfo, isTest } = require('../common/app-props')
 const { findVvFile } = require('../common/vv-file')
 const { version } = packInfo
@@ -103,6 +104,17 @@ PROXY_SERVER="socks5://127.0.0.1:1080" electerm
     .allowUnknownOption()
     .exitOverride()
 
+  // Chromium can reorder switches before positional values in a native
+  // second-instance event. Do not consume another switch as a filename or
+  // interpret the displaced value as a connection target.
+  if (argv) {
+    for (const [i, arg] of argv.entries()) {
+      if (arg === '--') break
+      const option = prog.options.find(opt => opt.is(arg))
+      if (!option?.required && !option?.optional) continue
+      if (argv[i + 1]?.startsWith('-')) return null
+    }
+  }
   try {
     prog.parse(argv, options)
   } catch (err) {
@@ -124,12 +136,25 @@ if (!isTest) {
   helpInfo = program.helpInformation()
 }
 
+// A second process can start from a different directory. Resolve file options
+// before they cross either IPC transport, leaving SSH home expansion intact.
+function resolveLaunchOptions (options, cwd) {
+  const result = { ...options }
+  for (const key of ['batchOp', 'privateKeyPath', 'initFolder']) {
+    const file = result[key]
+    if (!file || path.isAbsolute(file)) continue
+    if (key === 'privateKeyPath' && /^~(?:$|[/\\])/.test(file)) continue
+    result[key] = path.resolve(cwd, file)
+  }
+  return result
+}
+
 exports.initCommandLine = function () {
   if (isTest) {
     return false
   }
   return {
-    options,
+    options: resolveLaunchOptions(options, process.cwd()),
     argv: program.args,
     vvFile: findVvFile(program.args),
     helpInfo
@@ -140,11 +165,14 @@ exports.initCommandLine = function () {
 // directory. Older Electron builds can omit additionalData, so parse their
 // argv separately without changing the primary process's launch options.
 exports.secondInstanceCommandLine = function (commandLine, cwd, additionalData) {
-  if (additionalData?.progs) return additionalData.progs
+  if (additionalData?.progs) {
+    const { progs } = additionalData
+    return { ...progs, options: resolveLaunchOptions(progs.options, cwd) }
+  }
   const prog = parseCommandLine(commandLine.slice(1), { from: 'user' })
   if (!prog) return
   return {
-    options: prog.opts(),
+    options: resolveLaunchOptions(prog.opts(), cwd),
     argv: prog.args,
     vvFile: findVvFile(prog.args, cwd)
   }

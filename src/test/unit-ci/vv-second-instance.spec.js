@@ -84,6 +84,22 @@ describe('second instance .vv dispatch', () => {
     emit(['--mcp'])
     assert.deepEqual(opened, [path.join(cwd, 'parsed.vv'), path.join(cwd, 'console.vv')])
     assert.deepEqual(forwarded, [progs, progs, { argv: ['ssh://user@example.org'], options: {}, vvFile: null }])
+
+    const options = { batchOp: './batch.json', privateKeyPath: 'keys/id', initFolder: 'work' }
+    emit([], { progs: { options } })
+    emit(['--batch-op', './batch.json', '-i', 'keys/id', '--init-folder', 'work'])
+    const resolved = {
+      batchOp: path.join(cwd, 'batch.json'),
+      privateKeyPath: path.join(cwd, 'keys/id'),
+      initFolder: path.join(cwd, 'work')
+    }
+    assert.deepEqual(forwarded[3].options, resolved)
+    assert.deepEqual(forwarded[4].options, resolved)
+    emit(['-i', '~/.ssh/id'])
+    assert.equal(forwarded[5].options.privateKeyPath, '~/.ssh/id')
+    emit(['--title', '--allow-file-access-from-files', 'name.vv', 'user@example.org'])
+    assert.equal(forwarded[6], undefined)
+    assert.equal(opened.length, 2)
   })
 
   it('the socket path and the event path both reach the same entry point', () => {
