@@ -107,9 +107,13 @@ PROXY_SERVER="socks5://127.0.0.1:1080" electerm
   // second-instance event. Do not consume another switch as a filename or
   // interpret the displaced value as a connection target.
   let splitValue = false
+  let explicitArgs = 0
   if (argv) {
     for (const [i, arg] of argv.entries()) {
-      if (arg === '--') break
+      if (arg === '--') {
+        explicitArgs = argv.length - i - 1
+        break
+      }
       const option = prog.options.find(opt => opt.is(arg))
       if (!option?.required && !option?.optional) continue
       if (argv[i + 1]?.startsWith('-')) return null
@@ -118,9 +122,9 @@ PROXY_SERVER="socks5://127.0.0.1:1080" electerm
   }
   try {
     prog.parse(argv, options)
-    // A displaced password can look like a host. Only attached option values
-    // (e.g. --title=name) are unambiguous alongside positional arguments.
-    if (splitValue && prog.args.length) return null
+    // A displaced password can look like a host. Arguments explicitly placed
+    // after '--' cannot have been separated from an earlier switch.
+    if (splitValue && prog.args.length > explicitArgs) return null
   } catch (err) {
     // Parsing a second launch must never exit the running application.
     if (argv) return null
