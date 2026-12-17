@@ -139,9 +139,12 @@ describe('layout resize', function () {
     await client.mouse.move(5, 5)
     await delay(300)
     const maskOf = () => client.evaluate(() => {
-      return window.getComputedStyle(document.querySelector('.layout-handle'), '::after').maskImage
+      const style = window.getComputedStyle(document.querySelector('.layout-handle'), '::after')
+      return style.maskImage || style.webkitMaskImage
     })
-    expect(await maskOf() !== 'none').equal(true)
+    expect(await maskOf()).toContain('linear-gradient')
+    const grip = client.locator('.layout-handle .drag-handle-grip').first()
+    expect(await grip.evaluate(el => window.getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
     const idleBox = await client.evaluate(() => {
       const r = document.querySelector('.layout-handle').getBoundingClientRect()
       return { x: r.x, y: r.y, w: r.width, h: r.height }
@@ -149,6 +152,23 @@ describe('layout resize', function () {
     await client.mouse.move(idleBox.x + idleBox.w / 2, idleBox.y + idleBox.h / 2)
     await delay(300)
     expect(await maskOf()).equal('none')
+
+    // VirtualBox on UOS sends mouse down/up with pen moves in between.
+    // Check before release since pointerup alone also commits a new size.
+    await client.mouse.down()
+    const preview = (pointerType, buttons) => client.evaluate(async ({ pointerType, buttons }) => {
+      const handle = document.querySelector('.layout-handle')
+      const left = handle.getBoundingClientRect().left
+      handle.dispatchEvent(new window.PointerEvent('pointermove', {
+        pointerType, pointerId: 9, isPrimary: true, buttons, clientX: left + 82, bubbles: true
+      }))
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      return handle.getBoundingClientRect().left - left
+    }, { pointerType, buttons })
+    expect(await preview('touch', 1)).equal(0)
+    expect(await preview('pen', 0)).equal(0)
+    expect(await preview('pen', 1)).toBeGreaterThan(70)
+    await client.mouse.up()
     await client.mouse.move(5, 5)
     await delay(200)
 

@@ -38,7 +38,7 @@ export default function DragHandle ({
     const total = measure(el)
     if (!total) return
     event.preventDefault()
-    const { pointerId } = event
+    const { pointerId, pointerType } = event
     el.setPointerCapture(pointerId)
     if (focusOnDrag) el.focus({ preventScroll: true })
     el.classList.add('dragging')
@@ -60,7 +60,11 @@ export default function DragHandle ({
     }
 
     function move (event) {
-      if (event.pointerId !== pointerId) return
+      // VirtualBox on Linux can report a USB tablet as a mouse on press
+      // and release, but as a pen with a different ID during movement.
+      const tabletMove = pointerType === 'mouse' && event.pointerType === 'pen' &&
+        event.isPrimary && (event.buttons & 1)
+      if (event.pointerId !== pointerId && !tabletMove) return
       // Release may have happened outside the window after capture was lost.
       if (!(event.buttons & 1)) return finish(event)
       if (event[coordinate] === position) return
