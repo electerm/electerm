@@ -364,6 +364,8 @@ test('keyboard resizing keeps side panel handles inside a narrow desktop window'
       })
     })
     const left = page.locator('.sidebar-list .panel-handle')
+    // The desktop handle is mounted but hidden until the pin renders.
+    await left.waitFor({ state: 'visible' })
     await left.press('Shift+ArrowRight')
     assert.equal(await page.evaluate(() => window.store._leftSidePanelWidth), 620 - 43)
     const box = await left.boundingBox()
