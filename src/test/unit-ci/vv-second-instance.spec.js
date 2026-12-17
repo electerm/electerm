@@ -110,9 +110,12 @@ describe('second instance .vv dispatch', () => {
     const url = 'ssh://alice@host.example?opts=' + encodeURIComponent(JSON.stringify(paired))
     emit(['-i', 'id', '--opts', JSON.stringify(paired), 'user@example.org'])
     emit(['-i', 'id', url])
-    for (const launch of forwarded.slice(-2)) {
+    emit(['--opts', JSON.stringify(paired), 'user@example.org'])
+    emit([url])
+    for (const launch of forwarded.slice(-4)) {
       const tab = launch.options.opts ? JSON.parse(launch.options.opts) : parseQuickConnect(launch.argv[0])
       const merged = cliSshAuthFields(tab, launch.options.privateKeyPath, launch.cwd)
+      assert.equal(merged.privateKeyPath, path.join(cwd, 'id'))
       assert.equal(merged.certificatePath, path.join(cwd, 'id-cert.pub'))
       assert.deepEqual(merged.identityFiles, [path.join(cwd, 'id')])
       assert.equal(cliSshAuthFields(tab, 'other', cwd).certificatePath, '')
