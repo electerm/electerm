@@ -48,7 +48,15 @@ export default function AddBtnMenu ({
     : null
 
   const reverse = menuPosition === 'left'
-  const width = addPanelWidth || 300
+  // Keep the moving edge reachable, including when a saved width comes
+  // from a larger window or the window shrinks while the menu is open.
+  const viewport = window.innerWidth
+  const min = Math.min(300, viewport)
+  const anchor = reverse
+    ? Math.max(min, Math.min(menuAnchor, viewport))
+    : Math.max(0, Math.min(menuAnchor, viewport - min))
+  const max = Math.min(600, Math.floor(reverse ? anchor : viewport - anchor))
+  const width = Math.min(max, Math.max(min, addPanelWidth || min))
 
   const tabItems = [
     {
@@ -75,14 +83,14 @@ export default function AddBtnMenu ({
       style={{
         maxHeight: window.innerHeight - menuTop - 50,
         top: menuTop,
-        left: reverse ? menuAnchor - width : menuAnchor,
+        left: reverse ? anchor - width : anchor,
         width
       }}
       onScroll={onMenuScroll}
     >
       <PanelDragHandle
-        min={300}
-        max={600}
+        min={min}
+        max={max}
         value={width}
         reverse={reverse}
         onResize={setAddPanelWidth}

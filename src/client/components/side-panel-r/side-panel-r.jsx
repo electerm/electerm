@@ -19,6 +19,7 @@ export default memo(function RightSidePanel (
     rightPanelVisible,
     rightPanelPinned,
     rightPanelWidth,
+    maxRightPanelWidth,
     children,
     title,
     rightPanelTab,
@@ -96,7 +97,7 @@ export default memo(function RightSidePanel (
       {!isMobile && (
         <PanelDragHandle
           min={400}
-          max={1000}
+          max={maxRightPanelWidth}
           value={rightPanelWidth}
           reverse
           onResize={width => window.store.setRightSidePanelWidth(width)}

@@ -297,3 +297,71 @@ test('desktop panel and new-tab menu handles follow their moving edge', async ()
     await app.close()
   }
 })
+
+test('new-tab menu stays in the viewport with a wider saved desktop size', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded)
+    await page.evaluate(() => window.store.setAddPanelWidth(600))
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.locator('.mobile-tabs-extra .tabs-add-btn').click()
+    const menu = page.locator('.add-menu-wrap')
+    const handle = menu.locator('.panel-handle')
+    await handle.waitFor({ state: 'visible' })
+
+    async function checkBounds () {
+      const box = await menu.boundingBox()
+      assert.ok(box.x >= 0 && box.x + box.width <= 375)
+      assert.equal(await handle.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el
+      }), true)
+    }
+
+    await checkBounds()
+    assert.equal(await page.evaluate(() => window.localStorage.getItem('addPanelWidth')), '600')
+    await handle.press('Shift+ArrowLeft')
+    await checkBounds()
+    await handle.press('Shift+ArrowRight')
+    await checkBounds()
+  } finally {
+    await app.close()
+  }
+})
+
+test('keyboard resizing keeps side panel handles inside a narrow desktop window', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded)
+    await page.setViewportSize({ width: 620, height: 800 })
+    await page.waitForFunction(() => window.store.width === 620)
+    await page.evaluate(() => {
+      Object.assign(window.store, {
+        _leftSideBarOpen: true,
+        _rightPanelWidth: 560,
+        _leftSidePanelWidth: 560,
+        rightPanelVisible: true
+      })
+    })
+    const right = page.locator('.right-side-panel .panel-handle')
+    await right.press('Shift+ArrowLeft')
+    assert.equal(await page.evaluate(() => window.store._rightPanelWidth), 620 - 43)
+    assert.ok((await right.boundingBox()).x >= 0)
+    await page.evaluate(() => {
+      Object.assign(window.store, {
+        rightPanelVisible: false,
+        openedSideBar: 'bookmarks',
+        pinned: true
+      })
+    })
+    const left = page.locator('.sidebar-list .panel-handle')
+    await left.press('Shift+ArrowRight')
+    assert.equal(await page.evaluate(() => window.store._leftSidePanelWidth), 620 - 43)
+    const box = await left.boundingBox()
+    assert.ok(box.x + box.width <= 620)
+  } finally {
+    await app.close()
+  }
+})

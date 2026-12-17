@@ -12,7 +12,7 @@ export default function SidePanel (props) {
         <PanelDragHandle
           hidden={!props.pinned}
           min={200}
-          max={600}
+          max={props.maxLeftSidePanelWidth}
           value={props.leftSidePanelWidth}
           onResize={onResize}
         />
