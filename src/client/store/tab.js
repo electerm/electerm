@@ -784,14 +784,14 @@ export default Store => {
       return
     }
     const { mark, desktop } = bellAttention({
-      mode: store.config.terminalBell,
+      mode: store._config.terminalBell,
       visible: store[`activeTabId${tab.batch}`] === tabId,
       windowFocused: document.hasFocus()
     })
     if (mark) {
-      refsTabs.get('tab-' + tabId)?.notifyBell()
+      store.ringingTabIds.add(tabId)
     }
-    if (desktop && bellNotifyAllowed(tabId)) {
+    if (desktop && window.Notification?.permission === 'granted' && bellNotifyAllowed(tabId)) {
       showBellNotification(tab)
     }
   }
@@ -827,10 +827,7 @@ export default Store => {
 
 // createTitle masks the host when hideIP is on.
 function showBellNotification (tab) {
-  if (typeof window.Notification === 'undefined') {
-    return
-  }
-  const show = () => {
+  try {
     const notice = new window.Notification('electerm', {
       body: '\u{1F514} ' + createTitle(tab),
       // One notification per tab on screen: a newer bell replaces the older.
@@ -840,18 +837,12 @@ function showBellNotification (tab) {
       // The web app has no such IPC function: ignore the failure there.
       Promise.resolve(window.pre?.runGlobalAsync?.('focusWindow')).catch(() => {})
       window.focus()
-      if (window.store.tabs.some(t => t.id === tab.id)) {
-        window.store.clickTab(tab.id, tab.batch)
+      const current = window.store.tabs.find(t => t.id === tab.id)
+      if (current) {
+        window.store.clickTab(current.id, current.batch)
       }
     }
-  }
-  const { permission } = window.Notification
-  if (permission === 'granted') {
-    show()
-  } else if (permission === 'default') {
-    // Web app: the browser asks once. Electron grants it without asking.
-    window.Notification.requestPermission()
-      .then(result => result === 'granted' && show())
-      .catch(() => {})
+  } catch {
+    // Some mobile browsers expose Notification but reject its constructor.
   }
 }

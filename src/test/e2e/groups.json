@@ -91,6 +91,7 @@
         "src/test/e2e/0069.ssh-tunnel-control.spec.js",
         "src/test/e2e/008.2.terminal-search.spec.js",
         "src/test/e2e/008.3.osc-tab-title.spec.js",
+        "src/test/e2e/008.4.tab-attention.spec.js",
         "src/test/e2e/008.sftp-transfer-footer.spec.js",
         "src/test/e2e/009.4.upgrade.check.spec.js",
         "src/test/e2e/009.8.file-op-with-keyboard.spec.js",

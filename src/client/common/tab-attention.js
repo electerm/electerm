@@ -37,5 +37,5 @@ export function showOutputIcon (mode) {
 
 // Output arrived on a tab: keep the unseen-output dot until it is viewed?
 export function shouldMarkUnseenOutput ({ mode, visible }) {
-  return unseenOutputMode(mode) === unseenOutputModes.untilViewed && !visible
+  return mode === unseenOutputModes.untilViewed && !visible
 }

@@ -1,0 +1,120 @@
+const { test, expect, _electron: electron } = require('@playwright/test')
+const { isolatedAppOptions } = require('./common/isolated-app-options')
+
+const ready = page => page.waitForFunction(
+  () => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData,
+  null, { timeout: 60000 }
+)
+
+test('unseen output and bells follow a background tab across panes until viewed', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
+  try {
+    const page = await app.firstWindow()
+    await ready(page)
+    const id = await page.evaluate(() => {
+      const { store } = window
+      store.setLayout('c2')
+      return store.addTab(undefined, undefined, 1)
+    })
+    await ready(page)
+    const tab = page.locator(`.tab[data-id="${id}"]`)
+    const dot = tab.locator('.tab-unseen-output')
+    const bell = tab.locator('.tab-bell-icon')
+    // Wait for the shell's startup output to settle before hiding the tab.
+    await expect(tab.locator('.tab-terminal-feed')).toBeVisible({ timeout: 15000 })
+
+    // Write while visible in the second pane, then hide the tab before
+    // the temporary icon's debounce runs.
+    await page.evaluate(id => {
+      const { store } = window
+      store.setConfig({ unseenTabOutput: 'untilViewed', terminalBell: 'tabIconAndDesktop' })
+      store.clickTab(store.activeTabId0, 0)
+      window.refs.get('term-' + id).notifyOnData()
+      store.addTab(undefined, undefined, 1)
+    }, id)
+    await expect(tab).not.toHaveClass(/\bactive\b/)
+    await page.evaluate(id => window.refs.get('term-' + id)._notifyOnDataDebounced.flush(), id)
+    await expect(tab.locator('.tab-terminal-feed')).toBeVisible()
+    await expect(dot).toHaveCount(0)
+
+    // No pause between writes. The dot must already be set before the
+    // trailing callback gets a chance to run.
+    const marked = await page.evaluate(id => {
+      const term = window.refs.get('term-' + id)
+      term.notifyOnData()
+      term.notifyOnData()
+      return window.store.unseenTabIds.has(id)
+    }, id)
+    expect(marked).toBe(true)
+    await expect(dot).toBeVisible()
+    await page.evaluate(id => {
+      window.notices = []
+      window.Notification = class {
+        static permission = 'granted'
+        constructor () { window.notices.push(this) }
+      }
+      document.hasFocus = () => false
+      window.refs.get('term-' + id).attachAddon.writeToTerminal('\x07')
+    }, id)
+    await expect(bell).toBeVisible()
+    await expect.poll(() => page.evaluate(() => window.notices.length)).toBe(1)
+
+    // Collapsing moves the hidden tab into pane zero and remounts its header.
+    await page.evaluate(() => window.store.setLayout('c1'))
+    await expect(page.locator('.tabs-inner')).toHaveCount(1)
+    await expect(dot).toBeVisible()
+    await expect(bell).toBeVisible()
+    await page.evaluate(id => window.store.notifyTabBell(id), id)
+    expect(await page.evaluate(() => window.notices.length)).toBe(1)
+    await page.evaluate(() => window.notices[0].onclick())
+    await expect(tab).toHaveClass(/\bactive\b/)
+    await expect(dot).toHaveCount(0)
+    await expect(bell).toHaveCount(0)
+    // Hiding the tab again must not resurrect the acknowledged marks.
+    await page.evaluate(id => {
+      const { store } = window
+      store.clickTab(store.tabs.find(t => t.id !== id).id, 0)
+    }, id)
+    await expect(tab).not.toHaveClass(/\bactive\b/)
+    await expect(dot).toHaveCount(0)
+    await expect(bell).toHaveCount(0)
+    const retained = await page.evaluate(id => {
+      const { store } = window
+      window.refs.get('term-' + id).notifyOnData()
+      store.notifyTabBell(id)
+      store.delTab(id)
+      return store.unseenTabIds.has(id) || store.ringingTabIds.has(id)
+    }, id)
+    expect(retained).toBe(false)
+  } finally {
+    await app.close()
+  }
+})
+
+test('desktop bell permission is requested from settings, never from a bell', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
+  try {
+    const page = await app.firstWindow()
+    await ready(page)
+    await page.evaluate(() => {
+      window.requests = 0
+      window.Notification = class {
+        static permission = 'default'
+        static async requestPermission () { window.requests++ }
+      }
+      window.store.openSetting()
+    })
+    const label = await page.evaluate(() => window.translate('terminal'))
+    await page.locator('.preferences-nav').getByText(label, { exact: true }).click()
+    await page.locator('#setting-terminalBell').click()
+    await page.getByText('Tab icon + desktop notification', { exact: true }).click()
+    expect(await page.evaluate(() => window.requests)).toBe(1)
+    await page.evaluate(() => {
+      document.hasFocus = () => false
+      window.store.notifyTabBell(window.store.activeTabId)
+    })
+    expect(await page.evaluate(() => window.requests)).toBe(1)
+  } finally {
+    await app.close()
+  }
+})
