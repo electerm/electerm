@@ -142,7 +142,10 @@ function resolveLaunchOptions (options, cwd) {
   const result = { ...options }
   for (const key of ['batchOp', 'privateKeyPath', 'initFolder']) {
     const file = result[key]
-    if (!file || path.isAbsolute(file)) continue
+    if (!file) continue
+    // A single leading slash on Windows still needs the sender's drive.
+    const needsDrive = process.platform === 'win32' && path.parse(file).root.length === 1
+    if (path.isAbsolute(file) && !needsDrive) continue
     if (key === 'privateKeyPath' && /^~(?:$|[/\\])/.test(file)) continue
     result[key] = path.resolve(cwd, file)
   }

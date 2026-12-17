@@ -100,6 +100,15 @@ describe('second instance .vv dispatch', () => {
     emit(['--title', '--allow-file-access-from-files', 'name.vv', 'user@example.org'])
     assert.equal(forwarded[6], undefined)
     assert.equal(opened.length, 2)
+    if (process.platform === 'win32') {
+      const args = ['electerm', '-i', '/keys/id', '--batch-op', 'C:\\jobs\\batch.json', '-d', '\\\\host\\share']
+      app.emit('second-instance', {}, args, 'D:\\sender')
+      assert.deepEqual(forwarded.at(-1).options, {
+        privateKeyPath: 'D:\\keys\\id',
+        batchOp: 'C:\\jobs\\batch.json',
+        initFolder: '\\\\host\\share'
+      })
+    }
   })
 
   it('the socket path and the event path both reach the same entry point', () => {
