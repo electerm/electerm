@@ -34,8 +34,8 @@ import iconsMap from '../sys-menu/icons-map.jsx'
 import { shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
 import { isDropAfterHalf } from '../../common/drop-position'
 import getSourceBookmark from '../../common/get-source-bookmark'
-import { forgetBellNotify, terminalBellMode, terminalBellModes } from '../../common/tab-bell'
-import { shouldMarkUnseenOutput, showOutputIcon, unseenOutputMode, unseenOutputModes } from '../../common/tab-attention'
+import { terminalBellMode, terminalBellModes } from '../../common/tab-bell'
+import { showOutputIcon } from '../../common/tab-attention'
 
 const e = window.translate
 const onDragCls = 'ondrag-tab'
@@ -45,85 +45,15 @@ const onDragOverAfterCls = 'dragover-tab-after'
 class Tab extends Component {
   constructor (props) {
     super(props)
-    this.state = {
-      // Read by the MCP tools to tell whether a command is still printing:
-      // keep it in step with output whatever the unseenTabOutput setting.
-      terminalOnData: '',
-      // The terminal rang the bell while the tab was not shown; set until
-      // the user views the tab (terminalBell setting).
-      bell: false,
-      // Set until the user views the tab (unseenTabOutput: untilViewed).
-      unseenOutput: false
-    }
     this.id = 'tab-' + this.props.tab.id
     refsTabs.add(this.id, this)
   }
 
   tabRef = createRef()
 
-  // Current tab of its pane, so shown on screen (each split pane shows one).
-  isVisible = () => {
-    return this.props.tab.id === this.props.currentBatchTabId
-  }
-
-  componentDidUpdate () {
-    if ((this.state.bell || this.state.unseenOutput) && this.isVisible()) {
-      this.setState({ bell: false, unseenOutput: false })
-    }
-  }
-
   componentWillUnmount () {
     refsTabs.remove(this.id)
-    forgetBellNotify(this.props.tab.id)
     this.handlePressEnd()
-    clearTimeout(this.timer)
-    this.timer = null
-  }
-
-  notifyOnData = () => {
-    if (this.state.terminalOnData === 'password') {
-      return
-    }
-    if (this.timer) {
-      clearTimeout(this.timer)
-      this.timer = null
-    }
-    this.setState({
-      terminalOnData: 'feed',
-      unseenOutput: this.state.unseenOutput || shouldMarkUnseenOutput({
-        mode: this.props.config?.unseenTabOutput,
-        visible: this.isVisible()
-      })
-    })
-    this.timer = setTimeout(this.clearTerminalOnData, 4000)
-  }
-
-  notifyBell = () => {
-    if (!this.isVisible()) {
-      this.setState({ bell: true })
-    }
-  }
-
-  clearTerminalOnData = () => {
-    this.setState({
-      terminalOnData: ''
-    })
-  }
-
-  notifyPasswordPrompt = () => {
-    if (this.timer) {
-      clearTimeout(this.timer)
-      this.timer = null
-    }
-    this.setState({
-      terminalOnData: 'password'
-    })
-  }
-
-  clearPasswordPrompt = () => {
-    this.setState({
-      terminalOnData: ''
-    })
   }
 
   // shouldComponentUpdate (nextProps) {
@@ -600,18 +530,16 @@ class Tab extends Component {
       isTransporting,
       sshTunnelResults
     } = tab
-    const {
-      terminalOnData,
-      bell,
-      unseenOutput
-    } = this.state
+    const terminalOnData = window.store.tabActivity.get(id)?.type
     const dragEnabled = !isMobile && !window.store.isTouchDevice
     const active = id === currentBatchTabId
-    const bellIcon = bell && !active &&
+    const bellIcon = !active && window.store.ringingTabIds.has(id) &&
       terminalBellMode(config?.terminalBell) !== terminalBellModes.off
-    const outputIcon = showOutputIcon(config?.unseenTabOutput)
-    const unseenDot = unseenOutput && !active &&
-      unseenOutputMode(config?.unseenTabOutput) === unseenOutputModes.untilViewed
+    const outputIcon = showOutputIcon({
+      mode: config?.unseenTabOutput,
+      terminalOnData,
+      unseen: !active && window.store.unseenTabIds.has(id)
+    })
     const activeAll = id === window.store.activeTabId
     const cls = classnames(
       `tab-${id}`,
@@ -723,8 +651,7 @@ class Tab extends Component {
           </Dropdown>
           <div className={'tab-status ' + status} />
           {isTransporting && <div className='tab-traffic' />}
-          {terminalOnData === 'feed' && outputIcon && <BorderlessTableOutlined className='tab-terminal-feed' />}
-          {unseenDot && <div className='tab-unseen-output' />}
+          {outputIcon && <BorderlessTableOutlined className='tab-terminal-feed' />}
           {terminalOnData === 'password' && <LockOutlined className='tab-terminal-feed password' />}
           {bellIcon && <BellFilled className='tab-bell-icon' />}
           {

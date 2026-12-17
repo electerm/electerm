@@ -9,7 +9,7 @@ import {
   paneMap,
   maxHistory
 } from '../common/constants'
-import { refs, refsTabs, sharedSshRequests } from '../components/common/ref'
+import { refs, sharedSshRequests } from '../components/common/ref'
 import message from '../components/common/message'
 import * as ls from '../common/safe-local-storage'
 import deepCopy from 'json-deep-copy'
@@ -766,11 +766,15 @@ export default Store => {
     store._batchInputSelectedTabIds.add(store.activeTabId)
   })
 
+  // The header can remount during a layout change. Keep its lock and the
+  // four-second activity signal read by MCP with the live session instead.
   Store.prototype.notifyTabOnData = function (tabId) {
-    const tab = refsTabs.get('tab-' + tabId)
-    if (tab) {
-      tab.notifyOnData()
-    }
+    const { tabActivity, tabs } = window.store
+    const current = tabActivity.get(tabId)
+    if (current?.type === 'password' || !tabs.some(t => t.id === tabId)) return
+    clearTimeout(current?.timer)
+    const timer = setTimeout(() => tabActivity.delete(tabId), 4000)
+    tabActivity.set(tabId, { type: 'feed', timer })
   }
 
   // The terminal in a tab rang the bell (BEL). Shows a bell icon on the tab
@@ -784,30 +788,28 @@ export default Store => {
       return
     }
     const { mark, desktop } = bellAttention({
-      mode: store.config.terminalBell,
+      mode: store._config.terminalBell,
       visible: store[`activeTabId${tab.batch}`] === tabId,
       windowFocused: document.hasFocus()
     })
     if (mark) {
-      refsTabs.get('tab-' + tabId)?.notifyBell()
+      store.ringingTabIds.add(tabId)
     }
-    if (desktop && bellNotifyAllowed(tabId)) {
+    if (desktop && window.Notification?.permission === 'granted' && bellNotifyAllowed(tabId)) {
       showBellNotification(tab)
     }
   }
 
   Store.prototype.notifyTabPasswordPrompt = function (tabId) {
-    const tab = refsTabs.get('tab-' + tabId)
-    if (tab) {
-      tab.notifyPasswordPrompt()
-    }
+    const { tabActivity, tabs } = window.store
+    if (!tabs.some(t => t.id === tabId)) return
+    clearTimeout(tabActivity.get(tabId)?.timer)
+    tabActivity.set(tabId, { type: 'password' })
   }
 
   Store.prototype.clearTabPasswordPrompt = function (tabId) {
-    const tab = refsTabs.get('tab-' + tabId)
-    if (tab) {
-      tab.clearPasswordPrompt()
-    }
+    const { tabActivity } = window.store
+    if (tabActivity.get(tabId)?.type === 'password') tabActivity.delete(tabId)
   }
 
   Store.prototype.remoteList = function (tabId) {
@@ -825,33 +827,28 @@ export default Store => {
   }
 }
 
+// Electron prepends the origin to the tag. Windows rejects the resulting
+// toast ID above 64 characters. Tab numbers are unique within one window.
+const bellTagPrefix = 'bell-' + uid() + '-'
+
 // createTitle masks the host when hideIP is on.
 function showBellNotification (tab) {
-  if (typeof window.Notification === 'undefined') {
-    return
-  }
-  const show = () => {
+  try {
     const notice = new window.Notification('electerm', {
       body: '\u{1F514} ' + createTitle(tab),
       // One notification per tab on screen: a newer bell replaces the older.
-      tag: 'electerm-bell-' + tab.id
+      tag: bellTagPrefix + tab.tabCount
     })
     notice.onclick = () => {
       // The web app has no such IPC function: ignore the failure there.
       Promise.resolve(window.pre?.runGlobalAsync?.('focusWindow')).catch(() => {})
       window.focus()
-      if (window.store.tabs.some(t => t.id === tab.id)) {
-        window.store.clickTab(tab.id, tab.batch)
+      const current = window.store.tabs.find(t => t.id === tab.id)
+      if (current) {
+        window.store.clickTab(current.id, current.batch)
       }
     }
-  }
-  const { permission } = window.Notification
-  if (permission === 'granted') {
-    show()
-  } else if (permission === 'default') {
-    // Web app: the browser asks once. Electron grants it without asking.
-    window.Notification.requestPermission()
-      .then(result => result === 'granted' && show())
-      .catch(() => {})
+  } catch {
+    // Some mobile browsers expose Notification but reject its constructor.
   }
 }

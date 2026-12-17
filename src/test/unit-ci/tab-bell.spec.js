@@ -7,6 +7,27 @@ async function load () {
 
 const none = { mark: false, desktop: false }
 
+test('only desktop opt-in with undecided permission asks the browser', async () => {
+  const { requestBellPermission } = await load()
+  let requests = 0
+  const api = {
+    permission: 'default',
+    requestPermission () {
+      requests++
+      return Promise.reject(new Error('Permission unavailable'))
+    }
+  }
+  await requestBellPermission('tabIconAndDesktop', undefined)
+  await requestBellPermission('off', api)
+  await requestBellPermission('tabIcon', api)
+  for (const permission of ['granted', 'denied']) {
+    await requestBellPermission('tabIconAndDesktop', { ...api, permission })
+  }
+  assert.equal(requests, 0)
+  await requestBellPermission('tabIconAndDesktop', api)
+  assert.equal(requests, 1)
+})
+
 test('unknown or missing terminal bell modes fall back to tabIcon', async () => {
   const { terminalBellMode } = await load()
   assert.equal(terminalBellMode(undefined), 'tabIcon')

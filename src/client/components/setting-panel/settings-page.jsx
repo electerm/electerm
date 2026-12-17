@@ -157,7 +157,7 @@ function SettingsEditor ({ terminal, config, store, validationMessages }) {
                       {!row.selfLabeled && (
                         <div className='preferences-label'>
                           <label htmlFor={'setting-' + row.key}>{row.label}</label>
-                          {help && <HelpIcon link={help} />}
+                          {(help || row.tip) && <HelpIcon link={help} title={row.tip} />}
                         </div>
                       )}
                       <div className='preferences-control'>

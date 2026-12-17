@@ -1,4 +1,5 @@
 import { debounce } from 'lodash-es'
+import { shouldMarkUnseenOutput } from '../../../common/tab-attention.js'
 import message from '../../common/message'
 import { notification } from '../../common/notification'
 import AttachAddon from '../attach-addon-custom.js'
@@ -172,6 +173,17 @@ export const attachMixin = {
   // Called by attach-addon-custom once per flushed write, so the tab badge
   // updates without one notification per network chunk.
   notifyOnData () {
+    // Check the pane at write time. A trailing debounce can fire after a
+    // switch, or never fire at all while the terminal is streaming.
+    const { store } = window
+    const { id, batch } = this.props.tab
+    if (!store.unseenTabIds.has(id) && shouldMarkUnseenOutput({
+      mode: store._config.unseenTabOutput,
+      visible: store[`activeTabId${batch}`] === id
+    }) && store.tabs.some(t => t.id === id)) {
+      store.unseenTabIds.add(id)
+    }
+    // Preserve the existing temporary icon and MCP activity signal.
     if (!this._notifyOnDataDebounced) {
       this._notifyOnDataDebounced = debounce(() => {
         window.store.notifyTabOnData(this.props.tab.id)
