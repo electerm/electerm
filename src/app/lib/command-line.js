@@ -140,6 +140,8 @@ if (!isTest) {
 // before they cross either IPC transport, leaving SSH home expansion intact.
 function resolveLaunchOptions (options, cwd) {
   const result = { ...options }
+  // Match the SSH session's treatment of a standalone key file.
+  if (typeof result.privateKeyPath === 'string') result.privateKeyPath = result.privateKeyPath.trim()
   // initFolder belongs to the selected shell, which may be WSL or Git Bash.
   for (const key of ['batchOp', 'privateKeyPath']) {
     const file = result[key]
