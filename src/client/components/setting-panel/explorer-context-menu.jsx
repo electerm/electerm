@@ -17,7 +17,7 @@ export default function ExplorerContextMenu () {
     } catch (err) {
       console.error('Explorer context menu:', err)
       message.error(<>{label} · {e('error')}</>)
-      setStatus({ failed: true })
+      setStatus({ failed: true, detail: err.message || String(err) })
     } finally {
       setPending('')
     }
@@ -29,7 +29,7 @@ export default function ExplorerContextMenu () {
 
   if (!status) return null
   if (status.failed) {
-    return <Button loading={!!pending} onClick={() => run('status')}>{label} · {e('retry')}</Button>
+    return <Button title={status.detail} loading={!!pending} onClick={() => run('status')}>{label} · {e('retry')}</Button>
   }
   return (
     <Space wrap>
