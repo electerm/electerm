@@ -85,9 +85,9 @@ describe('second instance .vv dispatch', () => {
     assert.deepEqual(opened, [path.join(cwd, 'parsed.vv'), path.join(cwd, 'console.vv')])
     assert.deepEqual(forwarded, [progs, progs, { argv: ['ssh://user@example.org'], options: {}, vvFile: null }])
 
-    const options = { batchOp: './batch.json', privateKeyPath: 'keys/id', initFolder: 'work' }
+    const options = { batchOp: 'batch.json', privateKeyPath: 'keys/id', initFolder: 'work' }
     emit([], { progs: { options } })
-    emit(['--batch-op', './batch.json', '-i', 'keys/id', '--init-folder', 'work'])
+    emit(['--batch-op', 'batch.json', '-i', 'keys/id', '--init-folder', 'work'])
     const resolved = {
       batchOp: path.join(cwd, 'batch.json'),
       privateKeyPath: path.join(cwd, 'keys/id'),
@@ -105,7 +105,10 @@ describe('second instance .vv dispatch', () => {
     const { createWindowsCdCommand } = await import('../../client/components/terminal/ssh-reload-state.js')
     emit(['--tp', 'local', '--init-folder', '/home/alice'])
     assert.equal(createWindowsCdCommand(forwarded.at(-1).options.initFolder, 'wsl.exe'), "cd -- '/home/alice'")
-    if (process.platform === 'win32') {
+    if (process.platform !== 'win32') {
+      emit(['--batch-op', 'current/../jobs.json'])
+      assert.equal(forwarded.at(-1).options.batchOp, cwd + '/current/../jobs.json')
+    } else {
       const args = ['electerm', '-i', '/keys/id', '--batch-op', 'C:\\jobs\\batch.json', '-d', '\\\\host\\share']
       app.emit('second-instance', {}, args, 'D:\\sender')
       assert.deepEqual(forwarded.at(-1).options, {
