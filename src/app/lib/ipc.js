@@ -345,6 +345,15 @@ function initIpc () {
     minimize: () => {
       globalState.get('win').minimize()
     },
+    // Used by the terminal bell desktop notification: clicking it brings
+    // electerm back from another window or from the taskbar.
+    focusWindow: () => {
+      const win = globalState.get('win')
+      if (!win || win.isDestroyed()) return
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+    },
     listItermThemes: () => require('./iterm-theme').listItermThemes(),
     maximize,
     unmaximize,

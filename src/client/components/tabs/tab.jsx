@@ -12,7 +12,8 @@ import {
   LockOutlined,
   PushpinFilled,
   LoadingOutlined,
-  BorderOutlined
+  BorderOutlined,
+  BellFilled
 } from '@ant-design/icons'
 import {
   Tooltip,
@@ -33,6 +34,7 @@ import iconsMap from '../sys-menu/icons-map.jsx'
 import { shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
 import { isDropAfterHalf } from '../../common/drop-position'
 import getSourceBookmark from '../../common/get-source-bookmark'
+import { forgetBellNotify, terminalBellMode, terminalBellModes } from '../../common/tab-bell'
 
 const e = window.translate
 const onDragCls = 'ondrag-tab'
@@ -43,7 +45,10 @@ class Tab extends Component {
   constructor (props) {
     super(props)
     this.state = {
-      terminalOnData: ''
+      terminalOnData: '',
+      // The terminal rang the bell while the tab was not shown; set until
+      // the user views the tab (terminalBell setting).
+      bell: false
     }
     this.id = 'tab-' + this.props.tab.id
     refsTabs.add(this.id, this)
@@ -51,8 +56,20 @@ class Tab extends Component {
 
   tabRef = createRef()
 
+  // Current tab of its pane, so shown on screen (each split pane shows one).
+  isVisible = () => {
+    return this.props.tab.id === this.props.currentBatchTabId
+  }
+
+  componentDidUpdate () {
+    if (this.state.bell && this.isVisible()) {
+      this.setState({ bell: false })
+    }
+  }
+
   componentWillUnmount () {
     refsTabs.remove(this.id)
+    forgetBellNotify(this.props.tab.id)
     this.handlePressEnd()
     clearTimeout(this.timer)
     this.timer = null
@@ -70,6 +87,12 @@ class Tab extends Component {
       terminalOnData: 'feed'
     })
     this.timer = setTimeout(this.clearTerminalOnData, 4000)
+  }
+
+  notifyBell = () => {
+    if (!this.isVisible()) {
+      this.setState({ bell: true })
+    }
   }
 
   clearTerminalOnData = () => {
@@ -569,10 +592,13 @@ class Tab extends Component {
       sshTunnelResults
     } = tab
     const {
-      terminalOnData
+      terminalOnData,
+      bell
     } = this.state
     const dragEnabled = !isMobile && !window.store.isTouchDevice
     const active = id === currentBatchTabId
+    const bellIcon = bell && !active &&
+      terminalBellMode(config?.terminalBell) !== terminalBellModes.off
     const activeAll = id === window.store.activeTabId
     const cls = classnames(
       `tab-${id}`,
@@ -686,6 +712,7 @@ class Tab extends Component {
           {isTransporting && <div className='tab-traffic' />}
           {terminalOnData === 'feed' && <BorderlessTableOutlined className='tab-terminal-feed' />}
           {terminalOnData === 'password' && <LockOutlined className='tab-terminal-feed password' />}
+          {bellIcon && <BellFilled className='tab-bell-icon' />}
           {
             this.renderCloseIcon()
           }

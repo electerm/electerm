@@ -138,6 +138,16 @@
   animation blink 2s infinite
   &.password
     color var(--warn)
+// terminalBell: bottom right, clear of the output and password icons (bottom
+// left) and the status dots (top left).
+.tab-bell-icon
+  position absolute
+  right 3px
+  bottom 2px
+  font-size 10px
+  line-height 10px
+  color var(--warn)
+  pointer-events none
 .tab-close
   position absolute
   right 5px

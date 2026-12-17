@@ -144,6 +144,8 @@ export const initMixin = {
       }
     }, 300)
     term.onTitleChange(this.onOscTitleChange)
+    // BEL (\x07): ask for attention when the user is not looking at this tab.
+    term.onBell(() => window.store.notifyTabBell(this.props.tab.id))
     term.options.mouseEventsRequireAlt = !!this.props.config.mouseEventsRequireAlt
     term.options.scrollOnEraseInDisplay = !!this.props.config.scrollOnEraseInDisplay
     this.term = term

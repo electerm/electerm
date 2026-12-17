@@ -22,6 +22,8 @@ import dangerousSessionFields from '../common/dangerous-session-fields'
 import { distributeTabsEvenly } from '../common/distribute-tabs'
 import { isNativeRdpTab } from '../components/rdp/native-rdp.js'
 import { publishTabEvent } from '../common/widget-tab-events'
+import { bellAttention, bellNotifyAllowed } from '../common/tab-bell'
+import createTitle from '../common/create-title'
 
 function captureSshSessionState (tab, config) {
   return shouldCaptureTerminalReloadState(tab, config)
@@ -771,6 +773,29 @@ export default Store => {
     }
   }
 
+  // The terminal in a tab rang the bell (BEL). Shows a bell icon on the tab
+  // when it is not shown and, if the terminalBell setting asks for it, a
+  // desktop notification when electerm is not focused; clicking the
+  // notification brings the window back on that tab.
+  Store.prototype.notifyTabBell = function (tabId) {
+    const { store } = window
+    const tab = store.tabs.find(t => t.id === tabId)
+    if (!tab) {
+      return
+    }
+    const { mark, desktop } = bellAttention({
+      mode: store.config.terminalBell,
+      visible: store[`activeTabId${tab.batch}`] === tabId,
+      windowFocused: document.hasFocus()
+    })
+    if (mark) {
+      refsTabs.get('tab-' + tabId)?.notifyBell()
+    }
+    if (desktop && bellNotifyAllowed(tabId)) {
+      showBellNotification(tab)
+    }
+  }
+
   Store.prototype.notifyTabPasswordPrompt = function (tabId) {
     const tab = refsTabs.get('tab-' + tabId)
     if (tab) {
@@ -797,5 +822,36 @@ export default Store => {
     if (sftp) {
       sftp.localListDebounce()
     }
+  }
+}
+
+// createTitle masks the host when hideIP is on.
+function showBellNotification (tab) {
+  if (typeof window.Notification === 'undefined') {
+    return
+  }
+  const show = () => {
+    const notice = new window.Notification('electerm', {
+      body: '\u{1F514} ' + createTitle(tab),
+      // One notification per tab on screen: a newer bell replaces the older.
+      tag: 'electerm-bell-' + tab.id
+    })
+    notice.onclick = () => {
+      // The web app has no such IPC function: ignore the failure there.
+      Promise.resolve(window.pre?.runGlobalAsync?.('focusWindow')).catch(() => {})
+      window.focus()
+      if (window.store.tabs.some(t => t.id === tab.id)) {
+        window.store.clickTab(tab.id, tab.batch)
+      }
+    }
+  }
+  const { permission } = window.Notification
+  if (permission === 'granted') {
+    show()
+  } else if (permission === 'default') {
+    // Web app: the browser asks once. Electron grants it without asking.
+    window.Notification.requestPermission()
+      .then(result => result === 'granted' && show())
+      .catch(() => {})
   }
 }

@@ -96,6 +96,7 @@ export default {
   onlyShowTitleInTab: false,
   useTerminalControlledTitle: false,
   disableShortcutBar: false,
+  terminalBell: 'tabIcon',
   autoDistributeTabsWhenLayoutChange: false,
   disableConfirmForLargeClipboardContent: false,
   doubleClickToOpenBookmark: false,

@@ -112,6 +112,8 @@ export default function terminalGroups ({ config, store, save }) {
         'showCmdSuggestions', 'sftpPathFollowSsh', 'sshSftpSplitView', 'autoReconnectTerminal',
         'restoreTerminalSessionOnReload', 'useTerminalControlledTitle',
         { key: 'remoteMonitorBarEnabled', label: e('monitorBar') },
+        // Label stays English until the key exists in electerm-locales.
+        { key: 'terminalBell', label: 'Terminal bell', aliases: ['bell', 'BEL', 'notification'] },
         { key: 'scrollback', label: e('scrollBackDesc'), step: 200 },
         'scrollOnEraseInDisplay', 'rendererType'
       ]
