@@ -88,6 +88,7 @@ module.exports = exports.default = {
   autoDistributeTabsWhenLayoutChange: false,
   disableShortcutBar: false,
   onlyShowTitleInTab: false,
+  unseenTabOutput: 'temporary',
   disableConfirmForLargeClipboardContent: false,
   doubleClickToOpenBookmark: false,
   leftSideBarIcons: [

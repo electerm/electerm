@@ -33,6 +33,7 @@ import iconsMap from '../sys-menu/icons-map.jsx'
 import { shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
 import { isDropAfterHalf } from '../../common/drop-position'
 import getSourceBookmark from '../../common/get-source-bookmark'
+import { shouldMarkUnseenOutput, showOutputIcon, unseenOutputMode, unseenOutputModes } from '../../common/tab-attention'
 
 const e = window.translate
 const onDragCls = 'ondrag-tab'
@@ -43,13 +44,28 @@ class Tab extends Component {
   constructor (props) {
     super(props)
     this.state = {
-      terminalOnData: ''
+      // Read by the MCP tools to tell whether a command is still printing:
+      // keep it in step with output whatever the unseenTabOutput setting.
+      terminalOnData: '',
+      // Set until the user views the tab (unseenTabOutput: untilViewed).
+      unseenOutput: false
     }
     this.id = 'tab-' + this.props.tab.id
     refsTabs.add(this.id, this)
   }
 
   tabRef = createRef()
+
+  // Current tab of its pane, so shown on screen (each split pane shows one).
+  isVisible = () => {
+    return this.props.tab.id === this.props.currentBatchTabId
+  }
+
+  componentDidUpdate () {
+    if (this.state.unseenOutput && this.isVisible()) {
+      this.setState({ unseenOutput: false })
+    }
+  }
 
   componentWillUnmount () {
     refsTabs.remove(this.id)
@@ -67,7 +83,11 @@ class Tab extends Component {
       this.timer = null
     }
     this.setState({
-      terminalOnData: 'feed'
+      terminalOnData: 'feed',
+      unseenOutput: this.state.unseenOutput || shouldMarkUnseenOutput({
+        mode: this.props.config?.unseenTabOutput,
+        visible: this.isVisible()
+      })
     })
     this.timer = setTimeout(this.clearTerminalOnData, 4000)
   }
@@ -569,10 +589,14 @@ class Tab extends Component {
       sshTunnelResults
     } = tab
     const {
-      terminalOnData
+      terminalOnData,
+      unseenOutput
     } = this.state
     const dragEnabled = !isMobile && !window.store.isTouchDevice
     const active = id === currentBatchTabId
+    const outputIcon = showOutputIcon(config?.unseenTabOutput)
+    const unseenDot = unseenOutput && !active &&
+      unseenOutputMode(config?.unseenTabOutput) === unseenOutputModes.untilViewed
     const activeAll = id === window.store.activeTabId
     const cls = classnames(
       `tab-${id}`,
@@ -684,7 +708,8 @@ class Tab extends Component {
           </Dropdown>
           <div className={'tab-status ' + status} />
           {isTransporting && <div className='tab-traffic' />}
-          {terminalOnData === 'feed' && <BorderlessTableOutlined className='tab-terminal-feed' />}
+          {terminalOnData === 'feed' && outputIcon && <BorderlessTableOutlined className='tab-terminal-feed' />}
+          {unseenDot && <div className='tab-unseen-output' />}
           {terminalOnData === 'password' && <LockOutlined className='tab-terminal-feed password' />}
           {
             this.renderCloseIcon()
