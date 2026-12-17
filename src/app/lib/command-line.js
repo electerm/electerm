@@ -106,7 +106,7 @@ PROXY_SERVER="socks5://127.0.0.1:1080" electerm
   // Chromium can reorder switches before positional values in a native
   // second-instance event. Do not consume another switch as a filename or
   // interpret the displaced value as a connection target.
-  let splitValue = false
+  let firstSplit = -1
   let explicitArgs = 0
   if (argv) {
     for (const [i, arg] of argv.entries()) {
@@ -116,16 +116,21 @@ PROXY_SERVER="socks5://127.0.0.1:1080" electerm
       }
       const option = prog.options.find(opt => opt.is(arg))
       if (!option?.required && !option?.optional) continue
-      if (argv[i + 1]?.startsWith('-')) return null
-      splitValue = true
+      if (option.required && argv[i + 1]?.startsWith('-')) return null
+      if (firstSplit === -1) firstSplit = i
     }
   }
   try {
     prog.parse(argv, options)
-    // A displaced password can look like a host. Arguments explicitly placed
-    // after '--' cannot have been separated from an earlier switch.
-    // Commander also puts unknown Chromium switches and sometimes '--' in args.
-    if (splitValue && prog.args.slice(0, prog.args.length - explicitArgs).some(arg => !arg.startsWith('-'))) return null
+    // A displaced password can look like a host. Operands before the first
+    // split switch or after '--' cannot be displaced values. Commander also
+    // retains unknown Chromium switches in args, so count only operands.
+    if (firstSplit !== -1) {
+      const operand = arg => !arg.startsWith('-')
+      const leading = argv.slice(0, firstSplit).filter(operand).length
+      const remaining = prog.args.slice(0, prog.args.length - explicitArgs)
+      if (remaining.filter(operand).length > leading) return null
+    }
   } catch (err) {
     // Parsing a second launch must never exit the running application.
     if (argv) return null
