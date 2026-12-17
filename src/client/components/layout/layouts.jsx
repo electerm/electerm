@@ -4,25 +4,19 @@ import {
 import LayoutItem from './layout-item'
 import pixed from './pixed'
 import { getSplitAxes } from './layout-splits.js'
-
-const e = window.translate
+import DragHandle from '../common/drag-handle'
 
 export default function LayoutWrap (props) {
   const {
     children,
+    store,
     layout,
     wrapStyles,
     handleStyles,
     layoutStyle,
-    splits,
-    onHandlePointerDown,
-    onHandleKeyDown,
-    onHandleDoubleClick
+    splits
   } = props
-  const {
-    children: childrenCount,
-    handle: handleCount
-  } = splitConfig[layout]
+  const { children: childrenCount } = splitConfig[layout]
   const axes = getSplitAxes(layout)
   const wrapStyle = {
     className: 'layout-wrap layout-wrap-' + layout,
@@ -49,35 +43,26 @@ export default function LayoutWrap (props) {
         })
       }
       {
-        new Array(handleCount).fill(0).map((v, i) => {
-          const axis = axes[i]
-          const itemProps = {
-            className: `layout-handle h${i + 1} layout-handle-${axis}`,
-            'data-layout': layout,
-            'data-index': i,
-            'data-axis': axis,
-            style: pixed(handleStyles[i]),
-            role: 'separator',
-            tabIndex: 0,
-            title: e('resize'),
-            'aria-label': e('resize'),
-            'aria-orientation': axis === 'x' ? 'vertical' : 'horizontal',
-            'aria-valuenow': Math.round(splits[i] * 100),
-            'aria-valuemin': 0,
-            'aria-valuemax': 100,
-            onPointerDown: evt => onHandlePointerDown(evt, i),
-            onKeyDown: evt => onHandleKeyDown(evt, i),
-            onDoubleClick: evt => onHandleDoubleClick(evt, i)
-          }
-          return (
-            <div
-              key={i + 'layout-handle'}
-              {...itemProps}
-            >
-              <div className='layout-handle-grip' />
-            </div>
-          )
-        })
+        axes.map((axis, i) => (
+          <DragHandle
+            key={layout + '-' + i}
+            className={`layout-handle h${i + 1} layout-handle-${axis}`}
+            data-layout={layout}
+            data-index={i}
+            data-axis={axis}
+            style={pixed(handleStyles[i])}
+            axis={axis}
+            value={splits[i] * 100}
+            onResize={(value, finished, total) => {
+              store.setLayoutSplit(i, value / 100, total)
+              if (finished) store.saveLayoutSplits()
+            }}
+            onReset={total => {
+              store.resetLayoutSplit(i, total)
+              store.saveLayoutSplits()
+            }}
+          />
+        ))
       }
     </div>
   )

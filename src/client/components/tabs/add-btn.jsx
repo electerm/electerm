@@ -21,7 +21,7 @@ export default class AddBtn extends Component {
       open: false,
       menuPosition: 'right',
       menuTop: 0,
-      menuLeft: 0
+      menuAnchor: 0
     }
     this.addBtnRef = React.createRef()
     this.menuRef = React.createRef()
@@ -102,12 +102,12 @@ export default class AddBtn extends Component {
   closeMenu = () => this.setState({ open: false })
 
   renderMenus = () => {
-    const { menuPosition, menuTop, menuLeft } = this.state
+    const { menuPosition, menuTop, menuAnchor } = this.state
     const addBtnMenuProps = {
       menuRef: this.menuRef,
       menuPosition,
       menuTop,
-      menuLeft,
+      menuAnchor,
       onMenuScroll: this.handleMenuScroll,
       onClose: this.closeMenu,
       onTabAdd: this.handleTabAdd,
@@ -134,7 +134,7 @@ export default class AddBtn extends Component {
         const windowHeight = window.innerHeight
 
         // Estimate menu width and height
-        const estimatedMenuWidth = Math.min(300, windowWidth - 40) // Responsive width
+        const estimatedMenuWidth = Math.min(this.props.addPanelWidth || 300, windowWidth - 40) // Responsive width
         const estimatedMenuHeight = 400 // Rough estimate
 
         // Calculate fixed position coordinates
@@ -168,7 +168,7 @@ export default class AddBtn extends Component {
           open: true,
           menuPosition,
           menuTop,
-          menuLeft
+          menuAnchor: menuPosition === 'left' ? menuLeft + estimatedMenuWidth : menuLeft
         })
 
         window.openTabBatch = this.props.batch

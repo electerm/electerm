@@ -164,6 +164,9 @@ it('switches split positions without replacing the SSH terminal and restores the
     await expect(local).toBeHidden()
     await expect(remote).toBeVisible()
     await session.locator('.session-more-toggle').click()
+    const input = terminal.locator('.xterm-helper-textarea')
+    await input.focus()
+    await expect(input).toBeFocused()
     const rect = await divider.boundingBox()
     await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
     await page.mouse.down()
@@ -171,6 +174,7 @@ it('switches split positions without replacing the SSH terminal and restores the
     await page.mouse.up()
     await expect.poll(async () => (await divider.boundingBox()).x).toBeCloseTo(rect.x + 48, 0)
 
+    await expect(input).toBeFocused()
     const firstTab = await page.evaluate(() => window.store.activeTabId)
     await page.evaluate(() => window.store.onSelectBookmark('layout-ssh'))
     await page.waitForFunction(id => window.store.activeTabId !== id, firstTab)
@@ -324,5 +328,65 @@ it('keeps file rows reachable in short multi-session grids', async () => {
     await page.keyboard.type('r')
     await expect(remote.locator('.sftp-keyword-bar')).toHaveText('r')
     await expect(rows.nth(1)).toBeInViewport({ ratio: 0.95 })
+  })
+})
+
+it('resizes adjacent SFTP columns without sorting or selecting files', async () => {
+  await withSplitSession(async ({ page, remote }) => {
+    const header = remote.locator('.sftp-file-table-header')
+    const handle = header.getByRole('separator').first()
+    const widths = () => header.locator('.sftp-header-item').evaluateAll(items =>
+      items.map(item => item.getBoundingClientRect().width))
+    const before = await widths()
+    const sorting = () => header.locator('.is-sorting').evaluateAll(items => items.map(el => el.className))
+    const order = await sorting()
+    const box = await handle.boundingBox()
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    // Simulate losing capture and releasing the mouse outside the renderer.
+    await handle.evaluate(el => {
+      el.addEventListener('gotpointercapture', event => {
+        el.releasePointerCapture(event.pointerId)
+      }, { once: true })
+      window.addEventListener('pointerup', event => event.stopImmediatePropagation(), {
+        capture: true, once: true
+      })
+    })
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 40, y + 75, { steps: 5 })
+    await page.mouse.up()
+    await page.mouse.move(x, y)
+    await expect(handle).not.toHaveClass(/dragging/)
+    await expect.poll(async () => (await widths())[0]).toBeCloseTo(before[0] + 40, 0)
+    const after = await widths()
+    expect(after[1]).toBeCloseTo(before[1] - 40, 0)
+    expect(after.slice(2)).toEqual(before.slice(2))
+    const cell = remote.locator('.real-file-item .shi-name').first()
+    await expect.poll(() => cell.evaluate(el => el.style.flexBasis)).toEqual(
+      await header.locator('.shi-name').evaluate(el => el.style.flexBasis)
+    )
+    await handle.press('ArrowLeft')
+    await expect.poll(async () => (await widths())[0]).toBeLessThan(after[0])
+    await handle.press('ArrowDown')
+    await expect(remote.locator('.sftp-item.selected')).toHaveCount(0)
+    expect(await sorting()).toEqual(order)
+
+    // At the 2% minimum, a column can be narrower than its normal padding.
+    await page.setViewportSize({ width: 860, height: 800 })
+    await expect.poll(async () => (await header.boundingBox()).width).toBeLessThan(500)
+    const other = header.getByRole('separator').nth(1)
+    const otherX = (await other.boundingBox()).x
+    const grip = await handle.boundingBox()
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(5, grip.y + grip.height / 2)
+    await page.mouse.up()
+    await expect(handle).toHaveAttribute('aria-valuenow', '2')
+    expect((await other.boundingBox()).x).toBeCloseTo(otherX, 0)
+    for (const row of [header, remote.locator('.real-file-item .file-props-div').first()]) {
+      const column = await row.locator('.shi-name').boundingBox()
+      expect(column.width).toBeCloseTo((await row.boundingBox()).width * 0.02, 0)
+    }
   })
 })

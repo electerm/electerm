@@ -139,9 +139,12 @@ describe('layout resize', function () {
     await client.mouse.move(5, 5)
     await delay(300)
     const maskOf = () => client.evaluate(() => {
-      return window.getComputedStyle(document.querySelector('.layout-handle'), '::after').maskImage
+      const style = window.getComputedStyle(document.querySelector('.layout-handle'), '::after')
+      return style.maskImage || style.webkitMaskImage
     })
-    expect(await maskOf() !== 'none').equal(true)
+    expect(await maskOf()).toContain('linear-gradient')
+    const grip = client.locator('.layout-handle .drag-handle-grip').first()
+    expect(await grip.evaluate(el => window.getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
     const idleBox = await client.evaluate(() => {
       const r = document.querySelector('.layout-handle').getBoundingClientRect()
       return { x: r.x, y: r.y, w: r.width, h: r.height }
@@ -149,6 +152,30 @@ describe('layout resize', function () {
     await client.mouse.move(idleBox.x + idleBox.w / 2, idleBox.y + idleBox.h / 2)
     await delay(300)
     expect(await maskOf()).equal('none')
+
+    // VirtualBox on UOS sends mouse down/up with pen moves in between.
+    // Check before release since pointerup alone also commits a new size.
+    await client.mouse.down()
+    const preview = options => client.evaluate(async ({ pointerType, buttons = 1, ownPress, outside }) => {
+      const handle = document.querySelector('.layout-handle')
+      const left = handle.getBoundingClientRect().left
+      const init = {
+        pointerType, pointerId: 9, isPrimary: true, buttons, clientX: left + 82, bubbles: true
+      }
+      if (ownPress) document.body.dispatchEvent(new window.PointerEvent('pointerdown', init))
+      const target = outside ? document.body : handle
+      target.dispatchEvent(new window.PointerEvent('pointermove', init))
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      if (ownPress) document.body.dispatchEvent(new window.PointerEvent('pointerup', { ...init, buttons: 0 }))
+      return handle.getBoundingClientRect().left - left
+    }, options)
+    expect(await preview({ pointerType: 'touch' })).equal(0)
+    expect(await preview({ pointerType: 'pen', buttons: 0 })).equal(0)
+    expect(await preview({ pointerType: 'pen', outside: true })).equal(0)
+    // An independent pen press must not take over the mouse drag.
+    expect(await preview({ pointerType: 'pen', ownPress: true })).equal(0)
+    expect(await preview({ pointerType: 'pen' })).toBeGreaterThan(70)
+    await client.mouse.up()
     await client.mouse.move(5, 5)
     await delay(200)
 

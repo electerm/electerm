@@ -89,6 +89,7 @@ module.exports = exports.default = {
   disableShortcutBar: false,
   terminalBell: 'tabIcon',
   onlyShowTitleInTab: false,
+  unseenTabOutput: 'temporary',
   disableConfirmForLargeClipboardContent: false,
   doubleClickToOpenBookmark: false,
   leftSideBarIcons: [

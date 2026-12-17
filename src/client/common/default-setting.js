@@ -94,6 +94,7 @@ export default {
   switchTabOnHover: false,
   disableTabIndex: false,
   onlyShowTitleInTab: false,
+  unseenTabOutput: 'temporary',
   useTerminalControlledTitle: false,
   disableShortcutBar: false,
   terminalBell: 'tabIcon',

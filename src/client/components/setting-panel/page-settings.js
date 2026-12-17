@@ -9,6 +9,7 @@ import { leftSidebarIconOptions } from '../../common/left-sidebar-icon-defs'
 import { terminalDropOptions } from '../../common/terminal-drop-uploads'
 import { rightClickBehaviorList } from '../../common/right-click-behavior'
 import { terminalBellModes } from '../../common/tab-bell'
+import { unseenOutputModes } from '../../common/tab-attention'
 
 export const bool = { type: 'boolean' }
 export const string = { type: 'string' }
@@ -109,6 +110,15 @@ export function pageSettings () {
     backspaceMode: {
       ...select(backspaceModes),
       description: 'For Backspace, ^? sends DEL (127) and ^H sends BS (8). Shift+Backspace sends the other byte.'
+    },
+    // Labels stay English until keys exist in electerm-locales.
+    unseenTabOutput: {
+      ...select([
+        { value: unseenOutputModes.off, label: 'Off' },
+        { value: unseenOutputModes.temporary, label: 'Temporary (4 seconds)' },
+        { value: unseenOutputModes.untilViewed, label: 'Until viewed' }
+      ]),
+      description: 'Output in a tab shows an icon for 4 seconds (temporary). untilViewed also keeps a dot on a tab that printed output while not shown, until you view it. off shows neither.'
     },
     cursorStyle: select(cursorStyles.map(({ id, title }) => ({ value: id, label: title }))),
     rightClickBehavior: {
