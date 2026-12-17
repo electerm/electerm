@@ -13,15 +13,26 @@ test('unknown or missing unseen output modes fall back to temporary', async () =
   assert.equal(unseenOutputMode('untilViewed'), 'untilViewed')
 })
 
-test('the output icon is hidden only when the mode is off', async () => {
+test('temporary follows the feed timer and untilViewed follows unread output', async () => {
   const { showOutputIcon } = await load()
-  assert.equal(showOutputIcon('off'), false)
-  assert.equal(showOutputIcon('temporary'), true)
-  assert.equal(showOutputIcon('untilViewed'), true)
-  assert.equal(showOutputIcon(undefined), true)
+  const feed = { terminalOnData: 'feed', unseen: false }
+  const unread = { terminalOnData: '', unseen: true }
+  assert.equal(showOutputIcon({ mode: 'temporary', ...feed }), true)
+  assert.equal(showOutputIcon({ mode: 'temporary', ...unread }), false)
+  assert.equal(showOutputIcon({ mode: 'untilViewed', ...feed }), false)
+  assert.equal(showOutputIcon({ mode: 'untilViewed', ...unread }), true)
+  assert.equal(showOutputIcon({ mode: 'off', terminalOnData: 'feed', unseen: true }), false)
+  assert.equal(showOutputIcon(feed), true)
 })
 
-test('the unseen output dot marks hidden tabs, only in untilViewed mode', async () => {
+test('a password prompt always takes priority over the output icon', async () => {
+  const { showOutputIcon } = await load()
+  for (const mode of ['temporary', 'untilViewed', 'off']) {
+    assert.equal(showOutputIcon({ mode, terminalOnData: 'password', unseen: true }), false)
+  }
+})
+
+test('only untilViewed records output on hidden tabs', async () => {
   const { shouldMarkUnseenOutput } = await load()
   assert.equal(shouldMarkUnseenOutput({ mode: 'untilViewed', visible: false }), true)
   assert.equal(shouldMarkUnseenOutput({ mode: 'untilViewed', visible: true }), false)

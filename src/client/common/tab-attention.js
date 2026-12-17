@@ -15,8 +15,7 @@ export const unseenOutputModes = {
   // The output icon for 4 seconds after the last output (electerm's
   // long-standing behaviour, the default).
   temporary: 'temporary',
-  // As temporary, plus a small dot on a tab that printed output while it was
-  // not visible; the dot stays until the user views the tab.
+  // Keep the same icon on a hidden tab until the user views its output.
   untilViewed: 'untilViewed'
 }
 
@@ -30,12 +29,17 @@ export function unseenOutputMode (value) {
     : defaultUnseenOutputMode
 }
 
-// Show the 4 s output icon?
-export function showOutputIcon (mode) {
-  return unseenOutputMode(mode) !== unseenOutputModes.off
+// The lock shares the icon's position. Keep the unread flag independent
+// of the temporary feed state that MCP reads.
+export function showOutputIcon ({ mode, terminalOnData, unseen }) {
+  if (terminalOnData === 'password') return false
+  switch (unseenOutputMode(mode)) {
+    case unseenOutputModes.off: return false
+    case unseenOutputModes.untilViewed: return unseen
+    default: return terminalOnData === 'feed'
+  }
 }
 
-// Output arrived on a tab: keep the unseen-output dot until it is viewed?
 export function shouldMarkUnseenOutput ({ mode, visible }) {
   return mode === unseenOutputModes.untilViewed && !visible
 }

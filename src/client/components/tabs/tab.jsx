@@ -35,7 +35,7 @@ import { shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
 import { isDropAfterHalf } from '../../common/drop-position'
 import getSourceBookmark from '../../common/get-source-bookmark'
 import { terminalBellMode, terminalBellModes } from '../../common/tab-bell'
-import { showOutputIcon, unseenOutputMode, unseenOutputModes } from '../../common/tab-attention'
+import { showOutputIcon } from '../../common/tab-attention'
 
 const e = window.translate
 const onDragCls = 'ondrag-tab'
@@ -578,9 +578,11 @@ class Tab extends Component {
     const active = id === currentBatchTabId
     const bellIcon = !active && window.store.ringingTabIds.has(id) &&
       terminalBellMode(config?.terminalBell) !== terminalBellModes.off
-    const outputIcon = showOutputIcon(config?.unseenTabOutput)
-    const unseenDot = !active && window.store.unseenTabIds.has(id) &&
-      unseenOutputMode(config?.unseenTabOutput) === unseenOutputModes.untilViewed
+    const outputIcon = showOutputIcon({
+      mode: config?.unseenTabOutput,
+      terminalOnData,
+      unseen: !active && window.store.unseenTabIds.has(id)
+    })
     const activeAll = id === window.store.activeTabId
     const cls = classnames(
       `tab-${id}`,
@@ -692,8 +694,7 @@ class Tab extends Component {
           </Dropdown>
           <div className={'tab-status ' + status} />
           {isTransporting && <div className='tab-traffic' />}
-          {terminalOnData === 'feed' && outputIcon && <BorderlessTableOutlined className='tab-terminal-feed' />}
-          {unseenDot && <div className='tab-unseen-output' />}
+          {outputIcon && <BorderlessTableOutlined className='tab-terminal-feed' />}
           {terminalOnData === 'password' && <LockOutlined className='tab-terminal-feed password' />}
           {bellIcon && <BellFilled className='tab-bell-icon' />}
           {

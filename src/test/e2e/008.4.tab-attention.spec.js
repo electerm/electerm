@@ -18,10 +18,11 @@ test('unseen output and bells follow a background tab across panes until viewed'
     })
     await ready(page)
     const tab = page.locator(`.tab[data-id="${id}"]`)
-    const dot = tab.locator('.tab-unseen-output')
+    const output = tab.locator('.tab-terminal-feed:not(.password)')
+    const password = tab.locator('.tab-terminal-feed.password')
     const bell = tab.locator('.tab-bell-icon')
     // Wait for the shell's startup output to settle before hiding the tab.
-    await expect(tab.locator('.tab-terminal-feed')).toBeVisible({ timeout: 15000 })
+    await expect(output).toBeVisible({ timeout: 15000 })
 
     // Write while visible in the second pane, then hide the tab before
     // the temporary icon's debounce runs.
@@ -34,11 +35,11 @@ test('unseen output and bells follow a background tab across panes until viewed'
     }, id)
     await expect(tab).not.toHaveClass(/\bactive\b/)
     await page.evaluate(id => window.refs.get('term-' + id)._notifyOnDataDebounced.flush(), id)
-    await expect(tab.locator('.tab-terminal-feed')).toBeVisible()
-    await expect(dot).toHaveCount(0)
+    const activity = () => page.evaluate(id => window.refsTabs.get('tab-' + id).state.terminalOnData, id)
+    await expect.poll(activity).toBe('feed')
+    await expect(output).toHaveCount(0)
 
-    // No pause between writes. The dot must already be set before the
-    // trailing callback gets a chance to run.
+    // Mark the first hidden write even if the trailing callback never runs.
     const marked = await page.evaluate(id => {
       const term = window.refs.get('term-' + id)
       term.notifyOnData()
@@ -46,7 +47,15 @@ test('unseen output and bells follow a background tab across panes until viewed'
       return window.store.unseenTabIds.has(id)
     }, id)
     expect(marked).toBe(true)
-    await expect(dot).toBeVisible()
+    await expect(output).toBeVisible()
+    // The MCP activity signal expires independently of the unread icon.
+    await expect.poll(activity, { timeout: 10000 }).toBe('')
+    await expect(output).toBeVisible()
+    await page.evaluate(id => window.store.notifyTabPasswordPrompt(id), id)
+    await expect(password).toBeVisible()
+    await expect(output).toHaveCount(0)
+    await page.evaluate(id => window.store.clearTabPasswordPrompt(id), id)
+    await expect(output).toBeVisible()
     await page.evaluate(id => {
       window.notices = []
       window.Notification = class {
@@ -69,13 +78,13 @@ test('unseen output and bells follow a background tab across panes until viewed'
     // Collapsing moves the hidden tab into pane zero and remounts its header.
     await page.evaluate(() => window.store.setLayout('c1'))
     await expect(page.locator('.tabs-inner')).toHaveCount(1)
-    await expect(dot).toBeVisible()
+    await expect(output).toBeVisible()
     await expect(bell).toBeVisible()
     await page.evaluate(id => window.store.notifyTabBell(id), id)
     expect(await page.evaluate(() => window.notices.length)).toBe(1)
     await page.evaluate(() => window.notices[0].onclick())
     await expect(tab).toHaveClass(/\bactive\b/)
-    await expect(dot).toHaveCount(0)
+    await expect(output).toHaveCount(0)
     await expect(bell).toHaveCount(0)
     // Hiding the tab again must not resurrect the acknowledged marks.
     await page.evaluate(id => {
@@ -83,7 +92,7 @@ test('unseen output and bells follow a background tab across panes until viewed'
       store.clickTab(store.tabs.find(t => t.id !== id).id, 0)
     }, id)
     await expect(tab).not.toHaveClass(/\bactive\b/)
-    await expect(dot).toHaveCount(0)
+    await expect(output).toHaveCount(0)
     await expect(bell).toHaveCount(0)
     const retained = await page.evaluate(id => {
       const { store } = window

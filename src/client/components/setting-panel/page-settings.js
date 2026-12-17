@@ -116,7 +116,7 @@ export function pageSettings () {
         { value: unseenOutputModes.temporary, label: e('unseenTabOutputTemporary') },
         { value: unseenOutputModes.untilViewed, label: e('unseenTabOutputUntilViewed') }
       ]),
-      description: 'Output in a tab shows an icon for 4 seconds (temporary). untilViewed also keeps a dot on a tab that printed output while not shown, until you view it. off shows neither.'
+      description: 'temporary shows the output icon for 4 seconds. untilViewed shows it only for output received in a hidden tab and keeps it until you view that tab. off hides the output icon.'
     },
     cursorStyle: select(cursorStyles.map(({ id, title }) => ({ value: id, label: title }))),
     rightClickBehavior: {
