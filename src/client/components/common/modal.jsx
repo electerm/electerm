@@ -85,9 +85,9 @@ export default function Modal (props) {
     if (!open || nativeDialog) return
 
     const handleKeyDown = (e) => {
-      // Ant Design and native dialogs handle their own Cancel/OK shortcuts.
+      // A focused Ant Design dialog handles its own Cancel/OK shortcuts.
       // Do not also act on a custom modal behind it (e.g. during auto-sync).
-      if (e.target.closest?.('.ant-modal, dialog.custom-modal-wrap')) return
+      if (e.target.closest?.('.ant-modal')) return
       if (e.key === 'Escape') {
         if (onCancel) {
           onCancel()
@@ -135,6 +135,7 @@ export default function Modal (props) {
       ref={dialog}
       className={cls}
       style={modalStyle}
+      onKeyDown={nativeDialog ? e => e.stopPropagation() : undefined}
       onCancel={nativeDialog ? handleClose : undefined}
       aria-label={nativeDialog ? title : undefined}
     >

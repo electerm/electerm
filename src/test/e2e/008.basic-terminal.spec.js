@@ -17,7 +17,19 @@ describe('terminal', function () {
     const app = await electron.launch(appOptions)
     try {
       const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1280, height: 800 })
       await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+      // Both panes have document-level shortcuts that must leave the dialog alone.
+      await page.evaluate(() => {
+        const { store } = window
+        store.updateTab(store.activeTabId, { sshSftpSplitView: true })
+        store.rightPanelTab = 'info'
+        store.rightPanelVisible = true
+        store.setRightPanelPinned(true)
+      })
+      const panel = page.locator('.right-side-panel-pinned')
+      await expect(panel).toBeVisible()
+      await expect(page.locator('.session-current .sftp-section')).toBeVisible()
       const text = 'paste preview\n'.repeat(40)
       const input = await page.evaluateHandle(async text => {
         const { term, attachAddon } = window.refs.get('term-' + window.store.activeTabId)
@@ -54,6 +66,13 @@ describe('terminal', function () {
 
       await paste()
       await page.keyboard.press('Escape')
+      await expect(modal).toHaveCount(0)
+      await expect(panel).toBeVisible()
+      expect(await sentText()).toBe('')
+
+      await paste()
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Space')
       await expect(modal).toHaveCount(0)
       expect(await sentText()).toBe('')
 
