@@ -275,8 +275,9 @@ it('keeps file rows visible after dragging and restoring a stacked split', async
 
     // Restoring 80% must leave room for filenames even as the automatic
     // layout crosses the height threshold and stays side by side.
+    await page.evaluate(() => window.store.setConfig({ language: 'zh_cn' }))
     await session.locator('.session-more-toggle').click()
-    await menu.locator('label:has(input[value=auto])').click()
+    await menu.getByText('自动', { exact: true }).click()
     await page.setViewportSize({ width: 960, height: 500 })
     await expect.poll(async () => (await remote.boundingBox()).height).toBeGreaterThan(300)
     await expect.poll(async () => (await name.boundingBox()).width).toBeGreaterThan(60)
