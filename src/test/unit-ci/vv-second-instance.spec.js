@@ -88,12 +88,12 @@ describe('second instance .vv dispatch', () => {
     const options = { batchOp: 'batch.json', privateKeyPath: 'keys/id', initFolder: 'work' }
     emit([], { progs: { options } })
     emit(['--batch-op', 'batch.json', '-i', 'keys/id', '--init-folder', 'work'])
+    const prev = global.window
+    global.window = { et: {}, pre: { isWin: process.platform === 'win32', resolve: path.resolve } }
+    t.after(() => { global.window = prev })
     const { cliSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
     const { resolveLaunchFile } = await import('../../client/common/resolve.js')
     const { parseQuickConnect } = await import('../../client/common/parse-quick-connect.js')
-    const prev = global.window
-    global.window = { et: { isWin: process.platform === 'win32' }, pre: { resolve: path.resolve } }
-    t.after(() => { global.window = prev })
     const files = ({ options, cwd }) => ({
       batchOp: resolveLaunchFile(options.batchOp, cwd),
       privateKeyPath: cliSshAuthFields({}, options.privateKeyPath, cwd).privateKeyPath,

@@ -1,3 +1,5 @@
+import { isWin } from './platform.js'
+
 /**
  * smart resolve function
  * @param {String} basePath
@@ -61,7 +63,7 @@ export const osResolve = (...args) => {
 // On Unix the filesystem must resolve symlinks before any following '..'.
 export function resolveLaunchFile (file, cwd) {
   if (!cwd || !file) return file
-  if (window.et.isWin) {
+  if (isWin) {
     return /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(file) ? file : osResolve(cwd, file)
   }
   return file.startsWith('/') ? file : cwd + (cwd.endsWith('/') ? '' : '/') + file
