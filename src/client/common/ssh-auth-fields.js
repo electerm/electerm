@@ -135,8 +135,11 @@ export function upgradeSshBookmark (bookmark) {
 
 export { inferSshAuthType }
 
-function launchSshFile (file, cwd) {
-  const value = file.trim()
+function launchSshFile (file, cwd, literal = false) {
+  // Explicit IdentityFile lists preserve quoted whitespace and the "none"
+  // sentinel. Only standalone legacy fields accept surrounding whitespace.
+  if (literal && file === 'none') return file
+  const value = literal ? file : file.trim()
   return /^~(?:$|[/\\])/.test(value) ? value : resolveLaunchFile(value, cwd)
 }
 
@@ -150,7 +153,7 @@ export function cliSshAuthFields (values, privateKeyPath, cwd) {
       replacement.identitiesOnly = true
     }
     values = mergeSshIdentity(values, replacement, { editIdentityFiles: true })
-    values.privateKeyPath = launchSshFile(privateKeyPath, cwd)
+    values.privateKeyPath = launchSshFile(privateKeyPath, cwd, !!replacement.identityFiles)
     if (replacement.identityFiles) values.identityFiles = [values.privateKeyPath]
     if (typeof values.certificatePath === 'string') {
       values.certificatePath = launchSshFile(values.certificatePath, cwd)

@@ -119,6 +119,10 @@ describe('second instance .vv dispatch', () => {
     }
     emit(['-i', '  ~/.ssh/id  '])
     assert.equal(files(forwarded.at(-1)).privateKeyPath, '~/.ssh/id')
+    const literal = cliSshAuthFields({ identityFiles: [' key'] }, ' key', cwd)
+    assert.equal(literal.privateKeyPath, path.join(cwd, ' key'))
+    assert.deepEqual(literal.identityFiles, [literal.privateKeyPath])
+    assert.deepEqual(cliSshAuthFields({ identityFiles: [] }, 'none', cwd).identityFiles, ['none'])
     emit(['--title', '--allow-file-access-from-files', 'name.vv', 'user@example.org'])
     assert.equal(forwarded.at(-1), undefined)
     assert.equal(opened.length, 2)
