@@ -136,25 +136,46 @@ if (!isTest) {
   helpInfo = program.helpInformation()
 }
 
-// A second process can start from a different directory. Resolve file options
-// before they cross either IPC transport, leaving SSH home expansion intact.
+// A single leading slash on Windows still needs the sender's drive.
+// On Unix the filesystem must resolve symlinks before any following '..'.
+function launchFile (file, cwd) {
+  if (process.platform === 'win32') {
+    return path.parse(file).root.length > 1 && path.isAbsolute(file) ? file : path.resolve(cwd, file)
+  }
+  return path.isAbsolute(file) ? file : cwd + (cwd.endsWith('/') ? '' : '/') + file
+}
+
+function sshFile (file, cwd) {
+  return /^~(?:$|[/\\])/.test(file) ? file : launchFile(file, cwd)
+}
+
 function resolveLaunchOptions (options, cwd) {
   const result = { ...options }
-  // Match the SSH session's treatment of a standalone key file.
-  if (typeof result.privateKeyPath === 'string') result.privateKeyPath = result.privateKeyPath.trim()
   // initFolder belongs to the selected shell, which may be WSL or Git Bash.
-  for (const key of ['batchOp', 'privateKeyPath']) {
-    const file = result[key]
-    if (!file) continue
-    // A single leading slash on Windows still needs the sender's drive.
-    const needsDrive = process.platform === 'win32' && path.parse(file).root.length === 1
-    if (path.isAbsolute(file) && !needsDrive) continue
-    if (key === 'privateKeyPath' && /^~(?:$|[/\\])/.test(file)) continue
-    // On Unix the filesystem must resolve symlinks before any following '..'.
-    result[key] = process.platform === 'win32'
-      ? path.resolve(cwd, file)
-      : cwd + (cwd.endsWith('/') ? '' : '/') + file
+  if (typeof result.batchOp === 'string' && result.batchOp) result.batchOp = launchFile(result.batchOp, cwd)
+  if (typeof result.privateKeyPath !== 'string') return result
+  const key = result.privateKeyPath.trim()
+  result.privateKeyPath = key && sshFile(key, cwd)
+  if (!key || !result.opts) return result
+
+  // An explicit -i replaces the identity in --opts. Keep matching entries
+  // identical so mergeSshIdentity retains the certificate for the same key.
+  let extra
+  try {
+    extra = JSON.parse(result.opts)
+  } catch {
+    return result
   }
+  if (!extra || typeof extra !== 'object') return result
+  if (extra.privateKeyPath === options.privateKeyPath) extra.privateKeyPath = result.privateKeyPath
+  if (Array.isArray(extra.identityFiles)) {
+    extra.identityFiles = extra.identityFiles.map(file =>
+      file === options.privateKeyPath ? result.privateKeyPath : file)
+  }
+  if (typeof extra.certificatePath === 'string' && extra.certificatePath.trim()) {
+    extra.certificatePath = sshFile(extra.certificatePath.trim(), cwd)
+  }
+  result.opts = JSON.stringify(extra)
   return result
 }
 

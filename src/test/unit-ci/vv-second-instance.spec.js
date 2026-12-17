@@ -95,10 +95,22 @@ describe('second instance .vv dispatch', () => {
     }
     assert.deepEqual(forwarded[3].options, resolved)
     assert.deepEqual(forwarded[4].options, resolved)
+    const { mergeSshIdentity } = await import('../../client/common/ssh-auth-fields.js')
+    const paired = { identityFiles: ['id'], privateKeyPath: 'id', certificatePath: 'id-cert.pub' }
+    emit(['-i', 'id', '--opts', JSON.stringify(paired), 'user@example.org'])
+    const selected = forwarded.at(-1).options
+    const merged = mergeSshIdentity(JSON.parse(selected.opts), {
+      privateKeyPath: selected.privateKeyPath,
+      privateKey: '',
+      identityFiles: [selected.privateKeyPath],
+      identitiesOnly: true
+    }, { editIdentityFiles: true })
+    assert.equal(merged.certificatePath, path.join(cwd, 'id-cert.pub'))
+    assert.deepEqual(merged.identityFiles, [path.join(cwd, 'id')])
     emit(['-i', '  ~/.ssh/id  '])
-    assert.equal(forwarded[5].options.privateKeyPath, '~/.ssh/id')
+    assert.equal(forwarded.at(-1).options.privateKeyPath, '~/.ssh/id')
     emit(['--title', '--allow-file-access-from-files', 'name.vv', 'user@example.org'])
-    assert.equal(forwarded[6], undefined)
+    assert.equal(forwarded.at(-1), undefined)
     assert.equal(opened.length, 2)
     emit(['-i', '   '])
     assert.equal(forwarded.at(-1).options.privateKeyPath, '')
