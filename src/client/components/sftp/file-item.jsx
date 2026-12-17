@@ -3,6 +3,7 @@
  */
 
 import React from 'react'
+import { showDroppedUpload } from '../sidebar/transfer-panel'
 import ExtIcon from './file-icon'
 import {
   FolderOutlined,
@@ -208,7 +209,7 @@ export default class FileSection extends React.Component {
       return
     }
     const fromFiles = this.getDropFileList(e.dataTransfer)
-    if (!fromFiles) {
+    if (!fromFiles?.length) {
       return
     }
 
@@ -284,7 +285,9 @@ export default class FileSection extends React.Component {
     if (fromFileManager) {
       files = await this.filterFiles(fromFiles)
     }
-    this.transferDrop(files, targetPath, toType, operation)
+    if (!files.length) return
+    await this.transferDrop(files, targetPath, toType, operation)
+    if (toType === typeMap.remote && files[0].type === typeMap.local) showDroppedUpload()
   }
 
   filterFiles = async (files) => {
@@ -746,6 +749,9 @@ export default class FileSection extends React.Component {
   }
 
   editWithElecterm = () => {
+    if (this.file.type === typeMap.remote && this.props.openRemoteEditor) {
+      return this.props.openRemoteEditor(this.file)
+    }
     refs.add(this.id, this)
     // editor is lazy loaded, this will mount it on demand
     openTextEditor({
@@ -767,7 +773,8 @@ export default class FileSection extends React.Component {
     if (!edit && isLocal) {
       return this.openFile(this.file)
     }
-    if (edit === true || (isRemote && size < maxEditFileSize)) {
+    if (isRemote && size < maxEditFileSize && !edit) return this.editWithElecterm()
+    if (edit === true) {
       return this.editFile()
     }
     if (
@@ -931,14 +938,6 @@ export default class FileSection extends React.Component {
       [type]: [draft, ...this.props[type]],
       onEditFile: true
     })
-  }
-
-  renderDelConfirmTitle (shouldShowSelectedMenu) {
-    const { file } = this.props
-    const files = shouldShowSelectedMenu
-      ? this.props.getSelectedFiles()
-      : [file]
-    return this.props.renderDelConfirmTitle(files, true)
   }
 
   showModeEdit (type, isRealFile) {

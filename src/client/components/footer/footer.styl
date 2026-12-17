@@ -112,3 +112,23 @@
 @media (prefers-reduced-motion: reduce)
   .terminal-view-button .anticon
     animation none
+
+.transfer-footer .transfer-buttons
+  gap 2px
+  button
+    gap 6px
+    border-radius 6px
+    font-size 12px
+    &[aria-expanded=true]
+      background unquote('color-mix(in srgb, var(--primary) 12%, transparent)')
+    b
+      background var(--window-header)
+      min-width 18px
+      border-radius 5px
+      font-size 11px
+      line-height 17px
+      padding 0 4px
+      opacity .72
+      &.has-items
+        opacity 1
+        background unquote('color-mix(in srgb, var(--primary) 20%, transparent)')

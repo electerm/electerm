@@ -1,3 +1,4 @@
+import SessionIcon from './session-icon'
 /**
  * Serial tab controls in the session toolbar: DTR / RTS / break, CTS / DSR /
  * DCD leds, the view of received data (ascii / hex / dec / bin, frame bytes,
@@ -16,7 +17,7 @@ import {
   Button, Checkbox, Divider, Input, Modal, Popover, Radio, Select, Space, Tooltip
 } from 'antd'
 import {
-  SlidersOutlined, ThunderboltOutlined
+  ThunderboltOutlined
 } from '@ant-design/icons'
 import classnames from 'classnames'
 import { parseSerialInput } from '../../common/serial-input'
@@ -372,10 +373,13 @@ export default function SerialControl ({ tabId, encode, compact }) {
   const trigger = onClick => (
     // no tooltip while the panel is open: it paints over the panel
     <Tooltip title={open ? undefined : 'Serial: DTR / RTS / break, encoding, view received data, send text or bytes'}>
-      <SlidersOutlined
+      <button
+        type='button' aria-label='Serial' aria-expanded={open}
         className={litIf(mode !== 'ascii' || framed || brk, 'sess-icon pointer')}
         onClick={onClick}
-      />
+      >
+        <SessionIcon name='serial' />
+      </button>
     </Tooltip>
   )
 

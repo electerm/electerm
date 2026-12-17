@@ -62,6 +62,7 @@ it('copies terminal selections after saving a remote file in split view', async 
   const rootDir = fs.mkdtempSync(join(appOptions.env.TEMP, 'sftp-'))
   const file = join(rootDir, 'sample.txt')
   fs.writeFileSync(file, 'original')
+  fs.writeFileSync(join(rootDir, 'second.json'), '{"color": true}')
   const server = await startTestSshServer({ port: 0, rootDir })
   let app
   try {
@@ -69,24 +70,164 @@ it('copies terminal selections after saving a remote file in split view', async 
     ensureKnownHostsEntry(port, () => {}, appOptions.env.HOME)
     app = await electron.launch(appOptions)
     const page = await app.firstWindow()
-    await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
+    await page.waitForFunction(() => window.store?.configLoaded && window.store.activeTabId && !window.store.initLoadingData)
     await page.evaluate(({ port, username, password }) => {
       const { store } = window
       store._config.sshSftpSplitView = true
       store._config.copyWhenSelect = true
       store.addItem({
-        id: 'split-ssh', type: 'ssh', host: '127.0.0.1', port, username, password, useSshAgent: false
+        id: 'split-ssh', color: '#00bb99', type: 'ssh', host: '127.0.0.1', port, username, password, useSshAgent: false
       }, 'bookmarks')
       store.onSelectBookmark('split-ssh')
     }, { port, username: TEST_USERNAME, password: TEST_PASSWORD })
 
-    await page.locator('.session-current .file-list.remote .sftp-item[title="sample.txt"]').dblclick()
-    const editor = page.locator('.simple-editor-edit textarea')
-    await expect(editor).toHaveValue('original')
-    await editor.fill('edited')
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    const remote = page.locator('.session-current .sftp-remote-section')
+    const terminal = page.locator('.session-current .term-wrap').first()
+    const layout = async label => {
+      await page.locator('.session-current .split-layout').click()
+      await page.getByRole('menuitem', { name: label }).click()
+    }
+    await expect(remote.locator('[title="sample.txt"].sftp-item')).toBeVisible()
+    const toolbar = page.locator('.session-current .session-toolbar')
+    const actions = toolbar.locator('.keepalive-icon, .broadcast-icon, .ssh-tunnel-trigger, .session-more-toggle, .fullscreen-control-icon, .anticon-search')
+    await expect(actions).toHaveCount(6)
+    const sizes = await actions.evaluateAll(nodes => nodes.map(node => {
+      const button = node.getBoundingClientRect()
+      const icon = node.querySelector('svg').getBoundingClientRect()
+      return [button.width, button.height, icon.width, icon.height, icon.y + icon.height / 2]
+    }))
+    expect(new Set(sizes.map(size => size.join(','))).size).toBe(1)
+    expect(sizes[0][0]).toBeGreaterThanOrEqual(28)
+    const connection = () => page.evaluate(() => window.store.transferSessions[window.store.activeTabId])
+    await page.evaluate(() => window.refsStatic.get('terminal-suggestions').openPasswordSuggestions({ left: 120, top: 150, cellHeight: 18 }))
+    const picker = page.locator('.password-picker')
+    await expect(picker.locator('.password-current')).toBeVisible()
+    await expect(picker.locator('.password-option').first().locator('.tab-title-tag > span')).toHaveCSS('color', 'rgb(0, 187, 153)')
+    await expect(picker).not.toContainText(TEST_PASSWORD)
+    await page.keyboard.press('Escape')
+    await expect(picker).toBeHidden()
+    const initial = await connection()
+    expect(initial).toBeTruthy()
+    // Switch axes without resizing the window or reconnecting.
+    await layout('Terminal above')
+    const splitter = page.locator('.session-current .session-split-view')
+    for (const [side, axis, sign] of [['left', 'x', -1], ['below', 'y', 1], ['right', 'x', 1], ['above', 'y', -1]]) {
+      await layout('Terminal ' + side)
+      await expect.poll(async () => {
+        const term = await terminal.boundingBox()
+        const files = await remote.boundingBox()
+        return Math.sign(term[axis] - files[axis])
+      }).toBe(sign)
+      await expect.poll(() => splitter.evaluate((el, axis) => {
+        const dim = axis === 'x' ? 'width' : 'height'
+        const panels = el.querySelectorAll(':scope > .session-panel')
+        const total = Array.from(panels).reduce((sum, panel) => sum + panel.getBoundingClientRect()[dim], 0)
+        return Math.abs(total - el.getBoundingClientRect()[dim])
+      }, axis)).toBeLessThan(1)
+      await expect.poll(() => remote.evaluate(el => {
+        const wrap = el.closest('.sftp-wrap').getBoundingClientRect()
+        return Math.abs(wrap.right - el.getBoundingClientRect().right)
+      })).toBeLessThan(1)
+      if (axis === 'x') {
+        const handle = splitter.locator(':scope > .session-divider')
+        const rect = await handle.boundingBox()
+        const x = rect.x + rect.width / 2
+        const y = rect.y + rect.height / 2
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + 36, y, { steps: 6 })
+        await page.mouse.up()
+        await expect.poll(async () => (await handle.boundingBox()).x).toBeCloseTo(rect.x + 36, 0)
+      }
+    }
+    await layout('Hide local pane')
+    await expect(page.locator('.session-current .sftp-local-section')).toHaveCount(0)
+    await layout('Show local pane')
+    await expect(page.locator('.session-current .sftp-local-section')).toBeVisible()
+    expect(await connection()).toBe(initial)
+    await remote.locator('[title="sample.txt"].sftp-item').dblclick()
+    const editor = page.locator('.remote-editor .cm-content:visible')
+    await expect(editor).toHaveText('original')
+    await editor.click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.type('edited')
+    const dialog = page.getByRole('dialog', { name: 'Remote file editor' })
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Minimize editor' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(remote).toBeVisible()
+    await page.getByRole('button', { name: 'Restore editor' }).click()
+    await expect(editor).toHaveText('edited')
+    await remote.locator('[title="second.json"].sftp-item').dblclick()
+    await expect(editor).toHaveText('{"color": true}')
+    await expect(dialog.locator('.code-status:visible b')).toHaveText('JSON')
+    await expect(editor.locator('.cm-line span').first()).toBeVisible()
+    const tabs = dialog.locator('.remote-editor .ant-tabs-tab')
+    await expect(tabs).toHaveCount(2)
+    await dialog.getByRole('button', { name: 'Minimize editor' }).click()
+    await remote.locator('[title="sample.txt"].sftp-item').dblclick()
+    await expect(editor).toHaveText('edited')
+    await expect(tabs).toHaveCount(2)
+    const move = async (selector, dx, dy) => {
+      const grip = await dialog.locator(selector).boundingBox()
+      await page.mouse.move(grip.x + 6, grip.y + 6)
+      await page.mouse.down()
+      await page.mouse.move(grip.x + 6 + dx, grip.y + 6 + dy, { steps: 4 })
+      await page.mouse.up()
+    }
+    const box = await dialog.boundingBox()
+    await move('.remote-editor-title', 0, 24)
+    await expect.poll(async () => (await dialog.boundingBox()).y).toBeCloseTo(box.y + 24, 0)
+    await move('.remote-editor-resize', -32, -32)
+    await expect.poll(async () => (await dialog.boundingBox()).width).toBeCloseTo(box.width - 32, 0)
+    const resized = await dialog.boundingBox()
+    expect(resized.height).toBeCloseTo(box.height - 32, 0)
+    await page.locator('.remote-editor .ant-tabs-tab-remove').last().click()
+    await expect(editor).toHaveText('edited')
+    await editor.click()
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect(editor).toHaveText('original')
+    await page.keyboard.press('ControlOrMeta+Shift+z')
+    await expect(editor).toHaveText('edited')
+    const save = page.getByRole('button', { name: 'Save', exact: true })
+    await expect(save).toBeInViewport()
+    // Simulate a denied open without ever running sudo on the test host.
+    await page.evaluate(() => {
+      const client = window.refs.get('sftp-' + window.store.activeTabId).sftp
+      const upload = client.upload
+      client.upload = options => {
+        client.upload = upload
+        options.onPermissionDenied(() => options.onError(new Error('denied')))
+        return { destroy () {} }
+      }
+    })
+    await save.click()
+    const sudo = page.locator('.sudo-upload')
+    await expect(sudo).toContainText('sample.txt')
+    await sudo.locator('.ant-select').click()
+    const current = page.locator('.sudo-options .password-current')
+    await expect(current).toBeVisible()
+    await expect(page.locator('.sudo-options')).not.toContainText(TEST_PASSWORD)
+    await current.click()
+    await expect(sudo.locator('.ant-select-prefix .tab-title-tag > span')).toHaveCSS('color', 'rgb(0, 187, 153)')
+    await expect(sudo.locator('input[type=password]')).toHaveValue(TEST_PASSWORD)
+    await sudo.locator('input[type=password]').fill('manual')
+    await expect(sudo.locator('input[type=checkbox]')).toBeEnabled()
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(editor).toHaveText('edited')
+    expect(fs.readFileSync(file, 'utf8')).toBe('original')
+    await save.click()
+    await expect.poll(() => fs.readFileSync(file, 'utf8')).toBe('edited')
+    await expect(editor).toBeVisible()
+    await page.locator('.remote-editor .ant-tabs-tab-remove').first().click()
     await expect(editor).toBeHidden()
-    expect(fs.readFileSync(file, 'utf8')).toBe('edited')
+    await remote.locator('[title="second.json"].sftp-item').dblclick()
+    await expect(editor).toHaveText('{"color": true}')
+    const reopened = await dialog.boundingBox()
+    expect(reopened.width).toBeCloseTo(resized.width, 0)
+    expect(reopened.height).toBeCloseTo(resized.height, 0)
+    await dialog.locator('.remote-editor-title button').last().click()
+    await expect(dialog).toBeHidden()
 
     // Select the SSH fixture's greeting without overwriting the system clipboard.
     const copied = await page.evaluate(() => {
@@ -97,6 +238,32 @@ it('copies terminal selections after saving a remote file in split view', async 
       return text
     })
     expect(copied).toBe('Welcome')
+
+    // A new connection inherits the terminal's share, even on the right.
+    await layout('Terminal right')
+    const icon = page.locator('.session-current .split-view-toggle svg')
+    await expect(icon).toHaveAttribute('data-position', 'right')
+    const divider = await splitter.locator(':scope > .session-divider').boundingBox()
+    const center = divider.x + divider.width / 2
+    await page.mouse.move(center, divider.y + 80)
+    await page.mouse.down()
+    await page.mouse.move(center - 70, divider.y + 80, { steps: 8 })
+    await page.mouse.up()
+    const share = () => splitter.evaluate(el => el.firstElementChild.getBoundingClientRect().width / el.getBoundingClientRect().width)
+    await expect.poll(share).toBeGreaterThan(0.52)
+    const saved = await share()
+    const newTab = await page.evaluate(() => window.store.onSelectBookmark('split-ssh'))
+    await page.waitForFunction(id => window.store.activeTabId === id, newTab)
+    await expect(remote.locator('[title="sample.txt"].sftp-item')).toBeVisible()
+    await expect(icon).toHaveAttribute('data-position', 'right')
+    await expect.poll(share).toBeCloseTo(saved, 3)
+    await layout('Automatic')
+    await page.setViewportSize({ width: 1080, height: 900 })
+    await expect(icon).toHaveAttribute('data-position', 'top')
+    await page.setViewportSize({ width: 1690, height: 900 })
+    await expect(icon).toHaveAttribute('data-position', 'left')
+    await layout('Terminal above')
+    await expect(icon).toHaveAttribute('data-position', 'top')
   } finally {
     await app?.close()
     await stopTestSshServer(server)

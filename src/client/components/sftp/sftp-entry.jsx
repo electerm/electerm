@@ -1,4 +1,5 @@
-import { Component, createRef } from 'react'
+import { DeleteSummary, DecisionTitle } from './file-decision'
+import { Component, createRef, lazy, Suspense } from 'react'
 import { refs } from '../common/ref'
 import generate from '../../common/uid'
 import { ftpListTimeSortKey } from '../../common/file-modify-time-sort'
@@ -8,7 +9,7 @@ import { Button, Spin } from 'antd'
 import { notification } from '../common/notification'
 import Modal from '../common/modal'
 import clone from '../../common/to-simple-obj'
-import { some, pick, debounce } from 'lodash-es'
+import { pick, debounce } from 'lodash-es'
 import FileSection from './file-item'
 import { createRemoteEditors } from './remote-editors'
 import resolve from '../../common/resolve'
@@ -42,6 +43,7 @@ import getProxy from '../../common/get-proxy'
 import { createTerm } from '../terminal/terminal-apis'
 import './sftp.styl'
 
+const RemoteEditor = lazy(() => import('./remote-editor'))
 const e = window.translate
 
 export default class Sftp extends Component {
@@ -428,8 +430,12 @@ export default class Sftp extends Component {
   confirmDelete = (files) => {
     return new Promise((resolve) => {
       Modal.confirm({
-        title: this.renderDelConfirmTitle(files),
-        okText: e('ok'),
+        className: 'file-decision delete-decision',
+        width: 520,
+        confirmOnEnter: false,
+        title: <DecisionTitle deleting />,
+        content: <DeleteSummary files={files} host={this.props.tab.host} />,
+        okText: e('del'),
         cancelText: e('cancel'),
         onOk: () => resolve(true),
         onCancel: () => resolve(false)
@@ -462,29 +468,6 @@ export default class Sftp extends Component {
       return this.refreshAfterRemoval(removed, files)
     }
     this[type + 'List']()
-  }
-
-  renderDelConfirmTitle (files = this.getSelectedFiles(), pureText) {
-    const hasDirectory = some(files, f => f.isDirectory)
-    const names = hasDirectory ? e('filesAndFolders') : e('files')
-    if (pureText) {
-      const t1 = hasDirectory
-        ? e('delTip1')
-        : ''
-      return `${e('delTip')} ${names} ${t1} (${files.length})`
-    }
-    return (
-      <div className='wordbreak'>
-        {e('delTip')}
-        {names}
-        {
-          hasDirectory
-            ? e('delTip1')
-            : ''
-        }
-        (<b className='mg1x'>{files.length}</b>)
-      </div>
-    )
   }
 
   enter = (type, e) => {
@@ -526,6 +509,9 @@ export default class Sftp extends Component {
 
   initData = (terminalId = this.terminalId, port = this.port, session = this.sessionEndpoint) => {
     const reconnect = this.sessionEndpoint && session !== this.sessionEndpoint && this.shouldRenderRemote()
+    if (session && session !== this.sessionEndpoint && this.shouldRenderRemote()) {
+      window.store.transferSessions[this.props.tab.id] = generate()
+    }
     this.terminalId = terminalId
     this.port = port
     this.sessionEndpoint = session
@@ -787,6 +773,7 @@ export default class Sftp extends Component {
         }), { returnAccount: true })
         if (this.connection !== connection) return
         if (connected) {
+          client.account = connected.username
           this.canPage = connected.listPage
           this.sftp = client
           this.remoteEditors = createRemoteEditors(client)
@@ -1202,6 +1189,22 @@ export default class Sftp extends Component {
     }
   }
 
+  openRemoteEditor = file => {
+    const { host, username, port, srcId } = this.props.tab
+    if (!this.sftp) return
+    this.setState({
+      editorRequest: {
+        listBounds: document.getElementById('id-' + this.state.id)?.querySelector('.sftp-remote-section')?.getBoundingClientRect(),
+        key: generate(),
+        name: file.name,
+        path: resolve(file.path, file.name),
+        mode: file.mode,
+        client: this.sftp,
+        destination: { host, username: this.sftp.account || username, port, srcId }
+      }
+    })
+  }
+
   getFileProps = (file, type) => {
     return {
       ...this.props,
@@ -1212,6 +1215,7 @@ export default class Sftp extends Component {
       ...pick(this, [
         'sftp',
         'remoteEditors',
+        'openRemoteEditor',
         'modifier',
         'localList',
         'remoteList',
@@ -1224,7 +1228,6 @@ export default class Sftp extends Component {
         'getFileList',
         'onGoto',
         'addTransferList',
-        'renderDelConfirmTitle',
         'getSelectedFiles',
         'getFileItemById'
       ]),
@@ -1465,6 +1468,7 @@ export default class Sftp extends Component {
         }, width)
       )
     }
+    if (this.props.hideLocal) return this.renderSection(typeMap.remote, { width, height }, width)
     return arr.map((t, i) => {
       const style = {
         width: width / 2,
@@ -1488,7 +1492,8 @@ export default class Sftp extends Component {
         </div>
       )
     }
-    const { height } = this.props
+    const { height, activeTabId, tab } = this.props
+    const { editorRequest } = this.state
     const all = {
       className: 'sftp-wrap overhide relative',
       id: `id-${id}`,
@@ -1498,9 +1503,17 @@ export default class Sftp extends Component {
       <div
         {...all}
       >
-        {
-          this.renderSections()
-        }
+        {this.renderSections()}
+        {editorRequest && (
+          <Suspense fallback={null}>
+            <RemoteEditor
+              request={editorRequest} client={this.sftp}
+              visible={activeTabId === tab.id}
+              refresh={this.remoteList}
+              onClose={() => this.setState({ editorRequest: null })}
+            />
+          </Suspense>
+        )}
       </div>
     )
   }

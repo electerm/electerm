@@ -143,12 +143,14 @@ async function testConflictResolution (client, policy, fromType, toType) {
   await client.click(`.ant-dropdown:not(.ant-dropdown-hidden) .ant-dropdown-menu-item .anticon.anticon-${menuIconClass}`)
   await delay(3000)
 
+  await client.click('.conflict-actions .ant-checkbox-wrapper')
   // Handle conflict resolution based on policy
   if (policy === 'skip') {
     await client.click('.custom-modal-footer button:has-text("Skip all")')
     // Debug: Check if modal closes after click
     await delay(1000)
     if (await client.elemExist('.custom-modal-container')) {
+      await client.click('.conflict-actions .ant-checkbox-wrapper')
       await client.click('.custom-modal-footer button:has-text("Skip all")')
     }
   } else if (policy === 'overwrite') {

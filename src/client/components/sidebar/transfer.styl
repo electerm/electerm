@@ -4,46 +4,117 @@
   .ant-badge-multiple-words
     padding 0 3px
 .transfer-list-card
-  width 640px
+  width var(--panel-width, 680px)
   max-width calc(100vw - 56px)
-  --transfer-divider unquote('color-mix(in srgb, var(--text) 14%, transparent)')
+  box-sizing border-box
+  --transfer-divider unquote('color-mix(in srgb, var(--text) 16%, transparent)')
   .ant-popover-container
-    border 1px solid var(--transfer-divider)
+    padding 0
+    border 1px solid var(--window-edge)
+    background var(--main)
     color var(--text)
-  .transfer-panel
-    padding-bottom 2px
+    box-sizing border-box
+    height var(--panel-height, unquote('clamp(235px, 30dvh, 440px)'))
     max-height calc(100dvh - 108px - var(--shortcut-bar-kb-offset, 0px))
-    overflow-y auto
+    border-radius 12px
+    overflow hidden
+    display flex
+    flex-direction column
+  .ant-popover-content
+    flex 1
+    min-height 0
+  .transfer-panel
+    height 100%
+    min-height 0
     font-variant-numeric tabular-nums
     .ant-tabs-nav
-      margin-bottom 8px
+      flex none
+      margin 0
+      padding 0 16px
+      background var(--window-header)
+      &::before
+        border-color var(--transfer-divider)
     .ant-tabs-tab
-      padding 4px 0 10px
+      padding 11px 0
+      font-weight 600
+      b
+        display inline-block
+        padding 0 6px
+        margin-left 4px
+        font-size 11px
+        line-height 18px
+        border-radius 6px
+        background var(--transfer-divider)
+    .ant-tabs-tab-active b
+      background var(--primary)
+      color var(--primary-contrast)
     .ant-tabs-tab + .ant-tabs-tab
       margin-left 18px
     .ant-tabs-tab .anticon
       margin-right 0
     .ant-tabs-tab-icon
       margin-inline-end 6px
+    .ant-tabs-body-holder, .ant-tabs-body, .ant-tabs-content-active
+      display flex
+      flex-direction column
+      flex 1
+      min-height 0
+      overflow hidden
+    .ant-empty
+      margin auto
+      padding 8px
+      .ant-empty-image
+        height 36px
+    .ant-pagination
+      margin 0
+      padding 5px 14px
+      border-top 1px solid var(--transfer-divider)
+      background var(--window-header)
+    .transfer-window-actions
+      display flex
+      gap 6px
+      margin-left 8px
+      align-items center
+    .transfer-resize
+      position absolute
+      top 0
+      right 0
+      width 18px
+      height 18px
+      cursor nesw-resize
+      touch-action none
+      background linear-gradient(45deg, transparent 56%, currentColor 57% 61%, transparent 62% 69%, currentColor 70% 74%, transparent 75%)
+      opacity .45
+      &:hover
+        opacity 1
+        color var(--primary)
   .transfer-toolbar
     display flex
+    flex none
     align-items center
     flex-wrap wrap
-    gap 6px
-    padding 0 2px 8px
+    gap 8px
+    padding 7px 14px
+    border-bottom 1px solid var(--transfer-divider)
+    background unquote('color-mix(in srgb, var(--text) 3%, var(--main))')
     .ant-select
       min-width 104px
       max-width 40%
+
   .transfer-push
     margin-left auto
-  .transfer-meta, .transfer-stats, .transfer-host, .transfer-route
+  .transfer-meta, .transfer-stats, .transfer-host
     color unquote('color-mix(in srgb, var(--text) 78%, var(--main))')
     font-size 12px
   .transfer-rows
+    flex 1
+    min-height 0
     overflow-y auto
-    max-height min(440px, 59vh)
+    overflow-x hidden
+    overscroll-behavior contain
+    scrollbar-gutter stable
   .transfer-row
-    padding 9px 8px
+    padding 8px 14px
     &:hover
       background unquote('color-mix(in srgb, var(--text) 6%, var(--main))')
     & + .transfer-row
@@ -51,16 +122,17 @@
   .transfer-stats
     display flex
     align-items center
-    gap 10px
+    gap 4px 10px
+    flex-wrap wrap
     margin-top 4px
     white-space nowrap
     strong
       color var(--text)
       font-weight 500
   .transfer-track
-    flex 1
+    flex 1 1 100px
     background var(--transfer-divider)
-    height 4px
+    height 5px
     border-radius 2px
     overflow hidden
     > div
@@ -68,30 +140,22 @@
       background var(--primary)
       &.paused
         background var(--text-disabled)
-  // Both triggers open the same edge-to-edge sheet above the mobile footer.
+  // Keep both mobile triggers clear of the footer and viewport edges.
   // The popover portal is outside .is-mobile (mobileBreakpoint is 600px).
   @media (max-width: 600px)
     --transfer-bottom calc(36px + var(--shortcut-bar-h, 0px) + var(--shortcut-bar-kb-offset, 0px))
     position fixed
-    inset auto 0 var(--transfer-bottom) !important
-    width 100%
-    max-width none
+    inset auto 12px var(--transfer-bottom) !important
+    width calc(100vw - 24px)
+    max-width calc(100vw - 24px)
     transform-origin bottom center !important
     .ant-popover-arrow
       display none
     .ant-popover-container
-      border-width 1px 0
-      border-radius 12px 12px 0 0
-      padding 8px 14px 10px
-      box-shadow 0 -4px 18px rgba(0, 0, 0, .16)
+      max-height calc(100dvh - var(--transfer-bottom) - 16px)
     .transfer-panel
-      max-height calc(100dvh - var(--transfer-bottom) - 72px)
-      .ant-tabs-tab
-        padding 10px 0
-      .ant-tabs-body-holder, .ant-tabs-body, .ant-tabs-content-active
-        display flex
-        flex-direction column
-        min-height 0
+      .transfer-resize
+        display none
       .ant-btn-sm
         min-width 32px
         height 32px
@@ -101,15 +165,18 @@
     .transfer-actions
       gap 4px
     .transfer-rows
-      min-height 60px
+      min-height 0
       overscroll-behavior contain
       scrollbar-width thin
       scrollbar-color var(--transfer-divider) transparent
     .transfer-row
-      padding 10px 2px
+      padding 10px 12px
   @media (max-width: 480px)
+    .transfer-panel .ant-tabs-nav
+      padding 0 8px
+    .transfer-panel .ant-tabs-tab + .ant-tabs-tab
+      margin-left 10px
     .transfer-stats
-      flex-wrap wrap
       gap 4px 8px
     .transfer-track
       flex-basis 100%
@@ -124,3 +191,9 @@
       max-width 100%
       white-space normal
       overflow-wrap anywhere
+
+.transfer-result
+  color var(--success)
+  font-weight 500
+  &.failed
+    color var(--error)

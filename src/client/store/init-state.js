@@ -119,6 +119,7 @@ export default () => {
     fileOperation: fileOperationsMap.cp, // cp or mv
     transferTab: 'transfer',
     transferHistory: [],
+    transferSessions: {},
     fileTransfers: [],
     transferToConfirm: {},
     sftpSortSetting: ls.getItemJSON(sftpDefaultSortSettingKey, {

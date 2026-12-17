@@ -10,6 +10,7 @@ const keys = window.pre.transferKeys
 class Transfer {
   async init ({
     onData,
+    onPermissionDenied,
     onEnd,
     onError,
     session,
@@ -34,6 +35,11 @@ class Transfer {
     const did = 'transfer:data:' + id
     const reportProgress = (evt) => {
       const arg = JSON.parse(evt.data)
+      if (arg.id === 'transfer:permission:' + id && !this.finished && onPermissionDenied) {
+        onPermissionDenied(password => {
+          if (!this.finished) ws.s({ id: 'sudo:' + id, approved: password !== null, password })
+        })
+      }
       if (did === arg.id) {
         onData(arg.data)
       }

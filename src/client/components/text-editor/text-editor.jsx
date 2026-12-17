@@ -4,13 +4,12 @@
 
 import { PureComponent } from 'react'
 import TextEditorForm from './text-editor-form'
+import { FileTextOutlined } from '@ant-design/icons'
 import { Spin } from 'antd'
 import Modal from '../common/modal'
 import resolve from '../../common/resolve'
 import { refsStatic, refs } from '../common/ref'
 import { takePendingTextEditorData } from './open-text-editor'
-
-const e = window.translate
 
 export default class TextEditor extends PureComponent {
   state = {
@@ -169,7 +168,15 @@ export default class TextEditor extends PureComponent {
     if (!file) {
       return null
     }
-    const title = `${e('edit')} ${e('remote')} ${e('file')}: ${path}`
+    const title = (
+      <div className='file-edit-title' title={path}>
+        <FileTextOutlined />
+        <div>
+          <strong>{file.name}</strong>
+          <code>{file.path}</code>
+        </div>
+      </div>
+    )
     const propsAll = {
       className: 'file-edit-modal',
       footer: null,
@@ -180,6 +187,7 @@ export default class TextEditor extends PureComponent {
       open: true
     }
     const pops = {
+      loading,
       submit: this.handleSubmit,
       text,
       path,

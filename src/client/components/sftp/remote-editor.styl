@@ -1,0 +1,245 @@
+.remote-editor-pane
+  min-width 0
+  box-sizing border-box
+  position fixed
+  z-index 900
+  display flex
+  flex-direction column
+  border 1px solid var(--window-edge)
+  border-radius 12px
+  box-shadow var(--window-shadow)
+  overflow hidden
+  &[hidden]
+    display none
+  background var(--main)
+  --editor-muted unquote('color-mix(in srgb, var(--text) 70%, var(--main))')
+  --editor-sheet unquote('color-mix(in srgb, var(--text) 3%, var(--main))')
+  --editor-active unquote('color-mix(in srgb, var(--primary) 8%, transparent)')
+  container-type inline-size
+  .remote-editor-title
+    display flex
+    align-items center
+    flex none
+    height 44px
+    padding 0 12px 0 16px
+    gap 6px
+    cursor move
+    touch-action none
+    user-select none
+    border-bottom 1px solid var(--window-seam)
+    strong
+      font-size 13px
+      white-space nowrap
+    > .anticon
+      color var(--primary)
+      font-size 18px
+      margin-right 3px
+    .elli
+      font 12px ui-monospace, Menlo, monospace
+      margin 0 auto 0 8px
+      min-width 0
+      color var(--editor-muted)
+    button:last-child:hover
+      color var(--error)
+  .remote-editor
+    flex 1
+    min-height 0
+    > .ant-tabs-nav
+      margin 0
+      background var(--window-header)
+      &::before
+        border-color var(--window-seam)
+      .ant-tabs-tab
+        margin 0 !important
+        border 0
+        border-right 1px solid var(--window-seam)
+        border-radius 0 !important
+        background transparent
+        padding 8px 12px
+        color var(--editor-muted)
+        font-size 13px
+      .ant-tabs-tab-active
+        background var(--editor-sheet)
+        box-shadow inset 0 2px var(--primary)
+        .ant-tabs-tab-btn
+          color var(--text)
+      .ant-tabs-tab-remove
+        font-size 11px
+      .editor-tab-name
+        display inline-flex
+        align-items center
+        gap 7px
+        vertical-align middle
+        .elli
+          max-width 170px
+        img
+          margin-right 0
+        i
+          background var(--warn)
+          height 7px
+          width 7px
+          border-radius 50%
+    > .ant-tabs-body-holder
+      min-height 0
+      overflow hidden
+      .ant-tabs-body, .ant-tabs-content-active
+        height 100%
+  .remote-document
+    height 100%
+    display flex
+    flex-direction column
+    [role=alert]
+      padding 10px 16px
+      color var(--error)
+      overflow-wrap anywhere
+      max-height 30%
+      overflow auto
+    .simple-editor-preview
+      flex 1
+      min-height 0
+      max-height none
+      padding 12px 24px
+    .ant-spin
+      margin auto
+  .code-tools, .code-status
+    background var(--editor-sheet)
+    display flex
+    flex none
+    align-items center
+    color var(--editor-muted)
+  .code-tools
+    gap 4px
+    height 40px
+    padding 0 14px
+    border-bottom 1px solid var(--window-seam)
+    code
+      font 12px ui-monospace, Menlo, monospace
+      flex 1
+      min-width 0
+      overflow hidden
+      text-overflow ellipsis
+      white-space nowrap
+      text-align left
+      margin-right 6px
+    .ant-btn[aria-pressed=true]
+      color var(--primary)
+      background var(--editor-active)
+    .code-save
+      margin-left 6px
+      padding 0 12px
+      font-size 13px
+      height 26px
+      border-radius 5px
+  .code-viewport
+    flex 1
+    min-height 0
+    position relative
+    .cm-editor
+      height 100%
+      color var(--text)
+      background var(--main)
+      outline none
+    .cm-scroller
+      overflow auto
+      font 14px/24px 'Maple Mono', ui-monospace, Menlo, Consolas, monospace
+    .cm-content
+      padding 12px 0
+      caret-color var(--primary)
+      user-select text
+    .cm-line
+      padding 0 12px
+    .cm-gutters
+      line-height 24px
+      background var(--editor-sheet)
+      border-right 1px solid var(--window-seam)
+      color var(--editor-muted)
+      font-size 12px
+    .cm-lineNumbers .cm-gutterElement
+      min-width 38px
+      padding-right 10px
+    .cm-activeLineGutter, .cm-activeLine
+      background var(--editor-active)
+    .cm-activeLineGutter
+      color var(--primary)
+    .cm-panels
+      color var(--text)
+      background var(--window-header)
+      border-color var(--window-seam)
+    .cm-search
+      padding 7px 28px 7px 12px
+      input, button
+        color var(--text)
+        background var(--main)
+        border 1px solid var(--window-edge)
+        border-radius 4px
+        font inherit
+        padding 3px 6px
+    .cm-selectionBackground
+      background unquote('color-mix(in srgb, var(--primary) 32%, var(--main))') !important
+  .code-status
+    height 30px
+    padding 0 20px 0 15px
+    gap 16px
+    font-size 12px
+    font-variant-numeric tabular-nums
+    border-top 1px solid var(--window-seam)
+    white-space nowrap
+    > span:first-child
+      margin-right auto
+      display flex
+      gap 6px
+      align-items center
+      .anticon
+        color var(--success)
+      i
+        height 7px
+        width 7px
+        border-radius 50%
+        background var(--warn)
+    b
+      color var(--text)
+      font-weight 500
+  @container (max-width: 430px)
+    .code-status
+      gap 8px
+      > span:nth-child(3), > span:nth-child(4)
+        display none
+    .editor-tab-name .elli
+      max-width 110px
+    .remote-editor-title .elli
+      visibility hidden
+
+.remote-editor-resize
+  position absolute
+  bottom 0
+  right 0
+  width 15px
+  height 15px
+  background linear-gradient(135deg, transparent 40%, currentColor 41% 46%, transparent 47% 57%, currentColor 58% 63%, transparent 64%)
+  opacity .45
+  touch-action none
+  cursor nwse-resize
+
+.remote-editor-restore
+  position fixed
+  right 16px
+  bottom 48px
+  z-index 900
+  display flex
+  align-items center
+  gap 10px
+  max-width unquote('min(320px, 100vw - 32px)')
+  padding 9px 12px
+  border-radius 8px
+  border 1px solid var(--window-edge)
+  box-shadow var(--window-shadow)
+  background var(--main)
+  color var(--text)
+  cursor pointer
+  b
+    background var(--primary)
+    color var(--primary-contrast)
+    padding 1px 6px
+    border-radius 5px
+  &:hover
+    border-color var(--primary)

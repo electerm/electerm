@@ -6,7 +6,7 @@ async function expectMobileSheet (page) {
   await expect.poll(async () => {
     const box = await sheet.boundingBox()
     const footer = await page.locator('.main-footer').boundingBox()
-    return box && footer && box.x === 0 && box.width === page.viewportSize().width &&
+    return box && footer && box.x === 12 && box.width === page.viewportSize().width - 24 &&
       Math.abs(box.y + box.height - footer.y) < 1
   }).toBe(true)
   // Only the file list should scroll, keeping the tabs and pagination in view.
@@ -24,7 +24,11 @@ test('file manager footer follows focus and opens transfers and history', async 
     const panel = page.locator('.transfer-list-card:visible')
     await session.locator('.fileManager.type-tab').click()
     await expect(session.locator('.sftp-section')).toBeVisible()
-    await expect(footer).toHaveCount(0)
+    await expect(queue.locator('b')).toHaveText('0')
+    await expect(history.locator('b')).toHaveText('0')
+    await history.click()
+    await expect(panel.locator('.ant-empty:visible')).toBeVisible()
+    await panel.locator('.transfer-modal-close').click()
 
     // Hold a download open without a server, driving the real transfer queue.
     await page.evaluate(() => {
@@ -54,6 +58,11 @@ test('file manager footer follows focus and opens transfers and history', async 
     await queue.press('Enter')
     await expect(panel.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true')
     await expect(panel.locator('.sftp-transport')).toContainText('50%')
+    await expect(panel).not.toContainText('/source')
+    await panel.locator('.transfer-heading strong').focus()
+    await expect(page.locator('.transfer-paths:visible')).toContainText('/source')
+    await expect(page.locator('.transfer-paths:visible')).toContainText('-target')
+    await queue.focus()
     await expect(panel.locator('.transfer-track > div')).toHaveAttribute('style', /width: 50%/)
     await page.keyboard.press('Tab')
     await expect(history).toBeFocused()
@@ -111,12 +120,12 @@ test('file manager footer follows focus and opens transfers and history', async 
     await expect(history.locator('b')).toHaveText('1')
     await history.click()
     await expect(panel.getByRole('tab').last()).toHaveAttribute('aria-selected', 'true')
-    await expect(panel.locator('.transfer-history-rows')).toContainText('/source')
+    await expect(panel.locator('.transfer-history-rows')).toContainText('-target')
     await session.locator('.split-view-toggle').click()
     await expect(footer).toHaveCount(0)
     await expect(panel).toHaveCount(0)
     await page.locator('.sidebar .anticon-swap.control-icon').click()
-    await expect(panel.locator('.transfer-history-rows')).toContainText('/source')
+    await expect(panel.locator('.transfer-history-rows')).toContainText('-target')
     await panel.locator('.transfer-modal-close').click()
 
     await session.locator('.fileManager.type-tab').click()
@@ -139,7 +148,7 @@ test('file manager footer follows focus and opens transfers and history', async 
     })
     const rows = panel.locator('.transfer-history-rows .transfer-row')
     await expect(rows).toHaveCount(5)
-    await expect(rows.first()).toContainText('/remote/5')
+    await expect(rows.first()).toContainText('5')
     await page.setViewportSize({ width: 390, height: 530 })
     await expectMobileSheet(page)
     const host = rows.first().locator('.transfer-host')
@@ -147,14 +156,14 @@ test('file manager footer follows focus and opens transfers and history', async 
     await expect(host).toHaveText('server-5.example.com')
     await panel.locator('.ant-pagination-item-2').click()
     await expect(rows).toHaveCount(1)
-    await expect(rows.first()).toContainText('/source')
+    await expect(rows.first()).toContainText('-target')
     await panel.getByRole('button', { name: 'Descending' }).click()
     await expect(rows).toHaveCount(5)
-    await expect(rows.first()).toContainText('/source')
+    await expect(rows.first()).toContainText('-target')
     await panel.getByText('Clear', { exact: true }).click()
-    await expect(footer).toHaveCount(0)
+    await expect(history.locator('b')).toHaveText('0')
     await expect(panel).toHaveCount(0)
-    await expect(fullscreenFooter).toBeHidden()
+    await expect(fullscreenFooter).toBeVisible()
   } finally {
     await app.close()
   }
@@ -272,6 +281,160 @@ test('transfer footer follows focus between visible sessions without a bubbling 
     await expect(footer).toHaveCount(0)
     await page.locator('.session-batch-active .sftp-title .anticon-reload').click()
     await expect(footer).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})
+
+test('a dropped upload opens a stable resizable panel until the queue drains', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.activeTabId && window.store.configLoaded && !window.store.initLoadingData)
+    await page.setViewportSize({ width: 1140, height: 780 })
+    await page.locator('.session-current .fileManager.type-tab').click()
+    await page.waitForFunction(() => window.filesRef?.size > 0)
+    await page.evaluate(async () => {
+      const sftp = window.refs.get('sftp-' + window.store.activeTabId)
+      window.pendingUploads = []
+      sftp.sftp = {
+        getHomeDir: async () => '/',
+        list: async () => [],
+        stat: async () => { throw new Error('not found') },
+        upload (callbacks) {
+          window.pendingUploads.push(callbacks)
+          return { destroy () {} }
+        },
+        destroy () {}
+      }
+      const item = Array.from(window.filesRef.values()).find(row => row.onDropFile)
+      const files = Array.from({ length: 4 }, (_, i) => ({
+        id: 'upload-' + i, type: 'local', path: '/local', name: 'report-' + i, size: 1024
+      }))
+      await item.onDropFile(files, { type: 'remote', name: 'reports', isDirectory: true }, false)
+    })
+    const panel = page.locator('.transfer-list-card:visible')
+    await page.waitForFunction(() => window.pendingUploads.length === 4)
+    await expect.poll(() => panel.boundingBox()).toMatchObject({ width: 680, height: 235 })
+    const live = panel.locator('.sftp-transport').first()
+    await expect(live).toContainText('Uploading')
+    await page.evaluate(() => window.pendingUploads[0].onData(512))
+    await expect(live).toContainText('50%')
+    const box = await panel.boundingBox()
+    const rows = panel.locator('.transfer-rows:visible')
+    await expect.poll(() => rows.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
+    await panel.getByRole('tab').last().click()
+    await expect(panel.locator('.ant-empty:visible')).toBeVisible()
+    expect(await panel.boundingBox()).toEqual(box)
+    await panel.getByRole('tab').first().click()
+    const grip = await panel.locator('.transfer-resize').boundingBox()
+    await page.mouse.move(grip.x + 9, grip.y + 9)
+    await page.mouse.down()
+    await page.mouse.move(grip.x + 129, grip.y - 71, { steps: 8 })
+    await page.mouse.up()
+    await expect.poll(() => panel.boundingBox()).toMatchObject({ width: 800, height: 315 })
+    await page.evaluate(() => window.pendingUploads.forEach(job => job.onEnd()))
+    await page.waitForFunction(() => window.store.transferCount === 0)
+    const start = Date.now()
+    await expect(panel.locator('.upload-result')).toHaveCount(4)
+    await expect(panel.locator('.upload-result').first()).toContainText('100%')
+    await expect(panel).toBeHidden({ timeout: 7000 })
+    expect(Date.now() - start).toBeGreaterThan(4500)
+    await page.locator('.transfer-footer button').last().click()
+    await expect.poll(() => panel.boundingBox()).toMatchObject({ width: 800, height: 315 })
+  } finally {
+    await app.close()
+  }
+})
+
+test('transfer history shows all entries for this connection only', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.locator('.session-current .fileManager.type-tab').click()
+    await page.evaluate(() => {
+      const store = window.store
+      const tabId = store.activeTabId
+      store.transferSessions[tabId] = 'new'
+      for (let i = 0; i < 33; i++) {
+        store.addTransferHistory({
+          id: String(i),
+          tabId: i === 32 ? 'other' : tabId,
+          transferSession: i === 31 ? 'old' : 'new',
+          typeFrom: 'local',
+          typeTo: 'remote',
+          isDirectory: i === 30,
+          fromPath: '/local/item-' + i,
+          toPath: '/remote/item-' + i
+        })
+      }
+    })
+    const history = page.locator('.transfer-footer').getByRole('button', { name: /Transfer history/i })
+    await expect(history.locator('b')).toHaveText('31')
+    await history.click()
+    const first = page.locator('.transfer-history-rows .transfer-row').first()
+    await expect(first.locator('strong')).toHaveText('item-30')
+    await expect(first.locator('.anticon-folder')).toBeVisible()
+    await first.locator('strong').focus()
+    await expect(page.locator('.transfer-paths:visible')).toContainText('/remote/item-30')
+    await page.locator('.transfer-list-card .ant-pagination-item-7').click()
+    await expect(first.locator('strong')).toHaveText('item-0')
+    await page.evaluate(() => { window.store.transferSessions[window.store.activeTabId] = 'reconnected' })
+    await expect(page.locator('.transfer-history-rows:visible')).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})
+
+test('SFTP confirmations keep long paths readable and actions on screen', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.locator('.session-current .fileManager.type-tab').click()
+    await page.waitForFunction(() => window.refsStatic.get('transfer-conflict') && window.refs.get('sftp-' + window.store.activeTabId))
+    const name = 'a'.repeat(224) + '-backup.json'
+    const path = '/srv/' + ('projects/' + 'release'.repeat(12) + '/').repeat(9) + '服务配置'
+    for (const kind of ['conflict', 'delete']) {
+      await page.evaluate(({ kind, path, name }) => {
+        const file = { type: 'remote', path, name, size: 3500, id: 'long-path', isDirectory: false }
+        if (kind === 'conflict') {
+          window.refsStatic.get('transfer-conflict').addConflict({
+            id: 'long-path',
+            fromPath: '/local/' + name,
+            toPath: path + '/' + name,
+            typeFrom: 'local',
+            typeTo: 'remote',
+            fromFile: { ...file, type: 'local', path: '/local' },
+            toFile: file
+          })
+        } else {
+          window.refs.get('sftp-' + window.store.activeTabId).confirmDelete([file, { ...file, id: 'folder', name: 'folder', isDirectory: true }])
+        }
+      }, { kind, path, name })
+      const modal = page.locator('.' + kind + '-decision .custom-modal-content')
+      const filename = modal.locator('.decision-name').first()
+      await expect(filename).toHaveText(/^a+…a+-backup\.json$/)
+      await filename.hover()
+      await expect(page.getByRole('tooltip')).toHaveText(name)
+      await modal.locator('.custom-modal-header').hover()
+      const paths = modal.locator('.decision-path details')
+      await expect(paths).toHaveCount(1)
+      await paths.locator('summary').click()
+      await expect(paths.locator(':scope > code')).toBeVisible()
+      await expect(modal).toContainText(path)
+      for (const width of [1100, 390, 320]) {
+        await page.setViewportSize({ width, height: width > 600 ? 740 : 480 })
+        await expect(filename).toHaveText(/^a+…a*-backup\.json$/)
+        await expect.poll(() => modal.evaluate(node => [node, ...node.querySelectorAll('div, code, span')].filter(el => el.clientWidth && el.scrollWidth > el.clientWidth + 1).map(el => el.className))).toEqual([])
+        const footer = modal.locator('.custom-modal-footer')
+        await expect(footer).toBeInViewport({ ratio: 1 })
+        await modal.locator('.custom-modal-body').evaluate(node => { node.scrollTop = node.scrollHeight })
+        await expect(footer).toBeInViewport({ ratio: 1 })
+      }
+      await modal.locator('.custom-modal-close').click()
+      await expect(modal).toBeHidden()
+      await page.setViewportSize({ width: 1100, height: 740 })
+    }
   } finally {
     await app.close()
   }

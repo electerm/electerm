@@ -6,12 +6,13 @@
   padding 0 10px
   display flex
   align-items center
-  // pane tabs take available space, menu icon sits at the end
+  > button:first-of-type
+    margin-left auto
   .term-sftp-tabs
     float none
     display flex
     align-items center
-    flex 1
+    flex 0 1 auto
     min-width 0
 .session-more-toggle
   border 0
@@ -94,3 +95,111 @@
   align-items center
   gap 4px
   flex-shrink 0
+
+// Keep the existing 32px session row so terminal fitting stays unchanged.
+.session-toolbar, .mobile-control-icons, .mobile-session-control
+  button.sess-icon
+    display inline-flex
+    box-sizing border-box
+    align-items center
+    justify-content center
+    flex none
+    width 28px
+    height 28px
+    padding 0
+    margin 0
+    background transparent
+    border none
+    border-radius 5px
+    color inherit
+    cursor pointer
+    line-height 1
+    &:hover, &[aria-expanded=true], &.ant-dropdown-open
+      background var(--window-header)
+      color var(--text)
+    &:focus-visible
+      outline 2px solid var(--primary)
+      outline-offset -2px
+    &.active
+      color var(--success)
+      background unquote('color-mix(in srgb, var(--success) 12%, transparent)')
+    &.broadcast-icon.active
+      color var(--warn)
+      background unquote('color-mix(in srgb, var(--warn) 14%, transparent)')
+  .session-glyph
+    display block
+    flex none
+
+.session-toolbar
+  height 32px
+  box-sizing border-box
+  box-shadow inset 0 -1px var(--window-seam)
+  padding 0 8px
+  color unquote('color-mix(in srgb, var(--text) 87%, transparent)')
+  gap 2px
+  overflow-x auto
+  scrollbar-width none
+  &, .term-controls, .term-sftp-tabs, .split-tools
+    display flex
+    align-items center
+    flex none
+  .term-controls
+    margin-left auto
+    gap 2px
+  .split-tools
+    &::after
+      content ''
+      width 1px
+      height 15px
+      margin 0 6px 0 8px
+      background var(--window-edge)
+    .split-view-toggle
+      width auto
+      min-width 28px
+      padding 0 5px
+      gap 5px
+      > svg
+        width 18px
+        height 16px
+        stroke-width 1.8
+      small
+        font-size 11px
+        white-space nowrap
+    &.enabled .split-view-toggle
+      border-radius 5px 0 0 5px
+    .split-layout
+      font-size 10px
+      width 19px
+      color var(--success)
+      border-radius 0 5px 5px 0
+      background unquote('color-mix(in srgb, var(--success) 12%, transparent)')
+    button:hover, .ant-dropdown-open
+      background unquote('color-mix(in srgb, var(--success) 22%, transparent)')
+
+.mobile-control-icons .term-controls
+  gap 4px
+
+.session-toolbar, .mobile-session-control
+  .term-sftp-tabs
+    display flex
+    margin-right 6px
+    background var(--window-header)
+    border-radius 6px
+    padding 2px
+    .type-tab
+      border-radius 4px
+      padding 0 10px
+      font-size 12px
+      line-height 21px
+      white-space nowrap
+      &.active
+        background var(--main)
+        color var(--text)
+        box-shadow 0 1px 3px rgba(0,0,0,.18)
+        font-weight 600
+      &.ssh, &.sftp
+        text-transform uppercase
+      .type-tab-line
+        display none
+.is-transporting .terminal-control .type-tab.sftp .type-tab-line
+  display block
