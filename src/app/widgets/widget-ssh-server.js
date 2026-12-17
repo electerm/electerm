@@ -4,6 +4,7 @@ const path = require('path')
 const { exec } = require('child_process')
 const uid = require('../common/uid')
 const { Server, utils } = require('@electerm/ssh2')
+const { virtualPath, confine } = require('./sftp-path')
 
 // The shipped test/test credentials rooted at $HOME handed anyone who could
 // reach the port a shell as the electerm user. Same treatment as the FTP
@@ -109,12 +110,6 @@ function attachSftp (sftp, rootDir) {
   const openFiles = new Map()
   const openDirs = new Map()
 
-  const realRoot = fs.realpathSync(rootDir)
-  const escapeError = () => {
-    const err = new Error('path escapes root')
-    err.code = 'EACCES'
-    return err
-  }
   const fail = (reqID, err) => {
     const code = err && err.code
     sftp.status(reqID, code === 'ENOENT'
@@ -124,38 +119,13 @@ function attachSftp (sftp, rootDir) {
   // confine() throws, and these handlers run inside ssh2's EventEmitter emit,
   // so an exception would unwind through the packet parser and leave the client
   // waiting for a reply that never comes. Answer with a status instead.
-  const guard = (name, fn) => sftp.on(name, (reqID, ...args) => {
+  const guard = (name, fn) => sftp.on(name, (reqID, p, ...args) => {
     try {
-      fn(reqID, ...args)
+      fn(reqID, confine(rootDir, p), ...args)
     } catch (err) {
       fail(reqID, err)
     }
   })
-  const confine = (p) => {
-    // A Windows client may send backslashes. Fold them before normalizing so
-    // posix.normalize collapses '..' the same way path.join will on Windows;
-    // otherwise '..\..' survives normalization as one literal name.
-    const rel = path.posix.normalize(`/${String(p || '/').replace(/\\/g, '/')}`)
-    const abs = path.join(rootDir, rel)
-    if (abs !== rootDir && !abs.startsWith(rootDir + path.sep)) {
-      throw escapeError()
-    }
-    // A symlink inside the share must not hand out files outside it. Resolve the
-    // nearest existing ancestor so a file that does not exist yet can be created.
-    let cur = abs
-    while (!fs.existsSync(cur)) {
-      const parent = path.dirname(cur)
-      if (parent === cur) {
-        break
-      }
-      cur = parent
-    }
-    const real = fs.realpathSync(cur)
-    if (real !== realRoot && !real.startsWith(realRoot + path.sep)) {
-      throw escapeError()
-    }
-    return abs
-  }
   const toAttrs = (st) => ({
     mode: st.mode,
     uid: st.uid,
@@ -190,25 +160,24 @@ function attachSftp (sftp, rootDir) {
   }
 
   sftp.on('REALPATH', (reqID, p) => {
-    sftp.name(reqID, [{ filename: path.posix.normalize(`/${p || '/'}`), longname: '', attrs: {} }])
+    sftp.name(reqID, [{ filename: virtualPath(p), longname: '', attrs: {} }])
   })
 
   guard('STAT', (reqID, p) => {
-    fs.stat(confine(p), (err, st) => {
+    fs.stat(p, (err, st) => {
       if (err) return fail(reqID, err)
       sftp.attrs(reqID, toAttrs(st))
     })
   })
 
   guard('LSTAT', (reqID, p) => {
-    fs.lstat(confine(p), (err, st) => {
+    fs.lstat(p, (err, st) => {
       if (err) return fail(reqID, err)
       sftp.attrs(reqID, toAttrs(st))
     })
   })
 
-  guard('OPENDIR', (reqID, p) => {
-    const dirPath = confine(p)
+  guard('OPENDIR', (reqID, dirPath) => {
     fs.readdir(dirPath, { withFileTypes: true }, (err, entries) => {
       if (err) return fail(reqID, err)
       const handle = Buffer.from(`dir-${++handleCount}`)
@@ -245,7 +214,7 @@ function attachSftp (sftp, rootDir) {
 
   guard('OPEN', (reqID, filename, pflags) => {
     const flags = utils.sftp.flagsToString(pflags)
-    fs.open(confine(filename), flags, (err, fd) => {
+    fs.open(filename, flags, (err, fd) => {
       if (err) return fail(reqID, err)
       const handle = Buffer.from(`file-${++handleCount}`)
       openFiles.set(handle.toString(), { fd })
@@ -283,14 +252,14 @@ function attachSftp (sftp, rootDir) {
   })
 
   guard('REMOVE', (reqID, p) => {
-    fs.unlink(confine(p), (err) => {
+    fs.unlink(p, (err) => {
       if (err) return fail(reqID, err)
       sftp.status(reqID, STATUS_CODE.OK)
     })
   })
 
   guard('MKDIR', (reqID, p) => {
-    fs.mkdir(confine(p), { recursive: true }, (err) => {
+    fs.mkdir(p, { recursive: true }, (err) => {
       if (err) return fail(reqID, err)
       sftp.status(reqID, STATUS_CODE.OK)
     })
@@ -308,7 +277,7 @@ function widgetRun (instanceConfig, ctx = {}) {
   // handler runs against the same client object, so carry it across here
   const clientIps = new WeakMap()
 
-  const attachSession = (client) => {
+  const attachSession = (client, sftpRoot) => {
     const from = clientIps.get(client)
     client.on('session', (accept) => {
       const session = accept()
@@ -402,7 +371,7 @@ function widgetRun (instanceConfig, ctx = {}) {
           from,
           msg: 'SFTP subsystem'
         })
-        attachSftp(acceptSftp(), directory)
+        attachSftp(acceptSftp(), sftpRoot)
       })
     })
   }
@@ -436,6 +405,7 @@ function widgetRun (instanceConfig, ctx = {}) {
       throw new Error('The SSH share path must be a directory')
     }
 
+    const sftpRoot = fs.realpathSync(directory)
     const credentials = `${encodeURIComponent(config.username)}:${encodeURIComponent(config.password)}`
     const params = new URLSearchParams()
     if (credentials.includes('%')) params.set('encodedUserInfo', '1')
@@ -476,7 +446,7 @@ function widgetRun (instanceConfig, ctx = {}) {
             from: clientIps.get(client),
             msg: 'authenticated, session ready'
           })
-          attachSession(client)
+          attachSession(client, sftpRoot)
         })
         client.on('error', (err) => {
           event({

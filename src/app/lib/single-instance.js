@@ -17,24 +17,38 @@ function getSocketPath () {
   if (process.platform === 'win32') {
     return `\\\\.\\pipe\\${appName}-instance-lock`
   }
-  // Never a shared /tmp: any local account could pre-create the socket there
-  // and read the CLI secrets (--password/--passphrase/--private-key-path) that
-  // a second launch sends before the single-instance lock is taken. The sticky
-  // bit on /tmp also stops cleanupSocket() from removing someone else's file.
-  // XDG_RUNTIME_DIR and userData are both per-user; the run/ subdirectory is
-  // created 0700 so no other account can reach the socket at all.
-  const base = process.env.XDG_RUNTIME_DIR || app.getPath('userData')
-  return path.join(base, 'run', `${appName}-instance.sock`)
+  // Both launches must choose a private directory before sending CLI data.
+  // A stale XDG_RUNTIME_DIR should not prevent the app from starting.
+  const userData = app.getPath('userData')
+  for (const base of [process.env.XDG_RUNTIME_DIR, userData]) {
+    if (!base || !path.isAbsolute(base)) continue
+    const dir = path.join(base, 'run')
+    const socketPath = path.join(dir, appName + '-instance.sock')
+    // Leave room for the terminator in sockaddr_un, including on macOS.
+    if (Buffer.byteLength(socketPath) > 103) continue
+    try {
+      if (base === userData) fs.mkdirSync(base, { recursive: true, mode: 0o700 })
+      const parent = fs.statSync(base)
+      if (parent.uid !== process.getuid() || (parent.mode & 0o022)) continue
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+      // mkdir leaves existing permissions untouched. Never follow a run/ link.
+      const st = fs.lstatSync(dir)
+      if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o077)) continue
+      fs.accessSync(dir, fs.constants.W_OK | fs.constants.X_OK)
+      return socketPath
+    } catch {
+      // Try the next per-user location.
+    }
+  }
+  return null
 }
 
-// Clean up stale socket file on Unix
-function cleanupSocket () {
-  if (process.platform !== 'win32' && fs.existsSync(getSocketPath())) {
-    try {
-      fs.unlinkSync(getSocketPath())
-    } catch (e) {
-      // Ignore errors
-    }
+function cleanupSocket (socketPath) {
+  if (process.platform === 'win32') return
+  try {
+    fs.unlinkSync(socketPath)
+  } catch {
+    // No stale socket.
   }
 }
 
@@ -44,10 +58,9 @@ function cleanupSocket () {
  */
 function startSocketServer (onSecondInstance) {
   const socketPath = getSocketPath()
-  if (process.platform !== 'win32') {
-    fs.mkdirSync(path.dirname(socketPath), { recursive: true, mode: 0o700 })
-  }
-  cleanupSocket()
+  // Electron's native lock still works without the IPC fallback.
+  if (!socketPath) return null
+  cleanupSocket(socketPath)
 
   const server = net.createServer((socket) => {
     let data = ''
@@ -82,7 +95,7 @@ function startSocketServer (onSecondInstance) {
   // Clean up on app quit
   app.on('will-quit', () => {
     server.close()
-    cleanupSocket()
+    cleanupSocket(socketPath)
   })
 
   return server
@@ -95,7 +108,9 @@ function startSocketServer (onSecondInstance) {
  */
 function sendToFirstInstance (data) {
   return new Promise((resolve) => {
-    const client = net.createConnection(getSocketPath(), () => {
+    const socketPath = getSocketPath()
+    if (!socketPath) return resolve(false)
+    const client = net.createConnection(socketPath, () => {
       client.end(JSON.stringify(data))
     })
 

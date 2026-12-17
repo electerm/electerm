@@ -11,7 +11,9 @@ const assert = require('node:assert/strict')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const { Client, Server } = require('@electerm/ssh2')
+const { Client, Server, utils } = require('@electerm/ssh2')
+const { STATUS_CODE } = utils.sftp
+const { confine } = require('../../app/widgets/sftp-path')
 
 const { parseQuickConnect } = require('../../app/common/parse-quick-connect')
 const { widgetInfo, widgetRun } = require('../../app/widgets/widget-ssh-server')
@@ -290,6 +292,12 @@ function sftpCall (fn, ...args) {
   })
 }
 
+test('SFTP accepts children of a filesystem root', () => {
+  const dir = fs.realpathSync(os.tmpdir())
+  const root = path.parse(dir).root
+  assert.equal(confine(root, path.relative(root, dir)), dir)
+})
+
 test('SFTP stays inside the share for traversal, backslash paths and symlinks out', async () => {
   const { base, directory } = tempShare('electerm-ssh-confine-')
   const outside = path.join(base, 'outside.txt')
@@ -307,6 +315,7 @@ test('SFTP stays inside the share for traversal, backslash paths and symlinks ou
       fs.symlinkSync(path.join(directory, 'sub'), path.join(directory, 'in-link'), 'dir')
     } catch (e) {
       // Windows needs privileges to create symlinks; the rest still applies.
+      if (process.platform !== 'win32' || e.code !== 'EPERM') throw e
       linked = false
     }
     const parsed = parseQuickConnect(serverInfo.url)
@@ -318,26 +327,31 @@ test('SFTP stays inside the share for traversal, backslash paths and symlinks ou
 
     assert.equal(await read('hello.txt'), 'sftp-ok')
     assert.equal(await read('sub/nested.txt'), 'nested-ok')
+    if (process.platform === 'win32') {
+      assert.equal(await read('sub\\nested.txt'), 'nested-ok')
+    } else {
+      fs.writeFileSync(path.join(directory, 'sub\\nested.txt'), 'literal')
+      assert.equal(await read('sub\\nested.txt'), 'literal')
+    }
     // a path that does not exist yet must still be creatable
     await sftpCall(sftp.writeFile.bind(sftp), 'created.txt', 'created-ok')
     assert.equal(fs.readFileSync(path.join(directory, 'created.txt'), 'utf8'), 'created-ok')
 
-    // '..' is collapsed into the share, and a Windows-style '..\..' must not
-    // reach the parent either — both are refused, neither reads outside.
+    // Traversal is normalized within the share. Backslashes are literal on Unix.
     const refused = [
       '../outside.txt',
       '../../outside.txt',
       'sub/../../outside.txt',
       '..\\..\\outside.txt',
-      '..\\..',
       '..\\..\\..\\outside.txt'
     ]
     if (linked) {
-      refused.push('out-link.txt', 'in-link/../outside.txt')
+      await assert.rejects(read('out-link.txt'), { code: STATUS_CODE.PERMISSION_DENIED })
+      refused.push('in-link/../outside.txt')
       assert.equal(await read('in-link/nested.txt'), 'nested-ok')
     }
     for (const p of refused) {
-      await assert.rejects(() => read(p), `expected ${JSON.stringify(p)} to be refused`)
+      await assert.rejects(read(p), { code: STATUS_CODE.NO_SUCH_FILE })
     }
     assert.equal(fs.readFileSync(outside, 'utf8'), 'outside-secret')
   } finally {
@@ -347,20 +361,20 @@ test('SFTP stays inside the share for traversal, backslash paths and symlinks ou
   }
 })
 
-test('a refused SFTP path leaves the connection usable', async () => {
+test('a missing share returns a status and leaves the connection usable', async () => {
   const { base, directory } = tempShare('electerm-ssh-alive-')
   const widget = makeWidget({ directory, password: 'ett_alive12345' })
   let conn
   try {
     const { serverInfo } = await widget.start()
-    fs.writeFileSync(path.join(directory, 'hello.txt'), 'sftp-ok')
+    fs.rmdirSync(directory)
     const parsed = parseQuickConnect(serverInfo.url)
     conn = await connect(parsed.port, parsed.password)
-    const sftp = await new Promise((resolve, reject) => {
-      conn.sftp((err, s) => err ? reject(err) : resolve(s))
-    })
+    const sftp = await sftpCall(conn.sftp.bind(conn))
     const read = p => sftpCall(sftp.readFile.bind(sftp), p, 'utf8')
-    await assert.rejects(() => read('..\\..\\outside.txt'))
+    await assert.rejects(read('hello.txt'), { code: STATUS_CODE.NO_SUCH_FILE })
+    fs.mkdirSync(directory)
+    fs.writeFileSync(path.join(directory, 'hello.txt'), 'sftp-ok')
     assert.equal(await read('hello.txt'), 'sftp-ok')
   } finally {
     if (conn) conn.end()

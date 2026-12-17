@@ -48,7 +48,8 @@ function load (t, paths, runtimeDir) {
 }
 
 function fixture (t) {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'et-sock-'))
+  // macOS TMPDIR can already consume most of the Unix socket path limit.
+  const base = fs.mkdtempSync(path.join(isWin ? os.tmpdir() : '/tmp', 'et-sock-'))
   t.after(() => fs.rmSync(base, { recursive: true, force: true }))
   const paths = {
     temp: path.join(base, 'shared-tmp'),
@@ -85,6 +86,34 @@ test('XDG_RUNTIME_DIR is preferred over userData when present', { skip: isWin },
   )
 })
 
+test('an unusable runtime directory falls back to userData for both launches', { skip: isWin }, async t => {
+  const { base, paths } = fixture(t)
+  const runtime = path.join(base, 'runtime')
+  fs.writeFileSync(runtime, '')
+  fs.rmdirSync(paths.userData)
+  const { app, single } = load(t, paths, runtime)
+  const messages = []
+  const server = single.startSocketServer(data => messages.push(data))
+  t.after(() => app.emit('will-quit'))
+  await once(server, 'listening')
+  assert.equal(server.address(), path.join(paths.userData, 'run', 'electerm-test-instance.sock'))
+  assert.equal(await single.sendToFirstInstance({ hello: true }), true)
+  assert.deepEqual(messages, [{ hello: true }])
+})
+
+test('without a private socket directory the native lock still works', { skip: isWin }, async t => {
+  const { paths } = fixture(t)
+  const dir = path.join(paths.userData, 'run')
+  fs.mkdirSync(dir)
+  fs.chmodSync(dir, 0o755)
+  const { app, single } = load(t, paths, undefined)
+  t.after(() => app.emit('will-quit'))
+  assert.equal(await single.handleSingleInstance({}), true)
+  assert.deepEqual(fs.readdirSync(dir), [])
+  app.requestSingleInstanceLock = () => false
+  assert.equal(await single.handleSingleInstance({}), false)
+})
+
 test('the socket directory is 0700 and the socket 0600', { skip: isWin }, async t => {
   const { paths } = fixture(t)
   const { app, single } = load(t, paths, undefined)
@@ -110,7 +139,7 @@ test('a stale socket from a previous run does not stop the server', { skip: isWi
   const { paths } = fixture(t)
   const { app, single } = load(t, paths, undefined)
   const dir = path.join(paths.userData, 'run')
-  fs.mkdirSync(dir, { recursive: true })
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   fs.writeFileSync(path.join(dir, 'electerm-test-instance.sock'), '')
   const server = single.startSocketServer(() => {})
   t.after(() => app.emit('will-quit'))
