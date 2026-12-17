@@ -51,6 +51,7 @@ export const viewPauseMixin = {
       cols: live.cols,
       rows: live.rows,
       scrollback: live.options.scrollback,
+      wordSeparator: live.options.wordSeparator,
       theme: this.getRendererThemeConfig(rendererTypes.dom),
       fontFamily: live.options.fontFamily,
       fontSize: live.options.fontSize,

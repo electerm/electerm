@@ -34,6 +34,13 @@ export const configMixin = {
       }
     }
 
+    if (this.term && prevProps.config.terminalWordSeparator !== props.config.terminalWordSeparator) {
+      this.term.options.wordSeparator = props.config.terminalWordSeparator
+      if (this.pausedTerm) {
+        this.pausedTerm.options.wordSeparator = this.term.options.wordSeparator
+      }
+    }
+
     // Handle renderer type changes (dom <-> webGL) by letting the lifecycle
     // controller pick the new renderer, then refreshing the theme so the
     // background color matches the renderer actually in use.

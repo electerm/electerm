@@ -29,17 +29,27 @@ function decodeBase64String (base64String) {
 
 /**
  * run cmd
+ *
+ * node-bash keeps its shell process alive until dispose() is called. Leaving
+ * it undisposed leaked one login shell per call: on macOS ~/.bash_profile
+ * commonly does `exec /bin/zsh -l`, so every local terminal info probe left a
+ * `/bin/zsh -l` behind (issue #5018).
  * @param {string} cmd
  */
-const run = (cmd) => {
+const run = async (cmd) => {
   const { Bash } = require('node-bash')
   const ps = new Bash({
     executableOptions: {
       '--login': true
     }
   })
-  return ps.invokeCommand(cmd)
-    .then(s => s.stdout.toString())
+  try {
+    const s = await ps.invokeCommand(cmd)
+    return s.stdout.toString()
+  } finally {
+    // Never let the shell outlive the call, whether the command worked or not.
+    await ps.dispose().catch(() => {})
+  }
 }
 
 /**
