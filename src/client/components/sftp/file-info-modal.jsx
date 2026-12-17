@@ -11,7 +11,7 @@ import { update } from 'lodash-es'
 import { mode2permission, permission2mode } from '../../common/mode2permission'
 import renderPermission from './permission-render'
 import FileIcon from './file-icon'
-import { filesize } from 'filesize'
+import { formatFileSize } from './file-size'
 import { runCmd } from '../terminal/terminal-apis'
 import {
   isWin,
@@ -121,9 +121,9 @@ export default class FileMode extends React.PureComponent {
   getSize = (str = '') => {
     if (isWin) {
       const s = (str.stdout || '').split('\n').find(s => s.trim().startsWith('Sum'))
-      return s ? filesize(parseInt((s.split(':')[1]).trim(), 10)) : 0
+      return s ? parseInt(s.split(':')[1], 10) : 0
     } else {
-      return str.split(/\s+/)[0]
+      return parseInt(str, 10) * 1024
     }
   }
 
@@ -182,7 +182,7 @@ export default class FileMode extends React.PureComponent {
     const folderB64 = this.b64Folder(winFolder)
     const cmd = `powershell.exe -NoLogo -NonInteractive -NoProfile -Command "$result = Get-ChildItem -LiteralPath ([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${folderB64}'))) -Recurse -File | Measure-Object -Property Length -Sum; if ($null -eq $result.Sum) { 0 } else { [int64]$result.Sum }"`
     const result = await runCmd(this.state.pid, cmd).catch(window.store.onError)
-    return filesize(parseInt(String(result || '').trim(), 10) || 0)
+    return parseInt(result, 10) || 0
   }
 
   calcLocal = async (folder) => {
@@ -193,7 +193,7 @@ export default class FileMode extends React.PureComponent {
       return this.getSize(res)
     }
     const safeFolder = this.escapePosixShellArg(folder)
-    const res = await window.fs.run(`du -sh '${safeFolder}'`).catch(window.store.onError)
+    const res = await window.fs.run(`du -sk '${safeFolder}'`).catch(window.store.onError)
     return this.getSize(res)
   }
 
@@ -203,12 +203,12 @@ export default class FileMode extends React.PureComponent {
       return this.calcRemoteWin(folder)
     }
     const safeFolder = this.escapePosixShellArg(folder)
-    const cmd = `du -sh '${safeFolder}'`
+    const cmd = `du -sk '${safeFolder}'`
     const r = await runCmd(
       this.state.pid,
       cmd
     ).catch(window.store.onError)
-    return r ? r.split(/\s+/)[0] : 0
+    return parseInt(r, 10) * 1024 || 0
   }
 
   handleCalc = async () => {
@@ -249,9 +249,9 @@ export default class FileMode extends React.PureComponent {
   getFileSize = () => {
     const { isDirectory, size } = this.state.file
     if (isDirectory) {
-      return this.state.size || 0
+      return formatFileSize(this.state.size, window.store.config.sftpFileSizeUnit)
     }
-    return size
+    return formatFileSize(size, window.store.config.sftpFileSizeUnit, true)
   }
 
   renderSizeRow = () => {
@@ -267,7 +267,7 @@ export default class FileMode extends React.PureComponent {
     return (
       <>
         <p className='bold'>{e('size')}:</p>
-        <p className='pd1b'>{this.getFileSize()}{this.renderCalc()}</p>
+        <p className='pd1b'>{size}{this.renderCalc()}</p>
       </>
     )
   }

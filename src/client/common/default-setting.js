@@ -52,6 +52,7 @@ export default {
   keepaliveInterval: 10000,
   backspaceMode: '^?',
   shiftEnterMode: '\\n',
+  sftpFileSizeUnit: 'si',
   showHiddenFilesOnSftpStart: true,
   terminalInfos: [
     'uptime',
