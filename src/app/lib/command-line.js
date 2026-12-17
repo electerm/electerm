@@ -124,7 +124,8 @@ PROXY_SERVER="socks5://127.0.0.1:1080" electerm
     prog.parse(argv, options)
     // A displaced password can look like a host. Arguments explicitly placed
     // after '--' cannot have been separated from an earlier switch.
-    if (splitValue && prog.args.length > explicitArgs) return null
+    // Commander also puts unknown Chromium switches and sometimes '--' in args.
+    if (splitValue && prog.args.slice(0, prog.args.length - explicitArgs).some(arg => !arg.startsWith('-'))) return null
   } catch (err) {
     // Parsing a second launch must never exit the running application.
     if (argv) return null
