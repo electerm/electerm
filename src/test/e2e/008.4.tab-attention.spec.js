@@ -51,13 +51,20 @@ test('unseen output and bells follow a background tab across panes until viewed'
       window.notices = []
       window.Notification = class {
         static permission = 'granted'
-        constructor () { window.notices.push(this) }
+        constructor (title, { tag }) {
+          this.tag = tag
+          window.notices.push(this)
+        }
       }
       document.hasFocus = () => false
       window.refs.get('term-' + id).attachAddon.writeToTerminal('\x07')
     }, id)
     await expect(bell).toBeVisible()
     await expect.poll(() => page.evaluate(() => window.notices.length)).toBe(1)
+    // Include Electron's origin prefix and a five-digit local server port.
+    const tag = await page.evaluate(() => window.notices[0].tag)
+    expect(tag).toBeTruthy()
+    expect(('n#http://127.0.0.1:65535#' + tag).length).toBeLessThanOrEqual(64)
 
     // Collapsing moves the hidden tab into pane zero and remounts its header.
     await page.evaluate(() => window.store.setLayout('c1'))

@@ -825,13 +825,17 @@ export default Store => {
   }
 }
 
+// Electron prepends the origin to the tag. Windows rejects the resulting
+// toast ID above 64 characters. Tab numbers are unique within one window.
+const bellTagPrefix = 'bell-' + uid() + '-'
+
 // createTitle masks the host when hideIP is on.
 function showBellNotification (tab) {
   try {
     const notice = new window.Notification('electerm', {
       body: '\u{1F514} ' + createTitle(tab),
       // One notification per tab on screen: a newer bell replaces the older.
-      tag: 'electerm-bell-' + tab.id
+      tag: bellTagPrefix + tab.tabCount
     })
     notice.onclick = () => {
       // The web app has no such IPC function: ignore the failure there.
