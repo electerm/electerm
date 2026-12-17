@@ -102,3 +102,79 @@ it('copies terminal selections after saving a remote file in split view', async 
     await stopTestSshServer(server)
   }
 })
+
+it('switches split positions without replacing the SSH terminal and restores the layout', async () => {
+  const rootDir = fs.mkdtempSync(join(appOptions.env.TEMP, 'split-'))
+  const server = await startTestSshServer({ port: 0, rootDir })
+  let app
+  try {
+    const { port } = server.address()
+    ensureKnownHostsEntry(port, () => {}, appOptions.env.HOME)
+    app = await electron.launch(appOptions)
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
+    await page.setViewportSize({ width: 1280, height: 880 })
+    await page.evaluate(({ port, username, password }) => {
+      const { store } = window
+      store._config.sshSftpSplitView = true
+      store.addItem({
+        id: 'layout-ssh', type: 'ssh', host: '127.0.0.1', port, username, password, useSshAgent: false
+      }, 'bookmarks')
+      store.onSelectBookmark('layout-ssh')
+    }, { port, username: TEST_USERNAME, password: TEST_PASSWORD })
+
+    const session = page.locator('.session-current')
+    const local = session.locator('.sftp-local-section')
+    const remote = session.locator('.sftp-remote-section')
+    const terminal = session.locator('.term-wrap').first()
+    const divider = session.locator('.session-divider')
+    const menu = page.locator('.session-split-options:visible')
+    await expect(remote).toBeVisible()
+    await expect(local).toBeVisible()
+    await expect(terminal).toBeVisible()
+    const original = await terminal.elementHandle()
+    await session.locator('.session-more-toggle').click()
+    for (const [position, axis, sign] of [['left', 'x', -1], ['bottom', 'y', 1], ['top', 'y', -1], ['right', 'x', 1]]) {
+      await menu.locator('.split-preview.' + position).click()
+      await expect.poll(async () => {
+        const term = await terminal.boundingBox()
+        const files = await remote.boundingBox()
+        return Math.sign(term[axis] - files[axis])
+      }).toBe(sign)
+      await expect.poll(() => remote.evaluate(el => {
+        const wrap = el.closest('.sftp-wrap').getBoundingClientRect()
+        return Math.abs(wrap.right - el.getBoundingClientRect().right)
+      })).toBeLessThan(1)
+    }
+    expect(await original.evaluate(el => el.isConnected)).toBe(true)
+    await menu.getByRole('checkbox').check()
+    await expect(local).toBeHidden()
+    await expect(remote).toBeVisible()
+    await session.locator('.session-more-toggle').click()
+    const rect = await divider.boundingBox()
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(rect.x + rect.width / 2 + 48, rect.y + rect.height / 2, { steps: 5 })
+    await page.mouse.up()
+    await expect.poll(async () => (await divider.boundingBox()).x).toBeCloseTo(rect.x + 48, 0)
+
+    const firstTab = await page.evaluate(() => window.store.activeTabId)
+    await page.evaluate(() => window.store.onSelectBookmark('layout-ssh'))
+    await page.waitForFunction(id => window.store.activeTabId !== id, firstTab)
+    await expect(remote).toBeVisible()
+    await expect(local).toBeHidden()
+    await expect.poll(async () => (await divider.boundingBox()).x).toBeCloseTo(rect.x + 48, 0)
+    expect((await terminal.boundingBox()).x).toBeGreaterThan((await remote.boundingBox()).x)
+
+    await session.locator('.session-more-toggle').click()
+    await menu.getByRole('checkbox').uncheck()
+    await expect(local).toBeVisible()
+    await menu.locator('label:has(input[value=auto])').click()
+    await expect(divider).toHaveAttribute('aria-orientation', 'horizontal')
+    await page.setViewportSize({ width: 1500, height: 720 })
+    await expect(divider).toHaveAttribute('aria-orientation', 'vertical')
+  } finally {
+    await app?.close()
+    await stopTestSshServer(server)
+  }
+})
