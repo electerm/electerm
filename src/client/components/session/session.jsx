@@ -608,6 +608,7 @@ export default class SessionWrapper extends Component {
         {split && (
           <DragHandle
             className='session-divider'
+            focusOnDrag={false}
             axis={horizontal ? 'x' : 'y'}
             aria-label={e('sshSftpSplitView')}
             min={reverse ? 100 - this.maxTerminalSize : 20}

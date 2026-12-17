@@ -164,6 +164,9 @@ it('switches split positions without replacing the SSH terminal and restores the
     await expect(local).toBeHidden()
     await expect(remote).toBeVisible()
     await session.locator('.session-more-toggle').click()
+    const input = terminal.locator('.xterm-helper-textarea')
+    await input.focus()
+    await expect(input).toBeFocused()
     const rect = await divider.boundingBox()
     await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
     await page.mouse.down()
@@ -171,6 +174,7 @@ it('switches split positions without replacing the SSH terminal and restores the
     await page.mouse.up()
     await expect.poll(async () => (await divider.boundingBox()).x).toBeCloseTo(rect.x + 48, 0)
 
+    await expect(input).toBeFocused()
     const firstTab = await page.evaluate(() => window.store.activeTabId)
     await page.evaluate(() => window.store.onSelectBookmark('layout-ssh'))
     await page.waitForFunction(id => window.store.activeTabId !== id, firstTab)

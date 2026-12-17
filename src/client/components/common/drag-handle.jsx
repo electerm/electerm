@@ -12,6 +12,7 @@ export default function DragHandle ({
   min = 0,
   max = 100,
   reverse = false,
+  focusOnDrag = true,
   onResize,
   onReset,
   className,
@@ -39,7 +40,7 @@ export default function DragHandle ({
     event.preventDefault()
     const { pointerId } = event
     el.setPointerCapture(pointerId)
-    el.focus({ preventScroll: true })
+    if (focusOnDrag) el.focus({ preventScroll: true })
     el.classList.add('dragging')
 
     // Keep the starting geometry even when the parent itself is resized.
