@@ -1,7 +1,7 @@
 .cmd-history-popover-content
   position relative
-  max-height 300px
-  width 300px
+  max-height unquote('min(335px, calc(100dvh - 64px))')
+  width unquote('min(324px, calc(100vw - 24px))')
   // deliberately not clipped: the item action menu is a child of the panel, but
   // it hangs below its row and may reach past the panel's edge
   display flex
@@ -161,23 +161,23 @@
   max-height 96px
   overflow-y auto
 
-// Narrow screens: the popup is aligned to the history trigger (placement
-// topLeft) and is 324px wide, while the footer trigger sits within the first
-// ~96px of the screen (43px icon bar + footer margin + the icons before it), so
-// below ~420px the popup's right edge would fall outside the window. antd's
-// auto-shift does not correct it, so pin the popup to the viewport instead.
-// Matched by its content: the popup lives in a body-level portal, so neither
-// the component tree nor an antd popup class reaches it reliably.
+// Inset the controls and row text, leaving the scroll track at the edge.
+.cmd-history-popover
+  .cmd-history-search
+    padding 10px 12px 4px
+  .cmd-history-header
+    padding 3px 10px 7px 12px
+    border-bottom 1px solid var(--window-seam)
+  .cmd-history-item
+    padding 4px 12px
+    min-height 32px
+
+// topLeft placement does not shift horizontally when space runs out.
 @media (max-width: 420px)
-  .ant-popover:has(.cmd-history-popover-content)
-    // rc-trigger writes `inset: auto auto 40px <trigger left>px` inline
-    left 0px !important
-    // pinned to the viewport, the arrow no longer points at the trigger
+  .ant-popover.cmd-history-popover
+    left 12px !important
     .ant-popover-arrow
       display none
-  .cmd-history-popover-content
-    // popup = content + 24px container padding; keep 8px on both sides
-    width 100%
 
 // Touch devices have no hover, so the row actions (count / copy / ⋯ menu)
 // would never be reachable — feature-detect instead of sniffing the UA
