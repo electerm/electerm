@@ -6,7 +6,7 @@
 import { CloseOutlined } from '@ant-design/icons'
 import { ConfigProvider } from 'antd'
 import classnames from 'classnames'
-import React, { useEffect } from 'react'
+import React, { useEffect, useLayoutEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import './modal.styl'
 
@@ -45,12 +45,25 @@ export default function Modal (props) {
     wrapClassName,
     children,
     footer,
+    nativeDialog = false,
     maskClosable = true,
     onCancel
   } = props
 
   const hasBody = !isEmptyNode(children)
   const hasFooter = !isEmptyNode(footer)
+  const dialog = useRef(null)
+  const Wrapper = nativeDialog ? 'dialog' : 'div'
+
+  // Keep the terminal inert until the dialog closes, even if it tries to
+  // reclaim focus. close() restores the element focused before showModal().
+  useLayoutEffect(() => {
+    if (!open || !nativeDialog) return
+    const node = dialog.current
+    node.showModal()
+    node.querySelector('.custom-modal-ok-btn')?.focus()
+    return () => node.close()
+  }, [open, nativeDialog])
 
   function handleMaskClick (e) {
     if (e.target === e.currentTarget && maskClosable && onCancel) {
@@ -69,12 +82,12 @@ export default function Modal (props) {
   // ("Rendered more hooks than during the previous render") the first time a
   // caller flips `open` from false to true.
   useEffect(() => {
-    if (!open) return
+    if (!open || nativeDialog) return
 
     const handleKeyDown = (e) => {
-      // A focused Ant Design dialog handles its own Cancel/OK shortcuts.
+      // Ant Design and native dialogs handle their own Cancel/OK shortcuts.
       // Do not also act on a custom modal behind it (e.g. during auto-sync).
-      if (e.target.closest?.('.ant-modal')) return
+      if (e.target.closest?.('.ant-modal, dialog.custom-modal-wrap')) return
       if (e.key === 'Escape') {
         if (onCancel) {
           onCancel()
@@ -92,7 +105,7 @@ export default function Modal (props) {
 
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [open, onCancel])
+  }, [open, onCancel, nativeDialog])
 
   if (!open) {
     return null
@@ -118,7 +131,13 @@ export default function Modal (props) {
   )
 
   return (
-    <div className={cls} style={modalStyle}>
+    <Wrapper
+      ref={dialog}
+      className={cls}
+      style={modalStyle}
+      onCancel={nativeDialog ? handleClose : undefined}
+      aria-label={nativeDialog ? title : undefined}
+    >
       <div
         className='custom-modal-mask'
         onClick={handleMaskClick}
@@ -152,7 +171,7 @@ export default function Modal (props) {
           )}
         </div>
       </div>
-    </div>
+    </Wrapper>
   )
 }
 
