@@ -343,14 +343,21 @@ it('resizes adjacent SFTP columns without sorting or selecting files', async () 
     const box = await handle.boundingBox()
     const x = box.x + box.width / 2
     const y = box.y + box.height / 2
-    // Simulate Electron losing capture as the drag moves over the file list.
-    await handle.evaluate(el => el.addEventListener('gotpointercapture', event => {
-      el.releasePointerCapture(event.pointerId)
-    }, { once: true }))
+    // Simulate losing capture and releasing the mouse outside the renderer.
+    await handle.evaluate(el => {
+      el.addEventListener('gotpointercapture', event => {
+        el.releasePointerCapture(event.pointerId)
+      }, { once: true })
+      window.addEventListener('pointerup', event => event.stopImmediatePropagation(), {
+        capture: true, once: true
+      })
+    })
     await page.mouse.move(x, y)
     await page.mouse.down()
     await page.mouse.move(x + 40, y + 75, { steps: 5 })
     await page.mouse.up()
+    await page.mouse.move(x, y)
+    await expect(handle).not.toHaveClass(/dragging/)
     await expect.poll(async () => (await widths())[0]).toBeCloseTo(before[0] + 40, 0)
     const after = await widths()
     expect(after[1]).toBeCloseTo(before[1] - 40, 0)

@@ -48,16 +48,23 @@ export default function DragHandle ({
     const scale = direction * (unit === '%' ? 100 / total : 1)
     let position = start
     let frame = 0
-    let moved = false
+    let lastValue = value
 
     function resize (finished) {
-      onResize(clamp(value + (position - start) * scale), finished, total)
+      const next = clamp(value + (position - start) * scale)
+      // A click or drag against a limit must preserve any larger saved size.
+      // Still commit a changed value if the last frame already previewed it.
+      if (next === lastValue && (!finished || next === value)) return
+      lastValue = next
+      onResize(next, finished, total)
     }
 
     function move (event) {
-      if (event.pointerId !== pointerId || !event.buttons || event[coordinate] === position) return
+      if (event.pointerId !== pointerId) return
+      // Release may have happened outside the window after capture was lost.
+      if (!(event.buttons & 1)) return finish(event)
+      if (event[coordinate] === position) return
       position = event[coordinate]
-      moved = true
       if (!frame) {
         frame = window.requestAnimationFrame(() => {
           frame = 0
@@ -70,8 +77,7 @@ export default function DragHandle ({
       if (event.type !== 'blur' && event.pointerId !== pointerId) return
       cleanup.current()
       if (event.type === 'pointerup') position = event[coordinate]
-      // A click alone should not overwrite an existing saved preference.
-      if (moved || position !== start) resize(true)
+      resize(true)
     }
 
     // Electron can drop capture mid-drag. Listen on the window until release,
@@ -80,6 +86,7 @@ export default function DragHandle ({
     const options = { capture: true, signal: controller.signal }
     window.addEventListener('pointermove', move, options)
     window.addEventListener('pointerup', finish, options)
+    window.addEventListener('pointerdown', finish, options)
     window.addEventListener('pointercancel', finish, options)
     window.addEventListener('blur', finish, { signal: controller.signal })
     cleanup.current = () => {
@@ -98,7 +105,8 @@ export default function DragHandle ({
     event.stopPropagation()
     const step = (unit === '%' ? 2 : 10) * (event.shiftKey ? 5 : 1)
     const delta = event.key === keys[0] ? -step : step
-    onResize(clamp(value + delta * direction), true, measure(event.currentTarget))
+    const next = clamp(value + delta * direction)
+    if (next !== value) onResize(next, true, measure(event.currentTarget))
   }
 
   return (

@@ -340,15 +340,22 @@ test('keyboard resizing keeps side panel handles inside a narrow desktop window'
     await page.evaluate(() => {
       Object.assign(window.store, {
         _leftSideBarOpen: true,
-        _rightPanelWidth: 560,
+        _rightPanelWidth: 900,
         _leftSidePanelWidth: 560,
         rightPanelVisible: true
       })
     })
     const right = page.locator('.right-side-panel .panel-handle')
     await right.press('Shift+ArrowLeft')
-    assert.equal(await page.evaluate(() => window.store._rightPanelWidth), 620 - 43)
-    assert.ok((await right.boundingBox()).x >= 0)
+    // Growing past the viewport limit must not replace the wider saved size.
+    assert.equal(await page.evaluate(() => window.store._rightPanelWidth), 900)
+    const grip = await right.boundingBox()
+    assert.ok(grip.x >= 0)
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(5, grip.y + grip.height / 2, { steps: 4 })
+    await page.mouse.up()
+    assert.equal(await page.evaluate(() => window.store._rightPanelWidth), 900)
     await page.evaluate(() => {
       Object.assign(window.store, {
         rightPanelVisible: false,
