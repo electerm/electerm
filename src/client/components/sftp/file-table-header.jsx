@@ -1,98 +1,60 @@
-/**
- * file list table
- */
-
-import { Component } from 'react'
+import { Fragment } from 'react'
 import classnames from 'classnames'
-import {
-  DownOutlined,
-  UpOutlined
-} from '@ant-design/icons'
-import {
-  Dropdown,
-  Splitter
-} from 'antd'
+import { DownOutlined, UpOutlined } from '@ant-design/icons'
+import { Dropdown } from 'antd'
+import DragHandle from '../common/drag-handle'
 
 const e = window.translate
-const { Panel } = Splitter
 
-export default class FileListTableHeader extends Component {
-  renderHeaderItem = (item) => {
-    const {
-      id,
-      size,
-      max,
-      min
-    } = item
-    const isHandle = !id
-    const { sortDirection, sortProp } = this.props
-    const isSorting = !isHandle && sortProp === id
+export default function FileListTableHeader (props) {
+  const { properties, sortDirection, sortProp } = props
+
+  function renderHeaderItem ({ id, size, min, max }, index) {
+    const next = properties[index + 1]
+    const pairSize = next && size + next.size
+    const isSorting = sortProp === id
     const cls = classnames(
-      'sftp-header-item',
-      isHandle ? `shi-${id}` : `sftp-header-box shi-${id}`,
-      {
-        'sftp-header-handle': isHandle
-      },
-      {
-        'sftp-header-name': !isHandle
-      },
-      {
-        'is-sorting': isSorting
-      },
-      isSorting ? sortDirection : ''
+      'sftp-header-item sftp-header-box sftp-header-name',
+      'shi-' + id,
+      isSorting && ['is-sorting', sortDirection]
     )
-
-    const panelProps = {
-      min: min + '%',
-      max: max + '%',
-      size: size + '%'
-    }
-    const text = e(id || '')
+    const text = e(id)
     const directionIcon = isSorting
       ? (sortDirection === 'asc' ? <UpOutlined /> : <DownOutlined />)
       : null
-    const itemProps = {
-      onClick: this.props.onClickName,
-      className: cls,
-      'data-id': id,
-      title: text
-    }
     return (
-      <Panel {...panelProps} key={id}>
+      <Fragment key={id}>
         <div
-          {...itemProps}
+          className={cls}
+          style={{ flexBasis: size + '%' }}
+          data-id={id}
+          title={text}
+          onClick={props.onClickName}
         >
           {directionIcon} {text}
         </div>
-      </Panel>
+        {next && (
+          <DragHandle
+            className='sftp-header-handle'
+            aria-label={text}
+            value={size}
+            min={Math.max(min, pairSize - next.max)}
+            max={Math.min(max, pairSize - next.min)}
+            onResize={value => props.onResize(index, value)}
+          />
+        )}
+      </Fragment>
     )
   }
 
-  render () {
-    const { properties } = this.props
-    const dropdownProps = {
-      menu: {
-        items: this.props.renderContextMenu(),
-        onClick: this.props.onContextMenu
-      },
-      trigger: ['contextMenu']
-    }
-    const spliterProps = {
-      onResizeEnd: this.props.onResize,
-      onResize: this.props.onResize
-    }
-    return (
-      <Dropdown {...dropdownProps}>
-        <div
-          className='sftp-file-table-header relative'
-        >
-          <Splitter {...spliterProps}>
-            {
-              properties.map(this.renderHeaderItem)
-            }
-          </Splitter>
-        </div>
-      </Dropdown>
-    )
-  }
+  return (
+    <Dropdown
+      menu={{ items: props.renderContextMenu(), onClick: props.onContextMenu }}
+      trigger={['contextMenu']}
+    >
+      <div className='sftp-file-table-header relative'>
+        {properties.map(renderHeaderItem)}
+      </div>
+    </Dropdown>
+  )
 }

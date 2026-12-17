@@ -246,3 +246,54 @@ test('panel pin and drawer behaviour follow isMobile', async () => {
     await app.close().catch(() => {})
   }
 })
+
+test('desktop panel and new-tab menu handles follow their moving edge', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.waitForFunction(() => window.store.width === 1280)
+    await page.evaluate(() => {
+      Object.assign(window.store, {
+        openedSideBar: 'bookmarks',
+        pinned: true,
+        rightPanelTab: 'info',
+        rightPanelVisible: true
+      })
+    })
+
+    async function resize (selector, direction, key) {
+      const panel = page.locator(selector)
+      const handle = panel.locator('.panel-handle')
+      await handle.waitFor({ state: 'visible' })
+      const before = await panel.boundingBox()
+      const box = await handle.boundingBox()
+      const x = box.x + box.width / 2
+      const y = box.y + box.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + direction * 40, y, { steps: 5 })
+      await page.mouse.up()
+      await page.waitForFunction(([selector, width]) =>
+        document.querySelector(selector).offsetWidth === width, [selector, before.width + 40])
+      const after = await panel.boundingBox()
+      assert.equal(after.x, before.x + (direction < 0 ? -40 : 0))
+      await handle.press(direction > 0 ? 'ArrowLeft' : 'ArrowRight')
+      assert.equal(await page.evaluate(key => Number(window.localStorage.getItem(key)), key), before.width + 30)
+    }
+
+    await resize('.sidebar-list', 1, 'left-sidebar-width')
+    await resize('.right-side-panel', -1, 'right-sidebar-width')
+    await page.locator('.tabs-add-btn').first().click()
+    await resize('.add-menu-right', 1, 'addPanelWidth')
+    await page.keyboard.press('Escape')
+
+    // The last pane has too little room on the right for the saved width.
+    await page.evaluate(() => window.store.setLayout('c3'))
+    await page.locator('.layout-item.v3 .tabs-add-btn:visible').first().click()
+    await resize('.add-menu-left', -1, 'addPanelWidth')
+  } finally {
+    await app.close()
+  }
+})

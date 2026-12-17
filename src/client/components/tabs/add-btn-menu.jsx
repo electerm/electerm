@@ -2,7 +2,7 @@
  * Add button menu component
  */
 
-import React, { useCallback, useLayoutEffect, useState } from 'react'
+import React, { useLayoutEffect, useState } from 'react'
 import { Tabs } from 'antd'
 import {
   CodeFilled,
@@ -11,7 +11,7 @@ import {
 } from '@ant-design/icons'
 import BookmarksList from '../sidebar/bookmark-select'
 import History from '../sidebar/history'
-import DragHandle from '../common/drag-handle'
+import { PanelDragHandle } from '../common/drag-handle'
 import QuickConnect from './quick-connect'
 import { isAIDisabled } from '../../common/ai-feature'
 import generate from '../../common/uid'
@@ -23,7 +23,7 @@ export default function AddBtnMenu ({
   menuRef,
   menuPosition,
   menuTop,
-  menuLeft,
+  menuAnchor,
   onMenuScroll,
   onClose,
   onTabAdd,
@@ -47,26 +47,8 @@ export default function AddBtnMenu ({
       )
     : null
 
-  const onDragEnd = useCallback((nw) => {
-    if (setAddPanelWidth) {
-      setAddPanelWidth(nw)
-    }
-  }, [setAddPanelWidth])
-
-  const onDragMove = useCallback((nw) => {
-    if (menuRef.current) {
-      menuRef.current.style.width = nw + 'px'
-    }
-  }, [menuRef])
-
-  const dragProps = {
-    min: 300,
-    max: 600,
-    width: addPanelWidth || 300,
-    onDragEnd,
-    onDragMove,
-    left: menuPosition === 'right'
-  }
+  const reverse = menuPosition === 'left'
+  const width = addPanelWidth || 300
 
   const tabItems = [
     {
@@ -93,13 +75,17 @@ export default function AddBtnMenu ({
       style={{
         maxHeight: window.innerHeight - menuTop - 50,
         top: menuTop,
-        left: menuLeft,
-        width: addPanelWidth ? addPanelWidth + 'px' : undefined
+        left: reverse ? menuAnchor - width : menuAnchor,
+        width
       }}
       onScroll={onMenuScroll}
     >
-      <DragHandle
-        {...dragProps}
+      <PanelDragHandle
+        min={300}
+        max={600}
+        value={width}
+        reverse={reverse}
+        onResize={setAddPanelWidth}
       />
       <div className='add-menu-header'>
         <div

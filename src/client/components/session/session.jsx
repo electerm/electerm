@@ -24,6 +24,7 @@ import {
   terminalSpiceType
 } from '../../common/constants'
 import { refs } from '../common/ref'
+import DragHandle from '../common/drag-handle'
 import sanitizeFilename from '../../common/sanitize-filename.js'
 import { getRightClickBehavior } from '../../common/right-click-behavior.js'
 import SessionControl from './session-control'
@@ -584,47 +585,6 @@ export default class SessionWrapper extends Component {
     return Math.min(this.state.split.size, this.maxTerminalSize)
   }
 
-  resizeSplit = (size, save = false) => {
-    this.updateSplit({ size: Math.max(20, Math.min(this.maxTerminalSize, size)) }, save)
-  }
-
-  handleSplitPointerDown = event => {
-    if (event.button !== 0 || !event.isPrimary) return
-    event.preventDefault()
-    const grip = event.currentTarget
-    const horizontal = this.getSplitDirection() === 'leftRight'
-    const bounds = grip.parentElement.getBoundingClientRect()
-    const total = horizontal ? bounds.width : bounds.height
-    if (!total) return
-    const axis = horizontal ? 'clientX' : 'clientY'
-    const start = event[axis]
-    const from = this.terminalSize
-    const scale = (this.isSplitReversed() ? -100 : 100) / total
-    const sizeAt = e => from + (e[axis] - start) * scale
-    const id = event.pointerId
-    grip.setPointerCapture(id)
-    grip.onpointermove = e => {
-      if (e.pointerId === id) this.resizeSplit(sizeAt(e))
-    }
-    grip.onpointerup = e => {
-      if (e.pointerId === id && e[axis] !== start) this.resizeSplit(sizeAt(e), true)
-    }
-    grip.onlostpointercapture = e => {
-      if (e.pointerId !== id) return
-      grip.onpointermove = grip.onpointerup = grip.onlostpointercapture = null
-    }
-  }
-
-  handleSplitKey = event => {
-    const horizontal = this.getSplitDirection() === 'leftRight'
-    const keys = horizontal ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
-    if (!keys.includes(event.key)) return
-    event.preventDefault()
-    event.stopPropagation()
-    const delta = (event.key === keys[0] ? -1 : 1) * (this.isSplitReversed() ? -1 : 1)
-    this.resizeSplit(this.terminalSize + delta * (event.shiftKey ? 10 : 2), true)
-  }
-
   renderViews = () => {
     if (this.isNotTerminalType()) return this.renderTerminals(100)
     const direction = this.getSplitDirection()
@@ -634,7 +594,6 @@ export default class SessionWrapper extends Component {
     const terminal = split
       ? this.terminalSize
       : this.props.tab.pane === paneMap.fileManager ? 0 : 100
-    // Reordering Splitter.Panel children remounts their index-keyed contents.
     // Reverse only the flex direction so both live connections stay mounted.
     const style = {
       width: this.props.width,
@@ -646,16 +605,17 @@ export default class SessionWrapper extends Component {
         <div className='session-panel' style={{ flexBasis: terminal + '%' }}>
           {this.renderTerminals(terminal)}
         </div>
-        <div
-          className='session-divider' role='separator' hidden={!split}
-          tabIndex={split ? 0 : -1}
-          aria-label={e('sshSftpSplitView')}
-          aria-orientation={horizontal ? 'vertical' : 'horizontal'}
-          aria-valuemin={reverse ? Math.round(100 - this.maxTerminalSize) : 20}
-          aria-valuemax={reverse ? 80 : Math.round(this.maxTerminalSize)}
-          aria-valuenow={Math.round(reverse ? 100 - terminal : terminal)}
-          onPointerDown={this.handleSplitPointerDown} onKeyDown={this.handleSplitKey}
-        />
+        {split && (
+          <DragHandle
+            className='session-divider'
+            axis={horizontal ? 'x' : 'y'}
+            aria-label={e('sshSftpSplitView')}
+            min={reverse ? 100 - this.maxTerminalSize : 20}
+            max={reverse ? 80 : this.maxTerminalSize}
+            value={reverse ? 100 - terminal : terminal}
+            onResize={(value, finished) => this.updateSplit({ size: reverse ? 100 - value : value }, finished)}
+          />
+        )}
         <div className='session-panel' style={{ flexBasis: (100 - terminal) + '%' }}>
           {this.renderSftp(100 - terminal)}
         </div>

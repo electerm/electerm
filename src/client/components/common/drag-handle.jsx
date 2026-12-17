@@ -1,74 +1,135 @@
-import {
-  Splitter
-} from 'antd'
+import { useEffect, useRef } from 'react'
+import classNames from 'classnames'
 import './drag-handle.styl'
 
-const {
-  Panel
-} = Splitter
+// Values are percentages of the parent along the movement axis, or pixels
+// for panels. A reversed panel grows towards the left. onResize receives
+// (value, finished, totalPixels) so callers can defer saving until release.
+export default function DragHandle ({
+  axis = 'x',
+  unit = '%',
+  value,
+  min = 0,
+  max = 100,
+  reverse = false,
+  onResize,
+  onReset,
+  className,
+  ...props
+}) {
+  const cleanup = useRef(null)
+  const title = window.translate('resize')
+  const horizontal = axis === 'x'
+  const coordinate = horizontal ? 'clientX' : 'clientY'
+  const direction = reverse ? -1 : 1
+  const clamp = size => Math.max(min, Math.min(max, size))
 
-export default function DragHandle (props) {
-  const {
-    max,
-    min,
-    width,
-    left = true
-  } = props
-
-  const divProps = {
-    className: 'drag-handle'
-  }
-  const w = max * 2
-  function newSize (sizes) {
-    return left ? sizes[0] : sizes[1]
-  }
-  function onResizeEnd (sizes) {
-    props.onDragEnd(newSize(sizes))
-  }
-  function onResize (sizes) {
-    props.onDragEnd(newSize(sizes))
+  function measure (el) {
+    const rect = el.parentElement.getBoundingClientRect()
+    return horizontal ? rect.width : rect.height
   }
 
-  const l = left ? -width : -(w - width)
-  const r = left ? w - width : width
-  const splitProps = {
-    // lazy: true,
-    onResizeEnd,
-    onResize,
-    style: {
-      width: w + 'px',
-      position: 'absolute',
-      left: l + 'px',
-      right: r + 'px',
-      top: 0,
-      bottom: 0
+  useEffect(() => () => cleanup.current?.(), [])
+
+  function startDrag (event) {
+    if (event.button !== 0 || !event.isPrimary || cleanup.current) return
+    const el = event.currentTarget
+    const total = measure(el)
+    if (!total) return
+    event.preventDefault()
+    const { pointerId } = event
+    el.setPointerCapture(pointerId)
+    el.focus({ preventScroll: true })
+    el.classList.add('dragging')
+
+    // Keep the starting geometry even when the parent itself is resized.
+    const start = event[coordinate]
+    const scale = direction * (unit === '%' ? 100 / total : 1)
+    let position = start
+    let frame = 0
+    let moved = false
+
+    function resize (finished) {
+      onResize(clamp(value + (position - start) * scale), finished, total)
+    }
+
+    function move (event) {
+      if (event.pointerId !== pointerId || !event.buttons || event[coordinate] === position) return
+      position = event[coordinate]
+      moved = true
+      if (!frame) {
+        frame = window.requestAnimationFrame(() => {
+          frame = 0
+          resize(false)
+        })
+      }
+    }
+
+    function finish (event) {
+      if (event.type !== 'blur' && event.pointerId !== pointerId) return
+      cleanup.current()
+      if (event.type === 'pointerup') position = event[coordinate]
+      // A click alone should not overwrite an existing saved preference.
+      if (moved || position !== start) resize(true)
+    }
+
+    // Electron can drop capture mid-drag. Listen on the window until release,
+    // even when the pointer crosses a terminal or a remote desktop canvas.
+    const controller = new AbortController()
+    const options = { capture: true, signal: controller.signal }
+    window.addEventListener('pointermove', move, options)
+    window.addEventListener('pointerup', finish, options)
+    window.addEventListener('pointercancel', finish, options)
+    window.addEventListener('blur', finish, { signal: controller.signal })
+    cleanup.current = () => {
+      controller.abort()
+      window.cancelAnimationFrame(frame)
+      el.classList.remove('dragging')
+      if (el.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId)
+      cleanup.current = null
     }
   }
-  const panelPropsL = {
-    min,
-    max,
-    size: width
+
+  function onKeyDown (event) {
+    const keys = horizontal ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
+    if (!keys.includes(event.key)) return
+    event.preventDefault()
+    event.stopPropagation()
+    const step = (unit === '%' ? 2 : 10) * (event.shiftKey ? 5 : 1)
+    const delta = event.key === keys[0] ? -step : step
+    onResize(clamp(value + delta * direction), true, measure(event.currentTarget))
   }
-  const panelPropsR = {
-    min: max,
-    max: w - min,
-    size: w - width
-  }
-  const panelPropsLeft = left
-    ? panelPropsL
-    : panelPropsR
+
   return (
     <div
-      {...divProps}
+      role='separator'
+      tabIndex={0}
+      title={title}
+      aria-label={title}
+      aria-orientation={horizontal ? 'vertical' : 'horizontal'}
+      aria-valuenow={Math.round(value)}
+      aria-valuetext={Math.round(value) + unit}
+      aria-valuemin={Math.round(min)}
+      aria-valuemax={Math.round(max)}
+      className={classNames('drag-handle', 'drag-handle-' + axis, className)}
+      onPointerDown={startDrag}
+      onKeyDown={onKeyDown}
+      onDoubleClick={onReset && (event => onReset(measure(event.currentTarget)))}
+      {...props}
     >
-      <Splitter
-        {...splitProps}
-      >
-        <Panel
-          {...panelPropsLeft}
-        />
-        <Panel />
-      </Splitter>
+      <div className='drag-handle-grip' />
     </div>
+  )
+}
+
+export function PanelDragHandle ({ reverse, ...props }) {
+  return (
+    <DragHandle
+      {...props}
+      className='panel-handle'
+      style={reverse ? { left: 0 } : { right: 0 }}
+      unit='px'
+      reverse={reverse}
+    />
   )
 }
