@@ -3,7 +3,6 @@
  */
 
 const { app, dialog } = require('electron')
-const path = require('path')
 const { packInfo, isTest } = require('../common/app-props')
 const { findVvFile } = require('../common/vv-file')
 const { version } = packInfo
@@ -136,55 +135,13 @@ if (!isTest) {
   helpInfo = program.helpInformation()
 }
 
-// A single leading slash on Windows still needs the sender's drive.
-// On Unix the filesystem must resolve symlinks before any following '..'.
-function launchFile (file, cwd) {
-  if (process.platform === 'win32') {
-    return path.parse(file).root.length > 1 && path.isAbsolute(file) ? file : path.resolve(cwd, file)
-  }
-  return path.isAbsolute(file) ? file : cwd + (cwd.endsWith('/') ? '' : '/') + file
-}
-
-function sshFile (file, cwd) {
-  return /^~(?:$|[/\\])/.test(file) ? file : launchFile(file, cwd)
-}
-
-function resolveLaunchOptions (options, cwd) {
-  const result = { ...options }
-  // initFolder belongs to the selected shell, which may be WSL or Git Bash.
-  if (typeof result.batchOp === 'string' && result.batchOp) result.batchOp = launchFile(result.batchOp, cwd)
-  if (typeof result.privateKeyPath !== 'string') return result
-  const key = result.privateKeyPath.trim()
-  result.privateKeyPath = key && sshFile(key, cwd)
-  if (!key || !result.opts) return result
-
-  // An explicit -i replaces the identity in --opts. Keep matching entries
-  // identical so mergeSshIdentity retains the certificate for the same key.
-  let extra
-  try {
-    extra = JSON.parse(result.opts)
-  } catch {
-    return result
-  }
-  if (!extra || typeof extra !== 'object') return result
-  if (extra.privateKeyPath === options.privateKeyPath) extra.privateKeyPath = result.privateKeyPath
-  if (Array.isArray(extra.identityFiles)) {
-    extra.identityFiles = extra.identityFiles.map(file =>
-      file === options.privateKeyPath ? result.privateKeyPath : file)
-  }
-  if (typeof extra.certificatePath === 'string' && extra.certificatePath.trim()) {
-    extra.certificatePath = sshFile(extra.certificatePath.trim(), cwd)
-  }
-  result.opts = JSON.stringify(extra)
-  return result
-}
-
 exports.initCommandLine = function () {
   if (isTest) {
     return false
   }
   return {
-    options: resolveLaunchOptions(options, process.cwd()),
+    cwd: process.cwd(),
+    options,
     argv: program.args,
     vvFile: findVvFile(program.args),
     helpInfo
@@ -197,12 +154,13 @@ exports.initCommandLine = function () {
 exports.secondInstanceCommandLine = function (commandLine, cwd, additionalData) {
   if (additionalData?.progs) {
     const { progs } = additionalData
-    return { ...progs, options: resolveLaunchOptions(progs.options, cwd) }
+    return { cwd, ...progs }
   }
   const prog = parseCommandLine(commandLine.slice(1), { from: 'user' })
   if (!prog) return
   return {
-    options: resolveLaunchOptions(prog.opts(), cwd),
+    cwd,
+    options: prog.opts(),
     argv: prog.args,
     vvFile: findVvFile(prog.args, cwd)
   }

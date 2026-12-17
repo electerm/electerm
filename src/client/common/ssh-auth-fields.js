@@ -1,5 +1,6 @@
 import { isEqual, pick } from 'lodash-es'
 import getProxy from './get-proxy.js'
+import { resolveLaunchFile } from './resolve.js'
 import { hasSshIdentity, inferSshAuthType } from './parse-quick-connect.js'
 
 const keyInputs = ['privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath']
@@ -134,6 +135,26 @@ export function upgradeSshBookmark (bookmark) {
 
 export { inferSshAuthType }
 
-export function cliSshAuthFields (values) {
+function launchSshFile (file, cwd) {
+  const value = file.trim()
+  return /^~(?:$|[/\\])/.test(value) ? value : resolveLaunchFile(value, cwd)
+}
+
+export function cliSshAuthFields (values, privateKeyPath, cwd) {
+  if (privateKeyPath) {
+    // Compare the original -i with identities from URLs and --opts before
+    // resolving it. Rewriting it first would retire a matching certificate.
+    const replacement = { privateKeyPath, privateKey: '' }
+    if (Array.isArray(values.identityFiles)) {
+      replacement.identityFiles = [privateKeyPath]
+      replacement.identitiesOnly = true
+    }
+    values = mergeSshIdentity(values, replacement, { editIdentityFiles: true })
+    values.privateKeyPath = launchSshFile(privateKeyPath, cwd)
+    if (replacement.identityFiles) values.identityFiles = [values.privateKeyPath]
+    if (typeof values.certificatePath === 'string') {
+      values.certificatePath = launchSshFile(values.certificatePath, cwd)
+    }
+  }
   return { ...values, authType: inferSshAuthType(values) }
 }

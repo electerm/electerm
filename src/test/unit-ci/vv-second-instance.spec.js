@@ -83,47 +83,57 @@ describe('second instance .vv dispatch', () => {
     emit(['ssh://user@example.org'])
     emit(['--mcp'])
     assert.deepEqual(opened, [path.join(cwd, 'parsed.vv'), path.join(cwd, 'console.vv')])
-    assert.deepEqual(forwarded, [progs, progs, { argv: ['ssh://user@example.org'], options: {}, vvFile: null }])
+    assert.deepEqual(forwarded, [{ ...progs, cwd }, { ...progs, cwd }, { cwd, argv: ['ssh://user@example.org'], options: {}, vvFile: null }])
 
     const options = { batchOp: 'batch.json', privateKeyPath: 'keys/id', initFolder: 'work' }
     emit([], { progs: { options } })
     emit(['--batch-op', 'batch.json', '-i', 'keys/id', '--init-folder', 'work'])
+    const { cliSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+    const { resolveLaunchFile } = await import('../../client/common/resolve.js')
+    const { parseQuickConnect } = await import('../../client/common/parse-quick-connect.js')
+    const prev = global.window
+    global.window = { et: { isWin: process.platform === 'win32' }, pre: { resolve: path.resolve } }
+    t.after(() => { global.window = prev })
+    const files = ({ options, cwd }) => ({
+      batchOp: resolveLaunchFile(options.batchOp, cwd),
+      privateKeyPath: cliSshAuthFields({}, options.privateKeyPath, cwd).privateKeyPath,
+      initFolder: options.initFolder
+    })
     const resolved = {
       batchOp: path.join(cwd, 'batch.json'),
       privateKeyPath: path.join(cwd, 'keys/id'),
       initFolder: 'work'
     }
-    assert.deepEqual(forwarded[3].options, resolved)
-    assert.deepEqual(forwarded[4].options, resolved)
-    const { mergeSshIdentity } = await import('../../client/common/ssh-auth-fields.js')
+    assert.deepEqual(files(forwarded[3]), resolved)
+    assert.deepEqual(files(forwarded[4]), resolved)
     const paired = { identityFiles: ['id'], privateKeyPath: 'id', certificatePath: 'id-cert.pub' }
+    const url = 'ssh://alice@host.example?opts=' + encodeURIComponent(JSON.stringify(paired))
     emit(['-i', 'id', '--opts', JSON.stringify(paired), 'user@example.org'])
-    const selected = forwarded.at(-1).options
-    const merged = mergeSshIdentity(JSON.parse(selected.opts), {
-      privateKeyPath: selected.privateKeyPath,
-      privateKey: '',
-      identityFiles: [selected.privateKeyPath],
-      identitiesOnly: true
-    }, { editIdentityFiles: true })
-    assert.equal(merged.certificatePath, path.join(cwd, 'id-cert.pub'))
-    assert.deepEqual(merged.identityFiles, [path.join(cwd, 'id')])
+    emit(['-i', 'id', url])
+    for (const launch of forwarded.slice(-2)) {
+      const tab = launch.options.opts ? JSON.parse(launch.options.opts) : parseQuickConnect(launch.argv[0])
+      const merged = cliSshAuthFields(tab, launch.options.privateKeyPath, launch.cwd)
+      assert.equal(merged.certificatePath, path.join(cwd, 'id-cert.pub'))
+      assert.deepEqual(merged.identityFiles, [path.join(cwd, 'id')])
+      assert.equal(cliSshAuthFields(tab, 'other', cwd).certificatePath, '')
+    }
     emit(['-i', '  ~/.ssh/id  '])
-    assert.equal(forwarded.at(-1).options.privateKeyPath, '~/.ssh/id')
+    assert.equal(files(forwarded.at(-1)).privateKeyPath, '~/.ssh/id')
     emit(['--title', '--allow-file-access-from-files', 'name.vv', 'user@example.org'])
     assert.equal(forwarded.at(-1), undefined)
     assert.equal(opened.length, 2)
     emit(['-i', '   '])
-    assert.equal(forwarded.at(-1).options.privateKeyPath, '')
+    assert.equal(files(forwarded.at(-1)).privateKeyPath, '')
     const { createWindowsCdCommand } = await import('../../client/components/terminal/ssh-reload-state.js')
     emit(['--tp', 'local', '--init-folder', '/home/alice'])
     assert.equal(createWindowsCdCommand(forwarded.at(-1).options.initFolder, 'wsl.exe'), "cd -- '/home/alice'")
     if (process.platform !== 'win32') {
       emit(['--batch-op', 'current/../jobs.json'])
-      assert.equal(forwarded.at(-1).options.batchOp, cwd + '/current/../jobs.json')
+      assert.equal(files(forwarded.at(-1)).batchOp, cwd + '/current/../jobs.json')
     } else {
       const args = ['electerm', '-i', '/keys/id', '--batch-op', 'C:\\jobs\\batch.json', '-d', '\\\\host\\share']
       app.emit('second-instance', {}, args, 'D:\\sender')
-      assert.deepEqual(forwarded.at(-1).options, {
+      assert.deepEqual(files(forwarded.at(-1)), {
         privateKeyPath: 'D:\\keys\\id',
         batchOp: 'C:\\jobs\\batch.json',
         initFolder: '\\\\host\\share'
