@@ -111,6 +111,8 @@ export default function terminalGroups ({ config, store, save }) {
         },
         'showCmdSuggestions', 'sftpPathFollowSsh', 'sshSftpSplitView', 'autoReconnectTerminal',
         'restoreTerminalSessionOnReload', 'useTerminalControlledTitle',
+        // Label stays English until the key exists in electerm-locales.
+        { key: 'unseenTabOutput', label: 'Unseen output in tabs', aliases: ['activity', 'unread', 'dot'] },
         { key: 'remoteMonitorBarEnabled', label: e('monitorBar') },
         { key: 'scrollback', label: e('scrollBackDesc'), step: 200 },
         'scrollOnEraseInDisplay', 'rendererType'
