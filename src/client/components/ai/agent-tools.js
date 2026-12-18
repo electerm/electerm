@@ -3,7 +3,7 @@ import { addThemeTool, addQuickCommandTool, addTheme, addQuickCommand } from './
 import { listSettings, updateSetting, validateSetting } from './agent-settings'
 import {
   bookmarkEditFieldsTool, editBookmarkTool, editBookmark, getBookmarkEditSchema, loadBookmarkEditOptions, validateBookmarkEdit,
-  deleteBookmarksTool, getBookmarkDeletion, deleteBookmarks
+  deleteBookmarksTool, getBookmarkDeletion, verifySavedBookmarkDeletion, deleteBookmarks
 } from './agent-bookmarks'
 import { z } from '../../common/zod'
 import message from '../common/message'
@@ -701,7 +701,10 @@ export async function executeToolCall (toolName, args, { signal, onStart }) {
       matched: bookmarks.length,
       ...args,
       title: groupTitle,
-      bookmarks: bookmarks.map(b => [getBookmarkType(b), redactCredential('title', b.title), b.id].filter(Boolean).join(' · '))
+      bookmarks: bookmarks.map(b => {
+        const endpoint = redactCredential('url', b.host || b.url) || b.path
+        return [getBookmarkType(b), redactCredential('title', b.title), endpoint, b.id].filter(Boolean).join(' · ')
+      })
     }
   }
   if (toolName === 'edit_bookmark' || toolName === 'get_bookmark_edit_schema') {
@@ -713,6 +716,10 @@ export async function executeToolCall (toolName, args, { signal, onStart }) {
   }
   const approved = await approveAgentTool(toolName, approvalArgs, properties, signal)
   if (!approved || signal.aborted) return null
+  if (toolName === 'delete_bookmarks') {
+    await verifySavedBookmarkDeletion(options)
+    if (signal.aborted) return null
+  }
   if (reviewedBookmark && !isEqual(reviewedBookmark, store.bookmarks.find(b => b.id === args.id))) {
     throw new Error('The bookmark changed during approval. Review its current settings before retrying.')
   }

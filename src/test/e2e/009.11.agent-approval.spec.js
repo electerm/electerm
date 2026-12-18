@@ -159,9 +159,9 @@ test.describe('Agent tool approvals', () => {
       const { store } = window
       store.setBookmarks([
         { id: 'router', title: 'Router', host: 'router', password: 'saved-secret' },
-        { id: 'login', title: 'https://user:web-secret@example.org', type: 'web' },
-        { id: 'desk', title: 'Desktop', type: 'rdp', host: 'desk' },
-        { id: 'work', title: 'Work', type: 'rdp', host: 'work' },
+        { id: 'login', title: 'https://user:web-secret@example.org', type: 'web', url: 'https://user:url-secret@web.example.org' },
+        { id: 'desk', title: 'Desktop', type: 'rdp', host: 'staging.example.org' },
+        { id: 'work', title: 'Desktop', type: 'rdp', host: 'prod.example.org' },
         { id: 'keep', title: 'RDP instructions', type: 'ssh', host: 'other' }
       ])
       store.setBookmarkGroups([
@@ -176,6 +176,7 @@ test.describe('Agent tool approvals', () => {
     await requestTool('delete_bookmarks', scope)
     await expect(dialog).toContainText('"matched": 2')
     await expect(dialog).toContainText('Router')
+    await expect(dialog).toContainText('web.example.org')
     await expect(dialog).not.toContainText('secret')
     await expect(dialog).not.toContainText('Desktop')
     await dialog.locator('button.ant-btn-default').click()
@@ -191,8 +192,8 @@ test.describe('Agent tool approvals', () => {
     expect(await ids()).toEqual(['desk', 'work', 'keep'])
 
     await requestTool('delete_bookmarks', { type: 'rdp' })
-    await expect(dialog).toContainText('Desktop')
-    await expect(dialog).toContainText('Work')
+    await expect(dialog).toContainText('staging.example.org')
+    await expect(dialog).toContainText('prod.example.org')
     await confirm()
     await expectDispatched([])
     expect(await ids()).toEqual(['keep'])
@@ -203,6 +204,63 @@ test.describe('Agent tool approvals', () => {
     await client.waitForFunction(() => window.store?.activeTabId && !window.store.initLoadingData)
     expect(await ids()).toEqual(['keep'])
     expect(await groups()).toEqual(expected)
+  })
+
+  test('rejects deletion of imported bookmarks without consistent storage IDs', async () => {
+    await client.evaluate(() => window.store.importAll({
+      fileContent: JSON.stringify({
+        bookmarks: [
+          { id: 'valid', type: 'rdp', host: 'valid' },
+          { type: 'rdp', host: 'missing-id' },
+          { id: 'display', _id: 'stored', type: 'vnc', host: 'conflict' }
+        ]
+      })
+    }))
+    for (const type of ['rdp', 'vnc']) {
+      await requestTool('delete_bookmarks', { type })
+      await expectDispatched([])
+      expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
+    }
+    expect(await client.evaluate(() => window.store.bookmarks.map(b => b.host))).toEqual(['valid', 'missing-id', 'conflict'])
+  })
+
+  test('deletes a legacy numeric bookmark ID within a numeric category after confirmation', async () => {
+    await client.evaluate(() => {
+      window.store.setBookmarks([{ id: 9, type: 'rdp', host: 'legacy.example.org' }])
+      window.store.setBookmarkGroups([{ id: 7, title: 'Legacy', bookmarkIds: [9] }])
+    })
+    await requestTool('delete_bookmarks', { groupId: 7, ids: [9] })
+    await expect(dialog).toContainText('legacy.example.org')
+    await confirm()
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.bookmarks)).toEqual([])
+    expect(await client.evaluate(() => window.store.bookmarkGroups[0].bookmarkIds)).toEqual([])
+  })
+
+  test('stops bookmark deletion when another window changes the saved target or category', async () => {
+    await client.evaluate(() => {
+      window.store.setBookmarks([{ id: 'desk', type: 'rdp', host: 'original' }])
+      window.store.setBookmarkGroups([{ id: 'default', title: 'Default', bookmarkIds: ['desk'] }])
+    })
+    for (const table of ['bookmarkGroups', 'bookmarks']) {
+      await requestTool('delete_bookmarks', { groupId: 'default' })
+      await expect(dialog).toContainText('original')
+      // Simulate a second renderer writing through the shared database.
+      await client.evaluate(async table => {
+        const group = { title: 'Default', bookmarkIds: table === 'bookmarkGroups' ? [] : ['desk'] }
+        await window.pre.runGlobalAsync('dbAction', 'bookmarkGroups', 'update', { _id: 'default' }, group)
+        if (table === 'bookmarks') {
+          await window.pre.runGlobalAsync('dbAction', 'bookmarks', 'update', { _id: 'desk' }, { type: 'rdp', host: 'changed' })
+        }
+      }, table)
+      await confirm()
+      await expectDispatched([])
+      expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
+      expect(await client.evaluate(() => window.store.bookmarks.map(b => b.id))).toEqual(['desk'])
+    }
+    await client.reload()
+    await client.waitForFunction(() => window.store?.activeTabId && !window.store.initLoadingData)
+    expect(await client.evaluate(() => window.store.bookmarks.map(b => b.host))).toEqual(['changed'])
   })
 
   test('requires confirmation for every bookmark deletion even in auto approval mode', async () => {

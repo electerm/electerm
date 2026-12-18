@@ -1,4 +1,5 @@
 import { bookmarkSchemas } from '../../common/bookmark-schemas'
+import { findOne } from '../../common/db'
 import { commonDataBits, commonStopBits } from '../../common/constants'
 import { parseWebBookmarkUrl, webBookmarkUrlPattern } from '../../common/web-bookmark-url'
 import { credentialMask } from './agent-redaction'
@@ -51,6 +52,9 @@ export const editBookmarkTool = {
   }
 }
 
+// Older imports can retain numeric identifiers until the next reload.
+const bookmarkId = { anyOf: [{ type: 'string', pattern: '\\S' }, { type: 'number' }] }
+
 export const deleteBookmarksTool = {
   type: 'function',
   function: {
@@ -61,9 +65,9 @@ export const deleteBookmarksTool = {
       type: 'object',
       minProperties: 1,
       properties: {
-        groupId: { type: 'string', pattern: '\\S', description: 'Direct members only. Use "default" for the default category or an exact ID from list_bookmark_groups.' },
+        groupId: { ...bookmarkId, description: 'Direct members only. Use "default" for the default category or an exact ID from list_bookmark_groups.' },
         type: { type: 'string', enum: Object.keys(bookmarkSchemas), description: 'Connection type, e.g. "rdp" across all categories unless groupId is provided.' },
-        ids: { type: 'array', minItems: 1, items: { type: 'string', pattern: '\\S' }, description: 'Restrict deletion to these IDs from list_bookmarks.' }
+        ids: { type: 'array', minItems: 1, items: bookmarkId, description: 'Restrict deletion to these IDs from list_bookmarks.' }
       },
       additionalProperties: false
     }
@@ -172,6 +176,7 @@ export function getBookmarkEditSchema ({ type }, { algorithms, serverEncodings }
 }
 
 function matchesField (value, schema) {
+  if (!schema.type && schema.anyOf) return schema.anyOf.some(option => matchesField(value, option))
   if (schema.enum && !schema.enum.includes(value)) return false
   if (schema.type === 'array') {
     return Array.isArray(value) && value.length >= (schema.minItems || 0) && value.every(item => matchesField(item, schema.items))
@@ -201,8 +206,8 @@ export function getBookmarkDeletion (args) {
   }
   const { store } = window
   const { groupId, type, ids } = args
-  const group = groupId && store.bookmarkGroups.find(g => g.id === groupId)
-  if (groupId && !group) throw new Error('Bookmark category not found')
+  const group = groupId === undefined ? undefined : store.bookmarkGroups.find(g => g.id === groupId)
+  if (groupId !== undefined && !group) throw new Error('Bookmark category not found')
   const members = group && new Set(group.bookmarkIds)
   const selected = ids && new Set(ids)
   const bookmarks = store.bookmarks.filter(b =>
@@ -210,7 +215,32 @@ export function getBookmarkDeletion (args) {
     (!selected || selected.has(b.id)) &&
     (!type || getBookmarkType(b) === type)
   )
-  return { groupTitle: group?.title, bookmarks }
+  const matched = new Set(bookmarks.map(b => b.id))
+  const groups = store.bookmarkGroups.filter(g => g.bookmarkIds?.some(id => matched.has(id)))
+  // db.insert prefers _id, while the watcher removes by id. A falsy id
+  // means remove ALL rows on NeDB. Never submit an ambiguous record.
+  for (const { id, _id } of [...bookmarks, ...groups]) {
+    if (!id || !matchesField(id, bookmarkId) || (_id && _id !== id)) {
+      throw new Error('Inconsistent bookmark or category ID. Reload before deleting bookmarks.')
+    }
+  }
+  return { groupTitle: group?.title, bookmarks, groups }
+}
+
+// Other windows share the database but have independent renderer stores.
+// Check every record we will delete or rewrite against the approved snapshot.
+export async function verifySavedBookmarkDeletion ({ bookmarks, groups }) {
+  async function verify (table, { id, _id, ...fields }) {
+    const saved = await findOne(table, id)
+    // SQLite stores numeric IDs as text. The lookup already matched the key.
+    if (!saved || !isEqual({ ...saved, id }, JSON.parse(JSON.stringify({ ...fields, id })))) {
+      throw new Error('Saved bookmarks or categories changed. Reload and review before deleting.')
+    }
+  }
+  await Promise.all([
+    ...bookmarks.map(b => verify('bookmarks', b)),
+    ...groups.map(g => verify('bookmarkGroups', g))
+  ])
 }
 
 export function deleteBookmarks (args, reviewed) {
