@@ -1,4 +1,5 @@
 const { isDeepStrictEqual } = require('node:util')
+const { dec } = require('../common/pass-enc')
 
 // Compare decrypted rows by their database keys. SQLite returns numeric keys
 // as text and neither adapter persists undefined fields.
@@ -12,16 +13,27 @@ async function verify (dbAction, table, rows) {
     if (!saved || keys.has(saved._id)) throw new Error('Missing or duplicate bookmark or category')
     keys.add(saved._id)
     const { _id: key, id: ignored, ...actual } = saved
+    // Startup decodes legacy passwords in memory without rewriting the row.
+    if (actual.passwordEncrypted && actual.password && !expected.passwordEncrypted) {
+      actual.password = dec(actual.password)
+      delete actual.passwordEncrypted
+    }
     if (!isDeepStrictEqual(actual, expected)) {
       throw new Error('Saved bookmarks or categories changed. Reload and review before deleting.')
     }
   }
+  return keys
 }
 
 async function deleteReviewed (dbAction, { bookmarks, groups }) {
   await verify(dbAction, 'bookmarks', bookmarks)
-  await verify(dbAction, 'bookmarkGroups', groups)
+  const reviewedGroups = await verify(dbAction, 'bookmarkGroups', groups)
   const ids = new Set(bookmarks.map(b => b.id))
+  // Another window may have added a reference without editing any reviewed row.
+  const savedGroups = await dbAction('bookmarkGroups', 'find', {})
+  if (savedGroups.some(g => !reviewedGroups.has(g._id) && g.bookmarkIds?.some(id => ids.has(id)))) {
+    throw new Error('Bookmark category membership changed. Reload and review before deleting.')
+  }
   for (const { id, _id, ...group } of groups) {
     group.bookmarkIds = group.bookmarkIds.filter(key => !ids.has(key))
     const changed = await dbAction('bookmarkGroups', 'update', { _id: id }, { $set: group })

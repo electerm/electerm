@@ -263,6 +263,25 @@ test.describe('Agent tool approvals', () => {
     expect(await client.evaluate(() => window.store.bookmarks.map(b => b.host))).toEqual(['changed'])
   })
 
+  test('reports bookmarks restored by on-change sync after deletion', async () => {
+    await client.evaluate(() => {
+      const { store } = window
+      const desk = { id: 'desk', type: 'rdp', host: 'desk' }
+      store.setBookmarks([desk, { id: 'local', type: 'rdp', host: 'local' }])
+      store.downloadSettingAll = async () => {
+        if (!store.bookmarks.length) store.setBookmarks([{ ...desk }])
+      }
+      store.setConfig({ syncSetting: { autoSync: true, autoSyncInterval: 0, autoSyncDirection: 'download' } })
+    })
+    await requestTool('delete_bookmarks', { type: 'rdp' })
+    await expect(dialog).toContainText('"matched": 2')
+    await confirm()
+    await expectDispatched([])
+    const result = await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).result)
+    expect(JSON.parse(result)).toMatchObject({ deleted: 1, restored: 1 })
+    expect(await client.evaluate(() => window.store.bookmarks.map(b => b.id))).toEqual(['desk'])
+  })
+
   test('requires confirmation for every bookmark deletion even in auto approval mode', async () => {
     const controls = client.locator('.ai-chat-controls')
     await controls.getByRole('combobox', { name: e('permission'), exact: true }).click()

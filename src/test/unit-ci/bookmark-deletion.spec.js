@@ -14,11 +14,13 @@ async function setup (t, adapter) {
   const root = mkdtempSync(join(tmpdir(), 'electerm-bookmark-delete-'))
   const previous = process.env.DATA_PATH
   process.env.DATA_PATH = root
-  const { dbAction, close } = require('../../app/lib/' + adapter).createDb(root, 'user', {
+  const { dbAction, close, tables } = require('../../app/lib/' + adapter).createDb(root, 'user', {
     enc: text => 'enc:' + text,
     dec: text => text.slice(4)
   })
-  t.after(() => {
+  t.after(async () => {
+    // NeDB starts loading every table, including those this test never reads.
+    if (adapter === 'nedb') await Promise.all(tables.map(table => dbAction(table, 'find', {})))
     if (previous === undefined) delete process.env.DATA_PATH
     else process.env.DATA_PATH = previous
     close?.()
@@ -38,6 +40,17 @@ async function setup (t, adapter) {
 }
 
 for (const adapter of ['sqlite', 'nedb']) {
+  test(adapter + ' compares legacy passwords as displayed by the renderer', async t => {
+    const { dbAction, ids } = await setup(t, adapter)
+    const { toItems } = await import('../../client/common/init-data.js')
+    const row = { _id: 'legacy', type: 'rdp', passwordEncrypted: true, password: 'bcd' }
+    await dbAction('bookmarks', 'insert', row)
+    const bookmarks = toItems([row])
+    assert.equal(bookmarks[0].password, 'aaa')
+    await dbAction('bookmarks', 'deleteReviewed', { bookmarks, groups: [] })
+    assert.deepEqual(await ids(), ['a', 'b', 'keep'])
+  })
+
   test(adapter + ' verifies every target before deleting and serializes concurrent writes', async t => {
     const { dbAction, ids, members } = await setup(t, adapter)
     const stale = { ...reviewed, bookmarks: [reviewed.bookmarks[0], { id: 'b', host: 'old' }] }
@@ -52,6 +65,14 @@ for (const adapter of ['sqlite', 'nedb']) {
     assert.deepEqual(await ids(), ['a', 'keep'])
     assert.equal((await dbAction('bookmarks', 'findOne', { _id: 'a' })).host, 'replacement')
     assert.deepEqual(await members(), ['keep'])
+  })
+
+  test(adapter + ' rejects a new category reference absent from the preview', async t => {
+    const { dbAction, ids, members } = await setup(t, adapter)
+    await dbAction('bookmarkGroups', 'insert', { _id: 'new', bookmarkIds: ['b'] })
+    await assert.rejects(dbAction('bookmarks', 'deleteReviewed', reviewed), /changed/)
+    assert.deepEqual(await ids(), ['a', 'b', 'keep'])
+    assert.deepEqual(await members(), ['a', 'keep', 'b'])
   })
 }
 
