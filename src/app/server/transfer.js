@@ -3,7 +3,7 @@
  */
 
 const fs = require('original-fs')
-const tar = require('tar')
+const tar = require('../lib/tar-stream')
 const _ = require('../lib/lodash.js')
 const log = require('../common/log')
 const { createSessionChannels } = require('./session-ssh/session-channels')
