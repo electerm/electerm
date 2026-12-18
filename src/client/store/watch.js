@@ -5,7 +5,7 @@
 import createTitle from '../common/create-title'
 import { forgetBellNotify } from '../common/tab-bell'
 import { autoRun, runInAction } from 'manate'
-import { getData, update, remove, insert, chatHistoryBaseline, dbNamesForWatch, dbNamesForSync } from '../common/db'
+import { update, remove, insert, chatHistoryBaseline, dbNamesForWatch, dbNamesForSync } from '../common/db'
 import { toItems } from '../common/init-data'
 import {
   sftpDefaultSortSettingKey,
@@ -32,7 +32,7 @@ async function bookmarkSnapshotIsCurrent (store) {
     if (!Array.isArray(rows) || rows.length !== store[name].length) return false
     const saved = new Map(toItems(rows).map(row => [row.id, row]))
     for (const { id, _id, ...fields } of deepCopy(store[name])) {
-      if (_id && _id !== id) return false
+      if ((_id && _id !== id) || !Object.keys(fields).length || Object.hasOwn(fields, '_encdata')) return false
       let key = id
       if (typeof id === 'number' && !saved.has(id)) {
         // SQLite binds legacy numeric keys as text. Resolve them through
@@ -80,8 +80,6 @@ export async function publishBookmarkDeletion (ids) {
     window.watchbookmarks.reseed()
     window.watchbookmarkGroups.reseed()
   })
-  const order = await getData('bookmarks:order')
-  if (Array.isArray(order)) await update('bookmarks:order', order.filter(id => !ids.has(id)))
   return notifyDataChange(store, 'bookmarks', true)
 }
 

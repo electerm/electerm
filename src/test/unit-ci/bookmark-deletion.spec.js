@@ -10,13 +10,13 @@ const reviewed = {
   groups: [{ id: 'default', bookmarkIds: ['a', 'keep', 'b'] }]
 }
 
-async function setup (t, adapter) {
+async function setup (t, adapter, dec = text => text.slice(4)) {
   const root = mkdtempSync(join(tmpdir(), 'electerm-bookmark-delete-'))
   const previous = process.env.DATA_PATH
   process.env.DATA_PATH = root
   const { dbAction, close, tables } = require('../../app/lib/' + adapter).createDb(root, 'user', {
     enc: text => 'enc:' + text,
-    dec: text => text.slice(4)
+    dec
   })
   t.after(async () => {
     // NeDB starts loading every table, including those this test never reads.
@@ -40,6 +40,16 @@ async function setup (t, adapter) {
 }
 
 for (const adapter of ['sqlite', 'nedb']) {
+  test(adapter + ' refuses to delete unreadable records inferred to be local', async t => {
+    const { dbAction, ids } = await setup(t, adapter, () => 'invalid-json')
+    const { toItems } = await import('../../client/common/init-data.js')
+    await dbAction('bookmarks', 'insert', { _id: 'desk', type: 'rdp', host: 'remote' })
+    const row = await dbAction('bookmarks', 'findOne', { _id: 'desk' })
+    const snapshot = { bookmarks: toItems([row]), groups: [] }
+    await assert.rejects(dbAction('bookmarks', 'deleteReviewed', snapshot), /unreadable/)
+    assert.ok((await ids()).includes('desk'))
+  })
+
   test(adapter + ' compares legacy passwords as displayed by the renderer', async t => {
     const { dbAction, ids } = await setup(t, adapter)
     const { toItems } = await import('../../client/common/init-data.js')
@@ -53,15 +63,21 @@ for (const adapter of ['sqlite', 'nedb']) {
 
   test(adapter + ' verifies every target before deleting and serializes concurrent writes', async t => {
     const { dbAction, ids, members } = await setup(t, adapter)
+    const order = { _id: 'bookmarks:order' }
+    await dbAction('data', 'insert', { ...order, value: ['keep', 'a', 'b'] })
     const stale = { ...reviewed, bookmarks: [reviewed.bookmarks[0], { id: 'b', host: 'old' }] }
     await assert.rejects(dbAction('bookmarks', 'deleteReviewed', stale), /changed/)
     assert.deepEqual(await ids(), ['a', 'b', 'keep'])
     assert.deepEqual(await members(), ['a', 'keep', 'b'])
 
     const deletion = dbAction('bookmarks', 'deleteReviewed', reviewed)
+    const afterDeletion = dbAction('data', 'findOne', order)
     const replace = dbAction('bookmarks', 'insert', { _id: 'a', host: 'replacement' })
+    const reorder = dbAction('data', 'update', order, { $set: { value: ['a', 'keep'] } })
     assert.deepEqual(await deletion, { deleted: 2 })
-    await replace
+    assert.deepEqual((await afterDeletion).value, ['keep'])
+    await Promise.all([replace, reorder])
+    assert.deepEqual((await dbAction('data', 'findOne', order)).value, ['a', 'keep'])
     assert.deepEqual(await ids(), ['a', 'keep'])
     assert.equal((await dbAction('bookmarks', 'findOne', { _id: 'a' })).host, 'replacement')
     assert.deepEqual(await members(), ['keep'])

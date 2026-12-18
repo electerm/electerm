@@ -1,5 +1,6 @@
 const { isDeepStrictEqual } = require('node:util')
 const { dec } = require('../common/pass-enc')
+const orderKey = 'bookmarks:order'
 
 // Compare decrypted rows by their database keys. SQLite returns numeric keys
 // as text and neither adapter persists undefined fields.
@@ -13,6 +14,11 @@ async function verify (dbAction, table, rows) {
     if (!saved || originals.has(saved._id)) throw new Error('Missing or duplicate bookmark or category')
     originals.set(saved._id, saved)
     const { _id: key, id: ignored, ...actual } = saved
+    // On decode failure SQLite returns only the key, NeDB the encrypted
+    // payload. Neither is evidence of a local terminal bookmark.
+    if (!Object.keys(actual).length || Object.hasOwn(actual, '_encdata')) {
+      throw new Error('Cannot delete an unreadable bookmark or category')
+    }
     // Startup decodes legacy passwords in memory without rewriting the row.
     if (actual.passwordEncrypted && actual.password && !expected.passwordEncrypted) {
       actual.password = dec(actual.password)
@@ -50,6 +56,13 @@ async function deleteReviewed (dbAction, { bookmarks, groups }, sqlite) {
       const removed = await dbAction('bookmarks', 'remove', { _id: id })
       if (removed !== 1) throw new Error('Could not delete bookmark')
     }
+    // Prune the latest saved order while other windows' reorders are queued.
+    const query = { _id: orderKey }
+    const order = await dbAction('data', 'findOne', query)
+    if (Array.isArray(order?.value)) {
+      const value = order.value.filter(id => !ids.has(id))
+      await dbAction('data', 'update', query, { $set: { value } })
+    }
   } catch (err) {
     // NeDB lacks transactions. Restore both collections before releasing the queue.
     if (!sqlite) {
@@ -85,7 +98,9 @@ function withBookmarkDeletion (dbAction, sqlite) {
     const deletion = table === 'bookmarks' && op === 'deleteReviewed'
     // SQLite normally completes writes synchronously. NeDB's insert can
     // enqueue a replacement on a later tick, so queue both collections.
-    if (sqlite ? !pending && !deletion : table !== 'bookmarks' && table !== 'bookmarkGroups') {
+    const bookmarkData = table === 'bookmarks' || table === 'bookmarkGroups' ||
+      (table === 'data' && args[0]?._id === orderKey)
+    if (sqlite ? !pending && !deletion : !bookmarkData) {
       return dbAction(table, op, ...args)
     }
     const run = () => deletion ? commit(args[0]) : dbAction(table, op, ...args)
