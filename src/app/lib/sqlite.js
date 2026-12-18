@@ -38,6 +38,9 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
   // Create two database instances
   const mainDb = new DatabaseSync(mainDbPath)
   const dataDb = new DatabaseSync(dataDbPath)
+  // Bookmark deletion must commit the order in the second file together
+  // with the bookmark and category rows in the first.
+  mainDb.prepare('ATTACH DATABASE ? AS settings').run(dataDbPath)
 
   const tables = [
     'bookmarks',

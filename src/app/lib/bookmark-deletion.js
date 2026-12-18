@@ -61,7 +61,12 @@ async function deleteReviewed (dbAction, { bookmarks, groups }, sqlite) {
     const order = await dbAction('data', 'findOne', query)
     if (Array.isArray(order?.value)) {
       const value = order.value.filter(id => !ids.has(id))
-      await dbAction('data', 'update', query, { $set: { value } })
+      if (sqlite) {
+        sqlite.prepare("UPDATE settings.data SET data = json_set(data, '$.value', json(?)) WHERE _id = ?")
+          .run(JSON.stringify(value), orderKey)
+      } else {
+        await dbAction('data', 'update', query, { $set: { value } })
+      }
     }
   } catch (err) {
     // NeDB lacks transactions. Restore both collections before releasing the queue.

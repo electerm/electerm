@@ -125,6 +125,22 @@ test('SQLite rejects unreviewed references to the stored text key of a numeric b
   assert.deepEqual(await dbAction('bookmarks', 'findOne', { _id: 9 }), row)
 })
 
+test('SQLite preserves bookmark order when another reader blocks commit', async t => {
+  const { dbAction, path, ids, members } = await setup(t, 'sqlite')
+  const order = { _id: 'bookmarks:order', value: ['b', 'keep', 'a'] }
+  await dbAction('data', 'insert', order)
+  const reader = new DatabaseSync(path)
+  try {
+    reader.exec('BEGIN; SELECT * FROM bookmarks')
+    await assert.rejects(dbAction('bookmarks', 'deleteReviewed', reviewed), /locked/)
+  } finally {
+    reader.close()
+  }
+  assert.deepEqual(await ids(), ['a', 'b', 'keep'])
+  assert.deepEqual(await members(), ['a', 'keep', 'b'])
+  assert.deepEqual(await dbAction('data', 'findOne', { _id: order._id }), order)
+})
+
 test('SQLite rolls back category changes and earlier deletes when one delete fails', async t => {
   const { dbAction, path, ids, members } = await setup(t, 'sqlite')
   const db = new DatabaseSync(path)
