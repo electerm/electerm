@@ -74,7 +74,40 @@ for (const adapter of ['sqlite', 'nedb']) {
     assert.deepEqual(await ids(), ['a', 'b', 'keep'])
     assert.deepEqual(await members(), ['a', 'keep', 'b'])
   })
+
+  test(adapter + ' finishes a pending replacement before checking the reviewed value', async t => {
+    const { dbAction } = await setup(t, adapter)
+    const replace = dbAction('bookmarks', 'insert', { _id: 'a', host: 'replacement' })
+    const deletion = dbAction('bookmarks', 'deleteReviewed', reviewed)
+    await Promise.all([replace, assert.rejects(deletion, /changed/)])
+    assert.equal((await dbAction('bookmarks', 'findOne', { _id: 'a' })).host, 'replacement')
+  })
 }
+
+test('NeDB restores the reviewed records if a later removal fails', async t => {
+  const { dbAction, ids, members } = await setup(t, 'nedb')
+  const { withBookmarkDeletion } = require('../../app/lib/bookmark-deletion')
+  const failSecond = withBookmarkDeletion(async (table, op, ...args) => {
+    if (op === 'remove' && args[0]._id === 'b') throw new Error('blocked')
+    return dbAction(table, op, ...args)
+  })
+  await assert.rejects(failSecond('bookmarks', 'deleteReviewed', reviewed), /blocked/)
+  assert.deepEqual(await ids(), ['a', 'b', 'keep'])
+  assert.deepEqual(await members(), ['a', 'keep', 'b'])
+})
+
+test('SQLite rejects unreviewed references to the stored text key of a numeric bookmark', async t => {
+  const { dbAction } = await setup(t, 'sqlite')
+  await dbAction('bookmarks', 'insert', { _id: 9, host: 'legacy' })
+  const row = await dbAction('bookmarks', 'findOne', { _id: 9 })
+  await dbAction('bookmarkGroups', 'insert', { _id: 'other', bookmarkIds: [row._id] })
+  const snapshot = { bookmarks: [{ id: 9, host: 'legacy' }], groups: [] }
+  await assert.rejects(dbAction('bookmarks', 'deleteReviewed', snapshot), /changed/)
+  await dbAction('bookmarkGroups', 'insert', { _id: 'other', bookmarkIds: [9] })
+  snapshot.bookmarks[0].id = row._id
+  await assert.rejects(dbAction('bookmarks', 'deleteReviewed', snapshot), /changed/)
+  assert.deepEqual(await dbAction('bookmarks', 'findOne', { _id: 9 }), row)
+})
 
 test('SQLite rolls back category changes and earlier deletes when one delete fails', async t => {
   const { dbAction, path, ids, members } = await setup(t, 'sqlite')
