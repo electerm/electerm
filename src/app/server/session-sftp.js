@@ -98,22 +98,21 @@ class Sftp extends TerminalBase {
     if (this.closed) throw new Error('SFTP session closed')
     this.initOptions = initOptions
     this.transfers = {}
-    const terminalInst = globalState.getSession(initOptions.terminalId)
-    const conn = terminalInst.sessionChannels?.client || terminalInst.conn
+    const { terminalId } = initOptions
+    const terminalInst = globalState.getSession(terminalId)
+    const conn = terminalInst?.sessionChannels?.client || terminalInst?.conn
+    if (!conn) throw new Error('SSH session disconnected')
     this.client = conn
     this.enableSsh = initOptions.enableSsh
     this.opening = new AbortController()
     const timeout = Number(initOptions.readyTimeout) > 0 ? Number(initOptions.readyTimeout) : 15000
+    let sftp
     try {
-      const sftp = await openFileSubsystem(conn, timeout, this.opening.signal)
-      if (this.closed) {
-        sftp.end()
-        throw new Error('SFTP session closed')
-      }
-      this.sftp = sftp
+      sftp = await openFileSubsystem(conn, timeout, this.opening.signal)
     } catch (err) {
       if (this.closed) throw err
       if (err instanceof SftpHandshakeError) {
+        if (globalState.getSession(terminalId) !== terminalInst) throw new Error('SSH session disconnected')
         try {
           await checkFileExec(conn, timeout, this.opening.signal)
         } catch {
@@ -121,11 +120,17 @@ class Sftp extends TerminalBase {
         }
         if (this.closed) throw err
       }
-      this.initSshFsFallback(conn)
     } finally {
       this.opening = null
     }
 
+    // A reconnect can reuse the tab ID while the subsystem or exec probe is pending.
+    if (this.closed || globalState.getSession(terminalId) !== terminalInst) {
+      sftp?.end()
+      throw new Error(this.closed ? 'SFTP session closed' : 'SSH session disconnected')
+    }
+    if (sftp) this.sftp = sftp
+    else this.initSshFsFallback(conn)
     globalState.setSession(this.pid, this)
     return 'ok'
   }
