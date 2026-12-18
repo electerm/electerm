@@ -239,7 +239,8 @@ export async function deleteBookmarks (args, reviewed) {
   }
   const result = await window.pre.runGlobalAsync('dbAction', 'bookmarks', 'deleteReviewed', JSON.parse(JSON.stringify(reviewed)))
   if (result?.deleted !== ids.size) throw new Error('Could not confirm bookmark deletion')
-  await publishBookmarkDeletion(ids)
+  const warning = await publishBookmarkDeletion(ids)
+  if (warning) return { ...result, warning }
   const restored = store.bookmarks.filter(b => ids.has(b.id)).length
   if (restored) {
     return { deleted: ids.size - restored, restored, message: 'Some bookmarks reappeared after deletion. Check sync settings before retrying.' }

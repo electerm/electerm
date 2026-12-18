@@ -5,7 +5,8 @@
 import createTitle from '../common/create-title'
 import { forgetBellNotify } from '../common/tab-bell'
 import { autoRun, runInAction } from 'manate'
-import { update, remove, insert, chatHistoryBaseline, dbNamesForWatch, dbNamesForSync } from '../common/db'
+import { getData, update, remove, insert, chatHistoryBaseline, dbNamesForWatch, dbNamesForSync } from '../common/db'
+import { toItems } from '../common/init-data'
 import {
   sftpDefaultSortSettingKey,
   checkedKeysLsKey,
@@ -23,7 +24,19 @@ import dataCompare from '../common/data-compare'
 import { widgetThemeHost } from '../common/widget-theme.js'
 import equal from 'fast-deep-equal'
 
-async function notifyDataChange (store, name) {
+// Automatic upload sends whole collections. Another window may have changed
+// an unrelated bookmark without invalidating the reviewed deletion.
+async function bookmarkSnapshotIsCurrent (store) {
+  for (const name of ['bookmarks', 'bookmarkGroups']) {
+    const rows = await window.pre.runGlobalAsync('dbAction', name, 'find', {})
+    if (!Array.isArray(rows) || rows.length !== store[name].length) return false
+    const saved = new Map(toItems(rows).map(row => [row.id, row]))
+    if (deepCopy(store[name]).some(row => !equal(row, saved.get(row.id)))) return false
+  }
+  return true
+}
+
+async function notifyDataChange (store, name, checkBookmarks = false) {
   await store.updateLastDataUpdateTime()
   if (dbNamesForSync.includes(name)) {
     const { autoSync, autoSyncInterval, autoSyncDirection } = store.config.syncSetting || {}
@@ -31,6 +44,9 @@ async function notifyDataChange (store, name) {
       if (autoSyncDirection === 'download') {
         await store.downloadSettingAll()
       } else {
+        if (checkBookmarks && !await bookmarkSnapshotIsCurrent(store)) {
+          return 'Automatic upload skipped because saved bookmarks differ from this window. Reload before syncing.'
+        }
         await store.uploadSettingAll()
       }
     }
@@ -52,8 +68,9 @@ export async function publishBookmarkDeletion (ids) {
     window.watchbookmarks.reseed()
     window.watchbookmarkGroups.reseed()
   })
-  await update('bookmarks:order', store.bookmarks.map(b => b.id))
-  await notifyDataChange(store, 'bookmarks')
+  const order = await getData('bookmarks:order')
+  if (Array.isArray(order)) await update('bookmarks:order', order.filter(id => !ids.has(id)))
+  return notifyDataChange(store, 'bookmarks', true)
 }
 
 export default store => {
