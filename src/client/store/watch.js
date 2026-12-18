@@ -48,15 +48,18 @@ async function bookmarkSnapshotIsCurrent (store) {
   return true
 }
 
-async function notifyDataChange (store, name, checkBookmarks = false) {
+async function notifyDataChange (store, name, reviewedDeletion = false) {
   await store.updateLastDataUpdateTime()
   if (dbNamesForSync.includes(name)) {
     const { autoSync, autoSyncInterval, autoSyncDirection } = store.config.syncSetting || {}
     if (autoSync && autoSyncInterval === 0) {
       if (autoSyncDirection === 'download') {
+        if (reviewedDeletion) {
+          return 'Automatic download skipped to preserve unreviewed bookmarks. A later sync may restore deleted bookmarks.'
+        }
         await store.downloadSettingAll()
       } else {
-        if (checkBookmarks && !await bookmarkSnapshotIsCurrent(store)) {
+        if (reviewedDeletion && !await bookmarkSnapshotIsCurrent(store)) {
           return 'Automatic upload skipped because saved bookmarks differ from this window. Reload before syncing.'
         }
         await store.uploadSettingAll()

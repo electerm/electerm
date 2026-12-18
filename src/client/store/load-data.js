@@ -239,8 +239,8 @@ export default (Store) => {
     } else if (typeof onStartSessions === 'string' && onStartSessions) {
       store.loadWorkspace(onStartSessions)
     } else {
-      // Otherwise, it's an array of bookmark IDs
-      const arr = Array.isArray(onStartSessions) ? onStartSessions : []
+      // Deleted startup bookmarks must not suppress the default terminal.
+      const arr = Array.isArray(onStartSessions) ? onStartSessions.filter(id => store.bookmarksMap.has(id)) : []
       for (const s of arr) {
         store.onSelectBookmark(s)
       }

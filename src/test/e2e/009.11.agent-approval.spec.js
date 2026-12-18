@@ -169,6 +169,7 @@ test.describe('Agent tool approvals', () => {
         { id: 'child', title: 'Child', bookmarkIds: ['desk'], bookmarkGroupIds: [] },
         { id: 'other', title: 'Default backup', bookmarkIds: ['work', 'keep'], bookmarkGroupIds: [] }
       ])
+      store.setConfig({ onStartSessions: ['router', 'desk'], restoreSessionOnStart: false, initDefaultTabOnStart: true })
     })
     const ids = () => client.evaluate(() => window.store.bookmarks.map(b => b.id))
     const lastCall = () => client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1))
@@ -201,7 +202,8 @@ test.describe('Agent tool approvals', () => {
     const expected = [['default', [], ['child']], ['child', [], []], ['other', ['keep'], []]]
     expect(await groups()).toEqual(expected)
     await client.reload()
-    await client.waitForFunction(() => window.store?.activeTabId && !window.store.initLoadingData)
+    await client.waitForFunction(() => window.store?.configLoaded && !window.store.initLoadingData)
+    expect(await client.evaluate(() => window.store.tabs.length)).toBeGreaterThan(0)
     expect(await ids()).toEqual(['keep'])
     expect(await groups()).toEqual(expected)
   })
@@ -292,24 +294,28 @@ test.describe('Agent tool approvals', () => {
     expect(await client.evaluate(() => window.store.bookmarks.map(b => b.id))).toEqual(['new', 'keep'])
   })
 
-  test('reports bookmarks restored by on-change sync after deletion', async () => {
+  test('does not replace unreviewed bookmarks via on-change download after deletion', async () => {
     await client.evaluate(() => {
       const { store } = window
       const desk = { id: 'desk', type: 'rdp', host: 'desk' }
-      store.setBookmarks([desk, { id: 'local', type: 'rdp', host: 'local' }])
+      store.setBookmarks([desk, { id: 'local', type: 'ssh', host: 'local' }])
       store.setBookmarkGroups([{ id: 'default', title: 'Default', bookmarkIds: ['desk', 'local'], bookmarkGroupIds: [] }])
+    })
+    await requestTool('delete_bookmarks', { type: 'rdp' })
+    await expect(dialog).toContainText('"matched": 1')
+    await client.evaluate(() => {
+      const { store } = window
       store.downloadSettingAll = async () => {
-        if (!store.bookmarks.length) store.setBookmarks([{ ...desk }])
+        window.dispatchedTools.push('download')
+        store.setBookmarks([{ id: 'desk', type: 'rdp', host: 'desk' }])
       }
       store.setConfig({ syncSetting: { autoSync: true, autoSyncInterval: 0, autoSyncDirection: 'download' } })
     })
-    await requestTool('delete_bookmarks', { type: 'rdp' })
-    await expect(dialog).toContainText('"matched": 2')
     await confirm()
     await expectDispatched([])
     const result = await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).result)
-    expect(JSON.parse(result)).toMatchObject({ deleted: 1, restored: 1 })
-    expect(await client.evaluate(() => window.store.bookmarks.map(b => b.id))).toEqual(['desk'])
+    expect(JSON.parse(result)).toMatchObject({ deleted: 1, warning: expect.stringContaining('download skipped') })
+    expect(await client.evaluate(() => window.store.bookmarks.map(b => b.id))).toEqual(['local'])
   })
 
   test('requires confirmation for every bookmark deletion even in auto approval mode', async () => {
