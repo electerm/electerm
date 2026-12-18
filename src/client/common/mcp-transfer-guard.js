@@ -45,7 +45,7 @@ const sensitiveReadPatterns = [
   /(^|\/)\.config\/(gh\/hosts\.yml|hub)$/i,
   /(^|\/)\.config\/gcloud(\/|$)/i,
   /(^|\/)appdata\/(roaming|local)\/(microsoft\/credentials|\.?ssh|gnupg)(\/|$)/i,
-  /(^|\/)(\.env(?:\.[^/]+)?|id_rsa|id_dsa|id_ecdsa|id_ed25519|g?shadow-?)$/i,
+  /(^|\/)(\.env(?:\.[^/]+)?|id_rsa|id_dsa|id_ecdsa|id_ed25519|id_mldsa44_ed25519(?:_\d+)?|g?shadow-?)$/i,
   /(^|\/)credentials(?:\.[^/]+)?(\/|$)/i
 ]
 

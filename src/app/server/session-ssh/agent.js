@@ -63,9 +63,16 @@ function certificateIdentity (certificate, keys) {
   const typeEnd = 4 + data.readUInt32BE(0)
   if (typeEnd + 4 > data.length) return
   const type = data.toString('ascii', 4, typeEnd)
+  // OpenSSH 10.6 changed both the certificate and the underlying key name.
+  // Let ssh2 validate the certificate structure and its text label first.
+  const composite = type.startsWith('ssh-mldsa44-ed25519-cert')
+  if (composite && !utils.parseKey(certificate)?.certificate) return
   const start = typeEnd + 4 + data.readUInt32BE(typeEnd)
   for (const key of keys) {
-    if (type !== key.type.replace(/@openssh\.com$/, '') + '-cert-v01@openssh.com') continue
+    const certType = key.type === 'ssh-mldsa44-ed25519'
+      ? key.type + '-cert'
+      : key.type.replace(/@openssh\.com$/, '') + '-cert-v01@openssh.com'
+    if (type !== certType) continue
     const publicData = key.getPublicSSH().subarray(4 + Buffer.byteLength(key.type))
     if (!publicData.equals(data.subarray(start, start + publicData.length))) continue
     // Preserve ssh2's parsed-key interface for signing with the raw agent key.
