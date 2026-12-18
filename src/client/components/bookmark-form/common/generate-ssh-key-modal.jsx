@@ -21,6 +21,7 @@ import Password from '../../common/password'
 import message from '../../common/message'
 import { formItemLayout } from '../../../common/form-layout'
 import { chooseSaveDirectory } from '../../../common/choose-save-folder'
+import wsFetch from '../../../common/fetch-from-server'
 import { copy } from '../../../common/clipboard'
 
 const FormItem = Form.Item
@@ -36,12 +37,16 @@ const e = window.translate
 
 export const sshKeyTypes = [
   { value: 'ed25519', label: 'Ed25519', bits: null },
+  { value: 'mldsa44-ed25519', label: 'ML-DSA-44 + Ed25519 (OpenSSH 10.6+)', bits: null },
+  { value: 'mldsa44-ed25519@openssh.com', label: 'ML-DSA-44 + Ed25519 (OpenSSH 10.4–10.5)', bits: null },
   { value: 'rsa', label: 'RSA', bits: [2048, 3072, 4096], defaultBits: 4096 },
   { value: 'ecdsa', label: 'ECDSA', bits: [256, 384, 521], defaultBits: 256 }
 ]
 
 export const defaultKeyFileName = {
   ed25519: 'id_ed25519',
+  'mldsa44-ed25519': 'id_mldsa44_ed25519',
+  'mldsa44-ed25519@openssh.com': 'id_mldsa44_ed25519',
   rsa: 'id_rsa',
   ecdsa: 'id_ecdsa'
 }
@@ -59,6 +64,10 @@ export default function GenerateSshKeyModal (props) {
   const [form] = Form.useForm()
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState(null)
+  const [hostKeyTypes, setHostKeyTypes] = useState([])
+  const choices = sshKeyTypes.filter(({ value }) =>
+    !value.startsWith('mldsa') || hostKeyTypes.includes('ssh-' + value)
+  )
   const type = Form.useWatch('type', form) || 'ed25519'
   const typeOpt = sshKeyTypes.find(d => d.value === type) || sshKeyTypes[0]
 
@@ -72,10 +81,16 @@ export default function GenerateSshKeyModal (props) {
   }
 
   useEffect(() => {
-    if (open) {
-      setResult(null)
-      setLoading(false)
-    }
+    if (!open) return
+    setResult(null)
+    setLoading(false)
+    // The server generates the key. Its crypto support can differ from the renderer's.
+    let active = true
+    wsFetch({ action: 'ssh-algorithms' }).then(
+      data => { if (active) setHostKeyTypes(data?.supported?.serverHostKey || []) },
+      () => { if (active) setHostKeyTypes([]) }
+    )
+    return () => { active = false }
   }, [open])
 
   function onValuesChange (changed) {
@@ -156,7 +171,7 @@ export default function GenerateSshKeyModal (props) {
         {...formItemLayout}
       >
         <FormItem label={e('type')} name='type'>
-          <Select options={sshKeyTypes.map(d => ({ value: d.value, label: d.label }))} />
+          <Select popupMatchSelectWidth={false} options={choices.map(d => ({ value: d.value, label: d.label }))} />
         </FormItem>
         {typeOpt.bits
           ? (
@@ -189,7 +204,7 @@ export default function GenerateSshKeyModal (props) {
           name='fileName'
           rules={[{ required: true, message: e('required') }]}
         >
-          <Input placeholder={defaultKeyFileName.ed25519} />
+          <Input placeholder={defaultKeyFileName[type]} />
         </FormItem>
         <FormItem
           label={e('passphrase')}

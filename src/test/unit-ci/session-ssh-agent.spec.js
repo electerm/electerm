@@ -164,9 +164,9 @@ async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}
       ) {
         if (ctx.signature) {
           let signature = ctx.signature
-          if (certificate) {
-            // ssh2 exposes the complete inner signature when the outer
-            // algorithm is a certificate. Check its type before verification.
+          if (certificate && !ctx.key.algo.startsWith('ssh-mldsa44-ed25519-cert')) {
+            // ssh2 unwraps composite certificate signatures. Other certificate
+            // types still include the inner algorithm and length fields.
             const type = ctx.key.algo.replace('-cert-v01@openssh.com', '')
             const offset = 4 + type.length
             if (signature.readUInt32BE(0) !== type.length || signature.toString('ascii', 4, offset) !== type ||
@@ -439,6 +439,114 @@ describe('SSH agent auth', () => {
       assert.deepEqual(offers, certificates.slice(1))
     }
   })
+
+  for (const [type, certType] of [
+    ['ssh-mldsa44-ed25519', 'ssh-mldsa44-ed25519-cert'],
+    ['ssh-mldsa44-ed25519@openssh.com', 'ssh-mldsa44-ed25519-cert-v01@openssh.com']
+  ]) {
+    test('uses the matching ' + certType + ' with files and agent signers', async t => {
+      const { supported } = require('../../app/server/ssh2-supported')
+      if (!supported.serverHostKey.includes(type)) return t.skip('ML-DSA-44 unavailable')
+      const { generateSshKeyPair } = require('../../app/common/ssh-keygen')
+      const signer = await generateSshKeyPair({
+        dir: process.env.sshKeysPath, type: type.slice(4), passphrase: 'secret'
+      })
+      const key = utils.parseKey(signer.privateKey, 'secret')
+      const ca = parseKey(utils.generateKeyPairSync('ed25519').private)
+      // Issue both certificate formats even when the installed ssh-keygen
+      // only knows one of the two wire names.
+      const body = Buffer.concat([
+        sshString(certType), sshString(Buffer.alloc(32)),
+        key.getPublicSSH().subarray(4 + type.length),
+        Buffer.alloc(8), Buffer.from([0, 0, 0, 1]),
+        sshString('fixture'), sshString(sshString(USERNAME)),
+        Buffer.alloc(8), Buffer.alloc(8, 255),
+        sshString(''), sshString(''), sshString(''), sshString(ca.getPublicSSH())
+      ])
+      const signature = Buffer.concat([sshString(ca.type), sshString(ca.sign(body))])
+      const certificate = Buffer.concat([body, sshString(signature)])
+      const text = certType + ' ' + certificate.toString('base64')
+      const certificatePath = signer.privateKeyPath + '-cert.pub'
+      fs.writeFileSync(certificatePath, text.replace(' ', '\t') + '\n')
+      const { certificateIdentities, fingerprint } = require('../../app/server/session-ssh/agent')
+      assert.deepEqual(certificateIdentities(text, [ca]), [])
+      assert.deepEqual(certificateIdentities(type + ' ' + certificate.toString('base64'), [key]), [])
+      assert.equal(certificateIdentities(text.replace(' ', '  '), [key]).length, 1)
+      assert.equal(certificateIdentities(certificate, [key]).length, 1)
+      const wrong = parseKey(utils.generateKeyPairSync(type).private)
+      assert.deepEqual(certificateIdentities(certificate, [wrong]), [])
+
+      const offers = []
+      const server = await startServer(signer.publicKey, {
+        certificate,
+        onAuth: ctx => { if (ctx.signature) offers.push(ctx.key.algo) }
+      })
+      t.after(() => server.close())
+      const { OpenSSHAgent } = require('@electerm/ssh2')
+      const agentKeys = [parseKey(signer.publicKey)]
+      t.mock.method(OpenSSHAgent.prototype, 'getIdentities', cb => cb(null, agentKeys))
+      const sign = t.mock.method(OpenSSHAgent.prototype, 'sign', (pub, data, opts, cb) => {
+        assert.deepEqual(pub.getPublicSSH(), key.getPublicSSH())
+        cb(null, key.sign(data))
+      })
+      for (const credentials of [
+        { privateKey: signer.privateKey, passphrase: 'secret', certificate: text },
+        { identityFiles: [signer.privateKeyPath], certificatePath },
+        { agentIdentity: signer.publicKey, sshAgent: path.join(tmpDir, 'agent'), certificatePath }
+      ]) {
+        const term = await session({
+          ...credentials,
+          host: '127.0.0.1',
+          port: server.port,
+          username: USERNAME,
+          useSshAgent: !!credentials.sshAgent,
+          enableSsh: false
+        }, makeWs({ answers: ['secret'] }))
+        term.kill()
+      }
+      assert.deepEqual(offers, [certType, certType, certType])
+      assert.equal(sign.mock.callCount(), 1)
+
+      // ssh-add can load both the raw key and its companion certificate.
+      // The configured certificate should occur once, before the raw fallback.
+      const { buildConnectOptions } = require('../../app/server/session-ssh/options')
+      const { promisify } = require('node:util')
+      const native = parseKey(certificate)
+      assert.deepEqual(certificateIdentities(text, [native]), [native])
+      agentKeys.push(native)
+      for (const password of [undefined, 'fallback']) {
+        const { agent, remainingAgent } = buildConnectOptions({ sshAgent: path.join(tmpDir, 'agent'), certificatePath, password })
+        const blobs = []
+        for (const source of [agent, remainingAgent].filter(Boolean)) {
+          const keys = await promisify(source.getIdentities).call(source)
+          for (const key of keys) blobs.push(key.getCertificateBuffer?.() || key.getPublicSSH())
+        }
+        assert.deepEqual(blobs, [certificate, key.getPublicSSH()])
+      }
+
+      // ssh-add -l prints the same fingerprint for a key and its certificate.
+      // An explicit certificate is preferred. Otherwise keep the agent order.
+      async function checkPin (agentIdentity, file, expected) {
+        const { agent } = buildConnectOptions({ sshAgent: path.join(tmpDir, 'agent'), agentIdentity, certificatePath: file })
+        const selected = await promisify(agent.getIdentities).call(agent)
+        assert.deepEqual(selected.map(key => key.getCertificateBuffer?.() || key.getPublicSSH()), expected)
+      }
+      for (const pin of [signer.publicKey, fingerprint(key)]) {
+        await checkPin(pin, undefined, [key.getPublicSSH(), certificate])
+        await checkPin(pin, certificatePath, [certificate, key.getPublicSSH()])
+      }
+      await checkPin(text, undefined, [certificate])
+      await checkPin(fingerprint(wrong), undefined, [])
+
+      // ssh-add -d -k can leave only the certificate in the agent.
+      agentKeys.shift()
+      for (const pin of [signer.publicKey, fingerprint(key)]) {
+        await checkPin(pin, undefined, [certificate])
+        await checkPin(pin, certificatePath, [certificate])
+      }
+      await checkPin(fingerprint(wrong), certificatePath, [])
+    })
+  }
 
   for (const type of ['ed25519', 'ecdsa']) {
     test('preserves the OpenSSH security-key algorithm, flags and counter for ' + type + ' certificates', async t => {

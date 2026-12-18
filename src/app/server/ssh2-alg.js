@@ -49,6 +49,8 @@ exports.algAlt = () => ({
   serverHostKey: onlySupported([
     'ssh-rsa',
     'ssh-ed25519',
+    'ssh-mldsa44-ed25519',
+    'ssh-mldsa44-ed25519@openssh.com',
     'ecdsa-sha2-nistp256',
     'ecdsa-sha2-nistp384',
     'ecdsa-sha2-nistp521',

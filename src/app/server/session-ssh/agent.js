@@ -1,8 +1,22 @@
 const { createHash } = require('crypto')
 const { BaseAgent, createAgent, utils } = require('@electerm/ssh2')
+const composite = require('@electerm/ssh2/lib/protocol/mldsa44-ed25519.js')
+
+function blobFingerprint (data) {
+  return 'SHA256:' + createHash('sha256').update(data).digest('base64').replace(/=+$/, '')
+}
 
 function fingerprint (key) {
-  return 'SHA256:' + createHash('sha256').update(key.getPublicSSH()).digest('base64').replace(/=+$/, '')
+  return blobFingerprint(key.getPublicSSH())
+}
+
+function matchesPin (key, identities) {
+  if (identities.includes(fingerprint(key))) return true
+  // OpenSSH displays the subject's fingerprint for a certificate. Use it
+  // for selection only, keeping distinct certificate blobs in the offer list.
+  const type = composite.certificates.get(key.type)
+  if (!type || !key.certificate?.subject) return false
+  return identities.includes(blobFingerprint(composite.publicBlob(type, key.certificate.subject)))
 }
 
 function identityFingerprint (value) {
@@ -56,21 +70,27 @@ function certificateIdentities (certificate, keys) {
 // The certificate contains a nonce followed by the subject's public-key
 // fields. Offer it only with the agent key that can sign for that subject.
 function certificateIdentity (certificate, keys) {
-  const data = Buffer.isBuffer(certificate) && certificate[0] === 0
-    ? certificate
-    : Buffer.from(String(certificate).trim().split(/\s+/)[1] || '', 'base64')
+  const fields = Buffer.isBuffer(certificate) ? null : certificate.trim().split(/\s+/, 2)
+  const data = fields ? Buffer.from(fields[1] || '', 'base64') : certificate
   if (data.length < 8) return
   const typeEnd = 4 + data.readUInt32BE(0)
   if (typeEnd + 4 > data.length) return
   const type = data.toString('ascii', 4, typeEnd)
+  // OpenSSH 10.6 changed both the certificate and the underlying key name.
+  // Let ssh2 validate the certificate structure and its text label first.
+  const isComposite = type.startsWith('ssh-mldsa44-ed25519-cert')
+  if (isComposite && !utils.parseKey(fields ? fields.join(' ') : data)?.certificate) return
   const start = typeEnd + 4 + data.readUInt32BE(typeEnd)
   for (const key of keys) {
-    if (type !== key.type.replace(/@openssh\.com$/, '') + '-cert-v01@openssh.com') continue
+    const certType = composite.certificateType(key.type) || key.type.replace(/@openssh\.com$/, '') + '-cert-v01@openssh.com'
+    if (type !== certType) continue
     const publicData = key.getPublicSSH().subarray(4 + Buffer.byteLength(key.type))
     if (!publicData.equals(data.subarray(start, start + publicData.length))) continue
     // Preserve ssh2's parsed-key interface for signing with the raw agent key.
     return Object.assign(Object.create(key), { certificate: true, getCertificateBuffer: () => data })
   }
+  // Some agents expose the certificate without a separate raw signer.
+  if (isComposite) return keys.find(key => key.type === type && key.getCertificateBuffer?.().equals(data))
 }
 
 // A server can require two distinct public keys on one connection. Give
@@ -112,8 +132,11 @@ class IdentityAgent extends BaseAgent {
       this.available.clear()
       if (err) return callback(err)
       const remaining = new Map(keys.map(key => [fingerprint(key), key]))
-      const signers = this.pinned ? keys.filter(key => this.identities.includes(fingerprint(key))) : keys
+      const signers = this.pinned ? keys.filter(key => matchesPin(key, this.identities)) : keys
       const preferred = certificateIdentities(this.certificate, signers)
+      // ssh-add also loads companion certificates. Keep the configured
+      // offer in declaration order and leave the raw key as a fallback.
+      for (const key of preferred) remaining.delete(blobFingerprint(key.getCertificateBuffer()))
       for (const id of this.identities) {
         if (remaining.has(id)) {
           preferred.push(remaining.get(id))
@@ -122,6 +145,9 @@ class IdentityAgent extends BaseAgent {
         remaining.delete(id)
       }
       if (this.selection === 'remaining') return callback(null, [...remaining.values()])
+      // Without an explicit certificate, keep the agent's order for the
+      // pinned key and all its native certificates, even when both exist.
+      if (this.pinned && !this.certificate) return callback(null, signers)
       callback(null, this.selection === 'preferred' ? preferred : [...preferred, ...remaining.values()])
     })
   }

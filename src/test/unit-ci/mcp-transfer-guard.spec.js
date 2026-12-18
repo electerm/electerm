@@ -99,6 +99,8 @@ describe('sensitiveReadPath', () => {
     const paths = [
       '~/.ssh/id_rsa',
       '~/.ssh/config',
+      '/tmp/id_mldsa44_ed25519',
+      '~/Downloads/id_mldsa44_ed25519_1',
       '~/.aws/credentials',
       '~/.kube/config',
       '~/.docker/config.json',
