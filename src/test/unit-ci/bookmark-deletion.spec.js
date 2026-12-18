@@ -112,6 +112,22 @@ test('NeDB restores the reviewed records if a later removal fails', async t => {
   assert.deepEqual(await members(), ['a', 'keep', 'b'])
 })
 
+test('NeDB restores the previous order when persisting the in-memory reorder fails', async t => {
+  const { dbAction, ids, members } = await setup(t, 'nedb')
+  const { withBookmarkDeletion } = require('../../app/lib/bookmark-deletion')
+  const order = { _id: 'bookmarks:order', value: ['b', 'keep', 'a'] }
+  await dbAction('data', 'insert', order)
+  const failOrder = withBookmarkDeletion(async (table, op, ...args) => {
+    const result = await dbAction(table, op, ...args)
+    if (table === 'data' && op === 'update') throw new Error('order write failed')
+    return result
+  })
+  await assert.rejects(failOrder('bookmarks', 'deleteReviewed', reviewed), /order write failed/)
+  assert.deepEqual(await ids(), ['a', 'b', 'keep'])
+  assert.deepEqual(await members(), ['a', 'keep', 'b'])
+  assert.deepEqual(await dbAction('data', 'findOne', { _id: order._id }), order)
+})
+
 test('SQLite rejects unreviewed references to the stored text key of a numeric bookmark', async t => {
   const { dbAction } = await setup(t, 'sqlite')
   await dbAction('bookmarks', 'insert', { _id: 9, host: 'legacy' })

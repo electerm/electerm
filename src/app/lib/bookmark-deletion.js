@@ -46,6 +46,7 @@ async function deleteReviewed (dbAction, { bookmarks, groups }, sqlite) {
       }
     }
   }
+  let previousOrder
   try {
     for (const { id, _id, ...group } of groups) {
       group.bookmarkIds = group.bookmarkIds.filter(key => !ids.has(key))
@@ -65,15 +66,18 @@ async function deleteReviewed (dbAction, { bookmarks, groups }, sqlite) {
         sqlite.prepare("UPDATE settings.data SET data = json_set(data, '$.value', json(?)) WHERE _id = ?")
           .run(JSON.stringify(value), orderKey)
       } else {
+        // NeDB updates its in-memory index before persisting the write.
+        previousOrder = order
         await dbAction('data', 'update', query, { $set: { value } })
       }
     }
   } catch (err) {
-    // NeDB lacks transactions. Restore both collections before releasing the queue.
+    // NeDB lacks transactions. Restore all affected rows before releasing the queue.
     if (!sqlite) {
       const restored = await Promise.allSettled([
         dbAction('bookmarks', 'insert', [...originals.values()]),
-        reviewedGroups.size && dbAction('bookmarkGroups', 'insert', [...reviewedGroups.values()])
+        reviewedGroups.size && dbAction('bookmarkGroups', 'insert', [...reviewedGroups.values()]),
+        previousOrder && dbAction('data', 'insert', previousOrder)
       ])
       if (restored.some(r => r.status === 'rejected')) {
         throw new Error('Bookmark deletion failed and recovery was incomplete. Reload and check your bookmarks.')
