@@ -3,7 +3,7 @@ import { addThemeTool, addQuickCommandTool, addTheme, addQuickCommand } from './
 import { listSettings, updateSetting, validateSetting } from './agent-settings'
 import {
   bookmarkEditFieldsTool, editBookmarkTool, editBookmark, getBookmarkEditSchema, loadBookmarkEditOptions, validateBookmarkEdit,
-  deleteBookmarksTool, getBookmarkDeletion, verifySavedBookmarkDeletion, deleteBookmarks
+  deleteBookmarksTool, getBookmarkDeletion, deleteBookmarks
 } from './agent-bookmarks'
 import { z } from '../../common/zod'
 import message from '../common/message'
@@ -716,10 +716,6 @@ export async function executeToolCall (toolName, args, { signal, onStart }) {
   }
   const approved = await approveAgentTool(toolName, approvalArgs, properties, signal)
   if (!approved || signal.aborted) return null
-  if (toolName === 'delete_bookmarks') {
-    await verifySavedBookmarkDeletion(options)
-    if (signal.aborted) return null
-  }
   if (reviewedBookmark && !isEqual(reviewedBookmark, store.bookmarks.find(b => b.id === args.id))) {
     throw new Error('The bookmark changed during approval. Review its current settings before retrying.')
   }
@@ -773,7 +769,7 @@ async function dispatchToolCall (toolName, args, options) {
     case 'edit_bookmark':
       return JSON.stringify(editBookmark(args, options))
     case 'delete_bookmarks':
-      return JSON.stringify(deleteBookmarks(args, options))
+      return JSON.stringify(await deleteBookmarks(args, options))
     case 'get_bookmark_edit_schema':
       return JSON.stringify(getBookmarkEditSchema(args, options))
     case 'open_bookmark':

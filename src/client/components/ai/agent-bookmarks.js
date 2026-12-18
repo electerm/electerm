@@ -1,5 +1,5 @@
 import { bookmarkSchemas } from '../../common/bookmark-schemas'
-import { findOne } from '../../common/db'
+import { publishBookmarkDeletion } from '../../store/watch'
 import { commonDataBits, commonStopBits } from '../../common/constants'
 import { parseWebBookmarkUrl, webBookmarkUrlPattern } from '../../common/web-bookmark-url'
 import { credentialMask } from './agent-redaction'
@@ -227,40 +227,20 @@ export function getBookmarkDeletion (args) {
   return { groupTitle: group?.title, bookmarks, groups }
 }
 
-// Other windows share the database but have independent renderer stores.
-// Check every record we will delete or rewrite against the approved snapshot.
-export async function verifySavedBookmarkDeletion ({ bookmarks, groups }) {
-  async function verify (table, { id, _id, ...fields }) {
-    const saved = await findOne(table, id)
-    // SQLite stores numeric IDs as text. The lookup already matched the key.
-    if (!saved || !isEqual({ ...saved, id }, JSON.parse(JSON.stringify({ ...fields, id })))) {
-      throw new Error('Saved bookmarks or categories changed. Reload and review before deleting.')
-    }
-  }
-  await Promise.all([
-    ...bookmarks.map(b => verify('bookmarks', b)),
-    ...groups.map(g => verify('bookmarkGroups', g))
-  ])
-}
-
-export function deleteBookmarks (args, reviewed) {
+export async function deleteBookmarks (args, reviewed) {
   const { store } = window
   if (!isEqual(reviewed, getBookmarkDeletion(args))) {
     throw new Error('The matching bookmarks changed during approval. Review them before retrying.')
   }
   const ids = new Set(reviewed.bookmarks.map(b => b.id))
-  const remaining = store.bookmarks.filter(b => !ids.has(b.id))
   // A duplicate ID in imported data could also remove a bookmark outside the filter.
-  if (ids.size !== reviewed.bookmarks.length || remaining.length + ids.size !== store.bookmarks.length) {
+  if (ids.size !== reviewed.bookmarks.length || store.bookmarks.filter(b => ids.has(b.id)).length !== ids.size) {
     throw new Error('Cannot delete bookmarks with duplicate IDs')
   }
-  store.setBookmarks(remaining)
-  for (const group of store.bookmarkGroups) {
-    if (group.bookmarkIds?.some(id => ids.has(id))) {
-      group.bookmarkIds = group.bookmarkIds.filter(id => !ids.has(id))
-    }
-  }
-  return { deleted: ids.size }
+  const result = await window.pre.runGlobalAsync('dbAction', 'bookmarks', 'deleteReviewed', JSON.parse(JSON.stringify(reviewed)))
+  if (result?.deleted !== ids.size) throw new Error('Could not confirm bookmark deletion')
+  await publishBookmarkDeletion(ids)
+  return result
 }
 
 function validateCommandShortcuts (commands, previous, layout) {

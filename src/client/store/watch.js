@@ -4,7 +4,7 @@
 
 import createTitle from '../common/create-title'
 import { forgetBellNotify } from '../common/tab-bell'
-import { autoRun } from 'manate'
+import { autoRun, runInAction } from 'manate'
 import { update, remove, insert, chatHistoryBaseline, dbNamesForWatch, dbNamesForSync } from '../common/db'
 import {
   sftpDefaultSortSettingKey,
@@ -22,6 +22,39 @@ import { refsStatic } from '../components/common/ref'
 import dataCompare from '../common/data-compare'
 import { widgetThemeHost } from '../common/widget-theme.js'
 import equal from 'fast-deep-equal'
+
+async function notifyDataChange (store, name) {
+  await store.updateLastDataUpdateTime()
+  if (dbNamesForSync.includes(name)) {
+    const { autoSync, autoSyncInterval, autoSyncDirection } = store.config.syncSetting || {}
+    if (autoSync && autoSyncInterval === 0) {
+      if (autoSyncDirection === 'download') {
+        await store.downloadSettingAll()
+      } else {
+        await store.uploadSettingAll()
+      }
+    }
+  }
+}
+
+// The main process already committed these rows. Publish once and advance
+// both watcher snapshots before they can issue a second, unchecked write.
+export async function publishBookmarkDeletion (ids) {
+  const { store } = window
+  runInAction(() => {
+    store.setBookmarks(store.bookmarks.filter(b => !ids.has(b.id)))
+    for (const group of store.bookmarkGroups) {
+      if (group.bookmarkIds?.some(id => ids.has(id))) {
+        group.bookmarkIds = group.bookmarkIds.filter(id => !ids.has(id))
+      }
+    }
+    store.bookmarksMap = new Map(store.bookmarks.map(b => [b.id, b]))
+    window.watchbookmarks.reseed()
+    window.watchbookmarkGroups.reseed()
+  })
+  await update('bookmarks:order', store.bookmarks.map(b => b.id))
+  await notifyDataChange(store, 'bookmarks')
+}
 
 export default store => {
   // Follow the live sessions, including bulk closes, reloads and layout
@@ -103,18 +136,7 @@ export default store => {
           n.map(d => [d.id, d])
         )
       }
-      await store.updateLastDataUpdateTime()
-      if (dbNamesForSync.includes(name)) {
-        const syncSetting = store.config.syncSetting || {}
-        const { autoSync, autoSyncInterval, autoSyncDirection } = syncSetting
-        if (autoSync && autoSyncInterval === 0) {
-          if (autoSyncDirection === 'download') {
-            await store.downloadSettingAll()
-          } else {
-            await store.uploadSettingAll()
-          }
-        }
-      }
+      await notifyDataChange(store, name)
       return store[name]
     }, schedule)
     // Make the current store contents the watcher's baseline, so a later

@@ -6,6 +6,7 @@
 const { resolve } = require('path')
 const fs = require('fs')
 const Datastore = require('@electerm/nedb')
+const { withBookmarkDeletion } = require('./bookmark-deletion')
 
 // Tables whose stored data values should be encrypted at rest
 const ENC_TABLES = new Set(['bookmarks', 'profiles', 'data', 'history', 'terminalCommandHistory', 'aiChatHistory', 'aiConfigs'])
@@ -225,7 +226,7 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
   }
 
   return {
-    dbAction,
+    dbAction: withBookmarkDeletion(dbAction),
     tables
   }
 }
