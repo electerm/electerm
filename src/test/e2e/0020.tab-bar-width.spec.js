@@ -110,6 +110,16 @@ test('double-clicking the default local tab reveals the overflow controls', asyn
     await expect.poll(scrollLeft).toBeGreaterThan(0)
     await arrows.first().click()
     await expect.poll(scrollLeft).toBe(0)
+
+    // The tab bar renders a .tabs-outer wrapper while there are no tabs, then
+    // swaps its root node once the first tab arrives. The wheel handler must
+    // survive that swap, not stay bound to the discarded mount-time node.
+    await tabs.nth(1).hover()
+    await page.mouse.wheel(0, 240)
+    await expect.poll(scrollLeft).toBeGreaterThan(0)
+    await page.waitForTimeout(200)
+    await page.mouse.wheel(0, -240)
+    await expect.poll(scrollLeft).toBe(0)
     if (process.platform === 'win32') {
       // Electron keeps reporting the full window's titlebar after DevTools
       // narrows the renderer. The toolbar must stay inside the visible pane.

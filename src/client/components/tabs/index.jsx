@@ -32,7 +32,6 @@ import classNames from 'classnames'
 export default class Tabs extends Component {
   constructor (props) {
     super(props)
-    this.tabsRef = React.createRef()
     this.domRef = React.createRef()
     this.rowRef = React.createRef()
     this.state = {
@@ -42,12 +41,6 @@ export default class Tabs extends Component {
 
   componentDidMount () {
     refs.add('tab-bar-' + this.props.batch, this)
-    const {
-      tabsRef
-    } = this
-    tabsRef.current.addEventListener('wheel', this.handleWheelEvent, {
-      passive: false
-    })
     this.resizeObserver = new ResizeObserver(this.updateOverflow)
     this.observeTabBar()
   }
@@ -341,8 +334,11 @@ export default class Tabs extends Component {
         'wco-bar': clearsOverlay,
         'has-layout-menu': this.props.showLayoutMenu && !this.props.isMobile
       }),
-      ref: this.tabsRef,
-      style
+      style,
+      // React prop instead of a listener on the mount-time node: the tab bar
+      // swaps its root DOM node when tabs go from empty to non-empty (the
+      // .tabs-outer wrapper), which silently dropped the wheel handler.
+      onWheel: this.handleWheelEvent
     }
   }
 
