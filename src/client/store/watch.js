@@ -31,7 +31,19 @@ async function bookmarkSnapshotIsCurrent (store) {
     const rows = await window.pre.runGlobalAsync('dbAction', name, 'find', {})
     if (!Array.isArray(rows) || rows.length !== store[name].length) return false
     const saved = new Map(toItems(rows).map(row => [row.id, row]))
-    if (deepCopy(store[name]).some(row => !equal(row, saved.get(row.id)))) return false
+    for (const { id, _id, ...fields } of deepCopy(store[name])) {
+      if (_id && _id !== id) return false
+      let key = id
+      if (typeof id === 'number' && !saved.has(id)) {
+        // SQLite binds legacy numeric keys as text. Resolve them through
+        // the adapter so an unrelated string ID cannot match by coercion.
+        const row = await window.pre.runGlobalAsync('dbAction', name, 'findOne', { _id: id })
+        if (!row) return false
+        key = row._id
+      }
+      if (!equal({ id: key, ...fields }, saved.get(key))) return false
+      saved.delete(key)
+    }
   }
   return true
 }

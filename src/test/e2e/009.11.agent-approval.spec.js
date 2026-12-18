@@ -226,15 +226,19 @@ test.describe('Agent tool approvals', () => {
 
   test('deletes a legacy numeric bookmark ID within a numeric category after confirmation', async () => {
     await client.evaluate(() => {
-      window.store.setBookmarks([{ id: 9, type: 'rdp', host: 'legacy.example.org' }])
-      window.store.setBookmarkGroups([{ id: 7, title: 'Legacy', bookmarkIds: [9], bookmarkGroupIds: [] }])
+      window.store.setBookmarks([{ id: 9, type: 'rdp', host: 'legacy.example.org' }, { id: 10, host: 'keep' }])
+      window.store.setBookmarkGroups([{ id: 7, title: 'Legacy', bookmarkIds: [9, 10], bookmarkGroupIds: [] }])
     })
     await requestTool('delete_bookmarks', { groupId: 7, ids: [9] })
     await expect(dialog).toContainText('legacy.example.org')
+    await client.evaluate(() => {
+      window.store.uploadSettingAll = () => window.dispatchedTools.push('upload')
+      window.store.setConfig({ syncSetting: { autoSync: true, autoSyncInterval: 0, autoSyncDirection: 'upload' } })
+    })
     await confirm()
-    await expectDispatched([])
-    expect(await client.evaluate(() => window.store.bookmarks)).toEqual([])
-    expect(await client.evaluate(() => window.store.bookmarkGroups[0].bookmarkIds)).toEqual([])
+    await expectDispatched(['upload'])
+    expect(await client.evaluate(() => window.store.bookmarks.map(b => b.id))).toEqual([10])
+    expect(await client.evaluate(() => window.store.bookmarkGroups[0].bookmarkIds)).toEqual([10])
   })
 
   test('stops bookmark deletion when another window changes the saved target or category', async () => {
