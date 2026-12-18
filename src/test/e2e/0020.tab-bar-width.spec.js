@@ -137,3 +137,42 @@ test('double-clicking the default local tab reveals the overflow controls', asyn
     await app.close()
   }
 })
+
+test('horizontal gestures and session list scrolling stay native', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.store.tabs.length)
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0].setBounds({ x: 100, y: 100, width: 1200, height: 800 })
+    })
+    await page.evaluate(() => {
+      for (let i = 0; i < 16; i++) window.store.addTab()
+    })
+    const bar = page.locator('.v1 .tabs')
+    const inner = bar.locator('.tabs-inner')
+    const scrollLeft = () => inner.evaluate(el => el.scrollLeft)
+    await expect(bar.locator('.tab')).toHaveCount(17)
+    await inner.hover()
+
+    // Start away from both edges so a spurious rightward step is visible.
+    await inner.evaluate(el => { el.scrollLeft = 300 })
+    const start = await scrollLeft()
+    expect(start).toBeGreaterThan(0)
+    await page.mouse.wheel(-60, 0)
+    await expect.soft.poll(scrollLeft).toBeLessThan(start)
+
+    const list = bar.locator('.session-list-trigger')
+    await list.click()
+    const results = page.locator('.session-list-results')
+    await results.hover()
+    await inner.evaluate(el => { el.scrollLeft = 0 })
+    await page.mouse.wheel(0, 160)
+    await expect.poll(() => results.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+    await list.click()
+    await expect(results).toBeHidden()
+    expect(await scrollLeft()).toBe(0)
+  } finally {
+    await app.close()
+  }
+})

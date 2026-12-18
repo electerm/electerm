@@ -59,6 +59,7 @@ export default class Tabs extends Component {
   componentWillUnmount () {
     refs.remove('tab-bar-' + this.props.batch)
     this.resizeObserver.disconnect()
+    this.scrollByWheel.cancel()
   }
 
   observeTabBar () {
@@ -170,9 +171,19 @@ export default class Tabs extends Component {
     this.domRef.current.scrollTo({ left: scrollLeft, behavior: 'smooth' })
   }
 
-  handleWheelEvent = throttle((e) => {
+  handleWheelEvent = e => {
+    // React bubbles events from portaled popups through the tab bar. Check
+    // containment while currentTarget is still available, before throttling.
+    if (!e.currentTarget.contains(e.target)) return
+    // Leave horizontal gestures, Shift+wheel and shortcuts to their handlers.
+    if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey ||
+      Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return
+    this.scrollByWheel(e.deltaY)
+  }
+
+  scrollByWheel = throttle((deltaY) => {
     if (this.state.overflow) {
-      if (e.deltaY < 0) {
+      if (deltaY < 0) {
         this.handleScrollLeft()
       } else {
         this.handleScrollRight()
