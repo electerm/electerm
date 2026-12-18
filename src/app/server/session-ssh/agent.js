@@ -145,8 +145,9 @@ class IdentityAgent extends BaseAgent {
         remaining.delete(id)
       }
       if (this.selection === 'remaining') return callback(null, [...remaining.values()])
-      // A pinned signer may be present only as a native agent certificate.
-      if (this.pinned && !this.certificate && !preferred.length) return callback(null, signers)
+      // Without an explicit certificate, keep the agent's order for the
+      // pinned key and all its native certificates, even when both exist.
+      if (this.pinned && !this.certificate) return callback(null, signers)
       callback(null, this.selection === 'preferred' ? preferred : [...preferred, ...remaining.values()])
     })
   }

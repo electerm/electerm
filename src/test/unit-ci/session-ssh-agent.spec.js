@@ -524,20 +524,27 @@ describe('SSH agent auth', () => {
         assert.deepEqual(blobs, [certificate, key.getPublicSSH()])
       }
 
-      // ssh-add -d -k can leave only the certificate in the agent.
-      // ssh-add -l still prints the underlying public key's fingerprint.
-      agentKeys.shift()
-      for (const [agentIdentity, expected] of [
-        [signer.publicKey, [certType]],
-        [fingerprint(key), [certType]],
-        [fingerprint(wrong), []]
-      ]) {
-        for (const file of [certificatePath, undefined]) {
-          const { agent } = buildConnectOptions({ sshAgent: path.join(tmpDir, 'agent'), agentIdentity, certificatePath: file })
-          const selected = await promisify(agent.getIdentities).call(agent)
-          assert.deepEqual(selected.map(key => key.type), expected)
-        }
+      // ssh-add -l prints the same fingerprint for a key and its certificate.
+      // An explicit certificate is preferred. Otherwise keep the agent order.
+      async function checkPin (agentIdentity, file, expected) {
+        const { agent } = buildConnectOptions({ sshAgent: path.join(tmpDir, 'agent'), agentIdentity, certificatePath: file })
+        const selected = await promisify(agent.getIdentities).call(agent)
+        assert.deepEqual(selected.map(key => key.getCertificateBuffer?.() || key.getPublicSSH()), expected)
       }
+      for (const pin of [signer.publicKey, fingerprint(key)]) {
+        await checkPin(pin, undefined, [key.getPublicSSH(), certificate])
+        await checkPin(pin, certificatePath, [certificate, key.getPublicSSH()])
+      }
+      await checkPin(text, undefined, [certificate])
+      await checkPin(fingerprint(wrong), undefined, [])
+
+      // ssh-add -d -k can leave only the certificate in the agent.
+      agentKeys.shift()
+      for (const pin of [signer.publicKey, fingerprint(key)]) {
+        await checkPin(pin, undefined, [certificate])
+        await checkPin(pin, certificatePath, [certificate])
+      }
+      await checkPin(fingerprint(wrong), certificatePath, [])
     })
   }
 
