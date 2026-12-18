@@ -468,7 +468,7 @@ describe('SSH agent auth', () => {
       const text = certType + ' ' + certificate.toString('base64')
       const certificatePath = signer.privateKeyPath + '-cert.pub'
       fs.writeFileSync(certificatePath, text.replace(' ', '\t') + '\n')
-      const { certificateIdentities } = require('../../app/server/session-ssh/agent')
+      const { certificateIdentities, fingerprint } = require('../../app/server/session-ssh/agent')
       assert.deepEqual(certificateIdentities(text, [ca]), [])
       assert.deepEqual(certificateIdentities(type + ' ' + certificate.toString('base64'), [key]), [])
       assert.equal(certificateIdentities(text.replace(' ', '  '), [key]).length, 1)
@@ -522,6 +522,21 @@ describe('SSH agent auth', () => {
           for (const key of keys) blobs.push(key.getCertificateBuffer?.() || key.getPublicSSH())
         }
         assert.deepEqual(blobs, [certificate, key.getPublicSSH()])
+      }
+
+      // ssh-add -d -k can leave only the certificate in the agent.
+      // ssh-add -l still prints the underlying public key's fingerprint.
+      agentKeys.shift()
+      for (const [agentIdentity, expected] of [
+        [signer.publicKey, [certType]],
+        [fingerprint(key), [certType]],
+        [fingerprint(wrong), []]
+      ]) {
+        for (const file of [certificatePath, undefined]) {
+          const { agent } = buildConnectOptions({ sshAgent: path.join(tmpDir, 'agent'), agentIdentity, certificatePath: file })
+          const selected = await promisify(agent.getIdentities).call(agent)
+          assert.deepEqual(selected.map(key => key.type), expected)
+        }
       }
     })
   }

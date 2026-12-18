@@ -1,5 +1,6 @@
 const { createHash } = require('crypto')
 const { BaseAgent, createAgent, utils } = require('@electerm/ssh2')
+const composite = require('@electerm/ssh2/lib/protocol/mldsa44-ed25519.js')
 
 function blobFingerprint (data) {
   return 'SHA256:' + createHash('sha256').update(data).digest('base64').replace(/=+$/, '')
@@ -7,6 +8,15 @@ function blobFingerprint (data) {
 
 function fingerprint (key) {
   return blobFingerprint(key.getPublicSSH())
+}
+
+function matchesPin (key, identities) {
+  if (identities.includes(fingerprint(key))) return true
+  // OpenSSH displays the subject's fingerprint for a certificate. Use it
+  // for selection only, keeping distinct certificate blobs in the offer list.
+  const type = composite.certificates.get(key.type)
+  if (!type || !key.certificate?.subject) return false
+  return identities.includes(blobFingerprint(composite.publicBlob(type, key.certificate.subject)))
 }
 
 function identityFingerprint (value) {
@@ -68,13 +78,11 @@ function certificateIdentity (certificate, keys) {
   const type = data.toString('ascii', 4, typeEnd)
   // OpenSSH 10.6 changed both the certificate and the underlying key name.
   // Let ssh2 validate the certificate structure and its text label first.
-  const composite = type.startsWith('ssh-mldsa44-ed25519-cert')
-  if (composite && !utils.parseKey(fields ? fields.join(' ') : data)?.certificate) return
+  const isComposite = type.startsWith('ssh-mldsa44-ed25519-cert')
+  if (isComposite && !utils.parseKey(fields ? fields.join(' ') : data)?.certificate) return
   const start = typeEnd + 4 + data.readUInt32BE(typeEnd)
   for (const key of keys) {
-    const certType = key.type === 'ssh-mldsa44-ed25519'
-      ? key.type + '-cert'
-      : key.type.replace(/@openssh\.com$/, '') + '-cert-v01@openssh.com'
+    const certType = composite.certificateType(key.type) || key.type.replace(/@openssh\.com$/, '') + '-cert-v01@openssh.com'
     if (type !== certType) continue
     const publicData = key.getPublicSSH().subarray(4 + Buffer.byteLength(key.type))
     if (!publicData.equals(data.subarray(start, start + publicData.length))) continue
@@ -82,7 +90,7 @@ function certificateIdentity (certificate, keys) {
     return Object.assign(Object.create(key), { certificate: true, getCertificateBuffer: () => data })
   }
   // Some agents expose the certificate without a separate raw signer.
-  if (composite) return keys.find(key => key.type === type && key.getCertificateBuffer?.().equals(data))
+  if (isComposite) return keys.find(key => key.type === type && key.getCertificateBuffer?.().equals(data))
 }
 
 // A server can require two distinct public keys on one connection. Give
@@ -124,7 +132,7 @@ class IdentityAgent extends BaseAgent {
       this.available.clear()
       if (err) return callback(err)
       const remaining = new Map(keys.map(key => [fingerprint(key), key]))
-      const signers = this.pinned ? keys.filter(key => this.identities.includes(fingerprint(key))) : keys
+      const signers = this.pinned ? keys.filter(key => matchesPin(key, this.identities)) : keys
       const preferred = certificateIdentities(this.certificate, signers)
       // ssh-add also loads companion certificates. Keep the configured
       // offer in declaration order and leave the raw key as a fallback.
@@ -137,6 +145,8 @@ class IdentityAgent extends BaseAgent {
         remaining.delete(id)
       }
       if (this.selection === 'remaining') return callback(null, [...remaining.values()])
+      // A pinned signer may be present only as a native agent certificate.
+      if (this.pinned && !this.certificate && !preferred.length) return callback(null, signers)
       callback(null, this.selection === 'preferred' ? preferred : [...preferred, ...remaining.values()])
     })
   }
