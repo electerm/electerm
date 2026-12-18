@@ -107,7 +107,7 @@ function getAgentOptions ({ useSshAgent, sshAgent, agentForward, password, agent
       }
     }
     const restricted = agentIdentity || ((files || privateKey) && identitiesOnly !== false)
-    if (!restricted && (hasFileCandidate || privateKey || password)) remainingAgent = new IdentityAgent(agent, identities, 'remaining')
+    if (!restricted && (hasFileCandidate || privateKey || password)) remainingAgent = new IdentityAgent(agent, identities, 'remaining', certificate)
     agent = new IdentityAgent(agent, identities, restricted || remainingAgent ? 'preferred' : 'all', certificate, fileIdentities, !!agentIdentity)
   }
   const options = { agent: agent || undefined }

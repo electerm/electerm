@@ -467,10 +467,12 @@ describe('SSH agent auth', () => {
       const certificate = Buffer.concat([body, sshString(signature)])
       const text = certType + ' ' + certificate.toString('base64')
       const certificatePath = signer.privateKeyPath + '-cert.pub'
-      fs.writeFileSync(certificatePath, text + '\n')
+      fs.writeFileSync(certificatePath, text.replace(' ', '\t') + '\n')
       const { certificateIdentities } = require('../../app/server/session-ssh/agent')
       assert.deepEqual(certificateIdentities(text, [ca]), [])
       assert.deepEqual(certificateIdentities(type + ' ' + certificate.toString('base64'), [key]), [])
+      assert.equal(certificateIdentities(text.replace(' ', '  '), [key]).length, 1)
+      assert.equal(certificateIdentities(certificate, [key]).length, 1)
       const wrong = parseKey(utils.generateKeyPairSync(type).private)
       assert.deepEqual(certificateIdentities(certificate, [wrong]), [])
 
@@ -481,7 +483,8 @@ describe('SSH agent auth', () => {
       })
       t.after(() => server.close())
       const { OpenSSHAgent } = require('@electerm/ssh2')
-      t.mock.method(OpenSSHAgent.prototype, 'getIdentities', cb => cb(null, [parseKey(signer.publicKey)]))
+      const agentKeys = [parseKey(signer.publicKey)]
+      t.mock.method(OpenSSHAgent.prototype, 'getIdentities', cb => cb(null, agentKeys))
       const sign = t.mock.method(OpenSSHAgent.prototype, 'sign', (pub, data, opts, cb) => {
         assert.deepEqual(pub.getPublicSSH(), key.getPublicSSH())
         cb(null, key.sign(data))
@@ -503,6 +506,23 @@ describe('SSH agent auth', () => {
       }
       assert.deepEqual(offers, [certType, certType, certType])
       assert.equal(sign.mock.callCount(), 1)
+
+      // ssh-add can load both the raw key and its companion certificate.
+      // The configured certificate should occur once, before the raw fallback.
+      const { buildConnectOptions } = require('../../app/server/session-ssh/options')
+      const { promisify } = require('node:util')
+      const native = parseKey(certificate)
+      assert.deepEqual(certificateIdentities(text, [native]), [native])
+      agentKeys.push(native)
+      for (const password of [undefined, 'fallback']) {
+        const { agent, remainingAgent } = buildConnectOptions({ sshAgent: path.join(tmpDir, 'agent'), certificatePath, password })
+        const blobs = []
+        for (const source of [agent, remainingAgent].filter(Boolean)) {
+          const keys = await promisify(source.getIdentities).call(source)
+          for (const key of keys) blobs.push(key.getCertificateBuffer?.() || key.getPublicSSH())
+        }
+        assert.deepEqual(blobs, [certificate, key.getPublicSSH()])
+      }
     })
   }
 

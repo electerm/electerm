@@ -1,8 +1,12 @@
 const { createHash } = require('crypto')
 const { BaseAgent, createAgent, utils } = require('@electerm/ssh2')
 
+function blobFingerprint (data) {
+  return 'SHA256:' + createHash('sha256').update(data).digest('base64').replace(/=+$/, '')
+}
+
 function fingerprint (key) {
-  return 'SHA256:' + createHash('sha256').update(key.getPublicSSH()).digest('base64').replace(/=+$/, '')
+  return blobFingerprint(key.getPublicSSH())
 }
 
 function identityFingerprint (value) {
@@ -56,9 +60,8 @@ function certificateIdentities (certificate, keys) {
 // The certificate contains a nonce followed by the subject's public-key
 // fields. Offer it only with the agent key that can sign for that subject.
 function certificateIdentity (certificate, keys) {
-  const data = Buffer.isBuffer(certificate) && certificate[0] === 0
-    ? certificate
-    : Buffer.from(String(certificate).trim().split(/\s+/)[1] || '', 'base64')
+  const fields = Buffer.isBuffer(certificate) ? null : certificate.trim().split(/\s+/, 2)
+  const data = fields ? Buffer.from(fields[1] || '', 'base64') : certificate
   if (data.length < 8) return
   const typeEnd = 4 + data.readUInt32BE(0)
   if (typeEnd + 4 > data.length) return
@@ -66,7 +69,7 @@ function certificateIdentity (certificate, keys) {
   // OpenSSH 10.6 changed both the certificate and the underlying key name.
   // Let ssh2 validate the certificate structure and its text label first.
   const composite = type.startsWith('ssh-mldsa44-ed25519-cert')
-  if (composite && !utils.parseKey(certificate)?.certificate) return
+  if (composite && !utils.parseKey(fields ? fields.join(' ') : data)?.certificate) return
   const start = typeEnd + 4 + data.readUInt32BE(typeEnd)
   for (const key of keys) {
     const certType = key.type === 'ssh-mldsa44-ed25519'
@@ -78,6 +81,8 @@ function certificateIdentity (certificate, keys) {
     // Preserve ssh2's parsed-key interface for signing with the raw agent key.
     return Object.assign(Object.create(key), { certificate: true, getCertificateBuffer: () => data })
   }
+  // Some agents expose the certificate without a separate raw signer.
+  if (composite) return keys.find(key => key.type === type && key.getCertificateBuffer?.().equals(data))
 }
 
 // A server can require two distinct public keys on one connection. Give
@@ -121,6 +126,9 @@ class IdentityAgent extends BaseAgent {
       const remaining = new Map(keys.map(key => [fingerprint(key), key]))
       const signers = this.pinned ? keys.filter(key => this.identities.includes(fingerprint(key))) : keys
       const preferred = certificateIdentities(this.certificate, signers)
+      // ssh-add also loads companion certificates. Keep the configured
+      // offer in declaration order and leave the raw key as a fallback.
+      for (const key of preferred) remaining.delete(blobFingerprint(key.getCertificateBuffer()))
       for (const id of this.identities) {
         if (remaining.has(id)) {
           preferred.push(remaining.get(id))
