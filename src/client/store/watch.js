@@ -4,9 +4,8 @@
 
 import createTitle from '../common/create-title'
 import { forgetBellNotify } from '../common/tab-bell'
-import { autoRun, runInAction } from 'manate'
+import { autoRun } from 'manate'
 import { update, remove, insert, chatHistoryBaseline, dbNamesForWatch, dbNamesForSync } from '../common/db'
-import { toItems } from '../common/init-data'
 import {
   sftpDefaultSortSettingKey,
   checkedKeysLsKey,
@@ -23,68 +22,6 @@ import { refsStatic } from '../components/common/ref'
 import dataCompare from '../common/data-compare'
 import { widgetThemeHost } from '../common/widget-theme.js'
 import equal from 'fast-deep-equal'
-
-// Automatic upload sends whole collections. Another window may have changed
-// an unrelated bookmark without invalidating the reviewed deletion.
-async function bookmarkSnapshotIsCurrent (store) {
-  for (const name of ['bookmarks', 'bookmarkGroups']) {
-    const rows = await window.pre.runGlobalAsync('dbAction', name, 'find', {})
-    if (!Array.isArray(rows) || rows.length !== store[name].length) return false
-    const saved = new Map(toItems(rows).map(row => [row.id, row]))
-    for (const { id, _id, ...fields } of deepCopy(store[name])) {
-      if ((_id && _id !== id) || !Object.keys(fields).length || Object.hasOwn(fields, '_encdata')) return false
-      let key = id
-      if (typeof id === 'number' && !saved.has(id)) {
-        // SQLite binds legacy numeric keys as text. Resolve them through
-        // the adapter so an unrelated string ID cannot match by coercion.
-        const row = await window.pre.runGlobalAsync('dbAction', name, 'findOne', { _id: id })
-        if (!row) return false
-        key = row._id
-      }
-      if (!equal({ id: key, ...fields }, saved.get(key))) return false
-      saved.delete(key)
-    }
-  }
-  return true
-}
-
-async function notifyDataChange (store, name, reviewedDeletion = false) {
-  await store.updateLastDataUpdateTime()
-  if (dbNamesForSync.includes(name)) {
-    const { autoSync, autoSyncInterval, autoSyncDirection } = store.config.syncSetting || {}
-    if (autoSync && autoSyncInterval === 0) {
-      if (autoSyncDirection === 'download') {
-        if (reviewedDeletion) {
-          return 'Automatic download skipped to preserve unreviewed bookmarks. A later sync may restore deleted bookmarks.'
-        }
-        await store.downloadSettingAll()
-      } else {
-        if (reviewedDeletion && !await bookmarkSnapshotIsCurrent(store)) {
-          return 'Automatic upload skipped because saved bookmarks differ from this window. Reload before syncing.'
-        }
-        await store.uploadSettingAll()
-      }
-    }
-  }
-}
-
-// The main process already committed these rows. Publish once and advance
-// both watcher snapshots before they can issue a second, unchecked write.
-export async function publishBookmarkDeletion (ids) {
-  const { store } = window
-  runInAction(() => {
-    store.setBookmarks(store.bookmarks.filter(b => !ids.has(b.id)))
-    for (const group of store.bookmarkGroups) {
-      if (group.bookmarkIds?.some(id => ids.has(id))) {
-        group.bookmarkIds = group.bookmarkIds.filter(id => !ids.has(id))
-      }
-    }
-    store.bookmarksMap = new Map(store.bookmarks.map(b => [b.id, b]))
-    window.watchbookmarks.reseed()
-    window.watchbookmarkGroups.reseed()
-  })
-  return notifyDataChange(store, 'bookmarks', true)
-}
 
 export default store => {
   // Follow the live sessions, including bulk closes, reloads and layout
@@ -166,7 +103,18 @@ export default store => {
           n.map(d => [d.id, d])
         )
       }
-      await notifyDataChange(store, name)
+      await store.updateLastDataUpdateTime()
+      if (dbNamesForSync.includes(name)) {
+        const syncSetting = store.config.syncSetting || {}
+        const { autoSync, autoSyncInterval, autoSyncDirection } = syncSetting
+        if (autoSync && autoSyncInterval === 0) {
+          if (autoSyncDirection === 'download') {
+            await store.downloadSettingAll()
+          } else {
+            await store.uploadSettingAll()
+          }
+        }
+      }
       return store[name]
     }, schedule)
     // Make the current store contents the watcher's baseline, so a later

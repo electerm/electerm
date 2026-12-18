@@ -8,7 +8,6 @@ const { resolve } = require('path')
 const fs = require('fs')
 const uid = require('../common/uid')
 const { DatabaseSync } = require('node:sqlite')
-const { withBookmarkDeletion } = require('./bookmark-deletion')
 
 // Tables whose stored data values should be encrypted at rest
 const ENC_TABLES = new Set(['bookmarks', 'profiles', 'data', 'history', 'terminalCommandHistory', 'aiChatHistory', 'aiConfigs'])
@@ -38,9 +37,6 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
   // Create two database instances
   const mainDb = new DatabaseSync(mainDbPath)
   const dataDb = new DatabaseSync(dataDbPath)
-  // Bookmark deletion must commit the order in the second file together
-  // with the bookmark and category rows in the first.
-  mainDb.prepare('ATTACH DATABASE ? AS settings').run(dataDbPath)
 
   const tables = [
     'bookmarks',
@@ -218,7 +214,7 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
   }
 
   return {
-    dbAction: withBookmarkDeletion(dbAction, mainDb),
+    dbAction,
     importNedbRecord,
     close () {
       mainDb.close()

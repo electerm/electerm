@@ -769,7 +769,7 @@ async function dispatchToolCall (toolName, args, options) {
     case 'edit_bookmark':
       return JSON.stringify(editBookmark(args, options))
     case 'delete_bookmarks':
-      return JSON.stringify(await deleteBookmarks(args, options))
+      return JSON.stringify(deleteBookmarks(args, options))
     case 'get_bookmark_edit_schema':
       return JSON.stringify(getBookmarkEditSchema(args, options))
     case 'open_bookmark':

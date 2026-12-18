@@ -1,6 +1,6 @@
 import { bookmarkSchemas } from '../../common/bookmark-schemas'
-import { publishBookmarkDeletion } from '../../store/watch'
-import { commonDataBits, commonStopBits } from '../../common/constants'
+import { commonDataBits, commonStopBits, settingMap } from '../../common/constants'
+import { runInAction } from 'manate'
 import { parseWebBookmarkUrl, webBookmarkUrlPattern } from '../../common/web-bookmark-url'
 import { credentialMask } from './agent-redaction'
 import { stepProperties } from './agent-creators'
@@ -60,7 +60,7 @@ export const deleteBookmarksTool = {
   function: {
     name: 'delete_bookmarks',
     strict: false,
-    description: 'Permanently delete saved bookmarks matching ALL supplied filters. Provide at least one filter. Categories and their subcategories are preserved. Returns the number deleted.',
+    description: 'Delete saved bookmarks matching all supplied filters after user confirmation. Provide at least one filter. Categories and their subcategories are preserved. Returns the number deleted.',
     parameters: {
       type: 'object',
       minProperties: 1,
@@ -215,37 +215,31 @@ export function getBookmarkDeletion (args) {
     (!selected || selected.has(b.id)) &&
     (!type || getBookmarkType(b) === type)
   )
-  const matched = new Set(bookmarks.map(b => b.id))
-  const groups = store.bookmarkGroups.filter(g => g.bookmarkIds?.some(id => matched.has(id)))
-  // db.insert prefers _id, while the watcher removes by id. A falsy id
-  // means remove ALL rows on NeDB. Never submit an ambiguous record.
-  for (const { id, _id } of [...bookmarks, ...groups]) {
+  // delItems removes every row with a matching ID, including duplicates.
+  const matched = new Set()
+  for (const { id, _id, ...fields } of bookmarks) {
     if (!id || !matchesField(id, bookmarkId) || (_id && _id !== id)) {
-      throw new Error('Inconsistent bookmark or category ID. Reload before deleting bookmarks.')
+      throw new Error('Invalid or inconsistent bookmark ID')
     }
+    if (!Object.keys(fields).length || Object.hasOwn(fields, '_encdata')) {
+      throw new Error('Cannot delete an unreadable bookmark')
+    }
+    matched.add(id)
   }
-  return { groupTitle: group?.title, bookmarks, groups }
+  if (matched.size !== bookmarks.length || store.bookmarks.filter(b => matched.has(b.id)).length !== matched.size) {
+    throw new Error('Cannot delete bookmarks with duplicate IDs')
+  }
+  return { groupTitle: group?.title, bookmarks }
 }
 
-export async function deleteBookmarks (args, reviewed) {
+export function deleteBookmarks (args, reviewed) {
   const { store } = window
   if (!isEqual(reviewed, getBookmarkDeletion(args))) {
     throw new Error('The matching bookmarks changed during approval. Review them before retrying.')
   }
-  const ids = new Set(reviewed.bookmarks.map(b => b.id))
-  // A duplicate ID in imported data could also remove a bookmark outside the filter.
-  if (ids.size !== reviewed.bookmarks.length || store.bookmarks.filter(b => ids.has(b.id)).length !== ids.size) {
-    throw new Error('Cannot delete bookmarks with duplicate IDs')
-  }
-  const result = await window.pre.runGlobalAsync('dbAction', 'bookmarks', 'deleteReviewed', JSON.parse(JSON.stringify(reviewed)))
-  if (result?.deleted !== ids.size) throw new Error('Could not confirm bookmark deletion')
-  const warning = await publishBookmarkDeletion(ids)
-  if (warning) return { ...result, warning }
-  const restored = store.bookmarks.filter(b => ids.has(b.id)).length
-  if (restored) {
-    return { deleted: ids.size - restored, restored, message: 'Some bookmarks reappeared after deletion. Check sync settings before retrying.' }
-  }
-  return result
+  const ids = reviewed.bookmarks.map(b => b.id)
+  runInAction(() => store.delItems(ids, settingMap.bookmarks))
+  return { deleted: ids.length }
 }
 
 function validateCommandShortcuts (commands, previous, layout) {
