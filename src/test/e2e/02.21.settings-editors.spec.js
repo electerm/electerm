@@ -313,6 +313,17 @@ test('settings split respects pane minimums and remembers each tab across window
     // A short drawer can lose some of its usable width to a vertical scrollbar.
     await resizeWindow(1100, 460)
     await expect(right).toHaveCSS('width', '450px')
+    // Dragging away and back to a clamped position must preserve the original ratio.
+    const grip = await handle.boundingBox()
+    const x = grip.x + grip.width / 2
+    const y = grip.y + grip.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x - 80, y)
+    await expect(right).toHaveCSS('width', '530px')
+    await page.mouse.move(x + 40, y)
+    await expect(right).toHaveCSS('width', '450px')
+    await page.mouse.up()
     await resizeWindow(1200)
     await expect(right).toHaveCSS('width', '450px')
     await dragTo(0.5)

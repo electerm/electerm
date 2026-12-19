@@ -53,6 +53,12 @@ function SettingCol (props) {
   const left = Math.max(minLeft, Math.min(maxLeft, preferred))
 
   function resize (value, finished) {
+    // DragHandle keeps this callback from pointer-down. Undo the preview if the
+    // pointer returns to the starting split, which may be clamped or a default.
+    if (value === left) {
+      setRatio(ratio)
+      return
+    }
     const next = value / width
     setRatio(next)
     if (finished) ls.setItem(key, next)
