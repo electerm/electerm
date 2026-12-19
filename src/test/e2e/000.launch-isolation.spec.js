@@ -29,7 +29,26 @@ function checkRoot () {
   expect(env.DATA_PATH).toBe(join(root, 'data'))
   expect(env.HOME).toBe(join(root, 'home'))
   expect(env.USERPROFILE).toBe(join(root, 'home'))
+  expect(env.TMPDIR).toBe(join(root, 'tmp'))
+  expect(env.TEMP).toBe(env.TMPDIR)
+  expect(env.TMP).toBe(env.TMPDIR)
   expect(env.NODE_TEST).toBe('yes')
+
+  if (process.env.E2E_WORKERS) {
+    const slot = test.info().parallelIndex
+    const displays = JSON.parse(process.env.E2E_DISPLAYS)
+    expect(new Set(displays).size).toBe(displays.length)
+    expect(env.DISPLAY).toBe(displays[slot])
+    expect(env.TEST_USER).toBe('etest' + slot)
+    expect(env.TEST_PORT).toBe(String(2230 + slot))
+    expect(env.E2E_SERVER_PORT).toBe(String(25000 + slot * 500))
+    expect(env.HOME).not.toBe(process.env.HOME)
+    expect(env.TMPDIR).not.toBe(process.env.TMPDIR)
+    expect(env.DATA_PATH).not.toBe(process.env.DATA_PATH)
+    // Model a long spec-owned root followed by Chromium's Linux socket.
+    const socket = join(process.env.TMPDIR, 'electerm-settings-tab-switch-XXXXXX', 'tmp', 'scoped_dirXXXXXX', 'SingletonSocket')
+    expect(Buffer.byteLength(socket)).toBeLessThan(108)
+  }
 
   // nothing shared with another test, and nothing in the repo or the real home
   for (const prev of seen) {

@@ -70,3 +70,32 @@ test('MCP autorun uses the remembered key across launches', async t => {
   assert.match(generated, /^ett_.+/)
   assert.equal(await launch(''), generated)
 })
+
+test('a successful server restart updates an existing autorun entry', async t => {
+  const values = new Map()
+  const store = await loadWidgetStore()
+  global.window = {
+    store,
+    et: { isWebApp: true },
+    localStorage: {
+      getItem: key => values.get(key),
+      setItem: (key, value) => values.set(key, value)
+    }
+  }
+  t.after(() => { delete global.window })
+  store.widgetInstances = []
+  for (const [widgetId, password] of [['ssh-server', 'test'], ['local-ftp-server', 'ftppass']]) {
+    store.autoRunWidgets = [{ id: 'saved', widgetId, config: { autoRun: true, password } }]
+    store.runWidget = t.mock.fn()
+    await store.startAutoRunWidgets()
+    assert.equal(store.runWidget.mock.calls[0].arguments[1].password, password)
+
+    // The form calls this only after the user starts the widget successfully.
+    const replacement = { autoRun: true, password: 'replacement' }
+    store.setWidgetAutoRun(widgetId, true, replacement)
+    assert.equal(store.autoRunWidgets.length, 1)
+    assert.equal(store.autoRunWidgets[0].id, 'saved')
+    await store.startAutoRunWidgets()
+    assert.deepEqual(store.runWidget.mock.calls[1].arguments, [widgetId, replacement])
+  }
+})

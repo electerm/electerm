@@ -3,10 +3,7 @@
  * run functions in seprate process, avoid using electron.remote directly
  */
 
-const fs = require('./fs')
 const log = require('../common/log')
-const fetch = require('./fetch')
-const sync = require('./sync')
 const {
   createTerm,
   testTerm,
@@ -41,9 +38,9 @@ function verify (req, documentId) {
 }
 
 const handlers = new Map(Object.entries({
-  fetch,
-  sync,
-  fs,
+  fetch: (peer, msg) => require('./fetch')(peer, msg),
+  sync: (peer, msg) => require('./sync')(peer, msg),
+  fs: (peer, msg) => require('./fs')(peer, msg),
   'create-terminal': createTerm,
   'test-terminal': testTerm,
   'ssh-algorithms': (peer, { id }) => peer.s({ id, data: require('./ssh2-supported').algorithmChoices() }),

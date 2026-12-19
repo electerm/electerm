@@ -1,19 +1,18 @@
 const { resolve } = require('node:path')
 const { defineConfig } = require('@playwright/test')
+const { workerEnvironment } = require('./common/worker-fixture')
 
-/**
- * The e2e suite runs one Electron app at a time: the specs drive a real window
- * and a real SSH account, so parallel workers would fight over both. Grouping
- * across CI jobs (./groups.json) is what buys wall time instead.
- *
- * Paths are anchored to this file, not to the working directory, so the config
- * can live with the specs instead of in the repo root.
- */
+const env = process.env
+if (env.E2E_WORKERS && env.TEST_PARALLEL_INDEX !== undefined) {
+  Object.assign(env, require('./common/env'), workerEnvironment(env))
+}
+
 module.exports = defineConfig({
   testDir: __dirname,
   outputDir: resolve(__dirname, '../../../test-results'),
   fullyParallel: false,
-  workers: 1,
+  // Different files can run together. Preserve file-scoped hooks and ordering.
+  workers: Number(env.E2E_WORKERS || 1),
   // Every test now cold-starts Electron from its own fresh profile, which alone
   // can take longer than Playwright's 30s default. Specs that need more still
   // override this with their own test.setTimeout.

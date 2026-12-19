@@ -1,7 +1,8 @@
 const { test, expect, _electron: electron } = require('@playwright/test')
 const { Server, utils } = require('@electerm/ssh2')
 const { once } = require('node:events')
-const { mkdtempSync, mkdirSync, symlinkSync, writeFileSync, rmSync } = require('node:fs')
+const { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } = require('node:fs')
+const { rm } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
@@ -13,7 +14,7 @@ test('remote history respects the authenticated user, pane selection and late li
   const options = isolatedAppOptions(root)
   const remote = join(root, 'remote')
   mkdirSync(join(remote, 'many'), { recursive: true })
-  symlinkSync(remote, join(remote, 'many', 'zz-link'), 'dir')
+  symlinkSync(remote, join(remote, 'many', 'zz-link'), process.platform === 'win32' ? 'junction' : 'dir')
   for (let i = 0; i < 140; i++) writeFileSync(join(remote, 'many', String(i)), '')
   writeFileSync(join(options.env.HOME, 'local-file'), '')
   const shared = join(root, 'shared')
@@ -125,6 +126,762 @@ test('remote history respects the authenticated user, pane selection and late li
   } finally {
     await app?.close()
     server.close()
-    rmSync(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  }
+})
+
+test('SFTP reads only the visible prefix until scrolling or a whole-directory action', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'sftp-paging-'))
+  const listings = []
+  let removed = false
+  let alreadyGone = false
+  let pauseHistory = false
+  let missingMulti = false
+  let missingFirst = false
+  let brokenLinks = false
+  const failedStats = []
+  const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').private] }, client => {
+    client.on('error', () => {})
+    client.on('authentication', auth => auth.accept())
+    client.on('ready', () => client.on('session', accept => {
+      accept().on('sftp', accept => {
+        const sftp = accept()
+        sftp.on('STAT', id => failedStats.push(() => sftp.status(id, utils.sftp.STATUS_CODE.NO_SUCH_FILE)))
+        sftp.on('REMOVE', (id, path) => {
+          if (path === '/already-gone/file-000001') {
+            alreadyGone = true
+            return sftp.status(id, utils.sftp.STATUS_CODE.NO_SUCH_FILE)
+          }
+          removed = path === '/removed/file-000001'
+          sftp.status(id, utils.sftp.STATUS_CODE.OK)
+        })
+        sftp.on('OPENDIR', (id, path) => {
+          let total = 720
+          if (path === '/large' && !listings.length) total = 508030
+          if (path === '/wrap-retry') total = 350
+          if (['/cancel', '/cancel-select', '/scroll-refresh', '/dotfiles'].includes(path)) total = 6000
+          const missing = (path === '/removed' && removed) || (path === '/already-gone' && alreadyGone) ||
+            (path === '/multi' && missingFirst) ||
+            (path === '/move-source' && listings.some(dir => dir.path === path))
+          const skip = (path === '/pending-removal' && listings.filter(l => l.path === path).length >= 2) ||
+            (path === '/multi' && missingMulti)
+          const index = listings.push({ path, total, skip, sent: 0, offset: missing ? 1 : 0 }) - 1
+          sftp.handle(id, Buffer.from(String(index)))
+        })
+        sftp.on('READDIR', (id, handle) => {
+          const dir = listings[Number(handle)]
+          if (pauseHistory && dir.sent === 200) dir.pause = true
+          if (dir.fail) return sftp.status(id, utils.sftp.STATUS_CODE.FAILURE)
+          if (dir.sent === dir.total) return sftp.status(id, utils.sftp.STATUS_CODE.EOF)
+          const batch = Array.from({ length: Math.min(100, dir.total - dir.sent) }, () => {
+            if (dir.skip && dir.sent === 200) dir.offset = 1
+            const hidden = (dir.path === '/dotfiles' && dir.sent < 2900) ||
+              (dir.path === '/keys' && dir.sent >= 201 && dir.sent < 500)
+            const prefix = hidden ? '.file-' : 'file-'
+            const filename = prefix + String(++dir.sent + dir.offset).padStart(6, '0')
+            const dangling = (['/wrap-link', '/wrap-retry'].includes(dir.path) && dir.sent === dir.total) ||
+              (dir.path === '/keys' && [201, 501].includes(dir.sent)) ||
+              (dir.path === '/keys-regular' && [202, 204, 206].includes(dir.sent))
+            const mode = dangling || (brokenLinks && dir.sent <= 50) ? 0o120777 : 0o100644
+            return { filename, longname: filename, attrs: { mode } }
+          })
+          if (dir.pause) dir.release = () => dir.fail ? sftp.status(id, utils.sftp.STATUS_CODE.FAILURE) : sftp.name(id, batch)
+          else sftp.name(id, batch)
+        })
+        sftp.on('CLOSE', (id, handle) => {
+          listings[Number(handle)].closed = true
+          sftp.status(id, utils.sftp.STATUS_CODE.OK)
+        })
+      })
+    }))
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  let app
+  try {
+    app = await electron.launch(isolatedAppOptions(root))
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded)
+    await page.evaluate(port => window.store.addTab({
+      type: 'ssh',
+      host: '127.0.0.1',
+      username: 'test',
+      password: 'test',
+      port,
+      enableSftp: true,
+      enableSsh: false,
+      startDirectory: '/large'
+    }), server.address().port)
+    await page.getByRole('button', { name: 'Trust and Save' }).click()
+    const pane = page.locator('.session-current .sftp-remote-section')
+    const address = pane.locator('.sftp-title input')
+    const first = pane.locator('.real-file-item').first()
+    const more = pane.locator('.sftp-expand-all')
+    // Expected errors cover the bottom rows of the remote pane until dismissed.
+    const dismissError = async message => {
+      const notice = page.locator('.notification.error').filter({
+        has: page.getByTitle(message, { exact: true })
+      })
+      await notice.locator('.notification-close').click()
+      await expect(notice).toHaveCount(0)
+    }
+    const expectRetry = async (message = 'Failure') => {
+      await expect(more).toContainText(/retry/i)
+      await dismissError(message)
+    }
+    const scroll = () => pane.locator('.sftp-table-content').evaluate(el => { el.scrollTop = el.scrollHeight })
+    const navigate = async path => {
+      await address.fill(path)
+      await address.press('Enter')
+      await expect.poll(() => page.evaluate(() =>
+        window.refs.get('sftp-' + window.store.activeTabId).state.remotePath
+      )).toBe(path)
+      await expect(more).toContainText('200+')
+    }
+    await expect(first).toHaveAttribute('title', 'file-000001')
+    await expect(more).toContainText('200+')
+    const [large] = listings
+    expect(large.sent).toBe(200)
+    await scroll()
+    await expect(more).toContainText('500+')
+    expect(large.sent).toBe(500)
+    large.pause = true
+    await scroll()
+    await expect.poll(() => !!large.release).toBe(true)
+    await navigate('/sort')
+    await expect.poll(() => large.closed).toBe(true)
+    large.release()
+    const sorting = listings.at(-1)
+    sorting.pause = true
+    await pane.locator('.shi-name.sftp-header-box').click()
+    await expect.poll(() => !!sorting.release).toBe(true)
+    await first.click({ button: 'right' })
+    const rename = page.locator('.ant-dropdown-menu-item[data-menu-id$="doRename"]:visible')
+    await expect(rename).toHaveClass(/disabled/)
+    await page.keyboard.press('Escape')
+    sorting.pause = false
+    sorting.release()
+    await expect(more).toHaveCount(0)
+    await expect(first).toHaveAttribute('title', 'file-000720')
+    await expect.poll(() => sorting.closed).toBe(true)
+    await first.click({ button: 'right' })
+    await expect(rename).toBeEnabled()
+    await page.keyboard.press('Escape')
+
+    // A refresh of this same directory should preserve the requested sort.
+    const beforeRefresh = listings.length
+    await address.press('Enter')
+    await expect.poll(() => listings.length).toBeGreaterThan(beforeRefresh)
+    await expect.poll(() => listings.at(-1).sent).toBe(720)
+    await expect(more).toHaveCount(0)
+    await expect(first).toHaveAttribute('title', 'file-000720')
+    await expect(pane.locator('.shi-name.sftp-header-box')).toHaveClass(/is-sorting/)
+
+    // Do not rebuild the whole index for every page of hidden entries.
+    await page.evaluate(() => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      panel.setState({ remoteShowHiddenFile: false })
+      const build = panel.buildTree
+      window.indexSizes = []
+      panel.buildTree = (rows, type, path) => {
+        if (type === 'remote' && path === '/dotfiles') window.indexSizes.push(rows.length)
+        return build(rows, type, path)
+      }
+    })
+    await address.fill('/dotfiles')
+    await address.press('Enter')
+    await expect(first).toHaveAttribute('title', 'file-002901')
+    expect(await page.evaluate(() => window.indexSizes)).toEqual([200, 3200])
+    expect(listings.at(-1).sent).toBe(3200)
+
+    const selectionSize = () => page.evaluate(() =>
+      window.refs.get('sftp-' + window.store.activeTabId).state.selectedFiles.size)
+    for (const query of ['720', 'missing']) {
+      await navigate('/filter-' + query)
+      const filtering = listings.at(-1)
+      filtering.pause = true
+      await first.click()
+      await page.keyboard.type(query)
+      await expect.poll(() => !!filtering.release).toBe(true)
+      await page.keyboard.press('ArrowDown')
+      expect(await selectionSize()).toBe(0)
+      filtering.pause = false
+      filtering.release()
+      await expect(more).toHaveCount(0)
+      if (query === '720') {
+        await expect(first).toHaveAttribute('title', 'file-000720')
+        await expect(first).toHaveClass(/selected/)
+        await expect(pane.locator('.real-file-item')).toHaveCount(1)
+      } else {
+        expect(await selectionSize()).toBe(0)
+      }
+    }
+
+    // Clearing a filter stops a full scan after the in-flight batch.
+    await navigate('/cancel')
+    const cancelled = listings.at(-1)
+    cancelled.pause = true
+    await first.click()
+    await page.keyboard.type('z')
+    await expect.poll(() => !!cancelled.release).toBe(true)
+    await page.keyboard.press('Escape')
+    cancelled.pause = false
+    cancelled.release()
+    await expect(more).toContainText('4300+')
+    expect(cancelled.sent).toBe(4300)
+    await scroll()
+    await expect(more).toContainText('4600+')
+
+    await navigate('/cancel-select')
+    const superseded = listings.at(-1)
+    superseded.pause = true
+    await first.click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await expect.poll(() => !!superseded.release).toBe(true)
+    const replacement = pane.locator('.real-file-item[title="file-000002"]')
+    await replacement.click()
+    superseded.pause = false
+    superseded.release()
+    await expect(more).not.toHaveClass(/ant-btn-loading/)
+    await expect(replacement).toHaveClass(/selected/)
+    expect(superseded.sent).toBeLessThan(superseded.total)
+
+    await navigate('/select')
+    await first.click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await expect.poll(selectionSize).toBe(720)
+    // The original file-000001 is now last in the sorted view. Shift-click
+    // the second row to shrink the selection from the end of the list.
+    await pane.locator('.real-file-item[title="file-000719"]').click({ modifiers: ['Shift'] })
+    await expect.poll(selectionSize).toBe(2)
+
+    // Home clears the filter even when the path stays the same. Never
+    // apply an interrupted filtered Select all to the entire directory.
+    await navigate('/large')
+    const home = listings.at(-1)
+    home.pause = true
+    await first.click()
+    await page.keyboard.type('001')
+    await expect.poll(() => !!home.release).toBe(true)
+    await page.keyboard.press('ControlOrMeta+a')
+    await pane.locator('.sftp-title .anticon-home').click({ timeout: 5000 })
+    await expect.poll(() => home.closed).toBe(true)
+    home.release()
+    await expect.poll(() => page.evaluate(() =>
+      window.refs.get('sftp-' + window.store.activeTabId).state.remoteReading)).toBe(false)
+    expect(await selectionSize()).toBe(0)
+    await expect(more).toContainText('200+')
+
+    // A background refresh (for example after a transfer) replaces the
+    // cursor while a whole-directory action is waiting for another page.
+    for (const action of ['select', 'expand']) {
+      await navigate('/refresh-' + action)
+      const interrupted = listings.at(-1)
+      interrupted.pause = true
+      if (action === 'select') {
+        await first.click()
+        await page.keyboard.press('ControlOrMeta+a')
+      } else {
+        await more.click()
+      }
+      await expect.poll(() => !!interrupted.release).toBe(true)
+      await page.evaluate(() => window.refs.get('sftp-' + window.store.activeTabId).remoteList())
+      await expect.poll(() => interrupted.closed).toBe(true)
+      interrupted.release()
+      await expect(more).toHaveCount(0)
+      expect(listings.at(-1).sent).toBe(720)
+      if (action === 'select') expect(await selectionSize()).toBe(720)
+    }
+
+    // A successful remote move removes the selected source. Its refresh
+    // should not scan the entire directory looking for the old filename.
+    await navigate('/move-source')
+    await first.click()
+    await page.evaluate(() => {
+      const tabId = window.store.activeTabId
+      const panel = window.refs.get('sftp-' + tabId)
+      panel.sftp.mv = async (from, to) => { window.moved = [from, to] }
+      panel.addTransferList([{
+        id: 'paging-move',
+        tabId,
+        typeFrom: 'remote',
+        typeTo: 'remote',
+        fromFile: panel.getSelectedFiles()[0],
+        fromPath: '/move-source/file-000001',
+        toPath: '/move-source/sub/file-000001',
+        operation: 'mv'
+      }])
+    })
+    await expect.poll(() => failedStats.length).toBe(1)
+    failedStats.pop()()
+    await expect.poll(() => page.evaluate(() => window.moved))
+      .toEqual(['/move-source/file-000001', '/move-source/sub/file-000001'])
+    await expect(first).toHaveAttribute('title', 'file-000002')
+    await expect(more).not.toHaveClass(/ant-btn-loading/)
+    expect(listings.at(-1).sent).toBe(200)
+    expect(await selectionSize()).toBe(0)
+
+    // A removal finishing while Select all is pending must not invalidate
+    // its empty selection token if no selected ID was removed.
+    await navigate('/remove-during-select')
+    const selecting = listings.at(-1)
+    selecting.pause = true
+    await first.click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await expect.poll(() => !!selecting.release).toBe(true)
+    await page.evaluate(() => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      panel.refreshAfterRemoval([{ path: panel.state.remotePath, name: 'other' }])
+    })
+    await expect.poll(() => selecting.closed).toBe(true)
+    selecting.release()
+    await expect.poll(selectionSize).toBe(720)
+
+    // Finish a removal after a refresh has already captured the old rows.
+    await navigate('/removed')
+    await first.click()
+    const holdListing = async destination => {
+      await page.evaluate(destination => {
+        const panel = window.refs.get('sftp-' + window.store.activeTabId)
+        const read = panel.sftp.listPage
+        window.releaseListing = null
+        panel.sftp.listPage = async (...args) => {
+          panel.sftp.listPage = read
+          const snapshot = await read(...args)
+          return new Promise(resolve => { window.releaseListing = () => resolve(snapshot) })
+        }
+        if (destination) panel.navigate('remote', destination, 'file-000001')
+        else panel.remoteList()
+      }, destination)
+      await page.waitForFunction(() => !!window.releaseListing)
+    }
+    await holdListing()
+    removed = true
+    await page.evaluate(() => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      panel.refreshAfterRemoval(panel.getSelectedFiles())
+      window.releaseListing()
+    })
+    await expect(first).toHaveAttribute('title', 'file-000002')
+    expect(await selectionSize()).toBe(0)
+    removed = false
+    await navigate('/before-delete')
+    await navigate('/removed')
+    await first.click()
+    await page.evaluate(() => {
+      const pane = window.refs.get('sftp-' + window.store.activeTabId)
+      pane.confirmDelete = async () => true
+    })
+    await page.keyboard.press('Delete')
+    await expect(first).toHaveAttribute('title', 'file-000002')
+    await expect(more).toContainText('200+')
+    expect(listings.at(-1).sent).toBe(200)
+
+    // A completion for the previous directory should clear its history
+    // target without replacing the currently displayed listing.
+    const removedInBackground = await page.evaluate(async () => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      const file = panel.state.remote[0]
+      panel.histories.remote.remember(file.path, file.name)
+      await panel.navigate('remote', '/elsewhere')
+      return file
+    })
+    await expect(address).toHaveValue('/elsewhere')
+    await page.evaluate(file => window.refs.get('sftp-' + window.store.activeTabId).refreshAfterRemoval([file]), removedInBackground)
+    await pane.getByRole('button', { name: 'History', exact: true }).click()
+    await expect(pane.getByRole('button', { name: '/removed', exact: true })).toBeVisible()
+    await address.press('Escape')
+
+    // The mutation may finish while returning to the original directory,
+    // after its listing was captured but before it reaches the renderer.
+    removed = false
+    await holdListing('/removed')
+    removed = true
+    await page.evaluate(() => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      panel.refreshAfterRemoval([{ path: '/removed', name: 'file-000001' }])
+      window.releaseListing()
+    })
+    await expect(first).toHaveAttribute('title', 'file-000002')
+    await expect(more).toContainText('200+')
+    expect(await selectionSize()).toBe(0)
+
+    // Another client may have removed the file first. Refresh on failure
+    // too, so the stale row does not remain selected.
+    await navigate('/already-gone')
+    await first.click()
+    await page.keyboard.press('Delete')
+    await expect(first).toHaveAttribute('title', 'file-000002')
+    await expect.poll(selectionSize).toBe(0)
+    await dismissError('No such file or directory')
+
+    // A changed filter cancels pending Select all. Copy and Delete must
+    // never consume the previous selection while the rest is in flight.
+    await navigate('/deferred')
+    const deferred = listings.at(-1)
+    deferred.pause = true
+    await first.click()
+    await page.keyboard.type('001')
+    await expect.poll(() => !!deferred.release).toBe(true)
+    await page.evaluate(() => {
+      window.pre.writeClipboard = text => { window.copied = text }
+      const pane = window.refs.get('sftp-' + window.store.activeTabId)
+      pane.confirmDelete = async () => {
+        window.deleteAttempted = true
+        return false
+      }
+    })
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('ControlOrMeta+c')
+    await page.keyboard.press('Delete')
+    await page.keyboard.press('Escape')
+    deferred.pause = false
+    deferred.release()
+    await expect(more).toHaveCount(0)
+    expect(await page.evaluate(() => [
+      window.copied, window.deleteAttempted,
+      window.refs.get('sftp-' + window.store.activeTabId).state.selectedFiles.size
+    ])).toEqual([undefined, undefined, 0])
+
+    // A failed continuation invalidates its cursor. Select all must
+    // still clear the previously selected (now filtered out) row.
+    await navigate('/failed')
+    listings.at(-1).fail = true
+    await first.click()
+    await page.keyboard.type('720')
+    await expectRetry()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('ControlOrMeta+c')
+    await page.keyboard.press('Delete')
+    expect(await page.evaluate(() => [
+      window.copied, window.deleteAttempted,
+      window.refs.get('sftp-' + window.store.activeTabId).state.selectedFiles.size
+    ])).toEqual([undefined, undefined, 0])
+    await more.press('Space')
+    await expect(first).toHaveAttribute('title', 'file-000720')
+
+    // Navigation by keyboard wraps at the directory boundaries, not at
+    // the last item that has arrived while a page is in flight.
+    await navigate('/keys')
+    const keys = listings.at(-1)
+    keys.pause = true
+    await scroll()
+    await expect.poll(() => !!keys.release).toBe(true)
+    await pane.locator('.real-file-item[title="file-000200"]').click()
+    const checkPendingMove = async () => {
+      await page.keyboard.press('ControlOrMeta+c')
+      await page.keyboard.press('Delete')
+      expect(await page.evaluate(() => [window.copied, window.deleteAttempted])).toEqual([undefined, undefined])
+    }
+    await page.keyboard.press('ArrowDown')
+    await checkPendingMove()
+    keys.pause = false
+    keys.release()
+    const selected = pane.locator('.selected.real-file-item')
+    // Only one more row is visible, so prefetch reaches EOF. Both
+    // subsequent pages start with a dangling link still awaiting STAT.
+    await expect.poll(() => failedStats.length).toBe(2)
+    await expect(more).toHaveCount(0)
+    await checkPendingMove()
+    failedStats.shift()()
+    await expect(pane.locator('.real-file-item[title="file-000201"]')).toHaveCount(0)
+    await expect(selected).toHaveAttribute('title', 'file-000200')
+    await checkPendingMove()
+    failedStats.pop()()
+    await expect(selected).toHaveAttribute('title', 'file-000502')
+
+    // A regular destination must not wait for an unrelated link.
+    await navigate('/keys-regular')
+    const regular = listings.at(-1)
+    regular.pause = true
+    await scroll()
+    await expect.poll(() => !!regular.release).toBe(true)
+    await pane.locator('.real-file-item[title="file-000200"]').click()
+    await page.keyboard.press('ArrowDown')
+    regular.pause = false
+    regular.release()
+    await expect.poll(() => failedStats.length).toBe(3)
+    await expect(selected).toHaveAttribute('title', 'file-000201')
+    await page.keyboard.press('ArrowDown')
+    await checkPendingMove()
+    failedStats.shift()()
+    await expect(selected).toHaveAttribute('title', 'file-000203')
+    failedStats.shift()()
+    await page.waitForFunction(() => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      return panel.bufferedLinks.has(panel.state.remote.find(file => file.name === 'file-000204'))
+    })
+    await page.keyboard.press('ArrowDown')
+    await expect(selected).toHaveAttribute('title', 'file-000205')
+    failedStats.pop()()
+
+    // Do not wrap onto a dangling link while the last page is resolving.
+    await navigate('/wrap-link')
+    await first.click()
+    await page.keyboard.press('ArrowUp')
+    await expect.poll(() => failedStats.length).toBe(1)
+    await checkPendingMove()
+    failedStats.pop()()
+    await expect(selected).toHaveAttribute('title', 'file-000719')
+    await page.keyboard.press('ControlOrMeta+c')
+    expect(await page.evaluate(() => window.copied)).toBe('remote:/wrap-link/file-000719')
+
+    await page.evaluate(() => { delete window.copied })
+    await navigate('/wrap-retry')
+    await first.click()
+    listings.at(-1).fail = true
+    await page.keyboard.press('ArrowUp')
+    await expectRetry()
+    await more.click()
+    await expect.poll(() => failedStats.length).toBe(1)
+    await expect(selected).toHaveAttribute('title', 'file-000001')
+    await checkPendingMove()
+    failedStats.pop()()
+    await expect(selected).toHaveAttribute('title', 'file-000349')
+
+    await navigate('/wrap')
+    await first.click()
+    await page.keyboard.press('ArrowUp')
+    await expect(selected).toHaveAttribute('title', 'file-000720')
+
+    // Retry a failed Select all only if it is still the current action.
+    for (const action of ['original', 'repeat', 'replace', 'filter']) {
+      await navigate('/retry-select-' + action)
+      listings.at(-1).fail = true
+      await first.click()
+      await page.keyboard.press('ControlOrMeta+a')
+      await expectRetry()
+      if (action === 'replace') await pane.locator('.real-file-item[title="file-000002"]').click()
+      if (action === 'repeat') await page.keyboard.press('ControlOrMeta+a')
+      if (action === 'filter') {
+        await page.keyboard.type('001')
+        await page.keyboard.press('Escape')
+      }
+      await more.click()
+      if (action === 'filter') {
+        await expect(more).toContainText('500+')
+        await expect.poll(selectionSize).toBe(0)
+      } else if (action === 'replace') {
+        await expect(more).toContainText('500+')
+        await expect(selected).toHaveAttribute('title', 'file-000002')
+      } else {
+        await expect.poll(selectionSize).toBe(720)
+      }
+    }
+
+    await navigate('/expand')
+    listings.at(-1).fail = true
+    await more.press('Enter')
+    await expectRetry()
+    await more.click()
+    await expect(more).toHaveCount(0)
+    const expanded = listings.at(-1)
+    expect(expanded.sent).toBe(720)
+    await expect.poll(() => expanded.closed).toBe(true)
+
+    // A same-path refresh with no selected file should keep the viewport.
+    await navigate('/scroll-refresh')
+    await scroll()
+    await expect(more).toContainText('500+')
+    await scroll()
+    await expect(more).toContainText('800+')
+    await scroll()
+    await expect(more).toContainText('1100+')
+    await pane.locator('.sftp-table-content').evaluate(el => { el.scrollTop = 1000 * 36 })
+    const middle = pane.locator('.real-file-item[title="file-001001"]')
+    await expect(middle).toBeInViewport()
+    const prior = listings.at(-1)
+    pauseHistory = true
+    await address.press('Enter')
+    await expect.poll(() => !!listings.at(-1).release).toBe(true)
+    await expect(middle).toBeInViewport()
+    expect(prior.closed).toBeFalsy()
+    pauseHistory = false
+    listings.at(-1).pause = false
+    listings.at(-1).release()
+    await expect.poll(() => listings.at(-1).sent).toBe(1100)
+    await expect(more).not.toHaveClass(/ant-btn-loading/)
+    await expect(more).toContainText('1100+')
+    await expect(middle).toBeInViewport()
+    await expect.poll(() => prior.closed).toBe(true)
+    await expect.poll(() => pane.locator('.sftp-table-content').evaluate(el => el.scrollTop)).toBe(36000)
+
+    // A refresh at the top can replace the listing while a boundary
+    // move is waiting for a row beyond the new first page.
+    await navigate('/move-refresh')
+    await scroll()
+    await expect(more).toContainText('500+')
+    const moving = listings.at(-1)
+    moving.pause = true
+    await scroll()
+    await expect.poll(() => !!moving.release).toBe(true)
+    await pane.locator('.real-file-item[title="file-000500"]').click()
+    await page.keyboard.press('ArrowDown')
+    await pane.locator('.sftp-table-content').evaluate(el => { el.scrollTop = 0 })
+    await page.evaluate(() => window.refs.get('sftp-' + window.store.activeTabId).remoteList())
+    await expect.poll(() => moving.closed).toBe(true)
+    moving.release()
+    await expect(selected).toHaveAttribute('title', 'file-000501')
+
+    // A transfer can reclaim the idle handle. Resume automatically and
+    // leave manual Retry available if opening the directory also fails.
+    for (const fail of [false, true]) {
+      await navigate('/reclaim-' + fail)
+      await first.click()
+      await page.evaluate(fail => {
+        const client = window.refs.get('sftp-' + window.store.activeTabId).sftp
+        const listPage = client.listPage
+        client.listPage = async (...args) => {
+          if (args[1]) return { restart: true }
+          client.listPage = listPage
+          if (fail) throw new Error('reopen failed')
+          return listPage(...args)
+        }
+      }, fail)
+      await scroll()
+      if (fail) {
+        await expectRetry('reopen failed')
+        await more.click()
+      }
+      await expect(more).toContainText('500+')
+      await expect.poll(selectionSize).toBe(1)
+      await expect(pane.locator('.real-file-item[title="file-000200"]')).toBeInViewport()
+    }
+
+    await navigate('/scroll-retry')
+    await scroll()
+    await expect(more).toContainText('500+')
+    listings.at(-1).fail = true
+    await scroll()
+    await expectRetry()
+    const position = () => pane.locator('.sftp-table-content').evaluate(el => el.scrollTop)
+    const beforeRetry = await position()
+    await more.click()
+    await expect(more).toHaveCount(0)
+    expect(await position()).toBeGreaterThanOrEqual(beforeRetry - 36)
+    await expect(pane.locator('.real-file-item[title="file-000500"]')).toBeInViewport()
+    expect(listings.at(-1).sent).toBe(720)
+
+    // An item deleted while its selection is being restored must not
+    // trigger an exhaustive search on the next refresh.
+    await navigate('/pending-removal')
+    await scroll()
+    await expect(more).toContainText('500+')
+    await pane.locator('.real-file-item[title="file-000201"]').click()
+    await pane.locator('.sftp-table-content').evaluate(el => { el.scrollTop = 0 })
+    pauseHistory = true
+    await address.press('Enter')
+    await expect.poll(() => !!listings.at(-1).release).toBe(true)
+    const pendingRemoval = listings.at(-1)
+    pauseHistory = false
+    await page.evaluate(() => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      panel.refreshAfterRemoval([{ path: panel.state.remotePath, name: 'file-000201' }])
+    })
+    await expect.poll(() => pendingRemoval.closed).toBe(true)
+    pendingRemoval.release()
+    await expect(more).not.toHaveClass(/ant-btn-loading/)
+    await expect(more).toContainText('200+')
+    expect(await selectionSize()).toBe(0)
+
+    // A refresh must publish a cross-page selection atomically, even if
+    // its continuation fails and has to be retried.
+    await navigate('/multi')
+    await first.click()
+    await scroll()
+    await expect(more).toContainText('500+')
+    await pane.locator('.real-file-item[title="file-000201"]').click({ modifiers: ['ControlOrMeta'] })
+    expect(await selectionSize()).toBe(2)
+    await pane.locator('.sftp-table-content').evaluate(el => { el.scrollTop = 0 })
+    pauseHistory = true
+    await address.press('Enter')
+    await expect.poll(() => !!listings.at(-1).release).toBe(true)
+    expect(await selectionSize()).toBe(0)
+    pauseHistory = false
+    listings.at(-1).fail = true
+    listings.at(-1).release()
+    await expectRetry()
+    await more.click()
+    await expect.poll(selectionSize).toBe(2)
+    expect(await position()).toBe(0)
+
+    // A surviving selection must not keep a missing history target alive.
+    const historyItem = () => page.evaluate(() => window.refs.get('sftp-' + window.store.activeTabId)
+      .histories.remote.read().find(entry => entry.path === '/multi')?.item)
+    expect(await historyItem()).toBe('file-000201')
+    missingMulti = true
+    await address.press('Enter')
+    await expect.poll(selectionSize).toBe(1)
+    await expect(selected).toHaveAttribute('title', 'file-000001')
+    expect(await historyItem()).toBeUndefined()
+
+    // A background refresh also validates history at EOF, without
+    // taking selection away from the local pane or forcing an early scan.
+    await first.click()
+    const local = page.locator('.session-current .sftp-local-section .real-file-item[title="Documents"]')
+    await local.click()
+    expect(await historyItem()).toBe('file-000001')
+    missingFirst = true
+    await page.evaluate(() => window.refs.get('sftp-' + window.store.activeTabId).remoteList())
+    await expect(more).toContainText('200+')
+    expect(listings.at(-1).sent).toBe(200)
+    await more.click()
+    await expect(more).toHaveCount(0)
+    await expect(local).toHaveClass(/selected/)
+    expect(await historyItem()).toBeUndefined()
+
+    // Return to a selection that is outside the first page. Read only
+    // enough to restore it, then continue scrolling from that same handle.
+    await navigate('/history')
+    await scroll()
+    await expect(more).toContainText('500+')
+    const row = pane.locator('.real-file-item[title="file-000201"]')
+    await row.click()
+    await navigate('/other')
+    await local.click()
+    await expect(local).toHaveClass(/selected/)
+    pauseHistory = true
+    await pane.getByRole('button', { name: 'History', exact: true }).click()
+    await pane.getByRole('button', { name: '/history file-000201', exact: true }).click()
+    await expect.poll(() => !!listings.at(-1).release).toBe(true)
+    await expect(local).not.toHaveClass(/selected/)
+    await page.keyboard.press('ControlOrMeta+c')
+    expect(await page.evaluate(() => window.copied)).toBeUndefined()
+    pauseHistory = false
+    listings.at(-1).pause = false
+    listings.at(-1).release()
+    await expect(row).toHaveClass(/selected/)
+    await expect(row).toBeInViewport()
+    expect(listings.at(-1).sent).toBe(500)
+
+    // Retry can include the target in its replayed prefix. It must still
+    // scroll the restored file into view before shortcuts can act on it.
+    await navigate('/away')
+    brokenLinks = true
+    pauseHistory = true
+    await pane.getByRole('button', { name: 'History', exact: true }).click()
+    await pane.getByRole('button', { name: '/history file-000201', exact: true }).click()
+    await expect.poll(() => !!listings.at(-1).release).toBe(true)
+    pauseHistory = false
+    listings.at(-1).fail = true
+    listings.at(-1).release()
+    await expectRetry()
+    await expect.poll(() => failedStats.length).toBe(50)
+    for (const fail of failedStats.splice(0)) fail()
+    await more.click()
+    await expect(row).toHaveClass(/selected/)
+    await expect(row).toBeInViewport()
+    await expect.poll(() => failedStats.length).toBe(50)
+    for (const fail of failedStats.splice(0)) fail()
+    await expect(more).toContainText('450+')
+    await expect(row).toBeInViewport()
+    await scroll()
+    await expect(more).toHaveCount(0)
+    await scroll()
+    await expect(pane.locator('.real-file-item').last()).toHaveAttribute('title', 'file-000720')
+  } finally {
+    await app?.close()
+    server.close()
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 })

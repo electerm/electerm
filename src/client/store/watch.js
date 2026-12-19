@@ -3,6 +3,7 @@
  */
 
 import createTitle from '../common/create-title'
+import { forgetBellNotify } from '../common/tab-bell'
 import { autoRun } from 'manate'
 import { update, remove, insert, chatHistoryBaseline, dbNamesForWatch, dbNamesForSync } from '../common/db'
 import {
@@ -19,8 +20,33 @@ import { debounce, isEmpty } from 'lodash-es'
 import deepCopy from 'json-deep-copy'
 import { refsStatic } from '../components/common/ref'
 import dataCompare from '../common/data-compare'
+import { widgetThemeHost } from '../common/widget-theme.js'
+import equal from 'fast-deep-equal'
 
 export default store => {
+  // Follow the live sessions, including bulk closes, reloads and layout
+  // changes. Viewing a tab clears its marks but keeps its notification limit.
+  let previousIds = new Set()
+  autoRun(() => {
+    const ids = new Set()
+    for (const { id, batch } of store.tabs) {
+      ids.add(id)
+      if (store[`activeTabId${batch}`] === id) {
+        store.unseenTabIds.delete(id)
+        store.ringingTabIds.delete(id)
+      }
+    }
+    for (const id of previousIds) {
+      if (ids.has(id)) continue
+      clearTimeout(store.tabActivity.get(id)?.timer)
+      store.tabActivity.delete(id)
+      store.unseenTabIds.delete(id)
+      store.ringingTabIds.delete(id)
+      forgetBellNotify(id)
+    }
+    previousIds = ids
+  }).start()
+
   autoRun(() => {
     if (store._config.restoreSessionOnStart) {
       ls.safeSetItemJSON(startupWorkspaceLsKey, store.getCurrentWorkspaceState())
@@ -122,6 +148,17 @@ export default store => {
     }
     return store.config
   }, func => debounce(func, 100)).start()
+
+  // Observe edits, switches and previews. The base theme excludes widget
+  // results, so committing a widget result cannot trigger another run.
+  let lastTheme
+  autoRun(() => {
+    const theme = store.getBaseTheme()
+    if (!equal(lastTheme, theme)) {
+      lastTheme = theme
+      widgetThemeHost.setTheme(theme)
+    }
+  }).start()
 
   autoRun(() => {
     store.updateLastDataUpdateTime()

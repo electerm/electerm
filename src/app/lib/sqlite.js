@@ -125,9 +125,8 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     }
   }
 
-  function insertRow (dbName, { _id, data }) {
-    const db = getDatabase(dbName)
-    db.prepare(`INSERT OR REPLACE INTO \`${dbName}\` (_id, data) VALUES (?, ?)`).run(_id, data)
+  function prepareInsert (dbName) {
+    return getDatabase(dbName).prepare(`INSERT OR REPLACE INTO \`${dbName}\` (_id, data) VALUES (?, ?)`)
   }
 
   function importNedbRecord (dbName, doc) {
@@ -135,11 +134,9 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     const id = doc._id || doc.id
     // The adapters use the same ciphertext format. Keep the original payload
     // when upgrading an encrypted NeDB row, including AI keys and userConfig.
-    if (shouldEncForRow(dbName, id) && typeof doc._encdata === 'string' && doc._encdata.startsWith(ENC_PREFIX)) {
-      insertRow(dbName, { _id: id, data: doc._encdata })
-    } else {
-      insertRow(dbName, toRow(doc, dbName))
-    }
+    const encrypted = shouldEncForRow(dbName, id) && typeof doc._encdata === 'string' && doc._encdata.startsWith(ENC_PREFIX)
+    const row = encrypted ? { _id: id, data: doc._encdata } : toRow(doc, dbName)
+    prepareInsert(dbName).run(row._id, row.data)
   }
 
   async function dbAction (dbName, op, ...args) {
@@ -168,10 +165,21 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     } else if (op === 'insert') {
       const inserts = Array.isArray(args[0]) ? args[0] : [args[0]]
       const inserted = []
-      for (const doc of inserts) {
-        const { _id, data } = toRow(doc, dbName)
-        insertRow(dbName, { _id, data })
-        inserted.push({ ...doc, _id })
+      const stmt = prepareInsert(dbName)
+      // The main process writes synchronously. Commit a batch once instead
+      // of waiting for a separate disk flush for every imported bookmark.
+      const batch = inserts.length > 1
+      if (batch) db.exec('BEGIN')
+      try {
+        for (const doc of inserts) {
+          const { _id, data } = toRow(doc, dbName)
+          stmt.run(_id, data)
+          inserted.push({ ...doc, _id })
+        }
+        if (batch) db.exec('COMMIT')
+      } catch (err) {
+        if (batch && db.isTransaction !== false) db.exec('ROLLBACK')
+        throw err
       }
       return Array.isArray(args[0]) ? inserted : inserted[0]
     } else if (op === 'remove') {
@@ -208,6 +216,10 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
   return {
     dbAction,
     importNedbRecord,
+    close () {
+      mainDb.close()
+      dataDb.close()
+    },
     tables
   }
 }

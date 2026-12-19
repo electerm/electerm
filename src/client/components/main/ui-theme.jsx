@@ -42,7 +42,12 @@ export default function UiTheme (props) {
   }
 
   useEffect(() => {
-    applyTheme()
+    applyTheme().then(() => {
+      // Release the loading page's inline colors once the stylesheet is ready.
+      for (const key of Object.keys(window.et.startupTheme || {})) {
+        document.documentElement.style.removeProperty('--' + key)
+      }
+    })
   }, [])
 
   useEffect(() => {

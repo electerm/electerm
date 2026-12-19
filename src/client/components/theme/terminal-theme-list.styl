@@ -1,6 +1,152 @@
+.theme-tabs.ant-tabs > .ant-tabs-nav
+  margin-bottom 4px
 
-.theme-item.current
-  border-left 3px solid var(--success)
-
-.list-item-apply-previewing
+.theme-preview[aria-pressed=true]
   color var(--success)
+
+.theme-filter, .theme-favorite, .theme-preview
+  padding 0 4px
+  border 0
+  background transparent
+  color inherit
+  cursor pointer
+  &:focus-visible
+    outline 1px solid currentColor
+    outline-offset -2px
+
+.theme-filter
+  display inline-flex
+  align-items center
+  justify-content center
+  min-width 24px
+  height 22px
+  gap 3px
+  &:hover, &:has(.anticon + span)
+    color var(--primary)
+
+.theme-filter-options
+  width 282px
+  max-width 75vw
+  max-height 60vh
+  overflow-y auto
+
+.theme-filter-header, .theme-filter-group
+  display flex
+  align-items center
+  flex-wrap wrap
+  gap 6px
+
+.theme-filter-header
+  justify-content space-between
+
+.theme-filter-group
+  margin-top 10px
+
+.theme-favorite[aria-pressed=true]
+  color var(--warn)
+
+.theme-item
+  align-items center
+  &:hover, &.active
+    .theme-preview[aria-pressed=true]
+      color inherit
+  &.active .list-item-actions, &:has(:focus-visible) .list-item-actions
+    display flex
+  .list-item-actions
+    margin-right 6px
+  .list-item-title
+    background transparent
+    border 0
+    color inherit
+    cursor pointer
+    text-align left
+    .elli
+      display block
+
+.theme-swatches
+  display inline-flex
+  max-width 100%
+  align-items center
+  gap 4px
+  padding 0 6px
+  font 12px/22px monospace
+  border-radius 4px
+  .theme-swatch
+    width 10px
+    height 10px
+    border-radius 2px
+
+.theme-toolbar
+  display flex
+  align-items center
+  flex none
+  justify-content space-between
+  gap 12px
+  min-height 42px
+  margin-bottom 12px
+
+.theme-current
+  display flex
+  align-items center
+  gap 8px
+  min-width 0
+  color inherit
+  background transparent
+  text-align left
+  padding 0
+  font inherit
+  cursor pointer
+  border 0
+  .anticon
+    color var(--success)
+    font-size 16px
+  strong
+    min-width 0
+    font-size 14px
+    line-height 22px
+  &:hover strong
+    text-decoration underline
+
+.theme-tabs
+  flex 1
+  min-height 0
+  .ant-tabs-body, .ant-tabs-content-active
+    height 100%
+  .ant-tabs-content-active
+    display flex
+    flex-direction column
+  .ant-pagination
+    padding-top 8px
+    justify-content center
+  .ant-tabs-nav
+    flex none
+  .item-list-wrap
+    flex 1
+    min-height 0
+    margin-top 4px
+    scrollbar-width thin
+  .theme-item
+    border-radius 6px
+    margin-bottom 2px
+    &.current:not(.active) .list-item-title .anticon-check-circle
+      color var(--success)
+    .list-item-title
+      padding 7px 10px
+    &:not(.active):hover
+      background var(--main-light)
+      color var(--text)
+    &.active
+      background var(--primary)
+      color var(--primary-contrast)
+
+@media (max-height: 480px)
+  .theme-tabs
+    flex none
+    .item-list-wrap
+      flex auto
+
+@media (max-width: 370px)
+  .theme-toolbar .theme-create
+    padding-inline 9px
+    .theme-create-label
+      display none

@@ -143,6 +143,26 @@ test('new SSH tabs have independent shells on one authenticated transport', { ti
   await waitFor(() => server._clients.size === 0)
 })
 
+test('SFTP cannot finish opening or fall back on a replaced SSH session', async t => {
+  const { Sftp } = require('../../app/server/session-sftp')
+  const state = require('../../app/server/global-state')
+  const terminalId = randomUUID()
+  t.after(() => state.removeSession(terminalId))
+  for (const err of [null, new Error('Subsystem refused')]) {
+    let complete
+    state.setSession(terminalId, { conn: { sftp (callback) { complete = callback } } })
+    const files = new Sftp({})
+    t.after(() => files.kill())
+    const opening = files.connect({ terminalId })
+    state.setSession(terminalId, { conn: {} })
+    let ended = false
+    complete(err, { end () { ended = true } })
+    await assert.rejects(opening, { message: 'SSH session disconnected' })
+    assert.equal(ended, !err)
+    assert.equal(state.getSession(files.pid), undefined)
+  }
+})
+
 test('closing a file session discards its pending SFTP channel', async () => {
   const { Sftp } = require('../../app/server/session-sftp')
   const state = require('../../app/server/global-state')

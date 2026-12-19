@@ -103,9 +103,37 @@ PROXY_SERVER="socks5://127.0.0.1:1080" electerm
     .allowUnknownOption()
     .exitOverride()
 
+  // Chromium can reorder switches before positional values in a native
+  // second-instance event. Do not consume another switch as a filename or
+  // interpret the displaced value as a connection target.
+  let firstSplit = -1
+  let explicitArgs = 0
+  if (argv) {
+    for (const [i, arg] of argv.entries()) {
+      if (arg === '--') {
+        explicitArgs = argv.length - i - 1
+        break
+      }
+      const option = prog.options.find(opt => opt.is(arg))
+      if (!option?.required && !option?.optional) continue
+      if (option.required && argv[i + 1]?.startsWith('-')) return null
+      if (firstSplit === -1) firstSplit = i
+    }
+  }
   try {
     prog.parse(argv, options)
+    // A displaced password can look like a host. Operands before the first
+    // split switch or after '--' cannot be displaced values. Commander also
+    // retains unknown Chromium switches in args, so count only operands.
+    if (firstSplit !== -1) {
+      const operand = arg => !arg.startsWith('-')
+      const leading = argv.slice(0, firstSplit).filter(operand).length
+      const remaining = prog.args.slice(0, prog.args.length - explicitArgs)
+      if (remaining.filter(operand).length > leading) return null
+    }
   } catch (err) {
+    // Parsing a second launch must never exit the running application.
+    if (argv) return null
     if (err.code === 'commander.optionMissingArgument' && err.message.includes('--mcp-config-file')) {
       exitWithMcpError(err.message)
     }
@@ -127,10 +155,29 @@ exports.initCommandLine = function () {
     return false
   }
   return {
+    cwd: process.cwd(),
     options,
     argv: program.args,
     vvFile: findVvFile(program.args),
     helpInfo
+  }
+}
+
+// The sender already resolved positional .vv paths in its own working
+// directory. Older Electron builds can omit additionalData, so parse their
+// argv separately without changing the primary process's launch options.
+exports.secondInstanceCommandLine = function (commandLine, cwd, additionalData) {
+  if (additionalData?.progs) {
+    const { progs } = additionalData
+    return { cwd, ...progs }
+  }
+  const prog = parseCommandLine(commandLine.slice(1), { from: 'user' })
+  if (!prog) return
+  return {
+    cwd,
+    options: prog.opts(),
+    argv: prog.args,
+    vvFile: findVvFile(prog.args, cwd)
   }
 }
 

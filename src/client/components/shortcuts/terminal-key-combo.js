@@ -38,9 +38,15 @@ export function getKeyCombo (event) {
     if (!event.deltaY) return ''
     codeName = event.deltaY < 0 ? 'mouseWheelUp' : 'mouseWheelDown'
   } else if (type !== 'keydown' || event.isComposing ||
-    event.getModifierState?.('AltGraph') || !code || code === 'Unidentified' ||
+    event.getModifierState?.('AltGraph') ||
     /^(?:Control|Shift|Alt|Meta|OS)(?:Left|Right)$/.test(code)) {
     return ''
+  } else if (!code || code === 'Unidentified') {
+    // Windows clipboard history can send Ctrl+V without a scan code (#2725).
+    // Match it before xterm turns the virtual key into 0x16.
+    return ctrlKey && !shiftKey && !metaKey && !altKey && event.keyCode === 86
+      ? 'ctrl+v'
+      : ''
   }
   return (ctrlKey ? 'ctrl+' : '') +
     (metaKey ? 'meta+' : '') +

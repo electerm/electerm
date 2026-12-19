@@ -3,7 +3,7 @@
  */
 
 const fs = require('original-fs')
-const tar = require('tar')
+const tar = require('../lib/tar-stream')
 const _ = require('../lib/lodash.js')
 const log = require('../common/log')
 const { createSessionChannels } = require('./session-ssh/session-channels')
@@ -24,6 +24,7 @@ class Transfer {
     id,
     type = 'download',
     sftp,
+    fileSession,
     conn,
     sftpId,
     isDirectory = false,
@@ -59,7 +60,7 @@ class Transfer {
     this.timers = {}
 
     this.ws = ws
-    this.initTransfer(type).catch(err => this.onError(err))
+    this.initTransfer(type, fileSession).catch(err => this.onError(err))
   }
 
   shouldUseSsh2ScpTransfer = () => {
@@ -69,7 +70,7 @@ class Transfer {
     return false
   }
 
-  initTransfer = async (type) => {
+  initTransfer = async (type, fileSession) => {
     // For regular file transfers (not folder transfers, not SSH FS fallback),
     // create a separate SFTP channel on the same SSH connection so that
     // directory listing and other SFTP operations remain responsive.
@@ -103,6 +104,11 @@ class Transfer {
       }
     }
 
+    if (!this.ownsSftp && fileSession) {
+      this.sftp = fileSession.transferChannel(this.isDirectory ? undefined : () => this.onDestroy)
+      if (type === 'download') this.src = this.sftp
+      else this.dst = this.sftp
+    }
     if (this.isDirectory && this.conn) {
       return this.transferFolder(type)
     }
@@ -523,11 +529,4 @@ class Transfer {
   // end
 }
 
-module.exports = {
-  Transfer,
-  transferKeys: [
-    'pause',
-    'resume',
-    'destroy'
-  ]
-}
+module.exports = { Transfer }

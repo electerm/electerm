@@ -1,6 +1,4 @@
-const { Sftp } = require('./session-sftp')
-const { instSftpKeys } = require('../common/constants')
-const { Ftp } = require('./session-ftp')
+const { instSftpKeys, transferKeys } = require('../common/constants')
 const {
   sftp,
   transfer,
@@ -9,8 +7,6 @@ const {
   terminals,
   cleanAllSessions
 } = require('./remote-common')
-const { Transfer, transferKeys } = require('./transfer')
-const { Transfer: FtpTransfer } = require('./ftp-transfer')
 const app = process.parentPort ? null : require('express')()
 const log = require('../common/log')
 const {
@@ -199,6 +195,7 @@ if (type === 'rdp') {
     log.debug('attached to terminal ->', pid)
 
     const dataBuffer = []
+    let bufferedBytes = 0
     let sendTimeout = null
     // Time of the last actual flush. Lets a chunk arriving after an idle gap
     // (keystroke echo, command result) skip the coalescing delay entirely,
@@ -207,13 +204,20 @@ if (type === 'rdp') {
     let lastFlushTime = 0
     const flushIntervalMs = 10
 
+    const sendOutput = chunk => {
+      ws.send(chunk)
+      ws.trackOutput?.(chunk.length)
+    }
+
     const flushBufferedData = () => {
       if (!dataBuffer.length) {
         sendTimeout = null
         return
       }
       lastFlushTime = Date.now()
-      const combinedData = Buffer.concat(dataBuffer.splice(0).map(d => Buffer.isBuffer(d) ? d : Buffer.from(d)))
+      const combinedData = Buffer.concat(dataBuffer, bufferedBytes)
+      dataBuffer.length = 0
+      bufferedBytes = 0
 
       // Write to log (keep this)
       term.writeLog(combinedData)
@@ -245,7 +249,7 @@ if (type === 'rdp') {
       }
 
       // Not zmodem, trzsz, or xmodem data, send to WebSocket
-      ws.send(combinedData)
+      sendOutput(combinedData)
       sendTimeout = null
     }
 
@@ -357,12 +361,20 @@ if (type === 'rdp') {
         if (xmodemConsumed) {
           return
         }
-        ws.send(chunk)
+        sendOutput(chunk)
         return
       }
 
       // Buffer incoming data instead of sending immediately for normal text workload
       dataBuffer.push(chunk)
+      bufferedBytes += chunk.length
+      // A fast SSH peer can fill several batches within the 10 ms timer.
+      // Flush at the next acknowledgement boundary so reads pause in time.
+      if (ws.shouldDrain?.(bufferedBytes)) {
+        clearTimeout(sendTimeout)
+        flushBufferedData()
+        return
+      }
 
       // Idle fast path: if nothing has been flushed within the coalescing
       // window, this is the start of a new burst (or a lone interactive
@@ -448,6 +460,11 @@ if (type === 'rdp') {
 
     function onClose () {
       if (onCloseCalled) return
+      // ssh2 closes stdout and stderr separately. The idle side may close
+      // first while the other still holds paused data. Its own close follows
+      // the final read. Explicit port closure must still tear down at once.
+      if (shell && ws.readyState === 1 &&
+          term.outputStreams.some(stream => stream?.readableLength && !stream.destroyed)) return
       onCloseCalled = true
       cwdWatcher?.close()
       if (ws.readyState === 1) {
@@ -555,6 +572,11 @@ if (type === 'rdp') {
             }
             if (parsed.action === 'serial-event') {
               if (typeof term.serialEvent === 'function') {
+                // Log pending bytes with the encoding they arrived under.
+                if (parsed.cmd === 'encoding' && dataBuffer.length) {
+                  clearTimeout(sendTimeout)
+                  flushBufferedData()
+                }
                 term.serialEvent(parsed, ws)
                   .catch(err => log.error('serial-event', err))
               }
@@ -612,8 +634,14 @@ if (type === 'rdp') {
       const term = terminals(pid)
       if (term.initOptions.enableSsh !== false) {
         const socket = new TerminalPortSocket(markConnected)
-        if (sshShells.has(pid)) socket.waitForRenderer()
-        else terminalSocket = socket
+        if (sshShells.has(pid)) {
+          socket.outputStreams = term.outputStreams
+          socket.waitForRenderer()
+        } else {
+          // node-pty may destroy a paused socket shortly after process exit,
+          // before the renderer has acknowledged the last batch.
+          terminalSocket = socket
+        }
         attachTerminal(socket, term)
       }
       return pid
@@ -640,7 +668,7 @@ if (type === 'rdp') {
       if (action === 'sftp-new') {
         const { id, terminalId, type } = msg
         trackFileSocket(terminalId, ws)
-        const Cls = type === 'ftp' ? Ftp : Sftp
+        const Cls = type === 'ftp' ? require('./session-ftp').Ftp : require('./session-sftp').Sftp
         sftp(id, new Cls({
           uid: id,
           terminalId,
@@ -706,14 +734,15 @@ if (type === 'rdp') {
         const encode = session.initOptions?.encode || 'utf8'
         const opts = Object.assign({}, msg, {
           sftp: session.sftp,
+          fileSession: isFtp || session.isSshFsFallback ? null : session,
           conn: session.client,
           ftpSession: isFtp ? session : null,
           sftpId,
           ws,
           encode
         })
-        const Cls = isFtp ? FtpTransfer : Transfer
-        transfer(id, sftpId, new Cls(opts))
+        const { Transfer } = isFtp ? require('./ftp-transfer') : require('./transfer')
+        transfer(id, sftpId, new Transfer(opts))
       } else if (action === 'transfer-func') {
         const { id, func, args, sftpId } = msg
         if (func === 'destroy') {
@@ -747,9 +776,11 @@ if (process.parentPort) {
       socket.attach(port)
       return
     }
-    if ((pid === electermSessionId || shell) && !cleanupCalled) {
+    // A shell can outlive its SSH session while waiting to deliver final frames.
+    const term = terminals(pid)
+    const disconnected = type === 'ssh' && route === 'sftp' && !term
+    if (!disconnected && (pid === electermSessionId || shell) && !cleanupCalled) {
       const open = portRoutes.get(route)
-      const term = terminals(pid)
       const graphics = route === 'rdp' || route === 'vnc' || route === 'spice'
       // A VNC or RDP client's close tears down its upstream and this worker.
       // Reconnect starts a new handshake in a fresh worker. SPICE opens
@@ -778,7 +809,8 @@ if (process.parentPort) {
         return
       }
     }
-    postPortFrame(port, { type: 'close', code: 1008, reason: 'Session channel unavailable' })
+    const reason = disconnected ? 'SSH session disconnected' : 'Session channel unavailable'
+    postPortFrame(port, { type: 'close', code: 1008, reason })
     port.close()
   })
 }

@@ -8,7 +8,7 @@ html
     title #{siteName}
     style.
       body {
-        background: #000;
+        background: var(--main, #141314);
       }
       #content-loading {
         position: fixed;
@@ -46,6 +46,18 @@ html
         link(rel='modulepreload', href=c)
       style(id='theme-css').
       style(id='custom-css').
+    //- Copr patches this standalone assignment to disable the in-app updater.
+    script.
+      window.et = !{JSON.stringify(_global)}
+    //- Apply the desktop palette before the parser creates a paintable body.
+    script.
+      const startupTheme = window.api?.runSync?.('getStartupTheme')
+      if (startupTheme) {
+        window.et.startupTheme = startupTheme
+        for (const [key, color] of Object.entries(startupTheme)) {
+          document.documentElement.style.setProperty('--' + key, color)
+        }
+      }
   body
     - if (isDev)
       style(id='theme-css').
@@ -54,8 +66,6 @@ html
     #content-loading
       .morph-shape.iblock.pd3
         img.iblock.logo-filter(src='images/electerm.png', alt='', height=80)
-    script.
-      window.et = !{JSON.stringify(_global)}
     - var url = '/src/client/entry/basic.js'
     - if (isDev)
       //- script(src='/external/react.development.js?' + version)

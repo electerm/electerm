@@ -4,7 +4,7 @@
  * the window.electerm bridge wired to the host.
  */
 
-const { _electron: electron, test } = require('@playwright/test')
+const { _electron: electron, test, expect } = require('@playwright/test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -47,6 +47,11 @@ test('custom widget UI talks to the host', async () => {
     //    user widgets, revealed on hover like every other list action
     await page.evaluate(() => window.store.openWidgetsModal())
     await page.waitForSelector('.item-type-widgets .item-list-unit')
+    const contact = page.getByRole('link', { name: 'Just ask electerm author to create one for you(free)' })
+    await expect(contact).toHaveAttribute('href', 'https://electerm.org/contact')
+    await page.evaluate(() => { window.pre.openExternal = url => { window.widgetContactURL = url } })
+    await contact.click()
+    assert.equal(await page.evaluate(() => window.widgetContactURL), 'https://electerm.org/contact')
     assert.equal(await page.locator('.item-type-widgets .anticon-import').count(), 1)
     const importRow = await page.evaluate(() => {
       const list = document.querySelector('.item-type-widgets')
@@ -59,11 +64,10 @@ test('custom widget UI talks to the host', async () => {
         text: btn.innerText.trim(),
         groupedWithSearch: !!btn.closest('.ant-input-search, .ant-space-compact'),
         aboveSearch: b.bottom <= input.top,
-        // the help icon takes its ~17px out of the row, nothing else should
-        fillsRow: Math.abs(b.width - (r.width - 17)) <= 4,
+        fillsRow: Math.abs(b.width - r.width) < 1,
         rowWidth: Math.round(r.width),
         listWidth: Math.round(list.getBoundingClientRect().width),
-        helpIcons: row.querySelectorAll('.anticon-question-circle').length
+        helpIcons: btn.querySelectorAll('.anticon-question-circle').length
       }
     })
     assert.equal(importRow.text, 'Import', 'import carries a label, not just an icon')
@@ -71,9 +75,10 @@ test('custom widget UI talks to the host', async () => {
     assert.equal(importRow.aboveSearch, true, 'own row above the search box')
     assert.equal(importRow.fillsRow, true)
     assert.equal(importRow.rowWidth, importRow.listWidth, 'the row itself is list-wide')
-    assert.equal(importRow.helpIcons, 1, 'wiki help icon sits next to it')
+    assert.equal(importRow.helpIcons, 1, 'wiki help icon sits inside the import button')
     // the icon must link at the wiki page, not just exist
-    const helpBox = await page.locator('.widgets-import-row .anticon-question-circle').boundingBox()
+    const helpIcon = page.locator('.widgets-import-row .anticon-question-circle')
+    const helpBox = await helpIcon.boundingBox()
     let helpHref = ''
     for (let i = 0; i < 10 && !helpHref; i++) {
       await page.mouse.move(helpBox.x + helpBox.width / 2, helpBox.y + helpBox.height / 2)
@@ -84,6 +89,13 @@ test('custom widget UI talks to the host', async () => {
       })
     }
     assert.equal(helpHref, 'https://github.com/electerm/electerm/wiki/User-widget-guide')
+    const repoInput = page.getByPlaceholder('owner/repo or https://github.com/owner/repo')
+    await helpIcon.click()
+    assert.equal(await repoInput.isVisible(), false, 'help does not open the import dialog')
+    await page.locator('.widgets-import-row button').click()
+    await repoInput.waitFor()
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await repoInput.waitFor({ state: 'hidden' })
     const row = page.locator('.item-type-widgets .item-list-unit', { hasText: 'Hello UI' })
     assert.equal(await row.count(), 1)
     const builtinRow = page.locator('.item-type-widgets .item-list-unit', { hasText: 'SSH Server' })
@@ -108,6 +120,7 @@ test('custom widget UI talks to the host', async () => {
       window.store.settingTab = 'widgets'
       window.store.setSettingItem(widget)
     }, hello)
+    await expect(contact).toHaveCount(0)
 
     const frame = await (async () => {
       for (let i = 0; i < 100; i++) {
@@ -204,9 +217,25 @@ test('custom widget UI talks to the host', async () => {
     await vaultFrame.waitForFunction(() => document.getElementById('status').textContent.includes('opened ssh'))
     const tab = await page.evaluate(() => {
       const t = window.store.tabs.find(t => t.from === 'widget:vault-demo')
-      return t ? { host: t.host, username: t.username, password: t.password } : null
+      if (!t) return null
+      return {
+        host: t.host,
+        username: t.username,
+        password: t.password,
+        // the fixture sends these; a sandboxed widget UI must not get exec
+        dangerous: [
+          'execLinux', 'execMac', 'execWindows', 'execLinuxArgs',
+          'proxyCommand', 'runScripts', 'setEnv', 'interactiveValues',
+          'triggers', 'watchers'
+        ].filter(k => k in t)
+      }
     })
-    assert.deepEqual(tab, { host: '10.0.0.12', username: 'root', password: 's3cret' })
+    assert.deepEqual(tab, {
+      host: '10.0.0.12',
+      username: 'root',
+      password: 's3cret',
+      dangerous: []
+    })
 
     // 7. uninstall removes the folder and the entry
     await page.evaluate(() => window.pre.runGlobalAsync('deleteWidget', 'vault-demo'))

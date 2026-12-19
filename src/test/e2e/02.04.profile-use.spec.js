@@ -290,6 +290,9 @@ describe('ssh profile login', function () {
       await item.locator('.ssh-config-item-edit-icon').click()
       const input = dialog.locator('textarea')
       const edited = JSON.parse(await input.inputValue())
+      // Preview edits must not override the new bookmark's storage key.
+      edited.id = 'preview-id'
+      edited._id = { bad: 1 }
       edited.privateKeyPath = '/new-target'
       edited.connectionHoppings[0].privateKeyPath = '/new-relay'
       await input.fill(JSON.stringify(edited))
@@ -301,6 +304,17 @@ describe('ssh profile login', function () {
         return [target, ...target.connectionHoppings].map(b => b.identityFiles)
       })
       expect(files).deep.equal([['/new-target'], ['/new-relay']])
+      await page.waitForFunction(() => {
+        const target = window.store.bookmarks.find(b => b.title === 'preview-target')
+        return window.store.bookmarksMap.has(target.id)
+      })
+      const saved = await page.evaluate(async () => {
+        const { id } = window.store.bookmarks.find(b => b.title === 'preview-target')
+        const row = await window.pre.runGlobalAsync('dbAction', 'bookmarks', 'findOne', { _id: id })
+        return { id, title: row?.title }
+      })
+      expect(saved.title).equal('preview-target')
+      expect(saved.id).not.toEqual('preview-id')
     } finally {
       await closeApp(app, __filename)
     }

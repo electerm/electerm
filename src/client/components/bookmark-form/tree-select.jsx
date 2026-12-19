@@ -1,6 +1,7 @@
 import {
   Tree,
   Button,
+  Flex,
   Space,
   Input
 } from 'antd'
@@ -172,7 +173,7 @@ export default function BookmarkTreeSelect (props) {
             style={{ flex: 1 }}
           />
         </Space.Compact>
-        <Space.Compact className='mg2b'>
+        <Flex wrap='wrap' gap={4} className='mg2b'>
           <Button
             type='primary'
             disabled={!len}
@@ -195,7 +196,7 @@ export default function BookmarkTreeSelect (props) {
           >
             {e('cancel')}
           </Button>
-        </Space.Compact>
+        </Flex>
       </div>
       <div className='tree-select-content'>
         <Tree {...rProps} />

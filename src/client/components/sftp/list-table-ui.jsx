@@ -21,6 +21,11 @@ const onDragCls = 'sftp-ondrag'
 const onDragOverCls = 'sftp-dragover'
 const onMultiDragCls = 'sftp-dragover-multi'
 
+// Leave space for the parent directory and two file rows below the controls.
+const controlsHeight = 42 + 30 + 32
+const sftpControlsHeight = controlsHeight + 22
+export const minSftpHeight = sftpControlsHeight + 3 * rowHeight
+
 export default class FileListTable extends Component {
   constructor (props) {
     super(props)
@@ -95,19 +100,38 @@ export default class FileListTable extends Component {
 
   componentDidMount () {
     this.revealItem()
+    this.checkForMore()
   }
 
   componentDidUpdate (prevProps) {
     const { reveal, fileList, path } = this.props
-    if (prevProps.path !== path || (reveal && prevProps.reveal !== reveal)) {
+    const filterChanged = prevProps.keyword !== this.props.keyword
+    const reposition = filterChanged || prevProps.height !== this.props.height
+    if (prevProps.path !== path || (reveal && (prevProps.reveal !== reveal || reposition))) {
       this.revealItem()
     } else if (prevProps.sortProp !== this.props.sortProp || prevProps.sortDirection !== this.props.sortDirection ||
-      prevProps.keyword !== this.props.keyword || prevProps.showHidden !== this.props.showHidden ||
+      filterChanged || prevProps.showHidden !== this.props.showHidden ||
       (prevProps.fileList !== this.props.fileList && this.props.fileList[0]?.isEditing)) {
       this.containerRef.current.scrollTop = 0
     } else if (reveal && prevProps.fileList !== fileList) {
-      // Resolving a directory symlink can move the restored row across the list.
-      this.revealItem()
+      // Appending a page leaves the target in place. Resolving symlinks
+      // can move it or remove rows above it, even in server order.
+      const previous = prevProps.fileList.findIndex(file => file.id === reveal.id)
+      if (previous >= 0 && fileList[previous]?.id !== reveal.id) this.revealItem()
+    }
+    this.checkForMore()
+  }
+
+  visibleEnd () {
+    const { scrollTop, clientHeight } = this.containerRef.current
+    return scrollTop ? Math.ceil((scrollTop + clientHeight) / rowHeight) : 0
+  }
+
+  checkForMore = () => {
+    const content = this.containerRef.current
+    if (this.props.loadMore && content.clientHeight &&
+      content.scrollHeight - content.scrollTop - content.clientHeight < 10 * rowHeight) {
+      this.props.loadMore()
     }
   }
 
@@ -121,6 +145,15 @@ export default class FileListTable extends Component {
       const top = (index + Number(!!parentItem)) * rowHeight
       if (top < content.scrollTop || top + rowHeight > content.scrollTop + content.clientHeight) {
         content.scrollTop = top
+      }
+      if (this.props.scrollSection) {
+        // Virtualized rows may not be mounted yet. Use the row offset after
+        // scrolling the list to also reveal it within the outer section.
+        const section = content.closest('.sftp-section')
+        const offset = content.getBoundingClientRect().top - section.getBoundingClientRect().top
+        const y = offset + top - content.scrollTop
+        if (y < 0) section.scrollTop += y
+        else if (y + rowHeight > section.clientHeight) section.scrollTop += y + rowHeight - section.clientHeight
       }
     }
   }
@@ -186,19 +219,16 @@ export default class FileListTable extends Component {
     ]
   }
 
-  onResize = size => {
+  // Only the columns touching the handle exchange space. Both the header
+  // and the file rows use the same percentages.
+  onResize = (index, size) => {
     this.setState(old => {
-      const { properties } = old
-      const total = size.reduce((a, b) => a + b, 0)
-      const newProps = properties.map((d, i) => {
-        return {
-          ...d,
-          size: size[i] * 100 / total
-        }
-      })
-      return {
-        properties: newProps
-      }
+      const properties = old.properties.slice()
+      const left = properties[index]
+      const right = properties[index + 1]
+      properties[index] = { ...left, size }
+      properties[index + 1] = { ...right, size: left.size + right.size - size }
+      return { properties }
     })
   }
 
@@ -210,8 +240,7 @@ export default class FileListTable extends Component {
       onResize: this.onResize,
       properties: this.getRenderProperties(),
       sortDirection: this.props.sortDirection,
-      sortProp: this.props.sortProp,
-      maxWidth: this.props.width
+      sortProp: this.props.serverOrder ? null : this.props.sortProp
     }
     return (
       <FileListTableHeader {...headerProps} />
@@ -359,7 +388,11 @@ export default class FileListTable extends Component {
 
   render () {
     const { fileList, height, type } = this.props
-    const containerHeight = height - 42 - 30 - 32 - 90
+    // Session already removed the tab strip and terminal controls for SSH.
+    const reserved = this.props.isFtp
+      ? controlsHeight + 90
+      : sftpControlsHeight + (this.props.keyword ? rowHeight : 0)
+    const containerHeight = Math.max(0, (this.props.scrollSection ? minSftpHeight : height) - reserved)
     const props = {
       ref: this.containerRef,
       className: 'sftp-table-content overscroll-y relative',

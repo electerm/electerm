@@ -72,8 +72,19 @@
 .session-v-info
   line-height 30px
 
-.not-split-view > .ant-splitter-bar .ant-splitter-bar-dragger
-  display none
+.session-split-view, .not-split-view
+  display flex
+  > .session-panel
+    flex none
+    min-width 0
+    min-height 0
+    overflow hidden
+
+.session-divider
+  &[aria-orientation=vertical]
+    margin 0 -2px
+  &[aria-orientation=horizontal]
+    margin -2px 0
 
 .sess-icon
   margin-right 10px

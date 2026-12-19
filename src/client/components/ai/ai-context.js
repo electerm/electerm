@@ -87,8 +87,8 @@ export function estimateToolsTokens (tools) {
   }
 }
 
-// Best effort hints, checked 2026-09. No provider publishes the window over
-// the API, and relays rename models freely, so this is only a starting point:
+// Best effort hints, checked 2026-12. Model lists don't always include the
+// context window, and relays rename models freely, so this is a starting point:
 // the "Context length" field in the AI config always wins over it.
 // Longest / most specific pattern first -- the list is scanned in order.
 const MODEL_CONTEXT_WINDOWS = [
@@ -97,15 +97,17 @@ const MODEL_CONTEXT_WINDOWS = [
   // 1M class
   [/gpt-6|gpt-5\.6|gpt-5-6/, 1050000],
   [/gemini/, 1048576],
-  [/claude-(opus|sonnet|fable)-5/, 1000000],
-  [/deepseek-v4/, 1000000],
+  [/claude-(opus|sonnet|haiku|fable)-5/, 1000000],
+  [/deepseek-(v4|flash)/, 1000000],
+  [/minimax-m[34]|mistral-large-4/, 1000000],
+  [/glm-5\.4/, 1048576],
   [/qwen3\.(7|8)|qwen3-max|qwen3\.5-max/, 1000000],
   [/kimi-?k3/, 1048576],
 
   // 500k / 400k / 256k class
-  [/grok-4\.6/, 500000],
+  [/grok-4\.[67]/, 500000],
   [/gpt-5/, 400000],
-  [/kimi-?k2\.7/, 262144],
+  [/kimi-?k2\.7|qwen3-coder$/, 262144],
   [/grok-4/, 256000],
 
   // 200k class
@@ -114,7 +116,7 @@ const MODEL_CONTEXT_WINDOWS = [
 
   // 128k class
   [/gpt-4\.1|gpt-4o|gpt-4-turbo|gpt-4-1106|gpt-4-0125/, 128000],
-  [/llama-?[34]/, 131072],
+  [/llama-?[34]|gpt-oss-120b/, 131072],
   [/qwen/, 131072],
   [/kimi|moonshot/, 131072],
   [/glm|zhipu|chatglm/, 131072],

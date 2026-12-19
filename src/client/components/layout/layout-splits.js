@@ -8,7 +8,7 @@
  */
 
 // Thickness of a divider. Must stay even: half of it is the inset applied to
-// each neighbouring pane, and the 4px track in layout.styl is the same number.
+// each neighbouring pane, and the 4px box in drag-handle.styl is the same number.
 export const layoutHandleSize = 4
 export const minLayoutPaneWidth = 320
 export const minLayoutPaneHeight = 320
@@ -128,6 +128,26 @@ export function getPaneRects (layout, w, h, splits) {
       height: Math.max(0, cellEnd(ys, r1) - top)
     }
   })
+}
+
+// Only the first bar extends over the sidebar. On a narrow Mac window the
+// traffic lights can span multiple panes, so use the first top bar with room
+// for the menu, or the widest remaining space if all of them are smaller.
+export function getTabBarLayout (wrapStyles, layoutSize, leftControls) {
+  let menuBatch = 0
+  let bestWidth = 0
+  const bars = wrapStyles.map(({ left, top, right }, i) => {
+    const start = i === 0 ? 0 : layoutSize.left + left
+    const tabBarInset = top === 0 ? Math.max(0, leftControls - start) : 0
+    const available = layoutSize.left + layoutSize.width - right - start - tabBarInset
+    if (top === 0 && bestWidth < 36 && available > bestWidth) {
+      menuBatch = i
+      bestWidth = available
+    }
+    return { tabBarInset, showLayoutMenu: false }
+  })
+  bars[menuBatch].showLayoutMenu = true
+  return bars
 }
 
 // A divider only spans the panes it actually separates: in c1r2 the horizontal

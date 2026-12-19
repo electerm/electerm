@@ -1,4 +1,4 @@
-const { _electron: electron } = require('@playwright/test')
+const { _electron: electron, expect: playwrightExpect } = require('@playwright/test')
 const {
   test: it
 } = require('@playwright/test')
@@ -9,24 +9,11 @@ const log = require('./common/log')
 const { expect } = require('./common/expect')
 const appOptions = require('./common/app-options')
 const extendClient = require('./common/client-extend')
-const { spawn } = require('child_process')
-const path = require('path')
+const useMockAI = require('./common/ai-api')
 
 describe('AI Create Bookmark', function () {
-  let aiServer
+  const ai = useMockAI(it)
   let electronApp
-
-  it.beforeAll(async () => {
-    const serverPath = path.join(__dirname, 'common', 'ai-api.js')
-    aiServer = spawn('node', [serverPath])
-    await new Promise(resolve => setTimeout(resolve, 1000))
-  })
-
-  it.afterAll(() => {
-    if (aiServer) {
-      aiServer.kill()
-    }
-  })
 
   it.afterEach(async () => {
     await electronApp?.close()
@@ -47,16 +34,25 @@ describe('AI Create Bookmark', function () {
     const text = await client.getText(sel)
     expect(text).equal('Bookmarks')
 
-    log('click AI create bookmark button - should open AI config')
-    const aiCreateBtn = client.locator('.create-ai-btn')
-    await aiCreateBtn.click()
-    await delay(1000)
-
-    log('verify AI config form is shown')
-    await client.hasElem('.setting-tabs-ai-configs .ai-config-form')
+    log('enter the bookmark description before setting up AI')
+    await client.locator('.create-ai-btn').click()
+    const testDescription = 'A test SSH server for development'
+    await client.setValue('.ai-bookmark-form textarea', testDescription)
+    const generateBtn = client.locator('.ai-bookmark-form button:has-text("Submit")')
+    const modal = client.locator('.ai-config-modal')
+    await playwrightExpect(modal).toHaveCount(0)
+    await generateBtn.click()
+    await playwrightExpect(modal.locator('.ai-config-form')).toBeVisible()
+    await playwrightExpect(modal.locator('.item-type-aiConfigs')).toBeVisible()
+    await client.keyboard.press('Escape')
+    await playwrightExpect(modal).toHaveCount(0)
+    await playwrightExpect(generateBtn).toBeFocused()
+    await playwrightExpect(client.locator('.ai-bookmark-form textarea')).toHaveValue(testDescription)
+    await generateBtn.click()
+    await playwrightExpect(modal.locator('.ai-config-form')).toBeVisible()
 
     log('fill AI configuration form')
-    await client.setValue('#baseURLAI', 'http://localhost:43434')
+    await client.setValue('#baseURLAI', ai.url)
     await client.setValue('#apiPathAI', '/chat/completions')
     await client.setValue('#modelAI', 'gpt-3.5-turbo')
     await client.setValue('#apiKeyAI', 'test-api-key')
@@ -65,28 +61,11 @@ describe('AI Create Bookmark', function () {
 
     log('save AI configuration')
     await client.click('.ai-config-form button[type="submit"]')
-    await delay(1000)
+    await playwrightExpect(modal).toHaveCount(0)
+    await playwrightExpect(generateBtn).toBeFocused()
+    expect(await client.getValue('.ai-bookmark-form textarea')).equal(testDescription)
 
-    await client.click('.setting-wrap .close-setting-wrap')
-
-    log('open bookmarks page again')
-    await client.newConnection()
-    await delay(2500)
-
-    log('click AI create bookmark button again')
-    const aiCreateBtn2 = client.locator('.create-ai-btn')
-    await aiCreateBtn2.click()
-    await delay(1000)
-
-    log('verify AI bookmark form is shown')
-    await client.hasElem('.ai-bookmark-form')
-
-    log('enter description for bookmark')
-    const testDescription = 'A test SSH server for development'
-    await client.setValue('.ai-bookmark-form textarea', testDescription)
-
-    log('click generate button')
-    const generateBtn = client.locator('.ai-bookmark-form button:has-text("Submit")')
+    log('submit the preserved bookmark description')
     await generateBtn.click()
     await delay(1500)
 
@@ -137,9 +116,10 @@ describe('AI Create Bookmark', function () {
     const clipboardContent = await client.readClipboard()
     expect(clipboardContent).toContain('"port": 23')
 
-    log('confirm bookmark creation')
-    const confirmBtn = client.locator('.custom-modal-wrap .custom-modal-footer-buttons button:has-text("Confirm")')
-    await confirmBtn.click()
+    log('submit bookmark creation')
+    const submitBtn = client.locator('.custom-modal-footer-buttons button.ant-btn-primary')
+    await playwrightExpect(submitBtn).toHaveText('Submit')
+    await submitBtn.click()
     await delay(1000)
 
     log('verify bookmark was created with updated port')
@@ -177,5 +157,31 @@ describe('AI Create Bookmark', function () {
 
     log('verify returned to normal bookmark edit form')
     await client.hasElem('.form-wrap #ssh-form_host')
+  })
+
+  it('keeps the bookmark draft when choosing a saved AI profile on a narrow screen', async () => {
+    electronApp = await electron.launch(appOptions)
+    const page = await electronApp.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded === true)
+    await page.setViewportSize({ width: 480, height: 800 })
+    await page.waitForFunction(() => window.store.innerWidth <= 800)
+    await ai.configure(page, { id: 'local', nameAI: 'Local provider' })
+    await ai.configure(page, { id: 'incomplete', nameAI: 'Incomplete', modelAI: '' })
+    await page.evaluate(() => window.store.onNewSshAI())
+    const draft = page.locator('.ai-bookmark-form textarea')
+    await draft.fill('Development server')
+    await page.locator('.ai-bookmark-form button:has-text("Submit")').click()
+    const modal = page.locator('.ai-config-modal')
+    await playwrightExpect(modal.locator('#nameAI')).toHaveValue('Incomplete')
+    await modal.locator('.setting-mobile-back-btn').click()
+    await page.evaluate(() => { window.store.isTouchDevice = true })
+    const selected = modal.locator('.item-list-unit.active')
+    await playwrightExpect(selected.locator('.list-item-remove')).toBeVisible()
+    await modal.getByRole('button', { name: 'Local provider', exact: true }).click()
+    await modal.getByRole('button', { name: 'Apply', exact: true }).click()
+    await playwrightExpect(modal).toHaveCount(0)
+    await playwrightExpect(draft).toBeVisible()
+    await playwrightExpect(draft).toHaveValue('Development server')
+    expect(await page.evaluate(() => window.store.activeAIConfig.id)).equal('local')
   })
 })

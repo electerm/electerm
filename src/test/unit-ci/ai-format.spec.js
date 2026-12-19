@@ -124,6 +124,21 @@ describe('buildRequest - openai chat', () => {
 })
 
 describe('buildRequest - openai responses', () => {
+  it('keeps web search alongside local tools only on the Perplexity Sonar endpoint', async () => {
+    const { defaultAIPresets } = await import('../../client/components/ai/ai-presets.js')
+    const preset = defaultAIPresets.find(p => p.id === 'perplexity')
+    const format = detectFormat(preset.apiPathAI)
+    const request = { baseURL: preset.baseURLAI, model: preset.modelAI }
+    assert.equal(format, FORMAT_OPENAI_RESPONSES)
+    assert.deepEqual(buildRequest(format, request).tools, [{ type: 'web_search' }])
+    const tools = [{ type: 'function', function: { name: 'lookup' } }]
+    assert.deepEqual(buildRequest(format, { ...request, tools }).tools, [
+      { type: 'web_search' }, { type: 'function', name: 'lookup' }
+    ])
+    assert.equal(buildRequest(format, { ...request, baseURL: 'https://example.org' }).tools, undefined)
+    assert.equal(buildRequest(format, { ...request, model: 'other' }).tools, undefined)
+  })
+
   it('moves system prompt to instructions and keeps input', () => {
     const body = buildRequest(FORMAT_OPENAI_RESPONSES, {
       model: 'gpt-5',

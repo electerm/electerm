@@ -1,0 +1,145 @@
+const { before, test } = require('node:test')
+const assert = require('node:assert/strict')
+const { registerHooks } = require('node:module')
+const { spawnSync } = require('node:child_process')
+
+let zmodemCommand, prepareZmodem, startZmodem, TransferClientBase
+
+before(async () => {
+  global.window = {}
+  const stubs = {
+    '../components/terminal/idle-shell.js': 'export const getIdleShellType = async () => window.shell',
+    '../../common/choose-save-folder.js': 'export const chooseSaveDirectory = async () => "manual"',
+    '../sftp/file-read.js': 'export const getLocalFileInfo = async () => ({})'
+  }
+  const hook = registerHooks({
+    resolve (name, context, next) {
+      if (stubs[name]) return { url: 'data:text/javascript,' + encodeURIComponent(stubs[name]), shortCircuit: true }
+      return next(name, context)
+    }
+  })
+  try {
+    ;({ zmodemCommand, prepareZmodem, startZmodem } = await import('../../client/store/mcp-zmodem.js'))
+    ;({ TransferClientBase } = await import('../../client/components/terminal/transfer-client-base.js'))
+  } finally {
+    hook.deregister()
+  }
+})
+
+const remoteFiles = ['项目 (2026).zip', "John's notes.txt", 'Tom & Jerry', '$100 invoice', 'semi;colon', '-draft']
+const download = { remoteFiles, saveFolder: '/downloads' }
+const expected = [...remoteFiles.slice(0, -1), './-draft']
+
+test('POSIX and PowerShell quote each argument, upload never types local paths', () => {
+  const args = { ...download, remoteFiles: ["a'b", 'a $b'], protocol: 'trzsz' }
+  assert.equal(zmodemCommand('download', args, 'bash'), "tsz 'a'\"'\"'b' 'a $b'")
+  assert.equal(zmodemCommand('download', args, 'pwsh'), "tsz 'a''b' 'a $b'")
+  assert.equal(zmodemCommand('download', args, 'fish'), "tsz 'a\\'b' 'a $b'")
+  assert.equal(zmodemCommand('download', args, 'cmd'), 'tsz "a\'b" "a $b"')
+  assert.equal(zmodemCommand('upload', { files: remoteFiles }, 'bash'), 'rz')
+  assert.equal(zmodemCommand('upload', { files: remoteFiles, protocol: 'trzsz' }, 'pwsh'), 'trz')
+})
+
+for (const shell of ['sh', 'pwsh']) {
+  test('ordinary names arrive as literal arguments in ' + shell, t => {
+    const line = zmodemCommand('download', download, shell)
+    const args = shell === 'sh'
+      ? ['-c', 'sz() { printf "%s\\n" "$@"; }; ' + line]
+      : ['-NoProfile', '-NonInteractive', '-Command', 'function sz { $args }; ' + line]
+    const result = spawnSync(shell, args, { encoding: 'utf8' })
+    if (result.error?.code === 'ENOENT') return t.skip(shell + ' not installed')
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(result.stdout.trimEnd().split(/\r?\n/), expected)
+  })
+}
+
+test('rejects unsafe or unsupported input for the whole batch', () => {
+  for (const [shell, file] of [
+    ['bash', 'a\nb'], ['bash', 'a\rb'], ['sh', 'a\tb'], ['zsh', 'a\x1bb'], ['fish', '\x7f'],
+    ['pwsh', 'a\u2019b'], ['cmd', 'a%b'], ['cmd', 'a!b'], ['cmd', 'a"b'], ['unknown', 'x']
+  ]) {
+    assert.throws(() => zmodemCommand('download', { ...download, remoteFiles: ['ok', file] }, shell))
+  }
+  assert.throws(() => zmodemCommand('upload', { files: [] }, 'sh'))
+})
+
+function setup (t) {
+  const sent = []
+  const approvals = []
+  const term = { socket: {}, runQuickCommand: line => sent.push(line) }
+  for (const key of ['zmodemClient', 'trzszClient']) {
+    const client = new TransferClientBase(term)
+    client.socket = term.socket
+    term[key] = client
+    t.after(() => client.destroy())
+  }
+  window.shell = 'bash'
+  window.refs.set('term-one', term)
+  window.store = {
+    activeTabId: 'one',
+    tabs: [{ id: 'one', host: 'example.org' }],
+    mcpApproveTransfer: async (spec, policy) => approvals.push({ spec, policy })
+  }
+  return { term, sent, approvals }
+}
+
+test('download screens each destination and only the selected session consumes the folder once', async t => {
+  const { term, sent, approvals } = setup(t)
+  const args = { ...download, remoteFiles: ['/a/data', '/b/.profile'], protocol: 'trzsz' }
+  const { tabId, command } = await prepareZmodem({ ...args, direction: 'download' })
+  const policy = { approvedCommand: command, strict: true, expiresAt: Date.now() + 30000 }
+  window.store.activeTabId = 'two'
+  await startZmodem('download', { ...args, tabId }, policy)
+  assert.deepEqual(approvals.map(a => a.spec.toPath), ['/downloads/data', '/downloads/.profile'])
+  assert.ok(approvals.every(a => a.policy === policy))
+  assert.deepEqual(sent, [command])
+  assert.equal(await term.zmodemClient.openSaveFolderSelect(), 'manual')
+  assert.equal(await term.trzszClient.openSaveFolderSelect(), '/downloads')
+  assert.equal(await term.trzszClient.openSaveFolderSelect(), 'manual')
+})
+
+test('a refusal on the last upload cancels the entire batch before selection or input', async t => {
+  const { term, sent } = setup(t)
+  const files = ['notes', '/home/user/.ssh/id_rsa']
+  const args = { files, tabId: 'one' }
+  window.store.mcpApproveTransfer = async spec => {
+    if (spec.fromPath === files[1]) throw new Error('refused')
+  }
+  const policy = { approvedCommand: 'rz', expiresAt: Date.now() + 30000 }
+  await assert.rejects(startZmodem('upload', args, policy), /refused/)
+  assert.deepEqual(sent, [])
+  assert.ok(!term.zmodemClient.pendingMcpSelection)
+  window.store.mcpApproveTransfer = async () => {}
+  await startZmodem('upload', args, policy)
+  assert.deepEqual(sent, ['rz'])
+  assert.deepEqual((await term.zmodemClient.openFileSelect()).map(f => f.path), files)
+})
+
+test('rechecks the line, prompt and connection after approval', async t => {
+  const { term, sent } = setup(t)
+  const args = { ...download, tabId: 'one' }
+  const policy = { approvedCommand: zmodemCommand('download', args, 'bash'), expiresAt: Date.now() + 30000 }
+  for (const shell of ['pwsh', '']) {
+    window.shell = shell
+    await assert.rejects(startZmodem('download', args, policy))
+  }
+  window.shell = 'bash'
+  window.store.mcpApproveTransfer = async () => { term.socket = {} }
+  await assert.rejects(startZmodem('download', args, policy))
+  assert.deepEqual(sent, [])
+  assert.ok(!term.zmodemClient.pendingMcpSelection)
+})
+
+test('late approvals and failed writes do not leave an automatic selection', async t => {
+  const { term, sent } = setup(t)
+  const args = { files: ['notes'], tabId: 'one' }
+  const policy = { approvedCommand: 'rz', expiresAt: Date.now() + 30000 }
+  window.store.mcpApproveTransfer = async () => { policy.expiresAt = 0 }
+  await assert.rejects(startZmodem('upload', args, policy), /timed out/)
+  assert.deepEqual(sent, [])
+  window.store.mcpApproveTransfer = async () => {}
+  policy.expiresAt = Date.now() + 30000
+  term.runQuickCommand = () => { throw new Error('disconnected') }
+  await assert.rejects(startZmodem('upload', args, policy), /disconnected/)
+  assert.ok(!term.zmodemClient.pendingMcpSelection)
+})

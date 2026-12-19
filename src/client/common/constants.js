@@ -286,6 +286,7 @@ export const undeletableIds = new Set([
 // settings that only apply to the desktop (electron) app,
 // hidden when window.et.isWebApp is true
 export const webAppHiddenSettings = [
+  'moveLocalFilesToTrash',
   'hotkey',
   'opacity',
   'useSystemTitleBar',
@@ -354,6 +355,8 @@ export const modals = {
 export const instSftpKeys = [
   'connect',
   'list',
+  'listPage',
+  'acceptDirectory',
   'download',
   'upload',
   'mkdir',

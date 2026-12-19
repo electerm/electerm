@@ -29,9 +29,7 @@ export default class TransportAction extends Component {
     this.id = `tr-${transferBatch}-${id}`
     this.tabId = tabId
     refsTransfers.add(this.id, this)
-    this.total = 0
     this.transferred = 0
-    this.currentProgress = 1
     this.isFtp = sftp?.type === 'ftp'
     this.terminalId = sftp?.terminalId
   }
@@ -197,7 +195,6 @@ export default class TransportAction extends Component {
     const total = folderProgress && transferred.total === null
       ? null
       : (folderProgress && transferred.total) || fromFile.size || 0
-    this.total = total
     const up = {
       status: 'active',
       transferred: transferredValue,
@@ -275,9 +272,18 @@ export default class TransportAction extends Component {
           this.onError(e)
         })
     }
-    const sftp = refs.get('sftp-' + tabId)?.sftp
+    const panel = refs.get('sftp-' + tabId)
+    const sftp = panel.sftp
     return sftp[operation](fromPath, finalToPath)
-      .then(this.onEnd)
+      .then(result => {
+        // Keep the batched refresh, but drop moved names before it
+        // tries to restore the source selection across remote pages.
+        if (operation === fileOperationsMap.mv && panel.sftp === sftp && fromPath !== finalToPath) {
+          const { path, name } = getFolderFromFilePath(fromPath, true)
+          panel.forgetRemovedFiles([{ path: path || '/', name }])
+        }
+        this.onEnd(result)
+      })
       .catch(e => {
         this.onEnd()
         this.onError(e)
@@ -444,7 +450,7 @@ export default class TransportAction extends Component {
     try {
       if (this.isFtp && fromFile.isDirectory) {
         await this.transferFolderRecursive()
-        this.onEnd({ transferred: this.transferred, size: this.total })
+        this.onEnd({ transferred: this.transferred, size: this.transferred })
       } else {
         await this.transferFile()
       }
@@ -471,29 +477,6 @@ export default class TransportAction extends Component {
     }
   }
 
-  onFolderData = (transferred) => {
-    if (this.onCancel) {
-      return
-    }
-    this.transferred += transferred
-    const up = {}
-
-    // Increment progress slightly with each file/folder (but never exceed 99%)
-    this.currentProgress = Math.min(this.currentProgress + 0.2, 99)
-
-    up.percent = Math.floor(this.currentProgress)
-    up.status = 'active'
-    up.transferred = this.transferred
-    up.startTime = this.startTime
-    up.speed = format(this.transferred, up.startTime)
-    assign(
-      up,
-      computeLeftTime(this.transferred, this.total, up.startTime)
-    )
-    up.passedTime = computePassedTime(up.startTime)
-    this.update(up)
-  }
-
   transferFileAsSubTransfer = async (transfer) => {
     const {
       fromPath,
@@ -516,14 +499,17 @@ export default class TransportAction extends Component {
       let transport
 
       const onSubEnd = () => {
+        // FTP discovers nested folders as it goes. Count each file once
+        // and report bytes without guessing a percentage or ETA.
         if (fileSize) {
-          this.onFolderData(fileSize)
+          this.transferred += fileSize
+          this.onData({ transferred: this.transferred, total: null })
         }
         if (transport) {
           transport.destroy()
           transport = null
         }
-        resolve(fileSize)
+        resolve()
       }
 
       const onSubError = (error) => {
@@ -593,14 +579,7 @@ export default class TransportAction extends Component {
         return this.transferFileAsSubTransfer(itemTransfer)
       })
 
-      // Wait for all files in batch to complete
-      const results = await Promise.all(promises)
-
-      // Update progress once for the entire batch
-      const batchTotalSize = results.reduce((sum, size) => sum + size, 0)
-      if (batchTotalSize > 0) {
-        this.onFolderData(batchTotalSize)
-      }
+      await Promise.all(promises)
     }
   }
 
@@ -691,7 +670,6 @@ export default class TransportAction extends Component {
       if (c.isDirectory) {
         p.folders.push(c)
       } else {
-        this.total += c.size
         if (c.size < bigFileSize) {
           p.smallFiles.push(c)
         } else {

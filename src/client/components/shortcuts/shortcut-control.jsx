@@ -7,10 +7,7 @@ import React from 'react'
 import { shortcutExtend } from './shortcut-handler.js'
 import { getKeyCombo } from './terminal-key-combo.js'
 import { throttle } from 'lodash-es'
-import {
-  splitConfig,
-  typeMap
-} from '../../common/constants'
+import { splitConfig } from '../../common/constants'
 import { refs, refsStatic } from '../common/ref'
 import keyControlPressed from '../../common/key-control-pressed'
 import keyPressed from '../../common/key-pressed'
@@ -60,6 +57,9 @@ class ShortcutControl extends React.PureComponent {
 
   onEvent = (e) => {
     if (e.isComposing || e.getModifierState?.('AltGraph')) return
+    // This capture listener runs before the dialog can stop propagation.
+    // In split view a focused dialog button would also trigger SFTP actions.
+    if (e.target.closest?.('dialog.custom-modal-wrap')) return
     this.handleKeyboardEvent(e)
     if (!e.cancelBubble) this.handleSftpKeyboardEvent(e)
   }
@@ -75,25 +75,32 @@ class ShortcutControl extends React.PureComponent {
   // SFTP shortcuts handler
   handleSftpKeyboardEvent = (e) => {
     const activeSftp = this.getActiveSftp()
-    if (!activeSftp || activeSftp.onDelete || isInputActive() || e.target.closest?.('.sftp-title button')) {
+    if (!activeSftp || activeSftp.onDelete || isInputActive() ||
+      e.target.closest?.('.drag-handle, .sftp-title button, .sftp-expand-all, .transfer-footer, .transfer-list-card')) {
       return
     }
 
-    const lastClickedFile = activeSftp.state.lastClickedFile || {
-      type: typeMap.local
-    }
-    const { type } = lastClickedFile
-
     if (activeSftp.handleTypeToFilter(e)) {
+      return
+    }
+    const type = activeSftp.getShortcutTarget()
+    if (activeSftp.movingSelection && (
+      keyPressed(e, 'delete') || keyPressed(e, 'enter') ||
+      (keyControlPressed(e) && (keyPressed(e, 'keyC') || keyPressed(e, 'keyX')))
+    )) {
+      e.stopPropagation()
+      e.preventDefault()
       return
     }
     if (keyControlPressed(e) && keyPressed(e, 'keyA')) {
       e.stopPropagation()
       activeSftp.selectAll(type, e)
     } else if (keyPressed(e, 'arrowdown')) {
+      e.preventDefault()
       e.stopPropagation()
       activeSftp.selectNext(type)
     } else if (keyPressed(e, 'arrowup')) {
+      e.preventDefault()
       e.stopPropagation()
       activeSftp.selectPrev(type)
     } else if (keyPressed(e, 'delete') && !activeSftp.state.onEditFile) {

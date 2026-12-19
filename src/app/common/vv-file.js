@@ -53,14 +53,15 @@ function resolveVvFile (value) {
  * second-instance file association handler supplies its own event arguments.
  *
  * @param {string[]} argv
+ * @param {string} [cwd] working directory of the launching process
  * @returns {string|null} absolute path, or null when no .vv was given
  */
-function findVvFile (argv) {
+function findVvFile (argv, cwd = process.cwd()) {
   if (!Array.isArray(argv)) {
     return null
   }
   const hit = argv.find(arg => isVvFile(arg) && !arg.trim().startsWith('-'))
-  return hit ? path.resolve(hit.trim()) : null
+  return hit ? path.resolve(cwd, hit.trim()) : null
 }
 
 module.exports = {

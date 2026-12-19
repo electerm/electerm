@@ -31,6 +31,39 @@ describe('Shengsuanyun default AI provider', () => {
   })
 })
 
+describe('Built-in model selections', () => {
+  it('uses the provider-specific DeepSeek V4.1 Flash IDs and aliases', async () => {
+    const { defaultAIPresets } = await presetsModule
+    const expected = {
+      x6: 'deepseek/deepseek-flash-discount',
+      shengsuanyun: 'deepseek/deepseek-v4.1-flash-1214',
+      trymorse: 'deepseek/deepseek-v4.1-flash-1214',
+      infistar: 'deepseek-v4.1-flash',
+      packycode: 'deepseek-flash',
+      apimart: 'deepseek-v4.1-flash',
+      fluxionai: 'deepseek-v4-1-flash',
+      atlascloud: 'deepseek-ai/deepseek-v4.1-flash-1214',
+      siliconflow: 'deepseek-ai/DeepSeek-V4.1-Flash',
+      deepseek: 'deepseek-flash',
+      together: 'deepseek-ai/DeepSeek-V4.1-Flash'
+    }
+    for (const [id, model] of Object.entries(expected)) {
+      assert.equal(defaultAIPresets.find(p => p.id === id)?.modelAI, model, id)
+    }
+  })
+
+  it('lists the default first and excludes pre-4.1 DeepSeek suggestions', async () => {
+    const { defaultAIPresets, getAIModelOptions } = await presetsModule
+    for (const preset of defaultAIPresets) {
+      const options = getAIModelOptions(preset.baseURLAI)
+      if (options.length) assert.equal(options[0].value, preset.modelAI, preset.id)
+      for (const id of [preset.modelAI, ...options.map(m => m.value)]) {
+        assert.doesNotMatch(id, /deepseek[-_](chat|reasoner|v[1-3]|v4[-_](flash|pro))/i, preset.id)
+      }
+    }
+  })
+})
+
 describe('Saved AI configurations', () => {
   it('prompts on first use and requires a key for the default provider', async () => {
     const { aiConfigDefaults, isAIConfigMissing } = await import('../../client/components/ai/ai-config-props.js')
@@ -103,7 +136,7 @@ describe('Multiple provider base URLs', () => {
 })
 
 describe('MiniMax presets and model suggestions', () => {
-  it('defaults both direct regions to Flash with M3 as the alternative', async () => {
+  it('defaults both direct regions to M4 and keeps the Flash and M3 alternatives', async () => {
     const { defaultAIPresets } = await presetsModule
     const presets = defaultAIPresets.filter(p => p.id.startsWith('minimax-'))
     assert.deepEqual(presets.map(p => p.baseURLAI), [
@@ -114,11 +147,11 @@ describe('MiniMax presets and model suggestions', () => {
     ])
     assert.equal(presets[1].aliasURLs, undefined)
     for (const preset of presets) {
-      assert.equal(preset.modelAI, 'MiniMax-M3.1-Flash')
+      assert.equal(preset.modelAI, 'MiniMax-M4')
       assert.equal(preset.apiPathAI, '/chat/completions')
       assert.equal(preset.authHeaderNameAI, 'Authorization: Bearer')
       assert.deepEqual(preset.modelAIs, [
-        { value: 'MiniMax-M3.1-Flash' }, { value: 'MiniMax-M3' }, { value: 'MiniMax-M4' }
+        { value: 'MiniMax-M4' }, { value: 'MiniMax-M3.1-Flash' }, { value: 'MiniMax-M3' }
       ])
       // Every preset needs a key page, or the API key label loses its link.
       assert.match(preset.siteUrl, /^https:\/\/platform\.minimaxi?\.(io|com)\/user-center\/basic-information\/interface-key/)
@@ -130,7 +163,7 @@ describe('MiniMax presets and model suggestions', () => {
     const cached = ['MiniMax-M2.7', 'MiniMax-M3', 'MiniMax-M3.1-Flash', 'MiniMax-M4']
     for (const url of ['https://api.minimax.io/v1', 'https://api.minimax.cn/v1/', 'https://api.minimaxi.com/v1/']) {
       assert.deepEqual(getAIModelOptions(url, null, cached), [
-        { value: 'MiniMax-M3.1-Flash' }, { value: 'MiniMax-M3' }, { value: 'MiniMax-M4' }
+        { value: 'MiniMax-M4' }, { value: 'MiniMax-M3.1-Flash' }, { value: 'MiniMax-M3' }
       ])
     }
     assert.deepEqual(cached, ['MiniMax-M2.7', 'MiniMax-M3', 'MiniMax-M3.1-Flash', 'MiniMax-M4'])
@@ -142,7 +175,7 @@ describe('MiniMax presets and model suggestions', () => {
     // curated suggestions, and it is not treated as a stale cache.
     for (const url of ['https://api.minimax.io/v1', 'https://api.minimax.cn/v1', 'https://api.minimaxi.com/v1']) {
       assert.deepEqual(getAIModelOptions(url, null, ['MiniMax-M4', 'MiniMax-M3', 'newly-listed-model'], true), [
-        { value: 'MiniMax-M3.1-Flash' }, { value: 'MiniMax-M3' }, { value: 'MiniMax-M4' }, { value: 'newly-listed-model' }
+        { value: 'MiniMax-M4' }, { value: 'MiniMax-M3.1-Flash' }, { value: 'MiniMax-M3' }, { value: 'newly-listed-model' }
       ])
     }
   })

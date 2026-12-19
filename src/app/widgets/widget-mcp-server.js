@@ -363,6 +363,30 @@ class ElectermMCPServer {
     return { allowed: true }
   }
 
+  // Only the renderer knows the active tab and its shell. Check the exact
+  // line it prepared, then pin both the tab and line for the actual transfer.
+  async runZmodem (direction, args) {
+    const { tabId, command } = await this.sendToRenderer('tool-call', {
+      toolName: 'prepare_zmodem',
+      args: { ...args, direction }
+    })
+    const check = this.validateCommand(command)
+    if (!check.allowed) {
+      return { content: [{ type: 'text', text: JSON.stringify({ error: check.reason }) }], isError: true }
+    }
+    const timeoutMs = 30000
+    const result = await this.sendToRenderer('tool-call', {
+      toolName: 'zmodem_' + direction,
+      args: { ...args, tabId },
+      transferPolicy: {
+        ...this.getTransferPolicy(),
+        approvedCommand: command,
+        expiresAt: Date.now() + timeoutMs
+      }
+    }, timeoutMs)
+    return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+  }
+
   // Send request to renderer process via IPC
   sendToRenderer (action, data, timeoutMs = 30000) {
     return new Promise((resolve, reject) => {
@@ -1150,23 +1174,20 @@ class ElectermMCPServer {
         server.registerTool(
           'electerm_zmodem_upload',
           {
-            description: 'Upload local files to the remote SSH server using trzsz (trz) or rzsz (rz). The SSH tab must have the chosen protocol installed.',
+            description: 'Upload local files using trzsz (trz) or rzsz (rz). Requires an idle shell prompt and the chosen protocol installed on the remote host. Command rules and transfer approvals apply.',
             inputSchema: {
               tabId: z.string().optional().describe('SSH tab ID (default: active tab)'),
               files: z.array(z.string()).describe('List of local file paths to upload'),
               protocol: z.enum(['trzsz', 'rzsz']).optional().describe('Transfer protocol: trzsz (trz) or rzsz (rz) (default: rzsz)')
             }
           },
-          async ({ tabId, files, protocol }) => {
-            const result = await self.sendToRenderer('tool-call', { toolName: 'zmodem_upload', args: { tabId, files, protocol } })
-            return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
-          }
+          ({ tabId, files, protocol }) => self.runZmodem('upload', { tabId, files, protocol })
         )
 
         server.registerTool(
           'electerm_zmodem_download',
           {
-            description: 'Download remote files from the SSH server using trzsz (tsz) or rzsz (sz). The SSH tab must have the chosen protocol installed.',
+            description: 'Download remote files using trzsz (tsz) or rzsz (sz). Requires an idle shell prompt and the chosen protocol installed on the remote host. Supply literal paths without shell quoting. Command rules and transfer approvals apply.',
             inputSchema: {
               tabId: z.string().optional().describe('SSH tab ID (default: active tab)'),
               remoteFiles: z.array(z.string()).describe('List of remote file paths to download'),
@@ -1174,10 +1195,7 @@ class ElectermMCPServer {
               protocol: z.enum(['trzsz', 'rzsz']).optional().describe('Transfer protocol: trzsz (tsz) or rzsz (sz) (default: rzsz)')
             }
           },
-          async ({ tabId, remoteFiles, saveFolder, protocol }) => {
-            const result = await self.sendToRenderer('tool-call', { toolName: 'zmodem_download', args: { tabId, remoteFiles, saveFolder, protocol } })
-            return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
-          }
+          ({ tabId, remoteFiles, saveFolder, protocol }) => self.runZmodem('download', { tabId, remoteFiles, saveFolder, protocol })
         )
       }
 

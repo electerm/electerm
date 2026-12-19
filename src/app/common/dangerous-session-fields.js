@@ -25,6 +25,7 @@ module.exports = [
   'proxyCommand',
   // run scripts after connect / override the shell binary
   'runScripts',
+  'watchers',
   'execLinux',
   'execMac',
   'execWindows',

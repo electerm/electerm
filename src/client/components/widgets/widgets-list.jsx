@@ -16,6 +16,7 @@ import {
   WarningOutlined
 } from '@ant-design/icons'
 import WidgetInstances from './widget-instances'
+import WidgetContact from './widget-contact'
 import WidgetImportModal from './widget-import-modal'
 import OnlineWidgets from './online-widgets'
 import HelpIcon from '../common/help-icon'
@@ -32,8 +33,6 @@ import {
 
 const e = window.translate
 
-// Where "how do I write one / where do I get one" is answered. Kept next to the
-// import button because that is the moment the question comes up.
 const WIDGET_WIKI = 'https://github.com/electerm/electerm/wiki/User-widget-guide'
 
 export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) {
@@ -256,10 +255,10 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
 
     return (
       <div className='item-list item-type-widgets'>
-        {/* its own row, above the search box: as a search addon the import
-            icon looked like part of the search feature. The help icon points at
-            the wiki page from the same row, so "where do I get a widget?" is
-            answered where the button is. */}
+        {/* On narrow screens the empty detail panel is hidden behind the list. */}
+        {!activeItemId && store.innerWidth <= settingPanelMobileBreakpoint && (
+          <div className='pd1y'><WidgetContact /></div>
+        )}
         <div className='pd1y widgets-import-row'>
           <Button
             block
@@ -267,8 +266,10 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
             onClick={() => setImportOpen(true)}
           >
             {e('import')}
+            <span onClick={event => event.stopPropagation()}>
+              <HelpIcon link={WIDGET_WIKI} />
+            </span>
           </Button>
-          <HelpIcon link={WIDGET_WIKI} />
         </div>
         <div className='pd1y'>
           <Input.Search

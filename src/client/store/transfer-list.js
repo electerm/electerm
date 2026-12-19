@@ -33,7 +33,6 @@ export default Store => {
 
   Store.prototype.pauseAll = function () {
     const { fileTransfers } = window.store
-    window.store.pauseAllTransfer = true
     const len = fileTransfers.length
     for (let i = 0; i < len; i++) {
       fileTransfers[i].pausing = true
@@ -42,7 +41,6 @@ export default Store => {
 
   Store.prototype.resumeAll = function () {
     const { fileTransfers } = window.store
-    window.store.pauseAllTransfer = false
     const len = fileTransfers.length
     for (let i = 0; i < len; i++) {
       fileTransfers[i].pausing = false

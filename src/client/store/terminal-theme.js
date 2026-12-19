@@ -24,6 +24,13 @@ export default Store => {
     ]
   }
 
+  Store.prototype.getActiveTheme = function () {
+    const { store } = window
+    const id = store._config.theme
+    return store.getTerminalThemes().find(item => item.id === id) ||
+      store.itermThemes.find(item => item.id === id) || defaultTheme()
+  }
+
   Store.prototype.setTheme = function (id) {
     window.store.updateConfig({
       theme: id
@@ -41,13 +48,24 @@ export default Store => {
   }
 
   Store.prototype.delTheme = function ({ id }) {
-    window.store.delItem({ id }, settingMap.terminalThemes)
+    const { store } = window
+    store.delItem({ id }, settingMap.terminalThemes)
+    if (store.config.theme === id) store.setTheme(defaultTheme().id)
+    if (store.settingItem.id === id) store.setSettingItem(store.getActiveTheme())
+    if (store.config.favoriteThemeIds?.includes(id)) {
+      store.toggleThemeFavorite(id)
+    }
+  }
+
+  Store.prototype.toggleThemeFavorite = function (id) {
+    const { store } = window
+    const ids = new Set(store.config.favoriteThemeIds)
+    if (!ids.delete(id)) ids.add(id)
+    store.updateConfig({ favoriteThemeIds: [...ids] })
   }
 
   Store.prototype.getThemeConfig = function () {
-    const { store } = window
-    const all = store.getSidebarList(settingMap.terminalThemes)
-    return (all.find(d => d.id === store.config.theme) || {}).themeConfig || {}
+    return { ...window.store.getEffectiveTheme().themeConfig }
   }
 
   Store.prototype.fixThemes = function (themes) {
@@ -74,10 +92,12 @@ export default Store => {
   Store.prototype.fetchItermThemes = async function () {
     const list = await window.pre.runGlobalAsync('listItermThemes')
     window.store.setItermThemes(
-      list.map(d => {
-        const obj = convertTheme(d)
+      list.map(theme => {
+        // Older hosts can still supply the 1.x array of raw theme strings.
+        const obj = convertTheme(theme.text ?? theme)
         return {
           ...obj,
+          tags: theme.tags || [],
           id: 'iterm#' + obj.name,
           readonly: true,
           type: 'iterm'

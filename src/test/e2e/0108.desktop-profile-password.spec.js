@@ -17,7 +17,9 @@ test('running instances share password changes and recover a damaged profile ver
     // Existing installations start with the verifier in the userConfig row.
     const salt = randomBytes(16).toString('hex')
     const hashedPassword = pbkdf2Sync('old-password', salt, 1000, 64, 'sha512').toString('hex')
-    db.prepare('INSERT INTO data (_id, data) VALUES (?, ?)').run(userConfigId, JSON.stringify({ salt, hashedPassword, allowMultiInstance: true }))
+    db.prepare('INSERT INTO data (_id, data) VALUES (?, ?)').run(userConfigId, JSON.stringify({
+      salt, hashedPassword, allowMultiInstance: true, theme: 'defaultLight'
+    }))
   } finally {
     db.close()
   }
@@ -48,6 +50,10 @@ test('running instances share password changes and recover a damaged profile ver
   async function expectRecovery (page) {
     const alert = page.locator('.login-wrap [role="alert"]')
     await expect(alert).toContainText(verifierFile)
+    // Recovery instructions have their own contrast even for a low-contrast theme.
+    await expect(page.locator('.login-wrap')).toHaveCSS('background-color', 'rgb(237, 237, 237)')
+    await expect(alert).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+    await expect(alert).toHaveCSS('color', 'rgb(34, 34, 34)')
     await expect(alert).toContainText('--reset-app-password')
     for (const password of ['old-password', 'enabled-again', '']) {
       expect(await page.evaluate(p => window.pre.runGlobalAsync('checkPassword', p), password)).toBe(false)
@@ -55,6 +61,11 @@ test('running instances share password changes and recover a damaged profile ver
   }
   try {
     const first = await launch()
+    // Check the original BrowserWindow color while the login screen still
+    // prevents the main UI's opacity effect from recoloring the window.
+    await expect(first.locator('.login-wrap')).toBeVisible()
+    const win = await apps[0].browserWindow(first)
+    expect(await win.evaluate(w => w.getBackgroundColor().toLowerCase())).toBe('#ededed')
     await login(first, 'old-password')
     const second = await launch('--reset-app-password')
     await login(second, 'old-password')

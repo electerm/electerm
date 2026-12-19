@@ -4,6 +4,7 @@
 import React, { useState } from 'react'
 import { Alert } from 'antd'
 import WidgetForm from './widget-form'
+import WidgetContact from './widget-contact'
 import CustomWidgetPanel from './custom-widget-panel'
 import CustomWidgetForm from './custom-widget-form'
 import { showMsg } from './widget-notification-with-details'
@@ -16,6 +17,7 @@ export default function WidgetControl ({ formData, widgetInstancesLength }) {
     return (
       <div className='widget-control-empty aligncenter pd3'>
         <p>{window.translate('selectWidgetToConfigure')}</p>
+        <WidgetContact />
       </div>
     )
   }

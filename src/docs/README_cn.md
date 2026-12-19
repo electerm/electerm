@@ -1,4 +1,4 @@
-<h1 align="center" style="padding-top: 60px;padding-bottom: 40px;">
+<h1 style="padding-top: 60px;padding-bottom: 40px;">
     <a href="https://electerm.org">
         <img src="https://github.com/electerm/electerm-resource/raw/master/static/images/electerm.png", alt="" />
     </a>
@@ -12,26 +12,41 @@
 
 [English](../../README.md) | [中文](README_cn.md) | [日本語](README_jp.md)
 
-
-开源终端/ssh/telnet/serialport/RDP/VNC/Spice/sftp/ftp客户端(Linux, Mac, Windows, Android, HarmonyOS, iOS)。
-
-除了主流的 Windows/macOS/Linux/Android，electerm 还支持鸿蒙(HarmonyOS)、iOS，以及老旧系统——如 Ubuntu 18、Windows 7、macOS 10+，以及国产特殊 Linux 发行版如 UOS、麒麟(Kylin)、龙芯(LoongArch，含旧世界与新世界)，同时还支持 RISC-V (riscv64) 与 PowerPC 64位小端 (ppc64le) Linux。
+electerm 是一款开源终端，支持 SSH、SFTP、Telnet、串口、RDP、VNC、Spice 和 FTP (Linux, Mac, Windows, Android, HarmonyOS, iOS)。
 
 <p>
-  <a href="https://electerm.org">主页 / 下载</a> ·
+  <a href="https://electerm.org/zh-cn/#windows"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/windows.svg" width="104" alt="下载 Windows 版"></a>
+  <a href="https://electerm.org/zh-cn/#mac"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/mac.svg" width="104" alt="下载 macOS 版"></a>
+  <a href="https://electerm.org/zh-cn/#linux"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/linux.svg" width="104" alt="下载 Linux 版"></a>
+  <a href="https://electerm.org/zh-cn/#android"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/android.svg" width="104" alt="下载 Android 版"></a>
+  <a href="https://electerm.org/zh-cn/#harmony"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/harmony.svg" width="104" alt="下载 HarmonyOS 版"></a>
+  <a href="https://electerm.org/zh-cn/#ios"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/ios.svg" width="104" alt="下载 iOS 版"></a>
+</p>
+
+<p>
+  <a href="https://electerm.org/zh-cn/#windows-win7">Windows&nbsp;7</a>&nbsp;·&nbsp;<a href="https://electerm.org/zh-cn/#mac">macOS&nbsp;10.15+</a>
+  &emsp;
+  <a href="https://electerm.org/zh-cn/#linux-x86_64_legacy">Ubuntu&nbsp;18.04</a>&nbsp;·&nbsp;<a href="https://electerm.org/zh-cn/#linux-x86_64_legacy">UOS</a>&nbsp;·&nbsp;<a href="https://electerm.org/zh-cn/#linux-x86_64_legacy">麒&#8288;麟</a>
+  &emsp;
+  <a href="https://electerm.org/zh-cn/#linux-loong64">龙&#8288;芯</a>&nbsp;·&nbsp;<a href="https://electerm.org/zh-cn/#linux-riscv64">RISC&#8209;V</a>&nbsp;·&nbsp;<a href="https://electerm.org/zh-cn/#linux-ppc64le">PowerPC</a>
+</p>
+
+<p>
+  <a href="https://electerm.org">主页</a> ·
   <a href="https://docs.electerm.org">文档</a> ·
   <a href="https://theme.electerm.org">主题</a> ·
   <a href="https://github.com/electerm/electerm-web-docker">Docker</a> ·
   <a href="https://demo.electerm.org">在线演示</a> ·
-  <a href="https://github.com/electerm/electerm-android">Android</a> ·
-  <a href="https://play.google.com/store/apps/details?id=org.electerm.electerm">Google Play</a> ·
-  <a href="https://github.com/electerm/electerm-harmony">鸿蒙</a> ·
-  <a href="https://apps.apple.com/us/app/electerm/id6792971552">App Store</a> ·
-  <a href="https://appgallery.huawei.com/app/detail?id=org.electerm.electerm">华为应用市场</a> ·
   <a href="https://www.microsoft.com/store/apps/9NCN7272GTFF">微软商店</a> ·
-  <a href="https://snapcraft.io/electerm">Snap 商店</a> ·
-  <a href="https://repos.electerm.org/deb">deb 仓库</a> ·
-  <a href="https://repos.electerm.org/rpm">rpm 仓库</a>
+  <a href="https://apps.apple.com/us/app/electerm/id6792971552">App&nbsp;Store</a> ·
+  <a href="https://play.google.com/store/apps/details?id=org.electerm.electerm">Google&nbsp;Play</a> ·
+  <a href="https://appgallery.huawei.com/app/detail?id=org.electerm.electerm">华&#8288;为&#8288;应&#8288;用&#8288;市&#8288;场</a> ·
+  <a href="https://snapcraft.io/electerm">Snap&nbsp;商店</a>
+  <br>
+  <a href="https://repos.electerm.org/deb">deb&nbsp;仓库</a> ·
+  <a href="https://repos.electerm.org/rpm">rpm&nbsp;仓库</a> ·
+  <a href="https://github.com/electerm/electerm-android">Android</a> ·
+  <a href="https://github.com/electerm/electerm-harmony">鸿蒙</a>
 </p>
 
 <div>🌐 <strong><a href="https://cloud.electerm.org">electerm 在线版</a></strong> — 公共免费在线 electerm 应用</div>
@@ -83,7 +98,6 @@ x6.ai 一个 Key 直连 Claude、GPT、Gemini、Grok 及国产主流模型等 10
 ## 功能特性
 
 - 可作为终端/文件管理器，以及 ssh/sftp/ftp/telnet/serialport/RDP/VNC/Spice 客户端
-- 支持 Window 7+(X64/ARM64), 鸿蒙, 安卓, iOS, Mac OS 10.15+(x64/arm64), Linux(x64/arm64/riscv64/ppc64le/Loong64 新世界 & 旧世界), 甚至 glibc 2.17+ 的老旧 Linux 如 UOS/Kylin/Ubuntu 18.04 等
 - 全局快捷键切换窗口显隐(类似 guake, 默认快捷键 `ctrl + 2`)
 - 🇺🇸 🇨🇳 🇧🇷 🇷🇺 🇪🇸 🇫🇷 🇹🇷 🇭🇰 🇯🇵 🇸🇦 🇩🇪 🇰🇷 🇮🇩 🇵🇱 多国语言支持([electerm-locales](https://github.com/electerm/electerm-locales), 欢迎提交代码)
 - 双击直接编辑(小)远程文件.

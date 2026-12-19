@@ -5,6 +5,7 @@
 const pack = require('../../../package.json')
 const os = require('os')
 const { resolve } = require('path')
+const polyfills = require('./inject-polyfills')
 const { version } = pack
 const { mkdir, rm, exec, echo, cp } = require('shelljs')
 const dir = 'dist/v' + version
@@ -38,7 +39,7 @@ mkdir('-p', 'dist/latest')
 cp('-r', 'src/app', 'work/')
 // Legacy builds (Electron < 25: the 22.3.27 jobs) get their shims injected
 // here, into work/app only. Modern builds copy src/app as-is.
-require('./inject-polyfills').main()
+polyfills.main()
 rm('-rf', 'work/app/user-config.json')
 rm('-rf', 'work/app/localstorage.json')
 rm('-rf', 'work/app/nohup.out')
@@ -70,6 +71,10 @@ rm('-rf', 'work/app/node_modules/cpu-features')
 
 // Clean up node-pty platform-specific files to reduce bundle size
 if (isWin) {
+  // Windows 7 ships a legacy node-pty without ConPTY prebuilds.
+  if (polyfills.electronMajorVersion() >= polyfills.LEGACY_MAJOR) {
+    require('./prepare-windows-pty')(resolve('work/app/node_modules/node-pty'), process.arch)
+  }
   // On Windows, remove Unix-specific files
   rm('-rf', 'work/app/node_modules/node-pty/lib/unixTerminal.js')
   rm('-rf', 'work/app/node_modules/node-pty/lib/unixTerminal.js.map')

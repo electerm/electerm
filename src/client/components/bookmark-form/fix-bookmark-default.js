@@ -20,6 +20,7 @@ const defaultValues = {
     port: 23
   },
   serial: {
+    encode: 'utf-8',
     baudRate: 9600,
     dataBits: 8,
     stopBits: 1,

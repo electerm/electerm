@@ -3,6 +3,7 @@
  */
 
 import { dbNames, fetchInitDataAll } from '../common/db'
+import { resolveLaunchFile } from '../common/resolve.js'
 import deepCopy from 'json-deep-copy'
 import parseInt10 from '../common/parse-int10'
 import { infoTabs, statusMap, defaultEnvLang, startupWorkspaceLsKey } from '../common/constants'
@@ -122,15 +123,7 @@ export async function addTabFromCommandLine (store, opts) {
   }
   function applyCliAuth (merged) {
     if (merged.type !== 'ssh') return merged
-    if (options.privateKeyPath) {
-      const replacement = { privateKeyPath: options.privateKeyPath, privateKey: '' }
-      if (Array.isArray(merged.identityFiles)) {
-        replacement.identityFiles = [options.privateKeyPath]
-        replacement.identitiesOnly = true
-      }
-      merged = mergeSshIdentity(merged, replacement, { editIdentityFiles: true })
-    }
-    return cliSshAuthFields(merged)
+    return cliSshAuthFields(merged, options.privateKeyPath, opts.cwd)
   }
   // Check if argv contains a protocol URL (e.g., ssh://user@host)
   // and use parseQuickConnect for proper parsing
@@ -232,7 +225,7 @@ export async function addTabFromCommandLine (store, opts) {
     }
   }
   if (options.batchOp) {
-    refsStatic.get('batch-op-runner')?.runBatchOpFromFile(options.batchOp)
+    refsStatic.get('batch-op-runner')?.runBatchOpFromFile(resolveLaunchFile(options.batchOp, opts.cwd))
   }
 }
 
@@ -320,7 +313,9 @@ export default (Store) => {
       ext.initLoadingData = false
       Object.assign(store, ext)
       store.loadFontList()
-      store.fetchItermThemes()
+      const schemes = store.fetchItermThemes().catch(store.onError)
+      // Only a selected iTerm scheme needs this list before the theme handoff.
+      if (store.config.theme?.startsWith?.('iterm#')) await schemes
       initWidgetAssets()
       store.openInitSessions()
       store.fetchSshConfigItems()

@@ -4,29 +4,13 @@ const { describe } = it
 const delay = require('./common/wait')
 const appOptions = require('./common/app-options')
 const extendClient = require('./common/client-extend')
-const configureMockAI = require('./common/configure-mock-ai')
+const useMockAI = require('./common/ai-api')
 const { selectAllTerminal } = require('./common/basic-terminal-test')
-const { spawn } = require('child_process')
-const path = require('path')
 
 describe('Terminal Explain with AI', function () {
-  let aiServer
+  const ai = useMockAI(it)
   let electronApp
   let client
-
-  // Start AI API server before all tests
-  it.beforeAll(async () => {
-    const serverPath = path.join(__dirname, 'common', 'ai-api.js')
-    aiServer = spawn('node', [serverPath])
-    await new Promise(resolve => setTimeout(resolve, 1000)) // Wait for server to start
-  })
-
-  // Stop AI API server after all tests
-  it.afterAll(() => {
-    if (aiServer) {
-      aiServer.kill()
-    }
-  })
 
   it.beforeEach(async () => {
     electronApp = await electron.launch(appOptions)
@@ -45,7 +29,7 @@ describe('Terminal Explain with AI', function () {
   })
 
   it('should explain selected text with AI', async function () {
-    await client.evaluate(configureMockAI)
+    await ai.configure(client)
     // Type some text in the terminal
     await client.evaluate(() => {
       return window.store.setConfig({

@@ -2,22 +2,36 @@
  * ui theme functions
  */
 
-import {
-  settingMap
-} from '../common/constants'
-import {
-  defaultTheme
-} from '../common/theme-defaults'
-
-import copy from 'json-deep-copy'
+import { defaultTheme } from '../common/theme-defaults'
+import { resolveTheme } from '../common/resolve-theme.js'
 
 export default Store => {
-  Store.prototype.getUiThemeConfig = function () {
+  // Always read the unmodified theme here, including when a hook is active.
+  Store.prototype.getBaseTheme = function () {
     const { store } = window
-    const theme = store.getSidebarList(settingMap.terminalThemes)
-      .find(d => d.id === store.config.theme)
-    return theme && theme.uiThemeConfig
-      ? copy(theme.uiThemeConfig)
-      : defaultTheme().uiThemeConfig
+    // A preview can come from the gallery before it has a local ID. Keep it
+    // out of the saved selection and the collection watched by the database.
+    const theme = store.themePreview || store.getActiveTheme()
+    return {
+      id: theme.id,
+      themeConfig: { ...theme?.themeConfig },
+      uiThemeConfig: { ...(theme?.uiThemeConfig || defaultTheme().uiThemeConfig) }
+    }
+  }
+
+  Store.prototype.getEffectiveTheme = function () {
+    const { store } = window
+    return store.widgetTheme || resolveTheme(store.getBaseTheme())
+  }
+
+  Store.prototype.getUiThemeConfig = function () {
+    const { store, et } = window
+    const colors = store.getEffectiveTheme().uiThemeConfig
+    // React mounts before initData finishes. Keep the first paint in place
+    // through that render, including the Windows caption buttons.
+    if (et.startupTheme && !store.configLoaded) {
+      return { ...colors, ...et.startupTheme }
+    }
+    return { ...colors }
   }
 }

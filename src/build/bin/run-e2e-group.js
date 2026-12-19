@@ -10,6 +10,8 @@
  *
  * Extra arguments after the group number go to playwright, so
  * `node src/build/bin/run-e2e-group.js 2 --grep bookmark` still works.
+ * CI provisions one local SSH fixture per E2E_WORKERS slot. Playwright
+ * schedules whole files across the slots and produces one timing report.
  */
 const { spawn } = require('node:child_process')
 const { readFileSync, existsSync, readdirSync } = require('node:fs')
@@ -88,14 +90,16 @@ function run (command, args, label, detail) {
 }
 
 async function main () {
+  const hasUnitCi = manifest.unitCiGroup === group
+  const e2eMs = entry.estimatedMs - (hasUnitCi ? manifest.unitCiMs : 0)
   const e2eCode = await run(
     process.execPath,
-    [cli, 'test', '--config', config, ...filters, '--workers=1', ...rest],
+    [cli, 'test', '--config', config, ...filters, ...rest],
     'playwright',
-    `${filters.length} specs, ~${Math.round(entry.estimatedMs / 1000)}s`
+    `${filters.length} specs, ~${Math.round(e2eMs / 1000)}s summed`
   )
   let unitCode = 0
-  if (manifest.unitCiGroup === group) {
+  if (hasUnitCi) {
     // run even when e2e failed: the job should report both suites, and the
     // unit-ci timings are needed to keep the groups balanced
     unitCode = await run(

@@ -102,6 +102,9 @@ async function connectWithCredentials (session, credentials, endpoint) {
         const [answer] = await session.prompts.ask(prompt, null, upstream)
         if (!answer) throw err
         options.passphrase = answer
+        // The same endpoint may still need its account password. Never
+        // carry an answer from one discovered candidate to another.
+        if (options.privateKey && !options.discoveredSigningKey) settings.passwordState.keyPassphrase = answer
       } else {
         throw err
       }
@@ -132,19 +135,20 @@ function * configuredCredentials (options, files = options.identityFiles) {
 function * localCredentials (options) {
   const dir = process.env.sshKeysPath
   if (dir && !options.identityFiles && !options.privateKeyPath && !options.privateKey && !options.agentIdentity) {
+    const defaultFiles = () => defaultIdentities.map(name => path.join(dir, name))
     if (options.password) {
-      if (options.discoverSshKeysWithPassword !== true) {
-        yield * configuredCredentials(options)
-        return
-      }
-      const discoverSigningKeys = () => localCredentials({ ...options, password: undefined })
+      // A previously discovered key can have a custom name. For ordinary
+      // password logins, only consider standard files when a key is required.
+      const discoverSigningKeys = () => options.discoverSshKeysWithPassword === true
+        ? localCredentials({ ...options, password: undefined })
+        : configuredCredentials(options, defaultFiles())
       yield { options: { ...options, discoverSigningKeys } }
       return
     }
     if (options.agent) {
       // Conventional identity files still work when a desktop agent is empty.
       // Never enumerate unrelated user-named keys after an agent attempt.
-      yield * configuredCredentials({ ...options, discoveredSigningKey: true }, defaultIdentities.map(name => path.join(dir, name)))
+      yield * configuredCredentials({ ...options, discoveredSigningKey: true }, defaultFiles())
       return
     }
     let files = []
@@ -154,6 +158,11 @@ function * localCredentials (options) {
       log.warn('could not list local SSH keys', err.message)
     }
     const paths = files.filter(isIdentityPublicKey).map(file => path.join(dir, file.slice(0, -4)))
+    // A standard identity still works if its .pub file was never copied
+    // or was removed after the bookmark saved its second factor.
+    for (const name of defaultIdentities) {
+      if (files.includes(name) && !files.includes(name + '.pub')) paths.push(path.join(dir, name))
+    }
     yield * configuredCredentials({ ...options, discoveredSigningKey: true }, paths)
     return
   }
@@ -170,18 +179,26 @@ async function connectEndpoint (session, base, candidates, settings) {
     } catch (err) {
       if (session.prompts.aborted || typeof err?.message !== 'string') throw err
       if (!options.signingFiles && options !== base && err.message.includes('passphrase')) continue
-      if (!err.message.includes('All configured authentication methods failed')) throw err
+      if (passwordState.passwordAfterKey || !err.message.includes('All configured authentication methods failed')) throw err
       lastError = err
     }
   }
 
-  // A jump host with explicit credentials reports its authentication error.
-  if (upstream && (base.password || base.privateKey)) throw lastError
+  // Do not ask for a password the server already accepted or cannot use.
+  if (passwordState.accepted || passwordState.keyRequired) throw lastError
+  // A forwarded endpoint that requires a password first has not tried
+  // its explicit key yet. Keep failures of supplied credentials final.
+  if (upstream && (base.password || (base.privateKey && !passwordState.requiredFirst))) throw lastError
   // Ask once after exhausting the available credentials. A rejected saved
   // password can contain a spent OTP, so only a fresh answer can be retried.
   const { password, promptId } = await askAccountPassword(session, target, base.username, settings.bookmarkEndpoint, upstream)
   if (!password) throw lastError
-  const retry = configuredCredentials({ ...base, password }).next().value.options
+  // A prompted password can be the first factor. Keep local identities
+  // available for the next stage without introducing them on a remote hop.
+  const credentials = upstream ? configuredCredentials : localCredentials
+  const input = { ...base, password }
+  if (passwordState.keyPassphrase) input.passphrase = passwordState.keyPassphrase
+  const retry = credentials(input).next().value.options
   return connectWithCredentials(session, retry, { ...settings, keyName: base.privateKeyPath, passwordPromptId: promptId })
 }
 

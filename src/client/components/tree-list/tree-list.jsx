@@ -126,8 +126,7 @@ export default class ItemListTree extends Component {
   handleKeyDown = (e) => {
     const { keyword } = this.state
     if (!keyword) return
-    const { rows, matchedRowKeys } = this.getVisibleTreeData()
-    this.handleRowKeyDown(e, rows, matchedRowKeys)
+    this.handleRowKeyDown(e, true)
   }
 
   // the same keys once the list itself has focus (a click anywhere in it gives
@@ -145,11 +144,14 @@ export default class ItemListTree extends Component {
     ) {
       return
     }
-    const { rows } = this.getVisibleTreeData()
-    this.handleRowKeyDown(e, rows, rows.map(row => row.key))
+    this.handleRowKeyDown(e, false)
   }
 
-  handleRowKeyDown = (e, rows, rowKeys) => {
+  handleRowKeyDown = (e, matchesOnly) => {
+    // Typing will filter the tree on change. Don't scan the previous query too.
+    if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return
+    const { rows, matchedRowKeys } = this.getVisibleTreeData()
+    const rowKeys = matchesOnly ? matchedRowKeys : rows.map(row => row.key)
     if (!rowKeys.length) {
       return
     }

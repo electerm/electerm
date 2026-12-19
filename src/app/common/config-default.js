@@ -16,6 +16,7 @@ module.exports = exports.default = {
   zoom: 1,
   debug: false,
   theme: 'default',
+  favoriteThemeIds: [],
   syncSetting: {
     lastUpdateTime: Date.now(),
     autoSync: false,

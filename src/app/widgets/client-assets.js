@@ -37,6 +37,17 @@ function assetFiles (dir, assets) {
 function widgetApi () {
   const events = new EventTarget()
   const tabHandlers = new WeakMap()
+  const themeHandlers = new Map()
+  let nextHook = 0
+  function onThemeApply (fn) {
+    if (typeof fn !== 'function') throw new TypeError('expected a theme handler')
+    const hook = ++nextHook
+    themeHandlers.set(hook, fn)
+    self.postMessage({ method: 'subscribeTheme', hook })
+    return () => {
+      if (themeHandlers.delete(hook)) self.postMessage({ method: 'unsubscribeTheme', hook })
+    }
+  }
   function subscribe (event, fn) {
     if (typeof fn !== 'function') {
       throw new TypeError('expected a tab event handler')
@@ -49,6 +60,7 @@ function widgetApi () {
     return () => events.removeEventListener(event, handler)
   }
   self.electerm = Object.freeze({
+    onThemeApply,
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
     onTabOpen: fn => subscribe('tabOpen', fn),
@@ -56,7 +68,19 @@ function widgetApi () {
     closeTab: id => self.postMessage({ method: 'closeTab', id }),
     closePanel: id => self.postMessage({ method: 'closePanel', id })
   })
-  self.onmessage = ({ data }) => events.dispatchEvent(new CustomEvent(data.event, { detail: data.detail ?? data.tab }))
+  self.onmessage = async ({ data }) => {
+    if (data.method !== 'applyTheme') {
+      return events.dispatchEvent(new CustomEvent(data.event, { detail: data.detail ?? data.tab }))
+    }
+    const { hook, request, detail } = data
+    try {
+      const patch = await themeHandlers.get(hook)?.(detail)
+      self.postMessage({ method: 'themeResult', request, patch })
+    } catch (error) {
+      console.error('Widget theme handler failed', error)
+      self.postMessage({ method: 'themeResult', request })
+    }
+  }
 }
 
 // Only this host bootstrap runs in the frame. Widget JS runs in its worker,
@@ -74,6 +98,10 @@ function runAssets (js) {
     worker.onmessage = ({ data }) => {
       if (data?.method === 'closeTab' || data?.method === 'closePanel') {
         port.postMessage({ method: data.method, id: data.id })
+      } else if (data?.method === 'subscribeTheme' || data?.method === 'unsubscribeTheme') {
+        port.postMessage({ method: data.method, hook: data.hook })
+      } else if (data?.method === 'themeResult') {
+        port.postMessage({ method: data.method, request: data.request, patch: data.patch })
       }
     }
     port.onmessage = ({ data }) => worker.postMessage(data)

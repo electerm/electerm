@@ -2,35 +2,14 @@
  * Edit with custom editor - input + button component
  */
 
-import { useState } from 'react'
 import { Button, Input, Space } from 'antd'
-import { safeGetItem, safeSetItem } from '../../common/safe-local-storage.js'
+import { useCustomEditorAutoOpen, useCustomEditorCommand } from './custom-editor'
 
-export const CUSTOM_EDITOR_COMMAND_LS_KEY = 'customEditorCommand'
-export const CUSTOM_EDITOR_AUTO_OPEN_LS_KEY = 'customEditorAutoOpen'
 const e = window.translate
 
 export default function EditWithCustomEditor ({ loading, editWithCustom }) {
-  const [editorCommand, setEditorCommand] = useState(
-    () => safeGetItem(CUSTOM_EDITOR_COMMAND_LS_KEY) || ''
-  )
-  const [autoOpen, setAutoOpen] = useState(
-    () => safeGetItem(CUSTOM_EDITOR_AUTO_OPEN_LS_KEY) === 'true'
-  )
-
-  const autoOpenLabel = e('autoOpen')
-
-  function handleChange (ev) {
-    const val = ev.target.value
-    setEditorCommand(val)
-    safeSetItem(CUSTOM_EDITOR_COMMAND_LS_KEY, val)
-  }
-
-  function handleToggleAutoOpen () {
-    const next = !autoOpen
-    setAutoOpen(next)
-    safeSetItem(CUSTOM_EDITOR_AUTO_OPEN_LS_KEY, String(next))
-  }
+  const [editorCommand, setEditorCommand] = useCustomEditorCommand()
+  const [autoOpen, setAutoOpen] = useCustomEditorAutoOpen()
 
   function handleClick () {
     const cmd = editorCommand.trim()
@@ -54,15 +33,15 @@ export default function EditWithCustomEditor ({ loading, editWithCustom }) {
       </Button>
       <Input
         value={editorCommand}
-        onChange={handleChange}
+        onChange={event => setEditorCommand(event.target.value)}
         disabled={loading}
       />
       <Button
         type={autoOpen ? 'primary' : 'default'}
         disabled={loading}
-        onClick={handleToggleAutoOpen}
+        onClick={() => setAutoOpen(!autoOpen)}
       >
-        {autoOpenLabel}: {autoOpen ? 'On' : 'Off'}
+        {e('autoOpen')}: {autoOpen ? 'On' : 'Off'}
       </Button>
     </Space.Compact>
   )

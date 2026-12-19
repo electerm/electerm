@@ -1,6 +1,7 @@
 import { isMacJs, syncDataMaps } from '../../common/constants'
 import { isSettingAvailable, syncDirectionOptions, syncIntervalOptions } from '../../common/setting-options'
 import { pendingTermOfUse } from '../../common/term-of-use'
+import dangerousSessionFields from '../../common/dangerous-session-fields'
 import { bool, string, strings, select, namedOptions, pageSettings, resolveField, validateValue } from '../setting-panel/page-settings'
 import { applySettingsPatch } from '../setting-panel/settings-patch'
 import { isShortcutTaken, shortcutDefinitions, shortcutPlatform } from '../shortcuts/shortcut-utils'
@@ -62,6 +63,9 @@ function editableSettings () {
   const { store, translate: e } = window
   const pages = pageSettings()
   delete pages.onStartSessions
+  // The user may pick their own shell on the settings page; an agent must not,
+  // or one injected tool call chooses what every later local tab spawns.
+  for (const key of dangerousSessionFields) delete pages[key]
   return {
     ...pages,
     proxy: { ...string, credentialFreeUrl: true },

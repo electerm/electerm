@@ -279,13 +279,13 @@ function createHttp () {
 }
 
 async function fetchTarball (url, dir, http) {
-  const tar = require('tar')
+  const tar = require('../lib/tar-stream')
   const stream = await http.getStream(url)
   await pipeline(
     stream,
     zlib.createGunzip(),
     // the archive holds a single `<owner>-<repo>-<sha>/` wrapper
-    tar.extract({
+    tar.x({
       cwd: dir,
       strip: 1,
       // npm creates executable symlinks in node_modules/.bin; a widget loads

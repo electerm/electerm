@@ -1,0 +1,40 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const target = import('../../client/components/sftp/drop-target-path.js')
+const join = import('../../client/common/safe-join.js')
+
+test('drops on files or empty space keep the open Windows drive root (#4397)', async () => {
+  const { getDropTargetPath } = await target
+  const { default: safeJoin } = await join
+  for (const current of ['d:', 'd:\\', 'd:/']) {
+    const row = { path: '/', name: 'd:', isDirectory: false }
+    const base = getDropTargetPath(row, current, true)
+    assert.equal(safeJoin(base, '.viminfo'), 'd:\\.viminfo')
+    assert.equal(safeJoin(base, 'a:b.txt'), 'd:\\a_b.txt')
+  }
+})
+
+test('a drive can be targeted from the drive list or the parent row', async () => {
+  const { getDropTargetPath } = await target
+  const row = { path: '', name: 'D:', isDirectory: true }
+  assert.equal(getDropTargetPath(row, '/', true), 'D:\\')
+  assert.equal(getDropTargetPath({ ...row, isParent: true }, 'D:\\sub', true), 'D:\\')
+  assert.equal(getDropTargetPath({ ...row, path: 'D:', name: 'sub' }, 'D:', true), 'D:\\sub')
+})
+
+test('the Windows drive picker cannot receive files without a selected drive', async () => {
+  const { getDropTargetPath } = await target
+  const row = { path: '', name: '/', isDirectory: false }
+  assert.equal(getDropTargetPath(row, '/', true), null)
+  assert.equal(getDropTargetPath({ ...row, isParent: true, isDirectory: true }, 'D:\\', true), null)
+  assert.equal(getDropTargetPath(row, '/', false), '/')
+})
+
+test('folder names that resemble drives stay inside remote and WSL directories', async () => {
+  const { getDropTargetPath } = await target
+  const row = { path: '/', name: 'D:', isDirectory: true }
+  assert.equal(getDropTargetPath(row, '/', false), '/D_')
+  assert.equal(getDropTargetPath({ ...row, name: '' }, '/', false), '/')
+  const path = '\\\\wsl.localhost\\Ubuntu\\home'
+  assert.equal(getDropTargetPath({ ...row, path: '' }, path, true), path + '\\D_')
+})

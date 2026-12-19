@@ -1,6 +1,6 @@
 const path = require('path')
 const fs = require('fs')
-const tar = require('tar')
+const tar = require('./tar-stream')
 const axios = require('axios')
 const { pipeline } = require('stream/promises')
 
@@ -41,7 +41,7 @@ async function extractTarball (tarballUrl, destDir) {
     await pipeline(
       stream,
       require('zlib').createGunzip(),
-      tar.extract({ cwd: destDir, strip: 1 })
+      tar.x({ cwd: destDir, strip: 1 })
     )
   } catch (err) {
     // downloadPackage treats an existing package directory as installed, so a

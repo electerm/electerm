@@ -11,6 +11,7 @@ import {
 } from '@ant-design/icons'
 import classnames from 'classnames'
 import { rangeSelection } from './directory-view'
+import { getDropTargetPath } from './drop-target-path'
 import Input from '../common/input-auto-focus'
 import resolve from '../../common/resolve'
 import { addClass, removeClass } from '../../common/class'
@@ -29,7 +30,7 @@ import { getFolderFromFilePath, getLocalFileInfo } from './file-read'
 import { readClipboard, copy as copyToClipboard, hasFileInClipboardText } from '../../common/clipboard'
 import { getDropFileList } from '../../common/file-drop-utils'
 import { formatFileTime } from '../../common/time'
-import { filesize } from 'filesize'
+import { formatFileSize } from './file-size'
 import { createTransferProps } from './transfer-common'
 import generate from '../../common/uid'
 import sanitizeFilename from '../../common/sanitize-filename'
@@ -38,6 +39,7 @@ import {
   shouldArmClickRename
 } from '../../common/click-rename'
 import { openTextEditor } from '../text-editor/open-text-editor'
+import { getAutoOpenCustomEditorCommand } from '../text-editor/custom-editor'
 import { refsStatic, refs, filesRef } from '../common/ref'
 import iconsMap from '../sys-menu/icons-map'
 import message from '../common/message'
@@ -232,7 +234,6 @@ export default class FileSection extends React.Component {
   onDropFile = async (fromFiles, toFile, fromFileManager) => {
     const { type: fromType } = fromFiles[0]
     const {
-      id,
       type: toType,
       isDirectory: isDirectoryTo
     } = toFile
@@ -263,13 +264,6 @@ export default class FileSection extends React.Component {
     // drop from file manager
     if (fromFileManager && toType === typeMap.local) {
       operation = fileOperationsMap.cp
-      if (id) {
-        toFile = {
-          ...toFile,
-          ...getFolderFromFilePath(this.getDropTargetPath(toFile)),
-          id: undefined
-        }
-      }
     }
 
     // same side and drop to folder, do mv
@@ -277,12 +271,20 @@ export default class FileSection extends React.Component {
       operation = fileOperationsMap.mv
     }
 
-    // other side, do transfer
+    // The pane can navigate while we read files from the file manager.
+    const targetPath = getDropTargetPath(
+      toFile,
+      this.props[toType + 'Path'],
+      isWin && toType === typeMap.local
+    )
+    if (!targetPath) {
+      return
+    }
     let files = fromFiles
     if (fromFileManager) {
       files = await this.filterFiles(fromFiles)
     }
-    this.transferDrop(files, toFile, operation)
+    this.transferDrop(files, targetPath, toType, operation)
   }
 
   filterFiles = async (files) => {
@@ -299,29 +301,15 @@ export default class FileSection extends React.Component {
     return res
   }
 
-  // The row a file is dropped on is not always a folder: a plain file row, the
-  // "empty" placeholder row (name: '', not in the file tree) and the
-  // file-system root all mean "put it in the folder I am looking at". Resolving
-  // an empty name gives a literal `unnamed` folder
-  // (`resolve('', sanitizeFilename('')) === '/unnamed'`), and at the root there
-  // is no name to resolve at all, so use the current path in those cases.
-  getDropTargetPath = (toFile) => {
-    const { name, path, type } = toFile
-    if (!name) {
-      return this.props[type + 'Path'] || path || '/'
-    }
-    return resolve(path, sanitizeFilename(name))
-  }
-
-  transferDrop = (fromFiles, toFile, operation) => {
+  transferDrop = (fromFiles, targetPath, toType, operation) => {
     const files = this.isSelected(fromFiles[0]?.id)
       ? this.props.getSelectedFiles()
       : fromFiles
     return this.doTransferSelected(
       null,
       files,
-      this.getDropTargetPath(toFile),
-      toFile.type,
+      targetPath,
+      toType,
       operation
     )
   }
@@ -331,6 +319,7 @@ export default class FileSection extends React.Component {
   }
 
   doRename = () => {
+    if (this.props.renameDisabled) return
     this.props.modifier({ onEditFile: true })
     this.setState({ draft: { ...this.file, nameTemp: this.file.name, isEditing: true } })
   }
@@ -575,10 +564,11 @@ export default class FileSection extends React.Component {
     const { remotePath, sftp } = this.props
     const p1 = resolve(remotePath, oldname)
     const p2 = resolve(remotePath, newname)
-    const res = await sftp.rename(p1, p2)
-      .catch(window.store.onError)
-      .then(() => true)
-    if (res) {
+    try {
+      await sftp.rename(p1, p2)
+      this.props.refreshAfterRemoval([{ path: remotePath, name: oldname }])
+    } catch (error) {
+      window.store.onError(error)
       this.props.remoteList()
     }
   }
@@ -607,7 +597,9 @@ export default class FileSection extends React.Component {
     if (this.watchingFile) {
       window.pre.ipcOffEvent('file-change', this.onFileChange)
       window.pre.runGlobalAsync('unwatchFile', this.watchingFile)
-      window.fs.unlink(this.watchingFile).catch(console.log)
+      if (this.file.type === typeMap.remote) {
+        window.fs.unlink(this.watchingFile).catch(console.log)
+      }
       delete this.watchingFile
     }
   }
@@ -730,13 +722,30 @@ export default class FileSection extends React.Component {
       data.text = ''
     }
     this.clearRef()
-    this.editor?.setState(data)
+    this.editor?.setStateProxy(data)
     if (r && !noClose) {
       this.props[`${type}List`]()
     }
   }
 
-  editFile = () => {
+  editFile = async () => {
+    const command = getAutoOpenCustomEditorCommand()
+    if (!command) return this.editWithElecterm()
+    const { file } = this
+    try {
+      if (file.type === typeMap.local) {
+        const path = window.pre.resolve(file.path, file.name)
+        await window.pre.runGlobalAsync('openFileWithEditor', path, command)
+      } else {
+        await this.props.remoteEditors.open(file, command)
+      }
+    } catch (err) {
+      window.store.onError(err)
+      if (this.domRef) this.editWithElecterm()
+    }
+  }
+
+  editWithElecterm = () => {
     refs.add(this.id, this)
     // editor is lazy loaded, this will mount it on demand
     openTextEditor({
@@ -758,10 +767,7 @@ export default class FileSection extends React.Component {
     if (!edit && isLocal) {
       return this.openFile(this.file)
     }
-    const remoteEdit = !edit && isRemote && size < maxEditFileSize
-    if (
-      edit === true || remoteEdit
-    ) {
+    if (edit === true || (isRemote && size < maxEditFileSize)) {
       return this.editFile()
     }
     if (
@@ -1109,6 +1115,13 @@ export default class FileSection extends React.Component {
         icon: 'EditOutlined',
         text: e('edit')
       })
+      if (getAutoOpenCustomEditorCommand()) {
+        res.push({
+          func: 'editWithElecterm',
+          icon: 'CodeOutlined',
+          text: `Electerm ${e('editWithTextEditor')}`
+        })
+      }
     }
     if (isRealFile) {
       res.push({
@@ -1140,6 +1153,7 @@ export default class FileSection extends React.Component {
     if (isRealFile) {
       res.push({
         func: 'doRename',
+        disabled: this.props.renameDisabled,
         icon: 'EditOutlined',
         text: e('rename')
       })
@@ -1240,7 +1254,7 @@ export default class FileSection extends React.Component {
     if (isDirectory && id === 'size') {
       value = null
     } else if (!isDirectory && id === 'size') {
-      value = filesize(Number(value) || 0)
+      value = formatFileSize(value, this.props.config.sftpFileSizeUnit)
     } else if (id === 'owner') {
       const { type } = this.props
       value = this.props[`${type}UidTree`]['' + value] || value

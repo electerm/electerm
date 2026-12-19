@@ -2,6 +2,7 @@ import { auto } from 'manate/react'
 import Layouts from './layouts'
 import TabsWrap from '../tabs/index'
 import {
+  isMac,
   splitConfig,
   quickCommandBoxHeight,
   footerHeight,
@@ -10,13 +11,13 @@ import {
 } from '../../common/constants'
 import layoutAlg from './layout-alg'
 import calcSessionSize from './session-size-alg'
+import { getTabBarLayout } from './layout-splits'
 import Footer from '../footer/footer-entry'
 import RemoteMonitorBar from '../remote-monitor/remote-monitor-bar-entry'
 import { isRemoteMonitorBarVisible } from '../remote-monitor/visibility'
 import SessionsWrap from '../session/sessions'
 import QuickCommandsFooterBox from '../quick-commands/quick-commands-box'
 import pixed from './pixed'
-import useLayoutResize from './use-layout-resize'
 import { pick } from 'lodash-es'
 import './layout.styl'
 
@@ -24,12 +25,6 @@ export default auto(function Layout (props) {
   const { store } = props
   const { layout } = store
   const conf = splitConfig[layout]
-  const {
-    onHandlePointerDown,
-    onHandleKeyDown,
-    onHandleDoubleClick
-  } = useLayoutResize()
-
   const calcLayoutStyle = () => {
     const {
       width,
@@ -76,15 +71,17 @@ export default auto(function Layout (props) {
   const splits = store.layoutSplits[layout]
   const styles = layoutAlg(layout, width, height, splits)
   const layoutProps = {
+    store,
     layout,
     ...styles,
     splits,
-    layoutStyle: { ...pixedLayoutStyle, '--sidebar-inset': pixedLayoutStyle.left },
-    onHandlePointerDown,
-    onHandleKeyDown,
-    onHandleDoubleClick
+    layoutStyle: { ...pixedLayoutStyle, '--sidebar-inset': pixedLayoutStyle.left }
   }
   const sizes = calcSessionSize(layout, width, height, splits)
+  const leftControls = isMac && !store.isSystemTitleBar && !store.isMobile
+    ? (window.et.isWebApp ? 42 : 72)
+    : 0
+  const tabBars = getTabBarLayout(styles.wrapStyles, layoutSize, leftControls)
 
   function renderSessions (conf, layout) {
     const {
@@ -112,6 +109,7 @@ export default auto(function Layout (props) {
         layout,
         currentBatchTabId: store[`activeTabId${i}`],
         ...v,
+        ...tabBars[i],
         tabs: tabsBatch[i] || [],
         ...pick(store, [
           'isMaximized',

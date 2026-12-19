@@ -22,7 +22,8 @@ const {
   ensureKnownHostsEntry,
   startTestSshServer,
   stopTestSshServer,
-  TEST_PORT
+  TEST_USERNAME,
+  TEST_PASSWORD
 } = require('../integration/lib/ssh-test-server')
 
 test.setTimeout(180000)
@@ -115,7 +116,7 @@ let fixtureRoot
 
 test.beforeAll(async () => {
   fixtureRoot = fs.mkdtempSync(path.join(baseDir(), 'electerm-sc-hold-'))
-  sshServer = await startTestSshServer({ port: TEST_PORT, rootDir: fixtureRoot })
+  sshServer = await startTestSshServer({ port: 0, rootDir: fixtureRoot })
 })
 
 test.afterAll(async () => {
@@ -128,7 +129,7 @@ test.afterAll(async () => {
 })
 
 test('shortcut bar repeats a key while it is held', async () => {
-  ensureKnownHostsEntry(TEST_PORT, console.log, appOptions.env.HOME)
+  ensureKnownHostsEntry(sshServer.address().port, console.log, appOptions.env.HOME)
   const app = await electron.launch(appOptions)
   try {
     let page = await app.firstWindow()
@@ -143,7 +144,13 @@ test('shortcut bar repeats a key while it is held', async () => {
     await page.setViewportSize({ width: 1200, height: 800 })
 
     // a terminal session, so the bar has somewhere to send keys
-    await setupSshConnection(page, { waitAfterConnect: 1500 })
+    await setupSshConnection(page, {
+      host: '127.0.0.1',
+      username: TEST_USERNAME,
+      password: TEST_PASSWORD,
+      port: String(sshServer.address().port),
+      waitAfterConnect: 1500
+    })
     await page.waitForFunction(() => window.store.currentTab?.status === 'success', null, {
       timeout: 30000
     })

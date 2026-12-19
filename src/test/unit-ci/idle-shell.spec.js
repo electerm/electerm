@@ -211,6 +211,33 @@ test('a timed-out approval probe can recover on the next command in the same con
   assert.equal(attempts, 2)
 })
 
+test('PowerShell can send OSC A and the prompt in separate terminal writes', async () => {
+  const { Terminal } = require('@xterm/headless')
+  const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')
+  const { getIdleShellType } = await moduleReady
+  const session = attach('powershell.exe', '')
+  const xterm = new Terminal({ allowProposedApi: true })
+  session.term = xterm
+  session.cmdAddon = new CommandTrackerAddon()
+  xterm.loadAddon(session.cmdAddon)
+  const write = data => new Promise(resolve => {
+    const event = xterm.onWriteParsed(() => { event.dispose(); resolve() })
+    xterm.write(data)
+  })
+  try {
+    await write('\x1b]633;A\x07')
+    assert.equal(await getIdleShellType('test'), '')
+    await write('PS C:\\Users\\Test> ')
+    assert.equal(await getIdleShellType('test'), 'powershell')
+    await write('pending')
+    assert.equal(await getIdleShellType('test'), '')
+    await write('\r\nPS C:\\Users\\Test> ')
+    assert.equal(await getIdleShellType('test'), '')
+  } finally {
+    xterm.dispose()
+  }
+})
+
 test('tracks a custom OSC prompt through xterm and invalidates it when input or the foreground program changes', async () => {
   const { Terminal } = require('@xterm/headless')
   const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')

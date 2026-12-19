@@ -1,4 +1,5 @@
-import { memo, useState } from 'react'
+import { useContext, useState } from 'react'
+import { auto } from 'manate/react'
 import {
   SwapOutlined
 } from '@ant-design/icons'
@@ -6,24 +7,20 @@ import {
   Badge,
   Popover
 } from 'antd'
-import TransferModal from './transfer-modal'
+import TransferModal, { TransferContext } from './transfer-modal'
 import './transfer.styl'
 
 const e = window.translate
 
-export default memo(function TransferList (props) {
-  const {
-    fileTransfers,
-    transferTab,
-    transferHistory
-  } = props
+export default auto(function TransferList () {
+  const fileTransfers = useContext(TransferContext)
   // click to toggle: the popover is controlled so the icon opens *and*
   // closes it, and so the modal's own close button can dismiss it. The old
   // hover trigger made the panel vanish the moment the pointer left it,
   // which is unusable now that it holds a table you want to read.
   const [open, setOpen] = useState(false)
   const len = fileTransfers.length
-  if (!len && !transferHistory.length) {
+  if (!len && !window.store.transferHistory.length) {
     return null
   }
   const color = fileTransfers.some(item => item.error) ? 'red' : 'green'
@@ -34,17 +31,12 @@ export default memo(function TransferList (props) {
     color,
     overflowCount: 99
   }
-  const transferModalProps = {
-    fileTransfers,
-    transferHistory,
-    transferTab,
-    onClose: () => setOpen(false)
-  }
   const popProps = {
     placement: 'right',
+    color: 'var(--main)',
     destroyOnHidden: true,
     classNames: { root: 'transfer-list-card' },
-    content: <TransferModal {...transferModalProps} />,
+    content: <TransferModal onClose={() => setOpen(false)} />,
     trigger: 'click',
     open,
     onOpenChange: setOpen

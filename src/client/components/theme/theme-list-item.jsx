@@ -1,200 +1,116 @@
-/**
- * theme list render
- */
-
-import ListItemActions from '../common/list-item-actions'
 import { useEffect, useState } from 'react'
 import {
-  CheckCircleOutlined,
-  CloseOutlined,
-  PlusOutlined,
-  SunOutlined,
-  MoonOutlined
+  CheckCircleFilled, CheckCircleOutlined, CloseOutlined, HeartOutlined, MoonOutlined,
+  StarFilled, StarOutlined, SunOutlined
 } from '@ant-design/icons'
-import { Tag, Tooltip, Button, Space } from 'antd'
+import { Button, Space, Tooltip } from 'antd'
+import ListItemActions from '../common/list-item-actions'
 import classnames from 'classnames'
-import { defaultTheme } from '../../common/theme-defaults'
 import highlight from '../common/highlight'
+import { defaultThemeId } from '../../common/theme-defaults'
 import isColorDark from '../../common/is-color-dark'
 
 const e = window.translate
 
-export default function ThemeListItem (props) {
-  const {
-    item,
-    activeItemId,
-    theme,
-    keyword
-  } = props
+export function themeName (item) {
+  return item.id === defaultThemeId ? e(item.id) : item.name
+}
+
+function ThemeSwatches ({ item }) {
+  const { main, text, primary } = item.uiThemeConfig ?? {}
+  const { red, green, yellow, blue, magenta, cyan } = item.themeConfig ?? {}
+  return (
+    <span className='theme-swatches' style={{ backgroundColor: main, color: text }} aria-hidden='true'>
+      {isColorDark(main) ? <MoonOutlined /> : <SunOutlined />}
+      Aa
+      {[primary, red, green, yellow, blue, magenta, cyan].map((color, i) => (
+        <span className='theme-swatch' key={i} style={{ backgroundColor: color }} />
+      ))}
+    </span>
+  )
+}
+
+function ThemePreview ({ item, onApply }) {
   const { store } = window
+  const { id } = item
+  const [open, setOpen] = useState(false)
 
-  const [tooltipVisible, setTooltipVisible] = useState(false)
-  const [isPreviewing, setIsPreviewing] = useState(false)
-
-  function startPreview () {
-    // keep the very first original, hopping between themes must never
-    // overwrite it with a theme that is itself only a preview
-    if (!window.originalTheme) {
-      window.originalTheme = store.config.theme
-    }
-    store.setTheme(item.id)
-    setIsPreviewing(true)
-  }
-
-  function cancelPreview () {
-    if (window.originalTheme) {
-      store.setTheme(window.originalTheme)
-      delete window.originalTheme
-    }
-    setIsPreviewing(false)
-  }
-
+  // Only the row that owns the preview may roll it back. A filter, page
+  // change or tab switch can unmount multiple rows at once.
   useEffect(() => {
     return () => {
-      // leaving the list mid preview (switching settings tab, filtering the
-      // list, ...) must not leave the user stuck on a theme never applied
-      if (window.originalTheme) {
-        store.setTheme(window.originalTheme)
-        delete window.originalTheme
-      }
+      if (store.themePreview?.id === id) store.themePreview = null
     }
-  }, [])
+  }, [store, id])
 
-  function handleClickApply () {
-    delete window.originalTheme
-    setIsPreviewing(false)
-    setTooltipVisible(false)
-    store.setTheme(item.id)
-  }
-
-  function handleClickCancel () {
-    cancelPreview()
-    setTooltipVisible(false)
-  }
-
-  function handleTooltipVisibleChange (visible) {
-    setTooltipVisible(visible)
-    // opening the popup is the preview itself; every other way of closing it
-    // (click elsewhere, esc, clicking the icon again) rolls the preview back
+  function toggle (visible) {
+    setOpen(visible)
     if (visible) {
-      startPreview()
-    } else {
-      cancelPreview()
+      store.themePreview = item
+    } else if (store.themePreview?.id === id) {
+      store.themePreview = null
     }
   }
 
-  function handleClickApplyIcon (e) {
-    // previewing must not also load the theme into the edit form
-    e.stopPropagation()
+  function apply () {
+    onApply(item)
+    toggle(false)
   }
 
-  function renderTooltipContent () {
-    return (
-      <Space.Compact>
-        <Button
-          size='small'
-          icon={<CloseOutlined />}
-          onClick={handleClickCancel}
-        >
-          {e('cancel')}
-        </Button>
-        <Button
-          size='small'
-          icon={<CheckCircleOutlined />}
-          onClick={handleClickApply}
-          type='primary'
-        >
-          {e('apply')}
-        </Button>
-      </Space.Compact>
-    )
-  }
-
-  function renderApplyBtn () {
-    if (!item.id) {
-      return null
-    }
-    return (
-      <Tooltip
-        title={renderTooltipContent()}
-        trigger='click'
-        open={tooltipVisible}
-        onOpenChange={handleTooltipVisibleChange}
-        placement='top'
-      >
-        <CheckCircleOutlined
-          className={classnames({ 'list-item-apply-previewing': isPreviewing })}
-          onClick={handleClickApplyIcon}
-        />
-      </Tooltip>
-    )
-  }
-
-  function handleClickTheme () {
-    props.onClickItem(item)
-  }
-
-  function renderTag () {
-    if (!id) {
-      return null
-    }
-    const { main, text } = item.uiThemeConfig
-    const isDark = isColorDark(main)
-    const txt = isDark ? <MoonOutlined /> : <SunOutlined />
-    return (
-      <Tag
-        color={main}
-        className='mg1r'
-        variant='solid'
-        style={
-          {
-            color: text
-          }
-        }
-      >
-        {txt}
-      </Tag>
-    )
-  }
-
-  const { name, id, type } = item
-  const cls = classnames(
-    'item-list-unit theme-item',
-    {
-      current: theme === id
-    },
-    {
-      active: activeItemId === id
-    }
+  const controls = (
+    <Space.Compact>
+      <Button size='small' icon={<CloseOutlined />} onClick={() => toggle(false)}>
+        {e('cancel')}
+      </Button>
+      <Button size='small' icon={<CheckCircleOutlined />} onClick={apply} type='primary'>
+        {e('apply')}
+      </Button>
+    </Space.Compact>
   )
-  let title = id === defaultTheme().id
-    ? e(id)
-    : name
-  title = highlight(
-    title,
-    keyword
-  )
-
   return (
-    <div
-      className={cls}
-      onClick={handleClickTheme}
-    >
-      <div className='elli pd1y pd2x list-item-title' title={name}>
-        {
-          !id
-            ? <PlusOutlined className='mg1r' />
-            : null
-        }
-        {renderTag()}{title}
-      </div>
+    <Tooltip title={controls} trigger='click' open={open} onOpenChange={toggle} placement='top'>
+      <button type='button' className='theme-preview' aria-label={e('preview')} aria-pressed={open}>
+        <CheckCircleOutlined />
+      </button>
+    </Tooltip>
+  )
+}
+
+export default function ThemeListItem ({
+  item, activeItemId, applied, keyword, onClickItem, onApply, renderDelBtn, favorite
+}) {
+  const title = themeName(item)
+  const online = item.type === 'online'
+  const cls = classnames('item-list-unit theme-item', {
+    active: activeItemId === item.id,
+    current: applied,
+    'online-theme': online
+  })
+  return (
+    <div className={cls} aria-current={applied || undefined}>
+      <button type='button' className='list-item-title pd1y pd2x' onClick={() => onClickItem(item)}>
+        <span className='elli' title={title}>
+          {applied && <CheckCircleFilled className='mg1r' aria-hidden='true' />}
+          {highlight(title, keyword)}
+        </span>
+        <ThemeSwatches item={item} />
+      </button>
+      {online && <span className='mg2r'><HeartOutlined /> {item.likeCount}</span>}
       <ListItemActions>
-        {
-          id === defaultTheme().id || type === 'iterm'
-            ? null
-            : props.renderDelBtn(item)
-        }
-        {renderApplyBtn(item)}
+        {item.type !== 'iterm' && renderDelBtn?.(item)}
+        {!online && (
+          <button
+            type='button'
+            className='theme-favorite'
+            title={e('favorites')}
+            aria-label={e('favorites') + ' · ' + title}
+            aria-pressed={favorite}
+            onClick={() => window.store.toggleThemeFavorite(item.id)}
+          >
+            {favorite ? <StarFilled /> : <StarOutlined />}
+          </button>
+        )}
+        <ThemePreview item={item} onApply={onApply} />
       </ListItemActions>
     </div>
   )

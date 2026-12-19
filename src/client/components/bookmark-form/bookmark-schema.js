@@ -89,6 +89,7 @@ const bookmarkSchema = {
   serial: {
     type: 'serial',
     path: 'string (required) - serial port path, e.g., /dev/ttyUSB0 or COM1',
+    encode: 'string - serial text encoding for sending and receiving, default is utf-8',
     baudRate: 'number (default: 9600) - baud rate',
     dataBits: 'number (default: 8) - data bits',
     stopBits: 'number (default: 1) - stop bits',

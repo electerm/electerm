@@ -25,6 +25,8 @@ export const viewPauseMixin = {
   setViewPaused (viewPaused) {
     if (!this.term || this.onClose) return
     if (viewPaused && window.store.termSearchOpen) {
+      // Freeze the current search result before closing search can resume output.
+      this.releaseSearchViewport?.(false)
       refsStatic.get('term-search')?.close()
     }
     this.setState({
@@ -49,7 +51,8 @@ export const viewPauseMixin = {
       cols: live.cols,
       rows: live.rows,
       scrollback: live.options.scrollback,
-      theme: this.getRendererThemeConfig(this.props.themeConfig, rendererTypes.dom),
+      wordSeparator: live.options.wordSeparator,
+      theme: this.getRendererThemeConfig(rendererTypes.dom),
       fontFamily: live.options.fontFamily,
       fontSize: live.options.fontSize,
       allowTransparency: true,

@@ -1,26 +1,46 @@
 const { describe, test } = require('node:test')
+const { setImmediate: nextTurn } = require('node:timers/promises')
 const assert = require('node:assert/strict')
 
 global.window = global.window || { xtermAddons: {} }
 global.window.xtermAddons = global.window.xtermAddons || {}
+global.window.store = { triggerResize () {} }
 // A hidden document makes _enqueueWrite flush synchronously, so a test can
 // hand output to the terminal and read the buffer straight back.
 global.document = global.document || { hidden: true }
 
 const loadModule = () => import('../../client/components/terminal/attach-addon-custom.js')
 
-async function expectTerminal (t) {
+async function expectTerminal (t, tab = {}, term = { write (data, done) { done?.() } }) {
   const { default: AttachAddon } = await loadModule()
   const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
   const sent = []
-  const term = { write () {} }
   const addon = new AttachAddon(term, { readyState: 1, send: data => sent.push(data) })
-  const queue = new StartupQueue({ attachAddon: addon })
+  const queue = new StartupQueue({
+    attachAddon: addon,
+    props: { tab: { type: 'ssh', ...tab }, config: {} }
+  })
   term.parent = { startupQueue: queue, notifyOnData () {} }
   await addon._initBase()
   t.after(() => { queue.dispose(); addon.dispose() })
   return { queue, addon, sent }
 }
+
+test('ConPTY reports leave idle input alone without clearing a history recall', async t => {
+  const { addon, sent } = await expectTerminal(t)
+  addon._lastInputTime = 42
+  const reports = [
+    '\x1b[?1;2c', '\x1b[O', '\x1b[1;1R', '\x1b[I', '\x1b[?2;25R',
+    '\x1b[?2004;1$y', '\x1b]11;rgb:20/11/1b\x1b\\', '\x1bP1$r0m\x1b\\'
+  ]
+  for (const report of reports) addon.sendToServer(report)
+  assert.deepEqual(sent, reports)
+  assert.equal(addon._lastInputTime, 42)
+  assert.equal(addon._pendingInputUnknown, false)
+  addon.sendToServer('\x1b[A')
+  addon.sendToServer('\x1b[2;25R')
+  assert.equal(addon._pendingInputUnknown, true)
+})
 
 test('Expect finds literal text anywhere in a split, colored prompt', async t => {
   const { queue, addon, sent } = await expectTerminal(t)
@@ -28,7 +48,7 @@ test('Expect finds literal text anywhere in a split, colored prompt', async t =>
     addon.writeToTerminal('\x1b[3')
     addon.writeToTerminal('6mDevice\t[Con')
     addon.writeToTerminal('tinue?]\t(yes/no):\x1b[0m ')
-  }, 0)
+  })
   assert.equal(await result, true)
   assert.deepEqual(sent, ['yes\r'])
 })
@@ -36,7 +56,7 @@ test('Expect finds literal text anywhere in a split, colored prompt', async t =>
 test('Expect ignores old text and case mismatches and stops when the user types', async t => {
   const { queue, addon, sent } = await expectTerminal(t)
   addon.writeToTerminal('Ready?')
-  const result = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon, null, 0)
+  const result = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon)
   addon.writeToTerminal('\x1b[0m')
   await Promise.resolve()
   addon.writeToTerminal('\r\nready?')
@@ -49,19 +69,229 @@ test('Expect ignores old text and case mismatches and stops when the user types'
   assert.deepEqual(sent, ['x'])
 })
 
-test('Expect waits for the end of a split control when the response delay expires', async t => {
+test('Expect rechecks a split control before sending the queued response', async t => {
   const { queue, addon, sent } = await expectTerminal(t)
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
   const step = { prompt: 'Continue?', response: 'yes' }
   for (const [ending, expected] of [['2K', false], ['0m ', true]]) {
-    const result = queue.runExpectSteps(step, addon, () => addon.writeToTerminal('\r\n\x1b[32mContinue?'), 500)
+    const result = queue.runExpectSteps(step, addon, () => addon.writeToTerminal('\r\n\x1b[32mContinue?'))
     addon.writeToTerminal('\x1b[')
-    t.mock.timers.tick(500)
+    await nextTurn()
     assert.deepEqual(sent, [])
     addon.writeToTerminal(ending)
     assert.equal(await result, expected)
   }
   assert.deepEqual(sent, ['yes\r'])
+})
+
+test('consecutive SSH Expect steps respond without a timer, even with legacy delays', async t => {
+  const { queue, addon, sent } = await expectTerminal(t, {
+    runScripts: [
+      { type: 'expect', prompt: ']$', response: 'start', delay: 500 },
+      { type: 'expect', prompt: '[Continue?]', response: 'yes', delay: 500 }
+    ]
+  })
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  queue.runInitScript()
+  addon.sendToServer('\x1b[I')
+  addon.writeToTerminal('\x1b]0;[Continue?]\x07\x1b[?20')
+  addon.writeToTerminal('04h\x1b[32m[user@host ~]$\x1b[0m ')
+  await nextTurn()
+  assert.deepEqual(sent, ['\x1b[I', 'start\r'])
+  addon.writeToTerminal('start\r\n\x1b]633;E;start\x07\x1b]633;C\x07[Cont')
+  addon.writeToTerminal('inue?] ')
+  await nextTurn()
+  assert.deepEqual(sent, ['\x1b[I', 'start\r', 'yes\r'])
+  assert.equal(queue.running, false)
+})
+
+test('Expect ignores hidden payloads, unknown controls and cursor changes', async t => {
+  const { queue, addon, sent } = await expectTerminal(t)
+  queue.runExpectSteps({ prompt: ']$', response: 'start' }, addon)
+  for (const line of [
+    '\x1b]0;]$\x07', '\x1b]633;P;Cwd=/]$\x07', '\x1b]633;E;echo ]$\x07',
+    ']$\x1b[2K', ']$\x1b[1D',
+    '\x1b]99;unknown\x07]$', ']$\x1b]2;unfinished\x1b'
+  ]) {
+    addon.writeToTerminal('\r\n' + line)
+    await nextTurn()
+    assert.deepEqual(sent, [])
+  }
+  addon.writeToTerminal('\\')
+  await nextTurn()
+  assert.deepEqual(sent, ['start\r'])
+})
+
+test('the leading Expect can use a prompt split across startup', async t => {
+  const { queue, addon, sent } = await expectTerminal(t, {
+    runScripts: [{ type: 'expect', prompt: ']$', response: 'start' }]
+  })
+  addon.writeToTerminal('[user@host ~]')
+  queue.runInitScript()
+  addon.writeToTerminal('$ ')
+  await nextTurn()
+  assert.deepEqual(sent, ['start\r'])
+})
+
+test('Expect checks the buffer after xterm parses a screen switch', async t => {
+  const { Terminal } = require('@xterm/headless')
+  const term = new Terminal({ allowProposedApi: true })
+  t.after(() => term.dispose())
+  const { queue, addon, sent } = await expectTerminal(t, {
+    runScripts: [{ type: 'expect', prompt: ']$', response: 'start' }]
+  }, term)
+  const flush = async () => {
+    await new Promise(resolve => addon._drainOutput(resolve))
+    await nextTurn()
+  }
+  queue.runInitScript()
+  addon.writeToTerminal('\x1b[?1049h\r\n[alternate]$ ')
+  await flush()
+  assert.equal(term.buffer.active.type, 'alternate')
+  assert.deepEqual(sent, [])
+  addon.writeToTerminal('\x1b[?1049l\r\n[normal]$ ')
+  await flush()
+  assert.equal(term.buffer.active.type, 'normal')
+  assert.deepEqual(sent, ['start\r'])
+})
+
+test('Expect waits for the newest write when a resize replays older callbacks', async t => {
+  const callbacks = []
+  const { queue, addon, sent } = await expectTerminal(t, {
+    runScripts: [{ type: 'expect', prompt: 'Ready?', response: 'yes' }]
+  }, { write: (data, done) => callbacks.push(done) })
+  queue.runInitScript()
+  addon.writeToTerminal('banner\r\n')
+  addon.writeToTerminal('Ready?')
+  callbacks[0]()
+  callbacks[0]()
+  await nextTurn()
+  assert.deepEqual(sent, [])
+  callbacks[1]()
+  await nextTurn()
+  assert.deepEqual(sent, ['yes\r'])
+})
+
+test('xterm replies to device queries without cancelling Expect', async t => {
+  const { Terminal } = require('@xterm/headless')
+  const term = new Terminal({ allowProposedApi: true })
+  t.after(() => term.dispose())
+  const { queue, addon, sent } = await expectTerminal(t, {
+    runScripts: [{ type: 'expect', prompt: 'Ready?', response: 'yes' }]
+  }, term)
+  term.onData(addon.sendToServer)
+  queue.runInitScript()
+  addon.writeToTerminal('\x1b[>c\x1b[5n\x1b[>q\x1b[>0q\x1bP$qm\x1b\\Ready?\x1b[6n')
+  await new Promise(resolve => addon._drainOutput(resolve))
+  await nextTurn()
+  assert.match(sent[0], /^\u001b\[>\d+;\d+;\d+c$/) // eslint-disable-line no-control-regex
+  assert.equal(sent[1], '\x1b[0n')
+  assert.ok(sent[2].startsWith('\x1bP>|xterm.js('))
+  assert.equal(sent[3], sent[2])
+  assert.deepEqual(sent.slice(4), ['\x1bP1$r0m\x1b\\', '\x1b[1;7R', 'yes\r'])
+  const result = queue.runExpectSteps({ prompt: 'Again?', response: 'yes' }, addon)
+  addon.sendToServer(sent[0] + 'x')
+  assert.equal(await result, false)
+})
+
+test('a modified F3 cancels Expect even though it looks like a cursor report', async t => {
+  const { queue, addon, sent } = await expectTerminal(t)
+  const result = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon)
+  addon.sendToServer('\x1b[1;2R')
+  addon.writeToTerminal('Ready?')
+  assert.equal(await result, false)
+  assert.deepEqual(sent, ['\x1b[1;2R'])
+
+  // The key can also arrive before a queued xterm write finishes parsing.
+  const term = addon.term
+  const listeners = {}
+  let parsed
+  term.write = (_, done) => { parsed = done }
+  for (const name of ['onKey', 'onData', 'onBinary']) {
+    term[name] = fn => {
+      listeners[name] = fn
+      return { dispose () {} }
+    }
+  }
+  addon.socket.addEventListener = () => {}
+  addon.socket.removeEventListener = () => {}
+  await addon.activate()
+  const pending = queue.runExpectSteps({ prompt: 'Ready?', response: 'yes' }, addon)
+  addon.writeToTerminal('\r\nReady?')
+  listeners.onKey({ key: '\x1b[1;2R' })
+  listeners.onData('\x1b[1;2R')
+  parsed()
+  assert.equal(await pending, false)
+  assert.deepEqual(sent, ['\x1b[1;2R', '\x1b[1;2R'])
+})
+
+test('the default empty SSH command does not hide or delay a leading Expect', async t => {
+  const { queue, addon, sent } = await expectTerminal(t, {
+    runScripts: [
+      { delay: 500, script: '' },
+      { type: 'expect', prompt: 'Ready?', response: 'yes' }
+    ]
+  })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  addon.writeToTerminal('Ready?')
+  queue.runInitScript()
+  await nextTurn()
+  assert.deepEqual(sent, ['yes\r'])
+})
+
+test('Expect sees the prompt drawn during cd, but never reuses it for the next step', async t => {
+  const { queue, addon, sent } = await expectTerminal(t, {
+    startDirectory: '/tmp',
+    runScripts: [
+      { type: 'expect', prompt: ']$', response: 'first' },
+      { type: 'expect', prompt: ']$', response: 'second' }
+    ]
+  })
+  addon.waitForOutputIdle = async () => true
+  queue.runInitScript()
+  addon.writeToTerminal('cd /tmp\r\n\x1b]633;E;cd /tmp\x07\x1b]633;C\x07\x1b]633;D;0\x07')
+  addon.writeToTerminal('\x1b]633;P;Cwd=/tmp\x07\x1b]633;A\x07[user@host tmp]$ \x1b]633;B\x07')
+  await nextTurn()
+  assert.match(sent[0], /cd .*\/tmp/)
+  assert.deepEqual(sent.slice(1), ['first\r'])
+  addon.writeToTerminal('[user@host tmp]$ ')
+  await nextTurn()
+  assert.deepEqual(sent.slice(1), ['first\r', 'second\r'])
+})
+
+test('Expect sees only the visible prompt after split shell integration confirmation', async t => {
+  const { queue, addon, sent } = await expectTerminal(t, {
+    runScripts: [{ type: 'expect', prompt: ']$', response: 'start' }]
+  })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  queue.term.props.config.showCmdSuggestions = true
+  queue.detectRemoteShell = async () => 'bash'
+  queue.waitForFirstPrompt = async () => true
+  addon.waitForOutputIdle = async () => true
+  addon.writeToTerminal('[user@host ~]$ ')
+  queue.runInitScript()
+  await nextTurn()
+  assert.equal(addon.outputSuppressed, true)
+  addon.writeToTerminal('hidden echo\x1b[2K\x1b]633;P;')
+  addon.writeToTerminal('Cwd=/tmp\x07\x1b]633;A\x07\x1b[?2004h[user@host ~]$ \x1b]633;B\x07')
+  await nextTurn()
+  assert.equal(queue.shellInjected, true)
+  assert.deepEqual(sent.slice(1), ['start\r'])
+})
+
+test('the leading Expect cannot reuse discarded echo or a previous connection', async t => {
+  const { queue, addon, sent } = await expectTerminal(t, {
+    runScripts: [{ type: 'expect', prompt: ']$', response: 'start' }]
+  })
+  addon.startOutputSuppression()
+  addon.writeToTerminal('hidden ]$')
+  addon.stopOutputSuppression(true)
+  queue.runInitScript()
+  await nextTurn()
+  assert.deepEqual(sent, [])
+  addon.writeToTerminal('visible ]$')
+  queue.term.attachAddon = null
+  await nextTurn()
+  assert.deepEqual(sent, [])
 })
 
 describe('terminal output truncation', () => {
@@ -136,6 +366,76 @@ const makeAddon = async () => {
   addon._sendData = () => {}
   return { addon, written }
 }
+
+test('drain waits for queued writes and exit sends the final coalesced text', async t => {
+  const { default: AttachAddon } = await loadModule()
+  const writes = []
+  const addon = new AttachAddon({ write: (data, done) => writes.push({ data, done }) }, {})
+  const hidden = document.hidden
+  t.after(() => { document.hidden = hidden; addon.dispose() })
+  document.hidden = false
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  addon.writeToTerminal('first')
+  addon.writeToTerminal('second')
+  assert.equal(writes.length, 1)
+  const parsed = t.mock.fn()
+  addon._drainOutput(parsed)
+  assert.equal(writes.map(w => w.data).join(''), 'firstsecond')
+  assert.equal(parsed.mock.callCount(), 0)
+  writes.at(-1).done()
+  assert.equal(parsed.mock.callCount(), 1)
+  addon.writeToTerminal('last')
+  addon.onMsg({ data: '{"action":"session-exit"}' })
+  assert.equal(writes.at(-1).data, 'last')
+  t.mock.timers.tick(100)
+  assert.equal(writes.map(w => w.data).join(''), 'firstsecondlast')
+})
+
+test('a drain inside an OSC title does not highlight its continuation as screen text', async t => {
+  const { Terminal } = require('@xterm/xterm')
+  const { default: AttachAddon } = await loadModule()
+  const { KeywordHighlighterAddon } = await import('../../client/components/terminal/highlight-addon.js')
+  const term = new Terminal()
+  term.loadAddon(new KeywordHighlighterAddon([{ keyword: 'server' }], undefined, true))
+  const addon = new AttachAddon(term, {})
+  t.after(() => { addon.dispose(); term.dispose() })
+  const titles = []
+  term.onTitleChange(title => titles.push(title))
+  addon.writeToTerminal('a'.repeat(32768))
+  addon.writeToTerminal('b'.repeat(32759) + '\r\n\x1b]0;my-')
+  const drained = new Promise(resolve => addon._drainOutput(resolve))
+  addon.writeToTerminal('server\x07ok')
+  await drained
+  await new Promise(resolve => addon._drainOutput(resolve))
+  assert.deepEqual(titles, ['my-server'])
+  const b = term.buffer.active
+  assert.equal(b.getLine(b.baseY + b.cursorY).translateToString(true), 'ok')
+})
+
+test('resizing with a pending drain preserves the acknowledgement and following text', async t => {
+  const { Terminal } = require('@xterm/xterm')
+  const { default: AttachAddon } = await loadModule()
+  const term = new Terminal()
+  const addon = new AttachAddon(term, {})
+  t.after(() => { addon.dispose(); term.dispose() })
+  const parsed = t.mock.fn()
+  addon.writeToTerminal('before')
+  addon._drainOutput(parsed)
+  addon.writeToTerminal('after')
+  term.resize(term.cols + 1, term.rows)
+  assert.equal(parsed.mock.callCount(), 1)
+  assert.equal(term.buffer.active.getLine(0).translateToString(true), 'beforeafter')
+})
+
+test('serial encoding replies separate in-flight bytes from newly encoded output', async () => {
+  const { addon, written } = await makeAddon()
+  addon.decoder = new TextDecoder('gbk')
+  addon.onMsg({ data: Uint8Array.of(0xbe) })
+  addon.onMsg({ data: Uint8Array.of(0xc9) })
+  addon.onMsg({ data: JSON.stringify({ action: 'serial-encoding', encode: 'utf-8' }) })
+  addon.onMsg({ data: Buffer.from('新') })
+  assert.equal(written.join(''), '旧新')
+})
 
 describe('output suppression', () => {
   test('a second suppression replaces the first instead of overlapping', async () => {

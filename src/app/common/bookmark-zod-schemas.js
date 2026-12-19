@@ -116,6 +116,7 @@ const telnetBookmarkSchema = {
 const serialBookmarkSchema = {
   title: z.string().describe('Bookmark title'),
   path: z.string().describe('Serial device path'),
+  encode: z.string().optional().describe('Serial text encoding for sending and receiving, default is utf-8'),
   baudRate: z.number().optional().describe('Baud rate (default 9600)'),
   dataBits: z.number().optional().describe('Data bits (default 8)'),
   stopBits: z.number().optional().describe('Stop bits (default 1)'),

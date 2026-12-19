@@ -11,6 +11,7 @@ import {
   LoadingOutlined
 } from '@ant-design/icons'
 import message from '../common/message'
+import { useAIConfig } from '../ai/ai-config-modal'
 import { appendMandatoryGuardrails } from '../ai/ai-guardrails'
 import AiHistory, { addHistoryItem } from '../ai/ai-history.jsx'
 import HelpIcon from '../common/help-icon'
@@ -135,6 +136,7 @@ function normalizeGeneratedTheme (raw) {
 
 export default function ThemeAiEditor (props) {
   const { onChange, disabled } = props
+  const { ensureAIConfig, configModal } = useAIConfig()
   const [description, setDescription] = useState(() => getItem(STORAGE_KEY_DESC) || '')
   const [loading, setLoading] = useState(false)
 
@@ -146,13 +148,10 @@ export default function ThemeAiEditor (props) {
     if (disabled) {
       return
     }
-    if (window.store.aiConfigMissing()) {
-      window.store.toggleAIConfig()
-      return
-    }
     if (!description.trim()) {
       return message.warning(e('description') + ' required')
     }
+    if (!ensureAIConfig()) return
     setLoading(true)
     try {
       const config = window.store.activeAIConfig
@@ -205,6 +204,7 @@ export default function ThemeAiEditor (props) {
 
   return (
     <div className='theme-ai-editor'>
+      {configModal}
       <div className='pd1b'>
         <Alert
           type='info'

@@ -4,11 +4,10 @@ const { describe } = it
 const delay = require('./common/wait')
 const appOptions = require('./common/app-options')
 const extendClient = require('./common/client-extend')
-const configureMockAI = require('./common/configure-mock-ai')
+const useMockAI = require('./common/ai-api')
 const startWebdav = require('./common/test-webdav')
 const e = require('./common/lang')
 const { en_us: english } = require('@electerm/electerm-locales')
-const { spawn } = require('child_process')
 const path = require('path')
 const { readdirSync, readFileSync } = require('fs')
 
@@ -33,24 +32,10 @@ async function expectUploadWarning (dialog, title, destination) {
 }
 
 describe('AI Config and Suggestions', function () {
-  let aiServer
+  const ai = useMockAI(it)
   let electronApp
   let client
   let dataDir
-
-  // Start AI API server before all tests
-  it.beforeAll(async () => {
-    const serverPath = path.join(__dirname, 'common', 'ai-api.js')
-    aiServer = spawn('node', [serverPath])
-    await new Promise(resolve => setTimeout(resolve, 1000)) // Wait for server to start
-  })
-
-  // Stop AI API server after all tests
-  it.afterAll(() => {
-    if (aiServer) {
-      aiServer.kill()
-    }
-  })
 
   it.beforeEach(async () => {
     dataDir = appOptions.env.DATA_PATH
@@ -94,7 +79,7 @@ describe('AI Config and Suggestions', function () {
 
     // Fill in the AI configuration form
     await client.fill('#nameAI', 'Local provider')
-    await client.fill('#baseURLAI', 'http://localhost:43434')
+    await client.fill('#baseURLAI', ai.url)
     await client.fill('#apiPathAI', '/chat/completions')
     await client.fill('#modelAI', 'gpt-3.5-turbo')
     await client.fill('#apiKeyAI', 'test-api-key')
@@ -105,7 +90,7 @@ describe('AI Config and Suggestions', function () {
     await expect(list.locator('.current')).toHaveText('Local provider')
     await list.getByRole('button', { name: e('new'), exact: true }).click()
     await client.fill('#nameAI', 'Second provider')
-    await client.fill('#baseURLAI', 'http://127.0.0.1:43434')
+    await client.fill('#baseURLAI', ai.url)
     await client.fill('#modelAI', 'second-model')
     await form.getByRole('button', { name: e('save'), exact: true }).click()
     const second = list.locator('.item-list-unit').filter({ hasText: 'Second provider' })
@@ -155,9 +140,23 @@ describe('AI Config and Suggestions', function () {
     expect(await client.evaluate(() => window.localStorage.getItem('ai_config_history'))).toBeNull()
   })
 
+  it('stays on the mobile profile list after deleting the selected configuration', async () => {
+    await client.setViewportSize({ width: 480, height: 800 })
+    await client.waitForFunction(() => window.store.innerWidth <= 800)
+    await ai.configure(client)
+    await client.evaluate(() => window.store.toggleAIConfig(false))
+    const list = client.locator('.setting-wrap .item-type-aiConfigs')
+    const current = list.locator('.current')
+    await current.hover()
+    await current.getByTitle(e('del')).click()
+    await client.getByRole('button', { name: e('del'), exact: true }).click()
+    await expect(current).toHaveCount(0)
+    await expect(list).toBeVisible()
+  })
+
   it('should verify AI functionality after configuration', async function () {
     // Click AI button after configuration
-    await client.evaluate(configureMockAI)
+    await ai.configure(client)
     await client.evaluate(() => {
       return window.store.setConfig({
         showCmdSuggestions: true
@@ -174,7 +173,7 @@ describe('AI Config and Suggestions', function () {
   })
 
   it('should test AI suggestions functionality', async function () {
-    await client.evaluate(configureMockAI)
+    await ai.configure(client)
     // Open a terminal or ensure we're in a context where we can input commands
     // You might need to add steps here to open a terminal tab if it's not open by default
     // Click AI button after configuration

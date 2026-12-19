@@ -4,7 +4,8 @@ import {
   Select
 } from 'antd'
 import { RobotOutlined } from '@ant-design/icons'
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import { createPortal } from 'react-dom'
 import generate from '../../common/uid'
 import InputAutoFocus from '../common/input-auto-focus'
 import QuickCommandSteps from './quick-commands-list-form'
@@ -45,8 +46,9 @@ function getInitialValues (data) {
 }
 
 export default function QuickCommandForm ({
-  formData, quickCommandTags = [], onSave, children, requireCommand, disableSubmit
+  formData, quickCommandTags = [], onSave, children, requireCommand, disableSubmit, saveContainer, onMissingAIConfig
 }) {
+  const formId = useId()
   const [form] = Form.useForm()
   const [initialValues] = useState(() => getInitialValues(formData))
   const [tab, setTab] = useState(manualTab)
@@ -79,6 +81,11 @@ export default function QuickCommandForm ({
   }).join(', ')
   const wiki = 'https://github.com/electerm/electerm/wiki/quick-command-templates'
   const aiDisabled = isAIDisabled()
+  const saveButton = (
+    <Button type='primary' htmlType='submit' form={formId} block={!!saveContainer} disabled={disableSubmit}>
+      {e('save')}
+    </Button>
+  )
   const manualPane = (
     <>
       <FormItem
@@ -113,16 +120,9 @@ export default function QuickCommandForm ({
         </Select>
       </FormItem>
       {children}
-      <FormItem>
-        <p>
-          <Button
-            type='primary'
-            htmlType='submit'
-            disabled={disableSubmit}
-          >{e('save')}
-          </Button>
-        </p>
-      </FormItem>
+      {saveContainer
+        ? createPortal(saveButton, saveContainer)
+        : <FormItem>{saveButton}</FormItem>}
       <p>
         <b className='mg1r'>{e('templates')}:</b>
         <span className='mg1r'>{templatesStr}</span>
@@ -160,13 +160,14 @@ export default function QuickCommandForm ({
       <ResponsiveTabs {...tabsProps} />
       {
         tab === aiTab
-          ? <QuickCommandAiEditor onChange={handleAiGenerated} />
+          ? <QuickCommandAiEditor onChange={handleAiGenerated} onMissingAIConfig={onMissingAIConfig} />
           : manualPane
       }
     </>
   )
   return (
     <Form
+      id={formId}
       form={form}
       onFinish={handleSubmit}
       className='form-wrap pd2l'

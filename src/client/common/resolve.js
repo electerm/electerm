@@ -1,3 +1,5 @@
+import { isWin } from './platform.js'
+
 /**
  * smart resolve function
  * @param {String} basePath
@@ -55,4 +57,14 @@ export default function resolve (basePath, nameOrDot) {
 
 export const osResolve = (...args) => {
   return window.pre.resolve(...args)
+}
+
+// The second launch can have a different working directory or Windows drive.
+// On Unix the filesystem must resolve symlinks before any following '..'.
+export function resolveLaunchFile (file, cwd) {
+  if (!cwd || !file) return file
+  if (isWin) {
+    return /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(file) ? file : osResolve(cwd, file)
+  }
+  return file.startsWith('/') ? file : cwd + (cwd.endsWith('/') ? '' : '/') + file
 }

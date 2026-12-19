@@ -39,18 +39,35 @@ describe('terminal OSC color query helpers', () => {
     ])
   })
 
+  test('OSC 10 only reads the UI fallback for a query with an unusable foreground', async () => {
+    const { handleTerminalColorQuery } = await import('../../client/components/terminal/terminal-color-query.mjs')
+    const replies = []
+    const term = { input: value => replies.push(value) }
+    let reads = 0
+    const fallback = () => {
+      reads++
+      return '#abcdef'
+    }
+    assert.equal(handleTerminalColorQuery(term, 10, undefined, fallback, '#123456'), false)
+    assert.equal(handleTerminalColorQuery(term, 10, '#123456', fallback, '?'), true)
+    assert.equal(reads, 0)
+    assert.equal(handleTerminalColorQuery(term, 10, 'transparent', fallback, '?'), true)
+    assert.equal(reads, 1)
+    assert.deepEqual(replies, ['\x1b]10;rgb:12/34/56\x1b\\', '\x1b]10;rgb:ab/cd/ef\x1b\\'])
+  })
+
   test('keeps xterm transparent except when webgl needs an opaque clear background', async () => {
     const { createRendererThemeConfig } = await import('../../../src/client/components/terminal/terminal-color-query.mjs')
     const themeConfig = {
       foreground: '#bbbbbb',
-      background: '#20111b'
+      background: '#121214'
     }
 
     // The DOM renderer (including the post-fallback one) is always
     // transparent: even when the user configured webGL, electerm's own CSS
     // background has to show through whenever webGL is not what is running.
     assert.deepEqual(
-      createRendererThemeConfig(themeConfig, 'dom', '#121214'),
+      createRendererThemeConfig(themeConfig, 'dom'),
       {
         foreground: '#bbbbbb',
         background: 'rgba(0,0,0,0)'
@@ -58,7 +75,7 @@ describe('terminal OSC color query helpers', () => {
     )
 
     assert.deepEqual(
-      createRendererThemeConfig(themeConfig, 'canvas', '#121214'),
+      createRendererThemeConfig(themeConfig, 'canvas'),
       {
         foreground: '#bbbbbb',
         background: 'rgba(0,0,0,0)'
@@ -66,7 +83,7 @@ describe('terminal OSC color query helpers', () => {
     )
 
     assert.deepEqual(
-      createRendererThemeConfig(themeConfig, 'webGL', '#121214'),
+      createRendererThemeConfig(themeConfig, 'webGL'),
       {
         foreground: '#bbbbbb',
         background: '#121214'

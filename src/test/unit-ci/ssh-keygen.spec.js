@@ -84,6 +84,29 @@ describe('ssh-keygen generateSshKeyPair', () => {
     assert.equal(parsed.type, 'ssh-ed25519')
   })
 
+  for (const type of ['mldsa44-ed25519', 'mldsa44-ed25519@openssh.com']) {
+    it('generates an encrypted ' + type + ' key without changing its format', async () => {
+      const opts = { type, dir: tmpDir(type), comment: 'fixture', passphrase: 'secret' }
+      const { supported } = require('../../app/server/ssh2-supported')
+      if (!supported.serverHostKey.includes('ssh-' + type)) {
+        await assert.rejects(generateSshKeyPair(opts), /Unsupported key type/)
+        assert.deepEqual(fs.readdirSync(opts.dir), [])
+        return
+      }
+      const pair = await generateSshKeyPair(opts)
+      assert.equal(path.basename(pair.privateKeyPath), 'id_mldsa44_ed25519')
+      assert.equal(pair.type, type)
+      assert.equal(pair.passphraseProtected, true)
+      const key = ssh2.utils.parseKey(fs.readFileSync(pair.privateKeyPath), opts.passphrase)
+      const pub = ssh2.utils.parseKey(fs.readFileSync(pair.publicKeyPath))
+      assert.equal(key.type, 'ssh-' + type)
+      assert.equal(pub.type, key.type)
+      assert.equal(pub.comment, opts.comment)
+      const data = Buffer.from('test')
+      assert.equal(pub.verify(data, key.sign(data)), true)
+    })
+  }
+
   it('makes the private key 0600 and the public key readable', { skip: process.platform === 'win32' }, async () => {
     const dir = tmpDir('mode')
     const res = await generateSshKeyPair({ dir, fileName: 'id_mode' })

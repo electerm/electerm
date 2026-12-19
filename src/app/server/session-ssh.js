@@ -114,8 +114,19 @@ class TerminalSsh extends TerminalBase {
     return new Promise((resolve, reject) => {
       if (timeout) timer = setTimeout(() => reject(new Error('SSH shell request timed out')), timeout)
       conn.shell(window, options, (err, channel) => {
-        if (err) reject(err)
-        else resolve(channel)
+        if (err) return reject(err)
+        if (process.parentPort && channel.stderr) {
+          // Desktop shells display and log one byte stream. ssh2 pushes
+          // extended data to a separate Readable, which would reorder it
+          // across stdout on resume. Feed both into the same queue before
+          // the first shell packet and return its backpressure to ssh2.
+          // Each stream still receives its own EOF from the library.
+          const push = channel.stderr.push.bind(channel.stderr)
+          channel.stderr.push = (data, encoding) => data === null
+            ? push(null)
+            : channel.push(data, encoding)
+        }
+        resolve(channel)
       })
     }).finally(() => clearTimeout(timer))
   }

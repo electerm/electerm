@@ -1,4 +1,5 @@
 const { describe, test } = require('node:test')
+const { setImmediate: nextTurn } = require('node:timers/promises')
 const assert = require('node:assert/strict')
 const expectedPowerShellCd = require('./powershell-cd-expected')
 
@@ -128,7 +129,7 @@ describe('startup queue', () => {
     queue.runInitScript()
     await tick()
     assert.deepEqual(addon.sent, ['login\r'])
-    assert.deepEqual(warnings, ['Startup Expect timed out. Remaining startup steps were stopped.'])
+    assert.deepEqual(warnings, ['Startup Expect timed out at step 2. Remaining startup steps were stopped.'])
     queue.dispose()
   })
 
@@ -158,6 +159,78 @@ describe('startup queue', () => {
     await tick()
 
     assert.deepEqual(addon.sent, ['one\r', 'two\r', 'three\r'])
+  })
+
+  test('each command waits for its own delay, including the last one', async t => {
+    const { queue, addon } = await makeQueue({
+      runScripts: [{ script: 'one', delay: 100 }, { script: 'two', delay: 250 }]
+    })
+    t.after(() => queue.dispose())
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const advance = async ms => {
+      t.mock.timers.tick(ms)
+      await nextTurn()
+    }
+    queue.runInitScript()
+    await advance(99)
+    assert.deepEqual(addon.sent, [])
+    await advance(1)
+    assert.deepEqual(addon.sent, ['one\r'])
+    await advance(249)
+    assert.deepEqual(addon.sent, ['one\r'])
+    await advance(1)
+    assert.deepEqual(addon.sent, ['one\r', 'two\r'])
+  })
+
+  test('the command delay runs before sending, without delaying a matching Expect reply', async t => {
+    const { queue, addon } = await makeQueue({
+      isSsh: true,
+      runScripts: [
+        { script: 'start', delay: 500 },
+        { type: 'expect', prompt: 'Continue?', response: 'yes' }
+      ]
+    })
+    t.after(() => queue.dispose())
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+    addon.matchesExpectPrompt = () => true
+    queue.runInitScript()
+    assert.deepEqual(addon.sent, [])
+    assert.equal(queue.expect, null)
+    t.mock.timers.tick(500)
+    await nextTurn()
+    assert.deepEqual(addon.sent, ['start\r'])
+    queue.onExpectOutput(addon, 9)
+    await nextTurn()
+    assert.deepEqual(addon.sent, ['start\r', 'yes\r'])
+  })
+
+  test('a password prompt during a single command delay pauses the send until the shell returns', async t => {
+    const { queue, addon } = await makeQueue({ runScripts: [{ script: 'one', delay: 500 }] })
+    t.after(() => queue.dispose())
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    queue.runInitScript()
+    addon._passwordPromptDetected = true
+    t.mock.timers.tick(500)
+    await nextTurn()
+    assert.deepEqual(addon.sent, [])
+    addon._passwordPromptDetected = false
+    queue.onShellPrompt()
+    await nextTurn()
+    assert.deepEqual(addon.sent, ['one\r'])
+  })
+
+  test('reconnecting cancels the delay and drops the old command', async t => {
+    const { queue, addon, host } = await makeQueue({ runScripts: [{ script: 'old', delay: 500 }] })
+    t.after(() => queue.dispose())
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    queue.runInitScript()
+    host.props.tab.runScripts = [{ script: 'new' }]
+    queue.runInitScript()
+    await nextTurn()
+    assert.deepEqual(addon.sent, ['new\r'])
+    t.mock.timers.tick(500)
+    await nextTurn()
+    assert.deepEqual(addon.sent, ['new\r'])
   })
 
   test('a new generation replaces the pending one instead of mixing', async () => {

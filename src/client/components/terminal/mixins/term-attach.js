@@ -1,4 +1,5 @@
 import { debounce } from 'lodash-es'
+import { shouldMarkUnseenOutput } from '../../../common/tab-attention.js'
 import message from '../../common/message'
 import { notification } from '../../common/notification'
 import AttachAddon from '../attach-addon-custom.js'
@@ -6,6 +7,7 @@ import { createTriggerManager } from '../automation/index.js'
 import { isWin } from '../../../common/constants.js'
 import { isUnsafeFilename } from '../../../common/file-drop-utils.js'
 import { createCdCommand } from '../ssh-reload-state.js'
+import { serialEncodes, serialEncoding } from '../../bookmark-form/common/encodes.js'
 
 /**
  * Everything that writes to the session: the socket attach addon, encoding,
@@ -19,16 +21,31 @@ export const attachMixin = {
       this.socket,
       isWin && !this.isRemote()
     )
+    const { encode } = this.props.tab
     this.attachAddon.decoder = new TextDecoder(
-      this.encode || this.props.tab.encode || 'utf-8'
+      this.isSerial() ? serialEncoding(encode) : this.encode || encode || 'utf-8'
     )
     await this.attachAddon.activate(this.term)
     this.initTriggerManager()
   },
 
   switchEncoding (encode) {
+    if (this.isSerial()) {
+      // Reselecting the current label must preserve a partially received character.
+      if (!serialEncodes.includes(encode) || encode === serialEncoding(this.props.tab.encode)) return
+      // Keep the control frame ahead of the next keystroke and off broadcast.
+      if (!this.attachAddon?._sendData || this.socket?.readyState !== 1) return
+      const sent = this.sendControl(JSON.stringify({ action: 'serial-event', cmd: 'encoding', encode }))
+      if (sent === false) return
+      this.props.editTab(this.props.tab.id, { encode })
+      // The attach addon switches decoders when the serial-encoding reply
+      // arrives, after any data already in flight from the device.
+      return
+    }
+    // The footer is available while the terminal is still connecting.
+    const decoder = new TextDecoder(encode)
     this.encode = encode
-    this.attachAddon.decoder = new TextDecoder(encode)
+    if (this.attachAddon) this.attachAddon.decoder = decoder
   },
 
   toggleKeepalive () {
@@ -54,7 +71,28 @@ export const attachMixin = {
   },
 
   batchInput (cmd) {
-    this.attachAddon._sendData(cmd + '\r')
+    // xterm fires onData synchronously. The caller already selected the
+    // destinations, and this input isn't a keystroke to record or broadcast.
+    this.sendingBatchInput = true
+    try {
+      if (!/[\r\n]/.test(cmd)) {
+        this.attachAddon._sendData(cmd + '\r')
+        return
+      }
+      // Let each terminal normalize line endings and bracket the paste if
+      // its shell requested it. Enter must be outside the pasted block.
+      const { term } = this
+      const bracketed = term.modes.bracketedPasteMode && !term.options.ignoreBracketedPasteMode
+      term.paste(cmd)
+      // Without brackets a trailing newline already submits the last line.
+      if (bracketed || !/[\r\n]$/.test(cmd)) {
+        term.input('\r')
+      }
+    } finally {
+      this.sendingBatchInput = false
+      this.resetTypedLine()
+      this.clearUserTypeExit()
+    }
   },
 
   runQuickCommand (cmd, inputOnly = false) {
@@ -135,6 +173,17 @@ export const attachMixin = {
   // Called by attach-addon-custom once per flushed write, so the tab badge
   // updates without one notification per network chunk.
   notifyOnData () {
+    // Check the pane at write time. A trailing debounce can fire after a
+    // switch, or never fire at all while the terminal is streaming.
+    const { store } = window
+    const { id, batch } = this.props.tab
+    if (!store.unseenTabIds.has(id) && shouldMarkUnseenOutput({
+      mode: store._config.unseenTabOutput,
+      visible: store[`activeTabId${batch}`] === id
+    }) && store.tabs.some(t => t.id === id)) {
+      store.unseenTabIds.add(id)
+    }
+    // Preserve the existing temporary icon and MCP activity signal.
     if (!this._notifyOnDataDebounced) {
       this._notifyOnDataDebounced = debounce(() => {
         window.store.notifyTabOnData(this.props.tab.id)

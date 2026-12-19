@@ -3,9 +3,11 @@
  * Provides common functionality for UI interactions and server communication
  */
 
-// import { transferTypeMap } from '../../common/constants.js'
 import { chooseSaveDirectory } from '../../common/choose-save-folder.js'
+import { checkWritableDirectory } from '../../common/check-writable-directory.js'
 import { getLocalFileInfo } from '../sftp/file-read.js'
+import { isAbsoluteLocalPath } from './local-path-links.js'
+import { isWin } from '../../common/platform.js'
 
 /**
  * TransferClientBase class - abstract base for file transfer protocols
@@ -164,6 +166,8 @@ export class TransferClientBase {
    * Handle session end
    */
   onSessionEnd () {
+    this.pendingReceive = null
+    this.clearMcpSelection()
     this.isActive = false
     this.currentTransfer = null
     this.savePath = null
@@ -171,6 +175,18 @@ export class TransferClientBase {
       this.terminal.term.focus()
       this.terminal.term.write('\r\n')
     }
+  }
+
+  // Keep automatic selections on the specific terminal and protocol that
+  // requested them. A missing remote binary may never start a handshake.
+  setMcpSelection (selection) {
+    this.pendingMcpSelection = selection
+    this.mcpSelectionTimer = setTimeout(() => this.clearMcpSelection(), 30000)
+  }
+
+  clearMcpSelection () {
+    clearTimeout(this.mcpSelectionTimer)
+    this.pendingMcpSelection = null
   }
 
   /**
@@ -187,13 +203,14 @@ export class TransferClientBase {
       message = 'Choose some files to send'
     } = options
 
-    let files
-    if (window._apiControlSelectFile) {
+    let files = this.pendingMcpSelection?.files
+    this.clearMcpSelection()
+    if (!files && window._apiControlSelectFile) {
       files = Array.isArray(window._apiControlSelectFile)
         ? window._apiControlSelectFile
         : [window._apiControlSelectFile]
       delete window._apiControlSelectFile
-    } else {
+    } else if (!files) {
       const properties = [
         directory ? 'openDirectory' : 'openFile',
         'multiSelections',
@@ -222,17 +239,54 @@ export class TransferClientBase {
     return r
   }
 
+  // Read the current global folder for each sz or tsz download, even on existing tabs.
+  async onReceiveStart (banner) {
+    this.isActive = true
+    this.writeBanner('RECEIVE', banner)
+
+    // The folder check or picker may outlive this transfer and even its successor.
+    const request = { directory: window.store.config.terminalDownloadDirectory }
+    this.pendingReceive = request
+    const savePath = await this.openSaveFolderSelect(request)
+    if (request !== this.pendingReceive) return
+    this.pendingReceive = null
+    if (!savePath) {
+      this.sendToServer({ event: 'cancel' })
+      this.onSessionEnd()
+      return
+    }
+    this.savePath = savePath
+    this.sendToServer({ event: 'set-save-path', path: savePath })
+  }
+
   /**
    * Open save folder select dialog
    * Supports window._apiControlSelectFolder for e2e testing
    * Set window._apiControlSelectFolder = '/path/to/folder' to bypass native dialog
+   * @param {{directory: string}} [request] - Current sz/tsz receive request
    * @returns {Promise<string>} - Selected folder path
    */
-  openSaveFolderSelect = async () => {
+  openSaveFolderSelect = async (request) => {
+    const saveFolder = this.pendingMcpSelection?.saveFolder
+    this.clearMcpSelection()
+    if (saveFolder) return saveFolder
     if (window._apiControlSelectFolder) {
       const folder = window._apiControlSelectFolder
       delete window._apiControlSelectFolder
       return folder
+    }
+
+    let directory = request?.directory
+    // A typed UNC path may use forward slashes, unlike a native picker result.
+    if (isWin && typeof directory === 'string') directory = directory.replace(/\//g, '\\')
+    if (isAbsoluteLocalPath(directory, { isWin })) {
+      try {
+        await checkWritableDirectory(directory)
+        return directory
+      } catch {
+        // If the configured folder is no longer accessible, ask where to save.
+        if (request !== this.pendingReceive) return null
+      }
     }
 
     // Last saved path is remembered by chooseSaveDirectory in localStorage
@@ -259,6 +313,8 @@ export class TransferClientBase {
    * Clean up resources
    */
   destroy () {
+    this.pendingReceive = null
+    this.clearMcpSelection()
     if (this.socket && this.messageHandler) {
       this.socket.removeEventListener('message', this.messageHandler)
       this.messageHandler = null

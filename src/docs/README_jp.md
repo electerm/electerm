@@ -1,4 +1,4 @@
-<h1 align="center" style="padding-top: 60px;padding-bottom: 40px;">
+<h1 style="padding-top: 60px;padding-bottom: 40px;">
     <a href="https://electerm.org">
         <img src="https://github.com/electerm/electerm-resource/raw/master/static/images/electerm.png", alt="" />
     </a>
@@ -12,25 +12,41 @@
 
 [English](../../README.md) | [中文](README_cn.md) | [日本語](README_jp.md)
 
-オープンソースのターミナル/ssh/sftp/telnet/シリアルポート/RDP/VNC/Spice/ftp クライアント(Linux, Mac, Windows, Android, HarmonyOS, iOS)。
-
-主流の Windows/macOS/Linux/Android に加えて、electerm は HarmonyOS、iOS や、Ubuntu 18、Windows 7、macOS 10 以降といった古いシステム、さらに UOS、Kylin(麒麟)、LoongArch(龍芯、old-world / new-world の両方)などの中国製 Linux ディストリビューション、加えて RISC-V (riscv64) および PowerPC 64ビット リトルエンディアン (ppc64le) の Linux にも対応しています。
+electerm は、SSH、SFTP、Telnet、シリアルポート、RDP、VNC、Spice、FTP に対応したオープンソースのターミナルです (Linux, Mac, Windows, Android, HarmonyOS, iOS)。
 
 <p>
-  <a href="https://electerm.org">ホームページ / ダウンロード</a> ·
+  <a href="https://electerm.org/ja/#windows"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/windows.svg" width="104" alt="Windows 版をダウンロード"></a>
+  <a href="https://electerm.org/ja/#mac"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/mac.svg" width="104" alt="macOS 版をダウンロード"></a>
+  <a href="https://electerm.org/ja/#linux"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/linux.svg" width="104" alt="Linux 版をダウンロード"></a>
+  <a href="https://electerm.org/ja/#android"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/android.svg" width="104" alt="Android 版をダウンロード"></a>
+  <a href="https://electerm.org/ja/#harmony"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/harmony.svg" width="104" alt="HarmonyOS 版をダウンロード"></a>
+  <a href="https://electerm.org/ja/#ios"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/ios.svg" width="104" alt="iOS 版をダウンロード"></a>
+</p>
+
+<p>
+  <a href="https://electerm.org/ja/#windows-win7">Windows&nbsp;7</a>&nbsp;·&nbsp;<a href="https://electerm.org/ja/#mac">macOS&nbsp;10.15+</a>
+  &emsp;
+  <a href="https://electerm.org/ja/#linux-x86_64_legacy">Ubuntu&nbsp;18.04</a>&nbsp;·&nbsp;<a href="https://electerm.org/ja/#linux-x86_64_legacy">UOS</a>&nbsp;·&nbsp;<a href="https://electerm.org/ja/#linux-x86_64_legacy">Kylin</a>
+  &emsp;
+  <a href="https://electerm.org/ja/#linux-loong64">LoongArch</a>&nbsp;·&nbsp;<a href="https://electerm.org/ja/#linux-riscv64">RISC&#8209;V</a>&nbsp;·&nbsp;<a href="https://electerm.org/ja/#linux-ppc64le">PowerPC</a>
+</p>
+
+<p>
+  <a href="https://electerm.org">ホーム</a> ·
   <a href="https://docs.electerm.org">ドキュメント</a> ·
   <a href="https://theme.electerm.org">テーマ</a> ·
   <a href="https://github.com/electerm/electerm-web-docker">Docker</a> ·
-  <a href="https://demo.electerm.org">オンラインデモ</a> ·
+  <a href="https://demo.electerm.org">デモ</a> ·
+  <a href="https://www.microsoft.com/store/apps/9NCN7272GTFF">Microsoft&nbsp;Store</a> ·
+  <a href="https://apps.apple.com/us/app/electerm/id6792971552">App&nbsp;Store</a> ·
+  <a href="https://play.google.com/store/apps/details?id=org.electerm.electerm">Google&nbsp;Play</a> ·
+  <a href="https://appgallery.huawei.com/app/detail?id=org.electerm.electerm">AppGallery</a> ·
+  <a href="https://snapcraft.io/electerm">Snap&nbsp;Store</a>
+  <br>
+  <a href="https://repos.electerm.org/deb">deb&nbsp;リポジトリ</a> ·
+  <a href="https://repos.electerm.org/rpm">rpm&nbsp;リポジトリ</a> ·
   <a href="https://github.com/electerm/electerm-android">Android</a> ·
-  <a href="https://play.google.com/store/apps/details?id=org.electerm.electerm">Google Play</a> ·
-  <a href="https://github.com/electerm/electerm-harmony">HarmonyOS</a> ·
-  <a href="https://apps.apple.com/us/app/electerm/id6792971552">Apple App Store</a> ·
-  <a href="https://appgallery.huawei.com/app/detail?id=org.electerm.electerm">Huawei AppGallery</a> ·
-  <a href="https://www.microsoft.com/store/apps/9NCN7272GTFF">Microsoft Store</a> ·
-  <a href="https://snapcraft.io/electerm">Snap Store</a> ·
-  <a href="https://repos.electerm.org/deb">deb リポジトリ</a> ·
-  <a href="https://repos.electerm.org/rpm">rpm リポジトリ</a>
+  <a href="https://github.com/electerm/electerm-harmony">HarmonyOS</a>
 </p>
 
 <div>🌐 <strong><a href="https://cloud.electerm.org">electerm online</a></strong> — 無料で使える公開オンライン版 electerm</div>
@@ -82,7 +98,6 @@ Electerm をご支援くださっている胜算云に感謝します。胜算�
 ## 機能
 
 - ターミナル/ファイルマネージャーとして、または ssh/sftp/ftp/telnet/シリアルポート/RDP/VNC/Spice クライアントとして動作
-- Windows 7 以降(X64/ARM64)、HarmonyOS、Android、iOS、Mac OS 10.15 以降(x64/arm64)、Linux(x64/arm64/riscv64/ppc64le/Loong64 new world & old world)に対応。UOS/Kylin/Ubuntu 18.04 などの glibc 2.17 以降の古い Linux でも動作
 - グローバルホットキーによるウィンドウ表示の切り替え(guake と同様、デフォルトは `ctrl + 2`)
 - 🇺🇸 🇨🇳 🇧🇷 🇷🇺 🇪🇸 🇫🇷 🇹🇷 🇭🇰 🇯🇵 🇸🇦 🇩🇪 🇰🇷 🇮🇩 🇵🇱 多言語対応([electerm-locales](https://github.com/electerm/electerm-locales)、貢献・修正を歓迎します)
 - ダブルクリックでリモートの(小さな)ファイルを直接編集

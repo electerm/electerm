@@ -1,5 +1,5 @@
 import { loadAttachAddon } from './xterm-loader.js'
-import { stripAnsi } from './automation/strip-ansi.js'
+import { promptText } from './automation/strip-ansi.js'
 
 // Cursor-positioning sequences stripped from the head of surviving output
 // after a drop. These are either relative (ESC[nA rewinds n rows) or restore
@@ -18,7 +18,22 @@ const CURSOR_ESC_FINALS = new Set(['7', '8', 'D', 'E', 'M'])
 const MAX_SUPPRESSED_CHARS = 200000
 // A 1024-character Expect prompt can also contain terminal styling.
 const MAX_RAW_PROMPT_CHARS = 4096
-const partialColor = /\x1b(?:\[[\d;:]*)?$/ // eslint-disable-line no-control-regex
+
+function isTerminalReport (data) {
+  if (typeof data !== 'string' || !data.startsWith(ESC)) return false
+  const report = data.slice(1)
+  // xterm answers queries via onData while parsing the write. Match only
+  // complete replies so keys, pastes and mixed input still cancel Expect.
+  if (report.startsWith('[')) {
+    const csi = report.slice(1)
+    return /^(?:[IO]|0n|\??\d+;\d+R|\?(?:1;2|6)c|>\d+;\d+;\d+c)$/.test(csi) ||
+      /^(?:\??\d+;\d+\$y|\?997;\d+n|\?\d+u|[468];\d+;\d+t)$/.test(csi)
+  }
+  if (!report.endsWith(ESC + '\\')) return false
+  const payload = report.slice(0, -2)
+  return /^\](?:1[012]|4;\d+);rgb:[\da-f]{2,4}(?:\/[\da-f]{2,4}){2}$/i.test(payload) ||
+    /^P(?:>\|xterm\.js\([\w.-]+\)|0\$r|1\$r[\d; "]+[mpqr])$/.test(payload)
+}
 
 // OSC 633 frames are recognised as a stream, not per chunk: the pty splits
 // output at arbitrary byte boundaries, so the prefix, the payload and the
@@ -211,6 +226,7 @@ export default class AttachAddonCustom {
     // blocking the main thread on every WebSocket message.
     this._writeBuffer = []
     this._bufferChars = 0
+    this._pendingWrite = null
     this._flushScheduled = false
     this._flushTimer = null
     // Coalescing window. Output is flushed at most once per interval.
@@ -257,7 +273,10 @@ export default class AttachAddonCustom {
     const base = new AttachAddon(this._socket, { bidirectional: this._bidirectional })
     this._sendData = (data, startupWrite = false) => {
       if (!startupWrite) {
-        if (typeof data === 'string' && data) {
+        // Query replies are generated while parsing a write. Outside that
+        // window only focus events can arrive independently of output.
+        const report = this._pendingWrite ? isTerminalReport(data) : data === ESC + '[I' || data === ESC + '[O'
+        if (typeof data === 'string' && data && !report) {
           this.term?.parent?.startupQueue?.cancelExpect?.(this)
         }
         base._sendData(data)
@@ -374,6 +393,11 @@ export default class AttachAddonCustom {
       clearTimeout(this.suppressTimeout)
       this.suppressTimeout = null
     }
+    if (discard && this.outputSuppressed) {
+      // Discarded command echo must never become a startup prompt.
+      this._lastOutputLine = ''
+      this._outputLineTruncated = false
+    }
     this.outputSuppressed = false
     this._osc633Carry = ''
 
@@ -395,9 +419,15 @@ export default class AttachAddonCustom {
 
   activate = async (terminal = this.term) => {
     await this._initBase()
-    this.addSocketListener(this._socket, 'message', this.onMsg)
+    this._disposables.push(this.addSocketListener(this._socket, 'message', this.onMsg))
+    if (this._socket.route === 'terminals') this._socket.onTerminalDrain = this._drainOutput
 
     if (this._bidirectional) {
+      // Modified F3 and a cursor position report can have identical bytes.
+      // A key event is unambiguous even while an xterm write is pending.
+      if (terminal.onKey) {
+        this._disposables.push(terminal.onKey(() => terminal.parent?.startupQueue?.cancelExpect?.(this)))
+      }
       this._disposables.push(terminal.onData((data) => this.sendToServer(data)))
       this._disposables.push(terminal.onBinary((data) => this.sendToServer(new Uint8Array(data))))
     }
@@ -410,14 +440,22 @@ export default class AttachAddonCustom {
     if (typeof ev.data === 'string') {
       try {
         const msg = JSON.parse(ev.data)
+        if (msg.action === 'session-exit') {
+          // The socket closes immediately afterwards, cancelling the timer.
+          clearTimeout(this._flushTimer)
+          this._flushWrites()
+          return
+        }
+        if (msg.action === 'serial-encoding') {
+          this.decoder = new TextDecoder(msg.encode)
+          return
+        }
         const controlActions = [
           'zmodem-event',
           'trzsz-event',
           'xmodem-event',
           // serial line status, see session/serial-control.jsx
           'serial-event',
-          // how the pty ended, consumed by the terminal component
-          'session-exit',
           'local-cwd'
         ]
         if (controlActions.includes(msg.action)) {
@@ -460,20 +498,27 @@ export default class AttachAddonCustom {
     return ''
   }
 
+  get currentPromptLength () {
+    return this._lastOutputLine.length
+  }
+
   matchesExpectPrompt = (prompt, receivedChars) => {
     if (this.disposed || this.outputSuppressed || this.socket.readyState !== 1 ||
         this._pendingInputLength || this._pendingInputUnknown || this._outputLineTruncated || !receivedChars) return false
+    // The raw line can already be on a different screen than xterm's last
+    // parsed write. Wait for the callback of the newest batch before replying.
+    if (this._bufferChars || this._pendingWrite) return null
+    if (this.term?.buffer?.active?.type === 'alternate') return false
     const raw = this._lastOutputLine
-    const partial = partialColor.exec(raw)
-    const line = stripAnsi(partial ? raw.slice(0, partial.index) : raw, { colorsOnly: true })
+    const { text: line, incomplete } = promptText(raw)
     if (/\p{Cc}/u.test(line.replaceAll('\t', ''))) return false
     // Count only text received while this step was listening, even if a
     // styling sequence straddled that boundary.
     const old = raw.slice(0, Math.max(0, raw.length - receivedChars))
-    const oldText = stripAnsi(old.replace(partialColor, ''), { colorsOnly: true })
+    const oldText = promptText(old).text
     if (!line.slice(oldText.length).includes(prompt)) return false
-    // The final byte decides whether this sets a color or changes the screen.
-    return partial ? null : true
+    // Wait for the final byte before deciding whether a control is harmless.
+    return incomplete ? null : true
   }
 
   _onEchoCheckTimeout = () => {
@@ -562,10 +607,19 @@ export default class AttachAddonCustom {
     if (!term || term.parent?.onZmodem) {
       return
     }
-    if (typeof data === 'string') {
-      return term.write(data, this._recordLineBaseline)
+    return this._writeWithBaseline(data)
+  }
+
+  _writeWithBaseline = (data) => {
+    // A synchronous resize can replay earlier xterm callbacks. Only the
+    // newest write can confirm that the screen matches the current raw line.
+    const parsed = () => {
+      if (this._pendingWrite !== parsed) return
+      this._pendingWrite = null
+      this._recordLineBaseline()
     }
-    term.write(data, this._recordLineBaseline)
+    this._pendingWrite = parsed
+    return this.term.write(data, parsed)
   }
 
   writeToTerminal = (data) => {
@@ -637,7 +691,9 @@ export default class AttachAddonCustom {
         this.outputSuppressed = false
         this.suppressedData = []
         this.suppressedChars = 0
-        this._enqueueWrite('\r\n' + buf.slice(frame.start))
+        const visible = '\r\n' + buf.slice(frame.start)
+        this._passwordPromptLine(visible)
+        this._enqueueWrite(visible)
         return
       }
       if (wasHidden) {
@@ -654,7 +710,6 @@ export default class AttachAddonCustom {
     // Automation taps run here on the decoded string, before coalescing
     // (and after the suppression early-return above, so suppressed
     // keepalive/shell-integration echo never triggers automations).
-    term.parent?.startupQueue?.onExpectOutput?.(this, str.length)
     if (this._dataTaps.size) {
       for (const fn of this._dataTaps) {
         try {
@@ -676,6 +731,7 @@ export default class AttachAddonCustom {
     }
     this._writeBuffer.push(str)
     this._bufferChars += str.length
+    this.term.parent?.startupQueue?.onExpectOutput?.(this, str.length)
     if (this._bufferChars > this._maxBufferChars) {
       this._dropOldestUntil()
     }
@@ -732,6 +788,17 @@ export default class AttachAddonCustom {
     }
   }
 
+  // The worker's drain request follows its last data frame. Put the
+  // acknowledgement behind both coalesced text and any pending xterm writes,
+  // even if the last frame was suppressed or contained a partial character.
+  _drainOutput = (done) => {
+    clearTimeout(this._flushTimer)
+    this._flushWrites()
+    // xterm's synchronous resize flush stops at a falsy chunk and discards
+    // the rest of the queue. An empty byte array survives that flush.
+    this.term.write(new Uint8Array(0), done)
+  }
+
   _flushWrites = () => {
     this._flushScheduled = false
     this._flushTimer = null
@@ -749,7 +816,7 @@ export default class AttachAddonCustom {
     // The callback fires once xterm has parsed the chunk into the buffer; that
     // is the moment the prompt (and any echo) is actually on screen, which is
     // what _recordLineBaseline samples.
-    term.write(data, this._recordLineBaseline)
+    this._writeWithBaseline(data)
     // Notify parent that the terminal buffer has been updated (echo received),
     // once per flush instead of once per chunk.
     term.parent?.onOutputActivity?.(this._lastFlushTime, this._lastInputTime, data.length)
@@ -786,6 +853,13 @@ export default class AttachAddonCustom {
   }
 
   sendToServer = (data) => {
+    // xterm sends focus, cursor-position and device-attribute reports through
+    // onData too. ConPTY requests them before the first PowerShell prompt.
+    // Forward them without turning a clean input line into a history recall.
+    if (isTerminalReport(data)) {
+      this._sendData(data)
+      return
+    }
     this._lastInputTime = Date.now()
     this._trackPendingInput(data)
     // Start echo detection when password prompt is suspected
@@ -917,6 +991,7 @@ export default class AttachAddonCustom {
       return
     }
     this.disposed = true
+    if (this._socket.onTerminalDrain === this._drainOutput) this._socket.onTerminalDrain = null
     this.term?.parent?.startupQueue?.cancelExpect?.(this)
     this._stopKeepalive()
     clearTimeout(this._echoCheckTimer)

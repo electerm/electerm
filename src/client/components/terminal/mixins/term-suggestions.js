@@ -180,6 +180,7 @@ export const suggestionsMixin = {
   },
 
   onData (d) {
+    if (this.sendingBatchInput) return
     this.handleInputEvent(d)
     if (window.store.qmRecording) {
       window.store.recordQuickCommandInput(this.props.tab.id, d)

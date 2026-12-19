@@ -58,7 +58,11 @@ async function checkEditors (labels) {
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.store?.activeTabId && window.store.configLoaded && !window.store.initLoadingData)
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1250, 820))
-    await page.evaluate(() => window.store.openSetting())
+    await page.evaluate(() => {
+      window.localStorage.setItem('customEditorCommand', 'code --wait')
+      window.localStorage.setItem('customEditorAutoOpen', 'true')
+      window.store.openSetting()
+    })
     const panel = page.locator('.preferences')
     const { searchName, terminalName } = await page.evaluate(() => ({
       searchName: window.translate('search'),
@@ -86,6 +90,15 @@ async function checkEditors (labels) {
     await search.fill(appearance)
     await expect(panel.locator('[data-setting=theme]')).toBeVisible()
     await expect(panel.locator('[data-setting=fontSize]')).toBeVisible()
+    await search.fill('external editor')
+    const command = panel.locator('#setting-customEditorCommand')
+    const autoOpen = panel.locator('#setting-customEditorAutoOpen')
+    await expect(command).toHaveValue('code --wait')
+    await expect(autoOpen).toBeChecked()
+    await autoOpen.click()
+    await expect(autoOpen).not.toBeChecked()
+    await expect(command).toHaveValue('code --wait')
+    await command.fill('another-editor')
     await search.fill('keyword2fa')
     await expect(panel.locator('[data-setting]')).toHaveCount(1)
     const input = panel.locator('#setting-keyword2FA')
@@ -99,6 +112,8 @@ async function checkEditors (labels) {
     const initial = JSON.parse(await editor.inputValue())
     expect(initial.keyword2FA).toBe('otp,test')
     expect(initial).not.toHaveProperty('loginPassword')
+    expect(initial).not.toHaveProperty('customEditorCommand')
+    expect(initial).not.toHaveProperty('customEditorAutoOpen')
     expect(initial).not.toHaveProperty('syncSetting')
     await editor.fill('{"keyword2FA":')
     await expect(panel.getByRole('alert')).toBeVisible()
@@ -139,6 +154,18 @@ async function checkEditors (labels) {
 
     await page.locator('.item-type-setting').getByText(terminalName, { exact: true }).click()
     await expect(panel.locator('#setting-fontSize')).toBeVisible()
+    await search.fill('trzsz')
+    const download = panel.locator('[data-setting=terminalDownloadDirectory]')
+    const folder = download.getByRole('textbox')
+    await expect(folder).toHaveValue('')
+    await app.evaluate(({ dialog }, directory) => {
+      dialog.showOpenDialogSync = () => [directory]
+    }, root)
+    await download.getByRole('button', { name: await page.evaluate(() => window.translate('chooseFolder')) }).click()
+    await expect(folder).toHaveValue(root)
+    await folder.fill('')
+    expect(await read('terminalDownloadDirectory')).toBe('')
+    await folder.fill(root)
     const background = panel.locator('[data-setting=terminalBackgroundImagePath]')
     for (const filter of labels.backgroundFilters) {
       await search.fill(filter)
@@ -157,6 +184,7 @@ async function checkEditors (labels) {
     expect(await read('fontSize')).toBe(19)
     await json()
     const terminal = JSON.parse(await editor.inputValue())
+    expect(terminal.terminalDownloadDirectory).toBe(root)
     expect(terminal.fontSize).toBe(19)
     expect(terminal).not.toHaveProperty('keyword2FA')
     await editor.fill('{"fontSize":20,"keywords":[{"keyword":"[","color":"red"}]}')
@@ -233,10 +261,111 @@ async function checkEditors (labels) {
     app = await electron.launch(options)
     const reopened = await app.firstWindow()
     await reopened.waitForFunction(() => window.store?.config.cursorBlink)
+    expect(await reopened.evaluate(() => window.store.config.terminalDownloadDirectory)).toBe(root)
     expect(await reopened.evaluate(() => window.store.config.fontSize)).toBe(22)
     expect(await reopened.evaluate(() => window.store.config.keyword2FA)).toBe('updated')
+    await reopened.evaluate(() => window.store.openSetting())
+    await expect(reopened.locator('#setting-customEditorAutoOpen')).not.toBeChecked()
+    await expect(reopened.locator('#setting-customEditorCommand')).toHaveValue('another-editor')
   } finally {
     await app.close()
     rmSync(root, { recursive: true, force: true })
   }
 }
+
+test('settings split respects pane minimums and remembers each tab across window sizes', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.activeTabId && window.store.configLoaded && !window.store.initLoadingData)
+    const panel = page.locator('.setting-wrap .setting-col')
+    const handle = panel.locator('.setting-handle')
+    const left = panel.locator('.setting-row-left')
+    const right = panel.locator('.setting-row-right')
+
+    async function resizeWindow (width, height = 740) {
+      await app.evaluate(({ BrowserWindow }, [w, h]) => {
+        BrowserWindow.getAllWindows()[0].setContentSize(w, h)
+      }, [width, height])
+      await page.waitForFunction(([w, h]) => window.store.innerWidth === w && window.innerHeight === h, [width, height])
+    }
+
+    async function startDrag () {
+      const grip = await handle.boundingBox()
+      const x = grip.x + grip.width / 2
+      const y = grip.y + grip.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      return { x, y }
+    }
+
+    async function dragTo (fraction) {
+      const box = await panel.boundingBox()
+      const { y } = await startDrag()
+      await page.mouse.move(box.x + box.width * fraction, y, { steps: 5 })
+      await page.mouse.up()
+    }
+
+    const split = () => left.evaluate(el => el.offsetWidth / el.parentElement.offsetWidth)
+    await resizeWindow(1200)
+    await page.evaluate(() => window.store.openSetting())
+    await expect(left).toHaveCSS('width', '230px')
+    await handle.press('ArrowRight')
+    await expect(left).toHaveCSS('width', '240px')
+    await dragTo(0.01)
+    await expect(left).toHaveCSS('width', '200px')
+    await dragTo(0.99)
+    await expect(right).toHaveCSS('width', '450px')
+    // A short drawer can lose some of its usable width to a vertical scrollbar.
+    await resizeWindow(1100, 460)
+    await expect(right).toHaveCSS('width', '450px')
+    // Dragging away and back to a clamped position must preserve the original ratio.
+    const { x, y } = await startDrag()
+    await page.mouse.move(x - 80, y)
+    await expect(right).toHaveCSS('width', '530px')
+    await page.mouse.move(x + 40, y)
+    await expect(right).toHaveCSS('width', '450px')
+    await page.mouse.up()
+    await resizeWindow(1200)
+    await expect(right).toHaveCSS('width', '450px')
+    await dragTo(0.5)
+    await expect.poll(split).toBeCloseTo(0.5, 2)
+
+    await resizeWindow(1000)
+    await expect.poll(split).toBeCloseTo(0.5, 2)
+    // Narrowing the drawer below 800px mid-drag should discard the preview.
+    const start = await startDrag()
+    await page.mouse.move(start.x - 120, start.y)
+    await expect.poll(split).toBeLessThan(0.4)
+    await resizeWindow(820)
+    await expect(handle).toHaveCount(0)
+    await page.mouse.up()
+    await expect(left).toBeVisible()
+    await expect(right).toHaveCSS('width', '450px')
+    await resizeWindow(720)
+    await expect(handle).toHaveCount(0)
+    await expect(right).toBeHidden()
+    await left.locator('button').first().click()
+    await expect(right).toBeVisible()
+    await expect(left).toBeHidden()
+    await resizeWindow(1200)
+    await expect.poll(split).toBeCloseTo(0.5, 2)
+
+    await page.evaluate(() => window.store.handleChangeSettingTab('bookmarks'))
+    await expect(left).toHaveCSS('width', '440px')
+    await dragTo(0.01)
+    await expect(left).toHaveCSS('width', '300px')
+    await left.locator('button .anticon-edit').click()
+    // Cancel is the trailing action and the first to be clipped in a narrow pane.
+    const cancel = left.locator('.tree-select-header').getByRole('button').last()
+    await expect(cancel).toBeInViewport({ ratio: 1 })
+    await cancel.click()
+    await expect(left.locator('.tree-select-wrapper')).toHaveCount(0)
+    await page.evaluate(() => window.store.handleChangeSettingTab('setting'))
+    await expect.poll(split).toBeCloseTo(0.5, 2)
+    await handle.dblclick()
+    await expect(left).toHaveCSS('width', '230px')
+  } finally {
+    await app.close()
+  }
+})

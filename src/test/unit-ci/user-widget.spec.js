@@ -87,10 +87,12 @@ describe('user widget registry', () => {
     const dir = writeWidget(id, {
       name: id,
       electerm: {
-        assets: { js: ['js/main.js'], settings: ['compact', 'theme', 'size'] },
+        assets: { js: ['js/main.js'], settings: ['compact', 'theme', 'size', 'accent', 'cursor'] },
         configs: [
           { name: 'compact', type: 'boolean' },
           { name: 'theme', type: 'select', default: 'dark', choices: ['dark', 'light'] },
+          { name: 'accent', type: 'select', choices: ['#123456', '#abcdef'] },
+          { name: 'cursor', type: 'color' },
           { name: 'size', type: 'number', default: 78 },
           { name: 'secret', type: 'password' }
         ]
@@ -100,14 +102,15 @@ describe('user widget registry', () => {
     const record = list => changes.push(list)
     registry.clientAssetEvents.on('change', record)
     try {
-      const { instanceId } = await registry.runWidget(id, { compact: true, size: 40, secret: 'private' })
+      const { instanceId } = await registry.runWidget(id, { compact: true, size: 40, accent: '#123456', secret: 'private' })
       const active = [{
         instanceId,
         widgetId: id,
         css: [],
         scripts: true,
         tokens: ['compact', 'theme-dark'],
-        numbers: { size: 40 }
+        numbers: { size: 40 },
+        settings: { compact: true, theme: 'dark', size: 40, accent: '#123456', cursor: '#000000' }
       }]
       assert.deepEqual(registry.widgetAssetInstances(), active)
       await registry.stopWidget(instanceId)
@@ -120,6 +123,24 @@ describe('user widget registry', () => {
       name: id, electerm: { assets: { js: ['../outside.js'] } }
     }))
     assert.equal(userWidget.listUserWidgets().find(w => w.id === id).state, 'error')
+  })
+
+  it('falls back to the manifest color when auto-run supplies an obsolete choice', async () => {
+    const id = 'color-upgrade'
+    writeWidget(id, {
+      name: id,
+      electerm: {
+        assets: { js: ['theme.js'], settings: ['background'] },
+        configs: [{ name: 'background', type: 'color', default: '#123456' }]
+      }
+    }, { 'theme.js': '' })
+    const { instanceId } = await registry.runWidget(id, { background: 'dark' })
+    try {
+      const instance = registry.widgetAssetInstances().find(i => i.instanceId === instanceId)
+      assert.deepEqual(instance.settings, { background: '#123456' })
+    } finally {
+      await registry.stopWidget(instanceId)
+    }
   })
 
   it('lists a widget from its package.json without running it', () => {

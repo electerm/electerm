@@ -23,7 +23,7 @@
 .session-menu-settings
   display grid
   gap 6px
-  max-width 80vw
+  max-width unquote('min(80vw, 654px)')
   max-height 60vh
   overflow-y auto
   .session-setting-row
@@ -94,3 +94,36 @@
   align-items center
   gap 4px
   flex-shrink 0
+
+.session-split-options
+  display grid
+  gap 6px
+  padding-bottom 8px
+  border-bottom 1px solid var(--main-lighter)
+  .ant-radio-group
+    display flex
+    flex-wrap wrap
+  .ant-radio-button-wrapper
+    display inline-flex
+    align-items center
+    justify-content center
+    flex auto
+    height 30px
+  .split-preview
+    display flex
+    width 22px
+    height 16px
+    border 1px solid currentColor
+    border-radius 3px
+    padding 1px
+    &::before
+      content ''
+      background currentColor
+      border-radius 1px
+      flex 0 0 50%
+    &.right
+      flex-direction row-reverse
+    &.top
+      flex-direction column
+    &.bottom
+      flex-direction column-reverse

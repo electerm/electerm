@@ -75,25 +75,8 @@ export class ZmodemClient extends TransferClientBase {
   /**
    * Handle receive session start
    */
-  async onReceiveStart () {
-    this.isActive = true
-    this.writeBanner('RECEIVE', 'Recommend use trzsz instead: https://github.com/trzsz/trzsz')
-
-    // Ask user for save directory
-    const savePath = await this.openSaveFolderSelect()
-    if (savePath) {
-      this.savePath = savePath
-      this.sendToServer({
-        event: 'set-save-path',
-        path: savePath
-      })
-    } else {
-      // User cancelled, end session
-      this.sendToServer({
-        event: 'cancel'
-      })
-      this.onSessionEnd()
-    }
+  onReceiveStart () {
+    return super.onReceiveStart('Recommend use trzsz instead: https://github.com/trzsz/trzsz')
   }
 
   /**

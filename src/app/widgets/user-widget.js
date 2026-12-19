@@ -34,6 +34,10 @@
  * tab in event.detail. bookmarkOpen fires after a bookmark picker opens a
  * tab and carries { bookmarkId, tabId, panel? }. A panel has a type (e.g.
  * 'addTabMenu') and an id valid for that opening. closePanel(id) dismisses it.
+ * electerm.onThemeApply(({ id, themeConfig, uiThemeConfig, settings }) => patch)
+ * returns an unsubscribe function. Only assets.settings fields reach the hook.
+ * Return partial themeConfig and/or uiThemeConfig color maps to override
+ * the running theme without editing the saved theme.
  *
  * `electerm.styles: ["style.css"]` is the whole widget for a restyling one: the
  * host reads those files and hands them to the renderer for as long as an
@@ -88,7 +92,7 @@ const { fetchWidgetSource } = require('./widget-source')
 
 const WORKER_DEFAULT_ENTRY = 'index.js'
 const WIDGET_TYPES = ['once', 'instance', 'frontend']
-const CONFIG_TYPES = ['string', 'textarea', 'number', 'boolean', 'password', 'file', 'directory', 'select']
+const CONFIG_TYPES = ['string', 'textarea', 'number', 'boolean', 'password', 'file', 'directory', 'select', 'color']
 const DEFAULT_ACTION = 'run'
 const ACTION_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/
 // never copied on install, never served by the widget protocol
@@ -131,6 +135,10 @@ function sanitizeChoices (choices) {
   return list.length ? list : undefined
 }
 
+function widgetColor (value, fallback = '#000000') {
+  return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value) ? value : fallback
+}
+
 /**
  * One config entry becomes one form row.
  *
@@ -155,6 +163,9 @@ function sanitizeConfigs (configs) {
         required: !!item.required,
         default: item.default
       }
+      // A native color input shows black for an absent or invalid value.
+      // Keep the untouched form value and auto-run settings in sync with it.
+      if (type === 'color') res.default = widgetColor(item.default)
       const choices = sanitizeChoices(item.choices)
       if (choices) {
         res.choices = choices
@@ -370,9 +381,9 @@ function readWidget (dir, folderName) {
     const configs = sanitizeConfigs(conf.configs)
     if (!Array.isArray(settings) || settings.some(name => !configs.some(field =>
       field.name === name && /^[a-zA-Z][a-zA-Z0-9-]*$/.test(name) &&
-      ['boolean', 'select', 'number'].includes(field.type)
+      ['boolean', 'select', 'number', 'color'].includes(field.type)
     ))) {
-      throw new Error('asset settings must name boolean, select, or number fields')
+      throw new Error('asset settings must name boolean, select, number, or color fields')
     }
   }
 
@@ -605,6 +616,7 @@ module.exports = {
   importWidgetFromSource,
   removeUserWidget,
   normalizeWidgetId,
+  widgetColor,
   getUserWidgetDir,
   sanitizeCredentialProvider
 }
