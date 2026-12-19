@@ -10,23 +10,10 @@ function opaqueHex (color, fallback = dark.main) {
   color = color.trim().toLowerCase()
   if (/^#[a-f0-9]{6}([a-f0-9]{2})?$/.test(color)) return color.slice(0, 7)
   if (/^#[a-f0-9]{3,4}$/.test(color)) return color.slice(0, 4).replace(/[a-f0-9]/g, '$&$&')
-  // File imports can preserve CSS literals. Use the picker's color library,
-  // but only pass the resulting RGB bytes across the desktop bridge.
-  const named = /^[a-z]+$/.test(color) && !(color in Object.prototype)
-  if (!named) {
-    const literal = /^(?:rgb|hsl)a?\(([\d.% ,/]+)\)$/.exec(color)
-    if (!literal) return fallback
-    const parts = literal[1].trim().split(/[ ,/]+/)
-    if (parts.length < 3 || parts.length > 4 || parts.some(v => !/^(?:\d*\.)?\d+%?$/.test(v))) return fallback
-  }
-  const { FastColor } = require('@ant-design/fast-color')
-  const { r, g, b } = new FastColor(color).toRgb()
-  // FastColor maps unknown names to black.
-  if (named && color !== 'black' && !r && !g && !b) return fallback
-  if (![r, g, b].every(Number.isFinite)) return fallback
-  return '#' + [r, g, b].map(channel =>
-    Math.max(0, Math.min(255, Math.round(channel))).toString(16).padStart(2, '0')
-  ).join('')
+  // Imported themes may use CSS names, RGB or HSL with angle units.
+  // Keep the parser off the normal hex-only startup path.
+  const hex = require('culori').formatHex(color)
+  return /^#[a-f0-9]{6}$/.test(hex) ? hex : fallback
 }
 
 exports.opaqueHex = opaqueHex

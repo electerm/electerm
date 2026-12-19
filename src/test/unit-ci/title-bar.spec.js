@@ -80,6 +80,8 @@ describe('title bar window options', () => {
     assert.equal(opaqueHex('rgb(237, 237, 237)'), '#ededed')
     assert.equal(opaqueHex('rgba(100% 50% 0% / .9)'), '#ff8000')
     assert.equal(opaqueHex('hsl(0, 0%, 95%)'), '#f2f2f2')
+    assert.equal(opaqueHex('hsl(0deg 0% 95%)'), '#f2f2f2')
+    assert.equal(opaqueHex('hsl(0.5turn 100% 50%)'), '#00ffff')
     assert.equal(opaqueHex('White'), '#ffffff')
     for (const value of ['notacolor', 'constructor', 'rgb(1)', 'var(--main)', 'rgb(1,2,3);color:red']) {
       assert.equal(opaqueHex(value, dark.text), dark.text)
