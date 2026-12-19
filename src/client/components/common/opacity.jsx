@@ -31,7 +31,7 @@ export default function Opacity ({ opacity, background }) {
       styleElement.innerHTML = ''
       window.pre.runGlobalAsync('setBackgroundColor', background)
     } else {
-      window.pre.runGlobalAsync('setBackgroundColor', '#33333300')
+      window.pre.runGlobalAsync('setBackgroundColor', null)
       styleElement.innerHTML = `
         html {
           background: transparent !important;

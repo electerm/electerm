@@ -3,12 +3,16 @@
 const dark = { main: '#121214', 'main-dark': '#000000', text: '#dddddd' }
 const light = { main: '#ededed', 'main-dark': '#cccccc', text: '#555555' }
 
-function opaqueHex (color, fallback) {
+// The picker can save CSS #RGBA or #RRGGBBAA. Electron reads eight digits
+// as ARGB, so leave alpha to the renderer and use opaque RGB underneath it.
+function opaqueHex (color, fallback = dark.main) {
   if (typeof color !== 'string') return fallback
-  if (/^#[a-f0-9]{6}$/i.test(color)) return color
-  if (/^#[a-f0-9]{3}$/i.test(color)) return color.replace(/[a-f0-9]/gi, '$&$&')
+  if (/^#[a-f0-9]{6}([a-f0-9]{2})?$/i.test(color)) return color.slice(0, 7)
+  if (/^#[a-f0-9]{3,4}$/i.test(color)) return color.slice(0, 4).replace(/[a-f0-9]/gi, '$&$&')
   return fallback
 }
+
+exports.opaqueHex = opaqueHex
 
 async function readPalette (id) {
   if (id.startsWith('iterm#')) {

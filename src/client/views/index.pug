@@ -46,9 +46,11 @@ html
         link(rel='modulepreload', href=c)
       style(id='theme-css').
       style(id='custom-css').
-    //- Apply the desktop palette before the parser creates a paintable body.
+    //- Copr patches this standalone assignment to disable the in-app updater.
     script.
       window.et = !{JSON.stringify(_global)}
+    //- Apply the desktop palette before the parser creates a paintable body.
+    script.
       const startupTheme = window.api?.runSync?.('getStartupTheme')
       if (startupTheme) {
         window.et.startupTheme = startupTheme

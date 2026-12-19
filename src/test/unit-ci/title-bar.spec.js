@@ -2,7 +2,7 @@ const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
 const { getTitleBarOptions } = require('../../app/lib/title-bar')
-const { getStartupTheme } = require('../../app/lib/startup-theme')
+const { getStartupTheme, opaqueHex } = require('../../app/lib/startup-theme')
 const dark = { main: '#121214', 'main-dark': '#000000', text: '#dddddd' }
 
 const platforms = [true, false]
@@ -66,6 +66,14 @@ describe('title bar window options', () => {
     const { titleBarOverlay } = getTitleBarOptions(true, true, colors)
     assert.equal(titleBarOverlay.color, '#cccccc')
     assert.equal(titleBarOverlay.symbolColor, '#555555')
+  })
+
+  test('native startup and opacity changes use the RGB channels of picker colors', () => {
+    assert.equal(opaqueHex('#fffffffa'), '#ffffff')
+    assert.equal(opaqueHex('#f0f0f0fa'), '#f0f0f0')
+    assert.equal(opaqueHex('#abc8'), '#aabbcc')
+    assert.equal(opaqueHex('#12345'), dark.main)
+    assert.equal(opaqueHex('#ffffff; color: red', dark.text), dark.text)
   })
 
   test('iTerm startup uses the final main color and falls back for a missing scheme', async () => {
