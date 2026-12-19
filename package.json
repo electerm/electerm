@@ -109,6 +109,7 @@
     "axios": "1.20.0",
     "basic-ftp": "6.2.6",
     "commander": "12.1.0",
+    "culori": "4.0.2",
     "diffie-hellman": "^5.0.3",
     "electerm-sync": "2.1.0",
     "electron-log": "4.3.5",

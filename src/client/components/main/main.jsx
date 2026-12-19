@@ -324,7 +324,7 @@ export default auto(function Index (props) {
           : (
             <LazyBoundary>
               <Suspense fallback={null}>
-                <Opacity opacity={config.opacity} />
+                <Opacity opacity={config.opacity} background={themeProps.themeConfig.main} />
               </Suspense>
             </LazyBoundary>
             )}

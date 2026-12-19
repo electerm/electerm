@@ -4,7 +4,14 @@
   top 0
   width 100%
   height 100%
-  background #fff
+  background var(--main)
+  color var(--text)
+  // Some terminal palettes pair a dark main color with dark UI text.
+  // Keep recovery instructions readable even when the user cannot log in.
+  [role='alert']
+    background #fff
+    color #222
+    overflow-wrap anywhere
   .app-drag
     position fixed
     right 0
