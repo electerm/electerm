@@ -1,6 +1,6 @@
 /**
- * two column layout, left column fixed width, right column auto width.
- * the DOM is identical on desktop and mobile — which part is visible is
+ * Two column layout with a draggable split on wide panels.
+ * Both columns stay mounted on desktop and mobile — which part is visible is
  * pure CSS driven by the 800px media query in setting-wrap.styl (not the
  * global `.is-mobile` class, which matches a different breakpoint), so a
  * resize across the breakpoint never remounts the forms:
@@ -10,14 +10,49 @@
  *   (click it to go back to the menu) + right content scrolls below
  */
 
+import { useState } from 'react'
 import { auto } from 'manate/react'
+import { settingMap, settingPanelMobileBreakpoint } from '../../common/constants'
+import * as ls from '../../common/safe-local-storage'
+import DragHandle from '../common/drag-handle'
 import Placeholder from '../common/placeholder'
 import SettingMobileBreadcrumb from './setting-mobile-breadcrumb'
 
 const e = window.translate
+const minRight = 450
+const defaultWidths = {
+  [settingMap.setting]: 230,
+  [settingMap.bookmarks]: 440
+}
 
 function SettingCol (props) {
   const store = window.store
+  const { settingTab } = store
+  const key = 'setting-split-' + settingTab
+  const [ratio, setRatio] = useState(() => {
+    const saved = Number(ls.getItem(key))
+    return saved > 0 && saved < 1 ? saved : null
+  })
+  const width = store.innerWidth - store.leftSideBarWidth
+  // The list tabs also need space for toolbars and theme pagination.
+  const minLeft = settingTab === settingMap.setting ? 200 : 300
+  const maxLeft = width - minRight
+  const canResize = props.resizable !== false && width > settingPanelMobileBreakpoint && maxLeft > minLeft
+  // Clamp only the displayed width so widening the window restores the split.
+  const preferred = ratio ? ratio * width : defaultWidths[settingTab] || 340
+  const left = Math.max(minLeft, Math.min(maxLeft, preferred))
+
+  function resize (value, finished) {
+    const next = value / width
+    setRatio(next)
+    if (finished) ls.setItem(key, next)
+  }
+
+  function reset () {
+    setRatio(null)
+    window.localStorage.removeItem(key)
+  }
+
   const {
     title,
     name
@@ -27,7 +62,7 @@ function SettingCol (props) {
     ? 'setting-view-content'
     : 'setting-view-menu'
   return (
-    <div className={`setting-col ${viewCls}`}>
+    <div className={`setting-col ${viewCls}`} style={{ '--setting-left-width': left + 'px' }}>
       <SettingMobileBreadcrumb
         onBack={props.onBack || store.backToSettingMenu}
         parentLabel={props.parentLabel || e(store.settingTab)}
@@ -36,6 +71,17 @@ function SettingCol (props) {
       <div className='setting-row setting-row-left'>
         {props.children[0]}
       </div>
+      {canResize && (
+        <DragHandle
+          className='setting-handle'
+          unit='px'
+          value={left}
+          min={minLeft}
+          max={maxLeft}
+          onResize={resize}
+          onReset={reset}
+        />
+      )}
       <div className='setting-row setting-row-right'>
         <div className='setting-col-content'>
           {props.children[1]}
