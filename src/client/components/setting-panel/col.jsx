@@ -10,7 +10,7 @@
  *   (click it to go back to the menu) + right content scrolls below
  */
 
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { auto } from 'manate/react'
 import { settingMap, settingPanelMobileBreakpoint } from '../../common/constants'
 import * as ls from '../../common/safe-local-storage'
@@ -33,7 +33,17 @@ function SettingCol (props) {
     const saved = Number(ls.getItem(key))
     return saved > 0 && saved < 1 ? saved : null
   })
-  const width = store.innerWidth - store.leftSideBarWidth
+  const panel = useRef(null)
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    if (props.resizable === false) return
+    // A short drawer can have a scrollbar even when the window width is unchanged.
+    const element = panel.current
+    setWidth(element.clientWidth)
+    const observer = new window.ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [props.resizable])
   // The list tabs also need space for toolbars and theme pagination.
   const minLeft = settingTab === settingMap.setting ? 200 : 300
   const maxLeft = width - minRight
@@ -62,7 +72,7 @@ function SettingCol (props) {
     ? 'setting-view-content'
     : 'setting-view-menu'
   return (
-    <div className={`setting-col ${viewCls}`} style={{ '--setting-left-width': left + 'px' }}>
+    <div ref={panel} className={`setting-col ${viewCls}`} style={{ '--setting-left-width': left + 'px' }}>
       <SettingMobileBreadcrumb
         onBack={props.onBack || store.backToSettingMenu}
         parentLabel={props.parentLabel || e(store.settingTab)}
