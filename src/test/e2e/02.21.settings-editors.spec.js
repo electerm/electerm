@@ -350,8 +350,8 @@ test('settings split respects pane minimums and remembers each tab across window
     await dragTo(0.01)
     await expect(left).toHaveCSS('width', '300px')
     await left.locator('button .anticon-edit').click()
-    const cancelLabel = await page.evaluate(() => window.translate('cancel'))
-    const cancel = left.getByRole('button', { name: cancelLabel, exact: true })
+    // Cancel is the trailing action and the first to be clipped in a narrow pane.
+    const cancel = left.locator('.tree-select-header').getByRole('button').last()
     await expect(cancel).toBeInViewport({ ratio: 1 })
     await cancel.click()
     await expect(left.locator('.tree-select-wrapper')).toHaveCount(0)
