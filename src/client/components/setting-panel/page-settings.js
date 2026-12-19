@@ -56,6 +56,11 @@ export function pageSettings () {
     ...Object.fromEntries(toggles.map(k => [k, bool])),
     ...Object.fromEntries(textFields.map(k => [k, string])),
     proxy: string,
+    tabDoubleClickAction: select([
+      { value: 'duplicate', label: e('duplicate') },
+      { value: 'close', label: e('close') },
+      { value: 'none', label: e('doNothing') }
+    ]),
     sftpFileSizeUnit: select([
       { value: 'si', label: 'MB (1000 × 1000 B)' },
       { value: 'iec', label: 'MiB (1024 × 1024 B)' },

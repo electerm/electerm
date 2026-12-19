@@ -91,6 +91,15 @@ class Tab extends Component {
     window.store.clickTab(this.props.tab.id, this.props.batch)
   }
 
+  handleDoubleClick = () => {
+    const action = this.props.config?.tabDoubleClickAction
+    if (action === 'close') {
+      this.handleClose()
+    } else if (action !== 'none') {
+      this.handleDup()
+    }
+  }
+
   handlePressEnd = () => {
     clearTimeout(this.pressTimer)
     this.pressStart = null
@@ -610,7 +619,7 @@ class Tab extends Component {
               onContextMenuCapture={this.handleContextMenuCapture}
               onClickCapture={this.handleClickCapture}
               onClick={this.handleClick}
-              onDoubleClick={this.handleDup}
+              onDoubleClick={this.handleDoubleClick}
             >
               {
                 status === 'error' && (
