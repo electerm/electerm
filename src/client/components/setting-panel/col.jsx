@@ -29,10 +29,11 @@ function SettingCol (props) {
   const store = window.store
   const { settingTab } = store
   const key = 'setting-split-' + settingTab
-  const [ratio, setRatio] = useState(() => {
+  const [savedRatio, setSavedRatio] = useState(() => {
     const saved = Number(ls.getItem(key))
     return saved > 0 && saved < 1 ? saved : null
   })
+  const [preview, setPreview] = useState(null)
   const panel = useRef(null)
   const [width, setWidth] = useState(0)
   useLayoutEffect(() => {
@@ -48,24 +49,29 @@ function SettingCol (props) {
   const minLeft = settingTab === settingMap.setting ? 200 : 300
   const maxLeft = width - minRight
   const canResize = props.resizable !== false && width > settingPanelMobileBreakpoint && maxLeft > minLeft
+  useLayoutEffect(() => {
+    // Removing the handle during a drag also removes its pointer-up listener.
+    if (!canResize) setPreview(null)
+  }, [canResize])
   // Clamp only the displayed width so widening the window restores the split.
+  const ratio = preview ?? savedRatio
   const preferred = ratio ? ratio * width : defaultWidths[settingTab] || 340
   const left = Math.max(minLeft, Math.min(maxLeft, preferred))
 
   function resize (value, finished) {
-    // DragHandle keeps this callback from pointer-down. Undo the preview if the
-    // pointer returns to the starting split, which may be clamped or a default.
-    if (value === left) {
-      setRatio(ratio)
-      return
-    }
+    // DragHandle keeps the callback from pointer-down, so left is the starting
+    // width. Returning to it should preserve the original ratio or default.
+    const moved = value !== left
     const next = value / width
-    setRatio(next)
-    if (finished) ls.setItem(key, next)
+    setPreview(moved && !finished ? next : null)
+    if (moved && finished) {
+      setSavedRatio(next)
+      ls.setItem(key, next)
+    }
   }
 
   function reset () {
-    setRatio(null)
+    setSavedRatio(null)
     window.localStorage.removeItem(key)
   }
 

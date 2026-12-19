@@ -290,12 +290,18 @@ test('settings split respects pane minimums and remembers each tab across window
       await page.waitForFunction(([w, h]) => window.store.innerWidth === w && window.innerHeight === h, [width, height])
     }
 
+    async function startDrag () {
+      const grip = await handle.boundingBox()
+      const x = grip.x + grip.width / 2
+      const y = grip.y + grip.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      return { x, y }
+    }
+
     async function dragTo (fraction) {
       const box = await panel.boundingBox()
-      const grip = await handle.boundingBox()
-      const y = grip.y + grip.height / 2
-      await page.mouse.move(grip.x + grip.width / 2, y)
-      await page.mouse.down()
+      const { y } = await startDrag()
       await page.mouse.move(box.x + box.width * fraction, y, { steps: 5 })
       await page.mouse.up()
     }
@@ -314,11 +320,7 @@ test('settings split respects pane minimums and remembers each tab across window
     await resizeWindow(1100, 460)
     await expect(right).toHaveCSS('width', '450px')
     // Dragging away and back to a clamped position must preserve the original ratio.
-    const grip = await handle.boundingBox()
-    const x = grip.x + grip.width / 2
-    const y = grip.y + grip.height / 2
-    await page.mouse.move(x, y)
-    await page.mouse.down()
+    const { x, y } = await startDrag()
     await page.mouse.move(x - 80, y)
     await expect(right).toHaveCSS('width', '530px')
     await page.mouse.move(x + 40, y)
@@ -331,9 +333,13 @@ test('settings split respects pane minimums and remembers each tab across window
 
     await resizeWindow(1000)
     await expect.poll(split).toBeCloseTo(0.5, 2)
-    // The sidebar leaves less than 800px for the drawer in a desktop window.
+    // Narrowing the drawer below 800px mid-drag should discard the preview.
+    const start = await startDrag()
+    await page.mouse.move(start.x - 120, start.y)
+    await expect.poll(split).toBeLessThan(0.4)
     await resizeWindow(820)
     await expect(handle).toHaveCount(0)
+    await page.mouse.up()
     await expect(left).toBeVisible()
     await expect(right).toHaveCSS('width', '450px')
     await resizeWindow(720)
