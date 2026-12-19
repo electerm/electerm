@@ -42,6 +42,8 @@ export function validateKeywords (keywords, messages = defaultValidationMessages
 
 export function pageSettings () {
   const { store, et, translate: e } = window
+  const close = e('close')
+  const turnOff = e('turnOff')
   const toggles = [
     ...commonSettingToggles, ...terminalSettingToggles, 'enableGlobalProxy', 'restoreSessionOnStart',
     'initDefaultTabOnStart', 'saveTerminalLogToFile', 'addTimeStampToTermLog',
@@ -58,8 +60,8 @@ export function pageSettings () {
     proxy: string,
     tabDoubleClickAction: select([
       { value: 'duplicate', label: e('duplicate') },
-      { value: 'close', label: e('close') },
-      { value: 'none', label: e('disabled') }
+      { value: 'close', label: close === turnOff ? e('closeCurrentTab') : close },
+      { value: 'none', label: turnOff }
     ]),
     sftpFileSizeUnit: select([
       { value: 'si', label: 'MB (1000 × 1000 B)' },
