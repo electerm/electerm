@@ -864,6 +864,7 @@ export default (Store) => {
       'rightClickSelectsWord',
       'mouseEventsRequireAlt',
       'rightClickBehavior',
+      'tabDoubleClickAction',
       'ctrlOrMetaOpenTerminalLink',
       'hotkey',
       'sshReadyTimeout',

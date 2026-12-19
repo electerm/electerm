@@ -11,6 +11,40 @@ const extendClient = require('./common/client-extend')
 const log = require('./common/log')
 
 describe('tabs', function () {
+  it('applies the selected double-click action to the clicked tab', async () => {
+    const app = await electron.launch({ ...appOptions, env: { ...appOptions.env, LC_ALL: 'en_US.UTF-8' } })
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.store?.configLoaded && window.store.tabs.length)
+      const tabs = page.locator('.v1 .tabs .tab')
+      const first = tabs.first().locator('div.tab-title')
+      await first.dblclick()
+      await expect(tabs).toHaveCount(2)
+      const firstId = await tabs.first().getAttribute('data-id')
+
+      async function selectAction (current, label) {
+        await page.evaluate(() => window.store.openSetting())
+        const row = page.locator('[data-setting="tabDoubleClickAction"]')
+        await expect(row.locator('label')).toHaveText('Double-click tab action')
+        await expect(row).toContainText(current)
+        await row.locator('#setting-tabDoubleClickAction').click()
+        await page.locator('.ant-select-dropdown:visible').getByText(label, { exact: true }).click()
+        await page.evaluate(() => window.store.hideSettingModal())
+      }
+
+      await selectAction('Duplicate', 'Turn off')
+      await first.dblclick()
+      await expect(tabs).toHaveCount(2)
+      await expect(tabs.first()).toHaveClass(/\bactive\b/)
+      await selectAction('Turn off', 'Close')
+      await tabs.last().locator('div.tab-title').dblclick()
+      await expect(tabs).toHaveCount(1)
+      await expect(tabs.first()).toHaveAttribute('data-id', firstId)
+    } finally {
+      await app.close()
+    }
+  })
+
   it('double click to duplicate tab button works', async function () {
     const electronApp = await electron.launch(appOptions)
     const client = await electronApp.firstWindow()

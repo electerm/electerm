@@ -86,6 +86,7 @@ module.exports = exports.default = {
   disableDeveloperTool: false,
   dragDropBehavior: 'ask',
   switchTabOnHover: false,
+  tabDoubleClickAction: 'duplicate',
   autoDistributeTabsWhenLayoutChange: false,
   disableShortcutBar: false,
   terminalBell: 'tabIcon',
