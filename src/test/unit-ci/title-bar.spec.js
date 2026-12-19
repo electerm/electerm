@@ -1,7 +1,7 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const { getTitleBarOptions } = require('../../app/lib/title-bar')
+const { getTitleBarOptions, getOverlayColors } = require('../../app/lib/title-bar')
 const { getStartupTheme, opaqueHex } = require('../../app/lib/startup-theme')
 const dark = { main: '#121214', 'main-dark': '#000000', text: '#dddddd' }
 
@@ -76,6 +76,16 @@ describe('title bar window options', () => {
     assert.equal(opaqueHex('#ffffff; color: red', dark.text), dark.text)
   })
 
+  test('converts imported CSS colors and rejects non-color values', () => {
+    assert.equal(opaqueHex('rgb(237, 237, 237)'), '#ededed')
+    assert.equal(opaqueHex('rgba(100% 50% 0% / .9)'), '#ff8000')
+    assert.equal(opaqueHex('hsl(0, 0%, 95%)'), '#f2f2f2')
+    assert.equal(opaqueHex('White'), '#ffffff')
+    for (const value of ['notacolor', 'constructor', 'rgb(1)', 'var(--main)', 'rgb(1,2,3);color:red']) {
+      assert.equal(opaqueHex(value, dark.text), dark.text)
+    }
+  })
+
   test('iTerm startup uses the final main color and falls back for a missing scheme', async () => {
     assert.deepEqual(await getStartupTheme('iterm#3024 Day'), {
       main: '#f7f7f7', 'main-dark': '#cccccc', text: '#555555'
@@ -85,7 +95,6 @@ describe('title bar window options', () => {
 
   test('startup colors match the built-in renderer themes', async () => {
     const { defaultTheme, defaultThemeLight } = await import('../../client/common/theme-defaults.js')
-    const { getOverlayColors } = await import('../../client/components/main/title-bar-overlay.js')
     for (const { id, uiThemeConfig } of [defaultTheme(), defaultThemeLight()]) {
       const { color, symbolColor } = getOverlayColors(uiThemeConfig)
       assert.deepEqual(await getStartupTheme(id), {

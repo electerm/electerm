@@ -17,6 +17,7 @@ const { isSameOrigin } = require('./nav-guard')
 const log = require('../common/log')
 const ipcSyncFuncs = require('./ipc-sync')
 const { opaqueHex } = require('./startup-theme')
+const { getOverlayColors } = require('./title-bar')
 const { dbAction: databaseAction, tables } = require('./db')
 const { dbAction, saveAIChatImageTurn } = require('./ai-chat-files').withChatFiles(databaseAction)
 const { createLoadInitData } = require('./init-data')
@@ -385,7 +386,7 @@ function initIpc () {
     setTitleBarOverlay: (opts = {}) => {
       const win = globalState.get('win')
       if (win && process.platform === 'win32' && globalState.get('systemTitleBar')) {
-        win.setTitleBarOverlay(opts)
+        win.setTitleBarOverlay(getOverlayColors({ 'main-dark': opts.color, text: opts.symbolColor }))
       }
     },
     changeHotkey: changeHotkeyReg(globalShortcut, globalState.get('win')),

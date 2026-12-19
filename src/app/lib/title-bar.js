@@ -3,6 +3,16 @@
  * Pure — the platform is passed in — so it can be unit tested outside Electron.
  */
 
+const { opaqueHex } = require('./startup-theme')
+
+// Use the same conversion at startup and on subsequent theme changes.
+function getOverlayColors (theme = {}) {
+  return {
+    color: opaqueHex(theme['main-dark'], '#000000'),
+    symbolColor: opaqueHex(theme.text, '#dddddd')
+  }
+}
+
 // must match the .tabs height in components/tabs/tabs.styl
 const titleBarOverlayHeight = 36
 
@@ -36,8 +46,7 @@ function getTitleBarOptions (useSystemTitleBar, isWin, startupTheme) {
       transparent: false,
       titleBarStyle: 'hidden',
       titleBarOverlay: {
-        color: startupTheme['main-dark'],
-        symbolColor: startupTheme.text,
+        ...getOverlayColors(startupTheme),
         height: titleBarOverlayHeight
       }
     }
@@ -57,5 +66,6 @@ function getTitleBarOptions (useSystemTitleBar, isWin, startupTheme) {
 }
 
 module.exports = {
+  getOverlayColors,
   getTitleBarOptions
 }

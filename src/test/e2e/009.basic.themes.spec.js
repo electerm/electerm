@@ -17,11 +17,30 @@ const e = require('./common/lang')
 const extendClient = require('./common/client-extend')
 
 describe('terminal themes', function () {
-  it('keeps the saved light background from the loading page through React startup', async () => {
+  it('keeps the saved light background from the loading page through React startup', () => checkLightStartup('defaultLight'))
+
+  it('keeps a file-imported RGB background on restart', async () => {
+    // File imports through the picker preserve CSS colors in the saved row.
+    const { defaultThemeLight } = await import('../../client/common/theme-defaults.js')
+    const theme = defaultThemeLight()
+    theme.uiThemeConfig.main = theme.themeConfig.background = 'rgb(237, 237, 237)'
+    const db = new DatabaseSync(join(appOptions.env.DATA_PATH, 'users', defaultUserName, 'electerm.db'))
+    try {
+      db.exec('CREATE TABLE terminalThemes (_id TEXT PRIMARY KEY, data TEXT)')
+      db.prepare('INSERT INTO terminalThemes VALUES (?, ?)').run('imported', JSON.stringify({
+        name: 'Imported', uiThemeConfig: theme.uiThemeConfig, themeConfig: theme.themeConfig
+      }))
+    } finally {
+      db.close()
+    }
+    await checkLightStartup('imported')
+  })
+
+  async function checkLightStartup (theme) {
     const db = new DatabaseSync(join(appOptions.env.DATA_PATH, 'users', defaultUserName, 'electerm_data.db'))
     try {
       db.prepare('INSERT INTO data (_id, data) VALUES (?, ?)').run(userConfigId, JSON.stringify({
-        theme: 'defaultLight', allowMultiInstance: true, initDefaultTabOnStart: false
+        theme, allowMultiInstance: true, initDefaultTabOnStart: false
       }))
     } finally {
       db.close()
@@ -31,6 +50,7 @@ describe('terminal themes', function () {
     try {
       const page = await app.firstWindow()
       await page.waitForFunction(() => window.store?.configLoaded)
+      expect(await page.evaluate(() => window.store.getActiveTheme().id)).equal(theme)
       expect(await page.evaluate(() => window.et.startupTheme.main)).equal('#ededed')
       expect(await app.evaluate(({ BrowserWindow }) =>
         BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase()
@@ -61,7 +81,7 @@ describe('terminal themes', function () {
     } finally {
       await app.close()
     }
-  })
+  }
 
   it('browses hot themes on demand and keeps an applied copy offline', async function () {
     let app = await electron.launch(appOptions)
