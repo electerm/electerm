@@ -8,11 +8,83 @@ const platform = os.platform()
 const isWin = platform.startsWith('win')
 const appOptions = require('./common/app-options')
 const extendClient = require('./common/client-extend')
+const fs = require('node:fs/promises')
+const path = require('node:path')
+const {
+  startTestSshServer, stopTestSshServer, ensureKnownHostsEntry, TEST_USERNAME, TEST_PASSWORD
+} = require('../integration/lib/ssh-test-server')
 // if (!process.env.LOCAL_TEST && isOs('darwin')) {
 //   return
 // }
 
 describe('terminal', function () {
+  it('pastes clipboard images only into SSH over SFTP with Alt+V', async () => {
+    const rootDir = path.join(appOptions.env.TEMP, 'remote')
+    const tmp = path.join(rootDir, 'tmp')
+    await fs.mkdir(tmp, { recursive: true })
+    let received = ''
+    const server = await startTestSshServer({
+      port: 0,
+      rootDir,
+      onShell: channel => channel.on('data', data => { received += data })
+    })
+    let app
+    try {
+      const { port } = server.address()
+      ensureKnownHostsEntry(port, () => {}, appOptions.env.HOME)
+      app = await electron.launch(appOptions)
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+      const png = (await page.screenshot()).toString('base64')
+      // Isolate the clipboard from the host and other Playwright workers.
+      await page.evaluate(png => {
+        const { runSync, runGlobalAsync } = window.pre
+        window.pre.runSync = (name, ...args) => name === 'hasClipboardImage' ? !!window.testPng : runSync(name, ...args)
+        window.pre.runGlobalAsync = (name, ...args) => name === 'readClipboardPng' ? window.testPng : runGlobalAsync(name, ...args)
+        window.testPng = png
+        const { term, attachAddon } = window.refs.get('term-' + window.store.activeTabId)
+        attachAddon.dispose()
+        term.focus()
+        window.localInput = []
+        term.onData(data => window.localInput.push(data))
+      }, png)
+      await page.keyboard.press('Alt+v')
+      expect(await page.evaluate(() => window.localInput)).toContain('\x1bv')
+      const id = await page.evaluate(opts => window.store.addTab(opts), {
+        type: 'ssh', host: '127.0.0.1', port, username: TEST_USERNAME, password: TEST_PASSWORD
+      })
+      await page.waitForFunction(id => window.refs.get('term-' + id)?.attachAddon?.hasReceivedInitialData, id)
+      await page.evaluate(id => {
+        const { term } = window.refs.get('term-' + id)
+        term.focus()
+        return new Promise(resolve => term.write('\x1b[?1049h\x1b[?2004h', resolve))
+      }, id)
+      received = ''
+      await page.keyboard.press('Alt+v')
+      await expect.poll(() => received).toContain('\x1b[201~')
+      const [file] = await fs.readdir(tmp)
+      expect(file).toMatch(/^electerm-[\da-f-]+\.png$/)
+      expect(received).toBe('\x1b[200~/tmp/' + file + '\x1b[201~')
+      expect((await fs.readFile(path.join(tmp, file))).toString('base64')).toBe(png)
+      expect(server._clients.size).toBe(1)
+
+      // A failed upload must not paste a path or submit anything.
+      await fs.rename(tmp, path.join(rootDir, 'moved'))
+      received = ''
+      await page.keyboard.press('Alt+v')
+      await expect(page.locator('.message-item.error')).toContainText('Image paste failed')
+      expect(received).toBe('')
+
+      await page.evaluate(() => { window.testPng = '' })
+      received = ''
+      await page.keyboard.press('Alt+v')
+      await expect.poll(() => received).toBe('\x1bv')
+    } finally {
+      await app?.close()
+      await stopTestSshServer(server)
+    }
+  })
+
   it('keeps keyboard input in the paste confirmation over a full-screen terminal (#5021)', async () => {
     const app = await electron.launch(appOptions)
     try {

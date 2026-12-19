@@ -243,6 +243,7 @@ export const socketMixin = {
     }
     this.supportsLocalCwd = r.supportsLocalCwd === true
     this.port = r.port
+    this.sessionEndpoint = r
     this.sshShareToken = r.shareToken
     if (!source) connectedToProvider(tab, this.credentials)
     refs.get('sftp-' + id)?.initData(id, r.port, r)

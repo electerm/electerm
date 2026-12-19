@@ -1,5 +1,7 @@
 import Modal from '../../common/modal'
 import { readClipboardAsync, readClipboard, copy } from '../../../common/clipboard.js'
+import createSftp from '../../../common/sftp.js'
+import message from '../../common/message'
 import { isWin, isMac, isMacJs, connectionMap } from '../../../common/constants.js'
 import iconsMap from '../../sys-menu/icons-map.jsx'
 import { refsStatic } from '../../common/ref.js'
@@ -271,6 +273,37 @@ export const contextMenuMixin = {
     }
     this.term.paste(selected || '')
     this.term.focus()
+  },
+
+  async pasteClipboardImage () {
+    const { socket, term, sessionEndpoint, pid, port } = this
+    const connected = () => !this.onClose && this.socket === socket &&
+      socket?.readyState === WebSocket.OPEN && this.term === term
+    if (!connected() || this.imagePastePending) return
+    this.imagePastePending = true
+    let client
+    try {
+      const png = await window.pre.runGlobalAsync('readClipboardPng')
+      if (!png || !connected()) return
+      client = await createSftp(pid, 'sftp', port, sessionEndpoint)
+      await client.connect({ terminalId: pid, readyTimeout: this.props.config.sshReadyTimeout, requireSftp: true })
+      if (!connected()) return
+      const path = await client.uploadClipboardImage(png)
+      if (!connected()) return
+      // Only this host has the file. Preserve bracketed paste without
+      // broadcasting the path to other panes or recording a quick command.
+      this.sendingBatchInput = true
+      try {
+        term.paste(path)
+      } finally {
+        this.sendingBatchInput = false
+      }
+    } catch (err) {
+      if (connected()) message.error('Image paste failed: ' + err.message)
+    } finally {
+      this.imagePastePending = false
+      await client?.destroy()
+    }
   },
 
   onPasteSelected () {

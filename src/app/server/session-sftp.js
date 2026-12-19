@@ -6,6 +6,7 @@ const {
   writeRemoteFile
 } = require('./sftp-file')
 const { promisify } = require('util')
+const { randomUUID } = require('crypto')
 const generate = require('../common/uid')
 const { commonExtends } = require('./session-common.js')
 const { TerminalBase } = require('./session-base.js')
@@ -110,7 +111,7 @@ class Sftp extends TerminalBase {
     try {
       sftp = await openFileSubsystem(conn, timeout, this.opening.signal)
     } catch (err) {
-      if (this.closed) throw err
+      if (this.closed || initOptions.requireSftp) throw err
       if (err instanceof SftpHandshakeError) {
         if (globalState.getSession(terminalId) !== terminalInst) throw new Error('SSH session disconnected')
         try {
@@ -908,6 +909,29 @@ class Sftp extends TerminalBase {
    */
   readFile (remotePath) {
     return this.withFileHandle(() => readRemoteFile(this.sftp, remotePath))
+  }
+
+  async uploadClipboardImage (base64) {
+    if (!this.sftp || this.isSshFsFallback) throw new Error('Image paste requires SFTP')
+    const png = Buffer.from(base64, 'base64')
+    if (png.toString('hex', 0, 8) !== '89504e470d0a1a0a') throw new Error('Invalid clipboard PNG')
+    const path = `/tmp/electerm-${randomUUID()}.png`
+    const { sftp } = this
+    return this.withFileHandle(async () => {
+      // Only remove a partial upload if we created the file ourselves.
+      const handle = await promisify(sftp.open).call(sftp, path, 'wx', 0o600)
+      try {
+        try {
+          await promisify(sftp.write).call(sftp, handle, png, 0, png.length, 0)
+        } finally {
+          await promisify(sftp.close).call(sftp, handle)
+        }
+      } catch (err) {
+        await promisify(sftp.unlink).call(sftp, path).catch(() => {})
+        throw err
+      }
+      return path
+    })
   }
 
   /**
