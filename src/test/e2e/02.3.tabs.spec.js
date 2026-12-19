@@ -32,11 +32,11 @@ describe('tabs', function () {
         await page.evaluate(() => window.store.hideSettingModal())
       }
 
-      await selectAction('Duplicate', 'Do nothing')
+      await selectAction('Duplicate', 'Disabled')
       await first.dblclick()
       await expect(tabs).toHaveCount(2)
       await expect(tabs.first()).toHaveClass(/\bactive\b/)
-      await selectAction('Do nothing', 'Close')
+      await selectAction('Disabled', 'Close')
       await tabs.last().locator('div.tab-title').dblclick()
       await expect(tabs).toHaveCount(1)
       await expect(tabs.first()).toHaveAttribute('data-id', firstId)

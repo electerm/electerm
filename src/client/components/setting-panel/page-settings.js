@@ -59,7 +59,7 @@ export function pageSettings () {
     tabDoubleClickAction: select([
       { value: 'duplicate', label: e('duplicate') },
       { value: 'close', label: e('close') },
-      { value: 'none', label: e('doNothing') }
+      { value: 'none', label: e('disabled') }
     ]),
     sftpFileSizeUnit: select([
       { value: 'si', label: 'MB (1000 × 1000 B)' },
