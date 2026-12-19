@@ -3,11 +3,6 @@
  * Pure — the platform is passed in — so it can be unit tested outside Electron.
  */
 
-// The window's own background (backgroundColor in create-window.js). The
-// overlay colors below are the first paint, before the renderer recolors them,
-// so they match it to avoid a dark caption strip flashing on light themes.
-const windowBackground = '#333333'
-
 // must match the .tabs height in components/tabs/tabs.styl
 const titleBarOverlayHeight = 36
 
@@ -31,17 +26,18 @@ const titleBarOverlayHeight = 36
  *
  * @param {boolean} useSystemTitleBar ignored on Windows
  * @param {boolean} isWin
+ * @param {object} startupTheme initial UI colors
  * @returns {object} BrowserWindow options
  */
-function getTitleBarOptions (useSystemTitleBar, isWin) {
+function getTitleBarOptions (useSystemTitleBar, isWin, startupTheme) {
   if (isWin) {
     return {
       frame: true,
       transparent: false,
       titleBarStyle: 'hidden',
       titleBarOverlay: {
-        color: windowBackground,
-        symbolColor: '#dddddd',
+        color: startupTheme['main-dark'],
+        symbolColor: startupTheme.text,
         height: titleBarOverlayHeight
       }
     }
@@ -61,6 +57,5 @@ function getTitleBarOptions (useSystemTitleBar, isWin) {
 }
 
 module.exports = {
-  getTitleBarOptions,
-  windowBackground
+  getTitleBarOptions
 }

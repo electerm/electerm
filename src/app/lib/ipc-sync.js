@@ -109,6 +109,13 @@ module.exports = {
       return { k, v }
     }).filter(d => d)
   },
+  getStartupTheme: () => {
+    // Reuse the window colors once. On reload the user may have edited or
+    // switched themes, so resolve the current selection again.
+    const initial = globalState.get('startupTheme')
+    globalState.set('startupTheme', null)
+    return initial || require('./startup-theme').getStartupTheme(globalState.get('config').theme)
+  },
   getInitLocale: () => {
     const config = globalState.get('config')
     const langMap = globalState.get('langMap')

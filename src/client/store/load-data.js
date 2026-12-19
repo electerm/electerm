@@ -313,7 +313,9 @@ export default (Store) => {
       ext.initLoadingData = false
       Object.assign(store, ext)
       store.loadFontList()
-      store.fetchItermThemes()
+      const schemes = store.fetchItermThemes().catch(store.onError)
+      // Only a selected iTerm scheme needs this list before the theme handoff.
+      if (store.config.theme?.startsWith?.('iterm#')) await schemes
       initWidgetAssets()
       store.openInitSessions()
       store.fetchSshConfigItems()

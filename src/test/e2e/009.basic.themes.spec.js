@@ -3,6 +3,10 @@ const {
   test: it, expect: playwrightExpect
 } = require('@playwright/test')
 const { describe } = it
+const { join } = require('node:path')
+const { DatabaseSync } = require('node:sqlite')
+const { userConfigId } = require('../../app/common/constants')
+const defaultUserName = require('../../app/common/default-user-name')
 it.setTimeout(100000)
 const delay = require('./common/wait')
 const log = require('./common/log')
@@ -13,6 +17,46 @@ const e = require('./common/lang')
 const extendClient = require('./common/client-extend')
 
 describe('terminal themes', function () {
+  it('keeps the saved light background from the loading page through React startup', async () => {
+    const db = new DatabaseSync(join(appOptions.env.DATA_PATH, 'users', defaultUserName, 'electerm_data.db'))
+    try {
+      db.prepare('INSERT INTO data (_id, data) VALUES (?, ?)').run(userConfigId, JSON.stringify({
+        theme: 'defaultLight', allowMultiInstance: true, initDefaultTabOnStart: false
+      }))
+    } finally {
+      db.close()
+    }
+
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.store?.configLoaded)
+      expect(await page.evaluate(() => window.et.startupTheme.main)).equal('#ededed')
+      expect(await app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase()
+      )).equal('#ededed')
+
+      // Reload with the observer installed before any page script runs. Sample
+      // the loading page and every theme write, even between animation frames.
+      await page.addInitScript(() => {
+        window.backgrounds = []
+        document.addEventListener('readystatechange', () => {
+          if (document.readyState !== 'interactive') return
+          const record = () => window.backgrounds.push(window.getComputedStyle(document.body).backgroundColor)
+          record()
+          new window.MutationObserver(record).observe(document.getElementById('theme-css'), { childList: true })
+        })
+      })
+      await page.reload()
+      await page.waitForFunction(() => window.store?.configLoaded && window.backgrounds.length >= 2)
+      expect(await page.evaluate(() => [...new Set(window.backgrounds)])).equal(['rgb(237, 237, 237)'])
+      await page.evaluate(() => window.store.setTheme('default'))
+      await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(18, 18, 20)')
+    } finally {
+      await app.close()
+    }
+  })
+
   it('browses hot themes on demand and keeps an applied copy offline', async function () {
     let app = await electron.launch(appOptions)
     try {
@@ -117,6 +161,7 @@ describe('terminal themes', function () {
       app = await electron.launch(appOptions)
       const reopened = await app.firstWindow()
       await reopened.click('.btns .anticon-picture')
+      expect(await reopened.evaluate(() => window.et.startupTheme.main)).equal('#123456')
       await expect(reopened.locator('.theme-current')).toHaveText(theme.name)
       const nameInput = reopened.locator('#terminal-theme-form_themeName')
       await expect(nameInput).toHaveValue(e('newTheme'))
