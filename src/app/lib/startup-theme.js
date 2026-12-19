@@ -12,8 +12,14 @@ function opaqueHex (color, fallback = dark.main) {
   if (/^#[a-f0-9]{3,4}$/.test(color)) return color.slice(0, 4).replace(/[a-f0-9]/g, '$&$&')
   // Imported themes may use CSS names, RGB or HSL with angle units.
   // Keep the parser off the normal hex-only startup path.
-  const hex = require('culori').formatHex(color)
-  return /^#[a-f0-9]{6}$/.test(hex) ? hex : fallback
+  const { formatHex } = require('culori')
+  try {
+    const hex = formatHex(color)
+    return /^#[a-f0-9]{6}$/.test(hex) ? hex : fallback
+  } catch {
+    // Malformed CSS units can throw. Keep the other palette entries intact.
+    return fallback
+  }
 }
 
 exports.opaqueHex = opaqueHex

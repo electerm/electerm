@@ -23,4 +23,9 @@ describe('title bar overlay colors (Windows system title bar)', () => {
     assert.deepEqual(getOverlayColors({ 'main-dark': 'var(--x)' }), { color: '#000000', symbolColor: '#dddddd' })
     assert.deepEqual(getOverlayColors(), { color: '#000000', symbolColor: '#dddddd' })
   })
+
+  test('a malformed CSS unit only affects its own color', () => {
+    const theme = { 'main-dark': '#cccccc', text: 'hsl(90° 0% 50%)' }
+    assert.deepEqual(getOverlayColors(theme), { color: '#cccccc', symbolColor: '#dddddd' })
+  })
 })
