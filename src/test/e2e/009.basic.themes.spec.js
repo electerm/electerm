@@ -44,11 +44,17 @@ describe('terminal themes', function () {
           if (document.readyState !== 'interactive') return
           const record = () => window.backgrounds.push(window.getComputedStyle(document.body).backgroundColor)
           record()
-          new window.MutationObserver(record).observe(document.getElementById('theme-css'), { childList: true })
+          const observer = new window.MutationObserver(record)
+          observer.observe(document.getElementById('theme-css'), { childList: true })
+          // The first stylesheet write is masked until React removes the
+          // inline startup colors in the following microtask.
+          observer.observe(document.documentElement, { attributeFilter: ['style'] })
         })
       })
       await page.reload()
-      await page.waitForFunction(() => window.store?.configLoaded && window.backgrounds.length >= 2)
+      await page.waitForFunction(() => window.store?.configLoaded &&
+        !document.documentElement.style.getPropertyValue('--main') && window.backgrounds.length >= 3)
+      await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(237, 237, 237)')
       expect(await page.evaluate(() => [...new Set(window.backgrounds)])).equal(['rgb(237, 237, 237)'])
       await page.evaluate(() => window.store.setTheme('default'))
       await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(18, 18, 20)')

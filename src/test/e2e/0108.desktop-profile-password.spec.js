@@ -48,6 +48,9 @@ test('running instances share password changes and recover a damaged profile ver
   async function expectRecovery (page) {
     const alert = page.locator('.login-wrap [role="alert"]')
     await expect(alert).toContainText(verifierFile)
+    // The locked screen must pair the startup foreground with its background.
+    await expect(page.locator('.login-wrap')).toHaveCSS('background-color', 'rgb(18, 18, 20)')
+    await expect(alert).toHaveCSS('color', 'rgb(221, 221, 221)')
     await expect(alert).toContainText('--reset-app-password')
     for (const password of ['old-password', 'enabled-again', '']) {
       expect(await page.evaluate(p => window.pre.runGlobalAsync('checkPassword', p), password)).toBe(false)
