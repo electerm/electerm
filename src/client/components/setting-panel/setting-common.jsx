@@ -123,6 +123,7 @@ export default function commonGroups ({ config, store, save }) {
       title: 'SFTP',
       rows: [
         'showHiddenFilesOnSftpStart', 'autoRefreshWhenSwitchToSftp',
+        'moveLocalFilesToTrash',
         {
           key: 'sftpFileSizeUnit',
           label: e('size'),

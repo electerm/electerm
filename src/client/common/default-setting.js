@@ -54,6 +54,7 @@ export default {
   shiftEnterMode: '\\n',
   sftpFileSizeUnit: 'si',
   showHiddenFilesOnSftpStart: true,
+  moveLocalFilesToTrash: true,
   terminalInfos: [
     'uptime',
     'cpu',

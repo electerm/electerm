@@ -3,6 +3,7 @@ import { isWin, webAppHiddenSettings, settingMap, noTerminalBgValue, textTermina
 export const commonSettingToggles = [
   'autoRefreshWhenSwitchToSftp',
   'showHiddenFilesOnSftpStart',
+  'moveLocalFilesToTrash',
   'screenReaderMode',
   'disableConnectionHistory',
   'disableTransferHistory',

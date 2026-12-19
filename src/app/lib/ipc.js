@@ -12,6 +12,7 @@ const {
   shell,
   webContents
 } = require('electron')
+const path = require('path')
 const globalState = require('./glob-state')
 const { isSameOrigin } = require('./nav-guard')
 const log = require('../common/log')
@@ -439,22 +440,28 @@ function initIpc () {
       )
     }
   }
-  // Widget results can contain credentials, including the full MCP URL.
-  const authorizedWidgetAction = action => (documents, id, ...args) => {
+  const authorizedAction = action => (documents, id, ...args) => {
     if (!documents.isAuthorized(id)) throw new Error('auth required')
     return action(...args)
   }
   const documentGlobals = {
     init,
+    trashItem: authorizedAction(file => {
+      if (!path.isAbsolute(file)) throw new Error('Expected an absolute path')
+      const target = path.resolve(file)
+      if (target === path.parse(target).root) throw new Error('Cannot trash a filesystem root')
+      return shell.trashItem(target)
+    }),
     createRemoteEditorFile: (...args) => require('./remote-editor-files').createRemoteEditorFile(...args),
     remoteEditorSaved: (...args) => require('./remote-editor-files').remoteEditorSaved(...args),
     closeRemoteEditorFile: (...args) => require('./remote-editor-files').closeRemoteEditorFile(...args),
-    listWidgetInstances: authorizedWidgetAction(listWidgetInstances),
-    runWidget: authorizedWidgetAction(runWidget),
-    stopWidget: authorizedWidgetAction(stopWidget),
-    runWidgetFunc: authorizedWidgetAction(runWidgetFunc),
-    prepareMcpLaunch: authorizedWidgetAction(prepareMcpLaunch),
-    startPendingMcp: authorizedWidgetAction(key => startPendingMcp(key, runWidget)),
+    // Widget results can contain credentials, including the full MCP URL.
+    listWidgetInstances: authorizedAction(listWidgetInstances),
+    runWidget: authorizedAction(runWidget),
+    stopWidget: authorizedAction(stopWidget),
+    runWidgetFunc: authorizedAction(runWidgetFunc),
+    prepareMcpLaunch: authorizedAction(prepareMcpLaunch),
+    startPendingMcp: authorizedAction(key => startPendingMcp(key, runWidget)),
     checkPassword: (documents, id, password) => checkPassword(password) && documents.authorize(id),
     setPassword: (documents, id, password) => {
       if (!documents.isAuthorized(id)) return false

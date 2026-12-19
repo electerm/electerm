@@ -361,10 +361,11 @@ export default class Sftp extends Component {
 
   localDel = async (file) => {
     const { name, isDirectory, path } = file
-    const func = !isDirectory
-      ? window.fs.unlink
-      : window.fs.rmrf
     const p = resolve(path, name)
+    if (!window.et.isWebApp && this.props.config.moveLocalFilesToTrash !== false) {
+      return window.pre.runGlobalAsync('trashItem', p).catch(window.store.onError)
+    }
+    const func = isDirectory ? window.fs.rmrf : window.fs.unlink
     await func(p).catch(window.store.onError)
   }
 
