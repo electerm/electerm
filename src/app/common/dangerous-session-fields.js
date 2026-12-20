@@ -3,7 +3,7 @@
  * URL, CLI `--opts`, an MCP/AI tool call, or a shortcut file.
  *
  * Every entry reaches one of: child_process.spawn(), a shell, the process
- * environment, or the terminal input stream.
+ * environment, the terminal input stream, or the local desktop.
  *
  * Why this is a shared module and not a local array: `proxyCommand` was added
  * by a later feature and reached spawn() from a single clicked link because the
@@ -15,7 +15,8 @@
  * carry any session option (encode, term, authType, agentForward, sshTunnels,
  * startDirectory, ...). An allowlist would silently break every field it
  * does not know about, which is a worse failure than the one it prevents. The
- * cost of that choice is that a future exec-capable option must be added here.
+ * cost of that choice is that a future option reaching any of those must be
+ * added here.
  *
  * Keep in sync with the copy of this file in the other bundle - there is a unit
  * test that fails when the two copies drift.
@@ -36,5 +37,9 @@ module.exports = [
   'setEnv',
   // injects interactive prompts / auto-answers terminal output
   'interactiveValues',
-  'triggers'
+  'triggers',
+  // hands the local X display to the server, which can then screenshot the
+  // desktop and synthesize input into any local X client - including electerm's
+  // own local terminal tabs (GHSA-6fc9-p46c-mr76)
+  'x11'
 ]
