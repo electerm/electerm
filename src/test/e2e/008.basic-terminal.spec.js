@@ -203,6 +203,7 @@ describe('terminal', function () {
         ['cat x', 'Control+u', '\r$ \x1b[K'],
         ['cat x', 'clear', '\r$ \x1b[K'],
         ['old.png', 'kill', '\r$ \x1b[K'],
+        ['cat file', 'word', '\r$ cat \x1b[K'],
         ['aaa', 'repeat', '\r$ \x1b[K'],
         ['cat old', 'partial', 'ld\r$ \x1b[K'],
         ['ls ', 'quick'],
@@ -243,6 +244,7 @@ describe('terminal', function () {
             partial: ['Control+u'],
             clear: ['Backspace', 'Control+u'],
             kill: ['Control+a', 'Control+k'],
+            word: ['Alt+ArrowLeft', 'Control+k'],
             repeat: ['Backspace', 'Backspace', 'Backspace'],
             replace: ['Backspace'],
             insert: ['ArrowLeft']

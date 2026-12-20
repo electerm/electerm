@@ -86,6 +86,15 @@ export function applyTypedInput (line, d, trackEcho = false) {
   if (trackEcho && endKeys.has(d)) {
     return { ...line, text: line.text + tail, tail: '', trusted: false }
   }
+  // The shortcut handler sends Readline word movement using CSI or Meta.
+  if (trackEcho && (d === '\x1b[1;5D' || d === '\x1bb')) {
+    const word = line.text.match(/[\p{L}\p{N}]+[^\p{L}\p{N}]*$/u)?.[0] || line.text
+    return { ...line, text: line.text.slice(0, -word.length), tail: word + tail, trusted: false }
+  }
+  if (trackEcho && (d === '\x1b[1;5C' || d === '\x1bf')) {
+    const word = tail.match(/^[^\p{L}\p{N}]*[\p{L}\p{N}]+/u)?.[0] || tail
+    return { ...line, text: line.text + word, tail: tail.slice(word.length), trusted: false }
+  }
   if (trackEcho && (d === '\x0b' || d === '\x1b[3~' || (d === '\x04' && tail))) {
     const rest = d === '\x0b' ? '' : tail.replace(/^./u, '')
     return { ...line, tail: rest, erased: (line.erased || 0) + tail.length - rest.length, trusted: !!tail && line.trusted }
