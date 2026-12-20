@@ -1,34 +1,30 @@
 const { spawn } = require('node:child_process')
 const path = require('node:path')
-const { createAgent } = require('@electerm/ssh2')
-const { fingerprint } = require('../server/session-ssh/agent')
+const { Worker } = require('node:worker_threads')
 const { agentSocket } = require('../common/ssh-paths')
 
 async function listAgentIdentities (setting) {
   if (setting != null && typeof setting !== 'string') throw new Error('Expected an SSH agent path')
   const socket = agentSocket(setting)
   if (!socket) throw new Error('Set the SSH agent path or start Electerm with SSH_AUTH_SOCK.')
-  const agent = createAgent(socket)
-  // A socket can accept the connection without answering. Close the
-  // stream as well as ending the wait in the picker.
-  const getStream = agent.getStream.bind(agent)
-  agent.getStream = callback => getStream((err, stream) => {
-    stream?.setTimeout(10000, () => stream.destroy(new Error('SSH agent timed out')))
-    callback(err, stream)
-  })
-  const keys = await new Promise((resolve, reject) => {
-    agent.getIdentities((err, keys) => {
-      if (err) reject(err)
-      else resolve(keys)
+  // ssh2 exposes no stream during Cygwin agent negotiation. Isolate the
+  // whole lookup so the deadline also closes sockets still in that phase.
+  const worker = new Worker(require.resolve('./ssh-agent-identities'), { workerData: socket })
+  let timer
+  try {
+    const identities = await new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('SSH agent timed out')), 10000)
+      worker.once('message', resolve)
+      worker.once('error', reject)
+      worker.once('exit', () => reject(new Error('SSH agent lookup ended unexpectedly')))
     })
-  })
-  return {
-    canManage: process.platform !== 'win32' && socket === process.env.SSH_AUTH_SOCK,
-    identities: keys.map(key => ({
-      fingerprint: fingerprint(key),
-      type: key.type,
-      comment: String(key.comment || '')
-    }))
+    return {
+      canManage: process.platform !== 'win32' && socket === process.env.SSH_AUTH_SOCK,
+      identities
+    }
+  } finally {
+    clearTimeout(timer)
+    worker.terminate()
   }
 }
 

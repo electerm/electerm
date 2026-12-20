@@ -32,6 +32,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { once } = require('node:events')
+const { createServer } = require('node:net')
 const { spawnSync } = require('node:child_process')
 const { Server, utils } = require('@electerm/ssh2')
 const { session, test: sshTest } = require('../../../src/app/server/session-ssh')
@@ -59,6 +60,17 @@ function sshString (value) {
   const length = Buffer.alloc(4)
   length.writeUInt32BE(bytes.length)
   return Buffer.concat([length, bytes])
+}
+
+async function pickerAgent (t, onRequest) {
+  const socket = process.platform === 'win32'
+    ? '\\\\.\\pipe\\electerm-picker-' + process.pid
+    : path.join(os.tmpdir(), 'picker-' + process.pid + '.sock')
+  const server = createServer(stream => stream.once('data', () => onRequest(stream)))
+  server.listen(socket)
+  await once(server, 'listening')
+  t.after(() => server.close())
+  return socket
 }
 
 function runCommand (command, args, options = {}) {
@@ -400,6 +412,30 @@ describe('SSH agent auth', () => {
     term.kill()
   })
 
+  test('the picker closes an unresponsive agent at the request deadline', { timeout: 5000 }, async t => {
+    const { listAgentIdentities } = require('../../app/lib/ssh-smart-card')
+    const { promise, resolve } = Promise.withResolvers()
+    let socket
+    if (process.platform === 'win32') {
+      // A Cygwin bridge can stall before ssh2 hands back its stream.
+      const server = createServer(stream => stream.once('data', () => resolve(stream)))
+      server.listen(0, '127.0.0.1')
+      await once(server, 'listening')
+      t.after(() => server.close())
+      socket = path.join(tmpDir, 'cygwin.sock')
+      fs.writeFileSync(socket, '!<socket >' + server.address().port + ' s 00000000-00000000-00000000-00000000')
+    } else {
+      socket = await pickerAgent(t, resolve)
+    }
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const listing = listAgentIdentities(socket)
+    const stream = await Promise.race([promise, listing])
+    const closed = once(stream, 'close')
+    t.mock.timers.tick(10000)
+    await assert.rejects(listing, /SSH agent timed out/)
+    await closed
+  })
+
   test('provider management requires the desktop agent and an explicit library selection', async t => {
     const { changeProvider } = require('../../app/lib/ssh-smart-card')
     const choose = t.mock.fn(async () => undefined)
@@ -548,6 +584,15 @@ describe('SSH agent auth', () => {
       const native = parseKey(certificate)
       assert.deepEqual(certificateIdentities(text, [native]), [native])
       agentKeys.push(native)
+      // The picker should pin the signer across certificate renewals, even
+      // when the agent exposes only the certificate.
+      const { listAgentIdentities } = require('../../app/lib/ssh-smart-card')
+      const socket = await pickerAgent(t, stream => {
+        const entries = agentKeys.flatMap(k => [sshString(k.getPublicSSH()), sshString('fixture')])
+        stream.end(sshString(Buffer.concat([Buffer.from([12, 0, 0, 0, agentKeys.length]), ...entries])))
+      })
+      const pickerPins = async () => (await listAgentIdentities(socket)).identities.map(i => i.fingerprint)
+      assert.deepEqual(await pickerPins(), [fingerprint(key)])
       for (const password of [undefined, 'fallback']) {
         const { agent, remainingAgent } = buildConnectOptions({ sshAgent: path.join(tmpDir, 'agent'), certificatePath, password })
         const blobs = []
@@ -574,6 +619,7 @@ describe('SSH agent auth', () => {
 
       // ssh-add -d -k can leave only the certificate in the agent.
       agentKeys.shift()
+      assert.deepEqual(await pickerPins(), [fingerprint(key)])
       for (const pin of [signer.publicKey, fingerprint(key)]) {
         await checkPin(pin, undefined, [certificate])
         await checkPin(pin, certificatePath, [certificate])
