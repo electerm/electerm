@@ -72,8 +72,8 @@ export function inputToCursor (term) {
 export function applyTypedInput (line, d, trackEcho = false) {
   if (!d) return line
   // Tab asks the shell to supply the rest of the current word.
-  if (d === '\t') return trackEcho ? { ...line, completing: true } : line
-  if (line.completing) line = { ...line, completing: false }
+  if (d === '\t') return trackEcho ? { ...line, completionAt: line.text.length } : line
+  if (line.completionAt && /\p{Cc}/u.test(d)) line = { ...line, completionAt: 0 }
   // Keep text after the caret separate so edits made before a delayed SSH
   // echo are inserted at the caret. Movement still invalidates exit detection.
   const tail = line.tail || ''
@@ -88,7 +88,8 @@ export function applyTypedInput (line, d, trackEcho = false) {
   }
   // The shortcut handler sends Readline word movement using CSI or Meta.
   if (trackEcho && (d === '\x1b[1;5D' || d === '\x1bb')) {
-    const word = line.text.match(/[\p{L}\p{N}]+[^\p{L}\p{N}]*$/u)?.[0] || line.text
+    // Require a word boundary so a long preceding token is scanned once.
+    const word = line.text.match(/(?<![\p{L}\p{N}])[\p{L}\p{N}]+[^\p{L}\p{N}]*$/u)?.[0] || line.text
     return { ...line, text: line.text.slice(0, -word.length), tail: word + tail, trusted: false }
   }
   if (trackEcho && (d === '\x1b[1;5C' || d === '\x1bf')) {

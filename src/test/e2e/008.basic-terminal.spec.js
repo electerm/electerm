@@ -197,6 +197,7 @@ describe('terminal', function () {
         ['cat old.png', 'Control+w', '\r$ cat \x1b[K'],
         ['cat ""', 'ArrowLeft', '\b'],
         ['base6', 'Tab', '4 '],
+        ['base6', 'tabArgs', '4 -w 0 '],
         ['base6', 'tabBeforeEcho', 'base64 '],
         ['echo ""', 'insert', '\bfile://"\b'],
         ['echo ""', 'delayed', 'echo ""\bfile://"\b'],
@@ -249,6 +250,7 @@ describe('terminal', function () {
           }), { id, command: edit === 'partial' ? 'cat o' : command })
           const keys = {
             partial: ['Control+u'],
+            tabArgs: ['Tab'],
             clear: ['Backspace', 'Control+u'],
             kill: ['Control+a', 'Control+k'],
             word: ['Alt+ArrowLeft', 'Control+k'],
@@ -259,6 +261,7 @@ describe('terminal', function () {
           for (const key of keys[edit] || [edit]) await page.keyboard.press(key)
           if (edit === 'replace') await page.keyboard.type('y ')
           if (edit === 'insert') await page.keyboard.type('file://')
+          if (edit === 'tabArgs') await page.keyboard.type('-w 0 ')
           await expect.poll(() => received.length).toBeGreaterThan(command.length + 1)
         }
         await page.evaluate(({ id, echo }) => {

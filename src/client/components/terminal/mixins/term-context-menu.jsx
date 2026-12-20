@@ -34,9 +34,11 @@ function samePasteLine (term, marker, line, typed) {
 function matchesEcho (before, text, typed) {
   if (text === before) return true
   // Completion can arrive together with the prefix or after a partial echo.
-  if (typed?.completing && typed.text && text.startsWith(before)) {
-    const prefix = text.lastIndexOf(typed.text)
-    if (prefix >= 0 && prefix <= before.length + 1 && prefix + typed.text.length >= before.length) return true
+  if (typed?.completionAt && text.startsWith(before)) {
+    const prefix = typed.text.slice(0, typed.completionAt)
+    const suffix = typed.text.slice(typed.completionAt).trimEnd()
+    const pos = text.lastIndexOf(prefix, before.length + 1)
+    if (pos >= 0 && (suffix ? text.endsWith(suffix) : pos + prefix.length >= before.length)) return true
   }
   // Match both parts of the edit. A shorter prompt alone isn't a deletion.
   let start = 0
