@@ -1,4 +1,5 @@
 import { getAIHistoryConfig } from './ai-config-props'
+import { requestAgentNotificationPermission } from '../../common/ai-feature'
 import wait from '../../common/wait'
 import { runAgentLoop, stopAgentRun } from './agent'
 import { appendMandatoryGuardrails } from './ai-guardrails'
@@ -125,6 +126,7 @@ export function retryImageRequest (item, isAgent, omitEarlierImages = false) {
     store.toggleAIConfig()
     return
   }
+  requestAgentNotificationPermission(item.mode)
   const config = { ...store.activeAIConfig }
   const updates = {
     ...getAIHistoryConfig(config),

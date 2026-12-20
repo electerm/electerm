@@ -100,6 +100,8 @@ export default {
   useTerminalControlledTitle: false,
   disableShortcutBar: false,
   terminalBell: 'tabIcon',
+  agentCompletionNotification: true,
+  agentNotificationSound: true,
   autoDistributeTabsWhenLayoutChange: false,
   disableConfirmForLargeClipboardContent: false,
   doubleClickToOpenBookmark: false,

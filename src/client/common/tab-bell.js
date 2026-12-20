@@ -9,6 +9,8 @@
  * pane is visible too. "windowFocused" means the electerm window has focus.
  */
 
+import { requestNotificationPermission } from './desktop-notification.js'
+
 // Values of the terminalBell setting.
 export const terminalBellModes = {
   off: 'off',
@@ -22,13 +24,8 @@ export const defaultTerminalBellMode = terminalBellModes.tabIcon
 
 // Browsers require a user gesture. Ask when the user enables desktop
 // notifications, never from the background terminal's BEL handler.
-export async function requestBellPermission (mode, Notification) {
-  if (mode !== terminalBellModes.tabIconAndDesktop || Notification?.permission !== 'default') return
-  try {
-    await Notification.requestPermission()
-  } catch {
-    // The tab icon still works if the browser cannot show a prompt.
-  }
+export function requestBellPermission (mode, Notification) {
+  if (mode === terminalBellModes.tabIconAndDesktop) return requestNotificationPermission(Notification)
 }
 
 // Unknown or missing values fall back to the default.
