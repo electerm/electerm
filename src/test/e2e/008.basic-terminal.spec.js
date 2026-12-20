@@ -195,6 +195,7 @@ describe('terminal', function () {
         ['cat 🖼', 'Backspace', '\r$ cat \x1b[K'],
         ['cat old.png', 'Control+w', '\r$ cat \x1b[K'],
         ['cat ""', 'ArrowLeft', '\b'],
+        ['echo ""', 'insert', '\bfile://"\b'],
         ['cat x', 'replace', '\by '],
         ['cat x', 'combined', 'cat x\b \by '],
         ['cat x', 'Control+u', '\r$ \x1b[K'],
@@ -225,9 +226,10 @@ describe('terminal', function () {
           await page.evaluate(({ id, command }) => new Promise(resolve => {
             window.refs.get('term-' + id).term.write('\r\n$ ' + command, resolve)
           }), { id, command: edit === 'partial' ? 'cat o' : command })
-          const key = edit === 'partial' ? 'Control+u' : edit
-          await page.keyboard.press(edit === 'replace' ? 'Backspace' : key)
+          const key = { partial: 'Control+u', replace: 'Backspace', insert: 'ArrowLeft' }[edit] || edit
+          await page.keyboard.press(key)
           if (edit === 'replace') await page.keyboard.type('y ')
+          if (edit === 'insert') await page.keyboard.type('file://')
           await expect.poll(() => received.length).toBeGreaterThan(command.length + 1)
         }
         await page.evaluate(({ id, echo }) => {
@@ -247,6 +249,17 @@ describe('terminal', function () {
         await page.keyboard.press('Alt+v')
         await expect.poll(() => received).toContain('\x1b[<35;3;1M\x1b[MC#!\x1b[200~/tmp/echo.png\x1b[201~')
       }
+
+      // A direct quick-command submission consumes its input-only first step.
+      await page.keyboard.press('Control+c')
+      await page.evaluate(id => {
+        const pane = window.refs.get('term-' + id)
+        pane.runQuickCommand('echo ', true)
+        pane.runQuickCommand('ok')
+      }, id)
+      await page.keyboard.press('Control+d')
+      await expect.poll(() => received.endsWith('echo ok\r\x04')).toBe(true)
+      expect(await page.evaluate(id => window.refs.get('term-' + id).isUserTypeExit(), id)).toBe(true)
 
       // Neither an un-echoed read nor an already echoed Ctrl+U can explain
       // a shorter prompt replacing the previous one.

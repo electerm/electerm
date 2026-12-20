@@ -280,8 +280,9 @@ export default class AttachAddonCustom {
           // Direct, input-only quick commands bypass xterm's onData. Include
           // their text in the same line used to recognize delayed SSH echoes.
           const pane = this.term?.parent
-          if (!fromTerminal && !this._passwordPromptDetected && pane?.isSsh?.() && !/\p{Cc}/u.test(data)) {
-            pane.handleInputEvent(data)
+          if (!fromTerminal && pane?.isSsh?.()) {
+            if (submitsInput(data) || data.endsWith('\x15')) pane.resetTypedLine()
+            else if (!this._passwordPromptDetected && !/\p{Cc}/u.test(data)) pane.handleInputEvent(data)
           }
           this.term?.parent?.startupQueue?.cancelExpect?.(this)
         }
