@@ -2,6 +2,7 @@ const { _electron: electron, test: it, expect } = require('@playwright/test')
 const { describe } = it
 it.setTimeout(100000)
 const os = require('os')
+const { once } = require('node:events')
 const delay = require('./common/wait')
 const { basicTerminalTest } = require('./common/basic-terminal-test')
 const platform = os.platform()
@@ -23,9 +24,11 @@ describe('terminal', function () {
     const tmp = path.join(rootDir, 'tmp')
     await fs.mkdir(tmp, { recursive: true })
     let received = ''
+    let fileChannel
     const server = await startTestSshServer({
       port: 0,
       rootDir,
+      onSftp: channel => { fileChannel = channel },
       onShell: channel => channel.on('data', data => { received += data })
     })
     let app
@@ -79,10 +82,14 @@ describe('terminal', function () {
       expect(server._clients.size).toBe(1)
       expect(await page.evaluate(id => window.refs.get('sftp-' + id).sftp.realpath('/'), id)).toBe('/')
 
-      // A closed file pane should not prevent a temporary SFTP channel.
+      // The server can expire the SFTP subsystem while the shell and the
+      // file pane's desktop IPC connection both remain open.
       client.removeAllListeners('session')
       client.on('session', acceptSession)
-      await page.evaluate(id => window.refs.get('sftp-' + id).closeRemote(), id)
+      const closed = once(fileChannel, 'close')
+      fileChannel.end()
+      await closed
+      expect(await page.evaluate(id => window.refs.get('sftp-' + id).sftp.ws.connected, id)).toBe(true)
       received = ''
       await page.keyboard.press('Alt+v')
       await expect.poll(() => received).toContain('\x1b[201~')
@@ -90,6 +97,7 @@ describe('terminal', function () {
       expect(received).toBe('\x1b[200~/tmp/' + other + '\x1b[201~')
 
       // A failed upload must not paste a path or submit anything.
+      await page.evaluate(id => window.refs.get('sftp-' + id).closeRemote(), id)
       await fs.rename(tmp, path.join(rootDir, 'moved'))
       received = ''
       await page.keyboard.press('Alt+v')

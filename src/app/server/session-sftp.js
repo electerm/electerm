@@ -912,11 +912,14 @@ class Sftp extends TerminalBase {
   }
 
   async uploadClipboardImage (base64) {
-    if (!this.sftp || this.isSshFsFallback) throw new Error('Image paste requires SFTP')
+    // The file pane's IPC connection can outlive its SFTP subsystem. Only
+    // return null before OPEN, so the caller can safely try a new channel.
+    const { sftp } = this
+    if (!sftp || this.isSshFsFallback || sftp.readable === false ||
+        (sftp.outgoing && sftp.outgoing.state !== 'open')) return null
     const png = Buffer.from(base64, 'base64')
     if (png.toString('hex', 0, 8) !== '89504e470d0a1a0a') throw new Error('Invalid clipboard PNG')
     const path = `/tmp/electerm-${randomUUID()}.png`
-    const { sftp } = this
     return this.withFileHandle(async () => {
       // Only remove a partial upload if we created the file ourselves.
       const handle = await promisify(sftp.open).call(sftp, path, 'wx', 0o600)

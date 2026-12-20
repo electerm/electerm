@@ -363,7 +363,7 @@ function attachSftp (sftp, rootDir) {
   })
 }
 
-function startTestSshServer ({ port = TEST_PORT, rootDir, algorithms, onExec, onShell, authenticate } = {}) {
+function startTestSshServer ({ port = TEST_PORT, rootDir, algorithms, onExec, onShell, onSftp, authenticate } = {}) {
   const clients = new Set()
   const server = new Server({ hostKeys: [HOST_KEY_PRIVATE], algorithms }, (client) => {
     clients.add(client)
@@ -393,7 +393,9 @@ function startTestSshServer ({ port = TEST_PORT, rootDir, algorithms, onExec, on
           attachExec(acceptExec(), info.command)
         })
         session.on('sftp', (acceptSftp) => {
-          attachSftp(acceptSftp(), rootDir)
+          const channel = acceptSftp()
+          attachSftp(channel, rootDir)
+          onSftp?.(channel)
         })
       })
     })

@@ -293,14 +293,15 @@ export const contextMenuMixin = {
         client = pane.sftp || await pane.connection
       }
       if (!connected()) return
-      if (!client?.ws.connected) {
+      let path = client?.ws.connected ? await client.uploadClipboardImage(png) : null
+      if (path === null && connected()) {
         temporary = await createSftp(pid, 'sftp', port, sessionEndpoint)
         await temporary.connect({ terminalId: pid, readyTimeout: this.props.config.sshReadyTimeout, requireSftp: true })
-        client = temporary
+        if (!connected()) return
+        path = await temporary.uploadClipboardImage(png)
       }
       if (!connected()) return
-      const path = await client.uploadClipboardImage(png)
-      if (!connected()) return
+      if (!path) throw new Error('SFTP channel unavailable')
       // Only this host has the file. Preserve bracketed paste without
       // broadcasting the path to other panes or recording a quick command.
       this.sendingBatchInput = true
