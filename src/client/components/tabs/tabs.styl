@@ -10,8 +10,23 @@
     display none
 .tabs.wco-bar
   --tab-controls-width var(--wco-controls-width)
+.tabs.has-drag-area
+  // Leave room for the menu and session list in very narrow splits.
+  --tab-drag-width unquote('clamp(0px, 100% - var(--tab-controls-width, 0px) - 64px, 40px)')
+  // Paint the drag region after the scrolling tabs. Electron can otherwise
+  // subtract the no-drag boxes of tabs clipped by the scroll viewport.
+  &::after
+    content ''
+    position absolute
+    top 0
+    bottom 0
+    right var(--tab-controls-width, 0px)
+    width var(--tab-drag-width)
+    z-index 21
+    -webkit-app-region drag
 .tabs:not(.mobile-tabs)
-  padding-right var(--tab-controls-width, 0px)
+  --tab-end-width calc(var(--tab-controls-width, 0px) + var(--tab-drag-width, 0px))
+  padding-right var(--tab-end-width)
 .tabs-inner
   position relative
   z-index 2
@@ -183,7 +198,7 @@
   position absolute
   height 40px
   top 0
-  right var(--tab-controls-width, 0px)
+  right var(--tab-end-width)
   line-height 40px
   z-index 20
 
@@ -289,6 +304,9 @@
     .tab-title-labels
       text-overflow ellipsis
       white-space nowrap
+      // Only the clipped label box should exclude dragging, not its full text.
+      > *
+        -webkit-app-region initial
     .tab-osc-sep
       margin 0 4px
 
@@ -406,7 +424,8 @@
   font-size 12px
 
 // A pinned panel can squeeze a split below the width of its controls.
-// Measure the space left after the window controls on either side.
+// Measure the space left after the window controls and drag area.
+.tabs.has-drag-area
 .tabs.has-layout-menu
   container-name layout-menu-bar
   container-type inline-size

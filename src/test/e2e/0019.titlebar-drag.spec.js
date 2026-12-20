@@ -8,7 +8,7 @@ const HTCLIENT = 1
 const HTCAPTION = 2
 const HTMAXBUTTON = 9
 
-test('Windows keeps the empty titlebar draggable next to a tab with a long title', async () => {
+test('Windows keeps the titlebar draggable with long titles and overflowing tabs', async () => {
   test.skip(process.platform !== 'win32', 'Windows native caption hit testing')
   test.setTimeout(60000)
   // Its own app name, so it runs beside an open electerm
@@ -72,6 +72,28 @@ test('Windows keeps the empty titlebar draggable next to a tab with a long title
     expect(await hitTest(geometry.tab)).toBe(HTCLIENT)
     expect(await hitTest(geometry.add)).toBe(HTCLIENT)
     expect(await hitTest(geometry.maximize)).toBe(HTMAXBUTTON)
+
+    await page.evaluate(() => {
+      for (let i = 0; i < 10; i++) window.store.addTab()
+    })
+    const toolbar = page.locator('.wco-bar .tabs-extra')
+    await expect(toolbar).toBeVisible()
+    // Leave clipped tabs to the right where their native no-drag boxes
+    // would otherwise cover the gap.
+    await page.locator('.wco-bar .tabs-inner').evaluate(el => {
+      el.scrollTo({ left: 0, behavior: 'instant' })
+    })
+    const gap = await toolbar.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      const caption = navigator.windowControlsOverlay.getTitlebarAreaRect()
+      return { left: rect.right, right: caption.right, y: caption.height / 2 }
+    })
+    expect(gap.right - gap.left).toBeCloseTo(40, 0)
+    for (const x of [gap.left + 2, gap.right - 2]) {
+      expect(await hitTest({ x, y: gap.y })).toBe(HTCAPTION)
+    }
+    await toolbar.locator('.session-list-trigger').click()
+    await expect(page.locator('.session-list-row')).toHaveCount(11)
   } finally {
     await app.close()
   }
