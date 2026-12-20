@@ -88,26 +88,29 @@ describe('terminal', function () {
       await expect.poll(() => received).toContain('\x04')
       expect(await page.evaluate(id => window.refs.get('term-' + id).isUserTypeExit(), id)).toBe(false)
 
-      // Desktop terminal ports can detach while the independent file RPC
-      // finishes. OPEN alone no longer means the terminal can accept input.
-      received = ''
-      await page.evaluate(async id => {
-        const pane = window.refs.get('term-' + id)
-        const { sftp } = window.refs.get('sftp-' + id)
-        const upload = sftp.uploadClipboardImage
-        try {
-          sftp.uploadClipboardImage = async () => {
-            pane.socket.attached = false
-            return '/tmp/finished.png'
+      // The original prompt can go away without a single outgoing keystroke.
+      for (const [name, output] of [['detach', ''], ['shell', '\x1b[?1049l'], ['prompt', '\x1b]633;A\x07']]) {
+        received = ''
+        const path = '/tmp/' + name + '.png'
+        await page.evaluate(async ({ id, output, path }) => {
+          const pane = window.refs.get('term-' + id)
+          const { sftp } = window.refs.get('sftp-' + id)
+          const upload = sftp.uploadClipboardImage
+          try {
+            sftp.uploadClipboardImage = async () => {
+              if (output) await new Promise(resolve => pane.term.write(output, resolve))
+              else pane.socket.attached = false
+              return path
+            }
+            await pane.pasteClipboardImage()
+          } finally {
+            pane.socket.attached = true
+            sftp.uploadClipboardImage = upload
           }
-          await pane.pasteClipboardImage()
-        } finally {
-          pane.socket.attached = true
-          sftp.uploadClipboardImage = upload
-        }
-      }, id)
-      await expect(page.locator('.message-item.warning')).toContainText('/tmp/finished.png')
-      expect(received).toBe('')
+        }, { id, output, path })
+        await expect(page.locator('.message-item.warning').filter({ hasText: path })).toBeVisible()
+        expect(received).toBe('')
+      }
 
       // Do not append a late upload to a different command on the same socket.
       await page.evaluate(id => {

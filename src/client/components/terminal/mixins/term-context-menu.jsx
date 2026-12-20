@@ -283,8 +283,13 @@ export const contextMenuMixin = {
     // Reattachment keeps the socket OPEN but drops input. Never replay a
     // delayed paste on the replacement port, which may have a new prompt.
     const connected = () => current() && socket.attached && socket.port === terminalPort
-    if (!connected() || this.pendingImagePaste) return
-    this.pendingImagePaste = { inputChanged: false }
+    if (!connected() || this.invalidateImagePaste) return
+    // A full-screen app can exit or the shell can draw a new prompt
+    // without the user typing anything during the upload.
+    let changed = false
+    this.invalidateImagePaste = () => { changed = true }
+    const bufferChange = term.buffer.onBufferChange(this.invalidateImagePaste)
+    const unsubscribePrompt = this.cmdAddon.onPrompt(this.invalidateImagePaste)
     let temporary
     try {
       const png = await window.pre.runGlobalAsync('readClipboardPng')
@@ -306,7 +311,7 @@ export const contextMenuMixin = {
       }
       if (!current()) return
       if (!path) throw new Error('SFTP channel unavailable')
-      if (!connected() || this.pendingImagePaste.inputChanged) {
+      if (!connected() || changed) {
         message.warning(`Image uploaded to ${path}. The terminal changed before paste.`)
         return
       }
@@ -323,7 +328,9 @@ export const contextMenuMixin = {
     } catch (err) {
       if (current()) message.error('Image paste failed: ' + err.message)
     } finally {
-      this.pendingImagePaste = null
+      bufferChange.dispose()
+      unsubscribePrompt()
+      this.invalidateImagePaste = null
       await temporary?.destroy()
     }
   },

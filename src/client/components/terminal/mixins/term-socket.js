@@ -363,9 +363,7 @@ export const socketMixin = {
 
       // Keyboard input, quick commands and broadcast writes can all change
       // the line while SFTP is busy. Focus and cursor reports do not.
-      if (this.pendingImagePaste && !isTerminalReport(data)) {
-        this.pendingImagePaste.inputChanged = true
-      }
+      if (this.invalidateImagePaste && !isTerminalReport(data)) this.invalidateImagePaste()
 
       // Broadcast to other terminals
       this.broadcastSocketData(data)
