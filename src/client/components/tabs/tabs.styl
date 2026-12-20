@@ -5,17 +5,36 @@
   overflow hidden
   background var(--main-dark)
   z-index 12
+  // What the bar keeps free at its right end: the window controls, then the
+  // drag gap a full bar reserves.
+  --tab-end-width calc(var(--tab-controls-width, 0px) + var(--drag-width, 0px))
+  // Room the strip leaves for the layout menu and the overflow toolbar.
+  --tab-strip-reserve 166px
   ::-webkit-scrollbar
     width 0
     display none
 .tabs.wco-bar
   --tab-controls-width var(--wco-controls-width)
+.tabs.has-drag-area
+  // A full bar covers every pixel the window could be grabbed by. Hold 40px,
+  // but only from the surplus past the strip's reserve, so the toolbar and the
+  // layout menu never lose room to the gap.
+  --drag-width unquote('clamp(0px, 100% - var(--tab-controls-width, 0px) - var(--tab-strip-reserve), 40px)')
+  // Tabs clipped by the scroll viewport keep their native no-drag boxes, so
+  // the gap has to paint over them to stay draggable.
+  &::after
+    content ''
+    position absolute
+    inset 0 var(--tab-controls-width, 0px) 0 auto
+    width var(--drag-width)
+    z-index 3
+    -webkit-app-region drag
 .tabs:not(.mobile-tabs)
-  padding-right var(--tab-controls-width, 0px)
+  padding-right var(--tab-end-width)
 .tabs-inner
   position relative
   z-index 2
-  width unquote('max(0px, calc(100% - 166px))')
+  width unquote('max(0px, calc(100% - var(--tab-strip-reserve)))')
   padding 0
   margin-top 0
   display inline-block
@@ -183,7 +202,7 @@
   position absolute
   height 40px
   top 0
-  right var(--tab-controls-width, 0px)
+  right var(--tab-end-width)
   line-height 40px
   z-index 20
 

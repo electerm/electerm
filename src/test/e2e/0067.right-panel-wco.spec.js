@@ -127,7 +127,8 @@ test('pinned right panel clears the Windows caption buttons', async () => {
     // can belong to the app's own min/max/close instead: without the native
     // frame, window-control.jsx draws them at the bar's right edge and
     // tabs.styl reserves their strip. Exclude the buttons themselves from
-    // the empty space measured below.
+    // the empty space measured below. A full bar still keeps its 40px drag
+    // area there — the panel only takes over the caption strip.
     const tabBarGap = () => page.evaluate(() => {
       const bar = document.querySelector('.tabs')
       const extra = document.querySelector('.tabs-extra')
@@ -151,14 +152,15 @@ test('pinned right panel clears the Windows caption buttons', async () => {
           barRect.right - extra.getBoundingClientRect().right - ownControlsWidth
         ),
         wcoBar: bar.classList.contains('wco-bar'),
+        nativeStrip: window.store.hasNativeTitleStrip,
         ownControlsWidth
       }
     })
     const pinnedGap = await tabBarGap()
     assert.ok(pinnedGap.toWindowEdge > 50, 'the panel, not the bar, owns the right edge')
-    assert.ok(
-      pinnedGap.gap < 10,
-      `no dead gap at the end of the tab bar, got ${pinnedGap.gap}px`
+    assert.equal(
+      pinnedGap.gap, pinnedGap.nativeStrip ? 0 : 40,
+      `only the drag area may remain at the end of the bar, got ${pinnedGap.gap}px`
     )
 
     // unpinned, the bar runs under the buttons again and has to clear them
