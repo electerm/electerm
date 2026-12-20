@@ -98,7 +98,8 @@ x6.ai 一个 Key 直连 Claude、GPT、Gemini、Grok 及国产主流模型等 10
 ## 功能特性
 
 - 可作为终端/文件管理器，以及 ssh/sftp/ftp/telnet/serialport/RDP/VNC/Spice 客户端
-- 在桌面版 SSH 终端按 `Alt+V`，可通过 SFTP 上传剪贴板图片并粘贴路径，不自动回车。PNG 文件保留在远程主机的 `/tmp` 目录，直到手动删除或系统清理。
+- 在桌面版 SSH 终端按 `Alt+V`（macOS 上为 `Option+V`），可通过 SFTP 上传剪贴板图片并粘贴远程路径，不自动回车。PNG 文件保留在远程主机的 `/tmp` 目录，直到手动删除或系统清理。
+  - `Ctrl+V`、`Ctrl+Shift+V`、`Ctrl+Alt+V`、`Cmd+V` 等其他粘贴快捷键仍由终端或当前应用处理，不会触发 SFTP 上传。
 - 全局快捷键切换窗口显隐(类似 guake, 默认快捷键 `ctrl + 2`)
 - 🇺🇸 🇨🇳 🇧🇷 🇷🇺 🇪🇸 🇫🇷 🇹🇷 🇭🇰 🇯🇵 🇸🇦 🇩🇪 🇰🇷 🇮🇩 🇵🇱 多国语言支持([electerm-locales](https://github.com/electerm/electerm-locales), 欢迎提交代码)
 - 双击直接编辑(小)远程文件.
