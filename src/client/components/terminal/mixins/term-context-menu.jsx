@@ -311,6 +311,8 @@ export const contextMenuMixin = {
         if (!connected()) return
         path = await temporary.uploadClipboardImage(png)
       }
+      // Parse already-received PTY output before checking for prompt changes.
+      if (connected() && !changed) await new Promise(this.attachAddon._drainOutput)
       if (!current()) return
       if (!path) throw new Error('SFTP channel unavailable')
       if (!connected() || changed) {
@@ -322,6 +324,11 @@ export const contextMenuMixin = {
       this.sendingBatchInput = true
       try {
         term.paste(path)
+        // The keepalive guard cannot infer the length of a bracketed paste
+        // without echo. Plain pastes already count each character in onData.
+        if (term.modes.bracketedPasteMode && !term.options.ignoreBracketedPasteMode) {
+          this.attachAddon._trackPendingInput(path)
+        }
         // Batch input skips onData. Keep EOF detection in sync with the line.
         this.handleInputEvent(path)
       } finally {

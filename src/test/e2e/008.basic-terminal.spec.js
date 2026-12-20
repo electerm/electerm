@@ -25,11 +25,15 @@ describe('terminal', function () {
     await fs.mkdir(tmp, { recursive: true })
     let received = ''
     let fileChannel
+    let shell
     const server = await startTestSshServer({
       port: 0,
       rootDir,
       onSftp: channel => { fileChannel = channel },
-      onShell: channel => channel.on('data', data => { received += data })
+      onShell: channel => {
+        shell = channel
+        channel.on('data', data => { received += data })
+      }
     })
     let app
     try {
@@ -61,6 +65,8 @@ describe('terminal', function () {
       })
       await page.waitForFunction(id => window.refs.get('term-' + id)?.attachAddon?.hasReceivedInitialData, id)
       await page.waitForFunction(id => window.refs.get('sftp-' + id)?.sftp, id)
+      // Simulate an application that does not echo input.
+      shell.write = () => true
       // Simulate MaxSessions 2. Only the existing shell and file pane fit.
       const [client] = server._clients
       const [acceptSession] = client.listeners('session')
@@ -98,8 +104,13 @@ describe('terminal', function () {
           const upload = sftp.uploadClipboardImage
           try {
             sftp.uploadClipboardImage = async () => {
-              if (output) await new Promise(resolve => pane.term.write(output, resolve))
-              else pane.socket.attached = false
+              if (output) {
+                // SFTP can finish while the last PTY frame is still buffered.
+                pane.attachAddon.onMsg({ data: 'finishing' })
+                pane.attachAddon.onMsg({ data: output })
+              } else {
+                pane.socket.attached = false
+              }
               return path
             }
             await pane.pasteClipboardImage()
@@ -144,11 +155,23 @@ describe('terminal', function () {
       fileChannel.end()
       await closed
       expect(await page.evaluate(id => window.refs.get('sftp-' + id).sftp.ws.connected, id)).toBe(true)
+      await page.keyboard.press('Control+c')
+      await expect.poll(() => received.endsWith('\x03')).toBe(true)
+      expect(await page.evaluate(id => {
+        const { attachAddon } = window.refs.get('term-' + id)
+        attachAddon._recordLineBaseline()
+        return attachAddon._lineHasUnsubmittedInput()
+      }, id)).toBe(false)
       received = ''
       await page.keyboard.press('Alt+v')
       await expect.poll(() => received).toContain('\x1b[201~')
       const other = (await fs.readdir(tmp)).find(name => name !== file)
       expect(received).toBe('\x1b[200~/tmp/' + other + '\x1b[201~')
+      // The server never echoes the path. A keepalive must not submit it.
+      expect(await page.evaluate(id => {
+        const { attachAddon } = window.refs.get('term-' + id)
+        return attachAddon._lineHasUnsubmittedInput()
+      }, id)).toBe(true)
 
       // A failed upload must not paste a path or submit anything.
       await page.evaluate(id => window.refs.get('sftp-' + id).closeRemote(), id)
