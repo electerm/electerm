@@ -10,16 +10,17 @@
   --tab-end-width calc(var(--tab-controls-width, 0px) + var(--drag-width, 0px))
   // Room the strip leaves for the layout menu and the overflow toolbar.
   --tab-strip-reserve 166px
+  --drag-gap 40px
   ::-webkit-scrollbar
     width 0
     display none
 .tabs.wco-bar
   --tab-controls-width var(--wco-controls-width)
 .tabs.has-drag-area
-  // A full bar covers every pixel the window could be grabbed by. Hold 40px,
-  // but only from the surplus past the strip's reserve, so the toolbar and the
-  // layout menu never lose room to the gap.
-  --drag-width unquote('clamp(0px, 100% - var(--tab-controls-width, 0px) - var(--tab-strip-reserve), 40px)')
+  // A full bar covers every pixel the window could be grabbed by. Hold the gap
+  // open, but only from room the tabs can spare: the strip measures itself
+  // inside the gap's padding, so it keeps at least --drag-gap of its own.
+  --drag-width unquote('clamp(0px, 100% - var(--tab-controls-width, 0px) - var(--tab-strip-reserve) - var(--drag-gap), var(--drag-gap))')
   // Tabs clipped by the scroll viewport keep their native no-drag boxes, so
   // the gap has to paint over them to stay draggable.
   &::after

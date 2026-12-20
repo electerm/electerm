@@ -139,3 +139,58 @@ test('Windows keeps the reserved drag area draggable when the tab bar is full', 
     await app.close()
   }
 })
+
+test('Windows takes the drag area only from room the tabs can spare', async () => {
+  test.skip(process.platform !== 'win32', 'Windows native caption hit testing')
+  test.setTimeout(60000)
+  const app = await launchTitleBarApp()
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.store.tabs.length)
+    // Three columns draw the window controls in the last pane: fill that one.
+    await page.evaluate(() => {
+      const { store } = window
+      store.setLayout('c3')
+      for (let i = 0; i < 8; i++) store.addTab()
+      for (const tab of store.tabs) store.updateTab(tab.id, { batch: 2 })
+    })
+    // spare: the width the strip would have without any drag area, 166px being
+    // what it leaves for the layout menu and the overflow toolbar (tabs.styl)
+    const pane = () => page.evaluate(() => {
+      const bar = document.querySelector('.layout-item.v3 .tabs.has-drag-area')
+      if (!bar) {
+        return null
+      }
+      const gap = parseFloat(window.getComputedStyle(bar, '::after').width) || 0
+      const controls = parseFloat(window.getComputedStyle(bar).paddingRight) - gap
+      return {
+        gap,
+        spare: bar.getBoundingClientRect().width - controls - 166,
+        strip: bar.querySelector('.tabs-inner').getBoundingClientRect().width
+      }
+    })
+
+    await page.setViewportSize({ width: 1600, height: 800 })
+    // the split is applied a render after the resize: a column is a third of
+    // the window, so wait for that before measuring what the pane has to spare
+    await page.waitForFunction(() => {
+      const bar = document.querySelector('.layout-item.v3 .tabs')
+      return !!bar && bar.getBoundingClientRect().width < window.innerWidth / 2
+    })
+    await expect.poll(async () => (await pane())?.gap).toBe(40)
+    const wide = await pane()
+    expect(wide.strip).toBeCloseTo(wide.spare - 40, 0)
+
+    // A column is a third of the window, so this leaves the pane some 20px
+    // short of the gap: nothing to spare, and the bar stays as it was.
+    const width = Math.round(1600 - 3 * (wide.spare - 20))
+    await page.setViewportSize({ width, height: 800 })
+    await page.waitForFunction(w => window.store.width === w, width)
+    await expect.poll(async () => (await pane())?.spare).toBeLessThan(40)
+    const narrow = await pane()
+    expect(narrow.gap).toBe(0)
+    expect(narrow.strip).toBeCloseTo(narrow.spare, 0)
+  } finally {
+    await app.close()
+  }
+})
