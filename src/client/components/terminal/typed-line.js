@@ -61,25 +61,38 @@ export function inputToCursor (term) {
 }
 
 /**
- * @param {{text: string, trusted: boolean, erased?: number, eraseFrom?: number}} line
+ * @param {{text: string, trusted: boolean, tail?: string, erased?: number, eraseFrom?: number}} line
  * @param {string} d - one chunk of terminal input
- * @returns {{text: string, trusted: boolean, erased?: number, eraseFrom?: number}}
+ * @param {boolean} trackEcho - track edits needed by SSH image paste
+ * @returns {{text: string, trusted: boolean, tail?: string, erased?: number, eraseFrom?: number}}
  */
-export function applyTypedInput (line, d) {
+export function applyTypedInput (line, d, trackEcho = false) {
   // tab completes text the user did not type
   if (!d || d === '\t') {
     return line
   }
+  // Keep text after the caret separate so edits made before a delayed SSH
+  // echo are inserted at the caret. Movement still invalidates exit detection.
+  const tail = line.tail || ''
+  if (trackEcho && (d === '\x1b[D' || d === '\x1bOD' || d === '\x02')) {
+    const text = line.text.replace(/.$/u, '')
+    return { ...line, text, tail: line.text.slice(text.length) + tail, trusted: false }
+  }
+  if (trackEcho && (d === '\x1b[C' || d === '\x1bOC' || d === '\x06')) {
+    const first = tail.match(/^./u)?.[0] || ''
+    return { ...line, text: line.text + first, tail: tail.slice(first.length), trusted: false }
+  }
   if (d.includes('\x1b')) {
     // Bracketed text can echo like keystrokes but cannot prove an exit.
-    if (d.startsWith('\x1b[200~') && d.endsWith('\x1b[201~')) {
+    if (trackEcho && d.startsWith('\x1b[200~') && d.endsWith('\x1b[201~')) {
       const text = d.slice(6, -6)
       if (!/\p{Cc}/u.test(text)) return { ...line, text: line.text + text, trusted: false }
     }
     // escape sequence: the line was changed behind our back
     return { ...line, trusted: false }
   }
-  if (d === '\x7f' || d === '\b' || d === '\x17') {
+  if (d === '\x7f' || d === '\b' || (trackEcho && d === '\x17')) {
+    if (!trackEcho) return { ...line, text: line.text.slice(0, -1) }
     // Ctrl+W erases a word. Backspace removes a complete Unicode code point.
     const text = d === '\x17'
       ? line.text.trimEnd().slice(0, line.text.trimEnd().lastIndexOf(' ') + 1)
@@ -87,15 +100,15 @@ export function applyTypedInput (line, d) {
     const erased = (line.erased || 0) + line.text.length - text.length
     return { ...line, text, erased, trusted: d !== '\x17' && line.trusted }
   }
-  if (d === '\x03') return emptyTypedLine()
+  if (d === '\x03' || (!trackEcho && d === '\x15')) return emptyTypedLine()
   // Ctrl+U clears the input but earlier deletions may still be in flight.
-  if (d === '\x15') return { ...line, ...emptyTypedLine(), erased: (line.erased || 0) + line.text.length }
+  if (d === '\x15') return { ...line, text: '', trusted: !tail, erased: (line.erased || 0) + line.text.length }
   if (d.length === 1 && d >= ' ' && d < '\x7f') {
     return { ...line, text: line.text + d }
   }
   // Retain printable IME commits for delayed echo matching. They still
   // cannot establish that the user typed an exit command.
-  if (!/\p{Cc}/u.test(d)) {
+  if (trackEcho && !/\p{Cc}/u.test(d)) {
     return { ...line, text: line.text + d, trusted: false }
   }
   // a control key that is not ours

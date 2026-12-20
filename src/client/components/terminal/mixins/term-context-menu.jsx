@@ -45,7 +45,7 @@ function matchesEcho (before, text, typed) {
   const inserted = text.slice(start, end).trim()
   const removed = before.slice(start, oldEnd).trim()
   if (removed && (typed?.eraseFrom == null || start < typed.eraseFrom || removed.length > typed.erased)) return false
-  return !inserted || typed?.text.includes(inserted)
+  return !inserted || (typed && (typed.text + (typed.tail || '')).includes(inserted))
 }
 
 /**

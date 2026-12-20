@@ -197,6 +197,7 @@ describe('terminal', function () {
         ['cat old.png', 'Control+w', '\r$ cat \x1b[K'],
         ['cat ""', 'ArrowLeft', '\b'],
         ['echo ""', 'insert', '\bfile://"\b'],
+        ['echo ""', 'delayed', 'echo ""\bfile://"\b'],
         ['cat x', 'replace', '\by '],
         ['cat x', 'combined', 'cat x\b \by '],
         ['cat x', 'Control+u', '\r$ \x1b[K'],
@@ -226,6 +227,9 @@ describe('terminal', function () {
             attachAddon.onMsg({ data: 'c' })
             return new Promise(attachAddon._drainOutput)
           }, id)
+        } else if (edit === 'delayed') {
+          await page.keyboard.press('ArrowLeft')
+          await page.keyboard.type('file://')
         } else if (edit === 'combined') {
           await page.keyboard.press('Backspace')
           await page.keyboard.type('y ')

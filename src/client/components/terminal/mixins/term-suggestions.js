@@ -178,10 +178,11 @@ export const suggestionsMixin = {
       this.closeSuggestions()
       return
     }
-    this.typedLine = applyTypedInput(line, d)
+    const trackEcho = !!this.isSsh?.()
+    this.typedLine = applyTypedInput(line, d, trackEcho)
     // A delayed deletion can remove typed input, never the prompt preceding
     // it. Keep only its boundary, so no erased text needs to be retained.
-    if (this.isSsh?.() && (d === '\x7f' || d === '\b' || d === '\x15' || d === '\x17') && line.text) {
+    if (trackEcho && (d === '\x7f' || d === '\b' || d === '\x15' || d === '\x17') && line.text) {
       const shown = inputToCursor(this.term)?.text || ''
       const n = echoedLength(shown, line.text)
       if (n) this.typedLine.eraseFrom = shown.slice(0, -n).trimEnd().length
