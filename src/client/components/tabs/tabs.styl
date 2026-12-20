@@ -13,7 +13,7 @@
   --tab-controls-width var(--wco-controls-width)
 .tabs:not(.mobile-tabs)
   padding-right var(--tab-controls-width, 0px)
-.tabs.has-drag-area
+.tabs.has-drag-area:not(.mobile-tabs)
   // Measure inside the window controls and leave the tab strip at least
   // 40px before taking any space for the drag area in a narrow split.
   container-type inline-size

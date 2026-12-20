@@ -344,7 +344,7 @@ export default class Tabs extends Component {
     return {
       className: classNames('tabs', extra, {
         'wco-bar': clearsOverlay,
-        'has-drag-area': ownsTitleBar && !this.props.isMobile && !window.et.isWebApp && !window.store.hasNativeTitleStrip,
+        'has-drag-area': ownsTitleBar && !window.et.isWebApp && !window.store.hasNativeTitleStrip,
         'has-layout-menu': this.props.showLayoutMenu && !this.props.isMobile
       }),
       style,
