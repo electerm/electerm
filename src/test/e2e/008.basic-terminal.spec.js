@@ -194,6 +194,7 @@ describe('terminal', function () {
         ['cat ' + 'a'.repeat(180) + ' x', 'Backspace', '\b \b'],
         ['cat 🖼', 'Backspace', '\r$ cat \x1b[K'],
         ['cat old.png', 'Control+w', '\r$ cat \x1b[K'],
+        ['cat ""', 'ArrowLeft', '\b'],
         ['cat x', 'replace', '\by '],
         ['cat x', 'combined', 'cat x\b \by '],
         ['cat x', 'Control+u', '\r$ \x1b[K'],

@@ -27,7 +27,7 @@ function samePasteLine (term, marker, line, typed) {
   if (marker.isDisposed || marker.line !== current?.row) return false
   const text = current.text.trimEnd()
   const before = line.text.trimEnd()
-  if (text === before) return true
+  if (text === before || current.fullText === line.fullText) return true
   // Match both parts of the edit. A shorter prompt alone isn't a deletion.
   let start = 0
   while (start < text.length && text[start] === before[start]) start++

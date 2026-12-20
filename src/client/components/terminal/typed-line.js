@@ -34,7 +34,13 @@ export function inputToCursor (term) {
   for (let i = row; i <= cursor; i++) {
     text += buf.getLine(i).translateToString(true, 0, i === cursor ? buf.cursorX : undefined)
   }
-  return { row, offset: row - cursor, text }
+  // A delayed cursor movement can move part of the same input to the right
+  // of the cursor without removing a single character from the line.
+  let fullText = text + buf.getLine(cursor).translateToString(true, buf.cursorX)
+  for (let i = cursor + 1; buf.getLine(i)?.isWrapped; i++) {
+    fullText += buf.getLine(i).translateToString(true)
+  }
+  return { row, offset: row - cursor, text, fullText }
 }
 
 /**
