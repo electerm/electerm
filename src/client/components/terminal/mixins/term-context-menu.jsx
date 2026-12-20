@@ -20,13 +20,13 @@ const e = window.translate
 
 // Follow the original input line through scrollback trimming and soft wraps.
 // A busy SSH link can still be echoing text typed before the shortcut.
-function samePasteLine (term, marker, line, typed) {
+function samePasteLine (term, marker, line, typed, pendingLength) {
   if (!marker) return true // Alternate screen. The application owns the display.
   const buffer = term.buffer.active
-  const end = buffer.baseY + buffer.cursorY
-  if (marker.isDisposed || marker.line > end) return false
+  const cursorRow = buffer.baseY + buffer.cursorY
+  if (marker.isDisposed || marker.line > cursorRow) return false
   let text = ''
-  for (let row = marker.line; row <= end; row++) {
+  for (let row = marker.line; row <= cursorRow; row++) {
     const part = buffer.getLine(row)
     if (!part || (row !== marker.line && !part.isWrapped)) return false
     text += part.translateToString(true)
@@ -34,9 +34,17 @@ function samePasteLine (term, marker, line, typed) {
   text = text.trimEnd()
   const before = line.text.trimEnd()
   if (text === before) return true
-  // Backspace can shorten the line before the echo of an insertion arrives.
-  const [shorter, longer] = text.length < before.length ? [text, before] : [before, text]
-  return longer.startsWith(shorter) && typed?.text.includes(longer.slice(shorter.length).trimStart())
+  // Edits may replace or erase text. Compare only what was inserted.
+  let start = 0
+  while (start < text.length && text[start] === before[start]) start++
+  let end = text.length
+  let oldEnd = before.length
+  while (end > start && oldEnd > start && text[end - 1] === before[oldEnd - 1]) {
+    end--
+    oldEnd--
+  }
+  const inserted = text.slice(start, end).trim()
+  return !inserted || typed?.text.includes(inserted) || inserted.length <= pendingLength
 }
 
 /**
@@ -308,6 +316,7 @@ export const contextMenuMixin = {
     // Without shell integration, a prompt change may only be visible as
     // a different input line. Alternate-screen apps repaint continuously.
     const line = attachAddon._readInputLine()
+    const pendingLength = attachAddon.pendingEchoLength
     // A full scrollback buffer reuses the last row number on every newline.
     const marker = line && term.registerMarker()
     // A full-screen app can exit or the shell can draw a new prompt
@@ -341,7 +350,7 @@ export const contextMenuMixin = {
       if (connected() && !changed) await new Promise(attachAddon._drainOutput)
       if (!current()) return
       if (!path) throw new Error('SFTP channel unavailable')
-      if (!connected() || changed || !samePasteLine(term, marker, line, this.typedLine)) {
+      if (!connected() || changed || !samePasteLine(term, marker, line, this.typedLine, pendingLength)) {
         message.warning(`Image uploaded to ${path}. The terminal changed before paste.`)
         return
       }

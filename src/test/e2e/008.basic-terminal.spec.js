@@ -184,33 +184,46 @@ describe('terminal', function () {
       }, id)).toBe(true)
 
       // The echo of a command typed before Alt+V can arrive during upload.
-      for (const command of ['cat ', '分析图片 ', 'a'.repeat(180), 'cat x']) {
+      for (const [command, edit, echo = command] of [
+        ['cat '],
+        ['分析图片 '],
+        ['a'.repeat(180)],
+        ['cat x', 'Backspace', '\b \b'],
+        ['cat x', 'replace', '\by '],
+        ['cat x', 'Control+u', '\r$ \x1b[K'],
+        ['ls ', 'quick']
+      ]) {
         received = ''
         await page.keyboard.press('Control+c')
-        if (command === 'cat ') await page.keyboard.type(command)
+        if (edit === 'quick') {
+          await page.evaluate(({ id, command }) => {
+            window.refs.get('term-' + id).attachAddon._sendData(command)
+          }, { id, command })
+        } else if (command === 'cat ') await page.keyboard.type(command)
         else await page.keyboard.insertText(command)
         await expect.poll(() => received).toBe('\x03' + command)
-        if (command === 'cat x') {
-          await page.evaluate(id => new Promise(resolve => {
-            window.refs.get('term-' + id).term.write('\r\n$ cat x', resolve)
-          }), id)
-          await page.keyboard.press('Backspace')
-          await expect.poll(() => received.at(-1)).toMatch(/^[\b\x7f]$/)
+        if (edit && edit !== 'quick') {
+          await page.evaluate(({ id, command }) => new Promise(resolve => {
+            window.refs.get('term-' + id).term.write('\r\n$ ' + command, resolve)
+          }), { id, command })
+          await page.keyboard.press(edit === 'replace' ? 'Backspace' : edit)
+          if (edit === 'replace') await page.keyboard.type('y ')
+          await expect.poll(() => received.length).toBeGreaterThan(command.length + 1)
         }
-        await page.evaluate(({ id, command }) => {
+        await page.evaluate(({ id, echo }) => {
           const { sftp } = window.refs.get('sftp-' + id)
           const upload = sftp.uploadClipboardImage
           sftp.uploadClipboardImage = async () => {
             sftp.uploadClipboardImage = upload
             const { attachAddon } = window.refs.get('term-' + id)
-            attachAddon.onMsg({ data: command === 'cat x' ? '\b \b' : command })
+            attachAddon.onMsg({ data: echo })
             // An application can request mouse motion with no button down.
             attachAddon.sendToServer('\x1b[<35;3;1M')
             attachAddon.sendToServer(Uint8Array.of(27, 91, 77, 67, 35, 33))
             attachAddon.sendToServer(new Uint8Array(0))
             return '/tmp/echo.png'
           }
-        }, { id, command })
+        }, { id, echo })
         await page.keyboard.press('Alt+v')
         await expect.poll(() => received).toContain('\x1b[<35;3;1M\x1b[MC#!\x1b[200~/tmp/echo.png\x1b[201~')
       }

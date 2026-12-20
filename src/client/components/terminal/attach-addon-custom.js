@@ -205,6 +205,7 @@ export default class AttachAddonCustom {
     // (see _lineHasUnsubmittedInput), because escape sequences put text on the
     // line without sending a printable character.
     this._pendingInputLength = 0
+    this.pendingEchoLength = 0
     // Set by an escape sequence (cursor keys, history recall, bracketed paste)
     // until the line is submitted or cleared: from then on the byte count above
     // can not be trusted, because Up can recall a whole command.
@@ -277,6 +278,9 @@ export default class AttachAddonCustom {
         // window only focus events can arrive independently of output.
         const report = this._pendingWrite ? isTerminalReport(data) : data === ESC + '[I' || data === ESC + '[O'
         if (typeof data === 'string' && data && !report) {
+          // Quick commands bypass the typed line. Count printable input
+          // awaiting output without retaining a copy of the command.
+          this.pendingEchoLength = /\p{Cc}/u.test(data) ? 0 : this.pendingEchoLength + data.length
           this.term?.parent?.startupQueue?.cancelExpect?.(this)
         }
         base._sendData(data)
@@ -465,6 +469,7 @@ export default class AttachAddonCustom {
     }
 
     this._lastDataTime = Date.now()
+    this.pendingEchoLength = 0
     this.writeToTerminal(ev.data)
   }
 
