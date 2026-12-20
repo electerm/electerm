@@ -72,7 +72,7 @@ export function inputToCursor (term) {
 export function applyTypedInput (line, d, trackEcho = false) {
   if (!d) return line
   // Tab asks the shell to supply the rest of the current word.
-  if (d === '\t') return trackEcho ? { ...line, completionAt: line.text.length } : line
+  if (d === '\t') return trackEcho ? { ...line, tail: '', completionAt: line.text.length } : line
   if (line.completionAt && /\p{Cc}/u.test(d)) line = { ...line, completionAt: 0 }
   // Keep text after the caret separate so edits made before a delayed SSH
   // echo are inserted at the caret. Movement still invalidates exit detection.
@@ -139,7 +139,9 @@ export function applyTypedInput (line, d, trackEcho = false) {
   if (trackEcho && !/\p{Cc}/u.test(d)) {
     return { ...line, text: line.text + d, trusted: false }
   }
-  // a control key that is not ours
+  // Untracked control edits (e.g. Readline transpose) can move the caret.
+  // The old suffix must not survive a subsequent line clear.
+  if (trackEcho) return { ...line, text: line.text + tail, tail: '', trusted: false, shellEdit: true }
   return { ...line, trusted: false }
 }
 
