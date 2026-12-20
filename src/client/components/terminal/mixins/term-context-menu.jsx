@@ -29,7 +29,8 @@ function samePasteLine (term, marker, line, typed) {
   for (let row = marker.line; row <= cursorRow; row++) {
     const part = buffer.getLine(row)
     if (!part || (row !== marker.line && !part.isWrapped)) return false
-    text += part.translateToString(true)
+    // A shell may draw an autosuggestion to the right of the cursor.
+    text += part.translateToString(true, 0, row === cursorRow ? buffer.cursorX : undefined)
   }
   text = text.trimEnd()
   const before = line.text.trimEnd()
@@ -45,7 +46,8 @@ function samePasteLine (term, marker, line, typed) {
   }
   const inserted = text.slice(start, end).trim()
   const removed = before.slice(start, oldEnd).trim()
-  return removed.length <= (typed?.erased || 0) && (!inserted || typed?.text.includes(inserted))
+  if (removed && (typed?.eraseFrom == null || start < typed.eraseFrom || removed.length > typed.erased)) return false
+  return !inserted || typed?.text.includes(inserted)
 }
 
 /**
@@ -316,7 +318,7 @@ export const contextMenuMixin = {
     if (!connected() || !attachAddon || this.invalidateImagePaste) return
     // Without shell integration, a prompt change may only be visible as
     // a different input line. Alternate-screen apps repaint continuously.
-    const line = attachAddon._readInputLine()
+    const line = attachAddon._readInputLine(true)
     // A full scrollback buffer reuses the last row number on every newline.
     const marker = line && term.registerMarker()
     // A full-screen app can exit or the shell can draw a new prompt

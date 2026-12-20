@@ -187,6 +187,7 @@ describe('terminal', function () {
       // The echo of a command typed before Alt+V can arrive during upload.
       for (const [command, edit, echo = command] of [
         ['cat '],
+        ['cat ', null, 'cat \x1b[90mold.png\x1b[0m\x1b[7D'],
         ['分析图片 '],
         ['a'.repeat(180)],
         ['cat x', 'Backspace', '\b \b'],
@@ -241,22 +242,32 @@ describe('terminal', function () {
         await expect.poll(() => received).toContain('\x1b[<35;3;1M\x1b[MC#!\x1b[200~/tmp/echo.png\x1b[201~')
       }
 
-      // A shorter prompt replacing an un-echoed read is not an echo.
-      await page.keyboard.press('Control+c')
-      await page.evaluate(id => new Promise(resolve => {
-        window.refs.get('term-' + id).term.write('\r\nFrom: ', resolve)
-      }), id)
-      await page.keyboard.type('ABCD')
-      await page.evaluate(async id => {
-        const pane = window.refs.get('term-' + id)
-        const { sftp } = window.refs.get('sftp-' + id)
-        sftp.uploadClipboardImage = async () => {
-          pane.attachAddon.onMsg({ data: '\r\x1b[KTo: ' })
-          return '/tmp/wrong.png'
+      // Neither an un-echoed read nor an already echoed Ctrl+U can explain
+      // a shorter prompt replacing the previous one.
+      for (const [before, after, erase] of [['From: ', 'To: ', false], ['File> ', '> ', true]]) {
+        await page.keyboard.press('Control+c')
+        const render = text => page.evaluate(({ id, text }) => new Promise(resolve => {
+          window.refs.get('term-' + id).term.write(text, resolve)
+        }), { id, text })
+        await render('\r\n' + before)
+        await page.keyboard.type('old.png')
+        if (erase) {
+          await render('old.png')
+          await page.keyboard.press('Control+u')
+          await render('\r\x1b[K' + before)
         }
-        await pane.pasteClipboardImage()
-      }, id)
-      await expect(page.locator('.message-item.warning').filter({ hasText: '/tmp/wrong.png' })).toBeVisible()
+        const path = '/tmp/wrong-' + erase + '.png'
+        await page.evaluate(async ({ id, after, path }) => {
+          const pane = window.refs.get('term-' + id)
+          const { sftp } = window.refs.get('sftp-' + id)
+          sftp.uploadClipboardImage = async () => {
+            pane.attachAddon.onMsg({ data: '\r\x1b[K' + after })
+            return path
+          }
+          await pane.pasteClipboardImage()
+        }, { id, after, path })
+        await expect(page.locator('.message-item.warning').filter({ hasText: path })).toBeVisible()
+      }
 
       // A failed upload must not paste a path or submit anything.
       await page.evaluate(id => window.refs.get('sftp-' + id).closeRemote(), id)

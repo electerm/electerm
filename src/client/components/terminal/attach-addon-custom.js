@@ -893,14 +893,14 @@ export default class AttachAddonCustom {
   // The input line as the terminal renders it: absolute buffer row plus text,
   // trailing blanks trimmed. null when there is nothing to read (no terminal,
   // or a full-screen app owns the alternate screen).
-  _readInputLine = () => {
+  _readInputLine = (toCursor = false) => {
     const buf = this.term?.buffer?.active
     if (!buf || buf.type === 'alternate' || typeof buf.getLine !== 'function') {
       return null
     }
     const row = (buf.baseY || 0) + (buf.cursorY || 0)
     const line = buf.getLine(row)
-    return line ? { row, text: line.translateToString(true) } : null
+    return line ? { row, text: line.translateToString(true, 0, toCursor ? buf.cursorX : undefined) } : null
   }
 
   // Sample the input line once xterm has parsed a chunk. While nothing is

@@ -177,6 +177,14 @@ export const suggestionsMixin = {
       return
     }
     this.typedLine = applyTypedInput(line, d)
+    // A delayed deletion can remove typed input, never the prompt preceding
+    // it. Keep only its boundary, so no erased text needs to be retained.
+    if (this.isSsh?.() && (d === '\x7f' || d === '\b' || d === '\x15') && line.text) {
+      const shown = this.attachAddon?._readInputLine(true)?.text
+      if (shown?.endsWith(line.text)) {
+        this.typedLine.eraseFrom = shown.slice(0, -line.text.length).trimEnd().length
+      }
+    }
   },
 
   onData (d) {
