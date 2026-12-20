@@ -32,7 +32,7 @@ export default function SshAgentKeys ({ socket, onSelect, onCancel }) {
     <Modal open title='SSH agent keys' footer={null} onCancel={onCancel}>
       <p>Choose a key to save its SHA256 fingerprint. The agent will sign when you connect.</p>
       {error && <Alert type='error' title={error} showIcon />}
-      {agent && !agent.identities.length && <p>The agent has no keys.</p>}
+      {agent && !agent.identities.length && <p>No supported keys found in this agent.</p>}
       <div style={{ maxHeight: '35vh', overflowY: 'auto' }}>
         {agent?.identities.map(({ type, comment, fingerprint }) => (
           <Button

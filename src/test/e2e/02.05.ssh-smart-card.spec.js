@@ -17,6 +17,38 @@ function packet (value) {
   return Buffer.concat([header, bytes])
 }
 
+test('earlier remote desktop hops inherit the final SSH hop’s agent setting', async () => {
+  const options = isolatedAppOptions(mkdtempSync(join(currentTestRoot().root, 'hop-agent-')))
+  const app = await electron.launch(options)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded)
+    await page.evaluate(() => {
+      const bookmark = {
+        id: 'desktop',
+        type: 'vnc',
+        host: 'desktop.example',
+        port: 5900,
+        connectionHoppings: [
+          { id: 'first', host: 'first.example', port: 22 },
+          { id: 'last', host: 'last.example', port: 22, useSshAgent: false }
+        ]
+      }
+      window.store.addItem(bookmark, 'bookmarks')
+      window.store.openBookmarkEdit(bookmark)
+    })
+    const form = page.locator('#vnc-form')
+    await form.getByRole('tab', { name: e('connectionHopping'), exact: true }).click()
+    const picker = { name: 'Keys / PKCS#11', exact: true }
+    // An appended hop becomes the new SSH destination.
+    await expect(form.getByRole('button', picker)).toBeEnabled()
+    await form.locator('.connection-hopping-table .anticon-edit').first().click()
+    await expect(page.locator('.custom-modal-wrap:visible').getByRole('button', picker)).toBeDisabled()
+  } finally {
+    await closeApp(app, __filename)
+  }
+})
+
 test('loads and unloads a PKCS#11 card and saves only its fingerprint', async () => {
   test.skip(process.platform === 'win32' || !existsSync('/usr/bin/ssh-add'))
   const options = isolatedAppOptions(mkdtempSync(join(currentTestRoot().root, 'card-')))
@@ -83,7 +115,7 @@ test('loads and unloads a PKCS#11 card and saves only its fingerprint', async ()
     expect(JSON.stringify(saved)).not.toContain(library)
     await picker.click()
     await modal.getByText('Unload provider…', { exact: true }).click()
-    await expect(modal.getByText('The agent has no keys.')).toBeVisible()
+    await expect(modal.getByText('No supported keys found in this agent.')).toBeVisible()
     expect(operations).toEqual([
       Buffer.concat([Buffer.from([20]), packet(library), packet(pin)]),
       Buffer.concat([Buffer.from([21]), packet(library), packet('')])

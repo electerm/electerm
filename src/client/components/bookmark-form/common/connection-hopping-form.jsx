@@ -40,9 +40,17 @@ export default function ConnectionHoppingForm (props) {
   } = props
   const [authType, setAuthType] = useState(initialValues.authType || authTypeMap.password)
   const [dirty, setDirty] = useState(false)
-  // Hops without a socket override use the parent bookmark's agent.
-  const sshAgent = Form.useWatch('sshAgent', { preserve: true })
-  const useSshAgent = Form.useWatch('useSshAgent', { preserve: true })
+  // Match session-hop: for RDP/VNC the final hop is the SSH destination.
+  // An appended hop becomes that destination and inherits no agent settings.
+  const agentDefaults = Form.useWatch(bookmark => {
+    let destination = bookmark
+    if (bookmark.type === 'rdp' || bookmark.type === 'vnc') {
+      if (!isEdit) return
+      const hops = bookmark.connectionHoppings
+      destination = hops?.[hops.length - 1]
+    }
+    return { sshAgent: destination?.sshAgent, useSshAgent: destination?.useSshAgent }
+  }, { preserve: true })
 
   function onChangeAuthType (e) {
     setAuthType(e.target.value)
@@ -157,7 +165,7 @@ export default function ConnectionHoppingForm (props) {
         store={store}
         authType={authType}
       />
-      {authType !== 'profiles' && <AgentIdentityField defaults={{ sshAgent, useSshAgent }} />}
+      {authType !== 'profiles' && <AgentIdentityField defaults={agentDefaults} />}
       <FormItem {...tailFormItemLayout} className='mg60b'>
         <Button
           type='default'
