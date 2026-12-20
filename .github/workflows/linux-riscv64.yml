@@ -66,7 +66,7 @@ jobs:
         echo "All non-prebuilds .node files are riscv64"
 
     - name: Upload to R2
-      if: ${{ contains(github.event.head_commit.message, '[r2]') }}
+      if: ${{ github.ref_name != 'build-only' && contains(github.event.head_commit.message, '[r2]') }}
       env:
         CF_R2_BUCKET: ${{ secrets.CF_R2_BUCKET }}
         CF_R2_ACCESS_KEY_ID: ${{ secrets.CF_R2_ACCESS_KEY_ID }}

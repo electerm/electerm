@@ -654,9 +654,11 @@ POSTINST
 # Step 6: upload to the GitHub release draft
 # ============================================================================
 upload_to_github() {
-    node "$PROJECT_ROOT/src/build/bin/check-test-app.js" "$1" || exit 1
-    return 0
     local file="$1"
+    if [ "${GITHUB_REF_NAME:-}" = "build-only" ]; then
+        node "$PROJECT_ROOT/src/build/bin/check-test-app.js" "$file" || exit 1
+        return 0
+    fi
     local filename
     filename=$(basename "$file")
 
@@ -748,7 +750,9 @@ main() {
 
     upload_to_github "$tar_file"
     upload_to_github "$deb_file"
-    upload_artifacts_to_r2 "$tar_file" "$deb_file"
+    if [ "${GITHUB_REF_NAME:-}" != "build-only" ]; then
+        upload_artifacts_to_r2 "$tar_file" "$deb_file"
+    fi
 
     log_info "=========================================="
     log_info "Build complete!"
