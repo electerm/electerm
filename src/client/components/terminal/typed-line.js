@@ -54,6 +54,11 @@ export function applyTypedInput (line, d) {
     return line
   }
   if (d.includes('\x1b')) {
+    // Bracketed text can echo like keystrokes but cannot prove an exit.
+    if (d.startsWith('\x1b[200~') && d.endsWith('\x1b[201~')) {
+      const text = d.slice(6, -6)
+      if (!/\p{Cc}/u.test(text)) return { ...line, text: line.text + text, trusted: false }
+    }
     // escape sequence: the line was changed behind our back
     return { ...line, trusted: false }
   }

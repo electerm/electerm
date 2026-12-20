@@ -187,6 +187,7 @@ describe('terminal', function () {
       // The echo of a command typed before Alt+V can arrive during upload.
       for (const [command, edit, echo = command] of [
         ['cat '],
+        ['cat ', 'paste'],
         ['cat ', null, 'cat \x1b[90mold.png\x1b[0m\x1b[7D'],
         ['分析图片 '],
         ['a'.repeat(180)],
@@ -206,13 +207,18 @@ describe('terminal', function () {
         received = ''
         await page.keyboard.press('Control+c')
         const quick = edit === 'quick' || edit === 'split'
-        if (quick) {
+        if (edit === 'paste') {
+          await page.evaluate(({ id, command }) => {
+            window.refs.get('term-' + id).term.paste(command)
+          }, { id, command })
+        } else if (quick) {
           await page.evaluate(({ id, command }) => {
             window.refs.get('term-' + id).runQuickCommand(command, true)
           }, { id, command })
         } else if (command === 'cat ') await page.keyboard.type(command)
         else await page.keyboard.insertText(command)
-        await expect.poll(() => received).toBe('\x03' + command)
+        const input = edit === 'paste' ? '\x1b[200~' + command + '\x1b[201~' : command
+        await expect.poll(() => received).toBe('\x03' + input)
         if (edit === 'split') {
           await page.evaluate(id => {
             const { attachAddon } = window.refs.get('term-' + id)
@@ -222,7 +228,7 @@ describe('terminal', function () {
         } else if (edit === 'combined') {
           await page.keyboard.press('Backspace')
           await page.keyboard.type('y ')
-        } else if (edit && !quick) {
+        } else if (edit && !quick && edit !== 'paste') {
           await page.evaluate(({ id, command }) => new Promise(resolve => {
             window.refs.get('term-' + id).term.write('\r\n$ ' + command, resolve)
           }), { id, command: edit === 'partial' ? 'cat o' : command })
