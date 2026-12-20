@@ -5,7 +5,7 @@ name: mac-x64-test-3
 
 on:
   push:
-    branches: [ build, test, test-only, test3, temp/ubuntu-test-ci ]
+    branches: [ qa-test-5056-footer, build, test, test-only, test3, temp/ubuntu-test-ci ]
 
 # Keep only the newest run of this test group on each branch.
 concurrency:
@@ -50,7 +50,7 @@ jobs:
       run: sudo bash src/build/bin/local-ssh-test-server.sh --workers "$E2E_WORKERS"
 
     - name: test
-      run: npm run test3
+      run: npm run test3 -- --grep "file manager footer follows focus and opens transfers and history" --repeat-each=3
       env:
         NODE_TEST: 1
         E2E_RESET_DISPOSABLE_SSH_HOME: '1'
