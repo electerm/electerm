@@ -90,6 +90,19 @@ jobs:
       working-directory: /tmp/electerm_build
       run: npm run pb
 
+    - name: Install runtime libraries for the packaged Electron smoke test
+      run: |
+        id
+        ldd /tmp/electerm_build/node_modules/electron/dist/electron | grep "not found" || true
+        if [ "$(id -u)" = 0 ]; then
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libgbm1 libasound2 libgtk-3-0 libnss3 libxss1 libxtst6 libatk-bridge2.0-0
+        else
+          sudo apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libgbm1 libasound2 libgtk-3-0 libnss3 libxss1 libxtst6 libatk-bridge2.0-0
+        fi
+        ldd /tmp/electerm_build/node_modules/electron/dist/electron | grep "not found" || true
+
     - name: Build legacy packages
       working-directory: /tmp/electerm_build
       env:
