@@ -102,6 +102,7 @@ Thank you to Shengsuanyun for sponsoring Electerm! Shengsuanyun gives AI-native 
 - 🇺🇸 🇨🇳 🇧🇷 🇷🇺 🇪🇸 🇫🇷 🇹🇷 🇭🇰 🇯🇵 🇸🇦 🇰🇷 🇩🇪 🇮🇩 🇵🇱 🇭🇺 🇺🇦 Multi-language support([electerm-locales](https://github.com/electerm/electerm-locales), contributions/fixes welcome)
 - Double click to directly edit (small) remote files.
 - All kind of auth methods: publicKey, password, ssh agent, certificates, otp, netbird etc.
+- [PKCS#11 smart cards for SSH](src/docs/ssh-smart-card.md) through an SSH agent
 - Support Zmodem(rz, sz), and [Trzsz](https://github.com/trzsz/trzsz)(trz/tsz).
 - Support ssh related features: tunnel, connection hopping.
 - Customizable UI: themes, background image, transparent window(Mac, win).

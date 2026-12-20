@@ -455,6 +455,16 @@ function initIpc () {
   }
   const documentGlobals = {
     init,
+    listAgentIdentities: authorizedAction(setting => require('./ssh-smart-card').listAgentIdentities(setting)),
+    changeSshProvider: authorizedAction((action, pin) => require('./ssh-smart-card').changeProvider(async () => {
+      const result = await dialog.showOpenDialog(globalState.get('win'), {
+        title: 'Choose a trusted PKCS#11 library',
+        message: 'Choose the installed PKCS#11 library for your smart card.',
+        buttonLabel: action === 'load' ? 'Load into SSH agent' : 'Unload from SSH agent',
+        properties: ['openFile', 'showHiddenFiles', 'dontAddToRecent']
+      })
+      return result.filePaths[0]
+    }, action, pin)),
     trashItem: authorizedAction(file => {
       if (!path.isAbsolute(file)) throw new Error('Expected an absolute path')
       const target = path.resolve(file)

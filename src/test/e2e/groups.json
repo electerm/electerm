@@ -37,6 +37,7 @@
         "src/test/e2e/0102.mfa-prompt-lifetime.spec.js",
         "src/test/e2e/0107.desktop-terminal-exit.spec.js",
         "src/test/e2e/02.04.profile-use.spec.js",
+        "src/test/e2e/02.05.ssh-smart-card.spec.js",
         "src/test/e2e/02.22.password-settings.spec.js",
         "src/test/e2e/02.5.0.tab-context-reload.spec.js",
         "src/test/e2e/02.5.3.numbered-tabs.spec.js",

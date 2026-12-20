@@ -102,6 +102,7 @@ x6.ai 一个 Key 直连 Claude、GPT、Gemini、Grok 及国产主流模型等 10
 - 🇺🇸 🇨🇳 🇧🇷 🇷🇺 🇪🇸 🇫🇷 🇹🇷 🇭🇰 🇯🇵 🇸🇦 🇩🇪 🇰🇷 🇮🇩 🇵🇱 多国语言支持([electerm-locales](https://github.com/electerm/electerm-locales), 欢迎提交代码)
 - 双击直接编辑(小)远程文件.
 - 全类型认证方式: publicKey, password, ssh agent, 证书, otp, netbird 等.
+- 通过 SSH 代理使用 [PKCS#11 智能卡](ssh-smart-card.md) 登录
 - 支持 Zmodem(rz, sz), 以及 [Trzsz](https://github.com/trzsz/trzsz)(trz/tsz).
 - 支持 ssh 相关特性: 隧道, 连接跳转.
 - 可定制 UI: 主题, 背景图片, 透明窗口(Mac, win).

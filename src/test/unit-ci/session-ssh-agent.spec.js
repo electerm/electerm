@@ -379,6 +379,40 @@ describe('SSH agent auth', () => {
     assert.equal(buildConnectOptions({ sshAgent: 'none' }).agent, undefined)
   })
 
+  test('a selected agent fingerprint signs without a local private key', async t => {
+    const { listAgentIdentities } = require('../../app/lib/ssh-smart-card')
+    const signer = generateKey({ dir: tmpDir, name: 'card', type: 'ecdsa', bits: 256 })
+    const agent = startAgent(signer.keyPath)
+    t.after(() => agent.kill())
+    fs.unlinkSync(signer.keyPath)
+    const sshAgent = agent.env.SSH_AUTH_SOCK
+    const result = await listAgentIdentities(sshAgent)
+    assert.equal(result.canManage, false)
+    const fingerprint = runCommand('ssh-keygen', ['-lf', signer.keyPath + '.pub']).split(' ')[1]
+    assert.deepEqual(result.identities, [{ type: 'ecdsa-sha2-nistp256', comment: 'electerm-card', fingerprint }])
+    setEnv('SSH_AUTH_SOCK', sshAgent)
+    assert.equal((await listAgentIdentities('$SSH_AUTH_SOCK')).canManage, process.platform !== 'win32')
+    const server = await startServer(signer.publicKey)
+    t.after(() => server.close())
+    const term = await session({
+      host: '127.0.0.1', username: USERNAME, port: server.port, agentIdentity: fingerprint, enableSsh: false
+    }, makeWs())
+    term.kill()
+  })
+
+  test('provider management requires the desktop agent and an explicit library selection', async t => {
+    const { changeProvider } = require('../../app/lib/ssh-smart-card')
+    const choose = t.mock.fn(async () => undefined)
+    await assert.rejects(changeProvider(choose, 'load'), /local OpenSSH agent/)
+    if (process.platform === 'win32') return
+    setEnv('SSH_AUTH_SOCK', path.join(tmpDir, 'missing.sock'))
+    await assert.rejects(changeProvider(choose, 'load', 'bad\npin'), /Invalid PIN/)
+    await assert.rejects(changeProvider(choose, 'other'), /Unknown PKCS/)
+    assert.equal(choose.mock.callCount(), 0)
+    assert.equal(await changeProvider(choose, 'load'), false)
+    await assert.rejects(changeProvider(async () => 'relative.so', 'load'), /absolute/)
+  })
+
   test('imports a CertificateFile with a default signing identity', async t => {
     const sshDir = path.join(os.homedir(), '.ssh')
     fs.mkdirSync(sshDir, { recursive: true })

@@ -40,6 +40,9 @@ export default function ConnectionHoppingForm (props) {
   } = props
   const [authType, setAuthType] = useState(initialValues.authType || authTypeMap.password)
   const [dirty, setDirty] = useState(false)
+  // Hops without a socket override use the parent bookmark's agent.
+  const sshAgent = Form.useWatch('sshAgent', { preserve: true })
+  const useSshAgent = Form.useWatch('useSshAgent', { preserve: true })
 
   function onChangeAuthType (e) {
     setAuthType(e.target.value)
@@ -154,7 +157,7 @@ export default function ConnectionHoppingForm (props) {
         store={store}
         authType={authType}
       />
-      {authType !== 'profiles' && <AgentIdentityField />}
+      {authType !== 'profiles' && <AgentIdentityField defaults={{ sshAgent, useSshAgent }} />}
       <FormItem {...tailFormItemLayout} className='mg60b'>
         <Button
           type='default'
