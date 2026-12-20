@@ -194,6 +194,7 @@ describe('terminal', function () {
         ['cat x', 'replace', '\by '],
         ['cat x', 'combined', 'cat x\b \by '],
         ['cat x', 'Control+u', '\r$ \x1b[K'],
+        ['cat old', 'partial', 'ld\r$ \x1b[K'],
         ['ls ', 'quick'],
         ['cat ', 'split', 'at ']
       ]) {
@@ -219,8 +220,9 @@ describe('terminal', function () {
         } else if (edit && !quick) {
           await page.evaluate(({ id, command }) => new Promise(resolve => {
             window.refs.get('term-' + id).term.write('\r\n$ ' + command, resolve)
-          }), { id, command })
-          await page.keyboard.press(edit === 'replace' ? 'Backspace' : edit)
+          }), { id, command: edit === 'partial' ? 'cat o' : command })
+          const key = edit === 'partial' ? 'Control+u' : edit
+          await page.keyboard.press(edit === 'replace' ? 'Backspace' : key)
           if (edit === 'replace') await page.keyboard.type('y ')
           await expect.poll(() => received.length).toBeGreaterThan(command.length + 1)
         }

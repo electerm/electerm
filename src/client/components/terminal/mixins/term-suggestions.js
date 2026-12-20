@@ -180,9 +180,14 @@ export const suggestionsMixin = {
     // A delayed deletion can remove typed input, never the prompt preceding
     // it. Keep only its boundary, so no erased text needs to be retained.
     if (this.isSsh?.() && (d === '\x7f' || d === '\b' || d === '\x15') && line.text) {
-      const shown = this.attachAddon?._readInputLine(true)?.text
-      if (shown?.endsWith(line.text)) {
-        this.typedLine.eraseFrom = shown.slice(0, -line.text.length).trimEnd().length
+      const shown = this.attachAddon?._readInputLine(true)?.text || ''
+      // At the time of the edit only a prefix may have echoed. Match the
+      // longest such prefix at the end of the visible row.
+      for (let n = Math.min(shown.length, line.text.length); n > 0; n--) {
+        if (shown.endsWith(line.text.slice(0, n))) {
+          this.typedLine.eraseFrom = shown.slice(0, -n).trimEnd().length
+          break
+        }
       }
     }
   },
