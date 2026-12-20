@@ -32,63 +32,9 @@ async function main () {
   addLegacySuffix()
 
   echo('============================================')
-  echo('==== Start: build linux.arm64.tar.gz ====')
-  echo('============================================')
-  let src = 'linux-arm64-legacy.tar.gz'
-  renameDist()
-  writeSrc(src)
-  replaceJSON(
-    (data) => {
-      data.linux.target = ['tar.gz']
-    }
-  )
-  setChannel(src)
-  await run(`${pb} --config.afterPack=./src/build/bin/prepare-linux-tar.js --linux --arm64`).catch(error => {
-    echo('❌ Fatal error in build linux.arm64.tar.gz:')
-    console.error(error)
-  })
-  await uploadToR2(src)
-
-  echo('============================================')
-  echo('==== Start: build linux.arm64.deb ====')
-  echo('============================================')
-  src = 'linux-arm64-legacy.deb'
-  renameDist()
-  writeSrc(src)
-  replaceJSON(
-    (data) => {
-      data.linux.target = ['deb']
-    }
-  )
-  setChannel(src)
-  await run(`${pb} --linux --arm64`).catch(error => {
-    echo('❌ Fatal error in build linux.arm64.deb:')
-    console.error(error)
-  })
-  await uploadToR2(src)
-
-  echo('============================================')
-  echo('==== Start: build linux.aarch64.rpm ====')
-  echo('============================================')
-  src = 'linux-aarch64-legacy.rpm'
-  renameDist()
-  writeSrc(src)
-  replaceJSON(
-    (data) => {
-      data.linux.target = ['rpm']
-    }
-  )
-  setChannel(src)
-  await run(`${pb} --linux --arm64`).catch(error => {
-    echo('❌ Fatal error in build linux.aarch64.rpm:')
-    console.error(error)
-  })
-  await uploadToR2(src)
-
-  echo('============================================')
   echo('==== Start: build linux.arm64.AppImage ====')
   echo('============================================')
-  src = 'linux-arm64-legacy.AppImage'
+  let src = 'linux-arm64-legacy.AppImage'
   renameDist()
   writeSrc(src)
   prepareArmAppImage()

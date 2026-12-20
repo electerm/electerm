@@ -15,60 +15,9 @@ async function main () {
   echo('============================================')
 
   echo('============================================')
-  echo('==== Start: build linux.arm64.tar.gz ====')
-  echo('============================================')
-  let src = 'linux-arm64.tar.gz'
-  renameDist()
-  writeSrc(src)
-  replaceJSON(
-    (data) => {
-      data.linux.target = ['tar.gz']
-    }
-  )
-  await run(`${pb} --config.afterPack=./src/build/bin/prepare-linux-tar.js --linux --arm64`).catch(error => {
-    echo('❌ Fatal error in build linux.arm64.tar.gz:')
-    console.error(error)
-  })
-  await uploadToR2(src)
-
-  echo('============================================')
-  echo('==== Start: build linux.arm64.deb ====')
-  echo('============================================')
-  src = 'linux-arm64.deb'
-  renameDist()
-  writeSrc(src)
-  replaceJSON(
-    (data) => {
-      data.linux.target = ['deb']
-    }
-  )
-  await run(`${pb} --linux --arm64`).catch(error => {
-    echo('❌ Fatal error in build linux.arm64.deb:')
-    console.error(error)
-  })
-  await uploadToR2(src)
-
-  echo('============================================')
-  echo('==== Start: build linux.aarch64.rpm ====')
-  echo('============================================')
-  src = 'linux-aarch64.rpm'
-  renameDist()
-  writeSrc(src)
-  replaceJSON(
-    (data) => {
-      data.linux.target = ['rpm']
-    }
-  )
-  await run(`${pb} --linux --arm64`).catch(error => {
-    echo('❌ Fatal error in build linux.aarch64.rpm:')
-    console.error(error)
-  })
-  await uploadToR2(src)
-
-  echo('============================================')
   echo('==== Start: build linux.arm64.AppImage ====')
   echo('============================================')
-  src = 'linux-arm64.AppImage'
+  let src = 'linux-arm64.AppImage'
   renameDist()
   writeSrc(src)
   prepareArmAppImage()
