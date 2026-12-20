@@ -23,6 +23,20 @@ const exitCommandReg = /^(?:exit|logout|quit)(?:\s|$)/
 
 export const emptyTypedLine = () => ({ text: '', trusted: true })
 
+// Read the whole logical line up to the cursor, excluding shell autosuggestions.
+export function inputToCursor (term) {
+  const buf = term?.buffer.active
+  if (buf?.type !== 'normal') return null
+  const cursor = buf.baseY + buf.cursorY
+  let row = cursor
+  while (row > 0 && buf.getLine(row)?.isWrapped) row--
+  let text = ''
+  for (let i = row; i <= cursor; i++) {
+    text += buf.getLine(i).translateToString(true, 0, i === cursor ? buf.cursorX : undefined)
+  }
+  return { row, offset: row - cursor, text }
+}
+
 /**
  * @param {{text: string, trusted: boolean, erased?: number}} line
  * @param {string} d - one chunk of terminal input
@@ -37,10 +51,13 @@ export function applyTypedInput (line, d) {
     // escape sequence: the line was changed behind our back
     return { ...line, trusted: false }
   }
-  if (d === '\x7f' || d === '\b') {
-    return line.text
-      ? { ...line, text: line.text.slice(0, -1), erased: (line.erased || 0) + 1 }
-      : line
+  if (d === '\x7f' || d === '\b' || d === '\x17') {
+    // Ctrl+W erases a word. Backspace removes a complete Unicode code point.
+    const text = d === '\x17'
+      ? line.text.trimEnd().slice(0, line.text.trimEnd().lastIndexOf(' ') + 1)
+      : line.text.replace(/.$/u, '')
+    const erased = (line.erased || 0) + line.text.length - text.length
+    return { ...line, text, erased, trusted: d !== '\x17' && line.trusted }
   }
   if (d === '\x03' || d === '\x15') {
     // Ctrl+C / Ctrl+U: the line is gone, and any doubt about it with it

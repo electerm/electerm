@@ -2,6 +2,7 @@ import { debounce } from 'lodash-es'
 import { refsStatic } from '../../common/ref.js'
 import {
   emptyTypedLine,
+  inputToCursor,
   applyTypedInput,
   isExitCommandLine
 } from '../typed-line.js'
@@ -179,8 +180,8 @@ export const suggestionsMixin = {
     this.typedLine = applyTypedInput(line, d)
     // A delayed deletion can remove typed input, never the prompt preceding
     // it. Keep only its boundary, so no erased text needs to be retained.
-    if (this.isSsh?.() && (d === '\x7f' || d === '\b' || d === '\x15') && line.text) {
-      const shown = this.attachAddon?._readInputLine(true)?.text || ''
+    if (this.isSsh?.() && (d === '\x7f' || d === '\b' || d === '\x15' || d === '\x17') && line.text) {
+      const shown = inputToCursor(this.term)?.text || ''
       // At the time of the edit only a prefix may have echoed. Match the
       // longest such prefix at the end of the visible row.
       for (let n = Math.min(shown.length, line.text.length); n > 0; n--) {

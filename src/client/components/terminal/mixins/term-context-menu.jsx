@@ -1,6 +1,7 @@
 import Modal from '../../common/modal'
 import { readClipboardAsync, readClipboard, copy } from '../../../common/clipboard.js'
 import createSftp from '../../../common/sftp.js'
+import { inputToCursor } from '../typed-line.js'
 import message from '../../common/message'
 import { isWin, isMac, isMacJs, connectionMap } from '../../../common/constants.js'
 import iconsMap from '../../sys-menu/icons-map.jsx'
@@ -22,17 +23,9 @@ const e = window.translate
 // A busy SSH link can still be echoing text typed before the shortcut.
 function samePasteLine (term, marker, line, typed) {
   if (!marker) return true // Alternate screen. The application owns the display.
-  const buffer = term.buffer.active
-  const cursorRow = buffer.baseY + buffer.cursorY
-  if (marker.isDisposed || marker.line > cursorRow) return false
-  let text = ''
-  for (let row = marker.line; row <= cursorRow; row++) {
-    const part = buffer.getLine(row)
-    if (!part || (row !== marker.line && !part.isWrapped)) return false
-    // A shell may draw an autosuggestion to the right of the cursor.
-    text += part.translateToString(true, 0, row === cursorRow ? buffer.cursorX : undefined)
-  }
-  text = text.trimEnd()
+  const current = inputToCursor(term)
+  if (marker.isDisposed || marker.line !== current?.row) return false
+  const text = current.text.trimEnd()
   const before = line.text.trimEnd()
   if (text === before) return true
   // Match both parts of the edit. A shorter prompt alone isn't a deletion.
@@ -318,9 +311,9 @@ export const contextMenuMixin = {
     if (!connected() || !attachAddon || this.invalidateImagePaste) return
     // Without shell integration, a prompt change may only be visible as
     // a different input line. Alternate-screen apps repaint continuously.
-    const line = attachAddon._readInputLine(true)
+    const line = inputToCursor(term)
     // A full scrollback buffer reuses the last row number on every newline.
-    const marker = line && term.registerMarker()
+    const marker = line && term.registerMarker(line.offset)
     // A full-screen app can exit or the shell can draw a new prompt
     // without the user typing anything during the upload.
     let changed = false
