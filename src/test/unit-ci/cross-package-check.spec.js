@@ -5,7 +5,7 @@ const path = require('node:path')
 const { tmpdir } = require('node:os')
 const { execFileSync } = require('node:child_process')
 const { createPackage } = require('@electron/asar')
-const { checkCrossProduct } = require('../../build/bin/check-test-app')
+const { checkCrossProduct, checkResources } = require('../../build/bin/check-test-app')
 const { version } = require('../../../package.json')
 
 function put (root, name, data = 'fixture') {
@@ -88,5 +88,17 @@ test('legacy cross archives use their input Electron version, not the restored r
   await makeAsar(dir, reference, '22.3.27', 'linux-loong64-legacy.tar.gz', true)
   for (const [arch, format] of [['loong64-legacy', 'tar.gz'], ['loong64-legacy', 'deb'], ['loongarch64-legacy', 'deb']]) {
     checkCrossProduct(await product(dir, arch, format, '22.3.27', 258, true), reference, '22.3.27')
+  }
+})
+
+test('does not reuse cached ASAR headers when dist is rebuilt at the same path', async t => {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), 'electerm-rebuilt-asar-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const archive = path.join(dir, 'app.asar')
+  const reference = path.join(dir, 'reference.asar')
+  for (const [electron, src, legacy] of [['44.11.5', 'linux-x64.tar.gz', false], ['22.3.27', 'linux-amd64.deb', true]]) {
+    await makeAsar(dir, archive, electron, src, legacy)
+    await makeAsar(dir, reference, electron, src, legacy)
+    assert.strictEqual(checkResources(dir, src, reference, electron).bundled, !legacy)
   }
 })

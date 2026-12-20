@@ -4,7 +4,7 @@ const path = require('path')
 const assert = require('assert')
 const { spawnSync } = require('child_process')
 const { tmpdir } = require('os')
-const { extractFile, listPackage } = require('@electron/asar')
+const { extractFile, listPackage, uncache } = require('@electron/asar')
 const { electronMajorVersion, LEGACY_MAJOR } = require('./inject-polyfills')
 const { version } = require('../../../package.json')
 
@@ -79,6 +79,10 @@ function checkResources (resources, src, reference, electronVersion) {
   const asar = path.join(resources, 'app.asar')
   const loose = path.join(resources, 'app')
   const archived = fs.existsSync(asar)
+  // electron-builder recreates dist at the same path for each package.
+  // ASAR caches headers by filename; discard offsets from the previous build.
+  if (archived) uncache(asar)
+  if (reference) uncache(reference)
   assert.strictEqual(archived, !src.includes('loose'))
   const read = archived
     ? file => extractFile(asar, path.normalize(file))
@@ -167,3 +171,4 @@ if (require.main === module) {
 }
 module.exports = check
 module.exports.checkCrossProduct = checkCrossProduct
+module.exports.checkResources = checkResources
