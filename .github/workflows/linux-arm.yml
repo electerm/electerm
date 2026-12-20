@@ -36,7 +36,7 @@ jobs:
           build-essential \
           gcc-arm-linux-gnueabihf \
           g++-arm-linux-gnueabihf \
-          patchelf \
+          curl \
           libnss3-dev \
           libsecret-1-dev \
           fakeroot \

@@ -1,6 +1,7 @@
 // ARM64 build hosts need an explicit ARM hard-float compiler for ARMv7 modules.
 const assert = require('assert')
 const fs = require('fs')
+const { createHash } = require('crypto')
 const os = require('os')
 const path = require('path')
 const { execFileSync } = require('child_process')
@@ -65,22 +66,28 @@ function prepareArmv7l () {
 let cache
 function prepareArmAppImage () {
   if (cache) return
-  // The pinned legacy electron-builder tool bundle's two ARM runtimes link
-  // to the development symlink libz.so. Use the standard zlib SONAME instead.
-  // Patch the verified runtime *before* app-builder appends the squashfs and
-  // computes its update metadata; never edit a completed release artifact.
+  // The pinned legacy tool bundle links its ARM runtimes to the development
+  // symlink libz.so. Use official static type-2 runtimes instead (the same
+  // upstream release used by newer electron-builder toolsets). Replace them
+  // before app-builder creates squashfs and computes update metadata.
   const bundle = 'appimage-12.0.1'
   const checksum = '3el6RUh6XoYJCI/ZOApyb0LLU/gSxDntVZ46R6+JNEANzfSo7/TfrzCRp5KlDo35c24r3ZOP7nnw4RqHwkMRLw=='
   const nextCache = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-arm-appimage-'))
-  const env = { ...process.env, ELECTRON_BUILDER_CACHE: nextCache }
+  const env = { ...process.env, ELECTRON_BUILDER_CACHE: nextCache, SZA_PATH: require('7zip-bin').path7za }
   const tool = require('app-builder-bin').appBuilderPath
   const dir = execFileSync(tool, ['download-artifact', '--name', bundle, '--url', `https://github.com/electron-userland/electron-builder-binaries/releases/download/${bundle}/${bundle}.7z`, '--sha512', checksum], { env, encoding: 'utf8' }).trim()
   assert.strictEqual(path.resolve(dir), path.join(nextCache, 'appimage', bundle))
-  for (const arch of ['arm64', 'armv7l']) {
+  const runtimes = {
+    arm64: ['aarch64', '00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444'],
+    armv7l: ['armhf', 'e9060d37577b8a29914ec12d8740add24e19ff29012fb1fa0f60daf62db0688d']
+  }
+  for (const [arch, [upstream, digest]] of Object.entries(runtimes)) {
     const runtime = path.join(dir, `runtime-${arch}`)
-    const needed = () => execFileSync('patchelf', ['--print-needed', runtime], { encoding: 'utf8' }).trim().split(/\s+/)
-    if (needed().includes('libz.so')) execFileSync('patchelf', ['--replace-needed', 'libz.so', 'libz.so.1', runtime])
-    assert(needed().includes('libz.so.1') && !needed().includes('libz.so'), `invalid ${arch} zlib dependency`)
+    const download = path.join(nextCache, `runtime-${upstream}`)
+    execFileSync('curl', ['-fLsS', '--retry', '3', '--connect-timeout', '20', `https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-${upstream}`, '-o', download])
+    assert.strictEqual(createHash('sha256').update(fs.readFileSync(download)).digest('hex'), digest, `runtime checksum mismatch: ${arch}`)
+    fs.copyFileSync(download, runtime)
+    fs.chmodSync(runtime, 0o755)
     const header = fs.readFileSync(runtime)
     assert(header.subarray(8, 11).equals(Buffer.from([0x41, 0x49, 2])), `not an AppImage runtime: ${arch}`)
     const end = header[4] === 2
