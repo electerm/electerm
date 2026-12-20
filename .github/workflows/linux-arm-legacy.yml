@@ -101,6 +101,16 @@ jobs:
           sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libgbm1 libasound2 libgtk-3-0 libnss3 libxss1 libxtst6 libatk-bridge2.0-0
         fi
 
+    - name: Install ARM cross-compiler and AppImage runtime tools
+      run: |
+        if [ "$(id -u)" = 0 ]; then
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf patchelf
+        else
+          sudo apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf patchelf
+        fi
+
     - name: Build legacy packages
       working-directory: /tmp/electerm_build
       env:

@@ -34,6 +34,9 @@ jobs:
         sudo apt-get install -y \
           python3-dev \
           build-essential \
+          gcc-arm-linux-gnueabihf \
+          g++-arm-linux-gnueabihf \
+          patchelf \
           libnss3-dev \
           libsecret-1-dev \
           fakeroot \
