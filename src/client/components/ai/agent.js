@@ -12,6 +12,7 @@ import {
   summarizeMessages,
   autoCompressSession
 } from './ai-compress'
+import { showDesktopNotification } from '../../common/desktop-notification'
 import uid from '../../common/uid'
 
 const MAX_ITERATIONS = 150
@@ -58,6 +59,23 @@ Reply in ${lang} language.`)
 
 function updateChatEntry (chatEntry, updates) {
   window.store.updateAiHistoryEntry(chatEntry.id, updates)
+}
+
+function notifyAgentCompletion (chatSessionId) {
+  const { store } = window
+  const { agentCompletionNotification, agentNotificationSound } = store.config
+  if (agentCompletionNotification === false || document.hasFocus()) return
+  const hasSession = () => store.aiChatHistory.some(entry => entry.chatSessionId === chatSessionId)
+  if (!hasSession()) return
+  // Keep prompts, replies and terminal output off the lock screen.
+  showDesktopNotification({
+    body: window.getLang()?.agentReplyReady || 'Your AI Agent reply is ready.',
+    silent: agentNotificationSound === false
+  }, () => {
+    if (!hasSession()) return
+    store.handleOpenAIPanel()
+    store.loadChatSession(chatSessionId)
+  })
 }
 
 async function callBackendAIchatWithTools (messages, config, requestId) {
@@ -251,6 +269,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
           finalResponseStart: finalText ? accumulatedContent.length + separator.length : 0
         })
         abortRef?.onAnswered?.()
+        if (finalText?.trim()) notifyAgentCompletion(chatEntry.chatSessionId)
         return
       }
 

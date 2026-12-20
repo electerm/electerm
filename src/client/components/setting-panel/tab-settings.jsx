@@ -56,7 +56,7 @@ export default auto(function TabSettings (props) {
     ])
     elem = <SyncSetting {...syncProps} />
   } else if (sid === settingAIId && !isAIDisabled()) {
-    elem = <SettingAI autoCompress={store.aiAutoCompress} />
+    elem = <SettingAI autoCompress={store.aiAutoCompress} config={store.config} />
   } else if (sid === settingShortcutsId) {
     elem = <Shortcuts shortcuts={store.config.shortcuts} />
   } else if (sid === settingPasswordsId) {

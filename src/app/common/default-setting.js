@@ -90,6 +90,8 @@ module.exports = exports.default = {
   autoDistributeTabsWhenLayoutChange: false,
   disableShortcutBar: false,
   terminalBell: 'tabIcon',
+  agentCompletionNotification: true,
+  agentNotificationSound: true,
   onlyShowTitleInTab: false,
   unseenTabOutput: 'temporary',
   disableConfirmForLargeClipboardContent: false,
