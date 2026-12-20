@@ -5,7 +5,7 @@ name: mac-x64-test-2
 
 on:
   push:
-    branches: [ build, test, test-only, test2 ]
+    branches: [ qa-build-5056-v6.6.11, build, test, test-only, test2 ]
 
 # Keep only the newest run of this test group on each branch.
 concurrency:

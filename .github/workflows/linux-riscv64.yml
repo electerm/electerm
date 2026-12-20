@@ -13,7 +13,7 @@ name: linux-riscv64
 
 on:
   push:
-    branches: [ build, test, build-only, riscv64, linux-riscv64 ]
+    branches: [ qa-build-5056-v6.6.11, build, test, build-only, riscv64, linux-riscv64 ]
 
 jobs:
   build:

@@ -399,9 +399,9 @@ POSTINST
 # ============================================================================
 upload_to_github() {
     local file="$1"
-    if [ "${GITHUB_REF_NAME:-}" = "build-only" ]; then
+    if [ "${GITHUB_REF_NAME:-}" = "build-only" ] || [ "${GITHUB_REF_NAME:-}" = "qa-build-5056-v6.6.11" ]; then
         node "$PROJECT_ROOT/src/build/bin/check-test-app.js" "$file" "$WORK_DIR/app.asar" "$ELECTRON_VERSION" || exit 1
-        return 0
+        if [ "${GITHUB_REF_NAME:-}" = "build-only" ]; then return 0; fi
     fi
     local filename
     filename=$(basename "$file")
@@ -420,6 +420,11 @@ upload_to_github() {
     electerm_version=$(get_version)
 
     local release_name="v${electerm_version}"
+
+    # QA uploads must target the newly created draft, never a public release.
+    if [ "${GITHUB_REF_NAME:-}" = "qa-build-5056-v6.6.11" ]; then
+        [ "$(gh release view "$release_name" --json isDraft --jq .isDraft)" = "true" ] || { log_error "QA draft is missing or published"; exit 1; }
+    fi
 
     log_info "Uploading $filename to GitHub release draft '${release_name}'..."
 

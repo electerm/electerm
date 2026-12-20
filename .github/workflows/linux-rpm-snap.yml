@@ -5,7 +5,7 @@ name: linux-rpm-snap
 
 on:
   push:
-    branches: [ build, test, build-only, linux-rpm-snap ]
+    branches: [ qa-build-5056-v6.6.11, build, test, build-only, linux-rpm-snap ]
 
 jobs:
   build:

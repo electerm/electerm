@@ -26,7 +26,7 @@ name: linux-ppc64le
 
 on:
   push:
-    branches: [ build, test, build-only, ppc64le ]
+    branches: [ qa-build-5056-v6.6.11, build, test, build-only, ppc64le ]
   workflow_dispatch:
 
 jobs:

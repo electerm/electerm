@@ -27,6 +27,7 @@
     "icon": "node_modules/@electerm/electerm-resource/build/icons-win.ico",
     "publish": {
       "provider": "github",
+      "releaseType": "draft",
       "channel": "${env.WORKFLOW_NAME}"
     }
   },
@@ -100,6 +101,7 @@
     "icon": "node_modules/@electerm/electerm-resource/build/icons.icns",
     "publish": {
       "provider": "github",
+      "releaseType": "draft",
       "channel": "${env.WORKFLOW_NAME}"
     },
     "hardenedRuntime": true,
@@ -134,6 +136,7 @@
     ],
     "publish": {
       "provider": "github",
+      "releaseType": "draft",
       "channel": "${env.WORKFLOW_NAME}"
     },
     "desktop": {
@@ -146,6 +149,7 @@
     "confinement": "classic",
     "publish": {
       "provider": "github",
+      "releaseType": "draft",
       "channel": "${env.WORKFLOW_NAME}"
     }
   },

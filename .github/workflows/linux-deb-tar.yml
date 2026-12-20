@@ -5,7 +5,7 @@ name: linux-deb-tar
 
 on:
   push:
-    branches: [ build, test, build-only, linux-deb-tar ]
+    branches: [ qa-build-5056-v6.6.11, build, test, build-only, linux-deb-tar ]
 
 jobs:
   build:
