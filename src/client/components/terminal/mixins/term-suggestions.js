@@ -161,7 +161,7 @@ export const suggestionsMixin = {
     if (line.history || line.completionAt) {
       const text = this.getCurrentInput()
       if (line.history || (text.startsWith(line.text) && text.length > line.text.length)) {
-        line = { text, trusted: false, recallFrom: line.recallFrom }
+        line = { text, trusted: false, shellEdit: true }
       }
     }
     // Ctrl+D on an empty line is EOF, which ends the shell like `exit`. Typed
@@ -188,8 +188,10 @@ export const suggestionsMixin = {
     }
     const trackEcho = !!this.isSsh?.()
     this.typedLine = applyTypedInput(line, d, trackEcho)
-    if (this.typedLine.history) {
-      this.typedLine.recallFrom = inputToCursor(this.term)?.text.trimEnd()
+    // A two-byte Meta chord can edit a word. Longer escape sequences
+    // include automatic terminal reports, which are not editing requests.
+    if (trackEcho && (this.typedLine.history || (d.length === 2 && d[0] === '\x1b') || d === '\t')) {
+      this.typedLine.shellEdit = true
     }
     // A delayed deletion can remove typed input, never the prompt preceding
     // it. Keep only its boundary, so no erased text needs to be retained.

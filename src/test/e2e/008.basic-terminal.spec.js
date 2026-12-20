@@ -195,6 +195,8 @@ describe('terminal', function () {
         ['cat ' + 'a'.repeat(180) + ' x', 'Backspace', '\b \b'],
         ['cat 🖼', 'Backspace', '\r$ cat \x1b[K'],
         ['cat old.png', 'Control+w', '\r$ cat \x1b[K'],
+        ['cat old', 'Alt+Backspace', '\r$ cat \x1b[K'],
+        ['ls', 'cycle', '\r$ echo \x1b[K'],
         ['cat old.png', 'history', '\r$ cat \x1b[K'],
         ['echo ', 'recall', 'echo '],
         ['cat ""', 'ArrowLeft', '\b'],
@@ -269,6 +271,7 @@ describe('terminal', function () {
           const keys = {
             completed: ['Control+w'],
             history: ['Control+w'],
+            cycle: ['ArrowUp', 'Space'],
             partial: ['Control+u'],
             tabArgs: ['Tab'],
             clear: ['Backspace', 'Control+u'],
