@@ -161,7 +161,7 @@ export const suggestionsMixin = {
     if (line.history || line.completionAt) {
       const text = this.getCurrentInput()
       if (line.history || (text.startsWith(line.text) && text.length > line.text.length)) {
-        line = { text, trusted: false, shellEdit: true }
+        line = { text, trusted: false, shellEdit: true, promptLength: line.promptLength }
       }
     }
     // Ctrl+D on an empty line is EOF, which ends the shell like `exit`. Typed
@@ -192,6 +192,11 @@ export const suggestionsMixin = {
     // include automatic terminal reports, which are not editing requests.
     if (trackEcho && (this.typedLine.history || (d.length === 2 && d[0] === '\x1b') || d === '\t')) {
       this.typedLine.shellEdit = true
+    }
+    if (this.typedLine.shellEdit && this.typedLine.promptLength == null) {
+      const shown = inputToCursor(this.term)?.text || ''
+      const n = echoedLength(shown, line.text)
+      this.typedLine.promptLength = line.promptLength ?? shown.slice(0, shown.length - n).trimEnd().length
     }
     // A delayed deletion can remove typed input, never the prompt preceding
     // it. Keep only its boundary, so no erased text needs to be retained.

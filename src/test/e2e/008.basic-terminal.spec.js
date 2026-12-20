@@ -195,7 +195,7 @@ describe('terminal', function () {
         ['cat ' + 'a'.repeat(180) + ' x', 'Backspace', '\b \b'],
         ['cat 🖼', 'Backspace', '\r$ cat \x1b[K'],
         ['cat old.png', 'Control+w', '\r$ cat \x1b[K'],
-        ['cat old', 'Alt+Backspace', '\r$ cat \x1b[K'],
+        ['cat old', 'Alt+Backspace', '\rλ cat \x1b[K'],
         ['cta', 'transpose', '\r$ cat \x1b[K'],
         ['ls', 'cycle', '\r$ echo \x1b[K'],
         ['cat old.png', 'history', '\r$ cat \x1b[K'],
@@ -223,7 +223,7 @@ describe('terminal', function () {
         const quick = edit === 'quick' || edit === 'split'
         if (edit === 'recall') {
           await page.evaluate(id => new Promise(resolve => {
-            window.refs.get('term-' + id).term.write('\r\n$ ', resolve)
+            window.refs.get('term-' + id).term.write('\r\nλ ', resolve)
           }), id)
           await page.keyboard.press('ArrowUp')
           await page.keyboard.press('Space')
@@ -260,9 +260,10 @@ describe('terminal', function () {
           await page.keyboard.press('Backspace')
           await page.keyboard.type('y ')
         } else if (edit && !quick && edit !== 'paste' && edit !== 'recall') {
-          await page.evaluate(({ id, command }) => new Promise(resolve => {
-            window.refs.get('term-' + id).term.write('\r\n$ ' + command, resolve)
-          }), { id, command: edit === 'partial' ? 'cat o' : command })
+          const prompt = edit === 'Alt+Backspace' ? 'λ ' : '$ '
+          await page.evaluate(({ id, prompt, command }) => new Promise(resolve => {
+            window.refs.get('term-' + id).term.write('\r\n' + prompt + command, resolve)
+          }), { id, prompt, command: edit === 'partial' ? 'cat o' : command })
           if (edit === 'completed') {
             await page.keyboard.press('Tab')
             await page.evaluate(id => new Promise(resolve => {

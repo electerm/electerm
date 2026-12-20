@@ -35,10 +35,9 @@ function matchesEcho (before, text, typed) {
   if (text === before) return true
   // Readline owns history and editing shortcuts. When a shell redraws the
   // input, compare the prompt rather than predicting the resulting command.
-  if (typed?.shellEdit) {
-    const prompt = before.match(/^.*?[$#%>❯](?=\s|$)/u)?.[0]
-    if (prompt && (text === prompt || text.startsWith(prompt + ' ')) &&
-        !/[:：?]$/u.test(text)) return true
+  if (typed?.promptLength && before.length >= typed.promptLength) {
+    const prompt = before.slice(0, typed.promptLength)
+    if (text.startsWith(prompt) && !/[:：?]$/u.test(text)) return true
   }
   // Completion can arrive together with the prefix or after a partial echo.
   if (typed?.completionAt && text.startsWith(before)) {
