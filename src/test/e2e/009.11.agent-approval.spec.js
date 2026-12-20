@@ -858,6 +858,42 @@ test.describe('Agent tool approvals', () => {
     expect(await client.evaluate(() => window.notices.length)).toBe(0)
   })
 
+  for (const action of ['Explain with AI', 'Retry with selected model']) {
+    test(`requests notification permission when starting an Agent reply via ${action}`, async () => {
+      await client.evaluate(mockDesktopNotifications)
+      await client.evaluate(() => {
+        window.Notification.permission = 'default'
+        window.Notification.requestPermission = async () => {
+          window.Notification.permission = 'granted'
+          return 'granted'
+        }
+      })
+      if (action === 'Explain with AI') {
+        // The terminal menu schedules the actual submission for later.
+        const permission = await client.evaluate(() => {
+          window.store.explainWithAi('sample output')
+          return window.Notification.permission
+        })
+        expect(permission).toBe('granted')
+      } else {
+        await client.evaluate(() => {
+          const { store } = window
+          store.aiChatHistory = [{
+            id: 'failed-turn',
+            mode: 'agent',
+            chatSessionId: store.currentChatSessionId,
+            timestamp: Date.now(),
+            prompt: 'Retry this',
+            requestError: 'Provider failed'
+          }]
+        })
+        await client.getByRole('button', { name: action }).click()
+      }
+      await expect(client.locator('.ai-stream-output')).toContainText('done')
+      expect(await client.evaluate(() => window.notices.length)).toBe(1)
+    })
+  }
+
   test('shows and notifies for a final Agent reply with multiple text parts', async () => {
     await client.evaluate(mockDesktopNotifications)
     await client.evaluate(() => {

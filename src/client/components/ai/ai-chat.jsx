@@ -26,7 +26,7 @@ import {
   aiChatModeLsKey
 } from '../../common/constants'
 import { getItem, setItem } from '../../common/safe-local-storage.js'
-import { requestNotificationPermission } from '../../common/desktop-notification'
+import { requestAgentNotificationPermission } from '../../common/ai-feature'
 import HelpIcon from '../common/help-icon'
 import { refsStatic } from '../common/ref'
 import {
@@ -166,9 +166,7 @@ export default function AIChat (props) {
     if (!prompt.trim() && !attachments.length) return
 
     // Browsers need a user gesture, before any attachment saves or AI calls.
-    if (isAgent && event?.isTrusted && store.config.agentCompletionNotification !== false) {
-      requestNotificationPermission(window.Notification, { once: true })
-    }
+    if (event?.isTrusted) requestAgentNotificationPermission(mode)
     if (!store.currentChatSessionId) store.startNewChat()
     store.showChatSessions = false
     const requestConfig = { ...store.activeAIConfig }
@@ -311,13 +309,14 @@ export default function AIChat (props) {
 
   useEffect(() => {
     refsStatic.add('AIChat', {
+      mode,
       setPrompt,
       handleSubmit
     })
     return () => {
       refsStatic.remove('AIChat')
     }
-  }, [handleSubmit])
+  }, [handleSubmit, mode])
 
   if (props.rightPanelTab !== 'ai') {
     return null

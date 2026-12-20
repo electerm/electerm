@@ -1,3 +1,11 @@
+import { requestNotificationPermission } from './desktop-notification.js'
+
+export function requestAgentNotificationPermission (mode) {
+  if (mode === 'agent' && window.store.config.agentCompletionNotification !== false) {
+    requestNotificationPermission(window.Notification, { once: true })
+  }
+}
+
 /**
  * Whether the AI feature is disabled globally.
  *
