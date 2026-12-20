@@ -113,21 +113,28 @@ describe('terminal', function () {
       }
 
       // Do not append a late upload to a different command on the same socket.
-      await page.evaluate(id => {
-        const { sftp } = window.refs.get('sftp-' + id)
-        const upload = sftp.uploadClipboardImage
-        sftp.uploadClipboardImage = () => new Promise(resolve => {
-          sftp.uploadClipboardImage = upload
-          window.finishUpload = () => resolve('/tmp/late.png')
-        })
-      }, id)
-      await page.keyboard.press('Alt+v')
-      await page.waitForFunction(() => !!window.finishUpload)
-      await page.keyboard.press('Control+c')
-      await page.keyboard.type('echo hello')
-      await page.evaluate(() => window.finishUpload())
-      await expect(page.locator('.message-item.warning').filter({ hasText: '/tmp/late.png' })).toBeVisible()
-      await expect.poll(() => received).toBe('\x03echo hello')
+      // Shift+F3 sends the same bytes as a cursor position report.
+      for (const [key, input] of [['Control+c', '\x03echo hello'], ['Shift+F3', '\x1b[1;2R']]) {
+        received = ''
+        const path = '/tmp/' + key + '.png'
+        await page.evaluate(({ id, path }) => {
+          const { sftp } = window.refs.get('sftp-' + id)
+          const upload = sftp.uploadClipboardImage
+          window.finishUpload = null
+          sftp.uploadClipboardImage = () => new Promise(resolve => {
+            sftp.uploadClipboardImage = upload
+            window.finishUpload = () => resolve(path)
+          })
+        }, { id, path })
+        await page.keyboard.press('Alt+v')
+        await page.waitForFunction(() => !!window.finishUpload)
+        await page.keyboard.press(key)
+        if (key === 'Control+c') await page.keyboard.type('echo hello')
+        await expect.poll(() => received).toBe(input)
+        await page.evaluate(() => window.finishUpload())
+        await expect(page.locator('.message-item.warning').filter({ hasText: path })).toBeVisible()
+        expect(received).toBe(input)
+      }
 
       // The server can expire the SFTP subsystem while the shell and the
       // file pane's desktop IPC connection both remain open.

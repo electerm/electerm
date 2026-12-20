@@ -947,7 +947,7 @@ export default class AttachAddonCustom {
     }
     // The keepalive makes the server write a newline to the PTY, which would
     // submit a command the user has typed but not yet run.
-    if (this._lineHasUnsubmittedInput()) {
+    if (this.term?.parent?.invalidateImagePaste || this._lineHasUnsubmittedInput()) {
       return
     }
     const now = Date.now()

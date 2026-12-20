@@ -288,6 +288,8 @@ export const contextMenuMixin = {
     // without the user typing anything during the upload.
     let changed = false
     this.invalidateImagePaste = () => { changed = true }
+    // Some keys (Shift+F3) look like terminal reports on the wire.
+    const keypress = term.onKey(this.invalidateImagePaste)
     const bufferChange = term.buffer.onBufferChange(this.invalidateImagePaste)
     const unsubscribePrompt = this.cmdAddon.onPrompt(this.invalidateImagePaste)
     let temporary
@@ -328,6 +330,7 @@ export const contextMenuMixin = {
     } catch (err) {
       if (current()) message.error('Image paste failed: ' + err.message)
     } finally {
+      keypress.dispose()
       bufferChange.dispose()
       unsubscribePrompt()
       this.invalidateImagePaste = null
