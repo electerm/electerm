@@ -95,7 +95,13 @@ describe('terminal', function () {
       expect(await page.evaluate(id => window.refs.get('term-' + id).isUserTypeExit(), id)).toBe(false)
 
       // The original prompt can go away without a single outgoing keystroke.
-      for (const [name, output] of [['detach', ''], ['shell', '\x1b[?1049l'], ['prompt', '\x1b]633;A\x07']]) {
+      for (const [name, output] of [
+        ['detach', ''],
+        ['password', '\r\nPassword: '],
+        ['shell', '\x1b[?1049l'],
+        ['plain', '\r\n[user@host ~]$ '],
+        ['prompt', '\x1b]633;A\x07']
+      ]) {
         received = ''
         const path = '/tmp/' + name + '.png'
         await page.evaluate(async ({ id, output, path }) => {
@@ -106,7 +112,7 @@ describe('terminal', function () {
             sftp.uploadClipboardImage = async () => {
               if (output) {
                 // SFTP can finish while the last PTY frame is still buffered.
-                pane.attachAddon.onMsg({ data: 'finishing' })
+                pane.attachAddon.onMsg({ data: '\x1b[0m' })
                 pane.attachAddon.onMsg({ data: output })
               } else {
                 pane.socket.attached = false

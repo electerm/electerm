@@ -665,6 +665,7 @@ export default class AttachAddonCustom {
     const passwordLine = this._passwordPromptLine(str)
     if (passwordLine && !this._passwordPromptDetected) {
       this._passwordPromptDetected = true
+      term.parent?.invalidateImagePaste?.()
       term.parent?.startupQueue?.pauseForPassword(this)
       setTimeout(() => {
         if (this._passwordPromptDetected) this.term?.parent?.onPasswordPromptDetected?.()

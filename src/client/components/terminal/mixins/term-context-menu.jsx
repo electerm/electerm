@@ -276,14 +276,17 @@ export const contextMenuMixin = {
   },
 
   async pasteClipboardImage () {
-    const { socket, term, sessionEndpoint, pid, port } = this
+    const { socket, term, attachAddon, sessionEndpoint, pid, port } = this
     const terminalPort = socket?.port
     const current = () => !this.onClose && this.socket === socket &&
       socket?.readyState === WebSocket.OPEN && this.term === term
     // Reattachment keeps the socket OPEN but drops input. Never replay a
     // delayed paste on the replacement port, which may have a new prompt.
     const connected = () => current() && socket.attached && socket.port === terminalPort
-    if (!connected() || this.invalidateImagePaste) return
+    if (!connected() || !attachAddon || this.invalidateImagePaste) return
+    // Without shell integration, a prompt change may only be visible as
+    // a different input line. Alternate-screen apps repaint continuously.
+    const line = attachAddon._readInputLine()
     // A full-screen app can exit or the shell can draw a new prompt
     // without the user typing anything during the upload.
     let changed = false
@@ -312,10 +315,11 @@ export const contextMenuMixin = {
         path = await temporary.uploadClipboardImage(png)
       }
       // Parse already-received PTY output before checking for prompt changes.
-      if (connected() && !changed) await new Promise(this.attachAddon._drainOutput)
+      if (connected() && !changed) await new Promise(attachAddon._drainOutput)
       if (!current()) return
       if (!path) throw new Error('SFTP channel unavailable')
-      if (!connected() || changed) {
+      const now = attachAddon._readInputLine()
+      if (!connected() || changed || line?.row !== now?.row || line?.text !== now?.text) {
         message.warning(`Image uploaded to ${path}. The terminal changed before paste.`)
         return
       }
@@ -327,7 +331,7 @@ export const contextMenuMixin = {
         // The keepalive guard cannot infer the length of a bracketed paste
         // without echo. Plain pastes already count each character in onData.
         if (term.modes.bracketedPasteMode && !term.options.ignoreBracketedPasteMode) {
-          this.attachAddon._trackPendingInput(path)
+          attachAddon._trackPendingInput(path)
         }
         // Batch input skips onData. Keep EOF detection in sync with the line.
         this.handleInputEvent(path)
