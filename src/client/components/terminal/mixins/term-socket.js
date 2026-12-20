@@ -36,7 +36,12 @@ import getSourceBookmark from '../../../common/get-source-bookmark.js'
 import { serialEncoding } from '../../bookmark-form/common/encodes.js'
 
 function isPassiveMouseMotion (data) {
-  // SGR encodes motion with no buttons as 35 plus Shift, Alt or Ctrl.
+  // Motion without buttons is 35 plus Shift, Alt or Ctrl. The default
+  // binary encoding adds 32 to each byte, SGR sends decimal parameters.
+  if (data instanceof Uint8Array) {
+    return data.length === 6 && data[0] === 27 && data[1] === 91 && data[2] === 77 &&
+      ((data[3] - 32) & ~28) === 35
+  }
   if (typeof data !== 'string' || !data.startsWith('\x1b[<')) return false
   const match = /^(\d+);\d+;\d+M$/.exec(data.slice(3))
   return match && (Number(match[1]) & ~28) === 35
@@ -370,7 +375,7 @@ export const socketMixin = {
 
       // Keyboard input, quick commands and broadcast writes can all change
       // the line while SFTP is busy. Focus and cursor reports do not.
-      if (this.invalidateImagePaste && !isTerminalReport(data) && !isPassiveMouseMotion(data)) {
+      if (this.invalidateImagePaste && data.length !== 0 && !isTerminalReport(data) && !isPassiveMouseMotion(data)) {
         this.invalidateImagePaste()
       }
 

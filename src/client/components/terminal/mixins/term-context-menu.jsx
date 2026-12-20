@@ -31,8 +31,12 @@ function samePasteLine (term, marker, line, typed) {
     if (!part || (row !== marker.line && !part.isWrapped)) return false
     text += part.translateToString(true)
   }
-  return text === line.text || (text.startsWith(line.text) &&
-    typed?.text.includes(text.slice(line.text.length).trimStart()))
+  text = text.trimEnd()
+  const before = line.text.trimEnd()
+  if (text === before) return true
+  // Backspace can shorten the line before the echo of an insertion arrives.
+  const [shorter, longer] = text.length < before.length ? [text, before] : [before, text]
+  return longer.startsWith(shorter) && typed?.text.includes(longer.slice(shorter.length).trimStart())
 }
 
 /**

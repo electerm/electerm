@@ -184,26 +184,35 @@ describe('terminal', function () {
       }, id)).toBe(true)
 
       // The echo of a command typed before Alt+V can arrive during upload.
-      for (const command of ['cat ', '分析图片 ', 'a'.repeat(180)]) {
+      for (const command of ['cat ', '分析图片 ', 'a'.repeat(180), 'cat x']) {
         received = ''
         await page.keyboard.press('Control+c')
         if (command === 'cat ') await page.keyboard.type(command)
         else await page.keyboard.insertText(command)
         await expect.poll(() => received).toBe('\x03' + command)
+        if (command === 'cat x') {
+          await page.evaluate(id => new Promise(resolve => {
+            window.refs.get('term-' + id).term.write('\r\n$ cat x', resolve)
+          }), id)
+          await page.keyboard.press('Backspace')
+          await expect.poll(() => received.at(-1)).toMatch(/^[\b\x7f]$/)
+        }
         await page.evaluate(({ id, command }) => {
           const { sftp } = window.refs.get('sftp-' + id)
           const upload = sftp.uploadClipboardImage
           sftp.uploadClipboardImage = async () => {
             sftp.uploadClipboardImage = upload
             const { attachAddon } = window.refs.get('term-' + id)
-            attachAddon.onMsg({ data: command })
+            attachAddon.onMsg({ data: command === 'cat x' ? '\b \b' : command })
             // An application can request mouse motion with no button down.
             attachAddon.sendToServer('\x1b[<35;3;1M')
+            attachAddon.sendToServer(Uint8Array.of(27, 91, 77, 67, 35, 33))
+            attachAddon.sendToServer(new Uint8Array(0))
             return '/tmp/echo.png'
           }
         }, { id, command })
         await page.keyboard.press('Alt+v')
-        await expect.poll(() => received).toContain(command + '\x1b[<35;3;1M\x1b[200~/tmp/echo.png\x1b[201~')
+        await expect.poll(() => received).toContain('\x1b[<35;3;1M\x1b[MC#!\x1b[200~/tmp/echo.png\x1b[201~')
       }
 
       // A failed upload must not paste a path or submit anything.
