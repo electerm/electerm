@@ -34,7 +34,6 @@ export default function renderConnectionHopping (props) {
     formData
   } = props
   const [formChild] = Form.useForm()
-  const [editFormChild] = Form.useForm()
   const [initialValues] = useState({
     port: 22,
     authType: authTypeMap.password
@@ -140,9 +139,6 @@ export default function renderConnectionHopping (props) {
   function openEdit (record) {
     setEditingItem(list.find(hop => hop.id === record.id))
     setEditModalVisible(true)
-    setTimeout(() => {
-      editFormChild.setFieldsValue(record)
-    }, 100)
   }
 
   function handleEditFinish (data) {
@@ -156,15 +152,12 @@ export default function renderConnectionHopping (props) {
     form.setFieldsValue({
       connectionHoppings: v
     })
-    setEditModalVisible(false)
-    setEditingItem(null)
-    editFormChild.resetFields()
+    closeEditModal()
   }
 
   function closeEditModal () {
     setEditModalVisible(false)
     setEditingItem(null)
-    editFormChild.resetFields()
   }
 
   const cols = [
@@ -293,7 +286,6 @@ export default function renderConnectionHopping (props) {
           <ConnectionHoppingForm
             key={editingItem?.id}
             store={store}
-            formChild={editFormChild}
             initialValues={editingItem}
             onFinish={handleEditFinish}
             authTypes={props.authTypes}

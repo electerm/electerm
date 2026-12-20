@@ -10,13 +10,17 @@ function fingerprint (key) {
   return blobFingerprint(key.getPublicSSH())
 }
 
-function matchesPin (key, identities) {
-  if (identities.includes(fingerprint(key))) return true
-  // OpenSSH displays the subject's fingerprint for a certificate. Use it
-  // for selection only, keeping distinct certificate blobs in the offer list.
+// OpenSSH displays the subject's fingerprint for a certificate. Use it
+// for selection only, keeping distinct certificate blobs in the offer list.
+function signerFingerprint (key) {
   const type = composite.certificates.get(key.type)
-  if (!type || !key.certificate?.subject) return false
-  return identities.includes(blobFingerprint(composite.publicBlob(type, key.certificate.subject)))
+  if (!type || !key.certificate?.subject) return fingerprint(key)
+  return blobFingerprint(composite.publicBlob(type, key.certificate.subject))
+}
+
+function matchesPin (key, identities) {
+  return identities.includes(signerFingerprint(key)) ||
+    (key.certificate && identities.includes(fingerprint(key)))
 }
 
 function identityFingerprint (value) {
@@ -166,4 +170,4 @@ class IdentityAgent extends BaseAgent {
   }
 }
 
-module.exports = { agentKeys, certificateIdentities, fingerprint, IdentityAgent, identityFingerprint, publicPart, SingleKeyAgent }
+module.exports = { agentKeys, certificateIdentities, fingerprint, IdentityAgent, identityFingerprint, publicPart, signerFingerprint, SingleKeyAgent }

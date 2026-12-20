@@ -19,6 +19,31 @@ const extendClient = require('./common/client-extend')
 const { ensureFreshRemoteHome } = require('./common/remote-home')
 
 describe('bookmarks', function () {
+  it('shows the formatted bookmark name as plain text in the edit tooltip', async () => {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.store?.configLoaded)
+      await page.evaluate(() => {
+        window.store.setConfig({ hideIP: true })
+        window.store.openBookmarkEdit({
+          id: 'title-test',
+          type: 'ssh',
+          title: 'Router',
+          color: '#336699',
+          host: '192.0.2.10',
+          username: 'tester',
+          port: 22
+        })
+      })
+      const title = page.locator('.bf-title-tag')
+      await expect(title).toHaveAttribute('title', 'Router - tester@192.0.*.*:22')
+      await expect(title.locator('.tab-title-tag')).toBeVisible()
+    } finally {
+      await app.close()
+    }
+  })
+
   it('all buttons open proper bookmark tab', async function () {
     const electronApp = await electron.launch(appOptions)
     const client = await electronApp.firstWindow()
