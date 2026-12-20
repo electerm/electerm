@@ -179,6 +179,22 @@ describe('terminal', function () {
         return attachAddon._lineHasUnsubmittedInput()
       }, id)).toBe(true)
 
+      // The echo of a command typed before Alt+V can arrive during upload.
+      await page.keyboard.press('Control+c')
+      await page.keyboard.type('cat ')
+      await expect.poll(() => received.endsWith('\x03cat ')).toBe(true)
+      await page.evaluate(id => {
+        const { sftp } = window.refs.get('sftp-' + id)
+        const upload = sftp.uploadClipboardImage
+        sftp.uploadClipboardImage = async () => {
+          sftp.uploadClipboardImage = upload
+          window.refs.get('term-' + id).attachAddon.onMsg({ data: 'cat ' })
+          return '/tmp/echo.png'
+        }
+      }, id)
+      await page.keyboard.press('Alt+v')
+      await expect.poll(() => received).toContain('cat \x1b[200~/tmp/echo.png\x1b[201~')
+
       // A failed upload must not paste a path or submit anything.
       await page.evaluate(id => window.refs.get('sftp-' + id).closeRemote(), id)
       await fs.rename(tmp, path.join(rootDir, 'moved'))

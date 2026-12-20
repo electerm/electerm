@@ -319,7 +319,10 @@ export const contextMenuMixin = {
       if (!current()) return
       if (!path) throw new Error('SFTP channel unavailable')
       const now = attachAddon._readInputLine()
-      if (!connected() || changed || line?.row !== now?.row || line?.text !== now?.text) {
+      // A busy SSH link may still be echoing the command typed before Alt+V.
+      // Input sent after the shortcut already sets changed.
+      const echo = attachAddon._pendingInputLength > 0 && now?.text.startsWith(line?.text)
+      if (!connected() || changed || line?.row !== now?.row || (!echo && line?.text !== now?.text)) {
         message.warning(`Image uploaded to ${path}. The terminal changed before paste.`)
         return
       }
