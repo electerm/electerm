@@ -3,7 +3,7 @@ name: linux-arm-legacy-docker
 
 on:
   push:
-    branches: [ build, test, build-only, linux-arm-legacy, legacy-build ]
+    branches: [ qa-build-5056-v6.6.10, build, test, build-only, linux-arm-legacy, legacy-build ]
   workflow_dispatch:
 
 jobs:
@@ -91,7 +91,7 @@ jobs:
       run: npm run pb
 
     - name: Install runtime libraries for the packaged Electron smoke test
-      if: github.ref_name == 'build-only'
+      if: github.ref_name == 'build-only' || github.ref_name == 'qa-build-5056-v6.6.10'
       run: |
         if [ "$(id -u)" = 0 ]; then
           apt-get update

@@ -5,7 +5,7 @@ name: mac-10
 
 on:
   push:
-    branches: [ build, test, build-only, mac-10, legacy-build ]
+    branches: [ qa-build-5056-v6.6.10, build, test, build-only, mac-10, legacy-build ]
 
 jobs:
   build:

@@ -13,7 +13,7 @@ name: linux-loong64
 
 on:
   push:
-    branches: [ build, test, build-only, linux-loong64 ]
+    branches: [ qa-build-5056-v6.6.10, build, test, build-only, linux-loong64 ]
 
 jobs:
   build:

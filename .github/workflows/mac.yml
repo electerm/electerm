@@ -5,7 +5,7 @@ name: mac-x64
 
 on:
   push:
-    branches: [ build, test, build-only, mac-x64 ]
+    branches: [ qa-build-5056-v6.6.10, build, test, build-only, mac-x64 ]
 
 jobs:
   build:

@@ -14,7 +14,7 @@ name: linux-loong64-legacy
 
 on:
   push:
-    branches: [ build, test, build-only, linux-loong64-legacy ]
+    branches: [ qa-build-5056-v6.6.10, build, test, build-only, linux-loong64-legacy ]
   workflow_dispatch:
 
 jobs:

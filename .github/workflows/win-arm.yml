@@ -5,7 +5,7 @@ name: win-arm
 
 on:
   push:
-    branches: [ build, test, build-only, win-arm ]
+    branches: [ qa-build-5056-v6.6.10, build, test, build-only, win-arm ]
 
 jobs:
   build:
