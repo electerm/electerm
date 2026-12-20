@@ -84,7 +84,7 @@ export function applyTypedInput (line, d, trackEcho = false) {
   }
   if (trackEcho && (d === '\x0b' || d === '\x1b[3~' || (d === '\x04' && tail))) {
     const rest = d === '\x0b' ? '' : tail.replace(/^./u, '')
-    return { ...line, tail: rest, erased: (line.erased || 0) + tail.length - rest.length, trusted: false }
+    return { ...line, tail: rest, erased: (line.erased || 0) + tail.length - rest.length, trusted: !!tail && line.trusted }
   }
   if (trackEcho && (d === '\x1b[D' || d === '\x1bOD' || d === '\x02')) {
     const text = line.text.replace(/.$/u, '')
@@ -114,7 +114,7 @@ export function applyTypedInput (line, d, trackEcho = false) {
   }
   if (d === '\x03' || (!trackEcho && d === '\x15')) return emptyTypedLine()
   // Ctrl+U clears the input but earlier deletions may still be in flight.
-  if (d === '\x15') return { ...line, text: '', trusted: !tail, erased: (line.erased || 0) + line.text.length }
+  if (d === '\x15') return { ...line, text: '', trusted: true, erased: (line.erased || 0) + line.text.length }
   if (d.length === 1 && d >= ' ' && d < '\x7f') {
     return { ...line, text: line.text + d }
   }
@@ -133,5 +133,5 @@ export function applyTypedInput (line, d, trackEcho = false) {
  * @returns {boolean}
  */
 export function isExitCommandLine (line) {
-  return line.trusted === true && exitCommandReg.test(line.text.trim())
+  return line.trusted === true && !line.tail && exitCommandReg.test(line.text.trim())
 }

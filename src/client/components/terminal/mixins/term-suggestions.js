@@ -159,7 +159,7 @@ export const suggestionsMixin = {
     // Ctrl+D on an empty line is EOF, which ends the shell like `exit`. Typed
     // anywhere else it is delete-char, so only an empty line counts.
     if (d === '\x04') {
-      this.setUserTypeExit(line.trusted === true && !line.text.trim())
+      this.setUserTypeExit(line.trusted === true && !line.tail && !line.text.trim())
       if (!line.tail) return
     }
     // Handle Enter - add command to history
