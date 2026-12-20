@@ -195,6 +195,7 @@ describe('terminal', function () {
         ['cat ' + 'a'.repeat(180) + ' x', 'Backspace', '\b \b'],
         ['cat 🖼', 'Backspace', '\r$ cat \x1b[K'],
         ['cat old.png', 'Control+w', '\r$ cat \x1b[K'],
+        ['cat old.png', 'history', '\r$ cat \x1b[K'],
         ['cat ""', 'ArrowLeft', '\b'],
         ['base6', 'Tab', '4 '],
         ['base6', 'tabArgs', '4 -w 0 '],
@@ -215,7 +216,9 @@ describe('terminal', function () {
         received = ''
         await page.keyboard.press('Control+c')
         const quick = edit === 'quick' || edit === 'split'
-        if (edit === 'paste') {
+        if (edit === 'history') {
+          await page.keyboard.press('ArrowUp')
+        } else if (edit === 'paste') {
           await page.evaluate(({ id, command }) => {
             window.refs.get('term-' + id).term.paste(command)
           }, { id, command })
@@ -226,7 +229,8 @@ describe('terminal', function () {
         } else if (command === 'cat ') await page.keyboard.type(command)
         else await page.keyboard.insertText(command)
         const input = edit === 'paste' ? '\x1b[200~' + command + '\x1b[201~' : command
-        await expect.poll(() => received).toBe('\x03' + input)
+        if (edit === 'history') await expect.poll(() => received).toContain('\x1b[A')
+        else await expect.poll(() => received).toBe('\x03' + input)
         if (edit === 'split') {
           await page.evaluate(id => {
             const { attachAddon } = window.refs.get('term-' + id)
@@ -249,6 +253,7 @@ describe('terminal', function () {
             window.refs.get('term-' + id).term.write('\r\n$ ' + command, resolve)
           }), { id, command: edit === 'partial' ? 'cat o' : command })
           const keys = {
+            history: ['Control+w'],
             partial: ['Control+u'],
             tabArgs: ['Tab'],
             clear: ['Backspace', 'Control+u'],
@@ -262,7 +267,7 @@ describe('terminal', function () {
           if (edit === 'replace') await page.keyboard.type('y ')
           if (edit === 'insert') await page.keyboard.type('file://')
           if (edit === 'tabArgs') await page.keyboard.type('-w 0 ')
-          await expect.poll(() => received.length).toBeGreaterThan(command.length + 1)
+          await expect.poll(() => received.length).toBeGreaterThan(edit === 'history' ? 4 : command.length + 1)
         }
         await page.evaluate(({ id, echo }) => {
           const { sftp } = window.refs.get('sftp-' + id)

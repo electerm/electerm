@@ -79,7 +79,7 @@ export function applyTypedInput (line, d, trackEcho = false) {
   const tail = line.tail || ''
   // History recall replaces the line. Neither side of the old caret can
   // explain later echoes or prove that input remains after Ctrl+U.
-  if (trackEcho && historyKeys.has(d)) return { text: '', trusted: false }
+  if (trackEcho && historyKeys.has(d)) return { text: '', trusted: false, history: true }
   if (trackEcho && homeKeys.has(d)) {
     return { ...line, text: '', tail: line.text + tail, trusted: false }
   }

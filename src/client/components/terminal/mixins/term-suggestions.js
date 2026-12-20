@@ -155,7 +155,11 @@ export const suggestionsMixin = {
    * (`getCurrentInput`), which needs a prompt it can recognise.
    */
   handleInputEvent (d) {
-    const line = this.typedLine || emptyTypedLine()
+    // History recall is rendered by the shell. Pick up that text at the
+    // next edit, without treating it as a user-typed exit command.
+    const line = this.typedLine?.history
+      ? { text: this.getCurrentInput(), trusted: false }
+      : this.typedLine || emptyTypedLine()
     // Ctrl+D on an empty line is EOF, which ends the shell like `exit`. Typed
     // anywhere else it is delete-char, so only an empty line counts.
     if (d === '\x04') {
