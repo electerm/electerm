@@ -184,20 +184,27 @@ describe('terminal', function () {
       }, id)).toBe(true)
 
       // The echo of a command typed before Alt+V can arrive during upload.
-      await page.keyboard.press('Control+c')
-      await page.keyboard.type('cat ')
-      await expect.poll(() => received.endsWith('\x03cat ')).toBe(true)
-      await page.evaluate(id => {
-        const { sftp } = window.refs.get('sftp-' + id)
-        const upload = sftp.uploadClipboardImage
-        sftp.uploadClipboardImage = async () => {
-          sftp.uploadClipboardImage = upload
-          window.refs.get('term-' + id).attachAddon.onMsg({ data: 'cat ' })
-          return '/tmp/echo.png'
-        }
-      }, id)
-      await page.keyboard.press('Alt+v')
-      await expect.poll(() => received).toContain('cat \x1b[200~/tmp/echo.png\x1b[201~')
+      for (const command of ['cat ', '分析图片 ', 'a'.repeat(180)]) {
+        received = ''
+        await page.keyboard.press('Control+c')
+        if (command === 'cat ') await page.keyboard.type(command)
+        else await page.keyboard.insertText(command)
+        await expect.poll(() => received).toBe('\x03' + command)
+        await page.evaluate(({ id, command }) => {
+          const { sftp } = window.refs.get('sftp-' + id)
+          const upload = sftp.uploadClipboardImage
+          sftp.uploadClipboardImage = async () => {
+            sftp.uploadClipboardImage = upload
+            const { attachAddon } = window.refs.get('term-' + id)
+            attachAddon.onMsg({ data: command })
+            // An application can request mouse motion with no button down.
+            attachAddon.sendToServer('\x1b[<35;3;1M')
+            return '/tmp/echo.png'
+          }
+        }, { id, command })
+        await page.keyboard.press('Alt+v')
+        await expect.poll(() => received).toContain(command + '\x1b[<35;3;1M\x1b[200~/tmp/echo.png\x1b[201~')
+      }
 
       // A failed upload must not paste a path or submit anything.
       await page.evaluate(id => window.refs.get('sftp-' + id).closeRemote(), id)

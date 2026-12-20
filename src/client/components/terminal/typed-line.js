@@ -49,7 +49,12 @@ export function applyTypedInput (line, d) {
   if (d.length === 1 && d >= ' ' && d < '\x7f') {
     return { text: line.text + d, trusted: line.trusted }
   }
-  // an IME commit (multi-byte) or a control key that is not ours
+  // Retain printable IME commits for delayed echo matching. They still
+  // cannot establish that the user typed an exit command.
+  if (!/\p{Cc}/u.test(d)) {
+    return { text: line.text + d, trusted: false }
+  }
+  // a control key that is not ours
   return { text: line.text, trusted: false }
 }
 

@@ -35,6 +35,13 @@ import { openBookmarkSession } from '../../../common/bookmark-password.js'
 import getSourceBookmark from '../../../common/get-source-bookmark.js'
 import { serialEncoding } from '../../bookmark-form/common/encodes.js'
 
+function isPassiveMouseMotion (data) {
+  // SGR encodes motion with no buttons as 35 plus Shift, Alt or Ctrl.
+  if (typeof data !== 'string' || !data.startsWith('\x1b[<')) return false
+  const match = /^(\d+);\d+;\d+M$/.exec(data.slice(3))
+  return match && (Number(match[1]) & ~28) === 35
+}
+
 // Expands \n \t \r \\ and \xHH hex byte escapes, used to let users type
 // control bytes (e.g. \x01 = Ctrl+A) in the serial "closeSequence" field.
 function expandCloseSequence (text) {
@@ -363,7 +370,9 @@ export const socketMixin = {
 
       // Keyboard input, quick commands and broadcast writes can all change
       // the line while SFTP is busy. Focus and cursor reports do not.
-      if (this.invalidateImagePaste && !isTerminalReport(data)) this.invalidateImagePaste()
+      if (this.invalidateImagePaste && !isTerminalReport(data) && !isPassiveMouseMotion(data)) {
+        this.invalidateImagePaste()
+      }
 
       // Broadcast to other terminals
       this.broadcastSocketData(data)

@@ -18,6 +18,23 @@ import {
 
 const e = window.translate
 
+// Follow the original input line through scrollback trimming and soft wraps.
+// A busy SSH link can still be echoing text typed before the shortcut.
+function samePasteLine (term, marker, line, typed) {
+  if (!marker) return true // Alternate screen. The application owns the display.
+  const buffer = term.buffer.active
+  const end = buffer.baseY + buffer.cursorY
+  if (marker.isDisposed || marker.line > end) return false
+  let text = ''
+  for (let row = marker.line; row <= end; row++) {
+    const part = buffer.getLine(row)
+    if (!part || (row !== marker.line && !part.isWrapped)) return false
+    text += part.translateToString(true)
+  }
+  return text === line.text || (text.startsWith(line.text) &&
+    typed?.text.includes(text.slice(line.text.length).trimStart()))
+}
+
 /**
  * The right-click (and long-press) menu plus the clipboard actions behind it.
  * Menu item `key`s are method names, so `onContextMenu` just dispatches.
@@ -320,12 +337,7 @@ export const contextMenuMixin = {
       if (connected() && !changed) await new Promise(attachAddon._drainOutput)
       if (!current()) return
       if (!path) throw new Error('SFTP channel unavailable')
-      const now = attachAddon._readInputLine()
-      // A busy SSH link may still be echoing the command typed before Alt+V.
-      // Input sent after the shortcut already sets changed.
-      const echo = line && now && now.text.startsWith(line.text) &&
-        this.typedLine?.text.includes(now.text.slice(line.text.length).trimStart())
-      if (!connected() || changed || marker?.line !== now?.row || (!echo && line?.text !== now?.text)) {
+      if (!connected() || changed || !samePasteLine(term, marker, line, this.typedLine)) {
         message.warning(`Image uploaded to ${path}. The terminal changed before paste.`)
         return
       }
