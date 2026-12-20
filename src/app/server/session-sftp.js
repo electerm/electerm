@@ -922,7 +922,13 @@ class Sftp extends TerminalBase {
       const handle = await promisify(sftp.open).call(sftp, path, 'wx', 0o600)
       try {
         try {
-          await promisify(sftp.write).call(sftp, handle, png, 0, png.length, 0)
+          // The packet limit includes the request header and file handle.
+          const limit = sftp.getMaxWriteLength?.(handle) ?? 32 * 1024
+          if (limit === 0) throw new Error('SFTP packet limit leaves no room for file data')
+          const write = promisify(sftp.write.bind(sftp))
+          for (let offset = 0; offset < png.length; offset += limit) {
+            await write(handle, png, offset, Math.min(limit, png.length - offset), offset)
+          }
         } finally {
           await promisify(sftp.close).call(sftp, handle)
         }

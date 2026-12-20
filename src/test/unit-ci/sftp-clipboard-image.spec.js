@@ -2,6 +2,36 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { Sftp } = require('../../app/server/session-sftp')
 
+test('clipboard uploads respect the negotiated SFTP packet size for the open handle', async () => {
+  const session = new Sftp({}, null, true)
+  const png = Buffer.from('89504e470d0a1a0a', 'hex')
+  const handle = Buffer.from('file')
+  const writes = []
+  const removed = []
+  let limit = 3
+  session.sftp = {
+    open (path, flags, mode, cb) { cb(null, handle) },
+    getMaxWriteLength (h) {
+      assert.equal(h, handle)
+      return limit
+    },
+    write (h, data, offset, length, position, cb) {
+      writes.push([position, data.subarray(offset, offset + length).toString('hex')])
+      cb()
+    },
+    close (h, cb) { cb() },
+    unlink (path, cb) { removed.push(path); cb() }
+  }
+  const upload = () => session.uploadClipboardImage(png.toString('base64'))
+  await upload()
+  assert.deepEqual(writes, [[0, '89504e'], [3, '470d0a'], [6, '1a0a']])
+  assert.equal(removed.length, 0)
+  limit = 0
+  await assert.rejects(upload(), /packet limit/)
+  assert.equal(writes.length, 3)
+  assert.equal(removed.length, 1)
+})
+
 test('clipboard uploads create private files and only clean up files they opened', async () => {
   const session = new Sftp({}, null, true)
   const png = Buffer.from('89504e470d0a1a0a', 'hex').toString('base64')

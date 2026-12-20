@@ -44,6 +44,9 @@ describe('terminal', function () {
         window.testPng = png
         const { term, attachAddon } = window.refs.get('term-' + window.store.activeTabId)
         attachAddon.dispose()
+        // Make unhandled Alt+V emit ESC v even on macOS, where Option can
+        // otherwise enter a layout-specific character.
+        term.options.macOptionIsMeta = true
         term.focus()
         window.localInput = []
         term.onData(data => window.localInput.push(data))
@@ -54,8 +57,15 @@ describe('terminal', function () {
         type: 'ssh', host: '127.0.0.1', port, username: TEST_USERNAME, password: TEST_PASSWORD
       })
       await page.waitForFunction(id => window.refs.get('term-' + id)?.attachAddon?.hasReceivedInitialData, id)
+      await page.waitForFunction(id => window.refs.get('sftp-' + id)?.sftp, id)
+      // Simulate MaxSessions 2. Only the existing shell and file pane fit.
+      const [client] = server._clients
+      const [acceptSession] = client.listeners('session')
+      client.removeAllListeners('session')
+      client.on('session', (accept, reject) => reject())
       await page.evaluate(id => {
         const { term } = window.refs.get('term-' + id)
+        term.options.macOptionIsMeta = true
         term.focus()
         return new Promise(resolve => term.write('\x1b[?1049h\x1b[?2004h', resolve))
       }, id)
@@ -67,6 +77,17 @@ describe('terminal', function () {
       expect(received).toBe('\x1b[200~/tmp/' + file + '\x1b[201~')
       expect((await fs.readFile(path.join(tmp, file))).toString('base64')).toBe(png)
       expect(server._clients.size).toBe(1)
+      expect(await page.evaluate(id => window.refs.get('sftp-' + id).sftp.realpath('/'), id)).toBe('/')
+
+      // A closed file pane should not prevent a temporary SFTP channel.
+      client.removeAllListeners('session')
+      client.on('session', acceptSession)
+      await page.evaluate(id => window.refs.get('sftp-' + id).closeRemote(), id)
+      received = ''
+      await page.keyboard.press('Alt+v')
+      await expect.poll(() => received).toContain('\x1b[201~')
+      const other = (await fs.readdir(tmp)).find(name => name !== file)
+      expect(received).toBe('\x1b[200~/tmp/' + other + '\x1b[201~')
 
       // A failed upload must not paste a path or submit anything.
       await fs.rename(tmp, path.join(rootDir, 'moved'))
@@ -76,6 +97,16 @@ describe('terminal', function () {
       expect(received).toBe('')
 
       await page.evaluate(() => { window.testPng = '' })
+      received = ''
+      await page.keyboard.press('Alt+v')
+      await expect.poll(() => received).toBe('\x1bv')
+
+      // An SSH bookmark with SFTP switched off must also keep the key.
+      await page.evaluate(({ id, png }) => {
+        window.testPng = png
+        window.store.updateTab(id, { enableSftp: false })
+      }, { id, png })
+      await page.waitForFunction(id => window.refs.get('term-' + id).props.tab.enableSftp === false, id)
       received = ''
       await page.keyboard.press('Alt+v')
       await expect.poll(() => received).toBe('\x1bv')

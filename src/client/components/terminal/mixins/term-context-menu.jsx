@@ -4,7 +4,7 @@ import createSftp from '../../../common/sftp.js'
 import message from '../../common/message'
 import { isWin, isMac, isMacJs, connectionMap } from '../../../common/constants.js'
 import iconsMap from '../../sys-menu/icons-map.jsx'
-import { refsStatic } from '../../common/ref.js'
+import { refs, refsStatic } from '../../common/ref.js'
 import AIIcon from '../../icons/ai-icon.jsx'
 import { isAIDisabled } from '../../../common/ai-feature.js'
 import {
@@ -281,12 +281,23 @@ export const contextMenuMixin = {
       socket?.readyState === WebSocket.OPEN && this.term === term
     if (!connected() || this.imagePastePending) return
     this.imagePastePending = true
-    let client
+    let temporary
     try {
       const png = await window.pre.runGlobalAsync('readClipboardPng')
       if (!png || !connected()) return
-      client = await createSftp(pid, 'sftp', port, sessionEndpoint)
-      await client.connect({ terminalId: pid, readyTimeout: this.props.config.sshReadyTimeout, requireSftp: true })
+      // A shell and its file pane can already occupy every SSH session slot.
+      // Only borrow a client belonging to this exact connection.
+      const pane = refs.get('sftp-' + pid)
+      let client
+      if (pane && pane.sessionEndpoint === sessionEndpoint) {
+        client = pane.sftp || await pane.connection
+      }
+      if (!connected()) return
+      if (!client?.ws.connected) {
+        temporary = await createSftp(pid, 'sftp', port, sessionEndpoint)
+        await temporary.connect({ terminalId: pid, readyTimeout: this.props.config.sshReadyTimeout, requireSftp: true })
+        client = temporary
+      }
       if (!connected()) return
       const path = await client.uploadClipboardImage(png)
       if (!connected()) return
@@ -302,7 +313,7 @@ export const contextMenuMixin = {
       if (connected()) message.error('Image paste failed: ' + err.message)
     } finally {
       this.imagePastePending = false
-      await client?.destroy()
+      await temporary?.destroy()
     }
   },
 

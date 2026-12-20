@@ -176,7 +176,7 @@ export function shortcutExtend (Cls) {
     if (!this.term) return
 
     // Keep configured shortcuts above, but also handle full-screen SSH apps.
-    if (combo === 'alt+v' && event.isTrusted && this.isSsh?.() &&
+    if (combo === 'alt+v' && event.isTrusted && this.isSsh?.() && this.props.tab.enableSftp !== false &&
       window.et.openFileSocket && window.pre.runSync('hasClipboardImage')) {
       event.preventDefault()
       event.stopPropagation()
