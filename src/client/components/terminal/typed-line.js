@@ -22,6 +22,7 @@
 const exitCommandReg = /^(?:exit|logout|quit)(?:\s|$)/
 const homeKeys = new Set(['\x01', '\x1b[H', '\x1bOH', '\x1b[1~', '\x1b[7~'])
 const endKeys = new Set(['\x05', '\x1b[F', '\x1bOF', '\x1b[4~', '\x1b[8~'])
+const historyKeys = new Set(['\x10', '\x0e', '\x12', '\x13', '\x1b[A', '\x1b[B', '\x1bOA', '\x1bOB'])
 
 export const emptyTypedLine = () => ({ text: '', trusted: true })
 
@@ -76,6 +77,9 @@ export function applyTypedInput (line, d, trackEcho = false) {
   // Keep text after the caret separate so edits made before a delayed SSH
   // echo are inserted at the caret. Movement still invalidates exit detection.
   const tail = line.tail || ''
+  // History recall replaces the line. Neither side of the old caret can
+  // explain later echoes or prove that input remains after Ctrl+U.
+  if (trackEcho && historyKeys.has(d)) return { text: '', trusted: false }
   if (trackEcho && homeKeys.has(d)) {
     return { ...line, text: '', tail: line.text + tail, trusted: false }
   }
@@ -100,7 +104,9 @@ export function applyTypedInput (line, d, trackEcho = false) {
       const text = d.slice(6, -6)
       if (!/\p{Cc}/u.test(text)) return { ...line, text: line.text + text, trusted: false }
     }
-    // escape sequence: the line was changed behind our back
+    // For untracked movement (e.g. Ctrl+Right), the position is unknown.
+    // Don't carry a stale suffix into the next line clear.
+    if (tail && d !== '\x1b[I' && d !== '\x1b[O') return { ...line, text: line.text + tail, tail: '', trusted: false }
     return { ...line, trusted: false }
   }
   if (d === '\x7f' || d === '\b' || (trackEcho && d === '\x17')) {

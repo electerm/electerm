@@ -138,7 +138,7 @@ describe('terminal exit latch', () => {
   })
 
   test('SSH movement and forward deletion leave no stale suffix after Ctrl+U and EOF', async () => {
-    for (const end of ['\x05', '\x1b[F', '\x1bOF', '\x1b[4~', '\x0b', '\x1b[3~', '\x04']) {
+    for (const end of ['\x05', '\x1b[F', '\x1bOF', '\x1b[4~', '\x0b', '\x1b[3~', '\x04', '\x1b[A', '\x10', '\x1b[1;5C', '\x1bf']) {
       const term = await fakeTerm()
       term.isSsh = () => true
       type(term, 'abc')
