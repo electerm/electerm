@@ -151,14 +151,15 @@ test('pinned right panel clears the Windows caption buttons', async () => {
           barRect.right - extra.getBoundingClientRect().right - ownControlsWidth
         ),
         wcoBar: bar.classList.contains('wco-bar'),
+        hasNativeTitleStrip: window.store.hasNativeTitleStrip,
         ownControlsWidth
       }
     })
     const pinnedGap = await tabBarGap()
     assert.ok(pinnedGap.toWindowEdge > 50, 'the panel, not the bar, owns the right edge')
-    assert.ok(
-      pinnedGap.gap < 10,
-      `no dead gap at the end of the tab bar, got ${pinnedGap.gap}px`
+    assert.equal(
+      pinnedGap.gap, pinnedGap.hasNativeTitleStrip ? 0 : 40,
+      'only the window drag area should remain beside the pinned panel'
     )
 
     // unpinned, the bar runs under the buttons again and has to clear them
