@@ -10,23 +10,21 @@
     display none
 .tabs.wco-bar
   --tab-controls-width var(--wco-controls-width)
+.tabs:not(.mobile-tabs)
+  padding-right calc(var(--tab-controls-width, 0px) + var(--drag-width, 0px))
 .tabs.has-drag-area
-  // Leave room for the menu and session list in very narrow splits.
-  --tab-drag-width unquote('clamp(0px, 100% - var(--tab-controls-width, 0px) - 64px, 40px)')
-  // Paint the drag region after the scrolling tabs. Electron can otherwise
-  // subtract the no-drag boxes of tabs clipped by the scroll viewport.
+  // Keep two 32px buttons accessible in narrow splits.
+  --drag-width unquote('clamp(0px, 100% - var(--tab-controls-width, 0px) - 64px, 40px)')
+  .tabs-extra
+    margin-right var(--drag-width)
+  // Clipped tabs still block dragging in Electron. Reclaim the gap.
   &::after
     content ''
     position absolute
-    top 0
-    bottom 0
-    right var(--tab-controls-width, 0px)
-    width var(--tab-drag-width)
-    z-index 21
+    inset 0 var(--tab-controls-width, 0px) 0 auto
+    width var(--drag-width)
+    z-index 3
     -webkit-app-region drag
-.tabs:not(.mobile-tabs)
-  --tab-end-width calc(var(--tab-controls-width, 0px) + var(--tab-drag-width, 0px))
-  padding-right var(--tab-end-width)
 .tabs-inner
   position relative
   z-index 2
@@ -198,7 +196,7 @@
   position absolute
   height 40px
   top 0
-  right var(--tab-end-width)
+  right var(--tab-controls-width, 0px)
   line-height 40px
   z-index 20
 
