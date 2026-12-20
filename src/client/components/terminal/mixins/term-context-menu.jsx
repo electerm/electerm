@@ -277,8 +277,12 @@ export const contextMenuMixin = {
 
   async pasteClipboardImage () {
     const { socket, term, sessionEndpoint, pid, port } = this
-    const connected = () => !this.onClose && this.socket === socket &&
+    const terminalPort = socket?.port
+    const current = () => !this.onClose && this.socket === socket &&
       socket?.readyState === WebSocket.OPEN && this.term === term
+    // Reattachment keeps the socket OPEN but drops input. Never replay a
+    // delayed paste on the replacement port, which may have a new prompt.
+    const connected = () => current() && socket.attached && socket.port === terminalPort
     if (!connected() || this.imagePastePending) return
     this.imagePastePending = true
     let temporary
@@ -300,8 +304,12 @@ export const contextMenuMixin = {
         if (!connected()) return
         path = await temporary.uploadClipboardImage(png)
       }
-      if (!connected()) return
+      if (!current()) return
       if (!path) throw new Error('SFTP channel unavailable')
+      if (!connected()) {
+        message.warning(`Image uploaded to ${path}. The terminal disconnected before paste.`)
+        return
+      }
       // Only this host has the file. Preserve bracketed paste without
       // broadcasting the path to other panes or recording a quick command.
       this.sendingBatchInput = true
@@ -311,7 +319,7 @@ export const contextMenuMixin = {
         this.sendingBatchInput = false
       }
     } catch (err) {
-      if (connected()) message.error('Image paste failed: ' + err.message)
+      if (current()) message.error('Image paste failed: ' + err.message)
     } finally {
       this.imagePastePending = false
       await temporary?.destroy()

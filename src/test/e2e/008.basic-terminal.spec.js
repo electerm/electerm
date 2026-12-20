@@ -82,6 +82,27 @@ describe('terminal', function () {
       expect(server._clients.size).toBe(1)
       expect(await page.evaluate(id => window.refs.get('sftp-' + id).sftp.realpath('/'), id)).toBe('/')
 
+      // Desktop terminal ports can detach while the independent file RPC
+      // finishes. OPEN alone no longer means the terminal can accept input.
+      received = ''
+      await page.evaluate(async id => {
+        const pane = window.refs.get('term-' + id)
+        const { sftp } = window.refs.get('sftp-' + id)
+        const upload = sftp.uploadClipboardImage
+        try {
+          sftp.uploadClipboardImage = async () => {
+            pane.socket.attached = false
+            return '/tmp/finished.png'
+          }
+          await pane.pasteClipboardImage()
+        } finally {
+          pane.socket.attached = true
+          sftp.uploadClipboardImage = upload
+        }
+      }, id)
+      await expect(page.locator('.message-item.warning')).toContainText('/tmp/finished.png')
+      expect(received).toBe('')
+
       // The server can expire the SFTP subsystem while the shell and the
       // file pane's desktop IPC connection both remain open.
       client.removeAllListeners('session')
