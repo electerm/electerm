@@ -24,7 +24,7 @@ async function main () {
   writeSrc(src)
   patchSnapClassicSandbox()
   patchSnapClassicLauncher()
-  await run(`${pb} --linux snap -p always`)
+  await run(`${pb} --linux snap`)
   await uploadToR2(src)
 }
 

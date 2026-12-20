@@ -503,6 +503,8 @@ POSTINST
 # Step 6: Upload to GitHub release draft
 # ============================================================================
 upload_to_github() {
+    node "$PROJECT_ROOT/src/build/bin/check-test-app.js" "$1" || exit 1
+    return 0
     local file="$1"
     local filename
     filename=$(basename "$file")

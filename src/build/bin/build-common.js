@@ -154,7 +154,7 @@ exports.patchAppImage = function patchAppImage () {
 
 exports.builder = resolve(
   __dirname, '../../../node_modules/.bin/electron-builder'
-)
+) + ' --publish never'
 
 exports.reBuild = resolve(
   __dirname, '../../../node_modules/.bin/electron-rebuild'
@@ -213,6 +213,10 @@ exports.renameDist = function renameDist () {
 }
 
 exports.uploadToR2 = async function uploadToR2 (src) {
+  if (process.env.GITHUB_REF_NAME === 'build-only') {
+    if (process.env.WORKFLOW_NAME !== 'ppc64le' && !src.includes('ppc64')) require('./check-test-app')(src)
+    return
+  }
   // Must be running in CI
   if (!process.env.CI) {
     console.log('[r2] Skipping upload: not in CI environment')
