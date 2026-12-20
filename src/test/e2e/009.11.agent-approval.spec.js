@@ -790,7 +790,7 @@ test.describe('Agent tool approvals', () => {
     expect(await runAgent()).toEqual([])
 
     await client.evaluate(() => { document.hasFocus = () => false })
-    expect(await runAgent()).toEqual([{ body: 'Your AI Agent reply is ready.', silent: false }])
+    expect(await runAgent()).toEqual([{ body: e('agentReplyReady'), silent: false }])
 
     const session = await client.evaluate(() => {
       const { store } = window
@@ -803,14 +803,19 @@ test.describe('Agent tool approvals', () => {
     await expect(client.locator('.ai-chat-textarea')).toBeVisible()
     expect(await client.evaluate(() => window.store.currentChatSessionId)).toBe(session)
 
+    const zh = require('@electerm/electerm-locales').zh_cn.lang
+    await client.evaluate(() => window.store.setConfig({ language: 'zh_cn' }))
     await openAISettings()
-    const notify = client.locator('#agentCompletionNotification')
-    const sound = client.locator('#agentNotificationSound')
+    const notify = client.getByRole('switch', { name: zh.agentCompletionNotification, exact: true })
+    const sound = client.getByRole('switch', { name: zh.agentNotificationSound, exact: true })
     await expect(notify).toBeChecked()
     await expect(sound).toBeChecked()
     await sound.click()
     await client.locator('.alt-close-setting-wrap').click()
-    expect((await runAgent()).map(n => n.silent)).toEqual([false, true])
+    expect(await runAgent()).toEqual([
+      { body: e('agentReplyReady'), silent: false },
+      { body: zh.agentReplyReady, silent: true }
+    ])
 
     await openAISettings()
     await notify.click()

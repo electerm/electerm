@@ -34,7 +34,6 @@ function SwitchRow ({ id, label, ...props }) {
 }
 
 export default function SettingAI ({ autoCompress, config }) {
-  const lang = window.getLang()
   const notify = config.agentCompletionNotification !== false
   const commands = useSyncExternalStore(subscribeAgentPermissions, readCommandLines)
   return (
@@ -57,7 +56,7 @@ export default function SettingAI ({ autoCompress, config }) {
       <SettingsSection title='Agent'>
         <SwitchRow
           id='agentCompletionNotification'
-          label={lang?.agentCompletionNotification || 'Notify me when the Agent finishes in the background'}
+          label={e('agentCompletionNotification')}
           checked={notify}
           onChange={checked => {
             if (checked) requestNotificationPermission(window.Notification)
@@ -66,7 +65,7 @@ export default function SettingAI ({ autoCompress, config }) {
         />
         <SwitchRow
           id='agentNotificationSound'
-          label={lang?.agentNotificationSound || 'Play a notification sound'}
+          label={e('agentNotificationSound')}
           checked={config.agentNotificationSound !== false}
           disabled={!notify}
           onChange={checked => window.store.setConfig({ agentNotificationSound: checked })}

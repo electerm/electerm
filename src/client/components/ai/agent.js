@@ -69,7 +69,7 @@ function notifyAgentCompletion (chatSessionId) {
   if (!hasSession()) return
   // Keep prompts, replies and terminal output off the lock screen.
   showDesktopNotification({
-    body: window.getLang()?.agentReplyReady || 'Your AI Agent reply is ready.',
+    body: window.translate('agentReplyReady'),
     silent: agentNotificationSound === false
   }, () => {
     if (!hasSession()) return
