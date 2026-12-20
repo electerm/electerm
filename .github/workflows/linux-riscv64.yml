@@ -42,7 +42,6 @@ jobs:
     - name: Install dependencies
       run: |
         npm config set legacy-peer-deps true
-        npm install -g yarn
         npm i
 
     - name: Build riscv64

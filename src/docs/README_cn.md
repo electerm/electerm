@@ -234,8 +234,6 @@ npm run test
 
 ```bash
 # May only works in Linux
-# Install yarn first(to do yarn autoclean)
-# See https://yarnpkg.com/en/docs/install
 
 # Build linux only with -l
 npm i

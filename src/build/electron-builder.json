@@ -8,6 +8,11 @@
   "electronLanguages": [
     "en-US"
   ],
+  "files": [
+    "!node_modules/**/*.{map,ts,cts,mts,test.js}",
+    "!node_modules/**/{test,tests,__tests__,examples,docs}/**",
+    "!node_modules/node-pty/third_party/**"
+  ],
   "asar": true,
   "asarUnpack": [
     "node_modules/node-pty/build/Release/**"

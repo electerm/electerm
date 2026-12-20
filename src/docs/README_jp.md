@@ -234,8 +234,6 @@ npm run test
 
 ```bash
 # Linux でのみ動作する可能性があります
-# 先に yarn をインストールしてください(yarn autoclean を実行するため)
-# https://yarnpkg.com/en/docs/install を参照
 
 # -l で linux 向けのみビルド
 npm i

@@ -1,7 +1,5 @@
-#!/bin/bash
-const { exec, cd } = require('shelljs')
-const { resolve } = require('path')
-const p = resolve(__dirname, '../vite')
-cd(p)
+#!/usr/bin/env node
+const { execSync } = require('node:child_process')
+const { resolve } = require('node:path')
 
-exec('npm run build')
+execSync('npm run build', { cwd: resolve(__dirname, '../vite'), stdio: 'inherit' })
