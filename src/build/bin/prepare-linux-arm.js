@@ -73,7 +73,9 @@ function prepareArmAppImage () {
   const bundle = 'appimage-12.0.1'
   const checksum = '3el6RUh6XoYJCI/ZOApyb0LLU/gSxDntVZ46R6+JNEANzfSo7/TfrzCRp5KlDo35c24r3ZOP7nnw4RqHwkMRLw=='
   const nextCache = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-arm-appimage-'))
-  const env = { ...process.env, ELECTRON_BUILDER_CACHE: nextCache, SZA_PATH: require('7zip-bin').path7za }
+  const sevenZip = require('7zip-bin').path7za
+  fs.chmodSync(sevenZip, 0o755)
+  const env = { ...process.env, ELECTRON_BUILDER_CACHE: nextCache, SZA_PATH: sevenZip }
   const tool = require('app-builder-bin').appBuilderPath
   const dir = execFileSync(tool, ['download-artifact', '--name', bundle, '--url', `https://github.com/electron-userland/electron-builder-binaries/releases/download/${bundle}/${bundle}.7z`, '--sha512', checksum], { env, encoding: 'utf8' }).trim()
   assert.strictEqual(path.resolve(dir), path.join(nextCache, 'appimage', bundle))
