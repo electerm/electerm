@@ -160,7 +160,7 @@ export const suggestionsMixin = {
     // anywhere else it is delete-char, so only an empty line counts.
     if (d === '\x04') {
       this.setUserTypeExit(line.trusted === true && !line.text.trim())
-      return
+      if (!line.tail) return
     }
     // Handle Enter - add command to history
     if (d === '\r' || d === '\n') {
@@ -182,7 +182,7 @@ export const suggestionsMixin = {
     this.typedLine = applyTypedInput(line, d, trackEcho)
     // A delayed deletion can remove typed input, never the prompt preceding
     // it. Keep only its boundary, so no erased text needs to be retained.
-    if (trackEcho && (d === '\x7f' || d === '\b' || d === '\x15' || d === '\x17') && line.text) {
+    if (trackEcho && this.typedLine.erased > (line.erased || 0) && line.text) {
       const shown = inputToCursor(this.term)?.text || ''
       const n = echoedLength(shown, line.text)
       if (n) this.typedLine.eraseFrom = shown.slice(0, -n).trimEnd().length

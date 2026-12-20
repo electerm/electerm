@@ -137,6 +137,19 @@ describe('terminal exit latch', () => {
     assert.equal(cleared.userTypeExit, false)
   })
 
+  test('SSH movement and forward deletion leave no stale suffix after Ctrl+U and EOF', async () => {
+    for (const end of ['\x05', '\x1b[F', '\x1bOF', '\x1b[4~', '\x0b', '\x1b[3~', '\x04']) {
+      const term = await fakeTerm()
+      term.isSsh = () => true
+      type(term, 'abc')
+      term.handleInputEvent('\x1b[D')
+      term.handleInputEvent(end)
+      term.handleInputEvent('\x15')
+      term.handleInputEvent('\x04')
+      assert.equal(term.userTypeExit, true)
+    }
+  })
+
   test('text that did not come from the keyboard proves nothing', async () => {
     // Up-arrow recalls `exit` from history: the line is right, the evidence
     // is not, and holding the tab is the safe direction.

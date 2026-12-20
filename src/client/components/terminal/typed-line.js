@@ -20,6 +20,8 @@
 // Commands that end a session on purpose: unix shells, network gear CLIs.
 // A miss only keeps a tab open, which is the safe direction.
 const exitCommandReg = /^(?:exit|logout|quit)(?:\s|$)/
+const homeKeys = new Set(['\x01', '\x1b[H', '\x1bOH', '\x1b[1~', '\x1b[7~'])
+const endKeys = new Set(['\x05', '\x1b[F', '\x1bOF', '\x1b[4~', '\x1b[8~'])
 
 export const emptyTypedLine = () => ({ text: '', trusted: true })
 
@@ -74,6 +76,16 @@ export function applyTypedInput (line, d, trackEcho = false) {
   // Keep text after the caret separate so edits made before a delayed SSH
   // echo are inserted at the caret. Movement still invalidates exit detection.
   const tail = line.tail || ''
+  if (trackEcho && homeKeys.has(d)) {
+    return { ...line, text: '', tail: line.text + tail, trusted: false }
+  }
+  if (trackEcho && endKeys.has(d)) {
+    return { ...line, text: line.text + tail, tail: '', trusted: false }
+  }
+  if (trackEcho && (d === '\x0b' || d === '\x1b[3~' || (d === '\x04' && tail))) {
+    const rest = d === '\x0b' ? '' : tail.replace(/^./u, '')
+    return { ...line, tail: rest, erased: (line.erased || 0) + tail.length - rest.length, trusted: false }
+  }
   if (trackEcho && (d === '\x1b[D' || d === '\x1bOD' || d === '\x02')) {
     const text = line.text.replace(/.$/u, '')
     return { ...line, text, tail: line.text.slice(text.length) + tail, trusted: false }
