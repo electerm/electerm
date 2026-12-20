@@ -70,10 +70,10 @@ export function inputToCursor (term) {
  * @returns {{text: string, trusted: boolean, tail?: string, erased?: number, eraseFrom?: number}}
  */
 export function applyTypedInput (line, d, trackEcho = false) {
-  // tab completes text the user did not type
-  if (!d || d === '\t') {
-    return line
-  }
+  if (!d) return line
+  // Tab asks the shell to supply the rest of the current word.
+  if (d === '\t') return trackEcho ? { ...line, completing: true } : line
+  if (line.completing) line = { ...line, completing: false }
   // Keep text after the caret separate so edits made before a delayed SSH
   // echo are inserted at the caret. Movement still invalidates exit detection.
   const tail = line.tail || ''

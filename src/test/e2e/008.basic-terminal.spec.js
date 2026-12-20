@@ -196,6 +196,8 @@ describe('terminal', function () {
         ['cat 🖼', 'Backspace', '\r$ cat \x1b[K'],
         ['cat old.png', 'Control+w', '\r$ cat \x1b[K'],
         ['cat ""', 'ArrowLeft', '\b'],
+        ['base6', 'Tab', '4 '],
+        ['base6', 'tabBeforeEcho', 'base64 '],
         ['echo ""', 'insert', '\bfile://"\b'],
         ['echo ""', 'delayed', 'echo ""\bfile://"\b'],
         ['cat x', 'replace', '\by '],
@@ -230,6 +232,11 @@ describe('terminal', function () {
             attachAddon.onMsg({ data: 'c' })
             return new Promise(attachAddon._drainOutput)
           }, id)
+        } else if (edit === 'tabBeforeEcho') {
+          await page.evaluate(id => new Promise(resolve => {
+            window.refs.get('term-' + id).term.write('\r\n$ ', resolve)
+          }), id)
+          await page.keyboard.press('Tab')
         } else if (edit === 'delayed') {
           await page.keyboard.press('ArrowLeft')
           await page.keyboard.type('file://')
