@@ -277,12 +277,12 @@ export default class AttachAddonCustom {
         // window only focus events can arrive independently of output.
         const report = this._pendingWrite ? isTerminalReport(data) : data === ESC + '[I' || data === ESC + '[O'
         if (typeof data === 'string' && data && !report) {
-          // Direct, input-only quick commands bypass xterm's onData. Include
-          // their text in the same line used to recognize delayed SSH echoes.
+          // Quick commands and word-motion shortcuts bypass xterm's onData.
+          // Include them in the same line used to recognize delayed SSH echoes.
           const pane = this.term?.parent
           if (!fromTerminal && pane?.isSsh?.()) {
             if (submitsInput(data) || data.endsWith('\x15')) pane.resetTypedLine()
-            else if (!this._passwordPromptDetected && !/\p{Cc}/u.test(data)) pane.handleInputEvent(data)
+            else if (!this._passwordPromptDetected && (data.startsWith(ESC) || !/\p{Cc}/u.test(data))) pane.handleInputEvent(data)
           }
           this.term?.parent?.startupQueue?.cancelExpect?.(this)
         }

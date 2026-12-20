@@ -281,6 +281,16 @@ describe('terminal', function () {
       await expect.poll(() => received.endsWith('echo ok\r\x04')).toBe(true)
       expect(await page.evaluate(id => window.refs.get('term-' + id).isUserTypeExit(), id)).toBe(true)
 
+      // Alt+Right takes the shortcut handler's direct route around onData.
+      await page.keyboard.press('Control+c')
+      await page.keyboard.type('abc')
+      await page.keyboard.press('ArrowLeft')
+      await page.keyboard.press('Alt+ArrowRight')
+      await page.keyboard.press('Control+u')
+      await page.keyboard.press('Control+d')
+      await expect.poll(() => received.endsWith('\x15\x04')).toBe(true)
+      expect(await page.evaluate(id => window.refs.get('term-' + id).isUserTypeExit(), id)).toBe(true)
+
       // Neither an un-echoed read nor an already echoed Ctrl+U can explain
       // a shorter prompt replacing the previous one.
       for (const [before, after, erase] of [['From: ', 'To: ', false], ['File> ', '> ', true]]) {
