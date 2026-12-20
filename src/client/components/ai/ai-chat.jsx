@@ -26,6 +26,7 @@ import {
   aiChatModeLsKey
 } from '../../common/constants'
 import { getItem, setItem } from '../../common/safe-local-storage.js'
+import { requestNotificationPermission } from '../../common/desktop-notification'
 import HelpIcon from '../common/help-icon'
 import { refsStatic } from '../common/ref'
 import {
@@ -155,7 +156,7 @@ export default function AIChat (props) {
     if (added.length) setAttachments(arr => arr.concat(added))
   }
 
-  const handleSubmit = useCallback(async function () {
+  const handleSubmit = useCallback(async function (event) {
     const { store } = window
     if (store.aiConfigMissing()) {
       store.toggleAIConfig()
@@ -164,6 +165,10 @@ export default function AIChat (props) {
     if (savingRef.current || submitDisabled || (isAgent && store.agentRunning)) return
     if (!prompt.trim() && !attachments.length) return
 
+    // Browsers need a user gesture, before any attachment saves or AI calls.
+    if (isAgent && event?.isTrusted && store.config.agentCompletionNotification !== false) {
+      requestNotificationPermission(window.Notification, { once: true })
+    }
     if (!store.currentChatSessionId) store.startNewChat()
     store.showChatSessions = false
     const requestConfig = { ...store.activeAIConfig }
@@ -321,7 +326,7 @@ export default function AIChat (props) {
   const handleKeyPress = (evt) => {
     if (!evt.shiftKey) {
       evt.preventDefault()
-      handleSubmit()
+      handleSubmit(evt)
     }
   }
   return (

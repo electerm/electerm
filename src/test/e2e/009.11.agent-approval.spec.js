@@ -835,6 +835,84 @@ test.describe('Agent tool approvals', () => {
     expect(await runAgent()).toHaveLength(2)
   })
 
+  test('requests undecided notification permission once when sending an Agent prompt', async () => {
+    await client.evaluate(mockDesktopNotifications)
+    await client.evaluate(() => {
+      window.permissionRequests = []
+      window.Notification.permission = 'default'
+      window.Notification.requestPermission = async () => {
+        window.permissionRequests.push(navigator.userActivation.isActive)
+        return 'default'
+      }
+      window.store.setConfig({ agentCompletionNotification: false })
+    })
+    await requestTool('list_tabs', {})
+    await expectDispatched(['list_tabs'])
+    expect(await client.evaluate(() => window.permissionRequests)).toEqual([])
+    await client.evaluate(() => window.store.setConfig({ agentCompletionNotification: true }))
+    await requestTool('list_tabs', {})
+    await expectDispatched(['list_tabs', 'list_tabs'])
+    await requestTool('list_tabs', {})
+    await expectDispatched(['list_tabs', 'list_tabs', 'list_tabs'])
+    expect(await client.evaluate(() => window.permissionRequests)).toEqual([true])
+    expect(await client.evaluate(() => window.notices.length)).toBe(0)
+  })
+
+  test('shows and notifies for a final Agent reply with multiple text parts', async () => {
+    await client.evaluate(mockDesktopNotifications)
+    await client.evaluate(() => {
+      const run = window.pre.runGlobalAsync
+      window.pre.runGlobalAsync = async (name, ...args) => {
+        if (name !== 'AIchatWithTools') return run(name, ...args)
+        const content = [{ type: 'text', text: 'All ' }, { type: 'text', text: 'done' }]
+        return { message: { role: 'assistant', content } }
+      }
+    })
+    const composer = client.locator('.ai-chat-textarea')
+    await composer.fill('Multipart reply')
+    await composer.press('Enter')
+    await expect(client.locator('.ai-stream-output')).toContainText('All done')
+    expect(await client.evaluate(() => window.notices.length)).toBe(1)
+  })
+
+  test('ignores deleted Agent replies even when earlier messages remain in the chat', async () => {
+    await client.evaluate(mockDesktopNotifications)
+    await requestTool('list_tabs', {})
+    await expectDispatched(['list_tabs'])
+    await requestTool('list_tabs', {})
+    await expectDispatched(['list_tabs', 'list_tabs'])
+    const current = await client.evaluate(() => {
+      const { store } = window
+      store.removeAiHistory(store.aiChatHistory.at(-1).id)
+      const original = store.currentChatSessionId
+      store.startNewChat()
+      const next = store.currentChatSessionId
+      window.notices.at(-1).onclick()
+      const afterClick = store.currentChatSessionId
+      store.loadChatSession(original)
+      return { next, afterClick }
+    })
+    expect(current.afterClick).toBe(current.next)
+    await client.evaluate(() => {
+      const run = window.pre.runGlobalAsync
+      window.pre.runGlobalAsync = async (name, ...args) => {
+        if (name !== 'AIchatWithTools') return run(name, ...args)
+        await new Promise(resolve => { window.finishReply = resolve })
+        return { message: { role: 'assistant', content: 'Late answer' } }
+      }
+    })
+    const composer = client.locator('.ai-chat-textarea')
+    await composer.fill('Remove before completion')
+    await composer.press('Enter')
+    await client.waitForFunction(() => !!window.finishReply)
+    await client.evaluate(() => {
+      window.store.removeAiHistory(window.store.aiChatHistory.at(-1).id)
+      window.finishReply()
+    })
+    await client.waitForFunction(() => !window.store.agentRunning)
+    expect(await client.evaluate(() => window.notices.length)).toBe(2)
+  })
+
   test('skips Agent notifications for stopped, failed and empty replies', async () => {
     await client.evaluate(mockDesktopNotifications)
     await requestTool('run_background_command', { command: 'whoami' })

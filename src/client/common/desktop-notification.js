@@ -1,6 +1,11 @@
-// Call from a user gesture, never when a background task finishes.
-export async function requestNotificationPermission (Notification) {
+let permissionRequested = false
+
+// A dismissed prompt leaves permission at "default". Only an explicit
+// settings change should ask again during the same page lifetime.
+export async function requestNotificationPermission (Notification, { once = false } = {}) {
+  if (once && permissionRequested) return
   if (Notification?.permission !== 'default') return
+  permissionRequested = true
   try {
     await Notification.requestPermission()
   } catch {
