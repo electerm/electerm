@@ -315,6 +315,8 @@ export const contextMenuMixin = {
       this.sendingBatchInput = true
       try {
         term.paste(path)
+        // Batch input skips onData. Keep EOF detection in sync with the line.
+        this.handleInputEvent(path)
       } finally {
         this.sendingBatchInput = false
       }

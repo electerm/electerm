@@ -67,7 +67,9 @@ describe('terminal', function () {
       client.removeAllListeners('session')
       client.on('session', (accept, reject) => reject())
       await page.evaluate(id => {
-        const { term } = window.refs.get('term-' + id)
+        const pane = window.refs.get('term-' + id)
+        pane.resetTypedLine()
+        const { term } = pane
         term.options.macOptionIsMeta = true
         term.focus()
         return new Promise(resolve => term.write('\x1b[?1049h\x1b[?2004h', resolve))
@@ -81,6 +83,10 @@ describe('terminal', function () {
       expect((await fs.readFile(path.join(tmp, file))).toString('base64')).toBe(png)
       expect(server._clients.size).toBe(1)
       expect(await page.evaluate(id => window.refs.get('sftp-' + id).sftp.realpath('/'), id)).toBe('/')
+      // Ctrl+D on a line containing a pasted path is not an empty-line EOF.
+      await page.keyboard.press('Control+d')
+      await expect.poll(() => received).toContain('\x04')
+      expect(await page.evaluate(id => window.refs.get('term-' + id).isUserTypeExit(), id)).toBe(false)
 
       // Desktop terminal ports can detach while the independent file RPC
       // finishes. OPEN alone no longer means the terminal can accept input.
