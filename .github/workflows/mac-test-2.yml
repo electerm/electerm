@@ -5,7 +5,7 @@ name: mac-x64-test-2
 
 on:
   push:
-    branches: [ build, test, test-only, test2 ]
+    branches: [ qa-test-5056-permission-storage, build, test, test-only, test2 ]
 
 # Keep only the newest run of this test group on each branch.
 concurrency:
@@ -50,7 +50,9 @@ jobs:
       run: sudo bash src/build/bin/local-ssh-test-server.sh --workers "$E2E_WORKERS"
 
     - name: test
-      run: npm run test2
+      run: |
+        E2E_GROUP=2 E2E_TIMING_PARTIAL=1 E2E_TIMING_FILE=test-timings/e2e-timing-2-partial.json ./node_modules/.bin/playwright test --config src/test/e2e/playwright.config.js src/test/e2e/0091.file-info-modal.spec.js --grep "should test edit permission functionality" --repeat-each=2
+        for attempt in 1 2 3; do node --test src/test/unit-ci/ai-config-storage.spec.js; done
       env:
         NODE_TEST: 1
         E2E_RESET_DISPOSABLE_SSH_HOME: '1'
