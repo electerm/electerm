@@ -69,5 +69,8 @@ function check (src, crossFile) {
   if (test.status !== 0) console.log('::warning::Check runtime for ' + src)
 }
 
-if (require.main === module) check(process.argv[2], process.argv[2])
+if (require.main === module) {
+  process.chdir(path.resolve(__dirname, '../../..'))
+  check(process.argv[2], process.argv[2])
+}
 module.exports = check
