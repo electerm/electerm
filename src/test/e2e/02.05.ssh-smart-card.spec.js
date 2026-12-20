@@ -30,7 +30,8 @@ test('earlier remote desktop hops inherit the final SSH hop’s agent setting', 
         host: 'desktop.example',
         port: 5900,
         connectionHoppings: [
-          { id: 'first', host: 'first.example', port: 22 },
+          { id: 'first', host: 'first.example', port: 22, useSshAgent: true },
+          { id: 'middle', host: 'middle.example', port: 22 },
           { id: 'last', host: 'last.example', port: 22, useSshAgent: false }
         ]
       }
@@ -42,8 +43,14 @@ test('earlier remote desktop hops inherit the final SSH hop’s agent setting', 
     const picker = { name: 'Keys / PKCS#11', exact: true }
     // An appended hop becomes the new SSH destination.
     await expect(form.getByRole('button', picker)).toBeEnabled()
-    await form.locator('.connection-hopping-table .anticon-edit').first().click()
-    await expect(page.locator('.custom-modal-wrap:visible').getByRole('button', picker)).toBeDisabled()
+    const edit = form.locator('.connection-hopping-table .anticon-edit')
+    const modal = page.locator('.custom-modal-wrap:visible')
+    await edit.first().click()
+    await expect(modal.getByRole('button', picker)).toBeEnabled()
+    await modal.locator('.custom-modal-close').click()
+    // The first hop's explicit override must not carry over to the next edit.
+    await edit.nth(1).click()
+    await expect(modal.getByRole('button', picker)).toBeDisabled()
   } finally {
     await closeApp(app, __filename)
   }

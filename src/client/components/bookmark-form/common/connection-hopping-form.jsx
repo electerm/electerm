@@ -31,13 +31,14 @@ const e = window.translate
 export default function ConnectionHoppingForm (props) {
   const {
     store,
-    formChild,
     initialValues,
     onFinish,
     authTypes: authTypesProp,
     trim,
     isEdit
   } = props
+  // Each edit dialog needs a fresh store, including unmounted agent overrides.
+  const [formChild] = Form.useForm(props.formChild)
   const [authType, setAuthType] = useState(initialValues.authType || authTypeMap.password)
   const [dirty, setDirty] = useState(false)
   // Match session-hop: for RDP/VNC the final hop is the SSH destination.
