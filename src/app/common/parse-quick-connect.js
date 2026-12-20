@@ -28,8 +28,8 @@ const SUPPORTED_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', '
  *
  * `type` and `host` are parsed from the URL itself, so `opts` must not be able
  * to override them. Everything else is a field that reaches
- * child_process.spawn(), a shell, the environment or the terminal input stream
- * - see common/dangerous-session-fields.js.
+ * child_process.spawn(), a shell, the environment, the terminal input stream or
+ * the local desktop - see common/dangerous-session-fields.js.
  *
  * Deliberately a deny list rather than an allow list: a quick connect string
  * may legitimately carry any session option (encode, term, authType,
