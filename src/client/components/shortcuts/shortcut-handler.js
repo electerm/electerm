@@ -175,6 +175,15 @@ export function shortcutExtend (Cls) {
     }
     if (!this.term) return
 
+    // Keep configured shortcuts above, but also handle full-screen SSH apps.
+    if (combo === 'alt+v' && event.isTrusted && this.isSsh?.() && this.props.tab.enableSftp !== false &&
+      window.et.openFileSocket && window.pre.runSync('hasClipboardImage')) {
+      event.preventDefault()
+      event.stopPropagation()
+      if (!event.repeat) this.pasteClipboardImage()
+      return false
+    }
+
     if (handleTerminalSelectionReplace(event, this)) {
       return false
     }
@@ -186,6 +195,8 @@ export function shortcutExtend (Cls) {
     ) {
       const char = backspaceSequence(this.props.config.backspaceMode, shiftKey)
       this.socket.send(char)
+      // This shortcut bypasses onData, including the SSH line used to match echoes.
+      if (this.isSsh?.()) this.handleInputEvent(char)
       recordInput(this, char)
       this.term.scrollToBottom()
       return false

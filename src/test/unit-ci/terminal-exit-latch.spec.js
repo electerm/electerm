@@ -42,6 +42,16 @@ async function withClock (fn) {
   }
 }
 
+test('matches full and partial SSH echoes including repetitive input', async () => {
+  const { echoedLength } = await import('../../client/components/terminal/typed-line.js')
+  assert.equal(echoedLength('$ cat ', 'cat '), 4)
+  assert.equal(echoedLength('$ cat o', 'cat old'), 5)
+  assert.equal(echoedLength('$ ababa', 'ababcd'), 3)
+  assert.equal(echoedLength('$ ', ''), 0)
+  const long = 'a'.repeat(30000)
+  assert.equal(echoedLength('$ ' + long + 'b', long), 0)
+})
+
 describe('terminal exit latch', () => {
   test('a submitted exit explains a close right after it, not later', async () => {
     const { exitCloseWindow } = await loadMixin()
@@ -125,6 +135,31 @@ describe('terminal exit latch', () => {
     cleared.handleInputEvent('\x15')
     cleared.handleInputEvent('\r')
     assert.equal(cleared.userTypeExit, false)
+  })
+
+  test('SSH movement and forward deletion leave no stale suffix after Ctrl+U and EOF', async () => {
+    for (const end of ['\x05', '\x1b[F', '\x1bOF', '\x1b[4~', '\x0b', '\x1b[3~', '\x04', '\x1b[A', '\x10', '\x1b[1;5C', '\x1bf', '\x14']) {
+      const term = await fakeTerm()
+      term.isSsh = () => true
+      type(term, 'abc')
+      term.handleInputEvent('\x1b[D')
+      term.handleInputEvent(end)
+      term.handleInputEvent('\x15')
+      term.handleInputEvent('\x04')
+      assert.equal(term.userTypeExit, true)
+    }
+  })
+
+  test('Ctrl+D deletes the remaining suffix after Ctrl+U before sending EOF', async () => {
+    const term = await fakeTerm()
+    term.isSsh = () => true
+    type(term, 'abc')
+    term.handleInputEvent('\x1b[D')
+    term.handleInputEvent('\x15')
+    term.handleInputEvent('\x04')
+    assert.equal(term.userTypeExit, false)
+    term.handleInputEvent('\x04')
+    assert.equal(term.userTypeExit, true)
   })
 
   test('text that did not come from the keyboard proves nothing', async () => {

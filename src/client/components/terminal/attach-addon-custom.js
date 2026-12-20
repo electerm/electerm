@@ -19,7 +19,7 @@ const MAX_SUPPRESSED_CHARS = 200000
 // A 1024-character Expect prompt can also contain terminal styling.
 const MAX_RAW_PROMPT_CHARS = 4096
 
-function isTerminalReport (data) {
+export function isTerminalReport (data) {
   if (typeof data !== 'string' || !data.startsWith(ESC)) return false
   const report = data.slice(1)
   // xterm answers queries via onData while parsing the write. Match only
@@ -271,12 +271,19 @@ export default class AttachAddonCustom {
   _initBase = async () => {
     const AttachAddon = await loadAttachAddon()
     const base = new AttachAddon(this._socket, { bidirectional: this._bidirectional })
-    this._sendData = (data, startupWrite = false) => {
+    this._sendData = (data, startupWrite = false, fromTerminal = false) => {
       if (!startupWrite) {
         // Query replies are generated while parsing a write. Outside that
         // window only focus events can arrive independently of output.
         const report = this._pendingWrite ? isTerminalReport(data) : data === ESC + '[I' || data === ESC + '[O'
         if (typeof data === 'string' && data && !report) {
+          // Quick commands and word-motion shortcuts bypass xterm's onData.
+          // Include them in the same line used to recognize delayed SSH echoes.
+          const pane = this.term?.parent
+          if (!fromTerminal && pane?.isSsh?.()) {
+            if (submitsInput(data) || data.endsWith('\x15')) pane.resetTypedLine()
+            else if (!this._passwordPromptDetected && (data.startsWith(ESC) || !/\p{Cc}/u.test(data))) pane.handleInputEvent(data)
+          }
           this.term?.parent?.startupQueue?.cancelExpect?.(this)
         }
         base._sendData(data)
@@ -665,6 +672,7 @@ export default class AttachAddonCustom {
     const passwordLine = this._passwordPromptLine(str)
     if (passwordLine && !this._passwordPromptDetected) {
       this._passwordPromptDetected = true
+      term.parent?.invalidateImagePaste?.()
       term.parent?.startupQueue?.pauseForPassword(this)
       setTimeout(() => {
         if (this._passwordPromptDetected) this.term?.parent?.onPasswordPromptDetected?.()
@@ -857,7 +865,7 @@ export default class AttachAddonCustom {
     // onData too. ConPTY requests them before the first PowerShell prompt.
     // Forward them without turning a clean input line into a history recall.
     if (isTerminalReport(data)) {
-      this._sendData(data)
+      this._sendData(data, false, true)
       return
     }
     this._lastInputTime = Date.now()
@@ -868,7 +876,7 @@ export default class AttachAddonCustom {
       clearTimeout(this._echoCheckTimer)
       this._echoCheckTimer = setTimeout(this._onEchoCheckTimeout, 200)
     }
-    this._sendData(data)
+    this._sendData(data, false, true)
   }
 
   _startKeepalive = () => {
@@ -947,7 +955,7 @@ export default class AttachAddonCustom {
     }
     // The keepalive makes the server write a newline to the PTY, which would
     // submit a command the user has typed but not yet run.
-    if (this._lineHasUnsubmittedInput()) {
+    if (this.term?.parent?.invalidateImagePaste || this._lineHasUnsubmittedInput()) {
       return
     }
     const now = Date.now()

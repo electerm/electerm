@@ -4,6 +4,7 @@
 
 const {
   ipcMain,
+  clipboard,
   app,
   BrowserWindow,
   dialog,
@@ -303,6 +304,14 @@ function initIpc () {
     }
   })
   const asyncGlobals = {
+    readClipboardPng: async () => {
+      // Electron 44 replaced readImage() with the ClipboardItem API.
+      if (clipboard.readImage) return clipboard.readImage().toPNG().toString('base64')
+      const item = (await clipboard.read()).find(item => item.types.includes('image/png'))
+      if (!item) return ''
+      const png = await item.getType('image/png')
+      return Buffer.from(await png.arrayBuffer()).toString('base64')
+    },
     startDesktopUpdate: options => require('./desktop-update').startDesktopUpdate(options),
     cancelDesktopUpdate: () => require('./desktop-update').cancelDesktopUpdate(),
     confirmExit: () => {
