@@ -202,6 +202,8 @@ describe('terminal', function () {
         ['cat x', 'combined', 'cat x\b \by '],
         ['cat x', 'Control+u', '\r$ \x1b[K'],
         ['cat x', 'clear', '\r$ \x1b[K'],
+        ['old.png', 'kill', '\r$ \x1b[K'],
+        ['aaa', 'repeat', '\r$ \x1b[K'],
         ['cat old', 'partial', 'ld\r$ \x1b[K'],
         ['ls ', 'quick'],
         ['cat ', 'split', 'at ']
@@ -237,9 +239,15 @@ describe('terminal', function () {
           await page.evaluate(({ id, command }) => new Promise(resolve => {
             window.refs.get('term-' + id).term.write('\r\n$ ' + command, resolve)
           }), { id, command: edit === 'partial' ? 'cat o' : command })
-          const key = { partial: 'Control+u', clear: 'Backspace', replace: 'Backspace', insert: 'ArrowLeft' }[edit] || edit
-          await page.keyboard.press(key)
-          if (edit === 'clear') await page.keyboard.press('Control+u')
+          const keys = {
+            partial: ['Control+u'],
+            clear: ['Backspace', 'Control+u'],
+            kill: ['Control+a', 'Control+k'],
+            repeat: ['Backspace', 'Backspace', 'Backspace'],
+            replace: ['Backspace'],
+            insert: ['ArrowLeft']
+          }
+          for (const key of keys[edit] || [edit]) await page.keyboard.press(key)
           if (edit === 'replace') await page.keyboard.type('y ')
           if (edit === 'insert') await page.keyboard.type('file://')
           await expect.poll(() => received.length).toBeGreaterThan(command.length + 1)

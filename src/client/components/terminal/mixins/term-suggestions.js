@@ -182,10 +182,17 @@ export const suggestionsMixin = {
     this.typedLine = applyTypedInput(line, d, trackEcho)
     // A delayed deletion can remove typed input, never the prompt preceding
     // it. Keep only its boundary, so no erased text needs to be retained.
-    if (trackEcho && this.typedLine.erased > (line.erased || 0) && line.text) {
-      const shown = inputToCursor(this.term)?.text || ''
-      const n = echoedLength(shown, line.text)
-      if (n) this.typedLine.eraseFrom = shown.slice(0, -n).trimEnd().length
+    if (trackEcho && this.typedLine.erased > (line.erased || 0)) {
+      const shown = inputToCursor(this.term)
+      if (!shown) return
+      // A forward deletion may start at Home, with the entire input after
+      // the caret. Fall back to the prefix for a shell autosuggestion.
+      const full = echoedLength(shown.fullText, line.text + (line.tail || ''))
+      const n = full || echoedLength(shown.text, line.text)
+      if (n) {
+        const start = (full ? shown.fullText : shown.text).slice(0, -n).trimEnd().length
+        this.typedLine.eraseFrom = Math.min(line.eraseFrom ?? start, start)
+      }
     }
   },
 
