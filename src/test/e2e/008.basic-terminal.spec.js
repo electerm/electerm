@@ -76,6 +76,8 @@ describe('terminal', function () {
         const pane = window.refs.get('term-' + id)
         pane.resetTypedLine()
         const { term } = pane
+        // Force old lines to drop as soon as the bottom row scrolls.
+        term.options.scrollback = 0
         term.options.macOptionIsMeta = true
         term.focus()
         return new Promise(resolve => term.write('\x1b[?1049h\x1b[?2004h', resolve))
@@ -98,8 +100,10 @@ describe('terminal', function () {
       for (const [name, output] of [
         ['detach', ''],
         ['password', '\r\nPassword: '],
-        ['shell', '\x1b[?1049l'],
+        ['shell', '\x1b[?1049l\x1b[999;1H'],
         ['plain', '\r\n[user@host ~]$ '],
+        ['repeat', '\r\n[user@host ~]$ '],
+        ['field', ' Destination: '],
         ['prompt', '\x1b]633;A\x07']
       ]) {
         received = ''

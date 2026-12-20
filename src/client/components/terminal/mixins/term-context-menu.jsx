@@ -287,6 +287,8 @@ export const contextMenuMixin = {
     // Without shell integration, a prompt change may only be visible as
     // a different input line. Alternate-screen apps repaint continuously.
     const line = attachAddon._readInputLine()
+    // A full scrollback buffer reuses the last row number on every newline.
+    const marker = line && term.registerMarker()
     // A full-screen app can exit or the shell can draw a new prompt
     // without the user typing anything during the upload.
     let changed = false
@@ -321,8 +323,9 @@ export const contextMenuMixin = {
       const now = attachAddon._readInputLine()
       // A busy SSH link may still be echoing the command typed before Alt+V.
       // Input sent after the shortcut already sets changed.
-      const echo = attachAddon._pendingInputLength > 0 && now?.text.startsWith(line?.text)
-      if (!connected() || changed || line?.row !== now?.row || (!echo && line?.text !== now?.text)) {
+      const echo = line && now && now.text.startsWith(line.text) &&
+        this.typedLine?.text.includes(now.text.slice(line.text.length).trimStart())
+      if (!connected() || changed || marker?.line !== now?.row || (!echo && line?.text !== now?.text)) {
         message.warning(`Image uploaded to ${path}. The terminal changed before paste.`)
         return
       }
@@ -344,6 +347,7 @@ export const contextMenuMixin = {
     } catch (err) {
       if (current()) message.error('Image paste failed: ' + err.message)
     } finally {
+      marker?.dispose()
       keypress.dispose()
       bufferChange.dispose()
       unsubscribePrompt()
