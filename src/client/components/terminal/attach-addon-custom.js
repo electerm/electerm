@@ -205,7 +205,6 @@ export default class AttachAddonCustom {
     // (see _lineHasUnsubmittedInput), because escape sequences put text on the
     // line without sending a printable character.
     this._pendingInputLength = 0
-    this.pendingEchoLength = 0
     // Set by an escape sequence (cursor keys, history recall, bracketed paste)
     // until the line is submitted or cleared: from then on the byte count above
     // can not be trusted, because Up can recall a whole command.
@@ -272,15 +271,18 @@ export default class AttachAddonCustom {
   _initBase = async () => {
     const AttachAddon = await loadAttachAddon()
     const base = new AttachAddon(this._socket, { bidirectional: this._bidirectional })
-    this._sendData = (data, startupWrite = false) => {
+    this._sendData = (data, startupWrite = false, fromTerminal = false) => {
       if (!startupWrite) {
         // Query replies are generated while parsing a write. Outside that
         // window only focus events can arrive independently of output.
         const report = this._pendingWrite ? isTerminalReport(data) : data === ESC + '[I' || data === ESC + '[O'
         if (typeof data === 'string' && data && !report) {
-          // Quick commands bypass the typed line. Count printable input
-          // awaiting output without retaining a copy of the command.
-          this.pendingEchoLength = /\p{Cc}/u.test(data) ? 0 : this.pendingEchoLength + data.length
+          // Direct, input-only quick commands bypass xterm's onData. Include
+          // their text in the same line used to recognize delayed SSH echoes.
+          const pane = this.term?.parent
+          if (!fromTerminal && !this._passwordPromptDetected && pane?.isSsh?.() && !/\p{Cc}/u.test(data)) {
+            pane.handleInputEvent(data)
+          }
           this.term?.parent?.startupQueue?.cancelExpect?.(this)
         }
         base._sendData(data)
@@ -469,7 +471,6 @@ export default class AttachAddonCustom {
     }
 
     this._lastDataTime = Date.now()
-    this.pendingEchoLength = 0
     this.writeToTerminal(ev.data)
   }
 
@@ -863,7 +864,7 @@ export default class AttachAddonCustom {
     // onData too. ConPTY requests them before the first PowerShell prompt.
     // Forward them without turning a clean input line into a history recall.
     if (isTerminalReport(data)) {
-      this._sendData(data)
+      this._sendData(data, false, true)
       return
     }
     this._lastInputTime = Date.now()
@@ -874,7 +875,7 @@ export default class AttachAddonCustom {
       clearTimeout(this._echoCheckTimer)
       this._echoCheckTimer = setTimeout(this._onEchoCheckTimeout, 200)
     }
-    this._sendData(data)
+    this._sendData(data, false, true)
   }
 
   _startKeepalive = () => {

@@ -191,18 +191,26 @@ describe('terminal', function () {
         ['cat x', 'Backspace', '\b \b'],
         ['cat x', 'replace', '\by '],
         ['cat x', 'Control+u', '\r$ \x1b[K'],
-        ['ls ', 'quick']
+        ['ls ', 'quick'],
+        ['cat ', 'split', 'at ']
       ]) {
         received = ''
         await page.keyboard.press('Control+c')
-        if (edit === 'quick') {
+        const quick = edit === 'quick' || edit === 'split'
+        if (quick) {
           await page.evaluate(({ id, command }) => {
-            window.refs.get('term-' + id).attachAddon._sendData(command)
+            window.refs.get('term-' + id).runQuickCommand(command, true)
           }, { id, command })
         } else if (command === 'cat ') await page.keyboard.type(command)
         else await page.keyboard.insertText(command)
         await expect.poll(() => received).toBe('\x03' + command)
-        if (edit && edit !== 'quick') {
+        if (edit === 'split') {
+          await page.evaluate(id => {
+            const { attachAddon } = window.refs.get('term-' + id)
+            attachAddon.onMsg({ data: 'c' })
+            return new Promise(attachAddon._drainOutput)
+          }, id)
+        } else if (edit && !quick) {
           await page.evaluate(({ id, command }) => new Promise(resolve => {
             window.refs.get('term-' + id).term.write('\r\n$ ' + command, resolve)
           }), { id, command })
@@ -227,6 +235,23 @@ describe('terminal', function () {
         await page.keyboard.press('Alt+v')
         await expect.poll(() => received).toContain('\x1b[<35;3;1M\x1b[MC#!\x1b[200~/tmp/echo.png\x1b[201~')
       }
+
+      // A shorter prompt replacing an un-echoed read is not an echo.
+      await page.keyboard.press('Control+c')
+      await page.evaluate(id => new Promise(resolve => {
+        window.refs.get('term-' + id).term.write('\r\nFrom: ', resolve)
+      }), id)
+      await page.keyboard.type('ABCD')
+      await page.evaluate(async id => {
+        const pane = window.refs.get('term-' + id)
+        const { sftp } = window.refs.get('sftp-' + id)
+        sftp.uploadClipboardImage = async () => {
+          pane.attachAddon.onMsg({ data: '\r\x1b[KTo: ' })
+          return '/tmp/wrong.png'
+        }
+        await pane.pasteClipboardImage()
+      }, id)
+      await expect(page.locator('.message-item.warning').filter({ hasText: '/tmp/wrong.png' })).toBeVisible()
 
       // A failed upload must not paste a path or submit anything.
       await page.evaluate(id => window.refs.get('sftp-' + id).closeRemote(), id)

@@ -20,7 +20,7 @@ const e = window.translate
 
 // Follow the original input line through scrollback trimming and soft wraps.
 // A busy SSH link can still be echoing text typed before the shortcut.
-function samePasteLine (term, marker, line, typed, pendingLength) {
+function samePasteLine (term, marker, line, typed) {
   if (!marker) return true // Alternate screen. The application owns the display.
   const buffer = term.buffer.active
   const cursorRow = buffer.baseY + buffer.cursorY
@@ -44,7 +44,7 @@ function samePasteLine (term, marker, line, typed, pendingLength) {
     oldEnd--
   }
   const inserted = text.slice(start, end).trim()
-  return !inserted || typed?.text.includes(inserted) || inserted.length <= pendingLength
+  return !inserted || typed?.text.includes(inserted)
 }
 
 /**
@@ -316,7 +316,6 @@ export const contextMenuMixin = {
     // Without shell integration, a prompt change may only be visible as
     // a different input line. Alternate-screen apps repaint continuously.
     const line = attachAddon._readInputLine()
-    const pendingLength = attachAddon.pendingEchoLength
     // A full scrollback buffer reuses the last row number on every newline.
     const marker = line && term.registerMarker()
     // A full-screen app can exit or the shell can draw a new prompt
@@ -350,7 +349,7 @@ export const contextMenuMixin = {
       if (connected() && !changed) await new Promise(attachAddon._drainOutput)
       if (!current()) return
       if (!path) throw new Error('SFTP channel unavailable')
-      if (!connected() || changed || !samePasteLine(term, marker, line, this.typedLine, pendingLength)) {
+      if (!connected() || changed || !samePasteLine(term, marker, line, this.typedLine)) {
         message.warning(`Image uploaded to ${path}. The terminal changed before paste.`)
         return
       }
