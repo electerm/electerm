@@ -23,6 +23,23 @@ const exitCommandReg = /^(?:exit|logout|quit)(?:\s|$)/
 
 export const emptyTypedLine = () => ({ text: '', trusted: true })
 
+// The longest prefix of the command echoed at the end of the visible line.
+// A prefix table keeps partial echoes linear even on long repetitive pastes.
+export function echoedLength (shown, input) {
+  if (shown.endsWith(input)) return input.length
+  const n = Math.min(shown.length, input.length)
+  if (!n) return 0
+  // NUL cannot appear in either the rendered text or the printable input.
+  const text = input.slice(0, n) + '\0' + shown.slice(-n)
+  const prefix = new Uint32Array(text.length)
+  for (let i = 1; i < text.length; i++) {
+    let j = prefix[i - 1]
+    while (j && text[i] !== text[j]) j = prefix[j - 1]
+    prefix[i] = text[i] === text[j] ? j + 1 : j
+  }
+  return prefix[text.length - 1]
+}
+
 // Read the whole logical line up to the cursor, excluding shell autosuggestions.
 export function inputToCursor (term) {
   const buf = term?.buffer.active
@@ -44,9 +61,9 @@ export function inputToCursor (term) {
 }
 
 /**
- * @param {{text: string, trusted: boolean, erased?: number}} line
+ * @param {{text: string, trusted: boolean, erased?: number, eraseFrom?: number}} line
  * @param {string} d - one chunk of terminal input
- * @returns {{text: string, trusted: boolean, erased?: number}}
+ * @returns {{text: string, trusted: boolean, erased?: number, eraseFrom?: number}}
  */
 export function applyTypedInput (line, d) {
   // tab completes text the user did not type
@@ -70,10 +87,9 @@ export function applyTypedInput (line, d) {
     const erased = (line.erased || 0) + line.text.length - text.length
     return { ...line, text, erased, trusted: d !== '\x17' && line.trusted }
   }
-  if (d === '\x03' || d === '\x15') {
-    // Ctrl+C / Ctrl+U: the line is gone, and any doubt about it with it
-    return d === '\x15' ? { ...emptyTypedLine(), erased: line.text.length } : emptyTypedLine()
-  }
+  if (d === '\x03') return emptyTypedLine()
+  // Ctrl+U clears the input but earlier deletions may still be in flight.
+  if (d === '\x15') return { ...line, ...emptyTypedLine(), erased: (line.erased || 0) + line.text.length }
   if (d.length === 1 && d >= ' ' && d < '\x7f') {
     return { ...line, text: line.text + d }
   }

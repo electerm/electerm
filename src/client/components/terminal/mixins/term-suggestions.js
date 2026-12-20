@@ -2,6 +2,7 @@ import { debounce } from 'lodash-es'
 import { refsStatic } from '../../common/ref.js'
 import {
   emptyTypedLine,
+  echoedLength,
   inputToCursor,
   applyTypedInput,
   isExitCommandLine
@@ -182,14 +183,8 @@ export const suggestionsMixin = {
     // it. Keep only its boundary, so no erased text needs to be retained.
     if (this.isSsh?.() && (d === '\x7f' || d === '\b' || d === '\x15' || d === '\x17') && line.text) {
       const shown = inputToCursor(this.term)?.text || ''
-      // At the time of the edit only a prefix may have echoed. Match the
-      // longest such prefix at the end of the visible row.
-      for (let n = Math.min(shown.length, line.text.length); n > 0; n--) {
-        if (shown.endsWith(line.text.slice(0, n))) {
-          this.typedLine.eraseFrom = shown.slice(0, -n).trimEnd().length
-          break
-        }
-      }
+      const n = echoedLength(shown, line.text)
+      if (n) this.typedLine.eraseFrom = shown.slice(0, -n).trimEnd().length
     }
   },
 

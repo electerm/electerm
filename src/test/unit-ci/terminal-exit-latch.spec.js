@@ -42,6 +42,16 @@ async function withClock (fn) {
   }
 }
 
+test('matches full and partial SSH echoes including repetitive input', async () => {
+  const { echoedLength } = await import('../../client/components/terminal/typed-line.js')
+  assert.equal(echoedLength('$ cat ', 'cat '), 4)
+  assert.equal(echoedLength('$ cat o', 'cat old'), 5)
+  assert.equal(echoedLength('$ ababa', 'ababcd'), 3)
+  assert.equal(echoedLength('$ ', ''), 0)
+  const long = 'a'.repeat(30000)
+  assert.equal(echoedLength('$ ' + long + 'b', long), 0)
+})
+
 describe('terminal exit latch', () => {
   test('a submitted exit explains a close right after it, not later', async () => {
     const { exitCloseWindow } = await loadMixin()
