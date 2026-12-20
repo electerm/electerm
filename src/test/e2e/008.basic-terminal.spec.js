@@ -100,7 +100,8 @@ describe('terminal', function () {
       for (const [name, output] of [
         ['detach', ''],
         ['password', '\r\nPassword: '],
-        ['shell', '\x1b[?1049l\x1b[999;1H'],
+        ['shell', '\x1b[?1049l\x1b[999;1Himage> '],
+        ['shorter', '\r\x1b[K> '],
         ['plain', '\r\n[user@host ~]$ '],
         ['repeat', '\r\n[user@host ~]$ '],
         ['field', ' Destination: '],
@@ -190,6 +191,7 @@ describe('terminal', function () {
         ['a'.repeat(180)],
         ['cat x', 'Backspace', '\b \b'],
         ['cat x', 'replace', '\by '],
+        ['cat x', 'combined', 'cat x\b \by '],
         ['cat x', 'Control+u', '\r$ \x1b[K'],
         ['ls ', 'quick'],
         ['cat ', 'split', 'at ']
@@ -210,6 +212,9 @@ describe('terminal', function () {
             attachAddon.onMsg({ data: 'c' })
             return new Promise(attachAddon._drainOutput)
           }, id)
+        } else if (edit === 'combined') {
+          await page.keyboard.press('Backspace')
+          await page.keyboard.type('y ')
         } else if (edit && !quick) {
           await page.evaluate(({ id, command }) => new Promise(resolve => {
             window.refs.get('term-' + id).term.write('\r\n$ ' + command, resolve)

@@ -24,9 +24,9 @@ const exitCommandReg = /^(?:exit|logout|quit)(?:\s|$)/
 export const emptyTypedLine = () => ({ text: '', trusted: true })
 
 /**
- * @param {{text: string, trusted: boolean}} line
+ * @param {{text: string, trusted: boolean, erased?: number}} line
  * @param {string} d - one chunk of terminal input
- * @returns {{text: string, trusted: boolean}}
+ * @returns {{text: string, trusted: boolean, erased?: number}}
  */
 export function applyTypedInput (line, d) {
   // tab completes text the user did not type
@@ -35,27 +35,27 @@ export function applyTypedInput (line, d) {
   }
   if (d.includes('\x1b')) {
     // escape sequence: the line was changed behind our back
-    return { text: line.text, trusted: false }
+    return { ...line, trusted: false }
   }
   if (d === '\x7f' || d === '\b') {
     return line.text
-      ? { text: line.text.slice(0, -1), trusted: line.trusted }
+      ? { ...line, text: line.text.slice(0, -1), erased: (line.erased || 0) + 1 }
       : line
   }
   if (d === '\x03' || d === '\x15') {
     // Ctrl+C / Ctrl+U: the line is gone, and any doubt about it with it
-    return emptyTypedLine()
+    return d === '\x15' ? { ...emptyTypedLine(), erased: line.text.length } : emptyTypedLine()
   }
   if (d.length === 1 && d >= ' ' && d < '\x7f') {
-    return { text: line.text + d, trusted: line.trusted }
+    return { ...line, text: line.text + d }
   }
   // Retain printable IME commits for delayed echo matching. They still
   // cannot establish that the user typed an exit command.
   if (!/\p{Cc}/u.test(d)) {
-    return { text: line.text + d, trusted: false }
+    return { ...line, text: line.text + d, trusted: false }
   }
   // a control key that is not ours
-  return { text: line.text, trusted: false }
+  return { ...line, trusted: false }
 }
 
 /**

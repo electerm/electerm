@@ -34,7 +34,7 @@ function samePasteLine (term, marker, line, typed) {
   text = text.trimEnd()
   const before = line.text.trimEnd()
   if (text === before) return true
-  // Edits may replace or erase text. Compare only what was inserted.
+  // Match both parts of the edit. A shorter prompt alone isn't a deletion.
   let start = 0
   while (start < text.length && text[start] === before[start]) start++
   let end = text.length
@@ -44,7 +44,8 @@ function samePasteLine (term, marker, line, typed) {
     oldEnd--
   }
   const inserted = text.slice(start, end).trim()
-  return !inserted || typed?.text.includes(inserted)
+  const removed = before.slice(start, oldEnd).trim()
+  return removed.length <= (typed?.erased || 0) && (!inserted || typed?.text.includes(inserted))
 }
 
 /**
@@ -305,7 +306,7 @@ export const contextMenuMixin = {
   },
 
   async pasteClipboardImage () {
-    const { socket, term, attachAddon, sessionEndpoint, pid, port } = this
+    const { socket, term, attachAddon, typedLine, sessionEndpoint, pid, port } = this
     const terminalPort = socket?.port
     const current = () => !this.onClose && this.socket === socket &&
       socket?.readyState === WebSocket.OPEN && this.term === term
@@ -349,7 +350,7 @@ export const contextMenuMixin = {
       if (connected() && !changed) await new Promise(attachAddon._drainOutput)
       if (!current()) return
       if (!path) throw new Error('SFTP channel unavailable')
-      if (!connected() || changed || !samePasteLine(term, marker, line, this.typedLine)) {
+      if (!connected() || changed || !samePasteLine(term, marker, line, typedLine)) {
         message.warning(`Image uploaded to ${path}. The terminal changed before paste.`)
         return
       }
