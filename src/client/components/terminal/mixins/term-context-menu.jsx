@@ -33,6 +33,9 @@ function samePasteLine (term, marker, line, typed) {
 
 function matchesEcho (before, text, typed) {
   if (text === before) return true
+  // The recalled text is known only to the shell until it echoes. An
+  // extension of the original prompt can arrive after the next keystroke.
+  if (typed?.recallFrom === before && text.startsWith(before)) return true
   // Completion can arrive together with the prefix or after a partial echo.
   if (typed?.completionAt && text.startsWith(before)) {
     const prefix = typed.text.slice(0, typed.completionAt)

@@ -155,11 +155,15 @@ export const suggestionsMixin = {
    * (`getCurrentInput`), which needs a prompt it can recognise.
    */
   handleInputEvent (d) {
-    // History recall is rendered by the shell. Pick up that text at the
-    // next edit, without treating it as a user-typed exit command.
-    const line = this.typedLine?.history
-      ? { text: this.getCurrentInput(), trusted: false }
-      : this.typedLine || emptyTypedLine()
+    // History and completion are rendered by the shell. Pick up their
+    // result at the next edit without trusting it as a typed exit command.
+    let line = this.typedLine || emptyTypedLine()
+    if (line.history || line.completionAt) {
+      const text = this.getCurrentInput()
+      if (line.history || (text.startsWith(line.text) && text.length > line.text.length)) {
+        line = { text, trusted: false, recallFrom: line.recallFrom }
+      }
+    }
     // Ctrl+D on an empty line is EOF, which ends the shell like `exit`. Typed
     // anywhere else it is delete-char, so only an empty line counts.
     if (d === '\x04') {
@@ -184,6 +188,9 @@ export const suggestionsMixin = {
     }
     const trackEcho = !!this.isSsh?.()
     this.typedLine = applyTypedInput(line, d, trackEcho)
+    if (this.typedLine.history) {
+      this.typedLine.recallFrom = inputToCursor(this.term)?.text.trimEnd()
+    }
     // A delayed deletion can remove typed input, never the prompt preceding
     // it. Keep only its boundary, so no erased text needs to be retained.
     if (trackEcho && this.typedLine.erased > (line.erased || 0)) {

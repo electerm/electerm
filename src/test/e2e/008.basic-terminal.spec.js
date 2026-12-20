@@ -196,9 +196,11 @@ describe('terminal', function () {
         ['cat 🖼', 'Backspace', '\r$ cat \x1b[K'],
         ['cat old.png', 'Control+w', '\r$ cat \x1b[K'],
         ['cat old.png', 'history', '\r$ cat \x1b[K'],
+        ['echo ', 'recall', 'echo '],
         ['cat ""', 'ArrowLeft', '\b'],
         ['base6', 'Tab', '4 '],
         ['base6', 'tabArgs', '4 -w 0 '],
+        ['cat old.pn', 'completed', '\r$ cat \x1b[K'],
         ['base6', 'tabBeforeEcho', 'base64 '],
         ['echo ""', 'insert', '\bfile://"\b'],
         ['echo ""', 'delayed', 'echo ""\bfile://"\b'],
@@ -216,7 +218,13 @@ describe('terminal', function () {
         received = ''
         await page.keyboard.press('Control+c')
         const quick = edit === 'quick' || edit === 'split'
-        if (edit === 'history') {
+        if (edit === 'recall') {
+          await page.evaluate(id => new Promise(resolve => {
+            window.refs.get('term-' + id).term.write('\r\n$ ', resolve)
+          }), id)
+          await page.keyboard.press('ArrowUp')
+          await page.keyboard.press('Space')
+        } else if (edit === 'history') {
           await page.keyboard.press('ArrowUp')
         } else if (edit === 'paste') {
           await page.evaluate(({ id, command }) => {
@@ -228,7 +236,7 @@ describe('terminal', function () {
           }, { id, command })
         } else if (command === 'cat ') await page.keyboard.type(command)
         else await page.keyboard.insertText(command)
-        const input = edit === 'paste' ? '\x1b[200~' + command + '\x1b[201~' : command
+        const input = edit === 'paste' ? '\x1b[200~' + command + '\x1b[201~' : edit === 'recall' ? '\x1b[A ' : command
         if (edit === 'history') await expect.poll(() => received).toContain('\x1b[A')
         else await expect.poll(() => received).toBe('\x03' + input)
         if (edit === 'split') {
@@ -248,11 +256,18 @@ describe('terminal', function () {
         } else if (edit === 'combined') {
           await page.keyboard.press('Backspace')
           await page.keyboard.type('y ')
-        } else if (edit && !quick && edit !== 'paste') {
+        } else if (edit && !quick && edit !== 'paste' && edit !== 'recall') {
           await page.evaluate(({ id, command }) => new Promise(resolve => {
             window.refs.get('term-' + id).term.write('\r\n$ ' + command, resolve)
           }), { id, command: edit === 'partial' ? 'cat o' : command })
+          if (edit === 'completed') {
+            await page.keyboard.press('Tab')
+            await page.evaluate(id => new Promise(resolve => {
+              window.refs.get('term-' + id).term.write('g ', resolve)
+            }), id)
+          }
           const keys = {
+            completed: ['Control+w'],
             history: ['Control+w'],
             partial: ['Control+u'],
             tabArgs: ['Tab'],
