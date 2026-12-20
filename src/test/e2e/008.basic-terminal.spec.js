@@ -109,6 +109,23 @@ describe('terminal', function () {
       await expect(page.locator('.message-item.warning')).toContainText('/tmp/finished.png')
       expect(received).toBe('')
 
+      // Do not append a late upload to a different command on the same socket.
+      await page.evaluate(id => {
+        const { sftp } = window.refs.get('sftp-' + id)
+        const upload = sftp.uploadClipboardImage
+        sftp.uploadClipboardImage = () => new Promise(resolve => {
+          sftp.uploadClipboardImage = upload
+          window.finishUpload = () => resolve('/tmp/late.png')
+        })
+      }, id)
+      await page.keyboard.press('Alt+v')
+      await page.waitForFunction(() => !!window.finishUpload)
+      await page.keyboard.press('Control+c')
+      await page.keyboard.type('echo hello')
+      await page.evaluate(() => window.finishUpload())
+      await expect(page.locator('.message-item.warning').filter({ hasText: '/tmp/late.png' })).toBeVisible()
+      await expect.poll(() => received).toBe('\x03echo hello')
+
       // The server can expire the SFTP subsystem while the shell and the
       // file pane's desktop IPC connection both remain open.
       client.removeAllListeners('session')

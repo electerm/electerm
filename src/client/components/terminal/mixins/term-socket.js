@@ -18,6 +18,7 @@ import { ZmodemClient } from '../zmodem-client.js'
 import { TrzszClient } from '../trzsz-client.js'
 import { XmodemClient } from '../xmodem-client.js'
 import { loadAttachAddon, loadWebLinksAddon } from '../xterm-loader.js'
+import { isTerminalReport } from '../attach-addon-custom.js'
 import { openTerminalSocket, releaseSession } from '../terminal-transport.js'
 import { KeywordHighlighterAddon } from '../highlight-addon.js'
 import {
@@ -359,6 +360,12 @@ export const socketMixin = {
     this.socket.send = (data) => {
       // Call original send first
       if (originalSend.call(this.socket, data) === false) return
+
+      // Keyboard input, quick commands and broadcast writes can all change
+      // the line while SFTP is busy. Focus and cursor reports do not.
+      if (this.pendingImagePaste && !isTerminalReport(data)) {
+        this.pendingImagePaste.inputChanged = true
+      }
 
       // Broadcast to other terminals
       this.broadcastSocketData(data)

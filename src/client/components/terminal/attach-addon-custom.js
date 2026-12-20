@@ -19,7 +19,7 @@ const MAX_SUPPRESSED_CHARS = 200000
 // A 1024-character Expect prompt can also contain terminal styling.
 const MAX_RAW_PROMPT_CHARS = 4096
 
-function isTerminalReport (data) {
+export function isTerminalReport (data) {
   if (typeof data !== 'string' || !data.startsWith(ESC)) return false
   const report = data.slice(1)
   // xterm answers queries via onData while parsing the write. Match only

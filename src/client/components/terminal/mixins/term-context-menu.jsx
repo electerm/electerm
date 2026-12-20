@@ -283,8 +283,8 @@ export const contextMenuMixin = {
     // Reattachment keeps the socket OPEN but drops input. Never replay a
     // delayed paste on the replacement port, which may have a new prompt.
     const connected = () => current() && socket.attached && socket.port === terminalPort
-    if (!connected() || this.imagePastePending) return
-    this.imagePastePending = true
+    if (!connected() || this.pendingImagePaste) return
+    this.pendingImagePaste = { inputChanged: false }
     let temporary
     try {
       const png = await window.pre.runGlobalAsync('readClipboardPng')
@@ -306,8 +306,8 @@ export const contextMenuMixin = {
       }
       if (!current()) return
       if (!path) throw new Error('SFTP channel unavailable')
-      if (!connected()) {
-        message.warning(`Image uploaded to ${path}. The terminal disconnected before paste.`)
+      if (!connected() || this.pendingImagePaste.inputChanged) {
+        message.warning(`Image uploaded to ${path}. The terminal changed before paste.`)
         return
       }
       // Only this host has the file. Preserve bracketed paste without
@@ -323,7 +323,7 @@ export const contextMenuMixin = {
     } catch (err) {
       if (current()) message.error('Image paste failed: ' + err.message)
     } finally {
-      this.imagePastePending = false
+      this.pendingImagePaste = null
       await temporary?.destroy()
     }
   },
