@@ -19,6 +19,7 @@ import { scheduleStartupTasks } from './startup-tasks.js'
 import { initWidgetAssets } from '../common/widget-assets.js'
 import { parseQuickConnect } from '../common/parse-quick-connect'
 import message from '../components/common/message'
+import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
 import { cliSshAuthFields, mergeSshIdentity, upgradeSshBookmark } from '../common/ssh-auth-fields.js'
 import fs from '../common/fs'
 import { parseVv, describeVv } from '../common/parse-vv'
@@ -251,6 +252,7 @@ export default (Store) => {
     }
 
     store.confirmLoad()
+    if (!store.hasNodePty) notifyNodePtyUnavailable()
     const { initTime, loadTime } = window.pre.runSync('getLoadTime')
     if (loadTime) {
       store.loadTime = loadTime
