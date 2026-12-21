@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { ReloadOutlined } from '@ant-design/icons'
 import { AutoComplete, Spin, Form } from 'antd'
 import { formItemLayout } from '../../../common/form-layout'
@@ -11,6 +12,10 @@ export default function SerialPathSelector ({
   store = window.store,
   ...props
 }) {
+  useEffect(() => {
+    store.handleGetSerials()
+  }, [store])
+
   return (
     <FormItem
       {...formItemLayout}

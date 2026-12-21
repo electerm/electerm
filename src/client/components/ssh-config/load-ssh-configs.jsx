@@ -79,10 +79,10 @@ export default function LoadSshConfigs (props) {
   }
 
   useEffect(() => {
-    if (sshConfigs.length && ls.getItem(sshConfigLoadKey) !== 'yes') {
+    if (!sshConfigs.length) {
       loadSshConfig()
     }
-  }, [sshConfigs.length])
+  }, [])
   if (!props.showSshConfigModal) return null
   const modProps = {
     title: e('loadSshConfigs'),

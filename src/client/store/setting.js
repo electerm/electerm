@@ -165,13 +165,22 @@ export default Store => {
     store.settingMobileView = 'menu'
   }
 
-  Store.prototype.loadFontList = async function () {
-    const fonts = await window.pre.runGlobalAsync('loadFontList')
-      .catch(err => {
-        console.log('loadFontList error', err)
-        return []
-      })
-    window.et.fonts = fonts
+  // An early opening of the font picker shares the background scan.
+  let fontList
+  Store.prototype.loadFontList = function () {
+    if (!fontList) {
+      fontList = window.pre.runGlobalAsync('loadFontList')
+        .then(fonts => {
+          window.et.fonts = fonts
+          return fonts
+        })
+        .catch(err => {
+          fontList = null
+          console.log('loadFontList error', err)
+          return []
+        })
+    }
+    return fontList
   }
 
   Store.prototype.handleChangeSettingTab = function (settingTab) {
