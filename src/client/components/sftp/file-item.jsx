@@ -499,7 +499,6 @@ export default class FileSection extends React.Component {
   }
 
   changeFileMode = async (file) => {
-    this.clearRef()
     const { permission, type, path, name } = file
     const func = type === typeMap.local
       ? window.fs.chmod
@@ -511,7 +510,6 @@ export default class FileSection extends React.Component {
 
   openFileModeModal = () => {
     const { type } = this.props
-    refs.add(this.id, this)
     refsStatic.get('file-modal')?.showFileModeModal(
       {
         tab: this.props.tab,

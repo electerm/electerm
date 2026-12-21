@@ -1,5 +1,5 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
-import { refsStatic } from '../common/ref'
+import { filesRef, refsStatic } from '../common/ref'
 import LazyBoundary from '../common/lazy-boundary'
 
 export default function FileInfoModalEntry () {
@@ -9,14 +9,19 @@ export default function FileInfoModalEntry () {
 
   useLayoutEffect(() => {
     // Keep only the latest request while the first import is in flight.
-    function open (request) {
+    function open (fileId, request) {
       if (instance.current) return request(instance.current)
-      pending.current = request
+      // Navigation or scrolling can unmount the row before the chunk arrives.
+      // Only the original row can apply the requested permission change.
+      const row = filesRef.get(fileId)
+      pending.current = modal => {
+        if (row && filesRef.get(fileId) === row) request(modal)
+      }
       setModal(current => current || lazy(() => import('./file-info-modal')))
     }
     refsStatic.add('file-modal', {
-      showFileInfoModal: (...args) => open(modal => modal.showFileInfoModal(...args)),
-      showFileModeModal: (...args) => open(modal => modal.showFileModeModal(...args))
+      showFileInfoModal: (data, sftp) => open('file-' + data.file.id, modal => modal.showFileInfoModal(data, sftp)),
+      showFileModeModal: (data, file, fileId) => open(fileId, modal => modal.showFileModeModal(data, file, fileId))
     })
     return () => refsStatic.remove('file-modal')
   }, [])
