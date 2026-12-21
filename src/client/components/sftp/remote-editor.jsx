@@ -1,3 +1,4 @@
+import { remoteFileMode } from './preview-policy'
 import FileIcon from './file-icon'
 import { createPortal } from 'react-dom'
 import { Component } from 'react'
@@ -123,19 +124,46 @@ export default class RemoteEditor extends Component {
     }))
   }
 
-  open = async request => {
+  open = request => {
     this.setState({ minimized: false })
     const { path, client, key } = request
     const existing = this.state.documents.find(doc => doc.path === path && doc.client === client)
     if (existing) return this.setState({ active: existing.key })
     this.setState(({ documents }) => ({ active: key, documents: [...documents, request] }))
+    this.load(request)
+  }
+
+  load = async (request, password, remember) => {
+    const { path, client, key } = request
+    if (this.closed || client !== this.props.client) return
+    this.update(key, { prompt: null, error: '' })
     try {
-      const raw = await client.readFile(path)
+      const result = client.type === 'ftp'
+        ? { text: await client.readFile(path) }
+        : await client.readFile(path, { preview: true, password })
+      if (client !== this.props.client) throw new Error(zh ? '连接已断开' : 'Disconnected')
+      if (result.denied) {
+        return this.update(key, {
+          prompt: {
+            ...request.destination,
+            preview: true,
+            remotePath: path,
+            handleAnswer: (answer, commit) => {
+              if (answer === null) return this.handleRemove(key)
+              this.load(request, answer, commit)
+            }
+          }
+        })
+      }
+      const raw = typeof result === 'string' ? result : result.text
       if (typeof raw !== 'string' || raw.includes('\0') || raw.includes('\uFFFD')) {
         throw new Error(zh ? '仅支持编辑 UTF-8 文本文件' : 'Only UTF-8 text files can be edited')
       }
       const text = raw.replace(/\r\n?/g, '\n')
-      this.update(key, { text, saved: text, crlf: raw.includes('\r\n') })
+      const bytes = result.bytes ?? new TextEncoder().encode(raw).length
+      const readOnly = remoteFileMode(bytes) !== 'edit'
+      this.update(key, { text, saved: text, crlf: raw.includes('\r\n'), readOnly, bytes })
+      remember?.()
     } catch (err) {
       this.update(key, { error: err.message })
     }
@@ -164,7 +192,7 @@ export default class RemoteEditor extends Component {
 
   handleSave = async doc => {
     const { key, client, text, saved, path, mode, crlf } = doc
-    if (doc.saving || client !== this.props.client || text === saved) return
+    if (doc.readOnly || doc.saving || client !== this.props.client || text === saved) return
     const snapshot = crlf ? text.replaceAll('\n', '\r\n') : text
     this.update(key, { saving: true, error: '' })
     let commit, cancelled
@@ -235,8 +263,18 @@ export default class RemoteEditor extends Component {
               onSave={this.handleSave}
             />
             )}
-        {error && <div role='alert'>{error}</div>}
-        {prompt && <SudoUpload prompt={prompt} onAnswer={prompt.handleAnswer} />}
+        {error && (
+          <div role='alert'>
+            {error}
+            {text === undefined && !stale && (
+              <div>
+                <Button size='small' onClick={() => this.load(doc)}>{zh ? '重试' : 'Retry'}</Button>
+                <Button size='small' type='link' onClick={() => doc.download()}>{e('download')}</Button>
+              </div>
+            )}
+          </div>
+        )}
+        {prompt && !stale && this.props.visible && key === this.state.active && <SudoUpload prompt={prompt} onAnswer={prompt.handleAnswer} />}
       </div>
     )
   }

@@ -310,7 +310,9 @@ export default class TerminalCmdSuggestions extends Component {
   }
 
   getPasswordSuggestions = () => {
-    return passwordSuggestions(window.store.bookmarks, window.store.currentTab?.srcId)
+    const { activeTabId, bookmarks, tabs } = window.store
+    const tab = tabs.find(item => item.id === activeTabId) || window.store.currentTab
+    return passwordSuggestions(bookmarks, tab?.srcId)
   }
 
   _suggestionsCache = null
@@ -402,7 +404,7 @@ export default class TerminalCmdSuggestions extends Component {
       ? this.getPasswordSuggestions()
       : this.getSuggestions()
     const cls = classnames('terminal-suggestions-wrap', {
-      reverse,
+      reverse: reverse && !passwordMode,
       'password-picker': passwordMode
     })
     return (
@@ -415,7 +417,7 @@ export default class TerminalCmdSuggestions extends Component {
           </div>
         )}
         {!passwordMode && this.renderSticky('top')}
-        <div className='terminal-suggestions-list'>
+        <div key={passwordMode ? 'passwords' : 'commands'} className='terminal-suggestions-list'>
           {
             suggestions.map(item => {
               return (

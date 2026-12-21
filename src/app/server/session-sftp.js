@@ -545,6 +545,10 @@ class Sftp extends TerminalBase {
    * @param {String} remotePath
    * @return {Promise} list
    */
+  async sudoFileAction (action, path, target, password) {
+    return require('./elevated-action').sudoFileAction(this, action, path, target, password)
+  }
+
   list (remotePath) {
     return this.withFileHandle(async () => {
       const { sftp } = this
@@ -901,7 +905,10 @@ class Sftp extends TerminalBase {
    * https://github.com/mscdex/ssh2/blob/master/SFTP.md
    * @return {Promise}
    */
-  readFile (remotePath) {
+  readFile (remotePath, options) {
+    if (options?.preview === true) {
+      return require('./elevated-read').readPreview(this, remotePath, options.password)
+    }
     return this.withFileHandle(() => readRemoteFile(this.sftp, remotePath))
   }
 

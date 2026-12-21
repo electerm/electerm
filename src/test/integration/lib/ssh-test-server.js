@@ -206,7 +206,7 @@ function attachShell (stream) {
 // SFTP subsystem confined to rootDir. Implements just enough of the
 // protocol for the MCP sftp tools: REALPATH, STAT/LSTAT, OPENDIR/READDIR,
 // OPEN/READ/WRITE/CLOSE, REMOVE, MKDIR.
-function attachSftp (sftp, rootDir) {
+function attachSftp (sftp, rootDir, denyRead) {
   const { STATUS_CODE } = utils.sftp
   let handleCount = 0
   const openFiles = new Map()
@@ -275,6 +275,7 @@ function attachSftp (sftp, rootDir) {
   })
 
   sftp.on('OPENDIR', (reqID, p) => {
+    if (denyRead?.(p)) return sftp.status(reqID, STATUS_CODE.PERMISSION_DENIED)
     fs.readdir(confine(p), { withFileTypes: true }, (err, entries) => {
       if (err) return fail(reqID, err)
       const handle = Buffer.from(`dir-${++handleCount}`)
@@ -311,6 +312,7 @@ function attachSftp (sftp, rootDir) {
 
   sftp.on('OPEN', (reqID, filename, pflags) => {
     const flags = utils.sftp.flagsToString(pflags)
+    if (flags === 'r' && denyRead?.(filename)) return sftp.status(reqID, STATUS_CODE.PERMISSION_DENIED)
     fs.open(confine(filename), flags, (err, fd) => {
       if (err) return fail(reqID, err)
       const handle = Buffer.from(`file-${++handleCount}`)
@@ -363,7 +365,7 @@ function attachSftp (sftp, rootDir) {
   })
 }
 
-function startTestSshServer ({ port = TEST_PORT, rootDir, algorithms, onExec, onShell, authenticate } = {}) {
+function startTestSshServer ({ port = TEST_PORT, rootDir, algorithms, onExec, onShell, authenticate, denyRead, handleExec } = {}) {
   const clients = new Set()
   const server = new Server({ hostKeys: [HOST_KEY_PRIVATE], algorithms }, (client) => {
     clients.add(client)
@@ -390,10 +392,11 @@ function startTestSshServer ({ port = TEST_PORT, rootDir, algorithms, onExec, on
         })
         session.on('exec', (acceptExec, reject, info) => {
           onExec?.(info.command)
-          attachExec(acceptExec(), info.command)
+          const channel = acceptExec()
+          if (!handleExec?.(channel, info.command)) attachExec(channel, info.command)
         })
         session.on('sftp', (acceptSftp) => {
-          attachSftp(acceptSftp(), rootDir)
+          attachSftp(acceptSftp(), rootDir, denyRead)
         })
       })
     })

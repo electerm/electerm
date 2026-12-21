@@ -287,6 +287,12 @@
     max-height none
     padding 6px
     border 0
+  .suggestion-item:has(.password-current)
+    position sticky
+    top 0
+    z-index 1
+    background var(--window-header)
+    box-shadow 0 1px var(--window-seam)
   .suggestion-item
     width 100%
     background transparent

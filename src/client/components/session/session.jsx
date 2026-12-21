@@ -37,15 +37,18 @@ const SpiceSession = lazy(() => import('../spice/spice-session'))
 const e = window.translate
 const splitKey = 'sftp.splitLayout'
 
+function savedSplit () {
+  try { return JSON.parse(window.localStorage.getItem(splitKey)) } catch {}
+}
+
 function initialSplit (tab) {
-  let saved
-  try { saved = JSON.parse(window.localStorage.getItem(splitKey)) } catch {}
+  const saved = savedSplit()
   const size = Number.isFinite(saved?.terminalSize) && saved.terminalSize >= 20 && saved.terminalSize <= 80
     ? saved.terminalSize
     : 50
   return {
     splitSize: [size, 100 - size],
-    terminalPosition: ['left', 'right', 'top', 'bottom'].includes(saved?.terminalPosition) ? saved.terminalPosition : 'auto',
+    terminalPosition: ['auto', 'left', 'right', 'top', 'bottom'].includes(saved?.terminalPosition) ? saved.terminalPosition : 'top',
     hideLocal: !!tab.host && saved?.hideLocal === true
   }
 }
@@ -115,7 +118,11 @@ export default class SessionWrapper extends Component {
   rememberSplit = () => {
     const { splitSize, terminalPosition, hideLocal } = this.state
     try {
-      window.localStorage.setItem(splitKey, JSON.stringify({ terminalPosition, hideLocal, terminalSize: splitSize[0] }))
+      window.localStorage.setItem(splitKey, JSON.stringify({
+        terminalPosition,
+        hideLocal: this.props.tab.host ? hideLocal : savedSplit()?.hideLocal,
+        terminalSize: splitSize[0]
+      }))
     } catch {}
   }
 
@@ -123,13 +130,12 @@ export default class SessionWrapper extends Component {
     if (position === 'local') {
       this.setState(state => ({ hideLocal: !state.hideLocal }), this.rememberSplit)
     } else {
-      this.setState({ terminalPosition: position, hideLocal: false }, this.rememberSplit)
+      this.setState({ terminalPosition: position }, this.rememberSplit)
     }
   }
 
   resolvedPosition = () => {
-    const { terminalPosition, hideLocal } = this.state
-    if (hideLocal) return 'top'
+    const { terminalPosition } = this.state
     if (terminalPosition !== 'auto') return terminalPosition
     const { width, height } = this.props
     return width / height > this.minWithForSplit / this.minHeightForSplit ? 'left' : 'top'
@@ -728,7 +734,7 @@ export default class SessionWrapper extends Component {
           onChangePane={(pane) => this.onChangePane(pane)}
           toggleCheckSftpPathFollowSsh={this.toggleCheckSftpPathFollowSsh}
           selectLayout={this.selectLayout}
-          terminalPosition={this.state.hideLocal ? 'top' : this.state.terminalPosition}
+          terminalPosition={this.state.terminalPosition}
           resolvedPosition={this.resolvedPosition()}
           terminalSize={this.state.splitSize[0]}
           hideLocal={this.state.hideLocal}

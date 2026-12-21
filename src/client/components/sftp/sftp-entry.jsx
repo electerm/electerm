@@ -43,6 +43,7 @@ import getProxy from '../../common/get-proxy'
 import { createTerm } from '../terminal/terminal-apis'
 import './sftp.styl'
 
+const SudoUpload = lazy(() => import('../file-transfer/sudo-upload'))
 const RemoteEditor = lazy(() => import('./remote-editor'))
 const e = window.translate
 
@@ -363,12 +364,11 @@ export default class Sftp extends Component {
 
   remoteDel = async (file) => {
     const { name, isDirectory, path } = file
-    const { sftp } = this
-    const func = isDirectory
-      ? sftp.rmdir
-      : sftp.rm
+    const func = isDirectory && !file.isSymbol ? 'rmdir' : 'rm'
     const p = resolve(path, name)
-    return func(p).then(() => file).catch(error => { window.store.onError(error) })
+    return this.runRemote(func, p).then(() => file).catch(error => {
+      if (!error.sudoCancelled) window.store.onError(error)
+    })
   }
 
   forgetRemovedFiles = files => {
@@ -741,7 +741,60 @@ export default class Sftp extends Component {
     })
   }
 
+  sudoQueue = Promise.resolve()
+
+  // Only interactive pane actions may request elevation. Other users of the
+  // same SFTP client (background transfers, MCP) keep ordinary permissions.
+  runRemote = (func, ...args) => this.runWhileActive(() => true, func, ...args)
+
+  runWhileActive = async (active, func, ...args) => {
+    const client = this.sftp
+    const request = this.requests.remote
+    try {
+      return await client[func](...args)
+    } catch (error) {
+      if (!error.allowSudo || client.type === 'ftp') throw error
+      return this.askSudo(client, request, func, args, active)
+    }
+  }
+
+  askSudo = (client, request, func, [remotePath, value], active) => {
+    const operation = func === 'listPage' ? 'list' : func
+    const target = ['mv', 'rename', 'chmod'].includes(operation) ? value : undefined
+    const current = () => active() && !this.disposed && this.sftp === client &&
+      (operation !== 'list' || request === this.requests.remote)
+    const cancelled = Object.assign(new Error('Cancelled'), { sudoCancelled: true })
+    const job = this.sudoQueue.then(async () => {
+      if (!current()) throw cancelled
+      const { host, username, port, srcId } = this.props.tab
+      const answer = await new Promise(resolve => {
+        const prompt = {
+          key: generate(),
+          host,
+          port,
+          srcId,
+          username: client.account || username,
+          operation,
+          remotePath,
+          target,
+          handleAnswer: (password, commit) => resolve({ password, commit })
+        }
+        this.sudoPrompt = prompt
+        this.setState({ sudoPrompt: prompt })
+      })
+      this.sudoPrompt = null
+      if (!this.disposed) this.setState({ sudoPrompt: null })
+      if (!current() || answer.password === null) throw cancelled
+      const result = await client.sudoFileAction(operation, remotePath, target, answer.password)
+      answer.commit?.()
+      return func === 'listPage' ? { items: result, cursor: null } : result
+    })
+    this.sudoQueue = job.catch(() => {})
+    return job
+  }
+
   closeRemote = () => {
+    this.sudoPrompt?.handleAnswer(null)
     this.pendingMove = null
     this.reading = null
     this.connection = null
@@ -928,7 +981,7 @@ export default class Sftp extends Component {
         let anchors
         files = []
         do {
-          const page = await client.listPage(request.path, cursor, expand)
+          const page = await this.runRemote('listPage', request.path, cursor, expand)
           if (this.disposed || this.requests[type] !== request) return
           // A refresh may start with the viewport above a pending
           // keyboard move. Keep its selection mounted until the fresh
@@ -953,7 +1006,8 @@ export default class Sftp extends Component {
         // The file socket processes this before any subsequent reads.
         client.acceptDirectory(cursor).catch(window.store.onError)
       } else if (remote) {
-        files = this.remoteFiles(await client.list(request.path), request.path)
+        const items = returnList ? await client.list(request.path) : await this.runRemote('list', request.path)
+        files = this.remoteFiles(items, request.path)
       } else {
         files = await this.getLocalList(request.path)
       }
@@ -997,7 +1051,7 @@ export default class Sftp extends Component {
       if (!this.disposed && this.requests[type] === request) {
         request.path = current
         this.setState({ [type + 'PathTemp']: current })
-        window.store.onError(error)
+        if (!error.sudoCancelled) window.store.onError(error)
         if (remote && request.refreshOnFailure) this.remoteList()
       }
     } finally {
@@ -1189,11 +1243,12 @@ export default class Sftp extends Component {
     }
   }
 
-  openRemoteEditor = file => {
+  openRemoteEditor = (file, download) => {
     const { host, username, port, srcId } = this.props.tab
     if (!this.sftp) return
     this.setState({
       editorRequest: {
+        download,
         listBounds: document.getElementById('id-' + this.state.id)?.querySelector('.sftp-remote-section')?.getBoundingClientRect(),
         key: generate(),
         name: file.name,
@@ -1216,6 +1271,7 @@ export default class Sftp extends Component {
         'sftp',
         'remoteEditors',
         'openRemoteEditor',
+        'runRemote',
         'modifier',
         'localList',
         'remoteList',
@@ -1504,6 +1560,11 @@ export default class Sftp extends Component {
         {...all}
       >
         {this.renderSections()}
+        {this.state.sudoPrompt && activeTabId === tab.id && (
+          <Suspense fallback={null}>
+            <SudoUpload key={this.state.sudoPrompt.key} prompt={this.state.sudoPrompt} onAnswer={this.state.sudoPrompt.handleAnswer} />
+          </Suspense>
+        )}
         {editorRequest && (
           <Suspense fallback={null}>
             <RemoteEditor

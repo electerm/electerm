@@ -300,7 +300,10 @@ export default class TransportAction extends Component {
     }
     const panel = refs.get('sftp-' + tabId)
     const sftp = panel.sftp
-    return sftp[operation](fromPath, finalToPath)
+    const task = operation === fileOperationsMap.mv
+      ? panel.runWhileActive(() => !this.onCancel, 'mv', fromPath, finalToPath)
+      : sftp[operation](fromPath, finalToPath)
+    return task
       .then(result => {
         // Keep the batched refresh, but drop moved names before it
         // tries to restore the source selection across remote pages.
@@ -311,7 +314,7 @@ export default class TransportAction extends Component {
         this.onEnd(result)
       })
       .catch(e => {
-        this.onEnd()
+        if (e.sudoCancelled) return this.cancel()
         this.onError(e)
       })
   }
@@ -346,9 +349,9 @@ export default class TransportAction extends Component {
       remotePath,
       localPath,
       isDirectory: !!fromFile.isDirectory,
-      options: { mode, promptForSudo: !isDown && !this.isFtp && !fromFile.isDirectory },
+      options: { mode, promptForSudo: !this.isFtp && !fromFile.isDirectory },
       onPermissionDenied: reply => {
-        if (!this.onCancel) this.setState({ prompt: { reply, remotePath, localPath, ...destination } })
+        if (!this.onCancel) this.setState({ prompt: { reply, remotePath, localPath, downloading: isDown, ...destination } })
       },
       onData: this.onData,
       onError: this.onError,

@@ -109,6 +109,7 @@ it('copies terminal selections after saving a remote file in split view', async 
     const initial = await connection()
     expect(initial).toBeTruthy()
     // Switch axes without resizing the window or reconnecting.
+    await expect(page.locator('.session-current .split-view-toggle svg')).toHaveAttribute('data-position', 'top')
     await layout('Terminal above')
     const splitter = page.locator('.session-current .session-split-view')
     for (const [side, axis, sign] of [['left', 'x', -1], ['below', 'y', 1], ['right', 'x', 1], ['above', 'y', -1]]) {
@@ -142,6 +143,12 @@ it('copies terminal selections after saving a remote file in split view', async 
     }
     await layout('Hide local pane')
     await expect(page.locator('.session-current .sftp-local-section')).toHaveCount(0)
+    for (const [label, position] of [['Terminal right', 'right'], ['Terminal below', 'bottom'], ['Terminal left', 'left'], ['Terminal above', 'top']]) {
+      await layout(label)
+      await expect(page.locator('.session-current .split-view-toggle svg')).toHaveAttribute('data-position', position)
+      await expect(page.locator('.session-current .sftp-local-section')).toHaveCount(0)
+      await expect.poll(() => remote.evaluate(el => el.offsetWidth - el.parentElement.offsetWidth)).toBe(0)
+    }
     await layout('Show local pane')
     await expect(page.locator('.session-current .sftp-local-section')).toBeVisible()
     expect(await connection()).toBe(initial)
@@ -264,6 +271,131 @@ it('copies terminal selections after saving a remote file in split view', async 
     await expect(icon).toHaveAttribute('data-position', 'left')
     await layout('Terminal above')
     await expect(icon).toHaveAttribute('data-position', 'top')
+  } finally {
+    await app?.close()
+    await stopTestSshServer(server)
+  }
+})
+
+it('confirms protected reads and switches from editing to preview to download', async () => {
+  const rootDir = fs.mkdtempSync(join(appOptions.env.TEMP, 'preview-'))
+  fs.mkdirSync(join(rootDir, 'private-dir'))
+  const protectedText = 'restricted fixture'
+  fs.writeFileSync(join(rootDir, 'protected.txt'), protectedText)
+  fs.writeFileSync(join(rootDir, 'large.log'), 'preview\n'.repeat(400000))
+  fs.writeFileSync(join(rootDir, 'huge.log'), '')
+  fs.truncateSync(join(rootDir, 'huge.log'), 16 * 1024 * 1024 + 1)
+  let requests = 0
+  const server = await startTestSshServer({
+    port: 0,
+    rootDir,
+    denyRead: path => path.endsWith('protected.txt') || path.endsWith('/private-dir'),
+    // Simulate a sudo challenge over a real SSH channel. Never invoke sudo.
+    handleExec (channel, command) {
+      if (!command.startsWith('sudo ')) return false
+      requests++
+      const token = command.split(' ')[3]
+      channel.once('data', chunk => {
+        const valid = chunk.toString() === TEST_PASSWORD + '\n' && !command.includes(TEST_PASSWORD)
+        if (valid) channel.write(command.includes('private-dir') ? 'inside.txt\0f644 19 1 1 0 0\0' : protectedText)
+        channel.exit(valid ? 0 : 1)
+        channel.end()
+      })
+      channel.stderr.write(token)
+      return true
+    }
+  })
+  let app
+  try {
+    const { port } = server.address()
+    ensureKnownHostsEntry(port, () => {}, appOptions.env.HOME)
+    app = await electron.launch(appOptions)
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
+    await page.setViewportSize({ width: 1520, height: 920 })
+    await page.evaluate(({ port, username, password }) => {
+      const { store } = window
+      store._config.sshSftpSplitView = true
+      for (let i = 0; i < 14; i++) {
+        store.addItem({ id: 'other' + i, title: 'Other ' + i, type: 'ssh', host: 'other.invalid', username, password }, 'bookmarks')
+      }
+      store.addItem({ id: 'preview', title: 'Preview host', type: 'ssh', host: '127.0.0.1', port, username, password, useSshAgent: false }, 'bookmarks')
+      store.onSelectBookmark('preview')
+    }, { port, username: TEST_USERNAME, password: TEST_PASSWORD })
+    const open = name => page.locator('.session-current .file-list.remote .sftp-item[title="' + name + '"]').dblclick()
+    const dialog = page.locator('.remote-editor-pane:visible')
+    const close = () => dialog.locator('.remote-editor-title button').last().click()
+    const prompt = page.locator('.sudo-dialog:visible')
+    await expect(page.locator('.session-current .split-view-toggle svg')).toHaveAttribute('data-position', 'top')
+    await open('protected.txt')
+    await expect(prompt).toContainText('Open with sudo')
+    await prompt.locator('.ant-btn-default').click()
+    await expect(dialog).toBeHidden()
+    expect(requests).toBe(0)
+    await open('protected.txt')
+    await prompt.locator('.ant-select').click()
+    const first = page.locator('.sudo-options .ant-select-item-option').first()
+    await expect(first).toContainText('Current')
+    await first.click()
+    await prompt.locator('.ant-btn-primary').click()
+    await expect(dialog.locator('.cm-content')).toHaveText(protectedText)
+    expect(requests).toBe(1)
+    await close()
+    await open('large.log')
+    await expect(dialog.locator('.code-status')).toContainText('Read-only preview')
+    await expect(dialog.locator('.cm-content')).toHaveAttribute('contenteditable', 'false')
+    await expect(dialog.locator('.code-save')).toHaveCount(0)
+    await close()
+    await page.evaluate(() => {
+      const client = window.refs.get('sftp-' + window.store.activeTabId).sftp
+      client.download = options => {
+        window.testDownload = options.remotePath
+        return { destroy () {} }
+      }
+    })
+    await open('huge.log')
+    await expect.poll(() => page.evaluate(() => window.testDownload)).toMatch(/huge\.log$/)
+    await expect(dialog).toBeHidden()
+    await page.evaluate(() => window.refsStatic.get('terminal-suggestions').openPasswordSuggestions({ left: 120, top: 740, cellHeight: 18 }))
+    const picker = page.locator('.password-picker')
+    await expect(picker.locator('.suggestion-item').first()).toContainText('Current')
+    await picker.locator('.terminal-suggestions-list').evaluate(el => { el.scrollTop = el.scrollHeight })
+    await expect(picker.locator('.password-current')).toBeInViewport()
+    await page.keyboard.press('Escape')
+    await open('private-dir')
+    await expect(prompt).toContainText('View folder with sudo')
+    await prompt.locator('.ant-btn-default').click()
+    await expect(prompt).toBeHidden()
+    expect(requests).toBe(1)
+    await open('private-dir')
+    await prompt.locator('input[aria-label="sudo password"]').fill(TEST_PASSWORD)
+    await prompt.locator('.ant-btn-primary').click()
+    await expect(page.locator('.session-current .file-list.remote .sftp-item[title="inside.txt"]')).toBeVisible()
+    expect(requests).toBe(2)
+
+    // Simulate denied mutations in the pane. Cancel every prompt and ensure
+    // none of the queued operations are sent over the SSH channel.
+    const actions = [
+      ['touch', 'Create file'], ['mkdir', 'Create folder'], ['rename', 'Rename', '/other'],
+      ['mv', 'Move', '/dest/name'], ['chmod', 'Change permissions', '640'],
+      ['rm', 'Delete file'], ['rmdir', 'Delete folder']
+    ]
+    await page.evaluate(actions => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      window.mutations = Promise.all(actions.map(async ([func, label, value]) => {
+        panel.sftp[func] = async () => { throw Object.assign(new Error('Denied'), { allowSudo: true }) }
+        return panel.runRemote(func, '/private-dir/name', value).catch(error => error.sudoCancelled)
+      }))
+    }, actions)
+    for (const [func, label, value] of actions) {
+      await expect(prompt).toContainText(label + ' with sudo')
+      await expect(prompt.locator('.sudo-target')).toContainText('/private-dir/name')
+      if (value) await expect(prompt.locator('.sudo-target')).toContainText(value)
+      if (func.startsWith('rm')) await expect(prompt).toContainText('cannot be undone')
+      await prompt.locator('.ant-btn-default').click()
+    }
+    expect(await page.evaluate(() => window.mutations)).toEqual(actions.map(() => true))
+    expect(requests).toBe(2)
   } finally {
     await app?.close()
     await stopTestSshServer(server)

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { auto } from 'manate/react'
 import { Button } from 'antd'
 import {
-  CheckCircleOutlined, CopyOutlined, EyeOutlined, FileTextOutlined,
+  DownloadOutlined, LockOutlined, CheckCircleOutlined, CopyOutlined, EyeOutlined, FileTextOutlined,
   SaveOutlined, SearchOutlined, RollbackOutlined
 } from '@ant-design/icons'
 import { basicSetup } from 'codemirror'
@@ -52,7 +52,7 @@ export default auto(function RemoteCode ({ doc, stale, active, onChange, onSave 
   const [preview, setPreview] = useState(false)
   const [wrap, setWrap] = useState(false)
   const dark = isColorDark(window.store.getUiThemeConfig().main)
-  const { name, path, text, saved, crlf, saving } = doc
+  const { name, path, text, saved, crlf, saving, readOnly, bytes } = doc
   const dirty = text !== saved
 
   useEffect(() => {
@@ -61,7 +61,9 @@ export default auto(function RemoteCode ({ doc, stale, active, onChange, onSave 
       doc: text,
       extensions: [
         basicSetup,
-        keymap.of([indentWithTab]),
+        readOnly
+          ? [EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.contentAttributes.of({ tabindex: '0', 'aria-readonly': 'true' })]
+          : keymap.of([indentWithTab]),
         EditorState.tabSize.of(4),
         zh
           ? EditorState.phrases.of({
@@ -95,7 +97,7 @@ export default auto(function RemoteCode ({ doc, stale, active, onChange, onSave 
       ]
     })
     view.current = editor
-    const mode = detect(name, text)
+    const mode = readOnly ? null : detect(name, text)
     mode?.load().then(extension => {
       if (view.current !== editor) return
       editor.dispatch({ effects: syntax.reconfigure(extension) })
@@ -130,10 +132,18 @@ export default auto(function RemoteCode ({ doc, stale, active, onChange, onSave 
         {!preview && <Tool icon={<SearchOutlined />} title={e('search')} action={() => openSearchPanel(view.current)} />}
         {!preview && <Tool icon={<RollbackOutlined />} title={zh ? '自动换行' : 'Word wrap'} pressed={wrap} action={() => setWrap(!wrap)} />}
         <Tool icon={<CopyOutlined />} title={e('copy')} action={() => copy(text)} />
-        {isMarkdownFile(path) && <Tool icon={preview ? <FileTextOutlined /> : <EyeOutlined />} title={e(preview ? 'edit' : 'preview')} pressed={preview} action={() => setPreview(!preview)} />}
-        <Button className='code-save' type='primary' size='small' aria-label={e('save')} icon={<SaveOutlined />} loading={saving} disabled={stale || !dirty} onClick={() => onSave(doc)}>
-          {e('save')}
-        </Button>
+        {!readOnly && isMarkdownFile(path) && <Tool icon={preview ? <FileTextOutlined /> : <EyeOutlined />} title={e(preview ? 'edit' : 'preview')} pressed={preview} action={() => setPreview(!preview)} />}
+        {readOnly
+          ? (
+            <Button size='small' disabled={stale} icon={<DownloadOutlined />} onClick={() => doc.download()}>
+              {e('download')}
+            </Button>
+            )
+          : (
+            <Button className='code-save' type='primary' size='small' aria-label={e('save')} icon={<SaveOutlined />} loading={saving} disabled={stale || !dirty} onClick={() => onSave(doc)}>
+              {e('save')}
+            </Button>
+            )}
       </div>
       <div className='code-viewport' ref={parent} hidden={preview} />
       {preview && (
@@ -143,11 +153,11 @@ export default auto(function RemoteCode ({ doc, stale, active, onChange, onSave 
       )}
       <div className='code-status'>
         <span className={dirty ? 'changed' : ''}>
-          {stale
-            ? (zh ? '连接已断开' : 'Disconnected')
-            : dirty
-              ? <><i />{zh ? '未保存' : 'Unsaved'}</>
-              : <><CheckCircleOutlined />{zh ? '已同步' : 'Synced'}</>}
+          {readOnly && !stale && <><LockOutlined />{zh ? '只读预览' : 'Read-only preview'} · {(bytes / 1048576).toFixed(1)} MiB</>}
+          {!readOnly && !stale && dirty && <><i />{zh ? '未保存' : 'Unsaved'}</>}
+          {!readOnly && !stale && !dirty && <><CheckCircleOutlined />{zh ? '已同步' : 'Synced'}</>}
+          {stale &&
+            (zh ? '连接已断开' : 'Disconnected')}
         </span>
         <span>{zh ? '行 ' : 'Ln '}{position[0]} · {zh ? '列 ' : 'Col '}{position[1]}</span>
         <span>UTF-8</span>

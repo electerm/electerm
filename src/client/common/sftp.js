@@ -54,7 +54,7 @@ class Sftp {
           ws.once((arg) => {
             if (arg.error) {
               console.debug('sftp error', arg.error.message)
-              return reject(new Error(arg.error.message))
+              return reject(Object.assign(new Error(arg.error.message), { allowSudo: arg.error.allowSudo }))
             }
             resolve(arg.data)
           }, uid, reject)

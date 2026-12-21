@@ -1,3 +1,4 @@
+const { canRetry } = require('./elevated-action')
 const { instSftpKeys, transferKeys } = require('../common/constants')
 const {
   sftp,
@@ -699,6 +700,7 @@ if (type === 'rdp') {
               ws.s({
                 id: uid,
                 error: {
+                  allowSudo: canRetry(inst, func, args, err),
                   message: err.message,
                   stack: err.stack
                 }

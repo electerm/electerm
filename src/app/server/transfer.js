@@ -4,6 +4,7 @@
 
 const fs = require('original-fs')
 const tar = require('tar')
+const { elevatedDownload, permissionDenied, supportsSudoFile } = require('./elevated-read')
 const _ = require('../lib/lodash.js')
 const log = require('../common/log')
 const { createSessionChannels } = require('./session-ssh/session-channels')
@@ -50,7 +51,7 @@ class Transfer {
       this.editorText = editorText
     }
     this.options = options
-    this.allowPrompt = type === 'upload' && !isDirectory && options.promptForSudo === true && !!conn?.exec && remotePath?.startsWith('/') && /^utf-?8$/i.test(encode)
+    this.allowPrompt = (type === 'upload' || type === 'download') && !isDirectory && options.promptForSudo === true && supportsSudoFile(conn, remotePath, encode)
     this.concurrency = options.concurrency || defaultConcurrency
     this.chunkSize = options.chunkSize || defaultChunkSize
     this.mode = options.mode
@@ -249,6 +250,9 @@ class Transfer {
   }
 
   onSrcOpen = (err, sourceHandle) => {
+    if (this.src !== fs && this.allowPrompt && permissionDenied(err)) {
+      return this.requestSudo(err, password => elevatedDownload(this, password))
+    }
     if (err) {
       return this.onError(err)
     }
@@ -283,23 +287,23 @@ class Transfer {
     this.openFile(dst, dstPath, 'w', this.onDstOpen)
   }
 
+  requestSudo = (err, run) => {
+    this.allowPrompt = false
+    this.disposePrompt = this.ws.once(({ approved, password }) => {
+      if (this.onDestroy) return
+      if (approved !== true || typeof password !== 'string' || /[\r\n\0]/.test(password)) {
+        return this.onError(err)
+      }
+      Promise.resolve().then(() => {
+        if (!this.onDestroy) return run(password)
+      }).catch(error => this.onError(error))
+    }, 'sudo:' + this.id)
+    this.ws.s({ id: 'transfer:permission:' + this.id })
+  }
+
   onDstOpen = (err, destHandle) => {
-    if (this.allowPrompt && (err?.code === 3 || err?.code === 'EACCES')) {
-      this.allowPrompt = false
-      const id = 'sudo:' + this.id
-      this.disposePrompt = this.ws.once(({ approved, password }) => {
-        if (this.onDestroy) return
-        if (approved !== true || typeof password !== 'string' || /[\r\n\0]/.test(password)) {
-          return this.onError(err)
-        }
-        try {
-          require('./elevated-upload').elevatedUpload(this, password)
-        } catch (error) {
-          this.onError(error)
-        }
-      }, id)
-      this.ws.s({ id: 'transfer:permission:' + this.id })
-      return
+    if (this.dst !== fs && this.allowPrompt && permissionDenied(err)) {
+      return this.requestSudo(err, password => require('./elevated-upload').elevatedUpload(this, password))
     }
     if (err) {
       return this.onError(err)
