@@ -20,6 +20,7 @@ import { XmodemClient } from '../xmodem-client.js'
 import { loadAttachAddon, loadWebLinksAddon } from '../xterm-loader.js'
 import { isTerminalReport } from '../attach-addon-custom.js'
 import { openTerminalSocket, releaseSession } from '../terminal-transport.js'
+import { focusTerminalUnlessSearching } from '../terminal-render-recovery.mjs'
 import { KeywordHighlighterAddon } from '../highlight-addon.js'
 import {
   createTerminalReloadState,
@@ -305,7 +306,9 @@ export const socketMixin = {
           // First focus follows the React commit that enables xterm input.
           this.setState({ loading: false }, () => {
             // A settings field may have taken focus while the connection opened.
-            if (!window.store.showModal && this.isActiveTerminal() && socket.readyState === WebSocket.OPEN) term.focus()
+            if (!window.store.showModal && this.isActiveTerminal() && socket.readyState === WebSocket.OPEN) {
+              focusTerminalUnlessSearching(term)
+            }
           })
         }
       } catch (e) {

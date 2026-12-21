@@ -1,9 +1,16 @@
+// A late connection or window refresh must not steal the search field's focus.
+export function focusTerminalUnlessSearching (term) {
+  if (!term.element?.ownerDocument.activeElement?.closest('.term-search-wrap')) {
+    term.focus()
+  }
+}
+
 export function refreshTerminalAfterWindowFocus (term, shouldFocus = true) {
   if (!term) {
     return
   }
   if (shouldFocus) {
-    term.focus()
+    focusTerminalUnlessSearching(term)
   }
   term.refresh(0, term.rows - 1)
 }
