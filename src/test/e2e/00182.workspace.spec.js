@@ -11,6 +11,28 @@ const { describe } = it
 it.setTimeout(100000)
 
 describe('workspace', function () {
+  it('retries a failed workspace dialog download on the next open', async () => {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.store?.initLoadingData === false)
+      let requests = 0
+      await page.route(/\/chunk\/workspace-save-modal-/, route => {
+        requests++
+        return requests === 1 ? route.abort() : route.continue()
+      })
+      const open = () => page.evaluate(() => { window.store.workspaceSaveModalVisible = true })
+      await open()
+      await page.waitForFunction(() => !window.store.workspaceSaveModalVisible)
+      expect(requests).equal(1)
+      await open()
+      await expect(page.locator('.custom-modal-content .ant-radio-group')).toBeVisible()
+      expect(requests).equal(2)
+    } finally {
+      await app.close()
+    }
+  })
+
   it('workspace feature should work properly', async function () {
     const electronApp = await electron.launch(appOptions)
     const client = await electronApp.firstWindow()
