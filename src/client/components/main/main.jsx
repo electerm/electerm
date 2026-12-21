@@ -1,7 +1,7 @@
 import { auto } from 'manate/react'
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import Layout from '../layout/layout'
-import FileInfoModal from '../sftp/file-info-modal'
+import FileInfoModalEntry from '../sftp/file-info-modal-entry'
 import FileCompareModal from '../sftp/file-compare-modal'
 import UpdateCheck from './upgrade'
 import SettingModal from '../setting-panel/setting-modal'
@@ -36,18 +36,14 @@ import CmdHistory from '../footer/cmd-history'
 import QuickCommandsFooterBox from '../quick-commands/quick-commands-box'
 import ConnectionHoppingWarning from './connection-hopping-warnning'
 import SshConfigLoadNotify from '../ssh-config/ssh-config-load-notify'
-import LoadSshConfigs from '../ssh-config/load-ssh-configs'
 import AIChat from '../ai/ai-chat-entry'
-import MoveItemModal from '../tree-list/move-item-modal'
 import InputContextMenu from '../common/input-context-menu'
-import WorkspaceSaveModal from '../tabs/workspace-save-modal'
 import BookmarkFromHistoryModal from '../bookmark-form/bookmark-from-history-modal'
 import AutoSync from '../setting-sync/auto-sync'
 import { TransferConfirmation } from '../setting-sync/transfer-confirmation'
 import BatchOpRunner from '../batch-op/batch-op-runner'
 import UnixTimestampTooltip from '../terminal/unix-timestamp-tooltip'
 import ImportProgress from '../common/import-progress.jsx'
-import ExportBookmarksModal from '../bookmark-export/export-bookmarks-modal'
 import { pick } from 'lodash-es'
 import deepCopy from 'json-deep-copy'
 import './wrapper.styl'
@@ -60,6 +56,24 @@ import installAutoCapitalizeOff from '../../common/input-autocapitalize.js'
 import { initWidgetStyleHost } from '../../common/widget-style-host'
 import './term-fullscreen.styl'
 
+function lazyModal (load) {
+  return function LazyModal ({ onLoadError, ...props }) {
+    // React.lazy caches rejections, so give each opening a fresh component.
+    const Modal = useMemo(() => lazy(load), [])
+    return (
+      <LazyBoundary onError={onLoadError}>
+        <Suspense fallback={null}>
+          <Modal {...props} />
+        </Suspense>
+      </LazyBoundary>
+    )
+  }
+}
+
+const LoadSshConfigs = lazyModal(() => import('../ssh-config/load-ssh-configs'))
+const MoveItemModal = lazyModal(() => import('../tree-list/move-item-modal'))
+const WorkspaceSaveModal = lazyModal(() => import('../tabs/workspace-save-modal'))
+const ExportBookmarksModal = lazyModal(() => import('../bookmark-export/export-bookmarks-modal'))
 const Resolutions = lazy(() => import('../rdp/resolution-edit'))
 const InfoModal = lazy(() => import('../sidebar/info-modal.jsx'))
 // window opacity is electron-only: lazy so the web app never loads the chunk
@@ -138,6 +152,7 @@ export default auto(function Index (props) {
   const { store } = props
   const {
     configLoaded,
+    showSshConfigModal,
     config,
     fullscreen,
     pinned,
@@ -153,6 +168,12 @@ export default auto(function Index (props) {
     rightPanelTab,
     widgetInstances
   } = store
+  // Keep the SSH preview alive after first use so closing it during Reload
+  // cannot re-enable Import before the pending read finishes.
+  const [sshConfigRequested, setSshConfigRequested] = useState(false)
+  useEffect(() => {
+    if (showSshConfigModal) setSshConfigRequested(true)
+  }, [showSshConfigModal])
   const upgradeInfo = deepCopy(store.upgradeInfo)
   const remoteMonitorBarVisible = isRemoteMonitorBarVisible(store)
   const cls = classnames({
@@ -344,10 +365,12 @@ export default auto(function Index (props) {
           upgradeInfo={upgradeInfo}
           installSrc={installSrc}
         />
-        <FileInfoModal />
+        <FileInfoModalEntry />
         <FileCompareModal />
         <SettingModal store={store} />
-        <MoveItemModal store={store} />
+        {store.openMoveModal && (
+          <MoveItemModal store={store} onLoadError={() => { store.openMoveModal = false }} />
+        )}
         <div
           id='outside-context'
         >
@@ -389,22 +412,36 @@ export default auto(function Index (props) {
           <QuickCommandsFooterBox store={store} inline />
         </RightSidePanel>
         <SshConfigLoadNotify {...sshConfigProps} />
-        <LoadSshConfigs
-          showSshConfigModal={store.showSshConfigModal}
-          sshConfigs={store.sshConfigs}
-        />
+        {sshConfigRequested && (
+          <LoadSshConfigs
+            showSshConfigModal={showSshConfigModal}
+            sshConfigs={store.sshConfigs}
+            onLoadError={() => {
+              store.showSshConfigModal = false
+              setSshConfigRequested(false)
+            }}
+          />
+        )}
         <ConnectionHoppingWarning {...warningProps} />
         <TerminalCmdSuggestions {...cmdSuggestionsProps} />
         <TransferQueue />
         <TransferConfirmation />
         {!isAIDisabled() && <AgentApproval />}
         <AutoSync config={config} />
-        <WorkspaceSaveModal store={store} />
+        {store.workspaceSaveModalVisible && (
+          <WorkspaceSaveModal
+            store={store}
+            onLoadError={() => { store.workspaceSaveModalVisible = false }}
+          />
+        )}
         <BookmarkFromHistoryModal />
         {/* opened by the AI agent's export_bookmarks tool, see
             components/bookmark-export */}
         {store.bookmarkExport && (
-          <ExportBookmarksModal request={store.bookmarkExport} />
+          <ExportBookmarksModal
+            request={store.bookmarkExport}
+            onLoadError={() => { store.bookmarkExport = null }}
+          />
         )}
         <NotificationContainer />
         <BatchOpRunner />

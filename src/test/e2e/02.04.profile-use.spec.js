@@ -269,6 +269,40 @@ describe('ssh profile login', function () {
     }
   })
 
+  it('keeps Import disabled when reopening an SSH preview during reload', async () => {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.store?.initLoadingData === false)
+      await page.evaluate(async () => {
+        const { store } = window
+        await store.fetchSshConfigItems()
+        window.localStorage.setItem('ssh-config-loaded', 'yes')
+        store.sshConfigs = [{ title: 'old-host' }]
+        store.fetchSshConfigItems = () => new Promise(resolve => {
+          window.finishReload = () => {
+            store.sshConfigs = [{ title: 'new-host' }]
+            resolve(store.sshConfigs)
+          }
+        })
+        store.showSshConfigModal = true
+      })
+      const modal = page.locator('.custom-modal-content')
+      const submit = modal.getByRole('button', { name: e('import'), exact: true })
+      await modal.getByRole('button', { name: e('reload') }).click()
+      await expect(submit).toBeDisabled()
+      await modal.locator('.custom-modal-close').click()
+      await expect(modal).toHaveCount(0)
+      await page.evaluate(() => { window.store.showSshConfigModal = true })
+      await expect(submit).toBeDisabled()
+      await page.evaluate(() => window.finishReload())
+      await expect(submit).toBeEnabled()
+      await expect(modal.locator('.ssh-config-item')).toContainText('new-host')
+    } finally {
+      await app.close()
+    }
+  })
+
   it('reconciles destination and jump keys edited in the OpenSSH import preview', async function () {
     const options = isolatedAppOptions(mkdtempSync(join(currentTestRoot().root, 'ssh-preview-')))
     const ssh = join(options.env.HOME, '.ssh')

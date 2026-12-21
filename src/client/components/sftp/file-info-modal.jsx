@@ -17,7 +17,7 @@ import {
   isWin,
   typeMap
 } from '../../common/constants'
-import { refsStatic, refs } from '../common/ref'
+import { filesRef } from '../common/ref'
 
 const e = window.translate
 
@@ -30,10 +30,6 @@ export default class FileMode extends React.PureComponent {
     size: 0,
     file: {},
     editPermission: false
-  }
-
-  componentDidMount () {
-    refsStatic.add('file-modal', this)
   }
 
   setStateProxy = (state, cb) => {
@@ -113,9 +109,6 @@ export default class FileMode extends React.PureComponent {
       file: {},
       visible: false
     })
-    if (this.state.fileId) {
-      refs.get(this.state.fileId)?.clearRef()
-    }
   }
 
   getSize = (str = '') => {
@@ -228,7 +221,7 @@ export default class FileMode extends React.PureComponent {
   }
 
   handleSubmit = () => {
-    refs.get(this.state.fileId)?.changeFileMode(this.state.file)
+    filesRef.get(this.state.fileId)?.changeFileMode(this.state.file)
     this.onClose()
   }
 
