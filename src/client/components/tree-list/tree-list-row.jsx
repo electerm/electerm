@@ -56,6 +56,7 @@ function TreeListRow (props) {
     item,
     isGroup,
     parentId,
+    ownerId: row.ownerId,
     itemLabel: isGroup ? (item?.title || '') : createName(item),
     itemColor: item?.color,
     itemIcon: item?.icon,

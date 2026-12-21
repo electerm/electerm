@@ -12,6 +12,62 @@ const e = require('./common/lang')
 const extendClient = require('./common/client-extend')
 
 describe('bookmark groups', function () {
+  it('matches the group drop indicator to the resulting order and parent', async function () {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.watchbookmarkGroups && !window.store.initLoadingData)
+      await page.evaluate(() => {
+        const store = window.store
+        store.setItems('bookmarkGroups', ['default', 'A', 'B#1', 'X', 'C'].map(id => ({
+          id, title: id, bookmarkIds: [], bookmarkGroupIds: id === 'B#1' ? ['X'] : []
+        })))
+        store.expandedKeys = ['B#1']
+        store.pinned = true
+        store.setOpenedSideBar('bookmarks')
+      })
+
+      const groups = page.locator('.sidebar-panel-bookmarks .tree-item.is-category')
+      const row = id => page.locator(`.sidebar-panel-bookmarks .tree-item[data-item-id="${id}"]`)
+      await expect(groups).toHaveText(['default', 'A', 'B#1', 'X', 'C'])
+
+      // Use one DataTransfer per drag and hit the exact same point for
+      // dragover and drop, independent of native mouse timing on CI.
+      async function dropOnB (fraction, indicator) {
+        const dataTransfer = await page.evaluateHandle(() => new window.DataTransfer())
+        const target = row('B#1')
+        const { y, height } = await target.boundingBox()
+        const event = { dataTransfer, clientY: y + height * fraction }
+        await row('C').dispatchEvent('dragstart', { dataTransfer })
+        await target.dispatchEvent('dragover', event)
+        await expect(target).toHaveClass(new RegExp('dnd-' + indicator))
+        if (indicator === 'after') {
+          const lineBottom = await target.evaluate(el => {
+            const group = el.closest('.tree-list-row-group')
+            const style = window.getComputedStyle(group, '::after')
+            return group.getBoundingClientRect().bottom - parseFloat(style.bottom)
+          })
+          const child = await row('X').boundingBox()
+          expect(lineBottom).toBeCloseTo(child.y + child.height, 0)
+        }
+        await target.dispatchEvent('drop', event)
+        await expect(target).not.toHaveClass(/dnd-/)
+        await dataTransfer.dispose()
+      }
+
+      await dropOnB(0.5, 'inside')
+      await expect(row('C')).toHaveAttribute('data-parent-id', '#B#1')
+      await dropOnB(0.1, 'before')
+      await expect(row('C')).toHaveAttribute('data-parent-id', '')
+      await expect(groups).toHaveText(['default', 'A', 'C', 'B#1', 'X'])
+      await dropOnB(0.9, 'after')
+      await expect(groups).toHaveText(['default', 'A', 'B#1', 'X', 'C'])
+      await expect(row('C')).toHaveAttribute('data-parent-id', '')
+    } finally {
+      await app.close()
+    }
+  })
+
   it('opens all bookmarks only after selecting the action from the group menu', async function () {
     const app = await electron.launch(appOptions)
     try {
