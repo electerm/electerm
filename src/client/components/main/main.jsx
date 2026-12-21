@@ -50,18 +50,16 @@ import './wrapper.styl'
 import TerminalInfo from '../terminal-info/terminal-info-entry'
 import ShortcutBarEntry from '../terminal/shortcut-bar-entry'
 import LazyBoundary from '../common/lazy-boundary'
-import modalLoader from '../common/modal-loader'
 import { isRemoteMonitorBarVisible } from '../remote-monitor/visibility'
 import '../../common/fs.js'
 import installAutoCapitalizeOff from '../../common/input-autocapitalize.js'
 import { initWidgetStyleHost } from '../../common/widget-style-host'
 import './term-fullscreen.styl'
 
-function lazyModal (name, load) {
-  const loader = modalLoader(name, load)
+function lazyModal (load) {
   return function LazyModal ({ onLoadError, ...props }) {
-    // A fresh lazy component on reopen lets a failed chunk request retry.
-    const Modal = useMemo(() => lazy(loader), [])
+    // React.lazy caches rejections, so give each opening a fresh component.
+    const Modal = useMemo(() => lazy(load), [])
     return (
       <LazyBoundary onError={onLoadError}>
         <Suspense fallback={null}>
@@ -72,10 +70,10 @@ function lazyModal (name, load) {
   }
 }
 
-const LoadSshConfigs = lazyModal('load-ssh-configs', () => import('../ssh-config/load-ssh-configs'))
-const MoveItemModal = lazyModal('move-item-modal', () => import('../tree-list/move-item-modal'))
-const WorkspaceSaveModal = lazyModal('workspace-save-modal', () => import('../tabs/workspace-save-modal'))
-const ExportBookmarksModal = lazyModal('export-bookmarks-modal', () => import('../bookmark-export/export-bookmarks-modal'))
+const LoadSshConfigs = lazyModal(() => import('../ssh-config/load-ssh-configs'))
+const MoveItemModal = lazyModal(() => import('../tree-list/move-item-modal'))
+const WorkspaceSaveModal = lazyModal(() => import('../tabs/workspace-save-modal'))
+const ExportBookmarksModal = lazyModal(() => import('../bookmark-export/export-bookmarks-modal'))
 const Resolutions = lazy(() => import('../rdp/resolution-edit'))
 const InfoModal = lazy(() => import('../sidebar/info-modal.jsx'))
 // window opacity is electron-only: lazy so the web app never loads the chunk

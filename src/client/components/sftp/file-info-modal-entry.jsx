@@ -1,9 +1,6 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { filesRef, refsStatic } from '../common/ref'
 import LazyBoundary from '../common/lazy-boundary'
-import modalLoader from '../common/modal-loader'
-
-const loadFileInfo = modalLoader('file-info-modal', () => import('./file-info-modal'))
 
 export default function FileInfoModalEntry () {
   const [Modal, setModal] = useState(null)
@@ -20,7 +17,7 @@ export default function FileInfoModalEntry () {
       pending.current = modal => {
         if (row && filesRef.get(fileId) === row) request(modal)
       }
-      setModal(current => current || lazy(loadFileInfo))
+      setModal(current => current || lazy(() => import('./file-info-modal')))
     }
     refsStatic.add('file-modal', {
       showFileInfoModal: (data, sftp) => open('file-' + data.file.id, modal => modal.showFileInfoModal(data, sftp)),
