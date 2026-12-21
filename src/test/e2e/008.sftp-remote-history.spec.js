@@ -14,6 +14,8 @@ test('SSH opens SFTP on first visible file pane or explicit file request', async
   const remote = join(root, 'remote')
   mkdirSync(remote)
   writeFileSync(join(remote, 'sentinel'), '')
+  mkdirSync(join(remote, 'current'))
+  writeFileSync(join(remote, 'current', 'followed'), '')
   let channels = 0
   const shells = []
   const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').private] }, client => {
@@ -39,7 +41,7 @@ test('SSH opens SFTP on first visible file pane or explicit file request', async
     app = await electron.launch(isolatedAppOptions(root))
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.store?.configLoaded && window.store.activeTabId)
-    const open = (split = false) => page.evaluate(([port, split]) => {
+    const open = (overrides = {}) => page.evaluate(([port, overrides]) => {
       window.store.setConfig({ autoReconnectTerminal: false })
       window.store.addTab({
         type: 'ssh',
@@ -49,10 +51,11 @@ test('SSH opens SFTP on first visible file pane or explicit file request', async
         password: 'test',
         enableSftp: true,
         startDirectory: '/',
-        sshSftpSplitView: split
+        sshSftpSplitView: false,
+        ...overrides
       })
       return window.store.activeTabId
-    }, [server.address().port, split])
+    }, [server.address().port, overrides])
     const ready = id => page.waitForFunction(id => !!window.refs.get('sftp-' + id)?.sessionEndpoint, id)
     const hasClient = id => page.evaluate(id => {
       const panel = window.refs.get('sftp-' + id)
@@ -101,10 +104,21 @@ test('SSH opens SFTP on first visible file pane or explicit file request', async
     await expect(file).toBeVisible()
     expect(channels).toBe(3)
 
-    const split = await open(true)
+    const split = await open({ sshSftpSplitView: true })
     await ready(split)
     await expect(file).toBeVisible()
     expect(channels).toBe(4)
+
+    // Older bookmarks infer SSH from the host.
+    await page.evaluate(() => window.store.setConfig({ sftpPathFollowSsh: true }))
+    const legacy = await open({ type: undefined })
+    await ready(legacy)
+    await page.evaluate(id => window.refs.get('term-' + id).setCwd('/current'), legacy)
+    await page.waitForFunction(id => window.refs.get('sftp-' + id).props.cwd === '/current', legacy)
+    expect(await hasClient(legacy)).toBe(false)
+    await edit(legacy, { pane: 'fileManager' })
+    await expect(page.locator('.session-current .sftp-remote-section .real-file-item[title="followed"]')).toBeVisible()
+    expect(channels).toBe(5)
   } finally {
     await app?.close()
     for (const client of shells) client.end()

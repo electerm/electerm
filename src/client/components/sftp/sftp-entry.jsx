@@ -75,7 +75,8 @@ export default class Sftp extends Component {
 
   componentDidUpdate (prevProps, prevState) {
     if (this.pendingInit && this.isActive()) {
-      this.initListings()
+      const { sftpPathFollowSsh, cwd } = this.props
+      this.initListings(sftpPathFollowSsh && cwd ? cwd : this.pendingCwd)
       return
     }
     if (this.remoteOnly) {
@@ -275,6 +276,11 @@ export default class Sftp extends Component {
   gotoHome = type => this.listDirectory(type, { home: true, activate: true })
 
   updateCwd = (cwd = this.props.cwd) => {
+    if (this.pendingInit) {
+      // A one-shot sync can also be requested while the file pane is hidden.
+      this.pendingCwd = cwd
+      return
+    }
     if (this.state.inited && cwd) {
       this.listDirectory(this.shouldRenderRemote() ? typeMap.remote : typeMap.local, { path: cwd })
     }
@@ -544,6 +550,7 @@ export default class Sftp extends Component {
     this.port = port
     this.sessionEndpoint = session
     this.pendingInit = false
+    this.pendingCwd = undefined
     if (reconnect) {
       this.closeRemote()
       this.setState(state => ({
@@ -566,11 +573,11 @@ export default class Sftp extends Component {
     }
   }
 
-  initListings = () => {
+  initListings = (path) => {
     // Keep the endpoint for explicit file operations even before the first reveal.
-    this.pendingInit = this.props.tab.type === 'ssh' && !this.isActive()
+    this.pendingInit = this.shouldRenderRemote() && !this.isActive()
     if (this.pendingInit) return
-    if (this.shouldRenderRemote()) this.initRemoteAll()
+    if (this.shouldRenderRemote()) this.initRemoteAll(path)
     this.initLocalAll()
   }
 
@@ -584,9 +591,9 @@ export default class Sftp extends Component {
     this.localList()
   }
 
-  initRemoteAll = async () => {
+  initRemoteAll = async (path) => {
     await Promise.all([
-      this.remoteList(),
+      this.remoteList(false, path),
       this.remoteListOwner().catch(e => console.debug('remoteListOwner error:', e))
     ])
   }
