@@ -17,7 +17,7 @@ import {
   isWin,
   typeMap
 } from '../../common/constants'
-import { refsStatic, refs } from '../common/ref'
+import { refs } from '../common/ref'
 
 const e = window.translate
 
@@ -30,10 +30,6 @@ export default class FileMode extends React.PureComponent {
     size: 0,
     file: {},
     editPermission: false
-  }
-
-  componentDidMount () {
-    refsStatic.add('file-modal', this)
   }
 
   setStateProxy = (state, cb) => {

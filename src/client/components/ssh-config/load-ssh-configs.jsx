@@ -18,14 +18,11 @@ const e = window.translate
 export default function LoadSshConfigs (props) {
   const [loading, setLoading] = useState(false)
   const { sshConfigs } = props
-  const [localConfigs, setLocalConfigs] = useState([])
+  const [localConfigs, setLocalConfigs] = useState(sshConfigs)
 
   const {
     store
   } = window
-  const {
-    showSshConfigModal
-  } = props
 
   useEffect(() => {
     setLocalConfigs(sshConfigs)
@@ -86,9 +83,6 @@ export default function LoadSshConfigs (props) {
       loadSshConfig()
     }
   }, [sshConfigs.length])
-  if (!showSshConfigModal) {
-    return null
-  }
   const modProps = {
     title: e('loadSshConfigs'),
     footer: null,
