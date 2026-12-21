@@ -12,10 +12,8 @@ const loadCommands = () => import('../../client/components/terminal/ssh-reload-s
 
 const tick = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms))
 
-// A local Windows PowerShell session now gets shell integration injected first
-// (it is what reports the live cwd, #4737), so the queue sends two things and
-// the startup directory is the last one. The addon stub below completes every
-// wait immediately, so `tick()` is enough for the whole queue to drain.
+// Confirm any typed shell integration immediately so the queue can proceed
+// to the startup directory command.
 const makeAddon = (sent) => ({
   sent,
   disposed: false,
@@ -217,10 +215,33 @@ describe('Windows startup directory', () => {
     assert.deepEqual(sent, [expectedPowerShellCd('D:\\work') + '\r'])
   })
 
-  // ... unless the spawn was left alone. When the user's own arguments own
-  // execution the server does not inject, and the renderer types the script as
-  // before: both sides ask the same helper, so "injected" and "typed" can never
-  // both happen.
+  test('PowerShell on legacy Windows waits for a prompt without injecting a hook', async () => {
+    const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
+    for (const args of [[], ['-File', 'C:\\setup.ps1']]) {
+      const sent = []
+      const queue = new StartupQueue({
+        attachAddon: makeAddon(sent),
+        sessionEndpoint: { supportsShellIntegration: false },
+        props: {
+          tab: { type: 'local', startDirectoryLocal: 'D:\\work' },
+          config: { execWindows: 'powershell.exe', execWindowsArgs: args, showCmdSuggestions: true }
+        }
+      })
+      let ready
+      queue.waitForFirstPrompt = () => new Promise(resolve => { ready = resolve })
+      queue.runInitScript()
+      assert.equal(queue.canInjectShellIntegration(), false)
+      assert.deepEqual(sent, [])
+      ready(true)
+      await tick()
+      assert.deepEqual(sent, [expectedPowerShellCd('D:\\work') + '\r'])
+      assert.equal(queue.shellInjected, false)
+      queue.dispose()
+    }
+  })
+
+  // On supported consoles the renderer handles integration when the user's
+  // own arguments prevent injection at spawn.
   test('still types it when the user arguments own execution', async () => {
     const sent = await runQueue({
       shell: 'pwsh.exe',

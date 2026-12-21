@@ -179,6 +179,24 @@ describe('the two copies of the module', () => {
 })
 
 describe('the local session', () => {
+  test('keeps the original PowerShell arguments on legacy Windows consoles', () => {
+    const { localShellArgs } = require('../../app/server/session-local')
+    const args = ['-NoLogo', '-NoProfile']
+    for (const shell of ['powershell.exe', 'pwsh.exe']) {
+      for (const release of ['6.1.7601', '6.3.9600']) {
+        assert.deepEqual(localShellArgs(shell, args, 'win32', release), args)
+      }
+      assert.deepEqual(
+        localShellArgs(shell, args, 'win32', '10.0.22631'),
+        shared.getPowerShellSpawnArgs(shell, args)
+      )
+    }
+    assert.deepEqual(
+      localShellArgs('/usr/bin/pwsh', args, 'linux', '6.1.0'),
+      shared.getPowerShellSpawnArgs('/usr/bin/pwsh', args)
+    )
+  })
+
   test('spawns the platform shell with the integration', () => {
     const src = read('src/app/server/session-local.js')
     assert.match(
