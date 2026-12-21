@@ -142,10 +142,7 @@ function openFileWithEditor (filePath, editorCommand) {
 
   if (process.platform === 'win32') {
     return resolveWindowsEditor(parsed.command).then(command =>
-      spawnDetachedEditor(command, [...parsed.args, filePath], {
-        shell: false,
-        windowsHide: true
-      })
+      spawnDetachedEditor(command, [...parsed.args, filePath], { shell: false })
     )
   }
 

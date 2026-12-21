@@ -59,7 +59,7 @@ test('openFileWithEditor passes the filename directly to a Windows executable', 
   assert.equal(spawnCall.command, editor)
   assert.deepEqual(spawnCall.args, ['--wait', 'one option', file])
   assert.equal(spawnCall.options.shell, false)
-  assert.equal(spawnCall.options.windowsHide, true)
+  assert.notEqual(spawnCall.options.windowsHide, true)
 })
 
 test('explicit batch editors are rejected before spawning a process', async () => {
