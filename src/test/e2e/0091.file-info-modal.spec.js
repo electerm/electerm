@@ -36,6 +36,9 @@ describe('file info modal', function () {
       // Create SSH connection
       await setupSftpConnection(client)
 
+      // Disposable test folders: headless CI may lack an OS Trash service.
+      await client.evaluate(() => window.store.setConfig({ moveLocalFilesToTrash: false }))
+
       // Test local file edit permission
       await testEditFolderPermission(client, 'local')
 
@@ -116,14 +119,14 @@ async function testEditFolderPermission (client, folderType) {
 
   // Clean up - delete the test folder
   await client.click(`.session-current .file-list.${folderType} .sftp-item[title="${folderName}"]`)
-  await delay(400)
   await client.keyboard.press('Delete')
-  await delay(400)
-  await client.keyboard.press('Enter')
-  await delay(2500)
+  const confirm = client.locator('.custom-modal-ok-btn')
+  await expect(confirm).toBeVisible()
+  await confirm.click()
+  await expect(confirm).toBeHidden()
 
-  // Verify folder is deleted
-  await client.hasElem(`.session-current .file-list.${folderType} .sftp-item[title="${folderName}"]`, false)
+  // Wait for the confirmed cleanup to finish.
+  await expect(client.locator(`.session-current .file-list.${folderType} .sftp-item[title="${folderName}"]`)).toHaveCount(0)
 }
 
 async function testFileInfoModal (client, fileType, closeMethod) {

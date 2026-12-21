@@ -30,7 +30,6 @@ jobs:
 
     # before_install :
     # - run: npm install --global --production windows-build-tools --vs2015
-    - run: npm install -g yarn
     - name: Update electron version and remove package-lock
       run: |
         node -e "
@@ -42,6 +41,7 @@ jobs:
         pkg.dependencies['node-pty'] = '1.1.0-beta14';
         pkg.dependencies.serialport = '13.0.0';
         pkg.devDependencies.vite = '4';
+        delete pkg.devDependencies.rolldown;
         pkg.devDependencies['@vitejs/plugin-react'] = '4.7.0';
         // Node 16 legacy build: these security updates require Node 18/20.
         pkg.devDependencies.glob = '^13.0.6';

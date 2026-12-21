@@ -4,6 +4,7 @@ const {
   writeSrc,
   uploadToR2,
   builder: pb,
+  buildOnly,
   patchSnapClassicSandbox,
   patchSnapClassicLauncher
 } = require('./build-common')
@@ -24,7 +25,7 @@ async function main () {
   writeSrc(src)
   patchSnapClassicSandbox()
   patchSnapClassicLauncher()
-  await run(`${pb} --linux snap -p always`)
+  await run(`${pb} --linux snap${buildOnly ? '' : ' -p always'}`)
   await uploadToR2(src)
 }
 

@@ -68,7 +68,6 @@ jobs:
 
     - name: Install dependencies
       run: |
-        npm install -g yarn
         npm i
 
     - name: Install R2 dependencies if needed
