@@ -191,7 +191,7 @@ export default class BookmarkIndex2 extends PureComponent {
             <h2 className='bf-title'>
               <BookOutlined />
               <span>
-                {((!isNew ? e('edit') : e('new')) + ' ' + e(settingMap.bookmarks))}
+                {isNew ? e('newBookmark') : `${e('edit')} ${e(settingMap.bookmarks)}`}
               </span>
               {this.renderTitle(formData, isNew)}
             </h2>
