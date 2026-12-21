@@ -21,13 +21,13 @@ test('Windows custom editor launch', { skip: process.platform !== 'win32' }, asy
   mkdirSync(bin)
   process.env.PATH = `"${bin}"`
   writeFileSync(script, "require('fs').writeFileSync(require('path').join(__dirname, 'argv.json'), JSON.stringify(process.argv.slice(2)))\n")
-  for (const name of ['custom.bat', 'other.cmd', 'code.cmd', 'cursor.cmd']) {
+  for (const name of ['custom.bat', 'other.cmd', 'code.cmd']) {
     writeFileSync(join(bin, name), '@echo ran > "%~dp0ran.txt"\r\n')
   }
 
   await t.test('rejects explicit and implicit batch scripts without running them', async () => {
-    for (const command of ['custom', 'other.CMD', `"${join(bin, 'custom.BAT')}" --wait`, 'cursor']) {
-      await assert.rejects(openFileWithEditor(file, command), /unsupported.*\.exe/i)
+    for (const command of ['custom', 'other.CMD', `"${join(bin, 'custom.BAT')}" --wait`]) {
+      await assert.rejects(openFileWithEditor(file, command), /batch.*full path.*\.exe/i)
       assert.equal(existsSync(marker), false)
     }
   })
@@ -47,15 +47,19 @@ test('Windows custom editor launch', { skip: process.platform !== 'win32' }, asy
   const editor = join(root, 'Code.exe')
   copyFileSync(process.execPath, editor)
   writeFileSync(join(bin, 'code'), '#!/bin/sh\n')
-  for (const command of ['code', `"${join(bin, 'code.cmd')}"`, `"${editor}"`]) {
-    await t.test(`${command} opens the executable with literal arguments`, async () => {
-      const directory = 'C:\\data\\'
-      await openFileWithEditor(file, `${command} "${script}" --wait --user-data-dir ${directory}`)
+  await t.test('rejects code.cmd even when Code.exe is installed above bin', async () => {
+    for (const command of ['code --wait', `"${join(bin, 'code.cmd')}" --wait`]) {
+      await assert.rejects(openFileWithEditor(file, command), /code\.cmd.*batch.*full path.*\.exe/i)
       assert.equal(existsSync(marker), false)
-      assert.deepEqual(JSON.parse(readFileSync(log, 'utf8')), ['--wait', '--user-data-dir', directory, file])
-      rmSync(log)
-    })
-  }
+    }
+  })
+
+  await t.test('the quoted executable path opens the editor with literal arguments', async () => {
+    const directory = 'C:\\data\\'
+    await openFileWithEditor(file, `"${editor}" "${script}" --wait --user-data-dir ${directory}`)
+    assert.deepEqual(JSON.parse(readFileSync(log, 'utf8')), ['--wait', '--user-data-dir', directory, file])
+    rmSync(log)
+  })
 
   await t.test('a native command on PATH works with or without .exe', async () => {
     process.env.PATH = root

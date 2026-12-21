@@ -102,15 +102,6 @@ function spawnDetachedEditor (command, args, options = {}) {
   })
 }
 
-// These editors put a command wrapper in bin and the executable one level up.
-const windowsEditorLaunchers = new Map([
-  ['code.cmd', 'Code.exe'],
-  ['code-insiders.cmd', 'Code - Insiders.exe'],
-  ['cursor.cmd', 'Cursor.exe'],
-  ['codium.cmd', 'VSCodium.exe'],
-  ['windsurf.cmd', 'Windsurf.exe']
-])
-
 async function isFile (path) {
   try {
     return (await stat(path)).isFile()
@@ -120,16 +111,14 @@ async function isFile (path) {
 }
 
 function unsupportedEditor (command) {
-  return new Error(`Unsupported Windows editor "${command}". Batch files (.bat and .cmd) and other scripts cannot run as editors. Enter the full path to the editor's .exe file.`)
+  return new Error(`Unsupported Windows editor "${command}". Batch files (.bat and .cmd) and other scripts aren't supported. Enter the full path to the editor's .exe file in double quotes.`)
 }
 
 async function resolveWindowsEditor (command) {
   const { dir, base, ext } = win32.parse(command)
   const nativeExtension = /^\.(exe|com)$/i
-  if (ext && !nativeExtension.test(ext) && !windowsEditorLaunchers.has(base.toLowerCase())) {
-    throw unsupportedEditor(command)
-  }
-  if (dir && nativeExtension.test(ext)) return command
+  if (ext && !nativeExtension.test(ext)) throw unsupportedEditor(command)
+  if (dir && ext) return command
 
   // Search PATH in order. Never pass a script to spawn or skip over one to
   // launch an unrelated editor with the same name elsewhere on PATH.
@@ -141,14 +130,8 @@ async function resolveWindowsEditor (command) {
     for (const suffix of suffixes) {
       const candidate = win32.resolve(directory, base + suffix)
       if (!await isFile(candidate)) continue
-      if (nativeExtension.test(ext || suffix)) return candidate
-
-      const executable = windowsEditorLaunchers.get((base + suffix).toLowerCase())
-      if (executable && win32.basename(directory).toLowerCase() === 'bin') {
-        const editor = win32.resolve(directory, '..', executable)
-        if (await isFile(editor)) return editor
-      }
-      throw unsupportedEditor(candidate)
+      if (!nativeExtension.test(ext || suffix)) throw unsupportedEditor(candidate)
+      return candidate
     }
   }
   throw new Error(`Editor "${command}" not found. Configure the full path to the editor's .exe file.`)
