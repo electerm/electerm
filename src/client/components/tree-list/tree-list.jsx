@@ -14,7 +14,7 @@ import {
 } from '../../common/constants'
 import { getItemJSON, setItemJSON } from '../../common/safe-local-storage'
 import findParentBySel from '../../common/find-parent'
-import { blockedParents, resolveTreeDrop, applyTreeDrop } from './tree-list-drop.js'
+import { groupDropRules, resolveTreeDrop, applyTreeDrop } from './tree-list-drop.js'
 import copy from 'json-deep-copy'
 import NewButtonsGroup from './bookmark-toolbar'
 import findBookmarkGroupId from '../../common/find-bookmark-group-id'
@@ -575,7 +575,7 @@ export default class ItemListTree extends Component {
     // The browser protects getData() during dragover, so keep the source
     // available to this tree while it previews the drop.
     this.dragItem = source
-    this.blocked = source.isGroup ? blockedParents(window.store.bookmarkGroupTree, source.id) : null
+    this.dropRules = source.isGroup ? groupDropRules(window.store.bookmarkGroupTree, source.id) : null
     e.dataTransfer.setData(treeDragType, this.dragItem.id)
     e.dataTransfer.effectAllowed = 'move'
   }
@@ -584,13 +584,17 @@ export default class ItemListTree extends Component {
     if (!this.dragItem || !e.dataTransfer.types.includes(treeDragType)) {
       return null
     }
+    // A sync or import may have changed the graph since dragstart.
+    if (e.type === 'drop' && this.dragItem.isGroup) {
+      this.dropRules = groupDropRules(window.store.bookmarkGroupTree, this.dragItem.id)
+    }
     const { top, height } = e.currentTarget.getBoundingClientRect()
     return resolveTreeDrop(
       this.dragItem,
       target,
       (e.clientY - top) / height,
       defaultBookmarkGroupId,
-      this.blocked
+      this.dropRules
     )
   }
 
@@ -621,7 +625,7 @@ export default class ItemListTree extends Component {
   handleDragEnd = () => {
     this.clearDropIndicator()
     this.dragItem = null
-    this.blocked = null
+    this.dropRules = null
   }
 
   onDrop = action((e, target) => {

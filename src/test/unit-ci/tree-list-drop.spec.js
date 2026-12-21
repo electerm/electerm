@@ -1,7 +1,7 @@
 const { before, describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-let blockedParents
+let groupDropRules
 let resolveTreeDrop
 let applyTreeDrop
 let getRootBookmarkGroups
@@ -9,7 +9,7 @@ let toItems
 
 before(async () => {
   const drop = await import('../../client/components/tree-list/tree-list-drop.js')
-  blockedParents = drop.blockedParents
+  groupDropRules = drop.groupDropRules
   resolveTreeDrop = drop.resolveTreeDrop
   applyTreeDrop = drop.applyTreeDrop
   const tree = await import('../../client/common/bookmark-group-tree.js')
@@ -24,8 +24,8 @@ const roots = groups => getRootBookmarkGroups(groups, ['default']).map(g => g.id
 
 function preview (groups, source, target, fraction) {
   const byId = new Map(groups.map(g => [g.id, g]))
-  const blocked = source?.isGroup ? blockedParents(byId, source.id) : null
-  return resolveTreeDrop(source, target, fraction, 'default', blocked)
+  const rules = source?.isGroup ? groupDropRules(byId, source.id) : null
+  return resolveTreeDrop(source, target, fraction, 'default', rules)
 }
 
 function move (groups, source, target, fraction, indicator) {
@@ -142,6 +142,20 @@ describe('bookmark tree drop positions', () => {
     }
   })
 
+  test('a root promoted from a cycle has no sortable edges until the cycle is broken', () => {
+    const a = { id: 'a', bookmarkGroupIds: ['b'] }
+    const b = { id: 'b', bookmarkGroupIds: ['a'] }
+    const groups = [a, b, { id: 'c' }]
+    assert.deepEqual(roots(groups), ['c', 'a'])
+    assert.equal(preview(groups, group('c'), group('a'), 0.9), null)
+    assert.equal(preview(groups, group('c'), group('a'), 0.1), null)
+    move(groups, group('a'), group('c'), 0.1, 'before')
+    assert.deepEqual(roots(groups), ['a', 'c'])
+    assert.deepEqual(b.bookmarkGroupIds, [])
+    move(groups, group('c'), group('a'), 0.1, 'before')
+    assert.deepEqual(roots(groups), ['c', 'a'])
+  })
+
   test('a vanished target never detaches the source', () => {
     const groups = [{ id: 'a', bookmarkGroupIds: ['x'] }, { id: 'x' }]
     const original = structuredClone(groups)
@@ -149,6 +163,21 @@ describe('bookmark tree drop positions', () => {
       const drop = preview(groups, group('x', 'a'), target, 0.1)
       assert.equal(applyTreeDrop(groups, drop), false)
       assert.deepEqual(groups, original)
+    }
+  })
+
+  test('a bookmark shared by imported groups moves once to the indicated position', () => {
+    for (const [target, position, expected] of [
+      [group('b'), 'inside', ['y', 'x']],
+      [bookmark('y', 'b'), 'before', ['x', 'y']]
+    ]) {
+      const a = { id: 'a', bookmarkIds: ['x'] }
+      const b = { id: 'b', bookmarkIds: ['y', 'x'] }
+      const c = { id: 'c', bookmarkIds: ['x', 'z'] }
+      move([a, c, b], bookmark('x', 'a'), target, 0.1, position)
+      assert.deepEqual(a.bookmarkIds, [])
+      assert.deepEqual(c.bookmarkIds, ['z'])
+      assert.deepEqual(b.bookmarkIds, expected)
     }
   })
 

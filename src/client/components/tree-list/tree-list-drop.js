@@ -1,8 +1,12 @@
 import buildMap from '../../common/build-map.js'
 
 // An import can reference a group through more than one parent. The rendered
-// tree only shows the first path, so check the full graph once per drag.
-export function blockedParents (byId, id) {
+// tree only shows the first path, so cache the full graph checks for dragover.
+export function groupDropRules (byId, id) {
+  const referenced = new Set()
+  for (const group of byId.values()) {
+    for (const child of group.bookmarkGroupIds || []) referenced.add(child)
+  }
   const blocked = new Set()
   const pending = [id]
   while (pending.length) {
@@ -13,12 +17,12 @@ export function blockedParents (byId, id) {
       pending.push(child)
     }
   }
-  return blocked
+  return { blocked, referenced }
 }
 
 // Both the hover indicator and the drop use the same destination. An edge
 // belongs to the target's parent, even when the source is at another depth.
-export function resolveTreeDrop (source, target, fraction, defaultGroupId, blocked) {
+export function resolveTreeDrop (source, target, fraction, defaultGroupId, rules) {
   if (!source || !Number.isFinite(fraction)) return null
   if (source.isGroup === target.isGroup && source.id === target.id) return null
   let position
@@ -32,8 +36,14 @@ export function resolveTreeDrop (source, target, fraction, defaultGroupId, block
   }
 
   const parentId = position === 'inside' ? target.id : target.ownerId
-  if (source.isGroup && parentId != null && (source.id === defaultGroupId || blocked.has(parentId))) {
-    return null
+  if (source.isGroup) {
+    if (parentId != null) {
+      if (source.id === defaultGroupId || rules.blocked.has(parentId)) return null
+    } else if (target.id !== defaultGroupId && rules.referenced.has(target.id)) {
+      // The tree appends a root to recover an otherwise unreachable cycle.
+      // Its position isn't controlled by the saved root order.
+      return null
+    }
   }
   return { source, target, position, parentId }
 }
@@ -50,9 +60,7 @@ export function applyTreeDrop (groups, drop) {
   if (parentId != null && !parent) return false
   if (source.isGroup) {
     if (!byId.has(source.id) || !byId.has(target.id)) return false
-    // A sync or import can change the graph between dragstart and drop.
-    if (parent && blockedParents(byId, source.id).has(parentId)) return false
-  } else if (!from || !parent || (from !== parent && parent[key]?.includes(source.id))) {
+  } else if (!from || !parent) {
     return false
   }
 
@@ -69,9 +77,9 @@ export function applyTreeDrop (groups, drop) {
     if (source.isGroup) byId.get(source.id).level = 2
   }
 
-  // Remove all incoming references to the moved group, including hidden
+  // Remove all incoming references to the moved item, including hidden
   // duplicates. Mutate in place so the store observes same-list reorders.
-  for (const group of source.isGroup ? groups : [from]) {
+  for (const group of groups) {
     const ids = group[key]
     if (!ids) continue
     for (let i = ids.length - 1; i >= 0; i--) {
