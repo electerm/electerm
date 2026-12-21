@@ -1,8 +1,6 @@
 const { spawn } = require('child_process')
-
-function encodeUtf8Base64 (value) {
-  return Buffer.from(String(value), 'utf8').toString('base64')
-}
+const { stat } = require('node:fs/promises')
+const { win32 } = require('node:path')
 
 function parseEditorCommand (command = '') {
   const input = String(command).trim()
@@ -104,62 +102,68 @@ function spawnDetachedEditor (command, args, options = {}) {
   })
 }
 
+// These editors put a command wrapper in bin and the executable one level up.
+const windowsEditorLaunchers = new Map([
+  ['code.cmd', 'Code.exe'],
+  ['code-insiders.cmd', 'Code - Insiders.exe'],
+  ['cursor.cmd', 'Cursor.exe'],
+  ['codium.cmd', 'VSCodium.exe'],
+  ['windsurf.cmd', 'Windsurf.exe']
+])
+
+async function isFile (path) {
+  try {
+    return (await stat(path)).isFile()
+  } catch {
+    return false
+  }
+}
+
+function unsupportedEditor (command) {
+  return new Error(`Unsupported Windows editor "${command}". Batch files (.bat and .cmd) and other scripts cannot run as editors. Enter the full path to the editor's .exe file.`)
+}
+
+async function resolveWindowsEditor (command) {
+  const { dir, base, ext } = win32.parse(command)
+  const nativeExtension = /^\.(exe|com)$/i
+  if (ext && !nativeExtension.test(ext) && !windowsEditorLaunchers.has(base.toLowerCase())) {
+    throw unsupportedEditor(command)
+  }
+  if (dir && nativeExtension.test(ext)) return command
+
+  // Search PATH in order. Never pass a script to spawn or skip over one to
+  // launch an unrelated editor with the same name elsewhere on PATH.
+  const directories = dir ? [dir] : (process.env.PATH || '').split(';')
+  const suffixes = ext ? [''] : ['.exe', '.com', '.bat', '.cmd']
+  for (const entry of directories) {
+    const directory = entry.replace(/^"|"$/g, '')
+    if (!directory) continue
+    for (const suffix of suffixes) {
+      const candidate = win32.resolve(directory, base + suffix)
+      if (!await isFile(candidate)) continue
+      if (nativeExtension.test(ext || suffix)) return candidate
+
+      const executable = windowsEditorLaunchers.get((base + suffix).toLowerCase())
+      if (executable && win32.basename(directory).toLowerCase() === 'bin') {
+        const editor = win32.resolve(directory, '..', executable)
+        if (await isFile(editor)) return editor
+      }
+      throw unsupportedEditor(candidate)
+    }
+  }
+  throw new Error(`Editor "${command}" not found. Configure the full path to the editor's .exe file.`)
+}
+
 function openFileWithEditor (filePath, editorCommand) {
   const parsed = parseEditorCommand(editorCommand)
 
   if (process.platform === 'win32') {
-    const script = [
-      '$editorName = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($env:ELECTERM_EDITOR_COMMAND_B64))',
-      '$editorArgsJson = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($env:ELECTERM_EDITOR_ARGS_B64))',
-      '$editorArgs = @((ConvertFrom-Json -InputObject $editorArgsJson))',
-      // Resolve once with normal PowerShell precedence, including aliases to batch files.
-      '$editor = $ExecutionContext.InvokeCommand.GetCommand($editorName, [System.Management.Automation.CommandTypes]::All)',
-      'if ($editor -is [System.Management.Automation.AliasInfo]) { $editor = $editor.ResolvedCommand }',
-      'if (-not $editor) { throw (\'Editor command not found: \' + $editorName) }',
-      // PowerShell hands a .bat/.cmd to cmd.exe, which re-parses the line and
-      // treats & | < > ( ) as syntax outside quotes. Build the line ourselves.
-      'if ($editor -is [System.Management.Automation.ApplicationInfo] -and @(\'.bat\', \'.cmd\') -contains $editor.Extension) {',
-      // Stop on launch errors before a null process can yield a successful exit code.
-      '  $ErrorActionPreference = \'Stop\'',
-      '  $q = [char]34',
-      '  $parts = @($editor.Path) + $editorArgs',
-      '  $quoted = foreach ($part in $parts) {',
-      // " breaks out of the quotes, % and ! still expand inside them.
-      '    if ($part.IndexOfAny([char[]]@(34, 37, 33, 13, 10)) -ge 0) {',
-      '      throw \'Batch-file editor cannot safely receive a path containing quote, percent, exclamation or newline characters\'',
-      '    }',
-      // When a wrapper forwards %* to a native editor, trailing backslashes
-      // inside the quotes would escape the closing quote or each other.
-      '    $prefix = $part.TrimEnd([char]92)',
-      '    $q + $prefix + $q + $part.Substring($prefix.Length)',
-      '  }',
-      '  $line = $q + ($quoted -join [char]32) + $q',
-      '  $start = New-Object System.Diagnostics.ProcessStartInfo',
-      '  $start.FileName = $env:ComSpec',
-      // /s strips just the outer quotes, /v:off disables ! expansion, /d skips AutoRun.
-      '  $start.Arguments = \'/d /v:off /s /c \' + $line',
-      '  $start.UseShellExecute = $false',
-      '  $start.CreateNoWindow = $true',
-      '  $proc = [System.Diagnostics.Process]::Start($start)',
-      '  $proc.WaitForExit()',
-      '  exit $proc.ExitCode',
-      '}',
-      '& $editor @editorArgs',
-      'if ($LASTEXITCODE -ne $null) { exit $LASTEXITCODE }'
-    ].join('\n')
-
-    return spawnDetachedEditor('powershell.exe', [
-      '-NoLogo',
-      '-Command',
-      script
-    ], {
-      windowsHide: true,
-      env: {
-        ...process.env,
-        ELECTERM_EDITOR_COMMAND_B64: encodeUtf8Base64(parsed.command),
-        ELECTERM_EDITOR_ARGS_B64: encodeUtf8Base64(JSON.stringify([...parsed.args, filePath]))
-      }
-    })
+    return resolveWindowsEditor(parsed.command).then(command =>
+      spawnDetachedEditor(command, [...parsed.args, filePath], {
+        shell: false,
+        windowsHide: true
+      })
+    )
   }
 
   const userShell = process.env.SHELL || '/bin/sh'
