@@ -150,6 +150,7 @@ export class StartupQueue {
   /**
    * Wait for output followed by `quietMs` of silence. An SSH prompt may have
    * arrived before shell detection finished or SFTP follow was enabled.
+   * WinPTY can deliver its entire prompt in the same tick as addon creation.
    *
    * Both halves matter. Silence alone is not "ready" - a shell that is still
    * booting (profile loading, conpty starting OpenConsole) is silent too, and
@@ -163,14 +164,18 @@ export class StartupQueue {
    * Returns false when the terminal went away or the shell never settled, in
    * which case the caller must not type anything at all.
    */
-  waitForFirstPrompt = (addon, { quietMs = this.promptReadyQuietMs, timeoutMs = this.promptReadyTimeoutMs } = {}) => {
+  waitForFirstPrompt = (addon, {
+    quietMs = this.promptReadyQuietMs,
+    timeoutMs = this.promptReadyTimeoutMs,
+    acceptInitialData = this.isSsh()
+  } = {}) => {
     if (this.isClosed() || !addon || addon.disposed) {
       return Promise.resolve(false)
     }
     return new Promise((resolve) => {
       const startedAt = Date.now()
       let last = addon.getLastOutputTime ? addon.getLastOutputTime() : startedAt
-      let sawOutput = this.isSsh() && addon.hasReceivedInitialData
+      let sawOutput = false
       let done = false
       const finish = (result) => {
         if (done) {
@@ -186,7 +191,7 @@ export class StartupQueue {
         }
         const now = Date.now()
         const seen = addon.getLastOutputTime ? addon.getLastOutputTime() : now
-        if (seen > last) {
+        if (seen > last || (acceptInitialData && addon.hasReceivedInitialData)) {
           last = seen
           sawOutput = true
         }
@@ -572,7 +577,12 @@ export class StartupQueue {
       return
     }
     if (item.type === 'wait_for_prompt') {
-      return this.waitForFirstPrompt(this.addon)
+      const addon = this.addon
+      const token = this.token
+      await this.waitForFirstPrompt(addon, { acceptInitialData: true })
+      // A new connection may have replaced the addon before rebuilding its queue.
+      if (token === this.token && (addon !== this.addon || addon.disposed)) this.queue = []
+      return
     }
     if (item.type === 'shell_integration') {
       const addon = this.addon

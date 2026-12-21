@@ -82,6 +82,44 @@ const makeQueue = async (addon, { setup, remote = false, localStart = '' } = {})
 // screen. What it still owns is the *wait*: nothing queued behind it may be
 // typed into a shell that is still booting.
 describe('local PowerShell startup', () => {
+  test('a WinPTY prompt in the first clock tick releases startup scripts', async t => {
+    const addon = makeAddon()
+    const queue = await makeQueue(addon, {
+      setup: q => {
+        q.term.sessionEndpoint = { supportsShellIntegration: false }
+        q.term.props.tab.runScripts = [{ script: 'echo ready' }]
+        q.promptReadyQuietMs = 100
+      }
+    })
+    t.after(() => queue.dispose())
+    assert.deepEqual(addon.sent, [])
+    // The only prompt arrived before Date.now() advanced past addon creation.
+    addon.hasReceivedInitialData = true
+    await t.waitFor(() => assert.deepEqual(addon.sent, ['echo ready\r']), { timeout: 1500 })
+    assert.equal(queue.shellInjected, false)
+  })
+
+  test('a pending WinPTY startup command belongs to its original connection', async t => {
+    const first = makeAddon()
+    const queue = await makeQueue(first, {
+      setup: q => {
+        q.term.sessionEndpoint = { supportsShellIntegration: false }
+        q.term.props.tab.runScripts = [{ script: 'echo old' }]
+      }
+    })
+    t.after(() => queue.dispose())
+    const next = makeAddon()
+    first.disposed = true
+    queue.term.attachAddon = next
+    await t.waitFor(() => assert.equal(queue.running, false))
+    assert.deepEqual(next.sent, [])
+
+    queue.term.props.tab.runScripts = [{ script: 'echo new' }]
+    queue.runInitScript()
+    next.hasReceivedInitialData = true
+    await t.waitFor(() => assert.deepEqual(next.sent, ['echo new\r']))
+  })
+
   test('never types the script, and opens no suppression window', async () => {
     const addon = makeAddon()
     const queue = await makeQueue(addon)
