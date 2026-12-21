@@ -1,4 +1,4 @@
-// Only on the build-only branch. Check each product before dist is cleared.
+// Check a packaged product before dist is cleared.
 const fs = require('fs')
 const path = require('path')
 const assert = require('assert')

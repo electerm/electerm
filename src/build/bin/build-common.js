@@ -213,9 +213,6 @@ exports.renameDist = function renameDist () {
 }
 
 exports.uploadToR2 = async function uploadToR2 (src) {
-  // On build-only, electron-builder handles GitHub uploads. Check the package and skip R2.
-  if (process.env.GITHUB_REF_NAME === 'build-only') return require('./check-test-app')(src)
-
   // Must be running in CI
   if (!process.env.CI) {
     console.log('[r2] Skipping upload: not in CI environment')
