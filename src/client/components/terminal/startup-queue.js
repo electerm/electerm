@@ -327,6 +327,9 @@ export class StartupQueue {
 
     if (this.canInjectShellIntegration()) {
       this.queue.push({ type: 'shell_integration' })
+    } else if (isWin && scripts.length && this.isLocal() && this.getLocalShellType() === 'powershell') {
+      // Legacy Windows still needs the startup wait before cd or run scripts.
+      this.queue.push({ type: 'wait_for_prompt' })
     }
 
     scripts.forEach((script, i) => {
@@ -568,6 +571,9 @@ export class StartupQueue {
     if (this.isClosed() || !this.addon) {
       return
     }
+    if (item.type === 'wait_for_prompt') {
+      return this.waitForFirstPrompt(this.addon)
+    }
     if (item.type === 'shell_integration') {
       const addon = this.addon
       const token = this.token
@@ -669,7 +675,9 @@ export class StartupQueue {
     if (this.isSsh()) {
       return !!wanted
     }
-    if (!this.isLocal()) {
+    // The server can veto both the spawn hook and the typed fallback, even
+    // when the user's PowerShell arguments would normally require the latter.
+    if (!this.isLocal() || this.term.sessionEndpoint?.supportsShellIntegration === false) {
       return false
     }
     if (isWin) {
