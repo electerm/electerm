@@ -28,6 +28,8 @@ exports.watchFile = (path) => {
 }
 
 exports.unwatchFile = (path) => {
+  // An earlier launch can fail after another editor has taken over the watch.
+  if (process.platform === 'win32' && globalState.get('watchFilePath') !== path) return
   globalState.set('watchFilePath', '')
   fs.unwatchFile(path, onWatch)
 }

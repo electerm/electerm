@@ -39,7 +39,7 @@ import {
   shouldArmClickRename
 } from '../../common/click-rename'
 import { openTextEditor } from '../text-editor/open-text-editor'
-import { getAutoOpenCustomEditorCommand } from '../text-editor/custom-editor'
+import { getAutoOpenCustomEditorCommand, openWatchedEditor } from '../text-editor/custom-editor'
 import { refsStatic, refs, filesRef } from '../common/ref'
 import iconsMap from '../sys-menu/icons-map'
 import message from '../common/message'
@@ -651,8 +651,12 @@ export default class FileSection extends React.Component {
       await window.fs.writeFile(tempPath, text)
     }
     this.watchingFile = tempPath
-    window.pre.runGlobalAsync('watchFile', tempPath)
-    await window.pre.runGlobalAsync('openFileWithEditor', tempPath, editorCommand)
+    try {
+      await openWatchedEditor(tempPath, editorCommand, type === typeMap.remote ? text : undefined)
+    } catch (err) {
+      if (isWin && this.watchingFile === tempPath) delete this.watchingFile
+      throw err
+    }
     window.pre.ipcOnEvent('file-change', this.onFileChange)
   }
 
