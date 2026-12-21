@@ -196,6 +196,25 @@ describe('trzsz session', () => {
     session.destroy()
   })
 
+  test('accepts a split PTY echo of the upload action before the config', async () => {
+    const events = []
+    let action
+    const session = new TrzszSession({ write: data => { action = data } }, { s: msg => events.push(msg) })
+    const peer = new TrzszTransfer(data => {
+      // The end of the echoed line and the peer's reply can share a read.
+      session.handleData(Buffer.from('\n' + data))
+    }, false)
+    session.handleData(Buffer.from('::TRZSZ:TRANSFER:R:1.0.0:test\r\n'))
+    peer.addReceivedData(toU8(action))
+    await peer.recvAction()
+    session.handleData(Buffer.from(action.slice(0, 3)))
+    session.handleData(Buffer.from(action.slice(3, -1) + '\r'))
+    await peer.sendConfig({}, [], undefined, 0)
+    await waitFor(() => session._filesResolve || events.some(e => e.event === 'session-error'), 'config')
+    assert.ok(session._filesResolve, JSON.stringify(events))
+    session.destroy()
+  })
+
   test('uploads negotiated chunks including status-like binary payloads', async () => {
     const { session, peer } = makePair()
     const src = Buffer.concat([makePattern(4096), Buffer.from('Saved file')])
