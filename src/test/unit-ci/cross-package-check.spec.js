@@ -43,7 +43,8 @@ async function product (dir, arch, format, electron, machine, missingVendor = fa
   const stage = fs.mkdtempSync(path.join(dir, 'stage-'))
   const deb = format === 'deb'
   const root = deb ? path.join(stage, 'opt/electerm') : path.join(stage, path.basename(filename, '.tar.gz'))
-  put(root, deb ? 'electerm' : 'electerm-bin', elf(machine))
+  const wrapped = !deb || ['loong64', 'loongarch64'].includes(arch)
+  put(root, wrapped ? 'electerm-bin' : 'electerm', elf(machine))
   put(root, 'resources/app.asar.unpacked/node_modules/node-pty/build/Release/pty.node', elf(machine))
   await makeAsar(dir, path.join(root, 'resources/app.asar'), electron, wrongSrc ? 'linux-x64.tar.gz' : arch === 'ppc64el' ? 'linux-ppc64le.tar.gz' : suffix, missingVendor)
   if (deb) {

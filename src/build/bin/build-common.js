@@ -159,6 +159,8 @@ exports.builder = resolve(
   __dirname, '../../../node_modules/.bin/electron-builder'
 ) + (buildOnly ? ' --publish never' : '')
 
+exports.linuxLauncherBuilder = exports.builder + ' --config.afterPack=./src/build/bin/prepare-linux-launcher.js --linux'
+
 exports.reBuild = resolve(
   __dirname, '../../../node_modules/.bin/electron-rebuild'
 )

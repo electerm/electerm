@@ -4,6 +4,7 @@ const {
   writeSrc,
   uploadToR2,
   builder: pb,
+  linuxLauncherBuilder,
   replaceJSON,
   renameDist,
   setChannel
@@ -37,7 +38,7 @@ async function main () {
   let src = 'linux-x64-legacy.tar.gz'
   writeSrc(src)
   setChannel(src)
-  await run(`${pb} --config.afterPack=./src/build/bin/prepare-linux-tar.js --linux tar.gz`)
+  await run(`${linuxLauncherBuilder} tar.gz`)
   await uploadToR2(src)
   renameDist()
 

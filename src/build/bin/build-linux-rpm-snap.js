@@ -4,6 +4,7 @@ const {
   writeSrc,
   uploadToR2,
   builder: pb,
+  linuxLauncherBuilder,
   buildOnly,
   patchSnapClassicSandbox,
   patchSnapClassicLauncher
@@ -16,7 +17,7 @@ async function main () {
   rm('-rf', 'dist')
   let src = 'linux-x86_64.rpm'
   writeSrc(src)
-  await run(`${pb} --linux rpm`)
+  await run(`${linuxLauncherBuilder} rpm`)
   await uploadToR2(src)
 
   echo('build snap')

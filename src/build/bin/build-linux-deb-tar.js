@@ -3,7 +3,7 @@ const {
   run,
   writeSrc,
   uploadToR2,
-  builder: pb,
+  linuxLauncherBuilder,
   replaceJSON,
   renameDist,
   setChannel
@@ -19,7 +19,7 @@ async function main () {
   let src = 'linux-x64.tar.gz'
   writeSrc(src)
   setChannel(src)
-  await run(`${pb} --config.afterPack=./src/build/bin/prepare-linux-tar.js --linux tar.gz`)
+  await run(`${linuxLauncherBuilder} tar.gz`)
   await uploadToR2(src)
   renameDist()
 
@@ -28,7 +28,7 @@ async function main () {
   src = 'linux-amd64.deb'
   writeSrc(src)
   setChannel(src)
-  await run(`${pb} --linux deb`)
+  await run(`${linuxLauncherBuilder} deb`)
   await uploadToR2(src)
   renameDist()
 
@@ -42,7 +42,7 @@ async function main () {
     }
   )
   setChannel(src)
-  await run(`${pb} --linux`)
+  await run(linuxLauncherBuilder)
   await uploadToR2(src)
   renameDist()
 }

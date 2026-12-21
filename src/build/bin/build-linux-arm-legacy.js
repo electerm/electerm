@@ -5,6 +5,7 @@ const {
   writeSrc,
   uploadToR2,
   builder: pb,
+  linuxLauncherBuilder,
   renameDist,
   replaceJSON,
   setChannel
@@ -43,7 +44,7 @@ async function main () {
     }
   )
   setChannel(src)
-  await run(`${pb} --config.afterPack=./src/build/bin/prepare-linux-tar.js --linux --arm64`).catch(error => {
+  await run(`${linuxLauncherBuilder} --arm64`).catch(error => {
     echo('❌ Fatal error in build linux.arm64.tar.gz:')
     console.error(error)
   })
