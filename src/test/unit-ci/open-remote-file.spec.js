@@ -118,6 +118,45 @@ test('a failed launch removes its copy without disturbing other opens', async t 
   assert.equal(fs.existsSync(opened[0]), true)
 })
 
+test('a same-size edit in the download timestamp tick survives session close', async t => {
+  const opened = stubOpen(t)
+  const session = new Sftp({})
+  session.sftp = { createReadStream: () => Readable.from([pcap]) }
+  const edited = Buffer.alloc(pcap.length, 1)
+  // Simulate a filesystem that rounds all current timestamps to one minute.
+  const stat = fs.lstatSync
+  const tick = ms => Math.floor(ms / 60000)
+  t.mock.method(fs, 'lstatSync', (...args) => {
+    const info = stat(...args)
+    if (info) {
+      info.mtimeMs = tick(info.mtimeMs)
+      info.ctimeMs = tick(info.ctimeMs)
+    }
+    return info
+  })
+  fsExport.openFile = async path => {
+    opened.push(path)
+    fs.writeFileSync(path, edited)
+  }
+  await session.openWithDefaultApp('/test.pcap', 'test.pcap')
+  session.kill()
+  assert.deepEqual(fs.readFileSync(opened[0]), edited)
+})
+
+test('closing during launch keeps the file until the launcher finishes', async t => {
+  const opened = stubOpen(t)
+  const session = new Sftp({})
+  session.sftp = { createReadStream: () => Readable.from([pcap]) }
+  fsExport.openFile = async path => {
+    opened.push(path)
+    session.kill()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(fs.readFileSync(path), pcap)
+  }
+  await session.openWithDefaultApp('/test.pcap', 'test.pcap')
+  assert.equal(fs.existsSync(opened[0]), false)
+})
+
 test('closing the session during an FTP download removes the partial copy and skips launch', async t => {
   const opened = stubOpen(t)
   const writes = t.mock.method(fs, 'createWriteStream')

@@ -57,9 +57,17 @@ class RemoteFileCopies {
     try {
       await Promise.all([download(output), finished(output)])
       if (this.closed) throw new Error('File session closed')
-      this.files.set(path, { saved: revision(path) })
+      // Move the copy's mtime out of the current filesystem timestamp tick
+      // before handing it off. Even a same-size save during launch then
+      // changes the revision, without rereading large captures at shutdown.
+      const now = Date.now() / 1000
+      fs.utimesSync(path, now, now - 60)
+      const file = { saved: revision(path), launching: true }
+      this.files.set(path, file)
       const { fsExport } = require('../lib/fs')
       await fsExport.openFile(path)
+      file.launching = false
+      if (this.closed) this.remove(path)
     } catch (err) {
       output.destroy()
       await finished(output).catch(() => {})
@@ -84,6 +92,9 @@ class RemoteFileCopies {
     // Worker shutdown can exit immediately after session teardown.
     this.closed = true
     for (const [path, file] of this.files) {
+      // The launcher may still need to read the path. open() takes care
+      // of cleanup once the handoff completes or fails.
+      if (file.launching) continue
       file.output?.destroy()
       this.remove(path)
     }
