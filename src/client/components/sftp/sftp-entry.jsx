@@ -74,6 +74,11 @@ export default class Sftp extends Component {
   }
 
   componentDidUpdate (prevProps, prevState) {
+    if (this.pendingInit && this.isActive()) {
+      const { sftpPathFollowSsh, cwd } = this.props
+      this.initListings(sftpPathFollowSsh && cwd ? cwd : this.pendingCwd)
+      return
+    }
     if (this.remoteOnly) {
       if (this.hoverType === typeMap.local) this.hoverType = null
       if (this.state.selectedType === typeMap.local) {
@@ -271,7 +276,13 @@ export default class Sftp extends Component {
   gotoHome = type => this.listDirectory(type, { home: true, activate: true })
 
   updateCwd = (cwd = this.props.cwd) => {
-    if (this.state.inited && cwd) {
+    if (this.pendingInit) {
+      // A one-shot sync can also be requested while the file pane is hidden.
+      this.pendingCwd = cwd
+      return
+    }
+    // A newer cwd supersedes the first remote request even before either pane loads.
+    if (cwd && (this.state.inited || this.requests.remote)) {
       this.listDirectory(this.shouldRenderRemote() ? typeMap.remote : typeMap.local, { path: cwd })
     }
   }
@@ -539,6 +550,8 @@ export default class Sftp extends Component {
     this.terminalId = terminalId
     this.port = port
     this.sessionEndpoint = session
+    this.pendingInit = false
+    this.pendingCwd = undefined
     if (reconnect) {
       this.closeRemote()
       this.setState(state => ({
@@ -549,13 +562,23 @@ export default class Sftp extends Component {
         remotePath: '',
         remotePathTemp: '',
         remoteReveal: undefined,
+        inited: false,
+        loadingSftp: false,
+        remoteLoading: false,
         ...(state.selectedType === typeMap.remote && {
           selectedType: '', selectedFiles: new Set(), lastClickedFile: null
         })
-      }), this.initRemoteAll)
-    } else if (this.shouldRenderRemote()) {
-      this.initRemoteAll()
+      }), this.initListings)
+    } else {
+      this.initListings()
     }
+  }
+
+  initListings = (path) => {
+    // File-only sessions need their file channel to keep the server attached.
+    this.pendingInit = this.props.tab.enableSsh !== false && this.shouldRenderRemote() && !this.isActive()
+    if (this.pendingInit) return
+    if (this.shouldRenderRemote()) this.initRemoteAll(path)
     this.initLocalAll()
   }
 
@@ -569,9 +592,9 @@ export default class Sftp extends Component {
     this.localList()
   }
 
-  initRemoteAll = async () => {
+  initRemoteAll = async (path) => {
     await Promise.all([
-      this.remoteList(),
+      this.remoteList(false, path),
       this.remoteListOwner().catch(e => console.debug('remoteListOwner error:', e))
     ])
   }
@@ -919,6 +942,7 @@ export default class Sftp extends Component {
   })
 
   listDirectory = async (type, { path, home, item, returnList, activate, retry }) => {
+    if (this.pendingInit) return
     const remote = type === typeMap.remote
     if (remote ? window.et.openFileSocket && !this.sessionEndpoint : !window.fs) return
     const current = this.state[type + 'Path']

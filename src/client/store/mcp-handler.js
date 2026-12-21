@@ -1394,7 +1394,7 @@ export default Store => {
 
   // ==================== SFTP APIs ====================
 
-  Store.prototype.mcpGetSshSftpRef = function (tabId) {
+  Store.prototype.mcpGetSshSftpRef = async function (tabId) {
     const { store } = window
     const resolvedTabId = tabId || store.activeTabId
     if (!resolvedTabId) {
@@ -1408,14 +1408,17 @@ export default Store => {
       throw new Error(`Tab "${resolvedTabId}" is not an SSH/SFTP tab (type: ${tab.type || 'local'})`)
     }
     const sftpEntry = refs.get('sftp-' + resolvedTabId)
-    if (!sftpEntry || !sftpEntry.sftp) {
+    if (tab.type === 'ssh' && sftpEntry?.sessionEndpoint && !sftpEntry.sftp) {
+      await sftpEntry.connectRemote()
+    }
+    if (!sftpEntry?.sftp) {
       throw new Error(`SFTP not initialized for tab "${resolvedTabId}". Open the SFTP panel first.`)
     }
     return { sftp: sftpEntry.sftp, tab, tabId: resolvedTabId }
   }
 
   Store.prototype.mcpSftpList = async function (args) {
-    const { sftp, tab, tabId } = window.store.mcpGetSshSftpRef(args.tabId)
+    const { sftp, tab, tabId } = await window.store.mcpGetSshSftpRef(args.tabId)
     const remotePath = args.remotePath
     if (!remotePath) {
       throw new Error('remotePath is required')
@@ -1425,7 +1428,7 @@ export default Store => {
   }
 
   Store.prototype.mcpSftpStat = async function (args) {
-    const { sftp, tab, tabId } = window.store.mcpGetSshSftpRef(args.tabId)
+    const { sftp, tab, tabId } = await window.store.mcpGetSshSftpRef(args.tabId)
     const remotePath = args.remotePath
     if (!remotePath) {
       throw new Error('remotePath is required')
@@ -1435,7 +1438,7 @@ export default Store => {
   }
 
   Store.prototype.mcpSftpReadFile = async function (args) {
-    const { sftp, tab, tabId } = window.store.mcpGetSshSftpRef(args.tabId)
+    const { sftp, tab, tabId } = await window.store.mcpGetSshSftpRef(args.tabId)
     const remotePath = args.remotePath
     if (!remotePath) {
       throw new Error('remotePath is required')
@@ -1445,7 +1448,7 @@ export default Store => {
   }
 
   Store.prototype.mcpSftpDel = async function (args) {
-    const { sftp, tab, tabId } = window.store.mcpGetSshSftpRef(args.tabId)
+    const { sftp, tab, tabId } = await window.store.mcpGetSshSftpRef(args.tabId)
     const remotePath = args.remotePath
     if (!remotePath) {
       throw new Error('remotePath is required')
@@ -1511,7 +1514,7 @@ export default Store => {
 
   Store.prototype.mcpSftpUpload = async function (args, transferOptions) {
     const { store } = window
-    const { sftp, tab, tabId } = store.mcpGetSshSftpRef(args.tabId)
+    const { sftp, tab, tabId } = await store.mcpGetSshSftpRef(args.tabId)
     const localPath = args.localPath
     const remotePath = args.remotePath
     if (!localPath) {
@@ -1571,7 +1574,7 @@ export default Store => {
 
   Store.prototype.mcpSftpDownload = async function (args, transferOptions) {
     const { store } = window
-    const { sftp, tab, tabId } = store.mcpGetSshSftpRef(args.tabId) // sftp used for getRemoteFileInfo
+    const { sftp, tab, tabId } = await store.mcpGetSshSftpRef(args.tabId) // sftp used for getRemoteFileInfo
     const remotePath = args.remotePath
     const localPath = args.localPath
     if (!remotePath) {

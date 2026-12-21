@@ -445,19 +445,17 @@ export default class SessionWrapper extends Component {
     ) {
       return null
     }
-    const cls = pane === paneMap.fileManager ||
-    (sshSftpSplitView && this.canSplitView())
-      ? ''
-      : 'hide'
+    const split = sshSftpSplitView && this.canSplitView()
+    const cls = pane === paneMap.fileManager || split ? '' : 'hide'
     const exts = {
       ...this.props,
       sftpPathFollowSsh,
-      sshSftpSplitView,
+      sshSftpSplitView: split,
       cwd,
       pid: id,
       enableSftp,
       sessionOptions,
-      hideLocal: this.state.split.hideLocal && sshSftpSplitView && this.canSplitView(),
+      hideLocal: this.state.split.hideLocal && split,
       pane,
       ...this.paneSize(percent)
     }
