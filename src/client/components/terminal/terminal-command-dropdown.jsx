@@ -1,4 +1,4 @@
-import { passwordSuggestions } from '../../common/password-suggestions'
+import { passwordSuggestions, selectedPassword } from '../../common/password-suggestions'
 import { Component } from 'manate/react/class-components'
 import { refsStatic, refs } from '../common/ref'
 import SuggestionItem from './cmd-item'
@@ -262,9 +262,9 @@ export default class TerminalCmdSuggestions extends Component {
 
     if (item.type === 'PW') {
       try {
-        const bookmark = window.store.bookmarks.find(b => b.id === item.bookmarkId)
-        if (bookmark?.password) {
-          terminal.attachAddon._sendData(bookmark.password + '\r')
+        const password = selectedPassword(window.store, item)
+        if (password) {
+          terminal.attachAddon._sendData(password + '\r')
         }
       } catch (e) {
         console.error('Failed to send password:', e)
@@ -312,7 +312,8 @@ export default class TerminalCmdSuggestions extends Component {
   getPasswordSuggestions = () => {
     const { activeTabId, bookmarks, tabs } = window.store
     const tab = tabs.find(item => item.id === activeTabId) || window.store.currentTab
-    return passwordSuggestions(bookmarks, tab?.srcId)
+    const resolve = item => window.store.applyProfile(item)
+    return passwordSuggestions(bookmarks, tab ? resolve(tab) : {}, resolve)
   }
 
   _suggestionsCache = null

@@ -320,7 +320,8 @@ it('confirms protected reads and switches from editing to preview to download', 
         store.addItem({ id: 'other' + i, title: 'Other ' + i, type: 'ssh', host: 'other.invalid', username, password }, 'bookmarks')
       }
       store.addItem({ id: 'preview', title: 'Preview host', type: 'ssh', host: '127.0.0.1', port, username, password, useSshAgent: false }, 'bookmarks')
-      store.onSelectBookmark('preview')
+      // History entries may have no source bookmark id.
+      store.onSelectHistory({ type: 'ssh', host: '127.0.0.1', port, username, password, useSshAgent: false })
     }, { port, username: TEST_USERNAME, password: TEST_PASSWORD })
     const open = name => page.locator('.session-current .file-list.remote .sftp-item[title="' + name + '"]').dblclick()
     const dialog = page.locator('.remote-editor-pane:visible')
@@ -336,6 +337,19 @@ it('confirms protected reads and switches from editing to preview to download', 
     await prompt.locator('.ant-select').click()
     const first = page.locator('.sudo-options .ant-select-item-option').first()
     await expect(first).toContainText('Current')
+    await expect(first).toContainText('Preview host')
+    await expect(page.locator('.sudo-options:visible .password-current')).toHaveCount(1)
+    const list = page.locator('.sudo-options:visible [class$="-holder"]').first()
+    await list.evaluate(el => { el.scrollTop = el.scrollHeight })
+    await expect.poll(async () => list.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+    const checkTop = async () => {
+      await expect(first.locator('.password-current')).toBeInViewport()
+      await expect.poll(async () => Math.abs((await first.boundingBox()).y - (await list.boundingBox()).y)).toBeLessThan(2)
+    }
+    await checkTop()
+    await page.locator('.sudo-options:visible .ant-select-item-option').last().click()
+    await prompt.locator('.ant-select').click()
+    await checkTop()
     await first.click()
     await prompt.locator('.ant-btn-primary').click()
     await expect(dialog.locator('.cm-content')).toHaveText(protectedText)
@@ -359,6 +373,8 @@ it('confirms protected reads and switches from editing to preview to download', 
     await page.evaluate(() => window.refsStatic.get('terminal-suggestions').openPasswordSuggestions({ left: 120, top: 740, cellHeight: 18 }))
     const picker = page.locator('.password-picker')
     await expect(picker.locator('.suggestion-item').first()).toContainText('Current')
+    await expect(picker.locator('.suggestion-item').first()).toContainText('Preview host')
+    await expect(picker.locator('.password-current')).toHaveCount(1)
     await picker.locator('.terminal-suggestions-list').evaluate(el => { el.scrollTop = el.scrollHeight })
     await expect(picker.locator('.password-current')).toBeInViewport()
     await page.keyboard.press('Escape')

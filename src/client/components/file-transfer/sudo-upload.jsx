@@ -5,7 +5,7 @@ import { KeyOutlined, LockOutlined, SafetyCertificateOutlined } from '@ant-desig
 import PasswordOption from '../common/password-option'
 import { passwordKey, preparePassword, readPassword } from './sudo-password'
 import { notification } from '../common/notification'
-import { passwordSuggestions } from '../../common/password-suggestions'
+import { passwordSuggestions, selectedPassword } from '../../common/password-suggestions'
 
 const actions = {
   list: ['查看目录', 'View folder', '仅读取此目录的文件列表。打开文件或修改内容时需另行确认。', 'List this folder once. Reading files or making changes requires separate approval.'],
@@ -19,7 +19,7 @@ const actions = {
 }
 
 export default function SudoUpload ({ prompt, onAnswer }) {
-  const { host, port, username, srcId, remotePath, localPath } = prompt
+  const { host, port, username, remotePath, localPath } = prompt
   const zh = /^zh/i.test(window.store.config.language || window.initLanguage)
   const reading = prompt.preview || prompt.downloading
   const readAction = prompt.preview
@@ -42,6 +42,7 @@ export default function SudoUpload ({ prompt, onAnswer }) {
   const [remember, setRemember] = useState(false)
   const [busy, setBusy] = useState(false)
   const edited = useRef(false)
+  const remembered = useRef('')
   const canRemember = key && password && !source
   const failure = () => notification.warning({
     message: zh ? '无法安全保存密码，本次未记住。' : 'Could not save this password securely.'
@@ -52,6 +53,7 @@ export default function SudoUpload ({ prompt, onAnswer }) {
     let active = true
     readPassword(key).then(value => {
       if (!active || !value) return
+      remembered.current = value
       setSaved(true)
       if (edited.current) return
       setPassword(value)
@@ -62,7 +64,9 @@ export default function SudoUpload ({ prompt, onAnswer }) {
     return () => { active = false }
   }, [key])
 
-  const options = passwordSuggestions(window.store.bookmarks, srcId).map(item => ({
+  const resolve = item => window.store.applyProfile(item)
+  const options = passwordSuggestions(window.store.bookmarks, prompt, resolve, !!remembered.current).map(item => ({
+    disabled: item.disabled,
     item,
     value: item.id,
     label: [item.current && (zh ? '当前连接' : 'Current'), item.title, item.hint].filter(Boolean).join(' · ') || window.translate('bookmark')
@@ -70,13 +74,14 @@ export default function SudoUpload ({ prompt, onAnswer }) {
   const selected = options.find(o => o.value === source)?.item
   const choose = value => {
     edited.current = true
-    const bookmark = window.store.bookmarks.find(b => 'PW:' + b.id === value)
-    setPassword(bookmark?.password || '')
-    setSource(value || '')
+    const item = options.find(o => o.value === value)?.item
+    setPassword(item?.remembered ? remembered.current : selectedPassword(window.store, item))
+    setSource(item?.remembered ? 'saved' : value || '')
     setRemember(false)
   }
   const forget = () => {
     window.localStorage.removeItem(key)
+    remembered.current = ''
     setSaved(false)
     if (source === 'saved') choose()
   }

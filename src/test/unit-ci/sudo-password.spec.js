@@ -48,3 +48,44 @@ test('remember only on commit, scoped to server, account and port', async t => {
   await assert.rejects(preparePassword(key, 'new-password'))
   assert.equal(data.get(key), 'v2:safe:fixture')
 })
+
+test('history matches only the same SSH endpoint and account, independent of password', async () => {
+  const { passwordSuggestions } = await import('../../client/common/password-suggestions.js')
+  const tab = { host: 'example.org', username: 'ops', port: '22' }
+  const match = { host: 'Example.org', username: 'ops', password: 'fixture-secret', id: 'right' }
+  const bookmarks = [
+    { ...match, id: 'wrong-user', username: 'Ops' },
+    { ...match, id: 'wrong-port', port: 2200 },
+    { ...match, id: 'other', type: 'ftp' },
+    match
+  ]
+  for (const srcId of [undefined, 'removed', 'wrong-user']) {
+    const items = passwordSuggestions(bookmarks, { ...tab, srcId })
+    assert.equal(items[0].bookmarkId, 'right')
+    assert.equal(items.filter(item => item.current).length, 1)
+    assert.equal(items.length, 4)
+  }
+  bookmarks.push({ ...match, id: 'duplicate' })
+  const ambiguous = passwordSuggestions(bookmarks, tab)
+  assert.equal(ambiguous[0].disabled, true)
+  assert.equal(ambiguous[0].bookmarkId, undefined)
+  assert.equal(ambiguous[0].current, true)
+  assert.equal(passwordSuggestions(bookmarks, { ...tab, srcId: 'duplicate' })[0].bookmarkId, 'duplicate')
+})
+
+test('profile credentials are resolved on selection and key-only connections stay visible', async () => {
+  const { passwordSuggestions, selectedPassword } = await import('../../client/common/password-suggestions.js')
+  const tab = { host: 'example.org', username: 'ops' }
+  const bookmarks = [{ host: tab.host, id: 'profile', title: 'Server' }]
+  const applyProfile = b => ({ ...b, username: 'ops', password: 'profile-secret' })
+  const [item] = passwordSuggestions(bookmarks, tab, applyProfile)
+  assert.equal(item.current, true)
+  assert.equal(JSON.stringify(item).includes('profile-secret'), false)
+  assert.equal(selectedPassword({ bookmarks, applyProfile }, item), 'profile-secret')
+  const [empty] = passwordSuggestions([], tab)
+  assert.equal(empty.current, true)
+  assert.equal(empty.disabled, true)
+  const [saved] = passwordSuggestions([], tab, undefined, true)
+  assert.equal(saved.remembered, true)
+  assert.equal(saved.disabled, false)
+})

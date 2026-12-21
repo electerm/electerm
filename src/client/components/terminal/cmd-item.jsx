@@ -14,7 +14,7 @@ const SuggestionItem = ({ item, onSelect, onDelete }) => {
 
   if (item.type === 'PW') {
     return (
-      <button type='button' className='suggestion-item' onClick={handleClick}>
+      <button type='button' className='suggestion-item' disabled={item.disabled} onClick={handleClick}>
         <PasswordOption item={item} />
       </button>
     )
