@@ -7,6 +7,8 @@ const {
 } = require('./sftp-file')
 const { promisify } = require('util')
 const { randomUUID } = require('crypto')
+const fs = require('node:fs')
+const { pipeline: streamPipeline } = require('node:stream/promises')
 const generate = require('../common/uid')
 const { commonExtends } = require('./session-common.js')
 const { TerminalBase } = require('./session-base.js')
@@ -909,6 +911,27 @@ class Sftp extends TerminalBase {
    */
   readFile (remotePath) {
     return this.withFileHandle(() => readRemoteFile(this.sftp, remotePath))
+  }
+
+  /**
+   * download a remote file as-is to a temp file and open it with the system
+   * default application (binary-safe, unlike readFile)
+   *
+   * @param {String} remotePath
+   * @param {String} name
+   * @return {Promise}
+   */
+  openWithDefaultApp (remotePath, name) {
+    const { openRemoteFileWithDefaultApp } = require('./open-remote-file')
+    return openRemoteFileWithDefaultApp(name, async tempPath => {
+      await this.withFileHandle(async () => {
+        const readStream = this.sftp.createReadStream(remotePath, {
+          highWaterMark: 64 * 1024 * 4 * 4
+        })
+        const writeStream = fs.createWriteStream(tempPath, { flags: 'wx' })
+        await streamPipeline(readStream, writeStream)
+      })
+    })
   }
 
   async uploadClipboardImage (base64) {

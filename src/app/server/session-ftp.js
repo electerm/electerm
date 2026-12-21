@@ -287,6 +287,13 @@ class Ftp extends TerminalBase {
     return this.withOperationClient(currentClient => readRemoteFile(currentClient, remotePath), client)
   }
 
+  async openWithDefaultApp (remotePath, name) {
+    const { openRemoteFileWithDefaultApp } = require('./open-remote-file')
+    return openRemoteFileWithDefaultApp(name, tempPath =>
+      this.withOperationClient(client => client.downloadTo(tempPath, remotePath))
+    )
+  }
+
   async writeFile (remotePath, str, mode, client) {
     return this.withOperationClient(currentClient => {
       return writeRemoteFile(currentClient, remotePath, str, mode)
