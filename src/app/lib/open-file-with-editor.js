@@ -109,27 +109,34 @@ function openFileWithEditor (filePath, editorCommand) {
 
   if (process.platform === 'win32') {
     const script = [
-      '$q = [char]34',
-      '$editor = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($env:ELECTERM_EDITOR_COMMAND_B64))',
+      '$editorName = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($env:ELECTERM_EDITOR_COMMAND_B64))',
       '$editorArgsJson = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($env:ELECTERM_EDITOR_ARGS_B64))',
       '$editorArgs = @((ConvertFrom-Json -InputObject $editorArgsJson))',
-      '$app = Get-Command -Name $editor -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1',
-      '$resolved = if ($app) { $app.Source } else { $null }',
+      // Resolve once with normal PowerShell precedence, including aliases to batch files.
+      '$editor = $ExecutionContext.InvokeCommand.GetCommand($editorName, [System.Management.Automation.CommandTypes]::All)',
+      'if ($editor -is [System.Management.Automation.AliasInfo]) { $editor = $editor.ResolvedCommand }',
+      'if (-not $editor) { throw (\'Editor command not found: \' + $editorName) }',
       // PowerShell hands a .bat/.cmd to cmd.exe, which re-parses the line and
       // treats & | < > ( ) as syntax outside quotes. Build the line ourselves.
-      'if ($resolved -and @(\'.bat\', \'.cmd\') -contains [System.IO.Path]::GetExtension($resolved)) {',
-      '  $parts = @($resolved) + $editorArgs',
-      '  foreach ($part in $parts) {',
+      'if ($editor -is [System.Management.Automation.ApplicationInfo] -and @(\'.bat\', \'.cmd\') -contains $editor.Extension) {',
+      // Stop on launch errors before a null process can yield a successful exit code.
+      '  $ErrorActionPreference = \'Stop\'',
+      '  $q = [char]34',
+      '  $parts = @($editor.Path) + $editorArgs',
+      '  $quoted = foreach ($part in $parts) {',
       // " breaks out of the quotes, % and ! still expand inside them.
       '    if ($part.IndexOfAny([char[]]@(34, 37, 33, 13, 10)) -ge 0) {',
-      '      Write-Error \'Batch-file editor cannot safely receive a path containing quote, percent, exclamation or newline characters\'',
-      '      exit 1',
+      '      throw \'Batch-file editor cannot safely receive a path containing quote, percent, exclamation or newline characters\'',
       '    }',
+      // When a wrapper forwards %* to a native editor, trailing backslashes
+      // inside the quotes would escape the closing quote or each other.
+      '    $prefix = $part.TrimEnd([char]92)',
+      '    $q + $prefix + $q + $part.Substring($prefix.Length)',
       '  }',
-      '  $line = $q + (($parts | ForEach-Object { $q + $_ + $q }) -join [char]32) + $q',
+      '  $line = $q + ($quoted -join [char]32) + $q',
       '  $start = New-Object System.Diagnostics.ProcessStartInfo',
       '  $start.FileName = $env:ComSpec',
-      // /s keeps the outer quotes, /v:off disables ! expansion, /d skips AutoRun.
+      // /s strips just the outer quotes, /v:off disables ! expansion, /d skips AutoRun.
       '  $start.Arguments = \'/d /v:off /s /c \' + $line',
       '  $start.UseShellExecute = $false',
       '  $start.CreateNoWindow = $true',
