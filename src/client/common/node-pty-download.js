@@ -2,7 +2,7 @@
 const downloadTabs = [
   [/^win-x64(?:-installer\.exe|(?:-portable|-loose)?\.tar\.gz|\.appx)$/, 'windows-win7'],
   [/^mac-(x64|arm64)\.dmg$/, 'mac'],
-  [/^linux-(x64|amd64|x86_64)\.(tar\.gz|deb|rpm|AppImage)$/, 'linux-x86_64_legacy'],
+  [/^linux-(x64|amd64|x86_64)\.(tar\.gz|deb|rpm|AppImage|snap)$/, 'linux-x86_64_legacy'],
   [/^linux-(arm64|aarch64)\.(tar\.gz|deb|rpm|AppImage)$/, 'linux-arm64_legacy'],
   [/^linux-armv7l\.(tar\.gz|deb|rpm|AppImage)$/, 'linux-armv7_legacy'],
   [/^linux-(loong64|loongarch64)\.(tar\.gz|deb)$/, 'linux-loong64_legacy']

@@ -13,6 +13,7 @@ test('local terminal warnings open the matching electerm.org download tab', asyn
   for (const [src, tab] of [
     ['linux-x64.tar.gz', 'linux-x86_64_legacy'],
     ['linux-amd64.deb', 'linux-x86_64_legacy'],
+    ['linux-amd64.snap', 'linux-x86_64_legacy'],
     ['linux-x86_64.AppImage', 'linux-x86_64_legacy'],
     ['linux-x86_64.rpm', 'linux-x86_64_legacy'],
     ['linux-aarch64.rpm', 'linux-arm64_legacy'],
@@ -36,7 +37,7 @@ test('use the downloads section when there is no matching compatibility tab', as
   const { nodePtyDownload } = await import('../../client/common/node-pty-download.js')
   for (const src of [
     'linux-x64-legacy.tar.gz', 'linux-riscv64.deb', 'linux-ppc64le.tar.gz',
-    'linux-amd64.snap', 'win7.tar.gz', 'win-arm64-installer.exe',
+    'win7.tar.gz', 'win-arm64-installer.exe',
     'mac10-x64.dmg', 'npm', '', undefined
   ]) {
     assert.equal(nodePtyDownload(src), 'https://electerm.org/#downloads')
