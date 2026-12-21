@@ -11,7 +11,8 @@ function mount ({ instanceId, widgetId, css, scripts, numbers, settings }) {
     const link = document.createElement('link')
     link.rel = 'stylesheet'
     link.href = base + '/files/' + name.split('/').map(encodeURIComponent).join('/')
-    document.head.appendChild(link)
+    // Keep the same cascade order as inline widget styles.
+    document.body.appendChild(link)
     return link
   })
   const variables = Object.entries(numbers).map(([name, value]) => `--widget-${widgetId}-${name}: ${value};`)
