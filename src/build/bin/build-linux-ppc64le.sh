@@ -655,10 +655,6 @@ POSTINST
 # ============================================================================
 upload_to_github() {
     local file="$1"
-    if [ "${GITHUB_REF_NAME:-}" = "build-only" ]; then
-        node "$PROJECT_ROOT/src/build/bin/check-test-app.js" "$file" "$WORK_DIR/app.asar" "$ELECTRON_VERSION" || exit 1
-        return 0
-    fi
     local filename
     filename=$(basename "$file")
 
@@ -750,9 +746,7 @@ main() {
 
     upload_to_github "$tar_file"
     upload_to_github "$deb_file"
-    if [ "${GITHUB_REF_NAME:-}" != "build-only" ]; then
-        upload_artifacts_to_r2 "$tar_file" "$deb_file"
-    fi
+    upload_artifacts_to_r2 "$tar_file" "$deb_file"
 
     log_info "=========================================="
     log_info "Build complete!"
