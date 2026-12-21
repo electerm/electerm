@@ -60,8 +60,14 @@ describe('terminal', function () {
       }, png)
       await page.keyboard.press('Alt+v')
       expect(await page.evaluate(() => window.localInput)).toContain('\x1bv')
+      // Open the file pane so Alt+V can reuse its SFTP channel.
       const id = await page.evaluate(opts => window.store.addTab(opts), {
-        type: 'ssh', host: '127.0.0.1', port, username: TEST_USERNAME, password: TEST_PASSWORD
+        sshSftpSplitView: true,
+        type: 'ssh',
+        host: '127.0.0.1',
+        port,
+        username: TEST_USERNAME,
+        password: TEST_PASSWORD
       })
       await page.waitForFunction(id => window.refs.get('term-' + id)?.attachAddon?.hasReceivedInitialData, id)
       await page.waitForFunction(id => window.refs.get('sftp-' + id)?.sftp, id)

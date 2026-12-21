@@ -88,7 +88,8 @@ describe('quick commands', function () {
     const app = await electron.launch(isolatedAppOptions(it.info().outputPath('profile')))
     try {
       const page = await app.firstWindow()
-      await page.waitForFunction(() => window.store?.configLoaded && window.store.currentTab)
+      // Let the terminal take its initial focus before opening the label dropdown.
+      await expect(page.locator('.session-current .xterm-helper-textarea')).toBeFocused({ timeout: 30000 })
       await page.evaluate(() => {
         const { store } = window
         store.setQuickCommandsInRightPanel(false)
