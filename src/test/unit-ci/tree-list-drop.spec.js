@@ -121,6 +121,9 @@ describe('bookmark tree drop positions', () => {
       { id: 'db', bookmarkGroupIds: [0] },
       { id: 0 }
     ]
+    // db is rendered under a. Inserting dev#us before db would make its
+    // hidden reference win, rendering db inside dev#us instead of beside it.
+    assert.equal(preview(groups, group('dev#us'), group('db', 'a'), 0.1), null)
     assert.equal(preview(groups, group('dev#us'), group('db', 'a'), 0.5), null)
     assert.equal(preview(groups, group('dev#us'), group(0, 'db'), 0.9), null)
     groups.push({ id: 'other' })

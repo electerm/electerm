@@ -30,6 +30,9 @@ export function resolveTreeDrop (source, target, fraction, defaultGroupId, rules
     // Groups precede bookmarks in separate lists, so a bookmark cannot
     // serve as an insertion point for a group.
     if (!target.isGroup) return null
+    // A shared descendant can be visible under another group. Placing the
+    // source before it would move that descendant into the source on render.
+    if (rules.blocked.has(target.id)) return null
     position = fraction < 1 / 3 ? 'before' : fraction > 2 / 3 ? 'after' : 'inside'
   } else {
     position = target.isGroup ? 'inside' : fraction > 0.5 ? 'after' : 'before'
