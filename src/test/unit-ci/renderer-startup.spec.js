@@ -1,4 +1,5 @@
 const { test } = require('node:test')
+const { registerHooks } = require('node:module')
 const assert = require('node:assert/strict')
 const rendererAssets = require('../../build/bin/renderer-assets')
 
@@ -61,6 +62,36 @@ test('idle startup work is staggered and a slow or failed job cannot block other
     await new Promise(resolve => setImmediate(resolve))
   }
   assert.deepEqual(calls, ['themes', 'widget failure', 'auto'])
+})
+
+test('concurrent terminals wait for the stylesheet even when xterm JS is ready', async t => {
+  const css = Promise.withResolvers()
+  const js = Promise.withResolvers()
+  global.window = { css: css.promise, jsReady: js.resolve }
+  t.after(() => { delete global.window })
+  const hook = registerHooks({
+    resolve (specifier, context, next) {
+      if (specifier === '@xterm/xterm') {
+        return { shortCircuit: true, url: 'data:text/javascript,export class Terminal {} window.jsReady()' }
+      }
+      if (specifier === '@xterm/xterm/css/xterm.css') {
+        return { shortCircuit: true, url: 'data:text/javascript,await window.css' }
+      }
+      return next(specifier, context)
+    }
+  })
+  t.after(() => hook.deregister())
+  const { loadTerminal } = await import('../../client/components/terminal/xterm-loader.js')
+  const first = loadTerminal()
+  await js.promise
+  const second = loadTerminal()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(window.xtermAddons.Terminal, undefined)
+  css.resolve()
+  const Terminal = await first
+  assert.equal(typeof Terminal, 'function')
+  assert.equal(await second, Terminal)
+  assert.equal(window.xtermAddons.Terminal, Terminal)
 })
 
 test('timer fallback skips already loaded iTerm themes and respects disabled updates', async t => {
