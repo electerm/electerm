@@ -1,6 +1,13 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
+test('every locale includes both parts of the local terminal notification', () => {
+  for (const [id, { lang }] of Object.entries(require('@electerm/electerm-locales'))) {
+    assert.ok(lang.localTerminalUnavailable?.trim(), id)
+    assert.ok(lang.downloadCompatibleClient?.trim(), id)
+  }
+})
+
 test('local terminal warnings link to the matching compatibility package for this release', async () => {
   const { nodePtyDownload } = await import('../../client/common/node-pty-download.js')
   for (const [src, expected] of [
@@ -17,12 +24,10 @@ test('local terminal warnings link to the matching compatibility package for thi
     ['win-x64-loose.tar.gz', 'win7.tar.gz'],
     ['mac-x64.dmg', 'mac10-x64.dmg']
   ]) {
-    const { file, url } = nodePtyDownload(src, '1.2.3', 'en_us')
+    const { file, url } = nodePtyDownload(src, '1.2.3')
     assert.equal(file, 'electerm-1.2.3-' + expected)
     assert.equal(url, 'https://github.com/electerm/electerm/releases/download/v1.2.3/' + file)
   }
-  assert.match(nodePtyDownload('linux-amd64.deb', '1.2.3', 'zh_cn').hint, /旧的 glibc/)
-  assert.match(nodePtyDownload('linux-loong64.tar.gz', '1.2.3', 'en_us').hint, /old-world ABI/)
 })
 
 test('avoid recommending a duplicate or incompatible package', async () => {
@@ -32,9 +37,9 @@ test('avoid recommending a duplicate or incompatible package', async () => {
     'linux-amd64.snap', 'win7.tar.gz', 'win-arm64-installer.exe',
     'mac10-x64.dmg', 'mac-arm64.dmg', 'npm', ''
   ]) {
-    const { file, url } = nodePtyDownload(src, '1.2.3', 'en_us')
+    const { file, url } = nodePtyDownload(src, '1.2.3')
     assert.equal(file, undefined)
     assert.equal(url, 'https://electerm.org/#downloads')
   }
-  assert.equal(nodePtyDownload('mac-x64.dmg', 'dev', 'en_us').file, undefined)
+  assert.equal(nodePtyDownload('mac-x64.dmg', 'dev').file, undefined)
 })
