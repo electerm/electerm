@@ -28,6 +28,7 @@ const { zmodemManager } = require('./zmodem')
 const { trzszManager } = require('./trzsz')
 const { xmodemManager } = require('./xmodem')
 const { sessionWorkerParent } = require('./session-worker-parent')
+const { waitForFileLaunches } = require('./open-remote-file')
 const { TerminalPortSocket } = require('./terminal-port-socket')
 const { SessionPortSocket } = require('./session-port-socket')
 const { postPortFrame } = require('./session-port-frame')
@@ -968,8 +969,13 @@ async function main () {
 main()
 
 let cleanupCalled = false
+async function exitWorker () {
+  await waitForFileLaunches()
+  process.exit(0)
+}
+
 function exitSoon () {
-  setTimeout(() => process.exit(0), 2000)
+  setTimeout(exitWorker, 2000)
 }
 
 function cleanup (retainFinalFrames = false) {
@@ -1003,7 +1009,7 @@ function stopWorker () {
   cleanup()
   // A tab release or backend kill can deliver SIGTERM before the host's
   // stop-session broadcast. Both end ownership of the desktop worker.
-  if (process.parentPort) process.exit(0)
+  if (process.parentPort) exitWorker()
 }
 
 // A Node worker receives disconnect when its parent's IPC channel disappears.

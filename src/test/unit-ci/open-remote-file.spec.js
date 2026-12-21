@@ -157,6 +157,36 @@ test('closing during launch keeps the file until the launcher finishes', async t
   assert.equal(fs.existsSync(opened[0]), false)
 })
 
+test('desktop worker shutdown lets the viewer read the copy and removes it before exit', t => {
+  const { spawnSync } = require('node:child_process')
+  const { join } = require('node:path')
+  const dir = fs.mkdtempSync(join(tmpdir(), 'open-worker-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const child = spawnSync(process.execPath, ['-e', `
+    const port = process.parentPort = new (require('node:events').EventEmitter)()
+    port.postMessage = () => {}
+    require('./session-server')
+    const session = new (require('./session-sftp').Sftp)({})
+    require('./global-state').setSession(session.pid, session)
+    session.sftp = { createReadStream: () => require('node:stream').Readable.from(['bytes']) }
+    require('../lib/fs').fsExport.openFile = async path => {
+      await new Promise(resolve => setImmediate(resolve))
+      port.emit('message', { data: { type: 'stop-session' } })
+      await new Promise(resolve => setImmediate(resolve))
+      console.log('opened', require('node:fs').readFileSync(path, 'utf8'))
+    }
+    session.openWithDefaultApp('/test.pcap', 'test.pcap')
+  `], {
+    cwd: join(__dirname, '../../app/server'),
+    env: { ...process.env, TMPDIR: dir, TMP: dir, TEMP: dir },
+    encoding: 'utf8',
+    timeout: 10000
+  })
+  assert.equal(child.status, 0, child.stderr)
+  assert.match(child.stdout, /opened bytes/)
+  assert.deepEqual(fs.readdirSync(dir).filter(name => name.startsWith('electerm-open-')), [])
+})
+
 test('closing the session during an FTP download removes the partial copy and skips launch', async t => {
   const opened = stubOpen(t)
   const writes = t.mock.method(fs, 'createWriteStream')

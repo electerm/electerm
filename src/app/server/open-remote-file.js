@@ -10,6 +10,14 @@ const { tmpdir } = require('node:os')
 const { extname, join, sep } = require('node:path')
 const sanitizeFilename = require('../common/sanitize-filename')
 
+// A file pane can have left the session registry before the worker stops.
+// Only wait for the bounded launcher handoff, never for a network download.
+const launches = new Set()
+
+function waitForFileLaunches () {
+  return Promise.allSettled(launches)
+}
+
 function tempFileName (name) {
   const prefix = `electerm-open-${randomUUID()}-`
   const safe = sanitizeFilename(name || 'unnamed')
@@ -53,7 +61,8 @@ class RemoteFileCopies {
     // Establish ownership before tracking or attempting to clean up this path.
     const fd = fs.openSync(path, 'wx', 0o600)
     const output = fs.createWriteStream(path, { fd })
-    this.files.set(path, { output })
+    const file = { output }
+    this.files.set(path, file)
     try {
       await Promise.all([download(output), finished(output)])
       if (this.closed) throw new Error('File session closed')
@@ -62,17 +71,28 @@ class RemoteFileCopies {
       // changes the revision, without rereading large captures at shutdown.
       const now = Date.now() / 1000
       fs.utimesSync(path, now, now - 60)
-      const file = { saved: revision(path), launching: true }
-      this.files.set(path, file)
-      const { fsExport } = require('../lib/fs')
-      await fsExport.openFile(path)
-      file.launching = false
-      if (this.closed) this.remove(path)
+      file.saved = revision(path)
+      delete file.output
     } catch (err) {
       output.destroy()
       await finished(output).catch(() => {})
       this.remove(path)
       throw err
+    }
+    file.launching = true
+    let launch
+    try {
+      const { fsExport } = require('../lib/fs')
+      launch = fsExport.openFile(path)
+      launches.add(launch)
+      await launch
+    } catch (err) {
+      this.remove(path)
+      throw err
+    } finally {
+      launches.delete(launch)
+      file.launching = false
+      if (this.closed) this.remove(path)
     }
   }
 
@@ -101,4 +121,4 @@ class RemoteFileCopies {
   }
 }
 
-module.exports = { RemoteFileCopies }
+module.exports = { RemoteFileCopies, waitForFileLaunches }

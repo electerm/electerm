@@ -66,7 +66,26 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
   }
 
   function stop (session) {
-    if (session.stopTimer) return
+    if (session.stopTimer) {
+      if (closed && session.waitingForFiles) requestWorkerStop(session.child)
+      return
+    }
+    // A direct kill can bypass JS cleanup on Windows. Give file workers
+    // time to finish the default-app launch (bounded at five seconds).
+    if (session.hasFileChannel && !closed) {
+      try {
+        session.child.postMessage({ type: 'stop-session' })
+        session.waitingForFiles = true
+        session.stopTimer = setTimeout(() => {
+          requestWorkerStop(session.child)
+          session.finish(1)
+        }, 6000)
+        session.stopTimer.unref()
+        return
+      } catch {
+        // The worker may already have lost its message port.
+      }
+    }
     // Electron handles OS process reaping. Bound how long the backend waits
     // for an exit notification after a tab or window has released its worker.
     session.stopTimer = setTimeout(session.finish, 3000, 1)
@@ -212,6 +231,7 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     const { port1, port2 } = new MessageChannelMain()
     try {
       session.child.postMessage({ type: 'attach-session-port', pid, route, id, query, protocols }, [port1])
+      if (route === 'sftp') session.hasFileChannel = true
       event.senderFrame.postMessage('session-port', { requestId }, [port2])
     } catch (err) {
       port1.close()
