@@ -74,6 +74,10 @@ export default class Sftp extends Component {
   }
 
   componentDidUpdate (prevProps, prevState) {
+    if (this.pendingInit && this.isActive()) {
+      this.initListings()
+      return
+    }
     if (this.remoteOnly) {
       if (this.hoverType === typeMap.local) this.hoverType = null
       if (this.state.selectedType === typeMap.local) {
@@ -539,6 +543,7 @@ export default class Sftp extends Component {
     this.terminalId = terminalId
     this.port = port
     this.sessionEndpoint = session
+    this.pendingInit = false
     if (reconnect) {
       this.closeRemote()
       this.setState(state => ({
@@ -549,13 +554,23 @@ export default class Sftp extends Component {
         remotePath: '',
         remotePathTemp: '',
         remoteReveal: undefined,
+        inited: false,
+        loadingSftp: false,
+        remoteLoading: false,
         ...(state.selectedType === typeMap.remote && {
           selectedType: '', selectedFiles: new Set(), lastClickedFile: null
         })
-      }), this.initRemoteAll)
-    } else if (this.shouldRenderRemote()) {
-      this.initRemoteAll()
+      }), this.initListings)
+    } else {
+      this.initListings()
     }
+  }
+
+  initListings = () => {
+    // Keep the endpoint for explicit file operations even before the first reveal.
+    this.pendingInit = this.props.tab.type === 'ssh' && !this.isActive()
+    if (this.pendingInit) return
+    if (this.shouldRenderRemote()) this.initRemoteAll()
     this.initLocalAll()
   }
 
@@ -919,6 +934,7 @@ export default class Sftp extends Component {
   })
 
   listDirectory = async (type, { path, home, item, returnList, activate, retry }) => {
+    if (this.pendingInit) return
     const remote = type === typeMap.remote
     if (remote ? window.et.openFileSocket && !this.sessionEndpoint : !window.fs) return
     const current = this.state[type + 'Path']
