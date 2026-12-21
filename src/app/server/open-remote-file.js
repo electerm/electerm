@@ -4,6 +4,7 @@
  */
 
 const fs = require('node:fs')
+const { finished } = require('node:stream/promises')
 const { randomUUID } = require('node:crypto')
 const { tmpdir } = require('node:os')
 const { extname, join, sep } = require('node:path')
@@ -35,21 +36,58 @@ function createTempFilePath (name) {
   return filePath
 }
 
-async function openRemoteFileWithDefaultApp (name, download) {
-  const tempPath = createTempFilePath(name)
-  try {
-    await download(tempPath)
-  } catch (err) {
-    await fs.promises.rm(tempPath, { force: true }).catch(() => {})
-    throw err
-  }
-  // Lazy require: lib/fs pulls in runtime-constants/log, which must not load
-  // when a session module is imported by a test without the dev env flag.
-  const { fsExport } = require('../lib/fs')
-  return fsExport.openFile(tempPath)
+function revision (path) {
+  const stat = fs.lstatSync(path, { throwIfNoEntry: false })
+  return stat && [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':')
 }
 
-module.exports = {
-  createTempFilePath,
-  openRemoteFileWithDefaultApp
+// A launcher can return before the viewer reads the file. Keep the copy
+// until the file session closes, preserving any edits made in the viewer.
+class RemoteFileCopies {
+  files = new Map()
+  closed = false
+
+  async open (name, download) {
+    if (this.closed) throw new Error('File session closed')
+    const path = createTempFilePath(name)
+    // Establish ownership before tracking or attempting to clean up this path.
+    const fd = fs.openSync(path, 'wx', 0o600)
+    const output = fs.createWriteStream(path, { fd })
+    this.files.set(path, { output })
+    try {
+      await Promise.all([download(output), finished(output)])
+      if (this.closed) throw new Error('File session closed')
+      this.files.set(path, { saved: revision(path) })
+      const { fsExport } = require('../lib/fs')
+      await fsExport.openFile(path)
+    } catch (err) {
+      output.destroy()
+      await finished(output).catch(() => {})
+      this.remove(path)
+      throw err
+    }
+  }
+
+  remove (path) {
+    const file = this.files.get(path)
+    if (!file) return
+    try {
+      if (file.output || file.saved === revision(path)) fs.unlinkSync(path)
+      this.files.delete(path)
+    } catch (err) {
+      if (err.code !== 'ENOENT') return // A viewer may still hold a Windows file lock.
+      this.files.delete(path)
+    }
+  }
+
+  close () {
+    // Worker shutdown can exit immediately after session teardown.
+    this.closed = true
+    for (const [path, file] of this.files) {
+      file.output?.destroy()
+      this.remove(path)
+    }
+  }
 }
+
+module.exports = { RemoteFileCopies }
