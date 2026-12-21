@@ -7,7 +7,7 @@ const {
 } = require('./sftp-file')
 const { promisify } = require('util')
 const { randomUUID } = require('crypto')
-const fs = require('node:fs')
+const { RemoteFileCopies } = require('./open-remote-file')
 const { pipeline: streamPipeline } = require('node:stream/promises')
 const generate = require('../common/uid')
 const { commonExtends } = require('./session-common.js')
@@ -61,12 +61,14 @@ function fileItems (list) {
 }
 
 class Sftp extends TerminalBase {
+  openCopies = new RemoteFileCopies()
+
   async connect (initOptions, { returnAccount } = {}) {
     const result = await this.remoteInitSftp(initOptions)
     if (!returnAccount) return result
     // Replacing a partial listing briefly needs two open directories.
     const listPage = !this.isSshFsFallback && Number(this.sftp.maxOpenHandles) !== 1
-    return { username: this.client.config.username, listPage }
+    return { username: this.client.config.username, listPage, canOpenFile: !this.isSshFsFallback }
   }
 
   applySshFsOverride = (sshFs) => {
@@ -141,6 +143,7 @@ class Sftp extends TerminalBase {
   kill () {
     if (this.closed) return
     this.closed = true
+    this.openCopies.close()
     this.opening?.abort()
     for (const task of this.handleQueue.splice(0)) task.reject(new Error('SFTP session closed'))
     this.closeDirectory(this.pendingDirectory)
@@ -921,16 +924,12 @@ class Sftp extends TerminalBase {
    * @param {String} name
    * @return {Promise}
    */
-  openWithDefaultApp (remotePath, name) {
-    const { openRemoteFileWithDefaultApp } = require('./open-remote-file')
-    return openRemoteFileWithDefaultApp(name, async tempPath => {
-      await this.withFileHandle(async () => {
-        const readStream = this.sftp.createReadStream(remotePath, {
-          highWaterMark: 64 * 1024 * 4 * 4
-        })
-        const writeStream = fs.createWriteStream(tempPath, { flags: 'wx' })
-        await streamPipeline(readStream, writeStream)
-      })
+  async openWithDefaultApp (remotePath, name) {
+    if (this.isSshFsFallback) throw new Error('Opening a remote file requires SFTP')
+    return this.openCopies.open(name, output => {
+      return this.withFileHandle(() => streamPipeline(
+        this.sftp.createReadStream(remotePath, { highWaterMark: 1024 * 1024 }), output
+      ))
     })
   }
 

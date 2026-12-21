@@ -821,6 +821,7 @@ export default class Sftp extends Component {
         if (this.connection !== connection) return
         if (connected) {
           this.canPage = connected.listPage
+          client.canOpenFile = connected.canOpenFile
           this.sftp = client
           this.remoteEditors = createRemoteEditors(client)
           // Older servers acknowledge with "ok". Keep their history in this

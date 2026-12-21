@@ -1109,6 +1109,7 @@ export default class FileSection extends React.Component {
       isRealFile &&
       isRemote &&
       hasHost &&
+      this.props.sftp?.canOpenFile &&
       !window.et.isWebApp
     ) {
       res.push({
