@@ -1,6 +1,7 @@
 const { before, describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
+let blockedParents
 let resolveTreeDrop
 let applyTreeDrop
 let getRootBookmarkGroups
@@ -8,6 +9,7 @@ let toItems
 
 before(async () => {
   const drop = await import('../../client/components/tree-list/tree-list-drop.js')
+  blockedParents = drop.blockedParents
   resolveTreeDrop = drop.resolveTreeDrop
   applyTreeDrop = drop.applyTreeDrop
   const tree = await import('../../client/common/bookmark-group-tree.js')
@@ -16,12 +18,18 @@ before(async () => {
   toItems = init.toItems
 })
 
-const group = (id, ...parents) => ({ id, parents, isGroup: true })
-const bookmark = (id, ...parents) => ({ id, parents, isGroup: false })
+const group = (id, ownerId) => ({ id, ownerId, isGroup: true })
+const bookmark = (id, ownerId) => ({ id, ownerId, isGroup: false })
 const roots = groups => getRootBookmarkGroups(groups, ['default']).map(g => g.id)
 
+function preview (groups, source, target, fraction) {
+  const byId = new Map(groups.map(g => [g.id, g]))
+  const blocked = source?.isGroup ? blockedParents(byId, source.id) : null
+  return resolveTreeDrop(source, target, fraction, 'default', blocked)
+}
+
 function move (groups, source, target, fraction, indicator) {
-  const drop = resolveTreeDrop(source, target, fraction, 'default')
+  const drop = preview(groups, source, target, fraction)
   assert.equal(drop?.position, indicator)
   assert.equal(applyTreeDrop(groups, drop), true)
 }
@@ -89,27 +97,56 @@ describe('bookmark tree drop positions', () => {
   })
 
   test('invalid drops have no indicator, while default can still reorder at root', () => {
+    const tree = [{ id: 'a', bookmarkGroupIds: ['b'] }, { id: 'b', bookmarkGroupIds: ['c'] }, { id: 'c' }]
     for (const [source, target, fraction] of [
       [null, group('a'), 0.1],
       [group('a'), group('a'), 0.5],
-      [group('a'), group('c', 'a', 'b'), 0.9],
+      [group('a'), group('c', 'b'), 0.9],
       [group('a'), group('b', 'a'), 0.5],
       [group('a'), bookmark('x', 'b'), 0.5],
       [group('default'), group('a'), 0.5],
       [group('default'), group('x', 'a'), 0.1]
     ]) {
-      assert.equal(resolveTreeDrop(source, target, fraction, 'default'), null)
+      assert.equal(preview(tree, source, target, fraction), null)
     }
     const groups = [{ id: 'default' }, { id: 'a' }]
     move(groups, group('default'), group('a'), 0.9, 'after')
     assert.deepEqual(roots(groups), ['a', 'default'])
   })
 
+  test('imported IDs and hidden paths cannot bypass cycle protection', () => {
+    const groups = [
+      { id: 'a', bookmarkGroupIds: ['db'] },
+      { id: 'dev#us', bookmarkGroupIds: ['db'] },
+      { id: 'db', bookmarkGroupIds: [0] },
+      { id: 0 }
+    ]
+    assert.equal(preview(groups, group('dev#us'), group('db', 'a'), 0.5), null)
+    assert.equal(preview(groups, group('dev#us'), group(0, 'db'), 0.9), null)
+    groups.push({ id: 'other' })
+    move(groups, group('other'), group(0, 'db'), 0.1, 'before')
+    assert.deepEqual(groups[2].bookmarkGroupIds, ['other', 0])
+    move(groups, group('other', 'db'), group(0, 'db'), 0.5, 'inside')
+    assert.deepEqual(groups[3].bookmarkGroupIds, ['other'])
+  })
+
+  test('moving a group with multiple parents leaves exactly one placement', () => {
+    for (const fraction of [0.5, 0.9]) {
+      const a = { id: 'a', bookmarkGroupIds: ['x'] }
+      const b = { id: 'b', bookmarkGroupIds: ['x', 'y'] }
+      const groups = [a, b, { id: 'x' }, { id: 'y' }]
+      move(groups, group('x', 'a'), group('b'), fraction, fraction === 0.5 ? 'inside' : 'after')
+      assert.deepEqual(a.bookmarkGroupIds, [])
+      assert.deepEqual(b.bookmarkGroupIds, fraction === 0.5 ? ['y', 'x'] : ['y'])
+      assert.deepEqual(roots(groups), fraction === 0.5 ? ['a', 'b'] : ['a', 'b', 'x'])
+    }
+  })
+
   test('a vanished target never detaches the source', () => {
     const groups = [{ id: 'a', bookmarkGroupIds: ['x'] }, { id: 'x' }]
     const original = structuredClone(groups)
     for (const target of [group('missing'), group('missing', 'a')]) {
-      const drop = resolveTreeDrop(group('x', 'a'), target, 0.1, 'default')
+      const drop = preview(groups, group('x', 'a'), target, 0.1)
       assert.equal(applyTreeDrop(groups, drop), false)
       assert.deepEqual(groups, original)
     }

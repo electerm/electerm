@@ -14,7 +14,7 @@ import {
 } from '../../common/constants'
 import { getItemJSON, setItemJSON } from '../../common/safe-local-storage'
 import findParentBySel from '../../common/find-parent'
-import { resolveTreeDrop, applyTreeDrop } from './tree-list-drop.js'
+import { blockedParents, resolveTreeDrop, applyTreeDrop } from './tree-list-drop.js'
 import copy from 'json-deep-copy'
 import NewButtonsGroup from './bookmark-toolbar'
 import findBookmarkGroupId from '../../common/find-bookmark-group-id'
@@ -36,15 +36,6 @@ import {
 } from './tree-list-layout'
 
 const treeDragType = 'application/x-electerm-tree-item'
-
-function getDragItem (element) {
-  const { itemId, parentId, isGroup } = element.dataset
-  return {
-    id: itemId,
-    parents: parentId ? parentId.split('#').filter(Boolean) : [],
-    isGroup: isGroup === 'true'
-  }
-}
 
 export default class ItemListTree extends Component {
   constructor (props) {
@@ -580,24 +571,26 @@ export default class ItemListTree extends Component {
     window.store.openAllBookmarkInCategory(item, this.props.panel)
   }
 
-  onDragStart = e => {
+  onDragStart = (e, source) => {
     // The browser protects getData() during dragover, so keep the source
     // available to this tree while it previews the drop.
-    this.dragItem = getDragItem(e.currentTarget)
+    this.dragItem = source
+    this.blocked = source.isGroup ? blockedParents(window.store.bookmarkGroupTree, source.id) : null
     e.dataTransfer.setData(treeDragType, this.dragItem.id)
     e.dataTransfer.effectAllowed = 'move'
   }
 
-  getDrop = e => {
+  getDrop = (e, target) => {
     if (!this.dragItem || !e.dataTransfer.types.includes(treeDragType)) {
       return null
     }
     const { top, height } = e.currentTarget.getBoundingClientRect()
     return resolveTreeDrop(
       this.dragItem,
-      getDragItem(e.currentTarget),
+      target,
       (e.clientY - top) / height,
-      defaultBookmarkGroupId
+      defaultBookmarkGroupId,
+      this.blocked
     )
   }
 
@@ -606,8 +599,8 @@ export default class ItemListTree extends Component {
     this.dropTarget = null
   }
 
-  onDragOver = e => {
-    const drop = this.getDrop(e)
+  onDragOver = (e, target) => {
+    const drop = this.getDrop(e, target)
     this.clearDropIndicator()
     if (!this.dragItem) return
     e.preventDefault()
@@ -628,11 +621,12 @@ export default class ItemListTree extends Component {
   handleDragEnd = () => {
     this.clearDropIndicator()
     this.dragItem = null
+    this.blocked = null
   }
 
-  onDrop = action(e => {
+  onDrop = action((e, target) => {
     e.preventDefault()
-    const drop = this.getDrop(e)
+    const drop = this.getDrop(e, target)
     this.handleDragEnd()
     if (!drop || !applyTreeDrop(window.store.bookmarkGroups, drop)) return
     // A manual bookmark order takes precedence over the toolbar sort.

@@ -93,13 +93,16 @@ export default function VirtualTreeList (props) {
         visibleItems.map((item, offset) => {
           const index = startIndex + offset
           const top = index * rowHeight + (index >= gapIndex ? gapHeight : 0)
+          const count = item.descendantCount || 0
+          const childGap = index < gapIndex && gapIndex <= index + count ? gapHeight : 0
           return (
             <div
               key={item.key}
-              className='tree-list-virtual-row'
+              className={count ? 'tree-list-virtual-row has-visible-children' : 'tree-list-virtual-row'}
               style={{
                 top,
-                height: rowHeight
+                height: rowHeight,
+                '--tree-subtree-offset': count ? (count * rowHeight + childGap) + 'px' : undefined
               }}
             >
               {renderItem(item, index)}
