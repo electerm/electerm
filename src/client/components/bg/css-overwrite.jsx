@@ -227,7 +227,7 @@ export default function CssOverwrite (props) {
       styleTagRef.current = document.createElement('style')
       styleTagRef.current.type = 'text/css'
       styleTagRef.current.id = themeDomId
-      document.getElementsByTagName('head')[0].appendChild(styleTagRef.current)
+      document.body.appendChild(styleTagRef.current)
     }
 
     // Set before the debounced write, so a widget stylesheet keyed off it is

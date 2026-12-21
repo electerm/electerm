@@ -13,6 +13,7 @@ import buildMap from '../../common/build-map.js'
 import { mapBookmarkGroupTree } from '../../common/bookmark-group-tree.js'
 import time from '../../common/time'
 import download from '../../common/download'
+import './tree-select.styl'
 
 const e = window.translate
 

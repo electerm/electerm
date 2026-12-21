@@ -39,6 +39,7 @@ import SshConfigLoadNotify from '../ssh-config/ssh-config-load-notify'
 import AIChat from '../ai/ai-chat-entry'
 import InputContextMenu from '../common/input-context-menu'
 import BookmarkFromHistoryModal from '../bookmark-form/bookmark-from-history-modal'
+import '../bookmark-form/bookmark-shared.styl'
 import AutoSync from '../setting-sync/auto-sync'
 import { TransferConfirmation } from '../setting-sync/transfer-confirmation'
 import BatchOpRunner from '../batch-op/batch-op-runner'
@@ -117,7 +118,6 @@ export default auto(function Index (props) {
     store.isSecondInstance = window.pre.runSync('isSecondInstance')
     store.initData()
     store.checkForDbUpgrade()
-    store.handleGetSerials()
     store.checkPendingDeepLink()
     store.checkPendingVvFile()
   }, [])

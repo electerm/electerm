@@ -55,9 +55,9 @@ export function applyWidgetStyle (id, css) {
   style.id = DOM_ID_PREFIX + id
   style.setAttribute(ATTR, id)
   style.textContent = clean
-  // last child of <head>: a widget stylesheet has to win over the app's own
-  // rules, not the other way round
-  document.head.appendChild(style)
+  // Stay after the theme and custom CSS in body, even when Vite appends
+  // more component styles to head after the widget has started.
+  document.body.appendChild(style)
 }
 
 export function getWidgetStyle (id) {
