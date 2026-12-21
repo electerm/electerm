@@ -83,6 +83,7 @@ export default function LoadSshConfigs (props) {
       loadSshConfig()
     }
   }, [sshConfigs.length])
+  if (!props.showSshConfigModal) return null
   const modProps = {
     title: e('loadSshConfigs'),
     footer: null,

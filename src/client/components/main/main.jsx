@@ -1,5 +1,5 @@
 import { auto } from 'manate/react'
-import { lazy, Suspense, useEffect, useMemo } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import Layout from '../layout/layout'
 import FileInfoModalEntry from '../sftp/file-info-modal-entry'
 import FileCompareModal from '../sftp/file-compare-modal'
@@ -152,6 +152,7 @@ export default auto(function Index (props) {
   const { store } = props
   const {
     configLoaded,
+    showSshConfigModal,
     config,
     fullscreen,
     pinned,
@@ -167,6 +168,12 @@ export default auto(function Index (props) {
     rightPanelTab,
     widgetInstances
   } = store
+  // Keep the SSH preview alive after first use so closing it during Reload
+  // cannot re-enable Import before the pending read finishes.
+  const [sshConfigRequested, setSshConfigRequested] = useState(false)
+  useEffect(() => {
+    if (showSshConfigModal) setSshConfigRequested(true)
+  }, [showSshConfigModal])
   const upgradeInfo = deepCopy(store.upgradeInfo)
   const remoteMonitorBarVisible = isRemoteMonitorBarVisible(store)
   const cls = classnames({
@@ -405,10 +412,14 @@ export default auto(function Index (props) {
           <QuickCommandsFooterBox store={store} inline />
         </RightSidePanel>
         <SshConfigLoadNotify {...sshConfigProps} />
-        {store.showSshConfigModal && (
+        {sshConfigRequested && (
           <LoadSshConfigs
+            showSshConfigModal={showSshConfigModal}
             sshConfigs={store.sshConfigs}
-            onLoadError={() => { store.showSshConfigModal = false }}
+            onLoadError={() => {
+              store.showSshConfigModal = false
+              setSshConfigRequested(false)
+            }}
           />
         )}
         <ConnectionHoppingWarning {...warningProps} />
