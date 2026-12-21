@@ -590,6 +590,13 @@ export default class FileSection extends React.Component {
       .catch(window.store.onError)
   }
 
+  openFileWithDefaultApp = async () => {
+    const { file } = this
+    const filePath = resolve(file.path, file.name)
+    await this.props.sftp.openWithDefaultApp(filePath, file.name)
+      .catch(window.store.onError)
+  }
+
   removeFileEditEvent = () => {
     this.clearRef()
     if (this.watchingFile) {
@@ -1089,6 +1096,19 @@ export default class FileSection extends React.Component {
     if (!isDirectory && isRealFile && isLocal) {
       res.push({
         func: 'transferOrEnterDirectory',
+        icon: 'ArrowRightOutlined',
+        text: e('open')
+      })
+    }
+    if (
+      !isDirectory &&
+      isRealFile &&
+      isRemote &&
+      hasHost &&
+      !window.et.isWebApp
+    ) {
+      res.push({
+        func: 'openFileWithDefaultApp',
         icon: 'ArrowRightOutlined',
         text: e('open')
       })
