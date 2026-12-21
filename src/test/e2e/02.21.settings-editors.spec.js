@@ -47,6 +47,28 @@ for (const labels of cases) {
   test(`General and Terminal support search, immediate edits and validated JSON (${labels.locale})`, () => checkEditors(labels))
 }
 
+test('Swedish settings validation and new bookmark labels', async () => {
+  const options = isolatedAppOptions(test.info().outputPath('profile'))
+  options.env.LC_ALL = 'sv_SE.UTF-8'
+  const app = await electron.launch(options)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.activeTabId && window.store.configLoaded && !window.store.initLoadingData)
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1250, 820))
+    await page.evaluate(() => window.store.openSetting())
+    const panel = page.locator('.preferences')
+    await panel.getByText('JSON', { exact: true }).click()
+    await panel.getByRole('textbox', { name: 'JSON', exact: true }).fill('{"sshReadyTimeout":-1}')
+    await expect(panel.getByRole('alert')).toHaveText('sshReadyTimeout måste vara minst 100')
+
+    await page.evaluate(() => window.store.handleChangeSettingTab('bookmarks'))
+    await page.locator('.setting-row-left').getByTitle('Nytt bokmärke', { exact: true }).click()
+    await expect(page.locator('.bf-title')).toContainText('Nytt bokmärke')
+  } finally {
+    await app.close()
+  }
+})
+
 async function checkEditors (labels) {
   const { locale, appearance, connections, jump, formLabel, folderError } = labels
   test.setTimeout(90000)

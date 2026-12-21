@@ -15,6 +15,7 @@ const loaders = {
   pl_pl: () => import('antd/es/locale/pl_PL'),
   pt_br: () => import('antd/es/locale/pt_BR'),
   ru_ru: () => import('antd/es/locale/ru_RU'),
+  sv_se: () => import('antd/es/locale/sv_SE'),
   tr_tr: () => import('antd/es/locale/tr_TR'),
   uk_ua: () => import('antd/es/locale/uk_UA'),
   zh_cn: () => import('antd/es/locale/zh_CN'),
