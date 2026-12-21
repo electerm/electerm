@@ -154,6 +154,7 @@ exports.patchAppImage = function patchAppImage () {
 
 // build-only validates the products on the runner, without publishing them.
 const buildOnly = process.env.GITHUB_REF_NAME === 'build-only'
+const qaDraft = process.env.GITHUB_REF_NAME === 'qa-arm-rpm-5056-v6.6.13'
 exports.buildOnly = buildOnly
 exports.builder = resolve(
   __dirname, '../../../node_modules/.bin/electron-builder'
@@ -216,7 +217,7 @@ exports.renameDist = function renameDist () {
 }
 
 exports.uploadToR2 = async function uploadToR2 (src) {
-  if (buildOnly) return require('./check-test-app')(src)
+  if (buildOnly || qaDraft) return require('./check-test-app')(src)
 
   // Must be running in CI
   if (!process.env.CI) {

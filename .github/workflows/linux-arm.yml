@@ -3,7 +3,7 @@ name: linux-arm-native
 
 on:
   push:
-    branches: [ build, test, build-only, linux-arm ]
+    branches: [ qa-arm-rpm-5056-v6.6.13, build, test, build-only, linux-arm ]
   workflow_dispatch:
 
 jobs:
