@@ -17,10 +17,14 @@ test('SSH opens SFTP on first visible file pane or explicit file request', async
   mkdirSync(join(remote, 'current'))
   writeFileSync(join(remote, 'current', 'followed'), '')
   let channels = 0
+  let releaseAuth
   const shells = []
   const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').private] }, client => {
     client.on('error', () => {})
-    client.on('authentication', auth => auth.accept())
+    client.on('authentication', auth => {
+      if (auth.username === 'file-only') releaseAuth = () => auth.accept()
+      else auth.accept()
+    })
     client.on('ready', () => client.on('session', accept => {
       const session = accept()
       session.on('pty', accept => accept?.())
@@ -119,6 +123,18 @@ test('SSH opens SFTP on first visible file pane or explicit file request', async
     await edit(legacy, { pane: 'fileManager' })
     await expect(page.locator('.session-current .sftp-remote-section .real-file-item[title="followed"]')).toBeVisible()
     expect(channels).toBe(5)
+
+    // A file-only session needs its file channel even if authentication
+    // finishes in the background. There is no shell to keep it attached.
+    const files = await open({ username: 'file-only', enableSsh: false })
+    await expect.poll(() => !!releaseAuth).toBe(true)
+    await select(legacy)
+    await page.waitForFunction(id => !window.refs.get('sftp-' + id).isActive(), files)
+    releaseAuth()
+    await ready(files)
+    await expect.poll(() => channels).toBe(6)
+    await select(files)
+    await expect(file).toBeVisible()
   } finally {
     await app?.close()
     for (const client of shells) client.end()

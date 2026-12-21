@@ -574,8 +574,8 @@ export default class Sftp extends Component {
   }
 
   initListings = (path) => {
-    // Keep the endpoint for explicit file operations even before the first reveal.
-    this.pendingInit = this.shouldRenderRemote() && !this.isActive()
+    // File-only sessions need their file channel to keep the server attached.
+    this.pendingInit = this.props.tab.enableSsh !== false && this.shouldRenderRemote() && !this.isActive()
     if (this.pendingInit) return
     if (this.shouldRenderRemote()) this.initRemoteAll(path)
     this.initLocalAll()
