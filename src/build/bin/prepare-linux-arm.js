@@ -54,6 +54,12 @@ function prepareArmv7l () {
   for (const file of nativeFiles) assertArm32(path.join(app, file))
   replaceJSON(data => {
     data.npmRebuild = false
+    // RPM distributions use armv7hl for this hard-float ARM binary, not armv7l.
+    // FPM receives these arguments after electron-builder's default architecture.
+    data.rpm = {
+      ...data.rpm,
+      fpm: [...(data.rpm?.fpm || []), '--architecture', 'armv7hl']
+    }
     // On 32-bit Noble the time64-transition packages do not provide the old
     // names; keep the old alternatives for older Debian/Ubuntu releases.
     data.deb.depends = data.deb.depends.map(dep => ({
@@ -101,4 +107,13 @@ function prepareArmAppImage () {
   process.env.ELECTRON_BUILDER_CACHE = cache
 }
 
-module.exports = { prepareArmv7l, prepareArmAppImage, assertArm32, nativeFiles }
+function assertArmv7Rpm (src) {
+  const dist = path.join(root, 'dist')
+  const files = fs.readdirSync(dist).filter(file => file.endsWith(src))
+  assert.strictEqual(files.length, 1, `expected one ARMv7 RPM: ${src}`)
+  const file = path.join(dist, files[0])
+  const arch = execFileSync('rpm', ['-qp', '--queryformat', '%{ARCH}', file], { encoding: 'utf8' }).trim()
+  assert.strictEqual(arch, 'armv7hl', `wrong RPM architecture: ${file}`)
+}
+
+module.exports = { prepareArmv7l, prepareArmAppImage, assertArmv7Rpm, assertArm32, nativeFiles }
