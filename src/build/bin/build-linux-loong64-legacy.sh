@@ -506,7 +506,6 @@ upload_to_github() {
     local file="$1"
     if [ "${GITHUB_REF_NAME:-}" = "build-only" ]; then
         node "$PROJECT_ROOT/src/build/bin/check-test-app.js" "$file" "$WORK_DIR/app.asar" "$ELECTRON_VERSION" || exit 1
-        return 0
     fi
     local filename
     filename=$(basename "$file")

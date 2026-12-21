@@ -152,12 +152,9 @@ exports.patchAppImage = function patchAppImage () {
   console.log('[appimage] Patched work/app for desktop integration')
 }
 
-// build-only validates the products on the runner, without publishing them.
-const buildOnly = process.env.GITHUB_REF_NAME === 'build-only'
-exports.buildOnly = buildOnly
 exports.builder = resolve(
   __dirname, '../../../node_modules/.bin/electron-builder'
-) + (buildOnly ? ' --publish never' : '')
+)
 
 exports.reBuild = resolve(
   __dirname, '../../../node_modules/.bin/electron-rebuild'
@@ -216,7 +213,8 @@ exports.renameDist = function renameDist () {
 }
 
 exports.uploadToR2 = async function uploadToR2 (src) {
-  if (buildOnly) return require('./check-test-app')(src)
+  // On build-only, electron-builder handles GitHub uploads. Check the package and skip R2.
+  if (process.env.GITHUB_REF_NAME === 'build-only') return require('./check-test-app')(src)
 
   // Must be running in CI
   if (!process.env.CI) {
