@@ -49,7 +49,7 @@ function checkCrossProduct (file, reference, electronVersion) {
   const target = name.slice(prefix.length)
   const match = /^linux-(ppc64le|ppc64el|riscv64|loong64|loongarch64)(-legacy)?\.(tar\.gz|deb)$/.exec(target)
   assert(match, 'unsupported cross product: ' + name)
-  const [, arch, legacy, format] = match
+  const [, arch, , format] = match
   const isDeb = format === 'deb'
   const machine = arch.startsWith('ppc') ? 21 : arch === 'riscv64' ? 243 : 258
   const dir = fs.mkdtempSync(path.join(tmpdir(), 'electerm-product-'))
@@ -66,8 +66,7 @@ function checkCrossProduct (file, reference, electronVersion) {
     const resources = path.join(root, 'resources')
     // The ppc64el deb currently intentionally uses the ppc64le tar update channel.
     const installSrc = arch === 'ppc64el' ? 'linux-ppc64le.tar.gz' : target
-    const wrapped = !isDeb || (arch.startsWith('loong') && !legacy)
-    checkElf(path.join(root, wrapped ? 'electerm-bin' : 'electerm'), machine)
+    checkElf(path.join(root, isDeb ? 'electerm' : 'electerm-bin'), machine)
     const pty = path.join(resources, 'app.asar.unpacked', 'node_modules', 'node-pty', 'build', 'Release', 'pty.node')
     checkElf(pty, machine)
     checkResources(resources, installSrc, reference, electronVersion)

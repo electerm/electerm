@@ -10,7 +10,7 @@ test('Linux archive updates and CLI shortcuts target the launcher', () => {
   assert.equal(getCommandTarget({ platform: 'linux', execPath: '/tmp/extracted/electerm-bin' }), '/tmp/extracted/electerm')
 })
 
-test('archive launcher reuses sandbox setup after updating and leaves staging intact', { skip: process.platform !== 'linux' }, async t => {
+test('only the archive gets the launcher, which reuses sandbox setup after updating', { skip: process.platform !== 'linux' }, async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'linux-tar-sandbox-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const name = 'electerm-1.2.3-linux-x64'
@@ -20,7 +20,7 @@ test('archive launcher reuses sandbox setup after updating and leaves staging in
   const cache = path.join(root, 'cache')
   for (const dir of [original, target, bin, cache]) fs.mkdirSync(dir)
   const write = (file, body) => fs.writeFileSync(file, '#!/bin/sh\nset -eu\n' + body + '\n', { mode: 0o755 })
-  fs.copyFileSync('/bin/true', path.join(original, 'electerm'))
+  write(path.join(original, 'electerm'), 'printf "%s\\n" "$@" > "$LOG"')
   fs.writeFileSync(path.join(original, 'chrome-sandbox'), 'fixture helper')
   const build = path.resolve(__dirname, '../../build/bin/pack-cross-linux-tar.sh')
   execFileSync('sh', [build, root, name])
@@ -29,7 +29,6 @@ test('archive launcher reuses sandbox setup after updating and leaves staging in
     execFileSync('tar', ['-xzf', path.join(root, name + '.tar.gz'), '--strip-components=1', '-C', dir])
     // Isolate the privileged cache and simulate PolicyKit approval in user CI.
     const launcher = path.join(dir, 'electerm')
-    write(path.join(dir, 'electerm-bin'), 'printf "%s\\n" "$@" > "$LOG"')
     fs.writeFileSync(launcher, fs.readFileSync(launcher, 'utf8').replaceAll('/var/lib/electerm-sandbox', cache))
   }
   extract(target)

@@ -336,7 +336,6 @@ build_deb() {
     mkdir -p "$deb_dir/usr/share/icons/hicolor/128x128/apps"
 
     cp -r "$output_dir"/* "$deb_dir/opt/electerm/"
-    node "$SCRIPT_DIR/prepare-linux-launcher.js" "$deb_dir/opt/electerm" "electerm-${electerm_version}-$install_src"
 
     # Install icon
     local icon_src="$PROJECT_ROOT/node_modules/@electerm/electerm-resource/res/imgs/electerm-round-128x128.png"

@@ -5,7 +5,6 @@ const {
   writeSrc,
   uploadToR2,
   builder: pb,
-  linuxLauncherBuilder,
   renameDist,
   replaceJSON
 } = require('./build-common')
@@ -26,7 +25,7 @@ async function main () {
       data.linux.target = ['tar.gz']
     }
   )
-  await run(`${linuxLauncherBuilder} --arm64`).catch(error => {
+  await run(`${pb} --config.afterPack=./src/build/bin/prepare-linux-tar.js --linux --arm64`).catch(error => {
     echo('❌ Fatal error in build linux.arm64.tar.gz:')
     console.error(error)
   })
@@ -43,7 +42,7 @@ async function main () {
       data.linux.target = ['deb']
     }
   )
-  await run(`${linuxLauncherBuilder} --arm64`).catch(error => {
+  await run(`${pb} --linux --arm64`).catch(error => {
     echo('❌ Fatal error in build linux.arm64.deb:')
     console.error(error)
   })
@@ -60,7 +59,7 @@ async function main () {
       data.linux.target = ['rpm']
     }
   )
-  await run(`${linuxLauncherBuilder} --arm64`).catch(error => {
+  await run(`${pb} --linux --arm64`).catch(error => {
     echo('❌ Fatal error in build linux.aarch64.rpm:')
     console.error(error)
   })
@@ -78,7 +77,7 @@ async function main () {
       data.linux.target = ['AppImage']
     }
   )
-  await run(`${linuxLauncherBuilder} --arm64`)
+  await run(`${pb} --linux --arm64`)
   await uploadToR2(src)
 
   echo('============================================')

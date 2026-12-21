@@ -1,3 +1,6 @@
+#!/bin/sh
+set -eu
+dir=$(dirname "$(readlink -f "$0")")
 helper="$dir/chrome-sandbox"
 cached=/var/lib/electerm-sandbox/@VARIANT@
 
@@ -20,3 +23,4 @@ ELECTERM_SETUP
   valid_helper "$cached" || { echo 'Electerm sandbox setup did not complete.' >&2; exit 1; }
   ln -sfnT "$cached" "$helper"
 fi
+exec "$dir/electerm-bin" "$@"
