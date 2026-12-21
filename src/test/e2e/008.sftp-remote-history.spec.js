@@ -70,6 +70,11 @@ test('SSH opens SFTP on first visible file pane or explicit file request', async
       window.refs.get('sftp-' + id).props.editTab(id, change)
     }, [id, change])
     const file = page.locator('.session-current .sftp-remote-section .real-file-item[title="sentinel"]')
+    const followed = page.locator('.session-current .sftp-remote-section .real-file-item[title="followed"]')
+    const changeDirectory = async id => {
+      await page.evaluate(id => window.refs.get('term-' + id).setCwd('/current'), id)
+      await page.waitForFunction(id => window.refs.get('sftp-' + id).props.cwd === '/current', id)
+    }
     const first = await open()
     await page.getByRole('button', { name: 'Trust and Save' }).click()
     await ready(first)
@@ -117,11 +122,10 @@ test('SSH opens SFTP on first visible file pane or explicit file request', async
     await page.evaluate(() => window.store.setConfig({ sftpPathFollowSsh: true }))
     const legacy = await open({ type: undefined })
     await ready(legacy)
-    await page.evaluate(id => window.refs.get('term-' + id).setCwd('/current'), legacy)
-    await page.waitForFunction(id => window.refs.get('sftp-' + id).props.cwd === '/current', legacy)
+    await changeDirectory(legacy)
     expect(await hasClient(legacy)).toBe(false)
     await edit(legacy, { pane: 'fileManager' })
-    await expect(page.locator('.session-current .sftp-remote-section .real-file-item[title="followed"]')).toBeVisible()
+    await expect(followed).toBeVisible()
     expect(channels).toBe(5)
 
     // A file-only session needs its file channel even if authentication
@@ -135,6 +139,23 @@ test('SSH opens SFTP on first visible file pane or explicit file request', async
     await expect.poll(() => channels).toBe(6)
     await select(files)
     await expect(file).toBeVisible()
+
+    // Hold both listings so neither can finish before the shell changes cwd.
+    const slow = await open()
+    await ready(slow)
+    await page.evaluate(id => {
+      const panel = window.refs.get('sftp-' + id)
+      const gate = new Promise(resolve => { window.releaseListings = resolve })
+      const { localList, connectRemote } = panel
+      panel.localList = () => gate.then(localList)
+      panel.connectRemote = () => gate.then(connectRemote)
+    }, slow)
+    await edit(slow, { sshSftpSplitView: true })
+    await page.waitForFunction(id => !!window.refs.get('sftp-' + id).requests.remote, slow)
+    await changeDirectory(slow)
+    await page.evaluate(() => window.releaseListings())
+    await expect(followed).toBeVisible()
+    expect(channels).toBe(7)
   } finally {
     await app?.close()
     for (const client of shells) client.end()

@@ -281,7 +281,8 @@ export default class Sftp extends Component {
       this.pendingCwd = cwd
       return
     }
-    if (this.state.inited && cwd) {
+    // A newer cwd supersedes the first remote request even before either pane loads.
+    if (cwd && (this.state.inited || this.requests.remote)) {
       this.listDirectory(this.shouldRenderRemote() ? typeMap.remote : typeMap.local, { path: cwd })
     }
   }
