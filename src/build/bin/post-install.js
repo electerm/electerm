@@ -1,11 +1,9 @@
 /**
  * post install script
  */
-const { cp, exec, rm } = require('shelljs')
+const { exec, rm } = require('shelljs')
 const { existsSync, mkdirSync, readdirSync, readFileSync, copyFileSync } = require('fs')
 const { resolve } = require('path')
-const prePushPath = resolve(__dirname, '../../../.git/hooks/pre-push')
-const prePushPathFrom = resolve(__dirname, 'pre-push')
 const os = require('os')
 
 const platform = os.platform()
@@ -60,8 +58,4 @@ if (isWin && ['x64', 'arm64'].includes(process.arch)) {
       }
     }
   }
-}
-
-if (!existsSync(prePushPath)) {
-  cp(prePushPathFrom, prePushPath)
 }
