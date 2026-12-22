@@ -28,3 +28,8 @@
   background var(--primary)
   color var(--primary-contrast)
   box-shadow 0 2px 8px rgba(0,0,0,.35)
+
+// Ant Design can open a portaled tooltip on touchstart. While dragging,
+// hit-test the list underneath it, including when moving up between rows.
+body:has(> .touch-drag-preview) .ant-tooltip
+  display none !important
