@@ -3,6 +3,7 @@
  * In the other direction, request and write one range at a time.
  */
 import safeJoin from '../../common/safe-join.js'
+import sanitizeFilename from '../../common/sanitize-filename.js'
 import uid from '../../common/uid.js'
 import { chooseSaveDirectory } from '../../common/choose-save-folder.js'
 
@@ -64,9 +65,11 @@ function destinationName (name, index) {
 // Never truncate an existing file, including another file in this batch
 // whose name sanitizes to the same local name.
 async function publishDownload (source, folder, name, batch) {
+  // Include any device-name escape in the budget before adding copy numbers.
+  const safeName = sanitizeFilename(name)
   for (let i = 0; ; i++) {
     if (batch.cancelled) return
-    const path = safeJoin(folder, destinationName(name, i))
+    const path = safeJoin(folder, destinationName(safeName, i))
     try {
       await window.fs.publishFile(source, path)
       return path

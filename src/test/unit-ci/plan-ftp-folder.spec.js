@@ -1,5 +1,6 @@
 const { before, test } = require('node:test')
 const assert = require('node:assert/strict')
+const FtpClient = require('../../app/server/ftp-client')
 
 let planFtpFolder
 before(async () => {
@@ -15,12 +16,16 @@ test('FTP rejects colliding destinations across file batches and folders', () =>
   }
 })
 
-test('FTP checks for collisions after truncation and on Windows local downloads', () => {
+test('FTP checks for collisions after truncation and on case-insensitive downloads', () => {
   const stem = '中'.repeat(90)
   const names = [stem + '1.txt', stem + '2.txt'].map(name => ({ name }))
   assert.throws(() => planFtpFolder(names, '/out'), /Duplicate FTP destination/)
   const mixed = [{ name: 'A*b' }, { name: 'a_b' }]
   assert.throws(() => planFtpFolder(mixed, 'C:\\out', true), /Duplicate FTP destination/)
+  for (const pair of [['σ*', 'ς_'], ['é*', 'e\u0301_']]) {
+    const entries = pair.map(name => ({ name, size: 1 }))
+    assert.throws(() => planFtpFolder(entries, '/out', true), /Duplicate FTP destination/)
+  }
   assert.equal(planFtpFolder(mixed, '/out', false).largeFiles.length, 2)
 })
 
@@ -33,4 +38,20 @@ test('FTP keeps original sources and uses checked destinations in every batch', 
     largeFiles: [{ file: large, destination: '/out/large' }],
     folders: [{ file: folder, destination: '/out/folder_' }]
   })
+})
+
+test('FTP refuses lossy destination encodings before uploading or creating folders', async t => {
+  const client = new FtpClient()
+  t.after(() => client.close())
+  const writes = []
+  client.client.ensureDir = path => writes.push(path)
+  client.client.uploadFrom = (source, path) => writes.push(path)
+  client.setEncoding('gbk')
+  for (const name of ['emoji😀', 'emoji😃']) {
+    await assert.rejects(client.uploadFrom('source', name), /Cannot represent FTP destination in gbk/)
+    await assert.rejects(client.ensureDir(name), /Cannot represent FTP destination in gbk/)
+  }
+  assert.deepEqual(writes, [])
+  await client.uploadFrom('source', '中文.txt')
+  assert.equal(client.decodeString(writes[0]), '中文.txt')
 })

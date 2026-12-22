@@ -34,7 +34,7 @@ const TRAILING_DOTS_SPACES = /[.\s]+$/g
 const LEADING_SPACES = /^\s+/
 
 // Reserved Windows device names (case-insensitive)
-const RESERVED_NAMES = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?= *(?:\.|$))/i
+const RESERVED_NAMES = /^(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)/i
 
 const MAX_FILENAME_LENGTH = 255
 
@@ -76,9 +76,9 @@ module.exports = function sanitizeFilename (name) {
   // extension (CON.txt is reserved), keeping the result within the budget.
   safe = truncate(safe)
   if (RESERVED_NAMES.test(safe)) {
-    safe = safe.replace(RESERVED_NAMES, '$1_')
-    const { read } = encoder.encodeInto(safe, buffer)
-    safe = safe.slice(0, read).replace(TRAILING_DOTS_SPACES, '')
+    // Prefix names with extensions so shortening the stem cannot remove
+    // the escape. Keep the established CON_ spelling for bare devices.
+    safe = safe.includes('.') ? truncate('_' + safe) : safe + '_'
   }
 
   // Fallback for empty result

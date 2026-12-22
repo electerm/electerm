@@ -10,7 +10,7 @@ import {
   getFolderFromFilePath
 } from '../sftp/file-read'
 import resolve from '../../common/resolve'
-import { isWin } from '../../common/platform'
+import { isMac, isWin } from '../../common/platform'
 import planFtpFolder from './plan-ftp-folder'
 import { refsTransfers, refsStatic, refs } from '../common/ref'
 import { notification } from '../common/notification'
@@ -669,7 +669,7 @@ export default class TransportAction extends Component {
       folders,
       smallFiles,
       largeFiles
-    } = planFtpFolder(list, transfer.toPath, isWin && transfer.typeTo === typeMap.local)
+    } = planFtpFolder(list, transfer.toPath, (isWin || isMac) && transfer.typeTo === typeMap.local)
 
     // Process files with parallel batching
     await this.transferFiles(smallFiles, smallFilesBatch, transfer)
@@ -700,9 +700,10 @@ export default class TransportAction extends Component {
         .catch(() => false)
     }
     const sftp = refs.get('sftp-' + tabId).sftp
-    return sftp.mkdir(toPath)
-      .then(() => true)
-      .catch(() => false)
+    // FTP ensureDir accepts existing directories. Surface a rejected
+    // destination instead of treating it as a successful empty upload.
+    await sftp.mkdir(toPath)
+    return true
   }
 
   render () {

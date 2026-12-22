@@ -69,8 +69,11 @@ function runTests (getFn) {
     assert.strictEqual(s('NUL'), 'NUL_')
     assert.strictEqual(s('COM1'), 'COM1_')
     assert.strictEqual(s('LPT9'), 'LPT9_')
-    assert.strictEqual(s('con.txt'), 'con_.txt')
-    assert.strictEqual(s('NUL .txt'), 'NUL_ .txt')
+    assert.strictEqual(s('con.txt'), '_con.txt')
+    assert.strictEqual(s('NUL .txt'), '_NUL .txt')
+    assert.strictEqual(s('LPT²'), 'LPT²_')
+    assert.strictEqual(s('COM³.txt'), '_COM³.txt')
+    assert.strictEqual(s('CON.' + 'a'.repeat(247) + '.txt'), '_CON.' + 'a'.repeat(246) + '.txt')
   })
 
   it('escapes device names exposed by trimming or shortening the stem', () => {
@@ -78,9 +81,10 @@ function runTests (getFn) {
     assert.strictEqual(s('CON' + ' '.repeat(250) + '中'), 'CON_')
     const name = 'AUXx.' + 'é'.repeat(125) + 'x'
     const out = s(name)
-    assert.equal(out, 'AUX_.' + 'é'.repeat(125))
+    assert.equal(out, '_AU.' + 'é'.repeat(125) + 'x')
     assert.equal(Buffer.byteLength(out), 255)
     assert.equal(s(out), out)
+    assert.equal(s('COM¹x.' + 'y'.repeat(249)), '_COM.' + 'y'.repeat(249))
   })
 
   it('truncates the whole name when the extension alone exceeds the limit', () => {

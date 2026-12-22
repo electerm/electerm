@@ -2,14 +2,16 @@ import safeJoin from '../../common/safe-join.js'
 
 // Check all siblings together before splitting them into parallel batches.
 // A file and a directory can also end up with the same sanitized name.
-export default function planFtpFolder (entries, toPath, windowsLocal) {
+export default function planFtpFolder (entries, toPath, caseInsensitive) {
   const destinations = new Set()
   const folders = []
   const smallFiles = []
   const largeFiles = []
   for (const file of entries) {
     const destination = safeJoin(toPath, file.name)
-    const key = windowsLocal ? destination.toLowerCase() : destination
+    // Use a conservative comparison on local Windows and macOS volumes.
+    // Keep the actual path unchanged for the transfer.
+    const key = caseInsensitive ? destination.normalize().toUpperCase() : destination
     if (destinations.has(key)) {
       throw new Error(`Duplicate FTP destination: ${destination}`)
     }
