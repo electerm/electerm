@@ -26,7 +26,7 @@
 
 // Characters illegal on Windows (and problematic on many systems)
 // eslint-disable-next-line no-control-regex
-const ILLEGAL_CHARS = /[<>:"/\\|?\x00-\x1f]/g
+const ILLEGAL_CHARS = /[<>:"/\\|?*\x00-\x1f]/g
 
 // Trailing dots and spaces = problematic on Windows (e.g. "file." → "file")
 // Leading dots are PRESERVED — they mean "hidden file" on Unix and work on modern Windows
@@ -41,6 +41,29 @@ const RESERVED_NAMES = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i
 const MAX_FILENAME_LENGTH = 255
 
 const REPLACEMENT_CHAR = '_'
+
+function utf8ByteLength (str) {
+  let bytes = 0
+  for (const char of str) {
+    const code = char.codePointAt(0)
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4
+  }
+  return bytes
+}
+
+// Cut to at most maxBytes UTF-8 bytes without splitting a code point
+function truncateToUtf8Bytes (str, maxBytes) {
+  let bytes = 0
+  let end = 0
+  for (const char of str) {
+    const code = char.codePointAt(0)
+    const size = code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4
+    if (bytes + size > maxBytes) break
+    bytes += size
+    end += char.length
+  }
+  return str.slice(0, end)
+}
 
 export default function sanitizeFilename (name) {
   if (!name || typeof name !== 'string') {
@@ -60,16 +83,21 @@ export default function sanitizeFilename (name) {
     safe = safe + REPLACEMENT_CHAR
   }
 
-  // Truncate to max length
-  if (safe.length > MAX_FILENAME_LENGTH) {
+  // Truncate to max length in UTF-8 bytes (the filesystem limit), not
+  // UTF-16 code units: a name of 200 two-byte characters is 404 bytes and
+  // would fail with ENAMETOOLONG, and slicing by code units can split a
+  // surrogate pair, leaving a lone surrogate in the name.
+  if (utf8ByteLength(safe) > MAX_FILENAME_LENGTH) {
     const ext = safe.lastIndexOf('.')
-    if (ext > 0) {
+    const extension = ext > 0 ? safe.slice(ext) : ''
+    if (extension && utf8ByteLength(extension) < MAX_FILENAME_LENGTH) {
       // Preserve extension when truncating
-      const extension = safe.slice(ext)
-      safe = safe.slice(0, MAX_FILENAME_LENGTH - extension.length) + extension
+      safe = truncateToUtf8Bytes(safe.slice(0, ext), MAX_FILENAME_LENGTH - utf8ByteLength(extension)) + extension
     } else {
-      safe = safe.slice(0, MAX_FILENAME_LENGTH)
+      safe = truncateToUtf8Bytes(safe, MAX_FILENAME_LENGTH)
     }
+    // Truncation can expose a trailing dot or space again
+    safe = safe.replace(TRAILING_DOTS_SPACES, '')
   }
 
   // Fallback for empty result

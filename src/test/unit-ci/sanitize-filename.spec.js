@@ -95,6 +95,25 @@ function runTests (getFn) {
     assert.strictEqual(s('\tfile.txt'), '_file.txt')
   })
 
+  it('replaces asterisk, illegal on Windows', () => {
+    assert.strictEqual(getFn()('a*b.txt'), 'a_b.txt')
+  })
+
+  it('limits the result to 255 UTF-8 bytes, preserving the extension', () => {
+    const s = getFn()
+    const out = s('é'.repeat(200) + '.txt')
+    assert.ok(Buffer.byteLength(out) <= 255, `byte length ${Buffer.byteLength(out)}`)
+    assert.ok(out.endsWith('.txt'))
+    // 2-byte chars: (255 - 4) / 2 = 125 of them fit before the extension
+    assert.strictEqual(out, 'é'.repeat(125) + '.txt')
+  })
+
+  it('never splits a surrogate pair when truncating', () => {
+    const out = getFn()('😀'.repeat(200))
+    assert.ok(Buffer.byteLength(out) <= 255)
+    assert.strictEqual(out, '😀'.repeat(63))
+  })
+
   // Path containment (CWE-22) depends on these: `resolve(dir, s(name))` can only
   // stay inside `dir` because the output never carries a separator and is never
   // a bare dot component. See src/client/common/safe-join.js.
