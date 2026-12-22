@@ -119,17 +119,17 @@ describe('bookmark groups', function () {
     expect(text).equal(e('bookmarks'))
 
     log('click add category button')
-    await client.click('.setting-wrap .anticon-folder.with-plus')
+    await client.click('.setting-wrap .bm-group')
 
     const id = 'u567'
-    await client.setValue('.setting-wrap .item-list-wrap input.ant-input', id)
+    await client.setValue('.bm-dialog #bm-name', id)
 
     log('save it')
     const bookmarkGroupsCountPrev = await client.evaluate(() => {
       return window.store.bookmarkGroups.length
     })
     await delay(200)
-    await client.click('.setting-wrap .ant-input-suffix .anticon-check')
+    await client.click('.bm-dialog .ant-btn-primary')
     await delay(1200)
     const bookmarkGroupsCount = await client.evaluate(() => {
       return window.store.bookmarkGroups.length

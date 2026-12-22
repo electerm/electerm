@@ -1,27 +1,23 @@
-import { memo, useEffect, useState } from 'react'
+import { currentHistory } from '../../store/transfer-history'
+import { useEffect, useReducer } from 'react'
 import { auto } from 'manate/react'
 import { Button, Popover } from 'antd'
 import { HistoryOutlined, SwapOutlined } from '@ant-design/icons'
+import { useTransferPanel } from '../sidebar/transfer-panel'
 import TransferModal from '../sidebar/transfer-modal'
 import { transferSummary } from '../file-transfer/transfer-speed-format'
 
 const e = window.translate
 
-// Sample outside Manate's render tracking so progress events don't re-render
-// the footer. This component only exists while a visible footer has tasks.
-const TransferStatus = memo(function TransferStatus () {
-  const [speed, setSpeed] = useState('')
-  const [progress, setProgress] = useState('')
+// Observe progress in this small leaf so the panel and footer see the
+// same updates. Refresh speed even when a stalled transfer sends no data.
+const TransferStatus = auto(function TransferStatus () {
+  const [, refresh] = useReducer(value => value + 1, 0)
   useEffect(() => {
-    const update = () => {
-      const sample = transferSummary(window.store.fileTransfers)
-      setProgress(sample.progress)
-      setSpeed(sample.speed)
-    }
-    update()
-    const timer = setInterval(update, 1000)
+    const timer = setInterval(refresh, 1000)
     return () => clearInterval(timer)
   }, [])
+  const { speed, progress } = transferSummary(window.store.fileTransfers)
   return (
     <>
       <span className='transfer-progress'>{progress}</span>
@@ -31,7 +27,7 @@ const TransferStatus = memo(function TransferStatus () {
 })
 
 function TransferButtons ({ count, historyCount, transferTab }) {
-  const [open, setOpen] = useState(false)
+  const { open, setOpen, styles } = useTransferPanel('footer', count, transferTab)
 
   function renderButton (tab, icon, label, total, children) {
     const selected = open && transferTab === tab
@@ -48,7 +44,7 @@ function TransferButtons ({ count, historyCount, transferTab }) {
         onClick={toggle}
       >
         <span className='transfer-label'>{label}</span>
-        <b>{total}</b>
+        <b className={total ? 'has-items' : ''}>{total}</b>
         {children}
       </Button>
     )
@@ -57,11 +53,14 @@ function TransferButtons ({ count, historyCount, transferTab }) {
   return (
     <div className='transfer-footer'>
       <Popover
-        placement='top'
+        placement='topLeft'
+        arrow={false}
+        zIndex={950}
+        styles={styles}
         color='var(--main)'
         destroyOnHidden
         classNames={{ root: 'transfer-list-card' }}
-        content={<TransferModal showEmpty onClose={() => setOpen(false)} />}
+        content={<TransferModal onClose={() => setOpen(false)} />}
         trigger='click'
         open={open}
         onOpenChange={setOpen}
@@ -77,7 +76,6 @@ function TransferButtons ({ count, historyCount, transferTab }) {
 
 export default auto(function TransferFooter ({ store }) {
   const count = store.transferCount
-  const historyCount = store.transferHistory.length
-  if (!count && !historyCount) return null
+  const historyCount = currentHistory(window.store).length
   return <TransferButtons count={count} historyCount={historyCount} transferTab={store.transferTab} />
 })

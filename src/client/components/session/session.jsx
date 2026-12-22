@@ -43,9 +43,14 @@ const splitKey = 'session.splitView'
 const minFilePaneWidth = 240
 
 function initialSplit () {
-  const { position, hideLocal, size } = getItemJSON(splitKey, {})
+  const previous = getItemJSON('sftp.splitLayout', {})
+  const { position, hideLocal, size } = getItemJSON(splitKey, {
+    position: previous.terminalPosition,
+    hideLocal: previous.hideLocal,
+    size: previous.terminalSize
+  })
   return {
-    position: ['left', 'right', 'top', 'bottom'].includes(position) ? position : 'auto',
+    position: ['auto', 'left', 'right', 'top', 'bottom'].includes(position) ? position : 'top',
     hideLocal: hideLocal === true,
     size: Number.isFinite(size) && size >= 20 && size <= 80 ? size : 50
   }
@@ -117,6 +122,18 @@ export default class SessionWrapper extends Component {
     this.setState(({ split }) => ({ split: { ...split, ...change } }))
     // A resize in an older tab must not overwrite a newer tab’s layout choice.
     if (save) setItemJSON(splitKey, { ...initialSplit(), ...change })
+  }
+
+  selectLayout = position => {
+    this.updateSplit(position === 'local' ? { hideLocal: !this.state.split.hideLocal } : { position })
+  }
+
+  resolvedPosition = () => {
+    const { position } = this.state.split
+    const direction = this.getSplitDirection()
+    if (direction === 'leftRight') return this.isSplitReversed() ? 'right' : 'left'
+    if (direction === 'topDown') return this.isSplitReversed() ? 'bottom' : 'top'
+    return position === 'auto' ? 'top' : position
   }
 
   isSplitReversed = () => ['right', 'bottom'].includes(this.state.split.position)
@@ -425,7 +442,7 @@ export default class SessionWrapper extends Component {
       pid: id,
       enableSftp,
       sessionOptions,
-      hideLocal: this.state.split.hideLocal && split,
+      hideLocal: !!this.props.tab.host && this.state.split.hideLocal && split,
       pane,
       ...this.paneSize(percent)
     }
@@ -631,6 +648,11 @@ export default class SessionWrapper extends Component {
           isSshDisabled={this.isSshDisabled()}
           isNotTerminalType={this.isNotTerminalType()}
           canSplitView={this.canSplitView()}
+          selectLayout={this.selectLayout}
+          terminalPosition={this.state.split.position}
+          resolvedPosition={this.resolvedPosition()}
+          terminalSize={this.terminalSize}
+          hideLocal={!!tab.host && this.state.split.hideLocal}
           split={this.state.split}
           updateSplit={this.updateSplit}
           sftpPathFollowSsh={this.state.sftpPathFollowSsh}

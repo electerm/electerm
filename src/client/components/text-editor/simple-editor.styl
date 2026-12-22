@@ -115,3 +115,58 @@
   .simple-editor-preview
     min-height 0
     max-height none
+
+  .custom-modal-header
+    padding 14px 20px
+  .custom-modal-body
+    padding 12px 20px 16px
+  .file-edit-title
+    display flex
+    align-items center
+    gap 12px
+    > .anticon
+      color var(--primary)
+      font-size 24px
+    > div
+      min-width 0
+    strong, code
+      display block
+      overflow hidden
+      text-overflow ellipsis
+    code
+      font 12px/1.6 ui-monospace, monospace
+      opacity .8
+
+  .simple-editor-edit textarea
+    font 14px/22px ui-monospace, Menlo, Consolas, monospace
+    tab-size 4
+    padding 14px 18px
+    border-radius 8px
+    background var(--main-darker)
+    color var(--text)
+    caret-color var(--primary)
+  .simple-editor-search
+    gap 8px
+    margin-bottom 12px
+    > :first-child
+      min-width 0
+      flex 1
+      max-width 480px
+  .file-edit-actions, .file-edit-tools, .file-edit-controls
+    display flex
+    gap 8px
+    align-items center
+    flex-wrap wrap
+  .file-edit-actions
+    margin-top 14px
+  .file-edit-tools
+    min-width 0
+    .ant-space-compact
+      max-width 100%
+    input
+      width 12em
+      min-width 0
+  .file-edit-controls
+    margin-left auto
+    .ant-btn-primary
+      min-width 88px

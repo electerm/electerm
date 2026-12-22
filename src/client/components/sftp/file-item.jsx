@@ -3,6 +3,7 @@
  */
 
 import React from 'react'
+import { showDroppedUpload } from '../sidebar/transfer-panel'
 import ExtIcon from './file-icon'
 import {
   FolderOutlined,
@@ -31,6 +32,7 @@ import { getFolderFromFilePath, getLocalFileInfo } from './file-read'
 import { readClipboard, copy as copyToClipboard, hasFileInClipboardText } from '../../common/clipboard'
 import { getDropFileList } from '../../common/file-drop-utils'
 import { formatFileTime } from '../../common/time'
+import { remoteFileMode } from './preview-policy'
 import { formatFileSize } from './file-size'
 import { createTransferProps } from './transfer-common'
 import generate from '../../common/uid'
@@ -274,7 +276,9 @@ export default class FileSection extends React.Component {
 
     // The drag payload already captures the selection in the source pane.
     const files = fromFileManager ? await this.filterFiles(fromFiles) : fromFiles
-    return this.doTransferSelected(null, files, targetPath, toType, operation, route.tab)
+    if (!files.length) return
+    await this.doTransferSelected(null, files, targetPath, toType, operation, route.tab)
+    if (toType === typeMap.remote && files[0].type === typeMap.local) showDroppedUpload()
   }
 
   filterFiles = async (files) => {
@@ -409,14 +413,12 @@ export default class FileSection extends React.Component {
 
   remoteCreateNew = async file => {
     const { nameTemp, isDirectory } = file
-    const { remotePath, sftp } = this.props
-    const p = resolve(remotePath, nameTemp)
-    const func = isDirectory
-      ? sftp.mkdir
-      : sftp.touch
-    const res = await func(p)
+    const p = resolve(this.props.remotePath, nameTemp)
+    const res = await this.props.runRemote(isDirectory ? 'mkdir' : 'touch', p)
       .then(() => true)
-      .catch(window.store.onError)
+      .catch(error => {
+        if (!error.sudoCancelled) window.store.onError(error)
+      })
     if (res) {
       await wait(500)
       await this.props.remoteList()
@@ -481,9 +483,14 @@ export default class FileSection extends React.Component {
     const { permission, type, path, name } = file
     const func = type === typeMap.local
       ? window.fs.chmod
-      : this.props.sftp.chmod
+      : (...args) => this.props.runRemote('chmod', ...args)
     const p = resolve(path, name)
-    await func(p, permission).catch(window.store.onError)
+    try {
+      await func(p, permission)
+    } catch (error) {
+      if (!error.sudoCancelled) window.store.onError(error)
+      return
+    }
     this.props[type + 'List']()
   }
 
@@ -538,13 +545,14 @@ export default class FileSection extends React.Component {
   }
 
   remoteRename = async (oldname, newname) => {
-    const { remotePath, sftp } = this.props
+    const { remotePath } = this.props
     const p1 = resolve(remotePath, oldname)
     const p2 = resolve(remotePath, newname)
     try {
-      await sftp.rename(p1, p2)
+      await this.props.runRemote('rename', p1, p2)
       this.props.refreshAfterRemoval([{ path: remotePath, name: oldname }])
     } catch (error) {
+      if (error.sudoCancelled) return
       window.store.onError(error)
       this.props.remoteList()
     }
@@ -734,6 +742,10 @@ export default class FileSection extends React.Component {
   }
 
   editWithElecterm = () => {
+    if (this.file.type === typeMap.remote && this.props.openRemoteEditor) {
+      const { file } = this
+      return this.props.openRemoteEditor(file, () => this.transfer(undefined, file))
+    }
     refs.add(this.id, this)
     // editor is lazy loaded, this will mount it on demand
     openTextEditor({
@@ -741,6 +753,10 @@ export default class FileSection extends React.Component {
       file: this.file
     })
   }
+
+  remoteOpenMode = size => this.props.isFtp
+    ? (size < maxEditFileSize ? 'edit' : 'download')
+    : remoteFileMode(size)
 
   transferOrEnterDirectory = async (e, edit) => {
     // Double click means open, never rename
@@ -755,7 +771,12 @@ export default class FileSection extends React.Component {
     if (!edit && isLocal) {
       return this.openFile(this.file)
     }
-    if (edit === true || (isRemote && size < maxEditFileSize)) {
+    if (isRemote) {
+      const mode = this.remoteOpenMode(size)
+      if (mode === 'download') return this.transfer()
+      if (!edit || mode === 'preview') return this.editWithElecterm()
+    }
+    if (edit === true) {
       return this.editFile()
     }
     if (
@@ -822,8 +843,7 @@ export default class FileSection extends React.Component {
     this.props.addTransferList(all)
   }
 
-  transfer = async (mapper) => {
-    const { file } = this
+  transfer = async (mapper, file = this.file) => {
     const arr = await this.getTransferList(file)
     if (mapper) {
       arr.forEach(mapper)
@@ -924,14 +944,6 @@ export default class FileSection extends React.Component {
     })
   }
 
-  renderDelConfirmTitle (shouldShowSelectedMenu) {
-    const { file } = this.props
-    const files = shouldShowSelectedMenu
-      ? this.props.getSelectedFiles()
-      : [file]
-    return this.props.renderDelConfirmTitle(files, true)
-  }
-
   showModeEdit (type, isRealFile) {
     if (!isRealFile) {
       return false
@@ -1027,8 +1039,8 @@ export default class FileSection extends React.Component {
       selectedFiles.has(id)
     const delTxt = shouldShowSelectedMenu ? `${e('del')}:${e('selected')}(${len})` : e('del')
     const canPaste = hasFileInClipboardText()
-    const showEdit = !isDirectory && id &&
-      size < maxEditFileSize
+    const remoteMode = isRemote && this.remoteOpenMode(size)
+    const showEdit = !isDirectory && id && (isRemote ? remoteMode === 'edit' : size < maxEditFileSize)
     const res = []
     if (isDirectory && isRealFile) {
       res.push({
@@ -1113,6 +1125,9 @@ export default class FileSection extends React.Component {
         icon: 'DownloadOutlined',
         text: e('downloadFromBrowser')
       })
+    }
+    if (!isDirectory && isRealFile && remoteMode === 'preview') {
+      res.push({ func: 'editWithElecterm', icon: 'EyeOutlined', text: e('preview') })
     }
     if (showEdit) {
       res.push({

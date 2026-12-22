@@ -1,3 +1,4 @@
+import { currentHistory, clearCurrentHistory } from '../../store/transfer-history'
 import { useState } from 'react'
 import { auto } from 'manate/react'
 import { ClearOutlined, SortAscendingOutlined, SortDescendingOutlined } from '@ant-design/icons'
@@ -23,7 +24,7 @@ export default auto(function TransferHistoryModal () {
   const [page, setPage] = useState(1)
   const [sort, setSort] = useState('finishTime')
   const [descending, setDescending] = useState(true)
-  const { transferHistory, clearTransferHistory } = window.store
+  const transferHistory = currentHistory(window.store)
   // History is already newest-first. Only copy it for a custom ordering.
   const history = sort === 'finishTime' && descending
     ? transferHistory
@@ -51,7 +52,7 @@ export default auto(function TransferHistoryModal () {
         />
         <Button
           className='transfer-push' size='small' type='text'
-          icon={<ClearOutlined />} onClick={clearTransferHistory}
+          icon={<ClearOutlined />} onClick={clearCurrentHistory}
         >
           {e('clear')}
         </Button>

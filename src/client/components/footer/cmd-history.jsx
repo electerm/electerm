@@ -181,7 +181,7 @@ export default auto(function CmdHistory (props) {
   }
 
   // The menu is anchored to its row, and rc-trigger re-aligns it on every
-  // scroll of the trigger's scrollable ancestors. The rows live in a 190px-tall
+  // scroll of the trigger's scrollable ancestors. The rows live in a
   // scrolling list, so a wheel over the list drags an open menu along with the
   // row — out of the popup and eventually off the screen, while the row it
   // belongs to is long gone. Close it instead: the menu is only meaningful next
@@ -342,7 +342,7 @@ export default auto(function CmdHistory (props) {
       return null
     }
     return (
-      <div className='cmd-history-header pd2b'>
+      <div className={classNames('cmd-history-header', { pd2b: inline })}>
         <div className='cmd-history-sort'>
           <SwitchLabel
             checked={sortByFrequency}
@@ -366,15 +366,9 @@ export default auto(function CmdHistory (props) {
   const content = (
     <div
       ref={panelRef}
-      className={classNames(
-        'cmd-history-popover-content',
-        inline
-          // docked: fill the right panel instead of sizing itself like a popup
-          ? 'cmd-history-in-panel'
-          : 'pd2'
-      )}
+      className={classNames('cmd-history-popover-content', { 'cmd-history-in-panel': inline })}
     >
-      <div className='cmd-history-search pd2b'>
+      <div className={classNames('cmd-history-search', { pd2b: inline })}>
         <InputAutoFocus
           value={keyword}
           onChange={handleChange}
@@ -442,6 +436,8 @@ export default auto(function CmdHistory (props) {
   return (
     <>
       <Popover
+        classNames={{ root: 'cmd-history-popover' }}
+        styles={{ container: { padding: 0 } }}
         content={content}
         trigger='click'
         placement='topLeft'

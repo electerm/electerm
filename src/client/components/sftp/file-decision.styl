@@ -1,0 +1,157 @@
+.custom-modal-wrap.file-decision
+  --decision-tone var(--primary)
+  --decision-muted unquote('color-mix(in srgb, var(--text) 74%, var(--main))')
+  &.delete-decision
+    --decision-tone var(--error)
+  .custom-modal-container
+    align-items center
+    box-sizing border-box
+    padding 14px
+  .custom-modal-content
+    min-height 0
+    margin 0
+    max-width calc(100vw - 28px)
+    max-height calc(100dvh - 28px)
+    display flex
+    flex-direction column
+    border-radius 12px
+    overflow hidden
+  .custom-modal-header, .custom-modal-footer
+    flex none
+    padding 13px 20px
+  .custom-modal-body
+    overflow auto
+    padding 18px 22px
+    overflow-wrap anywhere
+  .custom-modal-footer
+    background var(--window-header)
+    border-top-color var(--window-seam)
+  .custom-modal-ok-btn
+    background var(--error)
+    color white
+    &:hover
+      filter brightness(1.1)
+  .decision-title, .decision-subject, .decision-location, .delete-items > div, .file-version, .version-stats, .conflict-actions, .conflict-actions > div
+    display flex
+    align-items center
+    gap 10px
+  .decision-title .anticon
+    color var(--decision-tone)
+    font-size 19px
+  .decision-subject
+    font-size 16px
+    font-weight 600
+    line-height 1.45
+  .decision-location
+    margin-top 6px
+    flex-wrap wrap
+    gap 4px 10px
+    color var(--decision-muted)
+  .decision-list
+    border 1px solid var(--window-seam)
+    border-radius 8px
+    margin 14px 0
+    overflow hidden
+    > div + div
+      border-top 1px solid var(--window-seam)
+  .delete-items
+    > div
+      padding 10px 14px
+      font-size 14px
+    small
+      margin-left auto
+      color var(--decision-muted)
+      white-space nowrap
+  .anticon-folder
+    color var(--warn)
+  .file-version
+    padding 12px 14px
+    align-items flex-start
+    gap 16px
+    &:first-child
+      background unquote('color-mix(in srgb, var(--primary) 6%, var(--main))')
+      .version-source b
+        color var(--primary)
+  .version-source
+    display grid
+    gap 5px
+    flex 0 0 78px
+    font-size 13px
+    span
+      color var(--decision-muted)
+  code
+    font 13px/1.55 ui-monospace, Menlo, monospace
+    white-space pre-wrap
+  .decision-path, .delete-name, .version-info
+    flex 1
+    min-width 0
+  .decision-location .decision-path
+    flex-basis 180px
+  .decision-path
+    display flex
+    align-items flex-start
+    gap 8px
+    word-break normal
+    overflow-wrap anywhere
+    .ant-btn
+      flex none
+      color var(--decision-muted)
+      margin-left auto
+    code
+      min-width 0
+      user-select text
+    summary
+      cursor pointer
+      span
+        display inline-block
+        font-size 12px
+        margin-left 6px
+        color var(--primary)
+    details
+      min-width 0
+      max-width 100%
+      &[open] summary code
+        display none
+      > code
+        display block
+        margin-top 6px
+  .decision-name
+    display block
+    flex 1
+    min-width 0
+    white-space pre
+    overflow hidden
+    user-select text
+  .version-info
+    .version-stats
+      margin-top 5px
+      font-size 12px
+      color var(--decision-muted)
+      flex-wrap wrap
+      font-variant-numeric tabular-nums
+      b
+        color var(--success)
+  .decision-note
+    font-size 13px
+    color var(--decision-muted)
+  .conflict-actions
+    justify-content space-between
+    flex-wrap wrap
+    text-align left
+    > div
+      flex-wrap wrap
+      margin-left auto
+    .ant-checkbox-wrapper
+      font-size 13px
+  @media (max-width: 500px)
+    .version-source
+      display flex
+      gap 8px
+      flex-basis auto
+    .custom-modal-body, .custom-modal-footer
+      padding 12px
+    .file-version
+      flex-direction column
+      align-items stretch
+      gap 6px
+      padding 10px

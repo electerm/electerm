@@ -1,3 +1,4 @@
+import { passwordSuggestions, selectedPassword } from '../../common/password-suggestions'
 import { Component } from 'manate/react/class-components'
 import { refsStatic, refs } from '../common/ref'
 import SuggestionItem from './cmd-item'
@@ -6,7 +7,7 @@ import { appendMandatoryGuardrails } from '../ai/ai-guardrails'
 import { isAIDisabled } from '../../common/ai-feature'
 import classnames from 'classnames'
 import {
-  LoadingOutlined
+  KeyOutlined, LoadingOutlined
 } from '@ant-design/icons'
 
 export default class TerminalCmdSuggestions extends Component {
@@ -40,6 +41,9 @@ export default class TerminalCmdSuggestions extends Component {
 
   componentWillUnmount () {
     window.cancelAnimationFrame(this.restorePickerFrame)
+    document.removeEventListener('click', this.handleClickOutside)
+    document.removeEventListener('keydown', this.handleKeyDown)
+    window.removeEventListener('keydown', this.dismissPasswordPicker, true)
     refsStatic.remove('terminal-suggestions')
   }
 
@@ -160,7 +164,15 @@ export default class TerminalCmdSuggestions extends Component {
     })
   }
 
+  dismissPasswordPicker = event => {
+    if (event.key !== 'Escape' || event.isComposing) return
+    event.preventDefault()
+    event.stopPropagation()
+    this.closeSuggestions()
+  }
+
   openPasswordSuggestions = (cursorPosition) => {
+    window.addEventListener('keydown', this.dismissPasswordPicker, true)
     if (!this.state.showSuggestions) {
       document.addEventListener('click', this.handleClickOutside)
       document.addEventListener('keydown', this.handleKeyDown)
@@ -178,10 +190,15 @@ export default class TerminalCmdSuggestions extends Component {
     const reverse = top > h / 2
 
     if (left > w / 2) {
-      position.right = w - left
+      position.right = Math.max(12, w - left)
     } else {
-      position.left = left
+      position.left = Math.max(12, left)
     }
+    position.maxWidth = Math.min(680, w - 24)
+    position.maxHeight = Math.min(340, (reverse ? top - cellHeight * 1.5 : h - top - cellHeight) - 12)
+    // Leave room for the connection stamp even near the middle of a narrow window.
+    const offset = left > w / 2 ? 'right' : 'left'
+    position[offset] = Math.max(12, Math.min(position[offset], w - 392))
 
     if (reverse) {
       position.bottom = h - top + cellHeight * 1.5
@@ -198,6 +215,7 @@ export default class TerminalCmdSuggestions extends Component {
   }
 
   closeSuggestions = () => {
+    window.removeEventListener('keydown', this.dismissPasswordPicker, true)
     document.removeEventListener('click', this.handleClickOutside)
     document.removeEventListener('keydown', this.handleKeyDown)
     const {
@@ -244,8 +262,10 @@ export default class TerminalCmdSuggestions extends Component {
 
     if (item.type === 'PW') {
       try {
-        // Send password + Enter directly, no backspace needed
-        terminal.attachAddon._sendData(item.command + '\r')
+        const password = selectedPassword(window.store, item)
+        if (password) {
+          terminal.attachAddon._sendData(password + '\r')
+        }
       } catch (e) {
         console.error('Failed to send password:', e)
       }
@@ -290,21 +310,10 @@ export default class TerminalCmdSuggestions extends Component {
   }
 
   getPasswordSuggestions = () => {
-    const bookmarks = window.store.bookmarks || []
-    const seen = new Set()
-    const res = []
-    for (const b of bookmarks) {
-      if (b.password && !seen.has(b.password)) {
-        seen.add(b.password)
-        res.push({
-          id: 'PW:' + b.password,
-          command: b.password,
-          type: 'PW',
-          hint: [b.username, [b.host, b.port].filter(Boolean).join(':')].filter(Boolean).join('@')
-        })
-      }
-    }
-    return this.state.reverse ? res.reverse() : res
+    const { activeTabId, bookmarks, tabs } = window.store
+    const tab = tabs.find(item => item.id === activeTabId) || window.store.currentTab
+    const resolve = item => window.store.applyProfile(item)
+    return passwordSuggestions(bookmarks, tab ? resolve(tab) : {}, resolve)
   }
 
   _suggestionsCache = null
@@ -396,12 +405,20 @@ export default class TerminalCmdSuggestions extends Component {
       ? this.getPasswordSuggestions()
       : this.getSuggestions()
     const cls = classnames('terminal-suggestions-wrap', {
-      reverse
+      reverse: reverse && !passwordMode,
+      'password-picker': passwordMode
     })
     return (
       <div className={cls} style={cursorPosition}>
+        {passwordMode && (
+          <div className='password-heading'>
+            <KeyOutlined />
+            {/^zh/i.test(window.store.config.language || window.initLanguage) ? '快捷填充密码' : 'Quick fill password'}
+            <kbd>Esc</kbd>
+          </div>
+        )}
         {!passwordMode && this.renderSticky('top')}
-        <div className='terminal-suggestions-list'>
+        <div key={passwordMode ? 'passwords' : 'commands'} className='terminal-suggestions-list'>
           {
             suggestions.map(item => {
               return (

@@ -17,7 +17,10 @@
     .sftp-file-prop
       background var(--main)
   // A touch can leave :hover on a row the finger passed over.
-  .loaded:not(.is-touch-device) &:hover
+  .loaded:not(.is-touch-device) &:not(.selected):hover
+    .sftp-file-prop
+      background-color unquote('color-mix(in srgb, var(--primary) 16%, var(--main))')
+      color var(--text)
   &.selected
     .sftp-file-prop
       background-color var(--primary)
@@ -69,8 +72,6 @@
 .file-props-div
   display flex
   width 100%
-.file-props
-  margin-left 70px
 
 // Two sides of padding must fit inside the 2% minimum column width.
 .sftp-header-item

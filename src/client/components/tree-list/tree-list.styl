@@ -74,10 +74,68 @@
   border 1px solid #1a1a1a
   vertical-align middle
 
-.move-item-tree-wrap
-  max-height 300px
-  overflow-y auto
-  padding 8px
+.bm-move
+  .bm-preview
+    margin-bottom 14px
+  .move-item-tree-wrap
+    height clamp(144px, 32dvh, 288px)
+    overflow auto
+    scrollbar-width thin
+    margin 10px 0 14px
+    padding 6px
+    border-radius 8px
+    border 1px solid var(--window-seam)
+    background var(--window-header)
+  .move-item-tree
+    background transparent
+    .ant-tree-treenode
+      align-items center
+      padding-bottom 2px
+      width 100%
+    .ant-tree-indent-unit
+      width 16px
+    .ant-tree-node-content-wrapper
+      min-width 0
+      padding 0 9px
+      border-radius 6px
+      &.ant-tree-node-selected
+        background unquote('color-mix(in srgb, var(--primary) 22%, transparent)')
+    .ant-tree-title
+      display block
+      min-width 0
+      flex 1
+  .move-row, .move-target
+    display flex
+    gap 9px
+    align-items center
+    min-width 0
+    font-size 13px
+  .move-row
+    height 32px
+    .anticon
+      font-size 16px
+    .anticon-check
+      color var(--primary)
+    small
+      padding 0 7px
+      line-height 20px
+      border-radius 5px
+      background var(--main-light)
+      color var(--text)
+      font-size 11px
+  .move-name, .move-target strong
+    flex 1
+    min-width 0
+    overflow hidden
+    text-overflow ellipsis
+    white-space nowrap
+  .move-target strong
+    text-align right
+  .move-empty
+    display grid
+    height 100%
+    place-items center
+    opacity .65
 
 .tree-list
   display flex

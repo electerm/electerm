@@ -1,4 +1,4 @@
-.transfer-heading, .transfer-route, .transfer-actions
+.transfer-heading, .transfer-actions
   display flex
   align-items center
   gap 8px
@@ -18,10 +18,13 @@
   margin-left auto
   white-space nowrap
   gap 6px
-.transfer-route
-  margin-top 3px
-  span.elli
-    min-width 0
+.transfer-paths
+  overflow-wrap anywhere
+  line-height 1.7
+.transfer-heading strong
+  cursor help
+  .anticon-folder
+    color var(--primary)
 .transfer-error
   font-size 12px
   color var(--error)

@@ -201,14 +201,14 @@ describe('bookmark keyboard nav', function () {
       await client.evaluate(() => window.store.settingItem.id)
     ).toEqual('kb-e2e-b1')
 
-    log('typing in the inline category editor does not navigate')
+    log('typing in the group dialog does not navigate')
     await client.hover('.setting-wrap .tree-item[data-item-id="kb-e2e-cat"]')
     await delay(300)
     await client.click(
       '.setting-wrap .tree-list-row-group:has(.tree-item[data-item-id="kb-e2e-cat"]) .edit-icon'
     )
     await delay(700)
-    const editorInput = '.setting-wrap .tree-list .tree-list-editor-overlay input'
+    const editorInput = '.bm-dialog #bm-name'
     expect(await client.countElem(editorInput)).toEqual(1)
     const kbBefore = await kbId(settingWrap)
     await client.click(editorInput)

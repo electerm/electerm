@@ -1,0 +1,354 @@
+.sidebar .bookmarks-panel
+  overflow hidden
+  .sidebar-pin-top
+    min-height 0
+    padding 0 10px
+    .ant-tabs-nav
+      margin 0
+    .ant-tabs-tab + .ant-tabs-tab
+      margin-left 12px
+    .sidebar-panel-control
+      gap 2px
+      .control-icon
+        padding 5px
+        font-size 14px
+        border-radius 5px
+        &:hover
+          background var(--main-light)
+  .sidebar-panel-bookmarks .sidebar-inner
+    padding 0
+
+.bm-view
+  container bm / inline-size
+  --bm-fg unquote('color-mix(in srgb, var(--text) 72%, var(--main))')
+  --bm-accent var(--primary)
+  --bm-on unquote('color-mix(in srgb, var(--bm-accent) 22%, var(--main))')
+  --bm-hover unquote('color-mix(in srgb, var(--text) 7%, var(--main))')
+  --bm-ink unquote('color-mix(in srgb, var(--bm-accent) 65%, var(--text))')
+  &.bm-edit
+    --bm-accent #9674ed
+  .tree-list-header
+    padding 3px 10px 0
+    border-bottom 1px solid var(--window-seam)
+  .bm-tools, .bm-modes, .bm-filters, .bm-footer
+    display flex
+    align-items center
+    gap 6px
+    font-size 12px
+  .bm-tools, .bm-modes, .bm-filters
+    > button
+      display inline-flex
+      justify-content center
+      align-items center
+      gap 5px
+      font inherit
+      cursor pointer
+      border 0
+      border-radius 6px
+      background transparent
+      color var(--text)
+      padding 5px 7px
+      min-height 27px
+      line-height 16px
+      &:hover
+        background var(--bm-hover)
+      &:disabled
+        opacity .45
+        cursor default
+      &[aria-pressed=true]
+        background var(--bm-on)
+        color var(--bm-ink)
+        font-weight 600
+  .bm-modes, .bm-tools
+    > button
+      flex 1 1 0
+      min-width 0
+      padding 0 4px
+      white-space nowrap
+      gap 7px
+      font-size 13px
+      font-weight 500
+      transition background-color .15s, color .15s
+      svg
+        flex none
+      &:focus-visible
+        outline 2px solid var(--bm-ink)
+        outline-offset -2px
+  .bm-modes
+    gap 16px
+    border-bottom 1px solid var(--window-seam)
+    > button
+      position relative
+      flex 0 1 auto
+      height 33px
+      padding 0 3px
+      color var(--bm-fg)
+      font-weight 400
+      &:hover, &[aria-pressed=true]
+        background transparent
+        color var(--text)
+      &[aria-pressed=true]
+        font-weight 600
+        cursor default
+        &:after
+          content ''
+          position absolute
+          bottom -1px
+          left 50%
+          transform translateX(-50%)
+          width 24px
+          height 2px
+          border-radius 1px
+          background var(--bm-accent)
+  .bm-tools
+    margin 6px 0
+    gap 3px
+    > button
+      height 30px
+      color var(--bm-fg)
+      &:hover
+        color var(--bm-ink)
+        background var(--bm-on)
+      &:active
+        transform translateY(1px)
+    .bm-add, .bm-group
+      position relative
+      svg
+        color var(--bm-ink)
+    .bm-group:before
+      content ''
+      position absolute
+      left -2px
+      width 1px
+      height 14px
+      background var(--window-seam)
+    .bm-more
+      flex 0 0 30px
+      font-size 18px
+  .bm-footer, .bm-empty
+    color var(--bm-fg)
+    font-size 12px
+    line-height 18px
+  .bm-search
+    padding 0
+    .tree-sort-wrap
+      width 100%
+  .tree-sort-wrap.open .tree-sort-dropdown
+    display block
+    background var(--main)
+    border 1px solid var(--window-seam)
+    border-radius 8px
+  .bm-filters
+    flex-wrap wrap
+    padding 6px 0
+    gap 2px
+    > button
+      color var(--bm-fg)
+      padding 4px 6px
+      gap 3px
+    .bm-fold
+      margin-left auto
+  .bm-footer
+    justify-content space-between
+    padding 7px 10px
+    border-top 1px solid var(--window-seam)
+    > span:last-child
+      color var(--bm-ink)
+  .bm-empty
+    padding 24px 10px
+    text-align center
+  .item-list-wrap
+    margin 4px 0
+    scrollbar-width thin
+    scrollbar-color var(--window-seam) transparent
+  .tree-list-virtual-row
+    padding 0 7px
+  .tree-list-row, .tree-list-row-group, .tree-item
+    height 100%
+    align-items center
+  .tree-list-row
+    border-radius 7px
+    &:hover
+      background var(--bm-hover)
+    &:has(.selected, .kb-selected)
+      background var(--bm-on)
+      box-shadow inset 3px 0 var(--bm-accent)
+  .tree-list-row-group
+    .tree-expander
+      top 50%
+      transform translateY(-50%)
+      width 14px
+      text-align center
+      color var(--bm-fg)
+  .tree-item
+    padding-left 7px
+    color var(--text)
+    &:not(.is-category)
+      border-left 1px solid var(--window-seam)
+      border-radius 0
+    &:hover, &.selected, &.kb-selected
+      outline none
+      color var(--text)
+      background transparent
+    &.is-category .tree-item-title
+      font-weight 600
+      font-size 13px
+    .tree-item-title
+      height 100%
+      gap 7px
+      line-height 18px
+      font-size 13px
+      > .item-icon, .tab-title-tag
+        margin 0
+      .bm-default, .bm-folder
+        font-size 15px
+        color var(--bm-fg)
+    .bm-label
+      flex 1
+      min-width 0
+      small
+        display block
+        color var(--bm-fg)
+        font 11px/16px Menlo, Consolas, monospace
+        overflow hidden
+        text-overflow ellipsis
+    .bm-action
+      color var(--bm-fg)
+      display inline-flex
+      gap 4px
+      align-items center
+      font-size 12px
+      > span:last-child
+        display none
+  .tree-item.selected, .tree-item.kb-selected
+    .bm-action
+      color var(--bm-ink)
+      > span:last-child
+        display inline
+  .bm-star
+    color var(--bm-fg)
+    border none
+    background transparent
+    cursor pointer
+    padding 5px
+    line-height 1
+    &[aria-pressed=true]
+      color #e8a439
+    &:hover
+      color var(--bm-ink)
+  .bm-count
+    padding 0 6px
+    color var(--bm-fg)
+    font 11px Menlo, monospace
+  .tree-item-op-wrap
+    gap 3px
+    > *
+      width 20px
+      height 26px
+      color var(--bm-fg)
+      &:hover
+        color var(--bm-ink)
+  &.bm-edit .tree-list-row-group .tree-item-op-wrap
+    display flex
+    > :not(.anticon-folder-add, .edit-icon)
+      display none
+    .anticon-folder-add, .edit-icon
+      display inline-flex
+    &:hover, &.is-active
+      > *
+        display inline-flex
+  &.bm-compact .bm-label small
+    display none
+
+@container bm (max-width: 285px)
+  .bm-view .bm-filters button:is(.bm-density, .bm-fold) span:not(.anticon)
+    display none
+  .bm-view .bm-tools, .bm-view .bm-modes
+    > button:not(.bm-more)
+      gap 4px
+      font-size 12px
+      padding 0
+      svg
+        width 15px
+        height 15px
+  .bm-view .bm-action > span:last-child
+    display none !important
+@container bm (max-width: 235px)
+  .bm-view .bm-tools, .bm-view .bm-modes
+    > button:not(.bm-more)
+      font-size 11px
+      gap 3px
+  .bm-view .bm-tools .bm-more
+    flex-basis 24px
+@container bm (max-width: 205px)
+  .bm-view .bm-tools > button:not(.bm-more) svg
+    display none
+@container bm (max-width: 235px)
+  .bm-view .bm-count
+    display none
+
+.bm-view .bm-group-symbol
+  display inline-flex
+  position relative
+  flex none
+  i
+    position absolute
+    bottom -2px
+    right -3px
+    width 8px
+    height 8px
+    border 1px solid var(--main)
+    border-radius 50%
+
+.bm-dialog
+  .ant-modal-body
+    max-height calc(100dvh - 160px)
+    overflow auto
+    padding 6px 4px
+  .bm-preview
+    display flex
+    align-items center
+    gap 12px
+    padding 12px 14px
+    border-radius 10px
+    background unquote('color-mix(in srgb, var(--group-color) 8%, transparent)')
+    border 1px solid unquote('color-mix(in srgb, var(--group-color) 25%, transparent)')
+    .bm-emblem
+      display grid
+      place-items center
+      flex none
+      width 44px
+      height 44px
+      color var(--group-color)
+      font-size 26px
+      border-radius 10px
+      background unquote('color-mix(in srgb, var(--group-color) 18%, transparent)')
+    > div
+      min-width 0
+      strong, div
+        display block
+        white-space nowrap
+        overflow hidden
+        text-overflow ellipsis
+      strong
+        font-size 16px
+      div
+        opacity .7
+        font-size 12px
+  .bm-details
+    display grid
+    align-items center
+    grid-template-columns auto minmax(0, 1fr)
+    gap 12px 16px
+    padding 18px 0
+    border-bottom 1px solid var(--window-seam)
+    margin-bottom 14px
+    label
+      font-size 13px
+      font-weight 500
+  [role=alert]
+    color var(--error)
+    margin-bottom 10px
+  .ant-modal-footer
+    border-top 1px solid var(--window-seam)
+    padding-top 14px

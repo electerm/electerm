@@ -3,6 +3,7 @@
  */
 
 import { memo } from 'react'
+import { FolderOutlined, CodeOutlined, ArrowRightOutlined, EditOutlined } from '@ant-design/icons'
 import { createTitleTag } from '../../common/create-title'
 import classnames from 'classnames'
 import highlight from '../common/highlight'
@@ -79,29 +80,18 @@ function TreeListItem (props) {
       level2: item.level === 2
     }
   )
-  const tag = isGroup ? '' : createTitleTag(item)
-  const colorTag = isGroup && item.color
+  const tag = isGroup ? '' : createTitleTag(item) || (props.workspace && <CodeOutlined className='bm-default' />)
+  const folder = props.workspace
+    ? <FolderOutlined className='bm-folder' style={{ color: item.color }} />
+    : item.color && <span className='category-color-tag' style={{ backgroundColor: item.color }} />
+  const groupTag = item.icon
     ? (
-      <span
-        className='category-color-tag'
-        style={{
-          backgroundColor: item.color
-        }}
-      />
+      <span className='bm-group-symbol'>
+        <ItemIcon icon={item.icon} color={item.color} size={16} fallback={folder} />
+        {props.workspace && item.color && <i style={{ backgroundColor: item.color }} />}
+      </span>
       )
-    : null
-  // a group shows its icon when it has one, and its colour square otherwise;
-  // bookmarks go through createTitleTag above
-  const groupTag = isGroup && (item.icon || item.color)
-    ? (
-      <ItemIcon
-        icon={item.icon}
-        color={item.color}
-        size={12}
-        fallback={colorTag}
-      />
-      )
-    : null
+    : folder
   const title = isGroup
     ? item.title
     : props.itemLabel
@@ -115,10 +105,15 @@ function TreeListItem (props) {
   const depthMark = props.indentCapped
     ? <span className='tree-item-depth-mark'>›</span>
     : null
+  const splitAt = props.workspace && !isGroup && item.title && item.host
+    ? title.indexOf(item.title + ' - ')
+    : -1
+  const end = splitAt < 0 ? title.length : splitAt + item.title.length
+  const detail = title.slice(end + 3)
   const titleHighlight = isGroup
     ? item.title || 'no title'
     : highlight(
-      title,
+      title.slice(0, end),
       parseSearchKeywords(props.keyword).include
     )
   const propsAll = {
@@ -152,7 +147,16 @@ function TreeListItem (props) {
         {...titleProps}
       >
         {depthMark}{isGroup ? groupTag : tag}
-        <span className='elli'>{titleHighlight}</span>
+        <span className='elli bm-label'>
+          {titleHighlight}
+          {detail && <small>{highlight(detail, parseSearchKeywords(props.keyword).include)}</small>}
+        </span>
+        {props.workspace && !isGroup && (
+          <span className='bm-action'>
+            {props.staticList ? <ArrowRightOutlined /> : <EditOutlined />}
+            <span>{window.translate(props.staticList ? 'connect' : 'edit')}</span>
+          </span>
+        )}
       </div>
     </div>
   )

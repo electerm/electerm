@@ -4,10 +4,10 @@ import {
   ImportOutlined,
   ExportOutlined,
   CodeOutlined,
-  MenuOutlined,
+  EllipsisOutlined,
   EditOutlined
 } from '@ant-design/icons'
-import { Button, Space, Dropdown, Flex } from 'antd'
+import { Button, Dropdown } from 'antd'
 import copy from 'json-deep-copy'
 import time from '../../common/time'
 import download from '../../common/download'
@@ -86,56 +86,17 @@ export default function BookmarkToolbar (props) {
     }
   ]
 
-  const ddProps = {
-    menu: {
-      items
-    }
-  }
-
   return (
-
-    <div className='pd1b pd1r'>
-      <Flex justify='space-between' align='center'>
-        <div>
-          <Space.Compact>
-            <Button onClick={onNewBookmark} title={titleNew}>
-              <BookOutlined className='with-plus' />
-            </Button>
-            <Button onClick={onNewBookmarkGroup}>
-              <FolderOutlined className='with-plus' />
-            </Button>
-            <Button
-              icon={<EditOutlined />}
-              onClick={handleToggleEdit}
-              title={e('edit')}
-            />
-            <Button
-              icon={<ExportOutlined />}
-              onClick={handleDownload}
-              title={e('export')}
-              className='download-bookmark-icon'
-            />
-            <Upload
-              beforeUpload={beforeUpload}
-              fileList={[]}
-              className='upload-bookmark-icon'
-            >
-              <Button
-                icon={<ImportOutlined />}
-                title={e('importFromFile')}
-              />
-            </Upload>
-            <Button onClick={onSshConfigs}>
-              <CodeOutlined />
-            </Button>
-          </Space.Compact>
-        </div>
-        <div>
-          <Dropdown {...ddProps}>
-            <MenuOutlined />
-          </Dropdown>
-        </div>
-      </Flex>
-    </div>
+    <>
+      <Dropdown menu={{ items: items.map((item, i) => ({ ...item, key: String(i) })) }} trigger={['click']}>
+        <Button type='text' className='bm-more' title={e('menu')} icon={<EllipsisOutlined />} />
+      </Dropdown>
+      <div hidden>
+        <button className='download-bookmark-icon' onClick={handleDownload} />
+        <Upload beforeUpload={beforeUpload} fileList={[]} className='upload-bookmark-icon'>
+          <Button icon={<ImportOutlined />} />
+        </Upload>
+      </div>
+    </>
   )
 }

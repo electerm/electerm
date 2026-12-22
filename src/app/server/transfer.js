@@ -4,6 +4,7 @@
 
 const fs = require('original-fs')
 const tar = require('../lib/tar-stream')
+const { elevatedDownload, permissionDenied, supportsSudoFile } = require('./elevated-read')
 const _ = require('../lib/lodash.js')
 const log = require('../common/log')
 const { createSessionChannels } = require('./session-ssh/session-channels')
@@ -20,6 +21,7 @@ class Transfer {
   constructor ({
     remotePath,
     localPath,
+    editorText,
     options = {},
     id,
     type = 'download',
@@ -45,7 +47,11 @@ class Transfer {
     this.hadError = false
     this.isUpload = isd
     this.isDirectory = isDirectory
+    if (type === 'upload' && !isDirectory && typeof editorText === 'string') {
+      this.editorText = editorText
+    }
     this.options = options
+    this.allowPrompt = (type === 'upload' || type === 'download') && !isDirectory && options.promptForSudo === true && supportsSudoFile(conn, remotePath, encode)
     this.concurrency = options.concurrency || defaultConcurrency
     this.chunkSize = options.chunkSize || defaultChunkSize
     this.mode = options.mode
@@ -56,7 +62,7 @@ class Transfer {
         id: 'transfer:data:' + id,
         data
       })
-    }, 3000)
+    }, type === 'upload' ? 300 : 3000)
     this.timers = {}
 
     this.ws = ws
@@ -104,6 +110,23 @@ class Transfer {
       }
     }
 
+    // Editor saves have no local file. Keep the snapshot in memory and use
+    // the same permission handshake as an ordinary upload.
+    if (this.editorText !== undefined) {
+      this.fsize = Buffer.byteLength(this.editorText)
+      try {
+        if (!this.ownsSftp && fileSession) {
+          await fileSession.writeFile(this.dstPath, this.editorText, this.mode)
+        } else {
+          await require('./sftp-file').writeRemoteFile(this.sftp, this.dstPath, this.editorText, this.mode)
+        }
+      } catch (err) {
+        if (!this.onDestroy) this.onDstOpen(err)
+        return
+      }
+      if (!this.onDestroy) this.onEnd()
+      return
+    }
     if (!this.ownsSftp && fileSession) {
       this.sftp = fileSession.transferChannel(this.isDirectory ? undefined : () => this.onDestroy)
       if (type === 'download') this.src = this.sftp
@@ -227,6 +250,9 @@ class Transfer {
   }
 
   onSrcOpen = (err, sourceHandle) => {
+    if (this.src !== fs && this.allowPrompt && permissionDenied(err)) {
+      return this.requestSudo(err, password => elevatedDownload(this, password))
+    }
     if (err) {
       return this.onError(err)
     }
@@ -256,11 +282,29 @@ class Transfer {
       }
       return th.onError(err)
     }
+    this.allowPrompt = this.allowPrompt && attrs.isFile()
     this.fsize = attrs.size
     this.openFile(dst, dstPath, 'w', this.onDstOpen)
   }
 
+  requestSudo = (err, run) => {
+    this.allowPrompt = false
+    this.disposePrompt = this.ws.once(({ approved, password }) => {
+      if (this.onDestroy) return
+      if (approved !== true || typeof password !== 'string' || /[\r\n\0]/.test(password)) {
+        return this.onError(err)
+      }
+      Promise.resolve().then(() => {
+        if (!this.onDestroy) return run(password)
+      }).catch(error => this.onError(error))
+    }, 'sudo:' + this.id)
+    this.ws.s({ id: 'transfer:permission:' + this.id })
+  }
+
   onDstOpen = (err, destHandle) => {
+    if (this.dst !== fs && this.allowPrompt && permissionDenied(err)) {
+      return this.requestSudo(err, password => require('./elevated-upload').elevatedUpload(this, password))
+    }
     if (err) {
       return this.onError(err)
     }
@@ -510,6 +554,7 @@ class Transfer {
   destroy = () => {
     if (this.onDestroy) return
     this.onDestroy = true
+    this.disposePrompt?.()
     this.folderChannels?.close()
     this.activeTransfer?.destroy?.()
     setTimeout(this.kill, 200)

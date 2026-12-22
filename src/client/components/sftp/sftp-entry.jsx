@@ -1,4 +1,5 @@
-import { Component, createRef } from 'react'
+import { DeleteSummary, DecisionTitle } from './file-decision'
+import { Component, createRef, lazy, Suspense } from 'react'
 import { refs } from '../common/ref'
 import generate from '../../common/uid'
 import { ftpListTimeSortKey } from '../../common/file-modify-time-sort'
@@ -8,7 +9,7 @@ import { Button, Spin } from 'antd'
 import { notification } from '../common/notification'
 import Modal from '../common/modal'
 import clone from '../../common/to-simple-obj'
-import { some, pick, debounce } from 'lodash-es'
+import { pick, debounce } from 'lodash-es'
 import FileSection from './file-item'
 import { createRemoteEditors } from './remote-editors'
 import resolve from '../../common/resolve'
@@ -42,6 +43,8 @@ import getProxy from '../../common/get-proxy'
 import { createTerm } from '../terminal/terminal-apis'
 import './sftp.styl'
 
+const SudoUpload = lazy(() => import('../file-transfer/sudo-upload'))
+const RemoteEditor = lazy(() => import('./remote-editor'))
 const e = window.translate
 
 export default class Sftp extends Component {
@@ -382,12 +385,11 @@ export default class Sftp extends Component {
 
   remoteDel = async (file) => {
     const { name, isDirectory, path } = file
-    const { sftp } = this
-    const func = isDirectory
-      ? sftp.rmdir
-      : sftp.rm
+    const func = isDirectory && !file.isSymbol ? 'rmdir' : 'rm'
     const p = resolve(path, name)
-    return func(p).then(() => file).catch(error => { window.store.onError(error) })
+    return this.runRemote(func, p).then(() => file).catch(error => {
+      if (!error.sudoCancelled) window.store.onError(error)
+    })
   }
 
   forgetRemovedFiles = files => {
@@ -449,8 +451,12 @@ export default class Sftp extends Component {
   confirmDelete = (files) => {
     return new Promise((resolve) => {
       Modal.confirm({
-        title: this.renderDelConfirmTitle(files),
-        okText: e('ok'),
+        className: 'file-decision delete-decision',
+        width: 520,
+        confirmOnEnter: false,
+        title: <DecisionTitle deleting />,
+        content: <DeleteSummary files={files} host={this.props.tab.host} />,
+        okText: e('del'),
         cancelText: e('cancel'),
         onOk: () => resolve(true),
         onCancel: () => resolve(false)
@@ -483,29 +489,6 @@ export default class Sftp extends Component {
       return this.refreshAfterRemoval(removed, files)
     }
     this[type + 'List']()
-  }
-
-  renderDelConfirmTitle (files = this.getSelectedFiles(), pureText) {
-    const hasDirectory = some(files, f => f.isDirectory)
-    const names = hasDirectory ? e('filesAndFolders') : e('files')
-    if (pureText) {
-      const t1 = hasDirectory
-        ? e('delTip1')
-        : ''
-      return `${e('delTip')} ${names} ${t1} (${files.length})`
-    }
-    return (
-      <div className='wordbreak'>
-        {e('delTip')}
-        {names}
-        {
-          hasDirectory
-            ? e('delTip1')
-            : ''
-        }
-        (<b className='mg1x'>{files.length}</b>)
-      </div>
-    )
   }
 
   enter = (type, e) => {
@@ -547,6 +530,9 @@ export default class Sftp extends Component {
 
   initData = (terminalId = this.terminalId, port = this.port, session = this.sessionEndpoint) => {
     const reconnect = this.sessionEndpoint && session !== this.sessionEndpoint && this.shouldRenderRemote()
+    if (session && session !== this.sessionEndpoint && this.shouldRenderRemote()) {
+      window.store.transferSessions[this.props.tab.id] = generate()
+    }
     this.terminalId = terminalId
     this.port = port
     this.sessionEndpoint = session
@@ -788,7 +774,66 @@ export default class Sftp extends Component {
     })
   }
 
+  sudoQueue = Promise.resolve()
+
+  // Only interactive pane actions may request elevation. Other users of the
+  // same SFTP client (background transfers, MCP) keep ordinary permissions.
+  runRemote = (func, ...args) => this.runWhileActive(() => true, func, ...args)
+
+  runWhileActive = async (active, func, ...args) => {
+    const client = this.sftp
+    const request = this.requests.remote
+    try {
+      return await client[func](...args)
+    } catch (error) {
+      if (!error.allowSudo || client.type === 'ftp') throw error
+      return this.askSudo(client, request, func, args, active)
+    }
+  }
+
+  askSudo = (client, request, func, [remotePath, value], active) => {
+    const operation = func === 'listPage' ? 'list' : func
+    const target = ['mv', 'rename', 'chmod'].includes(operation) ? value : undefined
+    const current = () => active() && !this.disposed && this.sftp === client &&
+      (operation !== 'list' || request === this.requests.remote)
+    const cancelled = Object.assign(new Error('Cancelled'), { sudoCancelled: true })
+    const job = this.sudoQueue.then(async () => {
+      if (!current()) throw cancelled
+      const asPage = items => func === 'listPage' ? { items, cursor: null } : items
+      if (operation === 'list') {
+        const result = await client.sudoFileAction('list', remotePath, null, null, true)
+        if (!current()) throw cancelled
+        if (!result.denied) return asPage(result)
+      }
+      const { host, username, port, srcId } = this.props.tab
+      const answer = await new Promise(resolve => {
+        const prompt = {
+          key: generate(),
+          host,
+          port,
+          srcId,
+          username: client.account || username,
+          operation,
+          remotePath,
+          target,
+          handleAnswer: (password, commit, reuse) => resolve({ password, commit, reuse })
+        }
+        this.sudoPrompt = prompt
+        this.setState({ sudoPrompt: prompt })
+      })
+      this.sudoPrompt = null
+      if (!this.disposed) this.setState({ sudoPrompt: null })
+      if (!current() || answer.password === null) throw cancelled
+      const result = await client.sudoFileAction(operation, remotePath, target, answer.password, answer.reuse)
+      answer.commit?.()
+      return asPage(result)
+    })
+    this.sudoQueue = job.catch(() => {})
+    return job
+  }
+
   closeRemote = () => {
+    this.sudoPrompt?.handleAnswer(null)
     this.pendingMove = null
     this.reading = null
     this.connection = null
@@ -820,6 +865,7 @@ export default class Sftp extends Component {
         }), { returnAccount: true })
         if (this.connection !== connection) return
         if (connected) {
+          client.account = connected.username
           this.canPage = connected.listPage
           client.canOpenFile = connected.canOpenFile
           this.sftp = client
@@ -976,7 +1022,7 @@ export default class Sftp extends Component {
         let anchors
         files = []
         do {
-          const page = await client.listPage(request.path, cursor, expand)
+          const page = await this.runRemote('listPage', request.path, cursor, expand)
           if (this.disposed || this.requests[type] !== request) return
           // A refresh may start with the viewport above a pending
           // keyboard move. Keep its selection mounted until the fresh
@@ -1001,7 +1047,8 @@ export default class Sftp extends Component {
         // The file socket processes this before any subsequent reads.
         client.acceptDirectory(cursor).catch(window.store.onError)
       } else if (remote) {
-        files = this.remoteFiles(await client.list(request.path), request.path)
+        const items = returnList ? await client.list(request.path) : await this.runRemote('list', request.path)
+        files = this.remoteFiles(items, request.path)
       } else {
         files = await this.getLocalList(request.path)
       }
@@ -1045,7 +1092,7 @@ export default class Sftp extends Component {
       if (!this.disposed && this.requests[type] === request) {
         request.path = current
         this.setState({ [type + 'PathTemp']: current })
-        window.store.onError(error)
+        if (!error.sudoCancelled) window.store.onError(error)
         if (remote && request.refreshOnFailure) this.remoteList()
       }
     } finally {
@@ -1238,6 +1285,23 @@ export default class Sftp extends Component {
     }
   }
 
+  openRemoteEditor = (file, download) => {
+    const { host, username, port, srcId } = this.props.tab
+    if (!this.sftp) return
+    this.setState({
+      editorRequest: {
+        download,
+        listBounds: document.getElementById('id-' + this.state.id)?.querySelector('.sftp-remote-section')?.getBoundingClientRect(),
+        key: generate(),
+        name: file.name,
+        path: resolve(file.path, file.name),
+        mode: file.mode,
+        client: this.sftp,
+        destination: { host, username: this.sftp.account || username, port, srcId }
+      }
+    })
+  }
+
   getFileProps = (file, type) => {
     return {
       ...this.props,
@@ -1248,6 +1312,8 @@ export default class Sftp extends Component {
       ...pick(this, [
         'sftp',
         'remoteEditors',
+        'openRemoteEditor',
+        'runRemote',
         'modifier',
         'localList',
         'remoteList',
@@ -1260,7 +1326,6 @@ export default class Sftp extends Component {
         'getFileList',
         'onGoto',
         'addTransferList',
-        'renderDelConfirmTitle',
         'getSelectedFiles',
         'getFileItemById'
       ]),
@@ -1531,7 +1596,8 @@ export default class Sftp extends Component {
         </div>
       )
     }
-    const { height } = this.props
+    const { height, activeTabId, tab } = this.props
+    const { editorRequest } = this.state
     const all = {
       className: 'sftp-wrap overhide relative',
       id: `id-${id}`,
@@ -1541,9 +1607,22 @@ export default class Sftp extends Component {
       <div
         {...all}
       >
-        {
-          this.renderSections()
-        }
+        {this.renderSections()}
+        {this.state.sudoPrompt && activeTabId === tab.id && (
+          <Suspense fallback={null}>
+            <SudoUpload key={this.state.sudoPrompt.key} prompt={this.state.sudoPrompt} onAnswer={this.state.sudoPrompt.handleAnswer} />
+          </Suspense>
+        )}
+        {editorRequest && (
+          <Suspense fallback={null}>
+            <RemoteEditor
+              request={editorRequest} client={this.sftp}
+              visible={activeTabId === tab.id}
+              refresh={this.remoteList}
+              onClose={() => this.setState({ editorRequest: null })}
+            />
+          </Suspense>
+        )}
       </div>
     )
   }

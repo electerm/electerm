@@ -1,9 +1,7 @@
 import React, { useState, memo, useCallback, useEffect, useRef } from 'react'
-import { debounce } from 'lodash-es'
 import { Space, Button } from 'antd'
 import { SortAscendingOutlined, CaretUpOutlined, CaretDownOutlined } from '@ant-design/icons'
 import Search from '../common/search'
-import runIdle from '../../common/run-idle'
 
 function cycleSort (currentField, currentDir, clickedField) {
   if (currentField === clickedField) {
@@ -29,22 +27,25 @@ export default memo(function TreeSearchComponent ({
   const [open, setOpen] = useState(false)
   const wrapRef = useRef(null)
 
-  const performSearch = debounce((term) => {
-    runIdle(() => {
-      onSearch(term)
-    })
-  })
+  useEffect(() => {
+    if (!keyword) setSearchTerm(term => term.trim() ? '' : term)
+  }, [keyword])
 
   const handleChange = (e) => {
-    const term = e.target.value
-    setSearchTerm(term)
-    performSearch(term)
+    setSearchTerm(e.target.value)
+    onSearch(e.target.value)
   }
 
   const handleKeyDown = (e) => {
-    if (onKeyDown) {
-      onKeyDown(e)
-    }
+    if (e.key === 'Escape' && (open || searchTerm)) {
+      e.stopPropagation()
+      e.preventDefault()
+      if (open) setOpen(false)
+      else {
+        setSearchTerm('')
+        onSearch('')
+      }
+    } else onKeyDown?.(e)
   }
 
   const handleSortClick = useCallback((field) => {
@@ -80,11 +81,13 @@ export default memo(function TreeSearchComponent ({
           onChange={handleChange}
           onKeyDown={handleKeyDown}
           value={searchTerm}
+          placeholder={/^zh/i.test(window.initLanguage || window.store.config.language) ? '搜索名称、主机、用户或分组' : window.translate('search')}
           allowClear
           autoFocus={autoFocus}
         />
         <Button
           className={`tree-sort-trigger pointer${isSortActive ? ' active' : ''}`}
+          title={window.translate('sort')}
           onClick={handleTriggerClick}
           icon={<SortAscendingOutlined />}
         />

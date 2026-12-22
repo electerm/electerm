@@ -213,7 +213,7 @@ export default function SimpleEditor (props) {
         <Input.Search
           value={searchKeyword}
           onChange={handleChange}
-          placeholder='Search in text...'
+          placeholder={e('search')}
           allowClear
           enterButton={<SearchOutlined />}
           onSearch={handleSearch}
@@ -223,7 +223,8 @@ export default function SimpleEditor (props) {
         />
         <Button
           onClick={copyEditorContent}
-          className='mg3l'
+          title={e('copy')}
+          className='mg1l'
         >
           <CopyOutlined />
         </Button>
@@ -232,6 +233,7 @@ export default function SimpleEditor (props) {
         ref={editorRef}
         value={props.value}
         onChange={props.onChange}
+        spellCheck={false}
         rows={20}
       />
     </div>

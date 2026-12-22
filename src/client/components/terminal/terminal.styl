@@ -255,3 +255,53 @@
   position absolute
   inset 0
   overflow auto
+
+.terminal-suggestions-wrap.password-picker
+  box-sizing border-box
+  min-width 0
+  width 380px
+  border-radius 10px
+  overflow hidden
+  .password-heading
+    display flex
+    align-items center
+    gap 8px
+    flex none
+    background var(--window-header)
+    border-bottom 1px solid var(--window-seam)
+    padding 9px 16px
+    color var(--text)
+    font-size 13px
+    font-weight 600
+    .anticon
+      color var(--primary)
+    kbd
+      margin-left auto
+      border 1px solid var(--window-edge)
+      border-radius 4px
+      font 11px/16px ui-monospace, monospace
+      padding 0 4px
+      opacity .75
+  .terminal-suggestions-list
+    max-width none
+    max-height none
+    padding 6px
+    border 0
+  .suggestion-item:has(.password-current)
+    position sticky
+    top 0
+    z-index 1
+    background var(--window-header)
+    box-shadow 0 1px var(--window-seam)
+  .suggestion-item
+    width 100%
+    background transparent
+    border 0
+    border-radius 6px
+    padding 8px 10px
+    font inherit
+    &:hover, &:focus-visible
+      background unquote('color-mix(in srgb, var(--primary) 12%, transparent)')
+    &:focus-visible
+      outline 2px solid var(--primary)
+      outline-offset -2px

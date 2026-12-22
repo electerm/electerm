@@ -60,3 +60,53 @@ tr.dnd-after > td
   .sync-suggest-action
     color var(--success)
     font-weight 500
+
+// Overlay surfaces use the current theme's foreground for contrast in
+// dark, light and custom palettes. Inset strokes leave layout sizes intact.
+body
+  --window-edge unquote('color-mix(in srgb, var(--text) 27%, transparent)')
+  --window-seam unquote('color-mix(in srgb, var(--text) 15%, transparent)')
+  --window-header unquote('color-mix(in srgb, var(--text) 7%, var(--main))')
+  --window-shadow 0 16px 44px rgba(0,0,0,.28), 0 3px 10px rgba(0,0,0,.17)
+
+  .custom-modal-content,
+  .ant-modal .ant-modal-container,
+  .ant-popover .ant-popover-container,
+  .ant-drawer .ant-drawer-section,
+  .ant-dropdown .ant-dropdown-menu,
+  .ant-select-dropdown,
+  .terminal-suggestions-wrap
+    box-shadow var(--window-shadow)
+    outline 1px solid var(--window-edge)
+    outline-offset -1px
+
+  .ant-popover
+    box-sizing border-box
+    &:not(.transfer-list-card)
+      max-width unquote('min(680px, calc(100vw - 24px))')
+    .ant-popover-container
+      box-sizing border-box
+      overflow-wrap anywhere
+
+  .custom-modal-header
+    background var(--window-header)
+    border-radius inherit
+    border-bottom-left-radius 0
+    border-bottom-right-radius 0
+    border-bottom-color var(--window-seam)
+  .custom-modal-footer
+    border-top-color var(--window-seam)
+  .custom-modal-cancel-btn
+    box-shadow inset 0 0 0 1px var(--window-edge)
+  .custom-modal-close:focus-visible
+    outline 2px solid var(--primary)
+
+  .ant-modal .ant-modal-header, .ant-popover .ant-popover-title
+    padding-bottom 10px
+    box-shadow 0 1px var(--window-seam)
+  .ant-modal .ant-modal-footer:not(:empty)
+    padding-top 12px
+    box-shadow 0 -1px var(--window-seam)
+  .ant-drawer .ant-drawer-header
+    background var(--window-header)
+    border-bottom-color var(--window-seam)

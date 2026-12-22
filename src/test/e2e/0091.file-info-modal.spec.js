@@ -1,4 +1,4 @@
-const { statSync } = require('node:fs')
+const { statSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 const { _electron: electron } = require('@playwright/test')
 const { test: it, expect } = require('@playwright/test')
@@ -41,10 +41,48 @@ describe('file info modal', function () {
       const dir = join(appOptions.env.HOME, 'Documents')
       const mode = () => statSync(dir).mode & 0o777
       const before = mode()
-      await page.locator('.file-props .pd1b > .pd1b:has-text("other") button:has-text("read")').click()
+      const input = page.getByLabel('Octal permissions')
+      await expect(input).toHaveValue(before.toString(8).padStart(3, '0'))
+      await page.locator('[data-permission="other-read"] input').click()
+      await expect(input).toHaveValue((before ^ 4).toString(8).padStart(3, '0'))
       await page.locator('.custom-modal-footer .ant-btn-primary').click()
       await expect.poll(mode).toBe(before ^ 0o004)
       await expect(page.locator('.file-props')).toHaveCount(0)
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('keeps octal edits, checkboxes and read-only file properties consistent', async () => {
+    it.skip(process.platform === 'win32', 'Local permission editing requires POSIX')
+    const name = '01-' + 'report-'.repeat(16) + 'final.csv'
+    const file = join(appOptions.env.HOME, name)
+    writeFileSync(file, 'fixture', { mode: 0o600 })
+    const app = await electron.launch({ ...appOptions, env: { ...appOptions.env, LC_ALL: 'en_US.UTF-8' } })
+    try {
+      const page = await app.firstWindow()
+      extendClient(page, app)
+      await page.locator('.session-current .split-view-toggle').click()
+      const item = '.session-current .sftp-local-section .real-file-item[title="' + name + '"]'
+      await page.withContextMenu(item, '.ant-dropdown-menu-item:has-text("Edit Permission")')
+      const input = page.getByLabel('Octal permissions')
+      const save = page.locator('.mode-actions .ant-btn-primary')
+      await expect(save).toBeDisabled()
+      await input.fill('688')
+      await expect(save).toBeDisabled()
+      await input.fill('631')
+      await expect(page.locator('.mode-summary code')).toHaveText('rw--wx--x')
+      await expect(page.locator('[data-permission="other-exec"] input')).toBeChecked()
+      await input.fill('640')
+      await save.click()
+      await expect.poll(() => statSync(file).mode & 0o777).toBe(0o640)
+      await page.withContextMenu(item, '.anticon-info-circle')
+      await expect(page.locator('.mode-summary b')).toHaveText('640')
+      await expect(page.locator('.mode-matrix input')).toHaveCount(0)
+      await page.setViewportSize({ width: 360, height: 480 })
+      await expect(page.locator('.mode-file strong')).toHaveText(/01-.*….*final.csv/)
+      const body = page.locator('.mode-dialog .custom-modal-body')
+      await expect.poll(() => body.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     } finally {
       await app.close()
     }
@@ -121,19 +159,11 @@ async function testEditFolderPermission (client, folderType) {
   // Change a specific permission (e.g., 'other' 'write')
   const targetGroup = 'other'
   const targetPermission = 'write'
-  const buttonSelector = `.custom-modal-container .pd1b:has-text("${targetGroup}") .ant-btn:has-text("${targetPermission}")`
-
-  const initialClass = await client.getAttribute(buttonSelector, 'class')
-  const initiallyActive = initialClass.includes('ant-btn-primary')
-
-  await client.click(buttonSelector)
-  await delay(200)
-
-  const newClass = await client.getAttribute(buttonSelector, 'class')
-  const nowActive = newClass.includes('ant-btn-primary')
-
-  console.log(`${targetGroup} ${targetPermission}: Initial: ${initiallyActive}, Now: ${nowActive}`)
-  expect(nowActive).not.toBe(initiallyActive)
+  const cell = client.locator(`[data-permission="${targetGroup}-${targetPermission}"]`)
+  const checkbox = cell.locator('input')
+  const nowActive = !await checkbox.isChecked()
+  await checkbox.click()
+  await expect(checkbox).toBeChecked({ checked: nowActive })
 
   // Save the changes
   await client.click('.custom-modal-footer .ant-btn-primary')
@@ -150,9 +180,8 @@ async function testEditFolderPermission (client, folderType) {
   await delay(1200)
 
   // Verify that the specific permission was updated in the folder properties
-  const infoButtonClass = await client.getAttribute(buttonSelector, 'class')
-  const infoButtonActive = infoButtonClass.includes('ant-btn-primary')
-  expect(infoButtonActive).toBe(nowActive)
+  await expect(cell).toHaveAttribute('data-enabled', String(nowActive))
+  await expect(checkbox).toHaveCount(0)
 
   // Close the folder properties modal
   await client.click('.custom-modal-close')

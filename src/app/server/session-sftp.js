@@ -101,6 +101,8 @@ class Sftp extends TerminalBase {
 
   async remoteInitSftp (initOptions) {
     if (this.closed) throw new Error('SFTP session closed')
+    this.sudoReads?.close()
+    this.sudoReads = null
     this.initOptions = initOptions
     this.transfers = {}
     const { terminalId } = initOptions
@@ -143,6 +145,7 @@ class Sftp extends TerminalBase {
   kill () {
     if (this.closed) return
     this.closed = true
+    this.sudoReads?.close()
     this.openCopies.close()
     this.opening?.abort()
     for (const task of this.handleQueue.splice(0)) task.reject(new Error('SFTP session closed'))
@@ -556,6 +559,10 @@ class Sftp extends TerminalBase {
    * @param {String} remotePath
    * @return {Promise} list
    */
+  async sudoFileAction (action, path, target, password, reuse) {
+    return require('./elevated-action').sudoFileAction(this, action, path, target, password, reuse)
+  }
+
   list (remotePath) {
     return this.withFileHandle(async () => {
       const { sftp } = this
@@ -912,7 +919,10 @@ class Sftp extends TerminalBase {
    * https://github.com/mscdex/ssh2/blob/master/SFTP.md
    * @return {Promise}
    */
-  readFile (remotePath) {
+  readFile (remotePath, options) {
+    if (options?.preview === true) {
+      return require('./elevated-read').readPreview(this, remotePath, options.password, options.reuse)
+    }
     return this.withFileHandle(() => readRemoteFile(this.sftp, remotePath))
   }
 

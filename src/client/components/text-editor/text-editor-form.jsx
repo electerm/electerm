@@ -17,41 +17,10 @@ export default function TextEditorForm (props) {
     form.resetFields()
   }, [props.text])
 
-  function submit () {
-    form.submit()
-  }
-
-  async function handleSubmit (res) {
-    props.submit(res)
-  }
-
-  // function onPressEnter (e) {
-  //   e.stopPropagation()
-  // }
-
-  function reset () {
-    form.resetFields()
-  }
-
-  const {
-    text,
-    loading
-  } = props
-  const popsEdit = {
-    type: 'primary',
-    className: 'mg1r mg1b',
-    disabled: loading,
-    onClick: props.editWith
-  }
-  const popsCancel = {
-    type: 'dashed',
-    onClick: props.cancel,
-    disabled: loading,
-    className: 'mg2r mg1b'
-  }
+  const { text, loading } = props
   return (
     <Form
-      onFinish={handleSubmit}
+      onFinish={values => props.submit(values)}
       form={form}
       name='text-edit-form'
       className='file-edit-form'
@@ -61,36 +30,16 @@ export default function TextEditorForm (props) {
       <FormItem name='text' noStyle>
         <SimpleEditor path={props.path} />
       </FormItem>
-      <div className='file-edit-actions pd1t pd2b'>
-        <Button
-          type='primary'
-          className='mg1r mg1b'
-          disabled={loading}
-          onClick={submit}
-        >{e('save')}
-        </Button>
-        <Button
-          type='dashed'
-          className='mg1r mg1b'
-          disabled={loading}
-          onClick={reset}
-        >{e('reset')}
-        </Button>
-        <Button
-          {...popsCancel}
-        >{e('cancel')}
-        </Button>
-      </div>
-      <div className='file-edit-actions pd1t pd2b'>
-        <Button
-          {...popsEdit}
-        >
-          {e('editWithSystemEditor')}
-        </Button>
-        <EditWithCustomEditor
-          loading={loading}
-          editWithCustom={props.editWithCustom}
-        />
+      <div className='file-edit-actions'>
+        <div className='file-edit-tools'>
+          <Button disabled={loading} onClick={() => props.editWith()}>{e('editWithSystemEditor')}</Button>
+          <EditWithCustomEditor loading={loading} editWithCustom={props.editWithCustom} />
+        </div>
+        <div className='file-edit-controls'>
+          <Button type='text' disabled={loading} onClick={() => form.resetFields()}>{e('reset')}</Button>
+          <Button disabled={loading} onClick={() => props.cancel()}>{e('cancel')}</Button>
+          <Button type='primary' disabled={loading} onClick={() => form.submit()}>{e('save')}</Button>
+        </div>
       </div>
     </Form>
   )

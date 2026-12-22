@@ -31,6 +31,10 @@ export default function FormRenderer ({ config, props, onForm }) {
   const [testing, setTesting] = useState(false)
   const action = useRef('submit')
 
+  useEffect(() => {
+    if (props.dirtyRef) props.dirtyRef.current = false
+  }, [props.formData?.id, config.key])
+
   // hand the form instance up so the header can read the current values
   useEffect(() => {
     if (onForm) {
@@ -44,6 +48,8 @@ export default function FormRenderer ({ config, props, onForm }) {
   }, [onForm, form])
 
   useEffect(() => {
+    // Expanding or renaming a group must not reset a partially edited form.
+    if (props.dirtyRef?.current) return
     const init = config.initValues(props)
     form.resetFields()
     form.setFieldsValue(init)
@@ -179,6 +185,7 @@ export default function FormRenderer ({ config, props, onForm }) {
     if (evt && evt !== 'connect') {
       if (config.key === 'ssh') syncSavedSshIdentity(form, obj)
       submit(evt, obj)
+      if (props.dirtyRef) props.dirtyRef.current = false
     }
     if (evt !== 'save' && evt !== 'saveAndCreateNew') {
       window.store.currentLayoutBatch = window.openTabBatch || 0
@@ -340,6 +347,7 @@ export default function FormRenderer ({ config, props, onForm }) {
     <Form
       form={form}
       onFinish={handleFinish}
+      onValuesChange={() => { if (props.dirtyRef) props.dirtyRef.current = true }}
       initialValues={initialValues}
       name={formName}
     >

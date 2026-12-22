@@ -47,6 +47,7 @@ export default function Modal (props) {
     footer,
     nativeDialog = false,
     maskClosable = true,
+    confirmOnEnter = true,
     onCancel
   } = props
 
@@ -93,7 +94,7 @@ export default function Modal (props) {
           onCancel()
           e.preventDefault()
         }
-      } else if ((e.key === 'Enter' || e.key === ' ')) {
+      } else if (confirmOnEnter && (e.key === 'Enter' || e.key === ' ')) {
         // For confirm, Enter/Space confirms
         const okBtn = document.querySelector('.custom-modal-ok-btn')
         if (okBtn) {
@@ -105,7 +106,7 @@ export default function Modal (props) {
 
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [open, onCancel, nativeDialog])
+  }, [open, onCancel, nativeDialog, confirmOnEnter])
 
   if (!open) {
     return null

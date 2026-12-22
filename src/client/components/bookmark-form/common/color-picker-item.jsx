@@ -1,6 +1,5 @@
 /**
- * Appearance field of a bookmark form: one button that opens the colour / icon
- * tabs.
+ * Combined bookmark icon and color control.
  *
  * Rendered as the prefix of the title field (`colorTitle` in the form configs),
  * so every session type gets the same control. `color` and `icon` are
@@ -13,10 +12,15 @@ import AppearancePicker from '../../common/appearance-picker.jsx'
 
 const FormItem = Form.Item
 
-export function ColorPickerItem () {
+export function ColorPickerItem ({ dirtyRef }) {
   const form = Form.useFormInstance()
   const color = Form.useWatch('color', form)
   const icon = Form.useWatch('icon', form)
+
+  function update (fields) {
+    if (dirtyRef) dirtyRef.current = true
+    form.setFieldsValue(fields)
+  }
 
   return (
     <>
@@ -25,8 +29,8 @@ export function ColorPickerItem () {
       <AppearancePicker
         color={color}
         icon={icon}
-        onColorChange={value => form.setFieldsValue({ color: value })}
-        onIconChange={value => form.setFieldsValue({ icon: value })}
+        onColorChange={value => update({ color: value })}
+        onIconChange={value => update({ icon: value })}
       />
     </>
   )

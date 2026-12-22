@@ -66,6 +66,7 @@ export default function Sidebar (props) {
     // reloads, to stale listeners left behind by an older build.
     if (target.closest && (
       target.closest('.sidebar-panel') ||
+      document.querySelector('.bm-dialog') ||
       target.closest('.bookmark-sidebar-toggle')
     )) {
       return

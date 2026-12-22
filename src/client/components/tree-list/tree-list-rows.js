@@ -44,7 +44,10 @@ export function buildVisibleTreeRows ({
   expandedKeys,
   keyword,
   sortTitle,
-  sortHost
+  sortHost,
+  filterIds,
+  recent,
+  workspace
 }) {
   const groupTree = bookmarkGroupTree || new Map()
   const getGroup = id => groupTree instanceof Map
@@ -59,53 +62,33 @@ export function buildVisibleTreeRows ({
   const parsedKeyword = parseSearchKeywords(keyword)
   const hasFilter = hasSearchKeywords(parsedKeyword)
   // store.config returns a deep copy. Share one snapshot for this search.
-  const titleConfig = hasFilter ? window.store.config : null
-  const bookmarkMatchCache = new Map()
-  const groupMatchCache = new Map()
-  const groupMatchInProgress = new Set()
-
-  // a group is a root when nothing references it, never by its `level` field —
-  // see src/client/common/bookmark-group-tree.js
+  const titleConfig = hasFilter ? { ...window.store.config, onlyShowTitleInTab: false } : null
   const rootGroups = getRootBookmarkGroups(groups, [defaultBookmarkGroupId])
-
-  const bookmarkMatches = (bookmarkId) => {
-    if (bookmarkMatchCache.has(bookmarkId)) {
-      return bookmarkMatchCache.get(bookmarkId)
+  const filtering = hasFilter || !!filterIds
+  const counts = new Map()
+  const matched = new Set()
+  const seen = new Set()
+  function count (group, path) {
+    if (!group || seen.has(group.id)) return 0
+    seen.add(group.id)
+    const prefix = hasFilter && workspace ? path + ' ' + group.title : ''
+    let total = 0
+    for (const id of group.bookmarkGroupIds || []) total += count(getGroup(id), prefix)
+    for (const id of group.bookmarkIds || []) {
+      if (filterIds && !filterIds.has(id)) continue
+      const item = bookmarksMap.get(id)
+      if (!item || matched.has(id)) continue
+      if (hasFilter && !matchesSearchKeywords(
+        prefix + ' ' + createName(item, true, titleConfig) + ' ' + (item.description || ''), parsedKeyword
+      )) continue
+      matched.add(id)
+      total++
     }
-    const item = bookmarksMap.get(bookmarkId)
-    const matched = Boolean(
-      item &&
-      (!hasFilter ||
-        matchesSearchKeywords(
-          `${createName(item, true, titleConfig)} ${item.description || ''}`,
-          parsedKeyword
-        ))
-    )
-    bookmarkMatchCache.set(bookmarkId, matched)
-    return matched
+    counts.set(group.id, total)
+    return total
   }
-
-  const groupHasMatchedBookmarks = (group) => {
-    if (!hasFilter) {
-      return true
-    }
-    if (!group) {
-      return false
-    }
-    if (groupMatchCache.has(group.id)) {
-      return groupMatchCache.get(group.id)
-    }
-    if (groupMatchInProgress.has(group.id)) {
-      return false
-    }
-    groupMatchInProgress.add(group.id)
-    const hasMatch = (group.bookmarkIds || []).some(bookmarkMatches) ||
-      (group.bookmarkGroupIds || []).some(id => {
-        return groupHasMatchedBookmarks(getGroup(id))
-      })
-    groupMatchInProgress.delete(group.id)
-    groupMatchCache.set(group.id, hasMatch)
-    return hasMatch
+  if (workspace || filtering) {
+    for (const group of rootGroups) count(group, '')
   }
 
   // `path` is the ancestor group titles (not including the row itself): the row
@@ -116,7 +99,7 @@ export function buildVisibleTreeRows ({
     if (
       !group ||
       visitedGroupIds.has(group.id) ||
-      (hasFilter && !groupHasMatchedBookmarks(group))
+      (filtering && !counts.get(group.id))
     ) {
       return
     }
@@ -129,6 +112,7 @@ export function buildVisibleTreeRows ({
       key: getRowKey(group.id, true),
       item: group,
       isGroup: true,
+      count: counts.get(group.id),
       ownerId: parent?.item.id,
       parentId: parent ? parent.parentId + '#' + parent.item.id : '',
       depth,
@@ -136,7 +120,7 @@ export function buildVisibleTreeRows ({
     }
     rows.push(row)
 
-    if (!hasFilter && !expandedKeySet.has(group.id)) {
+    if (!filtering && !expandedKeySet.has(group.id)) {
       return
     }
 
@@ -156,7 +140,7 @@ export function buildVisibleTreeRows ({
         continue
       }
       const item = bookmarksMap.get(bookmarkId)
-      if (!item || (hasFilter && !bookmarkMatches(bookmarkId))) {
+      if (!item || (filtering && !matched.has(bookmarkId))) {
         continue
       }
       visitedBookmarkIds.add(bookmarkId)
@@ -182,8 +166,14 @@ export function buildVisibleTreeRows ({
     visitGroup(group)
   }
 
+  if (recent) {
+    const byId = new Map(rows.filter(row => !row.isGroup).map(row => [row.item.id, row]))
+    const ordered = recent.map(id => byId.get(id)).filter(Boolean).map(row => ({ ...row, depth: 0 }))
+    return { rows: ordered, matchedRowKeys: ordered.map(row => row.key), total: ordered.length }
+  }
   return {
     rows,
+    total: matched.size,
     matchedRowKeys
   }
 }

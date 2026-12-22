@@ -1,3 +1,4 @@
+import { rememberBookmark } from '../common/bookmark-view'
 /**
  * tabs related functions
  */
@@ -659,6 +660,7 @@ export default Store => {
     if (store.config.disableConnectionHistory) {
       return
     }
+    if (tab.from === 'bookmarks' && tab.srcId) rememberBookmark(tab.srcId)
     const tabPropertiesExcludes = [
       'id',
       'from',

@@ -4,11 +4,9 @@
  */
 
 import { Component } from 'react'
-import { Button } from 'antd'
+import { Button, Checkbox } from 'antd'
 import Modal from '../common/modal'
-import AnimateText from '../common/animate-text'
-import { formatFileTime } from '../../common/time'
-import { FolderOutlined, FileOutlined } from '@ant-design/icons'
+import { ConflictSummary, DecisionTitle } from '../sftp/file-decision'
 import {
   fileActions
 } from '../../common/constants'
@@ -51,6 +49,7 @@ export default class ConfirmModalStore extends Component {
     }
     this.activeTransferId = next?.id || null
     this.setState({
+      applyAll: false,
       transferToConfirm: next
     })
   }
@@ -98,146 +97,23 @@ export default class ConfirmModalStore extends Component {
     }, this.showNext)
   }
 
-  renderContent () {
-    const {
-      transferToConfirm
-    } = this.state
-    const {
-      fromPath,
-      toPath,
-      fromFile: {
-        isDirectory,
-        name,
-        modifyTime: modifyTimeFrom,
-        rawModifyTime: rawModifyTimeFrom,
-        size: sizeFrom,
-        type: typeFrom
-      },
-      toFile: {
-        modifyTime: modifyTimeTo,
-        rawModifyTime: rawModifyTimeTo,
-        size: sizeTo,
-        type: typeTo
-      }
-    } = transferToConfirm
-    const action = isDirectory ? e('merge') : e('replace')
-    const typeTxt = isDirectory ? e('folder') : e('file')
-    const Icon = isDirectory ? FolderOutlined : FileOutlined
-    const typeTitle = e(typeTo)
-    const otherTypeTitle = e(typeFrom)
-    return (
-      <div className='confirms-content-wrap'>
-        <AnimateText>
-          <p className='pd1b color-red font13'>
-            {action}
-          </p>
-          <p className='bold font14'>
-            {typeTitle} {typeTxt}: <Icon className='mg1r' />{name}
-          </p>
-          <p className='font13'>
-            {e('size')}: {sizeTo}, {e('modifyTime')}: {formatFileTime(modifyTimeTo, rawModifyTimeTo)}
-          </p>
-          <p className='pd1b'>
-            ({toPath})
-          </p>
-          <p>
-            with
-          </p>
-          <p className='bold font14'>
-            {otherTypeTitle} {typeTxt}: <Icon className='mg1r' />{name}
-          </p>
-          <p className='font13'>
-            {e('size')}: {sizeFrom}, {e('modifyTime')}: {formatFileTime(modifyTimeFrom, rawModifyTimeFrom)}
-          </p>
-          <p className='pd1b'>
-            ({fromPath})
-          </p>
-        </AnimateText>
-      </div>
-    )
-  }
-
   renderFooter () {
-    const {
-      transferToConfirm
-    } = this.state
-    if (!transferToConfirm) {
-      return null
-    }
-    const {
-      fromFile: {
-        isDirectory
-      }
-    } = transferToConfirm
+    const { applyAll, transferToConfirm } = this.state
+    const { isDirectory } = transferToConfirm.fromFile
+    const zh = /^zh/i.test(window.store.config.language || window.initLanguage)
+    const suffix = applyAll ? 'All' : ''
     return (
-      <div className='mgq1t pd1y alignright'>
-        <Button
-          type='dashed'
-          className='mg1l'
-          onClick={() => this.act(fileActions.skipAll)}
-        >
-          {e('cancel')}
-        </Button>
-        <Button
-          type='dashed'
-          className='mg1l'
-          onClick={() => this.act(fileActions.skip)}
-        >
-          {e('skip')}
-        </Button>
-        <Button
-          danger
-          className='mg1l'
-          onClick={
-            () => this.act(fileActions.mergeOrOverwrite)
-          }
-        >
-          {isDirectory ? e('merge') : e('overwrite')}
-        </Button>
-        <Button
-          type='primary'
-          className='mg1l'
-          onClick={
-            () => this.act(fileActions.rename)
-          }
-        >
-          {e('rename')}
-        </Button>
-        <div className='pd1t'>
-          <Button
-            type='dashed'
-            danger
-            className='mg1l'
-            title={
-              isDirectory
-                ? e('mergeDesc')
-                : e('overwriteDesc')
-            }
-            onClick={
-              () => this.act(fileActions.mergeOrOverwriteAll)
-            }
-          >
-            {isDirectory ? e('mergeAll') : e('overwriteAll')}
+      <div className='conflict-actions'>
+        <Checkbox checked={!!applyAll} onChange={event => this.setState({ applyAll: event.target.checked })}>
+          {zh ? '应用到本批次的所有冲突' : 'Apply to all conflicts in this batch'}
+        </Checkbox>
+        <div>
+          <Button type='text' onClick={() => this.act(fileActions['skip' + suffix])}>{e('skip' + suffix)}</Button>
+          <Button onClick={() => this.act(fileActions['rename' + suffix])} title={e('renameDesc')}>
+            {e('rename' + suffix)}
           </Button>
-          <Button
-            type='primary'
-            className='mg1l'
-            title={e('renameDesc')}
-            onClick={
-              () => this.act(fileActions.renameAll)
-            }
-          >
-            {e('renameAll')}
-          </Button>
-          <Button
-            type='primary'
-            className='mg1l'
-            title={e('skipAll')}
-            onClick={
-              () => this.act(fileActions.skipAll)
-            }
-          >
-            {e('skipAll')}
+          <Button danger={!isDirectory} type='primary' onClick={() => this.act(fileActions['mergeOrOverwrite' + suffix])}>
+            {e((isDirectory ? 'merge' : 'overwrite') + suffix)}
           </Button>
         </div>
       </div>
@@ -253,8 +129,10 @@ export default class ConfirmModalStore extends Component {
     }
     const modalProps = {
       open: true,
-      width: 500,
-      title: e('fileConflict'),
+      width: 620,
+      className: 'file-decision conflict-decision',
+      maskClosable: false,
+      title: <DecisionTitle directory={transferToConfirm.fromFile.isDirectory} />,
       footer: this.renderFooter(),
       onCancel: () => this.act(fileActions.cancel)
     }
@@ -262,7 +140,7 @@ export default class ConfirmModalStore extends Component {
       <Modal
         {...modalProps}
       >
-        {this.renderContent()}
+        <ConflictSummary transfer={transferToConfirm} />
       </Modal>
     )
   }

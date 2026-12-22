@@ -13,6 +13,7 @@ import {
   Popconfirm
 } from 'antd'
 import { useState } from 'react'
+import { bmLabel } from './bookmark-modes'
 import CopyBookmark from '../bookmark-form/copy-bookmark'
 import {
   defaultBookmarkGroupId
@@ -82,7 +83,7 @@ export default function TreeItemOp (props) {
     buttons.push(
       <FolderAddOutlined
         key='new-tree'
-        title={`${e('new')} ${e('bookmarkCategory')}`}
+        title={bmLabel('添加子分组', 'Add subgroup')}
         onClick={handleAddSubCat}
       />
     )
@@ -123,10 +124,10 @@ export default function TreeItemOp (props) {
     )
   }
 
-  if (canShowSharedOps) {
+  if (canShowSharedOps && !isGroup) {
     buttons.push(
       <RightSquareOutlined
-        key='move-tree'
+        key='move-tree' title={e('move')}
         onClick={handleOpenMoveModal}
       />
     )
@@ -153,7 +154,7 @@ export default function TreeItemOp (props) {
   if (shouldShowEdit) {
     buttons.push(
       <EditOutlined
-        title={e('edit')}
+        title={isGroup ? bmLabel('编辑分组、上级目录和外观', 'Edit group, parent and appearance') : e('edit')}
         key='edit-tree'
         onClick={handleEditItem}
         className='edit-icon'

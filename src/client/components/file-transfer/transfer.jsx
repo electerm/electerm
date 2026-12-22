@@ -1,4 +1,6 @@
+import { reportUpload } from '../sidebar/transfer-panel'
 import { Component } from 'react'
+import SudoUpload from './sudo-upload'
 import copy from 'json-deep-copy'
 import { isFunction } from 'lodash-es'
 import generate from '../../common/uid'
@@ -28,6 +30,7 @@ export default class TransportAction extends Component {
     const sftp = refs.get('sftp-' + tabId)
     this.id = `tr-${transferBatch}-${id}`
     this.tabId = tabId
+    this.transferSession = window.store.transferSessions[tabId]
     refsTransfers.add(this.id, this)
     this.transferred = 0
     this.isFtp = sftp?.type === 'ftp'
@@ -59,6 +62,7 @@ export default class TransportAction extends Component {
   }
 
   componentWillUnmount () {
+    this.savePassword = null
     this.onCancel = true
     this.transport && this.transport.destroy()
     this.transport = null
@@ -111,10 +115,13 @@ export default class TransportAction extends Component {
 
     const tr = copy(fileTransfers[index])
     assign(tr, {
+      transferSession: this.transferSession,
+      isDirectory: !!(tr.fromFile || this.fromFile)?.isDirectory,
       host: tr.host,
       error: errorMsg,
       finishTime: Date.now()
     })
+    reportUpload(tr)
     if (!this.props.config.disableTransferHistory) store.addTransferHistory(tr)
     if (tr.remote2remoteId || this.props.config.disableTransferHistory) {
       store.onError(new Error(errorMsg + ': ' + tr.fromPath))
@@ -172,11 +179,29 @@ export default class TransportAction extends Component {
       typeTo
     } = transfer
     const finishTime = Date.now()
+    if (this.uploadStarted || update.error) {
+      reportUpload({
+        id: transfer.id,
+        typeFrom: transfer.typeFrom,
+        typeTo,
+        tabId: this.tabId,
+        transferSession: this.transferSession,
+        fromPath: transfer.fromPath,
+        toPath: this.newPath || transfer.toPath,
+        isDirectory: !!this.fromFile?.isDirectory,
+        size: update.size ?? update.transferred ?? this.fromFile?.size,
+        error: update.error,
+        skipped: warnings?.length
+      })
+    }
     if (!config.disableTransferHistory) {
       const fromFile = transfer.fromFile || this.fromFile
       const size = update.size ?? update.transferred ?? fromFile.size
       const r = copy(transfer)
+      if (update.error) assign(r, { status: update.status, error: update.error })
       assign(r, {
+        transferSession: this.transferSession,
+        isDirectory: !!fromFile?.isDirectory,
         finishTime,
         startTime: this.startTime,
         size,
@@ -225,6 +250,7 @@ export default class TransportAction extends Component {
     if (this.onCancel) {
       return
     }
+    this.savePassword = null
     this.onCancel = true
     this.transport && this.transport.destroy()
     this.transport = null
@@ -281,7 +307,10 @@ export default class TransportAction extends Component {
     }
     const panel = refs.get('sftp-' + tabId)
     const sftp = panel.sftp
-    return sftp[operation](fromPath, finalToPath)
+    const task = operation === fileOperationsMap.mv
+      ? panel.runWhileActive(() => !this.onCancel, 'mv', fromPath, finalToPath)
+      : sftp[operation](fromPath, finalToPath)
+    return task
       .then(result => {
         // Keep the batched refresh, but drop moved names before it
         // tries to restore the source selection across remote pages.
@@ -292,7 +321,7 @@ export default class TransportAction extends Component {
         this.onEnd(result)
       })
       .catch(e => {
-        this.onEnd()
+        if (e.sudoCancelled) return this.cancel()
         this.onError(e)
       })
   }
@@ -316,14 +345,27 @@ export default class TransportAction extends Component {
       : toPath
     const mode = toFile.mode || fromMode
     const sftp = refs.get('sftp-' + this.tabId).sftp
+    const tab = window.store.tabs.find(t => t.id === this.tabId)
+    const destination = {
+      host: tab?.host || transfer.host,
+      username: sftp.account || tab?.username,
+      port: tab?.port,
+      srcId: tab?.srcId
+    }
     const transport = await sftp[transferType]({
       remotePath,
       localPath,
       isDirectory: !!fromFile.isDirectory,
-      options: { mode },
+      options: { mode, promptForSudo: !this.isFtp && !fromFile.isDirectory },
+      onPermissionDenied: reply => {
+        if (!this.onCancel) this.setState({ prompt: { reply, remotePath, localPath, downloading: isDown, ...destination } })
+      },
       onData: this.onData,
       onError: this.onError,
-      onEnd
+      onEnd: result => {
+        if (!this.onCancel && !result?.error) this.savePassword?.()
+        onEnd(result)
+      }
     })
     if (this.onCancel) transport.destroy()
     else {
@@ -454,6 +496,8 @@ export default class TransportAction extends Component {
     if (!fromFile || this.onCancel) {
       return
     }
+    this.uploadStarted = this.props.transfer.typeFrom === typeMap.local && this.props.transfer.typeTo === typeMap.remote
+    if (this.uploadStarted) this.update({ status: 'active' })
     try {
       if (this.isFtp && fromFile.isDirectory) {
         await this.transferFolderRecursive()
@@ -725,6 +769,16 @@ export default class TransportAction extends Component {
   }
 
   render () {
-    return null
+    const prompt = this.state?.prompt
+    if (!prompt || this.onCancel) return null
+    const handleAnswer = (password, savePassword) => {
+      if (this.onCancel || this.state.prompt !== prompt || !prompt.reply) return
+      const reply = prompt.reply
+      prompt.reply = null
+      this.savePassword = savePassword
+      this.setState({ prompt: null })
+      reply(password)
+    }
+    return <SudoUpload prompt={prompt} onAnswer={handleAnswer} />
   }
 }
