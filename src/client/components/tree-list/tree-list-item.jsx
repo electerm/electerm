@@ -125,6 +125,7 @@ function TreeListItem (props) {
     className: cls,
     title: titleAll,
     draggable: true,
+    'data-touch-drag': 'bookmark',
     'data-item-id': item.id,
     'data-parent-id': props.parentId,
     'data-is-group': isGroup ? 'true' : 'false',

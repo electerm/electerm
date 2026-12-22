@@ -176,7 +176,7 @@ export default class SessionWrapper extends Component {
     }
     let fromTab
     try {
-      fromTab = JSON.parse(e.dataTransfer.getData('fromFile'))
+      fromTab = JSON.parse(e.dataTransfer.getData('fromTab') || 'null')
     } catch (e) {
       return
     }
@@ -638,6 +638,7 @@ export default class SessionWrapper extends Component {
     )
     const divProps = {
       className: cls,
+      'data-touch-drop': 'tab',
       onDragEnter: this.onDragEnter,
       onDragLeave: this.onDragLeave,
       onDrop: this.onDrop,

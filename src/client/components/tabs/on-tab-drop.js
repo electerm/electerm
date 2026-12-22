@@ -11,7 +11,7 @@ export default function onDrop (e, batch, onDropElem) {
     }
     currentElement = currentElement.parentElement
   }
-  const fromTab = JSON.parse(e.dataTransfer.getData('fromFile'))
+  const fromTab = JSON.parse(e.dataTransfer.getData('fromTab') || 'null')
   if (!onDropElem || !fromTab || fromTab.batch === batch) {
     return
   }

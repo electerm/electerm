@@ -128,6 +128,7 @@ export default class QuickCommandsList extends List {
         data-id={id}
         // grouped, a drop only reorders the flat list, which does not show
         draggable={!this.props.groupByLabel}
+        data-touch-drag={!this.props.groupByLabel && id ? 'command' : undefined}
         onDragOver={this.handleDragOver}
         onDragStart={this.handleDragStart}
         onDrop={this.handleDrop}

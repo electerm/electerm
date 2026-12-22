@@ -49,60 +49,34 @@ export default function renderConnectionHopping (props) {
   }
   const [list, setList] = useState(formData.connectionHoppings || [])
   const dragItem = useRef(null)
-  const dragOverItem = useRef(null)
-  // tracks whether the pointer is in the bottom half of the hovered row,
-  // so a drop can land after the target (including after the last row).
-  const dragOverAfter = useRef(false)
-  // { index, after } of the row currently hovered, or null. Drives the
-  // directional drop indicator on the antd table row via a className.
   const [overRow, setOverRow] = useState(null)
 
-  const handleDragStart = useCallback((index) => {
-    dragItem.current = index
-  }, [])
-
-  // track target index + before/after half on every drag-over pass,
-  // because onDragEnter only fires once per row and cannot detect
-  // moving between the top and bottom half of the same row.
   const handleDragOver = useCallback((e, index) => {
+    if (dragItem.current === null) return
     e.preventDefault()
-    const after = isDropAfterHalf(e, e.currentTarget)
-    dragOverItem.current = index
-    dragOverAfter.current = after
-    setOverRow({ index, after })
+    setOverRow({ index, after: isDropAfterHalf(e, e.currentTarget) })
   }, [])
 
   const handleDragEnd = useCallback(() => {
+    dragItem.current = null
     setOverRow(null)
-    if (dragItem.current === null || dragOverItem.current === null) {
-      return
-    }
-    if (dragItem.current === dragOverItem.current) {
-      dragItem.current = null
-      dragOverItem.current = null
-      dragOverAfter.current = false
-      return
-    }
-    setList(old => {
-      const newList = [...old]
-      const fromIndex = dragItem.current
-      let insertIndex = dragOverAfter.current
-        ? dragOverItem.current + 1
-        : dragOverItem.current
-      const [removed] = newList.splice(fromIndex, 1)
-      if (fromIndex < insertIndex) {
-        insertIndex = insertIndex - 1
-      }
-      newList.splice(insertIndex, 0, removed)
-      form.setFieldsValue({
-        connectionHoppings: newList
-      })
-      dragItem.current = null
-      dragOverItem.current = null
-      dragOverAfter.current = false
-      return newList
-    })
-  }, [form])
+  }, [])
+
+  // Commit only on a drop. A canceled touch or release outside the table
+  // also fires dragend and must not reorder the last row hovered.
+  function handleDrop (e, index) {
+    e.preventDefault()
+    const from = dragItem.current
+    handleDragEnd()
+    if (from === null || from === index) return
+    let to = isDropAfterHalf(e, e.currentTarget) ? index + 1 : index
+    const next = [...list]
+    const [item] = next.splice(from, 1)
+    if (from < to) to--
+    next.splice(to, 0, item)
+    setList(next)
+    form.setFieldsValue({ connectionHoppings: next })
+  }
 
   function handleFinish (data) {
     const nd = {
@@ -196,10 +170,12 @@ export default function renderConnectionHopping (props) {
           <span>
             <EditOutlined
               className='pointer mg1r'
+              data-touch-ignore
               onClick={() => openEdit(record)}
             />
             <MinusCircleFilled
               className='pointer'
+              data-touch-ignore
               onClick={() => remove(id)}
             />
           </span>
@@ -226,10 +202,14 @@ export default function renderConnectionHopping (props) {
           size='small'
           onRow={(record, index) => ({
             draggable: true,
+            'data-touch-drag': 'hop',
+            'data-touch-label': record.host,
             className: overRow && overRow.index === index
               ? (overRow.after ? 'dnd-after' : 'dnd-before')
               : '',
-            onDragStart: () => handleDragStart(index),
+            onDragStart: () => { dragItem.current = index },
+            onDragLeave: () => setOverRow(null),
+            onDrop: e => handleDrop(e, index),
             onDragOver: (e) => handleDragOver(e, index),
             onDragEnd: handleDragEnd
           })}

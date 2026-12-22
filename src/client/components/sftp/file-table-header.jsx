@@ -52,7 +52,7 @@ export default function FileListTableHeader (props) {
       menu={{ items: props.renderContextMenu(), onClick: props.onContextMenu }}
       trigger={['contextMenu']}
     >
-      <div className='sftp-file-table-header relative'>
+      <div className='sftp-file-table-header relative' data-touch-menu>
         {properties.map(renderHeaderItem)}
       </div>
     </Dropdown>

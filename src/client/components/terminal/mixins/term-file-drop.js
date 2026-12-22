@@ -1,7 +1,7 @@
-import { terminalDropUploads } from '../../../common/terminal-drop-uploads.js'
-import resolve from '../../../common/resolve.js'
+import { terminalDropUploads, terminalDropFiles } from '../../../common/terminal-drop-uploads.js'
 import message from '../../common/message'
 import { getFilePath, isUnsafeFilename } from '../../../common/file-drop-utils.js'
+import { quotePosixShellArg, sanitizeTerminalCwd } from '../ssh-reload-state.js'
 import { connectionMap } from '../../../common/constants.js'
 
 /**
@@ -12,78 +12,25 @@ export const fileDropMixin = {
   onDrop (e) {
     const dt = e.dataTransfer
     const fromFile = dt.getData('fromFile')
-    const notSafeMsg = 'File name contains unsafe characters'
-    const isSshTerminal = this.props.tab.type === connectionMap.ssh
-    const isSerialTerminal = this.props.tab.type === connectionMap.serial
-
-    if (fromFile) {
-      try {
-        const fileData = JSON.parse(fromFile)
-        const filePath = resolve(fileData.path, fileData.name)
-        if (isUnsafeFilename(filePath)) {
-          message.error(notSafeMsg)
-          return
-        }
-        if (isSshTerminal) {
-          const behavior = this.props.config.dragDropBehavior || 'ask'
-          if (behavior === 'ask') {
-            this.setState({
-              dropFileModalVisible: true,
-              droppedFiles: [{ path: filePath, isRemote: true }]
-            })
-          } else {
-            this.handleDropFileAction(behavior, [{ path: filePath, isRemote: true }])
-          }
-          return
-        }
-        if (isSerialTerminal) {
-          this.setState({
-            dropFileModalVisible: true,
-            droppedFiles: [{ path: filePath, isRemote: false }]
-          })
-          return
-        }
-        this.attachAddon._sendData(`"${filePath}" `)
-        return
-      } catch (e) {
-        console.error('Failed to parse fromFile data:', e)
-      }
+    const droppedFiles = fromFile
+      ? terminalDropFiles(fromFile)
+      : Array.from(dt.files || [], file => ({ path: getFilePath(file), isRemote: false }))
+    if (!droppedFiles.length) return
+    if (droppedFiles.some(file => !sanitizeTerminalCwd(file.path) || isUnsafeFilename(file.path))) {
+      message.error('File name contains unsafe characters')
+      return
     }
 
-    const files = dt.files
-    if (files && files.length) {
-      const arr = Array.from(files)
-      const filePaths = arr.map(f => getFilePath(f))
-
-      const hasUnsafeFilename = filePaths.some(path => isUnsafeFilename(path))
-      if (hasUnsafeFilename) {
-        message.error(notSafeMsg)
-        return
-      }
-
-      if (isSshTerminal) {
-        const behavior = this.props.config.dragDropBehavior || 'ask'
-        if (behavior === 'ask') {
-          this.setState({
-            dropFileModalVisible: true,
-            droppedFiles: filePaths.map(path => ({ path, isRemote: false }))
-          })
-        } else {
-          this.handleDropFileAction(behavior, filePaths.map(path => ({ path, isRemote: false })))
-        }
-        return
-      }
-
-      if (isSerialTerminal) {
-        this.setState({
-          dropFileModalVisible: true,
-          droppedFiles: filePaths.map(path => ({ path, isRemote: false }))
-        })
-        return
-      }
-
-      const filesAll = filePaths.map(path => `"${path}"`).join(' ')
-      this.attachAddon._sendData(filesAll)
+    const { type } = this.props.tab
+    const behavior = this.props.config.dragDropBehavior || 'ask'
+    // Keep confirmation for remote paths. They can be inserted as text,
+    // but can never be used as local upload sources.
+    const remote = droppedFiles.some(file => file.isRemote)
+    if (type === connectionMap.serial ||
+      (type === connectionMap.ssh && (behavior === 'ask' || (remote && behavior !== 'inputOnly')))) {
+      this.setState({ dropFileModalVisible: true, droppedFiles })
+    } else {
+      this.handleDropFileAction(type === connectionMap.ssh ? behavior : 'inputOnly', droppedFiles)
     }
   },
 
@@ -132,7 +79,9 @@ export const fileDropMixin = {
       }
       case 'inputOnly':
       default: {
-        const filesAll = filePaths.map(path => `"${path}"`).join(' ')
+        const filesAll = droppedFiles.map(file => file.isRemote
+          ? quotePosixShellArg(file.path)
+          : `"${file.path}"`).join(' ')
         this.attachAddon._sendData(filesAll)
         break
       }

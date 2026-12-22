@@ -208,7 +208,7 @@ export default class FileSection extends React.Component {
       return
     }
     const fromFiles = this.getDropFileList(e.dataTransfer)
-    if (!fromFiles) {
+    if (!fromFiles?.length) {
       return
     }
 
@@ -256,8 +256,9 @@ export default class FileSection extends React.Component {
       }
     }
 
-    // same side and drop to file = drop to folder
-    if (!fromFileManager && fromType === toType && !isDirectoryTo) {
+    // Never move a selected folder into itself, even in a multi-file drag.
+    if (!fromFileManager && fromType === toType &&
+      (!isDirectoryTo || fromFiles.some(file => file.id === toFile.id))) {
       return
     }
 
@@ -343,7 +344,8 @@ export default class FileSection extends React.Component {
     if (!shouldArmClickRename({
       file: this.file,
       selectedIds: this.props.selectedFiles,
-      isMobile: !!window.store.isMobile
+      isMobile: window.store.isMobile,
+      isTouchDevice: window.store.isTouchDevice
     })) {
       return
     }
@@ -490,7 +492,8 @@ export default class FileSection extends React.Component {
       file,
       selectedIds: selectedBefore,
       modifierKey: e.ctrlKey || e.metaKey || e.shiftKey,
-      isMobile: !!window.store.isMobile
+      isMobile: window.store.isMobile,
+      isTouchDevice: window.store.isTouchDevice
     })) {
       this.armClickRename()
     } else {
@@ -1341,6 +1344,10 @@ export default class FileSection extends React.Component {
     const props = {
       className,
       draggable: draggable && !isParent,
+      'data-touch-drag': draggable && !isParent ? 'file' : undefined,
+      'data-touch-drop': 'file',
+      'data-touch-label': file.name,
+      'data-touch-menu': true,
       onDragStart: onDragStart || this.onDragStart,
       'data-id': id,
       id: this.id,

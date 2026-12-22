@@ -23,7 +23,7 @@ export default function LayoutItem (props) {
       }
       currentElement = currentElement.parentElement
     }
-    const fromTab = JSON.parse(e.dataTransfer.getData('fromFile'))
+    const fromTab = JSON.parse(e.dataTransfer.getData('fromTab') || 'null')
     const onDropElem = getDom()
     if (!onDropElem || !fromTab || fromTab.batch === batch) {
       return
@@ -75,6 +75,7 @@ export default function LayoutItem (props) {
   return (
     <div
       {...itemProps}
+      data-touch-drop='tab'
       onDragEnter={onDragEnter}
       onDragLeave={onDragLeave}
       onDragEnd={onDragEnd}

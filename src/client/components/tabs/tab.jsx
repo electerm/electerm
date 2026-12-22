@@ -53,7 +53,6 @@ class Tab extends Component {
 
   componentWillUnmount () {
     refsTabs.remove(this.id)
-    this.handlePressEnd()
   }
 
   // shouldComponentUpdate (nextProps) {
@@ -97,58 +96,6 @@ class Tab extends Component {
       this.handleClose()
     } else if (action !== 'none') {
       this.handleDup()
-    }
-  }
-
-  handlePressEnd = () => {
-    clearTimeout(this.pressTimer)
-    this.pressStart = null
-  }
-
-  handleTouchStart = e => {
-    this.handlePressEnd()
-    if (e.touches.length !== 1) return
-    const { clientX, clientY } = e.touches[0]
-    const title = e.currentTarget
-    this.pressStart = { clientX, clientY }
-    this.pressTimer = setTimeout(() => {
-      title.dispatchEvent(new MouseEvent('contextmenu', {
-        bubbles: true,
-        cancelable: true,
-        clientX,
-        clientY
-      }))
-    }, 450)
-  }
-
-  handleTouchMove = e => {
-    if (!this.pressStart) return
-    const { clientX, clientY } = e.touches[0]
-    if (Math.hypot(clientX - this.pressStart.clientX, clientY - this.pressStart.clientY) > 12) {
-      this.handlePressEnd()
-    }
-  }
-
-  handleContextMenuCapture = e => {
-    if (!this.pressStart) return
-    clearTimeout(this.pressTimer)
-    // WebKit's host can also synthesize contextmenu when the finger lifts.
-    if (this.pressOpenedMenu) {
-      e.preventDefault()
-      e.stopPropagation()
-    }
-    this.pressOpenedMenu = true
-  }
-
-  handlePointerDown = () => {
-    this.pressOpenedMenu = false
-  }
-
-  handleClickCapture = e => {
-    if (this.pressOpenedMenu && e.detail) {
-      e.stopPropagation()
-      e.preventDefault()
-      this.pressOpenedMenu = false
     }
   }
 
@@ -206,7 +153,8 @@ class Tab extends Component {
   onDragStart = e => {
     // debug('ondragstart')
     // debug(e.target)
-    e.dataTransfer.setData('fromFile', JSON.stringify(this.props.tab))
+    const { id, batch } = this.props.tab
+    e.dataTransfer.setData('fromTab', JSON.stringify({ id, batch }))
     // e.effectAllowed = 'copyMove'
   }
 
@@ -217,7 +165,7 @@ class Tab extends Component {
       return
     }
 
-    const fromTab = JSON.parse(e.dataTransfer.getData('fromFile'))
+    const fromTab = JSON.parse(e.dataTransfer.getData('fromTab') || 'null')
     let onDropTab = target
     while (onDropTab) {
       if (onDropTab.classList && onDropTab.classList.contains('tab')) {
@@ -518,7 +466,7 @@ class Tab extends Component {
 
   renderCloseIcon () {
     return (
-      <span className='tab-close pointer' onClick={this.handleClose}>
+      <span className='tab-close pointer' data-touch-ignore onClick={this.handleClose}>
         <CloseOutlined />
       </span>
     )
@@ -526,7 +474,6 @@ class Tab extends Component {
 
   render () {
     const {
-      isMobile,
       isLast,
       tab,
       currentBatchTabId,
@@ -540,7 +487,6 @@ class Tab extends Component {
       sshTunnelResults
     } = tab
     const terminalOnData = window.store.tabActivity.get(id)?.type
-    const dragEnabled = !isMobile && !window.store.isTouchDevice
     const active = id === currentBatchTabId
     const bellIcon = !active && window.store.ringingTabIds.has(id) &&
       terminalBellMode(config?.terminalBell) !== terminalBellModes.off
@@ -593,11 +539,12 @@ class Tab extends Component {
       >
         <div
           className={cls}
-          draggable={dragEnabled}
+          draggable
+          data-touch-drag='tab'
           ref={this.tabRef}
           data-id={id}
           onMouseEnter={config?.switchTabOnHover ? this.onMouseEnter : undefined}
-          {...dragEnabled && pick(this, [
+          {...pick(this, [
             'onDrag',
             'onDragEnter',
             'onDragExit',
@@ -611,20 +558,14 @@ class Tab extends Component {
           <Dropdown {...dropdownProps}>
             <div
               className='tab-title elli'
-              onPointerDownCapture={this.handlePointerDown}
-              onTouchStart={this.handleTouchStart}
-              onTouchMove={this.handleTouchMove}
-              onTouchCancel={this.handlePressEnd}
-              onTouchEnd={this.handlePressEnd}
-              onContextMenuCapture={this.handleContextMenuCapture}
-              onClickCapture={this.handleClickCapture}
+              data-touch-menu
               onClick={this.handleClick}
               onDoubleClick={this.handleDoubleClick}
             >
               {
                 status === 'error' && (
                   <Loading3QuartersOutlined
-                    className='pointer tab-reload mg1r'
+                    className='pointer tab-reload mg1r' data-touch-ignore
                     onClick={this.handleReloadTab}
                     title={e('reload')}
                   />
