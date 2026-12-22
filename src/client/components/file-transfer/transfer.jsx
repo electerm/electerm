@@ -67,6 +67,9 @@ export default class TransportAction extends Component {
     this.transport && this.transport.destroy()
     this.transport = null
     this.fromFile = null
+    // Removing a queued or active job also cancels a staged copy. A
+    // completed download may already have advanced to a different job ID.
+    this.endRemoteStep(false)
     refsTransfers.remove(this.id)
   }
 
@@ -103,7 +106,6 @@ export default class TransportAction extends Component {
   }
 
   tagTransferError = (id, errorMsg) => {
-    // this.clear()
     const { store } = window
     const { fileTransfers } = store
     const index = fileTransfers.findIndex(d => d.id === id)
@@ -120,7 +122,10 @@ export default class TransportAction extends Component {
       finishTime: Date.now()
     })
     reportUpload(tr)
-    store.addTransferHistory(tr)
+    if (!this.props.config.disableTransferHistory) store.addTransferHistory(tr)
+    if (tr.remote2remoteId || this.props.config.disableTransferHistory) {
+      store.onError(new Error(errorMsg + ': ' + tr.fromPath))
+    }
     refsStatic.get('transfer-queue')?.addToQueue(
       'delete',
       id
@@ -138,7 +143,14 @@ export default class TransportAction extends Component {
   }
 
   localList = () => {
-    window.store.localList(this.tabId)
+    window.store.localList(this.props.transfer.localTabId ?? this.tabId)
+  }
+
+  endRemoteStep = success => {
+    const { transfer } = this.props
+    if (transfer.remote2remoteId) {
+      refsStatic.get('remote2remote-handlers')?.onStepEnd(transfer, success)
+    }
   }
 
   onEnd = (update = {}) => {
@@ -200,13 +212,8 @@ export default class TransportAction extends Component {
         r
       )
     }
-    const cbs = [
-      this[typeTo + 'List']
-    ]
-    const cb = () => {
-      cbs.forEach(cb => cb())
-    }
-    this.cancel(cb)
+    this.endRemoteStep(!update.skipped && update.status !== 'exception')
+    this.cancel(this[typeTo + 'List'])
   }
 
   onData = (transferred) => {
@@ -461,7 +468,7 @@ export default class TransportAction extends Component {
 
   onDecision = (policy) => {
     if (policy === fileActions.skip || policy === fileActions.cancel) {
-      return this.onEnd()
+      return this.onEnd({ skipped: true })
     }
 
     if (policy === fileActions.rename || policy === fileActions.renameAll) {

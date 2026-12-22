@@ -1,0 +1,163 @@
+/**
+ * The single-instance socket carries the whole parsed command line, including
+ * --password / --passphrase / --private-key-path, and a second launch sends it
+ * before the native lock is taken. In a shared /tmp any local account could
+ * pre-create that socket and read those secrets (GHSA-27q5-52mr-9j8c), so the
+ * path must live in a directory no other user can enter.
+ */
+
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { once, EventEmitter } = require('node:events')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const Module = require('node:module')
+
+const isWin = process.platform === 'win32'
+
+// The socket path is resolved when it is used, not at require time, so the
+// mocked app and XDG_RUNTIME_DIR must stay in place for the whole test.
+function load (t, paths, runtimeDir) {
+  const app = Object.assign(new EventEmitter(), {
+    getName: () => 'electerm-test',
+    getPath: key => paths[key],
+    requestSingleInstanceLock: () => true
+  })
+  const original = Module._load
+  Module._load = function (name, ...args) {
+    if (name === 'electron') return { app }
+    return original.call(this, name, ...args)
+  }
+  const previous = process.env.XDG_RUNTIME_DIR
+  const setRuntime = value => {
+    if (value === undefined) {
+      delete process.env.XDG_RUNTIME_DIR
+    } else {
+      process.env.XDG_RUNTIME_DIR = value
+    }
+  }
+  setRuntime(runtimeDir)
+  t.after(() => {
+    Module._load = original
+    setRuntime(previous)
+    delete require.cache[require.resolve('../../app/lib/single-instance')]
+  })
+  delete require.cache[require.resolve('../../app/lib/single-instance')]
+  return { app, single: require('../../app/lib/single-instance') }
+}
+
+function fixture (t) {
+  // macOS TMPDIR can already consume most of the Unix socket path limit.
+  const base = fs.mkdtempSync(path.join(isWin ? os.tmpdir() : '/tmp', 'et-sock-'))
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }))
+  const paths = {
+    temp: path.join(base, 'shared-tmp'),
+    userData: path.join(base, 'user-data')
+  }
+  fs.mkdirSync(paths.temp, { recursive: true })
+  fs.mkdirSync(paths.userData, { recursive: true, mode: 0o700 })
+  return { base, paths }
+}
+
+test('the instance socket is never placed in the shared temp directory', { skip: isWin }, async t => {
+  const { paths } = fixture(t)
+  const { app, single } = load(t, paths, undefined)
+  const server = single.startSocketServer(() => {})
+  t.after(() => app.emit('will-quit'))
+  await once(server, 'listening')
+  const sock = path.join(paths.userData, 'run', 'electerm-test-instance.sock')
+  assert.equal(server.address(), sock)
+  assert.equal(sock.startsWith(paths.temp + path.sep), false)
+  assert.equal(fs.existsSync(path.join(paths.temp, 'electerm-test-instance.sock')), false)
+})
+
+test('XDG_RUNTIME_DIR is preferred over userData when present', { skip: isWin }, async t => {
+  const { base, paths } = fixture(t)
+  const runtime = path.join(base, 'runtime')
+  fs.mkdirSync(runtime, { recursive: true, mode: 0o700 })
+  const { app, single } = load(t, paths, runtime)
+  const server = single.startSocketServer(() => {})
+  t.after(() => app.emit('will-quit'))
+  await once(server, 'listening')
+  assert.equal(
+    server.address(),
+    path.join(runtime, 'run', 'electerm-test-instance.sock')
+  )
+})
+
+test('an unusable runtime directory falls back to userData for both launches', { skip: isWin }, async t => {
+  const { base, paths } = fixture(t)
+  const runtime = path.join(base, 'runtime')
+  fs.writeFileSync(runtime, '')
+  fs.rmdirSync(paths.userData)
+  const { app, single } = load(t, paths, runtime)
+  const messages = []
+  const server = single.startSocketServer(data => messages.push(data))
+  t.after(() => app.emit('will-quit'))
+  await once(server, 'listening')
+  assert.equal(server.address(), path.join(paths.userData, 'run', 'electerm-test-instance.sock'))
+  assert.equal(await single.sendToFirstInstance({ hello: true }), true)
+  assert.deepEqual(messages, [{ hello: true }])
+})
+
+test('without a private socket directory the native lock still works', { skip: isWin }, async t => {
+  const { paths } = fixture(t)
+  const dir = path.join(paths.userData, 'run')
+  fs.mkdirSync(dir)
+  fs.chmodSync(dir, 0o755)
+  const { app, single } = load(t, paths, undefined)
+  t.after(() => app.emit('will-quit'))
+  assert.equal(await single.handleSingleInstance({}), true)
+  assert.deepEqual(fs.readdirSync(dir), [])
+  const state = require('../../app/lib/glob-state')
+  const messages = []
+  const previous = state.get('win')
+  t.after(() => state.set('win', previous))
+  state.set('win', {
+    isMinimized: () => false,
+    focus: () => {},
+    webContents: { send: (...args) => messages.push(args) }
+  })
+  app.requestSingleInstanceLock = data => {
+    single.forwardSecondInstance(data.progs)
+    return false
+  }
+  const progs = { argv: ['user@example.org'], options: {} }
+  assert.equal(await single.handleSingleInstance(progs), false)
+  assert.equal(await single.handleSingleInstance({ options: { mcp: true } }), false)
+  assert.deepEqual(messages, [['add-tab-from-command-line', progs]])
+})
+
+test('the socket directory is 0700 and the socket 0600', { skip: isWin }, async t => {
+  const { paths } = fixture(t)
+  const { app, single } = load(t, paths, undefined)
+  const server = single.startSocketServer(() => {})
+  t.after(() => app.emit('will-quit'))
+  await once(server, 'listening')
+  const sock = server.address()
+  const modeOf = p => fs.statSync(p).mode & 0o777
+  assert.equal(modeOf(path.dirname(sock)), 0o700)
+  assert.equal(modeOf(sock), 0o600)
+})
+
+test('win32 keeps using a named pipe, not a filesystem socket', { skip: !isWin }, async t => {
+  const { paths } = fixture(t)
+  const { app, single } = load(t, paths, undefined)
+  const server = single.startSocketServer(() => {})
+  t.after(() => app.emit('will-quit'))
+  await once(server, 'listening')
+  assert.equal(server.address(), '\\\\.\\pipe\\electerm-test-instance-lock')
+})
+
+test('a stale socket from a previous run does not stop the server', { skip: isWin }, async t => {
+  const { paths } = fixture(t)
+  const { app, single } = load(t, paths, undefined)
+  const dir = path.join(paths.userData, 'run')
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  fs.writeFileSync(path.join(dir, 'electerm-test-instance.sock'), '')
+  const server = single.startSocketServer(() => {})
+  t.after(() => app.emit('will-quit'))
+  await once(server, 'listening')
+  assert.equal(server.address(), path.join(dir, 'electerm-test-instance.sock'))
+})

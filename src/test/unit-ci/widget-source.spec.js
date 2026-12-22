@@ -50,7 +50,7 @@ function walk (dir, prefix = '') {
 
 // A GitHub archive: one `<owner>-<repo>-<sha>/` wrapper around the tree, which
 // is what `strip: 1` in fetchTarball assumes.
-function tarballHttp (files) {
+function tarballHttp (files, onWriteEntry) {
   const tar = require('tar')
   const src = path.join(tmp, 'archive-src')
   const wrapper = path.join(src, 'owner-repo-abc123')
@@ -60,7 +60,7 @@ function tarballHttp (files) {
     archiveRequests: [],
     async getStream (url) {
       this.archiveRequests.push(url)
-      return tar.c({ gzip: true, cwd: src, portable: true }, ['owner-repo-abc123'])
+      return tar.c({ gzip: true, cwd: src, portable: true, onWriteEntry }, ['owner-repo-abc123'])
     }
   }
 }
@@ -178,16 +178,20 @@ describe('downloadSource', () => {
   })
 
   it('drops symlinks from a github archive', async () => {
+    // Encode the link directly so the fixture also works on Windows without
+    // permission to create symlinks.
     const http = tarballHttp({
       'package.json': widgetPkg,
-      'index.js': 'module.exports = {}\n'
+      'index.js': 'module.exports = {}\n',
+      escape: ''
+    }, entry => {
+      if (entry.path.endsWith('/escape')) {
+        entry.type = 'SymbolicLink'
+        entry.linkpath = '/etc/passwd'
+      }
     })
     // A registry install hashes the downloaded tree, but a plain folder import
     // does not, so the archive filter itself must not write links to disk.
-    fs.symlinkSync(
-      '/etc/passwd',
-      path.join(tmp, 'archive-src', 'owner-repo-abc123', 'escape')
-    )
     const dir = path.join(tmp, 'gh-link')
     await downloadSource(parseWidgetSource('owner/repo'), dir, http)
     assert.deepEqual(walk(dir), ['index.js', 'package.json'])
@@ -415,7 +419,7 @@ describe('findWidgetRoot', () => {
       'widgets/a/package.json': widgetPkg,
       'widgets/b/package.json': widgetPkg
     })
-    assert.throws(() => findWidgetRoot(dir), /holds 2 widgets \(widgets\/a, widgets\/b\)/)
+    assert.throws(() => findWidgetRoot(dir), /holds 2 widgets \(widgets[\\/]a, widgets[\\/]b\)/)
   })
 
   it('does not look into node_modules or hidden folders', () => {

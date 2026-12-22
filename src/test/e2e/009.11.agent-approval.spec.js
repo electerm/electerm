@@ -154,6 +154,157 @@ test.describe('Agent tool approvals', () => {
     expect(after.find(b => b.id === 'router-b')).toMatchObject({ password: 'saved-secret', enableSftp: true })
   })
 
+  test('deletes direct default bookmarks or all RDP bookmarks after review and preserves categories', async () => {
+    await client.evaluate(() => {
+      const { store } = window
+      store.setBookmarks([
+        { id: 'router', title: 'Router', host: 'router', password: 'saved-secret' },
+        { id: 'login', title: 'https://user:web-secret@example.org', type: 'web', url: 'https://user:url-secret@web.example.org' },
+        { id: 'desk', title: 'Desktop', type: 'rdp', host: 'staging.example.org' },
+        { id: 'work', title: 'Desktop', type: 'rdp', host: 'prod.example.org' },
+        { id: 'keep', title: 'RDP instructions', type: 'ssh', host: 'other' }
+      ])
+      store.setBookmarkGroups([
+        { id: 'default', title: '默认', bookmarkIds: ['router', 'login'], bookmarkGroupIds: ['child'] },
+        { id: 'child', title: 'Child', bookmarkIds: ['desk'], bookmarkGroupIds: [] },
+        { id: 'other', title: 'Default backup', bookmarkIds: ['work', 'keep'], bookmarkGroupIds: [] }
+      ])
+    })
+    const ids = () => client.evaluate(() => window.store.bookmarks.map(b => b.id))
+    const lastCall = () => client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1))
+    const scope = { groupId: 'default' }
+    await requestTool('delete_bookmarks', scope)
+    await expect(dialog).toContainText('"matched": 2')
+    await expect(dialog).toContainText('Router')
+    await expect(dialog).toContainText('web.example.org')
+    await expect(dialog).not.toContainText('secret')
+    await expect(dialog).not.toContainText('Desktop')
+    await dialog.locator('button.ant-btn-default').click()
+    await expectDispatched([])
+    expect(await ids()).toEqual(['router', 'login', 'desk', 'work', 'keep'])
+
+    await requestTool('delete_bookmarks', scope)
+    await confirm()
+    await expectDispatched([])
+    const call = await lastCall()
+    expect(call.args).toEqual(scope)
+    expect(JSON.parse(call.result)).toEqual({ deleted: 2 })
+    expect(await ids()).toEqual(['desk', 'work', 'keep'])
+
+    await requestTool('delete_bookmarks', { type: 'rdp' })
+    await expect(dialog).toContainText('staging.example.org')
+    await expect(dialog).toContainText('prod.example.org')
+    await confirm()
+    await expectDispatched([])
+    expect(await ids()).toEqual(['keep'])
+    await client.reload()
+    await client.waitForFunction(() => window.store?.configLoaded && !window.store.initLoadingData)
+    expect(await ids()).toEqual(['keep'])
+    // The normal startup cleanup removes references to deleted bookmarks.
+    await expect.poll(() => client.evaluate(() =>
+      window.store.bookmarkGroups.map(g => [g.id, g.bookmarkIds, g.bookmarkGroupIds])
+    )).toEqual([['default', [], ['child']], ['child', [], []], ['other', ['keep'], []]])
+  })
+
+  test('rejects deletion of imported bookmarks without consistent storage IDs', async () => {
+    await client.evaluate(() => window.store.importAll({
+      fileContent: JSON.stringify({
+        bookmarks: [
+          { id: 'valid', type: 'rdp', host: 'valid' },
+          { type: 'rdp', host: 'missing-id' },
+          { id: 'display', _id: 'stored', type: 'vnc', host: 'conflict' }
+        ]
+      })
+    }))
+    for (const type of ['rdp', 'vnc']) {
+      await requestTool('delete_bookmarks', { type })
+      await expectDispatched([])
+      expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1).status)).toBe('error')
+    }
+    expect(await client.evaluate(() => window.store.bookmarks.map(b => b.host))).toEqual(['valid', 'missing-id', 'conflict'])
+  })
+
+  test('passes only approved bookmark IDs to the normal bulk delete operation', async () => {
+    await client.evaluate(() => {
+      const { store } = window
+      store.setBookmarks([{ id: 9, type: 'rdp', host: 'legacy.example.org' }, { id: 10, host: 'keep' }])
+      store.setBookmarkGroups([{ id: 7, title: 'Legacy', bookmarkIds: [9, 10], bookmarkGroupIds: [] }])
+      const delItems = store.delItems
+      store.delItems = (ids, type) => {
+        window.dispatchedTools.push({ ids, type })
+        return delItems(ids, type)
+      }
+    })
+    await requestTool('delete_bookmarks', { groupId: 7, ids: [9] })
+    await expect(dialog).toContainText('legacy.example.org')
+    expect(await client.evaluate(() => window.dispatchedTools)).toEqual([])
+    await confirm()
+    await expectDispatched([{ ids: [9], type: 'bookmarks' }])
+    expect(await client.evaluate(() => window.store.bookmarks.map(b => b.id))).toEqual([10])
+  })
+
+  test('requires confirmation for every bookmark deletion even in auto approval mode', async () => {
+    const controls = client.locator('.ai-chat-controls')
+    await controls.getByRole('combobox', { name: e('permission'), exact: true }).click()
+    await client.locator('.ant-select-dropdown:visible').getByText(e('agentAutoApproval'), { exact: true }).click()
+    await expect(controls.locator('.ant-select')).toContainText(e('agentAutoApproval'))
+    await client.evaluate(() => {
+      window.store.setBookmarks([{ id: 'desk', type: 'rdp', title: 'Desktop', host: 'desk' }])
+      window.store.setBookmarkGroups([{ id: 'default', title: 'Default', bookmarkIds: ['desk'], bookmarkGroupIds: [] }])
+    })
+    const ids = () => client.evaluate(() => window.store.bookmarks.map(b => b.id))
+    await requestTool('delete_bookmarks', { type: 'rdp' })
+    await expect(dialog).toContainText('Desktop')
+    await expect(dialog.getByRole('checkbox')).toHaveCount(0)
+    await dialog.locator('button.ant-btn-default').click()
+    await expectDispatched([])
+    expect(await ids()).toEqual(['desk'])
+
+    await requestTool('delete_bookmarks', { ids: ['desk'] })
+    await expect(dialog).toContainText('Desktop')
+    expect(await ids()).toEqual(['desk'])
+    await confirm()
+    await expectDispatched([])
+    expect(await ids()).toEqual([])
+    await expect(controls.locator('.ant-select')).toContainText(e('agentAutoApproval'))
+  })
+
+  test('rejects unsafe bookmark deletion filters and rechecks matches after approval', async () => {
+    await client.evaluate(() => {
+      const { store } = window
+      store.setBookmarks([
+        ...['a', 'b', 'c'].map(id => ({ id, title: id, host: id })),
+        { id: 'd', type: 'vnc', host: 'screen' }
+      ])
+      store.setBookmarkGroups([
+        { id: 'default', title: 'Default', bookmarkIds: ['a', 'b', 'd'], bookmarkGroupIds: [] },
+        { id: 'other', title: 'Other', bookmarkIds: ['c'], bookmarkGroupIds: [] }
+      ])
+    })
+    const lastCall = () => client.evaluate(() => window.store.aiChatHistory.at(-1).toolCalls.at(-1))
+    for (const filter of [{}, { type: 'any' }, { type: 'ssh', groupId: ' ' }, { groupId: 'missing' },
+      { type: 'ssh', ids: [] }, { ids: [null] }, { type: 'ssh', typo: true }]) {
+      await requestTool('delete_bookmarks', filter)
+      await expectDispatched([])
+      expect((await lastCall()).status).toBe('error')
+    }
+    await requestTool('delete_bookmarks', { type: 'rdp' })
+    await expectDispatched([])
+    expect(JSON.parse((await lastCall()).result)).toEqual({ deleted: 0 })
+    const scope = { type: 'ssh', groupId: 'default', ids: ['a', 'c', 'd'] }
+    await requestTool('delete_bookmarks', scope)
+    await expect(dialog).toContainText('"matched": 1')
+    await client.evaluate(() => window.store.editBookmarkGroup('default', { bookmarkIds: ['a', 'b', 'c', 'd'] }))
+    await confirm()
+    await expectDispatched([])
+    expect((await lastCall()).status).toBe('error')
+    expect(await client.evaluate(() => window.store.bookmarks.map(b => b.id))).toEqual(['a', 'b', 'c', 'd'])
+    await requestTool('delete_bookmarks', scope)
+    await confirm()
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.bookmarks.map(b => b.id))).toEqual(['b', 'd'])
+  })
+
   test('rejects invalid bookmark patches before approval', async () => {
     await client.evaluate(() => {
       window.store.addItem({
@@ -614,6 +765,212 @@ test.describe('Agent tool approvals', () => {
       expect(result.status).toBe(status)
       expect(result.values).toContain('ctrl+←')
     }
+  })
+
+  function mockDesktopNotifications () {
+    window.notices = []
+    window.Notification = class {
+      static permission = 'granted'
+      constructor (title, options) {
+        this.options = options
+        window.notices.push(this)
+      }
+    }
+    document.hasFocus = () => false
+  }
+
+  test('notifies once for a final background Agent reply and returns to its chat', async () => {
+    await client.evaluate(mockDesktopNotifications)
+    async function runAgent () {
+      await requestTool('list_tabs', {})
+      await client.waitForFunction(() => !window.nextAgentTool && !window.store.agentRunning)
+      return client.evaluate(() => window.notices.map(n => n.options))
+    }
+    await client.evaluate(() => { document.hasFocus = () => true })
+    expect(await runAgent()).toEqual([])
+
+    await client.evaluate(() => { document.hasFocus = () => false })
+    expect(await runAgent()).toEqual([{ body: e('agentReplyReady'), silent: false }])
+
+    const session = await client.evaluate(() => {
+      const { store } = window
+      const session = store.currentChatSessionId
+      store.startNewChat()
+      store.toggleAIPanel()
+      window.notices[0].onclick()
+      return session
+    })
+    await expect(client.locator('.ai-chat-textarea')).toBeVisible()
+    expect(await client.evaluate(() => window.store.currentChatSessionId)).toBe(session)
+
+    const zh = require('@electerm/electerm-locales').zh_cn.lang
+    await client.evaluate(() => window.store.setConfig({ language: 'zh_cn' }))
+    await openAISettings()
+    const notify = client.getByRole('switch', { name: zh.agentCompletionNotification, exact: true })
+    const sound = client.getByRole('switch', { name: zh.agentNotificationSound, exact: true })
+    await expect(notify).toBeChecked()
+    await expect(sound).toBeChecked()
+    await sound.click()
+    await client.locator('.alt-close-setting-wrap').click()
+    expect(await runAgent()).toEqual([
+      { body: e('agentReplyReady'), silent: false },
+      { body: zh.agentReplyReady, silent: true }
+    ])
+
+    await openAISettings()
+    await notify.click()
+    await expect(sound).toBeDisabled()
+    await client.locator('.alt-close-setting-wrap').click()
+    expect(await runAgent()).toHaveLength(2)
+    await expect.poll(() => client.evaluate(async () => {
+      const saved = await window.pre.runGlobalAsync('dbAction', 'data', 'findOne', { _id: 'userConfig' })
+      return [saved?.agentCompletionNotification, saved?.agentNotificationSound]
+    })).toEqual([false, false])
+
+    await openAISettings()
+    await notify.click()
+    await expect(sound).not.toBeChecked()
+    await client.locator('.alt-close-setting-wrap').click()
+    await client.evaluate(() => { window.Notification.permission = 'denied' })
+    expect(await runAgent()).toHaveLength(2)
+  })
+
+  test('requests undecided notification permission once when sending an Agent prompt', async () => {
+    await client.evaluate(mockDesktopNotifications)
+    await client.evaluate(() => {
+      window.permissionRequests = []
+      window.Notification.permission = 'default'
+      window.Notification.requestPermission = async () => {
+        window.permissionRequests.push(navigator.userActivation.isActive)
+        return 'default'
+      }
+      window.store.setConfig({ agentCompletionNotification: false })
+    })
+    await requestTool('list_tabs', {})
+    await expectDispatched(['list_tabs'])
+    expect(await client.evaluate(() => window.permissionRequests)).toEqual([])
+    await client.evaluate(() => window.store.setConfig({ agentCompletionNotification: true }))
+    await requestTool('list_tabs', {})
+    await expectDispatched(['list_tabs', 'list_tabs'])
+    await requestTool('list_tabs', {})
+    await expectDispatched(['list_tabs', 'list_tabs', 'list_tabs'])
+    expect(await client.evaluate(() => window.permissionRequests)).toEqual([true])
+    expect(await client.evaluate(() => window.notices.length)).toBe(0)
+  })
+
+  for (const action of ['Explain with AI', 'Retry with selected model']) {
+    test(`requests notification permission when starting an Agent reply via ${action}`, async () => {
+      await client.evaluate(mockDesktopNotifications)
+      await client.evaluate(() => {
+        window.Notification.permission = 'default'
+        window.Notification.requestPermission = async () => {
+          window.Notification.permission = 'granted'
+          return 'granted'
+        }
+      })
+      if (action === 'Explain with AI') {
+        // The terminal menu schedules the actual submission for later.
+        const permission = await client.evaluate(() => {
+          window.store.explainWithAi('sample output')
+          return window.Notification.permission
+        })
+        expect(permission).toBe('granted')
+      } else {
+        await client.evaluate(() => {
+          const { store } = window
+          store.aiChatHistory = [{
+            id: 'failed-turn',
+            mode: 'agent',
+            chatSessionId: store.currentChatSessionId,
+            timestamp: Date.now(),
+            prompt: 'Retry this',
+            requestError: 'Provider failed'
+          }]
+        })
+        await client.getByRole('button', { name: action }).click()
+      }
+      await expect(client.locator('.ai-stream-output')).toContainText('done')
+      expect(await client.evaluate(() => window.notices.length)).toBe(1)
+    })
+  }
+
+  test('shows and notifies for a final Agent reply with multiple text parts', async () => {
+    await client.evaluate(mockDesktopNotifications)
+    await client.evaluate(() => {
+      const run = window.pre.runGlobalAsync
+      window.pre.runGlobalAsync = async (name, ...args) => {
+        if (name !== 'AIchatWithTools') return run(name, ...args)
+        const content = [{ type: 'text', text: 'All ' }, { type: 'text', text: 'done' }]
+        return { message: { role: 'assistant', content } }
+      }
+    })
+    const composer = client.locator('.ai-chat-textarea')
+    await composer.fill('Multipart reply')
+    await composer.press('Enter')
+    await expect(client.locator('.ai-stream-output')).toContainText('All done')
+    expect(await client.evaluate(() => window.notices.length)).toBe(1)
+  })
+
+  test('ignores deleted Agent replies even when earlier messages remain in the chat', async () => {
+    await client.evaluate(mockDesktopNotifications)
+    await requestTool('list_tabs', {})
+    await expectDispatched(['list_tabs'])
+    await requestTool('list_tabs', {})
+    await expectDispatched(['list_tabs', 'list_tabs'])
+    const current = await client.evaluate(() => {
+      const { store } = window
+      store.removeAiHistory(store.aiChatHistory.at(-1).id)
+      const original = store.currentChatSessionId
+      store.startNewChat()
+      const next = store.currentChatSessionId
+      window.notices.at(-1).onclick()
+      const afterClick = store.currentChatSessionId
+      store.loadChatSession(original)
+      return { next, afterClick }
+    })
+    expect(current.afterClick).toBe(current.next)
+    await client.evaluate(() => {
+      const run = window.pre.runGlobalAsync
+      window.pre.runGlobalAsync = async (name, ...args) => {
+        if (name !== 'AIchatWithTools') return run(name, ...args)
+        await new Promise(resolve => { window.finishReply = resolve })
+        return { message: { role: 'assistant', content: 'Late answer' } }
+      }
+    })
+    const composer = client.locator('.ai-chat-textarea')
+    await composer.fill('Remove before completion')
+    await composer.press('Enter')
+    await client.waitForFunction(() => !!window.finishReply)
+    await client.evaluate(() => {
+      window.store.removeAiHistory(window.store.aiChatHistory.at(-1).id)
+      window.finishReply()
+    })
+    await client.waitForFunction(() => !window.store.agentRunning)
+    expect(await client.evaluate(() => window.notices.length)).toBe(2)
+  })
+
+  test('skips Agent notifications for stopped, failed and empty replies', async () => {
+    await client.evaluate(mockDesktopNotifications)
+    await requestTool('run_background_command', { command: 'whoami' })
+    await expect(dialog).toBeVisible()
+    await client.locator('.ai-stop-icon-square').dispatchEvent('click')
+    await expectDispatched([])
+    await client.evaluate(() => {
+      const run = window.pre.runGlobalAsync
+      const replies = [{ error: 'Provider failed' }, { message: { role: 'assistant', content: ' ' } }]
+      window.pre.runGlobalAsync = async (name, ...args) => {
+        if (name !== 'AIchatWithTools') return run(name, ...args)
+        return replies.shift()
+      }
+    })
+    const composer = client.locator('.ai-chat-textarea')
+    for (const prompt of ['Failure', 'Empty']) {
+      await composer.fill(prompt)
+      await composer.press('Enter')
+      await client.waitForFunction(prompt =>
+        window.store.aiChatHistory.at(-1)?.prompt === prompt && !window.store.agentRunning, prompt)
+    }
+    expect(await client.evaluate(() => window.notices)).toHaveLength(0)
   })
 
   test('groups AI preferences after Terminal and opens the active provider from that page', async () => {

@@ -2,6 +2,8 @@ import { debounce } from 'lodash-es'
 import { refsStatic } from '../../common/ref.js'
 import {
   emptyTypedLine,
+  echoedLength,
+  inputToCursor,
   applyTypedInput,
   isExitCommandLine
 } from '../typed-line.js'
@@ -153,12 +155,20 @@ export const suggestionsMixin = {
    * (`getCurrentInput`), which needs a prompt it can recognise.
    */
   handleInputEvent (d) {
-    const line = this.typedLine || emptyTypedLine()
+    // History and completion are rendered by the shell. Pick up their
+    // result at the next edit without trusting it as a typed exit command.
+    let line = this.typedLine || emptyTypedLine()
+    if (line.history || line.completionAt) {
+      const text = this.getCurrentInput()
+      if (line.history || (text.startsWith(line.text) && text.length > line.text.length)) {
+        line = { text, trusted: false, shellEdit: true, promptLength: line.promptLength }
+      }
+    }
     // Ctrl+D on an empty line is EOF, which ends the shell like `exit`. Typed
     // anywhere else it is delete-char, so only an empty line counts.
     if (d === '\x04') {
-      this.setUserTypeExit(line.trusted === true && !line.text.trim())
-      return
+      this.setUserTypeExit(line.trusted === true && !line.tail && !line.text.trim())
+      if (!line.tail) return
     }
     // Handle Enter - add command to history
     if (d === '\r' || d === '\n') {
@@ -176,7 +186,32 @@ export const suggestionsMixin = {
       this.closeSuggestions()
       return
     }
-    this.typedLine = applyTypedInput(line, d)
+    const trackEcho = !!this.isSsh?.()
+    this.typedLine = applyTypedInput(line, d, trackEcho)
+    // A two-byte Meta chord can edit a word. Longer escape sequences
+    // include automatic terminal reports, which are not editing requests.
+    if (trackEcho && (this.typedLine.history || (d.length === 2 && d[0] === '\x1b') || d === '\t')) {
+      this.typedLine.shellEdit = true
+    }
+    if (this.typedLine.shellEdit && this.typedLine.promptLength == null) {
+      const shown = inputToCursor(this.term)?.text || ''
+      const n = echoedLength(shown, line.text)
+      this.typedLine.promptLength = line.promptLength ?? shown.slice(0, shown.length - n).trimEnd().length
+    }
+    // A delayed deletion can remove typed input, never the prompt preceding
+    // it. Keep only its boundary, so no erased text needs to be retained.
+    if (trackEcho && this.typedLine.erased > (line.erased || 0)) {
+      const shown = inputToCursor(this.term)
+      if (!shown) return
+      // A forward deletion may start at Home, with the entire input after
+      // the caret. Fall back to the prefix for a shell autosuggestion.
+      const full = echoedLength(shown.fullText, line.text + (line.tail || ''))
+      const n = full || echoedLength(shown.text, line.text)
+      if (n) {
+        const start = (full ? shown.fullText : shown.text).slice(0, -n).trimEnd().length
+        this.typedLine.eraseFrom = Math.min(line.eraseFrom ?? start, start)
+      }
+    }
   },
 
   onData (d) {

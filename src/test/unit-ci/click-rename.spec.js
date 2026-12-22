@@ -61,6 +61,15 @@ describe('shouldArmClickRename', () => {
     }), false)
   })
 
+  test('touch on a wide desktop keeps the selection available for dragging', () => {
+    assert.equal(shouldArmClickRename({
+      file: file(),
+      selectedIds: sel('f1'),
+      isMobile: false,
+      isTouchDevice: true
+    }), false)
+  })
+
   test('placeholder rows are not renameable', () => {
     assert.equal(shouldArmClickRename({
       file: file('f1', { isEmpty: true }),

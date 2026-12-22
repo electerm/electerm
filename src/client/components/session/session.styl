@@ -87,34 +87,20 @@
     min-height 0
     overflow hidden
 
-.session-divider
-  position relative
-  z-index 10
-  flex none
-  touch-action none
-  user-select none
-  &::after
-    content ''
-    position absolute
-    inset 0
-    background var(--window-seam)
+.session-divider.drag-handle
   &[aria-orientation=vertical]
-    width 8px
-    margin 0 -4px
-    cursor col-resize
-    &::after
-      left 3px
-      right 3px
+    margin 0 -2px
   &[aria-orientation=horizontal]
-    height 8px
-    margin -4px 0
-    cursor row-resize
-    &::after
-      top 3px
-      bottom 3px
-  &:hover, &:focus-visible, &:active
+    margin -2px 0
+  &::after
+    background var(--window-seam)
+    opacity 1
+    -webkit-mask-image none
+    mask-image none
+  &:hover, &:focus-visible, &.dragging
     &::after
       background var(--primary)
+      opacity 1
 
 .split-layout-menu.ant-dropdown
   .split-options

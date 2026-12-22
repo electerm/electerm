@@ -743,6 +743,21 @@ describe('session keepalive', () => {
     }
   })
 
+  test('keepalive waits for a pending clipboard image paste', async () => {
+    const { addon, sent, term } = await makeKeepaliveAddon()
+    try {
+      goIdle(addon)
+      term.parent = { invalidateImagePaste: () => {} }
+      addon._checkKeepalive()
+      assert.deepEqual(sent, [])
+      term.parent.invalidateImagePaste = null
+      addon._checkKeepalive()
+      assert.deepEqual(sent, [JSON.stringify({ action: 'keepalive' })])
+    } finally {
+      addon.dispose()
+    }
+  })
+
   test('a session that just produced output stays quiet', async () => {
     const { addon, sent } = await makeKeepaliveAddon()
     try {

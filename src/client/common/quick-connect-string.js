@@ -8,8 +8,8 @@
  *   protocol://[username[:password]@]host[:port]?opts={...}
  *
  * Anything the URL cannot carry (title, tunnels, hopping, terminal settings)
- * goes into `opts`. Fields that would reach spawn() or a shell never do - they
- * are in DANGEROUS_SESSION_FIELDS and parseQuickConnect() drops them anyway.
+ * goes into `opts`. Fields on the shared dangerous list never do - they are in
+ * DANGEROUS_SESSION_FIELDS and parseQuickConnect() drops them anyway.
  *
  * Only SSH URLs use percent-encoded usernames and passwords.
  */

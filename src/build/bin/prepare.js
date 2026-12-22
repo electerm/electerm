@@ -1,119 +1,55 @@
 /**
- * prepare the files to be packed
+ * Stage the production app after the renderer build.
  */
-
-const pack = require('../../../package.json')
-const os = require('os')
-const { resolve } = require('path')
+const fs = require('node:fs')
+const { resolve } = require('node:path')
+const { execSync } = require('node:child_process')
+const { mkdir, rm } = require('shelljs')
 const polyfills = require('./inject-polyfills')
-const { version } = pack
-const { mkdir, rm, exec, echo, cp } = require('shelljs')
-const dir = 'dist/v' + version
-const cwd = process.cwd()
+const pack = require('../../../package.json')
+const app = resolve('work/app')
+const legacy = polyfills.electronMajorVersion() < polyfills.LEGACY_MAJOR
+const isWin = process.platform === 'win32'
 
-const platform = os.platform()
-const isWin = platform === 'win32'
+async function prepare () {
+  const dir = 'dist/v' + pack.version
+  rm('-rf', dir, 'dist/latest')
+  mkdir('-p', dir, 'dist/latest', app)
 
-pack.main = 'app.js'
-delete pack.scripts
-delete pack.standard
-delete pack.files
-delete pack.engines
-delete pack.preferGlobal
-
-if (isWin) {
-  delete pack.dependencies['node-bash']
-} else {
-  delete pack.dependencies['node-powershell']
-}
-
-echo('start pack prepare')
-// echo('install test deps')
-// exec(`PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i -D -E playwright@1.28.1 --no-save && npm i -D -E @playwright/test@1.28.1 --no-save`)
-const timeStart = +new Date()
-rm('-rf', dir)
-rm('-rf', 'dist/latest')
-
-mkdir('-p', dir)
-mkdir('-p', 'dist/latest')
-cp('-r', 'src/app', 'work/')
-// Legacy builds (Electron < 25: the 22.3.27 jobs) get their shims injected
-// here, into work/app only. Modern builds copy src/app as-is.
-polyfills.main()
-rm('-rf', 'work/app/user-config.json')
-rm('-rf', 'work/app/localstorage.json')
-rm('-rf', 'work/app/nohup.out')
-rm('-rf', 'work/app/assets/js/index*')
-rm('-rf', 'work/app/assets/js/*.txt')
-rm('-rf', 'node_modules/cpu-features')
-
-require('fs').writeFileSync(
-  resolve(__dirname, '../../../work/app/package.json'),
-  JSON.stringify(
-    pack, null, 2
-  )
-)
-
-exec(`cd work/app && npm i --omit=dev && cd ${cwd}`)
-rm('-rf', 'work/app/node_modules/.bin')
-// Remove axios browser/ESM builds and unnecessary files (keep only lib/ and node CJS)
-rm('-rf', 'work/app/node_modules/axios/dist/esm')
-rm('-rf', 'work/app/node_modules/axios/dist/browser')
-rm('-rf', 'work/app/node_modules/axios/dist/*.js')
-rm('-rf', 'work/app/node_modules/axios/dist/*.map')
-rm('-rf', 'work/app/node_modules/axios/dist/node/*.map')
-rm('-rf', 'work/app/node_modules/axios/index.d.cts')
-rm('-rf', 'work/app/node_modules/axios/lib')
-
-// Remove cpu-features after npm prune to prevent rebuild issues
-rm('-rf', 'node_modules/cpu-features')
-rm('-rf', 'work/app/node_modules/cpu-features')
-
-// Clean up node-pty platform-specific files to reduce bundle size
-if (isWin) {
-  // Windows 7 ships a legacy node-pty without ConPTY prebuilds.
-  if (polyfills.electronMajorVersion() >= polyfills.LEGACY_MAJOR) {
-    require('./prepare-windows-pty')(resolve('work/app/node_modules/node-pty'), process.arch)
+  // Keep Vite's output, but never resolve dependencies from a previous stage.
+  for (const file of fs.readdirSync(app)) {
+    if (file !== 'assets') fs.rmSync(resolve(app, file), { recursive: true, force: true })
   }
-  // On Windows, remove Unix-specific files
-  rm('-rf', 'work/app/node_modules/node-pty/lib/unixTerminal.js')
-  rm('-rf', 'work/app/node_modules/node-pty/lib/unixTerminal.js.map')
-  rm('-rf', 'work/app/node_modules/node-pty/lib/unixTerminal.test.js')
-  rm('-rf', 'work/app/node_modules/node-pty/lib/unixTerminal.test.js.map')
-  rm('-rf', 'work/app/node_modules/node-pty/build/pty.target.mk')
-  rm('-rf', 'work/app/node_modules/node-pty/build/spawn-helper.target.mk')
-  rm('-rf', 'work/app/node_modules/node-pty/build/binding.Makefile')
-  rm('-rf', 'work/app/node_modules/node-pty/build/gyp-mac-tool')
-} else {
-  // On Linux/Mac, remove Windows-specific files
-  rm('-rf', 'work/app/node_modules/node-pty/lib/conpty_console_list_agent.js')
-  rm('-rf', 'work/app/node_modules/node-pty/lib/conpty_console_list_agent.js.map')
-  rm('-rf', 'work/app/node_modules/node-pty/lib/windowsConoutConnection.js')
-  rm('-rf', 'work/app/node_modules/node-pty/lib/windowsConoutConnection.js.map')
-  rm('-rf', 'work/app/node_modules/node-pty/lib/windowsPtyAgent.js')
-  rm('-rf', 'work/app/node_modules/node-pty/lib/windowsPtyAgent.js.map')
-  rm('-rf', 'work/app/node_modules/node-pty/lib/windowsPtyAgent.test.js')
-  rm('-rf', 'work/app/node_modules/node-pty/lib/windowsPtyAgent.test.js.map')
-  rm('-rf', 'work/app/node_modules/node-pty/lib/windowsTerminal.js')
-  rm('-rf', 'work/app/node_modules/node-pty/lib/windowsTerminal.js.map')
-  rm('-rf', 'work/app/node_modules/node-pty/lib/windowsTerminal.test.js')
-  rm('-rf', 'work/app/node_modules/node-pty/lib/windowsTerminal.test.js.map')
-  rm('-rf', 'work/app/node_modules/node-pty/deps/winpty')
+  fs.cpSync('src/app', app, { recursive: true })
+  rm('-f', 'work/app/user-config.json', 'work/app/localstorage.json', 'work/app/nohup.out',
+    'work/app/assets/js/index*', 'work/app/assets/js/*.txt')
+  polyfills.main()
+
+  const manifest = { ...pack, devDependencies: { electron: pack.devDependencies.electron } }
+  delete manifest.scripts
+  delete manifest.standard
+  delete manifest.engines
+  if (legacy) {
+    // Electron 22 workflows build with Node 16 and Vite 4, without Rolldown.
+    if (isWin) delete manifest.dependencies['node-bash']
+  } else {
+    const { runtime, bundleApp } = require('./bundle-app')
+    await bundleApp(app)
+    manifest.dependencies = Object.fromEntries(runtime.map(name => [name, pack.dependencies[name]]))
+  }
+
+  fs.writeFileSync(resolve(app, 'package.json'), JSON.stringify(manifest, null, 2))
+  if (fs.existsSync('package-lock.json')) {
+    fs.copyFileSync('package-lock.json', resolve(app, 'package-lock.json'))
+  }
+  execSync('npm install --omit=dev', { cwd: app, stdio: 'inherit' })
+  rm('-rf', 'work/app/node_modules/.bin', 'work/app/node_modules/cpu-features', 'work/app/package-lock.json')
+  if (isWin && !legacy) {
+    require('./prepare-windows-pty')(resolve(app, 'node_modules/node-pty'), process.arch)
+  }
 }
 
-// Remove all test files from node-pty to reduce bundle size
-rm('-rf', 'work/app/node_modules/node-pty/lib/*.test.js')
-rm('-rf', 'work/app/node_modules/node-pty/lib/*.test.js.map')
-rm('-rf', 'work/app/node_modules/node-pty/lib/testUtils.test.js')
-rm('-rf', 'work/app/node_modules/node-pty/lib/testUtils.test.js.map')
-
-// yarn auto clean
-cp('-r', 'src/build/bin/.yarnclean', 'work/app/')
-exec(`cd work/app && yarn generate-lock-entry > yarn.lock && yarn autoclean --force && cd ${cwd}`)
-rm('-rf', 'work/app/.yarnclean')
-rm('-rf', 'work/app/package-lock.json')
-rm('-rf', 'work/app/yarn.lock')
-require('./clean-empty-folders').main()
-
-const endTime = +new Date()
-echo(`done pack prepare in ${(endTime - timeStart) / 1000} s`)
+prepare().catch(err => {
+  console.error(err)
+  process.exitCode = 1
+})

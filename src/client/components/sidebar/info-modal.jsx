@@ -85,6 +85,7 @@ export default auto(function InfoModal ({ installSrc, upgradeInfo, infoModalTab,
   } = packInfo
   const electermOnline = 'https://cloud.electerm.org'
   const link = releaseLink.replace('/releases', '')
+  const logoMask = `url("${logoPath2}")`
   const aboutRows = [
     { icon: <HomeOutlined />, title: e('homepage'), to: homepage },
     { icon: <GithubOutlined />, title: 'GitHub', to: link },
@@ -107,7 +108,7 @@ export default auto(function InfoModal ({ installSrc, upgradeInfo, infoModalTab,
           <header className='info-hero'>
             <div className='info-brand'>
               <span className='info-logo'>
-                <span role='img' aria-label={name} style={{ maskImage: `url("${logoPath2}")` }} />
+                <span role='img' aria-label={name} style={{ WebkitMaskImage: logoMask, maskImage: logoMask }} />
               </span>
               <small>{version}</small>
             </div>

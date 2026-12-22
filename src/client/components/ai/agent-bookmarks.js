@@ -1,5 +1,6 @@
 import { bookmarkSchemas } from '../../common/bookmark-schemas'
-import { commonDataBits, commonStopBits } from '../../common/constants'
+import { commonDataBits, commonStopBits, settingMap } from '../../common/constants'
+import { runInAction } from 'manate'
 import { parseWebBookmarkUrl, webBookmarkUrlPattern } from '../../common/web-bookmark-url'
 import { credentialMask } from './agent-redaction'
 import { stepProperties } from './agent-creators'
@@ -46,6 +47,28 @@ export const editBookmarkTool = {
         updates: { type: 'object', minProperties: 1, additionalProperties: true }
       },
       required: ['id', 'updates'],
+      additionalProperties: false
+    }
+  }
+}
+
+// Older imports can retain numeric identifiers until the next reload.
+const bookmarkId = { anyOf: [{ type: 'string', pattern: '\\S' }, { type: 'number' }] }
+
+export const deleteBookmarksTool = {
+  type: 'function',
+  function: {
+    name: 'delete_bookmarks',
+    strict: false,
+    description: 'Delete saved bookmarks matching all supplied filters after user confirmation. Provide at least one filter. Categories and their subcategories are preserved. Returns the number deleted.',
+    parameters: {
+      type: 'object',
+      minProperties: 1,
+      properties: {
+        groupId: { ...bookmarkId, description: 'Direct members only. Use "default" for the default category or an exact ID from list_bookmark_groups.' },
+        type: { type: 'string', enum: Object.keys(bookmarkSchemas), description: 'Connection type, e.g. "rdp" across all categories unless groupId is provided.' },
+        ids: { type: 'array', minItems: 1, items: bookmarkId, description: 'Restrict deletion to these IDs from list_bookmarks.' }
+      },
       additionalProperties: false
     }
   }
@@ -153,6 +176,7 @@ export function getBookmarkEditSchema ({ type }, { algorithms, serverEncodings }
 }
 
 function matchesField (value, schema) {
+  if (!schema.type && schema.anyOf) return schema.anyOf.some(option => matchesField(value, option))
   if (schema.enum && !schema.enum.includes(value)) return false
   if (schema.type === 'array') {
     return Array.isArray(value) && value.length >= (schema.minItems || 0) && value.every(item => matchesField(item, schema.items))
@@ -166,6 +190,7 @@ function matchesField (value, schema) {
   if (schema.pattern && (typeof value !== 'string' || !new RegExp(schema.pattern).test(value))) return false
   if (schema.type === 'object') {
     return value !== null && typeof value === 'object' && !Array.isArray(value) &&
+      Object.keys(value).length >= (schema.minProperties || 0) &&
       (schema.required || []).every(key => Object.hasOwn(value, key)) &&
       (!schema.anyOf || schema.anyOf.some(option => option.required.every(key => Object.hasOwn(value, key)))) &&
       Object.entries(value).every(([key, v]) =>
@@ -173,6 +198,48 @@ function matchesField (value, schema) {
   }
   const valueType = typeof value
   return valueType === schema.type
+}
+
+export function getBookmarkDeletion (args) {
+  if (!matchesField(args, deleteBookmarksTool.function.parameters)) {
+    throw new Error('Specify a valid bookmark groupId, type or non-empty list of ids')
+  }
+  const { store } = window
+  const { groupId, type, ids } = args
+  const group = groupId === undefined ? undefined : store.bookmarkGroups.find(g => g.id === groupId)
+  if (groupId !== undefined && !group) throw new Error('Bookmark category not found')
+  const members = group && new Set(group.bookmarkIds)
+  const selected = ids && new Set(ids)
+  const bookmarks = store.bookmarks.filter(b =>
+    (!members || members.has(b.id)) &&
+    (!selected || selected.has(b.id)) &&
+    (!type || getBookmarkType(b) === type)
+  )
+  // delItems removes every row with a matching ID, including duplicates.
+  const matched = new Set()
+  for (const { id, _id, ...fields } of bookmarks) {
+    if (!id || !matchesField(id, bookmarkId) || (_id && _id !== id)) {
+      throw new Error('Invalid or inconsistent bookmark ID')
+    }
+    if (!Object.keys(fields).length || Object.hasOwn(fields, '_encdata')) {
+      throw new Error('Cannot delete an unreadable bookmark')
+    }
+    matched.add(id)
+  }
+  if (matched.size !== bookmarks.length || store.bookmarks.filter(b => matched.has(b.id)).length !== matched.size) {
+    throw new Error('Cannot delete bookmarks with duplicate IDs')
+  }
+  return { groupTitle: group?.title, bookmarks }
+}
+
+export function deleteBookmarks (args, reviewed) {
+  const { store } = window
+  if (!isEqual(reviewed, getBookmarkDeletion(args))) {
+    throw new Error('The matching bookmarks changed during approval. Review them before retrying.')
+  }
+  const ids = reviewed.bookmarks.map(b => b.id)
+  runInAction(() => store.delItems(ids, settingMap.bookmarks))
+  return { deleted: ids.length }
 }
 
 function validateCommandShortcuts (commands, previous, layout) {

@@ -8,7 +8,7 @@ const HTCLIENT = 1
 const HTCAPTION = 2
 const HTMAXBUTTON = 9
 
-test('Windows keeps the empty titlebar draggable next to a tab with a long title', async () => {
+test('Windows keeps the titlebar draggable with long titles, overflowing tabs and mobile layout', async () => {
   test.skip(process.platform !== 'win32', 'Windows native caption hit testing')
   test.setTimeout(60000)
   // Its own app name, so it runs beside an open electerm
@@ -72,6 +72,43 @@ test('Windows keeps the empty titlebar draggable next to a tab with a long title
     expect(await hitTest(geometry.tab)).toBe(HTCLIENT)
     expect(await hitTest(geometry.add)).toBe(HTCLIENT)
     expect(await hitTest(geometry.maximize)).toBe(HTMAXBUTTON)
+
+    await page.evaluate(() => {
+      for (let i = 0; i < 10; i++) window.store.addTab()
+    })
+    const toolbar = page.locator('.wco-bar .tabs-extra')
+    await expect(toolbar).toBeVisible()
+    // Leave clipped tabs behind the gap so their no-drag regions reach it.
+    await page.locator('.wco-bar .tabs-inner').evaluate(el => {
+      el.scrollTo({ left: 0, behavior: 'instant' })
+    })
+    const checkDragArea = async tools => {
+      const measure = () => tools.evaluate(el => {
+        const caption = navigator.windowControlsOverlay.getTitlebarAreaRect()
+        return { left: el.getBoundingClientRect().right, right: caption.right, y: caption.height / 2 }
+      })
+      await expect.poll(async () => {
+        const { left, right } = await measure()
+        return right - left
+      }).toBeCloseTo(40, 0)
+      const gap = await measure()
+      for (const x of [gap.left + 2, gap.right - 2]) {
+        expect(await hitTest({ x, y: gap.y })).toBe(HTCAPTION)
+      }
+      const list = tools.locator('.session-list-trigger')
+      const box = await list.boundingBox()
+      expect(await hitTest({ x: box.x + box.width / 2, y: gap.y })).toBe(HTCLIENT)
+      await list.click()
+      await expect(page.locator('.session-list-row')).toHaveCount(11)
+      await list.click()
+    }
+    await checkDragArea(toolbar)
+
+    // The minimum desktop width switches the tab bar to the mobile layout.
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0].setBounds({ width: 320, height: 480 })
+    })
+    await checkDragArea(page.locator('.wco-bar .mobile-tabs-extra'))
   } finally {
     await app.close()
   }

@@ -14,6 +14,8 @@
       font-weight bold
       font-size 14px
 
+  &.dnd-inside
+    box-shadow inset 0 0 0 2px var(--primary)
   &.kb-selected
     outline 1px dashed var(--primary)
   &.selected
@@ -155,6 +157,26 @@
   min-width 0
   position relative
   padding-left 12px
+
+// The line marks the next sibling's position, even if the last child is
+// virtualized. Keep a small cue on the target when the line is off screen.
+.has-visible-children .tree-list-row-group:has(> .tree-item.dnd-after)
+  > .tree-item.dnd-after
+    box-shadow none
+    &::after
+      content '↓'
+      color var(--primary)
+      padding-right 4px
+  &::after
+    content ''
+    position absolute
+    pointer-events none
+    left 12px
+    right 0
+    bottom calc(-1 * var(--tree-subtree-offset))
+    height 2px
+    background var(--primary)
+    z-index 2
 
 .tree-list-editor-overlay
   position absolute

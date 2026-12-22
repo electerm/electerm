@@ -11,7 +11,9 @@ test('AI configurations stay encrypted across edits and the NeDB to SQLite upgra
   const dir = mkdtempSync(join(tmpdir(), 'electerm-ai-config-'))
   const oldPath = process.env.DATA_PATH
   process.env.DATA_PATH = dir
+  let closeSqlite = () => {}
   t.after(() => {
+    closeSqlite()
     if (oldPath === undefined) delete process.env.DATA_PATH
     else process.env.DATA_PATH = oldPath
     rmSync(dir, { recursive: true, force: true })
@@ -21,7 +23,11 @@ test('AI configurations stay encrypted across edits and the NeDB to SQLite upgra
     dec: str => decrypt(str, 'fixture-password')
   }
   const nedb = require('../../app/lib/nedb').createDb(dir, 'user', cipher)
+  // NeDB autoloads every table asynchronously. Wait for each fixture table
+  // before deleting the directory, not just aiConfigs.
+  await Promise.all(nedb.tables.map(table => nedb.dbAction(table, 'find', {})))
   const sqlite = require('../../app/lib/sqlite').createDb(dir, 'user', cipher)
+  closeSqlite = () => sqlite.close()
   const docs = [
     { _id: 'one', nameAI: 'One', apiKeyAI: 'first-fixture-key' },
     { _id: 'two', nameAI: 'Two', apiKeyAI: 'second-fixture-key' }

@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const { tmpdir } = require('node:os')
-const { basename } = require('node:path')
+const { basename, join } = require('node:path')
 const { EventEmitter } = require('node:events')
 const { registerHooks } = require('node:module')
 const { setTimeout: wait } = require('node:timers/promises')
@@ -13,6 +13,8 @@ const hook = registerHooks({
   }
 })
 const main = require('../../app/lib/remote-editor-files')
+const watcher = require('../../app/lib/watch-file')
+const globalState = require('../../app/lib/glob-state')
 hook.deregister()
 const editors = import('../../client/components/sftp/remote-editors.js')
 const ipc = new EventEmitter()
@@ -84,6 +86,42 @@ test('auto-open requires a desktop editor command and explicit opt-in', async t 
   window.et.isWebApp = false
   settings.customEditorCommand = ' '
   assert.equal(command(), '')
+})
+
+test('failed manual Windows launches release only their own unchanged copies', { skip: process.platform !== 'win32' }, async t => {
+  const { openWatchedEditor } = await import('../../client/components/text-editor/custom-editor.js')
+  const { openFileWithEditor } = require('../../app/lib/open-file-with-editor')
+  const root = fs.mkdtempSync(join(tmpdir(), 'manual-editor-'))
+  const local = join(root, 'local.txt')
+  const temp = join(root, 'copy.json')
+  t.after(() => {
+    watcher.cleanWatchFile()
+    fs.rmSync(root, { recursive: true, force: true })
+    delete global.window
+  })
+  const actions = { ...watcher, openFileWithEditor }
+  global.window = {
+    pre: { isWin: true, runGlobalAsync: async (action, ...args) => actions[action](...args) },
+    fs: { readFile: path => fs.promises.readFile(path, 'utf8'), unlink: fs.promises.unlink }
+  }
+  fs.writeFileSync(temp, '[]')
+  fs.writeFileSync(local, 'original')
+  await assert.rejects(openWatchedEditor(temp, 'code.cmd', '[]'), /full path.*\.exe/)
+  assert.equal(fs.existsSync(temp), false)
+  assert.equal(globalState.get('watchFilePath'), '')
+  await assert.rejects(openWatchedEditor(local, 'custom.bat'), /full path.*\.exe/)
+  assert.equal(fs.readFileSync(local, 'utf8'), 'original')
+  assert.equal(globalState.get('watchFilePath'), '')
+
+  fs.writeFileSync(temp, 'original')
+  actions.openFileWithEditor = () => {
+    fs.writeFileSync(temp, 'saved')
+    watcher.watchFile(local)
+    throw new Error('Editor exited with code 1')
+  }
+  await assert.rejects(openWatchedEditor(temp, 'editor.exe', 'original'), /exited/)
+  assert.equal(fs.readFileSync(temp, 'utf8'), 'saved')
+  assert.equal(globalState.get('watchFilePath'), local)
 })
 
 test('a save between the initial revision and the first poll reaches the server', async t => {

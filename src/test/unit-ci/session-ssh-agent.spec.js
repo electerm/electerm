@@ -32,6 +32,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { once } = require('node:events')
+const { createServer } = require('node:net')
 const { spawnSync } = require('node:child_process')
 const { Server, utils } = require('@electerm/ssh2')
 const { session, test: sshTest } = require('../../../src/app/server/session-ssh')
@@ -59,6 +60,17 @@ function sshString (value) {
   const length = Buffer.alloc(4)
   length.writeUInt32BE(bytes.length)
   return Buffer.concat([length, bytes])
+}
+
+async function pickerAgent (t, onRequest) {
+  const socket = process.platform === 'win32'
+    ? '\\\\.\\pipe\\electerm-picker-' + process.pid
+    : path.join(os.tmpdir(), 'picker-' + process.pid + '.sock')
+  const server = createServer(stream => stream.once('data', () => onRequest(stream)))
+  server.listen(socket)
+  await once(server, 'listening')
+  t.after(() => server.close())
+  return socket
 }
 
 function runCommand (command, args, options = {}) {
@@ -164,9 +176,9 @@ async function startServer (allowedPublicKey, { debug = false, onAuth = () => {}
       ) {
         if (ctx.signature) {
           let signature = ctx.signature
-          if (certificate) {
-            // ssh2 exposes the complete inner signature when the outer
-            // algorithm is a certificate. Check its type before verification.
+          if (certificate && !ctx.key.algo.startsWith('ssh-mldsa44-ed25519-cert')) {
+            // ssh2 unwraps composite certificate signatures. Other certificate
+            // types still include the inner algorithm and length fields.
             const type = ctx.key.algo.replace('-cert-v01@openssh.com', '')
             const offset = 4 + type.length
             if (signature.readUInt32BE(0) !== type.length || signature.toString('ascii', 4, offset) !== type ||
@@ -379,6 +391,64 @@ describe('SSH agent auth', () => {
     assert.equal(buildConnectOptions({ sshAgent: 'none' }).agent, undefined)
   })
 
+  test('a selected agent fingerprint signs without a local private key', async t => {
+    const { listAgentIdentities } = require('../../app/lib/ssh-smart-card')
+    const signer = generateKey({ dir: tmpDir, name: 'card', type: 'ecdsa', bits: 256 })
+    const agent = startAgent(signer.keyPath)
+    t.after(() => agent.kill())
+    fs.unlinkSync(signer.keyPath)
+    const sshAgent = agent.env.SSH_AUTH_SOCK
+    const result = await listAgentIdentities(sshAgent)
+    assert.equal(result.canManage, false)
+    const fingerprint = runCommand('ssh-keygen', ['-lf', signer.keyPath + '.pub']).split(' ')[1]
+    assert.deepEqual(result.identities, [{ type: 'ecdsa-sha2-nistp256', comment: 'electerm-card', fingerprint }])
+    setEnv('SSH_AUTH_SOCK', sshAgent)
+    assert.equal((await listAgentIdentities('$SSH_AUTH_SOCK')).canManage, process.platform !== 'win32')
+    const server = await startServer(signer.publicKey)
+    t.after(() => server.close())
+    const term = await session({
+      host: '127.0.0.1', username: USERNAME, port: server.port, agentIdentity: fingerprint, enableSsh: false
+    }, makeWs())
+    term.kill()
+  })
+
+  test('the picker closes an unresponsive agent at the request deadline', { timeout: 5000 }, async t => {
+    const { listAgentIdentities } = require('../../app/lib/ssh-smart-card')
+    const { promise, resolve } = Promise.withResolvers()
+    let socket
+    if (process.platform === 'win32') {
+      // A Cygwin bridge can stall before ssh2 hands back its stream.
+      const server = createServer(stream => stream.once('data', () => resolve(stream)))
+      server.listen(0, '127.0.0.1')
+      await once(server, 'listening')
+      t.after(() => server.close())
+      socket = path.join(tmpDir, 'cygwin.sock')
+      fs.writeFileSync(socket, '!<socket >' + server.address().port + ' s 00000000-00000000-00000000-00000000')
+    } else {
+      socket = await pickerAgent(t, resolve)
+    }
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const listing = listAgentIdentities(socket)
+    const stream = await Promise.race([promise, listing])
+    const closed = once(stream, 'close')
+    t.mock.timers.tick(10000)
+    await assert.rejects(listing, /SSH agent timed out/)
+    await closed
+  })
+
+  test('provider management requires the desktop agent and an explicit library selection', async t => {
+    const { changeProvider } = require('../../app/lib/ssh-smart-card')
+    const choose = t.mock.fn(async () => undefined)
+    await assert.rejects(changeProvider(choose, 'load'), /local OpenSSH agent/)
+    if (process.platform === 'win32') return
+    setEnv('SSH_AUTH_SOCK', path.join(tmpDir, 'missing.sock'))
+    await assert.rejects(changeProvider(choose, 'load', 'bad\npin'), /Invalid PIN/)
+    await assert.rejects(changeProvider(choose, 'other'), /Unknown PKCS/)
+    assert.equal(choose.mock.callCount(), 0)
+    assert.equal(await changeProvider(choose, 'load'), false)
+    await assert.rejects(changeProvider(async () => 'relative.so', 'load'), /absolute/)
+  })
+
   test('imports a CertificateFile with a default signing identity', async t => {
     const sshDir = path.join(os.homedir(), '.ssh')
     fs.mkdirSync(sshDir, { recursive: true })
@@ -439,6 +509,124 @@ describe('SSH agent auth', () => {
       assert.deepEqual(offers, certificates.slice(1))
     }
   })
+
+  for (const [type, certType] of [
+    ['ssh-mldsa44-ed25519', 'ssh-mldsa44-ed25519-cert'],
+    ['ssh-mldsa44-ed25519@openssh.com', 'ssh-mldsa44-ed25519-cert-v01@openssh.com']
+  ]) {
+    test('uses the matching ' + certType + ' with files and agent signers', async t => {
+      const { supported } = require('../../app/server/ssh2-supported')
+      if (!supported.serverHostKey.includes(type)) return t.skip('ML-DSA-44 unavailable')
+      const { generateSshKeyPair } = require('../../app/common/ssh-keygen')
+      const signer = await generateSshKeyPair({
+        dir: process.env.sshKeysPath, type: type.slice(4), passphrase: 'secret'
+      })
+      const key = utils.parseKey(signer.privateKey, 'secret')
+      const ca = parseKey(utils.generateKeyPairSync('ed25519').private)
+      // Issue both certificate formats even when the installed ssh-keygen
+      // only knows one of the two wire names.
+      const body = Buffer.concat([
+        sshString(certType), sshString(Buffer.alloc(32)),
+        key.getPublicSSH().subarray(4 + type.length),
+        Buffer.alloc(8), Buffer.from([0, 0, 0, 1]),
+        sshString('fixture'), sshString(sshString(USERNAME)),
+        Buffer.alloc(8), Buffer.alloc(8, 255),
+        sshString(''), sshString(''), sshString(''), sshString(ca.getPublicSSH())
+      ])
+      const signature = Buffer.concat([sshString(ca.type), sshString(ca.sign(body))])
+      const certificate = Buffer.concat([body, sshString(signature)])
+      const text = certType + ' ' + certificate.toString('base64')
+      const certificatePath = signer.privateKeyPath + '-cert.pub'
+      fs.writeFileSync(certificatePath, text.replace(' ', '\t') + '\n')
+      const { certificateIdentities, fingerprint } = require('../../app/server/session-ssh/agent')
+      assert.deepEqual(certificateIdentities(text, [ca]), [])
+      assert.deepEqual(certificateIdentities(type + ' ' + certificate.toString('base64'), [key]), [])
+      assert.equal(certificateIdentities(text.replace(' ', '  '), [key]).length, 1)
+      assert.equal(certificateIdentities(certificate, [key]).length, 1)
+      const wrong = parseKey(utils.generateKeyPairSync(type).private)
+      assert.deepEqual(certificateIdentities(certificate, [wrong]), [])
+
+      const offers = []
+      const server = await startServer(signer.publicKey, {
+        certificate,
+        onAuth: ctx => { if (ctx.signature) offers.push(ctx.key.algo) }
+      })
+      t.after(() => server.close())
+      const { OpenSSHAgent } = require('@electerm/ssh2')
+      const agentKeys = [parseKey(signer.publicKey)]
+      t.mock.method(OpenSSHAgent.prototype, 'getIdentities', cb => cb(null, agentKeys))
+      const sign = t.mock.method(OpenSSHAgent.prototype, 'sign', (pub, data, opts, cb) => {
+        assert.deepEqual(pub.getPublicSSH(), key.getPublicSSH())
+        cb(null, key.sign(data))
+      })
+      for (const credentials of [
+        { privateKey: signer.privateKey, passphrase: 'secret', certificate: text },
+        { identityFiles: [signer.privateKeyPath], certificatePath },
+        { agentIdentity: signer.publicKey, sshAgent: path.join(tmpDir, 'agent'), certificatePath }
+      ]) {
+        const term = await session({
+          ...credentials,
+          host: '127.0.0.1',
+          port: server.port,
+          username: USERNAME,
+          useSshAgent: !!credentials.sshAgent,
+          enableSsh: false
+        }, makeWs({ answers: ['secret'] }))
+        term.kill()
+      }
+      assert.deepEqual(offers, [certType, certType, certType])
+      assert.equal(sign.mock.callCount(), 1)
+
+      // ssh-add can load both the raw key and its companion certificate.
+      // The configured certificate should occur once, before the raw fallback.
+      const { buildConnectOptions } = require('../../app/server/session-ssh/options')
+      const { promisify } = require('node:util')
+      const native = parseKey(certificate)
+      assert.deepEqual(certificateIdentities(text, [native]), [native])
+      agentKeys.push(native)
+      // The picker should pin the signer across certificate renewals, even
+      // when the agent exposes only the certificate.
+      const { listAgentIdentities } = require('../../app/lib/ssh-smart-card')
+      const socket = await pickerAgent(t, stream => {
+        const entries = agentKeys.flatMap(k => [sshString(k.getPublicSSH()), sshString('fixture')])
+        stream.end(sshString(Buffer.concat([Buffer.from([12, 0, 0, 0, agentKeys.length]), ...entries])))
+      })
+      const pickerPins = async () => (await listAgentIdentities(socket)).identities.map(i => i.fingerprint)
+      assert.deepEqual(await pickerPins(), [fingerprint(key)])
+      for (const password of [undefined, 'fallback']) {
+        const { agent, remainingAgent } = buildConnectOptions({ sshAgent: path.join(tmpDir, 'agent'), certificatePath, password })
+        const blobs = []
+        for (const source of [agent, remainingAgent].filter(Boolean)) {
+          const keys = await promisify(source.getIdentities).call(source)
+          for (const key of keys) blobs.push(key.getCertificateBuffer?.() || key.getPublicSSH())
+        }
+        assert.deepEqual(blobs, [certificate, key.getPublicSSH()])
+      }
+
+      // ssh-add -l prints the same fingerprint for a key and its certificate.
+      // An explicit certificate is preferred. Otherwise keep the agent order.
+      async function checkPin (agentIdentity, file, expected) {
+        const { agent } = buildConnectOptions({ sshAgent: path.join(tmpDir, 'agent'), agentIdentity, certificatePath: file })
+        const selected = await promisify(agent.getIdentities).call(agent)
+        assert.deepEqual(selected.map(key => key.getCertificateBuffer?.() || key.getPublicSSH()), expected)
+      }
+      for (const pin of [signer.publicKey, fingerprint(key)]) {
+        await checkPin(pin, undefined, [key.getPublicSSH(), certificate])
+        await checkPin(pin, certificatePath, [certificate, key.getPublicSSH()])
+      }
+      await checkPin(text, undefined, [certificate])
+      await checkPin(fingerprint(wrong), undefined, [])
+
+      // ssh-add -d -k can leave only the certificate in the agent.
+      agentKeys.shift()
+      assert.deepEqual(await pickerPins(), [fingerprint(key)])
+      for (const pin of [signer.publicKey, fingerprint(key)]) {
+        await checkPin(pin, undefined, [certificate])
+        await checkPin(pin, certificatePath, [certificate])
+      }
+      await checkPin(fingerprint(wrong), certificatePath, [])
+    })
+  }
 
   for (const type of ['ed25519', 'ecdsa']) {
     test('preserves the OpenSSH security-key algorithm, flags and counter for ' + type + ' certificates', async t => {

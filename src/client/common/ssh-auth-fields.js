@@ -1,5 +1,6 @@
 import { isEqual, pick } from 'lodash-es'
 import getProxy from './get-proxy.js'
+import { resolveLaunchFile } from './resolve.js'
 import { hasSshIdentity, inferSshAuthType } from './parse-quick-connect.js'
 
 const keyInputs = ['privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath']
@@ -134,6 +135,42 @@ export function upgradeSshBookmark (bookmark) {
 
 export { inferSshAuthType }
 
-export function cliSshAuthFields (values) {
-  return { ...values, authType: inferSshAuthType(values) }
+function launchSshFile (file, cwd, literal = false) {
+  if (typeof file !== 'string') return file
+  // Explicit IdentityFile lists preserve quoted whitespace and the "none"
+  // sentinel. Only standalone legacy fields accept surrounding whitespace.
+  if (literal && file === 'none') return file
+  const value = literal ? file : file.trim()
+  return /^~(?:$|[/\\])/.test(value) ? value : resolveLaunchFile(value, cwd)
+}
+
+function resolveLaunchIdentity (values, cwd) {
+  const result = { ...values }
+  const files = Array.isArray(values.identityFiles) && values.identityFiles
+  if (values.privateKeyPath) {
+    result.privateKeyPath = launchSshFile(values.privateKeyPath, cwd, files && files.includes(values.privateKeyPath))
+  }
+  if (files) result.identityFiles = files.map(file => launchSshFile(file, cwd, true))
+  if (values.certificatePath) result.certificatePath = launchSshFile(values.certificatePath, cwd)
+  return result
+}
+
+export function cliSshAuthFields (values, privateKeyPath, cwd) {
+  if (privateKeyPath) {
+    // Compare the original -i with identities from URLs and --opts before
+    // resolving it. Rewriting it first would retire a matching certificate.
+    const replacement = { privateKeyPath, privateKey: '' }
+    if (Array.isArray(values.identityFiles)) {
+      replacement.identityFiles = [privateKeyPath]
+      replacement.identitiesOnly = true
+    }
+    values = mergeSshIdentity(values, replacement, { editIdentityFiles: true })
+  }
+  const result = cwd ? resolveLaunchIdentity(values, cwd) : { ...values }
+  if (cwd && Array.isArray(values.connectionHoppings)) {
+    result.connectionHoppings = values.connectionHoppings.map(hop =>
+      hop && typeof hop === 'object' ? resolveLaunchIdentity(hop, cwd) : hop)
+  }
+  result.authType = inferSshAuthType(result)
+  return result
 }

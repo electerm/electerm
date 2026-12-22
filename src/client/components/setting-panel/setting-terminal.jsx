@@ -111,7 +111,9 @@ export default function terminalGroups ({ config, store, save }) {
         },
         'showCmdSuggestions', 'sftpPathFollowSsh', 'sshSftpSplitView', 'autoReconnectTerminal',
         'restoreTerminalSessionOnReload', 'useTerminalControlledTitle',
+        { key: 'unseenTabOutput', aliases: ['activity', 'unread', '#'] },
         { key: 'remoteMonitorBarEnabled', label: e('monitorBar') },
+        { key: 'terminalBell', tip: e('terminalBellTip'), aliases: ['bell', 'BEL', 'notification'] },
         { key: 'scrollback', label: e('scrollBackDesc'), step: 200 },
         'scrollOnEraseInDisplay', 'rendererType'
       ]

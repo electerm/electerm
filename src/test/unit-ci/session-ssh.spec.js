@@ -475,6 +475,20 @@ describe('session-ssh auth flows', () => {
     await assert.rejects(session(passwordSessionOptions(22)), reason => reason === failure)
   })
 
+  test('a late file panel request reports the SSH disconnect after shell exit', async t => {
+    const { Sftp } = require('../../app/server/session-sftp')
+    const server = await startServer(ctx => ctx.accept())
+    t.after(() => server.close())
+    const term = await session({
+      ...passwordSessionOptions(server.port), enableSsh: true
+    }, createPromptWs(() => []))
+    const files = new Sftp({ terminalId: term.pid })
+    term.kill()
+    await assert.rejects(files.connect({ terminalId: term.pid }), {
+      message: 'SSH session disconnected'
+    })
+  })
+
   test('a file panel handshake failure leaves the original SSH shell usable', { timeout: 12000 }, async () => {
     const { Sftp } = require('../../app/server/session-sftp')
     let mode = 'banner'

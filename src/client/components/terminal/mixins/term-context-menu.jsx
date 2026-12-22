@@ -1,8 +1,11 @@
 import Modal from '../../common/modal'
 import { readClipboardAsync, readClipboard, copy } from '../../../common/clipboard.js'
+import createSftp from '../../../common/sftp.js'
+import { inputToCursor } from '../typed-line.js'
+import message from '../../common/message'
 import { isWin, isMac, isMacJs, connectionMap } from '../../../common/constants.js'
 import iconsMap from '../../sys-menu/icons-map.jsx'
-import { refsStatic } from '../../common/ref.js'
+import { refs, refsStatic } from '../../common/ref.js'
 import AIIcon from '../../icons/ai-icon.jsx'
 import { isAIDisabled } from '../../../common/ai-feature.js'
 import {
@@ -15,6 +18,48 @@ import {
 } from '../right-click-report.js'
 
 const e = window.translate
+
+// Follow the original input line through scrollback trimming and soft wraps.
+// A busy SSH link can still be echoing text typed before the shortcut.
+function samePasteLine (term, marker, line, typed) {
+  if (!marker) return true // Alternate screen. The application owns the display.
+  const current = inputToCursor(term)
+  if (marker.isDisposed || marker.line !== current?.row) return false
+  // The text after the cursor may be a suggestion or a real suffix (e.g.
+  // a closing quote). Accept an expected edit in either representation.
+  return matchesEcho(line.text.trimEnd(), current.text.trimEnd(), typed) ||
+    matchesEcho(line.fullText.trimEnd(), current.fullText.trimEnd(), typed)
+}
+
+function matchesEcho (before, text, typed) {
+  if (text === before) return true
+  // Readline owns history and editing shortcuts. When a shell redraws the
+  // input, compare the prompt rather than predicting the resulting command.
+  if (typed?.promptLength && before.length >= typed.promptLength) {
+    const prompt = before.slice(0, typed.promptLength)
+    if (text.startsWith(prompt) && !/[:：?]$/u.test(text)) return true
+  }
+  // Completion can arrive together with the prefix or after a partial echo.
+  if (typed?.completionAt && text.startsWith(before)) {
+    const prefix = typed.text.slice(0, typed.completionAt)
+    const suffix = typed.text.slice(typed.completionAt).trimEnd()
+    const pos = text.lastIndexOf(prefix, before.length + 1)
+    if (pos >= 0 && (suffix ? text.endsWith(suffix) : pos + prefix.length >= before.length)) return true
+  }
+  // Match both parts of the edit. A shorter prompt alone isn't a deletion.
+  let start = 0
+  while (start < text.length && text[start] === before[start]) start++
+  let end = text.length
+  let oldEnd = before.length
+  while (end > start && oldEnd > start && text[end - 1] === before[oldEnd - 1]) {
+    end--
+    oldEnd--
+  }
+  const inserted = text.slice(start, end).trim()
+  const removed = before.slice(start, oldEnd).trim()
+  if (removed && (typed?.eraseFrom == null || start < typed.eraseFrom || removed.length > typed.erased)) return false
+  return !inserted || (typed && (typed.text + (typed.tail || '')).includes(inserted))
+}
 
 /**
  * The right-click (and long-press) menu plus the clipboard actions behind it.
@@ -240,6 +285,7 @@ export const contextMenuMixin = {
   askUserConfirm () {
     Modal.confirm({
       title: e('paste'),
+      nativeDialog: true,
       content: (
         <div>
           <p>{e('paste')}:</p>
@@ -270,6 +316,82 @@ export const contextMenuMixin = {
     }
     this.term.paste(selected || '')
     this.term.focus()
+  },
+
+  async pasteClipboardImage () {
+    const { socket, term, attachAddon, typedLine, sessionEndpoint, pid, port } = this
+    const terminalPort = socket?.port
+    const current = () => !this.onClose && this.socket === socket &&
+      socket?.readyState === WebSocket.OPEN && this.term === term
+    // Reattachment keeps the socket OPEN but drops input. Never replay a
+    // delayed paste on the replacement port, which may have a new prompt.
+    const connected = () => current() && socket.attached && socket.port === terminalPort
+    if (!connected() || !attachAddon || this.invalidateImagePaste) return
+    // Without shell integration, a prompt change may only be visible as
+    // a different input line. Alternate-screen apps repaint continuously.
+    const line = inputToCursor(term)
+    // A full scrollback buffer reuses the last row number on every newline.
+    const marker = line && term.registerMarker(line.offset)
+    // A full-screen app can exit or the shell can draw a new prompt
+    // without the user typing anything during the upload.
+    let changed = false
+    this.invalidateImagePaste = () => { changed = true }
+    // Some keys (Shift+F3) look like terminal reports on the wire.
+    const keypress = term.onKey(this.invalidateImagePaste)
+    const bufferChange = term.buffer.onBufferChange(this.invalidateImagePaste)
+    const unsubscribePrompt = this.cmdAddon.onPrompt(this.invalidateImagePaste)
+    let temporary
+    try {
+      const png = await window.pre.runGlobalAsync('readClipboardPng')
+      if (!png || !connected()) return
+      // A shell and its file pane can already occupy every SSH session slot.
+      // Only borrow a client belonging to this exact connection.
+      const pane = refs.get('sftp-' + pid)
+      let client
+      if (pane && pane.sessionEndpoint === sessionEndpoint) {
+        client = pane.sftp || await pane.connection
+      }
+      if (!connected()) return
+      let path = client?.ws.connected ? await client.uploadClipboardImage(png) : null
+      if (path === null && connected()) {
+        temporary = await createSftp(pid, 'sftp', port, sessionEndpoint)
+        await temporary.connect({ terminalId: pid, readyTimeout: this.props.config.sshReadyTimeout, requireSftp: true })
+        if (!connected()) return
+        path = await temporary.uploadClipboardImage(png)
+      }
+      // Parse already-received PTY output before checking for prompt changes.
+      if (connected() && !changed) await new Promise(attachAddon._drainOutput)
+      if (!current()) return
+      if (!path) throw new Error('SFTP channel unavailable')
+      if (!connected() || changed || !samePasteLine(term, marker, line, typedLine)) {
+        message.warning(`Image uploaded to ${path}. The terminal changed before paste.`)
+        return
+      }
+      // Only this host has the file. Preserve bracketed paste without
+      // broadcasting the path to other panes or recording a quick command.
+      this.sendingBatchInput = true
+      try {
+        term.paste(path)
+        // The keepalive guard cannot infer the length of a bracketed paste
+        // without echo. Plain pastes already count each character in onData.
+        if (term.modes.bracketedPasteMode && !term.options.ignoreBracketedPasteMode) {
+          attachAddon._trackPendingInput(path)
+        }
+        // Batch input skips onData. Keep EOF detection in sync with the line.
+        this.handleInputEvent(path)
+      } finally {
+        this.sendingBatchInput = false
+      }
+    } catch (err) {
+      if (current()) message.error('Image paste failed: ' + err.message)
+    } finally {
+      marker?.dispose()
+      keypress.dispose()
+      bufferChange.dispose()
+      unsubscribePrompt()
+      this.invalidateImagePaste = null
+      await temporary?.destroy()
+    }
   },
 
   onPasteSelected () {

@@ -31,7 +31,7 @@ import { hasFileInClipboardText } from '../../common/clipboard'
 import { credentialsFromProvider } from '../../common/credential-provider.jsx'
 import { credentialOptions } from '../../common/credential-provider-utils.js'
 import Client from '../../common/sftp'
-import ListTable from './list-table-ui'
+import ListTable, { minSftpHeight } from './list-table-ui'
 import deepCopy from 'json-deep-copy'
 import isValidPath from '../../common/is-valid-path'
 import normalizeRemotePath from '../../common/normalize-remote-path'
@@ -77,6 +77,17 @@ export default class Sftp extends Component {
   }
 
   componentDidUpdate (prevProps, prevState) {
+    if (this.pendingInit && this.isActive()) {
+      const { sftpPathFollowSsh, cwd } = this.props
+      this.initListings(sftpPathFollowSsh && cwd ? cwd : this.pendingCwd)
+      return
+    }
+    if (this.remoteOnly) {
+      if (this.hoverType === typeMap.local) this.hoverType = null
+      if (this.state.selectedType === typeMap.local) {
+        this.setState({ selectedFiles: new Set(), selectedType: '', lastClickedFile: null })
+      }
+    }
     const filterChanged = this.state.remoteKeyword !== prevState.remoteKeyword ||
       this.state.remoteShowHiddenFile !== prevState.remoteShowHiddenFile
     if (filterChanged || this.state.selectedFiles !== prevState.selectedFiles) {
@@ -210,10 +221,13 @@ export default class Sftp extends Component {
     this.hoverType = type
   }
 
-  getTypeToFilterTarget = () => {
-    return this.hoverType ||
-      this.state.lastClickedFile?.type ||
-      typeMap.local
+  get remoteOnly () {
+    return this.props.hideLocal && this.shouldRenderRemote()
+  }
+
+  getShortcutTarget = hoverType => {
+    if (this.remoteOnly) return typeMap.remote
+    return hoverType || this.state.lastClickedFile?.type || typeMap.local
   }
 
   // Type-to-filter: plain keystrokes edit the keyword of the hovered
@@ -226,7 +240,7 @@ export default class Sftp extends Component {
     ) {
       return false
     }
-    const type = this.getTypeToFilterTarget()
+    const type = this.getShortcutTarget(this.hoverType)
     const prop = `${type}Keyword`
     let edit
     if (e.key === 'Backspace') {
@@ -265,7 +279,13 @@ export default class Sftp extends Component {
   gotoHome = type => this.listDirectory(type, { home: true, activate: true })
 
   updateCwd = (cwd = this.props.cwd) => {
-    if (this.state.inited && cwd) {
+    if (this.pendingInit) {
+      // A one-shot sync can also be requested while the file pane is hidden.
+      this.pendingCwd = cwd
+      return
+    }
+    // A newer cwd supersedes the first remote request even before either pane loads.
+    if (cwd && (this.state.inited || this.requests.remote)) {
       this.listDirectory(this.shouldRenderRemote() ? typeMap.remote : typeMap.local, { path: cwd })
     }
   }
@@ -355,10 +375,11 @@ export default class Sftp extends Component {
 
   localDel = async (file) => {
     const { name, isDirectory, path } = file
-    const func = !isDirectory
-      ? window.fs.unlink
-      : window.fs.rmrf
     const p = resolve(path, name)
+    if (!window.et.isWebApp && this.props.config.moveLocalFilesToTrash !== false) {
+      return window.pre.runGlobalAsync('trashItem', p).catch(window.store.onError)
+    }
+    const func = isDirectory ? window.fs.rmrf : window.fs.unlink
     await func(p).catch(window.store.onError)
   }
 
@@ -515,6 +536,8 @@ export default class Sftp extends Component {
     this.terminalId = terminalId
     this.port = port
     this.sessionEndpoint = session
+    this.pendingInit = false
+    this.pendingCwd = undefined
     if (reconnect) {
       this.closeRemote()
       this.setState(state => ({
@@ -525,13 +548,23 @@ export default class Sftp extends Component {
         remotePath: '',
         remotePathTemp: '',
         remoteReveal: undefined,
+        inited: false,
+        loadingSftp: false,
+        remoteLoading: false,
         ...(state.selectedType === typeMap.remote && {
           selectedType: '', selectedFiles: new Set(), lastClickedFile: null
         })
-      }), this.initRemoteAll)
-    } else if (this.shouldRenderRemote()) {
-      this.initRemoteAll()
+      }), this.initListings)
+    } else {
+      this.initListings()
     }
+  }
+
+  initListings = (path) => {
+    // File-only sessions need their file channel to keep the server attached.
+    this.pendingInit = this.props.tab.enableSsh !== false && this.shouldRenderRemote() && !this.isActive()
+    if (this.pendingInit) return
+    if (this.shouldRenderRemote()) this.initRemoteAll(path)
     this.initLocalAll()
   }
 
@@ -545,9 +578,9 @@ export default class Sftp extends Component {
     this.localList()
   }
 
-  initRemoteAll = async () => {
+  initRemoteAll = async (path) => {
     await Promise.all([
-      this.remoteList(),
+      this.remoteList(false, path),
       this.remoteListOwner().catch(e => console.debug('remoteListOwner error:', e))
     ])
   }
@@ -828,6 +861,7 @@ export default class Sftp extends Component {
         if (connected) {
           client.account = connected.username
           this.canPage = connected.listPage
+          client.canOpenFile = connected.canOpenFile
           this.sftp = client
           this.remoteEditors = createRemoteEditors(client)
           // Older servers acknowledge with "ok". Keep their history in this
@@ -949,6 +983,7 @@ export default class Sftp extends Component {
   })
 
   listDirectory = async (type, { path, home, item, returnList, activate, retry }) => {
+    if (this.pendingInit) return
     const remote = type === typeMap.remote
     if (remote ? window.et.openFileSocket && !this.sessionEndpoint : !window.fs) return
     const current = this.state[type + 'Path']
@@ -1098,7 +1133,8 @@ export default class Sftp extends Component {
     const restore = new Set()
     let names
     let reveal = replace
-    if (replace) {
+    // A local history request can finish after its pane was hidden.
+    if (replace && !(type === typeMap.local && this.remoteOnly)) {
       const ownsSelection = this.state.selectedType === type
       const file = (activate || ownsSelection) && visible.find(file => file.name === item)
       if (cursor && missingItem && (activate || ownsSelection)) restore.add(item)
@@ -1414,12 +1450,16 @@ export default class Sftp extends Component {
     const arr = this.getFileList(type)
     const loading = this.state[`${type}Loading`]
     const { host, username } = this.props.tab
+    // A short grid cell can be smaller than the controls alone. Let the
+    // whole section scroll so the file list is still reachable.
+    const scrollSection = !this.props.isFtp && style.height < minSftpHeight
     const listProps = {
       store: window.store,
       id,
       type,
       parentItem: this.renderParentItem(type),
       ...this.props,
+      scrollSection,
       ref: type === typeMap.remote ? this.remoteTable : undefined,
       ...pick(
         this,
@@ -1472,7 +1512,7 @@ export default class Sftp extends Component {
     return (
       <div
         className={`sftp-section sftp-${type}-section tw-${type}`}
-        style={style}
+        style={scrollSection ? { ...style, overflowY: 'auto', overflowX: 'hidden' } : style}
         key={type}
         onMouseEnter={() => this.onMouseEnterSection(type)}
       >
@@ -1524,7 +1564,9 @@ export default class Sftp extends Component {
         }, width)
       )
     }
-    if (this.props.hideLocal) return this.renderSection(typeMap.remote, { width, height }, width)
+    if (this.props.hideLocal) {
+      return this.renderSection(typeMap.remote, { width, height, left: 0, top: 0 }, width)
+    }
     return arr.map((t, i) => {
       const style = {
         width: width / 2,

@@ -1,6 +1,6 @@
 {
   "name": "electerm",
-  "version": "6.6.9",
+  "version": "6.8.9",
   "description": "Open-sourced terminal/ssh/sftp/telnet/serialport/RDP/VNC/Spice/ftp client(Linux, Mac, Windows, Android, HarmonyOS, iOS).",
   "main": "app.js",
   "scripts": {
@@ -100,6 +100,7 @@
     "react-markdown": "9.0.1",
     "remark-gfm": "^4.0.1",
     "replace-in-file": "6.3.5",
+    "rolldown": "1.2.15",
     "shelljs": "0.8.5",
     "spice-client": "1.2.0",
     "standard": "^17.1.2",
@@ -107,16 +108,17 @@
     "vite": "8.3.5"
   },
   "dependencies": {
-    "@electerm/electerm-locales": "2.5.8",
+    "@electerm/electerm-locales": "2.5.15",
     "@electerm/electerm-themes": "2.0.0",
     "@electerm/ftp-srv": "^1.1.0",
     "@electerm/nedb": "2.0.0",
-    "@electerm/ssh2": "1.25.1",
-    "@electerm/updater": "0.1.6",
+    "@electerm/ssh2": "1.26.1",
+    "@electerm/updater": "0.1.7",
     "@xterm/headless": "6.1.0-beta.292",
     "axios": "1.20.0",
     "basic-ftp": "6.2.6",
     "commander": "12.1.0",
+    "culori": "4.0.2",
     "diffie-hellman": "^5.0.3",
     "electerm-sync": "2.1.0",
     "electron-log": "4.3.5",
@@ -139,7 +141,7 @@
     "socksv5-server": "^1.0.2",
     "ssh-config-loader": "1.1.2",
     "ssh2-scp": "3.3.2",
-    "tar": "7.5.22",
+    "tar": "8.1.9",
     "tinyglobby": "0.2.17",
     "trzsz2": "2.0.1",
     "zmodem2": "2.1.0"

@@ -105,6 +105,9 @@ test('file manager footer follows focus and opens transfers and history', async 
     await session.locator('.term-controls .anticon-search').click()
     await expect(session.locator('.term-search-wrap input')).toBeFocused()
     await expect(footer).toHaveCount(0)
+    // Move off the Search trigger so its hover tooltip cannot cover Close.
+    await session.locator('.term-search-wrap input').hover()
+    await expect(page.getByRole('tooltip').filter({ hasText: /^Search$/ })).toBeHidden()
     await session.locator('.term-search-wrap .anticon-close-circle').click()
     await page.locator('.batch-input-holder').click()
     await expect(draft).toHaveValue('unsent draft')

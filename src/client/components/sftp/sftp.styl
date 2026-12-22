@@ -16,7 +16,8 @@
   &:nth-child(even)
     .sftp-file-prop
       background var(--main)
-  &:hover
+  // A touch can leave :hover on a row the finger passed over.
+  .loaded:not(.is-touch-device) &:not(.selected):hover
     .sftp-file-prop
       background-color unquote('color-mix(in srgb, var(--primary) 16%, var(--main))')
       color var(--text)
@@ -74,12 +75,15 @@
 .file-props
   margin-left 70px
 
-//list table
+// Two sides of padding must fit inside the 2% minimum column width.
+.sftp-header-item
+.sftp-file-prop
+  padding 0 unquote('min(5px, 1%)')
+
 .sftp-file-prop
   flex 0 0 auto
   height 32px
   line-height 30px
-  padding 0 5px
   background var(--main)
   overflow hidden
   white-space nowrap
@@ -97,15 +101,20 @@
   z-index 3
 
 .sftp-header-item
+  flex none
+  min-width 0
   height 28px
   line-height 25px
-  padding 0 5px
   background var(--main)
   overflow hidden
   white-space nowrap
   text-overflow ellipsis
 
+.sftp-header-handle
+  margin 0 -2px
+
 .sftp-file-table-header
+  display flex
   height 30px
 .sftp-table
   z-index 2
@@ -114,6 +123,8 @@
       width 12px
 .sftp-item
   &.sftp-dragover
+    outline 2px solid var(--primary)
+    outline-offset -2px
     .sftp-file-prop
       background var(--primary) !important
       color var(--text) !important

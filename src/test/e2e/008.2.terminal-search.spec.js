@@ -176,6 +176,8 @@ test('terminal search follows the toolbar when Quick Commands is pinned', async 
     const search = page.locator('.term-search-wrap')
     await button.click()
     await expect(search.locator('input')).toBeFocused()
+    await page.evaluate(() => window.store.focus())
+    await expect(search.locator('input')).toBeFocused()
 
     for (const width of [240, 360]) {
       await page.evaluate(w => window.store.setRightSidePanelWidth(w), width)

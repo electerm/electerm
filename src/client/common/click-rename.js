@@ -22,9 +22,10 @@ export function shouldArmClickRename ({
   file,
   selectedIds,
   modifierKey = false,
-  isMobile = false
+  isMobile = false,
+  isTouchDevice = false
 } = {}) {
-  if (isMobile || modifierKey) {
+  if (isMobile || isTouchDevice || modifierKey) {
     return false
   }
   if (!file || !file.id || file.isEmpty || file.isParent || file.isEditing) {

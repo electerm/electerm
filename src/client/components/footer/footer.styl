@@ -51,6 +51,13 @@
 .terminal-footer-info
   margin-right 10px
   line-height 39px
+.terminal-info-icon
+  color var(--text-dark)
+  &:hover
+    color var(--text)
+  // panel open: stay lit (after :hover so the "on" state survives hovering)
+  &.active
+    color var(--success)
 .terminal-footer-history
   display flex
   align-items center

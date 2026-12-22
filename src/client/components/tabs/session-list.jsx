@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Input, Popover } from 'antd'
 import { CloseOutlined, UnorderedListOutlined } from '@ant-design/icons'
+import { startTabDrag, dropTab } from './on-tab-drop.js'
+import { isDropAfterHalf, setDropIndicator, clearDropIndicator } from '../../common/drop-position'
 import createTitle from '../../common/create-title'
 
 const e = window.translate
@@ -26,7 +28,25 @@ export default function SessionList ({ tabs, config, batch, isMobile }) {
     if (!label.toLowerCase().includes(search)) return null
     return (
       <div className='session-list-row' key={tab.id}>
-        <button type='button' className='session-list-title' title={label} onClick={() => selectTab(tab.id)}>
+        <button
+          type='button'
+          className='session-list-title'
+          title={label}
+          onClick={() => selectTab(tab.id)}
+          draggable
+          data-touch-drag='tab'
+          onDragStart={event => startTabDrag(event, tab)}
+          onDragOver={event => {
+            if (!event.dataTransfer.types.includes('fromtab')) return
+            event.preventDefault()
+            setDropIndicator(event.currentTarget, isDropAfterHalf(event, event.currentTarget))
+          }}
+          onDragLeave={event => clearDropIndicator(event.currentTarget)}
+          onDrop={event => {
+            clearDropIndicator(event.currentTarget)
+            dropTab(event, batch, tab)
+          }}
+        >
           <span aria-hidden='true' style={{ color: tab.color }}>● </span>{label}
         </button>
         <button type='button' className='session-list-close' title={e('close')} aria-label={`${e('close')} ${label}`} onClick={() => window.store.delTab(tab.id)}>

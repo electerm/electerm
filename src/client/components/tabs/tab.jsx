@@ -12,7 +12,8 @@ import {
   LockOutlined,
   PushpinFilled,
   LoadingOutlined,
-  BorderOutlined
+  BorderOutlined,
+  BellFilled
 } from '@ant-design/icons'
 import {
   Tooltip,
@@ -28,11 +29,13 @@ import createName, { createTitleTag } from '../../common/create-title'
 import { getOscTitle } from '../../common/osc-title.js'
 import { addClass, removeClass } from '../../common/class'
 import isDark from '../../common/is-color-dark'
-import { action } from 'manate'
+import { startTabDrag, dropTab } from './on-tab-drop.js'
 import iconsMap from '../sys-menu/icons-map.jsx'
 import { shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
 import { isDropAfterHalf } from '../../common/drop-position'
 import getSourceBookmark from '../../common/get-source-bookmark'
+import { terminalBellMode, terminalBellModes } from '../../common/tab-bell'
+import { showOutputIcon } from '../../common/tab-attention'
 
 const e = window.translate
 const onDragCls = 'ondrag-tab'
@@ -42,9 +45,6 @@ const onDragOverAfterCls = 'dragover-tab-after'
 class Tab extends Component {
   constructor (props) {
     super(props)
-    this.state = {
-      terminalOnData: ''
-    }
     this.id = 'tab-' + this.props.tab.id
     refsTabs.add(this.id, this)
   }
@@ -53,45 +53,6 @@ class Tab extends Component {
 
   componentWillUnmount () {
     refsTabs.remove(this.id)
-    this.handlePressEnd()
-    clearTimeout(this.timer)
-    this.timer = null
-  }
-
-  notifyOnData = () => {
-    if (this.state.terminalOnData === 'password') {
-      return
-    }
-    if (this.timer) {
-      clearTimeout(this.timer)
-      this.timer = null
-    }
-    this.setState({
-      terminalOnData: 'feed'
-    })
-    this.timer = setTimeout(this.clearTerminalOnData, 4000)
-  }
-
-  clearTerminalOnData = () => {
-    this.setState({
-      terminalOnData: ''
-    })
-  }
-
-  notifyPasswordPrompt = () => {
-    if (this.timer) {
-      clearTimeout(this.timer)
-      this.timer = null
-    }
-    this.setState({
-      terminalOnData: 'password'
-    })
-  }
-
-  clearPasswordPrompt = () => {
-    this.setState({
-      terminalOnData: ''
-    })
   }
 
   // shouldComponentUpdate (nextProps) {
@@ -129,55 +90,12 @@ class Tab extends Component {
     window.store.clickTab(this.props.tab.id, this.props.batch)
   }
 
-  handlePressEnd = () => {
-    clearTimeout(this.pressTimer)
-    this.pressStart = null
-  }
-
-  handleTouchStart = e => {
-    this.handlePressEnd()
-    if (e.touches.length !== 1) return
-    const { clientX, clientY } = e.touches[0]
-    const title = e.currentTarget
-    this.pressStart = { clientX, clientY }
-    this.pressTimer = setTimeout(() => {
-      title.dispatchEvent(new MouseEvent('contextmenu', {
-        bubbles: true,
-        cancelable: true,
-        clientX,
-        clientY
-      }))
-    }, 450)
-  }
-
-  handleTouchMove = e => {
-    if (!this.pressStart) return
-    const { clientX, clientY } = e.touches[0]
-    if (Math.hypot(clientX - this.pressStart.clientX, clientY - this.pressStart.clientY) > 12) {
-      this.handlePressEnd()
-    }
-  }
-
-  handleContextMenuCapture = e => {
-    if (!this.pressStart) return
-    clearTimeout(this.pressTimer)
-    // WebKit's host can also synthesize contextmenu when the finger lifts.
-    if (this.pressOpenedMenu) {
-      e.preventDefault()
-      e.stopPropagation()
-    }
-    this.pressOpenedMenu = true
-  }
-
-  handlePointerDown = () => {
-    this.pressOpenedMenu = false
-  }
-
-  handleClickCapture = e => {
-    if (this.pressOpenedMenu && e.detail) {
-      e.stopPropagation()
-      e.preventDefault()
-      this.pressOpenedMenu = false
+  handleDoubleClick = () => {
+    const action = this.props.config?.tabDoubleClickAction
+    if (action === 'close') {
+      this.handleClose()
+    } else if (action !== 'none') {
+      this.handleDup()
     }
   }
 
@@ -232,72 +150,9 @@ class Tab extends Component {
     this.applyDragOverCls(e)
   }
 
-  onDragStart = e => {
-    // debug('ondragstart')
-    // debug(e.target)
-    e.dataTransfer.setData('fromFile', JSON.stringify(this.props.tab))
-    // e.effectAllowed = 'copyMove'
-  }
+  onDragStart = e => startTabDrag(e, this.props.tab)
 
-  onDrop = e => {
-    e.preventDefault()
-    const { target } = e
-    if (!target) {
-      return
-    }
-
-    const fromTab = JSON.parse(e.dataTransfer.getData('fromFile'))
-    let onDropTab = target
-    while (onDropTab) {
-      if (onDropTab.classList && onDropTab.classList.contains('tab')) {
-        break
-      }
-      onDropTab = onDropTab.parentElement
-    }
-    if (!onDropTab || !fromTab) {
-      return
-    }
-
-    const dropId = onDropTab.getAttribute('data-id')
-    if (!dropId || dropId === fromTab.id) {
-      return
-    }
-
-    const { id } = fromTab
-    const storeTabs = window.store.tabs
-    const indexFrom = storeTabs.findIndex(t => t.id === id)
-    const indexDrop = storeTabs.findIndex(t => t.id === dropId)
-    // tabs are laid out horizontally: right half of the target => insert after
-    const insertAfter = isDropAfterHalf(e, onDropTab, true)
-
-    if (indexFrom >= 0 && indexDrop >= 0) {
-      const targetTab = storeTabs[indexDrop]
-      const fromBatch = fromTab.batch
-
-      // Handle currentTab change if needed
-      if (window.store[`activeTabId${fromBatch}`] === id && fromBatch !== targetTab.batch) {
-        // Find next tab in the same batch
-        const nextTab = storeTabs.find((t, i) =>
-          i !== indexFrom && t.batch === fromBatch
-        )
-        window.store[`activeTabId${fromBatch}`] = nextTab ? nextTab.id : ''
-      }
-
-      // Reorder tabs and update batch
-      action(function () {
-        const [tab] = storeTabs.splice(indexFrom, 1)
-        tab.batch = targetTab.batch // Update the batch to match target tab's batch
-        // insertAfter lets a tab land after the target, so the last tab
-        // can receive a drop (insertIndex can reach storeTabs.length).
-        let insertIndex = insertAfter ? indexDrop + 1 : indexDrop
-        if (indexFrom < insertIndex) {
-          insertIndex = insertIndex - 1
-        }
-        storeTabs.splice(insertIndex, 0, tab)
-      })()
-      window.store.focus()
-    }
-  }
+  onDrop = e => dropTab(e, this.props.tab.batch, this.props.tab, true)
 
   handleReloadTab = async (e) => {
     // stop propagation so the parent tab-title click doesn't re-activate
@@ -547,7 +402,7 @@ class Tab extends Component {
 
   renderCloseIcon () {
     return (
-      <span className='tab-close pointer' onClick={this.handleClose}>
+      <span className='tab-close pointer' data-touch-ignore onClick={this.handleClose}>
         <CloseOutlined />
       </span>
     )
@@ -555,7 +410,6 @@ class Tab extends Component {
 
   render () {
     const {
-      isMobile,
       isLast,
       tab,
       currentBatchTabId,
@@ -568,11 +422,15 @@ class Tab extends Component {
       isTransporting,
       sshTunnelResults
     } = tab
-    const {
-      terminalOnData
-    } = this.state
-    const dragEnabled = !isMobile && !window.store.isTouchDevice
+    const terminalOnData = window.store.tabActivity.get(id)?.type
     const active = id === currentBatchTabId
+    const bellIcon = !active && window.store.ringingTabIds.has(id) &&
+      terminalBellMode(config?.terminalBell) !== terminalBellModes.off
+    const outputIcon = showOutputIcon({
+      mode: config?.unseenTabOutput,
+      terminalOnData,
+      unseen: !active && window.store.unseenTabIds.has(id)
+    })
     const activeAll = id === window.store.activeTabId
     const cls = classnames(
       `tab-${id}`,
@@ -617,11 +475,12 @@ class Tab extends Component {
       >
         <div
           className={cls}
-          draggable={dragEnabled}
+          draggable
+          data-touch-drag='tab'
           ref={this.tabRef}
           data-id={id}
           onMouseEnter={config?.switchTabOnHover ? this.onMouseEnter : undefined}
-          {...dragEnabled && pick(this, [
+          {...pick(this, [
             'onDrag',
             'onDragEnter',
             'onDragExit',
@@ -635,20 +494,14 @@ class Tab extends Component {
           <Dropdown {...dropdownProps}>
             <div
               className='tab-title elli'
-              onPointerDownCapture={this.handlePointerDown}
-              onTouchStart={this.handleTouchStart}
-              onTouchMove={this.handleTouchMove}
-              onTouchCancel={this.handlePressEnd}
-              onTouchEnd={this.handlePressEnd}
-              onContextMenuCapture={this.handleContextMenuCapture}
-              onClickCapture={this.handleClickCapture}
+              data-touch-menu
               onClick={this.handleClick}
-              onDoubleClick={this.handleDup}
+              onDoubleClick={this.handleDoubleClick}
             >
               {
                 status === 'error' && (
                   <Loading3QuartersOutlined
-                    className='pointer tab-reload mg1r'
+                    className='pointer tab-reload mg1r' data-touch-ignore
                     onClick={this.handleReloadTab}
                     title={e('reload')}
                   />
@@ -684,8 +537,9 @@ class Tab extends Component {
           </Dropdown>
           <div className={'tab-status ' + status} />
           {isTransporting && <div className='tab-traffic' />}
-          {terminalOnData === 'feed' && <BorderlessTableOutlined className='tab-terminal-feed' />}
+          {outputIcon && <BorderlessTableOutlined className='tab-terminal-feed' />}
           {terminalOnData === 'password' && <LockOutlined className='tab-terminal-feed password' />}
+          {bellIcon && <BellFilled className='tab-bell-icon' />}
           {
             this.renderCloseIcon()
           }

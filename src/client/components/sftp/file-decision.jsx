@@ -65,6 +65,7 @@ function DecisionName ({ name }) {
   const clipped = name !== display
   return (
     <Tooltip
+      placement='bottom'
       title={clipped ? name : null} trigger={['hover', 'focus']}
       styles={{
         root: { maxWidth: 'min(680px, 100vw - 32px)', boxSizing: 'border-box' },

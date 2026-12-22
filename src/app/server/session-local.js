@@ -8,6 +8,7 @@ const {
 } = require('path')
 const { statSync } = require('fs')
 const { TerminalBase } = require('./session-base')
+const { supportsLocalShellIntegration } = require('./session')
 const globalState = require('./global-state')
 const {
   getPowerShellSpawnArgs
@@ -71,6 +72,12 @@ function localShellEnv (serverEnv) {
   return env
 }
 
+function localShellArgs (shellPath, userArgs, platform, release) {
+  if (!supportsLocalShellIntegration(platform, release)) return userArgs
+  return getPowerShellSpawnArgs(shellPath, userArgs) ||
+    (platform === 'darwin' ? ['--login', ...userArgs] : userArgs)
+}
+
 class TerminalLocal extends TerminalBase {
   init () {
     const {
@@ -107,18 +114,12 @@ class TerminalLocal extends TerminalBase {
     const cwd = resolveStartDirectory(startDirectoryLocal) ||
       process.env[platform === 'win32' ? 'USERPROFILE' : 'HOME']
     const userArgs = Array.isArray(arg) ? arg : []
-    // Windows PowerShell gets the shell integration in its own argument list
-    // instead of having it typed into the shell after connect: the script can
-    // not be hidden that way (see common/powershell-integration.js). `null`
-    // means "not PowerShell, or the user's arguments own execution" - then the
-    // shell is spawned exactly as configured. The *platform's* shell is what
-    // counts: the Windows setting exists on every platform, but it is not what
-    // runs here.
+    // On supported consoles, pass the hook to PowerShell at startup to avoid
+    // echoing it after connect. Only the current platform's shell matters.
     const shellPath = isWin
       ? execWindows
       : platform === 'darwin' ? execMac : execLinux
-    const argv = getPowerShellSpawnArgs(shellPath, userArgs) ||
-      (platform.startsWith('darwin') ? ['--login', ...userArgs] : userArgs)
+    const argv = localShellArgs(shellPath, userArgs, platform)
     const pty = require('node-pty')
     this.term = pty.spawn(exec, argv, {
       name: term,
@@ -193,3 +194,4 @@ exports.test = (initOptions) => {
 }
 
 exports.localShellEnv = localShellEnv
+exports.localShellArgs = localShellArgs

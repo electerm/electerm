@@ -110,6 +110,16 @@ test('double-clicking the default local tab reveals the overflow controls', asyn
     await expect.poll(scrollLeft).toBeGreaterThan(0)
     await arrows.first().click()
     await expect.poll(scrollLeft).toBe(0)
+
+    // The tab bar renders a .tabs-outer wrapper while there are no tabs, then
+    // swaps its root node once the first tab arrives. The wheel handler must
+    // survive that swap, not stay bound to the discarded mount-time node.
+    await tabs.nth(1).hover()
+    await page.mouse.wheel(0, 240)
+    await expect.poll(scrollLeft).toBeGreaterThan(0)
+    await page.waitForTimeout(200)
+    await page.mouse.wheel(0, -240)
+    await expect.poll(scrollLeft).toBe(0)
     if (process.platform === 'win32') {
       // Electron keeps reporting the full window's titlebar after DevTools
       // narrows the renderer. The toolbar must stay inside the visible pane.
@@ -123,6 +133,45 @@ test('double-clicking the default local tab reveals the overflow controls', asyn
     }
     await bar.locator('.session-list-trigger').click()
     await expect(page.locator('.session-list-row')).toHaveCount(17)
+  } finally {
+    await app.close()
+  }
+})
+
+test('horizontal gestures and session list scrolling stay native', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.store.tabs.length)
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0].setBounds({ x: 100, y: 100, width: 1200, height: 800 })
+    })
+    await page.evaluate(() => {
+      for (let i = 0; i < 16; i++) window.store.addTab()
+    })
+    const bar = page.locator('.v1 .tabs')
+    const inner = bar.locator('.tabs-inner')
+    const scrollLeft = () => inner.evaluate(el => el.scrollLeft)
+    await expect(bar.locator('.tab')).toHaveCount(17)
+    await inner.hover()
+
+    // Start away from both edges so a spurious rightward step is visible.
+    await inner.evaluate(el => { el.scrollLeft = 300 })
+    const start = await scrollLeft()
+    expect(start).toBeGreaterThan(0)
+    await page.mouse.wheel(-60, 0)
+    await expect.soft.poll(scrollLeft).toBeLessThan(start)
+
+    const list = bar.locator('.session-list-trigger')
+    await list.click()
+    const results = page.locator('.session-list-results')
+    await results.hover()
+    await inner.evaluate(el => { el.scrollLeft = 0 })
+    await page.mouse.wheel(0, 160)
+    await expect.poll(() => results.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+    await list.click()
+    await expect(results).toBeHidden()
+    expect(await scrollLeft()).toBe(0)
   } finally {
     await app.close()
   }

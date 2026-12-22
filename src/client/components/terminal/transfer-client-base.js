@@ -232,11 +232,18 @@ export class TransferClientBase {
     }
 
     const r = []
-    for (const filePath of files) {
-      const stat = await getLocalFileInfo(filePath)
-      r.push({ ...stat, filePath, path: filePath })
+    try {
+      for (const filePath of files) {
+        const stat = await getLocalFileInfo(filePath)
+        r.push({ ...stat, filePath, path: filePath })
+      }
+      return r
+    } catch (error) {
+      // A file can disappear during confirmation or the protocol handshake.
+      // Let each protocol run its ordinary cancellation and reset path.
+      window.store.onError(error)
+      return null
     }
-    return r
   }
 
   // Read the current global folder for each sz or tsz download, even on existing tabs.

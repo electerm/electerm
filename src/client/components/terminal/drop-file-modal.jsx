@@ -9,7 +9,8 @@ import './drop-file-modal.styl'
 const e = window.translate
 
 export default function DropFileModal ({ files, isSerial, onSelect, onCancel }) {
-  const options = terminalDropOptions(e, isSerial)
+  const remote = files.some(file => file.isRemote)
+  const options = terminalDropOptions(e, isSerial, remote)
   const storageKey = isSerial ? 'lastSerialDropAction' : 'lastSshDropAction'
   const [action, setAction] = useState(() => {
     const saved = getItem(storageKey)
@@ -17,7 +18,7 @@ export default function DropFileModal ({ files, isSerial, onSelect, onCancel }) 
   })
 
   function confirm () {
-    setItem(storageKey, action)
+    if (!remote) setItem(storageKey, action)
     onSelect(action)
   }
 

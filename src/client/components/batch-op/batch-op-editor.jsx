@@ -9,6 +9,7 @@ import {
 } from '@ant-design/icons'
 import SimpleEditor from '../text-editor/simple-editor'
 import EditWithCustomEditor from '../text-editor/edit-with-custom-editor'
+import { openWatchedEditor } from '../text-editor/custom-editor'
 import BatchOpAlert from './batch-op-alert'
 import BatchOpLogs from './batch-op-logs'
 import message from '../common/message'
@@ -153,8 +154,13 @@ export default function BatchOpEditor ({ widget }) {
     const id = generate()
     const tempPath = window.pre.resolve(window.pre.tempDir, `electerm-batch-op-${id}.json`)
     await window.fs.writeFile(tempPath, value)
-    window.pre.runGlobalAsync('watchFile', tempPath)
-    await window.pre.runGlobalAsync('openFileWithEditor', tempPath, editorCommand)
+    try {
+      await openWatchedEditor(tempPath, editorCommand, value)
+    } catch (err) {
+      if (!window.pre.isWin) throw err
+      window.store.onError(err)
+      return
+    }
     const onFileChange = (e, text) => {
       setValue(text)
       window.pre.ipcOffEvent('file-change', onFileChange)

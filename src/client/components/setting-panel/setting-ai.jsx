@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { Button, Switch } from 'antd'
 import { getAIConfigsLabel } from '../../common/ai-feature'
+import { requestNotificationPermission } from '../../common/desktop-notification'
 import AiCache from '../ai/ai-cache'
 import AgentApprovalModeSelect from '../ai/agent-approval-mode-select'
 import ActiveAIConfigSelect from '../ai/active-ai-config-select'
@@ -21,7 +22,19 @@ function readCommandLines () {
   return readAgentCommandAllowlist().join('\n')
 }
 
-export default function SettingAI ({ autoCompress }) {
+function SwitchRow ({ id, label, ...props }) {
+  return (
+    <div className='preferences-row'>
+      <label className='preferences-label' htmlFor={id}>{label}</label>
+      <div className='preferences-control'>
+        <Switch id={id} aria-label={label} {...props} />
+      </div>
+    </div>
+  )
+}
+
+export default function SettingAI ({ autoCompress, config }) {
+  const notify = config.agentCompletionNotification !== false
   const commands = useSyncExternalStore(subscribeAgentPermissions, readCommandLines)
   return (
     <div className='preferences'>
@@ -34,18 +47,29 @@ export default function SettingAI ({ autoCompress }) {
           <label className='preferences-label' htmlFor='activeAIConfig'>{e('modelAi')}</label>
           <div className='preferences-control'><ActiveAIConfigSelect id='activeAIConfig' /></div>
         </div>
-        <div className='preferences-row'>
-          <label className='preferences-label' htmlFor='aiAutoCompress'>{e('autoCompress')}</label>
-          <div className='preferences-control'>
-            <Switch
-              id='aiAutoCompress' aria-label={e('autoCompress')} checked={autoCompress}
-              onChange={checked => window.store.setAiAutoCompress(checked)}
-            />
-          </div>
-        </div>
+        <SwitchRow
+          id='aiAutoCompress' label={e('autoCompress')} checked={autoCompress}
+          onChange={checked => window.store.setAiAutoCompress(checked)}
+        />
         <AiCache />
       </SettingsSection>
       <SettingsSection title='Agent'>
+        <SwitchRow
+          id='agentCompletionNotification'
+          label={e('agentCompletionNotification')}
+          checked={notify}
+          onChange={checked => {
+            if (checked) requestNotificationPermission(window.Notification)
+            window.store.setConfig({ agentCompletionNotification: checked })
+          }}
+        />
+        <SwitchRow
+          id='agentNotificationSound'
+          label={e('agentNotificationSound')}
+          checked={config.agentNotificationSound !== false}
+          disabled={!notify}
+          onChange={checked => window.store.setConfig({ agentNotificationSound: checked })}
+        />
         <div className='preferences-row'>
           <label className='preferences-label' htmlFor='agentApprovalMode'>{e('permission')}</label>
           <div className='preferences-control'><AgentApprovalModeSelect id='agentApprovalMode' /></div>

@@ -48,6 +48,7 @@ module.exports = exports.default = {
   shiftEnterMode: '\\n',
   sftpFileSizeUnit: 'si',
   showHiddenFilesOnSftpStart: true,
+  moveLocalFilesToTrash: true,
   terminalInfos: [
     'uptime',
     'cpu',
@@ -85,9 +86,14 @@ module.exports = exports.default = {
   disableDeveloperTool: false,
   dragDropBehavior: 'ask',
   switchTabOnHover: false,
+  tabDoubleClickAction: 'duplicate',
   autoDistributeTabsWhenLayoutChange: false,
   disableShortcutBar: false,
+  terminalBell: 'tabIcon',
+  agentCompletionNotification: true,
+  agentNotificationSound: true,
   onlyShowTitleInTab: false,
+  unseenTabOutput: 'temporary',
   disableConfirmForLargeClipboardContent: false,
   doubleClickToOpenBookmark: false,
   leftSideBarIcons: [

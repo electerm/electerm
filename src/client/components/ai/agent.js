@@ -12,6 +12,7 @@ import {
   summarizeMessages,
   autoCompressSession
 } from './ai-compress'
+import { showDesktopNotification } from '../../common/desktop-notification'
 import uid from '../../common/uid'
 
 const MAX_ITERATIONS = 150
@@ -35,7 +36,7 @@ function buildAgentSystemPrompt (config) {
 You are operating inside electerm, a terminal/SSH client. You have access to tools that let you:
 - Run commands in terminal tabs and read their output
 - Open new terminal tabs (local or SSH)
-- Manage bookmarks (create, list, edit, open connections)
+- Manage bookmarks (create, list, edit, delete, open connections)
 - Export a filtered subset of bookmarks to a file (the user confirms it in a panel, and bookmark credentials are never returned to you)
 - Create custom color themes with add_theme and reusable quick commands with add_quick_command. Only apply a new theme or execute saved commands if the user asks.
 - Change electerm preferences with list_settings and update_setting.
@@ -48,6 +49,7 @@ If a command produces errors, analyze the output and try to fix the issue.
 Prefer using the active terminal unless the user specifies otherwise.
 For SSH connections, prefer using open_tab to connect directly, or create a bookmark with add_bookmark and open it with open_bookmark if the user wants to save the connection.
 For edits scoped to a folder, use list_bookmark_groups to resolve its members, then pass their IDs to list_bookmarks to check their types. Use edit_bookmark once per matching ID with its direct parent groupId and only the requested changes.
+Only delete bookmarks when explicitly requested. Use delete_bookmarks once with the requested filters, e.g. {"groupId":"default"} for direct members of the default category or {"type":"rdp"} for all RDP bookmarks. Resolve other categories with list_bookmark_groups. Combine filters to narrow the selection and ask if the scope is ambiguous.
 To export bookmarks, call export_bookmarks once with a filter object (for example type "ssh" plus hasPrivateKey true for "all SSH bookmarks that use a private key") and tell the user the panel is open. Never ask the user to paste a password or private key, and never expect a tool to hand you one.
 For electerm settings, look up the requested key with list_settings, then match the user's intent using the returned labels, behavior descriptions and attributes. Pass the selected value to update_setting. If the choices leave the user's intent unclear, ask a focused question. The interface language key is language. Report any required reload or restart. Only change electerm settings through these tools.
 For file transfers, use the sftp_upload and sftp_download tools. The tab must be an SSH/FTP connection with SFTP initialized.
@@ -57,6 +59,33 @@ Reply in ${lang} language.`)
 
 function updateChatEntry (chatEntry, updates) {
   window.store.updateAiHistoryEntry(chatEntry.id, updates)
+}
+
+function agentReplyText (content) {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content.map(part => {
+    if (typeof part === 'string') return part
+    if (part?.type !== 'text' && part?.type !== 'output_text') return ''
+    return typeof part.text === 'string' ? part.text : ''
+  }).join('')
+}
+
+function notifyAgentCompletion ({ id, chatSessionId }) {
+  const { store } = window
+  const { agentCompletionNotification, agentNotificationSound } = store.config
+  if (agentCompletionNotification === false || document.hasFocus()) return
+  const hasReply = () => store.aiChatHistory.some(entry => entry.id === id)
+  if (!hasReply()) return
+  // Keep prompts, replies and terminal output off the lock screen.
+  showDesktopNotification({
+    body: window.translate('agentReplyReady'),
+    silent: agentNotificationSound === false
+  }, () => {
+    if (!hasReply()) return
+    store.handleOpenAIPanel()
+    store.loadChatSession(chatSessionId)
+  })
 }
 
 async function callBackendAIchatWithTools (messages, config, requestId) {
@@ -239,8 +268,9 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
       if (!assistantMessage.tool_calls?.length) {
         // Keep the full text for conversation context. The transcript folds the
         // earlier narration only when the provider actually sends a final answer.
-        const finalText = assistantMessage.content
-        if (abortRef?.onAnswered && !finalText?.trim()) {
+        const finalText = agentReplyText(assistantMessage.content)
+        const hasAnswer = !!finalText.trim()
+        if (abortRef?.onAnswered && !hasAnswer) {
           runErrored = true
           throw new Error('The provider finished without an answer.')
         }
@@ -250,6 +280,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
           finalResponseStart: finalText ? accumulatedContent.length + separator.length : 0
         })
         abortRef?.onAnswered?.()
+        if (hasAnswer) notifyAgentCompletion(chatEntry)
         return
       }
 

@@ -8,6 +8,8 @@ import isColorDark from '../../common/is-color-dark'
 import { leftSidebarIconOptions } from '../../common/left-sidebar-icon-defs'
 import { terminalDropOptions } from '../../common/terminal-drop-uploads'
 import { rightClickBehaviorList } from '../../common/right-click-behavior'
+import { terminalBellModes } from '../../common/tab-bell'
+import { unseenOutputModes } from '../../common/tab-attention'
 
 export const bool = { type: 'boolean' }
 export const string = { type: 'string' }
@@ -40,6 +42,8 @@ export function validateKeywords (keywords, messages = defaultValidationMessages
 
 export function pageSettings () {
   const { store, et, translate: e } = window
+  const close = e('close')
+  const turnOff = e('turnOff')
   const toggles = [
     ...commonSettingToggles, ...terminalSettingToggles, 'enableGlobalProxy', 'restoreSessionOnStart',
     'initDefaultTabOnStart', 'saveTerminalLogToFile', 'addTimeStampToTermLog',
@@ -54,6 +58,11 @@ export function pageSettings () {
     ...Object.fromEntries(toggles.map(k => [k, bool])),
     ...Object.fromEntries(textFields.map(k => [k, string])),
     proxy: string,
+    tabDoubleClickAction: select([
+      { value: 'duplicate', label: e('duplicate') },
+      { value: 'close', label: close === turnOff ? e('closeCurrentTab') : close },
+      { value: 'none', label: turnOff }
+    ]),
     sftpFileSizeUnit: select([
       { value: 'si', label: 'MB (1000 × 1000 B)' },
       { value: 'iec', label: 'MiB (1024 × 1024 B)' },
@@ -96,9 +105,25 @@ export function pageSettings () {
       ...select(Object.keys(rendererTypes)),
       description: 'dom uses HTML elements to draw the terminal. webGL requests GPU rendering.'
     },
+    terminalBell: {
+      ...select([
+        { value: terminalBellModes.off, label: e('turnOff') },
+        { value: terminalBellModes.tabIcon, label: e('terminalBellTabIcon') },
+        { value: terminalBellModes.tabIconAndDesktop, label: e('terminalBellTabIconAndDesktop') }
+      ]),
+      description: 'When a terminal rings the bell (BEL) in a tab you are not looking at, tabIcon shows a bell icon on the tab until you view it. tabIconAndDesktop also shows a desktop notification when electerm is not focused. off ignores the bell.'
+    },
     backspaceMode: {
       ...select(backspaceModes),
       description: 'For Backspace, ^? sends DEL (127) and ^H sends BS (8). Shift+Backspace sends the other byte.'
+    },
+    unseenTabOutput: {
+      ...select([
+        { value: unseenOutputModes.off, label: e('turnOff') },
+        { value: unseenOutputModes.temporary, label: e('unseenTabOutputTemporary') },
+        { value: unseenOutputModes.untilViewed, label: e('unseenTabOutputUntilViewed') }
+      ]),
+      description: 'temporary shows the output icon for 4 seconds. untilViewed shows it only for output received in a hidden tab and keeps it until you view that tab. off hides the output icon.'
     },
     cursorStyle: select(cursorStyles.map(({ id, title }) => ({ value: id, label: title }))),
     rightClickBehavior: {

@@ -17,7 +17,9 @@ const shiftEnterOptions = [
   { value: '\r\n', label: 'CRLF' }
 ]
 
-export default function SessionMenuSettings ({ config, overrides, wrapDisabled, toggleWrap, onChange }) {
+export default function SessionMenuSettings ({
+  split, hasRemote, updateSplit, config, overrides, wrapDisabled, toggleWrap, onChange
+}) {
   function changeSetting (name, value, globalValue) {
     onChange(name, value === globalValue ? undefined : value)
   }
@@ -88,6 +90,37 @@ export default function SessionMenuSettings ({ config, overrides, wrapDisabled, 
     : [...shiftEnterOptions, { value: shiftEnter }]
   return (
     <div className='session-menu-settings'>
+      {split && (
+        <div className='session-split-options'>
+          <div>{e('terminal')} · {e('layout')}</div>
+          <Radio.Group
+            size='small'
+            aria-label={e('sshSftpSplitView')}
+            value={split.position}
+            onChange={event => updateSplit({ position: event.target.value })}
+          >
+            <Radio.Button value='auto'>{e('auto')}</Radio.Button>
+            {Object.entries({ left: '←', right: '→', top: '↑', bottom: '↓' }).map(([position, arrow]) => (
+              <Radio.Button
+                key={position}
+                value={position}
+                title={e('terminal') + ' ' + arrow}
+                aria-label={e('terminal') + ' ' + arrow}
+              >
+                <span className={'split-preview ' + position} aria-hidden='true' />
+              </Radio.Button>
+            ))}
+          </Radio.Group>
+          {hasRemote && (
+            <Checkbox
+              checked={split.hideLocal}
+              onChange={event => updateSplit({ hideLocal: event.target.checked })}
+            >
+              {e('hide')} {e('local')} {e('files')}
+            </Checkbox>
+          )}
+        </div>
+      )}
       {settingRow('disableWrap', e('disableWrap'), (
         <Checkbox checked={wrapDisabled} onChange={toggleWrap}>{e('disableWrap')}</Checkbox>
       ))}

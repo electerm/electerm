@@ -125,6 +125,7 @@ export default function commonGroups ({ config, store, save }) {
       title: 'SFTP',
       rows: [
         'showHiddenFilesOnSftpStart', 'autoRefreshWhenSwitchToSftp',
+        'moveLocalFilesToTrash',
         {
           key: 'sftpFileSizeUnit',
           label: e('size'),
@@ -172,7 +173,8 @@ export default function commonGroups ({ config, store, save }) {
           label: e('hotkeyDesc'),
           render: () => <HotkeySetting hotkey={config.hotkey} onSaveConfig={save} />
         },
-        'switchTabOnHover', 'doubleClickToOpenBookmark', 'disableTabIndex', 'onlyShowTitleInTab',
+        'switchTabOnHover', 'tabDoubleClickAction', 'doubleClickToOpenBookmark',
+        'disableTabIndex', 'onlyShowTitleInTab',
         'disableShortcutBar', 'autoDistributeTabsWhenLayoutChange'
       ]
     },

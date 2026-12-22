@@ -63,7 +63,7 @@ const AIConfigModal = auto(function AIConfigModal ({ store, afterClose }) {
         settingItem={selected}
         setSelection={setSelected}
         listProps={listProps}
-        colProps={{ mobileView, onBack: () => setMobileView('menu'), hidePlaceholder: true }}
+        colProps={{ mobileView, onBack: () => setMobileView('menu'), hidePlaceholder: true, resizable: false }}
         onApplied={close}
       />
     </Modal>

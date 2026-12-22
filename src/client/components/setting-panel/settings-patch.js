@@ -1,5 +1,6 @@
 import equal from 'fast-deep-equal'
 import defaultSettings from '../../common/default-setting'
+import { requestBellPermission } from '../../common/tab-bell'
 import { getRightClickBehavior } from '../../common/right-click-behavior'
 import { normalizeLeftSideBarIcons } from '../../common/left-sidebar-icon-defs'
 import { checkWritableDirectory } from '../../common/check-writable-directory'
@@ -68,6 +69,7 @@ let pendingHotkey
 
 export function applySettingsPatch (store, patch, onCommit) {
   if (!Object.keys(patch).length) return
+  if ('terminalBell' in patch) requestBellPermission(patch.terminalBell, window.Notification)
   const version = ++revision
   function finish () {
     const current = {}

@@ -7,7 +7,7 @@ import { sanitizeBookmark } from '../common/mcp-bookmark.js'
 import { savedSshAuthFields } from '../common/ssh-auth-fields.js'
 import uid from '../common/uid'
 import { settingMap } from '../common/constants'
-import { refs, refsTabs } from '../components/common/ref'
+import { refs } from '../components/common/ref'
 import { runCmd, execCmd } from '../components/terminal/terminal-apis'
 import { getIdleShellType } from '../components/terminal/idle-shell'
 import {
@@ -569,7 +569,7 @@ export default Store => {
         mcpStatus: t.mcpStatus || '',
         keepalive: !!t.keepaliveEnabled,
         isTransporting: t.isTransporting,
-        onData: refsTabs.get('tab-' + t.id)?.state.terminalOnData,
+        onData: store.tabActivity.get(t.id)?.type || '',
         batch: t.batch
       }
     })
@@ -839,11 +839,9 @@ export default Store => {
       return { output: lines.join('\n'), lineCount: lines.length }
     }
 
-    // Poll until onData becomes false (4s idle debounce in tab.jsx)
+    // A persistent unread mark does not count as terminal activity.
     while (Date.now() - start < timeout) {
-      const tabRef = refsTabs.get('tab-' + tabId)
-      const onData = tabRef?.state.terminalOnData
-      if (!onData) {
+      if (!store.tabActivity.has(tabId)) {
         const { output, lineCount } = collectOutput()
         setTabMcpStatusAuto(tabId, 'done')
         return {
@@ -887,8 +885,7 @@ export default Store => {
 
     const tab = store.tabs.find(t => t.id === tabId)
     if (!tab) throw new Error(`Tab not found: ${tabId}`)
-    const tabRef = refsTabs.get('tab-' + tabId)
-    const onData = tabRef?.state.terminalOnData || ''
+    const onData = store.tabActivity.get(tabId)?.type || ''
     const term = refs.get('term-' + tabId)
 
     let output = ''
@@ -1397,7 +1394,7 @@ export default Store => {
 
   // ==================== SFTP APIs ====================
 
-  Store.prototype.mcpGetSshSftpRef = function (tabId) {
+  Store.prototype.mcpGetSshSftpRef = async function (tabId) {
     const { store } = window
     const resolvedTabId = tabId || store.activeTabId
     if (!resolvedTabId) {
@@ -1411,14 +1408,17 @@ export default Store => {
       throw new Error(`Tab "${resolvedTabId}" is not an SSH/SFTP tab (type: ${tab.type || 'local'})`)
     }
     const sftpEntry = refs.get('sftp-' + resolvedTabId)
-    if (!sftpEntry || !sftpEntry.sftp) {
+    if (tab.type === 'ssh' && sftpEntry?.sessionEndpoint && !sftpEntry.sftp) {
+      await sftpEntry.connectRemote()
+    }
+    if (!sftpEntry?.sftp) {
       throw new Error(`SFTP not initialized for tab "${resolvedTabId}". Open the SFTP panel first.`)
     }
     return { sftp: sftpEntry.sftp, tab, tabId: resolvedTabId }
   }
 
   Store.prototype.mcpSftpList = async function (args) {
-    const { sftp, tab, tabId } = window.store.mcpGetSshSftpRef(args.tabId)
+    const { sftp, tab, tabId } = await window.store.mcpGetSshSftpRef(args.tabId)
     const remotePath = args.remotePath
     if (!remotePath) {
       throw new Error('remotePath is required')
@@ -1428,7 +1428,7 @@ export default Store => {
   }
 
   Store.prototype.mcpSftpStat = async function (args) {
-    const { sftp, tab, tabId } = window.store.mcpGetSshSftpRef(args.tabId)
+    const { sftp, tab, tabId } = await window.store.mcpGetSshSftpRef(args.tabId)
     const remotePath = args.remotePath
     if (!remotePath) {
       throw new Error('remotePath is required')
@@ -1438,7 +1438,7 @@ export default Store => {
   }
 
   Store.prototype.mcpSftpReadFile = async function (args) {
-    const { sftp, tab, tabId } = window.store.mcpGetSshSftpRef(args.tabId)
+    const { sftp, tab, tabId } = await window.store.mcpGetSshSftpRef(args.tabId)
     const remotePath = args.remotePath
     if (!remotePath) {
       throw new Error('remotePath is required')
@@ -1448,7 +1448,7 @@ export default Store => {
   }
 
   Store.prototype.mcpSftpDel = async function (args) {
-    const { sftp, tab, tabId } = window.store.mcpGetSshSftpRef(args.tabId)
+    const { sftp, tab, tabId } = await window.store.mcpGetSshSftpRef(args.tabId)
     const remotePath = args.remotePath
     if (!remotePath) {
       throw new Error('remotePath is required')
@@ -1514,7 +1514,7 @@ export default Store => {
 
   Store.prototype.mcpSftpUpload = async function (args, transferOptions) {
     const { store } = window
-    const { sftp, tab, tabId } = store.mcpGetSshSftpRef(args.tabId)
+    const { sftp, tab, tabId } = await store.mcpGetSshSftpRef(args.tabId)
     const localPath = args.localPath
     const remotePath = args.remotePath
     if (!localPath) {
@@ -1574,7 +1574,7 @@ export default Store => {
 
   Store.prototype.mcpSftpDownload = async function (args, transferOptions) {
     const { store } = window
-    const { sftp, tab, tabId } = store.mcpGetSshSftpRef(args.tabId) // sftp used for getRemoteFileInfo
+    const { sftp, tab, tabId } = await store.mcpGetSshSftpRef(args.tabId) // sftp used for getRemoteFileInfo
     const remotePath = args.remotePath
     const localPath = args.localPath
     if (!remotePath) {

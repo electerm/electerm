@@ -68,10 +68,16 @@ function powerShellCdCommand (dir) {
   return `Set-Location -LiteralPath ([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('${encoded}')))`
 }
 
-function cmdCdCommand (dir) {
+export function quoteCmdPath (dir, remote = false) {
+  if (remote && /[$`\u201c-\u201f]/.test(dir)) return ''
   // Quotes delimit the argument. Paired percent signs and delayed expansion
   // can interpolate environment variables even inside double quotes.
-  return /["!]|%[^%]*%/.test(dir) ? '' : `cd /d "${dir}"`
+  return /["!]|%[^%]*%/.test(dir) ? '' : `"${dir}"`
+}
+
+function cmdCdCommand (dir, remote) {
+  const path = quoteCmdPath(dir, remote)
+  return path ? `cd /d ${path}` : ''
 }
 
 /**
@@ -121,7 +127,7 @@ export function createCdCommand (dir, { remote = false, shell = '', windows = fa
   }
   if (remote && drivePath) {
     // The remote shell may interpret substitutions or smart double quotes.
-    return /[$`\u201c-\u201f]/.test(safeDir) ? '' : cmdCdCommand(safeDir)
+    return cmdCdCommand(safeDir, true)
   }
   return `cd ${quotePosixShellArg(safeDir)}`
 }

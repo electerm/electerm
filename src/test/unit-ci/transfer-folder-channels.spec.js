@@ -4,7 +4,9 @@ const { test } = require('node:test')
 const { EventEmitter } = require('node:events')
 const assert = require('node:assert/strict')
 const Module = require('node:module')
-const { PassThrough } = require('node:stream')
+const { PassThrough, Readable } = require('node:stream')
+const { pipeline } = require('node:stream/promises')
+const tar = require('tar')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -77,7 +79,7 @@ function makeConn (respond) {
   return conn
 }
 
-function download (Transfer, conn, localPath, sftp, fileSession) {
+function folderTransfer (Transfer, conn, localPath, options) {
   return new Promise(resolve => {
     // eslint-disable-next-line no-new
     new Transfer({
@@ -86,11 +88,14 @@ function download (Transfer, conn, localPath, sftp, fileSession) {
       localPath,
       isDirectory: true,
       conn,
-      sftp,
-      fileSession,
+      ...options,
       ws: { s: msg => msg.id.startsWith('transfer:data:') || resolve(msg), close () {} }
     })
   })
+}
+
+function download (Transfer, conn, localPath, sftp, fileSession) {
+  return folderTransfer(Transfer, conn, localPath, { sftp, fileSession })
 }
 
 function tempDir (t) {
@@ -234,14 +239,13 @@ for (const [platform, archiveCommand] of [
 ]) {
   test('a folder download follows symlinks when creating the tar stream on ' + platform, async t => {
     const Transfer = loadTransfer(t)
-    const tar = require('tar')
     const root = tempDir(t)
     const source = path.join(root, 'source')
     fs.mkdirSync(path.join(source, 'sub'), { recursive: true })
     fs.writeFileSync(path.join(source, 'sub', 'a.txt'), 'hello')
     const conn = makeConn((cmd, channel, cb) => {
       cb(undefined, channel)
-      if (cmd === archiveCommand) return tar.c({ cwd: source }, ['.']).pipe(channel)
+      if (cmd === archiveCommand) return Readable.fromWeb(tar.c({ cwd: source }, ['.'])).pipe(channel)
       channel.end(cmd === 'uname -s' ? platform + '\n' : '5\n')
     })
 
@@ -253,3 +257,66 @@ for (const [platform, archiveCommand] of [
     assert.equal(fs.readFileSync(path.join(root, 'r', 'sub', 'a.txt'), 'utf8'), 'hello')
   })
 }
+
+test('folder upload and download round trip small files and tar record padding', async t => {
+  const Transfer = loadTransfer(t)
+  const root = tempDir(t)
+  const source = path.join(root, 'source')
+  const target = path.join(root, 'target')
+  fs.mkdirSync(source)
+  const sizes = [0, 8474, 524287, 524288, 524289]
+  for (const size of sizes) {
+    fs.writeFileSync(path.join(source, size + '.txt'), Buffer.alloc(size, 65))
+  }
+  const chunks = []
+  const conn = makeConn((cmd, channel, cb) => {
+    if (cmd.startsWith('mkdir ')) {
+      channel.stdin = new PassThrough()
+      channel.stdin.on('data', chunk => chunks.push(chunk))
+      channel.stdin.on('end', () => channel.end())
+      channel.resume()
+      cb(undefined, channel)
+    } else {
+      cb(undefined, channel)
+      channel.end('Linux\n')
+    }
+  })
+  const upload = await folderTransfer(Transfer, conn, source, { type: 'upload' })
+  assert.equal(upload.id, 'transfer:end:t1', upload.error?.message)
+  const extract = t.mock.method(tar, 'extract')
+  const remote = makeConn((cmd, channel, cb) => {
+    cb(undefined, channel)
+    if (!cmd.startsWith('tar ')) return channel.end(cmd === 'uname -s' ? 'Linux\n' : '0\n')
+    channel.write(Buffer.concat(chunks))
+    // A server can send record padding separately after the tar end marker.
+    setImmediate(() => channel.end(Buffer.alloc(10240)))
+  })
+  const result = await download(Transfer, remote, target)
+  assert.equal(result.id, 'transfer:end:t1', result.error?.message)
+  const flags = extract.mock.calls[0].arguments[0].fs.constants
+  if (process.platform === 'win32') {
+    assert.ok(!flags.UV_FS_O_FILEMAP)
+    assert.ok(fs.constants.UV_FS_O_FILEMAP)
+  } else {
+    assert.equal(flags.O_NOFOLLOW, fs.constants.O_NOFOLLOW)
+  }
+  for (const name of fs.readdirSync(source)) {
+    assert.deepEqual(fs.readFileSync(path.join(target, name)), fs.readFileSync(path.join(source, name)))
+  }
+})
+
+test('tar streams propagate missing files, corrupt archives and late source errors', async t => {
+  const adapter = require('../../app/lib/tar-stream')
+  const cwd = tempDir(t)
+  const extract = input => pipeline(input, adapter.x({ cwd, strict: true }))
+  await assert.rejects(extract(adapter.c({ cwd }, ['missing'])), { code: 'ENOENT' })
+  await assert.rejects(extract(Readable.from([Buffer.from('broken')])), /TAR_BAD_ARCHIVE/)
+  const source = tempDir(t)
+  fs.writeFileSync(path.join(source, 'a.txt'), 'hello')
+  async function * disconnected () {
+    yield * tar.create({ cwd: source }, ['a.txt'])
+    await new Promise(resolve => setImmediate(resolve))
+    throw new Error('connection lost')
+  }
+  await assert.rejects(extract(disconnected()), /connection lost/)
+})

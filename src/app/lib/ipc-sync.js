@@ -20,6 +20,7 @@ const {
 const _ = require('./lodash.js')
 const { requiresPassword } = require('./auth')
 const { getStorageKey } = require('./storage-key')
+const { openInBrowser } = require('./nav-guard')
 const widgetLoader = require('../widgets/load-widget')
 
 const isMaximized = () => {
@@ -58,6 +59,10 @@ module.exports = {
   readClipboard: () => {
     return clipboard.readText()
   },
+  // Decide whether xterm should keep Alt+V without decoding the image here.
+  hasClipboardImage: () => clipboard.availableFormats
+    ? clipboard.availableFormats().some(type => type.startsWith('image/'))
+    : clipboard.has('image/png'),
   writeClipboard: str => {
     clipboard.writeText(str)
   },
@@ -68,7 +73,7 @@ module.exports = {
     shell.showItemInFolder(href)
   },
   openExternal: (url) => {
-    shell.openExternal(url)
+    openInBrowser(shell, url)
   },
   getArgs: () => {
     return globalState.get('rawArgs')
@@ -107,6 +112,13 @@ module.exports = {
       v = JSON.stringify(v, null, 2)
       return { k, v }
     }).filter(d => d)
+  },
+  getStartupTheme: () => {
+    // Reuse the window colors once. On reload the user may have edited or
+    // switched themes, so resolve the current selection again.
+    const initial = globalState.get('startupTheme')
+    globalState.set('startupTheme', null)
+    return initial || require('./startup-theme').getStartupTheme(globalState.get('config').theme)
   },
   getInitLocale: () => {
     const config = globalState.get('config')

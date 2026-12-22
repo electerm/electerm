@@ -1,8 +1,6 @@
 const { spawn } = require('child_process')
-
-function encodeUtf8Base64 (value) {
-  return Buffer.from(String(value), 'utf8').toString('base64')
-}
+const { stat } = require('node:fs/promises')
+const { win32 } = require('node:path')
 
 function parseEditorCommand (command = '') {
   const input = String(command).trim()
@@ -104,30 +102,48 @@ function spawnDetachedEditor (command, args, options = {}) {
   })
 }
 
+async function isFile (path) {
+  try {
+    return (await stat(path)).isFile()
+  } catch {
+    return false
+  }
+}
+
+function unsupportedEditor (command) {
+  return new Error(`Unsupported Windows editor "${command}". Batch files (.bat and .cmd) and other scripts aren't supported. Enter the full path to the editor's .exe file in double quotes.`)
+}
+
+async function resolveWindowsEditor (command) {
+  const { dir, base, ext } = win32.parse(command)
+  const nativeExtension = /^\.(exe|com)$/i
+  if (ext && !nativeExtension.test(ext)) throw unsupportedEditor(command)
+  if (dir && ext) return command
+
+  // Search PATH in order. Never pass a script to spawn or skip over one to
+  // launch an unrelated editor with the same name elsewhere on PATH.
+  const directories = dir ? [dir] : (process.env.PATH || '').split(';')
+  const suffixes = ext ? [''] : ['.exe', '.com', '.bat', '.cmd']
+  for (const entry of directories) {
+    const directory = entry.replace(/^"|"$/g, '')
+    if (!directory) continue
+    for (const suffix of suffixes) {
+      const candidate = win32.resolve(directory, base + suffix)
+      if (!await isFile(candidate)) continue
+      if (!nativeExtension.test(ext || suffix)) throw unsupportedEditor(candidate)
+      return candidate
+    }
+  }
+  throw new Error(`Editor "${command}" not found. Configure the full path to the editor's .exe file.`)
+}
+
 function openFileWithEditor (filePath, editorCommand) {
   const parsed = parseEditorCommand(editorCommand)
 
   if (process.platform === 'win32') {
-    const script = [
-      '$editor = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($env:ELECTERM_EDITOR_COMMAND_B64))',
-      '$editorArgsJson = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($env:ELECTERM_EDITOR_ARGS_B64))',
-      '$editorArgs = @((ConvertFrom-Json -InputObject $editorArgsJson))',
-      '& $editor @editorArgs',
-      'if ($LASTEXITCODE -ne $null) { exit $LASTEXITCODE }'
-    ].join('; ')
-
-    return spawnDetachedEditor('powershell.exe', [
-      '-NoLogo',
-      '-Command',
-      script
-    ], {
-      windowsHide: true,
-      env: {
-        ...process.env,
-        ELECTERM_EDITOR_COMMAND_B64: encodeUtf8Base64(parsed.command),
-        ELECTERM_EDITOR_ARGS_B64: encodeUtf8Base64(JSON.stringify([...parsed.args, filePath]))
-      }
-    })
+    return resolveWindowsEditor(parsed.command).then(command =>
+      spawnDetachedEditor(command, [...parsed.args, filePath], { shell: false })
+    )
   }
 
   const userShell = process.env.SHELL || '/bin/sh'

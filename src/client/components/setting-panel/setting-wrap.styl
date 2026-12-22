@@ -21,9 +21,9 @@
   overflow-y scroll
 .setting-row-left
   left 0
-  width 340px
+  width var(--setting-left-width)
   bottom 0
-  padding 20px 0 20px 20px
+  padding 20px 8px 20px 16px
   display flex
   flex-direction column
   .model-bookmark-tree-wrap
@@ -32,8 +32,14 @@
     flex-direction column
     overflow hidden
     min-height 0
+.setting-col .setting-handle
+  position absolute
+  top 127px
+  bottom 0
+  left var(--setting-left-width)
+  transform translateX(-50%)
 .setting-row-right
-  left 340px
+  left var(--setting-left-width)
   right 0
   bottom 0
   top 129px
@@ -52,11 +58,6 @@
   justify-content flex-end
   .carbonads-wrap
     margin 8px 0 0
-.setting-tabs-bookmarks
-  .setting-row-left
-    width 440px
-  .setting-row-right
-    left 483px
 .setting-tabs
   position absolute
   z-index 4
@@ -136,11 +137,6 @@
       flex 1
       overflow-y auto
       min-height 0
-  .setting-tabs-bookmarks
-    .setting-row-left
-      width auto
-    .setting-row-right
-      left auto
 
 // breadcrumb used on the narrow (mobile) content view; hidden by default and
 // re-shown by `.setting-view-content` inside the 800px media query above

@@ -1,6 +1,7 @@
 import {
   Tree,
   Button,
+  Flex,
   Space,
   Input
 } from 'antd'
@@ -12,6 +13,7 @@ import buildMap from '../../common/build-map.js'
 import { mapBookmarkGroupTree } from '../../common/bookmark-group-tree.js'
 import time from '../../common/time'
 import download from '../../common/download'
+import './tree-select.styl'
 
 const e = window.translate
 
@@ -172,7 +174,7 @@ export default function BookmarkTreeSelect (props) {
             style={{ flex: 1 }}
           />
         </Space.Compact>
-        <Space.Compact className='mg2b'>
+        <Flex wrap='wrap' gap={4} className='mg2b'>
           <Button
             type='primary'
             disabled={!len}
@@ -195,7 +197,7 @@ export default function BookmarkTreeSelect (props) {
           >
             {e('cancel')}
           </Button>
-        </Space.Compact>
+        </Flex>
       </div>
       <div className='tree-select-content'>
         <Tree {...rProps} />

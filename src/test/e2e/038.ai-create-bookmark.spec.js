@@ -116,9 +116,10 @@ describe('AI Create Bookmark', function () {
     const clipboardContent = await client.readClipboard()
     expect(clipboardContent).toContain('"port": 23')
 
-    log('confirm bookmark creation')
-    const confirmBtn = client.locator('.custom-modal-wrap .custom-modal-footer-buttons button:has-text("Confirm")')
-    await confirmBtn.click()
+    log('submit bookmark creation')
+    const submitBtn = client.locator('.custom-modal-footer-buttons button.ant-btn-primary')
+    await playwrightExpect(submitBtn).toHaveText('Submit')
+    await submitBtn.click()
     await delay(1000)
 
     log('verify bookmark was created with updated port')

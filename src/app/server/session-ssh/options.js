@@ -1,6 +1,5 @@
 const fs = require('fs')
-const os = require('os')
-const path = require('path')
+const { agentSocket, expandKeyPath } = require('../../common/ssh-paths')
 const { utils } = require('@electerm/ssh2')
 const { pick } = require('../../lib/lodash')
 const log = require('../../common/log')
@@ -17,10 +16,6 @@ const endpointFields = [
 function isIdentityPublicKey (name) {
   // OpenSSH stores an identity's certificate beside its .pub file.
   return name.endsWith('.pub') && !name.endsWith('-cert.pub')
-}
-
-function expandKeyPath (file) {
-  return /^~(?:$|[/\\])/.test(file) ? path.resolve(os.homedir(), file.slice(2)) : file
 }
 
 function resolveKeyFile (options, key) {
@@ -56,14 +51,6 @@ function readIdentityPublicKey (file, passphrase) {
   } catch (err) {
     if (err.code !== 'ENOENT') throw err
   }
-}
-
-function agentSocket (setting) {
-  if (!setting || setting === 'SSH_AUTH_SOCK') return process.env.SSH_AUTH_SOCK
-  if (setting === 'none') return undefined
-  const variable = /^\$(?:\{(\w+)\}|(\w+))$/.exec(setting)
-  if (variable) return process.env[variable[1] || variable[2]]
-  return expandKeyPath(setting)
 }
 
 // A standalone path supplements an explicit IdentityFile list. When it
@@ -107,7 +94,7 @@ function getAgentOptions ({ useSshAgent, sshAgent, agentForward, password, agent
       }
     }
     const restricted = agentIdentity || ((files || privateKey) && identitiesOnly !== false)
-    if (!restricted && (hasFileCandidate || privateKey || password)) remainingAgent = new IdentityAgent(agent, identities, 'remaining')
+    if (!restricted && (hasFileCandidate || privateKey || password)) remainingAgent = new IdentityAgent(agent, identities, 'remaining', certificate)
     agent = new IdentityAgent(agent, identities, restricted || remainingAgent ? 'preferred' : 'all', certificate, fileIdentities, !!agentIdentity)
   }
   const options = { agent: agent || undefined }

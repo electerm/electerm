@@ -1,0 +1,34 @@
+// The sidebar and live sessions use these controls before the settings
+// dialog loads the full bookmark form.
+.bookmark-json-preview
+  padding 12px
+  max-height 300px
+  overflow auto
+  font-size 12px
+  font-family monospace
+
+.bookmark-copy-menu
+  max-width calc(100vw - 16px)
+  overflow-wrap anywhere
+
+.mg60b
+  margin-bottom 60px
+
+.ssh-tunnels-host
+  margin-bottom 0
+
+// Flash the add/save button when the form has unsaved edits.
+.btn-flash
+  animation add-btn-flash 1.1s ease-in-out infinite
+
+@keyframes add-btn-flash
+  0%, 100%
+    box-shadow 0 0 0 0 var(--primary)
+    transform scale(1)
+  50%
+    box-shadow 0 0 8px 2px var(--primary)
+    transform scale(1.04)
+
+@media (prefers-reduced-motion: reduce)
+  .btn-flash
+    animation none

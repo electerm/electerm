@@ -21,16 +21,15 @@ describe('npm downloadPackage timeout', () => {
   let server
   let folder
   let tarball
+  let content
 
   before(async () => {
     // A real .tar.gz: half of it still gunzips, so the extractor waits for the
     // rest instead of failing on a bad header.
     const src = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-npm-src-'))
     fs.mkdirSync(path.join(src, 'package'))
-    fs.writeFileSync(
-      path.join(src, 'package', 'index.js'),
-      crypto.randomBytes(256 * 1024)
-    )
+    content = crypto.randomBytes(256 * 1024)
+    fs.writeFileSync(path.join(src, 'package', 'index.js'), content)
     const tgz = path.join(src, 'package.tgz')
     await tar.create({ gzip: true, file: tgz, cwd: src }, ['package'])
     tarball = fs.readFileSync(tgz)
@@ -40,22 +39,24 @@ describe('npm downloadPackage timeout', () => {
       if (req.url === '/dead-package/latest') {
         return // accept the connection and never answer
       }
-      if (req.url === '/stall-package/latest') {
+      if (req.url === '/stall-package/latest' || req.url === '/ok-package/latest') {
+        const name = req.url.split('/')[1]
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(JSON.stringify({
-          name: 'stall-package',
+          name,
           dependencies: {},
           dist: {
-            tarball: `http://127.0.0.1:${server.address().port}/stall-package.tgz`
+            tarball: `http://127.0.0.1:${server.address().port}/${name}.tgz`
           }
         }))
         return
       }
-      // headers plus half the tarball, then silence
       res.writeHead(200, {
         'content-type': 'application/octet-stream',
         'content-length': String(tarball.length)
       })
+      if (req.url === '/ok-package.tgz') return res.end(tarball)
+      // headers plus half the tarball, then silence
       res.write(tarball.subarray(0, Math.floor(tarball.length / 2)))
     })
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -70,6 +71,11 @@ describe('npm downloadPackage timeout', () => {
     fs.rmSync(folder, { recursive: true, force: true })
     delete process.env.NPM_REGISTRY
     delete process.env.NPM_TIMEOUT_MS
+  })
+
+  it('finishes writing a complete package and strips the wrapper directory', async () => {
+    const installed = await downloadPackage('ok-package', folder)
+    assert.deepEqual(fs.readFileSync(path.join(installed, 'index.js')), content)
   })
 
   it('gives up on a registry that never answers', { timeout: TEST_TIMEOUT_MS }, async () => {

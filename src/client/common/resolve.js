@@ -1,3 +1,5 @@
+import { isWin } from './platform.js'
+
 /**
  * smart resolve function
  * @param {String} basePath
@@ -53,6 +55,25 @@ export default function resolve (basePath, nameOrDot) {
   return isWin && result.length === 3 && result.endsWith(':\\') ? '/' : result
 }
 
+// Remote directory listings use POSIX components. A colon or backslash in
+// the basename is literal, even if it resembles a Windows drive or path.
+export function droppedFilePath ({ type, path, name }) {
+  if (type === 'remote' && !/^[a-z]:[\\/]/i.test(path)) {
+    return path.endsWith('/') ? path + name : path + '/' + name
+  }
+  return resolve(path, name)
+}
+
 export const osResolve = (...args) => {
   return window.pre.resolve(...args)
+}
+
+// The second launch can have a different working directory or Windows drive.
+// On Unix the filesystem must resolve symlinks before any following '..'.
+export function resolveLaunchFile (file, cwd) {
+  if (!cwd || !file) return file
+  if (isWin) {
+    return /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(file) ? file : osResolve(cwd, file)
+  }
+  return file.startsWith('/') ? file : cwd + (cwd.endsWith('/') ? '' : '/') + file
 }

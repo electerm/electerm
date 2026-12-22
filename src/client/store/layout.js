@@ -33,12 +33,6 @@ export default Store => {
     }
   }
 
-  Store.prototype.nudgeLayoutSplit = function (index, delta, total) {
-    const { store } = window
-    const current = store.layoutSplits[store.layout][index]
-    store.setLayoutSplit(index, current + delta, total)
-  }
-
   Store.prototype.resetLayoutSplit = function (index, total) {
     const { store } = window
     const fraction = getDefaultSplits(store.layout)[index]

@@ -25,6 +25,13 @@ export default Store => {
   }
 
   Store.prototype.getUiThemeConfig = function () {
-    return { ...window.store.getEffectiveTheme().uiThemeConfig }
+    const { store, et } = window
+    const colors = store.getEffectiveTheme().uiThemeConfig
+    // React mounts before initData finishes. Keep the first paint in place
+    // through that render, including the Windows caption buttons.
+    if (et.startupTheme && !store.configLoaded) {
+      return { ...colors, ...et.startupTheme }
+    }
+    return { ...colors }
   }
 }

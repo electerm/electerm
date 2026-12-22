@@ -98,6 +98,9 @@ describe('ssh2 algorithm lists', () => {
     for (const cipher of ['blowfish-cbc', 'arcfour256', 'arcfour128', 'arcfour']) {
       assert.equal(alt.cipher.includes(cipher), SUPPORTED_CIPHER.includes(cipher), cipher)
     }
+    for (const name of ['ssh-mldsa44-ed25519', 'ssh-mldsa44-ed25519@openssh.com']) {
+      assert.equal(alt.serverHostKey.includes(name), SUPPORTED_SERVER_HOST_KEY.includes(name))
+    }
     assert.ok(alt.serverHostKey.includes('ssh-ed25519'))
     assert.ok(alt.serverHostKey.includes('ssh-rsa'))
     assert.ok(alt.serverHostKey.includes('ssh-dss'))

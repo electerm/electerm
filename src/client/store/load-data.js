@@ -3,6 +3,7 @@
  */
 
 import { dbNames, fetchInitDataAll } from '../common/db'
+import { resolveLaunchFile } from '../common/resolve.js'
 import deepCopy from 'json-deep-copy'
 import parseInt10 from '../common/parse-int10'
 import { infoTabs, statusMap, defaultEnvLang, startupWorkspaceLsKey } from '../common/constants'
@@ -14,9 +15,11 @@ import encodes from '../components/bookmark-form/common/encodes'
 import { initWsCommon } from '../common/fetch-from-server'
 import safeParse from '../common/parse-json-safe'
 import initWatch from './watch'
+import { scheduleStartupTasks } from './startup-tasks.js'
 import { initWidgetAssets } from '../common/widget-assets.js'
 import { parseQuickConnect } from '../common/parse-quick-connect'
 import message from '../components/common/message'
+import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
 import { cliSshAuthFields, mergeSshIdentity, upgradeSshBookmark } from '../common/ssh-auth-fields.js'
 import fs from '../common/fs'
 import { parseVv, describeVv } from '../common/parse-vv'
@@ -122,15 +125,7 @@ export async function addTabFromCommandLine (store, opts) {
   }
   function applyCliAuth (merged) {
     if (merged.type !== 'ssh') return merged
-    if (options.privateKeyPath) {
-      const replacement = { privateKeyPath: options.privateKeyPath, privateKey: '' }
-      if (Array.isArray(merged.identityFiles)) {
-        replacement.identityFiles = [options.privateKeyPath]
-        replacement.identitiesOnly = true
-      }
-      merged = mergeSshIdentity(merged, replacement, { editIdentityFiles: true })
-    }
-    return cliSshAuthFields(merged)
+    return cliSshAuthFields(merged, options.privateKeyPath, opts.cwd)
   }
   // Check if argv contains a protocol URL (e.g., ssh://user@host)
   // and use parseQuickConnect for proper parsing
@@ -232,7 +227,7 @@ export async function addTabFromCommandLine (store, opts) {
     }
   }
   if (options.batchOp) {
-    refsStatic.get('batch-op-runner')?.runBatchOpFromFile(options.batchOp)
+    refsStatic.get('batch-op-runner')?.runBatchOpFromFile(resolveLaunchFile(options.batchOp, opts.cwd))
   }
 }
 
@@ -257,6 +252,7 @@ export default (Store) => {
     }
 
     store.confirmLoad()
+    if (!store.hasNodePty) notifyNodePtyUnavailable()
     const { initTime, loadTime } = window.pre.runSync('getLoadTime')
     if (loadTime) {
       store.loadTime = loadTime
@@ -266,14 +262,23 @@ export default (Store) => {
       window.pre.runSync('setLoadTime', store.loadTime)
     }
   }
-  Store.prototype.fetchSshConfigItems = async function () {
-    const arr = await window.pre.runGlobalAsync('loadSshConfig')
-      .catch((err) => {
-        console.log('fetchSshConfigItems error', err)
-        return []
-      })
-    window.store.sshConfigs = arr
-    return arr
+  // The import hint and preview can open together. Share only an in-flight
+  // read so a later Reload always picks up changes to the file.
+  let sshConfigRequest
+  Store.prototype.fetchSshConfigItems = function () {
+    if (!sshConfigRequest) {
+      sshConfigRequest = window.pre.runGlobalAsync('loadSshConfig')
+        .catch(err => {
+          console.log('fetchSshConfigItems error', err)
+          return []
+        })
+        .then(arr => {
+          window.store.sshConfigs = arr
+          return arr
+        })
+        .finally(() => { sshConfigRequest = null })
+    }
+    return sshConfigRequest
   }
   Store.prototype.confirmLoad = function () {
     window.store.configLoaded = true
@@ -319,11 +324,11 @@ export default (Store) => {
       )
       ext.initLoadingData = false
       Object.assign(store, ext)
-      store.loadFontList()
-      store.fetchItermThemes()
+      // Only a selected iTerm scheme needs this list before the theme handoff.
+      const needsIterm = store.config.theme?.startsWith?.('iterm#')
+      if (needsIterm) await store.fetchItermThemes().catch(store.onError)
       initWidgetAssets()
       store.openInitSessions()
-      store.fetchSshConfigItems()
       const commandLine = store.initCommandLine().catch(store.onError)
       initWatch(store)
       setTimeout(
@@ -339,9 +344,6 @@ export default (Store) => {
         },
         2000
       )
-      if (store.config.checkUpdateOnStart) {
-        store.onCheckUpdate(false)
-      }
       // What the main process is already running, then autorun: a reloaded
       // window has to adopt the live instances before deciding what to start,
       // or it would start duplicates of them (refreshWidgetInstances).
@@ -354,10 +356,7 @@ export default (Store) => {
         .catch(err => {
           console.error('Failed to start autorun widgets:', err)
         })
-      // is a password manager widget installed (bookmark form)
-      store.listWidgets().catch(err => {
-        console.error('Failed to list widgets:', err)
-      })
+      scheduleStartupTasks(store, needsIterm)
     } catch (err) {
       store.initLoadingData = false
       store.onError(err)

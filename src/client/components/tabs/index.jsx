@@ -32,7 +32,6 @@ import classNames from 'classnames'
 export default class Tabs extends Component {
   constructor (props) {
     super(props)
-    this.tabsRef = React.createRef()
     this.domRef = React.createRef()
     this.rowRef = React.createRef()
     this.state = {
@@ -42,12 +41,6 @@ export default class Tabs extends Component {
 
   componentDidMount () {
     refs.add('tab-bar-' + this.props.batch, this)
-    const {
-      tabsRef
-    } = this
-    tabsRef.current.addEventListener('wheel', this.handleWheelEvent, {
-      passive: false
-    })
     this.resizeObserver = new ResizeObserver(this.updateOverflow)
     this.observeTabBar()
   }
@@ -66,6 +59,7 @@ export default class Tabs extends Component {
   componentWillUnmount () {
     refs.remove('tab-bar-' + this.props.batch)
     this.resizeObserver.disconnect()
+    this.scrollByWheel.cancel()
   }
 
   observeTabBar () {
@@ -177,9 +171,19 @@ export default class Tabs extends Component {
     this.domRef.current.scrollTo({ left: scrollLeft, behavior: 'smooth' })
   }
 
-  handleWheelEvent = throttle((e) => {
+  handleWheelEvent = e => {
+    // React bubbles events from portaled popups through the tab bar. Check
+    // containment while currentTarget is still available, before throttling.
+    if (!e.currentTarget.contains(e.target)) return
+    // Leave horizontal gestures, Shift+wheel and shortcuts to their handlers.
+    if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey ||
+      Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return
+    this.scrollByWheel(e.deltaY)
+  }
+
+  scrollByWheel = throttle((deltaY) => {
     if (this.state.overflow) {
-      if (e.deltaY < 0) {
+      if (deltaY < 0) {
         this.handleScrollLeft()
       } else {
         this.handleScrollRight()
@@ -329,7 +333,8 @@ export default class Tabs extends Component {
 
   tabBarProps (extra) {
     const clearsOverlay = this.wcoBarNeedsClearance()
-    const hasWindowControls = !isMacJs && !window.store.isSystemTitleBar && this.shouldRenderWindowControl()
+    const ownsTitleBar = this.shouldRenderWindowControl()
+    const hasWindowControls = !isMacJs && !window.store.isSystemTitleBar && ownsTitleBar
     const style = { paddingLeft: this.props.tabBarInset }
     if (clearsOverlay) {
       style['--wco-controls-width'] = `${getWindowControlsOverlayWidth()}px`
@@ -339,10 +344,14 @@ export default class Tabs extends Component {
     return {
       className: classNames('tabs', extra, {
         'wco-bar': clearsOverlay,
+        'has-drag-area': ownsTitleBar && !window.et.isWebApp && !window.store.hasNativeTitleStrip,
         'has-layout-menu': this.props.showLayoutMenu && !this.props.isMobile
       }),
-      ref: this.tabsRef,
-      style
+      style,
+      // React prop instead of a listener on the mount-time node: the tab bar
+      // swaps its root DOM node when tabs go from empty to non-empty (the
+      // .tabs-outer wrapper), which silently dropped the wheel handler.
+      onWheel: this.handleWheelEvent
     }
   }
 

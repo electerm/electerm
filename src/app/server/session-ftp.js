@@ -1,4 +1,5 @@
 const FtpClientWrapper = require('./ftp-client')
+const { RemoteFileCopies } = require('./open-remote-file')
 const { TerminalBase } = require('./session-base')
 const { commonExtends } = require('./session-common')
 const { readRemoteFile, writeRemoteFile } = require('./ftp-file')
@@ -14,6 +15,8 @@ function getFileTimes (item, date = item.modifiedAt) {
 }
 
 class Ftp extends TerminalBase {
+  openCopies = new RemoteFileCopies()
+
   constructor (initOptions) {
     super({
       ...initOptions,
@@ -76,10 +79,11 @@ class Ftp extends TerminalBase {
     }
     await this.testConnection()
     globalState.setSession(this.pid, this)
-    return returnAccount ? { username: this.initOptions.user ?? 'anonymous' } : 'ok'
+    return returnAccount ? { username: this.initOptions.user ?? 'anonymous', canOpenFile: true } : 'ok'
   }
 
   kill () {
+    this.openCopies.close()
     Object.values(this.transfers).forEach(transfer => {
       transfer?.destroy?.()
     })
@@ -285,6 +289,12 @@ class Ftp extends TerminalBase {
 
   async readFile (remotePath, client) {
     return this.withOperationClient(currentClient => readRemoteFile(currentClient, remotePath), client)
+  }
+
+  async openWithDefaultApp (remotePath, name) {
+    return this.openCopies.open(name, output =>
+      this.withOperationClient(client => client.downloadTo(output, remotePath))
+    )
   }
 
   async writeFile (remotePath, str, mode, client) {

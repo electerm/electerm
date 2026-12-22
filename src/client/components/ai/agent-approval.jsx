@@ -2,6 +2,7 @@ import { useLayoutEffect } from 'react'
 import { Checkbox, Modal } from 'antd'
 import { refsStatic } from '../common/ref'
 import { redactCredential } from './agent-redaction'
+import './agent-tool-pre.styl'
 
 const refKey = 'agentApproval'
 const e = window.translate

@@ -5,6 +5,7 @@
   overflow hidden
   background var(--main-dark)
   z-index 12
+  --tab-tools-width 166px
   ::-webkit-scrollbar
     width 0
     display none
@@ -12,10 +13,31 @@
   --tab-controls-width var(--wco-controls-width)
 .tabs:not(.mobile-tabs)
   padding-right var(--tab-controls-width, 0px)
+.tabs.has-drag-area:not(.mobile-tabs)
+  // Measure inside the window controls and leave the tab strip at least
+  // 40px before taking any space for the drag area in a narrow split.
+  container-type inline-size
+  --drag-width unquote('clamp(0px, 100cqw - var(--tab-tools-width) - 40px, 40px)')
+  // Empty panes have an inline add button and no overflow toolbar.
+  .tabs-outer &
+    --tab-tools-width 36px
+  .app-drag
+    padding-right var(--drag-width)
+  .tabs-extra
+    margin-right var(--drag-width)
+    // Clipped tabs can still exclude native dragging beyond the scroll edge.
+    &::after
+      content ''
+      position absolute
+      left 100%
+      top 0
+      width var(--drag-width)
+      height var(--tabs-height)
+      -webkit-app-region drag
 .tabs-inner
   position relative
   z-index 2
-  width unquote('max(0px, calc(100% - 166px))')
+  width unquote('max(0px, calc(100% - var(--tab-tools-width)))')
   padding 0
   margin-top 0
   display inline-block
@@ -138,6 +160,16 @@
   animation blink 2s infinite
   &.password
     color var(--warn)
+// terminalBell: bottom right, clear of the output and password icons (bottom
+// left) and the status dots (top left).
+.tab-bell-icon
+  position absolute
+  right 3px
+  bottom 2px
+  font-size 10px
+  line-height 10px
+  color var(--warn)
+  pointer-events none
 .tab-close
   position absolute
   right 5px
@@ -279,6 +311,9 @@
     .tab-title-labels
       text-overflow ellipsis
       white-space nowrap
+      // Only the clipped label box should exclude dragging.
+      > *
+        -webkit-app-region initial
     .tab-osc-sep
       margin 0 4px
 

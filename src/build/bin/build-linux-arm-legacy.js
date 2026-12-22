@@ -1,11 +1,11 @@
 const { echo } = require('shelljs')
+const { prepareArmv7l, prepareArmAppImage, assertArmv7Rpm } = require('./prepare-linux-arm')
 const {
   run,
   writeSrc,
   uploadToR2,
   builder: pb,
   renameDist,
-  reBuild,
   replaceJSON,
   setChannel
 } = require('./build-common')
@@ -43,7 +43,6 @@ async function main () {
     }
   )
   setChannel(src)
-  // await run(`${reBuild} --arch arm64 -f work/app`)
   await run(`${pb} --config.afterPack=./src/build/bin/prepare-linux-tar.js --linux --arm64`).catch(error => {
     echo('❌ Fatal error in build linux.arm64.tar.gz:')
     console.error(error)
@@ -92,16 +91,14 @@ async function main () {
   src = 'linux-arm64-legacy.AppImage'
   renameDist()
   writeSrc(src)
+  prepareArmAppImage()
   replaceJSON(
     (data) => {
       data.linux.target = ['AppImage']
     }
   )
   setChannel(src)
-  await run(`${pb} --linux --arm64`).catch(error => {
-    echo('❌ Fatal error in build linux.arm64.AppImage:')
-    console.error(error)
-  })
+  await run(`${pb} --linux --arm64`)
   await uploadToR2(src)
 
   echo('============================================')
@@ -116,11 +113,8 @@ async function main () {
     }
   )
   setChannel(src)
-  await run(`${reBuild} --arch armv7l -f work/app`)
-  await run(`${pb} --config.afterPack=./src/build/bin/prepare-linux-tar.js --linux --armv7l`).catch(error => {
-    echo('❌ Fatal error in build linux.armv7l:')
-    console.error(error)
-  })
+  prepareArmv7l()
+  await run(`${pb} --config.afterPack=./src/build/bin/prepare-linux-armv7l.js --linux --armv7l`)
   await uploadToR2(src)
 
   echo('============================================')
@@ -135,10 +129,7 @@ async function main () {
     }
   )
   setChannel(src)
-  await run(`${pb} --linux --armv7l`).catch(error => {
-    echo('❌ Fatal error in build linux.armv7l.deb:')
-    console.error(error)
-  })
+  await run(`${pb} --config.afterPack=./src/build/bin/prepare-linux-armv7l.js --linux --armv7l`)
   await uploadToR2(src)
 
   echo('============================================')
@@ -153,10 +144,8 @@ async function main () {
     }
   )
   setChannel(src)
-  await run(`${pb} --linux --armv7l`).catch(error => {
-    echo('❌ Fatal error in build linux.armv7l.rpm:')
-    console.error(error)
-  })
+  await run(`${pb} --config.afterPack=./src/build/bin/prepare-linux-armv7l.js --linux --armv7l`)
+  assertArmv7Rpm(src)
   await uploadToR2(src)
 
   echo('============================================')
@@ -171,10 +160,7 @@ async function main () {
     }
   )
   setChannel(src)
-  await run(`${pb} --linux --armv7l`).catch(error => {
-    echo('❌ Fatal error in build linux.armv7l.AppImage:')
-    console.error(error)
-  })
+  await run(`${pb} --config.afterPack=./src/build/bin/prepare-linux-armv7l.js --linux --armv7l`)
   await uploadToR2(src)
 
   echo('✅ All Linux ARM builds completed successfully')

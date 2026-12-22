@@ -8,7 +8,7 @@
  */
 
 // Thickness of a divider. Must stay even: half of it is the inset applied to
-// each neighbouring pane, and the 4px track in layout.styl is the same number.
+// each neighbouring pane, and the 4px box in drag-handle.styl is the same number.
 export const layoutHandleSize = 4
 export const minLayoutPaneWidth = 320
 export const minLayoutPaneHeight = 320
