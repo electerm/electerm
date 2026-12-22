@@ -79,6 +79,9 @@ function runTests (getFn) {
   it('escapes device names exposed by trimming or shortening the stem', () => {
     const s = getFn()
     assert.strictEqual(s('CON' + ' '.repeat(250) + '中'), 'CON_')
+    assert.strictEqual(s('conin$' + ' '.repeat(248) + '中'), 'conin$_')
+    assert.strictEqual(s('CONOUT$' + ' '.repeat(247) + '中'), 'CONOUT$_')
+    assert.strictEqual(s('CONOUT$.txt'), 'CONOUT$.txt')
     const name = 'AUXx.' + 'é'.repeat(125) + 'x'
     const out = s(name)
     assert.equal(out, '_AU.' + 'é'.repeat(125) + 'x')

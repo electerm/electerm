@@ -22,7 +22,7 @@ test('FTP checks for collisions after truncation and on case-insensitive downloa
   assert.throws(() => planFtpFolder(names, '/out'), /Duplicate FTP destination/)
   const mixed = [{ name: 'A*b' }, { name: 'a_b' }]
   assert.throws(() => planFtpFolder(mixed, 'C:\\out', true), /Duplicate FTP destination/)
-  for (const pair of [['σ*', 'ς_'], ['é*', 'e\u0301_']]) {
+  for (const pair of [['σ*', 'ς_'], ['é*', 'e\u0301_'], ['i\u0307*', 'I\u0307_']]) {
     const entries = pair.map(name => ({ name, size: 1 }))
     assert.throws(() => planFtpFolder(entries, '/out', true), /Duplicate FTP destination/)
   }
@@ -54,4 +54,15 @@ test('FTP refuses lossy destination encodings before uploading or creating folde
   assert.deepEqual(writes, [])
   await client.uploadFrom('source', '中文.txt')
   assert.equal(client.decodeString(writes[0]), '中文.txt')
+})
+
+test('FTP preserves ASCII writes when the saved codec is unavailable', async t => {
+  const client = new FtpClient()
+  t.after(() => client.close())
+  client.setEncoding('iso-2022-jp')
+  client.client.ensureDir = path => path
+  client.client.uploadFrom = (source, path) => path
+  assert.equal(await client.ensureDir('/data'), '/data')
+  assert.equal(await client.uploadFrom('source', '/data/report.txt'), '/data/report.txt')
+  await assert.rejects(client.uploadFrom('source', '/data/😀.txt'))
 })

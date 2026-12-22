@@ -11,7 +11,7 @@ export default function planFtpFolder (entries, toPath, caseInsensitive) {
     const destination = safeJoin(toPath, file.name)
     // Use a conservative comparison on local Windows and macOS volumes.
     // Keep the actual path unchanged for the transfer.
-    const key = caseInsensitive ? destination.normalize().toUpperCase() : destination
+    const key = caseInsensitive ? destination.normalize('NFD').toUpperCase().normalize() : destination
     if (destinations.has(key)) {
       throw new Error(`Duplicate FTP destination: ${destination}`)
     }

@@ -54,6 +54,9 @@ class FtpClientWrapper {
   // servers. Reject that destination before sending MKD or STOR.
   encodeDestination (path) {
     if (this.encoding === 'utf-8') return path
+    // Some encodings offered by the bookmark form have no iconv-lite
+    // codec. Preserve the existing ASCII passthrough for those profiles.
+    if (!iconv.encodingExists(this.encoding) && /^\p{ASCII}*$/u.test(path)) return path
     const bytes = iconv.encode(path, this.encoding)
     if (iconv.decode(bytes, this.encoding) !== path) {
       throw new Error(`Cannot represent FTP destination in ${this.encoding}: ${path}`)

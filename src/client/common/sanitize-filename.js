@@ -37,6 +37,7 @@ const LEADING_SPACES = /^\s+/
 
 // Reserved Windows device names (case-insensitive)
 const RESERVED_NAMES = /^(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)/i
+const CONSOLE_NAMES = /^CON(?:IN|OUT)\$$/i
 
 const MAX_FILENAME_LENGTH = 255
 
@@ -77,7 +78,7 @@ export default function sanitizeFilename (name) {
   // Truncation can reveal a device name. Escape the stem even with an
   // extension (CON.txt is reserved), keeping the result within the budget.
   safe = truncate(safe)
-  if (RESERVED_NAMES.test(safe)) {
+  if (RESERVED_NAMES.test(safe) || CONSOLE_NAMES.test(safe)) {
     // Prefix names with extensions so shortening the stem cannot remove
     // the escape. Keep the established CON_ spelling for bare devices.
     safe = safe.includes('.') ? truncate('_' + safe) : safe + '_'
