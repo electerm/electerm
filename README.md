@@ -99,7 +99,7 @@ Thank you to Shengsuanyun for sponsoring Electerm! Shengsuanyun gives AI-native 
 
 - Works as a terminal/file manager, ssh/sftp/ftp/telnet/serialport/RDP/VNC/Spice client
 - Global hotkey to toggle window visibility (similar to guake, default is `ctrl + 2`)
-- 🇺🇸 🇨🇳 🇧🇷 🇷🇺 🇪🇸 🇫🇷 🇹🇷 🇭🇰 🇯🇵 🇸🇦 🇰🇷 🇩🇪 🇮🇩 🇵🇱 🇭🇺 🇺🇦 Multi-language support([electerm-locales](https://github.com/electerm/electerm-locales), contributions/fixes welcome)
+- 🇺🇸 🇨🇳 🇧🇷 🇷🇺 🇪🇸 🇫🇷 🇹🇷 🇭🇰 🇯🇵 🇸🇦 🇰🇷 🇩🇪 🇮🇩 🇵🇱 🇭🇺 🇺🇦 🇸🇪 Multi-language support([electerm-locales](https://github.com/electerm/electerm-locales), contributions/fixes welcome)
 - Double click to directly edit (small) remote files.
 - All kind of auth methods: publicKey, password, ssh agent, certificates, otp, netbird etc.
 - [PKCS#11 smart cards for SSH](src/docs/ssh-smart-card.md) through an SSH agent
