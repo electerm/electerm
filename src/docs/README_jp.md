@@ -203,7 +203,7 @@ TRON TRN20
 
 git clone git@github.com:electerm/electerm.git
 cd electerm
-npm config set legacy-peer-deps true
+npm config set legacy-peer-deps true --location=project
 npm i
 
 # vite 開発サーバーを起動します。ポート 5570 が必要です
