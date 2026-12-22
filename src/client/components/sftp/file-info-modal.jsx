@@ -7,9 +7,12 @@ import { Button } from 'antd'
 import Modal from '../common/modal'
 import resolve from '../../common/resolve'
 import { formatFileTime } from '../../common/time'
-import { update } from 'lodash-es'
+import { CopyOutlined, SafetyCertificateOutlined, InfoCircleOutlined } from '@ant-design/icons'
+import { copy } from '../../common/clipboard'
+import { DecisionName } from './file-decision'
+import './file-info-modal.styl'
 import { mode2permission, permission2mode } from '../../common/mode2permission'
-import renderPermission from './permission-render'
+import PermissionMatrix from './permission-render'
 import FileIcon from './file-icon'
 import { formatFileSize } from './file-size'
 import { runCmd } from '../terminal/terminal-apis'
@@ -47,7 +50,8 @@ export default class FileMode extends React.PureComponent {
     }
     this.setStateProxy({
       ...data,
-      size: 0,
+      loading: false,
+      size: null,
       editPermission: false
     }, () => {
       const { file } = data
@@ -64,47 +68,21 @@ export default class FileMode extends React.PureComponent {
   showFileModeModal = (data, file, fileId) => {
     this.setStateProxy({
       ...data,
-      file: this.addPermission(file),
+      file,
+      loading: false,
+      size: null,
+      original: permission2mode(mode2permission(file.mode)),
+      permission: permission2mode(mode2permission(file.mode)),
       fileId,
       editPermission: true
     })
   }
 
-  addPermission = file => {
-    const perms = mode2permission(file.mode)
-    const permission = permission2mode(perms)
-    const mode = Number('0o' + '10' + permission)
-    return {
-      ...file,
-      permission,
-      mode
-    }
+  handlePermission = permission => {
+    this.setState({ permission })
   }
 
-  onChangePermission = (name, permName) => {
-    if (!this.state.editPermission) {
-      return
-    }
-    const { file } = this.state
-    const perms = mode2permission(file.mode)
-    const i = perms.findIndex(p => p.name === name)
-    update(
-      perms,
-      `[${i}].permission.${permName}`,
-      b => !b
-    )
-    const permission = permission2mode(perms)
-    const mode = Number('0o' + '10' + permission)
-    this.setStateProxy({
-      file: {
-        ...file,
-        permission,
-        mode
-      }
-    })
-  }
-
-  onClose = () => {
+  handleClose = () => {
     this.setStateProxy({
       file: {},
       visible: false
@@ -214,165 +192,67 @@ export default class FileMode extends React.PureComponent {
     const size = type === typeMap.local
       ? await this.calcLocal(fp)
       : await this.calcRemote(fp)
-    this.setState({
-      loading: false,
-      size
-    })
+    this.setState(current => current.visible && current.file.id === file.id
+      ? { loading: false, size }
+      : null)
   }
 
   handleSubmit = () => {
-    filesRef.get(this.state.fileId)?.changeFileMode(this.state.file)
-    this.onClose()
-  }
-
-  renderFooter () {
-    if (!this.state.editPermission) {
-      return null
-    }
-    return (
-      <Button
-        type='primary'
-        onClick={this.handleSubmit}
-      >
-        {e('submit')}
-      </Button>
-    )
-  }
-
-  getFileSize = () => {
-    const { isDirectory, size } = this.state.file
-    if (isDirectory) {
-      return formatFileSize(this.state.size, window.store.config.sftpFileSizeUnit)
-    }
-    return formatFileSize(size, window.store.config.sftpFileSizeUnit, true)
-  }
-
-  renderSizeRow = () => {
-    const size = this.getFileSize()
-    if (this.state.editPermission) {
-      return (
-        <>
-          <p className='bold'>{e('size')}:</p>
-          <p className='pd1b'>{size}</p>
-        </>
-      )
-    }
-    return (
-      <>
-        <p className='bold'>{e('size')}:</p>
-        <p className='pd1b'>{size}{this.renderCalc()}</p>
-      </>
-    )
-  }
-
-  renderCalc () {
-    const { isDirectory } = this.state.file
-    if (isDirectory) {
-      const { loading } = this.state
-      return (
-        <Button
-          onClick={this.handleCalc}
-          loading={loading}
-          disabled={loading}
-          className='mg1l'
-        >
-          {e('calculate')}
-        </Button>
-      )
-    }
+    const { fileId, file, permission, original } = this.state
+    if (!/^[0-7]{3}$/.test(permission) || permission === original) return
+    filesRef.get(fileId)?.changeFileMode({ ...file, permission })
+    this.handleClose()
   }
 
   render () {
-    const {
-      visible,
-      tab,
-      uidTree,
-      gidTree,
-      file,
-      editPermission
-    } = this.state
-    if (!visible) {
-      return null
-    }
-    const {
-      name,
-      accessTime,
-      modifyTime,
-      isDirectory,
-      isSymbolicLink,
-      path,
-      mode,
-      type,
-      owner,
-      group
-    } = file
-    const {
-      host,
-      port,
-      username
-    } = tab
-    const iconType = isDirectory ? 'folder' : 'file'
+    const { visible, tab, uidTree, gidTree, file, editPermission, original, loading } = this.state
+    if (!visible) return null
+    const { name, path, mode, type, owner, group, isDirectory, isSymbolicLink } = file
+    const kind = e(isDirectory ? 'folder' : 'file')
     const title = editPermission
-      ? `${e('edit')} ` + e(iconType) + ` ${e('permission')}`
-      : e(iconType) + ` ${e('attributes')}`
-    const ps = {
-      open: visible,
-      width: 500,
-      title,
-      footer: this.renderFooter(),
-      onCancel: this.onClose
-    }
+      ? [e('edit'), kind, e('permission')].join(' ')
+      : [kind, e('attributes')].join(' ')
+    const Icon = editPermission ? SafetyCertificateOutlined : InfoCircleOutlined
     const fp = resolve(path, name)
-    const ffp = type === 'local'
-      ? fp
-      : `${username}@${host}:${port}:${fp}`
-
-    const perms = mode2permission(mode)
-    const permission = permission2mode(perms)
-
+    const location = type === typeMap.local ? path : tab.username + '@' + tab.host + ':' + tab.port + ':' + path
+    const permission = editPermission ? this.state.permission : permission2mode(mode2permission(mode))
+    const valid = /^[0-7]{3}$/.test(permission)
+    const size = isDirectory ? this.state.size : file.size
+    const footer = editPermission && (
+      <div className='mode-actions'>
+        <Button onClick={this.handleClose}>{e('cancel')}</Button>
+        <Button type='primary' disabled={!valid || permission === original} onClick={this.handleSubmit}>{e('save')}</Button>
+      </div>
+    )
     return (
       <Modal
-        {...ps}
+        open width={536} className='mode-dialog' confirmOnEnter={false}
+        title={<span className='mode-title'><Icon />{title}</span>}
+        footer={footer} onCancel={this.handleClose}
       >
-        <div className='file-props-wrap relative'>
-          <FileIcon
-            className='file-icon'
-            file={file}
-            height={50}
-          />
-          <div className='file-props'>
-            <p className='bold'>{e(iconType)} {e('name')}:</p>
-            <p className='pd1b'>
-              {
-                isSymbolicLink
-                  ? <sup className='color-blue symbolic-link-icon'>*</sup>
-                  : null
-              }
-              {name}
-            </p>
-            <p className='bold'>{e('mode')}: ({permission})</p>
-            <div className='pd1b'>
-              {
-                perms.map((perm) => {
-                  return renderPermission(
-                    perm,
-                    this.onChangePermission
-                  )
-                })
-              }
+        <div className='file-props'>
+          <div className='mode-file'>
+            <FileIcon file={file} height={36} />
+            <div>
+              <strong>{isSymbolicLink && '↗ '}<DecisionName name={name} /></strong>
+              <div className='mode-location'><DecisionName name={location || fp} /></div>
             </div>
-            <p className='bold'>{e('fullPath')}:</p>
-            <p className='pd1b'>{ffp}</p>
-            <p className='bold'>{e('owner')}</p>
-            <p className='pd1b'>{uidTree['' + owner]}</p>
-            <p className='bold'>{e('group')}</p>
-            <p className='pd1b'>{gidTree['' + group]}</p>
-            {this.renderSizeRow()}
-            <p className='bold'>{e('accessTime')}:</p>
-            <p className='pd1b'>{formatFileTime(accessTime)}</p>
-            <p className='bold'>{e('modifyTime')}:</p>
-            <p className='pd1b'>{formatFileTime(modifyTime, file.rawModifyTime)}</p>
+            <Button type='text' title={e('copyFilePath')} aria-label={e('copyFilePath')} icon={<CopyOutlined />} onClick={() => copy(fp)} />
           </div>
+          <PermissionMatrix
+            value={permission} original={editPermission ? original : permission}
+            owner={uidTree?.[owner] ?? owner} group={gidTree?.[group] ?? group}
+            directory={isDirectory} onChange={editPermission ? this.handlePermission : undefined}
+          />
+          <dl className='mode-details'>
+            <dt>{e('size')}</dt>
+            <dd>
+              {size == null ? '—' : formatFileSize(size, window.store.config.sftpFileSizeUnit, !isDirectory)}
+              {isDirectory && !editPermission && <Button type='link' size='small' loading={loading} onClick={this.handleCalc}>{e('calculate')}</Button>}
+            </dd>
+            <dt>{e('modifyTime')}</dt><dd>{formatFileTime(file.modifyTime, file.rawModifyTime)}</dd>
+            <dt>{e('accessTime')}</dt><dd>{formatFileTime(file.accessTime)}</dd>
+          </dl>
         </div>
       </Modal>
     )

@@ -9,23 +9,12 @@
  * @return {object} {read: Boolean, write: Boolean, exec: Boolean}
  */
 
-import parseInt10 from './parse-int10'
-
 function digit2permission (_d) {
-  const d = parseInt10(_d)
-  const arr = d.toString(2).split('')
-  const len = arr.length
-  for (let a = len - 3, i = 0; i < a; i++) {
-    arr.unshift('0')
-  }
-  const [rr, ww, xx] = arr
-  const read = rr === '1'
-  const write = ww === '1'
-  const exec = xx === '1'
+  const d = Number(_d)
   return {
-    read,
-    write,
-    exec
+    read: Boolean(d & 4),
+    write: Boolean(d & 2),
+    exec: Boolean(d & 1)
   }
 }
 
@@ -53,7 +42,7 @@ function permission2digit ({
  * @return {array}
  */
 export function mode2permission (mode) {
-  const str = mode.toString(8)
+  const str = mode.toString(8).padStart(3, '0')
   const len = str.length
   const perms = str.slice(len - 3, len).split('')
   const permNames = [

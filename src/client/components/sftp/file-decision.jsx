@@ -26,7 +26,7 @@ function Kind ({ folder }) {
 
 const graphemes = new Intl.Segmenter()
 
-function DecisionName ({ name }) {
+export function DecisionName ({ name }) {
   const ref = useRef(null)
   const [display, setDisplay] = useState(name)
   useLayoutEffect(() => {

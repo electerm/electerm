@@ -1,0 +1,162 @@
+.custom-modal-wrap.mode-dialog
+  --mode-muted unquote('color-mix(in srgb, var(--text) 70%, var(--main))')
+  --mode-accent unquote('color-mix(in srgb, var(--primary) 70%, var(--text))')
+  .custom-modal-container
+    align-items center
+    box-sizing border-box
+    padding 14px
+  .custom-modal-content
+    display flex
+    flex-direction column
+    max-width calc(100vw - 28px)
+    max-height calc(100dvh - 28px)
+    margin 0
+    border-radius 12px
+    overflow hidden
+  .custom-modal-header, .custom-modal-footer
+    flex none
+    padding 12px 20px
+    background var(--window-header)
+    border-color var(--window-seam)
+  .custom-modal-body
+    padding 18px 20px
+    overflow auto
+  .file-props
+    margin 0
+    user-select text
+    font-size 13px
+    line-height 1.45
+  .mode-title, .mode-actions, .mode-summary
+    display flex
+    align-items center
+    gap 10px
+  .mode-title .anticon
+    color var(--mode-accent)
+    font-size 19px
+  .mode-actions
+    justify-content flex-end
+    .ant-btn
+      min-width 78px
+  .mode-file
+    display grid
+    grid-template-columns 36px minmax(0, 1fr) auto
+    align-items center
+    gap 12px
+    strong
+      display flex
+      font-size 16px
+    img
+      max-width 100%
+  .decision-name
+    display block
+    min-width 0
+    flex 1
+    overflow hidden
+    white-space pre
+  .mode-location
+    margin-top 3px
+    font-size 12px
+    color var(--mode-muted)
+  .mode-matrix
+    margin 16px 0
+    border 1px solid var(--window-seam)
+    border-radius 9px
+    overflow hidden
+    [role=alert]
+      color var(--error)
+      padding 6px 14px
+  .mode-summary
+    flex-wrap wrap
+    padding 10px 14px
+    min-height 32px
+    background var(--window-header)
+    strong
+      margin-right auto
+      font-size 14px
+    code, b, input, .mode-before
+      font-family Menlo, Consolas, monospace
+      font-variant-numeric tabular-nums
+    code
+      font-size 14px
+      letter-spacing 1px
+    b, input
+      width 60px
+      font-size 15px
+      font-weight 600
+      letter-spacing 1px
+      text-align center
+    b
+      color var(--mode-accent)
+    .mode-before
+      color var(--mode-muted)
+  table
+    width 100%
+    table-layout fixed
+    border-collapse collapse
+    text-align center
+    overflow-wrap anywhere
+  th, td
+    border-top 1px solid var(--window-seam)
+    padding 0 3px
+    height 44px
+    vertical-align middle
+  th
+    font-weight 500
+    text-align center
+    &:first-child
+      width 35%
+      padding-left 14px
+      text-align left
+    span
+      display block
+      overflow hidden
+      white-space nowrap
+      text-overflow ellipsis
+      font-size 12px
+      color var(--mode-muted)
+  thead th
+    height 34px
+    font-size 12px
+    color var(--mode-muted)
+    small
+      font 12px Menlo, Consolas, monospace
+      color var(--mode-accent)
+  td
+    color var(--mode-muted)
+    &[data-enabled=true]
+      color var(--mode-accent)
+    .ant-checkbox-wrapper
+      display flex
+      height 42px
+      justify-content center
+      align-items center
+      border-radius 6px
+      &:hover, &:focus-within
+        background unquote('color-mix(in srgb, var(--primary) 10%, transparent)')
+    .anticon
+      font-size 16px
+  .mode-details
+    display grid
+    grid-template-columns minmax(0, auto) minmax(0, 1fr)
+    gap 6px 18px
+    align-items center
+    margin 0
+    overflow-wrap anywhere
+    font-variant-numeric tabular-nums
+    dt
+      color var(--mode-muted)
+    dd
+      margin 0
+      text-align right
+    button
+      margin-left 6px
+  @media (max-width: 440px)
+    .custom-modal-header, .custom-modal-footer, .custom-modal-body
+      padding 12px
+    .mode-summary
+      padding 8px
+      gap 6px
+    th:first-child
+      padding-left 8px
+    thead small
+      display none
