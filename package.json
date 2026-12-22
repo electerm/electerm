@@ -92,12 +92,12 @@
     "react-markdown": "9.0.1",
     "remark-gfm": "^4.0.1",
     "replace-in-file": "6.3.5",
-    "rolldown": "1.2.15",
+    "rolldown": "1.2.19",
     "shelljs": "0.8.5",
     "spice-client": "1.2.0",
     "standard": "^17.1.2",
     "stylus": "^0.64.0",
-    "vite": "8.3.5"
+    "vite": "8.3.8"
   },
   "dependencies": {
     "@electerm/electerm-locales": "2.5.15",
@@ -107,7 +107,7 @@
     "@electerm/ssh2": "1.26.1",
     "@electerm/updater": "0.1.7",
     "@xterm/headless": "6.1.0-beta.292",
-    "axios": "1.20.0",
+    "axios": "1.23.0",
     "basic-ftp": "6.2.6",
     "commander": "12.1.0",
     "culori": "4.0.2",
@@ -125,7 +125,7 @@
     "jsonwebtoken": "^9.0.1",
     "nanoid": "^3.3.16",
     "node-bash": "5.0.1",
-    "node-forge": "1.4.3",
+    "node-forge": "1.4.5",
     "node-pty": "1.2.0-beta.15",
     "serialport": "13.0.0",
     "socks": "2.8.10",
@@ -145,7 +145,7 @@
     "form-data": "^4.0.6",
     "fast-uri": "^3.1.8",
     "js-yaml": "^4.3.2",
-    "@xmldom/xmldom": "^0.8.15",
+    "@xmldom/xmldom@0.8": "^0.8.15",
     "browserslist": "^4.28.7",
     "baseline-browser-mapping": "^2.11.0",
     "postcss": "^8.5.23",
@@ -159,18 +159,30 @@
     "brace-expansion@1": "1.1.21",
     "brace-expansion@2": "2.1.7",
     "brace-expansion@5": "5.0.12",
-    "minimatch@10": "^11.0.5",
+    "cross-spawn@7": "^7.1.2",
+    "semver@5": "^5.7.3",
+    "semver@6": "^6.3.2",
+    "semver@7": "^7.8.6",
+    "tar@>=7 <9": "$tar",
+    "@electerm/updater": {
+      "axios": "$axios"
+    },
+    "app-builder-lib@^26.15.7": {
+      "plist": "^5.2.2"
+    },
+    "minimatch@10": "^11.0.22",
     "@electron/asar": {
       "minimatch": "3.1.5"
     },
     "@electron/universal": {
-      "minimatch": "^11.0.5"
+      "minimatch": "^11.0.22",
+      "plist": "^5.2.2"
     },
     "stylus": {
-      "glob": "^14.0.6"
+      "glob": "14.0.9"
     },
     "express-ws": {
-      "ws": "^7.5.13"
+      "ws": "^7.5.16"
     }
   },
   "standard": {
