@@ -669,7 +669,10 @@ export default class TransportAction extends Component {
       folders,
       smallFiles,
       largeFiles
-    } = planFtpFolder(list, transfer.toPath, (isWin || isMac) && transfer.typeTo === typeMap.local)
+    } = planFtpFolder(list, transfer.toPath, {
+      windows: isWin && transfer.typeTo === typeMap.local,
+      mac: isMac && transfer.typeTo === typeMap.local
+    })
 
     // Process files with parallel batching
     await this.transferFiles(smallFiles, smallFilesBatch, transfer)

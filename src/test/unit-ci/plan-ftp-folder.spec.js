@@ -21,12 +21,30 @@ test('FTP checks for collisions after truncation and on case-insensitive downloa
   const names = [stem + '1.txt', stem + '2.txt'].map(name => ({ name }))
   assert.throws(() => planFtpFolder(names, '/out'), /Duplicate FTP destination/)
   const mixed = [{ name: 'A*b' }, { name: 'a_b' }]
-  assert.throws(() => planFtpFolder(mixed, 'C:\\out', true), /Duplicate FTP destination/)
+  assert.throws(() => planFtpFolder(mixed, 'C:\\out', { windows: true }), /Duplicate FTP destination/)
   for (const pair of [['σ*', 'ς_'], ['é*', 'e\u0301_'], ['i\u0307*', 'I\u0307_']]) {
     const entries = pair.map(name => ({ name, size: 1 }))
-    assert.throws(() => planFtpFolder(entries, '/out', true), /Duplicate FTP destination/)
+    for (const platform of [{ windows: true }, { mac: true }]) {
+      assert.throws(() => planFtpFolder(entries, '/out', platform), /Duplicate FTP destination/)
+    }
   }
-  assert.equal(planFtpFolder(mixed, '/out', false).largeFiles.length, 2)
+  assert.equal(planFtpFolder(mixed, '/out').largeFiles.length, 2)
+})
+
+test('Windows FTP downloads escape short aliases before checking for duplicates', () => {
+  const entries = [
+    { name: 'package-lock.json.', size: 1 },
+    { name: 'PACKAG~1.JSO', size: 2000000 },
+    { name: 'Folder~2.', isDirectory: true }
+  ]
+  const options = { windows: true }
+  const plan = planFtpFolder(entries, 'C:\\out', options)
+  assert.equal(plan.smallFiles[0].destination, 'C:\\out\\package-lock.json')
+  assert.equal(plan.largeFiles[0].destination, 'C:\\out\\PACKAG_1.JSO')
+  assert.equal(plan.folders[0].destination, 'C:\\out\\Folder_2')
+  assert.equal(planFtpFolder(entries, '/out').largeFiles[0].destination, '/out/PACKAG~1.JSO')
+  entries.push({ name: 'packag_1.jso', size: 1 })
+  assert.throws(() => planFtpFolder(entries, 'C:\\out', options), /Duplicate FTP destination/)
 })
 
 test('FTP keeps original sources and uses checked destinations in every batch', () => {
