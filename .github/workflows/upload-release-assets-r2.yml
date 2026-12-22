@@ -6,9 +6,16 @@ on:
     branches: [ r2 ]
 jobs:
   upload-to-r2:
+    concurrency: r2-release-mirror
     runs-on: ubuntu-latest
     environment: build
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: src/build/bin/verify-r2-release.js
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Download all release assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -73,15 +80,7 @@ jobs:
             sleep 2
           done
 
-      - name: Remove obsolete release assets from R2
+      - name: Verify R2 uploads and remove only obsolete objects
         env:
           CF_R2_BUCKET: ${{ secrets.CF_R2_BUCKET }}
-        run: |
-          # All current assets were uploaded above. Ignore timestamps when pruning old releases.
-          aws s3 sync ./release-assets "s3://${CF_R2_BUCKET}/r/" --size-only --delete
-
-      - name: Verify uploads
-        env:
-          CF_R2_BUCKET: ${{ secrets.CF_R2_BUCKET }}
-        run: |
-          aws s3 ls "s3://${CF_R2_BUCKET}/r/" --recursive
+        run: node src/build/bin/verify-r2-release.js
