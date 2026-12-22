@@ -305,7 +305,9 @@ const readCustom = (p1, len, ...args) => {
 const writeCustom = (p1, arr) => {
   return new Promise((resolve, reject) => {
     const narr = decodeBase64String(arr)
-    fs.write(p1, narr, (err, n) => {
+    // A single fs.write may only write part of a transfer chunk. With an
+    // open descriptor writeFile writes all bytes at the current position.
+    fs.writeFile(p1, narr, (err) => {
       if (err) {
         return reject(err)
       }

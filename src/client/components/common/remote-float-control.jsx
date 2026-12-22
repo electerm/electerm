@@ -2,6 +2,7 @@ import React from 'react'
 import {
   FullscreenExitOutlined,
   AppstoreOutlined,
+  SwapOutlined,
   DesktopOutlined,
   MoreOutlined,
   DownOutlined
@@ -15,6 +16,7 @@ export default function RemoteFloatControl (props) {
   const {
     isFullScreen,
     onSendCtrlAltDel,
+    onFileTransfer,
     screens = [],
     onSelectScreen,
     currentScreen,
@@ -46,6 +48,15 @@ export default function RemoteFloatControl (props) {
       label: 'Send Ctrl+Alt+Del',
       icon: <AppstoreOutlined />,
       onClick: onSendCtrlAltDel
+    })
+  }
+
+  if (onFileTransfer) {
+    items.push({
+      key: 'file-transfer',
+      label: e('fileTransfers'),
+      icon: <SwapOutlined />,
+      onClick: onFileTransfer
     })
   }
 

@@ -14,26 +14,87 @@
   display block
   outline none
 
-.rdp-file-transfer-btn
-  font-size: 16px
-  color: var(--text)
-  transition: color 0.2s
-  &:hover
-    color: var(--primary)
+// A docked panel leaves the viewport usable while choosing a remote folder.
+.rdp-file-panel
+  --divider unquote('color-mix(in srgb, var(--text) 16%, transparent)')
+  --muted unquote('color-mix(in srgb, var(--text) 75%, var(--main))')
+  flex 0 0 auto
+  max-height 45%
+  overflow auto
+  display flex
+  flex-wrap wrap
+  gap 10px 18px
+  position relative
+  padding 10px 42px 12px 14px
+  color var(--text)
+  background var(--main)
+  border-top 1px solid var(--divider)
+  > .ant-btn
+    position absolute
+    top 10px
+    right 8px
 
-.rdp-download-disabled
-  opacity: 0.4
-  cursor: not-allowed
-  &:hover
-    color: var(--text)
+.rdp-file-direction
+  flex 1 1 320px
+  min-width 0
 
-@keyframes rdp-download-flash
-  0%, 100%
-    color: var(--primary)
-    transform: scale(1)
-  50%
-    color: var(--success)
-    transform: scale(1.2)
+.rdp-file-heading, .rdp-file-row
+  display flex
+  align-items center
+  gap 8px
+  flex-wrap wrap
+  min-height 26px
 
-.rdp-download-flash
-  animation: rdp-download-flash 1s ease-in-out infinite
+.rdp-file-heading
+  margin-bottom 6px
+  > .anticon
+    color var(--primary)
+  strong
+    font-weight 500
+    margin-right auto
+
+.rdp-file-picker
+  padding 8px
+  text-align center
+  border 1px dashed var(--divider)
+  border-radius 5px
+  background var(--main-darker)
+  color var(--muted)
+  &:hover, &:focus-within
+    border-color var(--primary)
+
+.rdp-file-hint, .rdp-file-meta
+  font-size 12px
+  color var(--muted)
+
+.rdp-file-hint
+  padding 8px 0 2px
+
+.rdp-file-list
+  max-height 150px
+  overflow auto
+  font-variant-numeric tabular-nums
+
+.rdp-file-row
+  padding 3px 0
+  & + .rdp-file-row
+    border-top 1px solid var(--divider)
+  progress
+    width 64px
+    height 6px
+    accent-color var(--primary)
+
+.rdp-file-name
+  flex 1
+  min-width 0
+  overflow hidden
+  white-space nowrap
+  text-overflow ellipsis
+
+.rdp-file-done
+  color var(--success)
+
+.rdp-file-error
+  color var(--error)
+  width 100%
+  overflow-wrap anywhere
