@@ -3,7 +3,6 @@
  * In the other direction, request and write one range at a time.
  */
 import safeJoin from '../../common/safe-join.js'
-import { isWin } from '../../common/platform.js'
 import uid from '../../common/uid.js'
 import { chooseSaveDirectory } from '../../common/choose-save-folder.js'
 
@@ -41,10 +40,9 @@ function recordRange (item, start, end) {
   item.status = item.bytes === item.size ? 'done' : 'active'
 }
 
-// Reserve room for the suffix before safeJoin truncates the filename.
-// Windows counts UTF-16 code units, Unix filesystems commonly count bytes.
+// Match safeJoin's UTF-8 budget on every platform so retries keep their suffix.
 const encoder = new TextEncoder()
-const nameLength = name => isWin ? name.length : encoder.encode(name).length
+const nameLength = name => encoder.encode(name).length
 
 function destinationName (name, index) {
   const suffix = index ? ` (${index})` : ''

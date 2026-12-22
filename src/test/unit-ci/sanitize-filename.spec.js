@@ -69,6 +69,24 @@ function runTests (getFn) {
     assert.strictEqual(s('NUL'), 'NUL_')
     assert.strictEqual(s('COM1'), 'COM1_')
     assert.strictEqual(s('LPT9'), 'LPT9_')
+    assert.strictEqual(s('con.txt'), 'con_.txt')
+    assert.strictEqual(s('NUL .txt'), 'NUL_ .txt')
+  })
+
+  it('escapes device names exposed by trimming or shortening the stem', () => {
+    const s = getFn()
+    assert.strictEqual(s('CON' + ' '.repeat(250) + '中'), 'CON_')
+    const name = 'AUXx.' + 'é'.repeat(125) + 'x'
+    const out = s(name)
+    assert.equal(out, 'AUX_.' + 'é'.repeat(125))
+    assert.equal(Buffer.byteLength(out), 255)
+    assert.equal(s(out), out)
+  })
+
+  it('truncates the whole name when the extension alone exceeds the limit', () => {
+    const s = getFn()
+    assert.equal(s('a.' + '😀'.repeat(80)), 'a.' + '😀'.repeat(63))
+    assert.equal(s('a'.repeat(254) + '.' + '中'.repeat(100)), 'a'.repeat(254))
   })
 
   it('does not touch normal filenames', () => {
