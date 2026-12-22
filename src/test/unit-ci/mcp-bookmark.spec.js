@@ -6,21 +6,49 @@ test('MCP bookmark reads redact nested credentials and return independent data',
   const bookmark = {
     password: 'login',
     quickCommands: [{ command: 'ls', shortcut: 'ctrl+l' }],
-    nested: { password: 'legacy', keep: 'ok' }
+    nested: { type: 'expect', response: 'answer', password: 'legacy', keep: 'ok' }
   }
   const safe = sanitizeBookmark(bookmark)
   assert.equal(safe.hasQuickCommands, true)
   assert.equal(Object.hasOwn(safe, 'password'), false)
-  assert.deepEqual(safe.nested, { keep: 'ok' })
+  assert.deepEqual(safe.nested, { type: 'expect', keep: 'ok' })
   safe.quickCommands[0].command = 'changed'
   safe.nested.keep = 'changed'
   assert.equal(bookmark.quickCommands[0].command, 'ls')
   assert.equal(bookmark.nested.keep, 'ok')
 })
 
-test('MCP bookmark reads hide prompt answers, trigger send-values and session env', async () => {
+test('MCP bookmark reads omit every shared session field at the root and in nested data', async () => {
   const { sanitizeBookmark } = await import('../../client/common/mcp-bookmark.js')
   const { default: dangerousSessionFields } = await import('../../client/common/dangerous-session-fields.js')
+  const fields = Object.fromEntries(dangerousSessionFields.map(key => [key, 'configured']))
+  const safe = sanitizeBookmark({
+    ...fields,
+    nested: [{ ...fields, privateKey: 'key', keep: 'ok' }]
+  })
+  for (const key of dangerousSessionFields) {
+    assert.equal(Object.hasOwn(safe, key), false, key)
+  }
+  assert.deepEqual(safe.nested, [{ keep: 'ok' }])
+})
+
+test('MCP bookmark feature flags reflect current values even when old flags were saved', async () => {
+  const { sanitizeBookmark } = await import('../../client/common/mcp-bookmark.js')
+  const bookmark = {
+    watchers: [],
+    hasWatchers: true,
+    setEnv: '  ',
+    hasSetEnv: true,
+    hasTriggers: true,
+    interactiveValues: 'answer',
+    hasInteractiveValues: false
+  }
+  assert.deepEqual(sanitizeBookmark(bookmark), { hasInteractiveValues: true })
+  assert.equal(bookmark.hasWatchers, true)
+})
+
+test('MCP bookmark reads hide prompt answers, trigger send-values and session env', async () => {
+  const { sanitizeBookmark } = await import('../../client/common/mcp-bookmark.js')
   const bookmark = {
     id: 'bm1',
     host: 'prod.example.com',
@@ -42,10 +70,6 @@ test('MCP bookmark reads hide prompt answers, trigger send-values and session en
     'watcher-token', 'script-secret', 'proxy-secret'
   ].filter(secret => JSON.stringify(safe).includes(secret))
   assert.deepEqual(leaked, [])
-  // Guards against the read list drifting from the write list again.
-  for (const key of dangerousSessionFields) {
-    assert.equal(Object.hasOwn(safe, key), false, key)
-  }
   for (const key of ['InteractiveValues', 'Triggers', 'SetEnv', 'Watchers', 'RunScripts']) {
     assert.equal(safe[`has${key}`], true, key)
   }

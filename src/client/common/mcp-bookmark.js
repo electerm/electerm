@@ -23,16 +23,19 @@ function filled (value) {
 }
 
 export function sanitizeBookmark (b) {
-  const flags = {}
-  for (const key of bookmarkFeatureFields) {
-    if (filled(b[key])) {
-      flags[`has${key.charAt(0).toUpperCase() + key.slice(1)}`] = true
-    }
-  }
   const safe = JSON.parse(JSON.stringify(b, function (key, value) {
     if (bookmarkSensitiveFields.has(key)) return undefined
     if (key === 'response' && this.type === 'expect') return undefined
     return value
   }))
-  return { ...safe, ...flags }
+  // A previous read may have been saved back with now-stale flags.
+  for (const key of bookmarkFeatureFields) {
+    const flag = `has${key.charAt(0).toUpperCase() + key.slice(1)}`
+    if (filled(b[key])) {
+      safe[flag] = true
+    } else {
+      delete safe[flag]
+    }
+  }
+  return safe
 }
