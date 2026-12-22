@@ -42,13 +42,14 @@ export default auto(function BookmarkSelect (props) {
   const base = {
     bookmarks: bookmarks || [],
     type: 'bookmarks',
-    activeItemId: openOnDoubleClick ? activeItemId : undefined,
+    activeItemId: (openOnDoubleClick && activeItemId) || (from === 'sidebar' ? store.tabs.find(t => t.id === store.activeTabId)?.srcId : undefined),
     onClickItem: openOnDoubleClick
       ? item => setActiveItemId(item.id)
       : openBookmark,
     onDoubleClickItem: openOnDoubleClick ? openBookmark : undefined,
     panel: props.panel,
     listStyle,
+    workspace: from === 'sidebar',
     staticList: true
   }
   const propsTree = {

@@ -7,7 +7,6 @@ import { Component } from 'manate/react/class-components'
 import { LoadingOutlined } from '@ant-design/icons'
 import { uniq, filter, pick } from 'lodash-es'
 import {
-  maxBookmarkGroupTitleLength,
   defaultBookmarkGroupId,
   settingMap,
   treeSortLsKey
@@ -23,17 +22,16 @@ import uid from '../../common/uid'
 import { action } from 'manate'
 import './tree-list.styl'
 import TreeListRow from './tree-list-row'
-import TreeListEditorOverlay from './tree-list-editor-overlay.jsx'
+import { BookmarkModes, BookmarkFilters, bmLabel } from './bookmark-modes'
+import { readBookmarkView, updateBookmarkView, viewEvent } from '../../common/bookmark-view'
+import './bookmark-view.styl'
 import TreeSearch from './tree-search'
 import VirtualTreeList from './virtual-tree-list'
 import { buildVisibleTreeRows, getRowKey } from './tree-list-rows'
-import { getRandomDefaultColor } from '../../common/rand-hex-color.js'
-import {
-  treeEditorRowHeight,
-  treeGroupPaddingPx,
-  treeIndentPx,
-  treeRowHeight
-} from './tree-list-layout'
+import { treeRowHeight } from './tree-list-layout'
+
+const GroupDialog = React.lazy(() => import('./group-dialog'))
+let sidebarScroll = 0
 
 const treeDragType = 'application/x-electerm-tree-item'
 
@@ -43,34 +41,57 @@ export default class ItemListTree extends Component {
     this.state = {
       ready: false,
       keyword: '',
-      parentId: '',
-      showNewBookmarkGroupForm: false,
-      bookmarkGroupTitle: '',
-      bookmarkGroupColor: '',
-      bookmarkGroupIcon: '',
-      categoryTitle: '',
-      categoryColor: '',
-      categoryIcon: '',
-      categoryId: '',
+      groupDialog: null,
+      view: readBookmarkView(),
+      filter: 'all',
       selectedRowKey: '',
       sort: getItemJSON(treeSortLsKey, null)
     }
     this.listRef = React.createRef()
   }
 
-  onSubmit = false
+  get workspace () {
+    return this.props.workspace || !this.props.staticList
+  }
 
-  onSubmitEdit = false
+  get rowHeight () {
+    return this.workspace ? (this.state.view.compact ? 32 : 46) : treeRowHeight
+  }
+
+  handleView = event => this.setState({ view: event.detail })
+
+  handleScroll = event => {
+    if (this.props.workspace && !this.state.keyword && this.state.filter === 'all') sidebarScroll = event.currentTarget.scrollTop
+  }
 
   componentDidMount () {
+    if (this.workspace) {
+      window.addEventListener(viewEvent, this.handleView)
+      window.addEventListener('keydown', this.handleSearchShortcut)
+    }
     this.timer = setTimeout(() => {
       this.setState({
         ready: true
+      }, () => {
+        if (this.props.workspace && this.listRef.current) this.listRef.current.scrollTop = sidebarScroll
       })
     }, 0)
   }
 
+  handleSearchShortcut = e => {
+    if (!e.metaKey || e.key.toLowerCase() !== 'k' || e.altKey || e.shiftKey) return
+    if (this.state.groupDialog || (this.props.staticList && window.store.showModal)) return
+    const input = this.listRef.current?.parentElement.querySelector('.bm-search input')
+    if (input?.offsetWidth) {
+      e.preventDefault()
+      input.focus()
+      input.select()
+    }
+  }
+
   componentWillUnmount () {
+    window.removeEventListener('keydown', this.handleSearchShortcut)
+    window.removeEventListener(viewEvent, this.handleView)
     clearTimeout(this.timer)
   }
 
@@ -94,7 +115,6 @@ export default class ItemListTree extends Component {
       expandedKeys
     } = window.store
     expandedKeys.push(group.id)
-    this.onExpand()
   }
 
   onUnExpandKey = group => {
@@ -108,14 +128,43 @@ export default class ItemListTree extends Component {
       return
     }
     expandedKeys.splice(index, 1)
-    this.onExpand(expandedKeys)
   }
 
-  handleChange = keyword => {
-    this.setState({
-      keyword: keyword.trim(),
-      selectedRowKey: ''
+  handleChange = value => {
+    const keyword = value.trim()
+    if (keyword && !this.state.keyword) this.beforeSearch = this.listRef.current?.scrollTop || 0
+    this.setState({ keyword, selectedRowKey: '' }, () => {
+      if (this.listRef.current) this.listRef.current.scrollTop = keyword ? 0 : this.beforeSearch || 0
     })
+  }
+
+  handleFilter = filter => {
+    this.beforeSearch = 0
+    this.setState({ filter, selectedRowKey: '' }, this.scrollTreeToTop)
+  }
+
+  beforeLeave = fn => this.props.beforeLeave ? this.props.beforeLeave(fn) : fn()
+
+  handleSwitch = () => {
+    const { store } = window
+    if (this.props.staticList) {
+      const row = this.getVisibleTreeData().rows.find(r => !r.isGroup && r.key === this.state.selectedRowKey)
+      const item = row?.item || this.props.bookmarksMap.get(this.props.activeItemId) || this.props.bookmarks[0]
+      if (item) store.openBookmarkEdit(item)
+      else store.onNewSsh()
+      store.settingMobileView = 'menu'
+    } else {
+      this.beforeLeave(() => {
+        store.hideSettingModal()
+        store.handleSidebarPanelTab('bookmarks')
+        store.setOpenedSideBar('bookmarks')
+      })
+    }
+  }
+
+  handleFavorite = id => {
+    const { favorites } = readBookmarkView()
+    updateBookmarkView({ favorites: favorites.includes(id) ? favorites.filter(i => i !== id) : [...favorites, id] })
   }
 
   handleSortChange = sort => {
@@ -127,15 +176,14 @@ export default class ItemListTree extends Component {
   // are in play
   handleKeyDown = (e) => {
     const { keyword } = this.state
-    if (!keyword) return
+    if (!keyword || e.nativeEvent.isComposing) return
     this.handleRowKeyDown(e, true)
   }
 
   // the same keys once the list itself has focus (a click anywhere in it gives
   // it focus), now over every visible row, categories included
   handleListKeyDown = (e) => {
-    // the inline category/group editor is rendered inside the list, typing in it
-    // must never be read as navigation
+    // Keep keyboard navigation out of interactive controls.
     const { tagName, isContentEditable } = e.target
     if (
       tagName === 'INPUT' ||
@@ -222,8 +270,8 @@ export default class ItemListTree extends Component {
     if (rowIndex < 0) {
       return
     }
-    const rowTop = rowIndex * treeRowHeight
-    const rowBottom = rowTop + treeRowHeight
+    const rowTop = rowIndex * this.rowHeight
+    const rowBottom = rowTop + this.rowHeight
     const viewportTop = listWrap.scrollTop
     const viewportBottom = viewportTop + listWrap.clientHeight
 
@@ -235,8 +283,12 @@ export default class ItemListTree extends Component {
   }
 
   getVisibleTreeData = () => {
-    const sort = this.state.sort
+    const { sort, view, filter } = this.state
+    const recent = filter === 'recent' ? (window.store.config.disableConnectionHistory ? [] : view.recent) : null
     return buildVisibleTreeRows({
+      workspace: this.workspace,
+      filterIds: filter === 'all' ? null : new Set(recent || view.favorites),
+      recent,
       bookmarkGroups: this.props.bookmarkGroups,
       bookmarkGroupTree: this.props.bookmarkGroupTree,
       bookmarksMap: this.props.bookmarksMap,
@@ -245,77 +297,6 @@ export default class ItemListTree extends Component {
       sortTitle: sort?.field === 'title' ? sort.dir : null,
       sortHost: sort?.field === 'host' ? sort.dir : null
     })
-  }
-
-  handleCancelNew = () => {
-    this.setState({
-      showNewBookmarkGroupForm: false,
-      bookmarkGroupTitle: '',
-      bookmarkGroupColor: '',
-      bookmarkGroupIcon: ''
-    })
-  }
-
-  handleCancelNewSub = () => {
-    this.setState({
-      bookmarkGroupSubParentId: ''
-    })
-  }
-
-  handleCancelEdit = () => {
-    this.setState({
-      categoryId: '',
-      categoryTitle: '',
-      categoryColor: '',
-      categoryIcon: ''
-    })
-  }
-
-  handleChangeEdit = e => {
-    let { value } = e.target
-    if (value.length > maxBookmarkGroupTitleLength) {
-      value = value.slice(0, maxBookmarkGroupTitleLength)
-    }
-    this.setState({
-      categoryTitle: value
-    })
-  }
-
-  handleSubmitEdit = () => {
-    const {
-      categoryTitle,
-      categoryColor,
-      categoryIcon,
-      categoryId
-    } = this.state
-    if (!categoryTitle) {
-      return
-    }
-    const { bookmarkGroups } = window.store
-    const obj = bookmarkGroups.find(
-      bg => bg.id === categoryId
-    )
-    if (!obj) {
-      return this.handleCancelEdit()
-    }
-    obj.title = categoryTitle
-    if (categoryColor) {
-      obj.color = categoryColor
-    }
-    // unlike the colour, the icon has to be removable: the picker's default
-    // button sets it back to an empty value
-    if (categoryIcon) {
-      obj.icon = categoryIcon
-    } else {
-      delete obj.icon
-    }
-    this.setState({
-      categoryId: ''
-    })
-  }
-
-  onClick = () => {
-
   }
 
   openMoveModal = (e, item, isGroup) => {
@@ -327,120 +308,18 @@ export default class ItemListTree extends Component {
     })
   }
 
-  handleChangeBookmarkGroupTitle = e => {
-    let { value } = e.target
-    if (value.length > maxBookmarkGroupTitleLength) {
-      value = value.slice(0, maxBookmarkGroupTitleLength)
-    }
-    this.setState({
-      bookmarkGroupTitle: value
-    })
-  }
-
-  handleChangeBookmarkGroupColor = color => {
-    this.setState({
-      bookmarkGroupColor: color
-    })
-  }
-
-  handleChangeBookmarkGroupIcon = icon => {
-    this.setState({
-      bookmarkGroupIcon: icon
-    })
-  }
-
-  handleChangeCategoryColor = color => {
-    this.setState({
-      categoryColor: color
-    })
-  }
-
-  handleChangeCategoryIcon = icon => {
-    this.setState({
-      categoryIcon: icon
-    })
-  }
-
   handleNewBookmark = () => {
-    this.props.onClickItem(getInitItem([], settingMap.bookmarks))
+    if (this.props.staticList) return window.store.onNewSsh()
+    this.beforeLeave(() => this.props.onClickItem(getInitItem([], settingMap.bookmarks)))
   }
 
-  handleSubmit = () => {
-    if (this.onSubmit) {
-      return
-    }
-    if (this.state.parentId) {
-      return this.handleSubmitSub()
-    }
-    this.onSubmit = true
-    this.setState({
-      showNewBookmarkGroupForm: false
-    }, () => {
-      this.onSubmit = false
-      const newGroup = {
-        id: uid(),
-        title: this.state.bookmarkGroupTitle,
-        bookmarkIds: []
-      }
-      if (this.state.bookmarkGroupColor) {
-        newGroup.color = this.state.bookmarkGroupColor
-      }
-      if (this.state.bookmarkGroupIcon) {
-        newGroup.icon = this.state.bookmarkGroupIcon
-      }
-      window.store.addBookmarkGroup(newGroup)
+  handleNewBookmarkGroup = () => this.setState({ groupDialog: {} })
+
+  handleGroupClose = id => {
+    if (id == null) return this.setState({ groupDialog: null })
+    this.setState({ groupDialog: null, keyword: '', filter: 'all', selectedRowKey: getRowKey(id, true) }, () => {
+      this.scrollRowIntoView(this.getVisibleTreeData().rows, getRowKey(id, true))
     })
-  }
-
-  handleSubmitSub = () => {
-    if (this.onSubmit) {
-      return
-    }
-    this.onSubmit = true
-    this.parentId = this.state.parentId
-    this.setState({
-      showNewBookmarkGroupForm: false,
-      parentId: ''
-    }, this.afterSubmitSub)
-  }
-
-  afterSubmitSub = action(() => {
-    const id = this.parentId
-    this.onSubmit = false
-    const { bookmarkGroups } = window.store
-    const newCat = {
-      id: uid(),
-      title: this.state.bookmarkGroupTitle,
-      level: 2,
-      bookmarkIds: []
-    }
-    if (this.state.bookmarkGroupColor) {
-      newCat.color = this.state.bookmarkGroupColor
-    }
-    if (this.state.bookmarkGroupIcon) {
-      newCat.icon = this.state.bookmarkGroupIcon
-    }
-    bookmarkGroups.unshift(newCat)
-    const cat = bookmarkGroups.find(
-      d => d.id === id
-    )
-    if (!cat) {
-      return
-    }
-    cat.bookmarkGroupIds = [
-      ...(cat.bookmarkGroupIds || []),
-      newCat.id
-    ]
-  })
-
-  handleNewBookmarkGroup = () => {
-    this.setState({
-      showNewBookmarkGroupForm: true,
-      bookmarkGroupTitle: '',
-      bookmarkGroupColor: getRandomDefaultColor(),
-      bookmarkGroupIcon: '',
-      parentId: ''
-    }, this.scrollTreeToTop)
   }
 
   del = (item, e) => {
@@ -451,17 +330,6 @@ export default class ItemListTree extends Component {
     }
     store.onDelItem(item, this.props.type)
     store.delItem(item, this.props.type)
-  }
-
-  closeNewGroupForm = () => {
-    this.setState({
-      showNewBookmarkGroupForm: false,
-      parentId: ''
-    })
-  }
-
-  onExpand = () => {
-    this.closeNewGroupForm()
   }
 
   onSelect = (
@@ -490,6 +358,13 @@ export default class ItemListTree extends Component {
   // `act` overrides what a selection does; only the Enter path passes it, so a
   // click keeps whatever meaning the consumer gave onClickItem.
   selectBookmarkById = (id, act) => {
+    if (!this.props.staticList && id !== this.props.activeItemId) {
+      return this.beforeLeave(() => this.selectItem(id, act))
+    }
+    this.selectItem(id, act)
+  }
+
+  selectItem = (id, act) => {
     const { store } = window
     store.storeAssign({
       currentBookmarkGroupId: findBookmarkGroupId(store.bookmarkGroups, id)
@@ -526,7 +401,7 @@ export default class ItemListTree extends Component {
 
   renderSearch = () => {
     return (
-      <div className='pd1y'>
+      <div className='pd1y bm-search'>
         <TreeSearch
           onSearch={this.handleChange}
           keyword={this.state.keyword}
@@ -541,31 +416,11 @@ export default class ItemListTree extends Component {
 
   editItem = (e, item, isGroup) => {
     e.stopPropagation()
-    if (isGroup) {
-      this.setState({
-        categoryTitle: '' + item.title,
-        categoryColor: item.color || '',
-        categoryIcon: item.icon || '',
-        categoryId: item.id,
-        bookmarkGroupSubParentId: ''
-      })
-    } else {
-      window.store.openBookmarkEdit(item)
-    }
+    if (isGroup) this.setState({ groupDialog: { item } })
+    else window.store.openBookmarkEdit(item)
   }
 
-  addSubCat = (e, item) => {
-    this.setState(old => {
-      return {
-        showNewBookmarkGroupForm: true,
-        parentId: item.id,
-        bookmarkGroupTitle: '',
-        bookmarkGroupColor: getRandomDefaultColor(),
-        bookmarkGroupIcon: ''
-      }
-    })
-    window.store.expandedKeys.push(item.id)
-  }
+  addSubCat = (e, parent) => this.setState({ groupDialog: { parent } })
 
   openAll = (item) => {
     window.store.openAllBookmarkInCategory(item, this.props.panel)
@@ -639,6 +494,10 @@ export default class ItemListTree extends Component {
 
   duplicateItem = (e, item) => {
     e.stopPropagation()
+    this.beforeLeave(() => this.duplicate(item))
+  }
+
+  duplicate = item => {
     const { addItem } = window.store
     const { bookmarkGroups } = this.props
 
@@ -700,14 +559,14 @@ export default class ItemListTree extends Component {
     })
   }
 
-  renderVirtualRow = (row, editor) => {
+  renderVirtualRow = row => {
     const { keyword } = this.state
     const { expandedKeys } = this.props
     return (
       <TreeListRow
         row={row}
         keyword={keyword}
-        expanded={Boolean(keyword) || expandedKeys.includes(row.item.id)}
+        expanded={Boolean(keyword) || this.state.filter !== 'all' || expandedKeys.includes(row.item.id)}
         activeItemId={this.props.activeItemId}
         selectedRowKey={this.state.selectedRowKey}
         staticList={this.props.staticList}
@@ -731,108 +590,16 @@ export default class ItemListTree extends Component {
         )}
         handleExpand={this.onExpandKey}
         handleUnExpand={this.onUnExpandKey}
-        isHidden={editor?.hideRowKey === row.key}
+        workspace={this.workspace}
+        favorite={this.state.view.favorites.includes(row.item.id)}
+        onFavorite={this.handleFavorite}
       />
     )
   }
 
-  getEditorOverlayState = (rows) => {
-    const {
-      categoryColor,
-      categoryIcon,
-      categoryId,
-      categoryTitle,
-      bookmarkGroupColor,
-      bookmarkGroupIcon,
-      bookmarkGroupTitle,
-      parentId,
-      showNewBookmarkGroupForm
-    } = this.state
-
-    if (categoryId) {
-      const rowIndex = rows.findIndex(row => row.isGroup && row.item.id === categoryId)
-      if (rowIndex < 0) {
-        return null
-      }
-      const row = rows[rowIndex]
-      return {
-        top: rowIndex * treeRowHeight,
-        // same capped offset as the row it edits (tree-list-layout.js)
-        left: treeGroupPaddingPx(row.depth),
-        title: categoryTitle,
-        color: categoryColor,
-        icon: categoryIcon,
-        handleTitleChange: this.handleChangeEdit,
-        handleColorChange: this.handleChangeCategoryColor,
-        handleIconChange: this.handleChangeCategoryIcon,
-        handleSubmit: this.handleSubmitEdit,
-        handleCancel: this.handleCancelEdit,
-        selectall: true,
-        hideRowKey: row.key
-      }
-    }
-
-    if (!showNewBookmarkGroupForm) {
-      return null
-    }
-
-    if (!parentId) {
-      return {
-        top: 0,
-        left: 0,
-        title: bookmarkGroupTitle,
-        color: bookmarkGroupColor,
-        icon: bookmarkGroupIcon,
-        handleTitleChange: this.handleChangeBookmarkGroupTitle,
-        handleColorChange: this.handleChangeBookmarkGroupColor,
-        handleIconChange: this.handleChangeBookmarkGroupIcon,
-        handleSubmit: this.handleSubmit,
-        handleCancel: this.handleCancelNew,
-        insertionGap: {
-          index: 0,
-          height: treeEditorRowHeight
-        }
-      }
-    }
-
-    const parentIndex = rows.findIndex(row => row.isGroup && row.item.id === parentId)
-    if (parentIndex < 0) {
-      return null
-    }
-    const parentRow = rows[parentIndex]
-    return {
-      top: (parentIndex + 1) * treeRowHeight,
-      left: treeIndentPx(parentRow.depth),
-      title: bookmarkGroupTitle,
-      color: bookmarkGroupColor,
-      icon: bookmarkGroupIcon,
-      handleTitleChange: this.handleChangeBookmarkGroupTitle,
-      handleColorChange: this.handleChangeBookmarkGroupColor,
-      handleIconChange: this.handleChangeBookmarkGroupIcon,
-      handleSubmit: this.handleSubmit,
-      handleCancel: this.handleCancelNew,
-      insertionGap: {
-        index: parentIndex + 1,
-        height: treeEditorRowHeight
-      }
-    }
-  }
-
-  renderVirtualTreeContent = (rows, editor) => {
-    return (
-      <VirtualTreeList
-        items={rows}
-        rowHeight={treeRowHeight}
-        containerRef={this.listRef}
-        insertionGap={editor?.insertionGap}
-        renderItem={row => this.renderVirtualRow(row, editor)}
-      />
-    )
-  }
-
-  renderEditorOverlay = (editor) => {
-    return <TreeListEditorOverlay editor={editor} />
-  }
+  renderVirtualTreeContent = rows => (
+    <VirtualTreeList items={rows} rowHeight={this.rowHeight} containerRef={this.listRef} renderItem={this.renderVirtualRow} />
+  )
 
   handleExport = () => {
     document.querySelector('.download-bookmark-icon')?.click()
@@ -869,19 +636,29 @@ export default class ItemListTree extends Component {
       staticList,
       listStyle = {}
     } = this.props
-    const { rows } = this.getVisibleTreeData()
-    const editor = this.getEditorOverlayState(rows)
+    const { rows, total } = this.getVisibleTreeData()
+    const { view, groupDialog, filter, keyword } = this.state
+    const mode = staticList ? 'bm-dial' : 'bm-edit'
+    const theme = this.workspace ? 'bm-view ' + mode + (view.compact ? ' bm-compact' : '') : ''
     return (
-      <div className={`tree-list item-type-${type}`}>
+      <div className={`tree-list item-type-${type} ${theme}`}>
         <div className='tree-list-header'>
-          {
-            staticList
-              ? null
-              : this.renderNewButtons()
-          }
-          {
-            this.renderSearch()
-          }
+          {this.workspace && (
+            <BookmarkModes
+              connect={!!staticList} doubleClick={!!this.props.onDoubleClickItem}
+              onSwitch={this.handleSwitch} onNew={this.handleNewBookmark} onGroup={this.handleNewBookmarkGroup}
+            >
+              {!staticList && this.renderNewButtons()}
+            </BookmarkModes>
+          )}
+          {this.renderSearch()}
+          {this.workspace && (
+            <BookmarkFilters
+              filter={filter} onFilter={this.handleFilter} compact={view.compact}
+              expanded={!!this.props.expandedKeys.length} locked={!!keyword || filter !== 'all'}
+              history={!window.store.config.disableConnectionHistory}
+            />
+          )}
         </div>
         <div
           className='item-list-wrap'
@@ -889,12 +666,24 @@ export default class ItemListTree extends Component {
           ref={this.listRef}
           tabIndex={0}
           onKeyDown={this.handleListKeyDown}
+          onScroll={this.handleScroll}
           onDragEnd={this.handleDragEnd}
           onDoubleClick={this.handleDoubleClick}
         >
-          {this.renderVirtualTreeContent(rows, editor)}
-          {this.renderEditorOverlay(editor)}
+          {this.renderVirtualTreeContent(rows)}
+          {this.workspace && !rows.length && <div className='bm-empty'>{bmLabel('暂无匹配书签', 'No matching bookmarks')}</div>}
         </div>
+        {this.workspace && (
+          <div className='bm-footer'>
+            <span>{total} {window.translate('bookmarks')}</span>
+            <span>↑ ↓ ↵ {staticList ? window.translate('connect') : window.translate('edit')}</span>
+          </div>
+        )}
+        {groupDialog && (
+          <React.Suspense fallback={<LoadingOutlined />}>
+            <GroupDialog request={groupDialog} onClose={this.handleGroupClose} />
+          </React.Suspense>
+        )}
       </div>
     )
   }

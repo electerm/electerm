@@ -10,9 +10,7 @@ import LazyBoundary from '../common/lazy-boundary'
 import {
   ArrowsAltOutlined,
   CloseOutlined,
-  EditOutlined,
   MoreOutlined,
-  PlusCircleOutlined,
   ShrinkOutlined,
   PushpinOutlined,
   SelectOutlined
@@ -30,7 +28,7 @@ export default memo(function SidebarPanel (props) {
   const { store } = window
   const [openSelectModal, setOpenSelectModal] = useState(false)
   const prps = {
-    className: 'font16 mg1x mg2l pointer iblock control-icon'
+    className: 'font16 pointer iblock control-icon'
   }
   const prps1 = {
     className: prps.className + (pinned ? ' pinned' : '')
@@ -51,11 +49,6 @@ export default memo(function SidebarPanel (props) {
       }
     ]
   }
-  const pop1 = {
-    ...prps,
-    onClick: store.onNewSsh
-  }
-
   function renderBookmarkMenu () {
     if (sidebarPanelTab !== 'bookmarks') {
       return null
@@ -107,31 +100,15 @@ export default memo(function SidebarPanel (props) {
       className='sidebar-panel bookmarks-panel animate-fast'
     >
       <div className='sidebar-pin-top'>
-        <div className='pd1y pd2t pd2x sidebar-panel-control'>
-          <Tooltip title={e('newBookmark')}>
-            <PlusCircleOutlined
-              {...pop1}
-            />
-          </Tooltip>
-          <Tooltip title={`${e('edit')} ${e('bookmarks')}`}>
-            <EditOutlined
-              {...pop1}
-            />
-          </Tooltip>
-          {
-            renderBookmarkMenu()
-          }
-          {
-            renderPinIcon()
-          }
-          <CloseOutlined
-            {...prps}
-            onClick={store.handleCloseSidebar}
-          />
-        </div>
-        <div className='pd1y pd2x'>
-          <Tabs {...tabsProps} />
-        </div>
+        <Tabs
+          {...tabsProps} size='small' tabBarExtraContent={
+            <div className='sidebar-panel-control'>
+              {renderBookmarkMenu()}
+              {renderPinIcon()}
+              <CloseOutlined {...prps} title={e('close')} onClick={store.handleCloseSidebar} />
+            </div>
+        }
+        />
       </div>
       {
         sidebarPanelTab === 'bookmarks'

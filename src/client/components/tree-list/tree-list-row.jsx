@@ -1,4 +1,6 @@
 import { memo } from 'react'
+import { StarFilled, StarOutlined } from '@ant-design/icons'
+import { bmLabel } from './bookmark-modes'
 import TreeExpander from './tree-expander'
 import TreeListItem from './tree-list-item'
 import TreeItemOp from './tree-item-op'
@@ -37,7 +39,7 @@ function TreeListRow (props) {
     onDragEnter,
     onDragLeave,
     onDragOver,
-    isHidden
+    workspace, favorite, onFavorite
   } = props
   const { item, isGroup, parentId, depth } = row
   const groupHasChildren = Boolean(
@@ -57,6 +59,7 @@ function TreeListRow (props) {
     isGroup,
     parentId,
     ownerId: row.ownerId,
+    workspace,
     itemLabel: isGroup ? (item?.title || '') : createName(item),
     itemColor: item?.color,
     itemIcon: item?.icon,
@@ -86,10 +89,19 @@ function TreeListRow (props) {
   if (!isGroup) {
     return (
       <div
-        className={`tree-list-row${isHidden ? ' is-hidden' : ''}`}
+        className='tree-list-row'
         style={{ paddingLeft: treeIndentPx(depth) }}
       >
         <TreeListItem {...itemProps} />
+        {workspace && (
+          <button
+            className='bm-star' aria-pressed={favorite}
+            title={favorite ? bmLabel('取消收藏', 'Unstar') : bmLabel('收藏', 'Star')}
+            onClick={() => onFavorite(item.id)}
+          >
+            {favorite ? <StarFilled /> : <StarOutlined />}
+          </button>
+        )}
         <TreeItemOp
           item={item}
           isGroup={isGroup}
@@ -110,7 +122,7 @@ function TreeListRow (props) {
   const groupPadding = treeGroupPaddingPx(depth)
   return (
     <div
-      className={`tree-list-row${isHidden ? ' is-hidden' : ''}`}
+      className='tree-list-row'
       style={{ paddingLeft: groupPadding }}
     >
       <div className='tree-list-row-group'>
@@ -123,6 +135,7 @@ function TreeListRow (props) {
           onUnExpand={handleUnExpand}
         />
         <TreeListItem {...itemProps} />
+        {workspace && <small className='bm-count'>{row.count}</small>}
         <TreeItemOp
           item={item}
           isGroup={isGroup}

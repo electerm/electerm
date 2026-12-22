@@ -1,236 +1,133 @@
-// render bookmark select, use antd tree
-import { useState, useEffect } from 'react'
-import {
-  MergeOutlined,
-  SearchOutlined
-} from '@ant-design/icons'
-import buildGroupData from '../bookmark-form/common/bookmark-group-tree-format'
-import { Tree, Button, Input } from 'antd'
-import Modal from '../common/modal'
+import { useState } from 'react'
+import { CheckOutlined, FolderOutlined, SearchOutlined } from '@ant-design/icons'
+import { Tree, Modal, Input } from 'antd'
 import { auto } from 'manate/react'
-const e = window.translate
+import { defaultBookmarkGroupId } from '../../common/constants'
+import ItemIcon from '../common/item-icon'
+import { bmLabel as label } from './bookmark-modes'
+import { groupOptions } from './group-options'
 
 const rootId = '__root__'
 
-// Helper function to filter tree data based on search text
-function filterTreeData (data, searchText) {
-  if (!searchText) {
-    return data
+function destinations (groups, item, isGroup, query) {
+  const field = isGroup ? 'bookmarkGroupIds' : 'bookmarkIds'
+  const parent = groups.find(g => g[field]?.includes(item.id))
+  const options = groupOptions(groups, isGroup ? item.id : null, defaultBookmarkGroupId)
+  const current = options.find(o => o.value === parent?.id)
+  const top = label('顶级分组', 'Top level')
+  if (isGroup && parent) options.unshift({ value: rootId, label: top, chain: [] })
+
+  // Keep the ancestors of every match, including same-named groups in different branches.
+  const words = query.trim().toLowerCase().split(/\s+/)
+  const visible = new Set()
+  for (const option of options) {
+    if (words.every(word => option.label.toLowerCase().includes(word))) {
+      visible.add(option.value)
+      for (const g of option.chain) visible.add(g.id)
+    }
   }
-  const lowerSearch = searchText.toLowerCase()
-
-  function filterNodes (nodes) {
-    return nodes.reduce((acc, node) => {
-      const titleText = typeof node.title === 'string'
-        ? node.title
-        : (node.title?.props?.children?.[1] || node.title?.props?.children || '')
-      const titleStr = String(titleText).toLowerCase()
-      const children = node.children ? filterNodes(node.children) : []
-
-      if (titleStr.includes(lowerSearch) || children.length > 0) {
-        acc.push({
-          ...node,
-          children: children.length > 0 ? children : node.children
-        })
-      }
-      return acc
-    }, [])
+  const nodes = new Map()
+  const tree = []
+  for (const option of options) {
+    if (!visible.has(option.value)) continue
+    const group = option.chain.at(-1)
+    const node = {
+      key: option.value,
+      title: group?.title || top,
+      path: option.label,
+      group,
+      disabled: option.value === parent?.id,
+      children: []
+    }
+    nodes.set(node.key, node)
+    const owner = nodes.get(option.chain.at(-2)?.id)
+    if (owner) owner.children.push(node)
+    else tree.push(node)
   }
-
-  return filterNodes(data)
+  return { tree, nodes, field, parent, path: current?.label || top }
 }
 
-// Helper function to get all keys from tree data
-function getAllKeys (data) {
-  const keys = []
-  function traverse (nodes) {
-    for (const node of nodes) {
-      keys.push(node.key)
-      if (node.children) {
-        traverse(node.children)
-      }
-    }
-  }
-  traverse(data)
-  return keys
-}
+export default auto(function MoveItemModal ({ store }) {
+  const [groupId, setGroupId] = useState()
+  const [search, setSearch] = useState('')
+  const [collapsed, setCollapsed] = useState([])
+  const { moveItem: item, moveItemIsGroup: isGroup, bookmarkGroups } = store
+  if (!store.openMoveModal || !item) return null
+  const { tree, nodes, path } = destinations(bookmarkGroups, item, isGroup, search)
+  const selected = nodes.get(groupId)
+  const name = item.title || item.host || item.type
+  const expanded = [...nodes.keys()].filter(key => !collapsed.includes(key))
 
-export default auto(function MoveItemModal (props) {
-  const [groupId, setGroupId] = useState(undefined)
-  const [searchText, setSearchText] = useState('')
-  const {
-    openMoveModal,
-    moveItem,
-    moveItemIsGroup,
-    bookmarkGroups
-  } = props.store
-
-  function onCancelMoveItem () {
-    window.store.storeAssign({
-      openMoveModal: false,
-      moveItem: null,
-      moveItemIsGroup: false
-    })
+  function close () {
+    store.storeAssign({ openMoveModal: false, moveItem: null, moveItemIsGroup: false })
   }
 
-  // Reset groupId and search when modal opens
-  useEffect(() => {
-    if (openMoveModal) {
-      setGroupId(undefined)
-      setSearchText('')
-    }
-  }, [openMoveModal])
-
-  if (!openMoveModal) {
-    return null
-  }
-
-  // Find current parent folder
-  const currentParent = bookmarkGroups.find(bg => {
-    if (moveItemIsGroup) {
-      return (bg.bookmarkGroupIds || []).includes(moveItem.id)
-    }
-    return (bg.bookmarkIds || []).includes(moveItem.id)
-  })
-  const currentParentId = currentParent?.id
-
-  // Build tree data with disabled folder for self and current parent
-  const data = buildGroupData(bookmarkGroups, moveItemIsGroup ? moveItem.id : null, false, currentParentId)
-
-  // if it is a group and can move to root, add root option
-  if (moveItemIsGroup && currentParentId) {
-    const title = <span><MergeOutlined /> {e('ROOT')}</span>
-    data.unshift({
-      title,
-      value: rootId,
-      key: rootId,
-      disabled: false
-    })
-  }
-
-  // Filter tree data based on search
-  const filteredData = filterTreeData(data, searchText)
-  const expandedKeys = getAllKeys(filteredData)
-
-  function onTreeSelect (selectedKeys) {
-    if (selectedKeys.length > 0) {
-      // Find the node to check if it's disabled
-      const findNode = (nodes, key) => {
-        for (const node of nodes) {
-          if (node.key === key) return node
-          if (node.children) {
-            const found = findNode(node.children, key)
-            if (found) return found
-          }
-        }
-        return null
-      }
-      const node = findNode(data, selectedKeys[0])
-      if (node && !node.disabled) {
-        setGroupId(selectedKeys[0])
-      }
-    }
-  }
-
-  function onSelect () {
-    const {
-      bookmarkGroups
-    } = window.store
-
-    const groupMap = new Map(bookmarkGroups.map(d => [d.id, d]))
-    const group = groupMap.get(groupId)
-    if (!group && groupId !== rootId) {
-      return
-    }
-    // Find and update the original parent group
-    const currentParentGroup = bookmarkGroups.find(bg => {
-      if (moveItemIsGroup) {
-        return (bg.bookmarkGroupIds || []).includes(moveItem.id)
-      }
-      return (bg.bookmarkIds || []).includes(moveItem.id)
-    })
-
-    // Remove from original parent if found
-    if (currentParentGroup) {
-      if (moveItemIsGroup) {
-        currentParentGroup.bookmarkGroupIds = currentParentGroup.bookmarkGroupIds.filter(
-          id => id !== moveItem.id
-        )
-      } else {
-        currentParentGroup.bookmarkIds = currentParentGroup.bookmarkIds.filter(
-          id => id !== moveItem.id
-        )
-      }
-    }
-    if (groupId === rootId) {
-      delete moveItem.level
-      return onCancelMoveItem()
-    }
-
-    if (moveItemIsGroup) {
-      moveItem.level = (group.level || 1) + 1
-      group.bookmarkGroupIds = [
-        moveItem.id,
-        ...(group.bookmarkGroupIds || [])
-      ]
+  function confirm () {
+    const groups = store.bookmarkGroups
+    const { nodes, field, parent } = destinations(groups, item, isGroup, search)
+    const target = nodes.get(groupId)
+    if (!target || target.disabled) return
+    const group = target.group
+    const source = isGroup ? groups.find(g => g.id === item.id) : item
+    if (!source || group?.[field]?.includes(item.id)) return
+    if (parent) parent[field] = parent[field].filter(id => id !== item.id)
+    if (group) {
+      group[field] = [item.id, ...(group[field] || [])]
+      if (isGroup) source.level = (group.level || 1) + 1
     } else {
-      group.bookmarkIds = [
-        moveItem.id,
-        ...(group.bookmarkIds || [])
-      ]
+      delete source.level
     }
-    onCancelMoveItem()
+    close()
   }
 
-  const footer = (
-    <>
-      <Button
-        type='primary'
-        onClick={onSelect}
-        disabled={!groupId}
-      >
-        {e('ok')}
-      </Button>
-      <Button
-        onClick={onCancelMoveItem}
-        className='mg1l'
-      >
-        {e('cancel')}
-      </Button>
-    </>
-  )
-
-  const modalProps = {
-    open: openMoveModal,
-    title: e('moveTo'),
-    footer,
-    onCancel: onCancelMoveItem
-  }
-
-  const treeProps = {
-    treeData: filteredData,
-    onSelect: onTreeSelect,
-    selectedKeys: groupId ? [groupId] : [],
-    expandedKeys,
-    autoExpandParent: true,
-    className: 'width-100 move-item-tree'
+  function renderTitle (node) {
+    const { group, disabled, key } = node
+    return (
+      <span className='move-row' title={node.path}>
+        <ItemIcon icon={group?.icon} color={group?.color} size={16} fallback={<FolderOutlined style={{ color: group?.color }} />} />
+        <span className='move-name'>{node.title}</span>
+        {disabled && <small>{label('当前位置', 'Current')}</small>}
+        {key === groupId && !disabled && <CheckOutlined />}
+      </span>
+    )
   }
 
   return (
-    <Modal {...modalProps}>
-      <div className='pd1b'>
-        <Input
-          placeholder={e('search')}
-          prefix={<SearchOutlined />}
-          value={searchText}
-          onChange={e => setSearchText(e.target.value)}
-          allowClear
-        />
+    <Modal
+      open centered width={480} className='bm-dialog bm-move'
+      title={isGroup ? label('移动分组', 'Move group') : label('移动书签', 'Move bookmark')}
+      onCancel={close} onOk={confirm} okText={label('移动到此处', 'Move here')}
+      okButtonProps={{ disabled: !selected || selected.disabled }}
+    >
+      <div className='bm-preview' style={{ '--group-color': item.color || 'var(--primary)' }}>
+        <span className='bm-emblem'>
+          <ItemIcon icon={item.icon} color={item.color} size={23} fallback={isGroup ? <FolderOutlined /> : undefined} />
+        </span>
+        <div>
+          <strong title={name}>{name}</strong>
+          <div title={path}>{label('当前位置', 'Current')} · {path}</div>
+        </div>
       </div>
+      <Input
+        autoFocus allowClear prefix={<SearchOutlined />} value={search}
+        placeholder={label('搜索分组名称或路径', 'Search groups or paths')}
+        onChange={e => { setSearch(e.target.value); setGroupId(undefined); setCollapsed([]) }}
+      />
       <div className='move-item-tree-wrap'>
-        <Tree
-          {...treeProps}
-        />
+        {tree.length
+          ? (
+            <Tree
+              blockNode className='move-item-tree' treeData={tree} titleRender={renderTitle}
+              selectedKeys={selected ? [groupId] : []} onSelect={keys => setGroupId(keys[0])}
+              expandedKeys={expanded} autoExpandParent={false}
+              onExpand={keys => setCollapsed([...nodes.keys()].filter(key => !keys.includes(key)))}
+            />
+            )
+          : <div className='move-empty'>{label('没有找到匹配的分组', 'No matching groups')}</div>}
+      </div>
+      <div className='move-target' aria-live='polite'>
+        {label('移动到', 'Move to')}
+        <strong title={selected?.path}>{selected?.path || label('请选择目标分组', 'Select a destination')}</strong>
       </div>
     </Modal>
   )

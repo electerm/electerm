@@ -1,3 +1,4 @@
+import { updateBookmarkView } from '../common/bookmark-view'
 /**
  * common functions
  */
@@ -706,6 +707,7 @@ export default Store => {
   }
 
   Store.prototype.clearHistory = function () {
+    updateBookmarkView({ recent: [] })
     window.store.history = []
   }
 
