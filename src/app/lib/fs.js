@@ -305,13 +305,26 @@ const readCustom = (p1, len, ...args) => {
 const writeCustom = (p1, arr) => {
   return new Promise((resolve, reject) => {
     const narr = decodeBase64String(arr)
-    fs.write(p1, narr, (err, n) => {
+    // A single fs.write may only write part of a transfer chunk. With an
+    // open descriptor writeFile writes all bytes at the current position.
+    fs.writeFile(p1, narr, (err) => {
       if (err) {
         return reject(err)
       }
       return resolve(1)
     })
   })
+}
+
+// Publish a completed download without replacing a file that was created
+// during the transfer. FAT and some network shares lack hard links.
+async function publishFile (source, destination) {
+  try {
+    await fss.link(source, destination)
+  } catch (err) {
+    if (!['EPERM', 'EXDEV', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL'].includes(err.code)) throw err
+    await fss.copyFile(source, destination, fs.constants.COPYFILE_EXCL)
+  }
 }
 
 const openCustom = async (...args) => {
@@ -372,6 +385,7 @@ const fsExport = Object.assign(
     openFile,
     readCustom,
     writeCustom,
+    publishFile,
     openCustom,
     closeCustom,
     statCustom,
