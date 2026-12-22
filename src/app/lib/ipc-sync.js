@@ -163,6 +163,7 @@ module.exports = {
         'openCustom',
         'closeCustom',
         'writeCustom',
+        'publishFile',
         'getFolderSize',
         // generate an ssh key pair on the machine the server runs on
         'generateSshKeyPair',

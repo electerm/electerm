@@ -274,7 +274,8 @@ export default class RdpSession extends PureComponent {
       this.fileTransfer = new FileTransferManager(
         () => this.session,
         this.log,
-        transfer => this.setState({ transfer })
+        transfer => this.setState({ transfer }),
+        readClipboardAsync
       )
 
       const fileTransferExtensions = this.fileTransfer.createExtensions()
@@ -284,18 +285,7 @@ export default class RdpSession extends PureComponent {
 
       builder.remoteClipboardChangedCallback((clipboardData) => {
         try {
-          if (lifetime.signal.aborted || clipboardData.isEmpty()) {
-            return
-          }
-          if (this.fileTransfer.pending || this.fileTransfer.uploads.length) this.fileTransfer.clear()
-          const items = clipboardData.items()
-          for (const item of items) {
-            const mimeType = item.mimeType()
-            if (mimeType === 'text/plain') {
-              const text = item.value()
-              window.pre.writeClipboard(text)
-            }
-          }
+          if (!lifetime.signal.aborted) this.fileTransfer.remoteClipboardChanged(clipboardData)
         } catch (e) {
           this.log(`Clipboard error: ${e.message}`, 'error')
         }
@@ -455,7 +445,7 @@ export default class RdpSession extends PureComponent {
   }
 
   syncLocalToRemote = (initial = false) => {
-    this.fileTransfer?.syncClipboard(readClipboardAsync, initial).catch(e => {
+    return this.fileTransfer?.syncClipboard(initial).catch(e => {
       this.log(`Local clipboard sync error: ${e.message}`, 'error')
     })
   }
@@ -770,10 +760,14 @@ export default class RdpSession extends PureComponent {
     this.handleStageFiles(data.files)
   }
 
-  handlePasteEvent = (event) => {
+  handlePasteEvent = async (event) => {
     event.preventDefault()
-    if (this.fileTransfer?.pending) {
+    const transfer = this.fileTransfer
+    if (transfer?.uploads.some(file => file.status === 'offering')) return
+    if (transfer?.pending) {
       // An Edit > Paste accelerator can consume the key before the canvas.
+      if (!transfer.uploading) await this.syncLocalToRemote()
+      if (transfer !== this.fileTransfer) return
       this.handlePasteOnRemote()
     } else if (event.clipboardData.files.length) {
       this.handleFileDrop(event)

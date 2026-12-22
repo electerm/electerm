@@ -61,6 +61,7 @@ export default function FileTransferPanel ({
   const { uploads = [], downloads = [], downloading } = transfer || {}
   const available = downloads.filter(f => f.status === 'ready' || f.status === 'error')
   const pending = uploads.some(f => f.status === 'ready' || f.status === 'active')
+  const offering = uploads.some(f => f.status === 'offering')
   const clear = <Button size='small' type='text' onClick={onClear}>{t('clear')}</Button>
   return (
     <section
@@ -107,6 +108,9 @@ export default function FileTransferPanel ({
           </Button>
           Drop or paste files here ({isMac ? '⌘V' : 'Ctrl+V'})
         </div>
+        {offering && (
+          <div className='rdp-file-hint' role='status'>Waiting for the remote desktop to accept the files…</div>
+        )}
         {pending && (
           <div className='rdp-file-hint' role='status'>
             Open the destination folder on the remote desktop, then paste.
