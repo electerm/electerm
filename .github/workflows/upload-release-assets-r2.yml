@@ -37,25 +37,48 @@ jobs:
           [default]
           region = auto
           endpoint_url = ${CF_R2_ENDPOINT}
+          s3 =
+            max_concurrent_requests = 2
+            multipart_threshold = 100MB
+            multipart_chunksize = 32MB
           EOF
 
-      - name: Delete existing r folder
-        env:
-          CF_R2_BUCKET: ${{ secrets.CF_R2_BUCKET }}
-        run: |
-          aws s3 rm "s3://${CF_R2_BUCKET}/r/" --recursive
-
       - name: Upload all release assets to R2
+        shell: bash
         env:
           CF_R2_BUCKET: ${{ secrets.CF_R2_BUCKET }}
         run: |
-          for file in $(find ./release-assets -type f); do
+          if [[ -z "$(find ./release-assets -type f -print -quit)" ]]; then
+            echo "::error::No release assets to upload"
+            exit 1
+          fi
+
+          find ./release-assets -type f -print0 | while IFS= read -r -d '' file; do
             rel_path="${file#./release-assets/}"
-            aws s3 cp "$file" "s3://${CF_R2_BUCKET}/r/${rel_path}" \
+            attempt=1
+            delay=10
+            until aws s3 cp "$file" "s3://${CF_R2_BUCKET}/r/${rel_path}" \
               --acl public-read \
-              --cache-control "max-age=31536000"
+              --cache-control "max-age=31536000"; do
+              if (( attempt >= 5 )); then
+                echo "::error::Failed to upload ${rel_path} after ${attempt} attempts"
+                exit 1
+              fi
+              echo "::warning::Upload of ${rel_path} failed on attempt ${attempt}. Retrying in ${delay}s."
+              sleep "$delay"
+              (( attempt += 1 ))
+              (( delay *= 2 ))
+            done
             echo "Uploaded: ${rel_path}"
+            sleep 2
           done
+
+      - name: Remove obsolete release assets from R2
+        env:
+          CF_R2_BUCKET: ${{ secrets.CF_R2_BUCKET }}
+        run: |
+          # All current assets were uploaded above. Ignore timestamps when pruning old releases.
+          aws s3 sync ./release-assets "s3://${CF_R2_BUCKET}/r/" --size-only --delete
 
       - name: Verify uploads
         env:
