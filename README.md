@@ -203,7 +203,7 @@ Address: TXk3pQNmQu1vihH76RaEFnK9wg13x4LLCZ
 
 git clone git@github.com:electerm/electerm.git
 cd electerm
-npm config set legacy-peer-deps true
+npm config set legacy-peer-deps true --location=project
 npm i
 
 # start vite dev server, requires port 5570
