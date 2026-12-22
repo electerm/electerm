@@ -1,0 +1,103 @@
+const { before, test } = require('node:test')
+const { registerHooks } = require('node:module')
+const assert = require('node:assert/strict')
+
+let fileDropMixin, TransferClientBase
+before(async () => {
+  global.window = { pre: {}, api: { openDialog: async () => [] } }
+  const stubs = {
+    '../../common/message': 'export default { warning () {}, error () {} }',
+    '../../../common/constants.js': 'export const isWin = false',
+    '../sftp/file-read.js': 'export const getLocalFileInfo = async () => ({})',
+    '../components/sftp/file-read': 'export const getFolderFromFilePath = () => ({})',
+    './constants': 'export const typeMap = {}'
+  }
+  const hook = registerHooks({
+    resolve (name, context, next) {
+      if (stubs[name]) return { url: 'data:text/javascript,' + encodeURIComponent(stubs[name]), shortCircuit: true }
+      return next(name, context)
+    }
+  })
+  try {
+    fileDropMixin = (await import('../../client/components/terminal/mixins/term-file-drop.js')).fileDropMixin
+    TransferClientBase = (await import('../../client/components/terminal/transfer-client-base.js')).TransferClientBase
+  } finally {
+    hook.deregister()
+  }
+})
+
+function terminal (t, behavior = 'inputOnly') {
+  const sent = []
+  const term = {
+    ...fileDropMixin,
+    props: { config: { dragDropBehavior: behavior }, tab: {} },
+    state: {},
+    setState (state) { Object.assign(this.state, state) },
+    isSsh: () => true,
+    isSerial: () => false,
+    isLocal: () => false,
+    attachAddon: { _sendData: input => sent.push(input) },
+    sent
+  }
+  term.zmodemClient = new TransferClientBase(term)
+  term.trzszClient = new TransferClientBase(term)
+  t.after(() => {
+    term.zmodemClient?.destroy()
+    term.trzszClient.destroy()
+  })
+  return term
+}
+
+function drop (term, type = 'local', name = 'file') {
+  const rows = [{ type, path: '/folder', name }]
+  term.onDrop({ dataTransfer: { getData: () => JSON.stringify(rows) } })
+}
+
+test('input quotes literal file names for the receiving shell, including desktop files', t => {
+  const term = terminal(t)
+  drop(term, 'local', '$HOME')
+  drop(term, 'remote', '$HOME')
+  term.onDrop({ dataTransfer: { getData: () => '', files: [{ path: '/folder/$HOME' }] } })
+  assert.deepEqual(term.sent, Array(3).fill("'/folder/$HOME'"))
+  term.isLocal = () => true
+  term.isSsh = () => false
+  term.localShell = 'cmd.exe'
+  drop(term, 'remote', 'my file')
+  assert.equal(term.sent.at(-1), '"/folder/my file"')
+})
+
+test('only the selected protocol and terminal consume a pending drop once', async t => {
+  const first = terminal(t, 'rz')
+  const other = terminal(t, 'rz')
+  drop(first)
+  drop(first, 'local', 'second')
+  assert.deepEqual(first.sent, ['rz\r'])
+  assert.equal(window._apiControlSelectFile, undefined)
+  assert.equal(await other.zmodemClient.openFileSelect(), null)
+  assert.equal(await first.trzszClient.openFileSelect(), null)
+  const selected = await first.zmodemClient.openFileSelect()
+  assert.equal(selected[0].path, '/folder/file')
+  assert.equal(await first.zmodemClient.openFileSelect(), null)
+})
+
+test('pending selections expire, and failed commands clear them immediately', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const term = terminal(t, 'trz')
+  drop(term)
+  t.mock.timers.tick(31000)
+  assert.equal(term.trzszClient.pendingMcpSelection, null)
+  term.attachAddon._sendData = () => { throw new Error('offline') }
+  assert.throws(() => drop(term), /offline/)
+  assert.equal(term.trzszClient.pendingMcpSelection, null)
+})
+
+test('remote files cannot upload, even with a stored action or a stale dialog', t => {
+  const term = terminal(t, 'rz')
+  drop(term, 'remote')
+  assert.equal(term.state.dropFileModalVisible, true)
+  term.handleDropFileAction('rz')
+  assert.ok(!term.zmodemClient.pendingMcpSelection)
+  term.zmodemClient = null
+  drop(term)
+  assert.deepEqual(term.sent, [])
+})

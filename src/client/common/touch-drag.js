@@ -5,6 +5,33 @@ const holdMs = 400
 const slop = 10
 const controls = 'input,textarea,select,button,a,[contenteditable],[role="button"],.drag-handle,.list-item-actions,[data-touch-ignore]'
 
+// Scroll the nearest list with room in the requested direction. This also
+// handles a horizontal tab strip and a list nested inside a scrollable panel.
+function scrollAtEdge ({ clientX, clientY }) {
+  const hit = document.elementFromPoint(clientX, clientY)
+  for (let el = hit; el && el !== document.body; el = el.parentElement) {
+    const vertical = el.scrollHeight > el.clientHeight
+    const horizontal = el.scrollWidth > el.clientWidth
+    if (!vertical && !horizontal) continue
+    const { overflowX, overflowY } = window.getComputedStyle(el)
+    const rect = el.getBoundingClientRect()
+    const dx = horizontal && /auto|scroll/.test(overflowX) ? edgeStep(clientX, rect.left, rect.right) : 0
+    const dy = vertical && /auto|scroll/.test(overflowY) ? edgeStep(clientY, rect.top, rect.bottom) : 0
+    if (!dx && !dy) continue
+    const { scrollLeft, scrollTop } = el
+    el.scrollLeft += dx
+    el.scrollTop += dy
+    if (el.scrollLeft !== scrollLeft || el.scrollTop !== scrollTop) return el
+  }
+}
+
+function edgeStep (position, start, end) {
+  const margin = Math.min(36, (end - start) / 4)
+  if (position < start + margin) return -Math.ceil((start + margin - position) / 4)
+  if (position > end - margin) return Math.ceil((position - end + margin) / 4)
+  return 0
+}
+
 export function installTouchDrag () {
   const controller = new AbortController()
   const capture = { capture: true, signal: controller.signal }
@@ -25,6 +52,7 @@ export function installTouchDrag () {
     if (!press) return
     const { source, row, timer, target, preview, last } = press
     clearTimeout(timer)
+    if (press.frame) window.cancelAnimationFrame(press.frame)
     window.removeEventListener('touchmove', move, { capture: true })
     window.removeEventListener('touchend', end, { capture: true })
     row.classList.remove('touch-pressed', 'touch-held')
@@ -100,9 +128,26 @@ export function installTouchDrag () {
       if (!moved(touch)) return
       if (!press.source || !beginDrag()) return cancel()
     }
-    press.last = touch
-    const { preview, target } = press
+    press.last = { clientX: touch.clientX, clientY: touch.clientY }
+    const { preview } = press
     preview.style.transform = `translate(${touch.clientX}px,${touch.clientY}px) translate(-50%,-150%)`
+    updateTarget(touch)
+    if (!press.frame) press.frame = window.requestAnimationFrame(scroll)
+  }
+
+  function scroll () {
+    press.frame = null
+    if (!press.row.isConnected) return cancel()
+    const scroller = scrollAtEdge(press.last)
+    if (scroller) {
+      press.scroller = scroller
+      updateTarget(press.last)
+      press.frame = window.requestAnimationFrame(scroll)
+    }
+  }
+
+  function updateTarget (touch) {
+    const { target } = press
     const next = targetAt(touch)
     if (next !== target) {
       if (target) send('dragleave', target, touch, next)
@@ -146,7 +191,7 @@ export function installTouchDrag () {
   window.addEventListener('contextmenu', preventNative, capture)
   window.addEventListener('dragstart', preventNative, capture)
   window.addEventListener('scroll', e => {
-    if (press && e.target.contains?.(press.row)) cancel()
+    if (press && e.target !== press.scroller && e.target.contains?.(press.row)) cancel()
   }, capture)
   window.addEventListener('blur', cancel, { signal: controller.signal })
   window.addEventListener('pagehide', cancel, { signal: controller.signal })

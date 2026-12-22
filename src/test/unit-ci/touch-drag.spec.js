@@ -14,8 +14,14 @@ async function fixture (t) {
       }
     }
   }
+  const state = {}
   global.window = Object.assign(new EventTarget(), {
-    DragEvent: Mouse, MouseEvent: Mouse, DataTransfer: Map
+    DragEvent: Mouse,
+    MouseEvent: Mouse,
+    DataTransfer: Map,
+    requestAnimationFrame (callback) { state.frame = callback; return 1 },
+    cancelAnimationFrame () { state.frame = null },
+    getComputedStyle: el => el.style
   })
   const events = []
   const preview = { style: {}, remove () { this.removed = true } }
@@ -40,7 +46,7 @@ async function fixture (t) {
   const source = row('file')
   source.menu = true
   const target = row('file')
-  const state = { hit: target }
+  state.hit = target
   global.document = {
     elementFromPoint: () => state.hit,
     createElement: () => preview,
@@ -134,6 +140,32 @@ describe('touch drag', () => {
       assert.equal(preview.removed, true)
     })
   }
+
+  test('edge scrolling updates a stationary drag and stops on release', async t => {
+    const { hold, move, fire, state, source, target, row, events } = await fixture(t)
+    const next = row('file')
+    const list = {
+      contains: node => node === source,
+      scrollHeight: 500,
+      clientHeight: 100,
+      scrollTop: 0,
+      scrollLeft: 0,
+      style: { overflowY: 'auto' },
+      getBoundingClientRect: () => ({ top: 0, bottom: 100 })
+    }
+    target.parentElement = list
+    next.parentElement = list
+    hold()
+    move(97)
+    state.frame()
+    assert.ok(list.scrollTop > 0)
+    fire('scroll', list)
+    state.hit = next
+    state.frame()
+    fire('touchend')
+    assert.equal(events.find(e => e.type === 'drop').target, next)
+    assert.equal(state.frame, null)
+  })
 
   test('cannot drop on the source or an unrelated kind of row', async t => {
     const { hold, move, fire, state, source, row, events } = await fixture(t)

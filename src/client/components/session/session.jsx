@@ -3,6 +3,7 @@
  */
 import { createRef, lazy, Suspense } from 'react'
 import { Component } from 'manate/react/class-components'
+import { dropTab } from '../tabs/on-tab-drop.js'
 import Term from '../terminal/terminal.jsx'
 import TermSearch from '../terminal/term-search'
 import Sftp from '../sftp/sftp-entry'
@@ -169,39 +170,8 @@ export default class SessionWrapper extends Component {
   }
 
   onDrop = (e) => {
-    e.preventDefault()
-    const { target } = e
-    if (!target) {
-      return
-    }
-    let fromTab
-    try {
-      fromTab = JSON.parse(e.dataTransfer.getData('fromTab') || 'null')
-    } catch (e) {
-      return
-    }
-    const onDropElem = this.getDom()
-    const { batch } = this.props.tab
-    if (!onDropElem || !fromTab || fromTab.batch === batch) {
-      return
-    }
-    const { store } = window
-    const { tabs } = store
-    const t = tabs.find(t => t.id === fromTab.id)
-    if (!t) {
-      return
-    }
-    // Handle currentTab change if needed
-    const fromBatch = fromTab.batch
-    if (window.store[`activeTabId${fromBatch}`] === fromTab.id && fromBatch !== batch) {
-      // Find next tab in the same batch
-      const nextTab = tabs.find((t, i) =>
-        t.id !== fromTab.id && t.batch === fromBatch
-      )
-      window.store[`activeTabId${fromBatch}`] = nextTab ? nextTab.id : ''
-    }
-    t.batch = batch
     this.clearCls()
+    dropTab(e, this.props.tab.batch)
   }
 
   clearCls = () => {

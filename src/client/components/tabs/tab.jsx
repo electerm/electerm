@@ -29,7 +29,7 @@ import createName, { createTitleTag } from '../../common/create-title'
 import { getOscTitle } from '../../common/osc-title.js'
 import { addClass, removeClass } from '../../common/class'
 import isDark from '../../common/is-color-dark'
-import { action } from 'manate'
+import { startTabDrag, dropTab } from './on-tab-drop.js'
 import iconsMap from '../sys-menu/icons-map.jsx'
 import { shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
 import { isDropAfterHalf } from '../../common/drop-position'
@@ -150,73 +150,9 @@ class Tab extends Component {
     this.applyDragOverCls(e)
   }
 
-  onDragStart = e => {
-    // debug('ondragstart')
-    // debug(e.target)
-    const { id, batch } = this.props.tab
-    e.dataTransfer.setData('fromTab', JSON.stringify({ id, batch }))
-    // e.effectAllowed = 'copyMove'
-  }
+  onDragStart = e => startTabDrag(e, this.props.tab)
 
-  onDrop = e => {
-    e.preventDefault()
-    const { target } = e
-    if (!target) {
-      return
-    }
-
-    const fromTab = JSON.parse(e.dataTransfer.getData('fromTab') || 'null')
-    let onDropTab = target
-    while (onDropTab) {
-      if (onDropTab.classList && onDropTab.classList.contains('tab')) {
-        break
-      }
-      onDropTab = onDropTab.parentElement
-    }
-    if (!onDropTab || !fromTab) {
-      return
-    }
-
-    const dropId = onDropTab.getAttribute('data-id')
-    if (!dropId || dropId === fromTab.id) {
-      return
-    }
-
-    const { id } = fromTab
-    const storeTabs = window.store.tabs
-    const indexFrom = storeTabs.findIndex(t => t.id === id)
-    const indexDrop = storeTabs.findIndex(t => t.id === dropId)
-    // tabs are laid out horizontally: right half of the target => insert after
-    const insertAfter = isDropAfterHalf(e, onDropTab, true)
-
-    if (indexFrom >= 0 && indexDrop >= 0) {
-      const targetTab = storeTabs[indexDrop]
-      const fromBatch = fromTab.batch
-
-      // Handle currentTab change if needed
-      if (window.store[`activeTabId${fromBatch}`] === id && fromBatch !== targetTab.batch) {
-        // Find next tab in the same batch
-        const nextTab = storeTabs.find((t, i) =>
-          i !== indexFrom && t.batch === fromBatch
-        )
-        window.store[`activeTabId${fromBatch}`] = nextTab ? nextTab.id : ''
-      }
-
-      // Reorder tabs and update batch
-      action(function () {
-        const [tab] = storeTabs.splice(indexFrom, 1)
-        tab.batch = targetTab.batch // Update the batch to match target tab's batch
-        // insertAfter lets a tab land after the target, so the last tab
-        // can receive a drop (insertIndex can reach storeTabs.length).
-        let insertIndex = insertAfter ? indexDrop + 1 : indexDrop
-        if (indexFrom < insertIndex) {
-          insertIndex = insertIndex - 1
-        }
-        storeTabs.splice(insertIndex, 0, tab)
-      })()
-      window.store.focus()
-    }
-  }
+  onDrop = e => dropTab(e, this.props.tab.batch, this.props.tab, true)
 
   handleReloadTab = async (e) => {
     // stop propagation so the parent tab-title click doesn't re-activate

@@ -315,6 +315,7 @@ export default class FileListTable extends Component {
     const key = item.id ?? index + 'file-item'
     const fileProps = {
       ...this.props.getFileProps(item, type),
+      virtualIndex: index,
       cls,
       properties: this.getRenderProperties(),
       setClickFileId: this.setClickFileId

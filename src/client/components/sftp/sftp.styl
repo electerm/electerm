@@ -17,11 +17,7 @@
     .sftp-file-prop
       background var(--main)
   // A touch can leave :hover on a row the finger passed over.
-  @media (hover: hover)
-    &:hover
-      .sftp-file-prop
-        background-color var(--primary)
-        color var(--primary-contrast)
+  .loaded:not(.is-touch-device) &:hover
   &.selected
     .sftp-file-prop
       background-color var(--primary)
