@@ -183,6 +183,7 @@ function StepRow (props) {
   return (
     <div
       className='qm-step-row'
+      data-touch-drop='step'
       onDragOver={ev => drag.over(ev)}
       onDragLeave={ev => drag.leave(ev)}
       onDrop={ev => drag.drop(ev, index)}
@@ -191,6 +192,8 @@ function StepRow (props) {
       <span
         className='qm-step-drag drag'
         draggable
+        data-touch-drag='step'
+        data-touch-label={index + 1}
         onDragStart={ev => drag.start(ev, index)}
       >
         <HolderOutlined />

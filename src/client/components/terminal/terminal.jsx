@@ -439,6 +439,7 @@ class Term extends Component {
         top,
         zIndex: 10
       },
+      'data-touch-drop': 'file',
       onDrop: this.onDrop,
       onContextMenu: this.onContextMenuInner,
       onTouchStart: this.onTouchStart,

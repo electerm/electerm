@@ -75,6 +75,7 @@ export default class AddrBookmarkItem extends Component {
         onClick={this.handleClick}
         data-id={id}
         draggable
+        data-touch-drag='address'
         onDragOver={this.handleDragOver}
         onDragLeave={this.handleDragLeave}
         onDragStart={this.handleDragStart}
@@ -84,6 +85,7 @@ export default class AddrBookmarkItem extends Component {
         <b className='mg1l'>{item.addr}</b>
         <CloseCircleOutlined
           className='del-addr-bookmark'
+          data-touch-ignore
           onClick={this.handleDel}
         />
       </div>

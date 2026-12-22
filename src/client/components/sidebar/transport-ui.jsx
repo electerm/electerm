@@ -159,6 +159,7 @@ export default function Transporter (props) {
       ref={dom}
       id={`transfer-unit-${id}`}
       draggable
+      data-touch-drag='transfer'
       data-id={id}
       onDrag={onDrag}
       onDragEnter={onDragEnter}

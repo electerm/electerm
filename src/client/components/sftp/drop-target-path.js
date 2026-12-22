@@ -1,6 +1,9 @@
 import safeJoin from '../../common/safe-join.js'
 
 export function getDropTargetPath ({ path, name, isDirectory, isParent }, currentPath, isWindowsLocal) {
+  // The parent of /work is parsed as two empty components. The virtual
+  // blank row also has no name, but only that row targets the open folder.
+  if (isParent && !name) return isWindowsLocal ? null : '/'
   // Files and empty rows target the open directory. Keep its full path intact.
   const useCurrent = !isDirectory || !name
   const target = useCurrent ? currentPath || path || '/' : name

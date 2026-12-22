@@ -38,3 +38,12 @@ test('folder names that resemble drives stay inside remote and WSL directories',
   const path = '\\\\wsl.localhost\\Ubuntu\\home'
   assert.equal(getDropTargetPath({ ...row, path: '' }, path, true), path + '\\D_')
 })
+
+test('a parent at the filesystem root is distinct from the blank drop row', async () => {
+  const { getDropTargetPath } = await target
+  const row = { path: '', name: '', isDirectory: true }
+  assert.equal(getDropTargetPath(row, '/work', false), '/work')
+  const parent = { ...row, isParent: true }
+  assert.equal(getDropTargetPath(parent, '/work', false), '/')
+  assert.equal(getDropTargetPath(parent, 'D:\\', true), null)
+})

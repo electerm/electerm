@@ -11,9 +11,10 @@ import {
 } from '@ant-design/icons'
 import classnames from 'classnames'
 import { rangeSelection } from './directory-view'
+import { dropRoute } from './drop-route.js'
 import { getDropTargetPath } from './drop-target-path'
 import Input from '../common/input-auto-focus'
-import resolve from '../../common/resolve'
+import resolve, { droppedFilePath } from '../../common/resolve'
 import { addClass, removeClass } from '../../common/class'
 import {
   mode2permission,
@@ -208,7 +209,7 @@ export default class FileSection extends React.Component {
       return
     }
     const fromFiles = this.getDropFileList(e.dataTransfer)
-    if (!fromFiles) {
+    if (!fromFiles?.length) {
       return
     }
 
@@ -239,25 +240,25 @@ export default class FileSection extends React.Component {
     } = toFile
 
     let operation = ''
-    const targetHost = this.props.tab?.host
-    const isCrossHostRemoteDrop = !fromFileManager &&
-      fromType === typeMap.remote &&
-      toType === typeMap.remote &&
-      fromFiles.every(file => file?.host && file.host !== targetHost)
-
-    if (isCrossHostRemoteDrop) {
-      const handled = refsStatic.get('remote2remote-handlers')?.onRemote2RemoteDrop({
+    const route = dropRoute(fromFiles, toType, this.props.tab, window.store.tabs)
+    if (!route) return
+    const targetPath = getDropTargetPath(
+      toFile,
+      this.props[toType + 'Path'],
+      isWin && toType === typeMap.local
+    )
+    if (!targetPath) return
+    if (route.remoteToRemote) {
+      return refsStatic.get('remote2remote-handlers')?.onRemote2RemoteDrop({
         fromFiles,
-        toFile,
+        targetPathBase: targetPath,
         targetTab: this.props.tab
       })
-      if (handled) {
-        return
-      }
     }
 
-    // same side and drop to file = drop to folder
-    if (!fromFileManager && fromType === toType && !isDirectoryTo) {
+    // Never move a selected folder into itself, even in a multi-file drag.
+    if (!fromFileManager && fromType === toType &&
+      (!isDirectoryTo || fromFiles.some(file => file.id === toFile.id))) {
       return
     }
 
@@ -271,20 +272,9 @@ export default class FileSection extends React.Component {
       operation = fileOperationsMap.mv
     }
 
-    // The pane can navigate while we read files from the file manager.
-    const targetPath = getDropTargetPath(
-      toFile,
-      this.props[toType + 'Path'],
-      isWin && toType === typeMap.local
-    )
-    if (!targetPath) {
-      return
-    }
-    let files = fromFiles
-    if (fromFileManager) {
-      files = await this.filterFiles(fromFiles)
-    }
-    this.transferDrop(files, targetPath, toType, operation)
+    // The drag payload already captures the selection in the source pane.
+    const files = fromFileManager ? await this.filterFiles(fromFiles) : fromFiles
+    return this.doTransferSelected(null, files, targetPath, toType, operation, route.tab)
   }
 
   filterFiles = async (files) => {
@@ -299,19 +289,6 @@ export default class FileSection extends React.Component {
       }
     }
     return res
-  }
-
-  transferDrop = (fromFiles, targetPath, toType, operation) => {
-    const files = this.isSelected(fromFiles[0]?.id)
-      ? this.props.getSelectedFiles()
-      : fromFiles
-    return this.doTransferSelected(
-      null,
-      files,
-      targetPath,
-      toType,
-      operation
-    )
   }
 
   isSelected = (fileId = '') => {
@@ -343,7 +320,8 @@ export default class FileSection extends React.Component {
     if (!shouldArmClickRename({
       file: this.file,
       selectedIds: this.props.selectedFiles,
-      isMobile: !!window.store.isMobile
+      isMobile: window.store.isMobile,
+      isTouchDevice: window.store.isTouchDevice
     })) {
       return
     }
@@ -490,7 +468,8 @@ export default class FileSection extends React.Component {
       file,
       selectedIds: selectedBefore,
       modifierKey: e.ctrlKey || e.metaKey || e.shiftKey,
-      isMobile: !!window.store.isMobile
+      isMobile: window.store.isMobile,
+      isTouchDevice: window.store.isTouchDevice
     })) {
       this.armClickRename()
     } else {
@@ -790,9 +769,10 @@ export default class FileSection extends React.Component {
     file,
     toPathBase,
     _typeTo,
-    operation
+    operation,
+    tab = this.props.tab
   ) => {
-    const { name, path, type } = file
+    const { name, type } = file
     const isLocal = type === typeMap.local
     let typeTo = isLocal
       ? typeMap.remote
@@ -808,15 +788,16 @@ export default class FileSection extends React.Component {
     }
     toPath = resolve(toPath, sanitizeFilename(name))
     const obj = {
-      host: this.props.tab?.host,
-      tabType: this.props.tab?.type,
+      host: tab.host,
+      tabType: tab.type,
       typeFrom: type,
       typeTo,
-      fromPath: resolve(path, name),
+      fromPath: droppedFilePath(file),
       toPath,
       fromFile: file,
       id: generate(),
-      ...createTransferProps(this.props),
+      ...createTransferProps({ tab }),
+      localTabId: this.props.tab.id,
       operation
     }
     return [obj]
@@ -827,11 +808,12 @@ export default class FileSection extends React.Component {
     selectedFiles = this.props.getSelectedFiles(),
     toPathBase,
     typeTo,
-    operation
+    operation,
+    tab = this.props.tab
   ) => {
     let all = []
     for (const f of selectedFiles) {
-      const arr = await this.getTransferList(f, toPathBase, typeTo, operation)
+      const arr = await this.getTransferList(f, toPathBase, typeTo, operation, tab)
       all = [
         ...all,
         ...arr
@@ -1341,6 +1323,11 @@ export default class FileSection extends React.Component {
     const props = {
       className,
       draggable: draggable && !isParent,
+      'data-touch-drag': draggable && !isParent ? 'file' : undefined,
+      'data-touch-drop': 'file',
+      'data-virtual-index': this.props.virtualIndex,
+      'data-touch-label': file.name,
+      'data-touch-menu': true,
       onDragStart: onDragStart || this.onDragStart,
       'data-id': id,
       id: this.id,

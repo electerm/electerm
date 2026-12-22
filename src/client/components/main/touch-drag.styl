@@ -1,0 +1,35 @@
+// Leave editable fields and the terminal's text-selection overlay alone.
+[data-touch-drag]
+[data-touch-menu]
+  -webkit-touch-callout none
+  -webkit-user-select none
+  user-select none
+  &.touch-pressed
+    &
+    *
+      -webkit-user-drag none
+  &.touch-held
+    opacity .7
+    outline 2px solid var(--primary)
+    outline-offset -2px
+
+.touch-drag-preview
+  position fixed
+  top 0
+  left 0
+  z-index 10000
+  pointer-events none
+  padding 5px 10px
+  max-width 45vw
+  overflow hidden
+  white-space nowrap
+  text-overflow ellipsis
+  border-radius 5px
+  background var(--primary)
+  color var(--primary-contrast)
+  box-shadow 0 2px 8px rgba(0,0,0,.35)
+
+// Ant Design can open a portaled tooltip on touchstart. While dragging,
+// hit-test the list underneath it, including when moving up between rows.
+body:has(> .touch-drag-preview) .ant-tooltip
+  display none !important
