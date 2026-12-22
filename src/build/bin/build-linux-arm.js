@@ -6,7 +6,8 @@ const {
   uploadToR2,
   builder: pb,
   renameDist,
-  replaceJSON
+  replaceJSON,
+  setChannel
 } = require('./build-common')
 
 async function main () {
@@ -14,6 +15,7 @@ async function main () {
   echo('==== Start: running build for linux part 3 arm64/armv7l ====')
   echo('============================================')
 
+  // Give each package its own channel so DEB, RPM and AppImage publish distinct update files.
   echo('============================================')
   echo('==== Start: build linux.arm64.tar.gz ====')
   echo('============================================')
@@ -25,6 +27,7 @@ async function main () {
       data.linux.target = ['tar.gz']
     }
   )
+  setChannel(src)
   await run(`${pb} --config.afterPack=./src/build/bin/prepare-linux-tar.js --linux --arm64`).catch(error => {
     echo('❌ Fatal error in build linux.arm64.tar.gz:')
     console.error(error)
@@ -42,6 +45,7 @@ async function main () {
       data.linux.target = ['deb']
     }
   )
+  setChannel(src)
   await run(`${pb} --linux --arm64`).catch(error => {
     echo('❌ Fatal error in build linux.arm64.deb:')
     console.error(error)
@@ -59,6 +63,7 @@ async function main () {
       data.linux.target = ['rpm']
     }
   )
+  setChannel(src)
   await run(`${pb} --linux --arm64`).catch(error => {
     echo('❌ Fatal error in build linux.aarch64.rpm:')
     console.error(error)
@@ -77,6 +82,7 @@ async function main () {
       data.linux.target = ['AppImage']
     }
   )
+  setChannel(src)
   await run(`${pb} --linux --arm64`)
   await uploadToR2(src)
 
@@ -91,6 +97,7 @@ async function main () {
       data.linux.target = ['tar.gz']
     }
   )
+  setChannel(src)
   prepareArmv7l()
   await run(`${pb} --config.afterPack=./src/build/bin/prepare-linux-armv7l.js --linux --armv7l`)
   await uploadToR2(src)
@@ -106,6 +113,7 @@ async function main () {
       data.linux.target = ['deb']
     }
   )
+  setChannel(src)
   await run(`${pb} --config.afterPack=./src/build/bin/prepare-linux-armv7l.js --linux --armv7l`)
   await uploadToR2(src)
 
@@ -120,6 +128,7 @@ async function main () {
       data.linux.target = ['rpm']
     }
   )
+  setChannel(src)
   await run(`${pb} --config.afterPack=./src/build/bin/prepare-linux-armv7l.js --linux --armv7l`)
   assertArmv7Rpm(src)
   await uploadToR2(src)
@@ -135,6 +144,7 @@ async function main () {
       data.linux.target = ['AppImage']
     }
   )
+  setChannel(src)
   await run(`${pb} --config.afterPack=./src/build/bin/prepare-linux-armv7l.js --linux --armv7l`)
   await uploadToR2(src)
 
