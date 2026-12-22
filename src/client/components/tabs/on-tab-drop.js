@@ -20,7 +20,8 @@ export function dropTab (e, batch, target, horizontal = false) {
 
   const { store } = window
   const { tabs } = store
-  const from = tabs.findIndex(t => t.id === source?.id)
+  if (source?.id == null) return
+  const from = tabs.findIndex(t => t.id === source.id)
   if (from < 0 || tabs[from].batch !== source.batch) return
   const moved = tabs[from]
   const otherPane = moved.batch !== batch
@@ -35,7 +36,14 @@ export function dropTab (e, batch, target, horizontal = false) {
         store[active] = tabs.find(t => t.id !== moved.id && t.batch === moved.batch)?.id || ''
       }
       moved.batch = batch
-      store['activeTabId' + batch] = moved.id
+      // Never leave keyboard commands routed to a now-hidden tab. An
+      // unrelated third pane, however, should keep its current focus.
+      const destination = 'activeTabId' + batch
+      if (store.activeTabId === moved.id || store.activeTabId === store[destination]) {
+        store.clickTab(moved.id, batch)
+      } else {
+        store[destination] = moved.id
+      }
     }
     if (target) {
       tabs.splice(from, 1)

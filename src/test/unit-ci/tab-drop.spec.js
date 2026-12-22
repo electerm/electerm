@@ -4,7 +4,18 @@ const assert = require('node:assert/strict')
 async function fixture (t) {
   const { startTabDrag, dropTab } = await import('../../client/components/tabs/on-tab-drop.js')
   const tabs = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, batch: i === 3 ? 1 : 0 }))
-  const store = { tabs, activeTabId0: 'a', activeTabId1: 'd', focus: t.mock.fn() }
+  const store = {
+    tabs,
+    activeTabId0: 'a',
+    activeTabId1: 'd',
+    activeTabId: 'd',
+    focus: t.mock.fn(),
+    clickTab (id, batch) {
+      this.activeTabId = id
+      this.currentLayoutBatch = batch
+      this['activeTabId' + batch] = id
+    }
+  }
   global.window = { store }
   t.after(() => { delete global.window })
   const data = new Map()
@@ -54,4 +65,14 @@ test('pane drops ignore stale, malformed and file payloads', async t => {
   event.dataTransfer.setData('fromFile', '{"id":"a","batch":1}')
   dropTab(event, 0)
   assert.equal(store.tabs[0].batch, 1)
+})
+
+test('moving the last tab onto the focused pane keeps commands on a visible session', async t => {
+  const { store, event, dropTab } = await fixture(t)
+  store.tabs.splice(1, 2)
+  dropTab(event, 1)
+  assert.equal(store.activeTabId0, '')
+  assert.equal(store.activeTabId1, 'a')
+  assert.equal(store.activeTabId, 'a')
+  assert.equal(store.currentLayoutBatch, 1)
 })

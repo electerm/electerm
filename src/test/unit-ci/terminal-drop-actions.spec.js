@@ -2,13 +2,14 @@ const { before, test } = require('node:test')
 const { registerHooks } = require('node:module')
 const assert = require('node:assert/strict')
 
-let fileDropMixin, TransferClientBase
+let fileDropMixin, TransferClientBase, XmodemClient
 before(async () => {
   global.window = { pre: {}, api: { openDialog: async () => [] } }
   const stubs = {
     '../../common/message': 'export default { warning () {}, error () {} }',
     '../../../common/constants.js': 'export const isWin = false',
-    '../sftp/file-read.js': 'export const getLocalFileInfo = async () => ({})',
+    '../../common/constants.js': 'export const transferTypeMap = {}',
+    '../sftp/file-read.js': 'export const getLocalFileInfo = async path => window.stat(path)',
     '../components/sftp/file-read': 'export const getFolderFromFilePath = () => ({})',
     './constants': 'export const typeMap = {}'
   }
@@ -20,6 +21,8 @@ before(async () => {
   })
   try {
     fileDropMixin = (await import('../../client/components/terminal/mixins/term-file-drop.js')).fileDropMixin
+    window.stat = () => ({})
+    XmodemClient = (await import('../../client/components/terminal/xmodem-client.js')).XmodemClient
     TransferClientBase = (await import('../../client/components/terminal/transfer-client-base.js')).TransferClientBase
   } finally {
     hook.deregister()
@@ -100,4 +103,23 @@ test('remote files cannot upload, even with a stored action or a stale dialog', 
   term.zmodemClient = null
   drop(term)
   assert.deepEqual(term.sent, [])
+})
+
+test('a missing file cancels the whole batch and releases the client for the next drag', async t => {
+  const term = terminal(t)
+  const client = new XmodemClient(term)
+  term.xmodemClient = client
+  client.sendToServer = t.mock.fn()
+  window.store = { onError: t.mock.fn() }
+  window.stat = path => {
+    if (path === '/missing') throw new Error('File disappeared')
+    return {}
+  }
+  t.after(() => client.destroy())
+  await term.handleDropFileAction('xmodem', [{ path: '/ok' }, { path: '/missing' }])
+  assert.equal(window.store.onError.mock.callCount(), 1)
+  assert.equal(client.sendToServer.mock.callCount(), 0)
+  assert.equal(client.isActive, false)
+  await term.handleDropFileAction('xmodem', [{ path: '/ok' }])
+  assert.equal(client.sendToServer.mock.calls.at(-1).arguments[0].event, 'send-files')
 })
