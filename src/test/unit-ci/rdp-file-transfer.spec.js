@@ -12,6 +12,7 @@ let picker
 
 before(async () => {
   global.window = {
+    et: { isWin: true },
     api: { openDialog: opts => picker(opts) },
     localStorage: { getItem: () => '', setItem: () => {} },
     translate: key => key,
@@ -362,6 +363,27 @@ test('numbered copies keep their suffix when the original filename fills the com
   await manager.downloadFiles()
   assert.ok(paths[0].endsWith(name))
   assert.ok(paths[1].endsWith('a'.repeat(247) + ' (1).txt'))
+})
+
+test('Windows retries retain the copy number and extension after sanitizing', async t => {
+  const { manager, peer, session, respond } = await setup(t)
+  session.invokeExtension = ({ value }) => respond(value, sizeOf(0))
+  for (const [name, first, second] of [
+    ['中'.repeat(90) + '.txt', '中'.repeat(83) + '.txt', '中'.repeat(82) + ' (1).txt'],
+    ['CON.' + 'x'.repeat(243) + '.txt', '_CON.' + 'x'.repeat(243) + '.txt', '_CON.' + 'x'.repeat(242) + ' (1).txt']
+  ]) {
+    const paths = []
+    window.fs.publishFile = async (source, path) => {
+      paths.push(path)
+      if (path === paths[0]) throw new Error('EEXIST')
+    }
+    peer.files_available_callback([{ name }])
+    await manager.downloadFiles()
+    assert.equal(manager.downloads[0].status, 'done')
+    assert.equal(paths.length, 2)
+    assert.ok(paths[0].endsWith(first))
+    assert.ok(paths[1].endsWith(second))
+  }
 })
 
 test('declining the picker or replacing the clipboard during selection never starts a download', async t => {

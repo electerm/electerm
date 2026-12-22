@@ -36,33 +36,30 @@ const TRAILING_DOTS_SPACES = /[.\s]+$/g
 const LEADING_SPACES = /^\s+/
 
 // Reserved Windows device names (case-insensitive)
-const RESERVED_NAMES = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i
+const RESERVED_NAMES = /^(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)/i
+const CONSOLE_NAMES = /^CON(?:IN|OUT)\$$/i
 
 const MAX_FILENAME_LENGTH = 255
 
 const REPLACEMENT_CHAR = '_'
 
-function utf8ByteLength (str) {
-  let bytes = 0
-  for (const char of str) {
-    const code = char.codePointAt(0)
-    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4
-  }
-  return bytes
-}
+const encoder = new TextEncoder()
+const buffer = new Uint8Array(MAX_FILENAME_LENGTH)
 
-// Cut to at most maxBytes UTF-8 bytes without splitting a code point
-function truncateToUtf8Bytes (str, maxBytes) {
-  let bytes = 0
-  let end = 0
-  for (const char of str) {
-    const code = char.codePointAt(0)
-    const size = code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4
-    if (bytes + size > maxBytes) break
-    bytes += size
-    end += char.length
+// encodeInto reports how many UTF-16 units fit without splitting a code point.
+function truncate (name) {
+  const { read } = encoder.encodeInto(name, buffer)
+  if (read === name.length) return name
+  const dot = name.lastIndexOf('.')
+  if (dot > 0) {
+    const extension = name.slice(dot)
+    const size = encoder.encodeInto(extension, buffer)
+    if (size.read === extension.length && size.written < buffer.length) {
+      const stem = encoder.encodeInto(name.slice(0, dot), buffer.subarray(size.written))
+      return name.slice(0, stem.read) + extension
+    }
   }
-  return str.slice(0, end)
+  return name.slice(0, read).replace(TRAILING_DOTS_SPACES, '')
 }
 
 export default function sanitizeFilename (name) {
@@ -78,26 +75,13 @@ export default function sanitizeFilename (name) {
     // Strip leading spaces only (not dots — they mean hidden file)
     .replace(LEADING_SPACES, '')
 
-  // Handle reserved Windows device names by appending underscore
-  if (RESERVED_NAMES.test(safe)) {
-    safe = safe + REPLACEMENT_CHAR
-  }
-
-  // Truncate to max length in UTF-8 bytes (the filesystem limit), not
-  // UTF-16 code units: a name of 200 two-byte characters is 404 bytes and
-  // would fail with ENAMETOOLONG, and slicing by code units can split a
-  // surrogate pair, leaving a lone surrogate in the name.
-  if (utf8ByteLength(safe) > MAX_FILENAME_LENGTH) {
-    const ext = safe.lastIndexOf('.')
-    const extension = ext > 0 ? safe.slice(ext) : ''
-    if (extension && utf8ByteLength(extension) < MAX_FILENAME_LENGTH) {
-      // Preserve extension when truncating
-      safe = truncateToUtf8Bytes(safe.slice(0, ext), MAX_FILENAME_LENGTH - utf8ByteLength(extension)) + extension
-    } else {
-      safe = truncateToUtf8Bytes(safe, MAX_FILENAME_LENGTH)
-    }
-    // Truncation can expose a trailing dot or space again
-    safe = safe.replace(TRAILING_DOTS_SPACES, '')
+  // Truncation can reveal a device name. Escape the stem even with an
+  // extension (CON.txt is reserved), keeping the result within the budget.
+  safe = truncate(safe)
+  if (RESERVED_NAMES.test(safe) || CONSOLE_NAMES.test(safe)) {
+    // Prefix names with extensions so shortening the stem cannot remove
+    // the escape. Keep the established CON_ spelling for bare devices.
+    safe = safe.includes('.') ? truncate('_' + safe) : safe + '_'
   }
 
   // Fallback for empty result

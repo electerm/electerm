@@ -50,6 +50,20 @@ class FtpClientWrapper {
     }
   }
 
+  // Distinct names can collapse to the same '?' substitution on legacy
+  // servers. Reject that destination before sending MKD or STOR.
+  encodeDestination (path) {
+    if (this.encoding === 'utf-8') return path
+    // Some encodings offered by the bookmark form have no iconv-lite
+    // codec. Preserve the existing ASCII passthrough for those profiles.
+    if (!iconv.encodingExists(this.encoding) && /^\p{ASCII}*$/u.test(path)) return path
+    const bytes = iconv.encode(path, this.encoding)
+    if (iconv.decode(bytes, this.encoding) !== path) {
+      throw new Error(`Cannot represent FTP destination in ${this.encoding}: ${path}`)
+    }
+    return bytes.toString('latin1')
+  }
+
   async enqueue (fn) {
     this.queue = this.queue.then(() => fn(), () => fn())
     return this.queue
@@ -125,7 +139,7 @@ class FtpClientWrapper {
   }
 
   async ensureDir (path) {
-    const encodedPath = this.encodeString(path)
+    const encodedPath = this.encodeDestination(path)
     return this.enqueue(() => this.client.ensureDir(encodedPath))
   }
 
@@ -160,7 +174,7 @@ class FtpClientWrapper {
   }
 
   async uploadFrom (readable, remotePath) {
-    const encodedPath = this.encodeString(remotePath)
+    const encodedPath = this.encodeDestination(remotePath)
     return this.enqueue(() => this.client.uploadFrom(readable, encodedPath))
   }
 
