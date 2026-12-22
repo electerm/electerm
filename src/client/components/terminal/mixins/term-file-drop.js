@@ -4,6 +4,15 @@ import { getFilePath, isUnsafeFilename } from '../../../common/file-drop-utils.j
 import { quoteCmdPath, quotePosixShellArg, sanitizeTerminalCwd, shellName } from '../ssh-reload-state.js'
 import { isWin } from '../../../common/constants.js'
 
+function ready (term, socket = term.socket) {
+  const { attachAddon, state } = term
+  if (!term.onClose && !state.sessionStopped && !state.reattaching &&
+    socket?.readyState === 1 && socket === term.socket && attachAddon?.socket === socket &&
+    !attachAddon.disposed && attachAddon._sendData) return true
+  message.warning('The terminal is not connected')
+  return false
+}
+
 /**
  * Files dropped onto the terminal: either quoted paths typed into the shell,
  * or an upload through trzsz / zmodem / xmodem for ssh and serial sessions.
@@ -15,7 +24,7 @@ export const fileDropMixin = {
     const droppedFiles = fromFile
       ? terminalDropFiles(fromFile)
       : Array.from(dt.files || [], file => ({ path: getFilePath(file), isRemote: false }))
-    if (!droppedFiles.length) return
+    if (!droppedFiles.length || !ready(this)) return
     if (droppedFiles.some(file => !sanitizeTerminalCwd(file.path) || isUnsafeFilename(file.path))) {
       message.error('File name contains unsafe characters')
       return
@@ -28,6 +37,7 @@ export const fileDropMixin = {
     const remote = droppedFiles.some(file => file.isRemote)
     if (this.isSerial() ||
       (ssh && (behavior === 'ask' || (remote && behavior !== 'inputOnly')))) {
+      this.dropFileSocket = this.socket
       this.setState({ dropFileModalVisible: true, droppedFiles })
     } else {
       this.handleDropFileAction(ssh ? behavior : 'inputOnly', droppedFiles)
@@ -35,28 +45,28 @@ export const fileDropMixin = {
   },
 
   handleDropFileModalCancel () {
+    this.dropFileSocket = null
     this.setState({
       dropFileModalVisible: false,
       droppedFiles: []
     })
   },
 
-  handleDropFileAction (action, filesOverride) {
+  async handleDropFileAction (action, filesOverride) {
     const droppedFiles = filesOverride || this.state.droppedFiles
-    if (!droppedFiles || !droppedFiles.length) {
-      this.handleDropFileModalCancel()
-      return
-    }
+    // A confirmation dialog may outlive the connection it was opened for.
+    const socket = filesOverride ? this.socket : this.dropFileSocket
+    this.handleDropFileModalCancel()
+    if (!droppedFiles?.length || !ready(this, socket)) return
 
     const paths = droppedFiles.map(f => f.path)
     const upload = terminalDropUploads.find(option => option.command === action)
     const xmodem = action === 'xmodem'
-    this.handleDropFileModalCancel()
     if (upload || xmodem) {
       if (droppedFiles.some(file => file.isRemote)) return
       const { xmodemClient, trzszClient, zmodemClient } = this
       const client = xmodem ? xmodemClient : upload.protocol === 'trz' ? trzszClient : zmodemClient
-      if (!client) return message.warning('File transfer is unavailable')
+      if (client?.socket !== socket) return message.warning('File transfer is unavailable')
       if ([xmodemClient, trzszClient, zmodemClient].some(c => c?.isActive || c?.pendingMcpSelection)) {
         return message.warning('A transfer is already in progress')
       }
@@ -64,11 +74,16 @@ export const fileDropMixin = {
       // Its pending selection expires if no handshake arrives.
       client.setMcpSelection({ files: paths })
       try {
-        if (xmodem) return client.initiateSend()
-        this.attachAddon._sendData(`${upload.command}\r`)
+        if (xmodem) {
+          await client.initiateSend()
+          if (!ready(this, socket)) client.onSessionEnd()
+        } else {
+          this.attachAddon._sendData(`${upload.command}\r`)
+        }
       } catch (err) {
-        client.clearMcpSelection()
-        throw err
+        if (xmodem) client.onSessionEnd()
+        else client.clearMcpSelection()
+        message.error(err.message)
       }
       return
     }
@@ -85,6 +100,10 @@ export const fileDropMixin = {
       return quotePosixShellArg(path)
     })
     if (input.includes('')) return message.error('File name contains unsafe characters')
-    this.attachAddon._sendData(input.join(' '))
+    try {
+      this.attachAddon._sendData(input.join(' '))
+    } catch (err) {
+      message.error(err.message)
+    }
   }
 }

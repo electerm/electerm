@@ -116,6 +116,9 @@ export default class TransportAction extends Component {
       finishTime: Date.now()
     })
     if (!this.props.config.disableTransferHistory) store.addTransferHistory(tr)
+    if (tr.remote2remoteId || this.props.config.disableTransferHistory) {
+      store.onError(new Error(errorMsg + ': ' + tr.fromPath))
+    }
     refsStatic.get('transfer-queue')?.addToQueue(
       'delete',
       id

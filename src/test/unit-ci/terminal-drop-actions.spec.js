@@ -6,7 +6,7 @@ let fileDropMixin, TransferClientBase, XmodemClient
 before(async () => {
   global.window = { pre: {}, api: { openDialog: async () => [] } }
   const stubs = {
-    '../../common/message': 'export default { warning () {}, error () {} }',
+    '../../common/message': 'export default { warning: m => window.notices.push(m), error: m => window.notices.push(m) }',
     '../../../common/constants.js': 'export const isWin = false',
     '../../common/constants.js': 'export const transferTypeMap = {}',
     '../sftp/file-read.js': 'export const getLocalFileInfo = async path => window.stat(path)',
@@ -31,6 +31,8 @@ before(async () => {
 
 function terminal (t, behavior = 'inputOnly') {
   const sent = []
+  window.notices = []
+  const socket = { readyState: 1, removeEventListener () {} }
   const term = {
     ...fileDropMixin,
     props: { config: { dragDropBehavior: behavior }, tab: {} },
@@ -39,11 +41,13 @@ function terminal (t, behavior = 'inputOnly') {
     isSsh: () => true,
     isSerial: () => false,
     isLocal: () => false,
-    attachAddon: { _sendData: input => sent.push(input) },
+    socket,
+    attachAddon: { socket, _sendData: input => sent.push(input) },
     sent
   }
   term.zmodemClient = new TransferClientBase(term)
   term.trzszClient = new TransferClientBase(term)
+  term.zmodemClient.socket = term.trzszClient.socket = socket
   t.after(() => {
     term.zmodemClient?.destroy()
     term.trzszClient.destroy()
@@ -90,7 +94,8 @@ test('pending selections expire, and failed commands clear them immediately', t 
   t.mock.timers.tick(31000)
   assert.equal(term.trzszClient.pendingMcpSelection, null)
   term.attachAddon._sendData = () => { throw new Error('offline') }
-  assert.throws(() => drop(term), /offline/)
+  drop(term)
+  assert.deepEqual(window.notices, ['offline'])
   assert.equal(term.trzszClient.pendingMcpSelection, null)
 })
 
@@ -109,6 +114,7 @@ test('a missing file cancels the whole batch and releases the client for the nex
   const term = terminal(t)
   const client = new XmodemClient(term)
   term.xmodemClient = client
+  client.socket = term.socket
   client.sendToServer = t.mock.fn()
   window.store = { onError: t.mock.fn() }
   window.stat = path => {
@@ -130,4 +136,38 @@ test('desktop Windows paths stay one argument on remote CMD sessions', t => {
     term.onDrop({ dataTransfer: { getData: () => '', files: [{ path }] } })
   }
   assert.deepEqual(term.sent, ['"C:\\work folder\\report.txt"', '"D:\\100% done"'])
+})
+
+test('connecting, stopped, and replaced sessions do not accept a drop', t => {
+  const stopped = terminal(t)
+  stopped.attachAddon = null
+  drop(stopped)
+  const term = terminal(t, 'ask')
+  term.socket.readyState = 3
+  drop(term)
+  assert.ok(!term.state.dropFileModalVisible)
+  term.socket.readyState = 1
+  drop(term)
+  assert.equal(term.state.dropFileModalVisible, true)
+  term.socket = term.attachAddon.socket = { readyState: 1 }
+  term.handleDropFileAction('inputOnly')
+  assert.deepEqual(term.sent, [])
+  assert.equal(term.state.dropFileModalVisible, false)
+  assert.equal(window.notices.length, 2)
+})
+
+test('serial upload releases the client if the connection closes during file selection', async t => {
+  const term = terminal(t)
+  const client = new XmodemClient(term)
+  term.xmodemClient = client
+  client.socket = term.socket
+  client.openFileSelect = async () => {
+    term.socket.readyState = 3
+    return null
+  }
+  t.after(() => client.destroy())
+  await term.handleDropFileAction('xmodem', [{ path: '/ok' }])
+  assert.equal(client.isActive, false)
+  assert.equal(client.pendingMcpSelection, null)
+  assert.equal(window.notices.length, 1)
 })
