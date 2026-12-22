@@ -123,3 +123,11 @@ test('a missing file cancels the whole batch and releases the client for the nex
   await term.handleDropFileAction('xmodem', [{ path: '/ok' }])
   assert.equal(client.sendToServer.mock.calls.at(-1).arguments[0].event, 'send-files')
 })
+
+test('desktop Windows paths stay one argument on remote CMD sessions', t => {
+  const term = terminal(t)
+  for (const path of ['C:\\work folder\\report.txt', 'D:\\100% done', 'D:\\%USERNAME%\\file', 'D:\\$HOME']) {
+    term.onDrop({ dataTransfer: { getData: () => '', files: [{ path }] } })
+  }
+  assert.deepEqual(term.sent, ['"C:\\work folder\\report.txt"', '"D:\\100% done"'])
+})

@@ -1,4 +1,4 @@
-import resolve from './resolve.js'
+import { droppedFilePath } from './resolve.js'
 
 // SFTP sends an array even for a single file. Accept legacy single rows
 // too, and reject incomplete drops before constructing terminal input.
@@ -12,7 +12,7 @@ export function terminalDropFiles (payload) {
   const files = Array.isArray(data) ? data : [data]
   if (files.some(f => !f?.name || typeof f.name !== 'string' || typeof f.path !== 'string')) return []
   return files.map(f => ({
-    path: resolve(f.path, f.name),
+    path: droppedFilePath(f),
     isRemote: f.type !== 'local'
   }))
 }

@@ -55,6 +55,15 @@ export default function resolve (basePath, nameOrDot) {
   return isWin && result.length === 3 && result.endsWith(':\\') ? '/' : result
 }
 
+// Remote directory listings use POSIX components. A colon or backslash in
+// the basename is literal, even if it resembles a Windows drive or path.
+export function droppedFilePath ({ type, path, name }) {
+  if (type === 'remote' && !/^[a-z]:[\\/]/i.test(path)) {
+    return path.endsWith('/') ? path + name : path + '/' + name
+  }
+  return resolve(path, name)
+}
+
 export const osResolve = (...args) => {
   return window.pre.resolve(...args)
 }

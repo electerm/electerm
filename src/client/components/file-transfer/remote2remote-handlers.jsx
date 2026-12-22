@@ -1,7 +1,7 @@
 import { Component } from 'react'
 import safeJoin from '../../common/safe-join'
 import { refsStatic } from '../common/ref'
-import Remote2RemoteHandler from './remote2remote-handler'
+import Remote2RemoteHandler from './remote2remote-handler.js'
 
 const handlerRefId = 'remote2remote-handlers'
 
@@ -38,17 +38,14 @@ export default class Remote2RemoteHandlers extends Component {
       targetTabId: targetTab.id,
       targetTitle: targetTab.title || targetTab.host,
       targetTabType: targetTab.type,
-      onDone: this.onDone
+      onDone: id => this.handlers.delete(id)
     })
     this.handlers.set(handler.id, handler)
     handler.start()
   }
 
-  onDone = ({ id, error }) => {
-    this.handlers.delete(id)
-    if (error) {
-      window.store.onError(new Error(error))
-    }
+  onStepEnd = (transfer, success) => {
+    this.handlers.get(transfer.remote2remoteId)?.onStepEnd(transfer.id, success)
   }
 
   onRemote2RemoteDrop = ({ fromFiles, targetPathBase, targetTab }) => {

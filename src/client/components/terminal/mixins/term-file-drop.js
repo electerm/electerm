@@ -1,7 +1,7 @@
 import { terminalDropUploads, terminalDropFiles } from '../../../common/terminal-drop-uploads.js'
 import message from '../../common/message'
 import { getFilePath, isUnsafeFilename } from '../../../common/file-drop-utils.js'
-import { quotePosixShellArg, sanitizeTerminalCwd, shellName } from '../ssh-reload-state.js'
+import { quoteCmdPath, quotePosixShellArg, sanitizeTerminalCwd, shellName } from '../ssh-reload-state.js'
 import { isWin } from '../../../common/constants.js'
 
 /**
@@ -77,17 +77,14 @@ export const fileDropMixin = {
     const shell = this.isLocal() && shellName(this.localShell || (isWin
       ? this.props.tab.execWindows || this.props.config.execWindows || 'cmd'
       : ''))
-    if (shell === 'cmd' && paths.some(p => /[%!]/.test(p))) {
-      return message.error('File name contains unsafe characters')
-    }
-    if (paths.some(p => /[\u2018-\u201b]/.test(p)) && (!shell || shell === 'pwsh' || shell === 'powershell')) {
-      return message.error('File name contains unsafe characters')
-    }
     const input = paths.map(path => {
-      if (shell === 'cmd') return `"${path}"`
+      if (shell === 'cmd') return quoteCmdPath(path)
+      if (!shell && /^(?:[a-z]:[\\/]|\\\\)/i.test(path)) return quoteCmdPath(path, true)
+      if ((!shell || shell === 'pwsh' || shell === 'powershell') && /[\u2018-\u201b]/.test(path)) return ''
       if (shell === 'fish') return quotePosixShellArg(path.replaceAll('\\', '\\\\'))
       return quotePosixShellArg(path)
-    }).join(' ')
-    this.attachAddon._sendData(input)
+    })
+    if (input.includes('')) return message.error('File name contains unsafe characters')
+    this.attachAddon._sendData(input.join(' '))
   }
 }

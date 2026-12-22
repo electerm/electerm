@@ -14,7 +14,7 @@ import { rangeSelection } from './directory-view'
 import { dropRoute } from './drop-route.js'
 import { getDropTargetPath } from './drop-target-path'
 import Input from '../common/input-auto-focus'
-import resolve from '../../common/resolve'
+import resolve, { droppedFilePath } from '../../common/resolve'
 import { addClass, removeClass } from '../../common/class'
 import {
   mode2permission,
@@ -772,7 +772,7 @@ export default class FileSection extends React.Component {
     operation,
     tab = this.props.tab
   ) => {
-    const { name, path, type } = file
+    const { name, type } = file
     const isLocal = type === typeMap.local
     let typeTo = isLocal
       ? typeMap.remote
@@ -792,11 +792,12 @@ export default class FileSection extends React.Component {
       tabType: tab.type,
       typeFrom: type,
       typeTo,
-      fromPath: resolve(path, name),
+      fromPath: droppedFilePath(file),
       toPath,
       fromFile: file,
       id: generate(),
       ...createTransferProps({ tab }),
+      localTabId: this.props.tab.id,
       operation
     }
     return [obj]

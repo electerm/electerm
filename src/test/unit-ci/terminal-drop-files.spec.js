@@ -23,3 +23,12 @@ test('remote paths are never offered as local upload sources', async () => {
     assert.ok(terminalDropOptions(key => key, serial).length > 1)
   }
 })
+
+test('a remote basename cannot turn its parent directory into a Windows path', async () => {
+  const { terminalDropFiles } = await import('../../client/common/terminal-drop-uploads.js')
+  for (const name of ['a:b.txt', 'a\\b.txt']) {
+    const file = { name, path: '/tmp/exports', type: 'remote' }
+    const [drop] = terminalDropFiles(JSON.stringify([file]))
+    assert.equal(drop.path, '/tmp/exports/' + name)
+  }
+})
