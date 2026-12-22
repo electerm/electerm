@@ -133,14 +133,14 @@ export default class RemoteEditor extends Component {
     this.load(request)
   }
 
-  load = async (request, password, remember) => {
+  load = async (request, password, remember, reuse = true) => {
     const { path, client, key } = request
     if (this.closed || client !== this.props.client) return
     this.update(key, { prompt: null, error: '' })
     try {
       const result = client.type === 'ftp'
         ? { text: await client.readFile(path) }
-        : await client.readFile(path, { preview: true, password })
+        : await client.readFile(path, { preview: true, password, reuse })
       if (client !== this.props.client) throw new Error(zh ? '连接已断开' : 'Disconnected')
       if (result.denied) {
         return this.update(key, {
@@ -148,9 +148,9 @@ export default class RemoteEditor extends Component {
             ...request.destination,
             preview: true,
             remotePath: path,
-            handleAnswer: (answer, commit) => {
+            handleAnswer: (answer, commit, allowReuse) => {
               if (answer === null) return this.handleRemove(key)
-              this.load(request, answer, commit)
+              this.load(request, answer, commit, allowReuse)
             }
           }
         })

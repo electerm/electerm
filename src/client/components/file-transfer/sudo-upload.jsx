@@ -8,7 +8,7 @@ import { notification } from '../common/notification'
 import { passwordSuggestions, selectedPassword } from '../../common/password-suggestions'
 
 const actions = {
-  list: ['查看目录', 'View folder', '仅读取此目录的文件列表。打开文件或修改内容时需另行确认。', 'List this folder once. Reading files or making changes requires separate approval.'],
+  list: ['查看目录', 'View folder', '仅读取此目录的文件列表。打开文件或修改内容时需另行确认。', 'List this folder. Reading files or making changes requires separate approval.'],
   touch: ['新建文件', 'Create file', '将创建一个由管理员所有的空文件，不覆盖已有文件。', 'Create an empty file owned by the administrator without replacing existing files.'],
   mkdir: ['新建目录', 'Create folder', '将创建一个由管理员所有的目录，不修改上级目录的权限。', 'Create a folder owned by the administrator. Parent permissions stay unchanged.'],
   rename: ['重命名', 'Rename', '仅更改名称。新名称已存在时停止，不覆盖已有文件。', 'Rename this item without replacing any existing item.'],
@@ -40,6 +40,8 @@ export default function SudoUpload ({ prompt, onAnswer }) {
   const [source, setSource] = useState('')
   const [saved, setSaved] = useState(false)
   const [remember, setRemember] = useState(false)
+  const canReuse = prompt.operation === 'list' || prompt.preview
+  const [reuse, setReuse] = useState(true)
   const [busy, setBusy] = useState(false)
   const edited = useRef(false)
   const remembered = useRef('')
@@ -98,7 +100,7 @@ export default function SudoUpload ({ prompt, onAnswer }) {
     }
     onAnswer(password, commit && (() => {
       try { commit() } catch { failure() }
-    }))
+    }), !!canReuse && reuse)
   }
 
   return (
@@ -126,10 +128,19 @@ export default function SudoUpload ({ prompt, onAnswer }) {
         <div className='sudo-note'>
           {detail
             ? detail[zh ? 2 : 3]
-            : reading
-              ? (zh ? '当前账号没有读取权限。仅为本次读取申请 sudo，不会修改远程文件或其权限。' : 'Read access denied. Use sudo for this read only. The remote file and permissions will stay unchanged.')
-              : zh ? '当前账号没有写入权限。继续将以管理员身份写入，同名文件会被替换。' : 'Write access denied. Writing as administrator will replace any existing file.'}
+            : prompt.preview
+              ? (zh ? '仅读取此文件。保存或下载时需另行确认。' : 'Preview this file only. Saving or downloading requires separate approval.')
+              : reading
+                ? (zh ? '当前账号没有读取权限。仅为本次读取申请 sudo，不会修改远程文件或其权限。' : 'Read access denied. Use sudo for this read only. The remote file and permissions will stay unchanged.')
+                : zh ? '当前账号没有写入权限。继续将以管理员身份写入，同名文件会被替换。' : 'Write access denied. Writing as administrator will replace any existing file.'}
         </div>
+        {canReuse && (
+          <Checkbox checked={reuse} disabled={busy} onChange={event => setReuse(event.target.checked)}>
+            {prompt.preview
+              ? (zh ? '本次连接中，5 分钟内再次预览此文件免确认' : 'Skip confirmation for this file preview for 5 minutes in this session')
+              : (zh ? '本次连接中，5 分钟内刷新此目录免确认' : 'Skip confirmation for this folder listing for 5 minutes in this session')}
+          </Checkbox>
+        )}
         <div className='sudo-label'>
           <strong>{zh ? '身份验证' : 'Authentication'}</strong>
           <span>{zh ? '免密 sudo 可留空' : 'Leave blank for passwordless sudo'}</span>

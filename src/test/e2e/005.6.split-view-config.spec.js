@@ -291,6 +291,7 @@ it('confirms protected reads and switches from editing to preview to download', 
   fs.writeFileSync(join(rootDir, 'huge.log'), '')
   fs.truncateSync(join(rootDir, 'huge.log'), 16 * 1024 * 1024 + 1)
   let requests = 0
+  let listings = 0
   const server = await startTestSshServer({
     port: 0,
     rootDir,
@@ -302,7 +303,10 @@ it('confirms protected reads and switches from editing to preview to download', 
       const token = command.split(' ')[3]
       channel.once('data', chunk => {
         const valid = chunk.toString() === TEST_PASSWORD + '\n' && !command.includes(TEST_PASSWORD)
-        if (valid) channel.write(command.includes('private-dir') ? 'inside.txt\0f644 19 1 1 0 0\0' : protectedText)
+        if (valid && command.includes('private-dir')) {
+          const name = ++listings === 1 ? 'inside.txt' : 'refreshed.txt'
+          channel.write(name + '\0f644 19 1 1 0 0\0')
+        } else if (valid) channel.write(protectedText)
         channel.exit(valid ? 0 : 1)
         channel.end()
       })
@@ -360,6 +364,10 @@ it('confirms protected reads and switches from editing to preview to download', 
     await expect(dialog.locator('.cm-content')).toHaveText(protectedText)
     expect(requests).toBe(1)
     await close()
+    await open('protected.txt')
+    await expect(dialog.locator('.cm-content')).toHaveText(protectedText)
+    await expect(prompt).toBeHidden()
+    await close()
     await open('large.log')
     await expect(dialog.locator('.code-status')).toContainText('Read-only preview')
     await expect(dialog.locator('.cm-content')).toHaveAttribute('contenteditable', 'false')
@@ -387,12 +395,21 @@ it('confirms protected reads and switches from editing to preview to download', 
     await expect(prompt).toContainText('View folder with sudo')
     await prompt.locator('.ant-btn-default').click()
     await expect(prompt).toBeHidden()
-    expect(requests).toBe(1)
+    expect(requests).toBe(2)
     await open('private-dir')
     await prompt.locator('input[aria-label="sudo password"]').fill(TEST_PASSWORD)
     await prompt.locator('.ant-btn-primary').click()
     await expect(page.locator('.session-current .file-list.remote .sftp-item[title="inside.txt"]')).toBeVisible()
-    expect(requests).toBe(2)
+    expect(requests).toBe(3)
+    await page.locator('.session-current .file-list.remote .sftp-item[title="inside.txt"]').click({ button: 'right' })
+    const more = page.locator('[data-menu-id$="more-submenu"]:visible')
+    const refresh = page.locator('.ant-dropdown-menu-item[data-menu-id$="refresh"]:visible')
+    await expect(more.or(refresh).first()).toBeVisible()
+    if (await more.isVisible()) await more.hover()
+    await refresh.click()
+    await expect(page.locator('.session-current .file-list.remote .sftp-item[title="refreshed.txt"]')).toBeVisible()
+    await expect(prompt).toBeHidden()
+    expect(requests).toBe(4)
 
     // Simulate denied mutations in the pane. Cancel every prompt and ensure
     // none of the queued operations are sent over the SSH channel.
@@ -416,7 +433,7 @@ it('confirms protected reads and switches from editing to preview to download', 
       await prompt.locator('.ant-btn-default').click()
     }
     expect(await page.evaluate(() => window.mutations)).toEqual(actions.map(() => true))
-    expect(requests).toBe(2)
+    expect(requests).toBe(4)
   } finally {
     await app?.close()
     await stopTestSshServer(server)

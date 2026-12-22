@@ -4,6 +4,16 @@ const { Writable } = require('node:stream')
 const fs = require('node:fs')
 const { dirname, join } = require('node:path')
 
+const { SudoReadCache } = require('./sudo-read-cache')
+
+function readCache (session) {
+  if (session.closed) throw new Error('SFTP session closed')
+  if (!session.sudoReads) {
+    session.sudoReads = new SudoReadCache(session.client)
+  }
+  return session.sudoReads
+}
+
 const previewLimit = 16 * 1024 * 1024
 
 function permissionDenied (err) {
@@ -37,6 +47,9 @@ async function runSudo (client, body, args, password, sink, transfer) {
   const auth = password ? '-S -p ' + token : '-n'
   const command = 'sudo ' + auth + ' -- /bin/sh -c ' + quote(script) + ' electerm ' + args.map(quote).join(' ')
   const failure = new Error('sudo operation failed. Check the password, sudo policy and target path.')
+  const denied = Object.assign(new Error(failure.message), { sudoDenied: true })
+  let challenged = false
+  let received = false
   let flushed
   let channel
   let timer
@@ -56,12 +69,14 @@ async function runSudo (client, body, args, password, sink, transfer) {
           diagnostic = (diagnostic + chunk).slice(-4096)
           if (!diagnostic.includes(token)) return
           diagnostic = ''
-          if (!password) return reject(failure)
+          if (!password) return reject(denied)
+          challenged = true
           stream.write(password + '\n')
           password = ''
         })
-        stream.once('close', code => code === 0 ? resolve() : reject(failure))
+        stream.once('close', code => code === 0 ? resolve() : reject(code === 1 && !received ? denied : failure))
         stream.once('data', () => {
+          received = true
           clearTimeout(timer)
           password = ''
         })
@@ -84,6 +99,7 @@ async function runSudo (client, body, args, password, sink, transfer) {
       })
     })
     await flushed
+    return challenged
   } finally {
     clearTimeout(timer)
     timer = null
@@ -94,7 +110,7 @@ async function runSudo (client, body, args, password, sink, transfer) {
   }
 }
 
-async function readPreview (session, path, password) {
+async function readPreview (session, path, password, reuse) {
   const chunks = []
   let bytes = 0
   const makeSink = () => new Writable({
@@ -109,9 +125,10 @@ async function readPreview (session, path, password) {
     await session.withFileHandle(() => pipeline(session.sftp.createReadStream(path), makeSink()))
   } catch (error) {
     if (bytes || !permissionDenied(error) || !supportsSudoFile(session.client, path, session.initOptions?.encode)) throw error
-    if (password === undefined) return { denied: true }
-    if (session.closed) throw new Error('SFTP session closed')
-    await readAsAdmin(session.client, path, password, makeSink())
+    return readCache(session).read('preview', path, password, reuse, async credential => {
+      const challenged = await readAsAdmin(session.client, path, credential, makeSink())
+      return { challenged, result: { text: Buffer.concat(chunks, bytes).toString('utf8'), bytes } }
+    })
   }
   return { text: Buffer.concat(chunks, bytes).toString('utf8'), bytes }
 }
@@ -136,4 +153,4 @@ async function elevatedDownload (transfer, password) {
   }
 }
 
-module.exports = { runSudo, readPreview, elevatedDownload, permissionDenied, supportsSudoFile }
+module.exports = { readCache, runSudo, readPreview, elevatedDownload, permissionDenied, supportsSudoFile }

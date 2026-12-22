@@ -799,6 +799,12 @@ export default class Sftp extends Component {
     const cancelled = Object.assign(new Error('Cancelled'), { sudoCancelled: true })
     const job = this.sudoQueue.then(async () => {
       if (!current()) throw cancelled
+      const asPage = items => func === 'listPage' ? { items, cursor: null } : items
+      if (operation === 'list') {
+        const result = await client.sudoFileAction('list', remotePath, null, null, true)
+        if (!current()) throw cancelled
+        if (!result.denied) return asPage(result)
+      }
       const { host, username, port, srcId } = this.props.tab
       const answer = await new Promise(resolve => {
         const prompt = {
@@ -810,7 +816,7 @@ export default class Sftp extends Component {
           operation,
           remotePath,
           target,
-          handleAnswer: (password, commit) => resolve({ password, commit })
+          handleAnswer: (password, commit, reuse) => resolve({ password, commit, reuse })
         }
         this.sudoPrompt = prompt
         this.setState({ sudoPrompt: prompt })
@@ -818,9 +824,9 @@ export default class Sftp extends Component {
       this.sudoPrompt = null
       if (!this.disposed) this.setState({ sudoPrompt: null })
       if (!current() || answer.password === null) throw cancelled
-      const result = await client.sudoFileAction(operation, remotePath, target, answer.password)
+      const result = await client.sudoFileAction(operation, remotePath, target, answer.password, answer.reuse)
       answer.commit?.()
-      return func === 'listPage' ? { items: result, cursor: null } : result
+      return asPage(result)
     })
     this.sudoQueue = job.catch(() => {})
     return job

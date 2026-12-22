@@ -1,5 +1,5 @@
 const { Writable } = require('node:stream')
-const { supportsSudoFile, permissionDenied, runSudo } = require('./elevated-read')
+const { supportsSudoFile, permissionDenied, readCache, runSudo } = require('./elevated-read')
 
 // NUL delimiters preserve spaces and newlines. BSD stat for macOS, GNU find for Linux.
 const listing = String.raw`
@@ -65,7 +65,7 @@ function parseListing (data) {
   return items
 }
 
-async function sudoFileAction (session, action, path, target, password) {
+async function sudoFileAction (session, action, path, target, password, reuse) {
   const script = scripts.get(action)
   const moving = action === 'rename' || action === 'mv'
   if (!script || session.closed || !validPath(path) ||
@@ -85,8 +85,14 @@ async function sudoFileAction (session, action, path, target, password) {
     }
   })
   const args = moving || action === 'chmod' ? [path, target] : [path]
+  if (action === 'list') {
+    return readCache(session).read(action, path, password ?? undefined, reuse, async credential => {
+      const challenged = await runSudo(session.client, script, args, credential, sink)
+      return { challenged, result: parseListing(Buffer.concat(chunks)) }
+    })
+  }
   await runSudo(session.client, script, args, password, sink)
-  return action === 'list' ? parseListing(Buffer.concat(chunks)) : true
+  return true
 }
 
 module.exports = { sudoFileAction, canRetry, parseListing }
