@@ -843,6 +843,19 @@ describe('SSH agent auth', () => {
     }
   })
 
+  test('a keepalive interval with time units is imported in full', async () => {
+    const configPath = path.join(tmpDir, 'config')
+    const intervals = { 90: 90, '1m': 60, '2M': 120, '1h30m': 5400, '1m30': 90, soon: undefined }
+    fs.writeFileSync(configPath, Object.keys(intervals).map((value, i) => {
+      return `Host host${i}\n  HostName 127.0.0.1\n  ServerAliveInterval ${value}`
+    }).join('\n'))
+    const bookmarks = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    assert.deepEqual(
+      bookmarks.map(b => b.keepaliveInterval),
+      Object.values(intervals).map(seconds => seconds && seconds * 1000)
+    )
+  })
+
   test('a legacy inline encrypted identity reuses its agent signer and can still sign without it', async t => {
     const old = generateKey({ dir: tmpDir, name: 'legacy-key' })
     const other = generateKey({ dir: tmpDir, name: 'other-key' })
