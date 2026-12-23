@@ -47,6 +47,48 @@ for (const labels of cases) {
   test(`General and Terminal support search, immediate edits and validated JSON (${labels.locale})`, () => checkEditors(labels))
 }
 
+test('large keyword lists mount one page and preserve edits across settings switches', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && !window.store.initLoadingData)
+    const rules = Array.from({ length: 200 }, (_, i) => ({ keyword: 'rule' + i, color: 'red' }))
+    const [terminalName, commonName, keywordName] = await page.evaluate(keywords => {
+      window.store.setConfig({ keywords })
+      window.store.openSetting()
+      return ['terminal', 'common', 'keyword'].map(key => window.translate(key))
+    }, rules)
+    const nav = page.locator('.preferences-nav')
+    const terminal = nav.getByText(terminalName, { exact: true })
+    await terminal.click()
+    const editor = page.locator('[data-setting="keywords"]')
+    const rows = editor.locator('.settings-keyword')
+    await expect(rows).toHaveCount(10)
+    await editor.locator('.ant-pagination-item-2').click()
+    const input = rows.first().getByRole('textbox')
+    await expect(input).toHaveValue('rule10')
+    await input.fill('[')
+    await expect(editor.locator('.ant-form-item-explain-error')).toBeVisible()
+    const saved = () => page.evaluate(() => window.store.config.keywords)
+    expect(await saved()).toEqual(rules)
+    await input.fill('edited')
+    rules[10].keyword = 'edited'
+    expect(await saved()).toEqual(rules)
+    await editor.getByRole('button').filter({ hasText: keywordName }).click()
+    await expect(rows).toHaveCount(1)
+    await expect(input).toHaveValue('')
+    await rows.getByRole('button').click()
+    await expect(input).toHaveValue('rule190')
+    await nav.getByText(commonName, { exact: true }).click()
+    await expect(rows).toHaveCount(0)
+    await terminal.click()
+    await expect(rows).toHaveCount(10)
+    expect(await saved()).toEqual(rules)
+  } finally {
+    await app.close()
+  }
+})
+
 test('Swedish settings validation and new bookmark labels', async () => {
   const options = isolatedAppOptions(test.info().outputPath('profile'))
   options.env.LC_ALL = 'sv_SE.UTF-8'
