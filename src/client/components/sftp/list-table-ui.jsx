@@ -106,7 +106,8 @@ export default class FileListTable extends Component {
   componentDidUpdate (prevProps) {
     const { reveal, fileList, path } = this.props
     const filterChanged = prevProps.keyword !== this.props.keyword
-    const reposition = filterChanged || prevProps.height !== this.props.height
+    const reposition = filterChanged || prevProps.height !== this.props.height ||
+      prevProps.showFilter !== this.props.showFilter
     if (prevProps.path !== path || (reveal && (prevProps.reveal !== reveal || reposition))) {
       this.revealItem()
     } else if (prevProps.sortProp !== this.props.sortProp || prevProps.sortDirection !== this.props.sortDirection ||
@@ -390,9 +391,8 @@ export default class FileListTable extends Component {
   render () {
     const { fileList, height, type } = this.props
     // Session already removed the tab strip and terminal controls for SSH.
-    const reserved = this.props.isFtp
-      ? controlsHeight + 90
-      : sftpControlsHeight + (this.props.keyword ? rowHeight : 0)
+    const controls = this.props.isFtp ? controlsHeight + 90 : sftpControlsHeight
+    const reserved = controls + (this.props.showFilter ? rowHeight : 0)
     const containerHeight = Math.max(0, (this.props.scrollSection ? minSftpHeight : height) - reserved)
     const props = {
       ref: this.containerRef,

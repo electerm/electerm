@@ -103,9 +103,9 @@ it('copies terminal selections after saving a remote file in split view', async 
   }
 })
 
-async function withSplitSession (run) {
+async function withSplitSession (run, extraFiles = []) {
   const rootDir = fs.mkdtempSync(join(appOptions.env.TEMP, 'split-'))
-  for (const name of ['remote.txt', 'remote1.txt', 'remote2.txt']) {
+  for (const name of ['remote.txt', 'remote1.txt', 'remote2.txt', ...extraFiles]) {
     fs.writeFileSync(join(rootDir, name), 'sample')
   }
   const server = await startTestSshServer({ port: 0, rootDir })
@@ -142,6 +142,68 @@ async function withSplitSession (run) {
     await stopTestSshServer(server)
   }
 }
+
+it('searches the focused file list with an IME and leaves terminal search independent', async () => {
+  await withSplitSession(async ({ page, session, local, remote, terminal }) => {
+    const remoteInput = remote.locator('.sftp-keyword-bar input')
+    const localInput = local.locator('.sftp-keyword-bar input')
+    const find = () => page.keyboard.press('ControlOrMeta+f')
+    await remote.locator('.sftp-item[title="remote.txt"]').click()
+    await local.hover()
+    await find()
+    await expect(remoteInput).toBeFocused()
+    await expect(session.locator('.term-search-wrap')).toBeHidden()
+
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Input.imeSetComposition', { text: 'baogao', selectionStart: 6, selectionEnd: 6 })
+    await expect(remoteInput).toHaveValue('baogao')
+    await expect(remote.locator('.real-file-item')).toHaveCount(4)
+    await cdp.send('Input.insertText', { text: '报告' })
+    await expect(remote.locator('.real-file-item')).toHaveCount(1)
+    await expect(remote.locator('.sftp-item[title="报告.pdf"]')).toBeVisible()
+
+    await local.locator('.sftp-title input').focus()
+    await find()
+    await expect(localInput).toBeFocused()
+    await page.keyboard.type('Doc')
+    await expect(local.locator('.sftp-item[title="Documents"]')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(localInput).toBeHidden()
+    await expect(remoteInput).toHaveValue('报告')
+
+    await remote.locator('.sftp-panel-title').click()
+    await find()
+    await expect(remoteInput).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(remoteInput).toBeHidden()
+    await expect(remote.locator('.real-file-item')).toHaveCount(4)
+
+    await terminal.locator('.xterm-helper-textarea').focus()
+    await find()
+    await expect(session.locator('.term-search-wrap input')).toBeFocused()
+    await expect(remoteInput).toBeHidden()
+  }, ['报告.pdf'])
+})
+
+it('routes search to the terminal after opening split view from the file manager', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    const session = page.locator('.session-current')
+    await session.locator('.fileManager.type-tab').click()
+    await expect(session.locator('.sftp-section')).toBeVisible()
+    await page.keyboard.press('ControlOrMeta+f')
+    await expect(session.locator('.sftp-keyword-bar input')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(session.locator('.sftp-keyword-bar')).toBeHidden()
+    await session.locator('.split-view-toggle').click()
+    await session.locator('.xterm-helper-textarea').focus()
+    await page.keyboard.press('ControlOrMeta+f')
+    await expect(session.locator('.term-search-wrap input')).toBeFocused()
+  } finally {
+    await app.close()
+  }
+})
 
 it('switches split positions without replacing the SSH terminal and restores the layout', async () => {
   await withSplitSession(async ({ page, session, local, remote, terminal, divider, menu }) => {
@@ -216,7 +278,7 @@ it('drops the hidden local selection and sends shortcuts to remote files', async
     await page.keyboard.press('ControlOrMeta+c')
     expect(await page.evaluate(() => window.copied.sort())).toEqual(['remote.txt', 'remote1.txt', 'remote2.txt'])
     await page.keyboard.type('rem')
-    await expect(remote.locator('.sftp-keyword-bar')).toHaveText('rem')
+    await expect(remote.locator('.sftp-keyword-bar input')).toHaveValue('rem')
   })
 })
 
@@ -258,7 +320,7 @@ it('keeps file rows visible after dragging and restoring a stacked split', async
     await page.keyboard.press('ArrowDown')
     await expect(rows.last()).toHaveClass(/selected/)
     await page.keyboard.type('r')
-    await expect(remote.locator('.sftp-keyword-bar')).toHaveText('r')
+    await expect(remote.locator('.sftp-keyword-bar input')).toHaveValue('r')
     await expect(rows.last()).toBeInViewport({ ratio: 0.95 })
 
     // A saved split from a taller window may exceed the current limit.
@@ -326,7 +388,7 @@ it('keeps file rows reachable in short multi-session grids', async () => {
       await expect(selected).toBeInViewport({ ratio: 0.95 })
     }
     await page.keyboard.type('r')
-    await expect(remote.locator('.sftp-keyword-bar')).toHaveText('r')
+    await expect(remote.locator('.sftp-keyword-bar input')).toHaveValue('r')
     await expect(rows.nth(1)).toBeInViewport({ ratio: 0.95 })
   })
 })

@@ -51,6 +51,7 @@ export default class Sftp extends Component {
       id: props.id || generate(),
       selectedFiles: new Set(),
       selectedType: '',
+      searchType: null,
       lastClickedFile: null,
       onEditFile: false,
       ...this.defaultState(),
@@ -205,10 +206,23 @@ export default class Sftp extends Component {
     return (currentBatchTabId === tab.id && (pane === paneMap.fileManager || sshSftpSplitView)) || isFtp
   }
 
-  updateKeyword = (keyword, type) => {
-    this.setState({
-      [`${type}Keyword`]: keyword
+  filterInputs = { local: createRef(), remote: createRef() }
+
+  focusFilter = () => {
+    if (this.state.onEditFile || this.onDelete) return
+    const type = this.getShortcutTarget(this.focusedType || this.hoverType)
+    this.setState({ searchType: type }, () => {
+      const input = this.filterInputs[type].current
+      input?.focus()
+      input?.select()
     })
+  }
+
+  closeFilter = type => {
+    this.setState(prev => ({
+      [`${type}Keyword`]: '',
+      searchType: prev.searchType === type ? null : prev.searchType
+    }))
   }
 
   // Side (local/remote) the mouse is currently over; used by type-to-filter
@@ -222,9 +236,9 @@ export default class Sftp extends Component {
     return this.props.hideLocal && this.shouldRenderRemote()
   }
 
-  getShortcutTarget = hoverType => {
+  getShortcutTarget = preferredType => {
     if (this.remoteOnly) return typeMap.remote
-    return hoverType || this.state.lastClickedFile?.type || typeMap.local
+    return preferredType || this.state.lastClickedFile?.type || typeMap.local
   }
 
   // Type-to-filter: plain keystrokes edit the keyword of the hovered
@@ -239,27 +253,19 @@ export default class Sftp extends Component {
     }
     const type = this.getShortcutTarget(this.hoverType)
     const prop = `${type}Keyword`
-    let edit
-    if (e.key === 'Backspace') {
-      if (!this.state[prop]) {
-        return false
-      }
-      edit = k => k.slice(0, -1)
-    } else if (e.key === 'Escape') {
-      if (!this.state[prop]) {
-        return false
-      }
-      edit = () => ''
+    if (e.key === 'Escape') {
+      if (!this.state[prop] && this.state.searchType !== type) return false
+      this.closeFilter(type)
+    } else if (e.key === 'Backspace') {
+      if (!this.state[prop]) return false
+      this.setState(prev => ({ [prop]: prev[prop].slice(0, -1) }))
     } else if (e.key.length === 1) {
-      edit = k => k + e.key
+      this.setState(prev => ({ [prop]: prev[prop] + e.key }))
     } else {
       return false
     }
     e.preventDefault()
     e.stopPropagation()
-    this.setState(prev => ({
-      [prop]: edit(prev[prop] || '')
-    }))
     return true
   }
 
@@ -1088,6 +1094,7 @@ export default class Sftp extends Component {
     if (changed || navigate) {
       update[pathKey + 'Temp'] = path
       update[type + 'Keyword'] = ''
+      if (this.state.searchType === type) update.searchType = null
     }
     const visible = this.getFileList(type, files, update[type + 'Keyword'], update.remoteServerOrder)
     const replace = !!((current && changed) || requestedItem)
@@ -1397,6 +1404,11 @@ export default class Sftp extends Component {
     // A short grid cell can be smaller than the controls alone. Let the
     // whole section scroll so the file list is still reachable.
     const scrollSection = !this.props.isFtp && style.height < minSftpHeight
+    const keyword = this.state[type + 'Keyword']
+    const showFilter = !!keyword || this.state.searchType === type
+    // A file row may receive a click without taking DOM focus. Moving the
+    // mouse afterwards should only affect plain type-to-filter.
+    const focusSide = () => { this.focusedType = type }
     const listProps = {
       store: window.store,
       id,
@@ -1417,7 +1429,8 @@ export default class Sftp extends Component {
       sortDirection: this.state[`sortDirection.${type}`],
       width,
       path: this.state[type + 'Path'],
-      keyword: this.state[type + 'Keyword'],
+      keyword,
+      showFilter,
       showHidden: this.state[type + 'ShowHiddenFile'],
       reveal: this.state.selectedFiles.has(this.state[type + 'Reveal']?.id) ? this.state[type + 'Reveal'] : undefined,
       loadMore: type === typeMap.remote && this.state.remoteCursor && !loading &&
@@ -1459,6 +1472,8 @@ export default class Sftp extends Component {
         style={scrollSection ? { ...style, overflowY: 'auto', overflowX: 'hidden' } : style}
         key={type}
         onMouseEnter={() => this.onMouseEnterSection(type)}
+        onPointerDownCapture={focusSide}
+        onFocusCapture={focusSide}
       >
         <Spin spinning={loading}>
           <div className='pd1 sftp-panel'>
@@ -1468,11 +1483,15 @@ export default class Sftp extends Component {
             <AddressBar
               {...addrProps}
             />
-            <KeywordBar
-              keyword={this.state[`${type}Keyword`]}
-              type={type}
-              updateKeyword={this.updateKeyword}
-            />
+            {showFilter && (
+              <KeywordBar
+                inputRef={this.filterInputs[type]}
+                keyword={keyword}
+                onFocus={this.state.searchType === type ? undefined : () => this.setState({ searchType: type })}
+                onChange={value => this.setState({ [type + 'Keyword']: value })}
+                onClose={() => this.closeFilter(type)}
+              />
+            )}
             <div
               className={`file-list ${type} relative`}
             >

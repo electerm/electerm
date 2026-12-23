@@ -237,6 +237,11 @@ export default class SessionWrapper extends Component {
     }
   }
 
+  get terminalVisible () {
+    const { pane, sshSftpSplitView } = this.props.tab
+    return pane === paneMap.terminal || (sshSftpSplitView && this.canSplitView())
+  }
+
   renderTerminals = percent => {
     const {
       sessionOptions,
@@ -247,7 +252,7 @@ export default class SessionWrapper extends Component {
       tab
     } = this.props
     const {
-      pane, type, sshSftpSplitView
+      pane, type
     } = tab
     if (type === terminalWebType) {
       const webProps = {
@@ -334,10 +339,7 @@ export default class SessionWrapper extends Component {
       )
     }
 
-    const cls = pane === paneMap.terminal ||
-      (sshSftpSplitView && this.canSplitView())
-      ? 'terms-box'
-      : 'terms-box hide'
+    const cls = this.terminalVisible ? 'terms-box' : 'terms-box hide'
     const {
       width,
       height
@@ -653,7 +655,7 @@ export default class SessionWrapper extends Component {
           onOpenContextMenu={this.handleOpenContextMenu}
           onExitGracefully={this.handleExitGracefully}
         />
-        {isActive && <TermSearch tab={tab} store={window.store} />}
+        {isActive && <TermSearch tab={tab} store={window.store} visible={this.terminalVisible} />}
         <Suspense fallback={null}>
           {this.renderViews()}
         </Suspense>
