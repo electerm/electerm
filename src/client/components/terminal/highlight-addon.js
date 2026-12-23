@@ -6,7 +6,33 @@ const writeSize = 8 * 1024
 // OSC ends on BEL too. ESC interrupts the current sequence and starts another.
 /* eslint-disable no-control-regex */
 const controls = /(\x1b\]|\x9d)[^\x07\x18\x1a\x1b\x9c]*|(\x1b[PX^_]|[\x90\x98\x9e\x9f])[^\x18\x1a\x1b\x9c]*|(\x1b\[|\x9b)[ -?]*|(\x1b)[ -/]*/g
+
+// Everything that changes the text color: SGR, save / restore cursor and reset.
+const colorControls = /\x1b(?:\[([\d;:]*)m|([78c]))/g
+const unfinishedControl = /\x1b(?:\[[\d;:]*)?$/
 /* eslint-enable no-control-regex */
+
+const defaultColor = '39'
+
+// Text color after an SGR sequence with these parameters.
+function nextColor (params, color) {
+  const list = params.split(';')
+  for (let i = 0; i < list.length; i++) {
+    const param = list[i]
+    const code = Number(param.split(':')[0])
+    if (code === 0) {
+      color = defaultColor
+    } else if (code === 38 || code === 48 || code === 58) {
+      // 38;5;n and 38;2;r;g;b span several parameters, 38:5:n is a single one
+      const size = param.includes(':') ? 1 : { 5: 3, 2: 5 }[list[i + 1]] || 1
+      if (code === 38) color = list.slice(i, i + size).join(';')
+      i += size - 1
+    } else if ((code >= 30 && code <= 39) || (code >= 90 && code <= 97)) {
+      color = param
+    }
+  }
+  return color
+}
 
 export class KeywordHighlighterAddon {
   constructor (keywords, isHighlightDisabled = () => false, flowControlled = false) {
@@ -14,6 +40,10 @@ export class KeywordHighlighterAddon {
     this.flowControlled = flowControlled
     this.isHighlightDisabled = isHighlightDisabled
     this.compiledPatterns = this.compilePatterns()
+    // Text color the program itself has set, put back after each keyword
+    this.color = defaultColor
+    this.savedColor = defaultColor
+    this.unfinished = ''
     // Lines longer than this are written without highlighting. Write coalescing
     // in the attach addon merges ordinary command output (e.g. `show running-config`)
     // into chunks well over this size, so large writes are highlighted line by
@@ -73,6 +103,19 @@ export class KeywordHighlighterAddon {
       .replace(/\033/g, '\\033')
   }
 
+  // Follow the program's own text color. Sequences can be split over writes.
+  trackColor = (data) => {
+    const text = this.unfinished + data
+    if (!text.includes('\x1b')) return
+    for (const [, params, control] of text.matchAll(colorControls)) {
+      if (control === '7') this.savedColor = this.color
+      else if (control === '8') this.color = this.savedColor
+      else if (control === 'c') this.color = this.savedColor = defaultColor
+      else this.color = nextColor(params, this.color)
+    }
+    this.unfinished = unfinishedControl.exec(text)?.[0] || ''
+  }
+
   highlightKeywords = (text) => {
     // Early exit if no patterns
     if (this.compiledPatterns.length === 0) {
@@ -106,6 +149,7 @@ export class KeywordHighlighterAddon {
     // Highlight only plain text segments using two-phase approach
     // to prevent patterns from interfering with each other's ANSI codes
     const result = segments.map(seg => {
+      this.trackColor(seg.content)
       if (seg.type === 'ansi') {
         return seg.content
       }
@@ -144,7 +188,7 @@ export class KeywordHighlighterAddon {
       let pos = 0
       for (const m of filtered) {
         highlighted += content.slice(pos, m.start)
-        highlighted += m.colorCode + m.text + '\u001b[0m'
+        highlighted += m.colorCode + m.text + `\u001b[${this.color}m`
         pos = m.end
       }
       highlighted += content.slice(pos)
@@ -159,7 +203,9 @@ export class KeywordHighlighterAddon {
   highlightChunk = (text, enabled = true) => {
     if (!this.compiledPatterns.length) return text
     if (!enabled || text.length > this.maxHighlightChunkLength) {
-      return this.flowControlled ? this.highlightStream(text, false) : text
+      if (this.flowControlled) return this.highlightStream(text, false)
+      this.trackColor(text)
+      return text
     }
     if (text.length <= this.maxHighlightLength) return this.highlightLine(text)
     return text.split('\n').map(this.highlightLine).join('\n')
@@ -169,13 +215,16 @@ export class KeywordHighlighterAddon {
     // Apply the limit to the entire line before splitting out ANSI codes.
     const format = line.length <= this.maxHighlightLength
     if (this.flowControlled) return this.highlightStream(line, format)
-    return format ? this.highlightKeywords(line) : line
+    if (format) return this.highlightKeywords(line)
+    this.trackColor(line)
+    return line
   }
 
   // A drain can fall anywhere in an OSC title, an image or a CSI command.
   // Forward every fragment immediately, retaining just its introducer so
   // that a highlight escape can never interrupt the payload on the next write.
   highlightStream (data, format) {
+    if (!format) this.trackColor(data)
     const prefix = this.controlPrefix || ''
     const text = prefix + data
     this.controlPrefix = ''
@@ -191,7 +240,11 @@ export class KeywordHighlighterAddon {
       } else if (text[end] !== '\x1b') {
         controls.lastIndex = ++end
       }
-      if (format) result += text.slice(Math.max(pos, match.index), end)
+      if (format) {
+        const control = text.slice(Math.max(pos, match.index), end)
+        this.trackColor(control)
+        result += control
+      }
       pos = end
     }
     return format ? result + this.highlightKeywords(text.slice(pos)) : data
