@@ -175,12 +175,14 @@ function urlPathIndex (address, protocol) {
   const index = address.search(/[/#]/)
   if (index < 0 || protocol !== 'ftp') return index
 
-  // Older FTP bookmarks wrote passwords literally. A prefix such as "me:p"
-  // cannot be a host and numeric port, so "me:p/ass@host" is still unambiguous.
+  // Older FTP bookmarks wrote passwords literally. An empty host after '@'
+  // or a nonnumeric port means the credentials can continue past this slash.
   const prefix = address.slice(0, index)
   const host = prefix.slice(prefix.lastIndexOf('@') + 1)
   const colon = host.indexOf(':')
-  if (colon > 0 && !host.startsWith('[') && !/^\d*$/.test(host.slice(colon + 1))) {
+  const missingHost = !host && prefix.includes(':')
+  const invalidPort = colon > 0 && !host.startsWith('[') && !/^\d*$/.test(host.slice(colon + 1))
+  if (missingHost || invalidPort) {
     const at = address.indexOf('@', index)
     if (at >= 0) {
       const path = address.slice(at + 1).search(/[/#]/)
@@ -263,7 +265,9 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       connectionString = connectionString.slice(0, queryMatch.index)
 
       const prefix = queryStr.match(/(?:^|&)opts=(["']|%22)?(?:\s|%20|\+)*(?=\{|%7[bB])/)
-      if (prefix) {
+      // Only copied web bookmarks append their options to a URL that may
+      // already include a fragment. Elsewhere the fragment is not an option.
+      if (prefix && (protocol === 'web' || !queryStr.slice(0, prefix.index).includes('#'))) {
         const value = queryStr.slice(prefix.index + prefix[0].length)
         const quote = prefix[1] || ''
         const rawLength = value.startsWith('{') ? rawOptsLength(value) : undefined
@@ -281,7 +285,6 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       }
     }
 
-    // Copy Bookmark may append opts after a fragment. Extract those first.
     let fragment = ''
     const hashIndex = queryStr.indexOf('#')
     if (hashIndex >= 0 && ['web', 'ftp', 'electerm'].includes(protocol)) {
@@ -313,8 +316,15 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     if (finalProtocol === 'web' || finalProtocol === 'ftp') {
       const pathIndex = urlPathIndex(connectionString, finalProtocol)
       if (pathIndex >= 0) {
-        webPath = connectionString.slice(pathIndex)
+        const suffix = connectionString.slice(pathIndex)
         connectionString = connectionString.slice(0, pathIndex)
+        if (finalProtocol === 'web') {
+          webPath = suffix
+        } else if (suffix.includes('#')) {
+          // A '?' after an FTP fragment belongs to the fragment.
+          queryStr = ''
+          optsStr = ''
+        }
       }
     }
 
@@ -463,7 +473,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       }
     } else if (finalProtocol === 'web') {
       const portPart = port && Number(port) !== DEFAULT_PORTS[webProtocol] ? `:${port}` : ''
-      const query = queryStr ? `?${queryStr}` : ''
+      const query = queryStr || queryMatch?.[1].startsWith('#') ? `?${queryStr}` : ''
       opts.url = `${webProtocol}://${hostOrPath}${portPart}${webPath}${query}${fragment}`
     } else {
       // SSH, Telnet, VNC, RDP, Spice, FTP
