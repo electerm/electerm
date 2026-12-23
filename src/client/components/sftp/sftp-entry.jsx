@@ -33,7 +33,7 @@ import Client from '../../common/sftp'
 import ListTable, { minSftpHeight } from './list-table-ui'
 import deepCopy from 'json-deep-copy'
 import isValidPath from '../../common/is-valid-path'
-import normalizeRemotePath from '../../common/normalize-remote-path'
+import normalizeRemotePath, { normalizeRemoteCwd } from '../../common/normalize-remote-path'
 import { LoadingOutlined, ReloadOutlined } from '@ant-design/icons'
 import * as owner from './owner-list'
 import AddressBar from './address-bar'
@@ -284,7 +284,7 @@ export default class Sftp extends Component {
     // A newer cwd supersedes the first remote request even before either pane loads.
     if (cwd && (this.state.inited || this.requests.remote)) {
       const remote = this.shouldRenderRemote()
-      this.listDirectory(remote ? typeMap.remote : typeMap.local, { path: remote ? normalizeRemotePath(cwd) : cwd })
+      this.listDirectory(remote ? typeMap.remote : typeMap.local, { path: remote ? normalizeRemoteCwd(cwd) : cwd })
     }
   }
 
@@ -595,7 +595,7 @@ export default class Sftp extends Component {
 
   initRemoteAll = async (path) => {
     await Promise.all([
-      this.remoteList(false, normalizeRemotePath(path)),
+      this.remoteList(false, normalizeRemoteCwd(path)),
       this.remoteListOwner().catch(e => console.debug('remoteListOwner error:', e))
     ])
   }
@@ -961,7 +961,7 @@ export default class Sftp extends Component {
         if (!returnList && this.requests[type] !== request) return
         // Panel paths already contain literal directory entries. Reinterpreting
         // /C:\notes here would change a Unix filename on navigation or refresh.
-        request.path ||= normalizeRemotePath(this.props.tab.startDirectory || await this.getPwd(client))
+        request.path ||= normalizeRemotePath(this.props.tab.startDirectory) || normalizeRemoteCwd(await this.getPwd(client))
       } else {
         request.path ||= (!home && this.getCwdLocal()) || this.getLocalHome()
       }

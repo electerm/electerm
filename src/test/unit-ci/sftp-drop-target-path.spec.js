@@ -63,3 +63,13 @@ test('drops address an existing folder and parent literally, including backslash
     assert.equal(getDropTargetPath({ name, isDirectory: true }, '/srv', false), null)
   }
 })
+
+test('a WSL distribution root can receive drops from the picker or the parent row', async () => {
+  const { getDropTargetPath } = await target
+  for (const name of ['\\\\wsl.localhost\\Ubuntu', '\\\\wsl$\\Debian']) {
+    const row = { path: '/', name, isDirectory: true }
+    assert.equal(getDropTargetPath(row, '/', true), name)
+    assert.equal(getDropTargetPath({ ...row, isParent: true }, name + '\\home', true), name)
+    assert.equal(getDropTargetPath(row, '/', false), '/' + name)
+  }
+})

@@ -67,6 +67,8 @@ test('create and rename accept absolute destinations and preserve literal basena
     assert.equal(fileInputPath(type, '/srv', 'C:\\notes'), '/srv/C:\\notes')
     assert.equal(fileInputPath(type, '/srv', '\\\\notes'), '/srv/\\\\notes')
   }
+  assert.equal(fileInputPath('remote', '/C:/Users', 'D:/out.txt'), '/D:/out.txt')
+  assert.equal(fileInputPath('remote', '/C:/Users', 'D:report'), '/C:/Users/D:report')
   window.pre.sep = '\\'
   assert.equal(fileInputPath('local', 'C:\\srv', 'D:\\out'), 'D:\\out')
 })
@@ -79,4 +81,14 @@ test('only complete SFTP drive components select a Windows terminal path', async
   }
   assert.equal(sftpPathForTerminal('/C:'), 'C:\\')
   assert.equal(sftpPathForTerminal('/D:/Users/me'), 'D:\\Users\\me')
+})
+
+test('terminal sync keeps absolute Unix paths and converts bare Windows drives', async () => {
+  const { normalizeRemoteCwd, default: normalizeRemotePath, sftpPathForTerminal } = await import('../../client/common/normalize-remote-path.js')
+  for (const path of ['/C:\\notes', '/a\\b', '/C:docs', '/C:/Users', '/D:', '/']) {
+    assert.equal(normalizeRemoteCwd(sftpPathForTerminal(path)), path)
+  }
+  assert.equal(normalizeRemoteCwd('/C:\\notes/'), '/C:\\notes')
+  assert.equal(normalizeRemoteCwd('D:\\Users\\me'), '/D:/Users/me')
+  assert.equal(normalizeRemotePath('/C:\\notes'), '/C:/notes')
 })

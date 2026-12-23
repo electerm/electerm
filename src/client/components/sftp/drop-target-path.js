@@ -1,4 +1,4 @@
-import { joinPosixEntry } from '../../common/resolve.js'
+import { isWslDistroRoot, joinPosixEntry } from '../../common/resolve.js'
 import safeJoin from '../../common/safe-join.js'
 
 export function getDropTargetPath ({ path, name, isDirectory, isParent }, currentPath, isWindowsLocal) {
@@ -19,6 +19,7 @@ export function getDropTargetPath ({ path, name, isDirectory, isParent }, curren
     return target.slice(0, 2) + '\\'
   }
   if (useCurrent) return target
+  if (isWindowsLocal && base === '/' && isWslDistroRoot(name)) return name
   if (isWindowsLocal) return safeJoin(base, name)
   // This is an existing directory, not the name of the incoming file.
   // Never redirect a drop into a different folder by sanitizing its name.

@@ -1,3 +1,4 @@
+import normalizeRemotePath from './normalize-remote-path.js'
 import { isWin } from './platform.js'
 
 /**
@@ -81,6 +82,7 @@ export function joinPosixEntry (path, name) {
 // is unambiguous, whereas a drive or UNC prefix can be a literal basename.
 export function fileInputPath (type, path, name) {
   if (name.startsWith('/')) return name
+  if (type === 'remote' && /^[a-z]:\//i.test(name)) return normalizeRemotePath(name)
   return fileEntryPath({ type, path, name })
 }
 
