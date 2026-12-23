@@ -172,24 +172,25 @@ function decodeUserInfo (value) {
 }
 
 function urlPathIndex (address, protocol) {
-  const index = address.search(/[/#]/)
-  if (index < 0 || protocol !== 'ftp') return index
+  if (protocol !== 'ftp') return address.search(/[/#]/)
 
-  // Older FTP bookmarks wrote passwords literally. An empty host after '@'
-  // or a nonnumeric port means the credentials can continue past this slash.
-  const prefix = address.slice(0, index)
-  const host = prefix.slice(prefix.lastIndexOf('@') + 1)
-  const colon = host.indexOf(':')
-  const missingHost = !host && prefix.includes(':')
-  const invalidPort = colon > 0 && !host.startsWith('[') && !/^\d*$/.test(host.slice(colon + 1))
-  if (missingHost || invalidPort) {
+  // Old FTP bookmarks wrote passwords literally. A slash or hash can still
+  // be in the password if the preceding host is missing or its port is not
+  // numeric. Stop at the first plausible server, even if the path has '@'.
+  const delimiters = /[/#]/g
+  let match
+  while ((match = delimiters.exec(address))) {
+    const index = match.index
+    const host = address.slice(address.lastIndexOf('@', index) + 1, index)
+    const colon = host.indexOf(':')
+    const missingHost = !host && index > 0
+    const invalidPort = colon > 0 && !host.startsWith('[') && !/^\d*$/.test(host.slice(colon + 1))
+    if (!missingHost && !invalidPort) return index
     const at = address.indexOf('@', index)
-    if (at >= 0) {
-      const path = address.slice(at + 1).search(/[/#]/)
-      return path < 0 ? -1 : at + 1 + path
-    }
+    if (at < 0) return index
+    delimiters.lastIndex = at + 1
   }
-  return index
+  return -1
 }
 
 /**
@@ -259,10 +260,13 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
 
     let queryStr = ''
     let optsStr = ''
-    const queryMatch = connectionString.match(/\?(.+)$/)
-    if (queryMatch) {
-      queryStr = queryMatch[1]
-      connectionString = connectionString.slice(0, queryMatch.index)
+    const queryIndex = connectionString.indexOf('?')
+    // Copy Bookmark adds '?opts=' to a URL without a query and '&opts='
+    // when a '?' is already present, even if that query is empty.
+    const keepEmptyQuery = protocol === 'web' && queryIndex >= 0 && !connectionString.startsWith('?opts=', queryIndex)
+    if (queryIndex >= 0) {
+      queryStr = connectionString.slice(queryIndex + 1)
+      connectionString = connectionString.slice(0, queryIndex)
 
       const prefix = queryStr.match(/(?:^|&)opts=(["']|%22)?(?:\s|%20|\+)*(?=\{|%7[bB])/)
       // Only copied web bookmarks append their options to a URL that may
@@ -473,7 +477,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       }
     } else if (finalProtocol === 'web') {
       const portPart = port && Number(port) !== DEFAULT_PORTS[webProtocol] ? `:${port}` : ''
-      const query = queryStr || queryMatch?.[1].startsWith('#') ? `?${queryStr}` : ''
+      const query = queryStr || keepEmptyQuery ? `?${queryStr}` : ''
       opts.url = `${webProtocol}://${hostOrPath}${portPart}${webPath}${query}${fragment}`
     } else {
       // SSH, Telnet, VNC, RDP, Spice, FTP

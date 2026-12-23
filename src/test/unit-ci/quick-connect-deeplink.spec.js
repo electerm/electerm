@@ -457,6 +457,7 @@ test('a web URL keeps an @ in its path', async () => {
     }
     assert.equal(parse('https://user:p@ss@example.com/@me').url, 'https://example.com/@me')
     assert.equal(parse('https://user:p@ss@example.com:443/@me:80').url, 'https://example.com/@me:80')
+    assert.equal(parse('http://alice@host:80?').url, 'http://host?')
   }
 })
 
@@ -481,8 +482,10 @@ test('fragments leave link options and encoded FTP credentials intact', async ()
   const bookmark = { type: 'web', url: 'https://example.com/@me?lang=en#@user', title: 'Page #1' }
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
     assert.deepEqual(parse(stringifyQuickConnect(bookmark)), bookmark)
-    const emptyQuery = { ...bookmark, url: 'https://example.com/@me?#@user' }
-    assert.deepEqual(parse(stringifyQuickConnect(emptyQuery)), emptyQuery)
+    for (const suffix of ['', '?', '?#@user']) {
+      const copy = { ...bookmark, url: 'https://example.com/@me' + suffix }
+      assert.deepEqual(parse(stringifyQuickConnect(copy)), copy)
+    }
     assert.deepEqual(parse('electerm://example.com/@me?type=https&lang=en&opts={"title":"Page #1"}#@user'), bookmark)
     assert.equal(parse('ftp://me:p%2Fass@ftp.example.com?encodedUserInfo=1#@archive:42').password, 'p/ass')
     const wrapped = parse('electerm://me%40site:p%2Fass@ftp.example.com?encodedUserInfo=1&tp=ftp')
@@ -518,9 +521,12 @@ test('copied FTP bookmarks preserve URL delimiters and literal percent escapes i
     assert.deepEqual(parse(stringifyQuickConnect(bookmark)), { ...bookmark, encode: 'utf-8', secure: false })
     assert.equal(parse('ftp://me:p%2F@ftp.example.com').password, 'p%2F')
     for (const user of ['me', 'me@site']) {
-      for (const password of ['p/a#ss', 'p@/ss', 'p@#ss']) {
-        const legacy = parse(`ftp://${user}:${password}@ftp.example.com:2121`)
-        assert.deepEqual([legacy.user, legacy.password, legacy.host, legacy.port], [user, password, 'ftp.example.com', 2121])
+      for (const password of ['p/a#ss', 'p@/ss', 'p@#ss', 'p/a@/b', 'p/a@b:c/d']) {
+        const address = `${user}:${password}@ftp.example.com:2121`
+        for (const link of [`ftp://${address}`, `electerm://${address}?type=ftp`]) {
+          const legacy = parse(link)
+          assert.deepEqual([legacy.user, legacy.password, legacy.host, legacy.port], [user, password, 'ftp.example.com', 2121], link)
+        }
       }
     }
   }
