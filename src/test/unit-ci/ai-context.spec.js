@@ -362,6 +362,16 @@ describe('formatting', () => {
     assert.equal(m.formatTokens(1048576), '1.0M')
   })
 
+  it('moves to the next unit when a token count rounds up to it', () => {
+    assert.equal(m.formatTokens(999.4), '999')
+    assert.equal(m.formatTokens(999.5), '1.0k')
+    assert.equal(m.formatTokens(9949), '9.9k')
+    assert.equal(m.formatTokens(9950), '10k')
+    assert.equal(m.formatTokens(999499), '999k')
+    assert.equal(m.formatTokens(999500), '1.0M')
+    assert.equal(m.formatTokens(999999), '1.0M')
+  })
+
   it('formats percentages', () => {
     assert.equal(m.formatPercent(33.4), '33%')
     assert.equal(m.formatPercent(0.4), '0.4%')
