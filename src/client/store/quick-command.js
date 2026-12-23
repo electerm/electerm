@@ -43,7 +43,8 @@ async function parseTemplates (cmd) {
       }
       // Add more conditions for any new templates as needed
 
-      cmd = cmd.replaceAll(placeholder, replacement)
+      // a function, so that `$$` or `$&` in the clipboard is not a pattern
+      cmd = cmd.replaceAll(placeholder, () => replacement)
     }
   }
 
