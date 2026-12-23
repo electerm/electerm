@@ -843,9 +843,21 @@ describe('SSH agent auth', () => {
     }
   })
 
-  test('a keepalive interval with time units is imported in full', async () => {
+  test('imports keepalive intervals with time units only within the Node.js timer range', async () => {
     const configPath = path.join(tmpDir, 'config')
-    const intervals = { 90: 90, '1m': 60, '2M': 120, '1h30m': 5400, '1m30': 90, soon: undefined }
+    const intervals = {
+      0: 0,
+      90: 90,
+      '1m': 60,
+      '2M': 120,
+      '1h30m': 5400,
+      '1m30': 90,
+      2147483: 2147483,
+      2147484: undefined,
+      '24d21h': undefined,
+      '4w': undefined,
+      soon: undefined
+    }
     fs.writeFileSync(configPath, Object.keys(intervals).map((value, i) => {
       return `Host host${i}\n  HostName 127.0.0.1\n  ServerAliveInterval ${value}`
     }).join('\n'))
