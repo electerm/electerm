@@ -11,6 +11,13 @@
   .qm-wrap-tooltip
     left 343px
 
+// Keep the regular controls mounted so unsent batch input survives a retry.
+#fullscreen-session-status:not(:empty)
+  height 100%
+  padding 0 10px
+  + .terminal-footer-flex
+    display none
+
 .terminal-footer-flex
   display flex
   .terminal-footer-unit .ant-select-selector .ant-select-selection-placeholder

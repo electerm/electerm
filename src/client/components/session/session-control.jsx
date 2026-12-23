@@ -36,6 +36,7 @@ const e = window.translate
 export default auto(function SessionControl (props) {
   const {
     tab,
+    statusRef,
     isActive,
     isMobile,
     isTouchDevice,
@@ -80,6 +81,10 @@ export default auto(function SessionControl (props) {
   const isSsh = !isTelnet && !!tab.authType
   const isLocal = !isSsh && (tab.type === connectionMap.local || !tab.type)
   const showSshFeatures = isSsh || isLocal
+  const showSettings = !isSshDisabled && (tab.pane === paneMap.terminal || (canSplitView && tab.sshSftpSplitView))
+  // Leave the pane tabs and touch menu reachable while the stopped session
+  // owns the row. The other controls still live in the existing more menu.
+  const compact = isMobile || (tab.status === statusMap.error && showSettings)
 
   // ---- sub-renderers ----
 
@@ -277,7 +282,10 @@ export default auto(function SessionControl (props) {
       <Tooltip title={title} placement='bottomLeft'>
         <FullscreenOutlined
           className='mg1r icon-info iblock pointer spliter fullscreen-control-icon'
-          onClick={onFullscreen}
+          onClick={() => {
+            setMenuOpen(false)
+            onFullscreen()
+          }}
         />
       </Tooltip>
     )
@@ -349,11 +357,11 @@ export default auto(function SessionControl (props) {
   }
 
   function renderMoreMenu () {
-    const showSettings = !isSshDisabled && (tab.pane === paneMap.terminal || (canSplitView && tab.sshSftpSplitView))
     if (!isMobile && !showSettings) return null
-    const extraIcons = isActive && isMobile && (
+    const extraIcons = isActive && compact && (
       <div className='mobile-control-icons'>
         {renderSftpPathFollowControl()}
+        {renderSplitToggle()}
         {renderKeepaliveIcon()}
         {renderBroadcastIcon()}
         {renderExitGracefullyIcon()}
@@ -385,13 +393,13 @@ export default auto(function SessionControl (props) {
         fresh
         content={<>{extraIcons}{settings}</>}
         trigger='click'
-        placement={isMobile ? 'bottomRight' : 'bottomLeft'}
+        placement={compact ? 'bottomRight' : 'bottomLeft'}
         open={isActive && menuOpen}
         onOpenChange={setMenuOpen}
       >
         <button
           type='button'
-          className={classnames('session-more-toggle pointer', isMobile ? 'mobile-control-toggle' : 'sess-icon')}
+          className={classnames('session-more-toggle pointer', compact ? 'mobile-control-toggle' : 'sess-icon')}
           aria-label={e('settings')}
           aria-expanded={isActive && menuOpen}
           title={e('settings')}
@@ -402,10 +410,13 @@ export default auto(function SessionControl (props) {
     )
   }
 
-  if (isMobile) {
+  // Keep the same portal host when the row switches between layouts.
+  const status = <div key='status' className='session-status-slot' ref={statusRef} />
+  if (compact) {
     return (
       <div className='terminal-control mobile-session-control'>
         {renderPaneControl()}
+        {status}
         {renderContextMenuIcon(true)}
         {renderMoreMenu()}
       </div>
@@ -416,6 +427,7 @@ export default auto(function SessionControl (props) {
   return (
     <div className='terminal-control fix'>
       {renderPaneControl()}
+      {status}
       {renderSftpPathFollowControl()}
       {renderSplitToggle()}
       {renderKeepaliveIcon()}

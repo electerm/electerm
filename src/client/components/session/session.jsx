@@ -55,6 +55,7 @@ export default class SessionWrapper extends Component {
   constructor (props) {
     super(props)
     this.domRef = createRef()
+    this.statusRef = createRef()
     this.state = {
       cwd: '',
       sftpPathFollowSsh: !!props.config.sftpPathFollowSsh,
@@ -146,7 +147,7 @@ export default class SessionWrapper extends Component {
   focusSessionPane = (event) => {
     const { tab, currentBatchTabId } = this.props
     if (currentBatchTabId !== tab.id) return
-    const target = event.target.closest('.sftp-wrap, .terms-box, .term-search-wrap')
+    const target = event.target.closest('.sftp-wrap, .terms-box, .term-search-wrap, .session-status-slot')
     if (!target) return
     const { store } = window
     // Focus can move between visible sessions without a bubbling click, e.g.
@@ -334,10 +335,7 @@ export default class SessionWrapper extends Component {
       )
     }
 
-    const cls = pane === paneMap.terminal ||
-      (sshSftpSplitView && this.canSplitView())
-      ? 'terms-box'
-      : 'terms-box hide'
+    const terminalVisible = pane === paneMap.terminal || (sshSftpSplitView && this.canSplitView())
     const {
       width,
       height
@@ -345,6 +343,8 @@ export default class SessionWrapper extends Component {
     const logName = sanitizeFilename(`${tab.title ? tab.title + '_' : ''}${tab.host ? tab.host + '_' : ''}${tab.id}`)
     const pops = {
       ...this.props,
+      statusRef: this.statusRef,
+      terminalVisible,
       sftpPathFollowSsh,
       themeConfig: window.store.getThemeConfig(),
       config: {
@@ -366,7 +366,7 @@ export default class SessionWrapper extends Component {
     }
     return (
       <div
-        className={cls}
+        className={terminalVisible ? 'terms-box' : 'terms-box hide'}
         style={{
           width,
           height
@@ -623,6 +623,7 @@ export default class SessionWrapper extends Component {
         {...divProps}
       >
         <SessionControl
+          statusRef={this.statusRef}
           tab={this.props.tab}
           isActive={isActive}
           isMobile={window.store.isMobile}

@@ -1,5 +1,4 @@
-// Mobile session control: pane tabs always visible,
-// other icons shown in a floating Popover overlay
+// Compact controls for mobile and stopped terminals.
 .mobile-session-control
   background var(--main)
   line-height 32px
@@ -13,6 +12,111 @@
     align-items center
     flex 1
     min-width 0
+  &:has(> .session-status-slot:not(:empty))
+    padding 0 6px
+    gap 6px
+    .term-sftp-tabs
+      flex 0 1 auto
+      max-width 36%
+      border-right 1px solid var(--main-lighter)
+    .type-tab
+      padding-right 8px
+      min-width 0
+    .type-tab-txt
+      display block
+      overflow hidden
+      text-overflow ellipsis
+      white-space nowrap
+    .mobile-context-menu-toggle
+      margin-right 0
+
+// Size the actions against the space left after the pane tabs and menus,
+// including when several sessions share a wide desktop window.
+.session-status-slot
+  container-type inline-size
+  flex 1
+  min-width 72px
+  height 32px
+  &:has(.session-status-countdown)
+    min-width 112px
+  &:empty
+    display none
+  .terminal-session-stopped
+    display flex
+    align-items center
+    gap 6px
+    height 100%
+    white-space nowrap
+    line-height 1.3
+    color var(--text)
+  .session-status-message
+    display flex
+    align-items center
+    gap 6px
+    min-width 0
+    font-size 13px
+    .anticon
+      color var(--warn)
+      font-size 15px
+  .session-status-countdown
+    font-variant-numeric tabular-nums
+  .session-status-text, .session-action-label
+    overflow hidden
+    text-overflow ellipsis
+  .session-status-key
+    margin-left auto
+    padding 1px 5px
+    border 1px solid var(--main-lighter)
+    border-radius 4px
+    font-size 11px
+  .terminal-session-actions
+    display grid
+    grid-template-columns repeat(2, minmax(0, 1fr))
+    gap 8px
+    min-width 160px
+    max-width 55%
+    .ant-btn
+      min-width 0
+      height 26px
+      gap 5px
+      font-size 13px
+  @container (max-width: 420px)
+    .session-status-key, .session-cancel-label
+      display none
+    .terminal-session-actions
+      margin-left auto
+      min-width 144px
+  @container (max-width: 300px)
+    .terminal-session-actions
+      container-type inline-size
+      width 144px
+      min-width 64px
+      max-width none
+      gap 4px
+      .ant-btn-icon
+        display none
+  @container (max-width: 225px)
+    .session-status-message
+      flex none
+    .session-status-text
+      display none
+  @container (max-width: 130px)
+    .session-status-message .anticon
+      display none
+    .terminal-session-stopped, .session-status-message
+      gap 2px
+  // Only the space actually available to the pair matters here. A countdown
+  // and its cancel button can occupy part of the same toolbar.
+  @container (max-width: 107px)
+    .terminal-session-actions
+      .session-action-label
+        display none
+      .ant-btn-icon
+        display inline-flex
+
+.is-touch-device .session-status-slot .ant-btn
+  height 30px
+
 .session-more-toggle
   border 0
   padding 0
