@@ -22,13 +22,18 @@ export default function resolve (basePath, nameOrDot) {
   const base = typeof basePath === 'string' ? basePath : ''
   const name = typeof nameOrDot === 'string' ? nameOrDot : ''
   const hasWinDrive = (path) => /^[a-zA-Z]:/.test(path)
-  const isWin = base.includes('\\') || name.includes('\\') || hasWinDrive(base) || hasWinDrive(name)
+  // In a unix folder a backslash is part of the file name, like in systemd's
+  // dev-disk-by\x2duuid.swap. /C:\ is how SFTP shows a Windows drive.
+  const isUnix = base.startsWith('/') && !/^\/[a-zA-Z]:/.test(base)
+  const isWin = hasWinDrive(name) || (
+    !isUnix && (base.includes('\\') || name.includes('\\') || hasWinDrive(base))
+  )
   const sep = isWin ? '\\' : '/'
   if (/^[a-zA-Z]:/.test(name)) {
     return name.replace(/^\//, '').replace(/\//g, sep)
   }
   if (name.startsWith('/')) {
-    return name.replace(/\\/g, sep)
+    return name
   }
   if (name.startsWith('\\\\')) {
     return name
