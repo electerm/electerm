@@ -421,6 +421,41 @@ test('SSH URLs decode user info once and leave shortcut notation literal', async
   assert.equal(edited.password, '100%')
 })
 
+test('the last @ separates the user info from the host', async () => {
+  const parsers = [parseQuickConnect, (await import('../../client/common/parse-quick-connect.js')).parseQuickConnect]
+  const cases = [
+    ['ssh://user:p@ss@example.com:2222', { username: 'user', password: 'p@ss', host: 'example.com', port: 2222 }],
+    ['jdoe@corp.example@example.com', { username: 'jdoe@corp.example', password: undefined, host: 'example.com', port: 22 }],
+    ['vnc://user:p@ss@example.com', { username: 'user', password: 'p@ss', host: 'example.com', port: 5900 }]
+  ]
+  for (const parse of parsers) {
+    for (const [link, expected] of cases) {
+      const { username, password, host, port } = parse(link)
+      assert.deepEqual({ username, password, host, port }, expected, link)
+    }
+    const ftp = parse('ftp://me@site.example:p@ss@ftp.example.com')
+    assert.deepEqual([ftp.user, ftp.password, ftp.host], ['me@site.example', 'p@ss', 'ftp.example.com'])
+  }
+})
+
+test('a copied VNC bookmark keeps an @ in its password', async () => {
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const link = stringifyQuickConnect({ type: 'vnc', host: 'example.com', port: 5901, username: 'user', password: 'p@ss' })
+  const { username, password, host, port } = parseQuickConnect(link)
+  assert.deepEqual({ username, password, host, port }, { username: 'user', password: 'p@ss', host: 'example.com', port: 5901 })
+})
+
+test('a web URL keeps an @ in its path', async () => {
+  const client = await import('../../client/common/parse-quick-connect.js')
+  for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
+    for (const url of ['https://example.com/@user', 'http://example.com:8080/@user/post?id=1', 'https://example.com/#/@user']) {
+      const { type, url: parsed } = parse(url)
+      assert.deepEqual({ type, url: parsed }, { type: 'web', url })
+    }
+    assert.equal(parse('https://user:p@ss@example.com/@me').url, 'https://example.com/@me')
+  }
+})
+
 test('SSH URLs pass bare IPv6 addresses to the connection and keep brackets in URLs', async () => {
   const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
   for (const port of [22, 22225]) {
