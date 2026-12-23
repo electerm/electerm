@@ -237,7 +237,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       // Match user@host or user@host:port or just host or host:port
       // Use last colon to determine port for host:port format
       // The password may itself start or end with '@'. Stop at the query.
-      if (/^[\w.-]+(?::[^?]+)?@[\w.-]+/.test(input)) {
+      if (/^[\w.-]+(?::[^?]+)?@(?:[\w.-]+|\[[^\]]+\])/.test(input)) {
         // user@host, user:password@host, or user@host:port
         protocol = 'ssh'
         connectionString = input
@@ -323,9 +323,10 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     // parsing. Web tabs need the suffix back, FTP sessions use just the server.
     let webPath = ''
     if (finalProtocol === 'web' || finalProtocol === 'ftp') {
-      // Web URLs tolerate extra slashes before the server. FTP usernames
-      // from older bookmarks may include a leading slash.
-      if (finalProtocol === 'web') connectionString = connectionString.replace(/^\/+/, '')
+      // Skip extra slashes before the server when locating the path. They
+      // may still be part of a username in an older FTP bookmark.
+      const leadingSlashes = connectionString.match(/^\/*/)[0]
+      connectionString = connectionString.slice(leadingSlashes.length)
       const pathIndex = urlPathIndex(connectionString)
       if (pathIndex >= 0) {
         const suffix = connectionString.slice(pathIndex)
@@ -337,6 +338,9 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
           queryStr = ''
           optsStr = ''
         }
+      }
+      if (finalProtocol === 'ftp' && connectionString.includes('@')) {
+        connectionString = leadingSlashes + connectionString
       }
     }
 
