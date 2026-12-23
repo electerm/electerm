@@ -466,6 +466,10 @@ test('electerm web links keep paths and fragments separate from credentials', as
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
     const cases = [
       ['electerm://alice@example.com/@me?type=https', 'https://example.com/@me'],
+      ['electerm://example.com:22/@me?type=web', 'electerm://example.com:22/@me?type=web'],
+      ['electerm://example.com:80?tp=web', 'electerm://example.com?tp=web'],
+      ['electerm://example.com:80/@me?tp=https', 'https://example.com:80/@me'],
+      ['electerm://example.com:443/@me?type=https', 'https://example.com/@me'],
       ['electerm://me:p/word@example.com:8443?type=https', 'https://example.com:8443'],
       ['electerm://me:21\\word/abc@example.com:8443?type=https', 'https://example.com:8443'],
       ['electerm://me:p#word@example.com?tp=http', 'http://example.com'],

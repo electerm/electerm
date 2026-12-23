@@ -481,7 +481,9 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
         }
       }
     } else if (finalProtocol === 'web') {
-      const portPart = port && Number(port) !== DEFAULT_PORTS[webProtocol] ? `:${port}` : ''
+      // Literal type=web keeps the electerm scheme and uses the HTTP default.
+      const defaultPort = webProtocol === 'https' ? DEFAULT_PORTS.https : DEFAULT_PORTS.http
+      const portPart = port && Number(port) !== defaultPort ? `:${port}` : ''
       const query = queryStr || keepEmptyQuery ? `?${queryStr}` : ''
       opts.url = `${webProtocol}://${hostOrPath}${portPart}${webPath}${query}${fragment}`
     } else {
