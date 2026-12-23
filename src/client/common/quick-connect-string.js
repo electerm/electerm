@@ -11,7 +11,7 @@
  * goes into `opts`. Fields on the shared dangerous list never do - they are in
  * DANGEROUS_SESSION_FIELDS and parseQuickConnect() drops them anyway.
  *
- * Only SSH URLs use percent-encoded usernames and passwords.
+ * SSH and FTP URLs mark percent-encoded usernames and passwords.
  */
 import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields.js'
 import { DEFAULT_PORTS, TYPE_DEFAULT_VALUES, hasSshIdentity } from './parse-quick-connect.js'
@@ -122,7 +122,8 @@ export function stringifyQuickConnect (bookmark = {}) {
   }
 
   const name = username || user
-  const encode = value => type === 'ssh' ? encodeURIComponent(value) : value
+  const encodeUserInfo = type === 'ssh' || type === 'ftp'
+  const encode = value => encodeUserInfo ? encodeURIComponent(value) : value
   const auth = name
     ? encode(name) + (isBlank(password) ? '' : `:${encode(password)}`) + '@'
     : ''
@@ -135,7 +136,7 @@ export function stringifyQuickConnect (bookmark = {}) {
   const urlHost = type === 'ssh' && !host.startsWith('[') && host.indexOf(':') !== host.lastIndexOf(':')
     ? `[${host}]`
     : host
-  const query = type === 'ssh' && auth.includes('%') ? '?encodedUserInfo=1' : ''
+  const query = encodeUserInfo && auth.includes('%') ? '?encodedUserInfo=1' : ''
   return appendOpts(`${type}://${auth}${urlHost}${portStr}${query}`, bookmark, type)
 }
 

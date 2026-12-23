@@ -425,6 +425,9 @@ test('the last @ separates the user info from the host', async () => {
   const parsers = [parseQuickConnect, (await import('../../client/common/parse-quick-connect.js')).parseQuickConnect]
   const cases = [
     ['ssh://user:p@ss@example.com:2222', { username: 'user', password: 'p@ss', host: 'example.com', port: 2222 }],
+    ['user:p@@example.com', { username: 'user', password: 'p@', host: 'example.com', port: 22 }],
+    ['user:@ss@example.com', { username: 'user', password: '@ss', host: 'example.com', port: 22 }],
+    ['user:p@!ss@example.com', { username: 'user', password: 'p@!ss', host: 'example.com', port: 22 }],
     ['jdoe@corp.example@example.com', { username: 'jdoe@corp.example', password: undefined, host: 'example.com', port: 22 }],
     ['vnc://user:p@ss@example.com', { username: 'user', password: 'p@ss', host: 'example.com', port: 5900 }]
   ]
@@ -453,6 +456,67 @@ test('a web URL keeps an @ in its path', async () => {
       assert.deepEqual({ type, url: parsed }, { type: 'web', url })
     }
     assert.equal(parse('https://user:p@ss@example.com/@me').url, 'https://example.com/@me')
+    assert.equal(parse('https://user:p@ss@example.com:443/@me:80').url, 'https://example.com/@me:80')
+  }
+})
+
+test('electerm web links keep paths and fragments separate from credentials', async () => {
+  const client = await import('../../client/common/parse-quick-connect.js')
+  for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
+    const cases = [
+      ['electerm://alice@example.com/@me?type=https', 'https://example.com/@me'],
+      ['electerm://example.com/@me?tp=http&lang=en', 'http://example.com/@me?lang=en'],
+      ['electerm://alice:p@ss@example.com:8080/@me?type=http&lang=en#/@you', 'http://example.com:8080/@me?lang=en#/@you'],
+      ['electerm://example.com?type=https#@me', 'https://example.com#@me']
+    ]
+    for (const [link, url] of cases) {
+      assert.deepEqual(parse(link), { type: 'web', url }, link)
+    }
+  }
+})
+
+test('fragments leave link options and encoded FTP credentials intact', async () => {
+  const client = await import('../../client/common/parse-quick-connect.js')
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const bookmark = { type: 'web', url: 'https://example.com/@me?lang=en#@user', title: 'Page #1' }
+  for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
+    assert.deepEqual(parse(stringifyQuickConnect(bookmark)), bookmark)
+    assert.deepEqual(parse('electerm://example.com/@me?type=https&lang=en&opts={"title":"Page #1"}#@user'), bookmark)
+    assert.equal(parse('ftp://me:p%2Fass@ftp.example.com?encodedUserInfo=1#@archive:42').password, 'p/ass')
+    const wrapped = parse('electerm://me%40site:p%2Fass@ftp.example.com?encodedUserInfo=1&tp=ftp')
+    assert.deepEqual([wrapped.user, wrapped.password], ['me@site', 'p/ass'])
+    const ftp = parse('electerm://ftp.example.com?tp=ftp&title=Files&opts={"secure":true}#@archive:42')
+    assert.equal(ftp.title, 'Files')
+    assert.equal(ftp.secure, true)
+  }
+})
+
+test('FTP paths and fragments cannot change the server or credentials', async () => {
+  const client = await import('../../client/common/parse-quick-connect.js')
+  for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
+    for (const [link, server] of [
+      ['ftp://alice@ftp.example.com:2121/reports/@archive', 'ftp://alice@ftp.example.com:2121'],
+      ['ftp://alice@[::1]:2121/reports/@archive', 'ftp://alice@[::1]:2121'],
+      ['ftp://ftp.example.com/reports/@archive:42', 'ftp://ftp.example.com'],
+      ['ftp://alice:p@ss@ftp.example.com#@archive', 'ftp://alice:p@ss@ftp.example.com'],
+      ['electerm://alice:p@ss@ftp.example.com/@archive?tp=ftp&title=Files', 'ftp://alice:p@ss@ftp.example.com?title=Files']
+    ]) {
+      assert.deepEqual(parse(link), parse(server), link)
+    }
+  }
+})
+
+test('copied FTP bookmarks preserve URL delimiters and literal percent escapes in credentials', async () => {
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const client = await import('../../client/common/parse-quick-connect.js')
+  const bookmark = { type: 'ftp', user: 'me@site', password: 'p@ss/#?%2F', host: 'ftp.example.com', port: 2121, title: 'Files' }
+  for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
+    assert.deepEqual(parse(stringifyQuickConnect(bookmark)), { ...bookmark, encode: 'utf-8', secure: false })
+    assert.equal(parse('ftp://me:p%2F@ftp.example.com').password, 'p%2F')
+    for (const user of ['me', 'me@site']) {
+      const legacy = parse(`ftp://${user}:p/a#ss@ftp.example.com:2121`)
+      assert.deepEqual([legacy.user, legacy.password, legacy.host, legacy.port], [user, 'p/a#ss', 'ftp.example.com', 2121])
+    }
   }
 })
 

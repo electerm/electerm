@@ -171,6 +171,25 @@ function decodeUserInfo (value) {
   }
 }
 
+function urlPathIndex (address, protocol) {
+  const index = address.search(/[/#]/)
+  if (index < 0 || protocol !== 'ftp') return index
+
+  // Older FTP bookmarks wrote passwords literally. A prefix such as "me:p"
+  // cannot be a host and numeric port, so "me:p/ass@host" is still unambiguous.
+  const prefix = address.slice(0, index)
+  const host = prefix.slice(prefix.lastIndexOf('@') + 1)
+  const colon = host.indexOf(':')
+  if (colon > 0 && !host.startsWith('[') && !/^\d*$/.test(host.slice(colon + 1))) {
+    const at = address.indexOf('@', index)
+    if (at >= 0) {
+      const path = address.slice(at + 1).search(/[/#]/)
+      return path < 0 ? -1 : at + 1 + path
+    }
+  }
+  return index
+}
+
 /**
  * Parse a quick connect string into connection options
  * @param {string} str - The connection string
@@ -209,7 +228,8 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       // Shortcut format - default to SSH
       // Match user@host or user@host:port or just host or host:port
       // Use last colon to determine port for host:port format
-      if (/^[\w.-]+(?::[^@]+)?@[\w.-]+/.test(input)) {
+      // The password may itself start or end with '@'. Stop at the query.
+      if (/^[\w.-]+(?::[^?]+)?@[\w.-]+/.test(input)) {
         // user@host, user:password@host, or user@host:port
         protocol = 'ssh'
         connectionString = input
@@ -247,8 +267,11 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
         const value = queryStr.slice(prefix.index + prefix[0].length)
         const quote = prefix[1] || ''
         const rawLength = value.startsWith('{') ? rawOptsLength(value) : undefined
-        const separator = value.indexOf('&', rawLength)
-        const end = separator < 0 ? value.length : separator
+        // Raw JSON can contain both '&' and '#'. Look for a delimiter only
+        // after the complete object, including when a fragment follows opts.
+        const start = rawLength || 0
+        const separator = value.slice(start).search(/[&#]/)
+        const end = separator < 0 ? value.length : start + separator
         const field = value.slice(0, end)
         const json = field.slice(0, field.length - quote.length).trimEnd()
         if (field.endsWith(quote) && (rawLength === undefined || rawLength === json.length)) {
@@ -258,17 +281,48 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       }
     }
 
-    // Parse username:password@host:port
-    // First, check if there's an @ for auth
+    // Copy Bookmark may append opts after a fragment. Extract those first.
+    let fragment = ''
+    const hashIndex = queryStr.indexOf('#')
+    if (hashIndex >= 0 && ['web', 'ftp', 'electerm'].includes(protocol)) {
+      fragment = queryStr.slice(hashIndex)
+      queryStr = queryStr.slice(0, hashIndex)
+    }
+
+    // The effective protocol determines whether the URL can have a path.
+    let finalProtocol = protocol
+    let webProtocol = originalProtocol
+    if (protocol === 'electerm') {
+      const params = new URLSearchParams(queryStr)
+      finalProtocol = params.get('type') || params.get('tp') || 'ssh'
+      if (!SUPPORTED_PROTOCOLS.includes(finalProtocol) && finalProtocol !== 'web') {
+        return null
+      }
+      if (finalProtocol === 'http' || finalProtocol === 'https') {
+        webProtocol = finalProtocol
+        finalProtocol = 'web'
+        params.delete('type')
+        params.delete('tp')
+        queryStr = params.toString()
+      }
+    }
+
+    // Keep '@' and ':' in paths and fragments out of both credential and port
+    // parsing. Web tabs need the suffix back, FTP sessions use just the server.
+    let webPath = ''
+    if (finalProtocol === 'web' || finalProtocol === 'ftp') {
+      const pathIndex = urlPathIndex(connectionString, finalProtocol)
+      if (pathIndex >= 0) {
+        webPath = connectionString.slice(pathIndex)
+        connectionString = connectionString.slice(0, pathIndex)
+      }
+    }
+
     let username = ''
     let password = ''
     let hostOrPath = ''
     let port = ''
-
-    // A host cannot contain '@', but a user name or password can. In a web URL
-    // an '@' after the host belongs to the path, as in https://example.com/@user.
-    const authority = protocol === 'web' ? connectionString.split(/[/#]/, 1)[0] : connectionString
-    const atIndex = authority.lastIndexOf('@')
+    const atIndex = connectionString.lastIndexOf('@')
     if (atIndex !== -1) {
       // Has auth
       const authPart = connectionString.slice(0, atIndex)
@@ -280,9 +334,8 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       } else {
         username = authPart
       }
-      // Split before decoding. Older Copy Bookmark links used literal
-      // percent sequences, so only decode explicitly marked SSH URLs.
-      if (protocolMatch && protocol === 'ssh' && new URLSearchParams(queryStr).get('encodedUserInfo') === '1') {
+      // Older Copy Bookmark links used literal percent sequences.
+      if (protocolMatch && ['ssh', 'ftp'].includes(finalProtocol) && new URLSearchParams(queryStr).get('encodedUserInfo') === '1') {
         username = decodeUserInfo(username)
         password = decodeUserInfo(password)
       }
@@ -390,35 +443,6 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       return null
     }
 
-    // Build base options
-    // For electerm protocol, we need to handle the type from query params
-    let finalProtocol = protocol
-    let webProtocol = originalProtocol // Store original for web type
-
-    // Handle electerm:// protocol - extract type from query params, default to ssh
-    if (originalProtocol === 'electerm') {
-      // Parse query params to get type
-      const params = new URLSearchParams(queryStr)
-      finalProtocol = params.get('type') || params.get('tp') || 'ssh'
-
-      // Validate the type is supported
-      if (!SUPPORTED_PROTOCOLS.includes(finalProtocol) && finalProtocol !== 'web') {
-        return null
-      }
-
-      // Normalize http/https to web
-      if (finalProtocol === 'http' || finalProtocol === 'https') {
-        webProtocol = finalProtocol // Store the http/https before normalizing
-        finalProtocol = 'web'
-        // Remove type/tp from query string for web URL construction
-        params.delete('type')
-        params.delete('tp')
-        queryStr = params.toString()
-      }
-    } else {
-      webProtocol = originalProtocol
-    }
-
     const opts = {
       type: finalProtocol
     }
@@ -438,21 +462,9 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
         }
       }
     } else if (finalProtocol === 'web') {
-      // Web: construct URL from protocol + host + port + query
-      let url = `${webProtocol}://${hostOrPath}`
-      if (port) {
-        // Add non-standard port to URL
-        const defaultPort = originalProtocol === 'https' ? 443 : 80
-        if (parseInt(port, 10) !== defaultPort) {
-          url += `:${port}`
-        }
-      }
-      // Add query string if present
-      if (queryStr) {
-        const separator = url.includes('?') ? '&' : '?'
-        url += `${separator}${queryStr}`
-      }
-      opts.url = url
+      const portPart = port && Number(port) !== DEFAULT_PORTS[webProtocol] ? `:${port}` : ''
+      const query = queryStr ? `?${queryStr}` : ''
+      opts.url = `${webProtocol}://${hostOrPath}${portPart}${webPath}${query}${fragment}`
     } else {
       // SSH, Telnet, VNC, RDP, Spice, FTP
       // IPv6 brackets delimit the URL host but are not part of the address.
