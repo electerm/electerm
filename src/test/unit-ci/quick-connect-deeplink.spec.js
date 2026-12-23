@@ -493,6 +493,10 @@ test('fragments leave link options and encoded FTP credentials intact', async ()
       const copy = { ...bookmark, url: 'https://example.com/@me' + suffix }
       assert.deepEqual(parse(stringifyQuickConnect(copy)), copy)
     }
+    for (const key of ['type', 'tp']) {
+      const wrappedWeb = { ...bookmark, url: `electerm://example.com/@me?${key}=web&lang=en#@user` }
+      assert.deepEqual(parse(stringifyQuickConnect(wrappedWeb)), wrappedWeb)
+    }
     assert.deepEqual(parse('electerm://example.com/@me?type=https&lang=en&opts={"title":"Page #1"}#@user'), bookmark)
     assert.equal(parse('ftp://me:p%2Fass@ftp.example.com?encodedUserInfo=1#@archive:42').password, 'p/ass')
     const wrapped = parse('electerm://me%40site:p%2Fass@ftp.example.com?encodedUserInfo=1&tp=ftp')

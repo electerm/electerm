@@ -265,6 +265,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
 
     let queryStr = ''
     let optsStr = ''
+    let optsInFragment = false
     const queryIndex = connectionString.indexOf('?')
     // Copy Bookmark adds '?opts=' to a URL without a query and '&opts='
     // when a '?' is already present, even if that query is empty.
@@ -274,9 +275,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       connectionString = connectionString.slice(0, queryIndex)
 
       const prefix = queryStr.match(/(?:^|&)opts=(["']|%22)?(?:\s|%20|\+)*(?=\{|%7[bB])/)
-      // Only copied web bookmarks append their options to a URL that may
-      // already include a fragment. Elsewhere the fragment is not an option.
-      if (prefix && (protocol === 'web' || !queryStr.slice(0, prefix.index).includes('#'))) {
+      if (prefix) {
         const value = queryStr.slice(prefix.index + prefix[0].length)
         const quote = prefix[1] || ''
         const rawLength = value.startsWith('{') ? rawOptsLength(value) : undefined
@@ -289,6 +288,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
         const json = field.slice(0, field.length - quote.length).trimEnd()
         if (field.endsWith(quote) && (rawLength === undefined || rawLength === json.length)) {
           optsStr = json
+          optsInFragment = queryStr.slice(0, prefix.index).includes('#')
           queryStr = (queryStr.slice(0, prefix.index) + value.slice(end)).replace(/^&/, '')
         }
       }
@@ -513,8 +513,9 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       }
     }
 
-    // Parse opts JSON to extend params
-    if (optsStr) {
+    // Copy Bookmark can append options to a web URL after its fragment.
+    // The effective protocol is known now, including for electerm:// links.
+    if (optsStr && (!optsInFragment || finalProtocol === 'web')) {
       try {
         if (/^%7b/i.test(optsStr)) {
           // Form encoding uses '+' for a space and '%2B' for a literal plus.
