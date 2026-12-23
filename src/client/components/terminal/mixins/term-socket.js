@@ -243,13 +243,16 @@ export const socketMixin = {
       return this.promote()
     }
     if (!r) {
-      // A failed automatic attempt must still offer manual actions after
-      // the user cancels the countdown.
-      this.setStatus(statusMap.error)
-      this.setState({ loading: false, sessionStopped: true })
+      this.setState({ loading: false })
       if (isAutoReconnect && !needsInteractiveInput(id)) {
         this.scheduleAutoReconnect(3000)
+        return
       }
+      this.setStatus(statusMap.error)
+      // The pane is dead even though the socket never opened. The notice itself
+      // stays hidden while `terminalError` is set - the error alert is already
+      // the message.
+      this.setState({ sessionStopped: true })
       return
     }
     this.supportsLocalCwd = r.supportsLocalCwd === true
@@ -532,7 +535,7 @@ export const socketMixin = {
   },
 
   /**
-   * The two buttons in the inline disconnect notice. The shortcut versions in
+   * The two buttons on session-status-overlay. The shortcut versions in
    * shortcut-control.jsx act on the *active* tab; these act on this pane's own
    * tab, so a click can never hit a neighbour, and they go through the same
    * store calls (reloadTab captures the buffer for replay, delTab removes the

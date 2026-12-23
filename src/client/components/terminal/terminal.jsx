@@ -20,7 +20,7 @@ import NormalBuffer from './normal-buffer.jsx'
 import createDefaultLogPath from '../../common/default-log-path.js'
 import SearchResultBar from './terminal-search-bar'
 import RemoteFloatControl from '../common/remote-float-control'
-import SessionStatus from './session-status.jsx'
+import SessionStatusOverlay from './session-status-overlay.jsx'
 import TerminalErrorHandle from './terminal-error-handle.jsx'
 import DropFileModal from './drop-file-modal.jsx'
 import TerminalSelectText from './terminal-select-text.jsx'
@@ -419,7 +419,7 @@ class Term extends Component {
   }
 
   render () {
-    const { loading, sessionStopped, reconnectCountdown, terminalError } = this.state
+    const { loading } = this.state
     const { height, width, left, top, fullscreen } = this.props
     const { id } = this.props.tab
     const isActive = this.isActiveTerminal()
@@ -479,38 +479,15 @@ class Term extends Component {
       totalLines: this.state.totalLines,
       height
     }
-    const error = terminalError && (
-      <TerminalErrorHandle
-        errorMessage={terminalError.message}
-        showEditBookmarkButton={terminalError.from === 'bookmarks' && !!terminalError.srcId}
-        onEditBookmark={this.handleEditBookmarkFromError}
-      />
-    )
     const spin = loading || this.state.reattaching ? <Spin className='loading-wrapper' /> : null
     return (
       <Dropdown {...dropdownProps}>
         <div
           {...prps1}
         >
-          <div {...prps3}>
-            {sessionStopped && (
-              <SessionStatus
-                term={this.term}
-                active={isActive}
-                theme={this.props.themeConfig}
-                disconnected={!!this.isRemote()}
-                countdown={reconnectCountdown}
-                reloadLabel={this.sharedOpenFailed ? e('newSsh') : e(this.isRemote() || terminalError ? 'retry' : 'reload')}
-                reloadShortcut={this.getShortcut('app_reloadCurrentTab')}
-                closeShortcut={this.getShortcut('app_closeCurrentTab')}
-                onReload={this.handleReloadStoppedSession}
-                onClose={this.handleCloseStoppedSession}
-                onCancel={this.handleCancelAutoReconnect}
-              >
-                {error}
-              </SessionStatus>
-            )}
-          </div>
+          <div
+            {...prps3}
+          />
           {this.state.viewPaused && (
             <div
               ref={this.mountPausedView}
@@ -525,7 +502,26 @@ class Term extends Component {
           <RemoteFloatControl
             isFullScreen={fullscreen}
           />
-          {!sessionStopped && error}
+          <TerminalErrorHandle
+            errorMessage={this.state.terminalError?.message}
+            showEditBookmarkButton={this.state.terminalError?.from === 'bookmarks' && !!this.state.terminalError?.srcId}
+            onEditBookmark={this.handleEditBookmarkFromError}
+          />
+          <SessionStatusOverlay
+            // Shown for a failed start too, not just a broken one: the error
+            // alert says what went wrong, these are the way out of it. The two
+            // do not stack - the alert is pinned to the top of the pane and
+            // this one is centred, so the message stays readable.
+            active={isActive}
+            terminalInput={this.term?.textarea}
+            stopped={this.state.sessionStopped}
+            countdown={this.state.reconnectCountdown}
+            reloadLabel={this.sharedOpenFailed ? e('newSsh') : undefined}
+            reloadShortcut={this.getShortcut('app_reloadCurrentTab')}
+            closeShortcut={this.getShortcut('app_closeCurrentTab')}
+            onReload={this.handleReloadStoppedSession}
+            onClose={this.handleCloseStoppedSession}
+          />
           {this.renderResetFontSizeButton()}
           {this.state.dropFileModalVisible && (
             <DropFileModal
