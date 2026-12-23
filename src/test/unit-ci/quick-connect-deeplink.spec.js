@@ -451,7 +451,7 @@ test('a copied VNC bookmark keeps an @ in its password', async () => {
 test('a web URL keeps an @ in its path', async () => {
   const client = await import('../../client/common/parse-quick-connect.js')
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
-    for (const url of ['https://example.com/@user', 'http://example.com:8080/@user/post?id=1', 'https://example.com/#/@user']) {
+    for (const url of ['https://example.com/@user', 'http://example.com:8080/@user/post?id=1', 'https://example.com/#/@user', 'https://example.com/@me/']) {
       const { type, url: parsed } = parse(url)
       assert.deepEqual({ type, url: parsed }, { type: 'web', url })
     }
@@ -466,6 +466,7 @@ test('electerm web links keep paths and fragments separate from credentials', as
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
     const cases = [
       ['electerm://alice@example.com/@me?type=https', 'https://example.com/@me'],
+      ['electerm://example.com/@me?type=https#/@member/', 'https://example.com/@me#/@member/'],
       ['electerm://example.com:22/@me?type=web', 'electerm://example.com:22/@me?type=web'],
       ['electerm://example.com:80?tp=web', 'electerm://example.com?tp=web'],
       ['electerm://example.com:80/@me?tp=https', 'https://example.com:80/@me'],
@@ -489,7 +490,7 @@ test('fragments leave link options and encoded FTP credentials intact', async ()
   const bookmark = { type: 'web', url: 'https://example.com/@me?lang=en#@user', title: 'Page #1' }
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
     assert.deepEqual(parse(stringifyQuickConnect(bookmark)), bookmark)
-    for (const suffix of ['', '?', '?#@user']) {
+    for (const suffix of ['', '?', '?#@user', '/', '/#@user/']) {
       const copy = { ...bookmark, url: 'https://example.com/@me' + suffix }
       assert.deepEqual(parse(stringifyQuickConnect(copy)), copy)
     }
@@ -514,6 +515,8 @@ test('FTP paths and fragments cannot change the server or credentials', async ()
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
     for (const [link, server] of [
       ['ftp://alice@ftp.example.com:2121/reports/@archive', 'ftp://alice@ftp.example.com:2121'],
+      ['ftp://example.com:/reports/@archive', 'ftp://example.com'],
+      ['electerm://example.com:/reports/@archive?tp=ftp', 'ftp://example.com'],
       ['ftp://alice@[::1]:2121/reports/@archive', 'ftp://alice@[::1]:2121'],
       ['ftp://files.example:65535/reports/@archive', 'ftp://files.example:65535'],
       ['ftp://ftp.example.com/reports/@archive:42', 'ftp://ftp.example.com'],
@@ -532,6 +535,13 @@ test('copied FTP bookmarks preserve URL delimiters and literal percent escapes i
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
     assert.deepEqual(parse(stringifyQuickConnect(bookmark)), { ...bookmark, encode: 'utf-8', secure: false })
     assert.equal(parse('ftp://me:p%2F@ftp.example.com').password, 'p%2F')
+    for (const user of ['#guest', '/guest']) {
+      const address = `${user}:p@ss@ftp.example.com:2121`
+      for (const link of [`ftp://${address}`, `electerm://${address}?tp=ftp`]) {
+        const legacy = parse(link)
+        assert.deepEqual([legacy.user, legacy.password, legacy.host, legacy.port], [user, 'p@ss', 'ftp.example.com', 2121], link)
+      }
+    }
     for (const user of ['me', 'me@site']) {
       const passwords = ['p/a#ss', 'p@/ss', 'p@#ss', 'p/a@/b', 'p/a@b:c/d', 'p@:1234/word', '123456/word', '21\\word/abc']
       for (const password of passwords) {

@@ -182,15 +182,15 @@ function isUrlServer (host) {
   }
 }
 
-// Older links may contain literal slashes and hashes in a password. Prefer
+// Older links may contain literal slashes and hashes in user info. Prefer
 // the first valid server so an '@' later in the path cannot change it.
-function urlPathIndex (address) {
+function urlPathIndex (address, protocol) {
   const delimiters = /[/#]/g
   let match
   while ((match = delimiters.exec(address))) {
     const index = match.index
     const at = address.indexOf('@', index)
-    if (index === 0 || at < 0) return index
+    if (at < 0 || (index === 0 && protocol === 'web')) return index
     const host = address.slice(address.lastIndexOf('@', index) + 1, index)
     if (isUrlServer(host)) return index
     delimiters.lastIndex = at + 1
@@ -323,7 +323,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     // parsing. Web tabs need the suffix back, FTP sessions use just the server.
     let webPath = ''
     if (finalProtocol === 'web' || finalProtocol === 'ftp') {
-      const pathIndex = urlPathIndex(connectionString)
+      const pathIndex = urlPathIndex(connectionString, finalProtocol)
       if (pathIndex >= 0) {
         const suffix = connectionString.slice(pathIndex)
         connectionString = connectionString.slice(0, pathIndex)
@@ -446,7 +446,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
         if (hostColonIndex !== -1) {
           // Make sure it's a port number (all digits)
           const potentialPort = connectionString.slice(hostColonIndex + 1)
-          if (/^\d+$/.test(potentialPort)) {
+          if (/^\d+$/.test(potentialPort) || (finalProtocol === 'ftp' && potentialPort === '')) {
             hostOrPath = connectionString.slice(0, hostColonIndex)
             port = potentialPort
           } else {
@@ -485,7 +485,10 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       const defaultPort = webProtocol === 'https' ? DEFAULT_PORTS.https : DEFAULT_PORTS.http
       const portPart = port && Number(port) !== defaultPort ? `:${port}` : ''
       const query = queryStr || keepEmptyQuery ? `?${queryStr}` : ''
-      opts.url = `${webProtocol}://${hostOrPath}${portPart}${webPath}${query}${fragment}`
+      // Normalize a bare host/ but keep trailing slashes within web content.
+      const suffix = webPath + query + fragment
+      const trailing = suffix ? trimmed.slice(input.length) : ''
+      opts.url = `${webProtocol}://${hostOrPath}${portPart}${suffix}${trailing}`
     } else {
       // SSH, Telnet, VNC, RDP, Spice, FTP
       // IPv6 brackets delimit the URL host but are not part of the address.
