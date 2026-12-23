@@ -532,7 +532,7 @@ export const socketMixin = {
   },
 
   /**
-   * The two buttons on the session status bar. The shortcut versions in
+   * The two buttons in the inline disconnect notice. The shortcut versions in
    * shortcut-control.jsx act on the *active* tab; these act on this pane's own
    * tab, so a click can never hit a neighbour, and they go through the same
    * store calls (reloadTab captures the buffer for replay, delTab removes the

@@ -222,6 +222,75 @@
   max-height 200px
   overflow-y scroll
 
+// The stopped session can scroll a few more lines without resizing xterm
+// or discarding any of its last screen.
+.term-wrap-2:has(> .terminal-session-stopped)
+  container-type inline-size
+  overflow-y auto
+  overflow-x hidden
+  scrollbar-width none
+  overflow-anchor none
+
+.term-wrap-2 > .terminal-session-stopped
+  position absolute
+  width max-content
+  max-width calc(100% - 30px)
+  padding-bottom 1lh
+  overflow-wrap anywhere
+  .session-rule
+    contain inline-size
+    font-variant-ligatures none
+    overflow hidden
+    white-space nowrap
+    opacity .4
+  .session-notice
+    display flex
+    flex-wrap wrap
+    align-items baseline
+    column-gap 2ch
+  .terminal-session-actions
+    display grid
+    grid-template-columns repeat(2, minmax(0, 1fr))
+    column-gap 1ch
+    max-width 100%
+  button
+    background none
+    border 0
+    padding 0
+    font inherit
+    color inherit
+    text-align left
+    cursor pointer
+    &:hover, &:focus-visible
+      text-decoration underline
+    kbd
+      font inherit
+      opacity .7
+  .terminal-error-handle
+    position static
+    padding 0
+    background none
+    font inherit
+    max-width 100%
+    .ant-alert-icon
+      display none
+    .ant-alert-title
+      font inherit
+      color inherit
+
+  @container (max-width: 420px)
+    button kbd
+      display none
+  @container (max-width: 245px)
+    .terminal-session-actions
+      grid-template-columns 1fr
+
+.is-touch-device .term-wrap-2 > .terminal-session-stopped button
+  min-height 36px
+  min-width 44px
+  kbd
+    display none
+
 .vnc-session-mount .terminal-session-stopped
   position absolute
   left 50%

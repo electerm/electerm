@@ -25,7 +25,6 @@ import {
   isMac,
   isWin,
   remoteMonitorBarHeight,
-  statusMap,
   textTerminalBgValue
 } from '../../common/constants'
 import { isAIDisabled } from '../../common/ai-feature'
@@ -204,11 +203,8 @@ export default auto(function Index (props) {
     // in the footer — docked in the right panel it renders there instead
     'qm-pinned': pinnedQuickCommandBar && !quickCommandsInRightPanel,
     fullscreen,
-    // A stopped terminal still needs its actions when the file side of a
-    // split had focus before going fullscreen.
     'fs-with-footer': fullscreen && (store.inActiveFileManager
-      ? store.transferCount > 0 || store.transferHistory.length > 0 ||
-        (store.inActiveTerminal && store.currentTab?.status === statusMap.error)
+      ? store.transferCount > 0 || store.transferHistory.length > 0
       : store.inActiveTerminal),
     'is-main': !isSecondInstance,
     'is-mobile': store.isMobile,

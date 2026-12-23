@@ -261,7 +261,6 @@ export default auto(function FooterEntry (props) {
   const showTerminal = inActiveTerminal && !inActiveFileManager
   return (
     <div {...sideProps}>
-      <div id='fullscreen-session-status' className='session-status-slot' />
       <div className='terminal-footer-flex'>
         {showSidebarIcon}
         {inActiveFileManager && <TransferFooter key={props.store.activeTabId} store={props.store} />}

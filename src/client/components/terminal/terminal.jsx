@@ -20,7 +20,7 @@ import NormalBuffer from './normal-buffer.jsx'
 import createDefaultLogPath from '../../common/default-log-path.js'
 import SearchResultBar from './terminal-search-bar'
 import RemoteFloatControl from '../common/remote-float-control'
-import SessionStatusBar from './session-status-bar.jsx'
+import SessionStatus from './session-status.jsx'
 import TerminalErrorHandle from './terminal-error-handle.jsx'
 import DropFileModal from './drop-file-modal.jsx'
 import TerminalSelectText from './terminal-select-text.jsx'
@@ -91,7 +91,10 @@ class Term extends Component {
       totalLines: 0,
       reconnectCountdown: null,
       // True once this pane has no live session (socket closed, or the session
-      // failed to start). The tab's mutable status alone doesn't re-render Term.
+      // failed to start). Not derivable from tab.status: store.updateTab mutates
+      // the tab in place, and nothing in this component's ancestor chain reads
+      // tab.status during render, so a status change does not re-render the
+      // pane. Setting it here is also what triggers that render.
       sessionStopped: false,
       terminalError: null,
       dropFileModalVisible: false,
@@ -415,8 +418,8 @@ class Term extends Component {
     )
   }
 
-  renderTerminal () {
-    const { loading } = this.state
+  render () {
+    const { loading, sessionStopped, reconnectCountdown, terminalError } = this.state
     const { height, width, left, top, fullscreen } = this.props
     const { id } = this.props.tab
     const isActive = this.isActiveTerminal()
@@ -476,15 +479,38 @@ class Term extends Component {
       totalLines: this.state.totalLines,
       height
     }
+    const error = terminalError && (
+      <TerminalErrorHandle
+        errorMessage={terminalError.message}
+        showEditBookmarkButton={terminalError.from === 'bookmarks' && !!terminalError.srcId}
+        onEditBookmark={this.handleEditBookmarkFromError}
+      />
+    )
     const spin = loading || this.state.reattaching ? <Spin className='loading-wrapper' /> : null
     return (
       <Dropdown {...dropdownProps}>
         <div
           {...prps1}
         >
-          <div
-            {...prps3}
-          />
+          <div {...prps3}>
+            {sessionStopped && (
+              <SessionStatus
+                term={this.term}
+                active={isActive}
+                theme={this.props.themeConfig}
+                disconnected={!!this.isRemote()}
+                countdown={reconnectCountdown}
+                reloadLabel={this.sharedOpenFailed ? e('newSsh') : e(this.isRemote() || terminalError ? 'retry' : 'reload')}
+                reloadShortcut={this.getShortcut('app_reloadCurrentTab')}
+                closeShortcut={this.getShortcut('app_closeCurrentTab')}
+                onReload={this.handleReloadStoppedSession}
+                onClose={this.handleCloseStoppedSession}
+                onCancel={this.handleCancelAutoReconnect}
+              >
+                {error}
+              </SessionStatus>
+            )}
+          </div>
           {this.state.viewPaused && (
             <div
               ref={this.mountPausedView}
@@ -499,11 +525,7 @@ class Term extends Component {
           <RemoteFloatControl
             isFullScreen={fullscreen}
           />
-          <TerminalErrorHandle
-            errorMessage={this.state.terminalError?.message}
-            showEditBookmarkButton={this.state.terminalError?.from === 'bookmarks' && !!this.state.terminalError?.srcId}
-            onEditBookmark={this.handleEditBookmarkFromError}
-          />
+          {!sessionStopped && error}
           {this.renderResetFontSizeButton()}
           {this.state.dropFileModalVisible && (
             <DropFileModal
@@ -524,32 +546,6 @@ class Term extends Component {
           />
         </div>
       </Dropdown>
-    )
-  }
-
-  render () {
-    const { terminalVisible, statusRef, fullscreen, activeTabId, tab } = this.props
-    const { sessionStopped, reconnectCountdown, terminalError } = this.state
-    // Keep the portal outside the terminal's touch and context-menu handlers.
-    return (
-      <>
-        {this.renderTerminal()}
-        {terminalVisible && sessionStopped && (!fullscreen || tab.id === activeTabId) && (
-          <SessionStatusBar
-            host={fullscreen ? document.getElementById('fullscreen-session-status') : statusRef.current}
-            active={this.isActiveTerminal()}
-            terminalInput={this.term?.textarea}
-            countdown={reconnectCountdown}
-            disconnected={this.isRemote() && !terminalError}
-            reloadLabel={this.sharedOpenFailed ? e('newSsh') : e(this.isRemote() || terminalError ? 'retry' : 'reload')}
-            reloadShortcut={this.getShortcut('app_reloadCurrentTab')}
-            closeShortcut={this.getShortcut('app_closeCurrentTab')}
-            onReload={this.handleReloadStoppedSession}
-            onClose={this.handleCloseStoppedSession}
-            onCancel={this.handleCancelAutoReconnect}
-          />
-        )}
-      </>
     )
   }
 }
