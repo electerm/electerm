@@ -243,6 +243,118 @@
   background var(--main)
   max-width calc(100% - 24px)
 
+.terminal-session-stopped.session-recovery
+  box-sizing border-box
+  width 374px
+  max-width calc(100% - 16px)
+  max-height calc(100% - 12px)
+  overflow auto
+  scrollbar-width thin
+  container recovery / inline-size
+  padding 0
+  white-space normal
+  line-height 1.45
+  border 1px solid unquote('color-mix(in srgb, var(--text) 21%, var(--main))')
+  border-radius 12px
+  box-shadow 0 12px 36px rgba(0,0,0,.27), 0 2px 6px rgba(0,0,0,.13)
+  .recovery-heading
+    display flex
+    align-items center
+    gap 12px
+    padding 16px 18px
+  .recovery-symbol
+    display grid
+    place-items center
+    flex none
+    width 36px
+    height 36px
+    font-size 19px
+    border-radius 50%
+    color unquote('color-mix(in srgb, #e6a139 78%, var(--text))')
+    background unquote('color-mix(in srgb, #e6a139 14%, var(--main))')
+  .recovery-identity
+    min-width 0
+    strong
+      display block
+      font-size 15px
+      font-weight 600
+      overflow-wrap anywhere
+    > div
+      margin-top 2px
+      font-size 12px
+      color unquote('color-mix(in srgb, var(--text) 72%, var(--main))')
+      white-space nowrap
+      overflow hidden
+      text-overflow ellipsis
+  .terminal-error-handle
+    display block
+    position static
+    max-width none
+    padding 0 18px 12px
+    background transparent
+    .ant-alert-icon
+      display none
+    .ant-alert-title
+      max-height 6em
+      overflow auto
+      user-select text
+      white-space pre-wrap
+      overflow-wrap anywhere
+      color var(--text)
+      font 12px/1.5 ui-monospace, Menlo, monospace
+      margin 0
+      scrollbar-width thin
+    .terminal-error-actions
+      padding 5px 0 0
+      .ant-btn
+        padding 0
+        height 24px
+        background transparent
+        border 0
+        box-shadow none
+        color var(--primary)
+        font-size 12px
+        &:hover
+          text-decoration underline
+  .recovery-countdown
+    margin 0 18px 12px
+    font-size 13px
+    font-variant-numeric tabular-nums
+  .terminal-session-actions
+    display flex
+    justify-content flex-end
+    flex-wrap wrap
+    align-items center
+    gap 8px
+    background var(--window-header)
+    border-top 1px solid var(--window-seam)
+    padding 10px 14px
+    .ant-btn
+      font-size 13px
+      gap 7px
+      padding-inline 11px
+      max-width 100%
+    kbd
+      font 11px/16px ui-monospace, Menlo, monospace
+      border 1px solid unquote('color-mix(in srgb, currentColor 30%, transparent)')
+      border-radius 4px
+      padding 0 4px
+      opacity .82
+  @container recovery (max-width: 315px)
+    .terminal-session-actions
+      padding 8px
+      gap 4px
+      kbd
+        display none
+    .recovery-heading
+      padding 12px
+      gap 8px
+  @container recovery (max-width: 205px)
+    .recovery-symbol, .terminal-session-actions .ant-btn-icon
+      display none
+    .terminal-session-actions .ant-btn
+      padding-inline 6px
+
 .terminal-fontsize-reset
   position absolute
   left 8px

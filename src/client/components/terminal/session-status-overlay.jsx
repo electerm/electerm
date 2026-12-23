@@ -2,8 +2,11 @@ import { memo, useEffect } from 'react'
 import { Button } from 'antd'
 import {
   ReloadOutlined,
-  CloseOutlined
+  DisconnectOutlined,
+  ClockCircleOutlined,
+  CodeOutlined
 } from '@ant-design/icons'
+import TerminalErrorHandle from './terminal-error-handle.jsx'
 
 const e = window.translate
 
@@ -14,23 +17,18 @@ const e = window.translate
  * and replayed into the *next* session after a restart, and it would also land
  * in the terminal log file and in copy selections.
  *
- * It only offers actions that already act on a dead session - reload (which
- * restarts it) and close - and prints each one's shortcut next to the button,
- * so the keyboard path stays discoverable without anything new to learn and
- * without new locale strings. Both states share the component, so a user with
- * auto reconnect on never sees a countdown and a notice at the same time.
- *
- * `stopped` covers a session that never came up as well as one that died, so a
- * failed connection gets the same two ways out. `terminal-error-handle.jsx`
- * renders alongside it in that case and keeps the message: this box is centred
- * and that alert is pinned to the top of the pane, so neither hides the other.
+ * Keep the failure message and the actions together in small split panes.
  */
 export default memo(function SessionStatusOverlay ({
   active,
   terminalInput,
   stopped,
   countdown,
-  reloadLabel = e('reload'),
+  sessionName,
+  local,
+  error,
+  onEditBookmark,
+  reloadLabel,
   reloadShortcut,
   closeShortcut,
   onReload,
@@ -57,7 +55,25 @@ export default memo(function SessionStatusOverlay ({
     document.body.addEventListener('keydown', onKeyDown, true)
     return () => document.body.removeEventListener('keydown', onKeyDown, true)
   }, [active, visible, terminalInput, onReload])
-  if (!visible) return null
+  if (!visible && !error?.message) return null
+  const failure = error?.message && (
+    <TerminalErrorHandle
+      errorMessage={error.message}
+      showEditBookmarkButton={error.from === 'bookmarks' && !!error.srcId}
+      onEditBookmark={onEditBookmark}
+    />
+  )
+  // An initialization error can also occur before the session has stopped.
+  if (!visible) return failure
+
+  const language = window.store.config.language || window.initLanguage
+  const zh = /^zh/i.test(language)
+  const title = local
+    ? (failure ? (zh ? '终端启动失败' : 'Terminal failed to start') : (zh ? '终端已退出' : 'Terminal exited'))
+    : (failure ? (zh ? '连接失败' : 'Connection failed') : (zh ? '连接已断开' : 'Disconnected'))
+  const reconnect = zh ? '重新连接' : /^en/i.test(language) ? 'Reconnect' : e('retry')
+  const retry = reloadLabel || (local ? e('reload') : reconnect)
+  const Icon = reconnecting ? ClockCircleOutlined : local ? CodeOutlined : DisconnectOutlined
 
   const reloadKeys = [reloadShortcut, 'Enter'].filter(Boolean).join(' / ')
   // The click must not reach `session.jsx`'s handleClick, which does
@@ -70,37 +86,39 @@ export default memo(function SessionStatusOverlay ({
     fn()
   }
   return (
-    <div className='terminal-session-stopped pd1'>
-      {
-        reconnecting && (
-          <div className='pd1'>
-            {e('autoReconnectTerminal')}: {countdown}s
-          </div>
-        )
-      }
-      <div className='terminal-session-actions pd1y'>
-        <p>
-          <Button
-            type='default'
-            icon={<ReloadOutlined />}
-            title={`${reloadLabel} (${reloadKeys})`}
-            onClick={stop(onReload)}
-          >
-            {reloadLabel}
-            <span className='mg1l'>{reloadKeys}</span>
-          </Button>
-        </p>
-        <p>
-          <Button
-            type='default'
-            icon={<CloseOutlined />}
-            title={`${e('close')} (${closeShortcut})`}
-            onClick={stop(onClose)}
-          >
-            {e('close')}
-            <span className='mg1l'>{closeShortcut}</span>
-          </Button>
-        </p>
+    <div className='terminal-session-stopped session-recovery'>
+      <div className='recovery-heading' role='status'>
+        <span className='recovery-symbol' aria-hidden='true'><Icon /></span>
+        <div className='recovery-identity'>
+          <strong>{title}</strong>
+          {sessionName && <div title={sessionName}>{sessionName}</div>}
+        </div>
+      </div>
+      {failure}
+      {reconnecting && (
+        <div className='recovery-countdown' role='timer'>
+          {zh ? `${countdown} 秒后自动重连` : `Reconnecting in ${countdown}s`}
+        </div>
+      )}
+      <div className='terminal-session-actions'>
+        <Button
+          type='text'
+          title={[e('close'), closeShortcut].filter(Boolean).join(' · ')}
+          onClick={stop(onClose)}
+        >
+          {e('close')}
+          {closeShortcut && <kbd>{closeShortcut.replace(/\b[a-z]/g, c => c.toUpperCase())}</kbd>}
+        </Button>
+        <Button
+          type='primary'
+          icon={<ReloadOutlined />}
+          title={`${retry} · ${reloadKeys}`}
+          aria-label={retry}
+          onClick={stop(onReload)}
+        >
+          {retry}
+          <kbd>Enter</kbd>
+        </Button>
       </div>
     </div>
   )

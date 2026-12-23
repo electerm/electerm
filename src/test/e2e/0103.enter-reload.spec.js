@@ -37,13 +37,16 @@ test('Enter retries a failed SSH connection and reconnects after a network drop'
     await page.waitForFunction(() => window.store?.configLoaded)
     await page.waitForFunction(() => window.store.tabs.length && window.store.activeTabId)
     await page.evaluate(port => {
-      window.store.setConfig({ autoReconnectTerminal: false })
+      window.store.setConfig({ autoReconnectTerminal: false, language: 'en_us' })
       window.store.addTab({ type: 'ssh', host: '127.0.0.1', port, username: 'tester', password: 'test', enableSftp: false })
     }, port)
     const pane = page.locator('.term-wrap:not(.terminal-not-active)')
     const stopped = pane.locator('.terminal-session-stopped')
     await expect(stopped).toBeVisible({ timeout: 20000 })
 
+    await expect(stopped.locator('.terminal-error-handle')).toBeVisible()
+    await expect(stopped.locator('.recovery-identity')).toContainText('127.0.0.1')
+    await expect(stopped.getByRole('button', { name: 'Reconnect' })).toBeVisible()
     server.listen(port, '127.0.0.1')
     await once(server, 'listening')
     // Modified, composing and held keys must leave the stopped tab in place.
@@ -85,6 +88,8 @@ test('Enter retries a failed SSH connection and reconnects after a network drop'
 
     connections[0].client.end()
     await expect(stopped).toBeVisible({ timeout: 15000 })
+    await expect(stopped.locator('.recovery-heading')).toContainText('Disconnected')
+    await expect(stopped.locator('.terminal-error-handle')).toHaveCount(0)
     await page.keyboard.press('Enter')
     await expect.poll(() => connections.length, { timeout: 10000 }).toBe(2)
     await expect(stopped).toHaveCount(0)

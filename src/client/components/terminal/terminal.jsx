@@ -21,7 +21,6 @@ import createDefaultLogPath from '../../common/default-log-path.js'
 import SearchResultBar from './terminal-search-bar'
 import RemoteFloatControl from '../common/remote-float-control'
 import SessionStatusOverlay from './session-status-overlay.jsx'
-import TerminalErrorHandle from './terminal-error-handle.jsx'
 import DropFileModal from './drop-file-modal.jsx'
 import TerminalSelectText from './terminal-select-text.jsx'
 import { StartupQueue } from './startup-queue.js'
@@ -502,16 +501,11 @@ class Term extends Component {
           <RemoteFloatControl
             isFullScreen={fullscreen}
           />
-          <TerminalErrorHandle
-            errorMessage={this.state.terminalError?.message}
-            showEditBookmarkButton={this.state.terminalError?.from === 'bookmarks' && !!this.state.terminalError?.srcId}
-            onEditBookmark={this.handleEditBookmarkFromError}
-          />
           <SessionStatusOverlay
-            // Shown for a failed start too, not just a broken one: the error
-            // alert says what went wrong, these are the way out of it. The two
-            // do not stack - the alert is pinned to the top of the pane and
-            // this one is centred, so the message stays readable.
+            sessionName={this.props.tab.title || this.props.tab.host}
+            local={this.isLocal()}
+            error={this.state.terminalError}
+            onEditBookmark={this.handleEditBookmarkFromError}
             active={isActive}
             terminalInput={this.term?.textarea}
             stopped={this.state.sessionStopped}
