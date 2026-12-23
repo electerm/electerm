@@ -18,6 +18,9 @@ export const configMixin = {
   },
 
   checkConfigChange (prevProps, props) {
+    if (prevProps.config.keywords !== props.config.keywords) {
+      this.keywordAddon?.setKeywords(props.config.keywords)
+    }
     for (const k of this.terminalConfigProps) {
       const { name, type } = k
       const prev = this.getValue(prevProps, type, name)
