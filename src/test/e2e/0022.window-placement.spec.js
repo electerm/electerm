@@ -1,6 +1,33 @@
 const { _electron: electron, test, expect } = require('@playwright/test')
 const { resolve } = require('node:path')
+const { DatabaseSync } = require('node:sqlite')
+const { userConfigId } = require('../../app/common/constants')
+const defaultUserName = require('../../app/common/default-user-name')
 const appOptions = require('./common/app-options')
+
+test('the loading page and configured layout use the same saved zoom', async () => {
+  const { env, args } = appOptions
+  const db = new DatabaseSync(resolve(env.DATA_PATH, 'users', defaultUserName, 'electerm_data.db'))
+  try {
+    db.prepare('INSERT INTO data (_id, data) VALUES (?, ?)').run(userConfigId, JSON.stringify({
+      zoom: 1.25, allowMultiInstance: true, initDefaultTabOnStart: false
+    }))
+  } finally {
+    db.close()
+  }
+  const app = await electron.launch({
+    env,
+    args: [resolve(__dirname, 'common/titlebar-app.js'), ...args.slice(1)]
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded)
+    expect(await page.evaluate(() => window.pre.getZoomFactor())).toBeCloseTo(1.25)
+    expect(await app.evaluate(({ app }) => app.loadingZoom)).toBeCloseTo(1.25)
+  } finally {
+    await app.close()
+  }
+})
 
 async function checkWindowPlacement (scale) {
   test.skip(process.platform !== 'win32', 'Windows native window placement')
