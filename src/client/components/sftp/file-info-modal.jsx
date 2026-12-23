@@ -5,7 +5,7 @@
 import React from 'react'
 import { Button } from 'antd'
 import Modal from '../common/modal'
-import resolve from '../../common/resolve'
+import { fileEntryPath } from '../../common/resolve'
 import { formatFileTime } from '../../common/time'
 import { update } from 'lodash-es'
 import { mode2permission, permission2mode } from '../../common/mode2permission'
@@ -52,7 +52,7 @@ export default class FileMode extends React.PureComponent {
     }, () => {
       const { file } = data
       if (!file.rawModifyTime || !sftp) return
-      sftp.stat(resolve(file.path, file.name)).then(stat => {
+      sftp.stat(fileEntryPath(file)).then(stat => {
         if (!Number.isFinite(stat.modifyTime)) return
         this.setState(current => current.visible && current.file === file
           ? { file: { ...file, modifyTime: stat.modifyTime } }
@@ -206,11 +206,11 @@ export default class FileMode extends React.PureComponent {
 
   handleCalc = async () => {
     const { file } = this.state
-    const { type, path, name } = file
+    const { type } = file
     this.setStateProxy({
       loading: true
     })
-    const fp = resolve(path, name)
+    const fp = fileEntryPath(file)
     const size = type === typeMap.local
       ? await this.calcLocal(fp)
       : await this.calcRemote(fp)
@@ -300,7 +300,6 @@ export default class FileMode extends React.PureComponent {
       modifyTime,
       isDirectory,
       isSymbolicLink,
-      path,
       mode,
       type,
       owner,
@@ -322,7 +321,7 @@ export default class FileMode extends React.PureComponent {
       footer: this.renderFooter(),
       onCancel: this.onClose
     }
-    const fp = resolve(path, name)
+    const fp = fileEntryPath(file)
     const ffp = type === 'local'
       ? fp
       : `${username}@${host}:${port}:${fp}`

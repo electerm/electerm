@@ -11,7 +11,7 @@ import clone from '../../common/to-simple-obj'
 import { some, pick, debounce } from 'lodash-es'
 import FileSection from './file-item'
 import { createRemoteEditors } from './remote-editors'
-import resolve from '../../common/resolve'
+import { fileEntryPath, parentDirectory } from '../../common/resolve'
 import wait from '../../common/wait'
 import { handleErr } from '../../common/fetch'
 import {
@@ -33,7 +33,7 @@ import Client from '../../common/sftp'
 import ListTable, { minSftpHeight } from './list-table-ui'
 import deepCopy from 'json-deep-copy'
 import isValidPath from '../../common/is-valid-path'
-import normalizeRemotePath from '../../common/normalize-remote-path'
+import normalizeRemotePath, { normalizeRemoteCwd } from '../../common/normalize-remote-path'
 import { LoadingOutlined, ReloadOutlined } from '@ant-design/icons'
 import * as owner from './owner-list'
 import AddressBar from './address-bar'
@@ -283,7 +283,8 @@ export default class Sftp extends Component {
     }
     // A newer cwd supersedes the first remote request even before either pane loads.
     if (cwd && (this.state.inited || this.requests.remote)) {
-      this.listDirectory(this.shouldRenderRemote() ? typeMap.remote : typeMap.local, { path: cwd })
+      const remote = this.shouldRenderRemote()
+      this.listDirectory(remote ? typeMap.remote : typeMap.local, { path: remote ? normalizeRemoteCwd(cwd) : cwd })
     }
   }
 
@@ -371,8 +372,8 @@ export default class Sftp extends Component {
   selectPrev = type => this.moveSelection(type, -1)
 
   localDel = async (file) => {
-    const { name, isDirectory, path } = file
-    const p = resolve(path, name)
+    const { isDirectory } = file
+    const p = fileEntryPath(file)
     if (!window.et.isWebApp && this.props.config.moveLocalFilesToTrash !== false) {
       return window.pre.runGlobalAsync('trashItem', p).catch(window.store.onError)
     }
@@ -381,12 +382,12 @@ export default class Sftp extends Component {
   }
 
   remoteDel = async (file) => {
-    const { name, isDirectory, path } = file
+    const { isDirectory } = file
     const { sftp } = this
     const func = isDirectory
       ? sftp.rmdir
       : sftp.rm
-    const p = resolve(path, name)
+    const p = fileEntryPath(file)
     return func(p).then(() => file).catch(error => { window.store.onError(error) })
   }
 
@@ -594,7 +595,7 @@ export default class Sftp extends Component {
 
   initRemoteAll = async (path) => {
     await Promise.all([
-      this.remoteList(false, path),
+      this.remoteList(false, normalizeRemoteCwd(path)),
       this.remoteListOwner().catch(e => console.debug('remoteListOwner error:', e))
     ])
   }
@@ -871,7 +872,7 @@ export default class Sftp extends Component {
     }
     await Promise.all(symbols.map(async file => {
       try {
-        const target = await getRemoteFileInfo(client, resolve(path, file.name))
+        const target = await getRemoteFileInfo(client, fileEntryPath(file))
         links.set(file, { ...file, isSymbolicLink: true, isDirectory: target.isDirectory })
       } catch {
         links.set(file, null)
@@ -914,17 +915,17 @@ export default class Sftp extends Component {
   // per entry" path against an older server (electerm-web can serve a frontend
   // that is newer than its backend).
   getLocalList = async (localPath) => {
+    const entryPath = name => fileEntryPath({ type: typeMap.local, path: localPath, name })
     if (window.fs.readdirStatAsync) {
       const list = await window.fs.readdirStatAsync(localPath)
       return list.map(d =>
-        getLocalFileInfoFromStat(resolve(localPath, d.name), d)
+        getLocalFileInfoFromStat(entryPath(d.name), d)
       )
     }
     const names = await window.fs.readdirAsync(localPath)
     const results = await Promise.all(
       names.map(name => {
-        const p = resolve(localPath, name)
-        return getLocalFileInfo(p).catch(console.log)
+        return getLocalFileInfo(entryPath(name)).catch(console.log)
       })
     )
     return results.filter(Boolean)
@@ -958,7 +959,9 @@ export default class Sftp extends Component {
         client = await this.connectRemote()
         if (!client) return
         if (!returnList && this.requests[type] !== request) return
-        request.path = normalizeRemotePath(request.path || this.props.tab.startDirectory || await this.getPwd(client))
+        // Panel paths already contain literal directory entries. Reinterpreting
+        // /C:\notes here would change a Unix filename on navigation or refresh.
+        request.path ||= normalizeRemotePath(this.props.tab.startDirectory) || normalizeRemoteCwd(await this.getPwd(client))
       } else {
         request.path ||= (!home && this.getCwdLocal()) || this.getLocalHome()
       }
@@ -1215,7 +1218,7 @@ export default class Sftp extends Component {
     const nt = n + 'Temp'
     let np = await this.parsePath(type, this.state[nt])
     if (type === typeMap.remote) {
-      np = normalizeRemotePath(np)
+      if (np !== this.state[n]) np = normalizeRemotePath(np)
     } else if (np.length > 1 && np.endsWith('/')) {
       // Strip trailing slash except for root path and Windows drive roots
       if (!/^[a-zA-Z]:\/$/.test(np)) {
@@ -1233,7 +1236,7 @@ export default class Sftp extends Component {
   goParent = (type) => {
     const path = this.state[type + 'Path']
     if (path) {
-      const parent = resolve(path, '..')
+      const parent = parentDirectory(path, type)
       if (parent !== path) this.navigate(type, parent)
     }
   }
@@ -1321,7 +1324,7 @@ export default class Sftp extends Component {
   }
 
   getPathUid = (type, type1, currentPath = this.state[type + 'Path']) => {
-    const parentPath = resolve(currentPath, '..')
+    const parentPath = parentDirectory(currentPath, type)
     const { id } = this.props.tab
     return `${type1}-${parentPath}-${id}-${type}`
   }
@@ -1332,7 +1335,7 @@ export default class Sftp extends Component {
     if (typeof currentPath !== 'string') {
       return null
     }
-    const parentPath = resolve(currentPath, '..')
+    const parentPath = parentDirectory(currentPath, type)
     // Don't render parent item if we're at the root
     if (parentPath === currentPath) {
       return null

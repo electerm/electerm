@@ -9,7 +9,7 @@ import {
   getRemoteFileInfo,
   getFolderFromFilePath
 } from '../sftp/file-read'
-import resolve from '../../common/resolve'
+import { fileEntryPath } from '../../common/resolve'
 import { isMac, isWin } from '../../common/platform'
 import planFtpFolder from './plan-ftp-folder'
 import { refsTransfers, refsStatic, refs } from '../common/ref'
@@ -478,7 +478,7 @@ export default class TransportAction extends Component {
     const newName = `${base}(rename-${generate()})${ext ? '.' + ext : ''}`
     const newPath = isRemote
       ? fromPath.slice(0, fromPath.lastIndexOf('/') + 1) + newName
-      : resolve(path, newName)
+      : fileEntryPath({ type: typeMap.local, path, name: newName })
     return {
       newPath,
       newName
@@ -574,7 +574,7 @@ export default class TransportAction extends Component {
           return Promise.resolve(0)
         }
 
-        const fromItemPath = resolve(fromPath, file.name)
+        const fromItemPath = fileEntryPath({ type: transfer.typeFrom, path: fromPath, name: file.name })
 
         const itemTransfer = {
           ...transfer,
@@ -626,7 +626,7 @@ export default class TransportAction extends Component {
         return
       }
 
-      const fromItemPath = resolve(fromPath, file.name)
+      const fromItemPath = fileEntryPath({ type: transfer.typeFrom, path: fromPath, name: file.name })
 
       const itemTransfer = {
         ...transfer,

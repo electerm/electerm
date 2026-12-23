@@ -1,4 +1,5 @@
 import { Component } from 'react'
+import { joinPosixEntry } from '../../common/resolve'
 import safeJoin from '../../common/safe-join'
 import { refsStatic } from '../common/ref'
 import Remote2RemoteHandler from './remote2remote-handler.js'
@@ -29,7 +30,7 @@ export default class Remote2RemoteHandlers extends Component {
       // `fromFile.name` comes straight off the source server's READDIR, so it
       // is attacker-controlled. It is written to the target host as the victim
       // below, so it must not be able to leave `targetPathBase`.
-      toPath: safeJoin(targetPathBase, fromFile.name),
+      toPath: safeJoin(targetPathBase, fromFile.name, joinPosixEntry),
       sourceHost: fromFile.host,
       sourceTabId: fromFile.tabId,
       title: fromFile.title,

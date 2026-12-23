@@ -2,9 +2,9 @@
  * file info related functions
  */
 
-import generate from '../../common/uid'
-import { remoteStatTimes } from '../../common/time'
-import { isWin } from '../../common/constants'
+import generate from '../../common/uid.js'
+import { remoteStatTimes } from '../../common/time.js'
+import { fileSeparator, isWslDistroRoot } from '../../common/resolve.js'
 
 export const getFileExt = fileName => {
   if (/^\\\\(?:wsl\$|wsl\.localhost)\\/.test(fileName)) {
@@ -84,12 +84,14 @@ const toIsSymbolicLink = (stat) => {
 }
 
 export const getFolderFromFilePath = (filePath, isRemote) => {
-  const sep = isRemote ? '/' : window.pre.sep
+  const sep = fileSeparator(isRemote ? 'remote' : 'local')
   const arr = filePath.split(sep)
   const len = arr.length
-  const isWinDisk = isWin && filePath.endsWith(sep)
-  const isWslRoot = isWin && /^\\\\(?:wsl\$|wsl\.localhost)\\[^\\]+$/.test(filePath.replace(/\\$/, ''))
-  const path = (isWinDisk || isWslRoot)
+  const windows = sep === '\\'
+  const isWinDisk = windows && filePath.endsWith(sep)
+  const isWslRoot = windows && isWslDistroRoot(filePath)
+  const rootChild = !windows && len === 2 && arr[0] === ''
+  const path = (rootChild || isWinDisk || isWslRoot)
     ? '/'
     : arr.slice(0, len - 1).join(sep)
   const name = isWinDisk

@@ -141,6 +141,19 @@ test('a save between the initial revision and the first poll reaches the server'
   assert.deepEqual(errors, [])
 })
 
+test('opening and saving a UNC-like basename keep the remote directory', async t => {
+  const { session, opened, writes, saved, errors } = await fixture(t)
+  const name = '\\\\notes.txt'
+  await session.open({ ...file, type: 'remote', name }, 'code')
+  const [[local]] = opened
+  assert.equal(fs.readFileSync(local, 'utf8'), 'from /etc/' + name)
+  fs.writeFileSync(local, 'edited')
+  await until(() => saved.length)
+  assert.deepEqual(writes, [['/etc/' + name, 'edited', file.mode]])
+  session.close()
+  assert.deepEqual(errors, [])
+})
+
 test('background edits isolate paths, reuse an open copy and follow atomic saves', async t => {
   const { opened, writes, errors, saved, session } = await fixture(t)
   await Promise.all([session.open(file, 'code'), session.open(file, 'code')])

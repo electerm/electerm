@@ -1,3 +1,4 @@
+import normalizeRemotePath from './normalize-remote-path.js'
 import { isWin } from './platform.js'
 
 /**
@@ -60,13 +61,36 @@ export default function resolve (basePath, nameOrDot) {
   return isWin && result.length === 3 && result.endsWith(':\\') ? '/' : result
 }
 
-// Remote directory listings use POSIX components. A colon or backslash in
-// the basename is literal, even if it resembles a Windows drive or path.
-export function droppedFilePath ({ type, path, name }) {
-  if (type === 'remote' && !/^[a-z]:[\\/]/i.test(path)) {
-    return path.endsWith('/') ? path + name : path + '/' + name
-  }
-  return resolve(path, name)
+export function fileSeparator (type) {
+  if (type !== 'local') return '/'
+  return globalThis.window?.pre?.sep || (isWin ? '\\' : '/')
+}
+
+// A directory entry is a single name, even when it looks like a drive or
+// UNC path. Only the local Windows pane has a drive and WSL picker at /.
+export function fileEntryPath ({ type, path, name = '' }) {
+  if (fileSeparator(type) === '\\') return resolve(path, name)
+  return joinPosixEntry(path, name)
+}
+
+export function joinPosixEntry (path, name) {
+  if (typeof path !== 'string') return '/' + name
+  return path.endsWith('/') ? path + name : path + '/' + name
+}
+
+// The create and rename fields also accept absolute paths. A leading slash
+// is unambiguous, whereas a drive or UNC prefix can be a literal basename.
+export function fileInputPath (type, path, name) {
+  if (name.startsWith('/')) return name
+  if (type === 'remote' && /^[a-z]:\//i.test(name)) return normalizeRemotePath(name)
+  return fileEntryPath({ type, path, name })
+}
+
+export function parentDirectory (path, type) {
+  if (fileSeparator(type) === '\\') return resolve(path, '..')
+  if (typeof path !== 'string') return '/'
+  const end = path.replace(/\/+$/, '').lastIndexOf('/')
+  return end > 0 ? path.slice(0, end) : '/'
 }
 
 export const osResolve = (...args) => {

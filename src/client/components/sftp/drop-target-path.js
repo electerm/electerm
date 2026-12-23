@@ -1,7 +1,8 @@
+import { isWslDistroRoot, joinPosixEntry } from '../../common/resolve.js'
 import safeJoin from '../../common/safe-join.js'
 
 export function getDropTargetPath ({ path, name, isDirectory, isParent }, currentPath, isWindowsLocal) {
-  // The parent of /work is parsed as two empty components. The virtual
+  // The root parent row has an empty name. The virtual
   // blank row also has no name, but only that row targets the open folder.
   if (isParent && !name) return isWindowsLocal ? null : '/'
   // Files and empty rows target the open directory. Keep its full path intact.
@@ -17,5 +18,11 @@ export function getDropTargetPath ({ path, name, isDirectory, isParent }, curren
   if (isWindowsLocal && (useCurrent || !base || base === '/') && /^[a-z]:[\\/]?$/i.test(target)) {
     return target.slice(0, 2) + '\\'
   }
-  return useCurrent ? target : safeJoin(base, name)
+  if (useCurrent) return target
+  if (isWindowsLocal && base === '/' && isWslDistroRoot(name)) return name
+  if (isWindowsLocal) return safeJoin(base, name)
+  // This is an existing directory, not the name of the incoming file.
+  // Never redirect a drop into a different folder by sanitizing its name.
+  if (name.includes('/') || name.includes('\0') || name.split('\\').some(part => part === '..' || part === '.')) return null
+  return joinPosixEntry(base, name)
 }
