@@ -109,9 +109,6 @@ export const socketMixin = {
     })
     const { cols, rows } = term
     const { config } = this.props
-    const {
-      keywords = []
-    } = config
     const { logName } = this.props
     const tab = window.store.applyProfileToTabs(deepCopy(this.props.tab || {}))
     const {
@@ -276,9 +273,11 @@ export const socketMixin = {
     // Only SSH shells get a shareToken, and only desktop ports pace output.
     const flowControlled = desktop && !!r.shareToken
     term.displayRaw = displayRaw
-    term.loadAddon(
-      new KeywordHighlighterAddon(keywords, () => this.props.config.disableKeywordHighlight, flowControlled)
+    // The user may have edited the rules while the connection was opening.
+    this.keywordAddon = new KeywordHighlighterAddon(
+      this.props.config.keywords, () => this.props.config.disableKeywordHighlight, flowControlled
     )
+    term.loadAddon(this.keywordAddon)
     const socket = openSocket(r)
     socket.onclose = this.oncloseSocket
     socket.onerror = this.onerrorSocket

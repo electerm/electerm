@@ -17,6 +17,82 @@ function fakeTerminal () {
 }
 
 describe('keyword highlight addon', () => {
+  test('applies Networking, edits and removal to an open writer without reattaching', async t => {
+    const { KeywordHighlighterAddon } = await loadAddon()
+    const { keywordPresets } = await import('../../client/common/keyword-presets.js')
+    const { keywords } = keywordPresets.find(preset => preset.name === 'Networking')
+    const line = 'connected 192.168.1.166 link up 0 errors'
+    const cyan = '\x1b[36m'
+    t.mock.method(performance, 'now', () => 0)
+    for (const flow of [false, true]) {
+      const term = fakeTerminal()
+      const addon = new KeywordHighlighterAddon([], undefined, flow)
+      addon.activate(term)
+      const { write, resize } = term
+      const compile = t.mock.method(addon, 'compilePatterns')
+      write(line)
+      assert.equal(term.written.at(-1), line)
+      addon.setKeywords(keywords)
+      write(line)
+      assert.equal(term.written.at(-1), GREEN + 'connected' + RESET + ' ' +
+        cyan + '192.168.1.166' + RESET + ' ' + GREEN + 'link up' + RESET + ' 0 ' + RED + 'errors' + RESET)
+      addon.setKeywords(keywords.map(rule => ({ ...rule })))
+      write(line)
+      assert.equal(compile.mock.callCount(), 1)
+      addon.setKeywords([{ keyword: 'errors', color: 'green' }])
+      write('errors')
+      assert.equal(term.written.at(-1), GREEN + 'errors' + RESET)
+      addon.setKeywords([])
+      write(line)
+      assert.equal(term.written.at(-1), line)
+      assert.equal(term.write, write)
+      assert.equal(term.resize, resize)
+    }
+  })
+
+  test('tracks colors and split payloads while the keyword list is empty', async () => {
+    const { KeywordHighlighterAddon } = await loadAddon()
+    for (const flow of [false, true]) {
+      const term = fakeTerminal()
+      const rules = [{ keyword: 'error|32' }]
+      const addon = new KeywordHighlighterAddon([], undefined, flow)
+      addon.activate(term)
+      term.write(GREEN + '\x1b]0;')
+      addon.setKeywords(rules)
+      term.write('error\x07error')
+      assert.equal(term.written.at(-1), 'error\x07' + RED + 'error' + GREEN)
+      term.write('\x1b[')
+      addon.setKeywords([])
+      term.write('0merror')
+      addon.setKeywords(rules)
+      term.write('error')
+      assert.equal(term.written.at(-1), RED + 'error' + RESET)
+    }
+  })
+
+  test('skips the full control scan for inactive colored logs and keeps the last foreground', async t => {
+    const { KeywordHighlighterAddon } = await loadAddon()
+    const addon = new KeywordHighlighterAddon([])
+    const scan = t.mock.method(addon, 'trackControl')
+    const log = ('\x1b[?25l' + RED + 'error' + RESET + '\x1b[K\r\n').repeat(20000) +
+      GREEN + '\x1b[44m\x1b[K\x1b[?25h'
+    assert.equal(addon.highlightChunk(log), log)
+    assert.equal(scan.mock.callCount(), 0)
+    assert.equal(addon.highlightChunk('\x1b[1;'), '\x1b[1;')
+    const split = '34m' + log + '\x1b[?2004l' + log + '\x1b[3'
+    assert.equal(addon.highlightChunk(split), split)
+    assert.equal(addon.highlightChunk('2m'), '2m')
+    assert.equal(scan.mock.callCount(), 3)
+    const rules = [{ keyword: 'error' }]
+    addon.setKeywords(rules)
+    assert.equal(addon.highlightChunk('error'), RED + 'error' + GREEN)
+    addon.setKeywords([])
+    addon.highlightChunk('\x1b[33mtext\x1b[44m')
+    addon.highlightChunk('\x1b[1m\x1b[44m')
+    addon.setKeywords(rules)
+    assert.equal(addon.highlightChunk('error'), RED + 'error\x1b[33m')
+  })
+
   test('forwards the post-parse callback on every write path', async t => {
     const { KeywordHighlighterAddon } = await loadAddon()
     const pending = []

@@ -17,6 +17,14 @@ const controls = new RegExp([
   '(\x1b)[\x00-\x17\x19\x1c-/\x7f\ufeff]*' // other ESC
 ].join('|'), 'g')
 const hasControl = /[\x1b\x90\x98\x9b\x9d-\x9f]/
+// Complete cursor movements, erases, cursor visibility changes and BEL-ended
+// titles don't affect the saved colors. Other controls need the stream parser.
+const ordinaryControl = /\x1b(?:\[(?:[\d;:]*[A-HJKfm]|\?25[hl])|\][^\x07\x18\x1a\x1b\x80-\x9f]*\x07)/
+const statefulControls = new RegExp('(?!' + ordinaryControl.source + ')(?:' + controls.source + ')', 'g')
+// Skip style-only SGRs and standalone background/underline colors. Only
+// a reset, 30–39 or 90–97 can change the foreground.
+const possibleForeground = /\x1b\[(?![45]8;(?:5;\d+|2;\d+;\d+;\d+)m)(?:[\d:]*;)*0*(?:3\d|9[0-7])?(?=[:;m])/
+const sgr = new RegExp('(?=' + possibleForeground.source + ')\\x1b\\[([\\d;:]*)m', 'y')
 /* eslint-enable no-control-regex */
 
 const defaultColor = '39'
@@ -38,6 +46,10 @@ const rgbPair = new RegExp('^(38' + rgb.source + ')(?:;48' + rgb.source + ')?$')
 function controlBody (match, partial = false) {
   const raw = match[0].slice((match[3] || match[4]).length)
   const body = hasEmbedded.test(raw) ? raw.replace(embedded, '') : raw
+  return normalizeParams(body, partial)
+}
+
+function normalizeParams (body, partial = false) {
   if (body.length < 32 || (body.length <= 96 && !/^(?:[^:]*:){33}/.test(body) && !/\d{10}/.test(body))) return body
   if (!/^\??[\d;:]*!?$/.test(body)) return ' '
   const suffix = body.endsWith('!') ? '!' : ''
@@ -112,10 +124,9 @@ function repeatAfterRestore (content, params, color, unicode) {
 
 export class KeywordHighlighterAddon {
   constructor (keywords, isHighlightDisabled = () => false, flowControlled = false) {
-    this.keywords = keywords || []
     this.flowControlled = flowControlled
     this.isHighlightDisabled = isHighlightDisabled
-    this.compiledPatterns = this.compilePatterns()
+    this.setKeywords(keywords)
     // Text color the program itself has set, put back after each keyword
     this.color = defaultColor
     this.buffer = 0
@@ -133,7 +144,17 @@ export class KeywordHighlighterAddon {
     this.maxHighlightChunkLength = 256 * 1024
   }
 
-  // Pre-compile all regex patterns once for better performance
+  // Config snapshots are deep copies. Compare only fields that affect matching,
+  // and keep the current parser, writer and resize queue when the rules change.
+  setKeywords (keywords) {
+    const rules = Array.isArray(keywords) ? keywords : []
+    if (this.keywords?.length === rules.length && rules.every((rule, i) =>
+      rule?.keyword === this.keywords[i]?.keyword && rule?.color === this.keywords[i]?.color
+    )) return
+    this.keywords = rules
+    this.compiledPatterns = this.compilePatterns()
+  }
+
   compilePatterns = () => {
     const patterns = []
     for (const obj of this.keywords) {
@@ -267,9 +288,30 @@ export class KeywordHighlighterAddon {
 
   highlightKeywords = text => this.highlightChunk(text)
 
+  trackUnformatted (text) {
+    if (this.trailingMatch) this.highlightText(text, false)
+    if (!possibleForeground.test(text)) return
+    // Look back only as far as the most recent foreground change. Most
+    // colored logs have thousands of SGRs but end with a single reset.
+    let pos = text.length
+    while (pos > 0) {
+      pos = text.lastIndexOf('\x1b', pos - 1)
+      if (pos < 0) break
+      sgr.lastIndex = pos
+      const match = sgr.exec(text)
+      if (!match) continue
+      const color = nextColor(normalizeParams(match[1]))
+      if (color !== undefined) {
+        this.color = color
+        break
+      }
+    }
+  }
+
   highlightChunk = (text, enabled = true) => {
-    if (!this.compiledPatterns.length) return text
-    if (!enabled || text.length > this.maxHighlightChunkLength) return this.highlightStream(text, false)
+    if (!this.compiledPatterns.length || !enabled || text.length > this.maxHighlightChunkLength) {
+      return this.highlightStream(text, false)
+    }
     this.exhausted = false
     this.remaining = maxAddedChars
     this.deadline = performance.now() + highlightBudgetMs
@@ -304,16 +346,20 @@ export class KeywordHighlighterAddon {
     if (!prefix && !hasControl.test(data)) return this.highlightText(data, format)
     const text = prefix + data
     this.controlPrefix = ''
-    let pos = prefix.length
+    // Scan only exceptional controls when not formatting. A split control
+    // at either end shouldn't force us to parse every SGR in a large write.
+    const scanner = format ? controls : statefulControls
+    let pos = 0
     let result = ''
-    controls.lastIndex = 0
+    scanner.lastIndex = 0
     let match
-    while ((match = controls.exec(text))) {
+    while ((match = scanner.exec(text))) {
       if (match.index > pos) {
-        if (format || this.trailingMatch) result += this.highlightText(text.slice(pos, match.index), format)
+        if (format) result += this.highlightText(text.slice(pos, match.index), true)
+        else this.trackUnformatted(text.slice(pos, match.index))
       }
       let repeat = ''
-      let end = controls.lastIndex
+      let end = scanner.lastIndex
       if (this.trailingMatch && executes.test(match[0])) this.trailingMatch = ''
       if (end === text.length) {
         // Never accumulate an image, title or unbounded parameter list.
@@ -326,15 +372,18 @@ export class KeywordHighlighterAddon {
         }
         this.trailingMatch = ''
         this.trackControl(match, text[end])
-        controls.lastIndex = ++end
+        scanner.lastIndex = ++end
       } else {
         this.trailingMatch = ''
       }
-      if (format) result += text.slice(Math.max(pos, match.index), end) + repeat
+      if (format) result += text.slice(Math.max(prefix.length, match.index), end) + repeat
       else if (repeat) data = text.slice(prefix.length, end) + repeat + text.slice(end)
       pos = end
     }
-    if (format || this.trailingMatch) result += this.highlightText(text.slice(pos), format)
+    if (pos < text.length) {
+      if (format) result += this.highlightText(text.slice(pos), true)
+      else this.trackUnformatted(text.slice(pos))
+    }
     return format ? result : data
   }
 
@@ -346,7 +395,10 @@ export class KeywordHighlighterAddon {
     // Only hold output across a resize when the sender bounds pending bytes.
     const write = this.flowControlled ? this.createPacedWriter(terminal) : this.originalWrite
     terminal.write = (data, callback) => {
-      if (typeof data === 'string' && (this.compiledPatterns.length || terminal.displayRaw)) {
+      if (typeof data === 'string' && !this.compiledPatterns.length && !terminal.displayRaw) {
+        // A preset can be enabled halfway through an OSC or after a color change.
+        data = this.highlightStream(data, false)
+      } else if (typeof data === 'string') {
         const dcs = this.containsDcsSequence(data)
         const highlight = !dcs && !terminal.displayRaw && !this.isHighlightDisabled()
         data = this.highlightChunk(data, highlight)
