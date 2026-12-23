@@ -6,7 +6,7 @@
 import React, { lazy, Suspense } from 'react'
 import { Spin, Tabs } from 'antd'
 import Modal from '../common/modal'
-import resolve from '../../common/resolve'
+import { fileEntryPath } from '../../common/resolve'
 import { formatFileTime } from '../../common/time'
 import { mode2permission, permission2mode } from '../../common/mode2permission'
 import FileIcon from './file-icon'
@@ -64,8 +64,8 @@ export default class FileCompareModal extends React.PureComponent {
       port,
       username
     } = tab
-    const fp1 = resolve(file1.path, file1.name)
-    const fp2 = resolve(file2.path, file2.name)
+    const fp1 = fileEntryPath(file1)
+    const fp2 = fileEntryPath(file2)
     const ffp1 = file1.type === 'local'
       ? fp1
       : `${username}@${host}:${port}:${fp1}`

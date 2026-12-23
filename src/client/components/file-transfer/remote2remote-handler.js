@@ -1,5 +1,5 @@
 import uid from '../../common/uid.js'
-import resolve, { droppedFilePath } from '../../common/resolve.js'
+import resolve, { fileEntryPath } from '../../common/resolve.js'
 
 // Keep the transfer queue serializable. The queue reports each stage by
 // ID, independently of whether the user records or clears transfer history.
@@ -17,7 +17,7 @@ export default class Remote2RemoteHandler {
       id: this.downloadId,
       typeFrom: 'remote',
       typeTo: 'local',
-      fromPath: droppedFilePath(fromFile),
+      fromPath: fileEntryPath(fromFile),
       toPath: this.tempPath,
       tabId: sourceTabId,
       host: sourceHost,

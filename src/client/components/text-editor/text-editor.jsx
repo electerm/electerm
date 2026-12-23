@@ -6,7 +6,7 @@ import { PureComponent } from 'react'
 import TextEditorForm from './text-editor-form'
 import { Spin } from 'antd'
 import Modal from '../common/modal'
-import resolve from '../../common/resolve'
+import { fileEntryPath } from '../../common/resolve'
 import { refsStatic, refs } from '../common/ref'
 import { takePendingTextEditorData } from './open-text-editor'
 
@@ -69,12 +69,8 @@ export default class TextEditor extends PureComponent {
     this.setStateProxy({
       loading: true
     })
-    const {
-      path,
-      name,
-      type
-    } = file
-    const p = resolve(path, name)
+    const { type } = file
+    const p = fileEntryPath(file)
     this.setStateProxy({
       path: p
     })

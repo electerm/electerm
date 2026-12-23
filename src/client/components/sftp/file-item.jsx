@@ -14,7 +14,7 @@ import { rangeSelection } from './directory-view'
 import { dropRoute } from './drop-route.js'
 import { getDropTargetPath } from './drop-target-path'
 import Input from '../common/input-auto-focus'
-import resolve, { droppedFilePath } from '../../common/resolve'
+import { fileEntryPath } from '../../common/resolve'
 import { addClass, removeClass } from '../../common/class'
 import {
   mode2permission,
@@ -100,7 +100,7 @@ export default class FileSection extends React.Component {
       ? 'remote:'
       : ''
     const textToCopy = files.map(f => {
-      return prefix + resolve(f.path, f.name)
+      return prefix + fileEntryPath(f)
     }).join('\n')
     copyToClipboard(textToCopy)
     window.store.fileOperation = isCut ? fileOperationsMap.mv : fileOperationsMap.cp
@@ -115,9 +115,7 @@ export default class FileSection extends React.Component {
           ? this.props.getSelectedFiles()
           : [file]
       )
-    const textToCopy = files.map(f => {
-      return resolve(f.path, f.name)
-    }).join('\n')
+    const textToCopy = files.map(fileEntryPath).join('\n')
     copyToClipboard(textToCopy)
   }
 
@@ -145,7 +143,7 @@ export default class FileSection extends React.Component {
         ? item.replace(/^remote:/, '')
         : item
       const { name } = getFolderFromFilePath(fromPath, isRemote)
-      const toPath = resolve(path, sanitizeFilename(name))
+      const toPath = fileEntryPath({ type, path, name: sanitizeFilename(name) })
       res.push({
         typeFrom: isRemote ? typeMap.remote : typeMap.local,
         typeTo: type,
@@ -280,10 +278,7 @@ export default class FileSection extends React.Component {
   filterFiles = async (files) => {
     const res = []
     for (const file of files) {
-      const { name, path } = file
-      const info = await getLocalFileInfo(
-        resolve(path, name)
-      ).catch(console.log)
+      const info = await getLocalFileInfo(fileEntryPath(file)).catch(console.log)
       if (info) {
         res.push(info)
       }
@@ -395,7 +390,7 @@ export default class FileSection extends React.Component {
   localCreateNew = async file => {
     const { nameTemp, isDirectory } = file
     const { localPath } = this.props
-    const p = resolve(localPath, nameTemp)
+    const p = fileEntryPath({ type: typeMap.local, path: localPath, name: nameTemp })
     const func = isDirectory
       ? window.fs.mkdir
       : window.fs.touch
@@ -410,7 +405,7 @@ export default class FileSection extends React.Component {
   remoteCreateNew = async file => {
     const { nameTemp, isDirectory } = file
     const { remotePath, sftp } = this.props
-    const p = resolve(remotePath, nameTemp)
+    const p = fileEntryPath({ type: typeMap.remote, path: remotePath, name: nameTemp })
     const func = isDirectory
       ? sftp.mkdir
       : sftp.touch
@@ -478,11 +473,11 @@ export default class FileSection extends React.Component {
   }
 
   changeFileMode = async (file) => {
-    const { permission, type, path, name } = file
+    const { permission, type } = file
     const func = type === typeMap.local
       ? window.fs.chmod
       : this.props.sftp.chmod
-    const p = resolve(path, name)
+    const p = fileEntryPath(file)
     await func(p, permission).catch(window.store.onError)
     this.props[type + 'List']()
   }
@@ -531,16 +526,16 @@ export default class FileSection extends React.Component {
 
   localRename = async (oldname, newname) => {
     const { localPath } = this.props
-    const p1 = resolve(localPath, oldname)
-    const p2 = resolve(localPath, newname)
+    const p1 = fileEntryPath({ type: typeMap.local, path: localPath, name: oldname })
+    const p2 = fileEntryPath({ type: typeMap.local, path: localPath, name: newname })
     await window.fs.rename(p1, p2).catch(window.store.onError)
     this.props.localList()
   }
 
   remoteRename = async (oldname, newname) => {
     const { remotePath, sftp } = this.props
-    const p1 = resolve(remotePath, oldname)
-    const p2 = resolve(remotePath, newname)
+    const p1 = fileEntryPath({ type: typeMap.remote, path: remotePath, name: oldname })
+    const p2 = fileEntryPath({ type: typeMap.remote, path: remotePath, name: newname })
     try {
       await sftp.rename(p1, p2)
       this.props.refreshAfterRemoval([{ path: remotePath, name: oldname }])
@@ -560,18 +555,18 @@ export default class FileSection extends React.Component {
     this.cancelClickRename()
     const { type, name, isParent } = file
     const path = isParent ? file.path : this.props[type + 'Path']
-    return this.props.navigate(type, resolve(path, name))
+    return this.props.navigate(type, fileEntryPath({ type, path, name }))
   }
 
   openFile = file => {
-    const filePath = resolve(file.path, file.name)
+    const filePath = fileEntryPath(file)
     window.fs.openFile(filePath)
       .catch(window.store.onError)
   }
 
   openFileWithDefaultApp = async () => {
     const { file } = this
-    const filePath = resolve(file.path, file.name)
+    const filePath = fileEntryPath(file)
     await this.props.sftp.openWithDefaultApp(filePath, file.name)
       .catch(window.store.onError)
   }
@@ -662,10 +657,7 @@ export default class FileSection extends React.Component {
   }
 
   gotoFolderInTerminal = () => {
-    const {
-      path, name
-    } = this.file
-    let rp = path ? resolve(path, name) : this.props[`${this.props.type}Path`]
+    let rp = this.file.path ? fileEntryPath(this.file) : this.props[`${this.props.type}Path`]
     if (this.props.type === typeMap.remote) {
       rp = this.convertSftpPathToTerminalPath(rp)
     }
@@ -786,13 +778,13 @@ export default class FileSection extends React.Component {
     if (toPathBase) {
       toPath = toPathBase
     }
-    toPath = resolve(toPath, sanitizeFilename(name))
+    toPath = fileEntryPath({ type: typeTo, path: toPath, name: sanitizeFilename(name) })
     const obj = {
       host: tab.host,
       tabType: tab.type,
       typeFrom: type,
       typeTo,
-      fromPath: droppedFilePath(file),
+      fromPath: fileEntryPath(file),
       toPath,
       fromFile: file,
       id: generate(),
@@ -884,14 +876,13 @@ export default class FileSection extends React.Component {
   }
 
   showInDefaultFileManager = () => {
-    const { path, name } = this.file
-    const p = resolve(path, name)
+    const p = fileEntryPath(this.file)
     window.pre.showItemInFolder(p)
   }
 
   downloadFromBrowser = async () => {
-    const { path, name, isDirectory } = this.file
-    const p = resolve(path, name)
+    const { name, isDirectory } = this.file
+    const p = fileEntryPath(this.file)
     if (window.et.downloadFromBrowser) {
       return window.et.downloadFromBrowser(p)
     }
