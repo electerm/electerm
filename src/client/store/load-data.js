@@ -3,6 +3,7 @@
  */
 
 import { dbNames, fetchInitDataAll } from '../common/db'
+import { dismissLoading } from '../common/dismiss-loading'
 import { resolveLaunchFile } from '../common/resolve.js'
 import deepCopy from 'json-deep-copy'
 import parseInt10 from '../common/parse-int10'
@@ -359,6 +360,7 @@ export default (Store) => {
       scheduleStartupTasks(store, needsIterm)
     } catch (err) {
       store.initLoadingData = false
+      dismissLoading()
       store.onError(err)
     }
   }

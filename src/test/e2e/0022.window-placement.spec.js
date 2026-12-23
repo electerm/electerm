@@ -33,9 +33,9 @@ async function checkWindowPlacement (scale) {
     await app.firstWindow()
     const state = await app.evaluate(({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows()[0]
-      return { maximized: win.isMaximized(), fullscreen: win.isFullScreen() }
+      return { visible: win.isVisible(), maximized: win.isMaximized(), fullscreen: win.isFullScreen() }
     })
-    expect(state).toEqual({ maximized: true, fullscreen: false })
+    expect(state).toEqual({ visible: true, maximized: true, fullscreen: false })
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].unmaximize())
     const bounds = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds())
     await expect.poll(bounds).toEqual(normalBounds)
