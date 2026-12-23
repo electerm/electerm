@@ -171,24 +171,23 @@ function decodeUserInfo (value) {
   }
 }
 
-function urlPathIndex (address, protocol) {
-  if (protocol !== 'ftp') return address.search(/[/#]/)
-
-  // Old FTP bookmarks wrote passwords literally. A slash or hash can still
-  // be in the password if the preceding host is missing or its port is not
-  // numeric. Stop at the first plausible server, even if the path has '@'.
+// Older links may contain literal slashes and hashes in a password. Prefer
+// the first valid server so an '@' later in the path cannot change it.
+// Only validate the host and port here. Keep the original text for parsing.
+function urlPathIndex (address) {
   const delimiters = /[/#]/g
   let match
   while ((match = delimiters.exec(address))) {
     const index = match.index
-    const host = address.slice(address.lastIndexOf('@', index) + 1, index)
-    const colon = host.indexOf(':')
-    const missingHost = !host && index > 0
-    const invalidPort = colon > 0 && !host.startsWith('[') && !/^\d*$/.test(host.slice(colon + 1))
-    if (!missingHost && !invalidPort) return index
     const at = address.indexOf('@', index)
-    if (at < 0) return index
-    delimiters.lastIndex = at + 1
+    if (index === 0 || at < 0) return index
+    const host = address.slice(address.lastIndexOf('@', index) + 1, index)
+    try {
+      if (new URL('http://' + host).hostname) return index
+    } catch {
+      // An empty host or invalid port can be part of the old user info.
+      delimiters.lastIndex = at + 1
+    }
   }
   return -1
 }
@@ -318,7 +317,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     // parsing. Web tabs need the suffix back, FTP sessions use just the server.
     let webPath = ''
     if (finalProtocol === 'web' || finalProtocol === 'ftp') {
-      const pathIndex = urlPathIndex(connectionString, finalProtocol)
+      const pathIndex = urlPathIndex(connectionString)
       if (pathIndex >= 0) {
         const suffix = connectionString.slice(pathIndex)
         connectionString = connectionString.slice(0, pathIndex)

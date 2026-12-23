@@ -466,6 +466,8 @@ test('electerm web links keep paths and fragments separate from credentials', as
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
     const cases = [
       ['electerm://alice@example.com/@me?type=https', 'https://example.com/@me'],
+      ['electerm://me:p/word@example.com:8443?type=https', 'https://example.com:8443'],
+      ['electerm://me:p#word@example.com?tp=http', 'http://example.com'],
       ['electerm://example.com/@me?tp=http&lang=en', 'http://example.com/@me?lang=en'],
       ['electerm://alice:p@ss@example.com:8080/@me?type=http&lang=en#/@you', 'http://example.com:8080/@me?lang=en#/@you'],
       ['electerm://example.com?type=https#@me', 'https://example.com#@me']
@@ -504,6 +506,7 @@ test('FTP paths and fragments cannot change the server or credentials', async ()
     for (const [link, server] of [
       ['ftp://alice@ftp.example.com:2121/reports/@archive', 'ftp://alice@ftp.example.com:2121'],
       ['ftp://alice@[::1]:2121/reports/@archive', 'ftp://alice@[::1]:2121'],
+      ['ftp://files.example:65535/reports/@archive', 'ftp://files.example:65535'],
       ['ftp://ftp.example.com/reports/@archive:42', 'ftp://ftp.example.com'],
       ['ftp://alice:p@ss@ftp.example.com#@archive', 'ftp://alice:p@ss@ftp.example.com'],
       ['electerm://alice:p@ss@ftp.example.com/@archive?tp=ftp&title=Files', 'ftp://alice:p@ss@ftp.example.com?title=Files']
@@ -521,7 +524,7 @@ test('copied FTP bookmarks preserve URL delimiters and literal percent escapes i
     assert.deepEqual(parse(stringifyQuickConnect(bookmark)), { ...bookmark, encode: 'utf-8', secure: false })
     assert.equal(parse('ftp://me:p%2F@ftp.example.com').password, 'p%2F')
     for (const user of ['me', 'me@site']) {
-      for (const password of ['p/a#ss', 'p@/ss', 'p@#ss', 'p/a@/b', 'p/a@b:c/d']) {
+      for (const password of ['p/a#ss', 'p@/ss', 'p@#ss', 'p/a@/b', 'p/a@b:c/d', 'p@:1234/word', '123456/word']) {
         const address = `${user}:${password}@ftp.example.com:2121`
         for (const link of [`ftp://${address}`, `electerm://${address}?type=ftp`]) {
           const legacy = parse(link)
