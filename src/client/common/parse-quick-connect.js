@@ -265,7 +265,10 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     let hostOrPath = ''
     let port = ''
 
-    const atIndex = connectionString.indexOf('@')
+    // A host cannot contain '@', but a user name or password can. In a web URL
+    // an '@' after the host belongs to the path, as in https://example.com/@user.
+    const authority = protocol === 'web' ? connectionString.split(/[/#]/, 1)[0] : connectionString
+    const atIndex = authority.lastIndexOf('@')
     if (atIndex !== -1) {
       // Has auth
       const authPart = connectionString.slice(0, atIndex)
