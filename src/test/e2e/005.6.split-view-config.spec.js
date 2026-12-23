@@ -412,6 +412,33 @@ it('keeps file rows visible after dragging and restoring a stacked split', async
   })
 })
 
+it('keeps FTP results reachable with Find open in short grid cells', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
+    await page.setViewportSize({ width: 1280, height: 720 })
+    const id = await page.evaluate(() => {
+      window.store.setLayout('r3', false)
+      // Only the local list is needed, so leave the remote host unset.
+      return window.store.addTab({ type: 'ftp', title: 'FTP' })
+    })
+    const section = page.locator(`.session-${id} .sftp-local-section`)
+    await expect(section).toBeVisible()
+    await expect(section.locator('.sftp-title input')).not.toHaveValue('')
+    await page.keyboard.press('ControlOrMeta+f')
+    const filter = section.locator('.sftp-keyword-bar input')
+    await expect(filter).toBeFocused()
+    await page.keyboard.type('Doc')
+    await expect.poll(() => section.locator('.sftp-table-content').evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(72)
+    const match = section.locator('.sftp-item[title="Documents"]')
+    await match.scrollIntoViewIfNeeded()
+    await expect(match).toBeInViewport({ ratio: 0.95 })
+  } finally {
+    await app.close()
+  }
+})
+
 it('keeps file rows reachable in short multi-session grids', async () => {
   await withSplitSession(async ({ page, session, menu, divider, remote }) => {
     await session.locator('.session-more-toggle').click()
@@ -444,6 +471,14 @@ it('keeps file rows reachable in short multi-session grids', async () => {
     await page.keyboard.type('r')
     await expect(remote.locator('.sftp-keyword-bar input')).toHaveValue('r')
     await expect(rows.nth(1)).toBeInViewport({ ratio: 0.95 })
+
+    // With explicit Find, the caret takes priority over the selected row.
+    await page.keyboard.press('ControlOrMeta+f')
+    const filter = remote.locator('.sftp-keyword-bar input')
+    await expect(filter).toBeFocused()
+    await page.keyboard.type('rem')
+    await expect(filter).toHaveValue('rem')
+    await expect(filter).toBeInViewport({ ratio: 0.95 })
   })
 })
 

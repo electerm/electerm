@@ -22,8 +22,7 @@ const onDragOverCls = 'sftp-dragover'
 const onMultiDragCls = 'sftp-dragover-multi'
 
 // Leave space for the parent directory and two file rows below the controls.
-const controlsHeight = 42 + 30 + 32
-const sftpControlsHeight = controlsHeight + 22
+const sftpControlsHeight = 42 + 30 + 32 + 22
 export const minSftpHeight = sftpControlsHeight + 3 * rowHeight
 
 export default class FileListTable extends Component {
@@ -151,6 +150,13 @@ export default class FileListTable extends Component {
         // Virtualized rows may not be mounted yet. Use the row offset after
         // scrolling the list to also reveal it within the outer section.
         const section = content.closest('.sftp-section')
+        // In very short cells the caret and the selected row may not fit
+        // together. Plain type-to-filter keeps the row in view instead.
+        const filter = section.querySelector('.sftp-keyword-bar input:focus')
+        if (filter) {
+          filter.scrollIntoView({ block: 'nearest' })
+          return
+        }
         const offset = content.getBoundingClientRect().top - section.getBoundingClientRect().top
         const y = offset + top - content.scrollTop
         if (y < 0) section.scrollTop += y
@@ -390,9 +396,7 @@ export default class FileListTable extends Component {
 
   render () {
     const { fileList, height, type } = this.props
-    // Session already removed the tab strip and terminal controls for SSH.
-    const controls = this.props.isFtp ? controlsHeight + 90 : sftpControlsHeight
-    const reserved = controls + (this.props.showFilter ? rowHeight : 0)
+    const reserved = sftpControlsHeight + (this.props.showFilter ? rowHeight : 0)
     const containerHeight = Math.max(0, (this.props.scrollSection ? minSftpHeight : height) - reserved)
     const props = {
       ref: this.containerRef,

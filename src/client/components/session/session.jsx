@@ -326,6 +326,8 @@ export default class SessionWrapper extends Component {
     if (type === terminalFtpType) {
       const ftpProps = {
         ...this.props,
+        // Standalone FTP has a tab strip but no terminal control bar.
+        height: this.props.height - this.props.tabsHeight,
         ...pick(this, [
           'onChangePane',
           'setCwd'

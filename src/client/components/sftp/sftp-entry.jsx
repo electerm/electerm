@@ -1413,7 +1413,7 @@ export default class Sftp extends Component {
     const { host, username } = this.props.tab
     // A short grid cell can be smaller than the controls alone. Let the
     // whole section scroll so the file list is still reachable.
-    const scrollSection = !this.props.isFtp && style.height < minSftpHeight
+    const scrollSection = style.height < minSftpHeight
     const keyword = this.state[type + 'Keyword']
     const showFilter = !!keyword || this.state.searchType === type
     // A file row may receive a click without taking DOM focus. Moving the
