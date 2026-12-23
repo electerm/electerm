@@ -238,7 +238,8 @@ export default class SessionWrapper extends Component {
   }
 
   get terminalVisible () {
-    const { pane, sshSftpSplitView } = this.props.tab
+    const { pane, sshSftpSplitView, type } = this.props.tab
+    if (type === terminalFtpType) return false
     return pane === paneMap.terminal || (sshSftpSplitView && this.canSplitView())
   }
 

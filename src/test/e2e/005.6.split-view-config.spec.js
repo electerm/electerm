@@ -418,6 +418,10 @@ it('keeps FTP results reachable with Find open in short grid cells', async () =>
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
     await page.setViewportSize({ width: 1280, height: 720 })
+    await expect(page.locator('.session-current .xterm-helper-textarea')).toBeFocused()
+    await page.keyboard.press('ControlOrMeta+f')
+    const terminalSearch = page.locator('.session-current .term-search-wrap input')
+    await expect(terminalSearch).toBeFocused()
     const id = await page.evaluate(() => {
       window.store.setLayout('r3', false)
       // Only the local list is needed, so leave the remote host unset.
@@ -429,11 +433,14 @@ it('keeps FTP results reachable with Find open in short grid cells', async () =>
     await page.keyboard.press('ControlOrMeta+f')
     const filter = section.locator('.sftp-keyword-bar input')
     await expect(filter).toBeFocused()
+    await expect(terminalSearch).toBeHidden()
     await page.keyboard.type('Doc')
     await expect.poll(() => section.locator('.sftp-table-content').evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(72)
     const match = section.locator('.sftp-item[title="Documents"]')
     await match.scrollIntoViewIfNeeded()
     await expect(match).toBeInViewport({ ratio: 0.95 })
+    await page.keyboard.press('Alt+1')
+    await expect(terminalSearch).toBeVisible()
   } finally {
     await app.close()
   }
