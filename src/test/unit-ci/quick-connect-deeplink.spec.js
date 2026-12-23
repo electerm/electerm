@@ -472,6 +472,8 @@ test('electerm web links keep paths and fragments separate from credentials', as
       ['electerm://example.com:80/@me?tp=https', 'https://example.com:80/@me'],
       ['electerm://example.com:443/@me?type=https', 'https://example.com/@me'],
       ['electerm://me:p/word@example.com:8443?type=https', 'https://example.com:8443'],
+      ['electerm:///guest:pass@example.com/@me?type=https', 'https://example.com/@me'],
+      ['electerm://#guest:pass@example.com/@me?tp=http', 'http://example.com/@me'],
       ['electerm://me:21\\word/abc@example.com:8443?type=https', 'https://example.com:8443'],
       ['electerm://me:p#word@example.com?tp=http', 'http://example.com'],
       ['electerm://example.com/@me?tp=http&lang=en', 'http://example.com/@me?lang=en'],

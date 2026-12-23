@@ -184,13 +184,13 @@ function isUrlServer (host) {
 
 // Older links may contain literal slashes and hashes in user info. Prefer
 // the first valid server so an '@' later in the path cannot change it.
-function urlPathIndex (address, protocol) {
+function urlPathIndex (address) {
   const delimiters = /[/#]/g
   let match
   while ((match = delimiters.exec(address))) {
     const index = match.index
     const at = address.indexOf('@', index)
-    if (at < 0 || (index === 0 && protocol === 'web')) return index
+    if (at < 0) return index
     const host = address.slice(address.lastIndexOf('@', index) + 1, index)
     if (isUrlServer(host)) return index
     delimiters.lastIndex = at + 1
@@ -323,7 +323,10 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     // parsing. Web tabs need the suffix back, FTP sessions use just the server.
     let webPath = ''
     if (finalProtocol === 'web' || finalProtocol === 'ftp') {
-      const pathIndex = urlPathIndex(connectionString, finalProtocol)
+      // Web URLs tolerate extra slashes before the server. FTP usernames
+      // from older bookmarks may include a leading slash.
+      if (finalProtocol === 'web') connectionString = connectionString.replace(/^\/+/, '')
+      const pathIndex = urlPathIndex(connectionString)
       if (pathIndex >= 0) {
         const suffix = connectionString.slice(pathIndex)
         connectionString = connectionString.slice(0, pathIndex)
