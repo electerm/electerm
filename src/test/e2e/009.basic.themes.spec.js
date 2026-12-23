@@ -62,18 +62,28 @@ describe('terminal themes', function () {
         window.backgrounds = []
         document.addEventListener('readystatechange', () => {
           if (document.readyState !== 'interactive') return
+          const loading = document.getElementById('content-loading')
+          window.loadingBackground = window.getComputedStyle(loading).backgroundColor
+          const handoff = new window.MutationObserver(() => {
+            if (loading.isConnected) return
+            window.loadedAtHandoff = !!document.querySelector('#container > .loaded')
+            handoff.disconnect()
+          })
+          handoff.observe(document.body, { childList: true })
           const record = () => window.backgrounds.push(window.getComputedStyle(document.body).backgroundColor)
           record()
           const observer = new window.MutationObserver(record)
           observer.observe(document.getElementById('theme-css'), { childList: true })
-          // The first stylesheet write is masked until React removes the
-          // inline startup colors in the following microtask.
-          observer.observe(document.documentElement, { attributeFilter: ['style'] })
+          // The inline palette and stylesheet now change in the same commit.
+          new window.MutationObserver(record).observe(document.documentElement, { attributeFilter: ['style'] })
         })
       })
       await page.reload()
       await page.waitForFunction(() => window.store?.configLoaded &&
         !document.documentElement.style.getPropertyValue('--main') && window.backgrounds.length >= 3)
+      await playwrightExpect(page.locator('#content-loading')).toHaveCount(0)
+      expect(await page.evaluate(() => window.loadedAtHandoff)).equal(true)
+      expect(await page.evaluate(() => window.loadingBackground)).equal('rgb(237, 237, 237)')
       await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(237, 237, 237)')
       expect(await page.evaluate(() => [...new Set(window.backgrounds)])).equal(['rgb(237, 237, 237)'])
       await page.evaluate(() => window.store.setTheme('default'))

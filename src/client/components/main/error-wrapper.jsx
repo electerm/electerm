@@ -1,4 +1,5 @@
 import React from 'react'
+import { dismissLoading } from '../../common/dismiss-loading'
 import { FrownOutlined, ReloadOutlined, CopyOutlined } from '@ant-design/icons'
 import { Button } from 'antd'
 import {
@@ -132,7 +133,7 @@ export default class ErrorBoundary extends React.PureComponent {
     if (this.state.hasError) {
       const { stack, message } = this.state.error
       return (
-        <div className='pd3 error-wrapper'>
+        <div className='pd3 error-wrapper' ref={dismissLoading}>
           <div className='pd2y'>
             <img src={logoPath1} className='iblock mwm-100' width={100} />
           </div>

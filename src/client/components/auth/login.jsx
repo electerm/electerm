@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import LogoElem from '../common/logo-elem.jsx'
 import store from '../../store'
+import { dismissLoading } from '../../common/dismiss-loading'
 import {
   Spin
 } from 'antd'
@@ -75,7 +76,7 @@ export default function Login () {
 
   const renderLogin = () => {
     return (
-      <div className='login-wrap'>
+      <div className='login-wrap' ref={dismissLoading}>
         <AppDrag />
         <WindowControl
           store={window.store}

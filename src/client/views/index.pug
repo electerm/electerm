@@ -12,6 +12,8 @@ html
       }
       #content-loading {
         position: fixed;
+        background: var(--main, #141314);
+        z-index: 9999;
         left: 0;
         top: 0;
         width: 100%;
@@ -20,6 +22,15 @@ html
         flex-direction: column;
         justify-content: center;
         align-items: center;
+      }
+      #content-loading .morph-shape {
+        padding: 12px;
+        transition: none;
+      }
+      #content-loading img {
+        display: block;
+        aspect-ratio: 766 / 266;
+        filter: invert(80%);
       }
       .electerm-logo-bg {
         background: transparent 50% 50% no-repeat url("./images/electerm-watermark.png");
@@ -61,8 +72,8 @@ html
     style(id='custom-css').
     #container
     #content-loading
-      .morph-shape.iblock.pd3
-        img.iblock.logo-filter(src=logo, alt='', height=80)
+      .morph-shape
+        img(src=logo, alt='', height=80)
     - var url = '/src/client/entry/basic.js'
     - if (isDev)
       //- script(src='/external/react.development.js?' + version)

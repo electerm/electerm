@@ -1,6 +1,7 @@
 import { auto } from 'manate/react'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import Layout from '../layout/layout'
+import { dismissLoading } from '../../common/dismiss-loading'
 import FileInfoModalEntry from '../sftp/file-info-modal-entry'
 import FileCompareModal from '../sftp/file-compare-modal'
 import UpdateCheck from './upgrade'
@@ -337,7 +338,7 @@ export default auto(function Index (props) {
     <ConfigProvider
       theme={uiThemeConfig}
     >
-      <div {...ext1}>
+      <div {...ext1} ref={configLoaded || window.et.isWebApp ? dismissLoading : null}>
         <InputContextMenu />
         <ShortcutControl config={config} />
         <CssOverwrite

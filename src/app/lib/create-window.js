@@ -57,6 +57,8 @@ exports.createWindow = async function (userConfig) {
   globalState.set('systemTitleBar', isWin || !!useSystemTitleBar)
   const win = new BrowserWindow({
     ...bounds,
+    // Correct Windows frame/DPI rounding before the first visible rectangle.
+    show: !isWin,
     fullscreenable: true,
     minWidth: minWindowWidth,
     minHeight: minWindowHeight,
@@ -65,6 +67,10 @@ exports.createWindow = async function (userConfig) {
     // frame / transparent / titleBarStyle / titleBarOverlay, per platform
     ...getTitleBarOptions(useSystemTitleBar, isWin, startupTheme),
     webPreferences: {
+      // Match store.zoom's limits before the loading logo is first painted.
+      zoomFactor: Number.isFinite(userConfig.zoom)
+        ? Math.min(8, Math.max(0.5, userConfig.zoom))
+        : 1,
       contextIsolation: true,
       nodeIntegration: false,
       enableRemoteModule: false,
@@ -80,7 +86,9 @@ exports.createWindow = async function (userConfig) {
   if (isWin) applyWindowsWindowBounds(win, bounds)
   ensureWindowVisible(win, screen)
   if (isWin) {
+    // maximize() also shows a hidden window. Don't show the normal size first.
     if (maximized) win.maximize()
+    else win.show()
     trackWindowsWindowState(win, screen)
   }
   // hides the traffic lights

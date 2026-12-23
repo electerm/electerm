@@ -41,12 +41,6 @@ async function load () {
     const url = !isDev ? `js/electerm-${version}.js` : 'js/electerm.js'
     rcs.src = url
     rcs.type = 'module'
-    rcs.onload = () => {
-      const loadingEl = document.getElementById('content-loading')
-      if (loadingEl) {
-        document.body.removeChild(loadingEl)
-      }
-    }
     document.body.appendChild(rcs)
   }
   const initLocale = window.pre.runSync('getInitLocale') || {}
