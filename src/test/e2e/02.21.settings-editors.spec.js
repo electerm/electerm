@@ -53,6 +53,8 @@ test('large keyword lists mount one page and preserve edits across settings swit
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.store?.configLoaded && !window.store.initLoadingData)
     const rules = Array.from({ length: 200 }, (_, i) => ({ keyword: 'rule' + i, color: 'red' }))
+    // Imported lists can already contain an invalid pattern on another page.
+    rules[0].keyword = '['
     const [terminalName, commonName, keywordName] = await page.evaluate(keywords => {
       window.store.setConfig({ keywords })
       window.store.openSetting()
@@ -71,7 +73,15 @@ test('large keyword lists mount one page and preserve edits across settings swit
     await expect(editor.locator('.ant-form-item-explain-error')).toBeVisible()
     const saved = () => page.evaluate(() => window.store.config.keywords)
     expect(await saved()).toEqual(rules)
+    await editor.getByRole('button').filter({ hasText: /#1(?!\d)/ }).click()
+    await expect(input).toHaveValue('[')
+    await input.fill('corrected')
+    expect(await saved()).toEqual(rules)
+    await editor.getByRole('button').filter({ hasText: '#11' }).click()
+    await expect(input).toHaveValue('[')
+    await expect(editor.locator('.ant-form-item-explain-error')).toBeVisible()
     await input.fill('edited')
+    rules[0].keyword = 'corrected'
     rules[10].keyword = 'edited'
     expect(await saved()).toEqual(rules)
     await editor.getByRole('button').filter({ hasText: keywordName }).click()
