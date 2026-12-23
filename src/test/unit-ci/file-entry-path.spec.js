@@ -57,3 +57,26 @@ test('Windows drive and WSL navigation apply only to the local pane', async t =>
   const row = getFolderFromFilePath('/a\\b', true)
   assert.equal(fileEntryPath({ type: 'remote', ...row }), '/a\\b')
 })
+
+test('create and rename accept absolute destinations and preserve literal basenames', async t => {
+  localSeparator(t, '/')
+  const { fileInputPath } = await paths
+  for (const type of ['local', 'remote']) {
+    assert.equal(fileInputPath(type, '/srv', '/tmp/out'), '/tmp/out')
+    assert.equal(fileInputPath(type, '/srv', '/C:/Users/me'), '/C:/Users/me')
+    assert.equal(fileInputPath(type, '/srv', 'C:\\notes'), '/srv/C:\\notes')
+    assert.equal(fileInputPath(type, '/srv', '\\\\notes'), '/srv/\\\\notes')
+  }
+  window.pre.sep = '\\'
+  assert.equal(fileInputPath('local', 'C:\\srv', 'D:\\out'), 'D:\\out')
+})
+
+test('only complete SFTP drive components select a Windows terminal path', async () => {
+  const { sftpPathForTerminal } = await import('../../client/common/normalize-remote-path.js')
+  const { createCdCommand } = await import('../../client/components/terminal/ssh-reload-state.js')
+  for (const path of ['/C:docs', '/C:\\notes', '/srv/\\\\notes']) {
+    assert.equal(createCdCommand(sftpPathForTerminal(path), { remote: true }), "cd '" + path + "'")
+  }
+  assert.equal(sftpPathForTerminal('/C:'), 'C:\\')
+  assert.equal(sftpPathForTerminal('/D:/Users/me'), 'D:\\Users\\me')
+})

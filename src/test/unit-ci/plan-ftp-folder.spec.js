@@ -84,3 +84,10 @@ test('FTP preserves ASCII writes when the saved codec is unavailable', async t =
   assert.equal(await client.uploadFrom('source', '/data/report.txt'), '/data/report.txt')
   await assert.rejects(client.uploadFrom('source', '/data/😀.txt'))
 })
+
+test('FTP sanitizes incoming names inside the literal destination directory', () => {
+  const base = '/C:\\notes'
+  const plan = planFtpFolder([{ name: 'a:b', size: 1 }, { name: 'folder', isDirectory: true }], base)
+  assert.equal(plan.smallFiles[0].destination, base + '/a_b')
+  assert.equal(plan.folders[0].destination, base + '/folder')
+})

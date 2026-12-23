@@ -1,3 +1,4 @@
+import resolve, { joinPosixEntry } from '../../common/resolve.js'
 import safeJoin from '../../common/safe-join.js'
 import sanitizeFilename from '../../common/sanitize-filename.js'
 
@@ -14,12 +15,13 @@ function windowsName (source) {
 // Check all siblings together before splitting them into parallel batches.
 // A file and a directory can also end up with the same sanitized name.
 export default function planFtpFolder (entries, toPath, { windows, mac } = {}) {
+  const join = windows ? resolve : joinPosixEntry
   const destinations = new Set()
   const folders = []
   const smallFiles = []
   const largeFiles = []
   for (const file of entries) {
-    const destination = safeJoin(toPath, windows ? windowsName(file.name) : file.name)
+    const destination = safeJoin(toPath, windows ? windowsName(file.name) : file.name, join)
     // Use a conservative comparison on local Windows and macOS volumes.
     // Keep the actual path unchanged for the transfer.
     const key = windows || mac ? destination.normalize('NFD').toUpperCase().normalize() : destination

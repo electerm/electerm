@@ -12,6 +12,7 @@
  *
  * @param {String} base directory the name must stay inside
  * @param {String} name untrusted file name
+ * @param {Function} join path joiner for the destination filesystem
  * @return {String} base + separator + a safe name, always inside `base`
  */
 
@@ -21,7 +22,7 @@ import sanitizeFilename from './sanitize-filename.js'
 // A single path component: no separator, and not `.` or `..`.
 const SINGLE_COMPONENT = /^(?!\.\.?$)[^/\\]+$/
 
-export default function safeJoin (base, name) {
+export default function safeJoin (base, name, join = resolve) {
   const safeName = sanitizeFilename(name)
   // sanitizeFilename already satisfies this, so the fallback is unreachable in
   // practice: it is here so that a future change to its character list degrades
@@ -29,5 +30,5 @@ export default function safeJoin (base, name) {
   // a bad entry in a remote listing must not take down the whole drop. It also
   // stays silent on purpose: no legitimate name contains a separator, so the
   // only names that can reach the fallback are hostile ones.
-  return resolve(base, SINGLE_COMPONENT.test(safeName) ? safeName : 'unnamed')
+  return join(base, SINGLE_COMPONENT.test(safeName) ? safeName : 'unnamed')
 }

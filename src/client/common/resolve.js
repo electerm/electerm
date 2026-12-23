@@ -69,8 +69,19 @@ export function fileSeparator (type) {
 // UNC path. Only the local Windows pane has a drive and WSL picker at /.
 export function fileEntryPath ({ type, path, name = '' }) {
   if (fileSeparator(type) === '\\') return resolve(path, name)
+  return joinPosixEntry(path, name)
+}
+
+export function joinPosixEntry (path, name) {
   if (typeof path !== 'string') return '/' + name
   return path.endsWith('/') ? path + name : path + '/' + name
+}
+
+// The create and rename fields also accept absolute paths. A leading slash
+// is unambiguous, whereas a drive or UNC prefix can be a literal basename.
+export function fileInputPath (type, path, name) {
+  if (name.startsWith('/')) return name
+  return fileEntryPath({ type, path, name })
 }
 
 export function parentDirectory (path, type) {

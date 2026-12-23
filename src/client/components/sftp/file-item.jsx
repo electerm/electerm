@@ -14,7 +14,8 @@ import { rangeSelection } from './directory-view'
 import { dropRoute } from './drop-route.js'
 import { getDropTargetPath } from './drop-target-path'
 import Input from '../common/input-auto-focus'
-import { fileEntryPath } from '../../common/resolve'
+import { fileEntryPath, fileInputPath, fileSeparator } from '../../common/resolve'
+import { sftpPathForTerminal } from '../../common/normalize-remote-path'
 import { addClass, removeClass } from '../../common/class'
 import {
   mode2permission,
@@ -243,7 +244,7 @@ export default class FileSection extends React.Component {
     const targetPath = getDropTargetPath(
       toFile,
       this.props[toType + 'Path'],
-      isWin && toType === typeMap.local
+      fileSeparator(toType) === '\\'
     )
     if (!targetPath) return
     if (route.remoteToRemote) {
@@ -390,7 +391,7 @@ export default class FileSection extends React.Component {
   localCreateNew = async file => {
     const { nameTemp, isDirectory } = file
     const { localPath } = this.props
-    const p = fileEntryPath({ type: typeMap.local, path: localPath, name: nameTemp })
+    const p = fileInputPath(typeMap.local, localPath, nameTemp)
     const func = isDirectory
       ? window.fs.mkdir
       : window.fs.touch
@@ -405,7 +406,7 @@ export default class FileSection extends React.Component {
   remoteCreateNew = async file => {
     const { nameTemp, isDirectory } = file
     const { remotePath, sftp } = this.props
-    const p = fileEntryPath({ type: typeMap.remote, path: remotePath, name: nameTemp })
+    const p = fileInputPath(typeMap.remote, remotePath, nameTemp)
     const func = isDirectory
       ? sftp.mkdir
       : sftp.touch
@@ -527,7 +528,7 @@ export default class FileSection extends React.Component {
   localRename = async (oldname, newname) => {
     const { localPath } = this.props
     const p1 = fileEntryPath({ type: typeMap.local, path: localPath, name: oldname })
-    const p2 = fileEntryPath({ type: typeMap.local, path: localPath, name: newname })
+    const p2 = fileInputPath(typeMap.local, localPath, newname)
     await window.fs.rename(p1, p2).catch(window.store.onError)
     this.props.localList()
   }
@@ -535,7 +536,7 @@ export default class FileSection extends React.Component {
   remoteRename = async (oldname, newname) => {
     const { remotePath, sftp } = this.props
     const p1 = fileEntryPath({ type: typeMap.remote, path: remotePath, name: oldname })
-    const p2 = fileEntryPath({ type: typeMap.remote, path: remotePath, name: newname })
+    const p2 = fileInputPath(typeMap.remote, remotePath, newname)
     try {
       await sftp.rename(p1, p2)
       this.props.refreshAfterRemoval([{ path: remotePath, name: oldname }])
@@ -659,18 +660,10 @@ export default class FileSection extends React.Component {
   gotoFolderInTerminal = () => {
     let rp = this.file.path ? fileEntryPath(this.file) : this.props[`${this.props.type}Path`]
     if (this.props.type === typeMap.remote) {
-      rp = this.convertSftpPathToTerminalPath(rp)
+      rp = sftpPathForTerminal(rp)
     }
     this.props.tab.pane = paneMap.terminal
     refs.get('term-' + this.props.tab.id)?.cd(rp)
-  }
-
-  convertSftpPathToTerminalPath = (p) => {
-    const m = p.match(/^\/([a-zA-Z]:)(.*)$/)
-    if (m) {
-      return m[1] + m[2].replace(/\//g, '\\')
-    }
-    return p
   }
 
   fetchEditorText = async (path, type) => {

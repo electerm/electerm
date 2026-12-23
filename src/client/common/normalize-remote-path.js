@@ -1,3 +1,9 @@
+// Only a complete drive component denotes a Windows path in the panel.
+export function sftpPathForTerminal (path) {
+  if (!/^\/[a-z]:($|\/)/i.test(path)) return path
+  return path.slice(1, 3) + '\\' + path.slice(4).replace(/\//g, '\\')
+}
+
 /**
  * Ensure remote path always starts with /
  * Windows drive letters like c: become /c:
