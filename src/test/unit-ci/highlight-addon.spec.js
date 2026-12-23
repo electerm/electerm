@@ -5,7 +5,7 @@ const loadAddon = () => import('../../client/components/terminal/highlight-addon
 
 const RED = '\u001b[31m'
 const GREEN = '\u001b[32m'
-const RESET = '\u001b[0m'
+const RESET = '\u001b[39m'
 
 function fakeTerminal () {
   const written = []
@@ -94,7 +94,7 @@ describe('keyword highlight addon', () => {
     const line = 'down\x1b[32m'.repeat(7000)
     term.write('down\n' + line + '\x1b]0;')
     term.write('down\x07down')
-    assert.equal(term.written.join(''), RED + 'down' + RESET + '\n' + line + '\x1b]0;down\x07' + RED + 'down' + RESET)
+    assert.equal(term.written.join(''), RED + 'down' + RESET + '\n' + line + '\x1b]0;down\x07' + RED + 'down' + GREEN)
   })
 
   test('protects control payloads across every possible drain boundary and resumes highlighting', async () => {
@@ -108,7 +108,8 @@ describe('keyword highlight addon', () => {
         term.write(control.slice(0, i))
         term.write(control.slice(i))
         term.write('server')
-        assert.deepEqual(term.written, [control.slice(0, i), control.slice(i), RED + 'server' + RESET])
+        const color = control === RED ? RED : RESET
+        assert.deepEqual(term.written, [control.slice(0, i), control.slice(i), RED + 'server' + color])
       }
     }
   })
@@ -179,5 +180,72 @@ describe('keyword highlight addon', () => {
     const { KeywordHighlighterAddon } = await loadAddon()
     const addon = new KeywordHighlighterAddon([{ keyword: 'down', color: 'red' }])
     assert.equal(addon.highlightChunk('link down'), `link ${RED}down${RESET}`)
+  })
+
+  test('keeps the colors of the program around a keyword', async () => {
+    const { KeywordHighlighterAddon } = await loadAddon()
+    const cases = [
+      ['\x1b[1;33mwarn: error here', '33'],
+      ['\x1b[44merror here', '39'],
+      ['\x1b[38;5;208;48;5;31merror here', '38;5;208'],
+      ['\x1b[38;2;30;0;97merror here', '38;2;30;0;97'],
+      ['\x1b[38:5:208merror here', '38:5:208'],
+      ['\x1b[33m\x1b[merror here', '39'],
+      ['\x1b[33m\x1b7\x1b[0m\x1b8error here', '33']
+    ]
+    for (const flowControlled of [false, true]) {
+      for (const [input, color] of cases) {
+        const addon = new KeywordHighlighterAddon([{ keyword: 'error' }], undefined, flowControlled)
+        assert.equal(
+          addon.highlightChunk(input),
+          input.replace('error', `${RED}error\x1b[${color}m`)
+        )
+      }
+    }
+  })
+
+  test('remembers the color between writes, also when it is not highlighting', async () => {
+    const { KeywordHighlighterAddon } = await loadAddon()
+    for (const flowControlled of [false, true]) {
+      let disabled = false
+      const addon = new KeywordHighlighterAddon([{ keyword: 'error' }], () => disabled, flowControlled)
+      const term = fakeTerminal()
+      term.resize = () => {}
+      addon.activate(term)
+      const last = data => {
+        term.write(data)
+        return term.written.at(-1)
+      }
+      // a sequence cut in two
+      last('\x1b[3')
+      assert.equal(last('3merror'), `3m${RED}error\x1b[33m`)
+      disabled = true
+      last('\x1b[32m')
+      disabled = false
+      assert.equal(last('error'), `${RED}error${GREEN}`)
+      last('\x1b[35m' + 'x'.repeat(addon.maxHighlightLength))
+      assert.equal(last('error'), `${RED}error\x1b[35m`)
+    }
+  })
+
+  test('only the keyword itself looks different on screen', async t => {
+    const { Terminal } = require('@xterm/headless')
+    const { KeywordHighlighterAddon } = await loadAddon()
+    const render = async (keywords, line) => {
+      const term = new Terminal({ allowProposedApi: true })
+      t.after(() => term.dispose())
+      term.loadAddon(new KeywordHighlighterAddon(keywords))
+      await new Promise(resolve => term.write(line, resolve))
+      const row = term.buffer.active.getLine(0)
+      return Array.from({ length: 24 }, (_, x) => {
+        const cell = row.getCell(x)
+        return [cell.getChars(), cell.getFgColor(), cell.getBgColor(), cell.isBold(), cell.isInverse()]
+      })
+    }
+    const line = '\x1b[1;7;33;44mwarn: error in line 3   \x1b[0m'
+    const plain = await render([], line)
+    const colored = await render([{ keyword: 'error', color: 'red' }], line)
+    const expected = plain.map((cell, x) => x >= 6 && x < 11 ? cell.with(1, 1) : cell)
+    assert.deepEqual(colored, expected)
   })
 })
