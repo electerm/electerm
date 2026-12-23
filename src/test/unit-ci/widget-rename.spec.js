@@ -56,14 +56,64 @@ test('a file outside the selected types is not overwritten', async t => {
 
 test('a failed rename puts the other files back', async t => {
   const directory = createFiles(t, ['a.jpg', 'photo-1.jpg', 'photo-2.jpg'])
-  const rename = fs.promises.rename
+  const link = fs.promises.link
+  const readdir = fs.promises.readdir
+  t.mock.method(fs.promises, 'readdir', async (...args) => {
+    return (await readdir(...args)).sort((a, b) => a.name.localeCompare(b.name))
+  })
   let calls = 0
-  t.mock.method(fs.promises, 'rename', (from, to) => {
-    return ++calls === 4 ? Promise.reject(new Error('rename failed')) : rename(from, to)
+  t.mock.method(fs.promises, 'link', (from, to) => {
+    return ++calls === 4 ? Promise.reject(new Error('rename failed')) : link(from, to)
   })
   const result = await widgetRun({ directory, template: 'photo-{n}.{ext}' })
   assert.equal(result.error, 'rename failed')
   assert.deepEqual(readFiles(directory), {
     'a.jpg': 'a.jpg', 'photo-1.jpg': 'photo-1.jpg', 'photo-2.jpg': 'photo-2.jpg'
   })
+})
+
+test('a destination created after preflight survives', async t => {
+  const directory = createFiles(t, ['a.jpg'])
+  const link = fs.promises.link
+  t.mock.method(fs.promises, 'link', (from, to) => {
+    fs.writeFileSync(to, 'late', { flag: 'wx' })
+    return link(from, to)
+  })
+  const result = await widgetRun({ directory, template: 'b.jpg' })
+  assert.equal(result.success, false)
+  assert.deepEqual(readFiles(directory), { 'a.jpg': 'a.jpg', 'b.jpg': 'late' })
+})
+
+test('rollback preserves occupied names and reports stranded files', async t => {
+  const directory = createFiles(t, ['a.jpg', 'photo-1.jpg', 'photo-2.jpg'])
+  const link = fs.promises.link
+  const readdir = fs.promises.readdir
+  t.mock.method(fs.promises, 'readdir', async (...args) => {
+    return (await readdir(...args)).sort((a, b) => a.name.localeCompare(b.name))
+  })
+  let calls = 0
+  t.mock.method(fs.promises, 'link', (from, to) => {
+    calls++
+    if (calls === 5 || calls === 7) throw new Error('link failed')
+    return link(from, to)
+  })
+  const result = await widgetRun({ directory, template: 'photo-{n}.{ext}' })
+  assert.equal(result.success, false)
+  assert.match(result.error, /Rollback incomplete/)
+  const files = readFiles(directory)
+  assert.deepEqual(Object.values(files).sort(), ['a.jpg', 'photo-1.jpg', 'photo-2.jpg'])
+  const parked = Object.keys(files).find(name => name.startsWith('.electerm-rename-'))
+  assert.ok(parked && result.error.includes(parked))
+})
+
+test('a failed source unlink removes the extra link', async t => {
+  const directory = createFiles(t, ['a.jpg'])
+  const unlink = fs.promises.unlink
+  t.mock.method(fs.promises, 'unlink', file => {
+    if (path.basename(file) === 'a.jpg') throw new Error('unlink failed')
+    return unlink(file)
+  })
+  const result = await widgetRun({ directory, template: 'b.jpg' })
+  assert.equal(result.error, 'unlink failed')
+  assert.deepEqual(readFiles(directory), { 'a.jpg': 'a.jpg' })
 })
