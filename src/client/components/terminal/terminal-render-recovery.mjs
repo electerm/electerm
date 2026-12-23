@@ -1,6 +1,6 @@
 // A late connection or window refresh must not steal the search field's focus.
 export function focusTerminalUnlessSearching (term) {
-  if (!term.element?.ownerDocument.activeElement?.closest('.term-search-wrap')) {
+  if (!term.element?.ownerDocument.activeElement?.closest('.term-search-wrap, .sftp-keyword-bar')) {
     term.focus()
   }
 }

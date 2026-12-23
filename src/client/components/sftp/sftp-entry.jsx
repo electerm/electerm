@@ -1,5 +1,5 @@
 import { Component, createRef } from 'react'
-import { refs } from '../common/ref'
+import { filesRef, refs } from '../common/ref'
 import generate from '../../common/uid'
 import { ftpListTimeSortKey } from '../../common/file-modify-time-sort'
 import { createDirectoryView, adjacentFile } from './directory-view'
@@ -216,6 +216,13 @@ export default class Sftp extends Component {
       input?.focus()
       input?.select()
     })
+  }
+
+  onFilterFocus = type => {
+    // A second click may still be waiting to start inline rename.
+    const id = this.state.lastClickedFile?.id
+    if (id) filesRef.get('file-' + id)?.cancelClickRename()
+    if (this.state.searchType !== type) this.setState({ searchType: type })
   }
 
   closeFilter = type => {
@@ -1093,8 +1100,11 @@ export default class Sftp extends Component {
     }
     if (changed || navigate) {
       update[pathKey + 'Temp'] = path
-      update[type + 'Keyword'] = ''
-      if (this.state.searchType === type) update.searchType = null
+      // Find may already be in use while the first listing is loading.
+      if (current) {
+        update[type + 'Keyword'] = ''
+        if (this.state.searchType === type) update.searchType = null
+      }
     }
     const visible = this.getFileList(type, files, update[type + 'Keyword'], update.remoteServerOrder)
     const replace = !!((current && changed) || requestedItem)
@@ -1487,7 +1497,7 @@ export default class Sftp extends Component {
               <KeywordBar
                 inputRef={this.filterInputs[type]}
                 keyword={keyword}
-                onFocus={this.state.searchType === type ? undefined : () => this.setState({ searchType: type })}
+                onFocus={() => this.onFilterFocus(type)}
                 onChange={value => this.setState({ [type + 'Keyword']: value })}
                 onClose={() => this.closeFilter(type)}
               />

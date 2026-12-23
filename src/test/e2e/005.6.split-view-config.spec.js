@@ -153,6 +153,8 @@ it('searches the focused file list with an IME and leaves terminal search indepe
     await find()
     await expect(remoteInput).toBeFocused()
     await expect(session.locator('.term-search-wrap')).toBeHidden()
+    await page.evaluate(() => window.store.focus())
+    await expect(remoteInput).toBeFocused()
 
     const cdp = await page.context().newCDPSession(page)
     await cdp.send('Input.imeSetComposition', { text: 'baogao', selectionStart: 6, selectionEnd: 6 })
@@ -185,6 +187,55 @@ it('searches the focused file list with an IME and leaves terminal search indepe
   }, ['报告.pdf'])
 })
 
+it('cancels a pending click-to-rename when Find takes focus', async () => {
+  await withSplitSession(async ({ page, remote }) => {
+    const row = remote.locator('.sftp-item[title="remote.txt"]')
+    await row.click()
+    await expect(row).toHaveClass(/selected/)
+    await row.click()
+    await page.keyboard.press('ControlOrMeta+f')
+    const input = remote.locator('.sftp-keyword-bar input')
+    await expect(input).toBeFocused()
+    // The second single click arms a rename after the double-click interval.
+    await delay(700)
+    await expect(input).toBeFocused()
+    await expect(row).toHaveClass(/selected/)
+  })
+})
+
+it('keeps a filter entered while the first listing is loading', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
+    const session = page.locator('.session-current')
+    await session.locator('.fileManager.type-tab').click()
+    await expect(session.locator('.sftp-item[title="Documents"]')).toBeVisible()
+    const tabId = await page.evaluate(() => {
+      const read = window.fs.readdirStatAsync
+      const pending = new Promise(resolve => { window.releaseListing = resolve })
+      window.fs.readdirStatAsync = async path => {
+        await pending
+        return read(path)
+      }
+      return window.store.addTab()
+    })
+    await page.waitForFunction(id => window.store.activeTabId === id, tabId)
+    await session.locator('.fileManager.type-tab').click()
+    await expect(session.locator('.sftp-section .ant-spin-spinning')).toBeVisible()
+    await page.keyboard.press('ControlOrMeta+f')
+    const filter = session.locator('.sftp-keyword-bar input')
+    await expect(filter).toBeFocused()
+    await page.keyboard.type('Doc')
+    await page.evaluate(() => window.releaseListing())
+    await expect(session.locator('.sftp-item[title="Documents"]')).toBeVisible()
+    await expect(filter).toHaveValue('Doc')
+    await expect(filter).toBeFocused()
+  } finally {
+    await app.close()
+  }
+})
+
 it('routes search to the terminal after opening split view from the file manager', async () => {
   const app = await electron.launch(appOptions)
   try {
@@ -197,7 +248,10 @@ it('routes search to the terminal after opening split view from the file manager
     await page.keyboard.press('Escape')
     await expect(session.locator('.sftp-keyword-bar')).toBeHidden()
     await session.locator('.split-view-toggle').click()
-    await session.locator('.xterm-helper-textarea').focus()
+    await expect(session.locator('.session-divider')).toBeVisible()
+    const terminalInput = session.locator('.xterm-helper-textarea')
+    await terminalInput.focus()
+    await expect(terminalInput).toBeFocused()
     await page.keyboard.press('ControlOrMeta+f')
     await expect(session.locator('.term-search-wrap input')).toBeFocused()
   } finally {
