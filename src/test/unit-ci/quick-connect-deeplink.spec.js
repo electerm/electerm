@@ -467,6 +467,7 @@ test('electerm web links keep paths and fragments separate from credentials', as
     const cases = [
       ['electerm://alice@example.com/@me?type=https', 'https://example.com/@me'],
       ['electerm://me:p/word@example.com:8443?type=https', 'https://example.com:8443'],
+      ['electerm://me:21\\word/abc@example.com:8443?type=https', 'https://example.com:8443'],
       ['electerm://me:p#word@example.com?tp=http', 'http://example.com'],
       ['electerm://example.com/@me?tp=http&lang=en', 'http://example.com/@me?lang=en'],
       ['electerm://alice:p@ss@example.com:8080/@me?type=http&lang=en#/@you', 'http://example.com:8080/@me?lang=en#/@you'],
@@ -524,7 +525,8 @@ test('copied FTP bookmarks preserve URL delimiters and literal percent escapes i
     assert.deepEqual(parse(stringifyQuickConnect(bookmark)), { ...bookmark, encode: 'utf-8', secure: false })
     assert.equal(parse('ftp://me:p%2F@ftp.example.com').password, 'p%2F')
     for (const user of ['me', 'me@site']) {
-      for (const password of ['p/a#ss', 'p@/ss', 'p@#ss', 'p/a@/b', 'p/a@b:c/d', 'p@:1234/word', '123456/word']) {
+      const passwords = ['p/a#ss', 'p@/ss', 'p@#ss', 'p/a@/b', 'p/a@b:c/d', 'p@:1234/word', '123456/word', '21\\word/abc']
+      for (const password of passwords) {
         const address = `${user}:${password}@ftp.example.com:2121`
         for (const link of [`ftp://${address}`, `electerm://${address}?type=ftp`]) {
           const legacy = parse(link)

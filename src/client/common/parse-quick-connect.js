@@ -171,9 +171,19 @@ function decodeUserInfo (value) {
   }
 }
 
+// URL treats backslashes as path separators and can trim whitespace. The
+// whole candidate must be a server address, including any explicit port.
+function isUrlServer (host) {
+  if (/[\\\s]/.test(host)) return false
+  try {
+    return !!new URL('http://' + host).hostname
+  } catch {
+    return false
+  }
+}
+
 // Older links may contain literal slashes and hashes in a password. Prefer
 // the first valid server so an '@' later in the path cannot change it.
-// Only validate the host and port here. Keep the original text for parsing.
 function urlPathIndex (address) {
   const delimiters = /[/#]/g
   let match
@@ -182,12 +192,8 @@ function urlPathIndex (address) {
     const at = address.indexOf('@', index)
     if (index === 0 || at < 0) return index
     const host = address.slice(address.lastIndexOf('@', index) + 1, index)
-    try {
-      if (new URL('http://' + host).hostname) return index
-    } catch {
-      // An empty host or invalid port can be part of the old user info.
-      delimiters.lastIndex = at + 1
-    }
+    if (isUrlServer(host)) return index
+    delimiters.lastIndex = at + 1
   }
   return -1
 }
