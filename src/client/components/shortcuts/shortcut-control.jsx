@@ -4,7 +4,9 @@
  */
 
 import React from 'react'
+import { autoRun } from 'manate'
 import { shortcutExtend } from './shortcut-handler.js'
+import { TabSwitcher } from './tab-switcher.js'
 import { getKeyCombo } from './terminal-key-combo.js'
 import { throttle } from 'lodash-es'
 import { splitConfig } from '../../common/constants'
@@ -22,7 +24,13 @@ function isInputActive () {
 }
 
 class ShortcutControl extends React.PureComponent {
+  tabSwitcher = new TabSwitcher()
+
   componentDidMount () {
+    this.tabWatch = autoRun(() => this.tabSwitcher.sync(window.store))
+    this.tabWatch.start()
+    window.addEventListener('blur', this.finishTabSwitch)
+    document.addEventListener('keyup', this.onKeyUp, true)
     document.addEventListener('keydown', this.onEvent, true)
     document.addEventListener('mousedown', this.onMouseDown)
     document.addEventListener('wheel', this.onTerminalWheel, { capture: true, passive: false })
@@ -30,13 +38,23 @@ class ShortcutControl extends React.PureComponent {
   }
 
   componentWillUnmount () {
+    this.tabWatch.stop()
+    window.removeEventListener('blur', this.finishTabSwitch)
+    document.removeEventListener('keyup', this.onKeyUp, true)
     document.removeEventListener('keydown', this.onEvent, true)
     document.removeEventListener('mousedown', this.onMouseDown)
     document.removeEventListener('wheel', this.onTerminalWheel, true)
     document.removeEventListener('wheel', this.onWheel)
   }
 
-  onMouseDown = e => this.handleKeyboardEvent(e)
+  finishTabSwitch = () => this.tabSwitcher.finish()
+
+  onKeyUp = e => this.tabSwitcher.keyUp(e)
+
+  onMouseDown = e => {
+    this.finishTabSwitch()
+    this.handleKeyboardEvent(e)
+  }
 
   onTerminalWheel = e => {
     if (!getKeyCombo(e)) return
@@ -186,15 +204,24 @@ class ShortcutControl extends React.PureComponent {
     window.store.stopQuickCommand()
   }, 500)
 
-  prevTabShortcut = throttle((e) => {
-    e.stopPropagation()
-    window.store.clickPrevTab()
-  }, 500)
+  prevTabShortcut = e => this.switchTab(-1, e)
+  nextTabShortcut = e => this.switchTab(1, e)
 
-  nextTabShortcut = throttle((e) => {
-    e.stopPropagation()
-    window.store.clickNextTab()
-  }, 500)
+  // Keep the existing rate limits for sequential navigation. MRU steps must
+  // run before keyup so rapid presses can't land after the cycle is committed.
+  prevSequentialTab = throttle(() => window.store.clickPrevTab(), 500)
+  nextSequentialTab = throttle(() => window.store.clickNextTab(), 500)
+
+  switchTab = (direction, e) => {
+    const { store } = window
+    if (store._config.tabSwitchingOrder === 'mru') {
+      this.tabSwitcher.step(store, direction, e)
+    } else if (direction === 1) {
+      this.nextSequentialTab()
+    } else {
+      this.prevSequentialTab()
+    }
+  }
 
   switchToTabShortcut = e => {
     const { store } = window

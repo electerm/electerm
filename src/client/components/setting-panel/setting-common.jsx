@@ -164,6 +164,11 @@ export default function commonGroups ({ config, store, save }) {
           label: e('hotkeyDesc'),
           render: () => <HotkeySetting hotkey={config.hotkey} onSaveConfig={save} />
         },
+        {
+          key: 'tabSwitchingOrder',
+          label: window.getLang()?.tabSwitchingOrder ? e('tabSwitchingOrder') : 'Tab switching order',
+          aliases: ['Ctrl+Tab', 'MRU']
+        },
         'switchTabOnHover', 'tabDoubleClickAction', 'doubleClickToOpenBookmark',
         'disableTabIndex', 'onlyShowTitleInTab',
         'disableShortcutBar', 'autoDistributeTabsWhenLayoutChange'

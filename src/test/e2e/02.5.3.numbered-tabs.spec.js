@@ -1,6 +1,68 @@
 const { test, expect, _electron: electron } = require('@playwright/test')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
 
+test('Ctrl+Tab optionally cycles recent tabs in the focused pane until Ctrl is released', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.store.activeTabId)
+    const { a, b, c, other } = await page.evaluate(() => {
+      const { store } = window
+      store.setConfig({ language: 'en_us' })
+      store.setLayout('c2', false)
+      const a = store.activeTabId
+      const b = store.addTab(undefined, undefined, 0)
+      const other = store.addTab(undefined, undefined, 1)
+      const c = store.addTab(undefined, undefined, 0)
+      return { a, b, c, other }
+    })
+    const click = id => page.locator(`.tabs .tab[data-id="${id}"]`).click()
+    const active = () => page.evaluate(() => window.store.activeTabId)
+    await click(a)
+    await page.keyboard.press('Control+Tab')
+    await expect.poll(active).toBe(b)
+
+    await page.evaluate(() => window.store.openSetting())
+    const row = page.locator('[data-setting="tabSwitchingOrder"]')
+    await expect(row.locator('label')).toHaveText('Tab switching order')
+    await expect(row).toContainText('Sequential')
+    await row.locator('.ant-select').click()
+    await page.locator('.ant-select-dropdown:visible').getByText('Most recently used', { exact: true }).click()
+    await expect(row).toContainText('Most recently used')
+    await page.evaluate(() => window.store.hideSettingModal())
+
+    await click(c)
+    await click(other)
+    await click(a)
+    await page.keyboard.down('Control')
+    await page.keyboard.press('Tab')
+    expect(await active()).toBe(c)
+    await page.keyboard.press('Tab')
+    expect(await active()).toBe(b)
+    await page.keyboard.press('Shift+Tab')
+    expect(await active()).toBe(c)
+    await page.keyboard.press('Tab')
+    expect(await active()).toBe(b)
+    await page.keyboard.up('Control')
+    // C was only visited during the cycle. B should toggle back to A.
+    await page.keyboard.press('Control+Tab')
+    expect(await active()).toBe(a)
+    await page.keyboard.press('Control+Tab')
+    expect(await active()).toBe(b)
+    // A window switch can swallow the modifier release.
+    await page.keyboard.down('Control')
+    await page.keyboard.press('Tab')
+    expect(await active()).toBe(a)
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+    await page.keyboard.press('Tab')
+    await page.keyboard.up('Control')
+    expect(await active()).toBe(b)
+    expect(await page.evaluate(() => window.store.activeTabId1)).toBe(other)
+  } finally {
+    await app.close()
+  }
+})
+
 test('numbered shortcuts move focus from a file filter to another visible terminal', async () => {
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
   try {
