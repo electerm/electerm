@@ -1,10 +1,17 @@
+import { createElement } from 'react'
 import { formItemLayout } from '../../../common/form-layout.js'
 import { terminalFtpType } from '../../../common/constants.js'
+import HelpIcon from '../../common/help-icon.jsx'
 import { createBaseInitValues, getAuthTypeDefault } from '../common/init-values.js'
 import { commonFields } from './common-fields.js'
 import { isEmpty } from 'lodash-es'
 
 const e = window.translate
+const passiveModeHelp = {
+  label: createElement(HelpIcon, { link: 'https://github.com/electerm/electerm/wiki/FTP-passive-mode' }),
+  labelPosition: 'before',
+  labelClickToggle: false
+}
 
 const ftpConfig = {
   key: 'ftp',
@@ -41,14 +48,14 @@ const ftpConfig = {
           name: 'ignorePasvIp',
           label: () => e('ignore') + ' PASV IP',
           valuePropName: 'checked',
-          props: { disabled: hasProxy }
+          props: { ...passiveModeHelp, disabled: hasProxy }
         },
         {
           type: 'switch',
           name: 'disableEpsv',
           label: () => e('skip') + ' EPSV (IPv4)',
           valuePropName: 'checked',
-          props: { disabled: hasProxy }
+          props: { ...passiveModeHelp, disabled: hasProxy }
         },
         commonFields.encode,
         commonFields.proxy,
