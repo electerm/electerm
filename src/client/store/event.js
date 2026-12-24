@@ -33,9 +33,10 @@ export default Store => {
   }
 
   Store.prototype.selectall = function () {
-    document.activeElement &&
-    document.activeElement.select &&
-    document.activeElement.select()
+    document.activeElement?.select?.()
+    // The native menu bypasses keydown. Selecting the terminal behind the
+    // paste editor would also overwrite the clipboard when copy-on-select is on.
+    if (document.querySelector('dialog.custom-modal-wrap[open]')) return
     refs.get('term-' + window.store.activeTabId)?.term?.selectAll()
   }
 

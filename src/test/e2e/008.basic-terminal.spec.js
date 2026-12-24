@@ -18,6 +18,31 @@ const {
 //   return
 // }
 
+// Isolate paste tests from the system clipboard and shell startup.
+async function preparePaste (page, text, { alternate = false } = {}) {
+  const input = await page.evaluateHandle(async ({ text, alternate }) => {
+    const { term, attachAddon } = window.refs.get('term-' + window.store.activeTabId)
+    attachAddon.dispose()
+    window.pre.readClipboard = () => text
+    window.pre.writeClipboard = value => { text = value }
+    // Optionally enter vi's alternate screen. Disable bracketed paste and focus reports.
+    const screen = alternate ? '\x1b[?1049h' : ''
+    await new Promise(resolve => term.write(screen + '\x1b[?2004l\x1b[?1004l', resolve))
+    term.focus()
+    const sent = []
+    term.onData(data => sent.push(data))
+    return sent
+  }, { text, alternate })
+  const modal = page.getByRole('dialog')
+  return {
+    modal,
+    editor: modal.getByRole('textbox'),
+    ok: modal.locator('.custom-modal-ok-btn'),
+    terminal: page.locator('.session-current .xterm-helper-textarea'),
+    sentText: () => input.evaluate(chunks => chunks.join(''))
+  }
+}
+
 describe('terminal', function () {
   it('pastes clipboard images only into SSH over SFTP with Alt+V', async () => {
     const rootDir = path.join(appOptions.env.TEMP, 'remote')
@@ -408,26 +433,12 @@ describe('terminal', function () {
       await expect(panel).toBeVisible()
       await expect(page.locator('.session-current .sftp-section')).toBeVisible()
       const text = 'paste preview\n'.repeat(40)
-      const input = await page.evaluateHandle(async text => {
-        const { term, attachAddon } = window.refs.get('term-' + window.store.activeTabId)
-        // Isolate the terminal from shell startup and the system clipboard.
-        attachAddon.dispose()
-        window.pre.readClipboard = () => text
-        // Enter vi's alternate screen with bracketed paste and focus reports off.
-        await new Promise(resolve => term.write('\x1b[?1049h\x1b[?2004l\x1b[?1004l', resolve))
-        term.focus()
-        const sent = []
-        term.onData(data => sent.push(data))
-        return sent
-      }, text)
-      const sentText = () => input.evaluate(chunks => chunks.join(''))
-      const terminal = page.locator('.session-current .xterm-helper-textarea')
-      const modal = page.locator('.custom-modal-wrap').filter({ has: page.locator('.paste-text') })
-      const ok = modal.locator('.custom-modal-ok-btn')
+      const { modal, editor, ok, terminal, sentText } = await preparePaste(page, text, { alternate: true })
       const paste = async () => {
         await expect(terminal).toBeFocused()
         await page.keyboard.press(platform === 'darwin' ? 'Meta+v' : 'Control+Shift+v')
         await expect(ok).toBeFocused()
+        await expect(editor).toHaveValue(text)
       }
 
       await paste()
@@ -437,13 +448,20 @@ describe('terminal', function () {
       await expect(ok).toBeFocused()
       await page.keyboard.press('Shift+Tab')
       await expect(modal.locator('.custom-modal-cancel-btn')).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(editor).toBeFocused()
+      await editor.fill('discard this edit')
+      await page.keyboard.press('Tab')
       await page.keyboard.press('Enter')
       await expect(modal).toHaveCount(0)
       expect(await sentText()).toBe('')
 
       await paste()
+      await editor.fill('discard this too')
+      await editor.click({ button: 'right' })
       await page.keyboard.press('Escape')
       await expect(modal).toHaveCount(0)
+      await expect(page.locator('.ant-dropdown:visible')).toHaveCount(0)
       await expect(panel).toBeVisible()
       expect(await sentText()).toBe('')
 
@@ -454,10 +472,64 @@ describe('terminal', function () {
       expect(await sentText()).toBe('')
 
       await paste()
+      await page.evaluate(() => { window.pre.readClipboard = () => 'changed clipboard' })
       await page.keyboard.press('Enter')
       await expect(modal).toHaveCount(0)
       await expect(terminal).toBeFocused()
       expect(await sentText()).toBe(text.replace(/\n/g, '\r'))
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('pastes only the edited text from the terminal paste confirmation (#5100)', async () => {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+      // Start one character over the confirmation threshold.
+      const prefix = '  echo line\n'.repeat(41) + '\t'
+      const text = prefix + 'echo hi\n'
+      const { editor, ok, terminal, sentText } = await preparePaste(page, text)
+      await page.evaluate(() => window.refs.get('term-' + window.store.activeTabId).onContextMenu({ key: 'onPaste' }))
+      await expect(editor).toHaveValue(text)
+      await editor.focus()
+      await editor.evaluate((el, pos) => el.setSelectionRange(pos, pos), prefix.length)
+      await page.keyboard.type('echo first')
+      await page.keyboard.press('Enter')
+      await page.keyboard.type('  ')
+      const edited = prefix + 'echo first\n  echo hi\n'
+      await expect(editor).toHaveValue(edited)
+      expect(await sentText()).toBe('')
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Tab')
+      await expect(ok).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(editor).toHaveCount(0)
+      await expect(terminal).toBeFocused()
+      expect(await sentText()).toBe(edited.replace(/\n/g, '\r'))
+      expect(await page.evaluate(() => window.pre.readClipboard())).toBe(text)
+
+      // Clearing the editor should not send even empty bracketed-paste markers.
+      await page.evaluate(async () => {
+        const pane = window.refs.get('term-' + window.store.activeTabId)
+        pane.props.config.copyWhenSelect = true
+        await new Promise(resolve => pane.term.write('\x1b[?2004h', resolve))
+        await pane.onPaste()
+      })
+      await editor.focus()
+      // The native Edit > Select All action bypasses the dialog's key handler.
+      const selectedTerminal = await page.evaluate(() => {
+        window.store.selectall()
+        return window.refs.get('term-' + window.store.activeTabId).term.hasSelection()
+      })
+      expect(selectedTerminal).toBe(false)
+      expect(await page.evaluate(() => window.pre.readClipboard())).toBe(text)
+      await page.keyboard.press('Backspace')
+      await expect(editor).toHaveValue('')
+      await ok.click()
+      await expect(editor).toHaveCount(0)
+      expect(await sentText()).toBe(edited.replace(/\n/g, '\r'))
     } finally {
       await app.close()
     }
