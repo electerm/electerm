@@ -684,6 +684,9 @@ export async function executeToolCall (toolName, args, { signal, onStart }) {
     args = { ...args, tabId: store.activeTabId }
   }
 
+  if (args.key === 'theme' && (toolName === 'list_settings' || toolName === 'update_setting')) {
+    await store.fetchItermThemes()
+  }
   if (toolName === 'update_setting') validateSetting(args)
   let options
   let reviewedBookmark

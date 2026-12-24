@@ -27,11 +27,7 @@ exports.opaqueHex = opaqueHex
 async function readPalette (id) {
   if (id.startsWith('iterm#')) {
     const { listItermThemes } = require('./iterm-theme')
-    const theme = (await listItermThemes()).find(item => {
-      // The 1.x package shipped raw strings, 2.x supplies { name, text }.
-      const name = typeof item === 'string' ? item.match(/^themeName=(.+)$/m)?.[1] : item.name
-      return 'iterm#' + name === id
-    })
+    const [theme] = await listItermThemes(id)
     // A scheme can override main later in the file, just like convertTheme.
     return Object.fromEntries((theme?.text ?? theme ?? '').split('\n').map(line =>
       line.split('=').map(part => part.trim())

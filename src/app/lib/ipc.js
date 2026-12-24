@@ -366,7 +366,7 @@ function initIpc () {
       win.show()
       win.focus()
     },
-    listItermThemes: () => require('./iterm-theme').listItermThemes(),
+    listItermThemes: id => require('./iterm-theme').listItermThemes(id),
     maximize,
     unmaximize,
     openDevTools: () => {

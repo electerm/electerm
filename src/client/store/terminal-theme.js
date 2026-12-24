@@ -2,6 +2,7 @@
  * theme related functions
  */
 
+import { exclude } from 'manate'
 import {
   settingMap
 } from '../common/constants'
@@ -10,6 +11,18 @@ import {
   defaultTheme,
   defaultThemeLight
 } from '../common/theme-defaults'
+
+function parseItermTheme (theme) {
+  // Older hosts can still supply the 1.x array of raw theme strings.
+  const obj = convertTheme(theme.text ?? theme)
+  return {
+    ...obj,
+    tags: theme.tags || [],
+    id: 'iterm#' + obj.name,
+    readonly: true,
+    type: 'iterm'
+  }
+}
 
 export default Store => {
   Store.prototype.getTerminalThemes = function () {
@@ -85,24 +98,37 @@ export default Store => {
     })
   }
 
-  Store.prototype.setItermThemes = function (arr) {
-    window.store.itermThemes = arr
+  let catalogRequest
+  let catalogLoaded = false
+
+  Store.prototype.loadActiveItermTheme = async function () {
+    const { store } = window
+    const id = store._config.theme
+    if (typeof id !== 'string' || !id.startsWith('iterm#')) return
+    if (catalogRequest) return catalogRequest
+    if (store.itermThemes.some(item => item.id === id)) return
+    const list = await window.pre.runGlobalAsync('listItermThemes', id)
+    // A newer selection or the full gallery may have arrived during IPC.
+    if (catalogLoaded || store._config.theme !== id) return
+    // Older hosts ignore the ID and return the whole catalog.
+    const selected = list.find(item => {
+      const name = item.name ?? (item.text ?? item).match(/^themeName=(.+)$/m)?.[1]
+      return 'iterm#' + name === id
+    })
+    if (selected) store.itermThemes = exclude([parseItermTheme(selected)])
   }
 
-  Store.prototype.fetchItermThemes = async function () {
-    const list = await window.pre.runGlobalAsync('listItermThemes')
-    window.store.setItermThemes(
-      list.map(theme => {
-        // Older hosts can still supply the 1.x array of raw theme strings.
-        const obj = convertTheme(theme.text ?? theme)
-        return {
-          ...obj,
-          tags: theme.tags || [],
-          id: 'iterm#' + obj.name,
-          readonly: true,
-          type: 'iterm'
-        }
+  Store.prototype.fetchItermThemes = function () {
+    catalogRequest ??= window.pre.runGlobalAsync('listItermThemes')
+      .then(list => {
+        // Track replacement of the list, not every immutable palette and tag.
+        window.store.itermThemes = exclude(list.map(parseItermTheme))
+        catalogLoaded = true
       })
-    )
+      .catch(err => {
+        catalogRequest = null
+        throw err
+      })
+    return catalogRequest
   }
 }

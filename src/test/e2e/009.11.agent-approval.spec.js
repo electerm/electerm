@@ -645,7 +645,7 @@ test.describe('Agent tool approvals', () => {
       await expectDispatched([])
       return client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result))
     }
-    await client.waitForFunction(() => window.store.itermThemes.length > 20)
+    expect(await client.evaluate(() => window.store.itermThemes.length)).toBe(0)
     const first = await themes()
     expect(first.options).toHaveLength(20)
     expect(first.nextOffset).toBe(20)

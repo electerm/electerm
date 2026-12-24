@@ -20,8 +20,7 @@ export function settingValue (config, key, field) {
 
 // Compare against the last applied document. An omitted key is untouched,
 // including when settings change elsewhere while the user has a JSON draft.
-export function parseSettingsPatch (text, baseline, fields, messages = defaultValidationMessages) {
-  const next = JSON.parse(text)
+export function parseSettingsPatch (next, baseline, fields, messages = defaultValidationMessages) {
   if (!next || typeof next !== 'object' || Array.isArray(next)) {
     throw validationError(messages.types.object, { label: 'JSON', type: 'object' })
   }

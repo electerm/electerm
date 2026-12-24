@@ -21,10 +21,13 @@ const e = window.translate
 export default Store => {
   Store.prototype.setConfig = function (conf) {
     const { store } = window
+    const previousTheme = store._config.theme
     Object.assign(
       store._config,
       copy(conf)
     )
+    // A sync or import can select a scheme before the picker has opened.
+    if (previousTheme !== store._config.theme) store.loadActiveItermTheme().catch(store.onError)
   }
   Store.prototype.setSftpSortSetting = function (conf) {
     Object.assign(

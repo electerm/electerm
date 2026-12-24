@@ -49,19 +49,22 @@ test('idle startup work is staggered and a slow or failed job cannot block other
     assert.ok(options.timeout > 0)
     pending.push(fn)
   }
-  store.loadFontList = () => new Promise(() => {})
+  store.loadFontList = () => {
+    calls.push('fonts')
+    return new Promise(() => {})
+  }
   store.listWidgets = async () => { throw new Error('widget failure') }
-  scheduleStartupTasks(store, false)
+  scheduleStartupTasks(store)
   pending.shift()()
   assert.deepEqual(calls, [])
   pending.shift()()
   await Promise.resolve()
-  assert.deepEqual(calls, ['themes'])
+  assert.deepEqual(calls, ['fonts'])
   while (pending.length) {
     pending.shift()()
     await new Promise(resolve => setImmediate(resolve))
   }
-  assert.deepEqual(calls, ['themes', 'widget failure', 'auto'])
+  assert.deepEqual(calls, ['fonts', 'widget failure', 'auto'])
 })
 
 test('concurrent terminals wait for the stylesheet even when xterm JS is ready', async t => {
@@ -94,10 +97,10 @@ test('concurrent terminals wait for the stylesheet even when xterm JS is ready',
   assert.equal(window.xtermAddons.Terminal, Terminal)
 })
 
-test('timer fallback skips already loaded iTerm themes and respects disabled updates', async t => {
+test('timer fallback leaves iTerm themes unloaded and respects disabled updates', async t => {
   const { scheduleStartupTasks } = await import('../../client/store/startup-tasks.js')
   const { pending, calls, store } = setup(t)
-  scheduleStartupTasks(store, true)
+  scheduleStartupTasks(store)
   store.config.checkUpdateOnStart = false
   assert.deepEqual(calls, [])
   while (pending.length) pending.shift()()
