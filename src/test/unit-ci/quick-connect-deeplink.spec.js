@@ -534,12 +534,25 @@ test('FTP paths and fragments cannot change the server or credentials', async ()
   }
 })
 
+test('FTP quick links omit default passive options and preserve each opt-in', async () => {
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const client = await import('../../client/common/parse-quick-connect.js')
+  const defaults = { type: 'ftp', host: 'ftp.example.com', ignorePasvIp: false, disableEpsv: false }
+  assert.equal(stringifyQuickConnect(defaults), 'ftp://ftp.example.com')
+  for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
+    for (const options of [{}, { ignorePasvIp: true }, { disableEpsv: true }, { ignorePasvIp: true, disableEpsv: true }]) {
+      const bookmark = { ...defaults, ...options }
+      assert.deepEqual(parse(stringifyQuickConnect(bookmark)), { ...bookmark, port: 21, encode: 'utf-8', secure: false })
+    }
+  }
+})
+
 test('copied FTP bookmarks preserve URL delimiters and literal percent escapes in credentials', async () => {
   const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
   const client = await import('../../client/common/parse-quick-connect.js')
   const bookmark = { type: 'ftp', user: 'me@site', password: 'p@ss/#?%2F', host: 'ftp.example.com', port: 2121, title: 'Files' }
   for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
-    assert.deepEqual(parse(stringifyQuickConnect(bookmark)), { ...bookmark, encode: 'utf-8', secure: false })
+    assert.deepEqual(parse(stringifyQuickConnect(bookmark)), { ...bookmark, encode: 'utf-8', secure: false, ignorePasvIp: false, disableEpsv: false })
     assert.equal(parse('ftp://me:p%2F@ftp.example.com').password, 'p%2F')
     for (const user of ['#guest', '/guest']) {
       const address = `${user}:p@ss@ftp.example.com:2121/reports/@archive`

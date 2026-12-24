@@ -305,7 +305,8 @@ export default function FormRenderer ({ config, props, onForm }) {
     useIp
   }
 
-  const tabs = typeof config.tabs === 'function' ? (config.tabs() || []) : (config.tabs || [])
+  const hasProxy = Form.useWatch(values => config.key === 'ftp' && !!getProxy(values, window.store.config), form)
+  const tabs = typeof config.tabs === 'function' ? (config.tabs({ hasProxy }) || []) : (config.tabs || [])
 
   const renderFields = fields => (fields || []).map(
     (f, index) => renderFormItem(f, config.layout, form, ctxProps, index)
