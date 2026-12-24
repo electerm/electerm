@@ -28,12 +28,21 @@ function promptHints ({ name, instructions }) {
   return [name].concat(instructions || []).map(prompt => ({ prompt }))
 }
 
-function passwordPrompt (options, keyword2FA) {
+// Custom keywords can identify additional challenges. Keep the built-in
+// checks when deciding whether an answer is a reusable password.
+function hasSecondFactor (questions, keyword2FA) {
+  return isLikely2FAPrompts(questions) || (!!keyword2FA && isLikely2FAPrompts(questions, keyword2FA))
+}
+
+function passwordPrompt (options, keyword2FA, isMFA = false) {
   const { prompts } = options
   if (prompts?.length !== 1 || prompts[0].echo) return false
+  // An MFA bookmark supplies a one-time passcode instead of an account
+  // password. Preserve its explicit autofill without enabling saving.
+  if (isMFA && prompts[0].prompt?.match(oneTimePassword)) return true
   if (prompts[0].prompt?.trim()) return isPasswordField(prompts[0])
   // Gateways sometimes put the OTP question entirely in the instructions.
-  return !isLikely2FAPrompts(promptHints(options), keyword2FA)
+  return !hasSecondFactor(promptHints(options), keyword2FA)
 }
 
 // A gateway may label the input "Password:" and describe the required
@@ -42,7 +51,7 @@ function combinedPasswordPrompt (options, keyword2FA) {
   const fields = options.prompts || []
   const hints = promptHints(options)
   const blankField = fields.some(p => !p.echo && !p.prompt?.trim())
-  const combine = /\b(?:append|concatenate|combine|followed by)\b|\+/i
+  const combine = /\b(?:append|concatenate|combine|together|(?:one|same|single) field)\b|\+/i
   if (!fields.some(isPasswordField) &&
       !(blankField && hints.some(h => isPasswordField(h) || combine.test(h.prompt)))) return false
   // General MFA banners and notices about a later challenge do not
@@ -50,11 +59,11 @@ function combinedPasswordPrompt (options, keyword2FA) {
   const currentHints = hints.filter(({ prompt }) => {
     if (!prompt || /^\s*(?:two-factor|2fa|mfa)(?: authentication)?\s*$/i.test(prompt)) return false
     if (combine.test(prompt)) return true
-    return !/\b(?:next|separately|later)\b|\bseparate (?:step|prompt|screen)\b/i.test(prompt)
+    return !/\b(?:separately|later|(?:requested|asked|prompted) next|(?:next|separate) (?:step|prompt|screen|round))\b/i.test(prompt)
   })
   const questions = [...fields, ...currentHints]
-  return isLikely2FAPrompts(questions, keyword2FA) ||
-    questions.some(({ prompt }) => combine.test(prompt) && /\bcode\b/i.test(prompt))
+  return hasSecondFactor(questions, keyword2FA) ||
+    questions.some(({ prompt }) => /\bcode\b/i.test(prompt) && (combine.test(prompt) || /followed by/i.test(prompt)))
 }
 
 function labelBarePrompts (options) {
@@ -101,7 +110,7 @@ class InteractivePrompts {
     const { initOptions, ws } = this.session
     if (options.mode !== 'confirm') {
       if (initOptions.interactiveValues) return initOptions.interactiveValues.split('\n')
-      if (savedPassword && passwordPrompt(options, initOptions.keyword2FA)) {
+      if (savedPassword && passwordPrompt(options, initOptions.keyword2FA, initOptions.isMFA)) {
         return [savedPassword]
       }
     }

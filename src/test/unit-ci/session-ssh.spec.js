@@ -2001,9 +2001,13 @@ describe('session-ssh auth flows', () => {
     }
   })
 
-  for (const [name, instructions] of [
+  for (const [name, instructions, keyword2FA] of [
     ['Login', 'Append your OTP'],
     ['Access', 'Append the 6-digit code to your password.'],
+    ['Next code', 'Enter your password and the next OTP together.'],
+    ['Single field', 'Your password and OTP must be entered in one field. Click Next.'],
+    ['Custom keywords', 'Append your OTP', ['access token']],
+    ['Custom challenge', 'Append the access token', 'access token'],
     ['Password + verification code', ''],
     ['Password + code', '']
   ]) {
@@ -2019,7 +2023,7 @@ describe('session-ssh auth flows', () => {
       let term
       try {
         term = await session({
-          ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request'
+          ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request', keyword2FA
         }, ws)
         assert.equal(ws.prompts.length, 1)
         assert.equal(ws.prompts[0].bookmarkPasswordRequest, undefined)
@@ -2086,6 +2090,7 @@ describe('session-ssh auth flows', () => {
     ['Verification code:', 'Enter your password. A verification code will be requested next.'],
     ['One-time password:', ''],
     ['One time password:', ''],
+    ['Passcode:', 'Enter your password, followed by your OTP at the next prompt.'],
     ['OTP:', 'You will be prompted for your OTP separately.']
   ]) {
     test(`a keyboard password followed by ${codeLabel} saves only the password prompt`, async () => {
