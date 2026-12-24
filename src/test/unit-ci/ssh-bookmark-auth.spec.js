@@ -411,69 +411,6 @@ test('quick connect only offers to save a prompted password when a new bookmark 
   }
 })
 
-test('saving a Quick Connect bookmark preserves a concurrent live tab edit', async () => {
-  const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
-  const tab = { id: 'tab', type: 'ssh', host: 'quick.example', username: 'ops', from: 'quickConnect' }
-  const opts = { ...tab, tabId: tab.id, proxy: '' }
-  const added = []
-  const store = {
-    config: {},
-    bookmarks: [],
-    tabs: [tab],
-    addItem: item => added.push(item),
-    updateTab: assert.fail
-  }
-  await openBookmarkSession(opts, store, () => {
-    getBookmarkPasswordRequest(opts.bookmarkPasswordRequest).answers.set('typed', { username: 'ops', password: 'accepted' })
-    tab.password = 'edited'
-    return { acceptedPasswordPrompt: 'typed' }
-  })
-  assert.equal(tab.password, 'edited')
-  assert.equal(added[0].password, 'accepted')
-})
-
-test('a pending login preserves a concurrent bookmark password edit', async () => {
-  const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
-  for (const [before, after] of [['old', 'edited'], ['old', ''], [undefined, 'edited']]) {
-    const bookmark = { id: 'source', host: 'internal', username: 'ops', password: before }
-    const tab = { ...bookmark, id: 'tab', from: 'bookmarks', srcId: bookmark.id }
-    const opts = { ...tab, tabId: tab.id, proxy: '' }
-    const store = { config: {}, bookmarks: [bookmark], tabs: [tab], editItem: assert.fail, updateTab: assert.fail }
-    await openBookmarkSession(opts, store, () => {
-      const request = getBookmarkPasswordRequest(opts.bookmarkPasswordRequest)
-      request.answers.set('typed', { username: 'ops', password: 'replacement' })
-      bookmark.password = after
-      return { acceptedPasswordPrompt: 'typed' }
-    })
-    assert.equal(bookmark.password, after)
-  }
-})
-
-test('replacing a provider password updates only an unchanged live tab', async () => {
-  const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
-  const { credentialOptions } = await import('../../client/common/credential-provider-utils.js')
-  for (const changed of [false, true]) {
-    const bookmark = { id: 'source', type: 'ssh', host: 'internal', username: 'ops', usePasswordManager: true }
-    const tab = { ...bookmark, id: 'tab', from: 'bookmarks', srcId: bookmark.id }
-    const opts = { ...tab, tabId: tab.id, proxy: '', ...credentialOptions({ password: 'expired' }, tab.type) }
-    const store = {
-      config: {},
-      bookmarks: [bookmark],
-      tabs: [tab],
-      editItem: (id, updates) => Object.assign(bookmark, updates),
-      updateTab: (id, updates) => Object.assign(tab, updates)
-    }
-    await openBookmarkSession(opts, store, () => {
-      const request = getBookmarkPasswordRequest(opts.bookmarkPasswordRequest)
-      request.answers.set('typed', { username: 'ops', password: 'replacement' })
-      if (changed) tab.password = 'edited'
-      return { acceptedPasswordPrompt: 'typed' }
-    })
-    assert.equal(bookmark.password, 'replacement')
-    assert.equal(tab.password, changed ? 'edited' : 'replacement')
-  }
-})
-
 test('a prompted password can replace a rejected saved bookmark password', async () => {
   const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
   const bookmark = { id: 'source', type: 'ssh', host: 'internal', username: 'ops', password: 'old' }

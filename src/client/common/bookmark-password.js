@@ -100,13 +100,21 @@ function canCreateFromTab (opts, tab) {
     (!type || ['ssh', 'remote'].includes(type))
 }
 
-function saveNewBookmark (store, template, answer) {
+function saveNewBookmark (store, template, answer, tabId) {
   const bookmark = newBookmark(template, answer)
   store.addItem(bookmark, 'bookmarks')
   const groups = store.bookmarkGroups || []
   const group = groups.find(g => g.id === defaultBookmarkGroupId) || groups[0]
   if (group) {
     group.bookmarkIds = [...new Set([bookmark.id, ...(group.bookmarkIds || [])])]
+  }
+  const tab = store.tabs?.find(t => t.id === tabId)
+  if (tab && typeof store.updateTab === 'function') {
+    store.updateTab(tab.id, {
+      ...answer,
+      from: 'bookmarks',
+      srcId: bookmark.id
+    })
   }
   return bookmark
 }
@@ -124,18 +132,14 @@ export async function openBookmarkSession (opts, store, open) {
   if (!opts.host || opts.shareFrom || opts.isMFA || opts.interactiveValues ||
       opts.authType === 'profiles') return open()
 
-  // The store mutates records in place. A credential provider can supply
-  // opts.password independently of both the stored and live passwords.
-  const originalPassword = source?.password
-  const liveTab = store.tabs?.find(t => t.id === opts.tabId)
-  const originalTabPassword = liveTab?.password
   let target
   if (source) {
     if (!eligible(source)) return open()
     target = { kind: 'bookmark', title: source.title || source.host, username: source.username }
   } else {
-    if (!canCreateFromTab(opts, liveTab)) return open()
-    const template = bookmarkTemplate(liveTab)
+    const tab = store.tabs?.find(t => t.id === opts.tabId)
+    if (!canCreateFromTab(opts, tab)) return open()
+    const template = bookmarkTemplate(tab)
     target = {
       kind: 'new',
       template,
@@ -152,19 +156,18 @@ export async function openBookmarkSession (opts, store, open) {
     const session = await open()
     const answer = answers.get(session?.acceptedPasswordPrompt)
     if (answer) {
-      const tab = store.tabs?.find(t => t.id === opts.tabId)
-      const canUpdateTab = tab && tab.password === originalTabPassword &&
-        tab.from === opts.from && tab.srcId === opts.srcId && eligible(tab, answer)
       if (target.kind === 'bookmark') {
         const bookmark = getSourceBookmark(opts, { bookmarks: store.bookmarks })
-        if (eligible(bookmark, answer) && bookmark.password === originalPassword) {
+        if (eligible(bookmark, answer)) {
           if (bookmark.passwordEncrypted) delete bookmark.passwordEncrypted
           store.editItem(bookmark.id, answer, 'bookmarks')
-          if (canUpdateTab) store.updateTab(tab.id, answer)
+          const tab = store.tabs.find(t => t.id === opts.tabId)
+          if (tab?.from === 'bookmarks' && tab.srcId === bookmark.id && eligible(tab, answer)) {
+            store.updateTab(tab.id, answer)
+          }
         }
       } else if (!opts.username || opts.username === answer.username) {
-        const bookmark = saveNewBookmark(store, target.template, answer)
-        if (canUpdateTab) store.updateTab(tab.id, { ...answer, from: 'bookmarks', srcId: bookmark.id })
+        saveNewBookmark(store, target.template, answer, opts.tabId)
       }
     }
     return session
