@@ -20,18 +20,29 @@ export function settingValue (config, key, field) {
 
 // Compare against the last applied document. An omitted key is untouched,
 // including when settings change elsewhere while the user has a JSON draft.
-export function parseSettingsPatch (next, baseline, fields, messages = defaultValidationMessages) {
+export function parseSettingsPatch (text, baseline, fields, messages = defaultValidationMessages) {
+  const next = JSON.parse(text)
   if (!next || typeof next !== 'object' || Array.isArray(next)) {
     throw validationError(messages.types.object, { label: 'JSON', type: 'object' })
   }
   const patch = {}
+  let checkTheme
   for (const [key, value] of Object.entries(next)) {
     if (!Object.hasOwn(fields, key)) throw new Error(`Unknown setting: ${key}`)
     if (equal(value, baseline[key])) continue
-    validateValue(key, value, resolveField(fields[key]), messages)
+    if (key === 'theme' && window.store.needsItermTheme(value)) {
+      // Reserve the edit's place in the same queue as directory and hotkey
+      // checks before waiting for the catalog to validate a pasted scheme.
+      checkTheme = async () => {
+        await window.store.fetchItermThemes()
+        validateValue(key, value, resolveField(fields[key]), messages)
+      }
+    } else {
+      validateValue(key, value, resolveField(fields[key]), messages)
+    }
     patch[key] = value
   }
-  return patch
+  return { patch, checkTheme }
 }
 
 async function checkLogDirectory (path) {
@@ -66,7 +77,7 @@ let revision = 0
 const lastCommit = new Map()
 let pendingHotkey
 
-export function applySettingsPatch (store, patch, onCommit) {
+export function applySettingsPatch (store, patch, onCommit, checkTheme) {
   if (!Object.keys(patch).length) return
   if ('terminalBell' in patch) requestBellPermission(patch.terminalBell, window.Notification)
   const version = ++revision
@@ -82,15 +93,15 @@ export function applySettingsPatch (store, patch, onCommit) {
       onCommit?.(current)
     }
   }
-  if (!('hotkey' in patch) || window.et.isWebApp) {
-    return patch.sessionLogPath ? checkLogDirectory(patch.sessionLogPath).then(finish) : finish()
-  }
-  // Native registration is itself a write. Perform registrations in order.
+  const nativeHotkey = 'hotkey' in patch && !window.et.isWebApp
   async function apply () {
+    if (checkTheme) await checkTheme()
     if (patch.sessionLogPath) await checkLogDirectory(patch.sessionLogPath)
-    await registerHotkey(patch.hotkey)
+    if (nativeHotkey) await registerHotkey(patch.hotkey)
     finish()
   }
+  if (!nativeHotkey) return checkTheme || patch.sessionLogPath ? apply() : finish()
+  // Native registration is itself a write. Perform registrations in order.
   const request = pendingHotkey ? pendingHotkey.then(apply) : apply()
   const settled = request.catch(() => {})
   pendingHotkey = settled

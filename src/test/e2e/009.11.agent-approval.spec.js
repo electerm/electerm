@@ -563,6 +563,7 @@ test.describe('Agent tool approvals', () => {
     await confirm()
     await expectDispatched([])
     expect(await client.evaluate(() => window.store.config.theme)).toBe(theme.id)
+    expect(await client.evaluate(() => window.store.itermThemes.length)).toBe(0)
   })
 
   test('saves quick command steps with labels, delays and per-step Enter after approval', async () => {

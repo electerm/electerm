@@ -101,12 +101,16 @@ export default Store => {
   let catalogRequest
   let catalogLoaded = false
 
+  Store.prototype.needsItermTheme = function (id) {
+    return !catalogLoaded && typeof id === 'string' && id.startsWith('iterm#') &&
+      !window.store.itermThemes.some(item => item.id === id)
+  }
+
   Store.prototype.loadActiveItermTheme = async function () {
     const { store } = window
     const id = store._config.theme
-    if (typeof id !== 'string' || !id.startsWith('iterm#')) return
+    if (!store.needsItermTheme(id)) return
     if (catalogRequest) return catalogRequest
-    if (store.itermThemes.some(item => item.id === id)) return
     const list = await window.pre.runGlobalAsync('listItermThemes', id)
     // A newer selection or the full gallery may have arrived during IPC.
     if (catalogLoaded || store._config.theme !== id) return

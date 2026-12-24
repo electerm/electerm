@@ -47,6 +47,38 @@ for (const labels of cases) {
   test(`General and Terminal support search, immediate edits and validated JSON (${labels.locale})`, () => checkEditors(labels))
 }
 
+test('pending JSON theme changes survive a switch to Form and preserve newer edits', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && !window.store.initLoadingData)
+    const form = await page.evaluate(() => {
+      const run = window.pre.runGlobalAsync
+      window.pre.runGlobalAsync = async (method, ...args) => {
+        if (method === 'listItermThemes') {
+          await new Promise(resolve => { window.releaseThemes = resolve })
+        }
+        return run(method, ...args)
+      }
+      window.store.openSetting()
+      return window.translate('settingsForm')
+    })
+    const panel = page.locator('.preferences')
+    await panel.getByText('JSON', { exact: true }).click()
+    const editor = panel.getByRole('textbox', { name: 'JSON', exact: true })
+    await editor.fill('{"theme":"iterm#3024 Day","keyword2FA":"first"}')
+    await page.waitForFunction(() => typeof window.releaseThemes === 'function')
+    await editor.fill('{"keyword2FA":"second"}')
+    await panel.getByText(form, { exact: true }).click()
+    await panel.locator('#setting-keyword2FA').fill('third')
+    await page.evaluate(() => window.releaseThemes())
+    await expect.poll(() => page.evaluate(() => window.store.getActiveTheme().id)).toBe('iterm#3024 Day')
+    expect(await page.evaluate(() => window.store.config.keyword2FA)).toBe('third')
+  } finally {
+    await app.close()
+  }
+})
+
 test('large keyword lists mount one page and preserve edits across settings switches', async () => {
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
   try {
