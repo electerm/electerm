@@ -703,6 +703,32 @@ describe('session-ssh MFA shapes', () => {
     }
   })
 
+  for (const [field, prompt, name, instructions] of [
+    ['label', 'One-time password:', '', ''],
+    ['title', '', 'One time password:', ''],
+    ['instructions', '', 'Login', 'One time password:']
+  ]) {
+    test(`an explicit MFA passcode answers a one-time password in the ${field}`, async () => {
+      const server = await startServer({
+        advertise: ['keyboard-interactive'],
+        rounds: [{
+          name,
+          instructions,
+          prompts: [{ prompt, echo: false }],
+          check: answers => answers[0] === OTP ? 'accept' : 'reject'
+        }]
+      })
+      const r = await runSession(server, { password: OTP, isMFA: true }, { answer: [OTP] })
+      try {
+        assert.ifError(r.err)
+        assert.equal(r.ws.prompts.length, 0)
+        assert.deepEqual(server.state.rounds[0].answers, [OTP])
+      } finally {
+        await r.done()
+      }
+    })
+  }
+
   test('a replacement MFA passcode is also sent only through keyboard-interactive', async () => {
     const server = await startServer({
       advertise: ['password', 'keyboard-interactive'],

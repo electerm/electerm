@@ -10,6 +10,8 @@ const requests = new Map()
 // A tab carries session state that is not part of a saved connection.
 const runtimeFields = new Set([
   'id',
+  '_id',
+  'passwordEncrypted',
   'from',
   'srcId',
   'status',

@@ -288,6 +288,8 @@ test('a quick connect password can be saved as a new bookmark after login', asyn
   const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
   const tab = {
     id: 'tab-1',
+    _id: 'existing-database-row',
+    passwordEncrypted: true,
     type: 'ssh',
     host: 'quick.example',
     port: 2222,
@@ -343,7 +345,7 @@ test('a quick connect password can be saved as a new bookmark after login', asyn
   assert.equal(bookmark.password, 'secret')
   assert.equal(bookmark.title, 'ops@quick.example:2222')
   assert.ok(bookmark.id)
-  for (const field of ['from', 'srcId', 'status', 'pane', 'batch', 'tabCount', 'keepaliveEnabled',
+  for (const field of ['_id', 'passwordEncrypted', 'from', 'srcId', 'status', 'pane', 'batch', 'tabCount', 'keepaliveEnabled',
     'oscTitle', 'isTransporting', 'sftpCreated', 'sshSftpSplitView', 'autoReConnect', '_reloadState',
     'isPinned', 'autoTitle']) {
     assert.equal(Object.hasOwn(bookmark, field), false, field)
