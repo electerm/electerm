@@ -45,23 +45,28 @@ function passwordPrompt (options, keyword2FA, isMFA = false) {
   return !hasSecondFactor(promptHints(options), keyword2FA)
 }
 
+const combine = /\b(?:append|concatenate|combine|together|(?:one|same|single) field)\b|\+/i
+const mfaBanner = /^(?:two[ -]factor|multi[ -]factor|2fa|mfa)(?: authentication)?(?: required)?[: ]*$/i
+const laterStep = /\b(?:separately|later|(?:requested|asked|prompted) next|(?:next|separate) (?:step|prompt|screen|round))\b/i
+
+// Check each instruction separately. A notice about a later step must
+// not hide instructions to enter a password and code together now.
+function currentQuestions ({ prompt }) {
+  return (prompt || '').split(/[.!?;\n]/)
+    .map(text => text.trim())
+    .filter(text => text && !mfaBanner.test(text) && (combine.test(text) || !laterStep.test(text)))
+    .map(prompt => ({ prompt }))
+}
+
 // A gateway may label the input "Password:" and describe the required
 // one-time suffix only in the title or instructions.
 function combinedPasswordPrompt (options, keyword2FA) {
   const fields = options.prompts || []
-  const hints = promptHints(options)
+  const hints = promptHints(options).flatMap(currentQuestions)
   const blankField = fields.some(p => !p.echo && !p.prompt?.trim())
-  const combine = /\b(?:append|concatenate|combine|together|(?:one|same|single) field)\b|\+/i
   if (!fields.some(isPasswordField) &&
       !(blankField && hints.some(h => isPasswordField(h) || combine.test(h.prompt)))) return false
-  // General MFA banners and notices about a later challenge do not
-  // change what the current password field asks for.
-  const currentHints = hints.filter(({ prompt }) => {
-    if (!prompt || /^\s*(?:two-factor|2fa|mfa)(?: authentication)?\s*$/i.test(prompt)) return false
-    if (combine.test(prompt)) return true
-    return !/\b(?:separately|later|(?:requested|asked|prompted) next|(?:next|separate) (?:step|prompt|screen|round))\b/i.test(prompt)
-  })
-  const questions = [...fields, ...currentHints]
+  const questions = [...fields, ...hints]
   return hasSecondFactor(questions, keyword2FA) ||
     questions.some(({ prompt }) => /\bcode\b/i.test(prompt) && (combine.test(prompt) || /followed by/i.test(prompt)))
 }

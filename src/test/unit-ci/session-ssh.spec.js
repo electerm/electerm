@@ -2006,6 +2006,7 @@ describe('session-ssh auth flows', () => {
     ['Access', 'Append the 6-digit code to your password.'],
     ['Next code', 'Enter your password and the next OTP together.'],
     ['Single field', 'Your password and OTP must be entered in one field. Click Next.'],
+    ['One answer', 'Enter your password followed by the OTP. Do not enter the OTP separately.'],
     ['Custom keywords', 'Append your OTP', ['access token']],
     ['Custom challenge', 'Append the access token', 'access token'],
     ['Password + verification code', ''],
@@ -2086,8 +2087,8 @@ describe('session-ssh auth flows', () => {
     }
   })
 
-  for (const [codeLabel, instructions] of [
-    ['Verification code:', 'Enter your password. A verification code will be requested next.'],
+  for (const [codeLabel, instructions, name = 'Two-Factor Authentication'] of [
+    ['Verification code:', 'Enter your password. A verification code will be requested next.', 'MFA required'],
     ['One-time password:', ''],
     ['One time password:', ''],
     ['Passcode:', 'Enter your password, followed by your OTP at the next prompt.'],
@@ -2097,7 +2098,7 @@ describe('session-ssh auth flows', () => {
       const server = await startServer(ctx => {
         if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive'])
         if (ctx.username !== USERNAME) return ctx.reject(['keyboard-interactive'])
-        ctx.prompt([{ prompt: 'Password:', echo: false }], 'Two-Factor Authentication', instructions, ([password]) => {
+        ctx.prompt([{ prompt: 'Password:', echo: false }], name, instructions, ([password]) => {
           if (password !== PASSWORD) return ctx.reject(['keyboard-interactive'])
           ctx.prompt([{ prompt: codeLabel, echo: false }], ([code]) => {
             if (code === OTP) ctx.accept()
