@@ -42,7 +42,9 @@ function passwordPrompt (options, keyword2FA, isMFA = false) {
   if (isMFA && prompts[0].prompt?.match(oneTimePassword)) return true
   if (prompts[0].prompt?.trim()) return isPasswordField(prompts[0])
   // Gateways sometimes put the OTP question entirely in the instructions.
-  return !hasSecondFactor(promptHints(options), keyword2FA)
+  const hints = promptHints(options)
+  const current = hints.flatMap(currentQuestions)
+  return !hasSecondFactor(current.some(isPasswordField) ? current : hints, keyword2FA)
 }
 
 const combine = /\b(?:append|concatenate|combine|together|(?:one|same|single) field)\b|\+/i
@@ -52,7 +54,7 @@ const laterStep = /\b(?:separately|later|(?:requested|asked|prompted) next|(?:ne
 // Check each instruction separately. A notice about a later step must
 // not hide instructions to enter a password and code together now.
 function currentQuestions ({ prompt }) {
-  return (prompt || '').split(/[.!?;\n]/)
+  return (prompt || '').split(/[,!?;\n]|\.(?=\s|$)/)
     .map(text => text.trim())
     .filter(text => text && !mfaBanner.test(text) && (combine.test(text) || !laterStep.test(text)))
     .map(prompt => ({ prompt }))
@@ -62,13 +64,14 @@ function currentQuestions ({ prompt }) {
 // one-time suffix only in the title or instructions.
 function combinedPasswordPrompt (options, keyword2FA) {
   const fields = options.prompts || []
+  if (!fields.some(p => !p.echo)) return false
   const hints = promptHints(options).flatMap(currentQuestions)
-  const blankField = fields.some(p => !p.echo && !p.prompt?.trim())
-  if (!fields.some(isPasswordField) &&
-      !(blankField && hints.some(h => isPasswordField(h) || combine.test(h.prompt)))) return false
-  const questions = [...fields, ...hints]
+  // A generic "Response:" field can describe the entire challenge in
+  // its hints. Keep code-only fields independent of the previous round.
+  const questions = fields.some(isPasswordField) ? [...fields, ...hints] : hints
+  if (!questions.some(q => isPasswordField(q) || combine.test(q.prompt))) return false
   return hasSecondFactor(questions, keyword2FA) ||
-    questions.some(({ prompt }) => /\bcode\b/i.test(prompt) && (combine.test(prompt) || /followed by/i.test(prompt)))
+    questions.some(({ prompt }) => /\bcode\b(?!\.\w)/i.test(prompt))
 }
 
 function labelBarePrompts (options) {

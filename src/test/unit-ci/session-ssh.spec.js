@@ -2006,6 +2006,8 @@ describe('session-ssh auth flows', () => {
     ['Access', 'Append the 6-digit code to your password.'],
     ['Next code', 'Enter your password and the next OTP together.'],
     ['Single field', 'Your password and OTP must be entered in one field. Click Next.'],
+    ['No separate code', 'Enter your password followed by the OTP, do not enter the OTP separately.'],
+    ['Combined', 'Enter password and 6-digit code.'],
     ['One answer', 'Enter your password followed by the OTP. Do not enter the OTP separately.'],
     ['Custom keywords', 'Append your OTP', ['access token']],
     ['Custom challenge', 'Append the access token', 'access token'],
@@ -2061,34 +2063,36 @@ describe('session-ssh auth flows', () => {
     }
   })
 
-  test('a combined keyboard challenge stays unsaveable when a retry omits the instructions', async () => {
-    const server = await startServer(ctx => {
-      if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive'])
-      const fields = [{ prompt: 'Password:', echo: false }]
-      ctx.prompt(fields, 'Login', 'Append your OTP', () => {
-        ctx.prompt(fields, 'Retry', '', ([value]) => {
-          if (value === PASSCODE) ctx.accept()
-          else ctx.reject(['keyboard-interactive'])
+  for (const [label, instructions] of [['Password:', 'Append your OTP'], ['Response:', 'Password + OTP'], ['Passcode:', 'Password + OTP']]) {
+    test(`a combined challenge (${label}) stays unsaveable when a retry omits the instructions`, async () => {
+      const server = await startServer(ctx => {
+        if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive'])
+        ctx.prompt([{ prompt: label, echo: false }], 'Login', instructions, () => {
+          ctx.prompt([{ prompt: 'Password:', echo: false }], 'Retry', '', ([value]) => {
+            if (value === PASSCODE) ctx.accept()
+            else ctx.reject(['keyboard-interactive'])
+          })
         })
       })
+      const ws = createPromptWs((options, prompts) => [prompts.length === 1 ? 'spent' : PASSCODE])
+      let term
+      try {
+        term = await session({
+          ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request'
+        }, ws)
+        assert.equal(ws.prompts.length, 2)
+        for (const prompt of ws.prompts) assert.equal(prompt.bookmarkPasswordRequest, undefined)
+        assert.equal(term.acceptedPasswordPrompt, undefined)
+      } finally {
+        term?.kill()
+        await server.close()
+      }
     })
-    const ws = createPromptWs((options, prompts) => [prompts.length === 1 ? 'spent' : PASSCODE])
-    let term
-    try {
-      term = await session({
-        ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request'
-      }, ws)
-      assert.equal(ws.prompts.length, 2)
-      for (const prompt of ws.prompts) assert.equal(prompt.bookmarkPasswordRequest, undefined)
-      assert.equal(term.acceptedPasswordPrompt, undefined)
-    } finally {
-      term?.kill()
-      await server.close()
-    }
-  })
+  }
 
-  for (const [codeLabel, instructions, name = 'Two-Factor Authentication'] of [
+  for (const [codeLabel, instructions, name = 'Two-Factor Authentication', label = 'Password:'] of [
     ['Verification code:', 'Enter your password. A verification code will be requested next.', 'MFA required'],
+    ['Security code:', 'Enter your password. A verification code will be requested next.', 'Login', ''],
     ['One-time password:', ''],
     ['One time password:', ''],
     ['Passcode:', 'Enter your password, followed by your OTP at the next prompt.'],
@@ -2098,7 +2102,7 @@ describe('session-ssh auth flows', () => {
       const server = await startServer(ctx => {
         if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive'])
         if (ctx.username !== USERNAME) return ctx.reject(['keyboard-interactive'])
-        ctx.prompt([{ prompt: 'Password:', echo: false }], name, instructions, ([password]) => {
+        ctx.prompt([{ prompt: label, echo: false }], name, instructions, ([password]) => {
           if (password !== PASSWORD) return ctx.reject(['keyboard-interactive'])
           ctx.prompt([{ prompt: codeLabel, echo: false }], ([code]) => {
             if (code === OTP) ctx.accept()
