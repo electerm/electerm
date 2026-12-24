@@ -19,9 +19,27 @@ import { requireTermOfUse } from '../common/term-of-use'
 const e = window.translate
 
 export default Store => {
-  Store.prototype.setConfig = function (conf) {
+  // A catalog lookup or other host check can outlive the editor. Order writes
+  // here so gallery selections and imports also supersede older pending edits.
+  let revision = 0
+  const lastCommit = new Map()
+
+  Store.prototype.prepareConfigPatch = function (patch) {
+    const version = ++revision
+    return () => {
+      const current = {}
+      for (const [key, value] of Object.entries(patch)) {
+        if ((lastCommit.get(key) || 0) <= version) current[key] = value
+      }
+      if (Object.keys(current).length) window.store.setConfig(current, version)
+      return current
+    }
+  }
+
+  Store.prototype.setConfig = function (conf, version = ++revision) {
     const { store } = window
     const previousTheme = store._config.theme
+    for (const key of Object.keys(conf)) lastCommit.set(key, version)
     Object.assign(
       store._config,
       copy(conf)

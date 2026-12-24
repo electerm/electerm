@@ -63,33 +63,23 @@ async function registerHotkey (hotkey) {
   if (!await window.pre.runGlobalAsync('changeHotkey', hotkey)) throw new Error(window.translate('hotkeyNotOk'))
 }
 
-function commit (store, patch) {
+function afterCommit (store, patch) {
   const e = window.translate
-  store.setConfig(patch)
   if (patch.disableConnectionHistory) store.history = []
   if ('language' in patch) notifyLanguageChange()
   if ('useSystemTitleBar' in patch) message.info(e('useSystemTitleBarTip'), 5)
 }
 
-// A host check can outlive the editor that started it. Keep later accepted
-// edits, including form edits to just one key of a pending JSON patch.
-let revision = 0
-const lastCommit = new Map()
 let pendingHotkey
 
 export function applySettingsPatch (store, patch, onCommit, checkTheme) {
   if (!Object.keys(patch).length) return
   if ('terminalBell' in patch) requestBellPermission(patch.terminalBell, window.Notification)
-  const version = ++revision
+  const commit = store.prepareConfigPatch(patch)
   function finish () {
-    const current = {}
-    for (const [key, value] of Object.entries(patch)) {
-      if ((lastCommit.get(key) || 0) > version) continue
-      lastCommit.set(key, version)
-      current[key] = value
-    }
+    const current = commit()
     if (Object.keys(current).length) {
-      commit(store, current)
+      afterCommit(store, current)
       onCommit?.(current)
     }
   }

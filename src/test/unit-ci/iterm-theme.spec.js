@@ -8,7 +8,10 @@ async function setup (t, request) {
   const hook = registerHooks({
     resolve (name, context, next) {
       if (name === '../common/constants') {
-        return { shortCircuit: true, url: 'data:text/javascript,export const settingMap = {terminalThemes:"terminalThemes"}' }
+        return { shortCircuit: true, url: 'data:text/javascript,export const settingMap = {terminalThemes:"terminalThemes"}, settingCommonId="", settingSyncId="", modals={}' }
+      }
+      if (context.parentURL?.endsWith('/store/setting.js') && name.startsWith('.')) {
+        return { shortCircuit: true, url: 'data:text/javascript,export default () => {}%3B export const upgradeSshBookmark=null, requireTermOfUse=null' }
       }
       if (name === '../common/download') {
         return { shortCircuit: true, url: 'data:text/javascript,export default () => {}' }
@@ -23,12 +26,15 @@ async function setup (t, request) {
   })
   const { manage, exclude } = await import('manate')
   const { default: extend } = await import('../../client/store/terminal-theme.js')
+  const { default: settings } = await import('../../client/store/setting.js')
   class Store {
     itermThemes = exclude([])
     _config = { theme: 'default' }
     getItems () { return [] }
+    updateConfig (conf) { this.setConfig(conf) }
   }
   extend(Store)
+  settings(Store)
   window.store = manage(new Store())
   return window.store
 }
@@ -92,4 +98,13 @@ test('a failed catalog request can be retried', async t => {
   window.pre.runGlobalAsync = async () => ['themeName=One']
   await store.fetchItermThemes()
   assert.equal(store.itermThemes[0].id, 'iterm#One')
+})
+
+test('a newer gallery selection supersedes only the theme in a pending settings patch', async t => {
+  const store = await setup(t, () => assert.fail('local themes need no catalog'))
+  const commit = store.prepareConfigPatch({ theme: 'iterm#3024 Day', keyword2FA: 'edited' })
+  store.setTheme('defaultLight')
+  assert.deepEqual(commit(), { keyword2FA: 'edited' })
+  assert.equal(store.getActiveTheme().id, 'defaultLight')
+  assert.equal(store._config.keyword2FA, 'edited')
 })
