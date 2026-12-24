@@ -71,7 +71,9 @@ test('pending JSON theme changes survive a switch to Form and preserve newer edi
     const panel = page.locator('.preferences')
     await panel.getByText('JSON', { exact: true }).click()
     const editor = panel.getByRole('textbox', { name: 'JSON', exact: true })
-    await editor.fill('{"theme":"iterm#3024 Day","keyword2FA":"first","hotkey":"Control+2"}')
+    // Clearing the existing accelerator must be a real edit in this patch.
+    expect(JSON.parse(await editor.inputValue()).hotkey).toBeTruthy()
+    await editor.fill('{"theme":"iterm#3024 Day","keyword2FA":"first","hotkey":""}')
     await page.waitForFunction(() => typeof window.releaseThemes === 'function')
     await editor.fill('{"keyword2FA":"second"}')
     await panel.getByText(form, { exact: true }).click()
