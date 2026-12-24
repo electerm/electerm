@@ -2001,7 +2001,7 @@ describe('session-ssh auth flows', () => {
     }
   })
 
-  for (const [name, instructions] of [['Login', 'Append your OTP'], ['Password + verification code', '']]) {
+  for (const [name, instructions] of [['Login', 'Append your OTP'], ['Password + verification code', ''], ['Password + code', '']]) {
     test(`a combined password in the keyboard prompt hints is not saved (${name})`, async () => {
       const server = await startServer(ctx => {
         if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive'])
@@ -2026,11 +2026,63 @@ describe('session-ssh auth flows', () => {
     })
   }
 
+  test('an account retry cannot save an answer auto-filled into a combined challenge', async () => {
+    const combined = oneTimePasscodeAuth({ used: new Set(), rejected: [], rounds: 0 })
+    let first = true
+    const server = await startServer(ctx => {
+      if (first) {
+        first = false
+        return ctx.reject(['password'])
+      }
+      return combined(ctx)
+    })
+    const ws = createPromptWs(() => [PASSCODE])
+    let term
+    try {
+      term = await session({
+        ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request'
+      }, ws)
+      assert.equal(ws.prompts.length, 1)
+      assert.equal(ws.prompts[0].bookmarkPasswordRequest, 'request')
+      assert.equal(term.acceptedPasswordPrompt, undefined)
+    } finally {
+      term?.kill()
+      await server.close()
+    }
+  })
+
+  test('a combined keyboard challenge stays unsaveable when a retry omits the instructions', async () => {
+    const server = await startServer(ctx => {
+      if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive'])
+      const fields = [{ prompt: 'Password:', echo: false }]
+      ctx.prompt(fields, 'Login', 'Append your OTP', () => {
+        ctx.prompt(fields, 'Retry', '', ([value]) => {
+          if (value === PASSCODE) ctx.accept()
+          else ctx.reject(['keyboard-interactive'])
+        })
+      })
+    })
+    const ws = createPromptWs((options, prompts) => [prompts.length === 1 ? 'spent' : PASSCODE])
+    let term
+    try {
+      term = await session({
+        ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request'
+      }, ws)
+      assert.equal(ws.prompts.length, 2)
+      for (const prompt of ws.prompts) assert.equal(prompt.bookmarkPasswordRequest, undefined)
+      assert.equal(term.acceptedPasswordPrompt, undefined)
+    } finally {
+      term?.kill()
+      await server.close()
+    }
+  })
+
   test('a keyboard-interactive password followed by a code saves only the password prompt', async () => {
     const server = await startServer(ctx => {
       if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive'])
       if (ctx.username !== USERNAME) return ctx.reject(['keyboard-interactive'])
-      ctx.prompt([{ prompt: 'Password:', echo: false }], ([password]) => {
+      const instructions = 'Enter your password. A verification code will be requested next.'
+      ctx.prompt([{ prompt: 'Password:', echo: false }], 'Two-Factor Authentication', instructions, ([password]) => {
         if (password !== PASSWORD) return ctx.reject(['keyboard-interactive'])
         ctx.prompt([{ prompt: 'Verification code:', echo: false }], ([code]) => {
           if (code === OTP) ctx.accept()

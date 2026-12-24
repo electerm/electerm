@@ -428,6 +428,31 @@ test('a pending login preserves a concurrent bookmark password edit', async () =
   }
 })
 
+test('replacing a provider password updates only an unchanged live tab', async () => {
+  const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
+  const { credentialOptions } = await import('../../client/common/credential-provider-utils.js')
+  for (const changed of [false, true]) {
+    const bookmark = { id: 'source', type: 'ssh', host: 'internal', username: 'ops', usePasswordManager: true }
+    const tab = { ...bookmark, id: 'tab', from: 'bookmarks', srcId: bookmark.id }
+    const opts = { ...tab, tabId: tab.id, proxy: '', ...credentialOptions({ password: 'expired' }, tab.type) }
+    const store = {
+      config: {},
+      bookmarks: [bookmark],
+      tabs: [tab],
+      editItem: (id, updates) => Object.assign(bookmark, updates),
+      updateTab: (id, updates) => Object.assign(tab, updates)
+    }
+    await openBookmarkSession(opts, store, () => {
+      const request = getBookmarkPasswordRequest(opts.bookmarkPasswordRequest)
+      request.answers.set('typed', { username: 'ops', password: 'replacement' })
+      if (changed) tab.password = 'edited'
+      return { acceptedPasswordPrompt: 'typed' }
+    })
+    assert.equal(bookmark.password, 'replacement')
+    assert.equal(tab.password, changed ? 'edited' : 'replacement')
+  }
+})
+
 test('a prompted password can replace a rejected saved bookmark password', async () => {
   const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
   const bookmark = { id: 'source', type: 'ssh', host: 'internal', username: 'ops', password: 'old' }

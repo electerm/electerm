@@ -129,20 +129,21 @@ export async function openBookmarkSession (opts, store, open) {
   }
 
   const source = getSourceBookmark(opts, { bookmarks: store.bookmarks })
-  // The store mutates records in place. Snapshot the value before the prompt
-  // so another tab or the editor can change it while this login is pending.
-  const originalPassword = source?.password
   if (!opts.host || opts.shareFrom || opts.isMFA || opts.interactiveValues ||
       opts.authType === 'profiles') return open()
 
+  // The store mutates records in place. A credential provider can supply
+  // opts.password independently of both the stored and live passwords.
+  const originalPassword = source?.password
+  const liveTab = store.tabs?.find(t => t.id === opts.tabId)
+  const originalTabPassword = liveTab?.password
   let target
   if (source) {
     if (!eligible(source)) return open()
     target = { kind: 'bookmark', title: source.title || source.host, username: source.username }
   } else {
-    const tab = store.tabs?.find(t => t.id === opts.tabId)
-    if (!canCreateFromTab(opts, tab)) return open()
-    const template = bookmarkTemplate(tab)
+    if (!canCreateFromTab(opts, liveTab)) return open()
+    const template = bookmarkTemplate(liveTab)
     target = {
       kind: 'new',
       template,
@@ -166,7 +167,7 @@ export async function openBookmarkSession (opts, store, open) {
           store.editItem(bookmark.id, answer, 'bookmarks')
           const tab = store.tabs.find(t => t.id === opts.tabId)
           if (tab?.from === 'bookmarks' && tab.srcId === bookmark.id &&
-              tab.password === opts.password && eligible(tab, answer)) {
+              tab.password === originalTabPassword && eligible(tab, answer)) {
             store.updateTab(tab.id, answer)
           }
         }

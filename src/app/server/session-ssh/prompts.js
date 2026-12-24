@@ -32,9 +32,21 @@ function passwordPrompt (options, keyword2FA) {
 // A gateway may label the input "Password:" and describe the required
 // one-time suffix only in the title or instructions.
 function combinedPasswordPrompt (options, keyword2FA) {
-  const questions = [...(options.prompts || []), ...promptHints(options)]
-  return questions.some(p => !p.echo && /password/i.test(p.prompt)) &&
-    isLikely2FAPrompts(questions, keyword2FA)
+  const fields = options.prompts || []
+  const hints = promptHints(options)
+  const asksPassword = fields.some(p => !p.echo && (/password/i.test(p.prompt) ||
+    (!p.prompt?.trim() && hints.some(h => /password|append|concatenate/i.test(h.prompt)))))
+  if (!asksPassword) return false
+  // General MFA banners and notices about a later challenge do not
+  // change what the current password field asks for.
+  const currentHints = hints.filter(({ prompt }) => {
+    if (!prompt || /^\s*(?:two-factor|2fa|mfa)(?: authentication)?\s*$/i.test(prompt)) return false
+    if (/append|concatenate|combine|\+/i.test(prompt)) return true
+    return !/\b(?:requested|asked|prompted) (?:next|separately)\b|\b(?:next|separate) (?:step|prompt|screen)\b/i.test(prompt)
+  })
+  const questions = [...fields, ...currentHints]
+  return isLikely2FAPrompts(questions, keyword2FA) ||
+    questions.some(({ prompt }) => /password\s*\+\s*code\b/i.test(prompt))
 }
 
 function labelBarePrompts (options) {

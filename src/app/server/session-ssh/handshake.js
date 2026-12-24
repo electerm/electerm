@@ -180,8 +180,12 @@ function handshake (session, conn, connectOptions, target, {
     async function answerKeyboard (name, instructions, instructionsLang, prompts, finish) {
       if (disconnected) return
       const prompt = { name, instructions, instructionsLang, prompts }
-      const combined = combinedPasswordPrompt(prompt, keyword2FA)
-      if (combined) passwordState.combinedPassword = true
+      // A retry can repeat just the field label, dropping the original
+      // instructions to append a code. Keep this decision per endpoint.
+      if (combinedPasswordPrompt(prompt, keyword2FA)) {
+        passwordState.combinedPassword = true
+        auth.recordKeyboardPassword(undefined)
+      }
       if (ignoreKeyboardInteractive) {
         return finish((prompts || []).map((_, i) => i === 0 ? (options.password || '') : ''))
       }
@@ -194,7 +198,7 @@ function handshake (session, conn, connectOptions, target, {
       // but only for a single plain password question: a combined
       // password+code prompt cannot be stored as a password.
       const { bookmarkPasswordRequest, isMFA, interactiveValues } = session.initOptions
-      const passwordQuestion = !combined && passwordPrompt(prompt, keyword2FA)
+      const passwordQuestion = !passwordState.combinedPassword && passwordPrompt(prompt, keyword2FA)
       const saveable = bookmarkEndpoint && options.username && bookmarkPasswordRequest &&
         !isMFA && !interactiveValues && !savedPassword && passwordQuestion
       let promptId
