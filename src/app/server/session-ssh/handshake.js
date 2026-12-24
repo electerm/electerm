@@ -1,6 +1,7 @@
+const generate = require('../../common/uid')
 const { availableAgentKeys, signingIdentities, discoveredSigningIdentities } = require('./signing-identities')
 const { createHostVerifier } = require('../ssh-known-hosts')
-const { askAccountPassword, credentialPrompt, isLikely2FAPrompts } = require('./prompts')
+const { askAccountPassword, credentialPrompt, isLikely2FAPrompts, passwordPrompt } = require('./prompts')
 const { enableX11Forwarding } = require('../x11')
 
 function authOrder (options) {
@@ -93,6 +94,9 @@ function authentication (options, passwordState, passwordPromptId, requestPasswo
     authenticatedPasswordPrompt () {
       return acceptedPasswordPrompt || lastPasswordPrompt
     },
+    discoveredKeyAccepted () {
+      return acceptedDiscoveredKey
+    },
 
     // Only restart a combined password/code exchange when we sent the password
     // method and it failed outright. A code-only challenge belongs to this login.
@@ -128,6 +132,8 @@ function handshake (session, conn, connectOptions, target, {
   }
 
   let discoveredKeys
+  let keyboardPasswordPrompt
+  let keyboardAutoPassword = false
   return new Promise((resolve, reject) => {
     let ready = false
     let lastSigningError
@@ -175,7 +181,30 @@ function handshake (session, conn, connectOptions, target, {
         throw new Error('2FA_RETRY')
       }
       const prompt = { name, instructions, instructionsLang, prompts }
-      const answers = await session.prompts.ask(prompt, savedPassword, conn)
+      // A server that offers keyboard-interactive (OpenSSH with PAM, for
+      // example) asks for the account password here instead of through the
+      // password method. Offer to save it just like askAccountPassword does,
+      // but only for a single plain password question: a combined
+      // password+code prompt cannot be stored as a password.
+      const { bookmarkPasswordRequest, isMFA, interactiveValues } = session.initOptions
+      const passwordQuestion = passwordPrompt(prompt, keyword2FA)
+      const saveable = bookmarkEndpoint && options.username && bookmarkPasswordRequest &&
+        !isMFA && !interactiveValues && !savedPassword &&
+        passwordQuestion && !isLikely2FAPrompts(prompts, keyword2FA)
+      let promptId
+      if (saveable) {
+        promptId = generate()
+        prompt.bookmarkPasswordRequest = bookmarkPasswordRequest
+        prompt.bookmarkUsername = options.username
+        if (auth.discoveredKeyAccepted()) prompt.discoverSshKeysWithPassword = true
+        keyboardPasswordPrompt = promptId
+      } else if (savedPassword && !interactiveValues && passwordQuestion) {
+        // ask() answers this round with the saved password. When that password
+        // came from a prompt on this login (a rejected bookmark password was
+        // replaced), it authenticated the session and can be saved.
+        keyboardAutoPassword = true
+      }
+      const answers = await session.prompts.ask(prompt, savedPassword, conn, promptId)
       if (!disconnected) finish(answers)
     }
 
@@ -185,7 +214,11 @@ function handshake (session, conn, connectOptions, target, {
     }
     conn.once('ready', () => {
       ready = true
-      if (bookmarkEndpoint) session.acceptedPasswordPrompt = auth.authenticatedPasswordPrompt()
+      if (bookmarkEndpoint) {
+        const accepted = auth.authenticatedPasswordPrompt() || keyboardPasswordPrompt ||
+          (keyboardAutoPassword ? passwordPromptId : undefined)
+        if (accepted) session.acceptedPasswordPrompt = accepted
+      }
       resolve(true)
     })
     conn.on('error', err => {

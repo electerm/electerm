@@ -1891,6 +1891,112 @@ describe('session-ssh auth flows', () => {
     })
   }
 
+  test('a keyboard-interactive password prompt offers to save the bookmark password', async () => {
+    const server = await startServer(emptyLabelPasswordAuth())
+    const ws = createPromptWs(() => [PASSWORD])
+    let term
+    try {
+      term = await session({
+        ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request'
+      }, ws)
+      const prompts = sentOf(ws, 'session-interactive').filter(p => p.options.mode !== 'confirm')
+      assert.equal(prompts.length, 1)
+      assert.equal(prompts[0].options.bookmarkPasswordRequest, 'request')
+      assert.equal(prompts[0].options.bookmarkUsername, USERNAME)
+      assert.equal(term.acceptedPasswordPrompt, prompts[0].id)
+    } finally {
+      term?.kill()
+      await server.close()
+    }
+  })
+
+  test('a saved password answered through keyboard-interactive is not offered for saving', async () => {
+    const server = await startServer(emptyLabelPasswordAuth())
+    const ws = createPromptWs(() => assert.fail('saved login should not prompt'))
+    let term
+    try {
+      term = await session({
+        ...passwordSessionOptions(server.port), bookmarkPasswordRequest: 'request'
+      }, ws)
+      assert.equal(ws.prompts.length, 0)
+      assert.equal(term.acceptedPasswordPrompt, undefined)
+    } finally {
+      term?.kill()
+      await server.close()
+    }
+  })
+
+  test('a keyboard-interactive prompt that also asks for a code is not offered for saving', async () => {
+    const server = await startServer(sameRoundKeyboardInteractiveAuth())
+    const ws = createPromptWs(() => [PASSWORD, OTP])
+    let term
+    try {
+      term = await session({
+        ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request'
+      }, ws)
+      assert.equal(ws.prompts.length, 1)
+      assert.equal(ws.prompts[0].bookmarkPasswordRequest, undefined)
+      assert.equal(ws.prompts[0].bookmarkUsername, undefined)
+      assert.equal(term.acceptedPasswordPrompt, undefined)
+    } finally {
+      term?.kill()
+      await server.close()
+    }
+  })
+
+  test('a keyboard-interactive password followed by a code saves only the password prompt', async () => {
+    const server = await startServer(ctx => {
+      if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive'])
+      if (ctx.username !== USERNAME) return ctx.reject(['keyboard-interactive'])
+      ctx.prompt([{ prompt: 'Password:', echo: false }], ([password]) => {
+        if (password !== PASSWORD) return ctx.reject(['keyboard-interactive'])
+        ctx.prompt([{ prompt: 'Verification code:', echo: false }], ([code]) => {
+          if (code === OTP) ctx.accept()
+          else ctx.reject(['keyboard-interactive'])
+        })
+      })
+    })
+    const ws = createPromptWs(options => {
+      return /password/i.test(options.prompts[0].prompt) ? [PASSWORD] : [OTP]
+    })
+    let term
+    try {
+      term = await session({
+        ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request'
+      }, ws)
+      const prompts = sentOf(ws, 'session-interactive').filter(p => p.options.mode !== 'confirm')
+      assert.equal(prompts.length, 2)
+      const password = prompts.find(p => /password/i.test(p.options.prompts[0].prompt))
+      const code = prompts.find(p => /verification code/i.test(p.options.prompts[0].prompt))
+      assert.equal(password.options.bookmarkPasswordRequest, 'request')
+      assert.equal(password.options.bookmarkUsername, USERNAME)
+      assert.equal(code.options.bookmarkPasswordRequest, undefined)
+      assert.equal(term.acceptedPasswordPrompt, password.id)
+    } finally {
+      term?.kill()
+      await server.close()
+    }
+  })
+
+  test('a replacement password prompted after a rejected saved password is accepted through keyboard-interactive', async () => {
+    const server = await startServer(emptyLabelPasswordAuth())
+    const ws = createPromptWs(() => [PASSWORD])
+    let term
+    try {
+      term = await session({
+        ...passwordSessionOptions(server.port), password: 'wrong', bookmarkPasswordRequest: 'request'
+      }, ws)
+      const prompts = sentOf(ws, 'session-interactive').filter(p => p.options.mode !== 'confirm')
+      assert.equal(prompts.length, 1)
+      assert.match(prompts[0].options.name, /password for/)
+      assert.equal(prompts[0].options.bookmarkPasswordRequest, 'request')
+      assert.equal(term.acceptedPasswordPrompt, prompts[0].id)
+    } finally {
+      term?.kill()
+      await server.close()
+    }
+  })
+
   test('a password prompt survives the close of the attempt that asked for it', async () => {
     // #4646: the first attempt has no password and is rejected, which puts the
     // password prompt up; the socket of that rejected attempt then closes, and
