@@ -55,12 +55,14 @@ function passwordPrompt (options, keyword2FA, isMFA = false) {
 const combine = /\b(?:append|concatenate|combine|together|(?:one|same|single) (?:field|string|answer|input|line|box|response|value))\b|\+/i
 const separator = /\b(?:spaces?|whitespace|delimiters?|separators?|dashes?|hyphens?|commas?)\b/i
 const sameSubmission = /\b(?:before|without)\b.*\b(?:enter|return|submit|submitting|submission|confirming)\b/i
-const authBanner = /^(?:password authentication|(?:two[ -]factor|multi[ -]factor|2fa|mfa)(?: authentication| login| sign[ -]?in| verification)?)(?: required)?[: ]*$/i
+const authBanner = /\b(?:password authentication|(?:two[ -]factor|multi[ -]factor|2fa|mfa)(?: authentication| login| sign[ -]?in| verification)?)(?: required)?(?: for .+)?[: ]*$/i
 const laterStep = /\b(?:separately|later|(?:requested|asked|prompted) next|(?:next|separate) (?:step|prompt|screen|round))\b/i
 const futurePrompt = /\b(?:will|you['’]ll) (?:then )?(?:be )?(?:ask|prompt|request|follow|send|sent|receive|deliver|text|email)(?:ed)?\b/i
 
 function currentInstruction (text, askedPassword) {
-  if (!text || authBanner.test(text)) return false
+  if (!text) return false
+  // A product or account name can surround the authentication banner.
+  if (authBanner.test(text) && !combine.test(text) && !/\b(?:enter|type|provide|input|code|otp)\b/i.test(text)) return false
   // A prohibition on separators still asks for both factors in one answer.
   if (separator.test(text)) return true
   if (/\b(?:not|never|don['’]t)\s+(?:append|concatenate|combine|include|add)\b/i.test(text)) return false
@@ -76,7 +78,7 @@ function currentInstruction (text, askedPassword) {
 // Check each instruction separately. A notice about a later step must
 // not hide instructions to enter a password and code together now.
 function currentQuestions ({ prompt }) {
-  const parts = (prompt || '').replace(/\b(next|then),/gi, '$1').split(/[,!?;()\n]|\.(?=\s|$)/)
+  const parts = (prompt || '').replace(/\b(next|then),/gi, '$1').split(/[,!?;\n]|\.(?=\s|$)/)
   const questions = []
   let askedPassword = false
   for (const part of parts) {

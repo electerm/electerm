@@ -2012,6 +2012,8 @@ describe('session-ssh auth flows', () => {
     ['No space', 'Enter your password, then enter your OTP without a space.'],
     ['Single field', 'Your password and OTP must be entered in one field. Click Next.'],
     ['Same field', 'Enter your password, then enter your OTP in the same field.'],
+    ['One field', 'Enter your password, then type the verification code (all in one field).'],
+    ['Compact', 'Enter your password, then enter your OTP (no spaces).'],
     ['Single submission', 'Enter your password, then enter your OTP before pressing Enter.'],
     ['No separate code', 'Enter your password followed by the OTP, do not enter the OTP separately.'],
     ['Combined', 'Enter password and 6-digit code.'],
@@ -2103,6 +2105,8 @@ describe('session-ssh auth flows', () => {
   } of [
       { codeLabel: 'Verification code:', instructions: 'Enter your password. A verification code will be requested next.', name: 'MFA required' },
       { codeLabel: 'Enter verification code:', instructions: 'Enter your password. A verification code will be requested next.', name: 'MFA Login' },
+      { codeLabel: 'Duo code:', instructions: 'Enter your password. A verification code will be requested next.', name: 'Duo Two-Factor Authentication' },
+      { codeLabel: 'Your OTP:', instructions: 'Enter your password. A verification code will be requested next.', name: 'Two-Factor Authentication for ops' },
       { codeLabel: 'Security code:', instructions: 'Enter your password. A verification code will be requested next.', name: 'Login', label: '' },
       { codeLabel: 'One-time password:' },
       { codeLabel: 'One time password:' },
