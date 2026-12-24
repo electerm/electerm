@@ -44,7 +44,9 @@ const defaultValues = {
   },
   ftp: {
     port: 21,
-    secure: false
+    secure: false,
+    ignorePasvIp: false,
+    disableEpsv: false
   }
 }
 

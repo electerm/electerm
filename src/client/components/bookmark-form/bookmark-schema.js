@@ -143,6 +143,8 @@ const bookmarkSchema = {
     port: 'number (default: 21) - FTP port',
     user: 'string - username',
     secure: 'boolean - use secure FTP (FTPS), default is false',
+    ignorePasvIp: 'boolean - use the control connection IP for PASV on direct IPv4 connections, default is false',
+    disableEpsv: 'boolean - skip EPSV on direct IPv4 connections, default is false',
     password: 'string - password',
     encode: 'string - charset for file names, default is utf-8',
     title: 'string - bookmark title',

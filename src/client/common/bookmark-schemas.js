@@ -151,6 +151,8 @@ export const ftpBookmarkSchema = {
   user: z.string().optional().describe('FTP username'),
   password: z.string().optional().describe('FTP password'),
   secure: z.boolean().optional().describe('Use secure FTP (FTPS), default is false'),
+  ignorePasvIp: z.boolean().optional().describe('Use the control connection IP for PASV on direct IPv4 connections, default is false'),
+  disableEpsv: z.boolean().optional().describe('Skip EPSV on direct IPv4 connections, default is false'),
   encode: z.string().optional().describe('Charset for file names, default is utf-8'),
   profile: z.string().optional().describe('Profile id'),
   description: z.string().optional().describe('Bookmark description')

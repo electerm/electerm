@@ -15,12 +15,14 @@ const ftpConfig = {
       user: '',
       password: '',
       secure: false,
+      ignorePasvIp: false,
+      disableEpsv: false,
       encode: 'utf-8',
       ...getAuthTypeDefault(props)
     })
   },
   layout: formItemLayout,
-  tabs: () => [
+  tabs: ({ hasProxy } = {}) => [
     {
       key: 'auth',
       label: e('auth'),
@@ -34,6 +36,20 @@ const ftpConfig = {
         { type: 'password', name: 'password', label: () => e('password') },
         commonFields.usePasswordManager,
         { type: 'switch', name: 'secure', label: () => e('secure'), valuePropName: 'checked' },
+        {
+          type: 'switch',
+          name: 'ignorePasvIp',
+          label: () => e('ignore') + ' PASV IP',
+          valuePropName: 'checked',
+          props: { disabled: hasProxy }
+        },
+        {
+          type: 'switch',
+          name: 'disableEpsv',
+          label: () => e('skip') + ' EPSV (IPv4)',
+          valuePropName: 'checked',
+          props: { disabled: hasProxy }
+        },
         commonFields.encode,
         commonFields.proxy,
         commonFields.type

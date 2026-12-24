@@ -120,7 +120,9 @@ const TYPE_DEFAULT_VALUES = {
   ftp: {
     port: 21,
     encode: 'utf-8',
-    secure: false
+    secure: false,
+    ignorePasvIp: false,
+    disableEpsv: false
   },
   web: {},
   local: {}
