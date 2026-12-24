@@ -1750,6 +1750,7 @@ describe('session-ssh auth flows', () => {
         port: server.port,
         username: USERNAME,
         password: PASSCODE,
+        bookmarkPasswordRequest: 'request',
         useSshAgent: false,
         enableSsh: false,
         readyTimeout: 5000
@@ -1760,6 +1761,8 @@ describe('session-ssh auth flows', () => {
       // prompt, so the login dead-ended in "All configured authentication
       // methods failed" with nothing for the user to do
       assert.equal(ws.prompts.length, 1, 'exactly one prompt for the fresh code')
+      assert.equal(ws.prompts[0].bookmarkPasswordRequest, undefined)
+      assert.equal(term.acceptedPasswordPrompt, undefined)
       assert.deepEqual(state.rejected, [PASSCODE],
         'the first attempt replayed the spent code and was rejected')
     } finally {
@@ -1891,6 +1894,60 @@ describe('session-ssh auth flows', () => {
     })
   }
 
+  for (const partialSuccess of [false, true]) {
+    test(`keyboard password followed by public key only counts with partial success (${partialSuccess})`, async () => {
+      const key = utils.generateKeyPairSync('ed25519')
+      const acceptKey = publicKeyOnlyAuth(key.public)
+      const server = await startServer(ctx => {
+        if (ctx.method === 'none') return ctx.reject(['keyboard-interactive'])
+        if (ctx.method === 'keyboard-interactive') {
+          return ctx.prompt([{ prompt: 'Password:', echo: false }], () => ctx.reject(['publickey'], partialSuccess))
+        }
+        return acceptKey(ctx)
+      })
+      const ws = createPromptWs(() => [PASSWORD])
+      let term
+      try {
+        term = await session({
+          ...passwordSessionOptions(server.port), password: '', privateKey: key.private, bookmarkPasswordRequest: 'request'
+        }, ws)
+        const prompt = sentOf(ws, 'session-interactive').find(p => p.options.bookmarkPasswordRequest)
+        assert.ok(prompt)
+        assert.equal(term.acceptedPasswordPrompt, partialSuccess ? prompt.id : undefined)
+      } finally {
+        term?.kill()
+        await server.close()
+      }
+    })
+  }
+
+  test('a rejected keyboard retry does not count when a key authenticates instead', async () => {
+    const key = utils.generateKeyPairSync('ed25519')
+    const acceptKey = publicKeyOnlyAuth(key.public)
+    const server = await startServer(ctx => {
+      if (ctx.method === 'none') return ctx.reject(['keyboard-interactive'])
+      if (ctx.method === 'keyboard-interactive') {
+        return ctx.prompt([{ prompt: 'Password:', echo: false }], ([value]) => {
+          ctx.reject(value === 'old' ? ['keyboard-interactive'] : ['publickey'])
+        })
+      }
+      return acceptKey(ctx)
+    })
+    const ws = createPromptWs(() => [PASSWORD])
+    let term
+    try {
+      term = await session({
+        ...passwordSessionOptions(server.port), password: 'old', privateKey: key.private, bookmarkPasswordRequest: 'request'
+      }, ws)
+      assert.equal(ws.prompts.length, 1)
+      assert.equal(ws.prompts[0].bookmarkPasswordRequest, 'request')
+      assert.equal(term.acceptedPasswordPrompt, undefined)
+    } finally {
+      term?.kill()
+      await server.close()
+    }
+  })
+
   test('a keyboard-interactive password prompt offers to save the bookmark password', async () => {
     const server = await startServer(emptyLabelPasswordAuth())
     const ws = createPromptWs(() => [PASSWORD])
@@ -1943,6 +2000,31 @@ describe('session-ssh auth flows', () => {
       await server.close()
     }
   })
+
+  for (const [name, instructions] of [['Login', 'Append your OTP'], ['Password + verification code', '']]) {
+    test(`a combined password in the keyboard prompt hints is not saved (${name})`, async () => {
+      const server = await startServer(ctx => {
+        if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive'])
+        ctx.prompt([{ prompt: 'Password:', echo: false }], name, instructions, ([value]) => {
+          if (value === PASSCODE) ctx.accept()
+          else ctx.reject(['keyboard-interactive'])
+        })
+      })
+      const ws = createPromptWs(() => [PASSCODE])
+      let term
+      try {
+        term = await session({
+          ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request'
+        }, ws)
+        assert.equal(ws.prompts.length, 1)
+        assert.equal(ws.prompts[0].bookmarkPasswordRequest, undefined)
+        assert.equal(term.acceptedPasswordPrompt, undefined)
+      } finally {
+        term?.kill()
+        await server.close()
+      }
+    })
+  }
 
   test('a keyboard-interactive password followed by a code saves only the password prompt', async () => {
     const server = await startServer(ctx => {

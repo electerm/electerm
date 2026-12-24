@@ -16,13 +16,25 @@ function isLikely2FAPrompts (prompts, keyword2FA) {
   })
 }
 
-function passwordPrompt ({ prompts, name, instructions }, keyword2FA) {
+function promptHints ({ name, instructions }) {
+  return [name].concat(instructions || []).map(prompt => ({ prompt }))
+}
+
+function passwordPrompt (options, keyword2FA) {
+  const { prompts } = options
   if (prompts?.length !== 1 || prompts[0].echo) return false
   const label = (prompts[0].prompt || '').trim().toLowerCase()
   if (label) return label.includes('password')
   // Gateways sometimes put the OTP question entirely in the instructions.
-  const hints = [name].concat(instructions || []).map(prompt => ({ prompt }))
-  return !isLikely2FAPrompts(hints, keyword2FA)
+  return !isLikely2FAPrompts(promptHints(options), keyword2FA)
+}
+
+// A gateway may label the input "Password:" and describe the required
+// one-time suffix only in the title or instructions.
+function combinedPasswordPrompt (options, keyword2FA) {
+  const questions = [...(options.prompts || []), ...promptHints(options)]
+  return questions.some(p => !p.echo && /password/i.test(p.prompt)) &&
+    isLikely2FAPrompts(questions, keyword2FA)
 }
 
 function labelBarePrompts (options) {
@@ -118,4 +130,4 @@ class InteractivePrompts {
   }
 }
 
-module.exports = { InteractivePrompts, askAccountPassword, credentialPrompt, isLikely2FAPrompts, passwordPrompt }
+module.exports = { InteractivePrompts, askAccountPassword, credentialPrompt, isLikely2FAPrompts, passwordPrompt, combinedPasswordPrompt }

@@ -288,6 +288,8 @@ test('a quick connect password can be saved as a new bookmark after login', asyn
   const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
   const tab = {
     id: 'tab-1',
+    _id: 'existing-database-row',
+    passwordEncrypted: true,
     type: 'ssh',
     host: 'quick.example',
     port: 2222,
@@ -343,7 +345,7 @@ test('a quick connect password can be saved as a new bookmark after login', asyn
   assert.equal(bookmark.password, 'secret')
   assert.equal(bookmark.title, 'ops@quick.example:2222')
   assert.ok(bookmark.id)
-  for (const field of ['from', 'srcId', 'status', 'pane', 'batch', 'tabCount', 'keepaliveEnabled',
+  for (const field of ['_id', 'passwordEncrypted', 'from', 'srcId', 'status', 'pane', 'batch', 'tabCount', 'keepaliveEnabled',
     'oscTitle', 'isTransporting', 'sftpCreated', 'sshSftpSplitView', 'autoReConnect', '_reloadState',
     'isPinned', 'autoTitle']) {
     assert.equal(Object.hasOwn(bookmark, field), false, field)
@@ -406,6 +408,23 @@ test('quick connect only offers to save a prompted password when a new bookmark 
       assert.equal(opts.bookmarkPasswordRequest, undefined)
       assert.equal(getBookmarkPasswordRequest(undefined), undefined)
     })
+  }
+})
+
+test('a pending login preserves a concurrent bookmark password edit', async () => {
+  const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
+  for (const [before, after] of [['old', 'edited'], ['old', ''], [undefined, 'edited']]) {
+    const bookmark = { id: 'source', host: 'internal', username: 'ops', password: before }
+    const tab = { ...bookmark, id: 'tab', from: 'bookmarks', srcId: bookmark.id }
+    const opts = { ...tab, tabId: tab.id, proxy: '' }
+    const store = { config: {}, bookmarks: [bookmark], tabs: [tab], editItem: assert.fail, updateTab: assert.fail }
+    await openBookmarkSession(opts, store, () => {
+      const request = getBookmarkPasswordRequest(opts.bookmarkPasswordRequest)
+      request.answers.set('typed', { username: 'ops', password: 'replacement' })
+      bookmark.password = after
+      return { acceptedPasswordPrompt: 'typed' }
+    })
+    assert.equal(bookmark.password, after)
   }
 })
 

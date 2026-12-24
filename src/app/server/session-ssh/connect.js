@@ -191,7 +191,8 @@ async function connectEndpoint (session, base, candidates, settings) {
   if (upstream && (base.password || (base.privateKey && !passwordState.requiredFirst))) throw lastError
   // Ask once after exhausting the available credentials. A rejected saved
   // password can contain a spent OTP, so only a fresh answer can be retried.
-  const { password, promptId } = await askAccountPassword(session, target, base.username, settings.bookmarkEndpoint, upstream)
+  const canSave = settings.bookmarkEndpoint && !passwordState.combinedPassword
+  const { password, promptId } = await askAccountPassword(session, target, base.username, canSave, upstream)
   if (!password) throw lastError
   // A prompted password can be the first factor. Keep local identities
   // available for the next stage without introducing them on a remote hop.
