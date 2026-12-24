@@ -54,9 +54,14 @@ test('pending JSON theme changes survive a switch to Form and preserve newer edi
     await page.waitForFunction(() => window.store?.configLoaded && !window.store.initLoadingData)
     const form = await page.evaluate(() => {
       const run = window.pre.runGlobalAsync
+      window.hotkeyChanges = []
       window.pre.runGlobalAsync = async (method, ...args) => {
         if (method === 'listItermThemes') {
           await new Promise(resolve => { window.releaseThemes = resolve })
+        }
+        if (method === 'changeHotkey') {
+          window.hotkeyChanges.push(args[0])
+          return true
         }
         return run(method, ...args)
       }
@@ -66,14 +71,20 @@ test('pending JSON theme changes survive a switch to Form and preserve newer edi
     const panel = page.locator('.preferences')
     await panel.getByText('JSON', { exact: true }).click()
     const editor = panel.getByRole('textbox', { name: 'JSON', exact: true })
-    await editor.fill('{"theme":"iterm#3024 Day","keyword2FA":"first"}')
+    await editor.fill('{"theme":"iterm#3024 Day","keyword2FA":"first","hotkey":"Control+2"}')
     await page.waitForFunction(() => typeof window.releaseThemes === 'function')
     await editor.fill('{"keyword2FA":"second"}')
     await panel.getByText(form, { exact: true }).click()
     await panel.locator('#setting-keyword2FA').fill('third')
-    await page.evaluate(() => window.releaseThemes())
+    await page.evaluate(() => {
+      // A sync can replace a hotkey while catalog validation is pending.
+      window.store.setConfig({ hotkey: 'Control+1' })
+      window.releaseThemes()
+    })
     await expect.poll(() => page.evaluate(() => window.store.getActiveTheme().id)).toBe('iterm#3024 Day')
     expect(await page.evaluate(() => window.store.config.keyword2FA)).toBe('third')
+    expect(await page.evaluate(() => window.store.config.hotkey)).toBe('Control+1')
+    expect(await page.evaluate(() => window.hotkeyChanges)).toEqual([])
   } finally {
     await app.close()
   }

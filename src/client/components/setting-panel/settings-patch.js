@@ -53,9 +53,10 @@ async function checkLogDirectory (path) {
   }
 }
 
-async function registerHotkey (hotkey) {
+async function registerHotkey (hotkey, isCurrent) {
   if (hotkey) {
     const layout = await readNativeKeyLayout()
+    if (!isCurrent('hotkey')) return
     if (isShortcutTaken(fromAccelerator(hotkey, { layout }), layout, { bindingName: 'hotkey' })) {
       throw new Error(window.translate('shortcutAlreadyExists'))
     }
@@ -75,7 +76,7 @@ let pendingHotkey
 export function applySettingsPatch (store, patch, onCommit, checkTheme) {
   if (!Object.keys(patch).length) return
   if ('terminalBell' in patch) requestBellPermission(patch.terminalBell, window.Notification)
-  const commit = store.prepareConfigPatch(patch)
+  const { commit, isCurrent } = store.prepareConfigPatch(patch)
   function finish () {
     const current = commit()
     if (Object.keys(current).length) {
@@ -87,7 +88,8 @@ export function applySettingsPatch (store, patch, onCommit, checkTheme) {
   async function apply () {
     if (checkTheme) await checkTheme()
     if (patch.sessionLogPath) await checkLogDirectory(patch.sessionLogPath)
-    if (nativeHotkey) await registerHotkey(patch.hotkey)
+    // Registration changes native state, so filter superseded writes here too.
+    if (nativeHotkey && isCurrent('hotkey')) await registerHotkey(patch.hotkey, isCurrent)
     finish()
   }
   if (!nativeHotkey) return checkTheme || patch.sessionLogPath ? apply() : finish()

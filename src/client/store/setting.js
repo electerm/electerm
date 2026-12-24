@@ -26,14 +26,16 @@ export default Store => {
 
   Store.prototype.prepareConfigPatch = function (patch) {
     const version = ++revision
-    return () => {
+    const isCurrent = key => (lastCommit.get(key) || 0) <= version
+    function commit () {
       const current = {}
       for (const [key, value] of Object.entries(patch)) {
-        if ((lastCommit.get(key) || 0) <= version) current[key] = value
+        if (isCurrent(key)) current[key] = value
       }
       if (Object.keys(current).length) window.store.setConfig(current, version)
       return current
     }
+    return { commit, isCurrent }
   }
 
   Store.prototype.setConfig = function (conf, version = ++revision) {

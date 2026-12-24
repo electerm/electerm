@@ -102,7 +102,7 @@ test('a failed catalog request can be retried', async t => {
 
 test('a newer gallery selection supersedes only the theme in a pending settings patch', async t => {
   const store = await setup(t, () => assert.fail('local themes need no catalog'))
-  const commit = store.prepareConfigPatch({ theme: 'iterm#3024 Day', keyword2FA: 'edited' })
+  const { commit } = store.prepareConfigPatch({ theme: 'iterm#3024 Day', keyword2FA: 'edited' })
   store.setTheme('defaultLight')
   assert.deepEqual(commit(), { keyword2FA: 'edited' })
   assert.equal(store.getActiveTheme().id, 'defaultLight')
