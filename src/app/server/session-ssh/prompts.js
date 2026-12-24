@@ -118,4 +118,4 @@ class InteractivePrompts {
   }
 }
 
-module.exports = { InteractivePrompts, askAccountPassword, credentialPrompt, isLikely2FAPrompts }
+module.exports = { InteractivePrompts, askAccountPassword, credentialPrompt, isLikely2FAPrompts, passwordPrompt }
