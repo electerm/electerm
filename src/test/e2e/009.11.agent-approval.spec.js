@@ -563,6 +563,7 @@ test.describe('Agent tool approvals', () => {
     await confirm()
     await expectDispatched([])
     expect(await client.evaluate(() => window.store.config.theme)).toBe(theme.id)
+    expect(await client.evaluate(() => window.store.itermThemes.length)).toBe(0)
   })
 
   test('saves quick command steps with labels, delays and per-step Enter after approval', async () => {
@@ -633,6 +634,23 @@ test.describe('Agent tool approvals', () => {
     }
   })
 
+  test('revalidates an approved iTerm theme after sync replaces the startup scheme', async () => {
+    const day = 'iterm#3024 Day'
+    const night = 'iterm#3024 Night'
+    const select = async id => {
+      await client.evaluate(id => window.store.setTheme(id), id)
+      await client.waitForFunction(id => window.store.getActiveTheme().id === id, id)
+    }
+    await select(day)
+    await requestTool('update_setting', { key: 'theme', value: day })
+    await expect(dialog).toContainText(day)
+    await select(night)
+    expect(await client.evaluate(() => window.store.itermThemes.map(t => t.id))).toEqual([night])
+    await confirm()
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.getActiveTheme().id)).toBe(day)
+  })
+
   test('looks up a custom theme and rejects it if it disappears during review', async () => {
     const id = 'agent-test-theme'
     const label = 'Theme for agent test'
@@ -645,7 +663,7 @@ test.describe('Agent tool approvals', () => {
       await expectDispatched([])
       return client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result))
     }
-    await client.waitForFunction(() => window.store.itermThemes.length > 20)
+    expect(await client.evaluate(() => window.store.itermThemes.length)).toBe(0)
     const first = await themes()
     expect(first.options).toHaveLength(20)
     expect(first.nextOffset).toBe(20)

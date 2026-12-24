@@ -25,10 +25,10 @@ export default function SettingsJson ({ values, fields, store, validationMessage
       for (const patch of pending.current) {
         for (const key of Object.keys(patch)) delete previous[key]
       }
-      const patch = parseSettingsPatch(text, previous, fields, validationMessages)
+      const { patch, checkTheme } = parseSettingsPatch(text, previous, fields, validationMessages)
       const check = applySettingsPatch(store, patch, committed => {
         baseline.current = { ...baseline.current, ...committed }
-      })
+      }, checkTheme)
       if (check) {
         pending.current.add(patch)
         check.catch(failed).finally(() => pending.current.delete(patch))

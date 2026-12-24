@@ -47,6 +47,82 @@ for (const labels of cases) {
   test(`General and Terminal support search, immediate edits and validated JSON (${labels.locale})`, () => checkEditors(labels))
 }
 
+test('pending JSON theme changes survive a switch to Form and preserve newer edits', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && !window.store.initLoadingData)
+    const form = await page.evaluate(() => {
+      const run = window.pre.runGlobalAsync
+      window.hotkeyChanges = []
+      window.pre.runGlobalAsync = async (method, ...args) => {
+        if (method === 'listItermThemes') {
+          await new Promise(resolve => { window.releaseThemes = resolve })
+        }
+        if (method === 'changeHotkey') {
+          window.hotkeyChanges.push(args[0])
+          return true
+        }
+        return run(method, ...args)
+      }
+      window.store.openSetting()
+      return window.translate('settingsForm')
+    })
+    const panel = page.locator('.preferences')
+    await panel.getByText('JSON', { exact: true }).click()
+    const editor = panel.getByRole('textbox', { name: 'JSON', exact: true })
+    // Clearing the existing accelerator must be a real edit in this patch.
+    expect(JSON.parse(await editor.inputValue()).hotkey).toBeTruthy()
+    await editor.fill('{"theme":"iterm#3024 Day","keyword2FA":"first","hotkey":""}')
+    await page.waitForFunction(() => typeof window.releaseThemes === 'function')
+    await editor.fill('{"keyword2FA":"second"}')
+    await panel.getByText(form, { exact: true }).click()
+    await panel.locator('#setting-keyword2FA').fill('third')
+    await page.evaluate(() => {
+      // A sync can replace a hotkey while catalog validation is pending.
+      window.store.setConfig({ hotkey: 'Control+1' })
+      window.releaseThemes()
+    })
+    await expect.poll(() => page.evaluate(() => window.store.getActiveTheme().id)).toBe('iterm#3024 Day')
+    expect(await page.evaluate(() => window.store.config.keyword2FA)).toBe('third')
+    expect(await page.evaluate(() => window.store.config.hotkey)).toBe('Control+1')
+    expect(await page.evaluate(() => window.hotkeyChanges)).toEqual([])
+  } finally {
+    await app.close()
+  }
+})
+
+test('reset restores a hotkey already sent to the native host', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && !window.store.initLoadingData)
+    const { form, initial } = await page.evaluate(() => {
+      const run = window.pre.runGlobalAsync
+      window.hotkeyChanges = []
+      window.pre.runGlobalAsync = async (method, ...args) => {
+        if (method !== 'changeHotkey') return run(method, ...args)
+        window.hotkeyChanges.push(args[0])
+        if (!args[0]) await new Promise(resolve => { window.finishRegistration = resolve })
+        return true
+      }
+      window.store.openSetting()
+      return { form: window.translate('settingsForm'), initial: window.store.config.hotkey }
+    })
+    const panel = page.locator('.preferences')
+    await panel.getByText('JSON', { exact: true }).click()
+    await panel.getByRole('textbox', { name: 'JSON', exact: true }).fill('{"hotkey":""}')
+    await page.waitForFunction(() => typeof window.finishRegistration === 'function')
+    await panel.getByText(form, { exact: true }).click()
+    await panel.locator('.preferences-reset').click()
+    await page.evaluate(() => window.finishRegistration())
+    await expect.poll(() => page.evaluate(() => window.hotkeyChanges)).toEqual(['', initial])
+    expect(await page.evaluate(() => window.store.config.hotkey)).toBe(initial)
+  } finally {
+    await app.close()
+  }
+})
+
 test('large keyword lists mount one page and preserve edits across settings switches', async () => {
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
   try {

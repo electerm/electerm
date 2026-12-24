@@ -684,6 +684,8 @@ export async function executeToolCall (toolName, args, { signal, onStart }) {
     args = { ...args, tabId: store.activeTabId }
   }
 
+  const needsTheme = () => toolName === 'update_setting' && args.key === 'theme' && store.needsItermTheme(args.value)
+  if ((toolName === 'list_settings' && args.key === 'theme') || needsTheme()) await store.fetchItermThemes()
   if (toolName === 'update_setting') validateSetting(args)
   let options
   let reviewedBookmark
@@ -716,6 +718,11 @@ export async function executeToolCall (toolName, args, { signal, onStart }) {
   }
   const approved = await approveAgentTool(toolName, approvalArgs, properties, signal)
   if (!approved || signal.aborted) return null
+  // Sync can replace the single startup scheme while approval is open.
+  if (needsTheme()) {
+    await store.fetchItermThemes()
+    if (signal.aborted) return null
+  }
   if (reviewedBookmark && !isEqual(reviewedBookmark, store.bookmarks.find(b => b.id === args.id))) {
     throw new Error('The bookmark changed during approval. Review its current settings before retrying.')
   }

@@ -325,9 +325,7 @@ export default (Store) => {
       )
       ext.initLoadingData = false
       Object.assign(store, ext)
-      // Only a selected iTerm scheme needs this list before the theme handoff.
-      const needsIterm = store.config.theme?.startsWith?.('iterm#')
-      if (needsIterm) await store.fetchItermThemes().catch(store.onError)
+      await store.loadActiveItermTheme().catch(store.onError)
       initWidgetAssets()
       store.openInitSessions()
       const commandLine = store.initCommandLine().catch(store.onError)
@@ -357,7 +355,7 @@ export default (Store) => {
         .catch(err => {
           console.error('Failed to start autorun widgets:', err)
         })
-      scheduleStartupTasks(store, needsIterm)
+      scheduleStartupTasks(store)
     } catch (err) {
       store.initLoadingData = false
       dismissLoading()

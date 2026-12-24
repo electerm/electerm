@@ -1,6 +1,6 @@
 import runIdle from '../common/run-idle.js'
 
-export function scheduleStartupTasks (store, loadedItermThemes) {
+export function scheduleStartupTasks (store) {
   const tasks = [
     () => store.loadFontList(),
     () => store.listWidgets(),
@@ -10,7 +10,6 @@ export function scheduleStartupTasks (store, loadedItermThemes) {
       }
     }
   ]
-  if (!loadedItermThemes) tasks.unshift(() => store.fetchItermThemes())
 
   // Give the first session time to mount and request its lazy chunks. Start
   // one job per idle period, without waiting on a slow filesystem or network.
