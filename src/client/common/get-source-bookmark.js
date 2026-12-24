@@ -15,3 +15,15 @@ export default function getSourceBookmark (item, store) {
   return bookmarksMap?.get(item.srcId) ||
     bookmarks?.find(d => d.id === item.srcId)
 }
+
+// Only read source identity. Status, terminal activity and focus changes
+// should not invalidate a picker's counts.
+export function countBookmarkTabs (tabs) {
+  const counts = new Map()
+  for (const tab of tabs) {
+    if (tab.from !== 'bookmarks') continue
+    const id = tab.srcId
+    if (id != null) counts.set(id, (counts.get(id) || 0) + 1)
+  }
+  return counts
+}

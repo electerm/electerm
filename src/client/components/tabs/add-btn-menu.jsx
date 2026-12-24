@@ -71,7 +71,7 @@ export default function AddBtnMenu ({
 
   let listContent
   if (activeTab === 'bookmarks') {
-    listContent = <BookmarksList store={window.store} panel={panel} autoFocus />
+    listContent = <BookmarksList store={window.store} from='addTabMenu' panel={panel} autoFocus />
   } else {
     listContent = <History store={window.store} />
   }

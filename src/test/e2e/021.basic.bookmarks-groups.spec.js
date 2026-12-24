@@ -12,6 +12,83 @@ const e = require('./common/lang')
 const extendClient = require('./common/client-extend')
 
 describe('bookmark groups', function () {
+  it('keeps bookmark counts in sync in the sidebar and Add menu until the last tab closes', async function () {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.watchbookmarks && !window.store.initLoadingData)
+      // Keep the Add button in the tab row when more tabs open. Moving it
+      // into the overflow toolbar would unmount the dropdown under test.
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1500, 950))
+      const size = 1000
+      const sessions = await page.evaluate(size => {
+        const store = window.store
+        const ids = Array.from({ length: size }, (_, i) => 'local-' + i)
+        store.setItems('bookmarks', ids.map(id => ({
+          id, title: 'Local', type: 'local', color: '#4488ff'
+        })))
+        store.setItems('bookmarkGroups', [
+          { id: 'default', title: 'Default', bookmarkIds: ids }
+        ])
+        store.expandedKeys = ['default']
+        store.pinned = true
+        store.setOpenedSideBar('bookmarks')
+        return window.translate('sessions')
+      }, size)
+
+      const sidebar = page.locator('.sidebar-panel-bookmarks')
+      const row = sidebar.locator('.tree-list-row').filter({
+        has: page.locator('.tree-item[data-item-id="local-0"]')
+      })
+      const badges = sidebar.locator('.bookmark-session-count')
+      await expect(row).toBeVisible()
+      await expect(badges).toHaveCount(0)
+      await row.locator('.elli').click()
+      await expect(row.locator('.bookmark-session-count')).toHaveText('1')
+      await expect(row.locator('.tab-title-tag')).toBeVisible()
+
+      // Enter directly over the badge. Revealing the row actions must not
+      // move the badge out from under the pointer.
+      await page.mouse.move(1, 1)
+      const box = await badges.boundingBox()
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await expect(row.locator('.edit-icon')).toBeVisible()
+      await expect(sidebar.locator('.bookmark-session-count:hover')).toHaveText('1')
+
+      await page.locator('.tabs-add-btn:visible').first().click()
+      const menu = page.locator('.add-menu-list')
+      const menuBadges = menu.locator('.bookmark-session-count')
+      await expect(menuBadges).toHaveText(['1'])
+      await menu.locator('.tree-item[data-item-id="local-0"] .elli').click()
+      await expect(menuBadges).toHaveText(['2'])
+      await expect(badges).toHaveText(['2'])
+      await expect(badges).toHaveAttribute('title', sessions + ': 2')
+      await expect(menuBadges).toHaveAttribute('title', sessions + ': 2')
+      // Count lookups rather than elapsed time. Rebuilding either expanded
+      // tree to change one count would visit every bookmark.
+      await page.evaluate(() => {
+        window.bookmarkLookups = 0
+        window.store.bookmarksMap.get = function (id) {
+          window.bookmarkLookups++
+          return Map.prototype.get.call(this, id)
+        }
+        window.store.duplicateTab(window.store.activeTabId)
+      })
+      await expect(menuBadges).toHaveText(['3'])
+      await expect(badges).toHaveText(['3'])
+      expect(await page.evaluate(() => window.bookmarkLookups)).toBeLessThan(size)
+      await page.evaluate(() => window.store.removeTabs({ id: window.store.activeTabId }))
+      await expect(badges).toHaveText(['2'])
+      await expect(menuBadges).toHaveText(['2'])
+      await page.evaluate(() => window.store.removeTabs({ srcId: 'local-0' }))
+      await expect(badges).toHaveCount(0)
+      await expect(menu).toBeVisible()
+      await expect(menuBadges).toHaveCount(0)
+    } finally {
+      await app.close()
+    }
+  })
+
   it('matches the group drop indicator to the resulting order and parent', async function () {
     const app = await electron.launch(appOptions)
     try {
