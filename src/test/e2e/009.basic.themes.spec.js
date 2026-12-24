@@ -130,8 +130,17 @@ describe('terminal themes', function () {
       await panel.getByRole('button', { name: e('retry') }).click()
       const rows = panel.locator('.online-theme')
       await expect(rows).toHaveCount(2)
+      const opened = await client.evaluateHandle(() => {
+        const urls = []
+        window.pre.openExternal = url => urls.push(url)
+        return urls
+      })
+      await rows.getByRole('link', { name: /Sky/ }).click()
+      expect(await opened.jsonValue()).equal(['https://theme.electerm.org/theme/sky'])
+      await expect(panel.locator('.online-theme.active')).toHaveCount(0)
       await panel.locator('.theme-tabs input.ant-input').fill('ocean')
       await expect(rows).toHaveCount(1)
+      await expect(rows.getByRole('link')).toHaveAttribute('href', 'https://theme.electerm.org/theme/ocean')
       await expect(rows.locator('.theme-swatch')).toHaveCount(7)
       await expect(rows.locator('.theme-favorite')).toHaveCount(0)
       await rows.locator('.list-item-title').click()
