@@ -52,13 +52,16 @@ function passwordPrompt (options, keyword2FA, isMFA = false) {
   return !hasSecondFactor(current.some(isPasswordField) ? current : hints, keyword2FA)
 }
 
-const combine = /\b(?:append|concatenate|combine|together|without spaces?|(?:one|same|single) (?:field|string|answer|input|line|box|response|value))\b|\+/i
+const combine = /\b(?:append|concatenate|combine|together|(?:one|same|single) (?:field|string|answer|input|line|box|response|value))\b|\+/i
+const separator = /\b(?:spaces?|whitespace|delimiters?|separators?|dashes?|hyphens?|commas?)\b/i
 const authBanner = /^(?:password authentication|(?:two[ -]factor|multi[ -]factor|2fa|mfa)(?: authentication| login| sign[ -]?in| verification)?)(?: required)?[: ]*$/i
 const laterStep = /\b(?:separately|later|(?:requested|asked|prompted) next|(?:next|separate) (?:step|prompt|screen|round))\b/i
-const futurePrompt = /\b(?:will|you['’]ll) (?:then )?(?:be )?(?:ask|prompt|request)(?:ed)?\b/i
+const futurePrompt = /\b(?:will|you['’]ll) (?:then )?(?:be )?(?:ask|prompt|request|follow)(?:ed)?\b/i
 
 function currentInstruction (text, askedPassword) {
   if (!text || authBanner.test(text)) return false
+  // A prohibition on separators still asks for both factors in one answer.
+  if (separator.test(text)) return true
   if (/\b(?:not|never|don['’]t)\s+(?:append|concatenate|combine|include|add)\b/i.test(text)) return false
   if (combine.test(text) || /\b(?:not|never|don['’]t)\b/i.test(text)) return true
   if (laterStep.test(text)) return false
@@ -94,7 +97,7 @@ function combinedPasswordPrompt (options, keyword2FA) {
   // A generic "Response:" field can describe the entire challenge in
   // its hints. Keep code-only fields independent of the previous round.
   const questions = fields.some(isPasswordField) ? [...fields, ...hints] : hints
-  if (!questions.some(q => isPasswordField(q) || combine.test(q.prompt))) return false
+  if (!questions.some(q => isPasswordField(q) || /\b(?:append|concatenate)\b/i.test(q.prompt))) return false
   return hasSecondFactor(questions, keyword2FA)
 }
 
