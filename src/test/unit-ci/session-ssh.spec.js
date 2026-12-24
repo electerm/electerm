@@ -2008,6 +2008,7 @@ describe('session-ssh auth flows', () => {
     ['Single field', 'Your password and OTP must be entered in one field. Click Next.'],
     ['No separate code', 'Enter your password followed by the OTP, do not enter the OTP separately.'],
     ['Combined', 'Enter password and 6-digit code.'],
+    ['One entry', 'Enter your password followed by OTP (do not enter separately).'],
     ['One answer', 'Enter your password followed by the OTP. Do not enter the OTP separately.'],
     ['Custom keywords', 'Append your OTP', ['access token']],
     ['Custom challenge', 'Append the access token', 'access token'],
@@ -2090,28 +2091,34 @@ describe('session-ssh auth flows', () => {
     })
   }
 
-  for (const [codeLabel, instructions, name = 'Two-Factor Authentication', label = 'Password:'] of [
-    ['Verification code:', 'Enter your password. A verification code will be requested next.', 'MFA required'],
-    ['Security code:', 'Enter your password. A verification code will be requested next.', 'Login', ''],
-    ['One-time password:', ''],
-    ['One time password:', ''],
-    ['Passcode:', 'Enter your password, followed by your OTP at the next prompt.'],
-    ['OTP:', 'You will be prompted for your OTP separately.']
-  ]) {
-    test(`a keyboard password followed by ${codeLabel} saves only the password prompt`, async () => {
+  for (const {
+    codeLabel, codeHint = '', codeTitle = '', instructions = '', name = 'Two-Factor Authentication', label = 'Password:'
+  } of [
+      { codeLabel: 'Verification code:', instructions: 'Enter your password. A verification code will be requested next.', name: 'MFA required' },
+      { codeLabel: 'Security code:', instructions: 'Enter your password. A verification code will be requested next.', name: 'Login', label: '' },
+      { codeLabel: 'One-time password:' },
+      { codeLabel: 'One time password:' },
+      { codeLabel: 'Passcode:', instructions: 'Enter your password, followed by your OTP at the next prompt.' },
+      { codeLabel: 'OTP:', instructions: 'You will be prompted for your OTP separately.' },
+      { codeLabel: 'TOTP:', instructions: 'Enter your password. You will then be asked for your OTP.' },
+      { codeLabel: 'OTP:', codeTitle: 'Password authentication', codeHint: 'Enter your OTP' },
+      { codeLabel: '', codeTitle: 'Login', codeHint: 'Enter your 6-digit code:' }
+    ]) {
+    const codeQuestion = codeLabel || codeHint
+    test(`only the password is saveable before ${codeHint || codeLabel}`, async () => {
       const server = await startServer(ctx => {
         if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive'])
         if (ctx.username !== USERNAME) return ctx.reject(['keyboard-interactive'])
         ctx.prompt([{ prompt: label, echo: false }], name, instructions, ([password]) => {
           if (password !== PASSWORD) return ctx.reject(['keyboard-interactive'])
-          ctx.prompt([{ prompt: codeLabel, echo: false }], ([code]) => {
+          ctx.prompt([{ prompt: codeLabel, echo: false }], codeTitle, codeHint, ([code]) => {
             if (code === OTP) ctx.accept()
             else ctx.reject(['keyboard-interactive'])
           })
         })
       })
       const ws = createPromptWs(options => {
-        return options.prompts[0].prompt === codeLabel ? [OTP] : [PASSWORD]
+        return options.prompts[0].prompt === codeQuestion ? [OTP] : [PASSWORD]
       })
       let term
       try {
@@ -2130,7 +2137,7 @@ describe('session-ssh auth flows', () => {
         term = undefined
         const reconnect = createPromptWs(() => [OTP])
         term = await session({ ...passwordSessionOptions(server.port), bookmarkPasswordRequest: 'request' }, reconnect)
-        assert.deepEqual(reconnect.prompts.map(p => p.prompts[0].prompt), [codeLabel])
+        assert.deepEqual(reconnect.prompts.map(p => p.prompts[0].prompt), [codeQuestion])
         assert.equal(reconnect.prompts[0].bookmarkPasswordRequest, undefined)
         assert.equal(term.acceptedPasswordPrompt, undefined)
       } finally {

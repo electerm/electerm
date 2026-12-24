@@ -31,7 +31,9 @@ function promptHints ({ name, instructions }) {
 // Custom keywords can identify additional challenges. Keep the built-in
 // checks when deciding whether an answer is a reusable password.
 function hasSecondFactor (questions, keyword2FA) {
-  return isLikely2FAPrompts(questions) || (!!keyword2FA && isLikely2FAPrompts(questions, keyword2FA))
+  return isLikely2FAPrompts(questions) ||
+    (!!keyword2FA && isLikely2FAPrompts(questions, keyword2FA)) ||
+    questions.some(({ prompt }) => /\bcode\b(?!\.\w)/i.test(prompt))
 }
 
 function passwordPrompt (options, keyword2FA, isMFA = false) {
@@ -48,15 +50,18 @@ function passwordPrompt (options, keyword2FA, isMFA = false) {
 }
 
 const combine = /\b(?:append|concatenate|combine|together|(?:one|same|single) field)\b|\+/i
-const mfaBanner = /^(?:two[ -]factor|multi[ -]factor|2fa|mfa)(?: authentication)?(?: required)?[: ]*$/i
+const authBanner = /^(?:password authentication|(?:two[ -]factor|multi[ -]factor|2fa|mfa)(?: authentication)?)(?: required)?[: ]*$/i
 const laterStep = /\b(?:separately|later|(?:requested|asked|prompted) next|(?:next|separate) (?:step|prompt|screen|round))\b/i
+const futurePrompt = /\b(?:will|you['’]ll) (?:then )?(?:be )?(?:ask|prompt|request)(?:ed)?\b/i
 
 // Check each instruction separately. A notice about a later step must
 // not hide instructions to enter a password and code together now.
 function currentQuestions ({ prompt }) {
-  return (prompt || '').split(/[,!?;\n]|\.(?=\s|$)/)
+  return (prompt || '').split(/[,!?;()\n]|\.(?=\s|$)/)
     .map(text => text.trim())
-    .filter(text => text && !mfaBanner.test(text) && (combine.test(text) || !laterStep.test(text)))
+    .filter(text => text && !authBanner.test(text))
+    .filter(text => combine.test(text) || /\b(?:not|never|don['’]t)\b/i.test(text) ||
+      !(futurePrompt.test(text) || laterStep.test(text)))
     .map(prompt => ({ prompt }))
 }
 
@@ -70,8 +75,7 @@ function combinedPasswordPrompt (options, keyword2FA) {
   // its hints. Keep code-only fields independent of the previous round.
   const questions = fields.some(isPasswordField) ? [...fields, ...hints] : hints
   if (!questions.some(q => isPasswordField(q) || combine.test(q.prompt))) return false
-  return hasSecondFactor(questions, keyword2FA) ||
-    questions.some(({ prompt }) => /\bcode\b(?!\.\w)/i.test(prompt))
+  return hasSecondFactor(questions, keyword2FA)
 }
 
 function labelBarePrompts (options) {
