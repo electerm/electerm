@@ -8,7 +8,6 @@ import {
   ArrowRightOutlined,
   CloseCircleOutlined
 } from '@ant-design/icons'
-import { paneMap } from '../../common/constants'
 import { MatchCaseIcon } from '../icons/match-case'
 import { MatchWholWordIcon } from '../icons/match-whole-word'
 import { RegularExpIcon } from '../icons/regular-exp'
@@ -231,7 +230,7 @@ export default class TermSearch extends Component {
 
   render () {
     const { termSearchOpen, termSearch } = this.props.store
-    if (!termSearchOpen || this.props.tab.pane === paneMap.fileManager) {
+    if (!termSearchOpen || !this.props.visible) {
       return null
     }
     const props = {

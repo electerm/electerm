@@ -124,8 +124,16 @@ class ShortcutControl extends React.PureComponent {
     }
   }
 
-  searchShortcut = throttle((e) => {
+  searchShortcut = e => {
     e.stopPropagation()
+    if (window.store.inActiveFileManager) {
+      this.getActiveSftp()?.focusFilter()
+      return
+    }
+    this.toggleTerminalSearch()
+  }
+
+  toggleTerminalSearch = throttle(() => {
     refsStatic.get('term-search')?.toggleSearch()
   }, 500)
 

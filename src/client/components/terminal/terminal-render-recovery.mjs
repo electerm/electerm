@@ -1,8 +1,10 @@
 // A late connection or window refresh must not steal the search field's focus.
 export function focusTerminalUnlessSearching (term) {
-  if (!term.element?.ownerDocument.activeElement?.closest('.term-search-wrap')) {
-    term.focus()
-  }
+  const active = term.element?.ownerDocument.activeElement
+  if (active?.closest('.term-search-wrap')) return
+  // Switching to another visible session must still focus its terminal.
+  if (active?.closest('.sftp-keyword-bar') && active.closest('.session-wrap')?.contains(term.element)) return
+  term.focus()
 }
 
 export function refreshTerminalAfterWindowFocus (term, shouldFocus = true) {
