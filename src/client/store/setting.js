@@ -24,6 +24,14 @@ export default Store => {
   let revision = 0
   const lastCommit = new Map()
 
+  function recordConfigWrite (conf, version = ++revision) {
+    for (const key of Object.keys(conf)) lastCommit.set(key, version)
+  }
+
+  Store.prototype.cancelPendingConfigChanges = function (defaults) {
+    recordConfigWrite(defaults)
+  }
+
   Store.prototype.prepareConfigPatch = function (patch) {
     const version = ++revision
     const isCurrent = key => (lastCommit.get(key) || 0) <= version
@@ -38,10 +46,10 @@ export default Store => {
     return { commit, isCurrent }
   }
 
-  Store.prototype.setConfig = function (conf, version = ++revision) {
+  Store.prototype.setConfig = function (conf, version) {
     const { store } = window
     const previousTheme = store._config.theme
-    for (const key of Object.keys(conf)) lastCommit.set(key, version)
+    recordConfigWrite(conf, version)
     Object.assign(
       store._config,
       copy(conf)

@@ -68,6 +68,8 @@ function SettingsEditor ({ terminal, config, store, validationMessages }) {
   }
   function reset () {
     if (!terminal) resetAgentPermissions()
+    // Reset also supersedes pending edits to keys still at their defaults.
+    store.cancelPendingConfigChanges(defaultSettings)
     const { hotkey, ...defaults } = defaultSettings
     const changes = Object.entries(defaults).filter(([key, value]) => !equal(config[key], value))
     save(Object.fromEntries(changes))

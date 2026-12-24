@@ -108,3 +108,15 @@ test('a newer gallery selection supersedes only the theme in a pending settings 
   assert.equal(store.getActiveTheme().id, 'defaultLight')
   assert.equal(store._config.keyword2FA, 'edited')
 })
+
+test('reset cancels pending edits to unchanged defaults without discarding the theme', async t => {
+  const store = await setup(t, (_, id) => listItermThemes(id))
+  const { default: defaults } = await import('../../client/common/default-setting.js')
+  store.setConfig({ disableConnectionHistory: false, hotkey: defaults.hotkey })
+  const pending = store.prepareConfigPatch({ theme: 'iterm#3024 Day', disableConnectionHistory: true, hotkey: '' })
+  await store.fetchItermThemes()
+  store.cancelPendingConfigChanges(defaults)
+  assert.equal(pending.isCurrent('hotkey'), false)
+  assert.deepEqual(pending.commit(), { theme: 'iterm#3024 Day' })
+  assert.equal(store._config.disableConnectionHistory, false)
+})
