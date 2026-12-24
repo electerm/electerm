@@ -1,4 +1,4 @@
-import { createRef } from 'react'
+import { Input } from 'antd'
 import Modal from '../../common/modal'
 import { readClipboardAsync, readClipboard, copy } from '../../../common/clipboard.js'
 import createSftp from '../../../common/sftp.js'
@@ -277,21 +277,20 @@ export const contextMenuMixin = {
       return false
     }
     // Shortcuts must decide synchronously whether to prevent the native paste.
-    text ??= readClipboard()
-    if (text.length <= 500) {
+    let draft = text ?? readClipboard()
+    if (draft.length <= 500) {
       return false
     }
 
-    const editor = createRef()
     Modal.confirm({
       title: e('paste'),
       nativeDialog: true,
       content: (
-        <textarea
-          ref={editor}
-          className='paste-text'
+        <Input.TextArea
           aria-label={e('paste')}
-          defaultValue={text}
+          rows={10}
+          defaultValue={draft}
+          onChange={event => { draft = event.target.value }}
           spellCheck={false}
           autoCorrect='off'
           autoCapitalize='off'
@@ -299,11 +298,8 @@ export const contextMenuMixin = {
       ),
       okText: e('ok'),
       cancelText: e('cancel'),
-      onOk: () => {
-        const value = editor.current.value
-        // The native dialog keeps the terminal inert until it closes.
-        queueMicrotask(() => this.pasteText(value))
-      }
+      // Wait for the native dialog to close before restoring terminal focus.
+      onOk: () => queueMicrotask(() => this.pasteText(draft))
     })
     return true
   },

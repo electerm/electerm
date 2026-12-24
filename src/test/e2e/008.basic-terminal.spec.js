@@ -18,6 +18,31 @@ const {
 //   return
 // }
 
+// Isolate paste tests from the system clipboard and shell startup.
+async function preparePaste (page, text, { alternate = false } = {}) {
+  const input = await page.evaluateHandle(async ({ text, alternate }) => {
+    const { term, attachAddon } = window.refs.get('term-' + window.store.activeTabId)
+    attachAddon.dispose()
+    window.pre.readClipboard = () => text
+    window.pre.writeClipboard = value => { text = value }
+    // Optionally enter vi's alternate screen. Disable bracketed paste and focus reports.
+    const screen = alternate ? '\x1b[?1049h' : ''
+    await new Promise(resolve => term.write(screen + '\x1b[?2004l\x1b[?1004l', resolve))
+    term.focus()
+    const sent = []
+    term.onData(data => sent.push(data))
+    return sent
+  }, { text, alternate })
+  const modal = page.getByRole('dialog')
+  return {
+    modal,
+    editor: modal.getByRole('textbox'),
+    ok: modal.locator('.custom-modal-ok-btn'),
+    terminal: page.locator('.session-current .xterm-helper-textarea'),
+    sentText: () => input.evaluate(chunks => chunks.join(''))
+  }
+}
+
 describe('terminal', function () {
   it('pastes clipboard images only into SSH over SFTP with Alt+V', async () => {
     const rootDir = path.join(appOptions.env.TEMP, 'remote')
@@ -408,23 +433,7 @@ describe('terminal', function () {
       await expect(panel).toBeVisible()
       await expect(page.locator('.session-current .sftp-section')).toBeVisible()
       const text = 'paste preview\n'.repeat(40)
-      const input = await page.evaluateHandle(async text => {
-        const { term, attachAddon } = window.refs.get('term-' + window.store.activeTabId)
-        // Isolate the terminal from shell startup and the system clipboard.
-        attachAddon.dispose()
-        window.pre.readClipboard = () => text
-        // Enter vi's alternate screen with bracketed paste and focus reports off.
-        await new Promise(resolve => term.write('\x1b[?1049h\x1b[?2004l\x1b[?1004l', resolve))
-        term.focus()
-        const sent = []
-        term.onData(data => sent.push(data))
-        return sent
-      }, text)
-      const sentText = () => input.evaluate(chunks => chunks.join(''))
-      const terminal = page.locator('.session-current .xterm-helper-textarea')
-      const modal = page.locator('.custom-modal-wrap').filter({ has: page.locator('.paste-text') })
-      const ok = modal.locator('.custom-modal-ok-btn')
-      const editor = modal.getByRole('textbox')
+      const { modal, editor, ok, terminal, sentText } = await preparePaste(page, text, { alternate: true })
       const paste = async () => {
         await expect(terminal).toBeFocused()
         await page.keyboard.press(platform === 'darwin' ? 'Meta+v' : 'Control+Shift+v')
@@ -481,19 +490,8 @@ describe('terminal', function () {
       // Start one character over the confirmation threshold.
       const prefix = '  echo line\n'.repeat(41) + '\t'
       const text = prefix + 'echo hi\n'
-      const input = await page.evaluateHandle(async text => {
-        const pane = window.refs.get('term-' + window.store.activeTabId)
-        pane.attachAddon.dispose()
-        await new Promise(resolve => pane.term.write('\x1b[?2004l\x1b[?1004l', resolve))
-        pane.term.focus()
-        const sent = []
-        pane.term.onData(data => sent.push(data))
-        window.pre.readClipboard = () => text
-        window.pre.writeClipboard = value => { text = value }
-        pane.onContextMenu({ key: 'onPaste' })
-        return sent
-      }, text)
-      const editor = page.locator('textarea.paste-text')
+      const { editor, ok, terminal, sentText } = await preparePaste(page, text)
+      await page.evaluate(() => window.refs.get('term-' + window.store.activeTabId).onContextMenu({ key: 'onPaste' }))
       await expect(editor).toHaveValue(text)
       await editor.focus()
       await editor.evaluate((el, pos) => el.setSelectionRange(pos, pos), prefix.length)
@@ -502,14 +500,14 @@ describe('terminal', function () {
       await page.keyboard.type('  ')
       const edited = prefix + 'echo first\n  echo hi\n'
       await expect(editor).toHaveValue(edited)
-      expect(await input.evaluate(chunks => chunks.join(''))).toBe('')
+      expect(await sentText()).toBe('')
       await page.keyboard.press('Tab')
       await page.keyboard.press('Tab')
-      await expect(page.locator('.custom-modal-ok-btn')).toBeFocused()
+      await expect(ok).toBeFocused()
       await page.keyboard.press('Enter')
       await expect(editor).toHaveCount(0)
-      await expect(page.locator('.session-current .xterm-helper-textarea')).toBeFocused()
-      expect(await input.evaluate(chunks => chunks.join(''))).toBe(edited.replace(/\n/g, '\r'))
+      await expect(terminal).toBeFocused()
+      expect(await sentText()).toBe(edited.replace(/\n/g, '\r'))
       expect(await page.evaluate(() => window.pre.readClipboard())).toBe(text)
 
       // Clearing the editor should not send even empty bracketed-paste markers.
@@ -529,9 +527,9 @@ describe('terminal', function () {
       expect(await page.evaluate(() => window.pre.readClipboard())).toBe(text)
       await page.keyboard.press('Backspace')
       await expect(editor).toHaveValue('')
-      await page.locator('.custom-modal-ok-btn').click()
+      await ok.click()
       await expect(editor).toHaveCount(0)
-      expect(await input.evaluate(chunks => chunks.join(''))).toBe(edited.replace(/\n/g, '\r'))
+      expect(await sentText()).toBe(edited.replace(/\n/g, '\r'))
     } finally {
       await app.close()
     }
