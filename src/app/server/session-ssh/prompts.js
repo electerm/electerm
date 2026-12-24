@@ -54,16 +54,17 @@ function passwordPrompt (options, keyword2FA, isMFA = false) {
 
 const combine = /\b(?:append|concatenate|combine|together|(?:one|same|single) (?:field|string|answer|input|line|box|response|value))\b|\+/i
 const separator = /\b(?:spaces?|whitespace|delimiters?|separators?|dashes?|hyphens?|commas?)\b/i
+const sameSubmission = /\b(?:before|without)\b.*\b(?:enter|return|submit|submitting|submission|confirming)\b/i
 const authBanner = /^(?:password authentication|(?:two[ -]factor|multi[ -]factor|2fa|mfa)(?: authentication| login| sign[ -]?in| verification)?)(?: required)?[: ]*$/i
 const laterStep = /\b(?:separately|later|(?:requested|asked|prompted) next|(?:next|separate) (?:step|prompt|screen|round))\b/i
-const futurePrompt = /\b(?:will|you['’]ll) (?:then )?(?:be )?(?:ask|prompt|request|follow)(?:ed)?\b/i
+const futurePrompt = /\b(?:will|you['’]ll) (?:then )?(?:be )?(?:ask|prompt|request|follow|send|sent|receive|deliver|text|email)(?:ed)?\b/i
 
 function currentInstruction (text, askedPassword) {
   if (!text || authBanner.test(text)) return false
   // A prohibition on separators still asks for both factors in one answer.
   if (separator.test(text)) return true
   if (/\b(?:not|never|don['’]t)\s+(?:append|concatenate|combine|include|add)\b/i.test(text)) return false
-  if (combine.test(text) || /\b(?:not|never|don['’]t)\b/i.test(text)) return true
+  if (combine.test(text) || sameSubmission.test(text) || /\b(?:not|never|don['’]t)\b/i.test(text)) return true
   if (laterStep.test(text)) return false
   // "Next, enter your OTP" is the current request after a status
   // message, but a later step after "Enter your password".
