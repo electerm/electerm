@@ -12,6 +12,55 @@ const e = require('./common/lang')
 const extendClient = require('./common/client-extend')
 
 describe('bookmark groups', function () {
+  it('counts open tabs per sidebar bookmark until the last tab closes', async function () {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.watchbookmarks && !window.store.initLoadingData)
+      const sessions = await page.evaluate(() => {
+        const store = window.store
+        store.setItems('bookmarks', ['first', 'second'].map(id => ({
+          id, title: 'Local', type: 'local', color: '#4488ff'
+        })))
+        store.setItems('bookmarkGroups', [
+          { id: 'default', title: 'Default', bookmarkIds: ['first', 'second'] }
+        ])
+        store.expandedKeys = ['default']
+        store.pinned = true
+        store.setOpenedSideBar('bookmarks')
+        return window.translate('sessions')
+      })
+
+      const sidebar = page.locator('.sidebar-panel-bookmarks')
+      const row = sidebar.locator('.tree-list-row').filter({
+        has: page.locator('.tree-item[data-item-id="first"]')
+      })
+      const badges = sidebar.locator('.bookmark-session-count')
+      await expect(row).toBeVisible()
+      await expect(badges).toHaveCount(0)
+      await row.locator('.elli').click()
+      await expect(row.locator('.bookmark-session-count')).toHaveText('1')
+      await expect(row.locator('.tab-title-tag')).toBeVisible()
+
+      await page.evaluate(() => window.store.duplicateTab(window.store.activeTabId))
+      await expect(badges).toHaveText(['2'])
+      await expect(badges).toHaveAttribute('title', sessions + ': 2')
+      // Enter directly over the badge. Revealing the row actions must not
+      // move the badge out from under the pointer.
+      await page.mouse.move(1, 1)
+      const box = await badges.boundingBox()
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await expect(row.locator('.edit-icon')).toBeVisible()
+      await expect(sidebar.locator('.bookmark-session-count:hover')).toHaveText('2')
+      await page.evaluate(() => window.store.removeTabs({ id: window.store.activeTabId }))
+      await expect(badges).toHaveText(['1'])
+      await page.evaluate(() => window.store.removeTabs({ srcId: 'first' }))
+      await expect(badges).toHaveCount(0)
+    } finally {
+      await app.close()
+    }
+  })
+
   it('matches the group drop indicator to the resulting order and parent', async function () {
     const app = await electron.launch(appOptions)
     try {

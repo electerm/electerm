@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import TreeExpander from './tree-expander'
 import TreeListItem from './tree-list-item'
+import BookmarkSessionCount from './bookmark-session-count'
 import TreeItemOp from './tree-item-op'
 import {
   isTreeIndentCapped,
@@ -101,6 +102,7 @@ function TreeListRow (props) {
           addSubCat={addSubCat}
           duplicateItem={duplicateItem}
         />
+        {staticList && <BookmarkSessionCount id={item.id} />}
       </div>
     )
   }

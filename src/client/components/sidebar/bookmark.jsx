@@ -1,6 +1,7 @@
 import { refsStatic } from '../common/ref'
 import { useEffect, useRef } from 'react'
 import BookmarkSelect from './bookmark-select'
+import { BookmarkSessionCounts } from '../tree-list/bookmark-session-count'
 import { debounce } from 'lodash-es'
 
 export default function BookmarkPanel (props) {
@@ -31,7 +32,9 @@ export default function BookmarkPanel (props) {
   return (
     <div className='sidebar-panel-bookmarks' ref={bookmarksPanelRef} onScroll={handleScroll}>
       <div className='pd2l sidebar-inner'>
-        <BookmarkSelect store={store} from='sidebar' />
+        <BookmarkSessionCounts>
+          <BookmarkSelect store={store} from='sidebar' />
+        </BookmarkSessionCounts>
       </div>
     </div>
   )
