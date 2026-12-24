@@ -634,6 +634,23 @@ test.describe('Agent tool approvals', () => {
     }
   })
 
+  test('revalidates an approved iTerm theme after sync replaces the startup scheme', async () => {
+    const day = 'iterm#3024 Day'
+    const night = 'iterm#3024 Night'
+    const select = async id => {
+      await client.evaluate(id => window.store.setTheme(id), id)
+      await client.waitForFunction(id => window.store.getActiveTheme().id === id, id)
+    }
+    await select(day)
+    await requestTool('update_setting', { key: 'theme', value: day })
+    await expect(dialog).toContainText(day)
+    await select(night)
+    expect(await client.evaluate(() => window.store.itermThemes.map(t => t.id))).toEqual([night])
+    await confirm()
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.getActiveTheme().id)).toBe(day)
+  })
+
   test('looks up a custom theme and rejects it if it disappears during review', async () => {
     const id = 'agent-test-theme'
     const label = 'Theme for agent test'
