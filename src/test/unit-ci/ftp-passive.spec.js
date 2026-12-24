@@ -1,6 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
+const { randomInt } = require('node:crypto')
 const { mkdtemp, rm } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
@@ -82,9 +83,14 @@ test('both options force PASV for IPv4-mapped peers but keep EPSV for IPv6', asy
 test('FTP session uses the control peer for listings, uploads and downloads despite an unrelated PASV IP', async t => {
   const root = await mkdtemp(join(tmpdir(), 'ftp-passive-'))
   t.after(() => rm(root, { recursive: true, force: true }))
+  // ftp-srv probes and then reopens each port. Avoid racing other workers
+  // probing the same default port (1024) between those two steps.
+  const firstPort = randomInt(20000, 48000)
   const server = new FtpSrv({
     url: 'ftp://127.0.0.1:0',
     endOnProcessSignal: false,
+    pasv_min: firstPort,
+    pasv_max: firstPort + 32,
     pasv_url: '203.0.113.55',
     blacklist: ['EPSV']
   })
