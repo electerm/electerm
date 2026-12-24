@@ -24,7 +24,7 @@ electerm は、SSH、SFTP、Telnet、シリアルポート、RDP、VNC、Spice�
 </p>
 
 <p>
-  <a href="https://electerm.org/ja/#windows-win7">Windows&nbsp;7</a>&nbsp;·&nbsp;<a href="https://electerm.org/ja/#mac">macOS&nbsp;10.15+</a>
+  <a href="https://electerm.org/ja/#windows-win7">Windows&nbsp;7</a>&nbsp;·&nbsp;<a href="https://electerm.org/ja/#mac-old">macOS&nbsp;10.15+</a>
   &emsp;
   <a href="https://electerm.org/ja/#linux-x86_64_legacy">Ubuntu&nbsp;18.04</a>&nbsp;·&nbsp;<a href="https://electerm.org/ja/#linux-x86_64_legacy">UOS</a>&nbsp;·&nbsp;<a href="https://electerm.org/ja/#linux-x86_64_legacy">Kylin</a>
   &emsp;

@@ -26,8 +26,9 @@ test('local terminal warnings open the matching electerm.org download tab', asyn
     ['win-x64-portable.tar.gz', 'windows-win7'],
     ['win-x64-loose.tar.gz', 'windows-win7'],
     ['win-x64.appx', 'windows-win7'],
-    ['mac-x64.dmg', 'mac'],
-    ['mac-arm64.dmg', 'mac']
+    ['mac10-x64.dmg', 'mac-old'],
+    ['mac-x64.dmg', 'mac-intel'],
+    ['mac-arm64.dmg', 'mac-arm64']
   ]) {
     assert.equal(nodePtyDownload(src), 'https://electerm.org/#' + tab, src)
   }
@@ -38,7 +39,7 @@ test('use the downloads section when there is no matching compatibility tab', as
   for (const src of [
     'linux-x64-legacy.tar.gz', 'linux-riscv64.deb', 'linux-ppc64le.tar.gz',
     'win7.tar.gz', 'win-arm64-installer.exe',
-    'mac10-x64.dmg', 'npm', '', undefined
+    'npm', '', undefined
   ]) {
     assert.equal(nodePtyDownload(src), 'https://electerm.org/#downloads')
   }
