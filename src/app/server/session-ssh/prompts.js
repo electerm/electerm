@@ -9,9 +9,12 @@ const defaultKeywords = [
 // "One-time password" names a code. A combined field such as
 // "Password + one time password" still contains an account password.
 const oneTimePassword = /\bone[\s-]*time[\s-]+password\b/gi
+const completedPassword = /\bpassword\s+(?:(?:was|is|has been)\s+)?(?:accepted|verified|validated|correct|successful)\b/gi
 
 function isPasswordField ({ prompt, echo }) {
-  return !echo && /password/i.test((prompt || '').replace(oneTimePassword, 'OTP'))
+  if (echo) return false
+  const question = (prompt || '').replace(oneTimePassword, 'OTP').replace(completedPassword, '')
+  return /password/i.test(question)
 }
 
 function isLikely2FAPrompts (prompts, keyword2FA) {
@@ -58,7 +61,7 @@ function currentInstruction (text) {
   if (!text || authBanner.test(text)) return false
   if (/\b(?:not|never|don['’]t)\s+(?:append|concatenate|combine|include|add)\b/i.test(text)) return false
   if (combine.test(text) || /\b(?:not|never|don['’]t)\b/i.test(text)) return true
-  if (laterStep.test(text) || /^(?:next|then)\s+(?:enter|type|provide|input)\b/i.test(text)) return false
+  if (laterStep.test(text)) return false
   // A future-tense description can refer to the current password box.
   return !futurePrompt.test(text) || isPasswordField({ prompt: text })
 }
@@ -66,10 +69,20 @@ function currentInstruction (text) {
 // Check each instruction separately. A notice about a later step must
 // not hide instructions to enter a password and code together now.
 function currentQuestions ({ prompt }) {
-  return (prompt || '').replace(/\b(next|then),/gi, '$1').split(/[,!?;()\n]|\.(?=\s|$)/)
-    .map(text => text.trim())
-    .filter(currentInstruction)
-    .map(prompt => ({ prompt }))
+  const parts = (prompt || '').replace(/\b(next|then),/gi, '$1').split(/[,!?;()\n]|\.(?=\s|$)/)
+  const questions = []
+  let askedPassword = false
+  for (const part of parts) {
+    const text = part.trim()
+    if (!currentInstruction(text)) continue
+    const question = { prompt: text }
+    // "Next, enter your OTP" is the current request after a status
+    // message, but a later step after "Enter your password".
+    if (isPasswordField(question)) askedPassword = true
+    else if (askedPassword && /^(?:next|then)\s+(?:enter|type|provide|input)\b/i.test(text)) continue
+    questions.push(question)
+  }
+  return questions
 }
 
 // A gateway may label the input "Password:" and describe the required

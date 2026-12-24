@@ -2005,6 +2005,7 @@ describe('session-ssh auth flows', () => {
     ['Login', 'Append your OTP'],
     ['Access', 'Append the 6-digit code to your password.'],
     ['Next code', 'Enter your password and the next OTP together.'],
+    ['Next instruction', 'Next, enter your password followed immediately by your OTP.'],
     ['Single string', 'You will be asked to enter your password and OTP as a single string.'],
     ['No spaces', 'You will be prompted for your password followed immediately by your OTP without spaces.'],
     ['Single field', 'Your password and OTP must be entered in one field. Click Next.'],
@@ -2106,6 +2107,8 @@ describe('session-ssh auth flows', () => {
       { codeLabel: 'OTP only:', instructions: 'Enter your password only. Do not append your OTP.' },
       { codeLabel: 'Enter OTP:', instructions: 'Enter your password. Next, enter your OTP.' },
       { codeLabel: 'OTP:', codeTitle: 'Password authentication', codeHint: 'Enter your OTP' },
+      { codeLabel: 'OTP:', codeTitle: 'Login', codeHint: 'Password accepted. Enter your OTP.' },
+      { codeLabel: '', codeTitle: 'Login', codeHint: 'Password accepted. Next, enter your OTP.' },
       { codeLabel: '', codeTitle: 'Login', codeHint: 'Enter your 6-digit code:' }
     ]) {
     const codeQuestion = codeLabel || codeHint
