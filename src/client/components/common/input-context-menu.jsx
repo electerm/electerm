@@ -235,7 +235,9 @@ const InputContextMenu = () => {
   useEffect(() => {
     const handleContextMenu = (event) => {
       const target = event.target
-      if (isInputElement(target)) {
+      // A body-level dropdown would be inert behind a native modal and
+      // could outlive the editor when Escape closes the dialog.
+      if (isInputElement(target) && !target.closest('dialog.custom-modal-wrap')) {
         event.preventDefault()
         event.stopPropagation()
         setPosition({ x: event.clientX, y: event.clientY })

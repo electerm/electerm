@@ -424,10 +424,12 @@ describe('terminal', function () {
       const terminal = page.locator('.session-current .xterm-helper-textarea')
       const modal = page.locator('.custom-modal-wrap').filter({ has: page.locator('.paste-text') })
       const ok = modal.locator('.custom-modal-ok-btn')
+      const editor = modal.getByRole('textbox')
       const paste = async () => {
         await expect(terminal).toBeFocused()
         await page.keyboard.press(platform === 'darwin' ? 'Meta+v' : 'Control+Shift+v')
         await expect(ok).toBeFocused()
+        await expect(editor).toHaveValue(text)
       }
 
       await paste()
@@ -437,13 +439,20 @@ describe('terminal', function () {
       await expect(ok).toBeFocused()
       await page.keyboard.press('Shift+Tab')
       await expect(modal.locator('.custom-modal-cancel-btn')).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(editor).toBeFocused()
+      await editor.fill('discard this edit')
+      await page.keyboard.press('Tab')
       await page.keyboard.press('Enter')
       await expect(modal).toHaveCount(0)
       expect(await sentText()).toBe('')
 
       await paste()
+      await editor.fill('discard this too')
+      await editor.click({ button: 'right' })
       await page.keyboard.press('Escape')
       await expect(modal).toHaveCount(0)
+      await expect(page.locator('.ant-dropdown:visible')).toHaveCount(0)
       await expect(panel).toBeVisible()
       expect(await sentText()).toBe('')
 
@@ -454,10 +463,75 @@ describe('terminal', function () {
       expect(await sentText()).toBe('')
 
       await paste()
+      await page.evaluate(() => { window.pre.readClipboard = () => 'changed clipboard' })
       await page.keyboard.press('Enter')
       await expect(modal).toHaveCount(0)
       await expect(terminal).toBeFocused()
       expect(await sentText()).toBe(text.replace(/\n/g, '\r'))
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('pastes only the edited text from the terminal paste confirmation (#5100)', async () => {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData)
+      // Start one character over the confirmation threshold.
+      const prefix = '  echo line\n'.repeat(41) + '\t'
+      const text = prefix + 'echo hi\n'
+      const input = await page.evaluateHandle(async text => {
+        const pane = window.refs.get('term-' + window.store.activeTabId)
+        pane.attachAddon.dispose()
+        await new Promise(resolve => pane.term.write('\x1b[?2004l\x1b[?1004l', resolve))
+        pane.term.focus()
+        const sent = []
+        pane.term.onData(data => sent.push(data))
+        window.pre.readClipboard = () => text
+        window.pre.writeClipboard = value => { text = value }
+        pane.onContextMenu({ key: 'onPaste' })
+        return sent
+      }, text)
+      const editor = page.locator('textarea.paste-text')
+      await expect(editor).toHaveValue(text)
+      await editor.focus()
+      await editor.evaluate((el, pos) => el.setSelectionRange(pos, pos), prefix.length)
+      await page.keyboard.type('echo first')
+      await page.keyboard.press('Enter')
+      await page.keyboard.type('  ')
+      const edited = prefix + 'echo first\n  echo hi\n'
+      await expect(editor).toHaveValue(edited)
+      expect(await input.evaluate(chunks => chunks.join(''))).toBe('')
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Tab')
+      await expect(page.locator('.custom-modal-ok-btn')).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(editor).toHaveCount(0)
+      await expect(page.locator('.session-current .xterm-helper-textarea')).toBeFocused()
+      expect(await input.evaluate(chunks => chunks.join(''))).toBe(edited.replace(/\n/g, '\r'))
+      expect(await page.evaluate(() => window.pre.readClipboard())).toBe(text)
+
+      // Clearing the editor should not send even empty bracketed-paste markers.
+      await page.evaluate(async () => {
+        const pane = window.refs.get('term-' + window.store.activeTabId)
+        pane.props.config.copyWhenSelect = true
+        await new Promise(resolve => pane.term.write('\x1b[?2004h', resolve))
+        await pane.onPaste()
+      })
+      await editor.focus()
+      // The native Edit > Select All action bypasses the dialog's key handler.
+      const selectedTerminal = await page.evaluate(() => {
+        window.store.selectall()
+        return window.refs.get('term-' + window.store.activeTabId).term.hasSelection()
+      })
+      expect(selectedTerminal).toBe(false)
+      expect(await page.evaluate(() => window.pre.readClipboard())).toBe(text)
+      await page.keyboard.press('Backspace')
+      await expect(editor).toHaveValue('')
+      await page.locator('.custom-modal-ok-btn').click()
+      await expect(editor).toHaveCount(0)
+      expect(await input.evaluate(chunks => chunks.join(''))).toBe(edited.replace(/\n/g, '\r'))
     } finally {
       await app.close()
     }

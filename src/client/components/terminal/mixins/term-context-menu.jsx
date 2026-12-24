@@ -1,3 +1,4 @@
+import { createRef } from 'react'
 import Modal from '../../common/modal'
 import { readClipboardAsync, readClipboard, copy } from '../../../common/clipboard.js'
 import createSftp from '../../../common/sftp.js'
@@ -271,50 +272,54 @@ export const contextMenuMixin = {
     this.getVisibleTerminal().selectAll()
   },
 
-  pasteTextTooLong () {
+  confirmLargePaste (text) {
     if (this.props.config.disableConfirmForLargeClipboardContent) {
       return false
     }
-    if (window.et.isWebApp) {
+    // Shortcuts must decide synchronously whether to prevent the native paste.
+    text ??= readClipboard()
+    if (text.length <= 500) {
       return false
     }
-    const text = readClipboard()
-    return text.length > 500
-  },
 
-  askUserConfirm () {
+    const editor = createRef()
     Modal.confirm({
       title: e('paste'),
       nativeDialog: true,
       content: (
-        <div>
-          <p>{e('paste')}:</p>
-          <div className='paste-text'>
-            <pre>
-              <code>{readClipboard()}</code>
-            </pre>
-          </div>
-        </div>
+        <textarea
+          ref={editor}
+          className='paste-text'
+          aria-label={e('paste')}
+          defaultValue={text}
+          spellCheck={false}
+          autoCorrect='off'
+          autoCapitalize='off'
+        />
       ),
       okText: e('ok'),
       cancelText: e('cancel'),
-      onOk: () => this.onPaste(true)
+      onOk: () => {
+        const value = editor.current.value
+        // The native dialog keeps the terminal inert until it closes.
+        queueMicrotask(() => this.pasteText(value))
+      }
     })
+    return true
   },
 
-  async onPaste (skipTextLengthCheck) {
-    let selected = await readClipboardAsync()
-    if (
-      !skipTextLengthCheck &&
-      !this.props.config.disableConfirmForLargeClipboardContent &&
-      selected.length > 500
-    ) {
-      return this.askUserConfirm()
+  async onPaste () {
+    const text = await readClipboardAsync()
+    if (!this.confirmLargePaste(text)) {
+      this.pasteText(text)
     }
+  },
+
+  pasteText (selected) {
     if (isWin && this.isRemote()) {
       selected = selected.replace(/\r\n/g, '\n')
     }
-    this.term.paste(selected || '')
+    if (selected) this.term.paste(selected)
     this.term.focus()
   },
 
@@ -474,8 +479,7 @@ export const contextMenuMixin = {
   },
 
   pasteShortcut (e) {
-    if (this.pasteTextTooLong()) {
-      this.askUserConfirm()
+    if (!window.et.isWebApp && this.confirmLargePaste()) {
       e.preventDefault()
       e.stopPropagation()
       return false

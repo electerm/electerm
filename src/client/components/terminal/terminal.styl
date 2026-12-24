@@ -219,8 +219,21 @@
   background transparent
   width 16px
 .paste-text
-  max-height 200px
-  overflow-y scroll
+  display block
+  box-sizing border-box
+  width 100%
+  height 200px
+  margin-top 16px
+  padding 8px
+  resize vertical
+  font-family monospace
+  line-height 1.4
+  color var(--text)
+  background var(--main-darker)
+  border 1px solid var(--main-lighter)
+  border-radius 4px
+  &:focus
+    outline 2px solid var(--primary)
 
 .terminal-session-stopped
   position absolute
