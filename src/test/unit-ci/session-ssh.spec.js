@@ -2001,7 +2001,12 @@ describe('session-ssh auth flows', () => {
     }
   })
 
-  for (const [name, instructions] of [['Login', 'Append your OTP'], ['Password + verification code', ''], ['Password + code', '']]) {
+  for (const [name, instructions] of [
+    ['Login', 'Append your OTP'],
+    ['Access', 'Append the 6-digit code to your password.'],
+    ['Password + verification code', ''],
+    ['Password + code', '']
+  ]) {
     test(`a combined password in the keyboard prompt hints is not saved (${name})`, async () => {
       const server = await startServer(ctx => {
         if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive'])
@@ -2077,40 +2082,53 @@ describe('session-ssh auth flows', () => {
     }
   })
 
-  test('a keyboard-interactive password followed by a code saves only the password prompt', async () => {
-    const server = await startServer(ctx => {
-      if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive'])
-      if (ctx.username !== USERNAME) return ctx.reject(['keyboard-interactive'])
-      const instructions = 'Enter your password. A verification code will be requested next.'
-      ctx.prompt([{ prompt: 'Password:', echo: false }], 'Two-Factor Authentication', instructions, ([password]) => {
-        if (password !== PASSWORD) return ctx.reject(['keyboard-interactive'])
-        ctx.prompt([{ prompt: 'Verification code:', echo: false }], ([code]) => {
-          if (code === OTP) ctx.accept()
-          else ctx.reject(['keyboard-interactive'])
+  for (const [codeLabel, instructions] of [
+    ['Verification code:', 'Enter your password. A verification code will be requested next.'],
+    ['One-time password:', ''],
+    ['One time password:', ''],
+    ['OTP:', 'You will be prompted for your OTP separately.']
+  ]) {
+    test(`a keyboard password followed by ${codeLabel} saves only the password prompt`, async () => {
+      const server = await startServer(ctx => {
+        if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive'])
+        if (ctx.username !== USERNAME) return ctx.reject(['keyboard-interactive'])
+        ctx.prompt([{ prompt: 'Password:', echo: false }], 'Two-Factor Authentication', instructions, ([password]) => {
+          if (password !== PASSWORD) return ctx.reject(['keyboard-interactive'])
+          ctx.prompt([{ prompt: codeLabel, echo: false }], ([code]) => {
+            if (code === OTP) ctx.accept()
+            else ctx.reject(['keyboard-interactive'])
+          })
         })
       })
+      const ws = createPromptWs(options => {
+        return options.prompts[0].prompt === codeLabel ? [OTP] : [PASSWORD]
+      })
+      let term
+      try {
+        term = await session({
+          ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request'
+        }, ws)
+        const prompts = sentOf(ws, 'session-interactive').filter(p => p.options.mode !== 'confirm')
+        assert.equal(prompts.length, 2)
+        const [password, code] = prompts
+        assert.equal(password.options.bookmarkPasswordRequest, 'request')
+        assert.equal(password.options.bookmarkUsername, USERNAME)
+        assert.equal(code.options.bookmarkPasswordRequest, undefined)
+        assert.equal(term.acceptedPasswordPrompt, password.id)
+
+        term.kill()
+        term = undefined
+        const reconnect = createPromptWs(() => [OTP])
+        term = await session({ ...passwordSessionOptions(server.port), bookmarkPasswordRequest: 'request' }, reconnect)
+        assert.deepEqual(reconnect.prompts.map(p => p.prompts[0].prompt), [codeLabel])
+        assert.equal(reconnect.prompts[0].bookmarkPasswordRequest, undefined)
+        assert.equal(term.acceptedPasswordPrompt, undefined)
+      } finally {
+        term?.kill()
+        await server.close()
+      }
     })
-    const ws = createPromptWs(options => {
-      return /password/i.test(options.prompts[0].prompt) ? [PASSWORD] : [OTP]
-    })
-    let term
-    try {
-      term = await session({
-        ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request'
-      }, ws)
-      const prompts = sentOf(ws, 'session-interactive').filter(p => p.options.mode !== 'confirm')
-      assert.equal(prompts.length, 2)
-      const password = prompts.find(p => /password/i.test(p.options.prompts[0].prompt))
-      const code = prompts.find(p => /verification code/i.test(p.options.prompts[0].prompt))
-      assert.equal(password.options.bookmarkPasswordRequest, 'request')
-      assert.equal(password.options.bookmarkUsername, USERNAME)
-      assert.equal(code.options.bookmarkPasswordRequest, undefined)
-      assert.equal(term.acceptedPasswordPrompt, password.id)
-    } finally {
-      term?.kill()
-      await server.close()
-    }
-  })
+  }
 
   test('a replacement password prompted after a rejected saved password is accepted through keyboard-interactive', async () => {
     const server = await startServer(emptyLabelPasswordAuth())

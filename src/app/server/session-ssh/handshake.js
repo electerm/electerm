@@ -1,7 +1,9 @@
 const generate = require('../../common/uid')
 const { availableAgentKeys, signingIdentities, discoveredSigningIdentities } = require('./signing-identities')
 const { createHostVerifier } = require('../ssh-known-hosts')
-const { askAccountPassword, credentialPrompt, isLikely2FAPrompts, passwordPrompt, combinedPasswordPrompt } = require('./prompts')
+const {
+  askAccountPassword, isPasswordField, credentialPrompt, isLikely2FAPrompts, passwordPrompt, combinedPasswordPrompt
+} = require('./prompts')
 const { enableX11Forwarding } = require('../x11')
 
 function authOrder (options) {
@@ -108,8 +110,7 @@ function authentication (options, passwordState, passwordPromptId, requestPasswo
     // method and it failed outright. A code-only challenge belongs to this login.
     shouldRetryWithoutPassword (prompts, keywords) {
       return passwordAttempted && !partiallyAuthenticated && options.password &&
-        isLikely2FAPrompts(prompts, keywords) &&
-        prompts.some(p => !p.echo && (p.prompt || '').toLowerCase().includes('password'))
+        isLikely2FAPrompts(prompts, keywords) && prompts.some(isPasswordField)
     }
   }
 }

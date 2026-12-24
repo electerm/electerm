@@ -6,13 +6,21 @@ const defaultKeywords = [
   'authenticator', 'duo', 'yubikey', 'security code', 'mfa', 'passcode'
 ]
 
+// "One-time password" names a code. A combined field such as
+// "Password + one time password" still contains an account password.
+const oneTimePassword = /\bone[\s-]*time[\s-]+password\b/gi
+
+function isPasswordField ({ prompt, echo }) {
+  return !echo && /password/i.test((prompt || '').replace(oneTimePassword, 'OTP'))
+}
+
 function isLikely2FAPrompts (prompts, keyword2FA) {
   const configured = Array.isArray(keyword2FA) ? keyword2FA : String(keyword2FA || '').split(/[,\n]/)
   const keywords = configured.map(s => String(s).trim().toLowerCase()).filter(Boolean)
   const matches = keywords.length ? keywords : defaultKeywords
   return (prompts || []).some(({ prompt }) => {
     const label = (prompt || '').toLowerCase()
-    return matches.some(word => label.includes(word))
+    return !!label.match(oneTimePassword) || matches.some(word => label.includes(word))
   })
 }
 
@@ -23,8 +31,7 @@ function promptHints ({ name, instructions }) {
 function passwordPrompt (options, keyword2FA) {
   const { prompts } = options
   if (prompts?.length !== 1 || prompts[0].echo) return false
-  const label = (prompts[0].prompt || '').trim().toLowerCase()
-  if (label) return label.includes('password')
+  if (prompts[0].prompt?.trim()) return isPasswordField(prompts[0])
   // Gateways sometimes put the OTP question entirely in the instructions.
   return !isLikely2FAPrompts(promptHints(options), keyword2FA)
 }
@@ -34,19 +41,20 @@ function passwordPrompt (options, keyword2FA) {
 function combinedPasswordPrompt (options, keyword2FA) {
   const fields = options.prompts || []
   const hints = promptHints(options)
-  const asksPassword = fields.some(p => !p.echo && (/password/i.test(p.prompt) ||
-    (!p.prompt?.trim() && hints.some(h => /password|append|concatenate/i.test(h.prompt)))))
-  if (!asksPassword) return false
+  const blankField = fields.some(p => !p.echo && !p.prompt?.trim())
+  const combine = /\b(?:append|concatenate|combine|followed by)\b|\+/i
+  if (!fields.some(isPasswordField) &&
+      !(blankField && hints.some(h => isPasswordField(h) || combine.test(h.prompt)))) return false
   // General MFA banners and notices about a later challenge do not
   // change what the current password field asks for.
   const currentHints = hints.filter(({ prompt }) => {
     if (!prompt || /^\s*(?:two-factor|2fa|mfa)(?: authentication)?\s*$/i.test(prompt)) return false
-    if (/append|concatenate|combine|\+/i.test(prompt)) return true
-    return !/\b(?:requested|asked|prompted) (?:next|separately)\b|\b(?:next|separate) (?:step|prompt|screen)\b/i.test(prompt)
+    if (combine.test(prompt)) return true
+    return !/\b(?:next|separately|later)\b|\bseparate (?:step|prompt|screen)\b/i.test(prompt)
   })
   const questions = [...fields, ...currentHints]
   return isLikely2FAPrompts(questions, keyword2FA) ||
-    questions.some(({ prompt }) => /password\s*\+\s*code\b/i.test(prompt))
+    questions.some(({ prompt }) => combine.test(prompt) && /\bcode\b/i.test(prompt))
 }
 
 function labelBarePrompts (options) {
@@ -142,4 +150,12 @@ class InteractivePrompts {
   }
 }
 
-module.exports = { InteractivePrompts, askAccountPassword, credentialPrompt, isLikely2FAPrompts, passwordPrompt, combinedPasswordPrompt }
+module.exports = {
+  InteractivePrompts,
+  askAccountPassword,
+  credentialPrompt,
+  isLikely2FAPrompts,
+  isPasswordField,
+  passwordPrompt,
+  combinedPasswordPrompt
+}
