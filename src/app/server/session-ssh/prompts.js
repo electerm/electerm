@@ -44,10 +44,11 @@ function passwordPrompt (options, keyword2FA, isMFA = false) {
   if (prompts?.length !== 1 || prompts[0].echo) return false
   // An MFA bookmark supplies a one-time passcode instead of an account
   // password. Preserve its explicit autofill without enabling saving.
-  if (isMFA && prompts[0].prompt?.match(oneTimePassword)) return true
-  if (prompts[0].prompt?.trim()) return isPasswordField(prompts[0])
+  const label = prompts[0].prompt?.trim()
+  if (label) return isPasswordField(prompts[0]) || (isMFA && !!label.match(oneTimePassword))
   // Gateways sometimes put the OTP question entirely in the instructions.
   const hints = promptHints(options)
+  if (isMFA && hints.some(h => h.prompt?.match(oneTimePassword))) return true
   const current = hints.flatMap(currentQuestions)
   return !hasSecondFactor(current.some(isPasswordField) ? current : hints, keyword2FA)
 }

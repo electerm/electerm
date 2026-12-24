@@ -411,6 +411,27 @@ test('quick connect only offers to save a prompted password when a new bookmark 
   }
 })
 
+test('saving a Quick Connect bookmark preserves a concurrent live tab edit', async () => {
+  const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
+  const tab = { id: 'tab', type: 'ssh', host: 'quick.example', username: 'ops', from: 'quickConnect' }
+  const opts = { ...tab, tabId: tab.id, proxy: '' }
+  const added = []
+  const store = {
+    config: {},
+    bookmarks: [],
+    tabs: [tab],
+    addItem: item => added.push(item),
+    updateTab: assert.fail
+  }
+  await openBookmarkSession(opts, store, () => {
+    getBookmarkPasswordRequest(opts.bookmarkPasswordRequest).answers.set('typed', { username: 'ops', password: 'accepted' })
+    tab.password = 'edited'
+    return { acceptedPasswordPrompt: 'typed' }
+  })
+  assert.equal(tab.password, 'edited')
+  assert.equal(added[0].password, 'accepted')
+})
+
 test('a pending login preserves a concurrent bookmark password edit', async () => {
   const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
   for (const [before, after] of [['old', 'edited'], ['old', ''], [undefined, 'edited']]) {
