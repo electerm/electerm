@@ -52,16 +52,19 @@ function passwordPrompt (options, keyword2FA, isMFA = false) {
   return !hasSecondFactor(current.some(isPasswordField) ? current : hints, keyword2FA)
 }
 
-const combine = /\b(?:append|concatenate|combine|together|without spaces?|(?:one|same|single) (?:field|string|answer))\b|\+/i
-const authBanner = /^(?:password authentication|(?:two[ -]factor|multi[ -]factor|2fa|mfa)(?: authentication)?)(?: required)?[: ]*$/i
+const combine = /\b(?:append|concatenate|combine|together|without spaces?|(?:one|same|single) (?:field|string|answer|input|line|box|response|value))\b|\+/i
+const authBanner = /^(?:password authentication|(?:two[ -]factor|multi[ -]factor|2fa|mfa)(?: authentication| login| sign[ -]?in| verification)?)(?: required)?[: ]*$/i
 const laterStep = /\b(?:separately|later|(?:requested|asked|prompted) next|(?:next|separate) (?:step|prompt|screen|round))\b/i
 const futurePrompt = /\b(?:will|you['’]ll) (?:then )?(?:be )?(?:ask|prompt|request)(?:ed)?\b/i
 
-function currentInstruction (text) {
+function currentInstruction (text, askedPassword) {
   if (!text || authBanner.test(text)) return false
   if (/\b(?:not|never|don['’]t)\s+(?:append|concatenate|combine|include|add)\b/i.test(text)) return false
   if (combine.test(text) || /\b(?:not|never|don['’]t)\b/i.test(text)) return true
   if (laterStep.test(text)) return false
+  // "Next, enter your OTP" is the current request after a status
+  // message, but a later step after "Enter your password".
+  if (askedPassword && /^(?:next|then)\s+(?:enter|type|provide|input)\b/i.test(text)) return false
   // A future-tense description can refer to the current password box.
   return !futurePrompt.test(text) || isPasswordField({ prompt: text })
 }
@@ -74,12 +77,9 @@ function currentQuestions ({ prompt }) {
   let askedPassword = false
   for (const part of parts) {
     const text = part.trim()
-    if (!currentInstruction(text)) continue
+    if (!currentInstruction(text, askedPassword)) continue
     const question = { prompt: text }
-    // "Next, enter your OTP" is the current request after a status
-    // message, but a later step after "Enter your password".
     if (isPasswordField(question)) askedPassword = true
-    else if (askedPassword && /^(?:next|then)\s+(?:enter|type|provide|input)\b/i.test(text)) continue
     questions.push(question)
   }
   return questions
