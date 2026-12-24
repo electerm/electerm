@@ -92,6 +92,37 @@ test('pending JSON theme changes survive a switch to Form and preserve newer edi
   }
 })
 
+test('reset restores a hotkey already sent to the native host', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && !window.store.initLoadingData)
+    const { form, initial } = await page.evaluate(() => {
+      const run = window.pre.runGlobalAsync
+      window.hotkeyChanges = []
+      window.pre.runGlobalAsync = async (method, ...args) => {
+        if (method !== 'changeHotkey') return run(method, ...args)
+        window.hotkeyChanges.push(args[0])
+        if (!args[0]) await new Promise(resolve => { window.finishRegistration = resolve })
+        return true
+      }
+      window.store.openSetting()
+      return { form: window.translate('settingsForm'), initial: window.store.config.hotkey }
+    })
+    const panel = page.locator('.preferences')
+    await panel.getByText('JSON', { exact: true }).click()
+    await panel.getByRole('textbox', { name: 'JSON', exact: true }).fill('{"hotkey":""}')
+    await page.waitForFunction(() => typeof window.finishRegistration === 'function')
+    await panel.getByText(form, { exact: true }).click()
+    await panel.locator('.preferences-reset').click()
+    await page.evaluate(() => window.finishRegistration())
+    await expect.poll(() => page.evaluate(() => window.hotkeyChanges)).toEqual(['', initial])
+    expect(await page.evaluate(() => window.store.config.hotkey)).toBe(initial)
+  } finally {
+    await app.close()
+  }
+})
+
 test('large keyword lists mount one page and preserve edits across settings switches', async () => {
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
   try {

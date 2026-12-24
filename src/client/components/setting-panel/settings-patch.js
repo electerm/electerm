@@ -56,12 +56,23 @@ async function checkLogDirectory (path) {
 async function registerHotkey (hotkey, isCurrent) {
   if (hotkey) {
     const layout = await readNativeKeyLayout()
-    if (!isCurrent('hotkey')) return
+    if (!isCurrent()) return false
     if (isShortcutTaken(fromAccelerator(hotkey, { layout }), layout, { bindingName: 'hotkey' })) {
       throw new Error(window.translate('shortcutAlreadyExists'))
     }
   }
   if (!await window.pre.runGlobalAsync('changeHotkey', hotkey)) throw new Error(window.translate('hotkeyNotOk'))
+  return true
+}
+
+// Reset or sync can supersede an edit while Electron is registering it. Bring
+// the native binding back in sync before the next queued registration starts.
+async function restoreSavedHotkey (store, active) {
+  const saved = () => store._config.hotkey ?? defaultSettings.hotkey
+  while (active !== saved()) {
+    const target = saved()
+    if (await registerHotkey(target, () => saved() === target)) active = target
+  }
 }
 
 function afterCommit (store, patch) {
@@ -89,7 +100,16 @@ export function applySettingsPatch (store, patch, onCommit, checkTheme) {
     if (checkTheme) await checkTheme()
     if (patch.sessionLogPath) await checkLogDirectory(patch.sessionLogPath)
     // Registration changes native state, so filter superseded writes here too.
-    if (nativeHotkey && isCurrent('hotkey')) await registerHotkey(patch.hotkey, isCurrent)
+    if (nativeHotkey && isCurrent('hotkey')) {
+      const current = () => isCurrent('hotkey')
+      try {
+        const changed = await registerHotkey(patch.hotkey, current)
+        if (changed && !current()) await restoreSavedHotkey(store, patch.hotkey)
+      } catch (err) {
+        if (current()) throw err
+        store.onError(err)
+      }
+    }
     finish()
   }
   if (!nativeHotkey) return checkTheme || patch.sessionLogPath ? apply() : finish()
