@@ -49,19 +49,26 @@ function passwordPrompt (options, keyword2FA, isMFA = false) {
   return !hasSecondFactor(current.some(isPasswordField) ? current : hints, keyword2FA)
 }
 
-const combine = /\b(?:append|concatenate|combine|together|(?:one|same|single) field)\b|\+/i
+const combine = /\b(?:append|concatenate|combine|together|without spaces?|(?:one|same|single) (?:field|string|answer))\b|\+/i
 const authBanner = /^(?:password authentication|(?:two[ -]factor|multi[ -]factor|2fa|mfa)(?: authentication)?)(?: required)?[: ]*$/i
 const laterStep = /\b(?:separately|later|(?:requested|asked|prompted) next|(?:next|separate) (?:step|prompt|screen|round))\b/i
 const futurePrompt = /\b(?:will|you['’]ll) (?:then )?(?:be )?(?:ask|prompt|request)(?:ed)?\b/i
 
+function currentInstruction (text) {
+  if (!text || authBanner.test(text)) return false
+  if (/\b(?:not|never|don['’]t)\s+(?:append|concatenate|combine|include|add)\b/i.test(text)) return false
+  if (combine.test(text) || /\b(?:not|never|don['’]t)\b/i.test(text)) return true
+  if (laterStep.test(text) || /^(?:next|then)\s+(?:enter|type|provide|input)\b/i.test(text)) return false
+  // A future-tense description can refer to the current password box.
+  return !futurePrompt.test(text) || isPasswordField({ prompt: text })
+}
+
 // Check each instruction separately. A notice about a later step must
 // not hide instructions to enter a password and code together now.
 function currentQuestions ({ prompt }) {
-  return (prompt || '').split(/[,!?;()\n]|\.(?=\s|$)/)
+  return (prompt || '').replace(/\b(next|then),/gi, '$1').split(/[,!?;()\n]|\.(?=\s|$)/)
     .map(text => text.trim())
-    .filter(text => text && !authBanner.test(text))
-    .filter(text => combine.test(text) || /\b(?:not|never|don['’]t)\b/i.test(text) ||
-      !(futurePrompt.test(text) || laterStep.test(text)))
+    .filter(currentInstruction)
     .map(prompt => ({ prompt }))
 }
 
