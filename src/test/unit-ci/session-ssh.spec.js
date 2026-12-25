@@ -502,7 +502,7 @@ describe('session-ssh auth flows', () => {
         const stream = accept()
         if (mode === 'banner' || mode === 'malformed' || mode === 'silent-noisy') stream.write('starting shell\n')
         if (command.startsWith('echo ')) stream.write(command.slice(5) + '\n')
-        else if (command === 'readlink -f "."') stream.write('/home/tester\n')
+        else if (command === "readlink -f '.'") stream.write('/home/tester\n')
         stream.exit(0)
         stream.end()
       })

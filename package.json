@@ -132,7 +132,7 @@
     "socks-proxy-agent": "8.0.1",
     "socksv5-server": "^1.0.2",
     "ssh-config-loader": "1.1.2",
-    "ssh2-scp": "3.3.2",
+    "ssh2-scp": "3.3.3",
     "tar": "8.1.9",
     "tinyglobby": "0.2.17",
     "trzsz2": "2.0.1",
