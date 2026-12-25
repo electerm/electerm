@@ -27,7 +27,7 @@ export default function createTitle (res, hide = true, config = window.store.con
     path, connectionHoppings, sshTunnels
   } = res
   const h = hide && config.hideIP ? maskHost(host) : host
-  const fixTitle = `${username || ''}@${h}:${port}`
+  const fixTitle = `${username ? `${username}@` : ''}${h}:${port}`
   const extra = host || path ? (path || fixTitle) : (url || '')
   // onlyShowTitleInTab: a session that was given its own title shows just that
   // title. One without a title is left alone and keeps the host/user fallback,
