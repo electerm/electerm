@@ -970,7 +970,7 @@ export default class Sftp extends Component {
     if (!paths) return this.warnBrowsing(name ?? '..')
     return this.listDirectory(typeMap.remote, {
       path: paths.remote,
-      paired: { localPath: paths.local, source: type, child: name !== undefined }
+      paired: { localPath: paths.local, source: type }
     })
   }
 
@@ -1065,7 +1065,7 @@ export default class Sftp extends Component {
         client.acceptDirectory(cursor).catch(window.store.onError)
       } else if (remote) {
         // FTP LIST and the shell fallback can list a regular file too.
-        if (paired?.child) {
+        if (paired && request.path !== '/') {
           const target = await getRemoteFileInfo(client, request.path)
           if (!isCurrent()) return
           if (!target.isDirectory) throw new Error('Not a directory')

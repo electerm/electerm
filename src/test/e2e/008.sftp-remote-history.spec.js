@@ -49,6 +49,27 @@ test('synchronized browsing opens matching folders together and preserves both p
       await expect(left.locator('.sftp-title input')).toHaveValue(l)
       await expect(right.locator('.sftp-title input')).toHaveValue(r)
     }
+    // A fallback LIST can succeed for a file, even when a previously
+    // visited parent has since been replaced with one.
+    const expectFileCollision = async name => {
+      await page.evaluate(async name => {
+        const panel = window.refs.get('sftp-' + window.store.activeTabId)
+        const { canPage, sftp } = panel
+        const { list, stat } = sftp
+        panel.canPage = false
+        sftp.list = async () => [{ name: 'collision', type: '-' }]
+        if (!name) sftp.stat = () => stat('/collision')
+        try {
+          await panel.browseDirectory('local', name)
+        } finally {
+          Object.assign(sftp, { list, stat })
+          panel.canPage = canPage
+        }
+      }, name)
+      const warning = page.locator('.notification.warning').filter({ hasText: 'Not a directory' })
+      await expect(warning).toBeVisible()
+      await warning.locator('.notification-close').click()
+    }
     await paths(local, '/')
     await expect(toggle).toHaveAttribute('aria-pressed', 'false')
     await expect(toggle.locator('.anticon-disconnect')).toBeVisible()
@@ -78,6 +99,8 @@ test('synchronized browsing opens matching folders together and preserves both p
     await paths(join(local, 'shared'), '/shared')
     await open(right, 'nested')
     await paths(join(local, 'shared', 'nested'), '/shared/nested')
+    await expectFileCollision()
+    await paths(join(local, 'shared', 'nested'), '/shared/nested')
     await left.locator('.parent-file-item').dblclick()
     await paths(join(local, 'shared'), '/shared')
     await right.locator('.anticon-arrow-up').click()
@@ -92,23 +115,7 @@ test('synchronized browsing opens matching folders together and preserves both p
     expect(existsSync(join(remote, 'local-only'))).toBe(false)
     expect(existsSync(join(local, 'remote-only'))).toBe(false)
 
-    // Simulate a fallback LIST that would succeed even for a regular file.
-    await page.evaluate(async () => {
-      const panel = window.refs.get('sftp-' + window.store.activeTabId)
-      const { canPage, sftp } = panel
-      const { list } = sftp
-      panel.canPage = false
-      sftp.list = async () => [{ name: 'collision', type: '-' }]
-      try {
-        await panel.browseDirectory('local', 'collision')
-      } finally {
-        sftp.list = list
-        panel.canPage = canPage
-      }
-    })
-    const collision = page.locator('.notification.warning').filter({ hasText: 'Not a directory' })
-    await expect(collision).toBeVisible()
-    await collision.locator('.notification-close').click()
+    await expectFileCollision('collision')
     await paths(local, '/')
 
     // A local refresh can supersede a remote page without another remote read.
