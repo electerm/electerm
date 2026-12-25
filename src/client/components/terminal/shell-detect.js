@@ -1,45 +1,47 @@
 /**
  * Remote shell detection.
  *
- * Kept out of shell.js on purpose: it needs the network (runCmd), which drags
+ * Kept out of shell.js on purpose: it needs the network (exec channel), which drags
  * the whole app runtime into the import graph. shell.js stays pure so the
  * startup queue can be imported (and unit tested) on its own.
  */
-import { execCmd, runCmd } from './terminal-apis.js'
-import { parseRemoteShell } from './shell.js'
+import { execCmd } from './terminal-apis.js'
+import { parseRemoteShellProbe } from './shell.js'
 import { shellName } from './ssh-reload-state.js'
 
 // SSH exec runs under the account shell. Checking $SHELL avoids guessing
 // based on which shell binaries happen to be installed on the host.
 const accountShellCommand = 'printf "%s\\n" "$SHELL"'
 const approvalProbeTimeout = 2000
+const remoteShellProbeTimeout = 3000
 
 export async function detectRemoteShell (pid) {
-  let r
+  let timer
   try {
     // { silent: true } so this best-effort probe does not emit a
-    // transport-level fetch warning; a single, clearer warning is logged
-    // below if it fails.
-    r = await runCmd(pid, accountShellCommand, { silent: true })
+    // transport-level fetch warning; the terminal stays a plain interactive
+    // session whenever the answer cannot be confirmed.
+    const result = await Promise.race([
+      execCmd(pid, accountShellCommand, remoteShellProbeTimeout, { silent: true }),
+      new Promise(resolve => {
+        timer = setTimeout(() => resolve({ timedOut: true }), remoteShellProbeTimeout)
+      })
+    ])
+    return parseRemoteShellProbe(result)
   } catch (err) {
-    // Non-fatal: the interactive shell already opened, so the terminal keeps
-    // working. This commonly happens when the server limits concurrent
-    // sessions (sshd MaxSessions) or the account uses a forced/restricted
-    // command, which rejects the auxiliary exec channel with
-    // "(SSH) Channel open failure: open failed". A refused channel still
-    // means a normal ssh host, so keep assuming a POSIX login shell.
-    console.warn('detectRemoteShell: exec channel rejected by server, assuming sh —', err?.message || err)
-    return 'sh'
+    // Network devices and restricted servers often reject the auxiliary exec
+    // channel. Unknown is the safe answer: do not guess `sh`, or a shell
+    // script gets typed into a device CLI and its output is hidden while we
+    // wait for an OSC 633 confirmation that will never arrive.
+    console.warn('detectRemoteShell: probe unavailable, keeping plain terminal —', err?.message || err)
+    return ''
+  } finally {
+    clearTimeout(timer)
   }
-
-  // Anything that is not a shell path - an error banner, a prompt, nothing -
-  // is "unknown", not "sh": injecting there types a Bourne script into a CLI
-  // that cannot run it (issue #4610).
-  return parseRemoteShell(r)
 }
 
-// Approval requires a verified executable. detectRemoteShell assumes 'sh' on
-// a refused channel for terminal startup, which would grant an exemption here.
+// Approval requires a verified executable. detectRemoteShell already returns ''
+// unless the startup probe succeeded, so neither path can borrow a guess.
 export async function probeAccountShell (pid) {
   let timer
   try {

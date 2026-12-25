@@ -33,11 +33,11 @@ function isShellPrompt (session, line, shell, afterExpect = false) {
     (ending === '$' && /^[\p{L}\p{M}\p{N}_.-]+:[\p{L}\p{M}\p{N}_.~/-]+ [\p{L}\p{M}\p{N}_.-]+$/u.test(prefix))
 }
 
-function promptLine (session, afterExpect = false) {
+function promptLine (session, afterExpect = false, duringStartup = false) {
   const addon = session?.attachAddon
   if (!addon || session.onClose || session.onZmodem || session.state?.sessionStopped ||
       addon.disposed || addon.socket?.readyState !== 1 || !addon.hasReceivedInitialData ||
-      addon.outputSuppressed || (!afterExpect && session.startupQueue?.running) ||
+      addon.outputSuppressed || (!afterExpect && !duringStartup && session.startupQueue?.running) ||
       addon._bufferChars || addon._pendingInputUnknown ||
       addon._lastInputTime > addon.getLastOutputTime() ||
       addon._lineHasUnsubmittedInput() || (!afterExpect && session.cmdAddon?.currentCommand)) return ''
@@ -68,9 +68,9 @@ function isInteractiveArgument (shell, arg) {
   return ['-nologo', '-noprofile'].includes(arg.toLowerCase())
 }
 
-export async function getIdleShellType (tabId, { afterExpect = false } = {}) {
+export async function getIdleShellType (tabId, { afterExpect = false, duringStartup = false } = {}) {
   const session = refs.get('term-' + tabId)
-  let line = promptLine(session, afterExpect)
+  let line = promptLine(session, afterExpect, duringStartup)
   if (!line) return ''
   let shell
   if (session.isLocal()) {
@@ -82,7 +82,7 @@ export async function getIdleShellType (tabId, { afterExpect = false } = {}) {
     const { attachAddon, pid } = session
     shell = await getAccountShell(attachAddon, pid)
     if (refs.get('term-' + tabId) !== session || session.attachAddon !== attachAddon || session.pid !== pid) return ''
-    line = promptLine(session, afterExpect)
+    line = promptLine(session, afterExpect, duringStartup)
   }
   return isShellPrompt(session, line, shell, afterExpect) ? shell : ''
 }

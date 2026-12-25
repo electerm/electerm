@@ -27,6 +27,8 @@ import {
   getAlternateBufferSnapshot,
   shouldCaptureTerminalReloadState
 } from '../ssh-reload-state.js'
+import { getStartupDirectory } from '../startup-directory.js'
+import { captureBroadcastTargets, broadcastToTargets } from '../startup-broadcast.js'
 import {
   needsInteractiveInput,
   clearNeedsInteractiveInput
@@ -188,12 +190,19 @@ export const socketMixin = {
       opts.encode = serialEncoding(this.props.tab.encode)
     }
     if (isLocalType) {
-      // The local pty is spawned in this directory (server/session-local.js),
-      // so the bookmark value - and, when the bookmark has none, the global
-      // "start directory: local" setting - has to reach the server (#4737).
-      opts.startDirectoryLocal = tab.startDirectoryLocal ||
-        config.startDirectoryLocal ||
-        ''
+      // The local pty is spawned in this directory (server/session-local.js).
+      // A restored session resumes its saved cwd here instead of starting in
+      // the bookmark directory and waiting for the startup queue to type a
+      // `cd` after shell integration is ready. The server still validates the
+      // path and falls back to the home directory, so a stale saved directory
+      // cannot break the spawn.
+      opts.startDirectoryLocal = getStartupDirectory({
+        tab,
+        config,
+        local: true,
+        restorable: this.isShellTerminal(),
+        initFolder: window.initFolder
+      })
     }
     const liveTab = window.store.tabs.find(t => t.id === id)
     const source = sharedSshRequests.get(liveTab)
@@ -253,6 +262,9 @@ export const socketMixin = {
       return
     }
     this.supportsLocalCwd = r.supportsLocalCwd === true
+    // Older servers support background cwd following but not the one-shot
+    // startup query. Never send an unknown control frame into their PTY.
+    this.supportsStartupCwd = r.supportsStartupCwd === true
     this.port = r.port
     this.sessionEndpoint = r
     this.sshShareToken = r.shareToken
@@ -444,20 +456,12 @@ export const socketMixin = {
     )
   },
 
-  broadcastSocketData (data) {
-    if (this.sendingBatchInput || !this.isActiveTerminal() || !this.props.broadcastInput) {
-      return
-    }
+  getBroadcastTargets () {
+    return captureBroadcastTargets(this, window.refs)
+  },
 
-    window.refs.forEach((termRef, refId) => {
-      if (
-        refId !== this.id &&
-        refId.startsWith('term-') &&
-        this.canReceiveBroadcast(termRef)
-      ) {
-        termRef.socket.send(data)
-      }
-    })
+  broadcastSocketData (data, targets = this.getBroadcastTargets()) {
+    broadcastToTargets(data, targets)
   },
 
   onerrorSocket (err) {

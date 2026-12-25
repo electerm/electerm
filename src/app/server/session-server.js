@@ -21,7 +21,7 @@ const {
   setTerminalLogPath,
   startTerminalLogFile
 } = require('./session-api')
-const { supportsLocalCwd, watchLocalCwd } = require('./local-cwd')
+const { supportsLocalCwd, watchLocalCwd, replyStartupLocalCwd } = require('./local-cwd')
 const { normalizeExitStatus } = require('../common/exit-status')
 const wsDec = require('./ws-dec')
 const { zmodemManager } = require('./zmodem')
@@ -581,6 +581,10 @@ if (type === 'rdp') {
                 term.serialEvent(parsed, ws)
                   .catch(err => log.error('serial-event', err))
               }
+              return
+            }
+            if (parsed.action === 'get-local-cwd') {
+              replyStartupLocalCwd(term, ws, parsed).catch(err => log.error(err))
               return
             }
             if (parsed.action === 'follow-local-cwd') {

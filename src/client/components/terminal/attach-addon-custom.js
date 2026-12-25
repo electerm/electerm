@@ -1,5 +1,5 @@
 import { loadAttachAddon } from './xterm-loader.js'
-import { promptText } from './automation/strip-ansi.js'
+import { promptText, stripAnsi } from './automation/strip-ansi.js'
 
 // Cursor-positioning sequences stripped from the head of surviving output
 // after a drop. These are either relative (ESC[nA rewinds n rows) or restore
@@ -16,6 +16,9 @@ const CURSOR_ESC_FINALS = new Set(['7', '8', 'D', 'E', 'M'])
 // units). Past this the rest of the hidden output is dropped instead of
 // growing the buffer without limit.
 const MAX_SUPPRESSED_CHARS = 200000
+// Bounded tail of passively received initial output. Used only to recognize
+// a network-device CLI before shell integration writes anything.
+const MAX_STARTUP_SCREEN_CHARS = 32768
 // A 1024-character Expect prompt can also contain terminal styling.
 const MAX_RAW_PROMPT_CHARS = 4096
 
@@ -182,6 +185,7 @@ export default class AttachAddonCustom {
     this.outputSuppressed = false
     this.suppressedData = []
     this.suppressedChars = 0
+    this._startupOutput = ''
     // Partial OSC 633 frame carried across chunks while suppression is active.
     this._osc633Carry = ''
     this.suppressTimeout = null
@@ -217,6 +221,7 @@ export default class AttachAddonCustom {
     this._lastOutputLine = ''
     this._outputLineTruncated = false
     this._passwordPromptDetected = false
+    this._startupAuthInputActive = false
     this._pendingEchoCheck = null
     this._echoCheckTimer = null
     // Write coalescing: terminal output is buffered and flushed on a short
@@ -268,14 +273,34 @@ export default class AttachAddonCustom {
     }
   }
 
+  _captureStartupInput = (data, { startupWrite = false, fromTerminal = false, report = false } = {}) => {
+    const pane = this.term?.parent
+    const queue = pane?.startupQueue
+    if (!queue?.inputGate?.isActive(this)) return false
+    // 用户名和部分 OTP 会回显，开始输入后整行仍属认证，直到提交或中断。
+    if (this._passwordPromptDetected || this._isAuthPrompt()) this._startupAuthInputActive = true
+    const suppressBroadcast = !!(pane.sendingBatchInput || !pane.isActiveTerminal?.() || !pane.props?.broadcastInput)
+    return queue.inputGate.capture(this, data,
+      startupWrite || report || this._startupAuthInputActive, {
+        fromTerminal,
+        suppressBroadcast,
+        broadcastTargets: !suppressBroadcast ? pane.getBroadcastTargets?.() : undefined
+      })
+  }
+
   _initBase = async () => {
     const AttachAddon = await loadAttachAddon()
     const base = new AttachAddon(this._socket, { bidirectional: this._bidirectional })
     this._sendData = (data, startupWrite = false, fromTerminal = false) => {
+      // Upstream sends query replies while parsing output; never hold them behind the input gate.
+      const report = this._pendingWrite ? isTerminalReport(data) : data === ESC + '[I' || data === ESC + '[O'
+      if (this._captureStartupInput(data, { startupWrite, fromTerminal, report })) return
+      // 快捷命令也会使旧提示符失效；回显到达前不得据此再次注入。
+      if (!startupWrite && !fromTerminal && !report) {
+        this._lastInputTime = Date.now()
+        this._trackPendingInput(data)
+      }
       if (!startupWrite) {
-        // Query replies are generated while parsing a write. Outside that
-        // window only focus events can arrive independently of output.
-        const report = this._pendingWrite ? isTerminalReport(data) : data === ESC + '[I' || data === ESC + '[O'
         if (typeof data === 'string' && data && !report) {
           // Quick commands and word-motion shortcuts bypass xterm's onData.
           // Include them in the same line used to recognize delayed SSH echoes.
@@ -289,6 +314,7 @@ export default class AttachAddonCustom {
         base._sendData(data)
       }
       if (submitsInput(data)) {
+        this._startupAuthInputActive = false
         // Keyboard, saved passwords and automation triggers share this write.
         // A response with its own Enter submits the same line as a typed Enter.
         if (this._passwordPromptDetected) {
@@ -326,6 +352,10 @@ export default class AttachAddonCustom {
   // is measured against.
   getLastOutputTime = () => {
     return this._lastDataTime
+  }
+
+  getStartupOutput = () => {
+    return this._startupOutput
   }
 
   /**
@@ -381,6 +411,11 @@ export default class AttachAddonCustom {
     this.suppressedData = []
     this.suppressedChars = 0
     this._osc633Carry = ''
+    // Remember the line the prompt occupied. Nothing visible is written during
+    // the window, so if the same line is still intact when the shell reports
+    // its cwd, the integration's prompt repaint can replace it in place
+    // instead of starting a second, identical prompt line.
+    this._suppressionLine = this._readInputLine()
     this.onSuppressionEndCallback = onEnd
     this.suppressTimeout = setTimeout(() => {
       if (!discardOnTimeout) {
@@ -407,6 +442,7 @@ export default class AttachAddonCustom {
     }
     this.outputSuppressed = false
     this._osc633Carry = ''
+    this._suppressionLine = null
 
     const pending = this.suppressedData
     this.suppressedData = []
@@ -463,7 +499,8 @@ export default class AttachAddonCustom {
           'xmodem-event',
           // serial line status, see session/serial-control.jsx
           'serial-event',
-          'local-cwd'
+          'local-cwd',
+          'local-cwd-response'
         ]
         if (controlActions.includes(msg.action)) {
           return
@@ -476,7 +513,9 @@ export default class AttachAddonCustom {
   }
 
   static passwordPromptPatterns = [
-    /password\s*[:\]>]\s*$/i,
+    // The keyword must start a token (or the line), not be the last word of a
+    // path: `PS C:\src\password>` and `me@host:~/password>` are prompts.
+    /(?:^|[\s[(<])password\s*[:\]>]\s*$/i,
     /\[sudo\]\s*password\s+for\s+\S+\s*:\s*$/i,
     /enter\s+passphrase/i,
     /enter\s+password/i,
@@ -486,6 +525,32 @@ export default class AttachAddonCustom {
     /passwort[:\]]\s*$/i,
     /contraseña[:\]]\s*$/i
   ]
+
+  // Authentication prompts that are not a plain "Password:" line - an OTP,
+  // a passcode, a one-time code, a login name. They must not wait behind the
+  // startup-directory input hold: a login challenge has a short lifetime, and
+  // an unsent response times out. Deliberately separate from the password
+  // patterns above, which also drive the password dropdown UI. Same token
+  // boundary rule: a path that ends in `login>` is a shell prompt.
+  static authPromptPattern =
+    /(?:^|[\s[(<])(?:passcode|one[- ]time\s+(?:password|code)|verification\s+code|authenticator\s+code|security\s+code|enter\s+code|otp|mfa|2fa|two[- ]factor|token|pin|login|username|senha|пароль|wachtwoord)\s*[:\]>]\s*$/i
+
+  _isAuthPrompt = () => {
+    const raw = this._lastOutputLine
+    if (!raw) {
+      return false
+    }
+    const line = stripAnsi(raw, { colorsOnly: true }).trim()
+    // A PowerShell prompt can legitimately end in a directory named `login`
+    // or `password`; it is never an authentication challenge.
+    if (!line || /^PS\s+[A-Za-z]:[\\/]/.test(line)) {
+      return false
+    }
+    return (
+      AttachAddonCustom.passwordPromptPatterns.some(p => p.test(line)) ||
+      AttachAddonCustom.authPromptPattern.test(line)
+    )
+  }
 
   _passwordPromptLine = (str) => {
     // Extract last non-empty line from the output
@@ -497,7 +562,8 @@ export default class AttachAddonCustom {
     this._outputLineTruncated = tail.length > MAX_RAW_PROMPT_CHARS || (lines.length === 1 && this._outputLineTruncated)
     this._lastOutputLine = tail.slice(-MAX_RAW_PROMPT_CHARS)
     for (let i = lines.length - 1; i >= 0; i--) {
-      const line = lines[i].trim()
+      // 按可见文字匹配密码，保留原始带样式文本用于显示和跨块拼接。
+      const line = promptText(lines[i]).text.trim()
       if (line) {
         return AttachAddonCustom.passwordPromptPatterns.some(p => p.test(line)) ? lines[i] : ''
       }
@@ -667,6 +733,10 @@ export default class AttachAddonCustom {
       }
     }
 
+    if (!this.outputSuppressed && str) {
+      this._startupOutput = (this._startupOutput + str).slice(-MAX_STARTUP_SCREEN_CHARS)
+    }
+
     if (!this.outputSuppressed) this._handleEchoDetection(str)
     let tapData = str
     const passwordLine = this._passwordPromptLine(str)
@@ -690,6 +760,8 @@ export default class AttachAddonCustom {
       const frame = this._findOsc633Frame(buf)
       this._osc633Carry = this._osc633PartialTail(frame ? buf.slice(frame.lastEnd) : buf)
       const wasHidden = this.outputSuppressed
+      // Read the snapshot before stopOutputSuppression clears it.
+      const promptLine = this._suppressionLine
       if (frame?.hasCwd || (frame && !this.onSuppressionEndCallback)) {
         this.stopOutputSuppression(true, frame.hasCwd)
       }
@@ -699,7 +771,12 @@ export default class AttachAddonCustom {
         this.outputSuppressed = false
         this.suppressedData = []
         this.suppressedChars = 0
-        const visible = '\r\n' + buf.slice(frame.start)
+        // Reuse the prompt line only when unchanged, preserving the duplicate-prompt fix.
+        const current = this._readInputLine()
+        const replaceLine = !!promptLine && !!current &&
+          current.row === promptLine.row && current.text === promptLine.text
+        const visible = (replaceLine ? '\r\x1b[J' : '\r\n') + buf.slice(frame.start)
+        // Still run the upstream step that updates Expect state from the visible prompt.
         this._passwordPromptLine(visible)
         this._enqueueWrite(visible)
         return
@@ -861,13 +938,13 @@ export default class AttachAddonCustom {
   }
 
   sendToServer = (data) => {
-    // xterm sends focus, cursor-position and device-attribute reports through
-    // onData too. ConPTY requests them before the first PowerShell prompt.
-    // Forward them without turning a clean input line into a history recall.
+    // Keep upstream recognition of xterm reports so ConPTY is not blocked by the input gate.
     if (isTerminalReport(data)) {
       this._sendData(data, false, true)
       return
     }
+    // 普通输入保留发送来源和广播状态，认证响应仅在确实显示认证提示时直通。
+    if (this._captureStartupInput(data, { fromTerminal: true })) return
     this._lastInputTime = Date.now()
     this._trackPendingInput(data)
     // Start echo detection when password prompt is suspected
@@ -953,6 +1030,18 @@ export default class AttachAddonCustom {
     if (this.suppressTimeout || this.outputSuppressed || this.term?.parent?.startupQueue?.expect?.addon === this) {
       return
     }
+    // The keepalive writes a newline to the PTY. While the startup directory
+    // is still being restored that newline would land in front of the
+    // buffered user input (and the command it belongs to). At a password/MFA
+    // prompt the original typed-line check below is the safer guard, so it
+    // keeps running.
+    const startupQueue = this.term?.parent?.startupQueue
+    if (startupQueue?.inputGate?.isActive(this) && !startupQueue.pausedForPassword) {
+      return
+    }
+    if (this._isAuthPrompt()) {
+      return
+    }
     // The keepalive makes the server write a newline to the PTY, which would
     // submit a command the user has typed but not yet run.
     if (this.term?.parent?.invalidateImagePaste || this._lineHasUnsubmittedInput()) {
@@ -999,6 +1088,8 @@ export default class AttachAddonCustom {
       return
     }
     this.disposed = true
+    this._startupAuthInputActive = false
+    this._startupOutput = ''
     if (this._socket.onTerminalDrain === this._drainOutput) this._socket.onTerminalDrain = null
     this.term?.parent?.startupQueue?.cancelExpect?.(this)
     this._stopKeepalive()

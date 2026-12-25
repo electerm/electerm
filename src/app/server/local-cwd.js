@@ -2,7 +2,7 @@
 // The renderer never supplies an OS pid. Job control can be off, or a short-
 // lived foreground job can exit mid-read; in either case use the owning shell.
 const { execFile } = require('node:child_process')
-const { readFile, readlink } = require('node:fs/promises')
+const { readFile, readlink, realpath } = require('node:fs/promises')
 const { promisify } = require('node:util')
 const run = promisify(execFile)
 const supportsLocalCwd = ['darwin', 'linux'].includes(process.platform)
@@ -72,4 +72,30 @@ function watchLocalCwd (pid, publish) {
   }
 }
 
-module.exports = { supportsLocalCwd, watchLocalCwd }
+// One-shot query after the first prompt: unlike the background watcher, this
+// reads now, after the shell's startup files have had a chance to change cwd.
+// The OS pid is always taken from this session, never from the client.
+async function replyStartupLocalCwd (term, socket, request) {
+  if (typeof request.requestId !== 'string' || !request.requestId || request.requestId.length > 64 ||
+      socket.readyState !== 1) return
+  let cwd = ''
+  if (term.isLocal && supportsLocalCwd) {
+    cwd = await readLocalCwd(term.term.pid).catch(() => '') || ''
+    // macOS 的 /tmp、/var 和符号链接可能与 lsof 返回的物理路径不同。
+    // 只在原生 realpath 证明二者指向同一目录时，使用调用方的路径表示。
+    const requested = request.directory
+    if (cwd && typeof requested === 'string' && requested.startsWith('/') &&
+        requested.length <= 4096 && !/\p{Cc}/u.test(requested) && requested !== cwd) {
+      const [currentPath, requestedPath] = await Promise.all([
+        realpath(cwd).catch(() => ''),
+        realpath(requested).catch(() => '')
+      ])
+      if (currentPath && currentPath === requestedPath) cwd = requested
+    }
+  }
+  if (socket.readyState === 1) {
+    socket.s({ action: 'local-cwd-response', requestId: request.requestId, cwd })
+  }
+}
+
+module.exports = { supportsLocalCwd, watchLocalCwd, replyStartupLocalCwd }

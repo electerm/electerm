@@ -172,11 +172,39 @@ export function detectShellType (shellStr) {
  * @returns {string} 'bash' | 'zsh' | 'fish' | 'sh' | ''
  */
 export function parseRemoteShell (output) {
-  const shell = String(output || '').trim().toLowerCase()
-  if (!shell.startsWith('/')) {
+  if (typeof output !== 'string') {
     return ''
   }
-  return detectShellType(shell)
+  const raw = output.trim()
+  // Only one absolute executable path is a valid answer. Any whitespace,
+  // extra output or control byte is a banner/error, not a shell path.
+  if (!raw.startsWith('/') || /[\s\p{Cc}]/u.test(raw)) {
+    return ''
+  }
+  const base = raw.split('/').pop().toLowerCase()
+  const supported = new Set([
+    'bash', 'zsh', 'fish', 'sh', 'dash', 'ash', 'ksh', 'mksh',
+    'powershell', 'pwsh'
+  ])
+  if (!supported.has(base)) {
+    return ''
+  }
+  const shell = detectShellType(raw)
+  return shellIntegrationTypes.has(shell) ? shell : ''
+}
+
+/**
+ * A shell is confirmed only by a successful exec probe: exit 0, no stderr,
+ * no timeout, and exactly one supported shell path. A rejected channel or
+ * CLI error stays unknown; guessing `sh` is what injected a script into a
+ * network device.
+ */
+export function parseRemoteShellProbe (result) {
+  if (!result || result.timedOut || result.exitCode !== 0 ||
+      String(result.stderr || '').trim()) {
+    return ''
+  }
+  return parseRemoteShell(result.stdout)
 }
 
 /**

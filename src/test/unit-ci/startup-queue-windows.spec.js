@@ -241,7 +241,8 @@ describe('Windows startup directory', () => {
   })
 
   // On supported consoles the renderer handles integration when the user's
-  // own arguments prevent injection at spawn.
+  // own arguments prevent injection at spawn. The directory goes first now:
+  // restoring it must not wait for the integration handshake.
   test('still types it when the user arguments own execution', async () => {
     const sent = await runQueue({
       shell: 'pwsh.exe',
@@ -249,8 +250,8 @@ describe('Windows startup directory', () => {
       args: ['-NoProfile', '-File', 'C:\\setup.ps1']
     })
     assert.equal(sent.length, 2)
-    assert.match(sent[0], /ELECTERM_SHELL_INTEGRATION/)
-    assert.equal(sent[1], expectedPowerShellCd('D:\\work') + '\r')
+    assert.equal(sent[0], expectedPowerShellCd('D:\\work') + '\r')
+    assert.match(sent[1], /ELECTERM_SHELL_INTEGRATION/)
   })
 
   // cmd cannot report a cwd from its prompt: injecting the PowerShell script

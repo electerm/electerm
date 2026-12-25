@@ -29,6 +29,35 @@ describe('remote shell probe parsing', () => {
     assert.equal(parseRemoteShell('   \r\n'), '')
     assert.equal(parseRemoteShell(undefined), '')
   })
+
+  test('only accepts the exact path of a supported shell', async () => {
+    const { parseRemoteShell } = await load()
+    for (const output of [
+      '/usr/bin/cli',
+      '/usr/bin/nu',
+      '/bin/tcsh',
+      '/bin/bash\n/usr/bin/cli',
+      '/bin/bash --login',
+      'bash',
+      '/bin/bash\x00'
+    ]) {
+      assert.equal(parseRemoteShell(output), '', JSON.stringify(output))
+    }
+  })
+
+  test('requires a successful exec result without stderr or timeout', async () => {
+    const { parseRemoteShellProbe } = await load()
+    assert.equal(parseRemoteShellProbe({ exitCode: 0, stdout: '/bin/bash\n', stderr: '', timedOut: false }), 'bash')
+    for (const result of [
+      { exitCode: 0, stdout: '/bin/bash\n', stderr: '', timedOut: true },
+      { exitCode: 1, stdout: '/bin/bash\n', stderr: '', timedOut: false },
+      { exitCode: null, stdout: '/bin/bash\n', stderr: '', timedOut: false },
+      { exitCode: 0, stdout: '/bin/bash\n', stderr: 'profile failed', timedOut: false },
+      { exitCode: 0, stdout: '/usr/bin/cli\n', stderr: '', timedOut: false }
+    ]) {
+      assert.equal(parseRemoteShellProbe(result), '')
+    }
+  })
 })
 
 describe('shell detection', () => {
