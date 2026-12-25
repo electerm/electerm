@@ -224,7 +224,7 @@ npm run fix
 ```bash
 npm run b
 npm run prepare-test
-cp ./src/build/.sample.env ./.env
+# 如果项目根目录下没有 .env，npm install 会创建它，并将 DATA_PATH 设为项目根目录下的 data 目录。
 
 # edit .env, fill your test host/username/password, may only works in mac OS
 npm run test

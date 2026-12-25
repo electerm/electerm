@@ -224,7 +224,7 @@ npm run fix
 ```bash
 npm run b
 npm run prepare-test
-cp ./src/build/.sample.env ./.env
+# プロジェクトのルートに .env がない場合、npm install が作成し、DATA_PATH にルート直下の data ディレクトリを設定します。
 
 # .env を編集して、テスト用のホスト/ユーザー名/パスワードを入力してください。mac OS でのみ動作する可能性があります
 npm run test

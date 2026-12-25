@@ -224,7 +224,7 @@ npm run fix
 ```bash
 npm run b
 npm run prepare-test
-cp ./src/build/.sample.env ./.env
+# npm install creates .env if missing and sets DATA_PATH to the project’s data directory.
 
 # edit .env, fill your test host/username/password, may only works in mac OS
 npm run test
