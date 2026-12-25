@@ -344,6 +344,35 @@ for (const chunks of [
   })
 }
 
+test('a trigger can answer before a trailing color sequence is complete', async t => {
+  const { createTriggerManager } = await import('../../client/components/terminal/automation/index.js')
+  const { queue, host, addon, sent } = await session(t)
+  host.props.config.showCmdSuggestions = false
+  host.props.tab.startDirectory = '/srv'
+  const manager = createTriggerManager({
+    attachAddon: addon,
+    send: payload => addon._sendData(payload),
+    getTriggers: () => [{
+      id: 'login',
+      match: { type: 'text', value: 'Verification code:' },
+      action: { type: 'send', value: 'test-response' },
+      sendEnter: true
+    }]
+  })
+  t.after(() => manager.dispose())
+  queue.runInitScript()
+  addon.sendToServer('pwd\r')
+  addon.writeToTerminal('Verification code: \x1b[')
+  await t.waitFor(() => assert.deepEqual(sent, ['test-response\r']))
+  addon.writeToTerminal('0m')
+  assert.equal(queue.pausedForPassword, addon)
+  assert.deepEqual(queue.inputGate.pending, ['pwd\r'])
+  addon.writeToTerminal('\r\nuser@host:~$ ')
+  queue.onShellPrompt()
+  await t.waitFor(() => assert.equal(queue.running, false))
+  assert.deepEqual(sent, ['test-response\r', "cd -- '/srv'\r", 'pwd\r'])
+})
+
 test('a broadcast focus change cannot begin a response to an out-of-band challenge', async t => {
   const { sendBroadcastToTarget } = await import('../../client/components/terminal/startup-broadcast.js')
   const { queue, host, addon, sent } = await session(t)

@@ -53,6 +53,12 @@ function submitsInput (data) {
   return typeof data === 'string' && (data.endsWith('\r') || data.endsWith('\n') || data.endsWith('\x03'))
 }
 
+// A trigger can reply before the closing bytes of a styling sequence arrive.
+// Both prompt detection and the input gate must see the same visible text.
+function visiblePromptText (raw) {
+  return stripAnsi(promptText(raw).text).trim()
+}
+
 function ansiSequenceEnd (str, start) {
   const type = str[start + 1]
   if (!type) {
@@ -551,22 +557,16 @@ export default class AttachAddonCustom {
   static authPromptPattern =
     /(?:^|[\s[(<])(?:passcode|one[- ]time\s+(?:password|code)|verification\s+code|authenticator\s+code|security\s+code|enter\s+code|otp|mfa|2fa|two[- ]factor|token|pin|login|username|senha|пароль|wachtwoord)\s*[:\]>]\s*$/i
 
-  _isAuthPrompt = () => this._authPromptAbove || this._matchesAuthPrompt(this._lastOutputLine)
+  _isAuthPrompt = () => this._authPromptAbove || !!this._authPromptKind(visiblePromptText(this._lastOutputLine))
 
-  _matchesAuthPrompt = (raw) => {
-    if (!raw) {
-      return false
-    }
-    const line = stripAnsi(raw, { colorsOnly: true }).trim()
+  _authPromptKind = (line) => {
     // A PowerShell prompt can legitimately end in a directory named `login`
     // or `password`; it is never an authentication challenge.
     if (!line || /^PS\s+[A-Za-z]:[\\/]/.test(line)) {
-      return false
+      return ''
     }
-    return (
-      AttachAddonCustom.passwordPromptPatterns.some(p => p.test(line)) ||
-      AttachAddonCustom.authPromptPattern.test(line)
-    )
+    if (AttachAddonCustom.passwordPromptPatterns.some(p => p.test(line))) return 'password'
+    return AttachAddonCustom.authPromptPattern.test(line) ? 'challenge' : ''
   }
 
   _readAuthPrompt = (str) => {
@@ -582,15 +582,14 @@ export default class AttachAddonCustom {
       // 按可见文字匹配密码，保留原始带样式文本用于显示和跨块拼接。
       // Cursor visibility and erase controls are meaningful to Expect but
       // don't make an otherwise blank input field a new prompt.
-      const line = stripAnsi(promptText(lines[i]).text).trim()
+      const line = visiblePromptText(lines[i])
       if (line) {
         // Some login programs put the input field on the following line.
         // Preserve the challenge across blank chunks without changing the
         // raw cursor line used by Expect.
-        const password = AttachAddonCustom.passwordPromptPatterns.some(p => p.test(line))
-        const challenge = password || this._matchesAuthPrompt(lines[i])
-        this._authPromptAbove = i < lines.length - 1 && challenge
-        return challenge ? { raw: lines[i], password } : null
+        const kind = this._authPromptKind(line)
+        this._authPromptAbove = i < lines.length - 1 && !!kind
+        return kind ? { raw: lines[i], password: kind === 'password' } : null
       }
     }
     return null
@@ -768,7 +767,7 @@ export default class AttachAddonCustom {
     // A query or a color change leaves the pre-submission prompt on screen.
     // Inspect the assembled line so a split control cannot count as text.
     if (this._awaitingOutput && !this.outputSuppressed &&
-        /[^\s\p{Cc}]/u.test(stripAnsi(promptText(this._lastOutputLine).text))) {
+        /[^\s\p{Cc}]/u.test(visiblePromptText(this._lastOutputLine))) {
       this._awaitingOutput = false
     }
     // Latch MFA and username challenges before echoed characters change
