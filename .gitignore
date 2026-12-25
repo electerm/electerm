@@ -76,7 +76,6 @@ typings/
 # dotenv environment variables file
 .env
 .env.test
-/data/
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache
@@ -141,3 +140,4 @@ ftp-root
 .cursor
 .lintcache
 .npmcache
+/data
