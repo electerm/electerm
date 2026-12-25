@@ -473,6 +473,31 @@ test('immediate command submission skips older desktop PTY frames but keeps the 
   assert.ok(writes.map(w => w.data).join('').endsWith('^C\r\n$ ' + reply))
 })
 
+test('only unbracketed embedded newlines submit a command during an interrupt', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+  for (const newline of ['\r', '\n']) {
+    const writes = []
+    const { addon, sent } = await expectTerminal(t, {}, {
+      write: (data, done) => writes.push({ data, done })
+    })
+    addon.socket.markInputBoundary = () => sent.push('boundary')
+    const paste = 'seq 10000' + newline + 'echo next'
+    const bracketed = '\x1b[200~' + paste + '\x1b[201~'
+    addon.writeToTerminal('x'.repeat(80000))
+    addon.sendToServer('\x03')
+    addon.sendToServer(bracketed)
+    addon.sendToServer(paste)
+    assert.deepEqual(sent, ['\x03', bracketed, 'boundary', paste])
+    const reply = 'result\r\n'.repeat(10000)
+    addon.writeToTerminal(reply)
+    for (const write of writes) {
+      write.done()
+      await nextTurn()
+    }
+    assert.ok(writes.map(w => w.data).join('').endsWith(reply))
+  }
+})
+
 test('repeated Ctrl+C renews the local window after the first batch has drained', async t => {
   const writes = []
   const { addon, sent } = await expectTerminal(t, {}, {
@@ -771,6 +796,30 @@ test('a rejected write does not block the next prompt', async t => {
   addon.writeToTerminal('ready> ')
   assert.deepEqual(writes, ['ready> '])
   assert.equal(addon._pendingWrite, null)
+})
+
+test('PowerShell ignores a prompt queued before the interrupt', async t => {
+  const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')
+  const term = new (require('@xterm/xterm').Terminal)()
+  t.after(() => term.dispose())
+  const { addon, sent } = await expectTerminal(t, {}, term)
+  term.parent.cmdAddon = new CommandTrackerAddon()
+  term.loadAddon(term.parent.cmdAddon)
+  term.parent.cmdAddon.powerShellVersion = '5.1'
+  addon.isWindowsShell = true
+  const send = addon.socket.send
+  addon.socket.send = data => {
+    if (!addon.holdInterruptInput?.(data, send)) send(data)
+  }
+  const prompt = '\x1b]633;A\x07PS> '
+  addon.writeToTerminal(prompt + 'previous\r\n' + 'x'.repeat(80000))
+  addon.sendToServer('\x03')
+  addon.sendToServer('echo next\r')
+  await new Promise(resolve => addon._drainOutput(resolve))
+  assert.deepEqual(sent, ['\x03'])
+  addon.writeToTerminal(prompt)
+  await new Promise(resolve => addon._drainOutput(resolve))
+  assert.deepEqual(sent, ['\x03', 'echo next\r'])
 })
 
 test('PowerShell type-ahead after a flood waits for its own prompt and can be cancelled', async t => {

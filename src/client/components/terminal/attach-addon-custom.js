@@ -385,7 +385,7 @@ export default class AttachAddonCustom {
     const timer = setTimeout(finish, INTERRUPT_BURST_MS)
     // Two rapid interrupts can redraw the prompt several times. ConPTY
     // discards input between redraws, so use the timeout for repeats.
-    const unsubscribe = repeated ? null : tracker.onPrompt(finish)
+    let unsubscribe
     this._cancelInterruptInput = () => finish(true)
     this.holdInterruptInput = (data, send) => {
       if (data === '\x03' || socket.port !== port || socket.attached === false) {
@@ -395,6 +395,13 @@ export default class AttachAddonCustom {
       if (isTerminalReport(data)) return false
       pending.push({ data, send })
       return true
+    }
+    // An earlier prompt may still be waiting in xterm's parser queue.
+    if (!repeated) {
+      const hold = this.holdInterruptInput
+      this._drainOutput(() => {
+        if (this.holdInterruptInput === hold && !unsubscribe) unsubscribe = tracker.onPrompt(finish)
+      })
     }
   }
 
@@ -423,11 +430,14 @@ export default class AttachAddonCustom {
           queue?.onUserInput?.(this, data)
           queue?.cancelExpect?.(this)
         }
-        if (submitsInput(data)) {
-          this._awaitingOutput = true
-          if (!this.holdInterruptInput && data !== '\x03' && Date.now() < this._interruptUntil) {
-            this._socket.markInputBoundary?.()
-          }
+        if (submitsInput(data)) this._awaitingOutput = true
+        // A multiline paste can run its first line while the last line is
+        // still being edited. Bracketed paste waits for a separate Enter.
+        if (this._interruptUntil && !this.holdInterruptInput &&
+            typeof data === 'string' && /[\r\n]/.test(data) &&
+            !(data.startsWith(ESC + '[200~') && data.endsWith(ESC + '[201~'))) {
+          if (Date.now() < this._interruptUntil) this._socket.markInputBoundary?.()
+          this._interruptUntil = 0
         }
         // Capture this before sending. A second Ctrl+C cancels held
         // PowerShell input, but the previous flood may still be in transit.
@@ -442,10 +452,6 @@ export default class AttachAddonCustom {
             this._interruptUntil = Date.now() + INTERRUPT_BURST_MS
             this._waitForPowerShell()
           }
-        } else if (submitsInput(data) && !this.holdInterruptInput) {
-          // Individual keystrokes can race the last burst. Enter starts
-          // the next command, whose reply must be preserved.
-          this._interruptUntil = 0
         }
       }
       if (submitsInput(data)) {
