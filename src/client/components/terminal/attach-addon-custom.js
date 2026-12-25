@@ -981,13 +981,23 @@ export default class AttachAddonCustom {
     // (and after the suppression early-return above, so suppressed
     // keepalive/shell-integration echo never triggers automations).
     if (this._dataTaps.size) {
-      for (const fn of this._dataTaps) {
-        try {
-          fn(tapData)
-        } catch (e) {
-          console.error('[dataTap]', e)
+      // Both trigger and wait scans retain 64 KiB. Feed a combined SSH
+      // snapshot in half-window chunks so matches can span boundaries.
+      let start = 0
+      do {
+        let end = interrupted ? Math.min(start + WRITE_WINDOW, tapData.length) : tapData.length
+        const next = tapData.charCodeAt(end)
+        if ((next >= 0xdc00 && next <= 0xdfff) || (next === 10 && tapData[end - 1] === '\r')) end--
+        const chunk = tapData.slice(start, end)
+        for (const fn of this._dataTaps) {
+          try {
+            fn(chunk)
+          } catch (e) {
+            console.error('[dataTap]', e)
+          }
         }
-      }
+        start = end
+      } while (start < tapData.length)
     }
     this._enqueueWrite(str)
   }

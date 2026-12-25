@@ -627,6 +627,34 @@ test('SSH skips only marked backlog, preserving taps, UTF-8 and large replies im
   assert.equal(socket.canInterruptOutput, null)
 })
 
+test('SSH snapshots still trigger automation near the start and across a chunk boundary', async t => {
+  const { createTriggerManager } = await import('../../client/components/terminal/automation/index.js')
+  const { createOutputWatch } = await import('../../client/components/terminal/automation/output-watch.js')
+  const { addon } = await expectTerminal(t)
+  const sent = []
+  const manager = createTriggerManager({
+    attachAddon: addon,
+    send: data => sent.push(data),
+    getTriggers: () => [{
+      id: 'done',
+      match: { type: 'text', value: 'job complete' },
+      action: { type: 'send', value: 'received' },
+      sendEnter: true,
+      mode: 'repeat'
+    }]
+  })
+  t.after(() => manager.dispose())
+  const watch = createOutputWatch()
+  t.after(addon.addDataTap(watch.push))
+  const { found } = watch.watch('first result')
+  const header = 'first result\r\njob complete\r\n'
+  const data = header.padEnd(32764, '.') + 'job complete\r\n' + 'log\r\n'.repeat(41000)
+  addon.writeToTerminal(data, true)
+  assert.deepEqual(sent, ['received\r', 'received\r'])
+  await found
+  assert.ok(addon._droppedChars > 0)
+})
+
 test('a truncated flood cannot leave the next prompt inside a split OSC', async t => {
   const { Terminal } = require('@xterm/xterm')
   const term = new Terminal()
