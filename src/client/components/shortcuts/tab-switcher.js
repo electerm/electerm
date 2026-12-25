@@ -1,3 +1,17 @@
+import { getShortcutValue, shortcutDefinitions } from './shortcut-utils.js'
+import { shortcutAlternatives } from './terminal-key-combo.js'
+
+// The extra modifier on one direction can be released mid-cycle. For
+// example, Alt+J and Ctrl+Alt+J share Alt even when starting in reverse.
+function cycleModifiers (event, direction, shortcuts) {
+  const held = ['ctrl', 'meta', 'alt', 'shift'].filter(key => event[key + 'Key'])
+  const opposite = direction === 1 ? 'app_prevTab' : 'app_nextTab'
+  const definition = shortcutDefinitions.find(d => d.name === opposite)
+  const alternatives = shortcutAlternatives(getShortcutValue(definition, shortcuts))
+  const shared = held.filter(key => alternatives.some(combo => combo.split('+').includes(key)))
+  return shared.length ? shared : held
+}
+
 // One history per split pane, local to this window. Only the final selection
 // of a held shortcut becomes a visit, even though each step shows a live tab.
 export class TabSwitcher {
@@ -17,7 +31,7 @@ export class TabSwitcher {
   }
 
   keyUp (event) {
-    if (this.cycle && !event[this.cycle.modifier]) this.finish()
+    if (this.cycle?.modifiers.some(key => !event[key + 'Key'])) this.finish()
   }
 
   // Observe activation from any source, including clicks, numbered shortcuts,
@@ -55,15 +69,13 @@ export class TabSwitcher {
         if (tab.batch === batch) ids.add(tab.id)
       }
       if (ids.size < 2) return
-      // Shift reverses direction while Ctrl remains down. Rebound shortcuts
-      // can use another modifier, or a mouse button without one.
-      const modifier = ['ctrlKey', 'metaKey', 'altKey', 'shiftKey'].find(key => event[key])
-      this.cycle = { batch, layout, ids: [...ids], selected: activeTabId, modifier }
+      const modifiers = cycleModifiers(event, direction, store._config.shortcuts)
+      this.cycle = { batch, layout, ids: [...ids], selected: activeTabId, modifiers }
     }
     const cycle = this.cycle
     const { ids, selected, batch } = cycle
     cycle.selected = ids[(ids.indexOf(selected) + direction + ids.length) % ids.length]
     store.clickTab(cycle.selected, batch)
-    if (!cycle.modifier) this.finish()
+    if (!cycle.modifiers.length) this.finish()
   }
 }

@@ -8,7 +8,7 @@ import { autoRun } from 'manate'
 import { shortcutExtend } from './shortcut-handler.js'
 import { TabSwitcher } from './tab-switcher.js'
 import { getKeyCombo } from './terminal-key-combo.js'
-import { throttle } from 'lodash-es'
+import { debounce, throttle } from 'lodash-es'
 import { splitConfig } from '../../common/constants'
 import { refs, refsStatic } from '../common/ref'
 import keyControlPressed from '../../common/key-control-pressed'
@@ -23,13 +23,31 @@ function isInputActive () {
   )
 }
 
+// Keep both existing sequential delays together so switching modes can
+// cancel pending steps before they interrupt a live MRU cycle.
+function sequentialShortcut (direction) {
+  const select = debounce(() => window.store.clickBioTab(direction), 100)
+  const step = throttle(select, 500)
+  return {
+    step,
+    cancel () {
+      step.cancel()
+      select.cancel()
+    }
+  }
+}
+
 class ShortcutControl extends React.PureComponent {
   tabSwitcher = new TabSwitcher()
 
   componentDidMount () {
-    this.tabWatch = autoRun(() => this.tabSwitcher.sync(window.store))
+    this.tabWatch = autoRun(() => {
+      if (window.store._config.tabSwitchingOrder === 'mru') this.cancelSequentialTabs()
+      this.tabSwitcher.sync(window.store)
+    })
     this.tabWatch.start()
     window.addEventListener('blur', this.finishTabSwitch)
+    document.addEventListener('focusin', this.onFocusIn, true)
     document.addEventListener('keyup', this.onKeyUp, true)
     document.addEventListener('keydown', this.onEvent, true)
     document.addEventListener('mousedown', this.onMouseDown)
@@ -39,7 +57,9 @@ class ShortcutControl extends React.PureComponent {
 
   componentWillUnmount () {
     this.tabWatch.stop()
+    this.cancelSequentialTabs()
     window.removeEventListener('blur', this.finishTabSwitch)
+    document.removeEventListener('focusin', this.onFocusIn, true)
     document.removeEventListener('keyup', this.onKeyUp, true)
     document.removeEventListener('keydown', this.onEvent, true)
     document.removeEventListener('mousedown', this.onMouseDown)
@@ -48,6 +68,14 @@ class ShortcutControl extends React.PureComponent {
   }
 
   finishTabSwitch = () => this.tabSwitcher.finish()
+
+  onFocusIn = e => {
+    if (!this.tabSwitcher.cycle) return
+    // A live preview can focus the newly visible terminal. Moving focus
+    // within that session or into another part of the UI ends traversal.
+    const session = e.target.closest('.session-current')
+    if (!session || session.contains(e.relatedTarget)) this.finishTabSwitch()
+  }
 
   onKeyUp = e => this.tabSwitcher.keyUp(e)
 
@@ -144,6 +172,7 @@ class ShortcutControl extends React.PureComponent {
 
   searchShortcut = e => {
     e.stopPropagation()
+    this.finishTabSwitch()
     if (window.store.inActiveFileManager) {
       this.getActiveSftp()?.focusFilter()
       return
@@ -207,19 +236,22 @@ class ShortcutControl extends React.PureComponent {
   prevTabShortcut = e => this.switchTab(-1, e)
   nextTabShortcut = e => this.switchTab(1, e)
 
-  // Keep the existing rate limits for sequential navigation. MRU steps must
-  // run before keyup so rapid presses can't land after the cycle is committed.
-  prevSequentialTab = throttle(() => window.store.clickPrevTab(), 500)
-  nextSequentialTab = throttle(() => window.store.clickNextTab(), 500)
+  prevSequentialTab = sequentialShortcut(-1)
+  nextSequentialTab = sequentialShortcut(1)
+
+  cancelSequentialTabs () {
+    this.prevSequentialTab.cancel()
+    this.nextSequentialTab.cancel()
+  }
 
   switchTab = (direction, e) => {
     const { store } = window
     if (store._config.tabSwitchingOrder === 'mru') {
       this.tabSwitcher.step(store, direction, e)
     } else if (direction === 1) {
-      this.nextSequentialTab()
+      this.nextSequentialTab.step()
     } else {
-      this.prevSequentialTab()
+      this.prevSequentialTab.step()
     }
   }
 

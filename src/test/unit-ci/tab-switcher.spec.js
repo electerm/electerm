@@ -38,6 +38,22 @@ test('restored tabs remain reachable and a rebound shortcut commits on its own m
   assert.equal(step(), 'c')
 })
 
+test('starting in reverse uses the modifier shared by both custom shortcuts', async t => {
+  const { store, switcher, step } = await setup(t)
+  store._config.shortcuts = {
+    app_nextTab_shortcut: 'alt+j',
+    app_prevTab_shortcut: 'ctrl+alt+j'
+  }
+  const reverse = { ctrlKey: true, altKey: true }
+  const forward = { altKey: true }
+  assert.equal(step(-1, reverse), 'd')
+  assert.equal(step(-1, reverse), 'c')
+  switcher.keyUp(forward)
+  assert.equal(step(1, forward), 'd')
+  switcher.keyUp({})
+  assert.equal(step(1, forward), 'a')
+})
+
 test('a cycle skips closed, moved and reloaded background tabs', async t => {
   const { store, switcher, step } = await setup(t)
   assert.equal(step(), 'b')
