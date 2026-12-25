@@ -73,7 +73,7 @@
  * the whole list down.
  *
  * A widget folder can come from the user's disk or from a git repository
- * (github.com / atomgit.com, see ./widget-source.js); both are installed by
+ * (github.com / atomgit.com, see ./user-widget-source.js); both are installed by
  * `importWidget`, so the rules below hold for either.
  */
 
@@ -88,7 +88,7 @@ const {
   isInside
 } = require('./paths')
 // only used by importWidgetFromSource, and it pulls in axios/tar lazily
-const { fetchWidgetSource } = require('./widget-source')
+const { fetchWidgetSource } = require('./user-widget-source')
 
 const WORKER_DEFAULT_ENTRY = 'index.js'
 const WIDGET_TYPES = ['once', 'instance', 'frontend']
