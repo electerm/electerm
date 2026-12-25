@@ -110,6 +110,7 @@ function getFishInlineIntegration () {
  */
 function getShInlineIntegration () {
   const marker = '\'$(printf "\\033]633;P;Cwd=%s\\a\\033]633;A\\a" "$PWD")\''
+  const promptEscapes = String.raw`*\\[uhHwW$]*|*'\['*'\]'*`
   return [
     // Guard on the PS1 marker, not the exported variable: a child shell may
     // inherit ELECTERM_SHELL_INTEGRATION=1 with a PS1 that was reset (su,
@@ -133,10 +134,11 @@ function getShInlineIntegration () {
     //
     // A line editor counts the marker as visible text unless it stands between
     // \[ and \]. BusyBox then wraps long commands too early, and redraws a
-    // line on the wrong row once the marker fills one. A shell without prompt
-    // escapes, such as dash, would print the brackets, so they are only added
-    // to a prompt that already uses escapes. The BusyBox default does.
-    `then case "$PS1" in *\\\\*) PS1='\\['${marker}'\\]'"$PS1";; *) PS1=${marker}"\${PS1:-# }";; esac`,
+    // line on the wrong row once the marker fills one. Look for prompt
+    // escapes for user, host, directory, privilege or nonprinting spans.
+    // A backslash alone also matches printf colors in dash and ksh, where
+    // the brackets would be printed literally.
+    `then case "$PS1" in ${promptEscapes}) PS1='\\['${marker}'\\]'"$PS1";; *) PS1=${marker}"\${PS1:-# }";; esac`,
     'export ELECTERM_SHELL_INTEGRATION=1',
     'fi'
   ].join('; ')

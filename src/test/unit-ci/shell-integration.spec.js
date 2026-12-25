@@ -219,8 +219,6 @@ describe('Bash prompt integration', { skip: process.platform === 'win32' }, () =
   })
 })
 
-// The guards must key on the installed hook, not the exported marker, on
-// every shell: the marker survives into child shells that lost the hooks.
 describe('sh prompt integration', { skip: process.platform === 'win32' }, () => {
   // Installs the integration twice, as a nested shell does, and returns PS1 as
   // the shell stores it, before the shell expands it to draw the prompt.
@@ -228,8 +226,9 @@ describe('sh prompt integration', { skip: process.platform === 'win32' }, () => 
     const { execFileSync } = require('node:child_process')
     const { getInlineShellIntegration } = await load()
     const install = getInlineShellIntegration('sh')
-    return execFileSync('sh', ['-c', `${install}; ${install}; printf %s "$PS1"`], {
-      env: { PATH: process.env.PATH, PS1: ps1 },
+    // Non-interactive sh on macOS clears an inherited PS1 at startup.
+    return execFileSync('sh', ['-c', `PS1="$1"; ${install}; ${install}; printf %s "$PS1"`, 'sh', ps1], {
+      env: { PATH: process.env.PATH },
       encoding: 'utf8'
     })
   }
@@ -238,9 +237,14 @@ describe('sh prompt integration', { skip: process.platform === 'win32' }, () => 
   // BusyBox counted the marker as visible text, so on Alpine and OpenWrt long
   // commands wrapped too early and arrow keys drew over earlier output.
   test('hides the marker from the width of a prompt with escapes', async () => {
-    for (const ps1 of ['\\w \\$ ', '\\[\\e]0;\\u@\\h: \\w\\a\\]\\u@\\h:\\w\\$ ']) {
+    for (const ps1 of ['\\w \\$ ', '\\h:\\w\\$ ', '\\[\\e[32m\\]lab$ ', '\\[\\e]0;\\u@\\h: \\w\\a\\]\\u@\\h:\\w\\$ ']) {
       assert.equal(await installOver(ps1), `\\[${marker}\\]${ps1}`)
     }
+  })
+
+  test('leaves printf escapes in a dash or ksh prompt unbracketed', async () => {
+    const ps1 = String.raw`$(printf "\033[32m")lab$ $(printf "\033[0m")`
+    assert.equal(await installOver(ps1), marker + ps1)
   })
 
   test('adds no brackets to a prompt without escapes', async () => {
@@ -249,6 +253,8 @@ describe('sh prompt integration', { skip: process.platform === 'win32' }, () => 
   })
 })
 
+// The guards must key on the installed hook, not the exported marker, on
+// every shell: the marker survives into child shells that lost the hooks.
 describe('injection guards', () => {
   test('bash exports after installing PROMPT_COMMAND and before tracking commands', async () => {
     const { getInlineShellIntegration } = await load()
