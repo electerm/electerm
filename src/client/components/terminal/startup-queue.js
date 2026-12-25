@@ -106,8 +106,8 @@ export class StartupQueue {
     // a spawn-injected shell integration does not wait for the same prompt a
     // second time.
     this.promptReadyAddon = null
-    // Any user command sent during startup needs a fresh prompt before
-    // another automatic write, even when it was typed after replay.
+    // Count input since the last verified prompt. A later SFTP follow
+    // request can start a new drain while a foreground job is still running.
     this.pendingUserInput = 0
     this.directoryReadyTimeoutMs = directoryReadyTimeoutMs
     this.directoryGiveUpMs = directoryGiveUpMs
@@ -447,10 +447,18 @@ export class StartupQueue {
     }
   }
 
+  pauseForChallenge = (addon) => {
+    // A configured Expect step may itself be the username or OTP responder.
+    if (!this.inputGate.isActive(addon) && (this.expect?.addon === addon ||
+        this.queue.find(item => item.type !== 'shell_integration')?.type === 'expect')) return
+    this.pauseForPassword(addon)
+  }
+
   waitingForAuth = (addon) => {
-    if (addon?._passwordPromptDetected ||
-        (this.inputGate.isActive(addon) && (addon._startupAuthInputActive || addon._isAuthPrompt?.()))) {
+    if (addon?._passwordPromptDetected) {
       this.pauseForPassword(addon)
+    } else if (addon?._startupAuthInputActive || addon?._isAuthPrompt?.()) {
+      this.pauseForChallenge(addon)
     }
     return !!this.pausedForPassword
   }
@@ -557,9 +565,14 @@ export class StartupQueue {
     if (this.expect?.addon === addon) this.expect?.finish(false)
   }
 
-  onUserInput = (addon) => {
-    if (this.running && this.addon === addon && !this.pausedForPassword && !this.inputGate.isActive(addon)) {
+  onUserInput = (addon, data) => {
+    if (this.addon === addon && !this.inputGate.isActive(addon) &&
+        !addon._passwordPromptDetected && !addon._startupAuthInputActive) {
       this.pendingUserInput++
+      // The first prompt after back-to-back submissions can belong to an
+      // earlier command (including cd). It cannot authorize the next script.
+      if (this.running && /[\r\n]/.test(data) &&
+          (addon._awaitingOutput || /[\r\n].*[\r\n]/.test(data))) this.overlappingInput = true
     }
   }
 
@@ -568,7 +581,8 @@ export class StartupQueue {
   verifyPromptAfterInput = async (addon, settle = false) => {
     const revision = this.pendingUserInput
     const token = this.token
-    if (addon._pendingInputUnknown || addon._lineHasUnsubmittedInput?.() || !this.hasStartupPrompt) return
+    if (this.overlappingInput || addon._pendingInputUnknown || addon._lineHasUnsubmittedInput?.() ||
+        !this.hasStartupPrompt) return
     if (settle) await this.waitForSettle()
     if (this.isClosed() || token !== this.token || addon !== this.addon || addon.disposed ||
         addon._pendingWrite || revision !== this.pendingUserInput || this.pausedForPassword) return
@@ -681,6 +695,8 @@ export class StartupQueue {
       return
     }
     this.running = true
+    this.drainToken = token
+    this.overlappingInput = false
     try {
       while (
         !this.isClosed() &&
@@ -697,13 +713,14 @@ export class StartupQueue {
           item.delay = 0
           continue
         }
-        if (this.pendingUserInput && (item.script || item.type === 'expect')) {
+        if (item.script || item.type === 'expect') {
           const addon = this.addon
-          if (!addon || addon.disposed) break
-          await this.verifyPromptAfterInput(addon, true)
-          if (this.isClosed() || token !== this.token || addon !== this.addon || addon.disposed) break
-          if (this.waitingForAuth(addon) || item !== this.queue[0]) continue
-          if (this.pendingUserInput) {
+          if (this.pendingUserInput && addon) {
+            await this.verifyPromptAfterInput(addon, true)
+            if (this.isClosed() || token !== this.token || addon !== this.addon || addon.disposed) break
+            if (this.waitingForAuth(addon) || item !== this.queue[0]) continue
+          }
+          if (this.pendingUserInput || addon?._pendingInputUnknown || addon?._lineHasUnsubmittedInput?.()) {
             // Never append a script to a partial line or arm its Expect
             // responses against the user's own command.
             this.queue = []
@@ -719,18 +736,15 @@ export class StartupQueue {
         }
       }
     } finally {
-      this.running = false
-      // A newer queue was built while this loop was still draining (reconnect,
-      // config toggle). Pick it up here, otherwise the fresh items would sit
-      // in the array with nobody left to run them.
-      if (
-        !this.isClosed() &&
-        token !== this.token &&
-        this.queue.length > 0
-      ) {
-        this.start(this.token)
-      } else if (this.pausedForPassword) {
-        this.onOutputParsed(this.addon)
+      // Ctrl+C can cancel a directory lookup while its promise is still
+      // pending. Its completion must not release a newer drain's lock.
+      if (this.drainToken === token) {
+        this.running = false
+        if (!this.isClosed() && token !== this.token && this.queue.length > 0) {
+          this.start(this.token)
+        } else if (this.pausedForPassword) {
+          this.onOutputParsed(this.addon)
+        }
       }
     }
   }
@@ -1104,7 +1118,8 @@ export class StartupQueue {
             if (done || this.addon !== addon || addon.disposed) return finish()
             if (this.pausedForPassword === addon) return finish('waiting-for-password')
           }
-          if (!ready || this.pendingUserInput || addon._pendingInputUnknown || addon._lineHasUnsubmittedInput?.()) {
+          if (!ready || this.pendingUserInput || addon._pendingInputUnknown ||
+              addon._lineHasUnsubmittedInput?.() || addon._isAuthPrompt?.()) {
             // Booting shell, or one that never settles. Skip the injection:
             // a plain terminal is a far better outcome than a screen full of
             // script.

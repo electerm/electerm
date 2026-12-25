@@ -220,6 +220,8 @@ export default class AttachAddonCustom {
     this._lineBaseline = null
     this._lastOutputLine = ''
     this._outputLineTruncated = false
+    this._authPromptAbove = false
+    this._awaitingOutput = false
     this._passwordPromptDetected = false
     this._startupAuthInputActive = false
     this._pendingEchoCheck = null
@@ -276,11 +278,13 @@ export default class AttachAddonCustom {
   _captureStartupInput = (data, { startupWrite = false, fromTerminal = false, report = false } = {}) => {
     const pane = this.term?.parent
     const queue = pane?.startupQueue
-    if (!queue?.inputGate?.isActive(this)) return false
+    const gated = queue?.inputGate?.isActive(this)
+    if (!gated && queue?.pausedForPassword !== this) return false
     // 用户名和部分 OTP 会回显，开始输入后整行仍属认证，直到提交或中断。
     if (!startupWrite && !report && (this._passwordPromptDetected || this._isAuthPrompt())) {
       this._startupAuthInputActive = true
     }
+    if (!gated) return false
     const suppressBroadcast = !!(pane.sendingBatchInput || !pane.isActiveTerminal?.() || !pane.props?.broadcastInput)
     const held = queue.inputGate.capture(this, data,
       startupWrite || report || this._startupAuthInputActive, {
@@ -314,13 +318,15 @@ export default class AttachAddonCustom {
             else if (!this._passwordPromptDetected && (data.startsWith(ESC) || !/\p{Cc}/u.test(data))) pane.handleInputEvent(data)
           }
           const queue = pane?.startupQueue
-          queue?.onUserInput?.(this)
+          queue?.onUserInput?.(this, data)
           queue?.cancelExpect?.(this)
         }
+        if (submitsInput(data)) this._awaitingOutput = true
         base._sendData(data)
       }
       if (submitsInput(data)) {
         this._startupAuthInputActive = false
+        this._authPromptAbove = false
         // Keyboard, saved passwords and automation triggers share this write.
         // A response with its own Enter submits the same line as a typed Enter.
         if (this._passwordPromptDetected) {
@@ -337,7 +343,10 @@ export default class AttachAddonCustom {
         this._echoCheckTimer = null
       }
       // Reset the line before an Expect write so a prompt can arrive immediately.
-      if (startupWrite) base._sendData(data)
+      if (startupWrite) {
+        this._awaitingOutput = true
+        base._sendData(data)
+      }
     }
   }
 
@@ -541,8 +550,9 @@ export default class AttachAddonCustom {
   static authPromptPattern =
     /(?:^|[\s[(<])(?:passcode|one[- ]time\s+(?:password|code)|verification\s+code|authenticator\s+code|security\s+code|enter\s+code|otp|mfa|2fa|two[- ]factor|token|pin|login|username|senha|пароль|wachtwoord)\s*[:\]>]\s*$/i
 
-  _isAuthPrompt = () => {
-    const raw = this._lastOutputLine
+  _isAuthPrompt = () => this._authPromptAbove || this._matchesAuthPrompt(this._lastOutputLine)
+
+  _matchesAuthPrompt = (raw) => {
     if (!raw) {
       return false
     }
@@ -571,6 +581,10 @@ export default class AttachAddonCustom {
       // 按可见文字匹配密码，保留原始带样式文本用于显示和跨块拼接。
       const line = promptText(lines[i]).text.trim()
       if (line) {
+        // Some login programs put the input field on the following line.
+        // Preserve the challenge across blank chunks without changing the
+        // raw cursor line used by Expect.
+        this._authPromptAbove = i < lines.length - 1 && this._matchesAuthPrompt(lines[i])
         return AttachAddonCustom.passwordPromptPatterns.some(p => p.test(line)) ? lines[i] : ''
       }
     }
@@ -740,6 +754,7 @@ export default class AttachAddonCustom {
     }
 
     if (!this.outputSuppressed && str) {
+      this._awaitingOutput = false
       this._startupOutput = (this._startupOutput + str).slice(-MAX_STARTUP_SCREEN_CHARS)
     }
 
@@ -749,8 +764,8 @@ export default class AttachAddonCustom {
     // Latch MFA and username challenges before echoed characters change
     // the line or an immediate response clears it. Only a prompt resumes cd.
     const queue = term.parent?.startupQueue
-    if (!passwordLine && queue?.inputGate?.isActive(this) && this._isAuthPrompt()) {
-      queue.pauseForPassword(this)
+    if (!passwordLine && queue && (queue.running || queue.queue?.length) && this._isAuthPrompt()) {
+      queue.pauseForChallenge(this)
     }
     if (passwordLine && !this._passwordPromptDetected) {
       this._passwordPromptDetected = true
@@ -780,6 +795,7 @@ export default class AttachAddonCustom {
       if (frame && wasHidden) {
         // Show the prompt immediately. Fish writes A before its cwd report,
         // which can arrive in a later chunk within the same deadline.
+        this._awaitingOutput = false
         this.outputSuppressed = false
         this.suppressedData = []
         this.suppressedChars = 0
@@ -1043,7 +1059,8 @@ export default class AttachAddonCustom {
       return
     }
     // A keepalive writes a newline, including between login challenges.
-    if (this.term?.parent?.startupQueue?.inputGate?.isActive(this) || this._isAuthPrompt()) {
+    const queue = this.term?.parent?.startupQueue
+    if (queue?.inputGate?.isActive(this) || queue?.pausedForPassword === this || this._isAuthPrompt()) {
       return
     }
     // The keepalive makes the server write a newline to the PTY, which would

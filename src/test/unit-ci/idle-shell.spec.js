@@ -201,6 +201,8 @@ test('a quick command invalidates an old visible prompt before the server echoes
   assert.deepEqual(sent, ['cat\r'])
   assert.equal(terminal.buffer.active.getLine(0).translateToString(true).trimEnd(), 'user@host:~$')
   assert.equal(await getIdleShellType('test', { duringStartup: true }), '', '不能用尚未更新的旧提示符证明 cat 已退出')
+  addon._lastDataTime = addon._lastInputTime
+  assert.equal(await getIdleShellType('test', { duringStartup: true }), '', 'same-tick input still needs fresh output')
 })
 
 test('requires a clean connected terminal and no text beyond the cursor', async () => {

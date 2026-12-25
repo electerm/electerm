@@ -38,7 +38,7 @@ function promptLine (session, afterExpect = false, duringStartup = false) {
   if (!addon || session.onClose || session.onZmodem || session.state?.sessionStopped ||
       addon.disposed || addon.socket?.readyState !== 1 || !addon.hasReceivedInitialData ||
       addon.outputSuppressed || (!afterExpect && !duringStartup && session.startupQueue?.running) ||
-      addon._bufferChars || addon._pendingInputUnknown ||
+      addon._bufferChars || addon._pendingWrite || addon._pendingInputUnknown || addon._awaitingOutput ||
       addon._lastInputTime > addon.getLastOutputTime() ||
       addon._lineHasUnsubmittedInput() || (!afterExpect && session.cmdAddon?.currentCommand)) return ''
 

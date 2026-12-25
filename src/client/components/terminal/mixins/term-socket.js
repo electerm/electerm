@@ -393,7 +393,9 @@ export const socketMixin = {
         this.invalidateImagePaste()
       }
 
-      // Broadcast to other terminals
+      // Query replies belong only to the terminal parsing the query. Outside
+      // a write, a modified F3 can have the same bytes as a cursor report.
+      if (this.attachAddon?._pendingWrite && isTerminalReport(data)) return
       this.broadcastSocketData(data)
     }
   },
