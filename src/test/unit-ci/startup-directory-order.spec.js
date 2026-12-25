@@ -495,7 +495,7 @@ test('the real send path holds ordinary input behind the directory but passes a 
   global.document = { hidden: true }
   const sent = []
   const socket = { readyState: 1, send: data => sent.push(data) }
-  const term = { write: () => {} }
+  const term = { write (data, done) { done?.() } }
   const addon = new AttachAddon(term, socket)
   await addon._initBase()
   addon.hasReceivedInitialData = true

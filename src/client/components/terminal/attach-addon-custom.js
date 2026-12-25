@@ -580,7 +580,9 @@ export default class AttachAddonCustom {
     this._lastOutputLine = tail.slice(-MAX_RAW_PROMPT_CHARS)
     for (let i = lines.length - 1; i >= 0; i--) {
       // 按可见文字匹配密码，保留原始带样式文本用于显示和跨块拼接。
-      const line = promptText(lines[i]).text.trim()
+      // Cursor visibility and erase controls are meaningful to Expect but
+      // don't make an otherwise blank input field a new prompt.
+      const line = stripAnsi(promptText(lines[i]).text).trim()
       if (line) {
         // Some login programs put the input field on the following line.
         // Preserve the challenge across blank chunks without changing the

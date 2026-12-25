@@ -577,8 +577,17 @@ export class StartupQueue {
     if (this.addon === addon && !this.inputGate.isActive(addon) &&
         !addon._passwordPromptDetected && !addon._startupAuthInputActive) {
       this.pendingUserInput++
-      if (this.running && /[\r\n]/.test(data)) {
-        this.submissions ||= { row: addon._readInputLine()?.row, count: 0 }
+      if (/[\r\n]/.test(data)) {
+        // A directory-only drain can finish before the shell replies to cd.
+        // Keep submissions together until we see a new prompt row, even
+        // when the next integration request comes from a later SFTP toggle.
+        const line = addon._readInputLine()
+        const baseline = addon._lineBaseline
+        if (!this.submissions || (!this.running && !addon._awaitingOutput &&
+            line && line.row > this.submissions.row && baseline?.row === line.row &&
+            /[#$%❯>]$/.test(line.text.slice(0, baseline.length).trimEnd()))) {
+          this.submissions = { row: line?.row, count: 0 }
+        }
         this.submissions.count += data.match(/\r\n?|\n/g).length
       }
     }
@@ -606,6 +615,15 @@ export class StartupQueue {
     const addon = this.pausedForPassword
     if (addon && addon === this.addon && !addon.disposed && !addon._passwordPromptDetected &&
         !addon._startupAuthInputActive && !addon._isAuthPrompt?.()) {
+      // OSC 633;A fires inside xterm's parser. The prompt row cannot be
+      // compared with the line baseline until that write has completed.
+      if (addon._pendingWrite) {
+        const token = this.token
+        addon._drainOutput(() => {
+          if (token === this.token && this.pausedForPassword === addon) this.onShellPrompt()
+        })
+        return
+      }
       this.clearAuthResumeTimer()
       this.pausedForPassword = null
       this.start(this.token)

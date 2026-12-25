@@ -321,8 +321,13 @@ for (const atPrompt of [false, true]) {
   })
 }
 
-for (const chunks of [['Verification code:\r\n'], ['Verification code: ', '\r', '\n']]) {
-  test(`an OTP field on the next line stays usable across ${chunks.length} chunks`, async t => {
+for (const chunks of [
+  ['Verification code:\r\n'],
+  ['Verification code: ', '\r', '\n'],
+  ['Verification code:\r\n\x1b[?25h'],
+  ['Username:\r\n', '\x1b[K']
+]) {
+  test(`a login field on the next line stays usable for ${JSON.stringify(chunks)}`, async t => {
     const { queue, host, addon, sent } = await session(t)
     host.props.config.showCmdSuggestions = false
     host.props.tab.startDirectory = '/srv'

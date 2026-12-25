@@ -205,50 +205,88 @@ test('a quick command invalidates an old visible prompt before the server echoes
   assert.equal(await getIdleShellType('test', { duringStartup: true }), '', 'same-tick input still needs fresh output')
 })
 
+async function startupSession (t, tab) {
+  const { hasStartupPrompt } = await moduleReady
+  const { Terminal } = require('@xterm/headless')
+  const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+  global.document = { hidden: true }
+  window.store = { triggerResize () {} }
+  const session = attach('/bin/zsh', '')
+  session.localShell = '/bin/zsh'
+  session.props = {
+    tab: { id: 'test', type: 'local', ...tab },
+    config: {}
+  }
+  session.notifyOnData = () => {}
+  const term = new Terminal({ allowProposedApi: true })
+  const sent = []
+  const addon = new AttachAddon(term, { readyState: 1, send: data => sent.push(data) })
+  await addon._initBase()
+  const queue = new StartupQueue(session, { hasStartupPrompt })
+  session.term = term
+  term.parent = session
+  session.startupQueue = queue
+  session.attachAddon = addon
+  t.after(() => { queue.dispose(); addon.dispose(); term.dispose() })
+  const feed = data => {
+    addon.onMsg({ data })
+    return new Promise(resolve => addon._drainOutput(resolve))
+  }
+  queue.waitForFirstPrompt = async () => true
+  addon.waitForOutputIdle = async () => true
+  return { queue, session, addon, sent, feed }
+}
+
+for (const typing of [false, true]) {
+  test('an OSC prompt after authentication resumes against the parsed line, typing=' + typing, async t => {
+    const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')
+    const { queue, session, addon, sent, feed } = await startupSession(t, {
+      runScripts: [{ script: 'sudo -v' }, { script: 'echo ready' }]
+    })
+    session.cmdAddon = new CommandTrackerAddon()
+    session.term.loadAddon(session.cmdAddon)
+    session.cmdAddon.onPrompt(queue.onShellPrompt)
+    const prompt = '\x1b]633;A\x07user@host:~$ \x1b]633;B\x07'
+    await feed(prompt)
+    queue.runInitScript()
+    await feed('sudo -v\r\n[sudo] password for user: ')
+    await t.waitFor(() => assert.equal(queue.running, false))
+    assert.equal(queue.pausedForPassword, addon)
+    addon.sendToServer('test\r')
+    if (typing) addon.sendToServer('echo typing ')
+    await feed('\r\n\x1b]633;D;0\x07\x1b]633;P;Cwd=/home/user\x07' + prompt)
+    await t.waitFor(() => {
+      assert.equal(queue.pausedForPassword, null)
+      assert.equal(queue.running, false)
+    })
+    assert.deepEqual(sent, ['sudo -v\r', 'test\r', typing ? 'echo typing ' : 'echo ready\r'])
+  })
+}
+
 for (const [scenario, ready] of [
   ['late cd prompt', false],
   ['cd echo before user input', false],
   ['split terminal query', false],
   ['separate prompts', true],
-  ['coalesced prompts', true]
+  ['coalesced prompts', true],
+  ['changed cwd', true],
+  ['typing after drain', false]
 ]) {
   test('startup waits for a prompt for each submitted command: ' + scenario, async t => {
-    const { hasStartupPrompt } = await moduleReady
-    const { Terminal } = require('@xterm/headless')
-    const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
-    const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
-    global.document = { hidden: true }
-    window.store = { triggerResize () {} }
-    const session = attach('/bin/zsh', '')
     const query = scenario === 'split terminal query'
-    session.localShell = '/bin/zsh'
-    session.props = {
-      tab: { id: 'test', type: 'local', startDirectoryLocal: query ? '' : '/srv', runScripts: [{ script: 'echo ready', delay: 100 }] },
-      config: {}
-    }
-    session.notifyOnData = () => {}
-    const term = new Terminal({ allowProposedApi: true })
-    const sent = []
-    const addon = new AttachAddon(term, { readyState: 1, send: data => sent.push(data) })
-    await addon._initBase()
-    const queue = new StartupQueue(session, { hasStartupPrompt })
-    session.term = term
-    term.parent = session
-    session.startupQueue = queue
-    session.attachAddon = addon
-    t.after(() => { queue.dispose(); addon.dispose(); term.dispose() })
-    const feed = data => {
-      addon.onMsg({ data })
-      return new Promise(resolve => addon._drainOutput(resolve))
-    }
+    const afterDrain = scenario === 'typing after drain'
+    const { queue, addon, sent, feed } = await startupSession(t, {
+      startDirectoryLocal: query ? '' : '/srv',
+      runScripts: afterDrain ? [] : [{ script: 'echo ready', delay: 100 }]
+    })
     const delay = Promise.withResolvers()
-    queue.waitForFirstPrompt = async () => true
     queue.waitForScriptDelay = () => delay.promise
-    addon.waitForOutputIdle = async () => true
     await feed('user@host:~$ ')
     queue.runInitScript()
     const cd = "cd -- '/srv'\r"
     const prompt = 'user@host:/srv$ '
+    const command = scenario === 'changed cwd' ? 'cd /tmp\r' : 'pwd\r'
     const reply = 'pwd\r\n/srv\r\n' + prompt
     if (query) {
       addon.sendToServer('cat\r')
@@ -260,16 +298,18 @@ for (const [scenario, ready] of [
       addon.sendToServer('cat\r')
       await feed(prompt)
     } else {
-      addon.sendToServer(ready ? 'pwd\r' : 'cat\r')
+      if (afterDrain) await t.waitFor(() => assert.equal(queue.running, false))
+      addon.sendToServer(ready ? command : 'cat\r')
       await t.waitFor(() => assert.equal(sent.length, 2))
       await feed(cd + '\n' + prompt + (scenario === 'coalesced prompts' ? reply : ''))
       if (scenario === 'separate prompts') await feed(reply)
+      if (scenario === 'changed cwd') await feed(command + '\nuser@host:/tmp$ ')
     }
     delay.resolve()
     await t.waitFor(() => assert.equal(queue.running, false))
     const expected = query ? ['cat\r'] : [cd, 'cat\r']
-    assert.deepEqual(sent, ready ? [cd, 'pwd\r', 'echo ready\r'] : expected)
-    if (scenario === 'late cd prompt') {
+    assert.deepEqual(sent, ready ? [cd, command, 'echo ready\r'] : expected)
+    if (scenario === 'late cd prompt' || afterDrain) {
       addon.startOutputSuppression = (_, done) => done(true)
       queue.enqueueShellIntegration(true)
       await t.waitFor(() => assert.equal(queue.running, false))

@@ -310,7 +310,7 @@ describe('remote shell integration window', () => {
       const { createTriggerManager } = await import('../../client/components/terminal/automation/index.js')
       global.document = { hidden: true }
       const written = []
-      const term = { write: data => written.push(data) }
+      const term = { write (data, done) { written.push(data); done?.() } }
       const sent = []
       const addon = new AttachAddon(term, { readyState: 1, send: data => sent.push(data) })
       await addon._initBase()

@@ -90,7 +90,7 @@ export async function getIdleShellType (tabId, { afterExpect = false, duringStar
 // The current prompt may still belong to cd or another earlier submission.
 // Check distinct rendered rows so split writes, coalesced replies and redraws
 // of the same prompt are counted alike. The first row predates the commands.
-function hasReturnedPrompts (session, submissions) {
+function hasReturnedPrompts (session, submissions, shell) {
   if (!submissions || submissions.count < 2) return true
   let { count, row } = submissions
   const buffer = session.term?.buffer?.active
@@ -102,17 +102,21 @@ function hasReturnedPrompts (session, submissions) {
     const line = buffer.getLine(i)
     if (!line || line.isWrapped) continue
     const text = line.translateToString(true)
-    if ((text === prompt || text.startsWith(prompt + ' ')) && --count === 1) return true
+    // A buffered cd can change the cwd in the prompt. Recognize the
+    // previous prefix separately from the command echoed on that line.
+    const prefix = text.match(/^[^#$%❯>]*[#$%❯>]/u)?.[0]
+    if ((text.startsWith(prompt) || isShellPrompt(session, prefix, shell, true)) && --count === 1) return true
   }
   return false
 }
 
 export async function hasStartupPrompt (session, options) {
-  if (!hasReturnedPrompts(session, options?.submissions)) return false
   if (session.isTelnet?.() || session.isSerial?.()) {
     // Raw consoles can return to a device CLI or a shell after login.
     const line = promptLine(session, false, options?.duringStartup)
-    return isShellPrompt(session, line, 'sh') || (devicePrompt.test(line) && !loginChallenge.test(line))
+    return (isShellPrompt(session, line, 'sh') || (devicePrompt.test(line) && !loginChallenge.test(line))) &&
+      hasReturnedPrompts(session, options?.submissions, 'sh')
   }
-  return !!(await getIdleShellType(session.props.tab.id, options))
+  const shell = await getIdleShellType(session.props.tab.id, options)
+  return !!shell && hasReturnedPrompts(session, options?.submissions, shell)
 }
