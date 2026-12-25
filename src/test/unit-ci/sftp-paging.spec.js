@@ -312,6 +312,23 @@ test('failed navigation preserves the previous cursor and a read error releases 
   assert.deepEqual(closed, ['/b', '/a'])
 })
 
+test('discarding a paired page releases its slot without retiring the visible cursor', async () => {
+  const { session, closed } = fixture(batch, batch, batch, batch, batch, eof)
+  session.sftp.maxOpenHandles = 2
+  const visible = await session.listPage('/visible')
+  await session.acceptDirectory(visible.cursor)
+  const pending = await session.listPage('/pending')
+  const queued = session.withFileHandle(() => 'opened')
+  assert.equal(session.handleQueue.length, 1)
+  assert.equal(await session.discardDirectory(visible.cursor), false)
+  assert.equal(await session.discardDirectory(pending.cursor), true)
+  assert.equal(await queued, 'opened')
+  assert.deepEqual(closed, ['/pending'])
+  const next = await session.listPage('/visible', visible.cursor)
+  assert.equal(next.items.length, 100)
+  assert.equal(next.cursor, null)
+})
+
 test('a discarded first page followed by failed navigation leaves the visible cursor readable', async () => {
   const { session, closed } = fixture(batch, batch, batch, batch, new Error('denied'), batch, eof)
   const visible = await session.listPage('/visible')

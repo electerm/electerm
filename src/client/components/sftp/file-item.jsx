@@ -554,9 +554,9 @@ export default class FileSection extends React.Component {
   enterDirectory = (e, file = this.file) => {
     e?.stopPropagation?.()
     this.cancelClickRename()
+    if (file.isEmpty) return
     const { type, name, isParent } = file
-    const path = isParent ? file.path : this.props[type + 'Path']
-    return this.props.navigate(type, fileEntryPath({ type, path, name }))
+    return this.props.browseDirectory(type, isParent ? undefined : name)
   }
 
   openFile = file => {

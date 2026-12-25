@@ -149,6 +149,46 @@
 .sftp-panel
   background var(--main)
 
+.sftp-panel-title .sftp-synchronized-browsing
+  // Center over the 10px gutter, 4px above the input borders.
+  position absolute
+  right -5px
+  bottom -1px
+  transform translate(50%, 50%)
+  z-index 4
+  display grid
+  place-items center
+  width 26px
+  height 18px
+  padding 0
+  border 0
+  border-radius 4px
+  background var(--main-lighter)
+  color var(--text)
+  font-size 12px
+  cursor pointer
+  // Keep the original click target around the smaller icon.
+  &::before
+    content ''
+    position absolute
+    inset -3px
+  &[aria-pressed='true']
+    background var(--primary)
+    color var(--primary-contrast)
+  &:hover:not(:disabled)
+    filter brightness(1.15)
+  &:disabled
+    opacity .5
+    cursor default
+
+.sftp-section-scroll
+  overflow-y auto
+  overflow-x hidden
+  // Independently scrolling panes clip anything crossing the divider.
+  .sftp-synchronized-browsing
+    right 0
+    transform none
+
 .file-list
   ::-webkit-scrollbar-thumb
     background-color var(--primary) !important
