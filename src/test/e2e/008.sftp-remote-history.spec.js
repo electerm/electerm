@@ -54,12 +54,14 @@ test('synchronized browsing opens matching folders together and preserves both p
     const divider = (localBar.x + localBar.width + remoteBar.x) / 2
     expect(Math.abs(button.x + button.width / 2 - divider)).toBeLessThan(1)
     for (const bar of [localBar, remoteBar]) {
-      expect(Math.abs(button.y + button.height / 2 - bar.y)).toBeLessThan(1)
+      expect(button.y + button.height / 2).toBeLessThan(bar.y)
+      expect(button.y + button.height).toBeGreaterThan(bar.y)
     }
+    await expect(toggle).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-pressed', 'true')
     await expect(toggle.locator('.anticon-link')).toBeVisible()
-    await expect(toggle).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(toggle).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await open(left, 'shared')
     await paths(join(local, 'shared'), '/shared')
     await open(right, 'nested')

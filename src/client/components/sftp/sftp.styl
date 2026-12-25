@@ -150,25 +150,33 @@
   background var(--main)
 
 .sftp-panel-title .sftp-synchronized-browsing
-  // The panel and address row each have 5px padding.
+  // Center over the 10px gutter, 4px above the input borders.
   position absolute
   right -5px
-  bottom -5px
+  bottom -1px
   transform translate(50%, 50%)
   z-index 4
   display grid
   place-items center
-  width 32px
-  height 24px
+  width 26px
+  height 18px
   padding 0
   border 0
-  background transparent
+  border-radius 4px
+  background var(--main-lighter)
   color var(--text)
-  font-size 22px
+  font-size 16px
   cursor pointer
+  // Keep the original click target around the smaller icon.
+  &::before
+    content ''
+    position absolute
+    inset -3px
   &[aria-pressed='true']
-  &:hover
-    color var(--primary)
+    background var(--primary)
+    color var(--primary-contrast)
+  &:hover:not(:disabled)
+    filter brightness(1.15)
   &:disabled
     opacity .5
     cursor default
