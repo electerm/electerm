@@ -363,7 +363,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
         username = authPart
       }
       // Older Copy Bookmark links used literal percent sequences.
-      if (protocolMatch && ['ssh', 'ftp'].includes(finalProtocol) && new URLSearchParams(queryStr).get('encodedUserInfo') === '1') {
+      if (protocolMatch && !['serial', 'web'].includes(finalProtocol) && new URLSearchParams(queryStr).get('encodedUserInfo') === '1') {
         username = decodeUserInfo(username)
         password = decodeUserInfo(password)
       }
