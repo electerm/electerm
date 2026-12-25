@@ -47,8 +47,18 @@ test('synchronized browsing opens matching folders together and preserves both p
     }
     await paths(local, '/')
     await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await expect(toggle.locator('.anticon-disconnect')).toBeVisible()
+    const [button, localBar, remoteBar] = await Promise.all([
+      toggle.boundingBox(), left.locator('.sftp-title').boundingBox(), right.locator('.sftp-title').boundingBox()
+    ])
+    const divider = (localBar.x + localBar.width + remoteBar.x) / 2
+    expect(Math.abs(button.x + button.width / 2 - divider)).toBeLessThan(1)
+    for (const bar of [localBar, remoteBar]) {
+      expect(Math.abs(button.y + button.height / 2 - bar.y)).toBeLessThan(1)
+    }
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await expect(toggle.locator('.anticon-link')).toBeVisible()
     await open(left, 'shared')
     await paths(join(local, 'shared'), '/shared')
     await open(right, 'nested')
@@ -81,6 +91,7 @@ test('synchronized browsing opens matching folders together and preserves both p
     })
     await paths(local, '/shared')
     await toggle.click()
+    await expect(toggle.locator('.anticon-disconnect')).toBeVisible()
     await open(right, 'nested')
     await paths(local, '/shared/nested')
   } finally {

@@ -149,9 +149,21 @@
 .sftp-panel
   background var(--main)
 
-.sftp-synchronized-browsing
-  float right
-  margin-top -2px
+.sftp-panel-title .sftp-synchronized-browsing
+  // The panel and address row each have 5px padding.
+  position absolute
+  right -5px
+  bottom -5px
+  transform translate(50%, 50%)
+  z-index 4
+
+.sftp-section-scroll
+  overflow-y auto
+  overflow-x hidden
+  // Independently scrolling panes clip anything crossing the divider.
+  .sftp-synchronized-browsing
+    right 0
+    transform none
 
 .file-list
   ::-webkit-scrollbar-thumb

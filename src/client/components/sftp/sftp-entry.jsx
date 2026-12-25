@@ -35,7 +35,7 @@ import ListTable, { minSftpHeight } from './list-table-ui'
 import deepCopy from 'json-deep-copy'
 import isValidPath from '../../common/is-valid-path'
 import normalizeRemotePath, { normalizeRemoteCwd } from '../../common/normalize-remote-path'
-import { LinkOutlined, LoadingOutlined, ReloadOutlined } from '@ant-design/icons'
+import { DisconnectOutlined, LinkOutlined, LoadingOutlined, ReloadOutlined } from '@ant-design/icons'
 import * as owner from './owner-list'
 import AddressBar from './address-bar'
 import KeywordBar from './keyword-bar'
@@ -1447,17 +1447,18 @@ export default class Sftp extends Component {
     }
     const browsingLabel = window.getLang()?.synchronizedBrowsing || 'Synchronized browsing'
     return (
-      <div className='sftp-panel-title pd1t pd1b pd1x'>
+      <div className='sftp-panel-title relative pd1t pd1b pd1x'>
         {e('local')}
         {this.shouldRenderRemote() && (
           <Button
             className='sftp-synchronized-browsing'
             size='small'
-            type={this.state.synchronizedBrowsing ? 'primary' : 'text'}
+            shape='circle'
+            type={this.state.synchronizedBrowsing ? 'primary' : 'default'}
             aria-label={browsingLabel}
             title={browsingLabel}
             aria-pressed={this.state.synchronizedBrowsing}
-            icon={<LinkOutlined />}
+            icon={this.state.synchronizedBrowsing ? <LinkOutlined /> : <DisconnectOutlined />}
             disabled={!this.state.localPath || !this.state.remotePath || this.state.localLoading || this.state.remoteLoading}
             onClick={() => this.setState(state => ({ synchronizedBrowsing: !state.synchronizedBrowsing }))}
           />
@@ -1540,8 +1541,8 @@ export default class Sftp extends Component {
     }
     return (
       <div
-        className={`sftp-section sftp-${type}-section tw-${type}`}
-        style={scrollSection ? { ...style, overflowY: 'auto', overflowX: 'hidden' } : style}
+        className={`sftp-section sftp-${type}-section tw-${type}${scrollSection ? ' sftp-section-scroll' : ''}`}
+        style={style}
         key={type}
         onMouseEnter={() => this.onMouseEnterSection(type)}
         onPointerDownCapture={focusSide}
