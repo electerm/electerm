@@ -99,6 +99,8 @@ test('synchronized browsing opens matching folders together and preserves both p
     await paths(join(local, 'shared'), '/shared')
     await open(right, 'nested')
     await paths(join(local, 'shared', 'nested'), '/shared/nested')
+    await right.locator('.virtual-file-unit').dblclick()
+    await expect(page.locator('.notification.warning')).toHaveCount(0)
     await expectFileCollision()
     await paths(join(local, 'shared', 'nested'), '/shared/nested')
     await left.locator('.parent-file-item').dblclick()
