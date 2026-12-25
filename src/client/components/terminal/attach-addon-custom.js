@@ -28,7 +28,7 @@ const WRITE_WINDOW = 32 * 1024
 const INTERRUPT_TAIL = 4096
 const INTERRUPT_BURST_MS = 250
 const CSI = `(?:${ESC}\\[|\x9b)`
-const SCREEN_SWITCH = new RegExp(`${CSI}\\?(?:[0-9]+;)*(?:47|1047|1049)(?:;[0-9]+)*[hl]`)
+const SCREEN_SWITCH = new RegExp(`${CSI}\\?(?:[0-9]+;)*(47|1047|1049)(?:;[0-9]+)*([hl])`)
 const MODE_PREFIX = new RegExp(`(?:${ESC}|${CSI}(?:\\?[0-9;]*)?)$`)
 
 export function isTerminalReport (data) {
@@ -255,7 +255,7 @@ export default class AttachAddonCustom {
     // replayed by resize, so only the newest one releases the window.
     this._inFlight = 0
     this._interruptUntil = 0
-    this._screenSwitchPending = false
+    this._screenWrite = null
     this._modePrefix = ''
     this._flushScheduled = false
     this._flushTimer = null
@@ -378,8 +378,8 @@ export default class AttachAddonCustom {
         }
         if (submitsInput(data)) this._awaitingOutput = true
         base._sendData(data)
-        if (data === '\x03' && this._bufferChars >= WRITE_WINDOW && this._canInterruptOutput()) {
-          this._dropOldestUntil(INTERRUPT_TAIL)
+        if (data === '\x03' && this._inFlight + this._bufferChars >= WRITE_WINDOW && this._canInterruptOutput()) {
+          if (this._bufferChars >= WRITE_WINDOW) this._dropOldestUntil(INTERRUPT_TAIL)
           // Desktop SSH tags the exact backlog. Only unpaced transports need
           // a grace period for packets still in transit after the interrupt.
           if (!this._socket.canInterruptOutput) {
@@ -569,14 +569,9 @@ export default class AttachAddonCustom {
 
   // xterm's active buffer can lag behind received data. Keep screen changes
   // intact until the parser catches up, including a mode split across frames.
-  _trackScreenSwitch = (str) => {
-    const data = this._modePrefix + str
-    if (SCREEN_SWITCH.test(data)) this._screenSwitchPending = true
-    this._modePrefix = data.slice(-64).match(MODE_PREFIX)?.[0] || ''
-  }
-
-  _canInterruptOutput = () => !!this.term && this.term.buffer?.active?.type !== 'alternate' &&
-    !this._screenSwitchPending && !this._modePrefix && !this.term.parent?.onZmodem && !this.outputSuppressed
+  _canInterruptOutput = (incoming = '') => !!this.term && this.term.buffer?.active?.type !== 'alternate' &&
+    !this._screenWrite && !this.term.parent?.onZmodem && !this.outputSuppressed &&
+    !SCREEN_SWITCH.test(this._modePrefix + this._writeBuffer.join('') + incoming)
 
   _trimInterruptedBurst = () => {
     if (Date.now() < this._interruptUntil && this._bufferChars >= WRITE_WINDOW && this._canInterruptOutput()) {
@@ -787,7 +782,6 @@ export default class AttachAddonCustom {
     if (!term || term.parent?.onZmodem) {
       return
     }
-    this._trackScreenSwitch(data)
     return this._writeWithBaseline(data)
   }
 
@@ -795,6 +789,7 @@ export default class AttachAddonCustom {
     // A synchronous resize can replay earlier xterm callbacks. Only the
     // newest write can confirm that the screen matches the current raw line.
     const parsed = () => {
+      if (this._screenWrite === parsed) this._screenWrite = null
       if (this._pendingWrite !== parsed) return
       this._pendingWrite = null
       this._inFlight = 0
@@ -804,11 +799,15 @@ export default class AttachAddonCustom {
           if (!this._flushScheduled && !this._pendingWrite && this._bufferChars) this._flushWrites()
         })
       } else {
-        this._screenSwitchPending = false
         this._recordLineBaseline()
       }
     }
     const previous = this._pendingWrite
+    const previousScreen = this._screenWrite
+    const prefix = this._modePrefix
+    const text = prefix + data
+    if (SCREEN_SWITCH.test(text)) this._screenWrite = parsed
+    this._modePrefix = text.slice(-64).match(MODE_PREFIX)?.[0] || ''
     this._inFlight += data.length
     this._pendingWrite = parsed
     try {
@@ -817,6 +816,8 @@ export default class AttachAddonCustom {
       // Rejected writes never get a callback. Don't stall later output.
       if (this._pendingWrite === parsed) {
         this._pendingWrite = previous
+        this._screenWrite = previousScreen
+        this._modePrefix = prefix
         this._inFlight -= data.length
       }
       throw error
@@ -867,8 +868,7 @@ export default class AttachAddonCustom {
 
     if (!this.outputSuppressed) this._handleEchoDetection(str)
     let tapData = str
-    if (!this.outputSuppressed) this._trackScreenSwitch(str)
-    if (interrupted && this._canInterruptOutput() && str.length >= WRITE_WINDOW) {
+    if (interrupted && str.length >= WRITE_WINDOW && this._canInterruptOutput(str)) {
       // Decode the whole snapshot for automation and split UTF-8 characters,
       // but don't split millions of stale lines to find the latest prompt.
       const { output, dropped } = truncateTerminalOutput(str, INTERRUPT_TAIL)
@@ -1013,8 +1013,15 @@ export default class AttachAddonCustom {
     if (this._bufferChars <= limit) return
     const buffered = this._writeBuffer.join('')
     const { output, dropped } = truncateTerminalOutput(buffered, limit)
-    this._writeBuffer = [output]
-    this._bufferChars = output.length
+    // The hard memory cap still applies across a screen switch. Restore the
+    // final mode of the discarded prefix before painting the surviving tail.
+    const skipped = this._modePrefix + buffered.slice(0, dropped)
+    let mode = ''
+    for (const match of skipped.matchAll(new RegExp(SCREEN_SWITCH, 'g'))) {
+      mode = '\x18\x1b[?' + match[1] + match[2]
+    }
+    this._writeBuffer = [mode + output]
+    this._bufferChars = mode.length + output.length
     this._droppedChars += dropped
     if (!this._droppedWarned) {
       this._droppedWarned = true

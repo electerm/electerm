@@ -464,6 +464,48 @@ test('Ctrl+C preserves unparsed alternate-screen transitions across writes and S
   }
 })
 
+test('Ctrl+C during a full in-flight window trims only the late burst', async t => {
+  const { addon } = await expectTerminal(t, {}, { write () {} })
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+  addon.writeToTerminal('x'.repeat(32768))
+  assert.equal(addon._bufferChars, 0)
+  addon.sendToServer('\x03')
+  addon.writeToTerminal('x'.repeat(1500000) + '\r\nready> ')
+  addon.sendToServer('ls\r')
+  assert.ok(addon._bufferChars <= 4096)
+  assert.ok(addon._writeBuffer.join('').endsWith('ready> '))
+})
+
+test('a parsed alternate-screen exit allows interrupting the remaining flood', async t => {
+  const term = new (require('@xterm/xterm').Terminal)()
+  t.after(() => term.dispose())
+  const { addon } = await expectTerminal(t, {}, term)
+  addon.writeToTerminal('\x1b[?1049h\x1b[?1049l' + 'x'.repeat(1000000))
+  await new Promise(resolve => term.write('Y', resolve))
+  assert.equal(term.buffer.active.type, 'normal')
+  assert.ok(addon._bufferChars > 32768)
+  addon.sendToServer('\x03')
+  assert.ok(addon._bufferChars <= 4096)
+})
+
+test('overflow keeps a split alternate-screen exit even in a marked SSH backlog', async t => {
+  for (const interrupted of [false, true]) {
+    const term = new (require('@xterm/xterm').Terminal)()
+    t.after(() => term.dispose())
+    const { addon } = await expectTerminal(t, {}, term)
+    addon._maxBufferChars = 120000
+    const first = '\x1b[?1049h'
+    const prefix = '\x1b[?10'
+    addon.writeToTerminal(first + 'A'.repeat(32768 - first.length - prefix.length) + prefix)
+    addon.writeToTerminal('49l' + 'n'.repeat(130000), interrupted)
+    addon.sendToServer('\x03')
+    addon.writeToTerminal('ready> ')
+    await new Promise(resolve => addon._drainOutput(resolve))
+    assert.ok(addon._droppedChars > 0)
+    assert.equal(term.buffer.active.type, 'normal')
+  }
+})
+
 test('SSH skips only marked backlog, preserving taps, UTF-8 and large replies immediately after Ctrl+C', async t => {
   const { default: AttachAddon } = await loadModule()
   const term = new (require('@xterm/xterm').Terminal)()
