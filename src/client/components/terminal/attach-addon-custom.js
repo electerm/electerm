@@ -418,7 +418,12 @@ export default class AttachAddonCustom {
           queue?.onUserInput?.(this, data)
           queue?.cancelExpect?.(this)
         }
-        if (submitsInput(data)) this._awaitingOutput = true
+        if (submitsInput(data)) {
+          this._awaitingOutput = true
+          if (!this.holdInterruptInput && data !== '\x03' && Date.now() < this._interruptUntil) {
+            this._socket.markInputBoundary?.()
+          }
+        }
         base._sendData(data)
         if (data === '\x03' && this._inFlight + this._bufferChars >= WRITE_WINDOW && this._canInterruptOutput()) {
           if (this._bufferChars >= WRITE_WINDOW) this._dropOldestUntil(INTERRUPT_TAIL)
@@ -1014,7 +1019,8 @@ export default class AttachAddonCustom {
     this.term.parent?.startupQueue?.onExpectOutput?.(this, str.length)
     // Classify late packets on arrival. A stalled parser can take longer
     // than the interrupt window to release the previous write.
-    if (Date.now() < this._interruptUntil && this._bufferChars >= WRITE_WINDOW && this._canInterruptOutput()) {
+    const late = this._socket.pendingInputBoundaries || Date.now() < this._interruptUntil
+    if (late && this._bufferChars >= WRITE_WINDOW && this._canInterruptOutput()) {
       this._dropOldestUntil(INTERRUPT_TAIL)
     } else if (this._bufferChars > this._maxBufferChars) {
       // Leave room for the next burst instead of copying 2 MiB per packet.

@@ -66,6 +66,9 @@ class TerminalPortSocket extends EventEmitter {
         this.expiry = null
         this.onOpen()
         if (this.readyState === 2) this.close()
+      } else if (frame.type === 'input-boundary' && this.opened) {
+        this.emit('input-boundary')
+        if (this.port === port && this.opened) this.post({ type: 'input-boundary' })
       } else if (frame.type === 'drained' && this.opened && this.pendingDrains) {
         this.pendingDrains--
         this.resumeOutput()

@@ -45,6 +45,23 @@ test('port handshake precedes output and preserves binary boundaries and control
   socket.close()
 })
 
+test('a local input boundary follows coalesced output and precedes the next reply', () => {
+  const socket = new TerminalPortSocket(() => {})
+  const port = new Port()
+  socket.attach(port)
+  port.receive({ type: 'open' })
+  socket.on('input-boundary', () => socket.send('old'))
+  socket.on('message', input => socket.send('reply to ' + input))
+  port.receive({ type: 'input-boundary' })
+  port.receive({ type: 'data', data: 'ls\r' })
+  assert.deepEqual(port.sent.slice(1), [
+    { type: 'data', data: 'old' },
+    { type: 'input-boundary' },
+    { type: 'data', data: 'reply to ls\r' }
+  ])
+  socket.close()
+})
+
 test('terminal output waits for parsing without blocking input or resuming unrelated streams', () => {
   const socket = new TerminalPortSocket(() => {})
   const port = new Port()

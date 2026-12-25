@@ -550,6 +550,11 @@ if (type === 'rdp') {
       term.on('close', onClose)
     }
 
+    ws.on('input-boundary', () => {
+      clearTimeout(sendTimeout)
+      flushBufferedData()
+    })
+
     ws.on('message', function (msg, interrupt) {
       try {
         // Check if message is a zmodem or trzsz control message (JSON)

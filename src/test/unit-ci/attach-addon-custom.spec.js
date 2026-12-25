@@ -446,6 +446,33 @@ test('local type-ahead still skips in-transit output until the next command is s
   assert.ok(output.length <= 32768 + 4096 + reply.length)
 })
 
+test('immediate command submission skips older desktop PTY frames but keeps the whole reply', async t => {
+  const writes = []
+  const { addon, sent } = await expectTerminal(t, {}, {
+    write: (data, done) => writes.push({ data, done })
+  })
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+  addon.socket.markInputBoundary = () => {
+    sent.push('boundary')
+    addon.socket.pendingInputBoundaries = 1
+  }
+  addon.writeToTerminal('x'.repeat(80000))
+  addon.sendToServer('\x03')
+  addon.sendToServer('ls\r')
+  assert.deepEqual(sent, ['\x03', 'boundary', 'ls\r'])
+  t.mock.timers.tick(300)
+  addon.writeToTerminal('y\r\n'.repeat(500000) + '^C\r\n$ ')
+  assert.ok(addon._bufferChars <= 4096)
+  addon.socket.pendingInputBoundaries = 0
+  const reply = 'entry\r\n'.repeat(10000) + '$ '
+  addon.writeToTerminal(reply)
+  for (const write of writes) {
+    write.done()
+    await nextTurn()
+  }
+  assert.ok(writes.map(w => w.data).join('').endsWith('^C\r\n$ ' + reply))
+})
+
 test('Ctrl+C preserves unparsed alternate-screen transitions across writes and SSH snapshots', async t => {
   const { Terminal } = require('@xterm/xterm')
   for (const interrupted of [false, true]) {
