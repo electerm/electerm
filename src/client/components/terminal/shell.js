@@ -133,10 +133,15 @@ function getShInlineIntegration () {
     //
     // A line editor counts the marker as visible text unless it stands between
     // \[ and \]. BusyBox then wraps long commands too early, and redraws a
-    // line on the wrong row once the marker fills one. A shell without prompt
-    // escapes, such as dash, would print the brackets, so they are only added
-    // to a prompt that already uses escapes. The BusyBox default does.
-    `then case "$PS1" in *\\\\*) PS1='\\['${marker}'\\]'"$PS1";; *) PS1=${marker}"\${PS1:-# }";; esac`,
+    // line on the wrong row once the marker fills one. Keep the escape
+    // check for plain prompts, but dash and ksh can also have backslashes
+    // in PS1 (printf colors, literal dollars) and would print the brackets.
+    // OpenWrt may omit BB_ASH_VERSION. Resolve the shell name once, stripping
+    // the login prefix, and check for a link to its BusyBox executable.
+    'then if case "$PS1" in *\\\\*) [ -n "${BB_ASH_VERSION-}${BASH_VERSION-}" ] || [ "$(command -v -- "${0#-}")" -ef /bin/busybox ];; *) false;; esac',
+    `then PS1='\\['${marker}'\\]'"$PS1"`,
+    `else PS1=${marker}"\${PS1:-# }"`,
+    'fi',
     'export ELECTERM_SHELL_INTEGRATION=1',
     'fi'
   ].join('; ')
