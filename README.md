@@ -33,10 +33,10 @@ electerm is an open-source terminal that supports SSH, SFTP, Telnet, serial conn
 
 <p>
   <a href="https://electerm.org">Home</a> ·
+  <a href="https://demo.electerm.org">Demo</a> ·
   <a href="https://docs.electerm.org">Docs</a> ·
   <a href="https://theme.electerm.org">Theme</a> ·
   <a href="https://github.com/electerm/electerm-web-docker">Docker</a> ·
-  <a href="https://demo.electerm.org">Demo</a> ·
   <a href="https://www.microsoft.com/store/apps/9NCN7272GTFF">Microsoft&nbsp;Store</a> ·
   <a href="https://apps.apple.com/us/app/electerm/id6792971552">App&nbsp;Store</a> ·
   <a href="https://play.google.com/store/apps/details?id=org.electerm.electerm">Google&nbsp;Play</a> ·

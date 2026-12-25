@@ -33,10 +33,10 @@ electerm 是一款开源终端，支持 SSH、SFTP、Telnet、串口、RDP、VNC
 
 <p>
   <a href="https://electerm.org">主页</a> ·
+  <a href="https://demo.electerm.org">在线演示</a> ·
   <a href="https://docs.electerm.org">文档</a> ·
   <a href="https://theme.electerm.org">主题</a> ·
   <a href="https://github.com/electerm/electerm-web-docker">Docker</a> ·
-  <a href="https://demo.electerm.org">在线演示</a> ·
   <a href="https://www.microsoft.com/store/apps/9NCN7272GTFF">微软商店</a> ·
   <a href="https://apps.apple.com/us/app/electerm/id6792971552">App&nbsp;Store</a> ·
   <a href="https://play.google.com/store/apps/details?id=org.electerm.electerm">Google&nbsp;Play</a> ·
