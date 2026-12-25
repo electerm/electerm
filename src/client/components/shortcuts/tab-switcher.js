@@ -1,6 +1,10 @@
 import { getShortcutValue, shortcutDefinitions } from './shortcut-utils.js'
 import { getKeyCombo, shortcutAlternatives } from './terminal-key-combo.js'
 
+function disconnected (tabs, id) {
+  return tabs.find(tab => tab.id === id)?.status === 'error'
+}
+
 // The extra modifier on one direction can be released mid-cycle. For
 // example, Alt+J and Ctrl+Alt+J share Alt even when starting in reverse.
 function cycleModifierGroups (event, direction, shortcuts) {
@@ -56,7 +60,8 @@ export class TabSwitcher {
     if (cycle) {
       if (live.get(cycle.selected) !== cycle.batch) {
         this.cycle = null
-      } else if (!enabled || cycle.layout !== layout || cycle.selected !== activeTabId) {
+      } else if (!enabled || cycle.layout !== layout || cycle.selected !== activeTabId ||
+        cycle.disconnected !== disconnected(tabs, activeTabId)) {
         this.finish()
       } else {
         cycle.ids = cycle.ids.filter(id => live.get(id) === batch)
@@ -86,6 +91,9 @@ export class TabSwitcher {
     const cycle = this.cycle
     const { ids, selected, batch } = cycle
     cycle.selected = ids[(ids.indexOf(selected) + direction + ids.length) % ids.length]
+    // A stopped session can keep its ID and focus. End the cycle on a
+    // disconnect or reconnect, but allow stepping through already stopped tabs.
+    cycle.disconnected = disconnected(store.tabs, cycle.selected)
     store.clickTab(cycle.selected, batch)
     if (!cycle.groups.length) this.finish()
   }

@@ -67,6 +67,25 @@ test('a separate Shift shortcut does not change when Ctrl+Tab commits', async t 
   assert.equal(step(), 'a')
 })
 
+test('only a connection change in the preview ends a cycle', async t => {
+  const { store, step } = await setup(t)
+  const [, b, c, d] = store.tabs
+  b.status = 'processing'
+  c.status = 'error'
+  assert.equal(step(), 'b')
+  b.status = 'success'
+  d.status = 'error'
+  assert.equal(step(), 'c')
+  assert.equal(step(), 'd')
+  assert.equal(step(-1), 'c')
+  assert.equal(step(-1), 'b')
+  b.status = 'error'
+  assert.equal(step(), 'a')
+  assert.equal(step(), 'c')
+  c.status = 'processing'
+  assert.equal(step(), 'b')
+})
+
 test('a cycle skips closed, moved and reloaded background tabs', async t => {
   const { store, switcher, step } = await setup(t)
   assert.equal(step(), 'b')
