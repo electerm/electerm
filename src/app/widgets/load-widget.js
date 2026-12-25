@@ -14,7 +14,7 @@ const {
   widgetColor,
   getUserWidgetDir
 } = require('./user-widget')
-const { importWidgetFromRegistry } = require('./widget-registry')
+const { importWidgetFromRegistry } = require('./user-widget-registry')
 const { isValidWidgetId, resolveUserWidgetDir, isInside } = require('./paths')
 const { sanitizeAIConfig } = require('./ai-config')
 const widgetApi = require('./api')
@@ -494,7 +494,7 @@ function importWidgetFolder (srcDir, overwrite) {
 }
 
 // Install from a git host: `owner/repo`, a GitHub/AtomGit URL, `owner/repo#ref`
-// or a folder inside the repo (see ./widget-source.js)
+// or a folder inside the repo (see ./user-widget-source.js)
 function importWidgetFromUrl (input, overwrite) {
   return importWidgetFromSource(input, overwrite)
 }

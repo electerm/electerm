@@ -18,7 +18,7 @@ const {
   downloadSource,
   findWidgetRoot,
   fetchWidgetSource
-} = require('../../app/widgets/widget-source')
+} = require('../../app/widgets/user-widget-source')
 
 let tmp
 

@@ -5,7 +5,7 @@
  * the widget folder with its size and sha256 (see scripts/lib/registry.mjs in
  * ~/dev/electerm-widgets — computeDigest here must stay byte-for-byte the same
  * as the build script's). The site only indexes metadata; the bytes still come
- * from GitHub/AtomGit through widget-source.js, including its mirror and CDN
+ * from GitHub/AtomGit through user-widget-source.js, including its mirror and CDN
  * fallbacks, so the tree is verified against the record BEFORE it is copied
  * into the widgets folder. A moved branch, a compromised mirror, an extra file
  * or a changed dependency all fail the install instead of being installed.
@@ -20,9 +20,9 @@ const fs = require('fs')
 const path = require('path')
 const { isValidWidgetId } = require('./paths')
 const { importWidget, normalizeWidgetId } = require('./user-widget')
-const { fetchWidgetSource } = require('./widget-source')
+const { fetchWidgetSource } = require('./user-widget-source')
 
-// Same budgets as widget-source.js: they bound both the download and the
+// Same budgets as user-widget-source.js: they bound both the download and the
 // amount of hashing done on it.
 const MAX_FILES = 800
 const MAX_BYTES = 32 * 1024 * 1024

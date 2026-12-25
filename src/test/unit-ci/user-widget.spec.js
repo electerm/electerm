@@ -220,6 +220,25 @@ describe('user widget registry', () => {
     assert.equal(list.filter(w => w.id === 'mcp-server').length, 1)
   })
 
+  it('does not take a host module for a built-in widget', (t) => {
+    const errors = []
+    t.mock.method(console, 'error', message => errors.push(message))
+    const builtins = registry.listWidgets().filter(w => w.builtin)
+    assert.ok(builtins.some(w => w.id === 'rename'))
+    assert.deepEqual(errors.filter(message => /^Skipping/.test(message)), [])
+  })
+
+  it('finds a user widget that is called like a host module', () => {
+    for (const id of ['registry', 'source']) {
+      const dir = writeWidget(id, simplePkg({ name: id }), {
+        'main.js': 'exports.widgetRun = () => ({ success: true })\n'
+      })
+      const { entry, builtin } = registry.resolveWidgetModule(id)
+      assert.equal(builtin, false)
+      assert.equal(entry, path.join(dir, 'main.js'))
+    }
+  })
+
   it('reads the ui entry and defaults a ui widget to frontend', () => {
     writeWidget('ui-widget', { ...simplePkg({ name: 'ui-widget' }), electerm: { ui: 'ui/index.html' } }, {
       'main.js': '',
