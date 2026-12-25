@@ -134,13 +134,9 @@ test('an MFA prompt keeps the directory queued even without password detection',
   const { StartupQueue } = await loadQueue()
   const queue = new StartupQueue(host, { detectRemoteShell: async () => '' })
   t.after(() => queue.dispose())
-  let release
-  queue.waitForFirstPrompt = () => new Promise(resolve => { release = resolve })
   queue.runInitScript()
-  await tick()
+  assert.equal(queue.pausedForPassword, addon, 'pause even when the challenge arrived before startup')
   queue.inputGate.capture(addon, '123456\r')
-  release(true)
-  await t.waitFor(() => assert.equal(queue.running, false))
   assert.deepEqual(addon.sent, [], 'no cd into a one-time-code prompt')
   assert.equal(queue.queue[0]?.type, 'startup_directory')
 
@@ -369,9 +365,10 @@ test('authentication timeout preserves buffered input until a real shell prompt 
   assert.deepEqual(addon.sent, [], '认证未结束时不回放命令')
   assert.equal(queue.queue[0].type, 'startup_directory')
   assert.equal(queue.pausedForPassword, addon)
-  assert.deepEqual(warnings, ['Authentication is still pending; startup input remains paused.'])
+  assert.match(warnings[0], /Ctrl\+C.*discard buffered input/)
   addon._isAuthPrompt = () => false
   queue.waitForFirstPrompt = async () => true
+  queue.hasStartupPrompt = async () => true // pwd returned to the shell
   queue.onShellPrompt()
   await t.waitFor(() => assert.deepEqual(addon.sent, ["cd -- '/srv/project'\r", 'pwd\r', 'echo ready\r']))
 })
@@ -537,6 +534,10 @@ test('the real send path holds ordinary input behind the directory but passes a 
   assert.deepEqual(sent, ['secret\r', '123456\r'], 'ordinary input waits for the directory')
 
   release(true)
+  await t.waitFor(() => assert.equal(queue.running, false))
+  assert.deepEqual(sent, ['secret\r', '123456\r'], 'silence after the OTP is not proof of login')
+  queue.waitForFirstPrompt = async () => true
+  queue.onShellPrompt()
   await t.waitFor(() => assert.equal(sent.length, 5))
   assert.deepEqual(sent, [
     'secret\r',

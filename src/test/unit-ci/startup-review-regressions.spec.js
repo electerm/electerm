@@ -123,7 +123,7 @@ test('authentication timeout never submits buffered commands or startup scripts 
   addon._isAuthPrompt = () => true
   queue.queue = [
     { type: 'startup_directory', command: "cd -- '/srv/project'", folder: '/srv/project' },
-    { type: 'delayed_script', isLast: true, execute: () => addon._sendData('echo ready\r', true) }
+    { type: 'delayed_script', script: 'echo ready', isLast: true, execute: () => addon._sendData('echo ready\r', true) }
   ]
   queue.authResumeGiveUpMs = 10
   queue.warn = () => {}
@@ -133,6 +133,7 @@ test('authentication timeout never submits buffered commands or startup scripts 
   assert.equal(queue.pausedForPassword, addon)
   assert.equal(queue.queue[0].type, 'startup_directory', '超时也不取消恢复目录')
   addon._isAuthPrompt = () => false
+  queue.hasStartupPrompt = async () => true
   queue.onShellPrompt()
   await t.waitFor(() => assert.equal(queue.running, false))
   assert.deepEqual(sent, ["cd -- '/srv/project'\r", 'pwd\r', 'echo ready\r'])
@@ -165,11 +166,130 @@ test('batch input keeps its no-broadcast context after startup replay', async t 
 test('Ctrl+C immediately interrupts startup output without cancelling directory recovery', async t => {
   const { queue, addon, sent } = await session(t)
   queue.inputGate.begin(addon)
+  addon.sendToServer('echo cancelled ')
   addon.sendToServer('\x03')
   assert.deepEqual(sent, ['\x03'], 'Ctrl+C 不能被目录恢复屏障缓存')
   assert.equal(queue.inputGate.isActive(addon), true)
   addon.sendToServer('pwd\r')
   assert.deepEqual(sent, ['\x03'], '普通命令仍等待恢复目录')
+  queue.replayBufferedInput(addon)
+  assert.deepEqual(sent, ['\x03', 'pwd\r'])
+})
+
+test('an echoed username stays in authentication across the directory readiness check', async t => {
+  const { queue, host, addon, sent } = await session(t)
+  host.props.config.showCmdSuggestions = false
+  host.props.tab.startDirectory = '/srv'
+  queue.runInitScript()
+  addon.writeToTerminal('Username: ')
+  addon.sendToServer('\x1b[I')
+  assert.equal(addon._startupAuthInputActive, false, 'a focus report cannot start an authentication line')
+  addon.sendToServer('a')
+  addon.writeToTerminal('a')
+  await t.waitFor(() => assert.equal(queue.running, false))
+  assert.deepEqual(sent, ['\x1b[I', 'a'])
+  addon.sendToServer('b\r')
+  addon.sendToServer('pwd\r')
+  assert.deepEqual(sent, ['\x1b[I', 'a', 'b\r'])
+  queue.onShellPrompt()
+  await t.waitFor(() => assert.equal(queue.running, false))
+  assert.deepEqual(sent, ['\x1b[I', 'a', 'b\r', "cd -- '/srv'\r", 'pwd\r'])
+})
+
+test('a fast OTP reply during a cwd lookup cannot release delayed startup writes', async t => {
+  const { queue, host, addon, sent } = await session(t)
+  host.isLocal = () => true
+  host.isSsh = () => false
+  host.supportsStartupCwd = true
+  host.props.config.showCmdSuggestions = false
+  host.props.tab.startDirectoryLocal = '/srv'
+  host.props.tab.runScripts = [{ script: 'echo ready' }]
+  const lookup = Promise.withResolvers()
+  let checking = false
+  queue.getLocalCwd = () => {
+    checking = true
+    return lookup.promise
+  }
+  queue.runInitScript()
+  await t.waitFor(() => assert.equal(checking, true))
+  addon.writeToTerminal('Verification code: ')
+  addon._sendData('123456\r')
+  addon._keepaliveInterval = 0
+  addon._checkKeepalive()
+  lookup.resolve('/home')
+  await t.waitFor(() => assert.equal(queue.running, false))
+  assert.deepEqual(sent, ['123456\r'])
+  queue.onShellPrompt()
+  await t.waitFor(() => assert.equal(queue.running, false))
+  assert.deepEqual(sent, ['123456\r', "cd -- '/srv'\r", 'echo ready\r'])
+})
+
+test('a held partial line prevents a command, its Expect response and later scripts', async t => {
+  const { queue, host, addon, sent } = await session(t)
+  host.props.config.showCmdSuggestions = false
+  host.props.tab.startDirectory = '/srv'
+  host.props.tab.runScripts = [
+    { script: 'echo ready' },
+    { type: 'expect', prompt: 'Ready?', response: 'yes' },
+    { script: 'next' }
+  ]
+  const warnings = []
+  queue.warn = text => warnings.push(text)
+  queue.runInitScript()
+  addon.sendToServer('echo typing ')
+  await t.waitFor(() => assert.equal(queue.running, false))
+  assert.deepEqual(sent, ["cd -- '/srv'\r", 'echo typing '])
+  assert.equal(queue.expect, null)
+  assert.match(warnings[0], /scripts were skipped/)
+  addon.sendToServer('more\r')
+  assert.equal(sent.at(-1), 'more\r')
+})
+
+test('new input invalidates a pending prompt check before a startup script', async t => {
+  const { queue, host, addon, sent } = await session(t)
+  host.props.config.showCmdSuggestions = false
+  host.props.tab.startDirectory = '/srv'
+  host.props.tab.runScripts = [{ script: 'echo ready' }]
+  const probe = Promise.withResolvers()
+  let checking = false
+  queue.hasStartupPrompt = () => {
+    checking = true
+    return probe.promise
+  }
+  queue.runInitScript()
+  addon.sendToServer('pwd\r')
+  await t.waitFor(() => assert.equal(checking, true))
+  addon.sendToServer('cat\r')
+  probe.resolve(true)
+  await t.waitFor(() => assert.equal(queue.running, false))
+  assert.deepEqual(sent, ["cd -- '/srv'\r", 'pwd\r', 'cat\r'])
+})
+
+test('typing a partial quick command during a script delay keeps the line intact', async t => {
+  const { queue, host, addon, sent } = await session(t)
+  host.props.config.showCmdSuggestions = false
+  host.props.tab.runScripts = [{ script: 'echo ready', delay: 50 }]
+  queue.runInitScript()
+  addon._sendData('echo partial ')
+  await t.waitFor(() => assert.equal(queue.running, false))
+  assert.deepEqual(sent, ['echo partial '])
+})
+
+test('local typing after cd prevents integration from hiding or submitting the line', async t => {
+  const { queue, host, addon, sent } = await session(t)
+  host.isLocal = () => true
+  host.isSsh = () => false
+  host.localShell = '/bin/zsh'
+  host.props.tab.startDirectoryLocal = '/srv'
+  const prompt = Promise.withResolvers()
+  queue.waitForFirstPrompt = async () => sent.length ? prompt.promise : true
+  queue.runInitScript()
+  await t.waitFor(() => assert.equal(sent.length, 1))
+  addon.sendToServer('echo hi')
+  prompt.resolve(true)
+  await t.waitFor(() => assert.equal(queue.running, false))
+  assert.equal(addon.outputSuppressed, false)
+  assert.deepEqual(sent, ["cd -- '/srv'\r", 'echo hi'])
 })
 
 test('a colored password prompt is detected before any automatic startup write', async t => {
@@ -182,8 +302,8 @@ test('a colored password prompt is detected before any automatic startup write',
 
 for (const atPrompt of [false, true]) {
   test(`replayed input permits integration only after a verified prompt (${atPrompt})`, async t => {
-    const { queue, addon, sent } = await session(t)
-    queue.hadBufferedUserInput = true
+    const { queue, host, addon, sent } = await session(t)
+    host.props.tab.startDirectory = '/srv'
     queue.hasStartupPrompt = async (_, options) => {
       assert.equal(options.duringStartup, true)
       return atPrompt
@@ -192,8 +312,11 @@ for (const atPrompt of [false, true]) {
     addon.startOutputSuppression = (_, done) => { suppressed = true; done(true) }
     // cat/read 已提交后可能既没有待提交字符，也没有新的输出。
     addon._lineHasUnsubmittedInput = () => false
-    await queue.injectShellIntegration()
+    queue.runInitScript()
+    addon.sendToServer('cat\r')
+    await t.waitFor(() => assert.equal(queue.running, false))
     assert.equal(suppressed, atPrompt)
-    assert.equal(sent.length, atPrompt ? 1 : 0, '安静不等于 shell 提示符')
+    assert.deepEqual(sent.slice(0, 2), ["cd -- '/srv'\r", 'cat\r'])
+    assert.equal(sent.length, atPrompt ? 3 : 2, '安静不等于 shell 提示符')
   })
 }

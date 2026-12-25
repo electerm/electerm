@@ -278,14 +278,18 @@ export default class AttachAddonCustom {
     const queue = pane?.startupQueue
     if (!queue?.inputGate?.isActive(this)) return false
     // 用户名和部分 OTP 会回显，开始输入后整行仍属认证，直到提交或中断。
-    if (this._passwordPromptDetected || this._isAuthPrompt()) this._startupAuthInputActive = true
+    if (!startupWrite && !report && (this._passwordPromptDetected || this._isAuthPrompt())) {
+      this._startupAuthInputActive = true
+    }
     const suppressBroadcast = !!(pane.sendingBatchInput || !pane.isActiveTerminal?.() || !pane.props?.broadcastInput)
-    return queue.inputGate.capture(this, data,
+    const held = queue.inputGate.capture(this, data,
       startupWrite || report || this._startupAuthInputActive, {
         fromTerminal,
         suppressBroadcast,
         broadcastTargets: !suppressBroadcast ? pane.getBroadcastTargets?.() : undefined
       })
+    if (held && queue.pausedForPassword === this) queue.warnAuthPause(this)
+    return held
   }
 
   _initBase = async () => {
@@ -309,7 +313,9 @@ export default class AttachAddonCustom {
             if (submitsInput(data) || data.endsWith('\x15')) pane.resetTypedLine()
             else if (!this._passwordPromptDetected && (data.startsWith(ESC) || !/\p{Cc}/u.test(data))) pane.handleInputEvent(data)
           }
-          this.term?.parent?.startupQueue?.cancelExpect?.(this)
+          const queue = pane?.startupQueue
+          queue?.onUserInput?.(this)
+          queue?.cancelExpect?.(this)
         }
         base._sendData(data)
       }
@@ -740,10 +746,16 @@ export default class AttachAddonCustom {
     if (!this.outputSuppressed) this._handleEchoDetection(str)
     let tapData = str
     const passwordLine = this._passwordPromptLine(str)
+    // Latch MFA and username challenges before echoed characters change
+    // the line or an immediate response clears it. Only a prompt resumes cd.
+    const queue = term.parent?.startupQueue
+    if (!passwordLine && queue?.inputGate?.isActive(this) && this._isAuthPrompt()) {
+      queue.pauseForPassword(this)
+    }
     if (passwordLine && !this._passwordPromptDetected) {
       this._passwordPromptDetected = true
       term.parent?.invalidateImagePaste?.()
-      term.parent?.startupQueue?.pauseForPassword(this)
+      queue?.pauseForPassword(this)
       setTimeout(() => {
         if (this._passwordPromptDetected) this.term?.parent?.onPasswordPromptDetected?.()
       }, 100)
@@ -1030,16 +1042,8 @@ export default class AttachAddonCustom {
     if (this.suppressTimeout || this.outputSuppressed || this.term?.parent?.startupQueue?.expect?.addon === this) {
       return
     }
-    // The keepalive writes a newline to the PTY. While the startup directory
-    // is still being restored that newline would land in front of the
-    // buffered user input (and the command it belongs to). At a password/MFA
-    // prompt the original typed-line check below is the safer guard, so it
-    // keeps running.
-    const startupQueue = this.term?.parent?.startupQueue
-    if (startupQueue?.inputGate?.isActive(this) && !startupQueue.pausedForPassword) {
-      return
-    }
-    if (this._isAuthPrompt()) {
+    // A keepalive writes a newline, including between login challenges.
+    if (this.term?.parent?.startupQueue?.inputGate?.isActive(this) || this._isAuthPrompt()) {
       return
     }
     // The keepalive makes the server write a newline to the PTY, which would

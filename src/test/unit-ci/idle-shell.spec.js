@@ -76,12 +76,62 @@ for (const transport of ['ssh', 'telnet', 'serial']) {
       session.term.buffer.active.row = prompt
       session.term.buffer.active.cursorX = prompt.length
       if (transport !== 'ssh') assert.equal(await getIdleShellType('test'), '')
+      queue.running = true
+      assert.equal(await hasStartupPrompt(session, { duringStartup: true }), true)
+      queue.running = false
       await queue.onOutputParsed(addon)
       assert.deepEqual(sent, ['command'])
       queue.dispose()
     })
   }
 }
+
+test('Ctrl+C restores manual input at an unrecognized prompt without replaying startup', async t => {
+  const { hasStartupPrompt } = await moduleReady
+  const { Terminal } = require('@xterm/headless')
+  const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+  global.document = { hidden: true }
+  window.store = { triggerResize () {} }
+  const session = attach('/bin/zsh', '')
+  session.localShell = '/bin/zsh'
+  session.props = {
+    tab: { id: 'test', type: 'local', startDirectoryLocal: '/srv', runScripts: [{ script: 'echo ready' }] },
+    config: {}
+  }
+  session.notifyOnData = () => {}
+  const term = new Terminal({ allowProposedApi: true })
+  const sent = []
+  const addon = new AttachAddon(term, { readyState: 1, send: data => sent.push(data) })
+  await addon._initBase()
+  const warnings = []
+  const queue = new StartupQueue(session, { hasStartupPrompt, warn: message => warnings.push(message) })
+  queue.waitForFirstPrompt = async () => true
+  session.term = term
+  term.parent = session
+  session.startupQueue = queue
+  session.attachAddon = addon
+  t.after(() => { queue.dispose(); addon.dispose(); term.dispose() })
+  queue.runInitScript()
+  addon.onMsg({ data: 'Password: ' })
+  await t.waitFor(() => assert.equal(queue.running, false))
+  addon.sendToServer('test\r')
+  addon.onMsg({ data: '\r\n➜  ~ ' })
+  await new Promise(resolve => addon._drainOutput(resolve))
+  await queue.onOutputParsed(addon)
+  addon.sendToServer('echo ')
+  addon.sendToServer('held\r')
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /Ctrl\+C/)
+  assert.equal(queue.pausedForPassword, addon)
+  assert.deepEqual(sent, ['test\r'])
+  addon.sendToServer('\x03')
+  addon.sendToServer('pwd\r')
+  queue.onShellPrompt()
+  assert.deepEqual(sent, ['test\r', '\x03', 'pwd\r'])
+  assert.equal(queue.authResumeTimer, null)
+  assert.equal(queue.queue.length, 0)
+})
 
 test('uses the actual local executable and common empty shell prompts', async () => {
   const { getIdleShellType } = await moduleReady

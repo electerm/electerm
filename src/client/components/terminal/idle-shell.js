@@ -90,7 +90,7 @@ export async function getIdleShellType (tabId, { afterExpect = false, duringStar
 export async function hasStartupPrompt (session, options) {
   if (session.isTelnet?.() || session.isSerial?.()) {
     // Raw consoles can return to a device CLI or a shell after login.
-    const line = promptLine(session)
+    const line = promptLine(session, false, options?.duringStartup)
     return isShellPrompt(session, line, 'sh') || (devicePrompt.test(line) && !loginChallenge.test(line))
   }
   return !!(await getIdleShellType(session.props.tab.id, options))
