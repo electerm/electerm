@@ -535,6 +535,36 @@ test('truncation preserves charset, keypad and soft reset cleanup in stream orde
   }
 })
 
+test('a skipped full reset supersedes earlier modes on both interrupt paths', async t => {
+  for (const interrupted of [false, true]) {
+    const term = new (require('@xterm/xterm').Terminal)()
+    t.after(() => term.dispose())
+    const { addon } = await expectTerminal(t, {}, term)
+    const start = '\x1b[?1003;2004h'
+    addon.writeToTerminal(start + ' '.repeat(32768 - start.length))
+    addon.writeToTerminal('\x1b[?25l\x1bc\x1b[?1h' + 'y\r\n'.repeat(17500), interrupted)
+    if (!interrupted) addon.sendToServer('\x03')
+    await new Promise(resolve => addon._drainOutput(resolve))
+    assert.equal(term.modes.mouseTrackingMode, 'none')
+    assert.equal(term.modes.bracketedPasteMode, false)
+    assert.equal(term.modes.showCursor, true)
+    assert.equal(term.modes.applicationCursorKeysMode, true)
+  }
+})
+
+test('truncation cannot leave the new prompt inside an OSC 8 hyperlink', async t => {
+  const term = new (require('@xterm/xterm').Terminal)()
+  t.after(() => term.dispose())
+  const { addon } = await expectTerminal(t, {}, term)
+  const link = '\x1b]8;;https://example.org\x1b\\'
+  addon.writeToTerminal(link + 'x'.repeat(32768) + '\x1b]8;;\x1b\\' + 'y\r\n'.repeat(17500))
+  addon.sendToServer('\x03')
+  addon.writeToTerminal('prompt> ')
+  await new Promise(resolve => addon._drainOutput(resolve))
+  const b = term.buffer.active
+  assert.equal(b.getLine(b.baseY + b.cursorY).getCell(0).extended.urlId, 0)
+})
+
 test('a parsed alternate-screen exit allows interrupting the remaining flood', async t => {
   const term = new (require('@xterm/xterm').Terminal)()
   t.after(() => term.dispose())

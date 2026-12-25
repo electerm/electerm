@@ -34,6 +34,7 @@ const MODE_PREFIX = new RegExp(`(?:${ESC}[%()*+./-]?|${CSI}\\??[0-9;]*!?)$`)
 // controls, never arbitrary strings, queries or cursor save operations.
 const MODE_CHANGE = new RegExp([
   `${CSI}(\\??)([0-9;]+)([hl])`,
+  `${ESC}c`, // reset to initial state
   `${CSI}!p`, // soft reset
   `${CSI}[0-9;]{0,16}r`, // scrolling margins
   `${ESC}[=>]`, // keypad
@@ -51,19 +52,22 @@ function restoreModes (skipped) {
     modes.set(key, sequence)
   }
   for (const [sequence, flag, params, action] of skipped.matchAll(MODE_CHANGE)) {
-    if (!params) {
+    if (sequence === ESC + 'c') {
+      modes.clear()
+      remember('fullReset', sequence)
+    } else if (!params) {
       if (sequence.endsWith('!p')) remember('reset', sequence)
       else if (sequence.startsWith(ESC + '[') || sequence.startsWith('\x9b')) remember('margins', sequence)
       else if (sequence.length === 3) remember('charset' + sequence[1], sequence)
       else if (sequence === ESC + '=' || sequence === ESC + '>') remember('?66', sequence)
       else remember('shift', sequence)
-      continue
-    }
-    for (const value of params.split(';')) {
-      const code = Number(value)
-      if (flag ? !PRIVATE_MODES.has(code) : code !== 4 && code !== 20) continue
-      const key = flag + code
-      remember(key, ESC + '[' + key + action)
+    } else {
+      for (const value of params.split(';')) {
+        const code = Number(value)
+        if (flag ? !PRIVATE_MODES.has(code) : code !== 4 && code !== 20) continue
+        const key = flag + code
+        remember(key, ESC + '[' + key + action)
+      }
     }
   }
   return modes.size ? '\x18' + [...modes.values()].join('') : ''
@@ -186,9 +190,9 @@ function startAfterPartialAnsi (str, start) {
 
 function truncationMarker (dropped) {
   const kb = Math.round(dropped / 1024)
-  // The skipped bytes may have closed an OSC/DCS or reset a log's colors.
-  // Cancel any unfinished control before writing the marker and prompt.
-  return `\x18\x1b[0m\r\n...[electerm] output truncated, ${kb}K skipped...\r\n`
+  // Cancel unfinished controls, close any OSC 8 link and reset log colors
+  // before writing the marker and prompt. SGR 0 alone leaves links active.
+  return `\x18\x1b]8;;\x1b\\\x1b[0m\r\n...[electerm] output truncated, ${kb}K skipped...\r\n`
 }
 
 export function truncateTerminalOutput (str, maxChars) {
