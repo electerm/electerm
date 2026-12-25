@@ -27,3 +27,25 @@ test('footer shows queue progress by size and falls back to bytes for unknown to
   assert.equal(transferSummary([{ ...upload, totalBytes: null, fromFile: { size: 500 } }]).progress, '300 B')
   assert.equal(transferSummary([upload, { ...folder, totalBytes: 500 }]).progress, '30%')
 })
+
+test('passed and left time pad minutes and seconds with zeros', async (t) => {
+  const { computePassedTime, computeLeftTime } = await import('../../client/components/file-transfer/transfer-speed-format.js')
+  const now = 1e12
+  t.mock.timers.enable({ apis: ['Date'], now })
+  const times = [
+    [59, '59s'],
+    [60, '1:00'],
+    [65, '1:05'],
+    [110, '1:50'],
+    [3600, '1:00:00'],
+    [3903, '1:05:03'],
+    [90245, '1d 1:04:05'],
+    [31 * 86400, '>30d']
+  ]
+  for (const [seconds, expected] of times) {
+    const ms = seconds * 1000
+    assert.equal(computePassedTime(now - ms), expected)
+    // half is done at 1 byte per ms, so the same time is left
+    assert.equal(computeLeftTime(ms, ms * 2, now - ms).leftTime, expected)
+  }
+})
