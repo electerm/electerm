@@ -59,6 +59,7 @@ test('synchronized browsing opens matching folders together and preserves both p
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-pressed', 'true')
     await expect(toggle.locator('.anticon-link')).toBeVisible()
+    await expect(toggle).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await open(left, 'shared')
     await paths(join(local, 'shared'), '/shared')
     await open(right, 'nested')

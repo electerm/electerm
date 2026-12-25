@@ -156,6 +156,22 @@
   bottom -5px
   transform translate(50%, 50%)
   z-index 4
+  display grid
+  place-items center
+  width 32px
+  height 24px
+  padding 0
+  border 0
+  background transparent
+  color var(--text)
+  font-size 22px
+  cursor pointer
+  &[aria-pressed='true']
+  &:hover
+    color var(--primary)
+  &:disabled
+    opacity .5
+    cursor default
 
 .sftp-section-scroll
   overflow-y auto

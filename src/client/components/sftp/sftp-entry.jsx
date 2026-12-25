@@ -1446,22 +1446,22 @@ export default class Sftp extends Component {
       )
     }
     const browsingLabel = window.getLang()?.synchronizedBrowsing || 'Synchronized browsing'
+    const BrowsingIcon = this.state.synchronizedBrowsing ? LinkOutlined : DisconnectOutlined
     return (
       <div className='sftp-panel-title relative pd1t pd1b pd1x'>
         {e('local')}
         {this.shouldRenderRemote() && (
-          <Button
+          <button
             className='sftp-synchronized-browsing'
-            size='small'
-            shape='circle'
-            type={this.state.synchronizedBrowsing ? 'primary' : 'default'}
+            type='button'
             aria-label={browsingLabel}
             title={browsingLabel}
             aria-pressed={this.state.synchronizedBrowsing}
-            icon={this.state.synchronizedBrowsing ? <LinkOutlined /> : <DisconnectOutlined />}
             disabled={!this.state.localPath || !this.state.remotePath || this.state.localLoading || this.state.remoteLoading}
             onClick={() => this.setState(state => ({ synchronizedBrowsing: !state.synchronizedBrowsing }))}
-          />
+          >
+            <BrowsingIcon rotate={45} />
+          </button>
         )}
       </div>
     )
