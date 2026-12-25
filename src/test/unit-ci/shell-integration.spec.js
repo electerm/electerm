@@ -222,12 +222,15 @@ describe('Bash prompt integration', { skip: process.platform === 'win32' }, () =
 describe('sh prompt integration', { skip: process.platform === 'win32' }, () => {
   // Installs the integration twice, as a nested shell does, and returns PS1 as
   // the shell stores it, before the shell expands it to draw the prompt.
-  async function installOver (ps1) {
+  async function installOver (ps1, ashVersion = '') {
     const { execFileSync } = require('node:child_process')
     const { getInlineShellIntegration } = await load()
     const install = getInlineShellIntegration('sh')
     // Non-interactive sh on macOS clears an inherited PS1 at startup.
-    return execFileSync('sh', ['-c', `PS1="$1"; ${install}; ${install}; printf %s "$PS1"`, 'sh', ps1], {
+    // Control the shell identifiers separately from the host's /bin/sh.
+    const setup = 'PS1="$1"; unset BASH_VERSION; BB_ASH_VERSION="$2"'
+    const script = `${setup}; ${install}; ${install}; printf %s "$PS1"`
+    return execFileSync('sh', ['-c', script, 'prompt-test', ps1, ashVersion], {
       env: { PATH: process.env.PATH },
       encoding: 'utf8'
     })
@@ -236,18 +239,28 @@ describe('sh prompt integration', { skip: process.platform === 'win32' }, () => 
 
   // BusyBox counted the marker as visible text, so on Alpine and OpenWrt long
   // commands wrapped too early and arrow keys drew over earlier output.
-  test('hides the marker from the width of a prompt with escapes', async () => {
-    for (const ps1 of ['\\w \\$ ', '\\h:\\w\\$ ', '\\[\\e[32m\\]lab$ ', '\\[\\e]0;\\u@\\h: \\w\\a\\]\\u@\\h:\\w\\$ ']) {
-      assert.equal(await installOver(ps1), `\\[${marker}\\]${ps1}`)
+  test('hides the marker from the width of BusyBox prompts with escapes', async () => {
+    for (const ps1 of [
+      '\\w \\$ ',
+      '\\h:\\w\\$ ',
+      '\\t lab$ ',
+      '\\[\\e]0;\\u@\\h: \\w\\a\\]\\u@\\h:\\w\\$ '
+    ]) {
+      assert.equal(await installOver(ps1, '1.36.1'), `\\[${marker}\\]${ps1}`)
     }
   })
 
-  test('leaves printf escapes in a dash or ksh prompt unbracketed', async () => {
-    const ps1 = String.raw`$(printf "\033[32m")lab$ $(printf "\033[0m")`
-    assert.equal(await installOver(ps1), marker + ps1)
+  test('leaves printf colors and literal dollars in dash and ksh prompts unbracketed', async () => {
+    for (const ps1 of [
+      String.raw`$(printf "\033[32m")lab$ $(printf "\033[0m")`,
+      String.raw`$(printf "\033[32m")lab\$ $(printf "\033[0m")`
+    ]) {
+      assert.equal(await installOver(ps1), marker + ps1)
+    }
   })
 
   test('adds no brackets to a prompt without escapes', async () => {
+    assert.equal(await installOver('router# ', '1.36.1'), `${marker}router# `)
     assert.equal(await installOver('$ '), `${marker}$ `)
     assert.equal(await installOver(''), `${marker}# `)
   })
