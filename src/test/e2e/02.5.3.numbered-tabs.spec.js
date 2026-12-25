@@ -8,7 +8,6 @@ test('Ctrl+Tab optionally cycles recent tabs in the focused pane until Ctrl is r
     await page.waitForFunction(() => window.store?.configLoaded && window.store.activeTabId)
     const { a, b, c, other } = await page.evaluate(() => {
       const { store } = window
-      store.setConfig({ language: 'en_us' })
       store.setLayout('c2', false)
       const a = store.activeTabId
       const b = store.addTab(undefined, undefined, 0)
@@ -22,13 +21,17 @@ test('Ctrl+Tab optionally cycles recent tabs in the focused pane until Ctrl is r
     await page.keyboard.press('Control+Tab')
     await expect.poll(active).toBe(b)
 
-    await page.evaluate(() => window.store.openSetting())
+    const labels = await page.evaluate(() => {
+      window.store.setConfig({ language: 'zh_cn' })
+      window.store.openSetting()
+      return window.getLang()
+    })
     const row = page.locator('[data-setting="tabSwitchingOrder"]')
-    await expect(row.locator('label')).toHaveText('Tab switching order')
-    await expect(row).toContainText('Sequential')
+    await expect(row.locator('label')).toHaveText(labels.tabSwitchingOrder)
+    await expect(row).toContainText(labels.sequential)
     await row.locator('.ant-select').click()
-    await page.locator('.ant-select-dropdown:visible').getByText('Most recently used', { exact: true }).click()
-    await expect(row).toContainText('Most recently used')
+    await page.locator('.ant-select-dropdown:visible').getByText(labels.mostRecentlyUsed, { exact: true }).click()
+    await expect(row).toContainText(labels.mostRecentlyUsed)
     await page.evaluate(() => window.store.hideSettingModal())
 
     await click(c)

@@ -60,7 +60,7 @@ export function pageSettings () {
     proxy: string,
     tabSwitchingOrder: select([
       { value: 'sequential', label: e('sequential') },
-      { value: 'mru', label: window.getLang()?.mostRecentlyUsed ? e('mostRecentlyUsed') : 'Most recently used' }
+      { value: 'mru', label: e('mostRecentlyUsed') }
     ]),
     tabDoubleClickAction: select([
       { value: 'duplicate', label: e('duplicate') },
