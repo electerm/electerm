@@ -128,6 +128,7 @@ export class StartupQueue {
     this.inputGate?.dispose()
     this.promptReadyAddon = null
     this.pendingUserInput = 0
+    this.submissions = null
     this.clearAuthResumeTimer()
     for (const t of this.timers) {
       clearTimeout(t)
@@ -369,6 +370,7 @@ export class StartupQueue {
     this.shellType = null
     this.promptReadyAddon = null
     this.pendingUserInput = 0
+    this.submissions = null
     this.clearAuthResumeTimer()
     // Input buffered for the previous connection belongs to a dead pty and
     // must never be replayed into this one.
@@ -565,14 +567,20 @@ export class StartupQueue {
     if (this.expect?.addon === addon) this.expect?.finish(false)
   }
 
+  onStartupWrite = (addon) => {
+    if (this.running && addon === this.addon) {
+      this.submissions = { row: addon._readInputLine()?.row, count: 1 }
+    }
+  }
+
   onUserInput = (addon, data) => {
     if (this.addon === addon && !this.inputGate.isActive(addon) &&
         !addon._passwordPromptDetected && !addon._startupAuthInputActive) {
       this.pendingUserInput++
-      // The first prompt after back-to-back submissions can belong to an
-      // earlier command (including cd). It cannot authorize the next script.
-      if (this.running && /[\r\n]/.test(data) &&
-          (addon._awaitingOutput || /[\r\n].*[\r\n]/.test(data))) this.overlappingInput = true
+      if (this.running && /[\r\n]/.test(data)) {
+        this.submissions ||= { row: addon._readInputLine()?.row, count: 0 }
+        this.submissions.count += data.match(/\r\n?|\n/g).length
+      }
     }
   }
 
@@ -581,15 +589,16 @@ export class StartupQueue {
   verifyPromptAfterInput = async (addon, settle = false) => {
     const revision = this.pendingUserInput
     const token = this.token
-    if (this.overlappingInput || addon._pendingInputUnknown || addon._lineHasUnsubmittedInput?.() ||
+    if (addon._pendingInputUnknown || addon._lineHasUnsubmittedInput?.() ||
         !this.hasStartupPrompt) return
     if (settle) await this.waitForSettle()
     if (this.isClosed() || token !== this.token || addon !== this.addon || addon.disposed ||
         addon._pendingWrite || revision !== this.pendingUserInput || this.pausedForPassword) return
-    const ready = await this.hasStartupPrompt(this.term, { duringStartup: true }).catch(() => false)
+    const ready = await this.hasStartupPrompt(this.term, { duringStartup: true, submissions: this.submissions }).catch(() => false)
     if (ready && token === this.token && addon === this.addon && !addon.disposed &&
         revision === this.pendingUserInput && !this.pausedForPassword) {
       this.pendingUserInput = 0
+      this.submissions = null
     }
   }
 
@@ -696,7 +705,6 @@ export class StartupQueue {
     }
     this.running = true
     this.drainToken = token
-    this.overlappingInput = false
     try {
       while (
         !this.isClosed() &&

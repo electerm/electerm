@@ -345,6 +345,7 @@ export default class AttachAddonCustom {
       // Reset the line before an Expect write so a prompt can arrive immediately.
       if (startupWrite) {
         this._awaitingOutput = true
+        this.term?.parent?.startupQueue?.onStartupWrite?.(this)
         base._sendData(data)
       }
     }
@@ -568,7 +569,7 @@ export default class AttachAddonCustom {
     )
   }
 
-  _passwordPromptLine = (str) => {
+  _readAuthPrompt = (str) => {
     // Extract last non-empty line from the output
     const lines = str.split(/\r?\n|\r/)
     lines[0] = this._lastOutputLine + lines[0]
@@ -584,11 +585,13 @@ export default class AttachAddonCustom {
         // Some login programs put the input field on the following line.
         // Preserve the challenge across blank chunks without changing the
         // raw cursor line used by Expect.
-        this._authPromptAbove = i < lines.length - 1 && this._matchesAuthPrompt(lines[i])
-        return AttachAddonCustom.passwordPromptPatterns.some(p => p.test(line)) ? lines[i] : ''
+        const password = AttachAddonCustom.passwordPromptPatterns.some(p => p.test(line))
+        const challenge = password || this._matchesAuthPrompt(lines[i])
+        this._authPromptAbove = i < lines.length - 1 && challenge
+        return challenge ? { raw: lines[i], password } : null
       }
     }
-    return ''
+    return null
   }
 
   get currentPromptLength () {
@@ -754,32 +757,37 @@ export default class AttachAddonCustom {
     }
 
     if (!this.outputSuppressed && str) {
-      this._awaitingOutput = false
       this._startupOutput = (this._startupOutput + str).slice(-MAX_STARTUP_SCREEN_CHARS)
     }
 
     if (!this.outputSuppressed) this._handleEchoDetection(str)
     let tapData = str
-    const passwordLine = this._passwordPromptLine(str)
+    const challenge = this._readAuthPrompt(str)
+    // A query or a color change leaves the pre-submission prompt on screen.
+    // Inspect the assembled line so a split control cannot count as text.
+    if (this._awaitingOutput && !this.outputSuppressed &&
+        /[^\s\p{Cc}]/u.test(stripAnsi(promptText(this._lastOutputLine).text))) {
+      this._awaitingOutput = false
+    }
     // Latch MFA and username challenges before echoed characters change
     // the line or an immediate response clears it. Only a prompt resumes cd.
     const queue = term.parent?.startupQueue
-    if (!passwordLine && queue && (queue.running || queue.queue?.length) && this._isAuthPrompt()) {
+    if (challenge && !challenge.password && queue && (queue.running || queue.queue?.length)) {
       queue.pauseForChallenge(this)
     }
-    if (passwordLine && !this._passwordPromptDetected) {
+    if (challenge?.password && !this._passwordPromptDetected) {
       this._passwordPromptDetected = true
       term.parent?.invalidateImagePaste?.()
       queue?.pauseForPassword(this)
       setTimeout(() => {
         if (this._passwordPromptDetected) this.term?.parent?.onPasswordPromptDetected?.()
       }, 100)
-      if (this.suppressTimeout) {
-        // A trigger can answer a split prompt. Give it the complete prompt
-        // line while keeping earlier lines of suppressed script echo out.
-        if (this.outputSuppressed) tapData = passwordLine
-        this.stopOutputSuppression(false)
-      }
+    }
+    if (challenge && this.suppressTimeout) {
+      // A trigger can answer a split challenge. Release the complete line
+      // without feeding earlier lines of hidden script echo to the trigger.
+      if (this.outputSuppressed) tapData = challenge.raw
+      this.stopOutputSuppression(false)
     }
 
     if (this.suppressTimeout) {
@@ -805,7 +813,7 @@ export default class AttachAddonCustom {
           current.row === promptLine.row && current.text === promptLine.text
         const visible = (replaceLine ? '\r\x1b[J' : '\r\n') + buf.slice(frame.start)
         // Still run the upstream step that updates Expect state from the visible prompt.
-        this._passwordPromptLine(visible)
+        this._readAuthPrompt(visible)
         this._enqueueWrite(visible)
         return
       }

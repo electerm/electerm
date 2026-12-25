@@ -5,7 +5,7 @@ global.window = { et: { isMac: true, isWin: false }, store: { triggerResize () {
 global.document = { hidden: true }
 const tick = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-async function session (t, { immediateCdPrompt = false } = {}) {
+async function session (t) {
   const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
   const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
   const sent = []
@@ -24,7 +24,6 @@ async function session (t, { immediateCdPrompt = false } = {}) {
     readyState: 1,
     send (data) {
       sent.push(data)
-      if (immediateCdPrompt && data.startsWith('cd -- ')) addon.writeToTerminal('\r\nuser@host:/srv$ ')
       if (!host.sendingBatchInput && host.isActiveTerminal() && host.props.broadcastInput) broadcast.push(data)
     }
   }
@@ -117,7 +116,7 @@ test('broadcast authentication input retains the entire echoed username line', a
 })
 
 test('authentication timeout never submits buffered commands or startup scripts as credentials', async t => {
-  const { queue, addon, sent } = await session(t, { immediateCdPrompt: true })
+  const { queue, addon, sent } = await session(t)
   queue.inputGate.begin(addon)
   queue.inputGate.capture(addon, 'pwd\r')
   queue.pausedForPassword = addon
@@ -247,7 +246,7 @@ test('a held partial line prevents a command, its Expect response and later scri
 })
 
 test('new input invalidates a pending prompt check before a startup script', async t => {
-  const { queue, host, addon, sent } = await session(t, { immediateCdPrompt: true })
+  const { queue, host, addon, sent } = await session(t)
   host.props.config.showCmdSuggestions = false
   host.props.tab.startDirectory = '/srv'
   host.props.tab.runScripts = [{ script: 'echo ready' }]
@@ -303,7 +302,7 @@ test('a colored password prompt is detected before any automatic startup write',
 
 for (const atPrompt of [false, true]) {
   test(`replayed input permits integration only after a verified prompt (${atPrompt})`, async t => {
-    const { queue, host, addon, sent } = await session(t, { immediateCdPrompt: true })
+    const { queue, host, addon, sent } = await session(t)
     host.props.tab.startDirectory = '/srv'
     queue.hasStartupPrompt = async (_, options) => {
       assert.equal(options.duringStartup, true)
@@ -412,23 +411,6 @@ test('a cancelled directory wait cannot unlock the replacement drain', async t =
   second.resolve(true)
   await t.waitFor(() => assert.equal(queue.running, false))
   assert.deepEqual(replacement.sent, ["cd -- '/two'\r", 'echo second\r'])
-})
-
-test('a late cd prompt cannot authorize a script after a silent replayed command', async t => {
-  const { queue, host, addon, sent } = await session(t)
-  host.props.tab.startDirectory = '/srv'
-  host.props.tab.runScripts = [{ script: 'echo ready' }]
-  const prompt = Promise.withResolvers()
-  queue.waitForFirstPrompt = async () => sent.length ? prompt.promise : true
-  queue.hasStartupPrompt = async () => true
-  addon.startOutputSuppression = (_, done) => done(true)
-  queue.runInitScript()
-  addon.sendToServer('cat\r')
-  await t.waitFor(() => assert.equal(sent.length, 2))
-  addon.writeToTerminal("cd -- '/srv'\r\nuser@host:/srv$ ")
-  prompt.resolve(true)
-  await t.waitFor(() => assert.equal(queue.running, false))
-  assert.deepEqual(sent, ["cd -- '/srv'\r", 'cat\r'])
 })
 
 test('enabling SFTP follow after the initial drain checks the foreground job', async t => {

@@ -87,7 +87,28 @@ export async function getIdleShellType (tabId, { afterExpect = false, duringStar
   return isShellPrompt(session, line, shell, afterExpect) ? shell : ''
 }
 
+// The current prompt may still belong to cd or another earlier submission.
+// Check distinct rendered rows so split writes, coalesced replies and redraws
+// of the same prompt are counted alike. The first row predates the commands.
+function hasReturnedPrompts (session, submissions) {
+  if (!submissions || submissions.count < 2) return true
+  let { count, row } = submissions
+  const buffer = session.term?.buffer?.active
+  if (!buffer || row === undefined) return false
+  const current = buffer.baseY + buffer.cursorY
+  const prompt = buffer.getLine(current)?.translateToString(true).trimEnd()
+  if (!prompt) return false
+  for (let i = current - 1; i > row; i--) {
+    const line = buffer.getLine(i)
+    if (!line || line.isWrapped) continue
+    const text = line.translateToString(true)
+    if ((text === prompt || text.startsWith(prompt + ' ')) && --count === 1) return true
+  }
+  return false
+}
+
 export async function hasStartupPrompt (session, options) {
+  if (!hasReturnedPrompts(session, options?.submissions)) return false
   if (session.isTelnet?.() || session.isSerial?.()) {
     // Raw consoles can return to a device CLI or a shell after login.
     const line = promptLine(session, false, options?.duringStartup)

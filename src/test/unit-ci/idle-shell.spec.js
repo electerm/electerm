@@ -205,6 +205,84 @@ test('a quick command invalidates an old visible prompt before the server echoes
   assert.equal(await getIdleShellType('test', { duringStartup: true }), '', 'same-tick input still needs fresh output')
 })
 
+for (const [scenario, ready] of [
+  ['late cd prompt', false],
+  ['cd echo before user input', false],
+  ['split terminal query', false],
+  ['separate prompts', true],
+  ['coalesced prompts', true]
+]) {
+  test('startup waits for a prompt for each submitted command: ' + scenario, async t => {
+    const { hasStartupPrompt } = await moduleReady
+    const { Terminal } = require('@xterm/headless')
+    const { StartupQueue } = await import('../../client/components/terminal/startup-queue.js')
+    const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+    global.document = { hidden: true }
+    window.store = { triggerResize () {} }
+    const session = attach('/bin/zsh', '')
+    const query = scenario === 'split terminal query'
+    session.localShell = '/bin/zsh'
+    session.props = {
+      tab: { id: 'test', type: 'local', startDirectoryLocal: query ? '' : '/srv', runScripts: [{ script: 'echo ready', delay: 100 }] },
+      config: {}
+    }
+    session.notifyOnData = () => {}
+    const term = new Terminal({ allowProposedApi: true })
+    const sent = []
+    const addon = new AttachAddon(term, { readyState: 1, send: data => sent.push(data) })
+    await addon._initBase()
+    const queue = new StartupQueue(session, { hasStartupPrompt })
+    session.term = term
+    term.parent = session
+    session.startupQueue = queue
+    session.attachAddon = addon
+    t.after(() => { queue.dispose(); addon.dispose(); term.dispose() })
+    const feed = data => {
+      addon.onMsg({ data })
+      return new Promise(resolve => addon._drainOutput(resolve))
+    }
+    const delay = Promise.withResolvers()
+    queue.waitForFirstPrompt = async () => true
+    queue.waitForScriptDelay = () => delay.promise
+    addon.waitForOutputIdle = async () => true
+    await feed('user@host:~$ ')
+    queue.runInitScript()
+    const cd = "cd -- '/srv'\r"
+    const prompt = 'user@host:/srv$ '
+    const reply = 'pwd\r\n/srv\r\n' + prompt
+    if (query) {
+      addon.sendToServer('cat\r')
+      await feed('\x1b[')
+      await feed('6n\x1b[?25h')
+    } else if (scenario === 'cd echo before user input') {
+      await t.waitFor(() => assert.equal(sent[0], cd))
+      await feed(cd + '\n')
+      addon.sendToServer('cat\r')
+      await feed(prompt)
+    } else {
+      addon.sendToServer(ready ? 'pwd\r' : 'cat\r')
+      await t.waitFor(() => assert.equal(sent.length, 2))
+      await feed(cd + '\n' + prompt + (scenario === 'coalesced prompts' ? reply : ''))
+      if (scenario === 'separate prompts') await feed(reply)
+    }
+    delay.resolve()
+    await t.waitFor(() => assert.equal(queue.running, false))
+    const expected = query ? ['cat\r'] : [cd, 'cat\r']
+    assert.deepEqual(sent, ready ? [cd, 'pwd\r', 'echo ready\r'] : expected)
+    if (scenario === 'late cd prompt') {
+      addon.startOutputSuppression = (_, done) => done(true)
+      queue.enqueueShellIntegration(true)
+      await t.waitFor(() => assert.equal(queue.running, false))
+      assert.deepEqual(sent, expected, 'a subsequent SFTP toggle still needs the second prompt')
+      await feed('cat\r\n^C\r\n' + prompt)
+      queue.enqueueShellIntegration(true)
+      await t.waitFor(() => assert.equal(queue.running, false))
+      assert.match(sent[2], /ELECTERM_SHELL_INTEGRATION/)
+      assert.equal(sent[3], '\r')
+    }
+  })
+}
+
 test('requires a clean connected terminal and no text beyond the cursor', async () => {
   const { getIdleShellType } = await moduleReady
   const mutations = [
