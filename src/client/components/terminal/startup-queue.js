@@ -326,8 +326,11 @@ export class StartupQueue {
         scripts.push(step)
       }
     }
-    // Preserve upstream handling for a leading Expect while ignoring empty script placeholders.
-    const first = scripts.findIndex(step => step.type === 'expect' || step.script)
+    // The default bookmark contains a blank delayed row. Only keep delays
+    // that have a command or an Expect step after them.
+    const actionable = step => step.type === 'expect' || step.script
+    scripts.length = scripts.findLastIndex(actionable) + 1
+    const first = scripts.findIndex(actionable)
     if (scripts[first]?.type === 'expect') {
       scripts.splice(0, first)
       scripts[0].useCurrentPrompt = true
@@ -752,7 +755,9 @@ export class StartupQueue {
             if (this.isClosed() || token !== this.token || addon !== this.addon || addon.disposed) break
             if (this.waitingForAuth(addon) || item !== this.queue[0]) continue
           }
-          if (this.pendingUserInput || addon?._pendingInputUnknown || addon?._lineHasUnsubmittedInput?.()) {
+          // An explicit script may start tmux. The alternate screen alone
+          // says nothing about whether the user typed into that session.
+          if (this.pendingUserInput || addon?._pendingInputUnknown || addon?._pendingInputLength) {
             // Never append a script to a partial line or arm its Expect
             // responses against the user's own command.
             this.queue = []

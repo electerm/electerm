@@ -265,6 +265,19 @@ test('new input invalidates a pending prompt check before a startup script', asy
   assert.deepEqual(sent, ["cd -- '/srv'\r", 'pwd\r', 'cat\r'])
 })
 
+test('the default empty script row never delays or warns about normal typing', async t => {
+  const { queue, host, addon, sent } = await session(t)
+  host.props.config.showCmdSuggestions = false
+  host.props.tab.runScripts = [{ script: '', delay: 500 }]
+  const warnings = []
+  queue.warn = message => warnings.push(message)
+  queue.runInitScript()
+  addon.sendToServer('ls')
+  assert.equal(queue.running, false)
+  assert.deepEqual(sent, ['ls'])
+  assert.deepEqual(warnings, [])
+})
+
 test('an empty delayed row cannot arm Expect against a user command', async t => {
   const { queue, host, addon, sent } = await session(t)
   host.props.config.showCmdSuggestions = false

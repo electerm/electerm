@@ -239,6 +239,20 @@ async function startupSession (t, tab) {
 }
 
 for (const typing of [false, true]) {
+  test('explicit bookmark scripts can continue in tmux, typing=' + typing, async t => {
+    const { queue, addon, sent, feed } = await startupSession(t, {
+      runScripts: [{ script: 'tmux new-session -s work' }, { script: 'cd /srv', delay: 100 }]
+    })
+    const delay = Promise.withResolvers()
+    queue.waitForScriptDelay = () => delay.promise
+    queue.runInitScript()
+    await feed('\x1b[?1049h\r\nuser@host:~$ ')
+    if (typing) addon.sendToServer('echo typing ')
+    delay.resolve()
+    await t.waitFor(() => assert.equal(queue.running, false))
+    assert.deepEqual(sent, ['tmux new-session -s work\r', typing ? 'echo typing ' : 'cd /srv\r'])
+  })
+
   test('an OSC prompt after authentication resumes against the parsed line, typing=' + typing, async t => {
     const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')
     const { queue, session, addon, sent, feed } = await startupSession(t, {
