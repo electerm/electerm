@@ -357,6 +357,7 @@ export const instSftpKeys = [
   'list',
   'listPage',
   'acceptDirectory',
+  'discardDirectory',
   'download',
   'upload',
   'mkdir',

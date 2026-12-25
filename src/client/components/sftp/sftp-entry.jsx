@@ -840,6 +840,7 @@ export default class Sftp extends Component {
         if (this.connection !== connection) return
         if (connected) {
           this.canPage = connected.listPage
+          client.canDiscardDirectory = connected.discardDirectory
           client.canOpenFile = connected.canOpenFile
           this.sftp = client
           this.remoteEditors = createRemoteEditors(client)
@@ -969,7 +970,7 @@ export default class Sftp extends Component {
     if (!paths) return this.warnBrowsing(name ?? '..')
     return this.listDirectory(typeMap.remote, {
       path: paths.remote,
-      paired: { localPath: paths.local, source: type }
+      paired: { localPath: paths.local, source: type, child: name !== undefined }
     })
   }
 
@@ -1021,7 +1022,8 @@ export default class Sftp extends Component {
       if (!returnList && !isCurrent()) return
       let files
       let cursor = null
-      if (remote && this.canPage && !returnList) {
+      // Older web backends cannot release a page canceled by a local move.
+      if (remote && this.canPage && !returnList && (!paired || client.canDiscardDirectory)) {
         // Keep the current rows mounted until a refresh can fill the same
         // viewport. Retry also goes beyond the point where reading failed.
         const end = current === request.path ? this.remoteTable.current?.visibleEnd() || 0 : 0
@@ -1033,7 +1035,12 @@ export default class Sftp extends Component {
         files = []
         do {
           const page = await client.listPage(request.path, cursor, expand)
-          if (!isCurrent()) return
+          if (!isCurrent()) {
+            if (page.cursor && this.sftp === client && client.canDiscardDirectory) {
+              client.discardDirectory(page.cursor).catch(window.store.onError)
+            }
+            return
+          }
           // A refresh may start with the viewport above a pending
           // keyboard move. Keep its selection mounted until the fresh
           // listing contains the original rows, or the move is cancelled.
@@ -1057,7 +1064,14 @@ export default class Sftp extends Component {
         // The file socket processes this before any subsequent reads.
         client.acceptDirectory(cursor).catch(window.store.onError)
       } else if (remote) {
+        // FTP LIST and the shell fallback can list a regular file too.
+        if (paired?.child) {
+          const target = await getRemoteFileInfo(client, request.path)
+          if (!isCurrent()) return
+          if (!target.isDirectory) throw new Error('Not a directory')
+        }
         files = this.remoteFiles(await client.list(request.path), request.path)
+        if (paired && this.canPage && isCurrent()) client.acceptDirectory(null).catch(window.store.onError)
       } else {
         files = await this.getLocalList(request.path)
       }

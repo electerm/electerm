@@ -18,6 +18,10 @@ test('synchronized browsing opens matching folders together and preserves both p
   for (const base of [local, remote]) mkdirSync(join(base, 'shared', 'nested'), { recursive: true })
   mkdirSync(join(local, 'local-only'))
   mkdirSync(join(remote, 'remote-only'))
+  mkdirSync(join(local, 'collision'))
+  writeFileSync(join(remote, 'collision'), '')
+  for (const base of [local, remote]) mkdirSync(join(base, 'paged'))
+  for (let i = 0; i < 170; i++) writeFileSync(join(remote, 'paged', String(i)), '')
   const server = await startTestSshServer({ port: 0, rootDir: remote })
   let app
   try {
@@ -58,6 +62,14 @@ test('synchronized browsing opens matching folders together and preserves both p
       expect(button.y + button.height).toBeGreaterThan(bar.y)
     }
     await expect(toggle).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    // Keyboard activation must not filter the folder or open the selected row.
+    await left.locator('.real-file-item[title="shared"]').click()
+    await toggle.press('Space')
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await expect(left.locator('.sftp-keyword-bar')).toHaveCount(0)
+    await toggle.press('Enter')
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await paths(local, '/')
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-pressed', 'true')
     await expect(toggle.locator('.anticon-link')).toBeVisible()
@@ -79,6 +91,50 @@ test('synchronized browsing opens matching folders together and preserves both p
     }
     expect(existsSync(join(remote, 'local-only'))).toBe(false)
     expect(existsSync(join(local, 'remote-only'))).toBe(false)
+
+    // Simulate a fallback LIST that would succeed even for a regular file.
+    await page.evaluate(async () => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      const { canPage, sftp } = panel
+      const { list } = sftp
+      panel.canPage = false
+      sftp.list = async () => [{ name: 'collision', type: '-' }]
+      try {
+        await panel.browseDirectory('local', 'collision')
+      } finally {
+        sftp.list = list
+        panel.canPage = canPage
+      }
+    })
+    const collision = page.locator('.notification.warning').filter({ hasText: 'Not a directory' })
+    await expect(collision).toBeVisible()
+    await collision.locator('.notification-close').click()
+    await paths(local, '/')
+
+    // A local refresh can supersede a remote page without another remote read.
+    const discarded = await page.evaluate(async () => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      const { sftp } = panel
+      const { listPage, discardDirectory } = sftp
+      let result
+      sftp.listPage = async (...args) => {
+        const page = await listPage(...args)
+        await panel.localList()
+        return page
+      }
+      sftp.discardDirectory = cursor => {
+        result = discardDirectory(cursor)
+        return result
+      }
+      try {
+        await panel.browseDirectory('remote', 'paged')
+        return result
+      } finally {
+        Object.assign(sftp, { listPage, discardDirectory })
+      }
+    })
+    expect(discarded).toBe(true)
+    await paths(local, '/')
 
     // A newer, independent navigation must supersede both staged listings.
     await page.evaluate(async () => {

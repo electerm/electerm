@@ -30,6 +30,14 @@ test('linked Windows folders cannot be redirected by remote names', async t => {
   assert.deepEqual(synchronizedPaths('C:\\src\\assets', '/var/www/assets'), {
     local: 'C:\\src', remote: '/var/www'
   })
+  for (const local of ['C:/src/assets', 'C:\\src\\assets\\', 'C:/src\\assets/']) {
+    assert.deepEqual(synchronizedPaths(local, '/var/www/assets'), {
+      local: 'C:\\src', remote: '/var/www'
+    })
+  }
+  for (const root of ['C:/', 'C:\\', '\\\\wsl.localhost\\Ubuntu\\']) {
+    assert.deepEqual(synchronizedPaths(root, '/var/www'), { local: '/', remote: '/var' })
+  }
   assert.equal(synchronizedPaths('/', '/var/www', 'C:'), null)
   for (const name of ['D:', 'D:\\notes', '\\\\host\\share', '..\\other', 'alias.', 'alias ']) {
     assert.equal(synchronizedPaths('C:\\src', '/var/www', name), null)
