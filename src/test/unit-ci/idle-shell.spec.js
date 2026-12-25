@@ -114,6 +114,45 @@ test('uses the actual local executable and common empty shell prompts', async ()
   assert.equal(await getIdleShellType('test'), '')
 })
 
+test('startup can verify an idle prompt without treating a running command as idle', async () => {
+  const { getIdleShellType } = await moduleReady
+  const session = attach('/bin/bash', 'user@host:~$ ')
+  session.startupQueue.running = true
+  assert.equal(await getIdleShellType('test'), '')
+  assert.equal(await getIdleShellType('test', { duringStartup: true }), 'bash')
+  session.cmdAddon = { currentCommand: 'cat' }
+  assert.equal(await getIdleShellType('test', { duringStartup: true }), '')
+  session.cmdAddon = null
+  session.term.buffer.active.row = ''
+  session.term.buffer.active.cursorX = 0
+  assert.equal(await getIdleShellType('test', { duringStartup: true }), '')
+})
+
+test('a quick command invalidates an old visible prompt before the server echoes anything', async t => {
+  const { getIdleShellType } = await moduleReady
+  const { Terminal } = require('@xterm/headless')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+  const session = attach('/bin/bash', 'user@host:~$ ')
+  session.startupQueue.running = true
+  const terminal = new Terminal({ allowProposedApi: true })
+  await new Promise(resolve => terminal.write('user@host:~$ ', resolve))
+  const sent = []
+  const addon = new AttachAddon(terminal, { readyState: 1, send: data => sent.push(data) })
+  await addon._initBase()
+  addon.hasReceivedInitialData = true
+  addon._lastDataTime = Date.now() - 1000
+  addon._lastInputTime = 0
+  session.term = terminal
+  session.attachAddon = addon
+  terminal.parent = session
+  t.after(() => { addon.dispose(); terminal.dispose() })
+  assert.equal(await getIdleShellType('test', { duringStartup: true }), 'bash')
+  addon._sendData('cat\r')
+  assert.deepEqual(sent, ['cat\r'])
+  assert.equal(terminal.buffer.active.getLine(0).translateToString(true).trimEnd(), 'user@host:~$')
+  assert.equal(await getIdleShellType('test', { duringStartup: true }), '', '不能用尚未更新的旧提示符证明 cat 已退出')
+})
+
 test('requires a clean connected terminal and no text beyond the cursor', async () => {
   const { getIdleShellType } = await moduleReady
   const mutations = [
@@ -175,23 +214,37 @@ test('shares a successful SSH probe and checks the target again when it returns'
   }
 })
 
-test('a rejected SSH channel defaults to sh only for startup and never exempts approvals', async t => {
+test('a rejected SSH channel stays unknown for startup and never exempts approvals', async t => {
   const { getIdleShellType } = await moduleReady
   const { detectRemoteShell } = await import('../../client/components/terminal/shell-detect.js')
   t.mock.method(console, 'warn', () => {})
   attach('', '$ ', true)
   let attempts = 0
   const refused = () => { throw new Error('SSH channel rejected') }
-  window.startupProbe = refused
   window.probe = () => { attempts++; return refused() }
-  assert.equal(await detectRemoteShell('test'), 'sh')
+  assert.equal(await detectRemoteShell('test'), '')
   assert.equal(await getIdleShellType('test'), '')
   assert.deepEqual(await Promise.all([getIdleShellType('test'), getIdleShellType('test')]), ['', ''])
   assert.equal(await getIdleShellType('test'), '')
-  assert.equal(attempts, 2)
+  assert.equal(attempts, 3)
   attach('', '$ ', true)
   assert.equal(await getIdleShellType('test'), '')
-  assert.equal(attempts, 3)
+  assert.equal(attempts, 4)
+})
+
+test('startup probe requires a clean successful exec result before naming a shell', async t => {
+  const { detectRemoteShell } = await import('../../client/components/terminal/shell-detect.js')
+  const results = [
+    [{ exitCode: 0, stdout: '/bin/zsh\n', stderr: '', timedOut: false }, 'zsh'],
+    [{ exitCode: 0, stdout: '/usr/bin/cli\n', stderr: '', timedOut: false }, ''],
+    [{ exitCode: 0, stdout: '/bin/bash\n', stderr: 'warning', timedOut: false }, ''],
+    [{ exitCode: 1, stdout: '/bin/bash\n', stderr: '', timedOut: false }, ''],
+    [{ exitCode: 0, stdout: '/bin/bash\n', stderr: '', timedOut: true }, '']
+  ]
+  for (const [result, expected] of results) {
+    window.probe = () => result
+    assert.equal(await detectRemoteShell('test'), expected)
+  }
 })
 
 test('a timed-out approval probe can recover on the next command in the same connection', async t => {
