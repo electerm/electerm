@@ -1,15 +1,26 @@
 import { getShortcutValue, shortcutDefinitions } from './shortcut-utils.js'
-import { shortcutAlternatives } from './terminal-key-combo.js'
+import { getKeyCombo, shortcutAlternatives } from './terminal-key-combo.js'
 
 // The extra modifier on one direction can be released mid-cycle. For
 // example, Alt+J and Ctrl+Alt+J share Alt even when starting in reverse.
-function cycleModifiers (event, direction, shortcuts) {
+function cycleModifierGroups (event, direction, shortcuts) {
   const held = ['ctrl', 'meta', 'alt', 'shift'].filter(key => event[key + 'Key'])
+  if (!held.length) return []
   const opposite = direction === 1 ? 'app_prevTab' : 'app_nextTab'
   const definition = shortcutDefinitions.find(d => d.name === opposite)
   const alternatives = shortcutAlternatives(getShortcutValue(definition, shortcuts))
-  const shared = held.filter(key => alternatives.some(combo => combo.split('+').includes(key)))
-  return shared.length ? shared : held
+  // Prefer a matching key and keep alternative chords separate. An unrelated
+  // Alt+Shift+J binding must not make Shift mandatory for Ctrl+Tab.
+  const key = getKeyCombo(event).split('+').pop()
+  const paired = alternatives.filter(combo => combo.endsWith('+' + key))
+  const candidates = (paired.length ? paired : alternatives)
+    .map(combo => combo.split('+').slice(0, -1).filter(Boolean))
+  const ready = candidates.filter(group => group.length && group.every(key => held.includes(key)))
+  if (ready.length) return ready
+  const groups = candidates
+    .map(group => group.filter(key => held.includes(key)))
+    .filter(group => group.length)
+  return groups.length ? groups : [held]
 }
 
 // One history per split pane, local to this window. Only the final selection
@@ -31,7 +42,7 @@ export class TabSwitcher {
   }
 
   keyUp (event) {
-    if (this.cycle?.modifiers.some(key => !event[key + 'Key'])) this.finish()
+    if (this.cycle && !this.cycle.groups.some(group => group.every(key => event[key + 'Key']))) this.finish()
   }
 
   // Observe activation from any source, including clicks, numbered shortcuts,
@@ -69,13 +80,13 @@ export class TabSwitcher {
         if (tab.batch === batch) ids.add(tab.id)
       }
       if (ids.size < 2) return
-      const modifiers = cycleModifiers(event, direction, store._config.shortcuts)
-      this.cycle = { batch, layout, ids: [...ids], selected: activeTabId, modifiers }
+      const groups = cycleModifierGroups(event, direction, store._config.shortcuts)
+      this.cycle = { batch, layout, ids: [...ids], selected: activeTabId, groups }
     }
     const cycle = this.cycle
     const { ids, selected, batch } = cycle
     cycle.selected = ids[(ids.indexOf(selected) + direction + ids.length) % ids.length]
     store.clickTab(cycle.selected, batch)
-    if (!cycle.modifiers.length) this.finish()
+    if (!cycle.groups.length) this.finish()
   }
 }

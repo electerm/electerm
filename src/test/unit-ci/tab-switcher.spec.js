@@ -54,6 +54,19 @@ test('starting in reverse uses the modifier shared by both custom shortcuts', as
   assert.equal(step(1, forward), 'a')
 })
 
+test('a separate Shift shortcut does not change when Ctrl+Tab commits', async t => {
+  const { store, switcher, step } = await setup(t)
+  store._config.shortcuts = { app_nextTab_shortcut: 'ctrl+tab,alt+shift+j' }
+  const reverse = { type: 'keydown', code: 'Tab', ctrlKey: true, shiftKey: true }
+  assert.equal(step(-1, reverse), 'd')
+  assert.equal(step(-1, reverse), 'c')
+  switcher.keyUp({ ctrlKey: true })
+  assert.equal(step(), 'd')
+  assert.equal(step(-1, reverse), 'c')
+  switcher.keyUp({ shiftKey: true })
+  assert.equal(step(), 'a')
+})
+
 test('a cycle skips closed, moved and reloaded background tabs', async t => {
   const { store, switcher, step } = await setup(t)
   assert.equal(step(), 'b')
