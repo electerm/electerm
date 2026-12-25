@@ -128,7 +128,7 @@ export class StartupQueue {
     this.inputGate?.dispose()
     this.promptReadyAddon = null
     this.pendingUserInput = 0
-    this.submissions = null
+    this.resetSubmissions()
     this.clearAuthResumeTimer()
     for (const t of this.timers) {
       clearTimeout(t)
@@ -370,7 +370,7 @@ export class StartupQueue {
     this.shellType = null
     this.promptReadyAddon = null
     this.pendingUserInput = 0
-    this.submissions = null
+    this.resetSubmissions()
     this.clearAuthResumeTimer()
     // Input buffered for the previous connection belongs to a dead pty and
     // must never be replayed into this one.
@@ -447,7 +447,7 @@ export class StartupQueue {
       this.pausedForPassword = addon
       // A multi-step login returns one shell prompt. Without a directory
       // gate, the user can already submit another command before it arrives.
-      this.submissions ||= { row: addon._readInputLine?.()?.row, count: 1 }
+      if (!this.submissions) this.onStartupWrite(addon)
       if (this.inputGate.isActive(addon)) this.scheduleAuthResume(addon, this.token)
     }
   }
@@ -570,12 +570,20 @@ export class StartupQueue {
     if (this.expect?.addon === addon) this.expect?.finish(false)
   }
 
-  onStartupWrite = (addon) => {
+  resetSubmissions = () => {
+    this.submissions?.marker?.dispose()
+    this.submissions = null
+  }
+
+  onStartupWrite = (addon, data = '\r') => {
     if (this.running && addon === this.addon) {
-      // cd and the first script can both be in flight when the user submits
-      // a command. Each reply must be accounted for before the next script.
-      this.submissions ||= { row: addon._readInputLine()?.row, count: 0 }
-      this.submissions.count++
+      // Integration hides all earlier echoes and repaints the current prompt.
+      // Ordinary bookmark scripts can submit several lines in a single write.
+      const repaint = !!addon.outputSuppressed
+      if (repaint) this.resetSubmissions()
+      // A marker follows the original row as restored scrollback is trimmed.
+      this.submissions ||= { marker: addon.term?.registerMarker?.(), count: 0, repaint }
+      this.submissions.count += repaint ? 1 : data.match(/\r\n?|\n/g)?.length || 1
     }
   }
 
@@ -583,19 +591,8 @@ export class StartupQueue {
     if (this.addon === addon && !this.inputGate.isActive(addon) &&
         !addon._passwordPromptDetected && !addon._startupAuthInputActive) {
       this.pendingUserInput++
-      if (/[\r\n]/.test(data)) {
-        // A directory-only drain can finish before the shell replies to cd.
-        // Keep submissions together until we see a new prompt row, even
-        // when the next integration request comes from a later SFTP toggle.
-        const line = addon._readInputLine()
-        const baseline = addon._lineBaseline
-        if (!this.submissions || (!this.running && !addon._awaitingOutput &&
-            line && line.row > this.submissions.row && baseline?.row === line.row &&
-            /[#$%❯>]$/.test(line.text.slice(0, baseline.length).trimEnd()))) {
-          this.submissions = { row: line?.row, count: 0 }
-        }
-        this.submissions.count += data.match(/\r\n?|\n/g).length
-      }
+      // Prompt accounting ends with startup.
+      if (this.submissions && /[\r\n]/.test(data)) this.submissions.count++
     }
   }
 
@@ -613,7 +610,7 @@ export class StartupQueue {
     if (ready && token === this.token && addon === this.addon && !addon.disposed &&
         revision === this.pendingUserInput && !this.pausedForPassword) {
       this.pendingUserInput = 0
-      this.submissions = null
+      this.resetSubmissions()
     }
   }
 
@@ -632,7 +629,7 @@ export class StartupQueue {
       }
       this.clearAuthResumeTimer()
       this.pausedForPassword = null
-      if (!this.pendingUserInput) this.submissions = null
+      if (!this.pendingUserInput) this.resetSubmissions()
       this.start(this.token)
     }
   }
@@ -707,7 +704,7 @@ export class StartupQueue {
       state.checkingShell = false
       if (ready && this.expect === state && addon === this.addon && !addon.disposed) {
         this.pausedForPassword = null
-        this.submissions = null
+        this.resetSubmissions()
         state.finish(true)
       } else if (state.recheckShell && this.expect === state) {
         this.onOutputParsed(addon)
@@ -775,6 +772,7 @@ export class StartupQueue {
       // pending. Its completion must not release a newer drain's lock.
       if (this.drainToken === token) {
         this.running = false
+        if (!this.queue.length) this.resetSubmissions()
         if (!this.isClosed() && token !== this.token && this.queue.length > 0) {
           this.start(this.token)
         } else if (this.pausedForPassword) {
@@ -1228,7 +1226,7 @@ export class StartupQueue {
             if (!gaveUp && !addon.disposed && confirmed && this.addon === addon) {
               this.shellInjected = true
               // The integration's confirmed prompt can repaint the same row.
-              if (!this.pendingUserInput) this.submissions = null
+              if (!this.pendingUserInput) this.resetSubmissions()
             }
             finish()
           }, true)

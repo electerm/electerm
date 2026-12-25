@@ -289,10 +289,11 @@ for (const finished of [false, true]) {
     assert.deepEqual(sent, expected)
   })
 
-  test('cd and a startup script can both precede a user command, finished=' + finished, async t => {
+  test('cd and a multiline startup script precede a user command, finished=' + finished, async t => {
+    const script = 'echo warmup\necho two'
     const { queue, addon, sent, feed } = await startupSession(t, {
       startDirectoryLocal: '/srv',
-      runScripts: [{ script: 'echo warmup' }, { script: 'echo ready', delay: 100 }]
+      runScripts: [{ script }, { script: 'echo ready', delay: 100 }]
     })
     const delay = Promise.withResolvers()
     queue.waitForScriptDelay = () => delay.promise
@@ -302,13 +303,41 @@ for (const finished of [false, true]) {
     addon.sendToServer('cat\r')
     const prompt = 'user@host:/srv$ '
     const cd = "cd -- '/srv'\r"
-    await feed(cd + '\n' + prompt + 'echo warmup\r\nwarmup\r\n' + prompt)
+    await feed(cd + '\n' + prompt + 'echo warmup\r\nwarmup\r\n' + prompt + 'echo two\r\ntwo\r\n' + prompt)
     if (finished) await feed('cat\r\n^C\r\n' + prompt)
     delay.resolve()
     await t.waitFor(() => assert.equal(queue.running, false))
-    const expected = [cd, 'echo warmup\r', 'cat\r']
+    const expected = [cd, script + '\r', 'cat\r']
     if (finished) expected.push('echo ready\r')
     assert.deepEqual(sent, expected)
+  })
+
+  test('integration repaints the restored prompt before a user command, finished=' + finished, async t => {
+    const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')
+    const { session, queue, addon, sent, feed } = await startupSession(t, {
+      startDirectoryLocal: '/srv',
+      runScripts: [{ script: 'echo ready', delay: 100 }]
+    })
+    session.props.config.showCmdSuggestions = true
+    session.cmdAddon = new CommandTrackerAddon()
+    session.term.loadAddon(session.cmdAddon)
+    const ready = Promise.withResolvers()
+    const delay = Promise.withResolvers()
+    queue.waitForFirstPrompt = async () => sent.length ? ready.promise : true
+    queue.waitForScriptDelay = () => delay.promise
+    await feed('user@host:~$ ')
+    queue.runInitScript()
+    await t.waitFor(() => assert.equal(sent.length, 1))
+    await feed(sent[0] + '\nuser@host:/srv$ ')
+    ready.resolve(true)
+    await t.waitFor(() => assert.ok(addon.outputSuppressed))
+    addon.sendToServer(finished ? 'pwd\r' : 'cat\r')
+    const prompt = '\x1b]633;P;Cwd=/srv\x07\x1b]633;A\x07user@host:/srv$ \x1b]633;B\x07'
+    await feed('hidden echo\r\n' + prompt)
+    if (finished) await feed('pwd\r\n/srv\r\n' + prompt)
+    delay.resolve()
+    await t.waitFor(() => assert.equal(queue.running, false))
+    assert.deepEqual(sent.slice(2), finished ? ['pwd\r', 'echo ready\r'] : ['cat\r'])
   })
 }
 
@@ -317,19 +346,20 @@ for (const [scenario, ready] of [
   ['cd echo before user input', false],
   ['split terminal query', false],
   ['separate prompts', true],
-  ['coalesced prompts', true],
-  ['changed cwd', true],
-  ['typing after drain', false]
+  ['coalesced prompts with full scrollback', true],
+  ['changed cwd', true]
 ]) {
   test('startup waits for a prompt for each submitted command: ' + scenario, async t => {
     const query = scenario === 'split terminal query'
-    const afterDrain = scenario === 'typing after drain'
-    const { queue, addon, sent, feed } = await startupSession(t, {
+    const { queue, session, addon, sent, feed } = await startupSession(t, {
       startDirectoryLocal: query ? '' : '/srv',
-      runScripts: afterDrain ? [] : [{ script: 'echo ready', delay: 100 }]
+      runScripts: [{ script: 'echo ready', delay: 100 }]
     })
     const delay = Promise.withResolvers()
     queue.waitForScriptDelay = () => delay.promise
+    const full = scenario === 'coalesced prompts with full scrollback'
+    const { term } = session
+    if (full) await feed('line\r\n'.repeat(term.options.scrollback + term.rows))
     await feed('user@host:~$ ')
     queue.runInitScript()
     const cd = "cd -- '/srv'\r"
@@ -346,10 +376,9 @@ for (const [scenario, ready] of [
       addon.sendToServer('cat\r')
       await feed(prompt)
     } else {
-      if (afterDrain) await t.waitFor(() => assert.equal(queue.running, false))
       addon.sendToServer(ready ? command : 'cat\r')
       await t.waitFor(() => assert.equal(sent.length, 2))
-      await feed(cd + '\n' + prompt + (scenario === 'coalesced prompts' ? reply : ''))
+      await feed(cd + '\n' + prompt + (full ? reply : ''))
       if (scenario === 'separate prompts') await feed(reply)
       if (scenario === 'changed cwd') await feed(command + '\nuser@host:/tmp$ ')
     }
@@ -357,17 +386,7 @@ for (const [scenario, ready] of [
     await t.waitFor(() => assert.equal(queue.running, false))
     const expected = query ? ['cat\r'] : [cd, 'cat\r']
     assert.deepEqual(sent, ready ? [cd, command, 'echo ready\r'] : expected)
-    if (scenario === 'late cd prompt' || afterDrain) {
-      addon.startOutputSuppression = (_, done) => done(true)
-      queue.enqueueShellIntegration(true)
-      await t.waitFor(() => assert.equal(queue.running, false))
-      assert.deepEqual(sent, expected, 'a subsequent SFTP toggle still needs the second prompt')
-      await feed('cat\r\n^C\r\n' + prompt)
-      queue.enqueueShellIntegration(true)
-      await t.waitFor(() => assert.equal(queue.running, false))
-      assert.match(sent[2], /ELECTERM_SHELL_INTEGRATION/)
-      assert.equal(sent[3], '\r')
-    }
+    assert.equal(term.markers.length, 0)
   })
 }
 

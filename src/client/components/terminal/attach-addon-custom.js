@@ -351,7 +351,7 @@ export default class AttachAddonCustom {
       // Reset the line before an Expect write so a prompt can arrive immediately.
       if (startupWrite) {
         this._awaitingOutput = true
-        this.term?.parent?.startupQueue?.onStartupWrite?.(this)
+        this.term?.parent?.startupQueue?.onStartupWrite?.(this, data)
         base._sendData(data)
       }
     }

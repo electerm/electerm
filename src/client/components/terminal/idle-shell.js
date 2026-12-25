@@ -89,16 +89,18 @@ export async function getIdleShellType (tabId, { afterExpect = false, duringStar
 
 // The current prompt may still belong to cd or another earlier submission.
 // Check distinct rendered rows so split writes, coalesced replies and redraws
-// of the same prompt are counted alike. The first row predates the commands.
+// of the same prompt are counted alike. Only integration reuses the first row.
 function hasReturnedPrompts (session, submissions, shell) {
   if (!submissions || submissions.count < 2) return true
-  let { count, row } = submissions
+  let { count } = submissions
+  const row = submissions.marker?.line
   const buffer = session.term?.buffer?.active
-  if (!buffer || row === undefined) return false
+  if (!buffer || row === undefined || row < 0) return false
   const current = buffer.baseY + buffer.cursorY
   const prompt = buffer.getLine(current)?.translateToString(true).trimEnd()
   if (!prompt) return false
-  for (let i = current - 1; i > row; i--) {
+  const first = submissions.repaint ? row : row + 1
+  for (let i = current - 1; i >= first; i--) {
     const line = buffer.getLine(i)
     if (!line || line.isWrapped) continue
     const text = line.translateToString(true)
