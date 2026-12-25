@@ -149,7 +149,9 @@ class SessionPortSocket extends EventTarget {
         ? payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength)
         : payload
       const data = this.binaryType === 'blob' && chunk instanceof ArrayBuffer ? new Blob([chunk]) : chunk
-      this.dispatchEvent(new MessageEvent('message', { data }))
+      const event = new MessageEvent('message', { data })
+      if (message.interrupted && this.route === 'terminals') event.interrupted = true
+      this.dispatchEvent(event)
       if (this.graphics) {
         const bytes = typeof chunk === 'string' ? new TextEncoder().encode(chunk).byteLength : chunk.byteLength
         this.port?.postMessage({ type: 'ack', bytes })
@@ -169,7 +171,9 @@ class SessionPortSocket extends EventTarget {
       data = byteLength === buffer.byteLength ? buffer : buffer.slice(byteOffset, byteOffset + byteLength)
     }
     if (!(data instanceof Blob) && !this.pendingWrite) {
-      this.port.postMessage({ type: 'data', data })
+      const frame = { type: 'data', data }
+      if (data === '\x03' && this.canInterruptOutput?.()) frame.interrupt = true
+      this.port.postMessage(frame)
       return
     }
     // IronRDP wraps its outbound packets in Blobs. A utility process cannot

@@ -387,6 +387,184 @@ const makeAddon = async () => {
   return { addon, written }
 }
 
+test('Ctrl+C skips a stalled flood, keeps the in-transit prompt and accepts the next command', async t => {
+  const writes = []
+  const { addon, sent } = await expectTerminal(t, {}, {
+    write: (data, done) => writes.push({ data, done })
+  })
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+  const flood = 'y\r\n'.repeat(50000)
+  let received = 0
+  addon.addDataTap(data => { received += data.length })
+  addon.writeToTerminal(flood)
+  addon.writeToTerminal(flood)
+  assert.equal(writes.length, 1)
+  assert.ok(writes[0].data.length <= 32768)
+  assert.equal(received, flood.length * 2)
+  addon.sendToServer('\x03')
+  assert.deepEqual(sent, ['\x03'])
+  assert.ok(addon._bufferChars <= 4096)
+  addon.writeToTerminal(flood + '^C\r\nPS> ')
+  writes[0].done()
+  await nextTurn()
+  assert.equal(writes.length, 2)
+  assert.ok(writes[1].data.length <= 4096)
+  assert.match(writes[1].data, /output truncated/)
+  assert.ok(writes[1].data.endsWith('^C\r\nPS> '))
+  writes[0].done() // synchronous resize replay
+  assert.equal(addon._pendingWrite, writes[1].done)
+  writes[1].done()
+  addon.sendToServer('echo ready\r')
+  assert.deepEqual(sent, ['\x03', 'echo ready\r'])
+  const reply = 'new output\r\n'.repeat(3000) + 'ready\r\nPS> '
+  addon.writeToTerminal(reply)
+  writes[2].done()
+  await nextTurn()
+  assert.equal(writes.slice(2).map(w => w.data).join(''), reply)
+})
+
+test('SSH skips only marked backlog, preserving taps, UTF-8 and large replies immediately after Ctrl+C', async t => {
+  const { default: AttachAddon } = await loadModule()
+  const term = new (require('@xterm/xterm').Terminal)()
+  const socket = Object.assign(new EventTarget(), { route: 'terminals', readyState: 1, send: t.mock.fn() })
+  const addon = new AttachAddon(term, socket)
+  term.parent = { isSsh: () => true, notifyOnData () {} }
+  t.after(() => { addon.dispose(); term.dispose() })
+  await addon.activate()
+  const tapped = []
+  addon.addDataTap(data => tapped.push(data))
+  assert.equal(socket.canInterruptOutput(), true)
+  term.parent.onZmodem = true
+  assert.equal(socket.canInterruptOutput(), false)
+  term.parent.onZmodem = false
+  const writes = t.mock.method(term, 'write')
+  const old = 'line\r\n'.repeat(20000)
+  const reply = '新'.repeat(34000) + '\r\nready>'
+  const data = Buffer.from(old + reply)
+  addon.onMsg({ data: data.subarray(0, old.length + 1), interrupted: true })
+  addon.onMsg({ data: data.subarray(old.length + 1) })
+  await new Promise(resolve => addon._drainOutput(resolve))
+  assert.equal(tapped.join(''), old + reply)
+  const output = writes.mock.calls.map(call => call.arguments[0]).join('')
+  assert.match(output, /output truncated/)
+  assert.ok(output.length <= 4096 + reply.length)
+  assert.ok(output.endsWith(reply))
+  await new Promise(resolve => term.write('\x1b[?1049h', resolve))
+  assert.equal(socket.canInterruptOutput(), false)
+  addon.dispose()
+  assert.equal(socket.canInterruptOutput, null)
+})
+
+test('a truncated flood cannot leave the next prompt inside a split OSC', async t => {
+  const { Terminal } = require('@xterm/xterm')
+  const term = new Terminal()
+  t.after(() => term.dispose())
+  const { addon } = await expectTerminal(t, {}, term)
+  const prefix = '\x1b]0;'
+  addon.writeToTerminal('x'.repeat(32768 - prefix.length) + prefix + 'title\x07' + 'y\r\n'.repeat(30000))
+  addon.sendToServer('\x03')
+  addon.writeToTerminal('ready> ')
+  await new Promise(resolve => addon._drainOutput(resolve))
+  const b = term.buffer.active
+  assert.equal(b.getLine(b.baseY + b.cursorY).translateToString(true), 'ready> ')
+})
+
+test('ordinary bursts drain in order without splitting surrogate pairs or losing data on resize', async t => {
+  const writes = []
+  const { addon } = await expectTerminal(t, {}, {
+    write: (data, done) => writes.push({ data, done })
+  })
+  const text = 'x'.repeat(32767) + '😀' + '中文'.repeat(50000)
+  addon.writeToTerminal(text)
+  addon.writeToTerminal('tail')
+  assert.equal(writes[0].data, 'x'.repeat(32767))
+  for (const w of writes) {
+    assert.ok(w.data.length <= 32768 && w.data.isWellFormed())
+    w.done()
+    w.done()
+    await nextTurn()
+  }
+  assert.equal(writes.map(w => w.data).join(''), text + 'tail')
+  assert.equal(addon._pendingWrite, null)
+  assert.equal(addon._bufferChars, 0)
+})
+
+test('Ctrl+C preserves small output and alternate-screen repaints', async t => {
+  for (const type of ['normal', 'alternate']) {
+    const writes = []
+    const { addon, sent } = await expectTerminal(t, {}, {
+      buffer: { active: { type } },
+      write: data => writes.push(data)
+    })
+    const text = 'z'.repeat(type === 'alternate' ? 120000 : 44000)
+    addon.writeToTerminal(text)
+    addon.sendToServer('\x03')
+    addon.onMsg({ data: '{"action":"session-exit"}' })
+    assert.deepEqual(sent, ['\x03'])
+    assert.equal(writes.join(''), text)
+  }
+})
+
+test('a rejected write does not block the next prompt', async t => {
+  const writes = []
+  const { addon } = await expectTerminal(t, {}, {
+    write (data, done) {
+      if (data.length > 1024) throw new Error('write rejected')
+      writes.push(data)
+      done()
+    }
+  })
+  assert.throws(() => addon.writeToTerminal('x'.repeat(32768)), /write rejected/)
+  addon.writeToTerminal('ready> ')
+  assert.deepEqual(writes, ['ready> '])
+  assert.equal(addon._pendingWrite, null)
+})
+
+test('PowerShell type-ahead after a flood waits for its own prompt and can be cancelled', async t => {
+  const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')
+  const { addon, sent } = await expectTerminal(t, {}, { write () {} })
+  const tracker = new CommandTrackerAddon()
+  tracker.powerShellVersion = '5.1'
+  addon.term.parent.cmdAddon = tracker
+  addon.isWindowsShell = true
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  const send = addon.socket.send
+  addon.socket.send = data => {
+    if (!addon.holdInterruptInput?.(data, send)) send(data)
+  }
+  const interrupt = () => {
+    addon.writeToTerminal('x'.repeat(80000))
+    addon.sendToServer('\x03')
+    addon.sendToServer('ec')
+    addon.sendToServer('ho ok\r')
+  }
+  interrupt()
+  addon.sendToServer('\x1b[1;1R')
+  assert.deepEqual(sent.splice(0), ['\x03', '\x1b[1;1R'])
+  tracker._handleOsc633('A')
+  assert.deepEqual(sent.splice(0), ['ec', 'ho ok\r'])
+
+  interrupt()
+  addon.sendToServer('\x03')
+  tracker._handleOsc633('A')
+  assert.deepEqual(sent.splice(0), ['\x03', '\x03'])
+
+  interrupt()
+  t.mock.timers.tick(300)
+  assert.deepEqual(sent.splice(0), ['\x03', 'ec', 'ho ok\r'])
+
+  interrupt()
+  addon.socket.port = {}
+  tracker._handleOsc633('A')
+  assert.deepEqual(sent.splice(0), ['\x03'])
+
+  interrupt()
+  addon.dispose()
+  tracker._handleOsc633('A')
+  t.mock.timers.tick(300)
+  assert.deepEqual(sent, ['\x03'])
+})
+
 test('drain waits for queued writes and exit sends the final coalesced text', async t => {
   const { default: AttachAddon } = await loadModule()
   const writes = []

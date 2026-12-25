@@ -1,6 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
+const { Readable } = require('node:stream')
 const { sessionWorkerParent } = require('../../app/server/session-worker-parent')
 const { TerminalPortSocket } = require('../../app/server/terminal-port-socket')
 const { SessionPortSocket } = require('../../app/server/session-port-socket')
@@ -81,6 +82,44 @@ test('terminal output waits for parsing without blocking input or resuming unrel
   next.receive({ type: 'drained' })
   assert.equal(calls.at(-1), 'resume')
   socket.close()
+})
+
+test('an SSH interrupt reads only the paused backlog and leaves both drain credits outstanding', async t => {
+  const channel = new Readable({ read () {} })
+  const socket = new TerminalPortSocket(() => {})
+  const port = new Port()
+  t.after(() => { socket.close(); channel.destroy() })
+  socket.outputStreams = [channel]
+  socket.attach(port)
+  port.receive({ type: 'open' })
+  const logged = []
+  const prompt = Buffer.from('^C\r\nready> ')
+  channel.on('data', data => {
+    logged.push(data)
+    socket.sendOutput(data)
+    // Even if the channel refills during read(), later bytes aren't stale.
+    if (logged.length === 3) channel.push(prompt)
+  })
+  const batch = 64 * 1024
+  channel.push(Buffer.alloc(batch))
+  channel.push(Buffer.alloc(batch))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(channel.isPaused())
+  const backlog = Buffer.alloc(batch * 3 + 131, 121)
+  channel.push(backlog)
+  socket.readInterruptedOutput()
+  assert.deepEqual(Buffer.concat(logged.slice(2)), backlog)
+  assert.equal(port.sent.at(-1).interrupted, true)
+  assert.deepEqual(Buffer.from(port.sent.at(-1).data), backlog)
+  assert.equal(channel.readableLength, prompt.length)
+  assert.equal(socket.pendingDrains, 2)
+  socket.readInterruptedOutput()
+  assert.equal(channel.readableLength, prompt.length, 'small bursts are left alone')
+  port.receive({ type: 'drained' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(port.sent.at(-1).interrupted, undefined)
+  assert.deepEqual(Buffer.from(port.sent.at(-1).data), prompt)
+  assert.equal(socket.pendingDrains, 1)
 })
 
 test('endpoint loss allows reattachment with bounded replay and stale-port events have no effect', () => {

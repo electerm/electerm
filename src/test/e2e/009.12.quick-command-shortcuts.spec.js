@@ -452,9 +452,12 @@ test('terminal clear consumes its chord and Ctrl+C cancels transfers on a remapp
   try {
     const page = await app.firstWindow()
     await activeTerminal(page)
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
       const { store, refs } = window
       const terminal = refs.get('term-' + store.activeTabId)
+      // Let xterm answer ConPTY's startup queries before recording shortcut writes.
+      terminal.term.focus()
+      await terminal.startupQueue.waitForFirstPrompt(terminal.attachAddon, { acceptInitialData: true })
       store.updateConfig({ shortcuts: { terminal_clear_shortcut: 'ctrl+d', terminal_clear_shortcutMac: 'ctrl+d' } })
       window.shortcutWrites = []
       terminal.attachAddon._sendData = data => window.shortcutWrites.push(data)
