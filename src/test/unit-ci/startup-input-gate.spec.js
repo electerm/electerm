@@ -28,6 +28,21 @@ test('capture passes through while no directory stage is waiting', async () => {
   assert.equal(gate.capture({}, 'other connection\r'), false)
 })
 
+test('an interrupt clears data and broadcast targets only on the active connection', async () => {
+  const { StartupInputGate } = await load()
+  const gate = new StartupInputGate()
+  const addon = {}
+  gate.begin(addon)
+  gate.capture(addon, 'discard', false, { broadcastTargets: ['old'] })
+  assert.equal(gate.capture({}, '\x03'), false)
+  assert.equal(gate.pending.length, 1)
+  assert.equal(gate.capture(addon, new Uint8Array([3])), false)
+  gate.capture(addon, 'keep', false, { broadcastTargets: ['new'] })
+  const sent = []
+  gate.release(addon, (data, context) => sent.push([data, context.broadcastTargets]))
+  assert.deepEqual(sent, [['keep', ['new']]])
+})
+
 test('old connection release cannot drain a new generation', async () => {
   const { StartupInputGate } = await load()
   const gate = new StartupInputGate()

@@ -15,7 +15,8 @@
  * captured a second time.
  */
 export class StartupInputGate {
-  constructor () {
+  constructor (onInterrupt) {
+    this.onInterrupt = onInterrupt
     this.addon = null
     this.pending = []
     this.contexts = []
@@ -39,11 +40,16 @@ export class StartupInputGate {
    *   connection, or an explicitly bypassed write).
    */
   capture (addon, data, bypass = false, context) {
-    // 中断只作用于正在启动的前台程序，不取消待执行的目录恢复。
+    if (!this.isActive(addon)) return false
     const interrupt = data === '\x03' || (data instanceof Uint8Array && data.length === 1 && data[0] === 3)
-    if (bypass || interrupt || !this.isActive(addon)) {
+    if (interrupt) {
+      // The PTY cannot cancel keystrokes it hasn't received yet.
+      this.pending = []
+      this.contexts = []
+      this.onInterrupt?.(addon)
       return false
     }
+    if (bypass) return false
     this.pending.push(data)
     this.contexts.push(context)
     return true

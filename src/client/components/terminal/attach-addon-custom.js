@@ -53,6 +53,12 @@ function submitsInput (data) {
   return typeof data === 'string' && (data.endsWith('\r') || data.endsWith('\n') || data.endsWith('\x03'))
 }
 
+// A trigger can reply before the closing bytes of a styling sequence arrive.
+// Both prompt detection and the input gate must see the same visible text.
+function visiblePromptText (raw) {
+  return stripAnsi(promptText(raw).text).trim()
+}
+
 function ansiSequenceEnd (str, start) {
   const type = str[start + 1]
   if (!type) {
@@ -220,6 +226,8 @@ export default class AttachAddonCustom {
     this._lineBaseline = null
     this._lastOutputLine = ''
     this._outputLineTruncated = false
+    this._authPromptAbove = false
+    this._awaitingOutput = false
     this._passwordPromptDetected = false
     this._startupAuthInputActive = false
     this._pendingEchoCheck = null
@@ -276,16 +284,22 @@ export default class AttachAddonCustom {
   _captureStartupInput = (data, { startupWrite = false, fromTerminal = false, report = false } = {}) => {
     const pane = this.term?.parent
     const queue = pane?.startupQueue
-    if (!queue?.inputGate?.isActive(this)) return false
+    const gated = queue?.inputGate?.isActive(this)
+    if (!gated && queue?.pausedForPassword !== this) return false
     // 用户名和部分 OTP 会回显，开始输入后整行仍属认证，直到提交或中断。
-    if (this._passwordPromptDetected || this._isAuthPrompt()) this._startupAuthInputActive = true
+    if (!startupWrite && !report && (this._passwordPromptDetected || this._isAuthPrompt())) {
+      this._startupAuthInputActive = true
+    }
+    if (!gated) return false
     const suppressBroadcast = !!(pane.sendingBatchInput || !pane.isActiveTerminal?.() || !pane.props?.broadcastInput)
-    return queue.inputGate.capture(this, data,
+    const held = queue.inputGate.capture(this, data,
       startupWrite || report || this._startupAuthInputActive, {
         fromTerminal,
         suppressBroadcast,
         broadcastTargets: !suppressBroadcast ? pane.getBroadcastTargets?.() : undefined
       })
+    if (held && queue.pausedForPassword === this) queue.warnAuthPause(this)
+    return held
   }
 
   _initBase = async () => {
@@ -309,12 +323,16 @@ export default class AttachAddonCustom {
             if (submitsInput(data) || data.endsWith('\x15')) pane.resetTypedLine()
             else if (!this._passwordPromptDetected && (data.startsWith(ESC) || !/\p{Cc}/u.test(data))) pane.handleInputEvent(data)
           }
-          this.term?.parent?.startupQueue?.cancelExpect?.(this)
+          const queue = pane?.startupQueue
+          queue?.onUserInput?.(this, data)
+          queue?.cancelExpect?.(this)
         }
+        if (submitsInput(data)) this._awaitingOutput = true
         base._sendData(data)
       }
       if (submitsInput(data)) {
         this._startupAuthInputActive = false
+        this._authPromptAbove = false
         // Keyboard, saved passwords and automation triggers share this write.
         // A response with its own Enter submits the same line as a typed Enter.
         if (this._passwordPromptDetected) {
@@ -331,7 +349,11 @@ export default class AttachAddonCustom {
         this._echoCheckTimer = null
       }
       // Reset the line before an Expect write so a prompt can arrive immediately.
-      if (startupWrite) base._sendData(data)
+      if (startupWrite) {
+        this._awaitingOutput = true
+        this.term?.parent?.startupQueue?.onStartupWrite?.(this, data)
+        base._sendData(data)
+      }
     }
   }
 
@@ -535,24 +557,19 @@ export default class AttachAddonCustom {
   static authPromptPattern =
     /(?:^|[\s[(<])(?:passcode|one[- ]time\s+(?:password|code)|verification\s+code|authenticator\s+code|security\s+code|enter\s+code|otp|mfa|2fa|two[- ]factor|token|pin|login|username|senha|пароль|wachtwoord)\s*[:\]>]\s*$/i
 
-  _isAuthPrompt = () => {
-    const raw = this._lastOutputLine
-    if (!raw) {
-      return false
-    }
-    const line = stripAnsi(raw, { colorsOnly: true }).trim()
+  _isAuthPrompt = () => this._authPromptAbove || !!this._authPromptKind(visiblePromptText(this._lastOutputLine))
+
+  _authPromptKind = (line) => {
     // A PowerShell prompt can legitimately end in a directory named `login`
     // or `password`; it is never an authentication challenge.
     if (!line || /^PS\s+[A-Za-z]:[\\/]/.test(line)) {
-      return false
+      return ''
     }
-    return (
-      AttachAddonCustom.passwordPromptPatterns.some(p => p.test(line)) ||
-      AttachAddonCustom.authPromptPattern.test(line)
-    )
+    if (AttachAddonCustom.passwordPromptPatterns.some(p => p.test(line))) return 'password'
+    return AttachAddonCustom.authPromptPattern.test(line) ? 'challenge' : ''
   }
 
-  _passwordPromptLine = (str) => {
+  _readAuthPrompt = (str) => {
     // Extract last non-empty line from the output
     const lines = str.split(/\r?\n|\r/)
     lines[0] = this._lastOutputLine + lines[0]
@@ -563,12 +580,19 @@ export default class AttachAddonCustom {
     this._lastOutputLine = tail.slice(-MAX_RAW_PROMPT_CHARS)
     for (let i = lines.length - 1; i >= 0; i--) {
       // 按可见文字匹配密码，保留原始带样式文本用于显示和跨块拼接。
-      const line = promptText(lines[i]).text.trim()
+      // Cursor visibility and erase controls are meaningful to Expect but
+      // don't make an otherwise blank input field a new prompt.
+      const line = visiblePromptText(lines[i])
       if (line) {
-        return AttachAddonCustom.passwordPromptPatterns.some(p => p.test(line)) ? lines[i] : ''
+        // Some login programs put the input field on the following line.
+        // Preserve the challenge across blank chunks without changing the
+        // raw cursor line used by Expect.
+        const kind = this._authPromptKind(line)
+        this._authPromptAbove = i < lines.length - 1 && !!kind
+        return kind ? { raw: lines[i], password: kind === 'password' } : null
       }
     }
-    return ''
+    return null
   }
 
   get currentPromptLength () {
@@ -739,20 +763,32 @@ export default class AttachAddonCustom {
 
     if (!this.outputSuppressed) this._handleEchoDetection(str)
     let tapData = str
-    const passwordLine = this._passwordPromptLine(str)
-    if (passwordLine && !this._passwordPromptDetected) {
+    const challenge = this._readAuthPrompt(str)
+    // A query or a color change leaves the pre-submission prompt on screen.
+    // Inspect the assembled line so a split control cannot count as text.
+    if (this._awaitingOutput && !this.outputSuppressed &&
+        /[^\s\p{Cc}]/u.test(visiblePromptText(this._lastOutputLine))) {
+      this._awaitingOutput = false
+    }
+    // Latch MFA and username challenges before echoed characters change
+    // the line or an immediate response clears it. Only a prompt resumes cd.
+    const queue = term.parent?.startupQueue
+    if (challenge && !challenge.password && queue && (queue.running || queue.queue?.length)) {
+      queue.pauseForChallenge(this)
+    }
+    if (challenge?.password && !this._passwordPromptDetected) {
       this._passwordPromptDetected = true
       term.parent?.invalidateImagePaste?.()
-      term.parent?.startupQueue?.pauseForPassword(this)
+      queue?.pauseForPassword(this)
       setTimeout(() => {
         if (this._passwordPromptDetected) this.term?.parent?.onPasswordPromptDetected?.()
       }, 100)
-      if (this.suppressTimeout) {
-        // A trigger can answer a split prompt. Give it the complete prompt
-        // line while keeping earlier lines of suppressed script echo out.
-        if (this.outputSuppressed) tapData = passwordLine
-        this.stopOutputSuppression(false)
-      }
+    }
+    if (challenge && this.suppressTimeout) {
+      // A trigger can answer a split challenge. Release the complete line
+      // without feeding earlier lines of hidden script echo to the trigger.
+      if (this.outputSuppressed) tapData = challenge.raw
+      this.stopOutputSuppression(false)
     }
 
     if (this.suppressTimeout) {
@@ -768,6 +804,7 @@ export default class AttachAddonCustom {
       if (frame && wasHidden) {
         // Show the prompt immediately. Fish writes A before its cwd report,
         // which can arrive in a later chunk within the same deadline.
+        this._awaitingOutput = false
         this.outputSuppressed = false
         this.suppressedData = []
         this.suppressedChars = 0
@@ -777,7 +814,7 @@ export default class AttachAddonCustom {
           current.row === promptLine.row && current.text === promptLine.text
         const visible = (replaceLine ? '\r\x1b[J' : '\r\n') + buf.slice(frame.start)
         // Still run the upstream step that updates Expect state from the visible prompt.
-        this._passwordPromptLine(visible)
+        this._readAuthPrompt(visible)
         this._enqueueWrite(visible)
         return
       }
@@ -1030,16 +1067,9 @@ export default class AttachAddonCustom {
     if (this.suppressTimeout || this.outputSuppressed || this.term?.parent?.startupQueue?.expect?.addon === this) {
       return
     }
-    // The keepalive writes a newline to the PTY. While the startup directory
-    // is still being restored that newline would land in front of the
-    // buffered user input (and the command it belongs to). At a password/MFA
-    // prompt the original typed-line check below is the safer guard, so it
-    // keeps running.
-    const startupQueue = this.term?.parent?.startupQueue
-    if (startupQueue?.inputGate?.isActive(this) && !startupQueue.pausedForPassword) {
-      return
-    }
-    if (this._isAuthPrompt()) {
+    // A keepalive writes a newline, including between login challenges.
+    const queue = this.term?.parent?.startupQueue
+    if (queue?.inputGate?.isActive(this) || queue?.pausedForPassword === this || this._isAuthPrompt()) {
       return
     }
     // The keepalive makes the server write a newline to the PTY, which would

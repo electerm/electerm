@@ -11,6 +11,8 @@
  * @returns {boolean} true when the key was held instead of sent
  */
 export function sendBroadcastToTarget (termRef, data) {
+  // Focus changes belong to the original xterm, including during login.
+  if (data === '\x1b[I' || data === '\x1b[O') return false
   const addon = termRef.attachAddon
   const queue = termRef.startupQueue
   const previous = termRef.sendingBatchInput

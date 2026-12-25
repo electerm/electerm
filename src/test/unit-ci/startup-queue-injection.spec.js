@@ -298,13 +298,19 @@ describe('remote shell integration window', () => {
     assert.deepEqual(addon.sent.slice(1), ['echo ready\r'])
   })
 
-  for (const response of ['keyboard', 'trigger']) {
-    test(`integration interrupted after the write retries after the ${response} response and shell prompt`, async (t) => {
+  for (const [challenge, response] of [
+    ['Password:', 'keyboard'],
+    ['Password:', 'trigger'],
+    ['Username:', 'keyboard'],
+    ['Verification code:', 'trigger']
+  ]) {
+    test(`integration interrupted by ${challenge} retries after the ${response} response and shell prompt`, async (t) => {
       const { StartupQueue } = await loadQueue()
       const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
       const { createTriggerManager } = await import('../../client/components/terminal/automation/index.js')
       global.document = { hidden: true }
-      const term = { write: () => {} }
+      const written = []
+      const term = { write (data, done) { written.push(data); done?.() } }
       const sent = []
       const addon = new AttachAddon(term, { readyState: 1, send: data => sent.push(data) })
       await addon._initBase()
@@ -328,7 +334,7 @@ describe('remote shell integration window', () => {
           send: payload => addon._sendData(payload),
           getTriggers: () => [{
             id: 'login',
-            match: { type: 'text', value: 'Password:' },
+            match: { type: 'text', value: challenge },
             action: { type: 'send', value: 'test-response' },
             sendEnter: true
           }]
@@ -338,9 +344,13 @@ describe('remote shell integration window', () => {
       addon.writeToTerminal('shell$ ')
       queue.runInitScript()
       await t.waitFor(() => assert.equal(sent.length, 1))
-      addon.writeToTerminal('hidden script echo\r\n')
-      addon.writeToTerminal('Pass')
-      addon.writeToTerminal('word: ')
+      const taps = []
+      addon.addDataTap(data => taps.push(data))
+      addon.writeToTerminal('hidden script echo\r\n' + challenge.slice(0, -3))
+      addon.writeToTerminal(challenge.slice(-3) + ' ')
+      assert.equal(addon.outputSuppressed, false)
+      assert.ok(written.join('').includes(challenge))
+      assert.deepEqual(taps, [challenge + ' '])
       await t.waitFor(() => assert.equal(queue.running, false))
       if (response === 'keyboard') {
         queue.onShellPrompt()

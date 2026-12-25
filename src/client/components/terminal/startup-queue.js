@@ -4,7 +4,7 @@
  * Everything that has to be typed into a freshly connected shell goes through
  * here, strictly one item at a time:
  *
- *   shell integration injection  ->  cd/startDirectory  ->  runScripts
+ *   cd/startDirectory  ->  shell integration  ->  runScripts
  *
  * Two rules keep it reliable:
  *
@@ -97,14 +97,18 @@ export class StartupQueue {
     this.shellType = null
     // The startup directory owns a short input hold: ordinary typing waits
     // behind the `cd`, authentication does not (see attach-addon-custom.js).
-    this.inputGate = new StartupInputGate()
+    this.inputGate = new StartupInputGate(addon => {
+      // A custom prompt or unavailable SSH probe can leave us unable to
+      // confirm login. Ctrl+C cancels the pending startup without replay.
+      if (this.pausedForPassword === addon) this.dispose()
+    })
     // Set once the directory stage proved this addon is at a usable prompt, so
     // a spawn-injected shell integration does not wait for the same prompt a
     // second time.
     this.promptReadyAddon = null
-    // A replayed user command means shell integration must not start hiding
-    // output while that command (or a full-screen program) is running.
-    this.hadBufferedUserInput = false
+    // Count input since the last verified prompt. A later SFTP follow
+    // request can start a new drain while a foreground job is still running.
+    this.pendingUserInput = 0
     this.directoryReadyTimeoutMs = directoryReadyTimeoutMs
     this.directoryGiveUpMs = directoryGiveUpMs
     this.authResumeGiveUpMs = authResumeGiveUpMs
@@ -123,7 +127,8 @@ export class StartupQueue {
     this.pausedForPassword = null
     this.inputGate?.dispose()
     this.promptReadyAddon = null
-    this.hadBufferedUserInput = false
+    this.pendingUserInput = 0
+    this.resetSubmissions()
     this.clearAuthResumeTimer()
     for (const t of this.timers) {
       clearTimeout(t)
@@ -321,8 +326,11 @@ export class StartupQueue {
         scripts.push(step)
       }
     }
-    // Preserve upstream handling for a leading Expect while ignoring empty script placeholders.
-    const first = scripts.findIndex(step => step.type === 'expect' || step.script)
+    // The default bookmark contains a blank delayed row. Only keep delays
+    // that have a command or an Expect step after them.
+    const actionable = step => step.type === 'expect' || step.script
+    scripts.length = scripts.findLastIndex(actionable) + 1
+    const first = scripts.findIndex(actionable)
     if (scripts[first]?.type === 'expect') {
       scripts.splice(0, first)
       scripts[0].useCurrentPrompt = true
@@ -364,7 +372,8 @@ export class StartupQueue {
     this.shellInjected = false
     this.shellType = null
     this.promptReadyAddon = null
-    this.hadBufferedUserInput = false
+    this.pendingUserInput = 0
+    this.resetSubmissions()
     this.clearAuthResumeTimer()
     // Input buffered for the previous connection belongs to a dead pty and
     // must never be replayed into this one.
@@ -403,9 +412,9 @@ export class StartupQueue {
         // Nothing follows the last one, so waiting for the shell to settle
         // would only add latency.
         isLast: i === scripts.length - 1,
-        execute: (startupWrite = false) => {
+        execute: () => {
           if (script.script && this.addon) {
-            this.addon._sendData(script.script + '\r', startupWrite)
+            this.addon._sendData(script.script + '\r', true)
           }
         }
       })
@@ -437,9 +446,29 @@ export class StartupQueue {
   // Submitting a password clears the UI flag before authentication finishes.
   // Hold queued input until this connection actually draws a shell prompt.
   pauseForPassword = (addon) => {
-    if (addon === this.addon && (this.running || this.queue.length)) {
+    if (addon === this.addon && this.pausedForPassword !== addon && (this.running || this.queue.length)) {
       this.pausedForPassword = addon
+      // A multi-step login returns one shell prompt. Without a directory
+      // gate, the user can already submit another command before it arrives.
+      if (!this.submissions) this.onStartupWrite(addon)
+      if (this.inputGate.isActive(addon)) this.scheduleAuthResume(addon, this.token)
     }
+  }
+
+  pauseForChallenge = (addon) => {
+    // A configured Expect step may itself be the username or OTP responder.
+    if (!this.inputGate.isActive(addon) && (this.expect?.addon === addon ||
+        this.queue.find(item => item.type !== 'shell_integration')?.type === 'expect')) return
+    this.pauseForPassword(addon)
+  }
+
+  waitingForAuth = (addon) => {
+    if (addon?._passwordPromptDetected) {
+      this.pauseForPassword(addon)
+    } else if (addon?._startupAuthInputActive || addon?._isAuthPrompt?.()) {
+      this.pauseForChallenge(addon)
+    }
+    return !!this.pausedForPassword
   }
 
   runExpectSteps = (first, addon, send) => {
@@ -480,7 +509,7 @@ export class StartupQueue {
       state.schedule()
       try {
         if (send) {
-          send(true)
+          send()
         } else if (first.useCurrentPrompt && addon.currentPromptLength) {
           // Shell integration or the initial cd may have already drawn the
           // prompt while we waited for idle. Only the first actual step can
@@ -544,12 +573,66 @@ export class StartupQueue {
     if (this.expect?.addon === addon) this.expect?.finish(false)
   }
 
+  resetSubmissions = () => {
+    this.submissions?.marker?.dispose()
+    this.submissions = null
+  }
+
+  onStartupWrite = (addon, data = '\r') => {
+    if (this.running && addon === this.addon) {
+      // Integration hides all earlier echoes and repaints the current prompt.
+      // Ordinary bookmark scripts can submit several lines in a single write.
+      const repaint = !!addon.outputSuppressed
+      if (repaint) this.resetSubmissions()
+      // A marker follows the original row as restored scrollback is trimmed.
+      this.submissions ||= { marker: addon.term?.registerMarker?.(), count: 0, repaint }
+      this.submissions.count += repaint ? 1 : data.match(/\r\n?|\n/g)?.length || 1
+    }
+  }
+
+  onUserInput = (addon, data) => {
+    if (this.addon === addon && !this.inputGate.isActive(addon) &&
+        !addon._passwordPromptDetected && !addon._startupAuthInputActive) {
+      this.pendingUserInput++
+      // Prompt accounting ends with startup.
+      if (this.submissions && /[\r\n]/.test(data)) this.submissions.count++
+    }
+  }
+
+  // A submitted command (e.g. cat) can own the terminal in complete silence.
+  // Check again after the async SSH probe in case more input arrived.
+  verifyPromptAfterInput = async (addon, settle = false) => {
+    const revision = this.pendingUserInput
+    const token = this.token
+    if (addon._pendingInputUnknown || addon._lineHasUnsubmittedInput?.() ||
+        !this.hasStartupPrompt) return
+    if (settle) await this.waitForSettle()
+    if (this.isClosed() || token !== this.token || addon !== this.addon || addon.disposed ||
+        addon._pendingWrite || revision !== this.pendingUserInput || this.pausedForPassword) return
+    const ready = await this.hasStartupPrompt(this.term, { duringStartup: true, submissions: this.submissions }).catch(() => false)
+    if (ready && token === this.token && addon === this.addon && !addon.disposed &&
+        revision === this.pendingUserInput && !this.pausedForPassword) {
+      this.pendingUserInput = 0
+      this.resetSubmissions()
+    }
+  }
+
   onShellPrompt = () => {
     const addon = this.pausedForPassword
-    if (addon && addon === this.addon && !addon.disposed && !addon._passwordPromptDetected) {
+    if (addon && addon === this.addon && !addon.disposed && !addon._passwordPromptDetected &&
+        !addon._startupAuthInputActive && !addon._isAuthPrompt?.()) {
+      // OSC 633;A fires inside xterm's parser. The prompt row cannot be
+      // compared with the line baseline until that write has completed.
+      if (addon._pendingWrite) {
+        const token = this.token
+        addon._drainOutput(() => {
+          if (token === this.token && this.pausedForPassword === addon) this.onShellPrompt()
+        })
+        return
+      }
       this.clearAuthResumeTimer()
-      addon._startupAuthInputActive = false
       this.pausedForPassword = null
+      if (!this.pendingUserInput) this.resetSubmissions()
       this.start(this.token)
     }
   }
@@ -588,17 +671,19 @@ export class StartupQueue {
     })
   }
 
-  // 超时只提醒，不能将普通命令或启动脚本当作密码/验证码发送。
-  // 必须保留暂停状态和目录项，等明确的 shell 提示符再继续。
+  // Show the escape route once, on the first held key or after the timeout.
+  // Neither event proves that a login challenge has finished.
+  warnAuthPause = (addon) => {
+    if (!this.authResumeTimer || this.pausedForPassword !== addon || this.isClosed() ||
+        addon !== this.addon || addon.disposed) return
+    this.clearAuthResumeTimer()
+    this.warn?.('Waiting for a shell prompt. Press Ctrl+C to cancel startup and discard buffered input.')
+  }
+
   scheduleAuthResume = (addon, token) => {
     this.clearAuthResumeTimer()
     this.authResumeTimer = setTimeout(() => {
-      this.authResumeTimer = null
-      if (this.pausedForPassword !== addon || this.isClosed() ||
-          token !== this.token || addon !== this.addon || addon.disposed) {
-        return
-      }
-      this.warn?.('Authentication is still pending; startup input remains paused.')
+      if (token === this.token) this.warnAuthPause(addon)
     }, this.authResumeGiveUpMs)
   }
 
@@ -622,6 +707,7 @@ export class StartupQueue {
       state.checkingShell = false
       if (ready && this.expect === state && addon === this.addon && !addon.disposed) {
         this.pausedForPassword = null
+        this.resetSubmissions()
         state.finish(true)
       } else if (state.recheckShell && this.expect === state) {
         this.onOutputParsed(addon)
@@ -644,14 +730,14 @@ export class StartupQueue {
       return
     }
     this.running = true
+    this.drainToken = token
     try {
       while (
         !this.isClosed() &&
         token === this.token &&
         this.queue.length > 0
       ) {
-        if (this.addon?._passwordPromptDetected) this.pauseForPassword(this.addon)
-        if (this.pausedForPassword) break
+        if (this.waitingForAuth(this.addon)) break
         const item = this.queue[0]
         if (item.type === 'delayed_script' && item.delay > 0) {
           const addon = this.addon
@@ -661,6 +747,24 @@ export class StartupQueue {
           item.delay = 0
           continue
         }
+        // An empty script row can still arm the following Expect.
+        if (item.type === 'delayed_script' || item.type === 'expect') {
+          const addon = this.addon
+          if (this.pendingUserInput && addon) {
+            await this.verifyPromptAfterInput(addon, true)
+            if (this.isClosed() || token !== this.token || addon !== this.addon || addon.disposed) break
+            if (this.waitingForAuth(addon) || item !== this.queue[0]) continue
+          }
+          // An explicit script may start tmux. The alternate screen alone
+          // says nothing about whether the user typed into that session.
+          if (this.pendingUserInput || addon?._pendingInputUnknown || addon?._pendingInputLength) {
+            // Never append a script to a partial line or arm its Expect
+            // responses against the user's own command.
+            this.queue = []
+            this.warn?.('Terminal input is active. Remaining startup scripts were skipped.')
+            break
+          }
+        }
         this.queue.shift()
         try {
           await this.runItem(item)
@@ -669,18 +773,16 @@ export class StartupQueue {
         }
       }
     } finally {
-      this.running = false
-      // A newer queue was built while this loop was still draining (reconnect,
-      // config toggle). Pick it up here, otherwise the fresh items would sit
-      // in the array with nobody left to run them.
-      if (
-        !this.isClosed() &&
-        token !== this.token &&
-        this.queue.length > 0
-      ) {
-        this.start(this.token)
-      } else if (this.pausedForPassword) {
-        this.onOutputParsed(this.addon)
+      // Ctrl+C can cancel a directory lookup while its promise is still
+      // pending. Its completion must not release a newer drain's lock.
+      if (this.drainToken === token) {
+        this.running = false
+        if (!this.queue.length) this.resetSubmissions()
+        if (!this.isClosed() && token !== this.token && this.queue.length > 0) {
+          this.start(this.token)
+        } else if (this.pausedForPassword) {
+          this.onOutputParsed(this.addon)
+        }
       }
     }
   }
@@ -727,11 +829,8 @@ export class StartupQueue {
       if (this.isClosed() || token !== this.token || addon !== this.addon || addon.disposed) {
         return
       }
-      if (this.pausedForPassword === addon || addon._passwordPromptDetected ||
-          addon._isAuthPrompt?.()) {
-        this.pausedForPassword = addon
+      if (this.waitingForAuth(addon)) {
         this.queue.unshift(item)
-        this.scheduleAuthResume(addon, token)
         return
       }
       if (ready) break
@@ -758,10 +857,8 @@ export class StartupQueue {
           liveCwd = await this.getLocalCwd(this.term, item.folder) || liveCwd
         } catch (_) {}
         if (this.isClosed() || token !== this.token || addon !== this.addon || addon.disposed) return
-        if (this.pausedForPassword === addon || addon._passwordPromptDetected || addon._isAuthPrompt?.()) {
-          this.pausedForPassword = addon
+        if (this.waitingForAuth(addon)) {
           this.queue.unshift(item)
-          this.scheduleAuthResume(addon, token)
           return
         }
       }
@@ -781,7 +878,7 @@ export class StartupQueue {
     if (problem) this.warn?.(problem)
     // Replay in order: the shell receives the directory command first, then
     // the keys the user typed meanwhile.
-    this.hadBufferedUserInput = this.replayBufferedInput(addon)
+    if (this.replayBufferedInput(addon)) this.pendingUserInput ||= 1
   }
 
   runItem = async (item) => {
@@ -810,9 +907,9 @@ export class StartupQueue {
         return
       }
       // Request the cwd immediately when SFTP follow was toggled on.
-      if (item.sendEnter && this.shellInjected && !this.pausedForPassword &&
+      if (item.sendEnter && this.shellInjected && !this.pausedForPassword && !this.pendingUserInput &&
           !addon._passwordPromptDetected && !addon._lineHasUnsubmittedInput?.()) {
-        addon._sendData('\r')
+        addon._sendData('\r', true)
       }
       // Give the freshly injected prompt a moment to finish drawing before
       // anything is typed into it.
@@ -1054,20 +1151,13 @@ export class StartupQueue {
             return finish()
           }
           if (this.pausedForPassword === addon) return finish('waiting-for-password')
-          // 回放过用户命令后，静默输出不足以证明命令已结束（例如 cat/read）。
-          // 只有再次识别到真正的空闲 shell 提示符，才允许向终端注入脚本。
-          if (this.hadBufferedUserInput) {
-            const atPrompt = this.hasStartupPrompt && await this.hasStartupPrompt(this.term, { duringStartup: true }).catch(() => false)
+          if (this.pendingUserInput) {
+            await this.verifyPromptAfterInput(addon)
             if (done || this.addon !== addon || addon.disposed) return finish()
             if (this.pausedForPassword === addon) return finish('waiting-for-password')
-            if (!atPrompt) return finish()
           }
-          // Never type/paint the integration while a replayed user command
-          // owns the prompt: hiding its output, or inserting a script in
-          // front of it, is worse than skipping the integration.
-          const hasUserInput = (this.isSsh() || this.hadBufferedUserInput) &&
-            addon._lineHasUnsubmittedInput?.()
-          if (!ready || hasUserInput) {
+          if (!ready || this.pendingUserInput || addon._pendingInputUnknown ||
+              addon._lineHasUnsubmittedInput?.() || addon._isAuthPrompt?.()) {
             // Booting shell, or one that never settles. Skip the injection:
             // a plain terminal is a far better outcome than a screen full of
             // script.
@@ -1140,10 +1230,12 @@ export class StartupQueue {
             if (!confirmed && this.pausedForPassword === addon) return finish('waiting-for-password')
             if (!gaveUp && !addon.disposed && confirmed && this.addon === addon) {
               this.shellInjected = true
+              // The integration's confirmed prompt can repaint the same row.
+              if (!this.pendingUserInput) this.resetSubmissions()
             }
             finish()
           }, true)
-          addon._sendData(integrationCmd)
+          addon._sendData(integrationCmd, true)
         })
       })
     })
