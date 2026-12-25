@@ -423,6 +423,47 @@ test('Ctrl+C skips a stalled flood, keeps the in-transit prompt and accepts the 
   assert.equal(writes.slice(2).map(w => w.data).join(''), reply)
 })
 
+test('local type-ahead still skips in-transit output until the next command is submitted', async t => {
+  const writes = []
+  const { addon, sent } = await expectTerminal(t, {}, {
+    write: (data, done) => writes.push({ data, done })
+  })
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+  addon.writeToTerminal('x'.repeat(80000))
+  addon.sendToServer('\x03')
+  addon.sendToServer('l')
+  addon.writeToTerminal('x'.repeat(1500000) + '\r\n^C\r\n$ l')
+  addon.sendToServer('s\r')
+  const reply = 'entry\r\n'.repeat(10000) + '$ '
+  addon.writeToTerminal(reply)
+  for (const write of writes) {
+    write.done()
+    await nextTurn()
+  }
+  const output = writes.map(w => w.data).join('')
+  assert.deepEqual(sent, ['\x03', 'l', 's\r'])
+  assert.ok(output.endsWith('^C\r\n$ l' + reply))
+  assert.ok(output.length <= 32768 + 4096 + reply.length)
+})
+
+test('Ctrl+C preserves unparsed alternate-screen transitions across writes and SSH snapshots', async t => {
+  const { Terminal } = require('@xterm/xterm')
+  for (const interrupted of [false, true]) {
+    const term = new Terminal()
+    t.after(() => term.dispose())
+    const { addon } = await expectTerminal(t, {}, term)
+    addon.writeToTerminal('\x1b[?1049h' + 'A'.repeat(35000) + '\x1b[?10')
+    if (interrupted) addon.sendToServer('\x03')
+    addon.writeToTerminal('49l' + 'b\r\n'.repeat(15000), interrupted)
+    if (!interrupted) addon.sendToServer('\x03')
+    addon.writeToTerminal('ready> ')
+    await new Promise(resolve => addon._drainOutput(resolve))
+    assert.equal(term.buffer.active.type, 'normal')
+    assert.ok(term.buffer.active.baseY > 0)
+    assert.equal(addon._droppedChars, 0)
+  }
+})
+
 test('SSH skips only marked backlog, preserving taps, UTF-8 and large replies immediately after Ctrl+C', async t => {
   const { default: AttachAddon } = await loadModule()
   const term = new (require('@xterm/xterm').Terminal)()

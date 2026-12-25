@@ -27,6 +27,9 @@ const MAX_RAW_PROMPT_CHARS = 4096
 const WRITE_WINDOW = 32 * 1024
 const INTERRUPT_TAIL = 4096
 const INTERRUPT_BURST_MS = 250
+const CSI = `(?:${ESC}\\[|\x9b)`
+const SCREEN_SWITCH = new RegExp(`${CSI}\\?(?:[0-9]+;)*(?:47|1047|1049)(?:;[0-9]+)*[hl]`)
+const MODE_PREFIX = new RegExp(`(?:${ESC}|${CSI}(?:\\?[0-9;]*)?)$`)
 
 export function isTerminalReport (data) {
   if (typeof data !== 'string' || !data.startsWith(ESC)) return false
@@ -252,6 +255,8 @@ export default class AttachAddonCustom {
     // replayed by resize, so only the newest one releases the window.
     this._inFlight = 0
     this._interruptUntil = 0
+    this._screenSwitchPending = false
+    this._modePrefix = ''
     this._flushScheduled = false
     this._flushTimer = null
     // Coalesce arriving packets. Already queued text drains at parser speed.
@@ -381,7 +386,10 @@ export default class AttachAddonCustom {
             this._interruptUntil = Date.now() + INTERRUPT_BURST_MS
             this._waitForPowerShell()
           }
-        } else if (!report && !this.holdInterruptInput) {
+        } else if (submitsInput(data) && !this.holdInterruptInput) {
+          // Individual keystrokes can race the last burst. Trim what has
+          // arrived before Enter, then preserve the new command's reply.
+          this._trimInterruptedBurst()
           this._interruptUntil = 0
         }
       }
@@ -559,8 +567,22 @@ export default class AttachAddonCustom {
     this._disposables.push(this.addSocketListener(this._socket, 'error', () => this.dispose()))
   }
 
+  // xterm's active buffer can lag behind received data. Keep screen changes
+  // intact until the parser catches up, including a mode split across frames.
+  _trackScreenSwitch = (str) => {
+    const data = this._modePrefix + str
+    if (SCREEN_SWITCH.test(data)) this._screenSwitchPending = true
+    this._modePrefix = data.slice(-64).match(MODE_PREFIX)?.[0] || ''
+  }
+
   _canInterruptOutput = () => !!this.term && this.term.buffer?.active?.type !== 'alternate' &&
-    !this.term.parent?.onZmodem && !this.outputSuppressed
+    !this._screenSwitchPending && !this._modePrefix && !this.term.parent?.onZmodem && !this.outputSuppressed
+
+  _trimInterruptedBurst = () => {
+    if (Date.now() < this._interruptUntil && this._bufferChars >= WRITE_WINDOW && this._canInterruptOutput()) {
+      this._dropOldestUntil(INTERRUPT_TAIL)
+    }
+  }
 
   onMsg = (ev) => {
     if (typeof ev.data === 'string') {
@@ -765,6 +787,7 @@ export default class AttachAddonCustom {
     if (!term || term.parent?.onZmodem) {
       return
     }
+    this._trackScreenSwitch(data)
     return this._writeWithBaseline(data)
   }
 
@@ -781,6 +804,7 @@ export default class AttachAddonCustom {
           if (!this._flushScheduled && !this._pendingWrite && this._bufferChars) this._flushWrites()
         })
       } else {
+        this._screenSwitchPending = false
         this._recordLineBaseline()
       }
     }
@@ -843,6 +867,7 @@ export default class AttachAddonCustom {
 
     if (!this.outputSuppressed) this._handleEchoDetection(str)
     let tapData = str
+    if (!this.outputSuppressed) this._trackScreenSwitch(str)
     if (interrupted && this._canInterruptOutput() && str.length >= WRITE_WINDOW) {
       // Decode the whole snapshot for automation and split UTF-8 characters,
       // but don't split millions of stale lines to find the latest prompt.
@@ -1032,9 +1057,7 @@ export default class AttachAddonCustom {
     this._flushScheduled = false
     this._flushTimer = null
     if (!this._bufferChars || !this.term) return
-    if (Date.now() < this._interruptUntil && this._bufferChars >= WRITE_WINDOW) {
-      this._dropOldestUntil(INTERRUPT_TAIL)
-    }
+    this._trimInterruptedBurst()
     // SSH drain barriers and final session output must stay ordered even
     // when the socket closes before another parser callback can run.
     const budget = force ? this._bufferChars : WRITE_WINDOW - this._inFlight
