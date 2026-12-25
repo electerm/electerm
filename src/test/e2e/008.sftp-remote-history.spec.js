@@ -1,12 +1,94 @@
 const { test, expect, _electron: electron } = require('@playwright/test')
 const { Server, utils } = require('@electerm/ssh2')
 const { once } = require('node:events')
-const { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } = require('node:fs')
+const { existsSync, mkdtempSync, mkdirSync, symlinkSync, writeFileSync } = require('node:fs')
 const { rm } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
-const { attachSftp } = require('../integration/lib/ssh-test-server')
+const {
+  attachSftp, startTestSshServer, stopTestSshServer, ensureKnownHostsEntry, TEST_USERNAME, TEST_PASSWORD
+} = require('../integration/lib/ssh-test-server')
+
+test('synchronized browsing opens matching folders together and preserves both panes on failure', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'sftp-browsing-'))
+  const options = isolatedAppOptions(root)
+  const local = join(root, 'local')
+  const remote = join(root, 'remote')
+  for (const base of [local, remote]) mkdirSync(join(base, 'shared', 'nested'), { recursive: true })
+  mkdirSync(join(local, 'local-only'))
+  mkdirSync(join(remote, 'remote-only'))
+  const server = await startTestSshServer({ port: 0, rootDir: remote })
+  let app
+  try {
+    const port = server.address().port
+    ensureKnownHostsEntry(port, undefined, options.env.HOME)
+    app = await electron.launch(options)
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded)
+    await page.evaluate(tab => window.store.addTab(tab), {
+      type: 'ssh',
+      host: '127.0.0.1',
+      port,
+      username: TEST_USERNAME,
+      password: TEST_PASSWORD,
+      enableSftp: true,
+      enableSsh: false,
+      startDirectory: '/',
+      startDirectoryLocal: local
+    })
+    const left = page.locator('.session-current .sftp-local-section')
+    const right = page.locator('.session-current .sftp-remote-section')
+    const toggle = left.getByRole('button', { name: 'Synchronized browsing' })
+    const open = (pane, name) => pane.locator('.real-file-item[title="' + name + '"]').dblclick()
+    const paths = async (l, r) => {
+      await expect(left.locator('.sftp-title input')).toHaveValue(l)
+      await expect(right.locator('.sftp-title input')).toHaveValue(r)
+    }
+    await paths(local, '/')
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await open(left, 'shared')
+    await paths(join(local, 'shared'), '/shared')
+    await open(right, 'nested')
+    await paths(join(local, 'shared', 'nested'), '/shared/nested')
+    await left.locator('.parent-file-item').dblclick()
+    await paths(join(local, 'shared'), '/shared')
+    await right.locator('.anticon-arrow-up').click()
+    await paths(local, '/')
+    for (const [pane, name] of [[left, 'local-only'], [right, 'remote-only']]) {
+      await open(pane, name)
+      const warning = page.locator('.notification.warning').filter({ hasText: 'Synchronized browsing' })
+      await expect(warning).toBeVisible()
+      await warning.locator('.notification-close').click()
+      await paths(local, '/')
+    }
+    expect(existsSync(join(remote, 'local-only'))).toBe(false)
+    expect(existsSync(join(local, 'remote-only'))).toBe(false)
+
+    // A newer, independent navigation must supersede both staged listings.
+    await page.evaluate(async () => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      const read = panel.getLocalList
+      let release
+      panel.getLocalList = () => new Promise(resolve => { release = () => resolve([]) })
+      const pending = panel.browseDirectory('remote', 'shared')
+      panel.getLocalList = read
+      await panel.navigate('remote', '/shared')
+      release()
+      await pending
+    })
+    await paths(local, '/shared')
+    await toggle.click()
+    await open(right, 'nested')
+    await paths(local, '/shared/nested')
+  } finally {
+    await app?.close()
+    await stopTestSshServer(server)
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  }
+})
 
 test('SSH opens SFTP on first visible file pane or explicit file request', async () => {
   test.setTimeout(90000)

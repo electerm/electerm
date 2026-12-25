@@ -3,6 +3,7 @@ import { filesRef, refs } from '../common/ref'
 import generate from '../../common/uid'
 import { ftpListTimeSortKey } from '../../common/file-modify-time-sort'
 import { createDirectoryView, adjacentFile } from './directory-view'
+import { synchronizedPaths } from './synchronized-browsing'
 import { historyKey, createLocationHistory } from './location-history'
 import { Button, Spin } from 'antd'
 import { notification } from '../common/notification'
@@ -34,7 +35,7 @@ import ListTable, { minSftpHeight } from './list-table-ui'
 import deepCopy from 'json-deep-copy'
 import isValidPath from '../../common/is-valid-path'
 import normalizeRemotePath, { normalizeRemoteCwd } from '../../common/normalize-remote-path'
-import { LoadingOutlined, ReloadOutlined } from '@ant-design/icons'
+import { LinkOutlined, LoadingOutlined, ReloadOutlined } from '@ant-design/icons'
 import * as owner from './owner-list'
 import AddressBar from './address-bar'
 import KeywordBar from './keyword-bar'
@@ -56,6 +57,7 @@ export default class Sftp extends Component {
       onEditFile: false,
       ...this.defaultState(),
       loadingSftp: false,
+      synchronizedBrowsing: false,
       inited: false,
       ready: false
     }
@@ -81,6 +83,7 @@ export default class Sftp extends Component {
       return
     }
     if (this.remoteOnly) {
+      if (this.state.synchronizedBrowsing) this.setState({ synchronizedBrowsing: false })
       if (this.hoverType === typeMap.local) this.hoverType = null
       if (this.state.selectedType === typeMap.local) {
         this.setState({ selectedFiles: new Set(), selectedType: '', lastClickedFile: null })
@@ -450,7 +453,8 @@ export default class Sftp extends Component {
       return this.listDirectory(typeMap.remote, {
         path: request.path,
         item: missing ? undefined : request.item,
-        activate: request.activate
+        activate: request.activate,
+        paired: request.paired
       })
     }
     if (!attempted.some(file => file?.path === path)) return
@@ -575,6 +579,7 @@ export default class Sftp extends Component {
         remoteFileTree: new Map(),
         remotePath: '',
         remotePathTemp: '',
+        synchronizedBrowsing: false,
         remoteReveal: undefined,
         inited: false,
         loadingSftp: false,
@@ -951,34 +956,69 @@ export default class Sftp extends Component {
 
   navigate = (type, path, item) => this.listDirectory(type, { path, item, activate: true })
 
+  browseDirectory = (type, name) => {
+    const { localPath, remotePath, synchronizedBrowsing } = this.state
+    if (!synchronizedBrowsing || this.remoteOnly || !this.shouldRenderRemote()) {
+      const path = this.state[type + 'Path']
+      if (!path) return
+      const next = name === undefined ? parentDirectory(path, type) : fileEntryPath({ type, path, name })
+      if (next !== path) return this.navigate(type, next)
+      return
+    }
+    const paths = synchronizedPaths(localPath, remotePath, name)
+    if (!paths) return this.warnBrowsing(name ?? '..')
+    return this.listDirectory(typeMap.remote, {
+      path: paths.remote,
+      paired: { localPath: paths.local, source: type }
+    })
+  }
+
+  warnBrowsing = description => notification.warning({
+    message: window.getLang()?.synchronizedBrowsingFailed || 'Synchronized browsing could not open both folders',
+    description
+  })
+
   retryRemote = () => this.listDirectory(typeMap.remote, {
     path: this.state.remotePath,
     retry: this.state.remotePageError
   })
 
-  listDirectory = async (type, { path, home, item, returnList, activate, retry }) => {
+  listDirectory = async (type, { path, home, item, returnList, activate, retry, paired }) => {
     if (this.pendingInit) return
     const remote = type === typeMap.remote
     if (remote ? window.et.openFileSocket && !this.sessionEndpoint : !window.fs) return
     const current = this.state[type + 'Path']
-    const request = { path: home ? undefined : path || this.requests[type]?.path || current, item, activate }
+    // A refresh of one pane must never inherit half of a pending paired move.
+    const previous = this.requests[type]
+    const refreshPath = previous?.paired ? current : previous?.path || current
+    const request = { path: home ? undefined : path || refreshPath, item, activate, paired }
+    const isCurrent = () => !this.disposed && this.requests[type] === request &&
+      (!paired || (this.requests.local === request && this.state.synchronizedBrowsing && !this.remoteOnly))
     if (!returnList) {
       this.requests[type] = request
-      this.setState({ [type + 'Loading']: true })
+      if (paired) this.requests.local = request
+      this.setState(paired ? { localLoading: true, remoteLoading: true } : { [type + 'Loading']: true })
     }
+    let localFiles
     try {
+      // Stage the local listing first. Both requests must still be current
+      // before accepting a new remote cursor or changing either history.
+      if (paired) {
+        localFiles = await this.getLocalList(paired.localPath)
+        if (!isCurrent()) return
+      }
       let client
       if (remote) {
         client = await this.connectRemote()
         if (!client) return
-        if (!returnList && this.requests[type] !== request) return
+        if (!returnList && !isCurrent()) return
         // Panel paths already contain literal directory entries. Reinterpreting
         // /C:\notes here would change a Unix filename on navigation or refresh.
         request.path ||= normalizeRemotePath(this.props.tab.startDirectory) || normalizeRemoteCwd(await this.getPwd(client))
       } else {
         request.path ||= (!home && this.getCwdLocal()) || this.getLocalHome()
       }
-      if (!returnList && this.requests[type] !== request) return
+      if (!returnList && !isCurrent()) return
       let files
       let cursor = null
       if (remote && this.canPage && !returnList) {
@@ -993,7 +1033,7 @@ export default class Sftp extends Component {
         files = []
         do {
           const page = await client.listPage(request.path, cursor, expand)
-          if (this.disposed || this.requests[type] !== request) return
+          if (!isCurrent()) return
           // A refresh may start with the viewport above a pending
           // keyboard move. Keep its selection mounted until the fresh
           // listing contains the original rows, or the move is cancelled.
@@ -1022,7 +1062,7 @@ export default class Sftp extends Component {
         files = await this.getLocalList(request.path)
       }
       if (returnList) return files
-      if (this.disposed || this.requests[type] !== request) return
+      if (!isCurrent()) return
 
       // A transfer can refresh this directory during a long read. Carry
       // active whole-directory actions over to the replacement cursor.
@@ -1040,8 +1080,12 @@ export default class Sftp extends Component {
         this.pendingMove = null
         this.reading = null
       }
+      if (paired) {
+        this.showDirectory(typeMap.local, paired.localPath, localFiles, { navigate, paired })
+      }
       this.showDirectory(type, request.path, files, {
         navigate,
+        paired,
         activate,
         item,
         cursor,
@@ -1058,20 +1102,30 @@ export default class Sftp extends Component {
       })
     } catch (error) {
       if (returnList) throw error
-      if (!this.disposed && this.requests[type] === request) {
+      if (isCurrent()) {
         request.path = current
-        this.setState({ [type + 'PathTemp']: current })
-        window.store.onError(error)
+        if (paired) {
+          const folder = localFiles ? `${e('remote')} ${path}` : `${e('local')} ${paired.localPath}`
+          this.warnBrowsing(`${folder} — ${error.message}`)
+        } else {
+          this.setState({ [type + 'PathTemp']: current })
+          window.store.onError(error)
+        }
         if (remote && request.refreshOnFailure) this.remoteList()
       }
     } finally {
+      if (paired && !this.disposed && this.requests.local === request) {
+        this.requests.local = null
+        this.setState({ localLoading: false })
+      }
       if (!returnList && !this.disposed && this.requests[type] === request) {
+        if (paired) this.requests[type] = null
         this.setState({ [type + 'Loading']: false })
       }
     }
   }
 
-  showDirectory = (type, path, files, { navigate, activate, item: requestedItem, cursor, keepOrder }, callback) => {
+  showDirectory = (type, path, files, { navigate, activate, paired, item: requestedItem, cursor, keepOrder }, callback) => {
     const pathKey = type + 'Path'
     const current = this.state[pathKey]
     const changed = current !== path
@@ -1114,7 +1168,7 @@ export default class Sftp extends Component {
     let reveal = replace
     // A local history request can finish after its pane was hidden.
     if (replace && !(type === typeMap.local && this.remoteOnly)) {
-      const ownsSelection = this.state.selectedType === type
+      const ownsSelection = paired ? paired.source === type : this.state.selectedType === type
       const file = (activate || ownsSelection) && visible.find(file => file.name === item)
       if (cursor && missingItem && (activate || ownsSelection)) restore.add(item)
       // A requested history item can be several pages away. Route shortcuts
@@ -1156,7 +1210,7 @@ export default class Sftp extends Component {
       this.histories[type].remember(path, missingItem && !cursor ? undefined : item)
     }
     this.setState(update, () => {
-      callback()
+      callback?.()
       if (!cursor) return
       if (this.state.remoteKeyword || this.state.remoteExplicitSort || restore.size) {
         this.loadRemotePage({
@@ -1250,13 +1304,7 @@ export default class Sftp extends Component {
     return this.navigate(type, np)
   }
 
-  goParent = (type) => {
-    const path = this.state[type + 'Path']
-    if (path) {
-      const parent = parentDirectory(path, type)
-      if (parent !== path) this.navigate(type, parent)
-    }
-  }
+  goParent = type => this.browseDirectory(type)
 
   getFileProps = (file, type) => {
     return {
@@ -1275,7 +1323,7 @@ export default class Sftp extends Component {
         'remoteDel',
         'refreshAfterRemoval',
         'delFiles',
-        'navigate',
+        'browseDirectory',
         'selectAll',
         'getFileList',
         'onGoto',
@@ -1397,9 +1445,23 @@ export default class Sftp extends Component {
         </div>
       )
     }
+    const browsingLabel = window.getLang()?.synchronizedBrowsing || 'Synchronized browsing'
     return (
       <div className='sftp-panel-title pd1t pd1b pd1x'>
         {e('local')}
+        {this.shouldRenderRemote() && (
+          <Button
+            className='sftp-synchronized-browsing'
+            size='small'
+            type={this.state.synchronizedBrowsing ? 'primary' : 'text'}
+            aria-label={browsingLabel}
+            title={browsingLabel}
+            aria-pressed={this.state.synchronizedBrowsing}
+            icon={<LinkOutlined />}
+            disabled={!this.state.localPath || !this.state.remotePath || this.state.localLoading || this.state.remoteLoading}
+            onClick={() => this.setState(state => ({ synchronizedBrowsing: !state.synchronizedBrowsing }))}
+          />
+        )}
       </div>
     )
   }
