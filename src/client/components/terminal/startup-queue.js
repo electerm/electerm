@@ -445,6 +445,9 @@ export class StartupQueue {
   pauseForPassword = (addon) => {
     if (addon === this.addon && this.pausedForPassword !== addon && (this.running || this.queue.length)) {
       this.pausedForPassword = addon
+      // A multi-step login returns one shell prompt. Without a directory
+      // gate, the user can already submit another command before it arrives.
+      this.submissions ||= { row: addon._readInputLine?.()?.row, count: 1 }
       if (this.inputGate.isActive(addon)) this.scheduleAuthResume(addon, this.token)
     }
   }
@@ -569,7 +572,10 @@ export class StartupQueue {
 
   onStartupWrite = (addon) => {
     if (this.running && addon === this.addon) {
-      this.submissions = { row: addon._readInputLine()?.row, count: 1 }
+      // cd and the first script can both be in flight when the user submits
+      // a command. Each reply must be accounted for before the next script.
+      this.submissions ||= { row: addon._readInputLine()?.row, count: 0 }
+      this.submissions.count++
     }
   }
 
@@ -626,6 +632,7 @@ export class StartupQueue {
       }
       this.clearAuthResumeTimer()
       this.pausedForPassword = null
+      if (!this.pendingUserInput) this.submissions = null
       this.start(this.token)
     }
   }
@@ -700,6 +707,7 @@ export class StartupQueue {
       state.checkingShell = false
       if (ready && this.expect === state && addon === this.addon && !addon.disposed) {
         this.pausedForPassword = null
+        this.submissions = null
         state.finish(true)
       } else if (state.recheckShell && this.expect === state) {
         this.onOutputParsed(addon)
@@ -739,7 +747,8 @@ export class StartupQueue {
           item.delay = 0
           continue
         }
-        if (item.script || item.type === 'expect') {
+        // An empty script row can still arm the following Expect.
+        if (item.type === 'delayed_script' || item.type === 'expect') {
           const addon = this.addon
           if (this.pendingUserInput && addon) {
             await this.verifyPromptAfterInput(addon, true)
@@ -1218,6 +1227,8 @@ export class StartupQueue {
             if (!confirmed && this.pausedForPassword === addon) return finish('waiting-for-password')
             if (!gaveUp && !addon.disposed && confirmed && this.addon === addon) {
               this.shellInjected = true
+              // The integration's confirmed prompt can repaint the same row.
+              if (!this.pendingUserInput) this.submissions = null
             }
             finish()
           }, true)

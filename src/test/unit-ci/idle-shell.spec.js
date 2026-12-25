@@ -257,10 +257,58 @@ for (const typing of [false, true]) {
     if (typing) addon.sendToServer('echo typing ')
     await feed('\r\n\x1b]633;D;0\x07\x1b]633;P;Cwd=/home/user\x07' + prompt)
     await t.waitFor(() => {
-      assert.equal(queue.pausedForPassword, null)
+      assert.ok(!queue.pausedForPassword)
       assert.equal(queue.running, false)
     })
     assert.deepEqual(sent, ['sudo -v\r', 'test\r', typing ? 'echo typing ' : 'echo ready\r'])
+  })
+}
+
+for (const finished of [false, true]) {
+  test('the login prompt belongs to the entire login, user command finished=' + finished, async t => {
+    const { queue, addon, sent, feed } = await startupSession(t, {
+      runScripts: [{ script: 'echo ready', delay: 100 }]
+    })
+    const delay = Promise.withResolvers()
+    queue.waitForScriptDelay = () => delay.promise
+    queue.runInitScript()
+    await feed('Username: ')
+    addon.sendToServer('alice\r')
+    await feed('\r\nOTP: ')
+    addon.sendToServer('test-response\r')
+    addon.sendToServer('cat\r')
+    await feed('\r\nuser@host:~$ ')
+    if (finished) await feed('cat\r\n^C\r\nuser@host:~$ ')
+    delay.resolve()
+    await t.waitFor(() => {
+      assert.ok(!queue.pausedForPassword)
+      assert.equal(queue.running, false)
+    })
+    const expected = ['alice\r', 'test-response\r', 'cat\r']
+    if (finished) expected.push('echo ready\r')
+    assert.deepEqual(sent, expected)
+  })
+
+  test('cd and a startup script can both precede a user command, finished=' + finished, async t => {
+    const { queue, addon, sent, feed } = await startupSession(t, {
+      startDirectoryLocal: '/srv',
+      runScripts: [{ script: 'echo warmup' }, { script: 'echo ready', delay: 100 }]
+    })
+    const delay = Promise.withResolvers()
+    queue.waitForScriptDelay = () => delay.promise
+    await feed('user@host:~$ ')
+    queue.runInitScript()
+    await t.waitFor(() => assert.equal(sent.length, 2))
+    addon.sendToServer('cat\r')
+    const prompt = 'user@host:/srv$ '
+    const cd = "cd -- '/srv'\r"
+    await feed(cd + '\n' + prompt + 'echo warmup\r\nwarmup\r\n' + prompt)
+    if (finished) await feed('cat\r\n^C\r\n' + prompt)
+    delay.resolve()
+    await t.waitFor(() => assert.equal(queue.running, false))
+    const expected = [cd, 'echo warmup\r', 'cat\r']
+    if (finished) expected.push('echo ready\r')
+    assert.deepEqual(sent, expected)
   })
 }
 
