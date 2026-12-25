@@ -42,6 +42,23 @@ test('ConPTY reports leave idle input alone without clearing a history recall', 
   assert.equal(addon._pendingInputUnknown, true)
 })
 
+test('terminal query replies bypass the startup gate while ordinary commands stay buffered', async t => {
+  const { Terminal } = require('@xterm/headless')
+  const term = new Terminal({ allowProposedApi: true })
+  t.after(() => term.dispose())
+  const { queue, addon, sent } = await expectTerminal(t, {}, term)
+  term.onData(addon.sendToServer)
+  queue.inputGate.begin(addon)
+  addon.sendToServer('pwd\r')
+  assert.deepEqual(sent, [], '目录恢复前不发送普通命令')
+  addon.writeToTerminal('\x1b[6n')
+  await new Promise(resolve => addon._drainOutput(resolve))
+  assert.deepEqual(sent, ['\x1b[1;1R'], '终端查询立即得到响应，不等待目录恢复')
+  assert.equal(addon._pendingInputLength, 0)
+  queue.inputGate.release(addon, addon.sendToServer)
+  assert.deepEqual(sent, ['\x1b[1;1R', 'pwd\r'])
+})
+
 test('Expect finds literal text anywhere in a split, colored prompt', async t => {
   const { queue, addon, sent } = await expectTerminal(t)
   const result = queue.runExpectSteps({ prompt: '[Continue?]', response: 'yes' }, addon, () => {
@@ -246,8 +263,11 @@ test('Expect sees the prompt drawn during cd, but never reuses it for the next s
       { type: 'expect', prompt: ']$', response: 'second' }
     ]
   })
+  // 本地目录屏障会先等待首个提示符；这里单独测试后续 Expect 的匹配语义。
+  queue.waitForFirstPrompt = async () => true
   addon.waitForOutputIdle = async () => true
   queue.runInitScript()
+  await nextTurn()
   addon.writeToTerminal('cd /tmp\r\n\x1b]633;E;cd /tmp\x07\x1b]633;C\x07\x1b]633;D;0\x07')
   addon.writeToTerminal('\x1b]633;P;Cwd=/tmp\x07\x1b]633;A\x07[user@host tmp]$ \x1b]633;B\x07')
   await nextTurn()
@@ -437,6 +457,22 @@ test('serial encoding replies separate in-flight bytes from newly encoded output
   assert.equal(written.join(''), '旧新')
 })
 
+describe('passive startup screen classification input', () => {
+  test('keeps only visible startup output, capped and cleared on dispose', async () => {
+    const { addon } = await makeAddon()
+    addon.writeToTerminal('Huawei Versatile Routing Platform Software\r\n<HUAWEI>')
+    assert.match(addon.getStartupOutput(), /<HUAWEI>/)
+    addon.startOutputSuppression(10000, () => {}, true)
+    addon.writeToTerminal('hidden script output')
+    assert.ok(!addon.getStartupOutput().includes('hidden script output'))
+    addon.stopOutputSuppression(true)
+    addon.writeToTerminal('x'.repeat(40000))
+    assert.ok(addon.getStartupOutput().length <= 32768)
+    addon.dispose()
+    assert.equal(addon.getStartupOutput(), '')
+  })
+})
+
 describe('output suppression', () => {
   test('a second suppression replaces the first instead of overlapping', async () => {
     const { addon } = await makeAddon()
@@ -565,6 +601,48 @@ describe('output suppression', () => {
     addon.writeToTerminal(cwd.slice(3))
     assert.deepEqual(endings, [true])
     assert.equal(written.join(''), '\r\n' + start + cwd)
+  })
+
+  // The integration script makes the shell draw its prompt again. With no
+  // other visible output in between, that redraw belongs on the prompt line
+  // that is already on screen (erasing it first), not on a new line: the old
+  // `\r\n` prefix left two identical prompts after every local startup.
+  test('the integration prompt redraw replaces the visible prompt line', async () => {
+    const { Terminal } = require('@xterm/headless')
+    const { default: AttachAddon } = await loadModule()
+    const term = new Terminal({ allowProposedApi: true, cols: 80, rows: 12 })
+    const addon = new AttachAddon(term, { readyState: 1, send: () => {} })
+    const nextParsed = () => new Promise(resolve => {
+      const sub = term.onWriteParsed(() => {
+        sub.dispose()
+        resolve()
+      })
+    })
+    try {
+      const initial = nextParsed()
+      term.write('jeff@Jeff Macbook Pro Downloads % ')
+      await initial
+      addon.startOutputSuppression(10000, () => {}, true)
+      const parsed = nextParsed()
+      // The hidden echo of the injected script, then the shell's prompt
+      // repaint preceded by its OSC 633 cwd/prompt frames.
+      addon.writeToTerminal(' eval x\r\n')
+      addon.writeToTerminal(
+        '\x1b]633;P;Cwd=/Users/jeff/Downloads\x07\x1b]633;A\x07' +
+        '\r\x1b[0m\x1b[27m\x1b[24m\x1b[Jjeff@Jeff Macbook Pro Downloads % '
+      )
+      await parsed
+      const buffer = term.buffer.active
+      const lines = Array.from({ length: buffer.length }, (_, y) => {
+        return buffer.getLine(y)?.translateToString(true).trimEnd() || ''
+      })
+      const prompts = lines.filter(line => line.endsWith('Downloads %'))
+      assert.equal(prompts.length, 1, JSON.stringify(lines))
+      assert.equal(lines.filter(Boolean).length, 1, 'no stale prompt rows')
+    } finally {
+      addon.dispose()
+      term.dispose()
+    }
   })
 
   test('an empty cwd payload does not confirm', async () => {

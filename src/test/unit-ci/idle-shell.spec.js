@@ -175,23 +175,37 @@ test('shares a successful SSH probe and checks the target again when it returns'
   }
 })
 
-test('a rejected SSH channel defaults to sh only for startup and never exempts approvals', async t => {
+test('a rejected SSH channel stays unknown for startup and never exempts approvals', async t => {
   const { getIdleShellType } = await moduleReady
   const { detectRemoteShell } = await import('../../client/components/terminal/shell-detect.js')
   t.mock.method(console, 'warn', () => {})
   attach('', '$ ', true)
   let attempts = 0
   const refused = () => { throw new Error('SSH channel rejected') }
-  window.startupProbe = refused
   window.probe = () => { attempts++; return refused() }
-  assert.equal(await detectRemoteShell('test'), 'sh')
+  assert.equal(await detectRemoteShell('test'), '')
   assert.equal(await getIdleShellType('test'), '')
   assert.deepEqual(await Promise.all([getIdleShellType('test'), getIdleShellType('test')]), ['', ''])
   assert.equal(await getIdleShellType('test'), '')
-  assert.equal(attempts, 2)
+  assert.equal(attempts, 3)
   attach('', '$ ', true)
   assert.equal(await getIdleShellType('test'), '')
-  assert.equal(attempts, 3)
+  assert.equal(attempts, 4)
+})
+
+test('startup probe requires a clean successful exec result before naming a shell', async t => {
+  const { detectRemoteShell } = await import('../../client/components/terminal/shell-detect.js')
+  const results = [
+    [{ exitCode: 0, stdout: '/bin/zsh\n', stderr: '', timedOut: false }, 'zsh'],
+    [{ exitCode: 0, stdout: '/usr/bin/cli\n', stderr: '', timedOut: false }, ''],
+    [{ exitCode: 0, stdout: '/bin/bash\n', stderr: 'warning', timedOut: false }, ''],
+    [{ exitCode: 1, stdout: '/bin/bash\n', stderr: '', timedOut: false }, ''],
+    [{ exitCode: 0, stdout: '/bin/bash\n', stderr: '', timedOut: true }, '']
+  ]
+  for (const [result, expected] of results) {
+    window.probe = () => result
+    assert.equal(await detectRemoteShell('test'), expected)
+  }
 })
 
 test('a timed-out approval probe can recover on the next command in the same connection', async t => {

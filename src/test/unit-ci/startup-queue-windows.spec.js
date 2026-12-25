@@ -220,7 +220,8 @@ describe('Windows startup directory', () => {
   // ... unless the spawn was left alone. When the user's own arguments own
   // execution the server does not inject, and the renderer types the script as
   // before: both sides ask the same helper, so "injected" and "typed" can never
-  // both happen.
+  // both happen. The directory goes first now: restoring it must not wait for
+  // the integration handshake.
   test('still types it when the user arguments own execution', async () => {
     const sent = await runQueue({
       shell: 'pwsh.exe',
@@ -228,8 +229,8 @@ describe('Windows startup directory', () => {
       args: ['-NoProfile', '-File', 'C:\\setup.ps1']
     })
     assert.equal(sent.length, 2)
-    assert.match(sent[0], /ELECTERM_SHELL_INTEGRATION/)
-    assert.equal(sent[1], expectedPowerShellCd('D:\\work') + '\r')
+    assert.equal(sent[0], expectedPowerShellCd('D:\\work') + '\r')
+    assert.match(sent[1], /ELECTERM_SHELL_INTEGRATION/)
   })
 
   // cmd cannot report a cwd from its prompt: injecting the PowerShell script

@@ -3,6 +3,7 @@ import { refs } from '../common/ref'
 import generate from '../../common/uid'
 import { ftpListTimeSortKey } from '../../common/file-modify-time-sort'
 import { createDirectoryView, adjacentFile } from './directory-view'
+import { getFollowCwdUpdate } from './sftp-path-follow.js'
 import { historyKey, createLocationHistory } from './location-history'
 import { Button, Spin } from 'antd'
 import { notification } from '../common/notification'
@@ -108,11 +109,9 @@ export default class Sftp extends Component {
       this.localList()
       if (this.shouldRenderRemote()) this.remoteList()
     }
-    if (
-      this.props.sftpPathFollowSsh &&
-      prevProps.cwd !== this.props.cwd
-    ) {
-      this.updateCwd(this.props.cwd)
+    const followCwd = getFollowCwdUpdate(prevProps, this.props)
+    if (followCwd) {
+      this.updateCwd(followCwd)
     }
   }
 
