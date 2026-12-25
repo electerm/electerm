@@ -29,22 +29,41 @@ const INTERRUPT_TAIL = 4096
 const INTERRUPT_BURST_MS = 250
 const CSI = `(?:${ESC}\\[|\x9b)`
 const SCREEN_SWITCH = new RegExp(`${CSI}\\?(?:[0-9]+;)*0*(?:47|1047|1049)(?:;[0-9]+)*[hl]`)
-const MODE_PREFIX = new RegExp(`(?:${ESC}|${CSI}\\??[0-9;]*)$`)
-const MODE_CHANGE = new RegExp(`${CSI}(\\??)([0-9;]+)([hl])`, 'g')
-// Persistent xterm modes only. Never replay cursor saves, resizes or resets.
+const MODE_PREFIX = new RegExp(`(?:${ESC}[%()*+./-]?|${CSI}\\??[0-9;]*!?)$`)
+// Keep the state needed to interpret the next prompt. Match only known
+// controls, never arbitrary strings, queries or cursor save operations.
+const MODE_CHANGE = new RegExp([
+  `${CSI}(\\??)([0-9;]+)([hl])`,
+  `${CSI}!p`, // soft reset
+  `${CSI}[0-9;]{0,16}r`, // scrolling margins
+  `${ESC}[=>]`, // keypad
+  `${ESC}[%()*+./-][0-~]`, // charset designation
+  `${ESC}[no|}~]|[\x0e\x0f]` // charset selection
+].join('|'), 'g')
 const PRIVATE_MODES = new Set([1, 6, 7, 9, 12, 25, 45, 47, 66, 1000, 1002, 1003, 1004, 1006, 1016, 1047, 1049, 2004, 2026, 2031, 9001])
 
 // Preserve the last change per mode, in order (mouse protocols and alternate
 // screens share state). A program's cleanup often precedes a large final log.
 function restoreModes (skipped) {
   const modes = new Map()
-  for (const [, flag, params, action] of skipped.matchAll(MODE_CHANGE)) {
+  const remember = (key, sequence) => {
+    modes.delete(key)
+    modes.set(key, sequence)
+  }
+  for (const [sequence, flag, params, action] of skipped.matchAll(MODE_CHANGE)) {
+    if (!params) {
+      if (sequence.endsWith('!p')) remember('reset', sequence)
+      else if (sequence.startsWith(ESC + '[') || sequence.startsWith('\x9b')) remember('margins', sequence)
+      else if (sequence.length === 3) remember('charset' + sequence[1], sequence)
+      else if (sequence === ESC + '=' || sequence === ESC + '>') remember('?66', sequence)
+      else remember('shift', sequence)
+      continue
+    }
     for (const value of params.split(';')) {
       const code = Number(value)
       if (flag ? !PRIVATE_MODES.has(code) : code !== 4 && code !== 20) continue
       const key = flag + code
-      modes.delete(key)
-      modes.set(key, ESC + '[' + key + action)
+      remember(key, ESC + '[' + key + action)
     }
   }
   return modes.size ? '\x18' + [...modes.values()].join('') : ''

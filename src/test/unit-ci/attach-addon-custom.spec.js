@@ -513,6 +513,28 @@ test('truncation retains split cursor, paste and mouse mode resets locally and o
   }
 })
 
+test('truncation preserves charset, keypad and soft reset cleanup in stream order', async t => {
+  for (const interrupted of [false, true]) {
+    const term = new (require('@xterm/xterm').Terminal)()
+    t.after(() => term.dispose())
+    const { addon } = await expectTerminal(t, {}, term)
+    const send = (start, end) => {
+      addon.writeToTerminal(start + ' '.repeat(32768 - start.length))
+      addon.writeToTerminal(end + 'y\r\n'.repeat(17500), interrupted)
+      if (!interrupted) addon.sendToServer('\x03')
+      addon.writeToTerminal('prompt> ')
+      return new Promise(resolve => addon._drainOutput(resolve))
+    }
+    await send('\x1b[?25l', '\x1b[!p')
+    assert.equal(term.modes.showCursor, true)
+    await send('\x1b=', '\x1b>')
+    assert.equal(term.modes.applicationKeypadMode, false)
+    await send('\x1b(0', '\x1b(B')
+    const b = term.buffer.active
+    assert.equal(b.getLine(b.baseY + b.cursorY).translateToString(true), 'prompt> ')
+  }
+})
+
 test('a parsed alternate-screen exit allows interrupting the remaining flood', async t => {
   const term = new (require('@xterm/xterm').Terminal)()
   t.after(() => term.dispose())
