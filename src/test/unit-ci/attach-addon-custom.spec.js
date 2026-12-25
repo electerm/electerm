@@ -476,6 +476,43 @@ test('Ctrl+C during a full in-flight window trims only the late burst', async t 
   assert.ok(addon._writeBuffer.join('').endsWith('ready> '))
 })
 
+test('a stalled parser cannot age an in-transit burst out of the interrupt window', async t => {
+  const writes = []
+  const { addon } = await expectTerminal(t, {}, {
+    write: (data, done) => writes.push({ data, done })
+  })
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+  addon.writeToTerminal('x'.repeat(32768))
+  addon.sendToServer('\x03')
+  t.mock.timers.tick(10)
+  addon.writeToTerminal('y\r\n'.repeat(500000) + '^C\r\nready> ')
+  t.mock.timers.tick(300)
+  writes[0].done()
+  await nextTurn()
+  assert.equal(addon._bufferChars, 0)
+  assert.ok(writes[1].data.length <= 4096)
+  assert.ok(writes[1].data.endsWith('ready> '))
+})
+
+test('truncation retains split cursor, paste and mouse mode resets locally and over SSH', async t => {
+  for (const interrupted of [false, true]) {
+    const term = new (require('@xterm/xterm').Terminal)()
+    t.after(() => term.dispose())
+    const { addon } = await expectTerminal(t, {}, term)
+    const start = '\x1b[?25l\x1b[?1003;2004h'
+    const partial = '\x1b[?2'
+    addon.writeToTerminal(start + 'x'.repeat(32768 - start.length - partial.length) + partial)
+    addon.writeToTerminal('5h\x1b[?1003;2004l' + 'y\r\n'.repeat(12000), interrupted)
+    if (!interrupted) addon.sendToServer('\x03')
+    addon.writeToTerminal('^C\r\nready> ')
+    await new Promise(resolve => addon._drainOutput(resolve))
+    assert.ok(addon._droppedChars > 0)
+    assert.equal(term.modes.showCursor, true)
+    assert.equal(term.modes.mouseTrackingMode, 'none')
+    assert.equal(term.modes.bracketedPasteMode, false)
+  }
+})
+
 test('a parsed alternate-screen exit allows interrupting the remaining flood', async t => {
   const term = new (require('@xterm/xterm').Terminal)()
   t.after(() => term.dispose())

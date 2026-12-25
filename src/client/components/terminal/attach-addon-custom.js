@@ -28,8 +28,27 @@ const WRITE_WINDOW = 32 * 1024
 const INTERRUPT_TAIL = 4096
 const INTERRUPT_BURST_MS = 250
 const CSI = `(?:${ESC}\\[|\x9b)`
-const SCREEN_SWITCH = new RegExp(`${CSI}\\?(?:[0-9]+;)*(47|1047|1049)(?:;[0-9]+)*([hl])`)
-const MODE_PREFIX = new RegExp(`(?:${ESC}|${CSI}(?:\\?[0-9;]*)?)$`)
+const SCREEN_SWITCH = new RegExp(`${CSI}\\?(?:[0-9]+;)*0*(?:47|1047|1049)(?:;[0-9]+)*[hl]`)
+const MODE_PREFIX = new RegExp(`(?:${ESC}|${CSI}\\??[0-9;]*)$`)
+const MODE_CHANGE = new RegExp(`${CSI}(\\??)([0-9;]+)([hl])`, 'g')
+// Persistent xterm modes only. Never replay cursor saves, resizes or resets.
+const PRIVATE_MODES = new Set([1, 6, 7, 9, 12, 25, 45, 47, 66, 1000, 1002, 1003, 1004, 1006, 1016, 1047, 1049, 2004, 2026, 2031, 9001])
+
+// Preserve the last change per mode, in order (mouse protocols and alternate
+// screens share state). A program's cleanup often precedes a large final log.
+function restoreModes (skipped) {
+  const modes = new Map()
+  for (const [, flag, params, action] of skipped.matchAll(MODE_CHANGE)) {
+    for (const value of params.split(';')) {
+      const code = Number(value)
+      if (flag ? !PRIVATE_MODES.has(code) : code !== 4 && code !== 20) continue
+      const key = flag + code
+      modes.delete(key)
+      modes.set(key, ESC + '[' + key + action)
+    }
+  }
+  return modes.size ? '\x18' + [...modes.values()].join('') : ''
+}
 
 export function isTerminalReport (data) {
   if (typeof data !== 'string' || !data.startsWith(ESC)) return false
@@ -387,9 +406,8 @@ export default class AttachAddonCustom {
             this._waitForPowerShell()
           }
         } else if (submitsInput(data) && !this.holdInterruptInput) {
-          // Individual keystrokes can race the last burst. Trim what has
-          // arrived before Enter, then preserve the new command's reply.
-          this._trimInterruptedBurst()
+          // Individual keystrokes can race the last burst. Enter starts
+          // the next command, whose reply must be preserved.
           this._interruptUntil = 0
         }
       }
@@ -572,12 +590,6 @@ export default class AttachAddonCustom {
   _canInterruptOutput = (incoming = '') => !!this.term && this.term.buffer?.active?.type !== 'alternate' &&
     !this._screenWrite && !this.term.parent?.onZmodem && !this.outputSuppressed &&
     !SCREEN_SWITCH.test(this._modePrefix + this._writeBuffer.join('') + incoming)
-
-  _trimInterruptedBurst = () => {
-    if (Date.now() < this._interruptUntil && this._bufferChars >= WRITE_WINDOW && this._canInterruptOutput()) {
-      this._dropOldestUntil(INTERRUPT_TAIL)
-    }
-  }
 
   onMsg = (ev) => {
     if (typeof ev.data === 'string') {
@@ -873,7 +885,8 @@ export default class AttachAddonCustom {
       // but don't split millions of stale lines to find the latest prompt.
       const { output, dropped } = truncateTerminalOutput(str, INTERRUPT_TAIL)
       this._droppedChars += dropped
-      str = output
+      const prefix = (this._modePrefix + this._writeBuffer.join('')).slice(-64).match(MODE_PREFIX)?.[0] || ''
+      str = restoreModes(prefix + str.slice(0, dropped)) + output
     }
     const challenge = this._readAuthPrompt(str)
     // A query or a color change leaves the pre-submission prompt on screen.
@@ -966,7 +979,11 @@ export default class AttachAddonCustom {
     this._writeBuffer.push(str)
     this._bufferChars += str.length
     this.term.parent?.startupQueue?.onExpectOutput?.(this, str.length)
-    if (this._bufferChars > this._maxBufferChars) {
+    // Classify late packets on arrival. A stalled parser can take longer
+    // than the interrupt window to release the previous write.
+    if (Date.now() < this._interruptUntil && this._bufferChars >= WRITE_WINDOW && this._canInterruptOutput()) {
+      this._dropOldestUntil(INTERRUPT_TAIL)
+    } else if (this._bufferChars > this._maxBufferChars) {
       // Leave room for the next burst instead of copying 2 MiB per packet.
       this._dropOldestUntil(Math.floor(this._maxBufferChars / 2))
     }
@@ -1013,15 +1030,9 @@ export default class AttachAddonCustom {
     if (this._bufferChars <= limit) return
     const buffered = this._writeBuffer.join('')
     const { output, dropped } = truncateTerminalOutput(buffered, limit)
-    // The hard memory cap still applies across a screen switch. Restore the
-    // final mode of the discarded prefix before painting the surviving tail.
     const skipped = this._modePrefix + buffered.slice(0, dropped)
-    let mode = ''
-    for (const match of skipped.matchAll(new RegExp(SCREEN_SWITCH, 'g'))) {
-      mode = '\x18\x1b[?' + match[1] + match[2]
-    }
-    this._writeBuffer = [mode + output]
-    this._bufferChars = mode.length + output.length
+    this._writeBuffer = [restoreModes(skipped) + output]
+    this._bufferChars = this._writeBuffer[0].length
     this._droppedChars += dropped
     if (!this._droppedWarned) {
       this._droppedWarned = true
@@ -1064,7 +1075,6 @@ export default class AttachAddonCustom {
     this._flushScheduled = false
     this._flushTimer = null
     if (!this._bufferChars || !this.term) return
-    this._trimInterruptedBurst()
     // SSH drain barriers and final session output must stay ordered even
     // when the socket closes before another parser callback can run.
     const budget = force ? this._bufferChars : WRITE_WINDOW - this._inFlight
