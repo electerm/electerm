@@ -53,6 +53,8 @@ export function transferSummary (transfers, now = Date.now()) {
   return { progress, speed: formatSpeed(speed) }
 }
 
+const pad = n => String(n).padStart(2, '0')
+
 function formatTime (ms) {
   const d = Math.floor(ms / day)
   const h = Math.floor((ms - d * day) / hour)
@@ -60,12 +62,12 @@ function formatTime (ms) {
   const s = Math.floor((ms - d * day - h * hour - m * minute) / sec)
   if (ms > month) {
     return '>30d'
-  } else if (ms > day) {
-    return `${d}d ${h}:${m}:${s}`
-  } else if (ms > hour) {
-    return `${h}:${m}:${s}`
-  } else if (ms > minute) {
-    return `${m}:${s}`
+  } else if (ms >= day) {
+    return `${d}d ${h}:${pad(m)}:${pad(s)}`
+  } else if (ms >= hour) {
+    return `${h}:${pad(m)}:${pad(s)}`
+  } else if (ms >= minute) {
+    return `${m}:${pad(s)}`
   } else {
     return Math.floor(ms / 1000) + 's'
   }
