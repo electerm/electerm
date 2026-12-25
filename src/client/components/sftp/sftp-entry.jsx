@@ -445,7 +445,10 @@ export default class Sftp extends Component {
     const path = this.state.remotePath
     // A failed deletion can mean another client removed the item first.
     // Refresh the affected folder, but only forget confirmed removals.
-    const request = this.requests.remote
+    // A local jump can invalidate a paired destination while its remote
+    // page is still in flight. A late removal must not restart that move.
+    const pending = this.requests.remote
+    const request = this.isListingCurrent(typeMap.remote, pending) ? pending : null
     if (request?.path && request.path !== path && attempted.some(file => file?.path === request.path)) {
       // The pending destination may already contain a stale snapshot even
       // though its first page has not reached the visible pane yet.
@@ -984,6 +987,9 @@ export default class Sftp extends Component {
     retry: this.state.remotePageError
   })
 
+  isListingCurrent = (type, request) => !this.disposed && this.requests[type] === request &&
+    (!request?.paired || (this.requests.local === request && this.state.synchronizedBrowsing && !this.remoteOnly))
+
   listDirectory = async (type, { path, home, item, returnList, activate, retry, paired }) => {
     if (this.pendingInit) return
     const remote = type === typeMap.remote
@@ -993,9 +999,9 @@ export default class Sftp extends Component {
     const previous = this.requests[type]
     const refreshPath = previous?.paired ? current : previous?.path || current
     const request = { path: home ? undefined : path || refreshPath, item, activate, paired }
-    const isCurrent = () => !this.disposed && this.requests[type] === request &&
-      (!paired || (this.requests.local === request && this.state.synchronizedBrowsing && !this.remoteOnly))
+    const isCurrent = () => this.isListingCurrent(type, request)
     if (!returnList) {
+      if (remote && previous?.refreshOnFailure) request.refreshOnFailure = true
       this.requests[type] = request
       if (paired) this.requests.local = request
       this.setState(paired ? { localLoading: true, remoteLoading: true } : { [type + 'Loading']: true })
@@ -1091,6 +1097,7 @@ export default class Sftp extends Component {
       const resumeSelect = interrupted?.select === this.state.selectedFiles && sameFilter
       const resumeMove = move?.selection === this.state.selectedFiles && sameFilter
       if (remote) {
+        request.refreshOnFailure = false
         this.pendingMove = null
         this.reading = null
       }
@@ -1125,7 +1132,6 @@ export default class Sftp extends Component {
           this.setState({ [type + 'PathTemp']: current })
           window.store.onError(error)
         }
-        if (remote && request.refreshOnFailure) this.remoteList()
       }
     } finally {
       if (paired && !this.disposed && this.requests.local === request) {
@@ -1135,6 +1141,12 @@ export default class Sftp extends Component {
       if (!returnList && !this.disposed && this.requests[type] === request) {
         if (paired) this.requests[type] = null
         this.setState({ [type + 'Loading']: false })
+        // A canceled pair can leave the visible folder in need of the
+        // same refresh as a failed navigation.
+        if (remote && request.refreshOnFailure) {
+          request.refreshOnFailure = false
+          this.remoteList()
+        }
       }
     }
   }

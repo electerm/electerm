@@ -125,8 +125,11 @@ test('synchronized browsing opens matching folders together and preserves both p
       const { listPage, discardDirectory } = sftp
       let result
       sftp.listPage = async (...args) => {
+        sftp.listPage = listPage
         const page = await listPage(...args)
         await panel.localList()
+        // A delayed removal in the canceled destination must not revive it.
+        await panel.refreshAfterRemoval([{ path: '/paged', name: 'old' }])
         return page
       }
       sftp.discardDirectory = cursor => {
@@ -141,6 +144,24 @@ test('synchronized browsing opens matching folders together and preserves both p
       }
     })
     expect(discarded).toBe(true)
+    await paths(local, '/')
+
+    // A removal in the visible folder still needs its deferred refresh.
+    await rm(join(remote, 'collision'))
+    await page.evaluate(async () => {
+      const panel = window.refs.get('sftp-' + window.store.activeTabId)
+      const { sftp } = panel
+      const { listPage } = sftp
+      sftp.listPage = async (...args) => {
+        sftp.listPage = listPage
+        const page = await listPage(...args)
+        panel.refreshAfterRemoval([{ path: '/', name: 'collision' }])
+        await panel.localList()
+        return page
+      }
+      await panel.browseDirectory('remote', 'shared')
+    })
+    await expect(right.locator('.real-file-item[title="collision"]')).toHaveCount(0)
     await paths(local, '/')
 
     // A newer, independent navigation must supersede both staged listings.
