@@ -258,6 +258,14 @@ describe('remote monitor rate and visual helpers', () => {
     assert.equal(model.formatDuration(93784), '1d 02h 03m 04s')
     assert.equal(model.formatBytes(null), '—')
   })
+
+  test('moves to the next unit when rounding reaches 1024', () => {
+    assert.equal(model.formatBytes(1023), '1023 B')
+    assert.equal(model.formatBytes(1048575), '1 MiB')
+    assert.equal(model.formatBytes(1023.6 * 1024), '1 MiB')
+    assert.equal(model.formatBytes(1023.4 * 1024), '1023 KiB')
+    assert.equal(model.formatRate(1073741823), '1 GiB/s')
+  })
 })
 
 describe('remote monitor table filters', () => {

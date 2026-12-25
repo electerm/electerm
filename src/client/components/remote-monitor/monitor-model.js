@@ -673,8 +673,14 @@ export function formatBytes (value) {
     scaled /= 1024
     index += 1
   }
-  const decimals = index === 0 ? 0 : scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2
-  return `${compactNumber(scaled, decimals)} ${units[index]}`
+  const decimalsOf = (n, i) => i === 0 ? 0 : n >= 100 ? 0 : n >= 10 ? 1 : 2
+  // 1023.6 KiB rounds to "1024 KiB", so move up a unit when the rounded
+  // value reaches 1024
+  if (Number(scaled.toFixed(decimalsOf(scaled, index))) >= 1024 && index < units.length - 1) {
+    scaled /= 1024
+    index += 1
+  }
+  return `${compactNumber(scaled, decimalsOf(scaled, index))} ${units[index]}`
 }
 
 export function formatRate (value) {

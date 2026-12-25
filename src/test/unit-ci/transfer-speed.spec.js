@@ -17,6 +17,14 @@ test('footer sums active transfer rates before rounding and ignores inactive tas
   assert.equal(transferSummary([task, { ...task, startTime: 2000, transferred: 2250000 }], now).speed, '1.5MB/s')
 })
 
+test('footer moves to MB/s once the KB/s figure rounds to 1000', async () => {
+  const { transferSummary } = await import('../../client/components/file-transfer/transfer-speed-format.js')
+  const speedOf = transferred => transferSummary([{ inited: true, startTime: 4000, transferred }], 5000).speed
+  assert.equal(speedOf(999940), '999.9KB/s')
+  assert.equal(speedOf(999960), '1.0MB/s')
+  assert.equal(speedOf(1000000), '1.0MB/s')
+})
+
 test('footer shows queue progress by size and falls back to bytes for unknown totals', async () => {
   const { transferSummary } = await import('../../client/components/file-transfer/transfer-speed-format.js')
   const upload = { transferred: 300, totalBytes: 500 }
