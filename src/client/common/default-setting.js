@@ -93,6 +93,7 @@ export default {
   disableDeveloperTool: false,
   dragDropBehavior: 'ask',
   switchTabOnHover: false,
+  tabSwitchingOrder: 'sequential',
   tabDoubleClickAction: 'duplicate',
   disableTabIndex: false,
   onlyShowTitleInTab: false,

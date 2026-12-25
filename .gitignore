@@ -140,3 +140,4 @@ ftp-root
 .cursor
 .lintcache
 .npmcache
+/data
