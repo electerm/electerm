@@ -473,6 +473,32 @@ test('immediate command submission skips older desktop PTY frames but keeps the 
   assert.ok(writes.map(w => w.data).join('').endsWith('^C\r\n$ ' + reply))
 })
 
+test('repeated Ctrl+C renews the local window after the first batch has drained', async t => {
+  const writes = []
+  const { addon, sent } = await expectTerminal(t, {}, {
+    write: (data, done) => writes.push({ data, done })
+  })
+  addon.socket.markInputBoundary = () => {
+    sent.push('boundary')
+    addon.socket.pendingInputBoundaries = 1
+  }
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+  addon.writeToTerminal('x'.repeat(150000))
+  addon.sendToServer('\x03')
+  for (const write of writes) {
+    write.done()
+    await nextTurn()
+  }
+  assert.equal(addon._inFlight + addon._bufferChars, 0)
+  t.mock.timers.tick(200)
+  addon.sendToServer('\x03')
+  t.mock.timers.tick(100)
+  addon.sendToServer('echo hello\r')
+  for (let i = 0; i < 24; i++) addon.writeToTerminal('y\r\n'.repeat(21000))
+  assert.deepEqual(sent, ['\x03', '\x03', 'boundary', 'echo hello\r'])
+  assert.ok(addon._bufferChars <= 4096)
+})
+
 test('Ctrl+C preserves unparsed alternate-screen transitions across writes and SSH snapshots', async t => {
   const { Terminal } = require('@xterm/xterm')
   for (const interrupted of [false, true]) {
@@ -749,7 +775,7 @@ test('a rejected write does not block the next prompt', async t => {
 
 test('PowerShell type-ahead after a flood waits for its own prompt and can be cancelled', async t => {
   const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')
-  const { addon, sent } = await expectTerminal(t, {}, { write () {} })
+  const { addon, sent } = await expectTerminal(t)
   const tracker = new CommandTrackerAddon()
   tracker.powerShellVersion = '5.1'
   addon.term.parent.cmdAddon = tracker
@@ -771,10 +797,26 @@ test('PowerShell type-ahead after a flood waits for its own prompt and can be ca
   tracker._handleOsc633('A')
   assert.deepEqual(sent.splice(0), ['ec', 'ho ok\r'])
 
+  // The first prompt may have rendered between two rapid interrupts.
+  await nextTurn()
+  assert.equal(addon._inFlight + addon._bufferChars, 0)
+  addon.sendToServer('\x03')
+  addon.sendToServer('again\r')
+  assert.deepEqual(sent.splice(0), ['\x03'])
+  tracker._handleOsc633('A')
+  assert.deepEqual(sent, [])
+  t.mock.timers.tick(250)
+  assert.deepEqual(sent.splice(0), ['again\r'])
+
   interrupt()
   addon.sendToServer('\x03')
+  addon.sendToServer('next\r')
   tracker._handleOsc633('A')
   assert.deepEqual(sent.splice(0), ['\x03', '\x03'])
+  tracker._handleOsc633('A')
+  assert.deepEqual(sent, [])
+  t.mock.timers.tick(250)
+  assert.deepEqual(sent.splice(0), ['next\r'])
 
   interrupt()
   t.mock.timers.tick(300)

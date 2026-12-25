@@ -297,6 +297,7 @@ export default class AttachAddonCustom {
     // replayed by resize, so only the newest one releases the window.
     this._inFlight = 0
     this._interruptUntil = 0
+    this._repeatInterruptUntil = 0
     this._screenWrite = null
     this._modePrefix = ''
     this._flushScheduled = false
@@ -370,9 +371,11 @@ export default class AttachAddonCustom {
     if (!this.isWindowsShell || !tracker?.powerShellVersion || socket.attached === false) return
     const port = socket.port
     const pending = []
+    const repeated = Date.now() < this._repeatInterruptUntil
+    this._repeatInterruptUntil = this._interruptUntil
     const finish = (cancel = false) => {
       clearTimeout(timer)
-      unsubscribe()
+      unsubscribe?.()
       this._cancelInterruptInput = null
       this.holdInterruptInput = null
       this._interruptUntil = 0
@@ -380,7 +383,9 @@ export default class AttachAddonCustom {
       for (const { data, send } of pending) send(data)
     }
     const timer = setTimeout(finish, INTERRUPT_BURST_MS)
-    const unsubscribe = tracker.onPrompt(finish)
+    // Two rapid interrupts can redraw the prompt several times. ConPTY
+    // discards input between redraws, so use the timeout for repeats.
+    const unsubscribe = repeated ? null : tracker.onPrompt(finish)
     this._cancelInterruptInput = () => finish(true)
     this.holdInterruptInput = (data, send) => {
       if (data === '\x03' || socket.port !== port || socket.attached === false) {
@@ -424,8 +429,12 @@ export default class AttachAddonCustom {
             this._socket.markInputBoundary?.()
           }
         }
+        // Capture this before sending. A second Ctrl+C cancels held
+        // PowerShell input, but the previous flood may still be in transit.
+        const interrupt = data === '\x03' && (this._inFlight + this._bufferChars >= WRITE_WINDOW ||
+          this._socket.pendingInputBoundaries || Date.now() < Math.max(this._interruptUntil, this._repeatInterruptUntil))
         base._sendData(data)
-        if (data === '\x03' && this._inFlight + this._bufferChars >= WRITE_WINDOW && this._canInterruptOutput()) {
+        if (interrupt && this._canInterruptOutput()) {
           if (this._bufferChars >= WRITE_WINDOW) this._dropOldestUntil(INTERRUPT_TAIL)
           // Desktop SSH tags the exact backlog. Only unpaced transports need
           // a grace period for packets still in transit after the interrupt.
