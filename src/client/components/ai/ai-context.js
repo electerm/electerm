@@ -260,13 +260,15 @@ export function summarizeContext (messages, { model, contextLength, tools } = {}
 
 export function formatTokens (n) {
   const v = Number(n) || 0
-  if (v < 1000) {
+  // Each bound is where the shorter form would round up to the next one,
+  // so 9,950 reads "10k" and 999,500 reads "1.0M", not "10.0k" and "1000k"
+  if (v < 999.5) {
     return String(Math.round(v))
   }
-  if (v < 10000) {
+  if (v < 9950) {
     return (v / 1000).toFixed(1) + 'k'
   }
-  if (v < 1000000) {
+  if (v < 999500) {
     return Math.round(v / 1000) + 'k'
   }
   return (v / 1000000).toFixed(1) + 'M'

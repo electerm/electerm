@@ -19,12 +19,43 @@ import { requireTermOfUse } from '../common/term-of-use'
 const e = window.translate
 
 export default Store => {
-  Store.prototype.setConfig = function (conf) {
+  // A catalog lookup or other host check can outlive the editor. Order writes
+  // here so gallery selections and imports also supersede older pending edits.
+  let revision = 0
+  const lastCommit = new Map()
+
+  function recordConfigWrite (conf, version = ++revision) {
+    for (const key of Object.keys(conf)) lastCommit.set(key, version)
+  }
+
+  Store.prototype.cancelPendingConfigChanges = function (defaults) {
+    recordConfigWrite(defaults)
+  }
+
+  Store.prototype.prepareConfigPatch = function (patch) {
+    const version = ++revision
+    const isCurrent = key => (lastCommit.get(key) || 0) <= version
+    function commit () {
+      const current = {}
+      for (const [key, value] of Object.entries(patch)) {
+        if (isCurrent(key)) current[key] = value
+      }
+      if (Object.keys(current).length) window.store.setConfig(current, version)
+      return current
+    }
+    return { commit, isCurrent }
+  }
+
+  Store.prototype.setConfig = function (conf, version) {
     const { store } = window
+    const previousTheme = store._config.theme
+    recordConfigWrite(conf, version)
     Object.assign(
       store._config,
       copy(conf)
     )
+    // A sync or import can select a scheme before the picker has opened.
+    if (previousTheme !== store._config.theme) store.loadActiveItermTheme().catch(store.onError)
   }
   Store.prototype.setSftpSortSetting = function (conf) {
     Object.assign(
@@ -165,13 +196,22 @@ export default Store => {
     store.settingMobileView = 'menu'
   }
 
-  Store.prototype.loadFontList = async function () {
-    const fonts = await window.pre.runGlobalAsync('loadFontList')
-      .catch(err => {
-        console.log('loadFontList error', err)
-        return []
-      })
-    window.et.fonts = fonts
+  // An early opening of the font picker shares the background scan.
+  let fontList
+  Store.prototype.loadFontList = function () {
+    if (!fontList) {
+      fontList = window.pre.runGlobalAsync('loadFontList')
+        .then(fonts => {
+          window.et.fonts = fonts
+          return fonts
+        })
+        .catch(err => {
+          fontList = null
+          console.log('loadFontList error', err)
+          return []
+        })
+    }
+    return fontList
   }
 
   Store.prototype.handleChangeSettingTab = function (settingTab) {

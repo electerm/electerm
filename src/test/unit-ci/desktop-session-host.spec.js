@@ -236,6 +236,23 @@ test('a missing exit notification times out after window destruction and drops l
   assert.deepEqual(replies.map(m => [m.action, m.code]), [['exit', 1]])
 })
 
+test('a file worker that ignores graceful shutdown is still reaped', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { spawn, attach, release, workers, owner } = fixture(t)
+  const proxy = spawn('one', 'ftp')
+  const request = { pid: 'one', attachToken: proxy.attachToken, requestId: 'open', channel: { route: 'sftp', id: 'files' } }
+  await setImmediate()
+  attach(owner, request)
+  release(owner, request)
+  assert.throws(() => attach(owner, request), /unavailable/)
+  t.mock.timers.tick(5000)
+  assert.ok(!workers[0].killed)
+  t.mock.timers.tick(1000)
+  await setImmediate()
+  assert.ok(workers[0].killed)
+  assert.equal(proxy.connected, false)
+})
+
 test('a synchronous exit wins over kill failure and the shutdown timeout', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const { spawn, workers, backend } = fixture(t)
@@ -371,6 +388,12 @@ test('routes multiple channels to the owning protocol worker and releases the wh
     release(owner, { pid, attachToken })
     await setImmediate()
     release(owner, { pid, attachToken })
-    assert.ok(worker.killed)
+    if (routes.includes('sftp')) {
+      assert.equal(worker.messages.at(-1).msg.type, 'stop-session')
+      assert.ok(!worker.killed)
+      worker.emit('exit', 0)
+    } else {
+      assert.ok(worker.killed)
+    }
   }
 })

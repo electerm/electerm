@@ -24,7 +24,7 @@ electerm は、SSH、SFTP、Telnet、シリアルポート、RDP、VNC、Spice�
 </p>
 
 <p>
-  <a href="https://electerm.org/ja/#windows-win7">Windows&nbsp;7</a>&nbsp;·&nbsp;<a href="https://electerm.org/ja/#mac">macOS&nbsp;10.15+</a>
+  <a href="https://electerm.org/ja/#windows-win7">Windows&nbsp;7</a>&nbsp;·&nbsp;<a href="https://electerm.org/ja/#mac-old">macOS&nbsp;10.15+</a>
   &emsp;
   <a href="https://electerm.org/ja/#linux-x86_64_legacy">Ubuntu&nbsp;18.04</a>&nbsp;·&nbsp;<a href="https://electerm.org/ja/#linux-x86_64_legacy">UOS</a>&nbsp;·&nbsp;<a href="https://electerm.org/ja/#linux-x86_64_legacy">Kylin</a>
   &emsp;
@@ -102,6 +102,7 @@ Electerm をご支援くださっている胜算云に感謝します。胜算�
 - 🇺🇸 🇨🇳 🇧🇷 🇷🇺 🇪🇸 🇫🇷 🇹🇷 🇭🇰 🇯🇵 🇸🇦 🇩🇪 🇰🇷 🇮🇩 🇵🇱 多言語対応([electerm-locales](https://github.com/electerm/electerm-locales)、貢献・修正を歓迎します)
 - ダブルクリックでリモートの(小さな)ファイルを直接編集
 - あらゆる認証方式に対応: 公開鍵、パスワード、ssh agent、証明書、otp、netbird など
+- SSH エージェント経由で [PKCS#11 スマートカード](ssh-smart-card.md) を使用してログイン
 - Zmodem(rz, sz)、および [Trzsz](https://github.com/trzsz/trzsz)(trz/tsz)に対応
 - ssh 関連機能に対応: トンネル、接続ホッピング
 - カスタマイズ可能な UI: テーマ、背景画像、透過ウィンドウ(Mac, win)
@@ -202,7 +203,7 @@ TRON TRN20
 
 git clone git@github.com:electerm/electerm.git
 cd electerm
-npm config set legacy-peer-deps true
+npm config set legacy-peer-deps true --location=project
 npm i
 
 # vite 開発サーバーを起動します。ポート 5570 が必要です
@@ -223,7 +224,7 @@ npm run fix
 ```bash
 npm run b
 npm run prepare-test
-cp ./src/build/.sample.env ./.env
+# プロジェクトのルートに .env がない場合、npm install が作成し、DATA_PATH にルート直下の data ディレクトリを設定します。
 
 # .env を編集して、テスト用のホスト/ユーザー名/パスワードを入力してください。mac OS でのみ動作する可能性があります
 npm run test
@@ -233,8 +234,6 @@ npm run test
 
 ```bash
 # Linux でのみ動作する可能性があります
-# 先に yarn をインストールしてください(yarn autoclean を実行するため)
-# https://yarnpkg.com/en/docs/install を参照
 
 # -l で linux 向けのみビルド
 npm i

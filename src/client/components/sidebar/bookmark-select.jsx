@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import { auto } from 'manate/react'
 import TreeList from '../tree-list/tree-list'
+import { BookmarkSessionCounts } from '../tree-list/bookmark-session-count'
 
 export default auto(function BookmarkSelect (props) {
   const { store, from, autoFocus } = props
@@ -62,9 +63,13 @@ export default auto(function BookmarkSelect (props) {
     autoFocus,
     initLoadingData
   }
+  const tree = <TreeList {...propsTree} />
+  if (from !== 'sidebar' && from !== 'addTabMenu') return tree
+  // Keep the tab subscription inside the visible picker. Translating once
+  // here avoids copying store.config for every badge as the list scrolls.
   return (
-    <TreeList
-      {...propsTree}
-    />
+    <BookmarkSessionCounts sessionsLabel={window.translate('sessions')}>
+      {tree}
+    </BookmarkSessionCounts>
   )
 })

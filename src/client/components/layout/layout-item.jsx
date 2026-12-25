@@ -1,3 +1,5 @@
+import { dropTab } from '../tabs/on-tab-drop.js'
+
 export default function LayoutItem (props) {
   const {
     children,
@@ -11,45 +13,8 @@ export default function LayoutItem (props) {
   }
 
   function onDrop (e) {
-    e.preventDefault()
-    const { target } = e
-    if (!target) {
-      return
-    }
-    let currentElement = target
-    while (currentElement) {
-      if (currentElement.classList && currentElement.classList.contains('layout-item')) {
-        break
-      }
-      currentElement = currentElement.parentElement
-    }
-    const fromTab = JSON.parse(e.dataTransfer.getData('fromFile'))
-    const onDropElem = getDom()
-    if (!onDropElem || !fromTab || fromTab.batch === batch) {
-      return
-    }
-    const { store } = window
-    const { tabs } = store
-    const t = tabs.find(t => t.id === fromTab.id)
-    if (!t) {
-      return
-    }
-
-    // Handle source batch's activeTabId
-    const fromBatch = fromTab.batch
-    if (store[`activeTabId${fromBatch}`] === fromTab.id) {
-      // Find next tab in the source batch
-      const nextTab = tabs.find(tab =>
-        tab.id !== fromTab.id && tab.batch === fromBatch
-      )
-      store[`activeTabId${fromBatch}`] = nextTab ? nextTab.id : ''
-    }
-
-    // Update tab's batch
-    t.batch = batch
-
-    store[`activeTabId${batch}`] = t.id
     clearCls()
+    dropTab(e, batch)
   }
 
   function clearCls () {
@@ -75,6 +40,7 @@ export default function LayoutItem (props) {
   return (
     <div
       {...itemProps}
+      data-touch-drop='tab'
       onDragEnter={onDragEnter}
       onDragLeave={onDragLeave}
       onDragEnd={onDragEnd}

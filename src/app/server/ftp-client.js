@@ -1,10 +1,40 @@
 const loadWindowsIntermediates = require('../lib/windows-intermediates')
+const { isIPv4 } = require('net')
 const ftp = require('basic-ftp')
+// basic-ftp exposes prepareTransfer, but keeps its strict PASV strategy and
+// FTPS-aware data socket helper in the transfer module.
+const transfer = require('basic-ftp/dist/transfer')
 const iconv = require('iconv-lite')
 
+function passiveStrategy (ignorePasvIp, disableEpsv) {
+  return async context => {
+    const host = context.socket.remoteAddress?.replace(/^::ffff:/i, '')
+    if (!host) throw new Error('FTP control socket is disconnected')
+    // PASV can only encode IPv4 addresses.
+    if (!isIPv4(host)) return ftp.enterPassiveModeIPv6(context)
+    if (!disableEpsv) {
+      try {
+        return await ftp.enterPassiveModeIPv6(context)
+      } catch (err) {
+        // An EPSV port can be unreachable even after earlier transfers worked.
+        if (context.closed) throw err
+      }
+    }
+    if (!ignorePasvIp) return transfer.enterPassiveModeIPv4_forceControlHostIP(context)
+    const response = await context.request('PASV')
+    const { port } = transfer.parsePasvResponse(response.message)
+    await transfer.connectForPassiveTransfer(host, port, context)
+    return response
+  }
+}
+
 class FtpClientWrapper {
-  constructor () {
+  constructor ({ ignorePasvIp, disableEpsv, proxy } = {}) {
     this.client = new ftp.Client()
+    // A tunnel's socket peer is the proxy, not the FTP server.
+    if (!proxy && (ignorePasvIp === true || disableEpsv === true)) {
+      this.client.prepareTransfer = passiveStrategy(ignorePasvIp === true, disableEpsv === true)
+    }
     this.queue = Promise.resolve()
     this.encoding = 'utf-8'
   }
@@ -48,6 +78,20 @@ class FtpClientWrapper {
     } catch (e) {
       return str
     }
+  }
+
+  // Distinct names can collapse to the same '?' substitution on legacy
+  // servers. Reject that destination before sending MKD or STOR.
+  encodeDestination (path) {
+    if (this.encoding === 'utf-8') return path
+    // Some encodings offered by the bookmark form have no iconv-lite
+    // codec. Preserve the existing ASCII passthrough for those profiles.
+    if (!iconv.encodingExists(this.encoding) && /^\p{ASCII}*$/u.test(path)) return path
+    const bytes = iconv.encode(path, this.encoding)
+    if (iconv.decode(bytes, this.encoding) !== path) {
+      throw new Error(`Cannot represent FTP destination in ${this.encoding}: ${path}`)
+    }
+    return bytes.toString('latin1')
   }
 
   async enqueue (fn) {
@@ -125,7 +169,7 @@ class FtpClientWrapper {
   }
 
   async ensureDir (path) {
-    const encodedPath = this.encodeString(path)
+    const encodedPath = this.encodeDestination(path)
     return this.enqueue(() => this.client.ensureDir(encodedPath))
   }
 
@@ -160,7 +204,7 @@ class FtpClientWrapper {
   }
 
   async uploadFrom (readable, remotePath) {
-    const encodedPath = this.encodeString(remotePath)
+    const encodedPath = this.encodeDestination(remotePath)
     return this.enqueue(() => this.client.uploadFrom(readable, encodedPath))
   }
 

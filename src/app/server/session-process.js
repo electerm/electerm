@@ -4,7 +4,7 @@ const path = require('path')
 const { randomUUID } = require('node:crypto')
 const log = require('../common/log')
 const { getFreePort } = require('../lib/free-port')
-const { sessionType } = require('./session')
+const { sessionType, supportsLocalShellIntegration } = require('./session')
 const { createDesktopSessionProxy } = require('./desktop-session-proxy')
 const authorization = require('./desktop-authorization')
 // Only the desktop backend whose parent supervises utility processes sets this.
@@ -370,6 +370,7 @@ exports.terminal = async function (initOptions, ws, uid, sshPageOwner) {
     session.supportsLocalCwd = true
     session.supportsStartupCwd = true
   }
+  if (type === 'local' && !supportsLocalShellIntegration()) session.supportsShellIntegration = false
   return session
 }
 

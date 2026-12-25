@@ -12,6 +12,7 @@ import {
   summarizeMessages,
   autoCompressSession
 } from './ai-compress'
+import { showDesktopNotification } from '../../common/desktop-notification'
 import uid from '../../common/uid'
 
 const MAX_ITERATIONS = 150
@@ -58,6 +59,33 @@ Reply in ${lang} language.`)
 
 function updateChatEntry (chatEntry, updates) {
   window.store.updateAiHistoryEntry(chatEntry.id, updates)
+}
+
+function agentReplyText (content) {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content.map(part => {
+    if (typeof part === 'string') return part
+    if (part?.type !== 'text' && part?.type !== 'output_text') return ''
+    return typeof part.text === 'string' ? part.text : ''
+  }).join('')
+}
+
+function notifyAgentCompletion ({ id, chatSessionId }) {
+  const { store } = window
+  const { agentCompletionNotification, agentNotificationSound } = store.config
+  if (agentCompletionNotification === false || document.hasFocus()) return
+  const hasReply = () => store.aiChatHistory.some(entry => entry.id === id)
+  if (!hasReply()) return
+  // Keep prompts, replies and terminal output off the lock screen.
+  showDesktopNotification({
+    body: window.translate('agentReplyReady'),
+    silent: agentNotificationSound === false
+  }, () => {
+    if (!hasReply()) return
+    store.handleOpenAIPanel()
+    store.loadChatSession(chatSessionId)
+  })
 }
 
 async function callBackendAIchatWithTools (messages, config, requestId) {
@@ -240,8 +268,9 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
       if (!assistantMessage.tool_calls?.length) {
         // Keep the full text for conversation context. The transcript folds the
         // earlier narration only when the provider actually sends a final answer.
-        const finalText = assistantMessage.content
-        if (abortRef?.onAnswered && !finalText?.trim()) {
+        const finalText = agentReplyText(assistantMessage.content)
+        const hasAnswer = !!finalText.trim()
+        if (abortRef?.onAnswered && !hasAnswer) {
           runErrored = true
           throw new Error('The provider finished without an answer.')
         }
@@ -251,6 +280,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
           finalResponseStart: finalText ? accumulatedContent.length + separator.length : 0
         })
         abortRef?.onAnswered?.()
+        if (hasAnswer) notifyAgentCompletion(chatEntry)
         return
       }
 

@@ -1,6 +1,7 @@
 /**
  * terminal/sftp/serial class
  */
+const os = require('os')
 
 /**
  * Dynamically load a module based on terminal type
@@ -18,6 +19,12 @@ function sessionType (options) {
 }
 
 exports.sessionType = sessionType
+
+// Before Windows 10 the console draws ESC as a left arrow. WinPTY reads
+// that text back from the screen, so OSC 633 never reaches the parser.
+exports.supportsLocalShellIntegration = function (platform = process.platform, release = os.release()) {
+  return platform !== 'win32' || Number(release.split('.')[0]) >= 10
+}
 
 /**
  * Create a terminal session

@@ -14,7 +14,10 @@ test('only fingerprinted renderer assets can be reused across same-version build
     'index.html', 'js/basic-6.0.6.js', 'js/electerm-6.0.6.js', 'js/worker-6.0.6.js',
     'css/style-6.0.6.css', 'images/electerm.png', 'assets/config.json'
   ]
-  const immutable = ['chunk/text-editor-6.0.6-3acdcf00.js', 'assets/rdp_client_bg-Cus49fJ-.wasm']
+  const immutable = [
+    'chunk/text-editor-6.0.6-3acdcf00.js', 'assets/rdp_client_bg-Cus49fJ-.wasm',
+    'assets/electerm-C5TEFlnP.css'
+  ]
   for (const file of [...mutable, ...immutable]) {
     await fs.mkdir(path.dirname(path.join(assets, file)), { recursive: true })
     await fs.writeFile(path.join(assets, file), file)

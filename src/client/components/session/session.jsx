@@ -3,6 +3,7 @@
  */
 import { createRef, lazy, Suspense } from 'react'
 import { Component } from 'manate/react/class-components'
+import { dropTab } from '../tabs/on-tab-drop.js'
 import Term from '../terminal/terminal.jsx'
 import TermSearch from '../terminal/term-search'
 import Sftp from '../sftp/sftp-entry'
@@ -169,39 +170,8 @@ export default class SessionWrapper extends Component {
   }
 
   onDrop = (e) => {
-    e.preventDefault()
-    const { target } = e
-    if (!target) {
-      return
-    }
-    let fromTab
-    try {
-      fromTab = JSON.parse(e.dataTransfer.getData('fromFile'))
-    } catch (e) {
-      return
-    }
-    const onDropElem = this.getDom()
-    const { batch } = this.props.tab
-    if (!onDropElem || !fromTab || fromTab.batch === batch) {
-      return
-    }
-    const { store } = window
-    const { tabs } = store
-    const t = tabs.find(t => t.id === fromTab.id)
-    if (!t) {
-      return
-    }
-    // Handle currentTab change if needed
-    const fromBatch = fromTab.batch
-    if (window.store[`activeTabId${fromBatch}`] === fromTab.id && fromBatch !== batch) {
-      // Find next tab in the same batch
-      const nextTab = tabs.find((t, i) =>
-        t.id !== fromTab.id && t.batch === fromBatch
-      )
-      window.store[`activeTabId${fromBatch}`] = nextTab ? nextTab.id : ''
-    }
-    t.batch = batch
     this.clearCls()
+    dropTab(e, this.props.tab.batch)
   }
 
   clearCls = () => {
@@ -267,6 +237,12 @@ export default class SessionWrapper extends Component {
     }
   }
 
+  get terminalVisible () {
+    const { pane, sshSftpSplitView, type } = this.props.tab
+    if (type === terminalFtpType) return false
+    return pane === paneMap.terminal || (sshSftpSplitView && this.canSplitView())
+  }
+
   renderTerminals = percent => {
     const {
       sessionOptions,
@@ -277,7 +253,7 @@ export default class SessionWrapper extends Component {
       tab
     } = this.props
     const {
-      pane, type, sshSftpSplitView
+      pane, type
     } = tab
     if (type === terminalWebType) {
       const webProps = {
@@ -351,6 +327,8 @@ export default class SessionWrapper extends Component {
     if (type === terminalFtpType) {
       const ftpProps = {
         ...this.props,
+        // Standalone FTP has a tab strip but no terminal control bar.
+        height: this.props.height - this.props.tabsHeight,
         ...pick(this, [
           'onChangePane',
           'setCwd'
@@ -364,10 +342,7 @@ export default class SessionWrapper extends Component {
       )
     }
 
-    const cls = pane === paneMap.terminal ||
-      (sshSftpSplitView && this.canSplitView())
-      ? 'terms-box'
-      : 'terms-box hide'
+    const cls = this.terminalVisible ? 'terms-box' : 'terms-box hide'
     const {
       width,
       height
@@ -445,19 +420,17 @@ export default class SessionWrapper extends Component {
     ) {
       return null
     }
-    const cls = pane === paneMap.fileManager ||
-    (sshSftpSplitView && this.canSplitView())
-      ? ''
-      : 'hide'
+    const split = sshSftpSplitView && this.canSplitView()
+    const cls = pane === paneMap.fileManager || split ? '' : 'hide'
     const exts = {
       ...this.props,
       sftpPathFollowSsh,
-      sshSftpSplitView,
+      sshSftpSplitView: split,
       cwd,
       pid: id,
       enableSftp,
       sessionOptions,
-      hideLocal: this.state.split.hideLocal && sshSftpSplitView && this.canSplitView(),
+      hideLocal: this.state.split.hideLocal && split,
       pane,
       ...this.paneSize(percent)
     }
@@ -640,6 +613,7 @@ export default class SessionWrapper extends Component {
     )
     const divProps = {
       className: cls,
+      'data-touch-drop': 'tab',
       onDragEnter: this.onDragEnter,
       onDragLeave: this.onDragLeave,
       onDrop: this.onDrop,
@@ -684,7 +658,7 @@ export default class SessionWrapper extends Component {
           onOpenContextMenu={this.handleOpenContextMenu}
           onExitGracefully={this.handleExitGracefully}
         />
-        {isActive && <TermSearch tab={tab} store={window.store} />}
+        {isActive && <TermSearch tab={tab} store={window.store} visible={this.terminalVisible} />}
         <Suspense fallback={null}>
           {this.renderViews()}
         </Suspense>

@@ -16,7 +16,7 @@ import {
   newBookmarkIdPrefix,
   terminalSpiceType
 } from '../../common/constants'
-import { createTitleWithTag } from '../../common/create-title'
+import createTitle, { createTitleWithTag } from '../../common/create-title'
 import { LoadingOutlined, BookOutlined, RobotOutlined } from '@ant-design/icons'
 import sessionConfig from './config/session-config'
 import renderForm from './render-form'
@@ -130,10 +130,9 @@ export default class BookmarkIndex2 extends PureComponent {
 
   renderTitle (formData, isNew) {
     if (isNew) return null
-    const txt = createTitleWithTag(formData)
     return (
-      <span className='bf-title-tag' title={txt}>
-        {txt}
+      <span className='bf-title-tag' title={createTitle(formData)}>
+        {createTitleWithTag(formData)}
       </span>
     )
   }
@@ -192,7 +191,7 @@ export default class BookmarkIndex2 extends PureComponent {
             <h2 className='bf-title'>
               <BookOutlined />
               <span>
-                {((!isNew ? e('edit') : e('new')) + ' ' + e(settingMap.bookmarks))}
+                {isNew ? e('newBookmark') : `${e('edit')} ${e(settingMap.bookmarks)}`}
               </span>
               {this.renderTitle(formData, isNew)}
             </h2>

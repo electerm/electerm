@@ -18,7 +18,9 @@ import { ZmodemClient } from '../zmodem-client.js'
 import { TrzszClient } from '../trzsz-client.js'
 import { XmodemClient } from '../xmodem-client.js'
 import { loadAttachAddon, loadWebLinksAddon } from '../xterm-loader.js'
+import { isTerminalReport } from '../attach-addon-custom.js'
 import { openTerminalSocket, releaseSession } from '../terminal-transport.js'
+import { focusTerminalUnlessSearching } from '../terminal-render-recovery.mjs'
 import { KeywordHighlighterAddon } from '../highlight-addon.js'
 import {
   createTerminalReloadState,
@@ -35,6 +37,18 @@ import { decideSessionEnd } from '../session-end.js'
 import { openBookmarkSession } from '../../../common/bookmark-password.js'
 import getSourceBookmark from '../../../common/get-source-bookmark.js'
 import { serialEncoding } from '../../bookmark-form/common/encodes.js'
+
+function isPassiveMouseMotion (data) {
+  // Motion without buttons is 35 plus Shift, Alt or Ctrl. The default
+  // binary encoding adds 32 to each byte, SGR sends decimal parameters.
+  if (data instanceof Uint8Array) {
+    return data.length === 6 && data[0] === 27 && data[1] === 91 && data[2] === 77 &&
+      ((data[3] - 32) & ~28) === 35
+  }
+  if (typeof data !== 'string' || !data.startsWith('\x1b[<')) return false
+  const match = /^(\d+);\d+;\d+M$/.exec(data.slice(3))
+  return match && (Number(match[1]) & ~28) === 35
+}
 
 // Expands \n \t \r \\ and \xHH hex byte escapes, used to let users type
 // control bytes (e.g. \x01 = Ctrl+A) in the serial "closeSequence" field.
@@ -97,9 +111,6 @@ export const socketMixin = {
     })
     const { cols, rows } = term
     const { config } = this.props
-    const {
-      keywords = []
-    } = config
     const { logName } = this.props
     const tab = window.store.applyProfileToTabs(deepCopy(this.props.tab || {}))
     const {
@@ -255,6 +266,7 @@ export const socketMixin = {
     // startup query. Never send an unknown control frame into their PTY.
     this.supportsStartupCwd = r.supportsStartupCwd === true
     this.port = r.port
+    this.sessionEndpoint = r
     this.sshShareToken = r.shareToken
     if (!source) connectedToProvider(tab, this.credentials)
     refs.get('sftp-' + id)?.initData(id, r.port, r)
@@ -273,9 +285,11 @@ export const socketMixin = {
     // Only SSH shells get a shareToken, and only desktop ports pace output.
     const flowControlled = desktop && !!r.shareToken
     term.displayRaw = displayRaw
-    term.loadAddon(
-      new KeywordHighlighterAddon(keywords, () => this.props.config.disableKeywordHighlight, flowControlled)
+    // The user may have edited the rules while the connection was opening.
+    this.keywordAddon = new KeywordHighlighterAddon(
+      this.props.config.keywords, () => this.props.config.disableKeywordHighlight, flowControlled
     )
+    term.loadAddon(this.keywordAddon)
     const socket = openSocket(r)
     socket.onclose = this.oncloseSocket
     socket.onerror = this.onerrorSocket
@@ -303,7 +317,9 @@ export const socketMixin = {
           // First focus follows the React commit that enables xterm input.
           this.setState({ loading: false }, () => {
             // A settings field may have taken focus while the connection opened.
-            if (!window.store.showModal && this.isActiveTerminal() && socket.readyState === WebSocket.OPEN) term.focus()
+            if (!window.store.showModal && this.isActiveTerminal() && socket.readyState === WebSocket.OPEN) {
+              focusTerminalUnlessSearching(term)
+            }
           })
         }
       } catch (e) {
@@ -370,6 +386,12 @@ export const socketMixin = {
     this.socket.send = (data) => {
       // Call original send first
       if (originalSend.call(this.socket, data) === false) return
+
+      // Keyboard input, quick commands and broadcast writes can all change
+      // the line while SFTP is busy. Focus and cursor reports do not.
+      if (this.invalidateImagePaste && data.length !== 0 && !isTerminalReport(data) && !isPassiveMouseMotion(data)) {
+        this.invalidateImagePaste()
+      }
 
       // Broadcast to other terminals
       this.broadcastSocketData(data)

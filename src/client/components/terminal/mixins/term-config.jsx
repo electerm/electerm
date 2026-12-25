@@ -18,6 +18,9 @@ export const configMixin = {
   },
 
   checkConfigChange (prevProps, props) {
+    if (prevProps.config.keywords !== props.config.keywords) {
+      this.keywordAddon?.setKeywords(props.config.keywords)
+    }
     for (const k of this.terminalConfigProps) {
       const { name, type } = k
       const prev = this.getValue(prevProps, type, name)
@@ -104,9 +107,7 @@ export const configMixin = {
       currSftpFollow &&
       this.isLocal() &&
       isWin &&
-      // PowerShell reports its cwd (see shell.js), so the follow feature does
-      // work there; only the shells that cannot report one are unsupported.
-      this.startupQueue.getLocalShellType() !== 'powershell'
+      !this.startupQueue.canInjectShellIntegration()
     ) {
       return this.warnSftpFollowUnsupported()
     }

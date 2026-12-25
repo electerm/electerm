@@ -191,6 +191,7 @@ export class StartupQueue {
   /**
    * Wait for output followed by `quietMs` of silence. An SSH prompt may have
    * arrived before shell detection finished or SFTP follow was enabled.
+   * WinPTY can deliver its entire prompt in the same tick as addon creation.
    *
    * Both halves matter. Silence alone is not "ready" - a shell that is still
    * booting (profile loading, conpty starting OpenConsole) is silent too, and
@@ -204,22 +205,18 @@ export class StartupQueue {
    * Returns false when the terminal went away or the shell never settled, in
    * which case the caller must not type anything at all.
    */
-  waitForFirstPrompt = (addon, { quietMs = this.promptReadyQuietMs, timeoutMs = this.promptReadyTimeoutMs } = {}) => {
+  waitForFirstPrompt = (addon, {
+    quietMs = this.promptReadyQuietMs,
+    timeoutMs = this.promptReadyTimeoutMs,
+    acceptInitialData = this.isSsh() || (this.isLocal() && !isWin)
+  } = {}) => {
     if (this.isClosed() || !addon || addon.disposed) {
       return Promise.resolve(false)
     }
     return new Promise((resolve) => {
       const startedAt = Date.now()
       let last = addon.getLastOutputTime ? addon.getLastOutputTime() : startedAt
-      // The prompt may have been drawn before the queue reached this point (a
-      // fast local shell, a tab restored from the reload screen). Waiting for
-      // *another* chunk that never comes is what made local startup wait for
-      // the full timeout; the quiet window below is the real readiness test.
-      // Windows local stays excluded: conpty's own init sequences arrive
-      // before the shell is listening, and typing then is what put startup
-      // commands on screen (#4737).
-      let sawOutput = (this.isSsh() || (this.isLocal() && !isWin)) &&
-        !!addon.hasReceivedInitialData
+      let sawOutput = false
       let done = false
       const finish = (result) => {
         if (done) {
@@ -235,7 +232,7 @@ export class StartupQueue {
         }
         const now = Date.now()
         const seen = addon.getLastOutputTime ? addon.getLastOutputTime() : now
-        if (seen > last) {
+        if (seen > last || (acceptInitialData && addon.hasReceivedInitialData)) {
           last = seen
           sawOutput = true
         }
@@ -392,6 +389,9 @@ export class StartupQueue {
 
     if (this.canInjectShellIntegration()) {
       this.queue.push({ type: 'shell_integration' })
+    } else if (isWin && scripts.length && this.isLocal() && this.getLocalShellType() === 'powershell') {
+      // Legacy Windows still needs the startup wait before cd or run scripts.
+      this.queue.push({ type: 'wait_for_prompt' })
     }
 
     scripts.forEach((script, i) => {
@@ -787,6 +787,14 @@ export class StartupQueue {
     if (this.isClosed() || !this.addon) {
       return
     }
+    if (item.type === 'wait_for_prompt') {
+      const addon = this.addon
+      const token = this.token
+      await this.waitForFirstPrompt(addon, { acceptInitialData: true })
+      // A new connection may have replaced the addon before rebuilding its queue.
+      if (token === this.token && (addon !== this.addon || addon.disposed)) this.queue = []
+      return
+    }
     if (item.type === 'startup_directory') {
       await this.runStartupDirectory(item)
       return
@@ -892,7 +900,9 @@ export class StartupQueue {
     if (this.isSsh()) {
       return !!wanted
     }
-    if (!this.isLocal()) {
+    // The server can veto both the spawn hook and the typed fallback, even
+    // when the user's PowerShell arguments would normally require the latter.
+    if (!this.isLocal() || this.term.sessionEndpoint?.supportsShellIntegration === false) {
       return false
     }
     if (isWin) {

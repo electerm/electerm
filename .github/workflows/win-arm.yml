@@ -29,7 +29,6 @@ jobs:
 
     # before_install:
     # - run: npm install --global --production windows-build-tools --vs2015
-    - run: npm install -g yarn
     - run: npm i
 
     - name: Install R2 dependencies if needed

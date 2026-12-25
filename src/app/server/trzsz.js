@@ -92,6 +92,7 @@ class TrzszSession {
   constructor (term, ws) {
     this.magicSuffix = null
     this.readingMagicLine = false
+    this.actionEcho = null
     this.term = term
     this.ws = ws
     this.state = TRZSZ_STATE.IDLE
@@ -162,6 +163,29 @@ class TrzszSession {
     }
   }
 
+  // A PTY may echo our first #ACT line before the peer disables echo.
+  // Match only our own action, once, allowing the PTY to turn LF into CRLF.
+  addTransferData (data) {
+    if (this.actionEcho) {
+      const { action, pending } = this.actionEcho
+      const chunk = Buffer.isBuffer(data) ? data : Buffer.from(data)
+      const buf = pending ? Buffer.concat([pending, chunk]) : chunk
+      const end = buf.indexOf(10)
+      if (end < 0 && buf.length <= action.length + 1) {
+        this.actionEcho.pending = buf
+        return
+      }
+      this.actionEcho = null
+      data = buf
+      if (end >= 0) {
+        const lineEnd = buf[end - 1] === 13 ? end - 1 : end
+        if (buf.subarray(0, lineEnd).equals(action)) data = buf.subarray(end + 1)
+        if (!data.length) return
+      }
+    }
+    this.transfer.addReceivedData(data)
+  }
+
   /**
    * Handle incoming data from terminal
    * Returns true if data was consumed by trzsz
@@ -193,15 +217,15 @@ class TrzszSession {
         const buf = Buffer.isBuffer(data) ? data : Buffer.from(data)
         if (buf[0] === 35) {
           // Some peers start the first protocol frame directly after the marker.
-          this.transfer.addReceivedData(buf)
+          this.addTransferData(buf)
         } else {
           const end = buf.indexOf(10)
           if (end < 0) return true
-          if (end + 1 < buf.length) this.transfer.addReceivedData(buf.subarray(end + 1))
+          if (end + 1 < buf.length) this.addTransferData(buf.subarray(end + 1))
         }
         this.readingMagicLine = false
       } else {
-        this.transfer.addReceivedData(data)
+        this.addTransferData(data)
       }
       return true
     }
@@ -219,13 +243,12 @@ class TrzszSession {
         : null
       if (detected.type === 'receive') {
         this.startReceiver()
-        if (trailing) this.transfer.addReceivedData(trailing)
       } else if (detected.type === 'send') {
         this.createTransfer()
         this.state = TRZSZ_STATE.SENDING
-        if (trailing) this.transfer.addReceivedData(trailing)
         this.startUploadProcess()
       }
+      if (trailing) this.addTransferData(trailing)
       return true
     }
     // Remember a possible split marker without delaying normal terminal output.
@@ -362,6 +385,9 @@ class TrzszSession {
   createTransfer () {
     const { TrzszTransfer } = require('trzsz2')
     this.transfer = new TrzszTransfer((data) => {
+      if (typeof data === 'string' && data.startsWith('#ACT:')) {
+        this.actionEcho = { action: Buffer.from(data.trimEnd()) }
+      }
       this.writeToTerminal(typeof data === 'string' ? data : Buffer.from(data))
     }, false)
 
@@ -565,6 +591,7 @@ class TrzszSession {
     this.fileWriters = []
     this.magicSuffix = null
     this.readingMagicLine = false
+    this.actionEcho = null
     this.savePath = null
     this.completedFiles = []
     this.totalBytes = 0

@@ -1,5 +1,6 @@
 const fs = require('fs').promises
 const path = require('path')
+const { randomUUID } = require('crypto')
 
 // Define defaults in one place
 const DEFAULTS = {
@@ -76,8 +77,7 @@ async function getFiles (dir, fileTypes, includeSubfolders) {
   return results
 }
 
-async function processTemplate (template, filePath, index, startNumber, preserveCase) {
-  const stats = await fs.stat(filePath)
+function processTemplate (template, filePath, index, startNumber, preserveCase, stats) {
   const parsedPath = path.parse(filePath)
   const date = new Date(stats.birthtime)
   const replacements = {
@@ -120,6 +120,92 @@ function resolveRenamePath (dir, newName) {
   return newPath
 }
 
+// Check every new name before the first rename, so that no file is lost when
+// two files get the same name or the name belongs to another file.
+async function checkOverwrite (renames) {
+  const ignoreCase = ['win32', 'darwin'].includes(process.platform)
+  const key = file => ignoreCase ? file.toLowerCase() : file
+  const sources = new Set(renames.map(({ oldPath }) => key(oldPath)))
+  const targets = new Set()
+  for (const { newPath } of renames) {
+    const target = key(newPath)
+    const exists = !sources.has(target) && await fs.lstat(newPath).then(() => true, err => {
+      if (err.code !== 'ENOENT') throw err
+      return false
+    })
+    if (exists || targets.has(target)) {
+      throw new Error(`No files renamed, more than one file would be named ${path.basename(newPath)}`)
+    }
+    targets.add(target)
+  }
+  return renames.filter(({ oldPath }) => targets.has(key(oldPath)))
+}
+
+async function checkFile (file, expected) {
+  const stat = await fs.lstat(file, { bigint: true })
+  if (!stat.isFile() || stat.dev !== expected.dev || stat.ino !== expected.ino) {
+    throw new Error(`File changed during rename: ${file}`)
+  }
+}
+
+// link creates the destination exclusively, even if it appeared after preflight.
+// Fail closed on volumes without hard links. rename would replace an existing file.
+async function moveExclusive (from, to, expected) {
+  await checkFile(from, expected)
+  await fs.link(from, to)
+  try {
+    await checkFile(to, expected)
+    await checkFile(from, expected)
+    await fs.unlink(from)
+  } catch (err) {
+    try {
+      await checkFile(from, expected)
+      await checkFile(to, expected)
+      await fs.unlink(to)
+    } catch (cleanup) {
+      throw new Error(`${err.message}. Check ${from} and ${to}: ${cleanup.message}`)
+    }
+    throw err
+  }
+}
+
+async function renameAll (renames, originals) {
+  const inTheWay = await checkOverwrite(renames)
+  const done = []
+  const move = async (from, to, expected) => {
+    await moveExclusive(from, to, expected)
+    done.push({ from, to, expected })
+  }
+  try {
+    // A file that has a name another file needs moves to a temporary name first
+    const parked = new Map()
+    for (const { oldPath, newPath } of inTheWay) {
+      if (oldPath === newPath) continue
+      const temp = path.join(path.dirname(oldPath), `.electerm-rename-${randomUUID()}`)
+      const expected = originals.get(oldPath)
+      await move(oldPath, temp, expected)
+      parked.set(oldPath, temp)
+    }
+    for (const { oldPath, newPath } of renames) {
+      if (oldPath === newPath) continue
+      await move(parked.get(oldPath) || oldPath, newPath, originals.get(oldPath))
+    }
+  } catch (err) {
+    const failures = []
+    for (const { from, to, expected } of done.reverse()) {
+      try {
+        await moveExclusive(to, from, expected)
+      } catch (rollback) {
+        failures.push(`${to} -> ${from}: ${rollback.message}`)
+      }
+    }
+    if (failures.length) {
+      throw new Error(`${err.message}. Rollback incomplete: ${failures.join('; ')}`)
+    }
+    throw err
+  }
+}
+
 async function widgetRun (params = {}) {
   const config = {
     ...DEFAULTS,
@@ -143,15 +229,17 @@ async function widgetRun (params = {}) {
   }
 
   try {
-    const files = await getFiles(directory, fileTypes, includeSubfolders)
+    const files = await getFiles(path.resolve(directory), fileTypes, includeSubfolders)
     const results = []
+    const originals = new Map()
 
     for (let i = 0; i < files.length; i++) {
       const filePath = files[i]
       const dir = path.dirname(filePath)
-      const newName = await processTemplate(template, filePath, i, startNumber, preserveCase)
+      const stats = await fs.lstat(filePath, { bigint: true })
+      originals.set(filePath, stats)
+      const newName = processTemplate(template, filePath, i, startNumber, preserveCase, stats)
       const newPath = resolveRenamePath(dir, newName)
-      await fs.rename(filePath, newPath)
 
       results.push({
         oldPath: filePath,
@@ -159,6 +247,7 @@ async function widgetRun (params = {}) {
         success: true
       })
     }
+    await renameAll(results, originals)
 
     return {
       success: true,

@@ -104,6 +104,7 @@ function AlgorithmList ({ value, onChange, choices, name, id }) {
           return (
             <div
               className='ssh-algorithm-row'
+              data-touch-drop={enabled ? 'algorithm' : undefined}
               key={item}
               onDragOver={e => { if (enabled && dragged.current !== null) e.preventDefault() }}
               onDrop={e => {
@@ -135,6 +136,8 @@ function AlgorithmList ({ value, onChange, choices, name, id }) {
                   />
                   <span
                     className='drag' draggable
+                    data-touch-drag='algorithm'
+                    data-touch-label={item}
                     onDragStart={e => {
                       dragged.current = index
                       e.dataTransfer.effectAllowed = 'move'

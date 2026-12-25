@@ -4,10 +4,12 @@ import {
   StarFilled, StarOutlined, SunOutlined
 } from '@ant-design/icons'
 import { Button, Space, Tooltip } from 'antd'
+import Link from '../common/external-link'
 import ListItemActions from '../common/list-item-actions'
 import classnames from 'classnames'
 import highlight from '../common/highlight'
 import { defaultThemeId } from '../../common/theme-defaults'
+import { themeUrl } from '../../common/online-themes'
 import isColorDark from '../../common/is-color-dark'
 
 const e = window.translate
@@ -81,6 +83,7 @@ export default function ThemeListItem ({
 }) {
   const title = themeName(item)
   const online = item.type === 'online'
+  const linkLabel = `${e('open')} · ${title} · theme.electerm.org`
   const cls = classnames('item-list-unit theme-item', {
     active: activeItemId === item.id,
     current: applied,
@@ -112,6 +115,14 @@ export default function ThemeListItem ({
         )}
         <ThemePreview item={item} onApply={onApply} />
       </ListItemActions>
+      {online && (
+        <Link
+          className='theme-link'
+          to={themeUrl(item.onlineId)}
+          title={linkLabel}
+          aria-label={linkLabel}
+        />
+      )}
     </div>
   )
 }

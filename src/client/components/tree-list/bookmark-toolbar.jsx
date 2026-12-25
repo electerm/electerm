@@ -38,7 +38,7 @@ export default function BookmarkToolbar (props) {
   const handleToggleEdit = () => {
     window.store.bookmarkSelectMode = true
   }
-  const titleNew = `${e('new')} ${e('bookmarks')}`
+  const titleNew = e('newBookmark')
   const titleEdit = `${e('new')} ${e('bookmarkCategory')}`
   const items = [
     {
@@ -98,7 +98,7 @@ export default function BookmarkToolbar (props) {
       <Flex justify='space-between' align='center'>
         <div>
           <Space.Compact>
-            <Button onClick={onNewBookmark}>
+            <Button onClick={onNewBookmark} title={titleNew}>
               <BookOutlined className='with-plus' />
             </Button>
             <Button onClick={onNewBookmarkGroup}>

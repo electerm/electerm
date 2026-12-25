@@ -24,7 +24,7 @@ function installProbeWidgets (dataPath) {
       styles: ['style.css']
     }
   }, {
-    'style.css': '.probe-marker { color: rgb(4, 5, 6) }'
+    'style.css': ':root { --primary: #123456 } .probe-marker { color: rgb(4, 5, 6) }'
   })
   write('uiprobe', {
     name: 'uiprobe',
@@ -85,6 +85,10 @@ describe('widget css', function () {
     }, cssTag('probe'))
     log('declared css in the document', applied)
     assert.match(String(applied), /probe-marker/)
+    const primary = () => client.evaluate(() =>
+      window.getComputedStyle(document.documentElement).getPropertyValue('--primary').trim()
+    )
+    assert.equal(await primary(), '#123456')
 
     // 2. a reloaded renderer learns what the main process is running instead of
     //    starting from an empty list, and the css it gets is derived from the
@@ -114,6 +118,7 @@ describe('widget css', function () {
     }
     log('after reload', reloaded)
     assert.match(String(reloaded.css), /rgb\(4, 5, 6\)/)
+    assert.equal(await primary(), '#123456')
     assert.match(String(reloaded.derived.probe), /probe-marker/)
     assert.equal(reloaded.listed.length, 1)
     assert.equal(reloaded.listed[0].id, run.instanceId)

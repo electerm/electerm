@@ -24,7 +24,7 @@ electerm 是一款开源终端，支持 SSH、SFTP、Telnet、串口、RDP、VNC
 </p>
 
 <p>
-  <a href="https://electerm.org/zh-cn/#windows-win7">Windows&nbsp;7</a>&nbsp;·&nbsp;<a href="https://electerm.org/zh-cn/#mac">macOS&nbsp;10.15+</a>
+  <a href="https://electerm.org/zh-cn/#windows-win7">Windows&nbsp;7</a>&nbsp;·&nbsp;<a href="https://electerm.org/zh-cn/#mac-old">macOS&nbsp;10.15+</a>
   &emsp;
   <a href="https://electerm.org/zh-cn/#linux-x86_64_legacy">Ubuntu&nbsp;18.04</a>&nbsp;·&nbsp;<a href="https://electerm.org/zh-cn/#linux-x86_64_legacy">UOS</a>&nbsp;·&nbsp;<a href="https://electerm.org/zh-cn/#linux-x86_64_legacy">麒&#8288;麟</a>
   &emsp;
@@ -102,6 +102,7 @@ x6.ai 一个 Key 直连 Claude、GPT、Gemini、Grok 及国产主流模型等 10
 - 🇺🇸 🇨🇳 🇧🇷 🇷🇺 🇪🇸 🇫🇷 🇹🇷 🇭🇰 🇯🇵 🇸🇦 🇩🇪 🇰🇷 🇮🇩 🇵🇱 多国语言支持([electerm-locales](https://github.com/electerm/electerm-locales), 欢迎提交代码)
 - 双击直接编辑(小)远程文件.
 - 全类型认证方式: publicKey, password, ssh agent, 证书, otp, netbird 等.
+- 通过 SSH 代理使用 [PKCS#11 智能卡](ssh-smart-card.md) 登录
 - 支持 Zmodem(rz, sz), 以及 [Trzsz](https://github.com/trzsz/trzsz)(trz/tsz).
 - 支持 ssh 相关特性: 隧道, 连接跳转.
 - 可定制 UI: 主题, 背景图片, 透明窗口(Mac, win).
@@ -202,7 +203,7 @@ TRON TRN20
 
 git clone git@github.com:electerm/electerm.git
 cd electerm
-npm config set legacy-peer-deps true
+npm config set legacy-peer-deps true --location=project
 npm i
 
 # start vite dev server, requires port 5570
@@ -223,7 +224,7 @@ npm run fix
 ```bash
 npm run b
 npm run prepare-test
-cp ./src/build/.sample.env ./.env
+# 如果项目根目录下没有 .env，npm install 会创建它，并将 DATA_PATH 设为项目根目录下的 data 目录。
 
 # edit .env, fill your test host/username/password, may only works in mac OS
 npm run test
@@ -233,8 +234,6 @@ npm run test
 
 ```bash
 # May only works in Linux
-# Install yarn first(to do yarn autoclean)
-# See https://yarnpkg.com/en/docs/install
 
 # Build linux only with -l
 npm i

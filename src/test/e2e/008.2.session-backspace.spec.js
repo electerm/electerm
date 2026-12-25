@@ -133,14 +133,14 @@ test('mouse, suggestions and Shift+Enter follow each session’s choices', async
   }
 })
 
-test('keyword highlighting can be turned off and restored for one terminal', async () => {
+test('keyword highlighting updates open terminals and respects per-session overrides', async () => {
   const root = mkdtempSync(join(tmpdir(), 'electerm-highlight-'))
   let app
   try {
     app = await electron.launch(isolatedAppOptions(root))
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.store?.configLoaded)
-    await page.evaluate(() => window.store.setConfig({ keywords: [{ keyword: 'MATCH', color: 'red' }] }))
+    await page.evaluate(() => window.store.setConfig({ keywords: [] }))
     async function openTerminal () {
       const previous = await page.evaluate(() => window.store.activeTabId)
       await page.evaluate(() => window.store.addTab())
@@ -148,7 +148,7 @@ test('keyword highlighting can be turned off and restored for one terminal', asy
         window.refs.get('term-' + window.store.activeTabId)?.attachAddon?.hasReceivedInitialData, previous)
       return page.evaluate(() => window.store.activeTabId)
     }
-    async function checkOutput (id, line, highlighted) {
+    async function checkOutput (id, line, color) {
       // The first PTY bytes can arrive before the highlighting addon loads.
       // Check a newly parsed write on each attempt.
       await expect.poll(() => page.evaluate(async ({ id, line }) => {
@@ -157,24 +157,32 @@ test('keyword highlighting can be turned off and restored for one terminal', asy
         const buffer = term.buffer.active
         for (let y = buffer.length - 1; y >= 0; y--) {
           const row = buffer.getLine(y)
-          if (row.translateToString(true) === line) return !row.getCell(0).isFgDefault()
+          if (row.translateToString(true) === line) return row.getCell(0).getFgColor()
         }
-      }, { id, line })).toBe(highlighted)
+      }, { id, line })).toBe(color)
     }
     const first = await openTerminal()
     const more = page.locator('.session-current .session-more-toggle')
     const toggle = page.getByRole('checkbox', { name: /turn off keyword highlighting/i })
-    await checkOutput(first, 'MATCH initial', true)
+    await checkOutput(first, 'MATCH before', -1)
+    await page.evaluate(() => window.store.setConfig({ keywords: [{ keyword: 'MATCH', color: 'red' }] }))
+    await checkOutput(first, 'MATCH initial', 1)
     await more.click()
     await toggle.check()
-    await checkOutput(first, 'MATCH disabled', false)
+    await checkOutput(first, 'MATCH disabled', -1)
     const second = await openTerminal()
-    await checkOutput(second, 'MATCH other session', true)
+    await checkOutput(second, 'MATCH other session', 1)
+    await page.evaluate(() => window.store.setConfig({ keywords: [{ keyword: 'MATCH', color: 'green' }] }))
+    await checkOutput(second, 'MATCH edited', 2)
+    await checkOutput(first, 'MATCH still disabled', -1)
     await page.locator(`.tabs .tab[data-id="${first}"]`).click()
     await more.click()
     await expect(toggle).toBeChecked()
     await toggle.uncheck()
-    await checkOutput(first, 'MATCH restored', true)
+    await checkOutput(first, 'MATCH restored', 2)
+    await page.evaluate(() => window.store.setConfig({ keywords: [] }))
+    await checkOutput(first, 'MATCH cleared', -1)
+    await checkOutput(second, 'MATCH cleared', -1)
   } finally {
     await app?.close()
     rmSync(root, { recursive: true, force: true })

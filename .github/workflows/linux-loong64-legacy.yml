@@ -76,6 +76,7 @@ jobs:
         pkg.dependencies['node-pty'] = '1.1.0';
         pkg.dependencies.serialport = '10.5.0';
         pkg.devDependencies.vite = '4';
+        delete pkg.devDependencies.rolldown;
         pkg.devDependencies['@vitejs/plugin-react'] = '4.7.0';
         // Legacy dependency build: these security updates require Node 18/20.
         pkg.devDependencies.glob = '^13.0.6';
@@ -89,7 +90,6 @@ jobs:
     - name: Install npm dependencies
       run: |
         npm config set legacy-peer-deps true
-        npm install -g yarn
         npm i && npm i -S @electron/rebuild@3.7.2
 
     - name: Verify updated dependencies

@@ -74,6 +74,49 @@ test('a saved SSH bookmark reuses only a password the user opted to save after l
     })).toEqual({ username: TEST_USERNAME, password: TEST_PASSWORD })
     const savedAccount = await page.evaluate(id => window.store.reloadTab(id).id, prompted)
     await expect.poll(() => status(savedAccount), { timeout: 15000 }).toBe('success')
+
+    // Quick connect has no bookmark yet: checking the box saves one on success.
+    const beforeQuick = await page.evaluate(() => window.store.bookmarks.length)
+    const quickId = await page.evaluate(({ port, username }) => {
+      const opts = window.store.parseQuickConnect(`ssh://${username}@127.0.0.1:${port}`)
+      return window.store.addTab({ ...opts, useSshAgent: false, from: 'quickConnect' })
+    }, { port, username: TEST_USERNAME })
+    const quickCheckbox = prompt.getByRole('checkbox')
+    await expect(quickCheckbox).toBeVisible()
+    await expect(quickCheckbox).not.toBeChecked()
+    await quickCheckbox.check()
+    await prompt.locator('input[type=password]').fill(TEST_PASSWORD)
+    await prompt.locator('button[type=submit]').click()
+    await expect.poll(() => status(quickId), { timeout: 15000 }).toBe('success')
+    await expect.poll(() => page.evaluate(() => window.store.bookmarks.length)).toBe(beforeQuick + 1)
+    const quickSaved = await page.evaluate(quickId => {
+      const bookmark = window.store.bookmarks[window.store.bookmarks.length - 1]
+      const tab = window.store.tabs.find(t => t.id === quickId)
+      return {
+        bookmark,
+        tab: { from: tab.from, srcId: tab.srcId, username: tab.username, password: tab.password },
+        grouped: window.store.bookmarkGroups.find(g => g.id === 'default').bookmarkIds.includes(bookmark.id)
+      }
+    }, quickId)
+    expect(quickSaved.bookmark).toMatchObject({
+      type: 'ssh',
+      host: '127.0.0.1',
+      port,
+      username: TEST_USERNAME,
+      password: TEST_PASSWORD
+    })
+    expect(quickSaved.bookmark.title).toContain(`${TEST_USERNAME}@127.0.0.1:${port}`)
+    expect(quickSaved.bookmark.from).toBeUndefined()
+    expect(quickSaved.tab).toEqual({
+      from: 'bookmarks',
+      srcId: quickSaved.bookmark.id,
+      username: TEST_USERNAME,
+      password: TEST_PASSWORD
+    })
+    expect(quickSaved.grouped).toBe(true)
+    const reopenedQuick = await open(quickSaved.bookmark.id)
+    await expect.poll(() => status(reopenedQuick), { timeout: 15000 }).toBe('success')
+    await expect(prompt).toHaveCount(0)
   } finally {
     await app?.close()
     await stopTestSshServer(server)

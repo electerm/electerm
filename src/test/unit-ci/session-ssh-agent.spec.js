@@ -32,6 +32,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { once } = require('node:events')
+const { createServer } = require('node:net')
 const { spawnSync } = require('node:child_process')
 const { Server, utils } = require('@electerm/ssh2')
 const { session, test: sshTest } = require('../../../src/app/server/session-ssh')
@@ -59,6 +60,17 @@ function sshString (value) {
   const length = Buffer.alloc(4)
   length.writeUInt32BE(bytes.length)
   return Buffer.concat([length, bytes])
+}
+
+async function pickerAgent (t, onRequest) {
+  const socket = process.platform === 'win32'
+    ? '\\\\.\\pipe\\electerm-picker-' + process.pid
+    : path.join(os.tmpdir(), 'picker-' + process.pid + '.sock')
+  const server = createServer(stream => stream.once('data', () => onRequest(stream)))
+  server.listen(socket)
+  await once(server, 'listening')
+  t.after(() => server.close())
+  return socket
 }
 
 function runCommand (command, args, options = {}) {
@@ -379,6 +391,64 @@ describe('SSH agent auth', () => {
     assert.equal(buildConnectOptions({ sshAgent: 'none' }).agent, undefined)
   })
 
+  test('a selected agent fingerprint signs without a local private key', async t => {
+    const { listAgentIdentities } = require('../../app/lib/ssh-smart-card')
+    const signer = generateKey({ dir: tmpDir, name: 'card', type: 'ecdsa', bits: 256 })
+    const agent = startAgent(signer.keyPath)
+    t.after(() => agent.kill())
+    fs.unlinkSync(signer.keyPath)
+    const sshAgent = agent.env.SSH_AUTH_SOCK
+    const result = await listAgentIdentities(sshAgent)
+    assert.equal(result.canManage, false)
+    const fingerprint = runCommand('ssh-keygen', ['-lf', signer.keyPath + '.pub']).split(' ')[1]
+    assert.deepEqual(result.identities, [{ type: 'ecdsa-sha2-nistp256', comment: 'electerm-card', fingerprint }])
+    setEnv('SSH_AUTH_SOCK', sshAgent)
+    assert.equal((await listAgentIdentities('$SSH_AUTH_SOCK')).canManage, process.platform !== 'win32')
+    const server = await startServer(signer.publicKey)
+    t.after(() => server.close())
+    const term = await session({
+      host: '127.0.0.1', username: USERNAME, port: server.port, agentIdentity: fingerprint, enableSsh: false
+    }, makeWs())
+    term.kill()
+  })
+
+  test('the picker closes an unresponsive agent at the request deadline', { timeout: 5000 }, async t => {
+    const { listAgentIdentities } = require('../../app/lib/ssh-smart-card')
+    const { promise, resolve } = Promise.withResolvers()
+    let socket
+    if (process.platform === 'win32') {
+      // A Cygwin bridge can stall before ssh2 hands back its stream.
+      const server = createServer(stream => stream.once('data', () => resolve(stream)))
+      server.listen(0, '127.0.0.1')
+      await once(server, 'listening')
+      t.after(() => server.close())
+      socket = path.join(tmpDir, 'cygwin.sock')
+      fs.writeFileSync(socket, '!<socket >' + server.address().port + ' s 00000000-00000000-00000000-00000000')
+    } else {
+      socket = await pickerAgent(t, resolve)
+    }
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const listing = listAgentIdentities(socket)
+    const stream = await Promise.race([promise, listing])
+    const closed = once(stream, 'close')
+    t.mock.timers.tick(10000)
+    await assert.rejects(listing, /SSH agent timed out/)
+    await closed
+  })
+
+  test('provider management requires the desktop agent and an explicit library selection', async t => {
+    const { changeProvider } = require('../../app/lib/ssh-smart-card')
+    const choose = t.mock.fn(async () => undefined)
+    await assert.rejects(changeProvider(choose, 'load'), /local OpenSSH agent/)
+    if (process.platform === 'win32') return
+    setEnv('SSH_AUTH_SOCK', path.join(tmpDir, 'missing.sock'))
+    await assert.rejects(changeProvider(choose, 'load', 'bad\npin'), /Invalid PIN/)
+    await assert.rejects(changeProvider(choose, 'other'), /Unknown PKCS/)
+    assert.equal(choose.mock.callCount(), 0)
+    assert.equal(await changeProvider(choose, 'load'), false)
+    await assert.rejects(changeProvider(async () => 'relative.so', 'load'), /absolute/)
+  })
+
   test('imports a CertificateFile with a default signing identity', async t => {
     const sshDir = path.join(os.homedir(), '.ssh')
     fs.mkdirSync(sshDir, { recursive: true })
@@ -514,6 +584,15 @@ describe('SSH agent auth', () => {
       const native = parseKey(certificate)
       assert.deepEqual(certificateIdentities(text, [native]), [native])
       agentKeys.push(native)
+      // The picker should pin the signer across certificate renewals, even
+      // when the agent exposes only the certificate.
+      const { listAgentIdentities } = require('../../app/lib/ssh-smart-card')
+      const socket = await pickerAgent(t, stream => {
+        const entries = agentKeys.flatMap(k => [sshString(k.getPublicSSH()), sshString('fixture')])
+        stream.end(sshString(Buffer.concat([Buffer.from([12, 0, 0, 0, agentKeys.length]), ...entries])))
+      })
+      const pickerPins = async () => (await listAgentIdentities(socket)).identities.map(i => i.fingerprint)
+      assert.deepEqual(await pickerPins(), [fingerprint(key)])
       for (const password of [undefined, 'fallback']) {
         const { agent, remainingAgent } = buildConnectOptions({ sshAgent: path.join(tmpDir, 'agent'), certificatePath, password })
         const blobs = []
@@ -540,6 +619,7 @@ describe('SSH agent auth', () => {
 
       // ssh-add -d -k can leave only the certificate in the agent.
       agentKeys.shift()
+      assert.deepEqual(await pickerPins(), [fingerprint(key)])
       for (const pin of [signer.publicKey, fingerprint(key)]) {
         await checkPin(pin, undefined, [certificate])
         await checkPin(pin, certificatePath, [certificate])
@@ -761,6 +841,31 @@ describe('SSH agent auth', () => {
         ['forwardRemoteToLocal', '::1', 4400, 44], ['dynamicForward', '127.0.0.1', 1080, undefined]
       ])
     }
+  })
+
+  test('imports keepalive intervals with time units only within the Node.js timer range', async () => {
+    const configPath = path.join(tmpDir, 'config')
+    const intervals = {
+      0: 0,
+      90: 90,
+      '1m': 60,
+      '2M': 120,
+      '1h30m': 5400,
+      '1m30': 90,
+      2147483: 2147483,
+      2147484: undefined,
+      '24d21h': undefined,
+      '4w': undefined,
+      soon: undefined
+    }
+    fs.writeFileSync(configPath, Object.keys(intervals).map((value, i) => {
+      return `Host host${i}\n  HostName 127.0.0.1\n  ServerAliveInterval ${value}`
+    }).join('\n'))
+    const bookmarks = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    assert.deepEqual(
+      bookmarks.map(b => b.keepaliveInterval),
+      Object.values(intervals).map(seconds => seconds && seconds * 1000)
+    )
   })
 
   test('a legacy inline encrypted identity reuses its agent signer and can still sign without it', async t => {

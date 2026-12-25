@@ -112,7 +112,7 @@ export function buildVisibleTreeRows ({
   // tooltip shows it, which is what keeps a capped indent readable — a row at
   // the indent ceiling looks like a sibling of the level above it, the tooltip
   // still says where it actually lives.
-  const visitGroup = (group, parentId = '', depth = 1, path = []) => {
+  const visitGroup = (group, parent, path = []) => {
     if (
       !group ||
       visitedGroupIds.has(group.id) ||
@@ -123,25 +123,27 @@ export function buildVisibleTreeRows ({
     visitedGroupIds.add(group.id)
     const groupPath = group.title ? [...path, group.title] : path
 
-    rows.push({
+    const index = rows.length
+    const depth = (parent?.depth || 0) + 1
+    const row = {
       key: getRowKey(group.id, true),
       item: group,
       isGroup: true,
-      parentId,
+      ownerId: parent?.item.id,
+      parentId: parent ? parent.parentId + '#' + parent.item.id : '',
       depth,
       path
-    })
+    }
+    rows.push(row)
 
     if (!hasFilter && !expandedKeySet.has(group.id)) {
       return
     }
 
-    const nextParentId = parentId
-      ? `${parentId}#${group.id}`
-      : `#${group.id}`
+    const nextParentId = row.parentId + '#' + group.id
 
     for (const groupId of group.bookmarkGroupIds || []) {
-      visitGroup(getGroup(groupId), nextParentId, depth + 1, groupPath)
+      visitGroup(getGroup(groupId), row, groupPath)
     }
 
     const bookmarkIds = group.bookmarkIds || []
@@ -163,6 +165,7 @@ export function buildVisibleTreeRows ({
         key,
         item,
         isGroup: false,
+        ownerId: group.id,
         parentId: nextParentId,
         depth,
         path: groupPath
@@ -171,6 +174,8 @@ export function buildVisibleTreeRows ({
         matchedRowKeys.push(key)
       }
     }
+    // A sibling dropped after an expanded group lands below its whole subtree.
+    row.descendantCount = rows.length - index - 1
   }
 
   for (const group of rootGroups) {

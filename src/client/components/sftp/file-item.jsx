@@ -11,9 +11,11 @@ import {
 } from '@ant-design/icons'
 import classnames from 'classnames'
 import { rangeSelection } from './directory-view'
+import { dropRoute } from './drop-route.js'
 import { getDropTargetPath } from './drop-target-path'
 import Input from '../common/input-auto-focus'
-import resolve from '../../common/resolve'
+import { fileEntryPath, fileInputPath, fileSeparator } from '../../common/resolve'
+import { sftpPathForTerminal } from '../../common/normalize-remote-path'
 import { addClass, removeClass } from '../../common/class'
 import {
   mode2permission,
@@ -39,7 +41,7 @@ import {
   shouldArmClickRename
 } from '../../common/click-rename'
 import { openTextEditor } from '../text-editor/open-text-editor'
-import { getAutoOpenCustomEditorCommand } from '../text-editor/custom-editor'
+import { getAutoOpenCustomEditorCommand, openWatchedEditor } from '../text-editor/custom-editor'
 import { refsStatic, refs, filesRef } from '../common/ref'
 import iconsMap from '../sys-menu/icons-map'
 import message from '../common/message'
@@ -99,7 +101,7 @@ export default class FileSection extends React.Component {
       ? 'remote:'
       : ''
     const textToCopy = files.map(f => {
-      return prefix + resolve(f.path, f.name)
+      return prefix + fileEntryPath(f)
     }).join('\n')
     copyToClipboard(textToCopy)
     window.store.fileOperation = isCut ? fileOperationsMap.mv : fileOperationsMap.cp
@@ -114,9 +116,7 @@ export default class FileSection extends React.Component {
           ? this.props.getSelectedFiles()
           : [file]
       )
-    const textToCopy = files.map(f => {
-      return resolve(f.path, f.name)
-    }).join('\n')
+    const textToCopy = files.map(fileEntryPath).join('\n')
     copyToClipboard(textToCopy)
   }
 
@@ -144,7 +144,7 @@ export default class FileSection extends React.Component {
         ? item.replace(/^remote:/, '')
         : item
       const { name } = getFolderFromFilePath(fromPath, isRemote)
-      const toPath = resolve(path, sanitizeFilename(name))
+      const toPath = fileEntryPath({ type, path, name: sanitizeFilename(name) })
       res.push({
         typeFrom: isRemote ? typeMap.remote : typeMap.local,
         typeTo: type,
@@ -208,7 +208,7 @@ export default class FileSection extends React.Component {
       return
     }
     const fromFiles = this.getDropFileList(e.dataTransfer)
-    if (!fromFiles) {
+    if (!fromFiles?.length) {
       return
     }
 
@@ -239,25 +239,25 @@ export default class FileSection extends React.Component {
     } = toFile
 
     let operation = ''
-    const targetHost = this.props.tab?.host
-    const isCrossHostRemoteDrop = !fromFileManager &&
-      fromType === typeMap.remote &&
-      toType === typeMap.remote &&
-      fromFiles.every(file => file?.host && file.host !== targetHost)
-
-    if (isCrossHostRemoteDrop) {
-      const handled = refsStatic.get('remote2remote-handlers')?.onRemote2RemoteDrop({
+    const route = dropRoute(fromFiles, toType, this.props.tab, window.store.tabs)
+    if (!route) return
+    const targetPath = getDropTargetPath(
+      toFile,
+      this.props[toType + 'Path'],
+      fileSeparator(toType) === '\\'
+    )
+    if (!targetPath) return
+    if (route.remoteToRemote) {
+      return refsStatic.get('remote2remote-handlers')?.onRemote2RemoteDrop({
         fromFiles,
-        toFile,
+        targetPathBase: targetPath,
         targetTab: this.props.tab
       })
-      if (handled) {
-        return
-      }
     }
 
-    // same side and drop to file = drop to folder
-    if (!fromFileManager && fromType === toType && !isDirectoryTo) {
+    // Never move a selected folder into itself, even in a multi-file drag.
+    if (!fromFileManager && fromType === toType &&
+      (!isDirectoryTo || fromFiles.some(file => file.id === toFile.id))) {
       return
     }
 
@@ -271,47 +271,20 @@ export default class FileSection extends React.Component {
       operation = fileOperationsMap.mv
     }
 
-    // The pane can navigate while we read files from the file manager.
-    const targetPath = getDropTargetPath(
-      toFile,
-      this.props[toType + 'Path'],
-      isWin && toType === typeMap.local
-    )
-    if (!targetPath) {
-      return
-    }
-    let files = fromFiles
-    if (fromFileManager) {
-      files = await this.filterFiles(fromFiles)
-    }
-    this.transferDrop(files, targetPath, toType, operation)
+    // The drag payload already captures the selection in the source pane.
+    const files = fromFileManager ? await this.filterFiles(fromFiles) : fromFiles
+    return this.doTransferSelected(null, files, targetPath, toType, operation, route.tab)
   }
 
   filterFiles = async (files) => {
     const res = []
     for (const file of files) {
-      const { name, path } = file
-      const info = await getLocalFileInfo(
-        resolve(path, name)
-      ).catch(console.log)
+      const info = await getLocalFileInfo(fileEntryPath(file)).catch(console.log)
       if (info) {
         res.push(info)
       }
     }
     return res
-  }
-
-  transferDrop = (fromFiles, targetPath, toType, operation) => {
-    const files = this.isSelected(fromFiles[0]?.id)
-      ? this.props.getSelectedFiles()
-      : fromFiles
-    return this.doTransferSelected(
-      null,
-      files,
-      targetPath,
-      toType,
-      operation
-    )
   }
 
   isSelected = (fileId = '') => {
@@ -343,7 +316,8 @@ export default class FileSection extends React.Component {
     if (!shouldArmClickRename({
       file: this.file,
       selectedIds: this.props.selectedFiles,
-      isMobile: !!window.store.isMobile
+      isMobile: window.store.isMobile,
+      isTouchDevice: window.store.isTouchDevice
     })) {
       return
     }
@@ -417,7 +391,7 @@ export default class FileSection extends React.Component {
   localCreateNew = async file => {
     const { nameTemp, isDirectory } = file
     const { localPath } = this.props
-    const p = resolve(localPath, nameTemp)
+    const p = fileInputPath(typeMap.local, localPath, nameTemp)
     const func = isDirectory
       ? window.fs.mkdir
       : window.fs.touch
@@ -432,7 +406,7 @@ export default class FileSection extends React.Component {
   remoteCreateNew = async file => {
     const { nameTemp, isDirectory } = file
     const { remotePath, sftp } = this.props
-    const p = resolve(remotePath, nameTemp)
+    const p = fileInputPath(typeMap.remote, remotePath, nameTemp)
     const func = isDirectory
       ? sftp.mkdir
       : sftp.touch
@@ -490,7 +464,8 @@ export default class FileSection extends React.Component {
       file,
       selectedIds: selectedBefore,
       modifierKey: e.ctrlKey || e.metaKey || e.shiftKey,
-      isMobile: !!window.store.isMobile
+      isMobile: window.store.isMobile,
+      isTouchDevice: window.store.isTouchDevice
     })) {
       this.armClickRename()
     } else {
@@ -499,19 +474,17 @@ export default class FileSection extends React.Component {
   }
 
   changeFileMode = async (file) => {
-    this.clearRef()
-    const { permission, type, path, name } = file
+    const { permission, type } = file
     const func = type === typeMap.local
       ? window.fs.chmod
       : this.props.sftp.chmod
-    const p = resolve(path, name)
+    const p = fileEntryPath(file)
     await func(p, permission).catch(window.store.onError)
     this.props[type + 'List']()
   }
 
   openFileModeModal = () => {
     const { type } = this.props
-    refs.add(this.id, this)
     refsStatic.get('file-modal')?.showFileModeModal(
       {
         tab: this.props.tab,
@@ -554,16 +527,16 @@ export default class FileSection extends React.Component {
 
   localRename = async (oldname, newname) => {
     const { localPath } = this.props
-    const p1 = resolve(localPath, oldname)
-    const p2 = resolve(localPath, newname)
+    const p1 = fileEntryPath({ type: typeMap.local, path: localPath, name: oldname })
+    const p2 = fileInputPath(typeMap.local, localPath, newname)
     await window.fs.rename(p1, p2).catch(window.store.onError)
     this.props.localList()
   }
 
   remoteRename = async (oldname, newname) => {
     const { remotePath, sftp } = this.props
-    const p1 = resolve(remotePath, oldname)
-    const p2 = resolve(remotePath, newname)
+    const p1 = fileEntryPath({ type: typeMap.remote, path: remotePath, name: oldname })
+    const p2 = fileInputPath(typeMap.remote, remotePath, newname)
     try {
       await sftp.rename(p1, p2)
       this.props.refreshAfterRemoval([{ path: remotePath, name: oldname }])
@@ -583,12 +556,19 @@ export default class FileSection extends React.Component {
     this.cancelClickRename()
     const { type, name, isParent } = file
     const path = isParent ? file.path : this.props[type + 'Path']
-    return this.props.navigate(type, resolve(path, name))
+    return this.props.navigate(type, fileEntryPath({ type, path, name }))
   }
 
   openFile = file => {
-    const filePath = resolve(file.path, file.name)
+    const filePath = fileEntryPath(file)
     window.fs.openFile(filePath)
+      .catch(window.store.onError)
+  }
+
+  openFileWithDefaultApp = async () => {
+    const { file } = this
+    const filePath = fileEntryPath(file)
+    await this.props.sftp.openWithDefaultApp(filePath, file.name)
       .catch(window.store.onError)
   }
 
@@ -653,8 +633,12 @@ export default class FileSection extends React.Component {
       await window.fs.writeFile(tempPath, text)
     }
     this.watchingFile = tempPath
-    window.pre.runGlobalAsync('watchFile', tempPath)
-    await window.pre.runGlobalAsync('openFileWithEditor', tempPath, editorCommand)
+    try {
+      await openWatchedEditor(tempPath, editorCommand, type === typeMap.remote ? text : undefined)
+    } catch (err) {
+      if (isWin && this.watchingFile === tempPath) delete this.watchingFile
+      throw err
+    }
     window.pre.ipcOnEvent('file-change', this.onFileChange)
   }
 
@@ -674,23 +658,12 @@ export default class FileSection extends React.Component {
   }
 
   gotoFolderInTerminal = () => {
-    const {
-      path, name
-    } = this.file
-    let rp = path ? resolve(path, name) : this.props[`${this.props.type}Path`]
+    let rp = this.file.path ? fileEntryPath(this.file) : this.props[`${this.props.type}Path`]
     if (this.props.type === typeMap.remote) {
-      rp = this.convertSftpPathToTerminalPath(rp)
+      rp = sftpPathForTerminal(rp)
     }
     this.props.tab.pane = paneMap.terminal
     refs.get('term-' + this.props.tab.id)?.cd(rp)
-  }
-
-  convertSftpPathToTerminalPath = (p) => {
-    const m = p.match(/^\/([a-zA-Z]:)(.*)$/)
-    if (m) {
-      return m[1] + m[2].replace(/\//g, '\\')
-    }
-    return p
   }
 
   fetchEditorText = async (path, type) => {
@@ -781,9 +754,10 @@ export default class FileSection extends React.Component {
     file,
     toPathBase,
     _typeTo,
-    operation
+    operation,
+    tab = this.props.tab
   ) => {
-    const { name, path, type } = file
+    const { name, type } = file
     const isLocal = type === typeMap.local
     let typeTo = isLocal
       ? typeMap.remote
@@ -797,17 +771,18 @@ export default class FileSection extends React.Component {
     if (toPathBase) {
       toPath = toPathBase
     }
-    toPath = resolve(toPath, sanitizeFilename(name))
+    toPath = fileEntryPath({ type: typeTo, path: toPath, name: sanitizeFilename(name) })
     const obj = {
-      host: this.props.tab?.host,
-      tabType: this.props.tab?.type,
+      host: tab.host,
+      tabType: tab.type,
       typeFrom: type,
       typeTo,
-      fromPath: resolve(path, name),
+      fromPath: fileEntryPath(file),
       toPath,
       fromFile: file,
       id: generate(),
-      ...createTransferProps(this.props),
+      ...createTransferProps({ tab }),
+      localTabId: this.props.tab.id,
       operation
     }
     return [obj]
@@ -818,11 +793,12 @@ export default class FileSection extends React.Component {
     selectedFiles = this.props.getSelectedFiles(),
     toPathBase,
     typeTo,
-    operation
+    operation,
+    tab = this.props.tab
   ) => {
     let all = []
     for (const f of selectedFiles) {
-      const arr = await this.getTransferList(f, toPathBase, typeTo, operation)
+      const arr = await this.getTransferList(f, toPathBase, typeTo, operation, tab)
       all = [
         ...all,
         ...arr
@@ -893,14 +869,13 @@ export default class FileSection extends React.Component {
   }
 
   showInDefaultFileManager = () => {
-    const { path, name } = this.file
-    const p = resolve(path, name)
+    const p = fileEntryPath(this.file)
     window.pre.showItemInFolder(p)
   }
 
   downloadFromBrowser = async () => {
-    const { path, name, isDirectory } = this.file
-    const p = resolve(path, name)
+    const { name, isDirectory } = this.file
+    const p = fileEntryPath(this.file)
     if (window.et.downloadFromBrowser) {
       return window.et.downloadFromBrowser(p)
     }
@@ -1091,6 +1066,20 @@ export default class FileSection extends React.Component {
     if (!isDirectory && isRealFile && isLocal) {
       res.push({
         func: 'transferOrEnterDirectory',
+        icon: 'ArrowRightOutlined',
+        text: e('open')
+      })
+    }
+    if (
+      !isDirectory &&
+      isRealFile &&
+      isRemote &&
+      hasHost &&
+      this.props.sftp?.canOpenFile &&
+      !window.et.isWebApp
+    ) {
+      res.push({
+        func: 'openFileWithDefaultApp',
         icon: 'ArrowRightOutlined',
         text: e('open')
       })
@@ -1318,6 +1307,11 @@ export default class FileSection extends React.Component {
     const props = {
       className,
       draggable: draggable && !isParent,
+      'data-touch-drag': draggable && !isParent ? 'file' : undefined,
+      'data-touch-drop': 'file',
+      'data-virtual-index': this.props.virtualIndex,
+      'data-touch-label': file.name,
+      'data-touch-menu': true,
       onDragStart: onDragStart || this.onDragStart,
       'data-id': id,
       id: this.id,

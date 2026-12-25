@@ -52,5 +52,7 @@ exports.instSftpKeys = [
   'mv',
   'cp',
   'readFile',
-  'writeFile'
+  'uploadClipboardImage',
+  'writeFile',
+  'openWithDefaultApp'
 ]

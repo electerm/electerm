@@ -69,6 +69,31 @@ function runTests (getFn) {
     assert.strictEqual(s('NUL'), 'NUL_')
     assert.strictEqual(s('COM1'), 'COM1_')
     assert.strictEqual(s('LPT9'), 'LPT9_')
+    assert.strictEqual(s('con.txt'), '_con.txt')
+    assert.strictEqual(s('NUL .txt'), '_NUL .txt')
+    assert.strictEqual(s('LPT²'), 'LPT²_')
+    assert.strictEqual(s('COM³.txt'), '_COM³.txt')
+    assert.strictEqual(s('CON.' + 'a'.repeat(247) + '.txt'), '_CON.' + 'a'.repeat(246) + '.txt')
+  })
+
+  it('escapes device names exposed by trimming or shortening the stem', () => {
+    const s = getFn()
+    assert.strictEqual(s('CON' + ' '.repeat(250) + '中'), 'CON_')
+    assert.strictEqual(s('conin$' + ' '.repeat(248) + '中'), 'conin$_')
+    assert.strictEqual(s('CONOUT$' + ' '.repeat(247) + '中'), 'CONOUT$_')
+    assert.strictEqual(s('CONOUT$.txt'), 'CONOUT$.txt')
+    const name = 'AUXx.' + 'é'.repeat(125) + 'x'
+    const out = s(name)
+    assert.equal(out, '_AU.' + 'é'.repeat(125) + 'x')
+    assert.equal(Buffer.byteLength(out), 255)
+    assert.equal(s(out), out)
+    assert.equal(s('COM¹x.' + 'y'.repeat(249)), '_COM.' + 'y'.repeat(249))
+  })
+
+  it('truncates the whole name when the extension alone exceeds the limit', () => {
+    const s = getFn()
+    assert.equal(s('a.' + '😀'.repeat(80)), 'a.' + '😀'.repeat(63))
+    assert.equal(s('a'.repeat(254) + '.' + '中'.repeat(100)), 'a'.repeat(254))
   })
 
   it('does not touch normal filenames', () => {
@@ -93,6 +118,25 @@ function runTests (getFn) {
     assert.strictEqual(s('test\x01file.txt'), 'test_file.txt')
     // Tab (0x09) is a control char, replaced before space strip
     assert.strictEqual(s('\tfile.txt'), '_file.txt')
+  })
+
+  it('replaces asterisk, illegal on Windows', () => {
+    assert.strictEqual(getFn()('a*b.txt'), 'a_b.txt')
+  })
+
+  it('limits the result to 255 UTF-8 bytes, preserving the extension', () => {
+    const s = getFn()
+    const out = s('é'.repeat(200) + '.txt')
+    assert.ok(Buffer.byteLength(out) <= 255, `byte length ${Buffer.byteLength(out)}`)
+    assert.ok(out.endsWith('.txt'))
+    // 2-byte chars: (255 - 4) / 2 = 125 of them fit before the extension
+    assert.strictEqual(out, 'é'.repeat(125) + '.txt')
+  })
+
+  it('never splits a surrogate pair when truncating', () => {
+    const out = getFn()('😀'.repeat(200))
+    assert.ok(Buffer.byteLength(out) <= 255)
+    assert.strictEqual(out, '😀'.repeat(63))
   })
 
   // Path containment (CWE-22) depends on these: `resolve(dir, s(name))` can only

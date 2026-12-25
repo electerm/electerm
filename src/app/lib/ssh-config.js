@@ -21,6 +21,16 @@ function forwardAddress (spec) {
   if (match) return { address: match[1]?.replace(/^\[|\]$/g, ''), port: Number(match[2]) }
 }
 
+// OpenSSH time format: seconds, or parts with a unit such as 1m or 1h30m
+function parseKeepaliveSeconds (time = '') {
+  if (!/^\d+(?:[smhdw]\d+)*[smhdw]?$/i.test(time)) return
+  const units = { s: 1, m: 60, h: 3600, d: 86400, w: 604800 }
+  const seconds = [...time.toLowerCase().matchAll(/(\d+)([smhdw]?)/g)]
+    .reduce((sum, [, count, unit]) => sum + count * units[unit || 's'], 0)
+  // Node.js resets delays above the signed 32-bit millisecond limit to 1 ms.
+  if (seconds * 1000 <= 0x7fffffff) return seconds
+}
+
 function parseForwards (specs = [], dynamic = false) {
   return specs.flatMap(spec => {
     const [source, destination] = spec.split(/\s+/)
@@ -56,7 +66,7 @@ module.exports = async function loadBookmarks (options = {}) {
       forwardAgent: values.forwardagent,
       proxyCommand: values.proxycommand,
       controlMaster: values.controlmaster,
-      serverAliveInterval: values.serveraliveinterval === undefined ? undefined : parseInt(values.serveraliveinterval, 10),
+      serverAliveInterval: parseKeepaliveSeconds(values.serveraliveinterval),
       serverAliveCountMax: values.serveralivecountmax === undefined ? undefined : Number(values.serveralivecountmax),
       localForward: parseForwards(values.localforward),
       remoteForward: parseForwards(values.remoteforward),

@@ -2,7 +2,7 @@
  * tabs related functions
  */
 
-import { debounce, isEqual } from 'lodash-es'
+import { isEqual } from 'lodash-es'
 import {
   splitConfig,
   statusMap,
@@ -10,7 +10,7 @@ import {
   maxHistory
 } from '../common/constants'
 import { refs, sharedSshRequests } from '../components/common/ref'
-import message from '../components/common/message'
+import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
 import * as ls from '../common/safe-local-storage'
 import deepCopy from 'json-deep-copy'
 import generate from '../common/id-with-stamp'
@@ -23,6 +23,7 @@ import { distributeTabsEvenly } from '../common/distribute-tabs'
 import { isNativeRdpTab } from '../components/rdp/native-rdp.js'
 import { publishTabEvent } from '../common/widget-tab-events'
 import { bellAttention, bellNotifyAllowed } from '../common/tab-bell'
+import { showDesktopNotification } from '../common/desktop-notification'
 import createTitle from '../common/create-title'
 
 function captureSshSessionState (tab, config) {
@@ -406,12 +407,9 @@ export default Store => {
       !newTab.host &&
       !window.store.hasNodePty
     ) {
-      if (window.et.isWebApp || window.et.hideLocalTerminal) {
-        return
-      }
-      return message.warning(
-        'local terminal is not supported, due to node-pty not working in this build'
-      )
+      // Startup reports the failed check once, even with multiple split panes.
+      if (window.store.configLoaded) notifyNodePtyUnavailable()
+      return
     }
     const { store } = window
     const { tabs } = store
@@ -471,14 +469,6 @@ export default Store => {
     )
     return window.store.addTab(safeTab)
   }
-
-  Store.prototype.clickNextTab = debounce(function () {
-    window.store.clickBioTab(1)
-  }, 100)
-
-  Store.prototype.clickPrevTab = debounce(function () {
-    window.store.clickBioTab(-1)
-  }, 100)
 
   Store.prototype.clickBioTab = function (diff) {
     const { store } = window
@@ -833,22 +823,14 @@ const bellTagPrefix = 'bell-' + uid() + '-'
 
 // createTitle masks the host when hideIP is on.
 function showBellNotification (tab) {
-  try {
-    const notice = new window.Notification('electerm', {
-      body: '\u{1F514} ' + createTitle(tab),
-      // One notification per tab on screen: a newer bell replaces the older.
-      tag: bellTagPrefix + tab.tabCount
-    })
-    notice.onclick = () => {
-      // The web app has no such IPC function: ignore the failure there.
-      Promise.resolve(window.pre?.runGlobalAsync?.('focusWindow')).catch(() => {})
-      window.focus()
-      const current = window.store.tabs.find(t => t.id === tab.id)
-      if (current) {
-        window.store.clickTab(current.id, current.batch)
-      }
+  showDesktopNotification({
+    body: '\u{1F514} ' + createTitle(tab),
+    // One notification per tab on screen: a newer bell replaces the older.
+    tag: bellTagPrefix + tab.tabCount
+  }, () => {
+    const current = window.store.tabs.find(t => t.id === tab.id)
+    if (current) {
+      window.store.clickTab(current.id, current.batch)
     }
-  } catch {
-    // Some mobile browsers expose Notification but reject its constructor.
-  }
+  })
 }

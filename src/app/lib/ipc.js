@@ -4,6 +4,7 @@
 
 const {
   ipcMain,
+  clipboard,
   app,
   BrowserWindow,
   dialog,
@@ -303,6 +304,14 @@ function initIpc () {
     }
   })
   const asyncGlobals = {
+    readClipboardPng: async () => {
+      // Electron 44 replaced readImage() with the ClipboardItem API.
+      if (clipboard.readImage) return clipboard.readImage().toPNG().toString('base64')
+      const item = (await clipboard.read()).find(item => item.types.includes('image/png'))
+      if (!item) return ''
+      const png = await item.getType('image/png')
+      return Buffer.from(await png.arrayBuffer()).toString('base64')
+    },
     startDesktopUpdate: options => require('./desktop-update').startDesktopUpdate(options),
     cancelDesktopUpdate: () => require('./desktop-update').cancelDesktopUpdate(),
     confirmExit: () => {
@@ -357,7 +366,7 @@ function initIpc () {
       win.show()
       win.focus()
     },
-    listItermThemes: () => require('./iterm-theme').listItermThemes(),
+    listItermThemes: id => require('./iterm-theme').listItermThemes(id),
     maximize,
     unmaximize,
     openDevTools: () => {
@@ -446,6 +455,16 @@ function initIpc () {
   }
   const documentGlobals = {
     init,
+    listAgentIdentities: authorizedAction(setting => require('./ssh-smart-card').listAgentIdentities(setting)),
+    changeSshProvider: authorizedAction((action, pin) => require('./ssh-smart-card').changeProvider(async () => {
+      const result = await dialog.showOpenDialog(globalState.get('win'), {
+        title: 'Choose a trusted PKCS#11 library',
+        message: 'Choose the installed PKCS#11 library for your smart card.',
+        buttonLabel: action === 'load' ? 'Load into SSH agent' : 'Unload from SSH agent',
+        properties: ['openFile', 'showHiddenFiles', 'dontAddToRecent']
+      })
+      return result.filePaths[0]
+    }, action, pin)),
     trashItem: authorizedAction(file => {
       if (!path.isAbsolute(file)) throw new Error('Expected an absolute path')
       const target = path.resolve(file)

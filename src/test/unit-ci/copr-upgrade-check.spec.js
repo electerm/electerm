@@ -38,6 +38,7 @@ it('sets the Copr renderer flag without changing other archive entries', async t
     isDev: false,
     version: '6.2.8',
     preloadChunks: [],
+    styles: [],
     _global: { version: '6.2.8', other: true }
   })
   const archive = await fixture(t, html)

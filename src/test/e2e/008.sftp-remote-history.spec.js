@@ -8,6 +8,162 @@ const { join } = require('node:path')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
 const { attachSftp } = require('../integration/lib/ssh-test-server')
 
+test('SSH opens SFTP on first visible file pane or explicit file request', async () => {
+  test.setTimeout(90000)
+  const root = mkdtempSync(join(tmpdir(), 'sftp-visibility-'))
+  const remote = join(root, 'remote')
+  mkdirSync(remote)
+  writeFileSync(join(remote, 'sentinel'), '')
+  mkdirSync(join(remote, 'current'))
+  writeFileSync(join(remote, 'current', 'followed'), '')
+  let channels = 0
+  let releaseAuth
+  const shells = []
+  const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').private] }, client => {
+    client.on('error', () => {})
+    client.on('authentication', auth => {
+      if (auth.username === 'file-only') releaseAuth = () => auth.accept()
+      else auth.accept()
+    })
+    client.on('ready', () => client.on('session', accept => {
+      const session = accept()
+      session.on('pty', accept => accept?.())
+      session.on('shell', accept => {
+        accept()
+        shells.push(client)
+      })
+      session.on('sftp', accept => {
+        channels++
+        attachSftp(accept(), remote)
+      })
+    }))
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  let app
+  try {
+    app = await electron.launch(isolatedAppOptions(root))
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.store.activeTabId)
+    const open = (overrides = {}) => page.evaluate(([port, overrides]) => {
+      window.store.setConfig({ autoReconnectTerminal: false })
+      window.store.addTab({
+        type: 'ssh',
+        host: '127.0.0.1',
+        port,
+        username: 'tester',
+        password: 'test',
+        enableSftp: true,
+        startDirectory: '/',
+        sshSftpSplitView: false,
+        ...overrides
+      })
+      return window.store.activeTabId
+    }, [server.address().port, overrides])
+    const ready = id => page.waitForFunction(id => !!window.refs.get('sftp-' + id)?.sessionEndpoint, id)
+    const hasClient = id => page.evaluate(id => {
+      const panel = window.refs.get('sftp-' + id)
+      return !!(panel.connection || panel.sftp)
+    }, id)
+    const select = id => page.evaluate(id => window.store.clickTab(id, window.store.tabs.find(t => t.id === id).batch), id)
+    const edit = (id, change) => page.evaluate(([id, change]) => {
+      window.refs.get('sftp-' + id).props.editTab(id, change)
+    }, [id, change])
+    const file = page.locator('.session-current .sftp-remote-section .real-file-item[title="sentinel"]')
+    const followed = page.locator('.session-current .sftp-remote-section .real-file-item[title="followed"]')
+    const changeDirectory = async id => {
+      await page.evaluate(id => window.refs.get('term-' + id).setCwd('/current'), id)
+      await page.waitForFunction(id => window.refs.get('sftp-' + id).props.cwd === '/current', id)
+    }
+    const first = await open()
+    await page.getByRole('button', { name: 'Trust and Save' }).click()
+    await ready(first)
+    expect(await hasClient(first)).toBe(false)
+    const second = await open()
+    await ready(second)
+    await edit(first, { sshSftpSplitView: true })
+    await page.waitForFunction(id => window.refs.get('sftp-' + id).props.sshSftpSplitView, first)
+    expect(await hasClient(first)).toBe(false)
+    expect(channels).toBe(0)
+    await select(first)
+    await expect(file).toBeVisible()
+    expect(channels).toBe(1)
+    await edit(first, { sshSftpSplitView: false, pane: 'terminal' })
+    await expect(file).toBeHidden()
+    await edit(first, { pane: 'fileManager' })
+    await expect(file).toBeVisible()
+    expect(channels).toBe(1)
+    await select(second)
+    await page.evaluate(tabId => window.store.mcpSftpList({ tabId, remotePath: '/' }), second)
+    await edit(second, { pane: 'fileManager' })
+    await expect(file).toBeVisible()
+    expect(channels).toBe(2)
+
+    await edit(second, { pane: 'terminal' })
+    await expect(file).toBeHidden()
+    shells[1].end()
+    await expect(page.locator('.session-current .terminal-session-stopped')).toBeVisible({ timeout: 15000 })
+    await page.keyboard.press('Enter')
+    await expect.poll(() => shells.length).toBe(3)
+    const reconnected = await page.evaluate(() => window.store.activeTabId)
+    await ready(reconnected)
+    expect(await hasClient(reconnected)).toBe(false)
+    expect(channels).toBe(2)
+    await edit(reconnected, { sshSftpSplitView: true })
+    await expect(file).toBeVisible()
+    expect(channels).toBe(3)
+
+    const split = await open({ sshSftpSplitView: true })
+    await ready(split)
+    await expect(file).toBeVisible()
+    expect(channels).toBe(4)
+
+    // Older bookmarks infer SSH from the host.
+    await page.evaluate(() => window.store.setConfig({ sftpPathFollowSsh: true }))
+    const legacy = await open({ type: undefined })
+    await ready(legacy)
+    await changeDirectory(legacy)
+    expect(await hasClient(legacy)).toBe(false)
+    await edit(legacy, { pane: 'fileManager' })
+    await expect(followed).toBeVisible()
+    expect(channels).toBe(5)
+
+    // A file-only session needs its file channel even if authentication
+    // finishes in the background. There is no shell to keep it attached.
+    const files = await open({ username: 'file-only', enableSsh: false })
+    await expect.poll(() => !!releaseAuth).toBe(true)
+    await select(legacy)
+    await page.waitForFunction(id => !window.refs.get('sftp-' + id).isActive(), files)
+    releaseAuth()
+    await ready(files)
+    await expect.poll(() => channels).toBe(6)
+    await select(files)
+    await expect(file).toBeVisible()
+
+    // Hold both listings so neither can finish before the shell changes cwd.
+    const slow = await open()
+    await ready(slow)
+    await page.evaluate(id => {
+      const panel = window.refs.get('sftp-' + id)
+      const gate = new Promise(resolve => { window.releaseListings = resolve })
+      const { localList, connectRemote } = panel
+      panel.localList = () => gate.then(localList)
+      panel.connectRemote = () => gate.then(connectRemote)
+    }, slow)
+    await edit(slow, { sshSftpSplitView: true })
+    await page.waitForFunction(id => !!window.refs.get('sftp-' + id).requests.remote, slow)
+    await changeDirectory(slow)
+    await page.evaluate(() => window.releaseListings())
+    await expect(followed).toBeVisible()
+    expect(channels).toBe(7)
+  } finally {
+    await app?.close()
+    for (const client of shells) client.end()
+    server.close()
+    await rm(root, { recursive: true, force: true, maxRetries: 5 })
+  }
+})
+
 test('remote history respects the authenticated user, pane selection and late link resolution', async () => {
   test.setTimeout(90000)
   const root = mkdtempSync(join(tmpdir(), 'sftp-accounts-'))

@@ -1,8 +1,17 @@
-import { terminalDropUploads } from '../../../common/terminal-drop-uploads.js'
-import resolve from '../../../common/resolve.js'
+import { terminalDropUploads, terminalDropFiles } from '../../../common/terminal-drop-uploads.js'
 import message from '../../common/message'
 import { getFilePath, isUnsafeFilename } from '../../../common/file-drop-utils.js'
-import { connectionMap } from '../../../common/constants.js'
+import { quoteCmdPath, quotePosixShellArg, sanitizeTerminalCwd, shellName } from '../ssh-reload-state.js'
+import { isWin } from '../../../common/constants.js'
+
+function ready (term, socket = term.socket) {
+  const { attachAddon, state } = term
+  if (!term.onClose && !state.sessionStopped && !state.reattaching &&
+    socket?.readyState === 1 && socket === term.socket && attachAddon?.socket === socket &&
+    !attachAddon.disposed && attachAddon._sendData) return true
+  message.warning('The terminal is not connected')
+  return false
+}
 
 /**
  * Files dropped onto the terminal: either quoted paths typed into the shell,
@@ -12,132 +21,89 @@ export const fileDropMixin = {
   onDrop (e) {
     const dt = e.dataTransfer
     const fromFile = dt.getData('fromFile')
-    const notSafeMsg = 'File name contains unsafe characters'
-    const isSshTerminal = this.props.tab.type === connectionMap.ssh
-    const isSerialTerminal = this.props.tab.type === connectionMap.serial
-
-    if (fromFile) {
-      try {
-        const fileData = JSON.parse(fromFile)
-        const filePath = resolve(fileData.path, fileData.name)
-        if (isUnsafeFilename(filePath)) {
-          message.error(notSafeMsg)
-          return
-        }
-        if (isSshTerminal) {
-          const behavior = this.props.config.dragDropBehavior || 'ask'
-          if (behavior === 'ask') {
-            this.setState({
-              dropFileModalVisible: true,
-              droppedFiles: [{ path: filePath, isRemote: true }]
-            })
-          } else {
-            this.handleDropFileAction(behavior, [{ path: filePath, isRemote: true }])
-          }
-          return
-        }
-        if (isSerialTerminal) {
-          this.setState({
-            dropFileModalVisible: true,
-            droppedFiles: [{ path: filePath, isRemote: false }]
-          })
-          return
-        }
-        this.attachAddon._sendData(`"${filePath}" `)
-        return
-      } catch (e) {
-        console.error('Failed to parse fromFile data:', e)
-      }
+    const droppedFiles = fromFile
+      ? terminalDropFiles(fromFile)
+      : Array.from(dt.files || [], file => ({ path: getFilePath(file), isRemote: false }))
+    if (!droppedFiles.length || !ready(this)) return
+    if (droppedFiles.some(file => !sanitizeTerminalCwd(file.path) || isUnsafeFilename(file.path))) {
+      message.error('File name contains unsafe characters')
+      return
     }
 
-    const files = dt.files
-    if (files && files.length) {
-      const arr = Array.from(files)
-      const filePaths = arr.map(f => getFilePath(f))
-
-      const hasUnsafeFilename = filePaths.some(path => isUnsafeFilename(path))
-      if (hasUnsafeFilename) {
-        message.error(notSafeMsg)
-        return
-      }
-
-      if (isSshTerminal) {
-        const behavior = this.props.config.dragDropBehavior || 'ask'
-        if (behavior === 'ask') {
-          this.setState({
-            dropFileModalVisible: true,
-            droppedFiles: filePaths.map(path => ({ path, isRemote: false }))
-          })
-        } else {
-          this.handleDropFileAction(behavior, filePaths.map(path => ({ path, isRemote: false })))
-        }
-        return
-      }
-
-      if (isSerialTerminal) {
-        this.setState({
-          dropFileModalVisible: true,
-          droppedFiles: filePaths.map(path => ({ path, isRemote: false }))
-        })
-        return
-      }
-
-      const filesAll = filePaths.map(path => `"${path}"`).join(' ')
-      this.attachAddon._sendData(filesAll)
+    const ssh = this.isSsh()
+    const behavior = this.props.config.dragDropBehavior || 'ask'
+    // Keep confirmation for remote paths. They can be inserted as text,
+    // but can never be used as local upload sources.
+    const remote = droppedFiles.some(file => file.isRemote)
+    if (this.isSerial() ||
+      (ssh && (behavior === 'ask' || (remote && behavior !== 'inputOnly')))) {
+      this.dropFileSocket = this.socket
+      this.setState({ dropFileModalVisible: true, droppedFiles })
+    } else {
+      this.handleDropFileAction(ssh ? behavior : 'inputOnly', droppedFiles)
     }
   },
 
   handleDropFileModalCancel () {
+    this.dropFileSocket = null
     this.setState({
       dropFileModalVisible: false,
       droppedFiles: []
     })
   },
 
-  handleDropFileAction (action, filesOverride) {
+  async handleDropFileAction (action, filesOverride) {
     const droppedFiles = filesOverride || this.state.droppedFiles
-    if (!droppedFiles || !droppedFiles.length) {
-      this.handleDropFileModalCancel()
-      return
-    }
-
-    const filePaths = droppedFiles.map(f => f.path)
-
-    const upload = terminalDropUploads.find(option => option.command === action)
-    if (upload) {
-      const client = upload.protocol === 'trz' ? this.trzszClient : this.zmodemClient
-      if (client?.isActive) {
-        message.warning('A transfer is already in progress')
-      } else {
-        window._apiControlSelectFile = filePaths
-        this.attachAddon._sendData(`${upload.command}\r`)
-      }
-      this.handleDropFileModalCancel()
-      return
-    }
-
-    switch (action) {
-      case 'xmodem': {
-        if (this.xmodemClient && this.xmodemClient.isActive) {
-          message.warning('A transfer is already in progress')
-          this.handleDropFileModalCancel()
-          return
-        }
-        // Use XMODEM send with the dropped files
-        window._apiControlSelectFile = filePaths
-        if (this.xmodemClient) {
-          this.xmodemClient.initiateSend()
-        }
-        break
-      }
-      case 'inputOnly':
-      default: {
-        const filesAll = filePaths.map(path => `"${path}"`).join(' ')
-        this.attachAddon._sendData(filesAll)
-        break
-      }
-    }
-
+    // A confirmation dialog may outlive the connection it was opened for.
+    const socket = filesOverride ? this.socket : this.dropFileSocket
     this.handleDropFileModalCancel()
+    if (!droppedFiles?.length || !ready(this, socket)) return
+
+    const paths = droppedFiles.map(f => f.path)
+    const upload = terminalDropUploads.find(option => option.command === action)
+    const xmodem = action === 'xmodem'
+    if (upload || xmodem) {
+      if (droppedFiles.some(file => file.isRemote)) return
+      const { xmodemClient, trzszClient, zmodemClient } = this
+      const client = xmodem ? xmodemClient : upload.protocol === 'trz' ? trzszClient : zmodemClient
+      if (client?.socket !== socket) return message.warning('File transfer is unavailable')
+      if ([xmodemClient, trzszClient, zmodemClient].some(c => c?.isActive || c?.pendingMcpSelection)) {
+        return message.warning('A transfer is already in progress')
+      }
+      // Only the chosen protocol in this terminal may consume the files.
+      // Its pending selection expires if no handshake arrives.
+      client.setMcpSelection({ files: paths })
+      try {
+        if (xmodem) {
+          await client.initiateSend()
+          if (!ready(this, socket)) client.onSessionEnd()
+        } else {
+          this.attachAddon._sendData(`${upload.command}\r`)
+        }
+      } catch (err) {
+        if (xmodem) client.onSessionEnd()
+        else client.clearMcpSelection()
+        message.error(err.message)
+      }
+      return
+    }
+
+    // Quote for the receiving shell regardless of which pane supplied the path.
+    const shell = this.isLocal() && shellName(this.localShell || (isWin
+      ? this.props.tab.execWindows || this.props.config.execWindows || 'cmd'
+      : ''))
+    const input = paths.map(path => {
+      if (shell === 'cmd') return quoteCmdPath(path)
+      if (!shell && /^(?:[a-z]:[\\/]|\\\\)/i.test(path)) return quoteCmdPath(path, true)
+      if ((!shell || shell === 'pwsh' || shell === 'powershell') && /[\u2018-\u201b]/.test(path)) return ''
+      if (shell === 'fish') return quotePosixShellArg(path.replaceAll('\\', '\\\\'))
+      return quotePosixShellArg(path)
+    })
+    if (input.includes('')) return message.error('File name contains unsafe characters')
+    try {
+      this.attachAddon._sendData(input.join(' '))
+    } catch (err) {
+      message.error(err.message)
+    }
   }
 }

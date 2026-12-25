@@ -48,12 +48,10 @@ RUN set -eux; \
 WORKDIR /repo
 
 # Dependencies first, so a source edit does not reinstall 800MB of node_modules.
-# src/build is needed by the postinstall (electron-rebuild), and .git/hooks by
-# its pre-push copy.
+# The postinstall script in src/build runs electron-rebuild.
 COPY package.json package-lock.json ./
 COPY src/build ./src/build
-RUN mkdir -p .git/hooks \
-    && npm config set legacy-peer-deps true \
+RUN npm config set legacy-peer-deps true \
     && npm i --no-audit --no-fund
 
 # electron@44 declares no postinstall script, so npm leaves the binary out and

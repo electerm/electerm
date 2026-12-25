@@ -374,7 +374,9 @@ export const instSftpKeys = [
   'mv',
   'cp',
   'readFile',
-  'writeFile'
+  'uploadClipboardImage',
+  'writeFile',
+  'openWithDefaultApp'
 ]
 export const zmodemTransferPackSize = 1024 * 8
 export const splitMap = {

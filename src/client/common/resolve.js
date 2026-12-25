@@ -1,3 +1,4 @@
+import normalizeRemotePath from './normalize-remote-path.js'
 import { isWin } from './platform.js'
 
 /**
@@ -22,13 +23,18 @@ export default function resolve (basePath, nameOrDot) {
   const base = typeof basePath === 'string' ? basePath : ''
   const name = typeof nameOrDot === 'string' ? nameOrDot : ''
   const hasWinDrive = (path) => /^[a-zA-Z]:/.test(path)
-  const isWin = base.includes('\\') || name.includes('\\') || hasWinDrive(base) || hasWinDrive(name)
+  // In a unix folder a backslash is part of the file name, like in systemd's
+  // dev-disk-by\x2duuid.swap. /C:\ is how SFTP shows a Windows drive.
+  const isUnix = base.startsWith('/') && !/^\/[a-zA-Z]:/.test(base)
+  const isWin = hasWinDrive(name) || (
+    !isUnix && (base.includes('\\') || name.includes('\\') || hasWinDrive(base))
+  )
   const sep = isWin ? '\\' : '/'
   if (/^[a-zA-Z]:/.test(name)) {
     return name.replace(/^\//, '').replace(/\//g, sep)
   }
   if (name.startsWith('/')) {
-    return name.replace(/\\/g, sep)
+    return name
   }
   if (name.startsWith('\\\\')) {
     return name
@@ -53,6 +59,38 @@ export default function resolve (basePath, nameOrDot) {
   }
   const result = base.endsWith(sep) ? base + name : base + sep + name
   return isWin && result.length === 3 && result.endsWith(':\\') ? '/' : result
+}
+
+export function fileSeparator (type) {
+  if (type !== 'local') return '/'
+  return globalThis.window?.pre?.sep || (isWin ? '\\' : '/')
+}
+
+// A directory entry is a single name, even when it looks like a drive or
+// UNC path. Only the local Windows pane has a drive and WSL picker at /.
+export function fileEntryPath ({ type, path, name = '' }) {
+  if (fileSeparator(type) === '\\') return resolve(path, name)
+  return joinPosixEntry(path, name)
+}
+
+export function joinPosixEntry (path, name) {
+  if (typeof path !== 'string') return '/' + name
+  return path.endsWith('/') ? path + name : path + '/' + name
+}
+
+// The create and rename fields also accept absolute paths. A leading slash
+// is unambiguous, whereas a drive or UNC prefix can be a literal basename.
+export function fileInputPath (type, path, name) {
+  if (name.startsWith('/')) return name
+  if (type === 'remote' && /^[a-z]:\//i.test(name)) return normalizeRemotePath(name)
+  return fileEntryPath({ type, path, name })
+}
+
+export function parentDirectory (path, type) {
+  if (fileSeparator(type) === '\\') return resolve(path, '..')
+  if (typeof path !== 'string') return '/'
+  const end = path.replace(/\/+$/, '').lastIndexOf('/')
+  return end > 0 ? path.slice(0, end) : '/'
 }
 
 export const osResolve = (...args) => {

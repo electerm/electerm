@@ -26,13 +26,23 @@ export function parseSettingsPatch (text, baseline, fields, messages = defaultVa
     throw validationError(messages.types.object, { label: 'JSON', type: 'object' })
   }
   const patch = {}
+  let checkTheme
   for (const [key, value] of Object.entries(next)) {
     if (!Object.hasOwn(fields, key)) throw new Error(`Unknown setting: ${key}`)
     if (equal(value, baseline[key])) continue
-    validateValue(key, value, resolveField(fields[key]), messages)
+    if (key === 'theme' && window.store.needsItermTheme(value)) {
+      // Reserve the edit's place in the same queue as directory and hotkey
+      // checks before waiting for the catalog to validate a pasted scheme.
+      checkTheme = async () => {
+        await window.store.fetchItermThemes()
+        validateValue(key, value, resolveField(fields[key]), messages)
+      }
+    } else {
+      validateValue(key, value, resolveField(fields[key]), messages)
+    }
     patch[key] = value
   }
-  return patch
+  return { patch, checkTheme }
 }
 
 async function checkLogDirectory (path) {
@@ -43,55 +53,67 @@ async function checkLogDirectory (path) {
   }
 }
 
-async function registerHotkey (hotkey) {
+async function registerHotkey (hotkey, isCurrent) {
   if (hotkey) {
     const layout = await readNativeKeyLayout()
+    if (!isCurrent()) return false
     if (isShortcutTaken(fromAccelerator(hotkey, { layout }), layout, { bindingName: 'hotkey' })) {
       throw new Error(window.translate('shortcutAlreadyExists'))
     }
   }
   if (!await window.pre.runGlobalAsync('changeHotkey', hotkey)) throw new Error(window.translate('hotkeyNotOk'))
+  return true
 }
 
-function commit (store, patch) {
+// Reset or sync can supersede an edit while Electron is registering it. Bring
+// the native binding back in sync before the next queued registration starts.
+async function restoreSavedHotkey (store, active) {
+  const saved = () => store._config.hotkey ?? defaultSettings.hotkey
+  while (active !== saved()) {
+    const target = saved()
+    if (await registerHotkey(target, () => saved() === target)) active = target
+  }
+}
+
+function afterCommit (store, patch) {
   const e = window.translate
-  store.setConfig(patch)
   if (patch.disableConnectionHistory) store.history = []
   if ('language' in patch) notifyLanguageChange()
   if ('useSystemTitleBar' in patch) message.info(e('useSystemTitleBarTip'), 5)
 }
 
-// A host check can outlive the editor that started it. Keep later accepted
-// edits, including form edits to just one key of a pending JSON patch.
-let revision = 0
-const lastCommit = new Map()
 let pendingHotkey
 
-export function applySettingsPatch (store, patch, onCommit) {
+export function applySettingsPatch (store, patch, onCommit, checkTheme) {
   if (!Object.keys(patch).length) return
   if ('terminalBell' in patch) requestBellPermission(patch.terminalBell, window.Notification)
-  const version = ++revision
+  const { commit, isCurrent } = store.prepareConfigPatch(patch)
   function finish () {
-    const current = {}
-    for (const [key, value] of Object.entries(patch)) {
-      if ((lastCommit.get(key) || 0) > version) continue
-      lastCommit.set(key, version)
-      current[key] = value
-    }
+    const current = commit()
     if (Object.keys(current).length) {
-      commit(store, current)
+      afterCommit(store, current)
       onCommit?.(current)
     }
   }
-  if (!('hotkey' in patch) || window.et.isWebApp) {
-    return patch.sessionLogPath ? checkLogDirectory(patch.sessionLogPath).then(finish) : finish()
-  }
-  // Native registration is itself a write. Perform registrations in order.
+  const nativeHotkey = 'hotkey' in patch && !window.et.isWebApp
   async function apply () {
+    if (checkTheme) await checkTheme()
     if (patch.sessionLogPath) await checkLogDirectory(patch.sessionLogPath)
-    await registerHotkey(patch.hotkey)
+    // Registration changes native state, so filter superseded writes here too.
+    if (nativeHotkey && isCurrent('hotkey')) {
+      const current = () => isCurrent('hotkey')
+      try {
+        const changed = await registerHotkey(patch.hotkey, current)
+        if (changed && !current()) await restoreSavedHotkey(store, patch.hotkey)
+      } catch (err) {
+        if (current()) throw err
+        store.onError(err)
+      }
+    }
     finish()
   }
+  if (!nativeHotkey) return checkTheme || patch.sessionLogPath ? apply() : finish()
+  // Native registration is itself a write. Perform registrations in order.
   const request = pendingHotkey ? pendingHotkey.then(apply) : apply()
   const settled = request.catch(() => {})
   pendingHotkey = settled

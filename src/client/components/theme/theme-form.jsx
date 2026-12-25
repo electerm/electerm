@@ -19,7 +19,7 @@ import {
 } from '../../common/terminal-theme'
 import { defaultThemeId, defaultThemeLightId } from '../../common/theme-defaults'
 import generate from '../../common/uid'
-import { applyOnlineTheme, themeSite } from '../../common/online-themes'
+import { applyOnlineTheme, themeUrl } from '../../common/online-themes'
 import { isAIDisabled } from '../../common/ai-feature'
 import Link from '../common/external-link'
 import InputAutoFocus from '../common/input-auto-focus'
@@ -163,7 +163,6 @@ export default function ThemeForm (props) {
     themeName,
     themeText: convertThemeToText(props.formData)
   }
-  const siteUrl = props.formData.onlineId ? themeSite + '/theme/' + props.formData.onlineId : themeSite
   const isDefaultTheme = id === defaultThemeId || id === defaultThemeLightId
   const disabled = readonly || isDefaultTheme
   // The gallery may refresh a palette without changing the theme ID.
@@ -250,7 +249,7 @@ export default function ThemeForm (props) {
       </div>
       <TerminalSample colors={colors} />
       <Flex className='theme-resources' align='center' gap={12} wrap='wrap'>
-        <Link to={siteUrl}>
+        <Link to={themeUrl(props.formData.onlineId)}>
           <SkinOutlined className='mg1r' />theme.electerm.org
         </Link>
         {type === 'iterm' && (

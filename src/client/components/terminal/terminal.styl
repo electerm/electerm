@@ -218,9 +218,6 @@
   bottom 0
   background transparent
   width 16px
-.paste-text
-  max-height 200px
-  overflow-y scroll
 
 .terminal-session-stopped
   position absolute
@@ -234,6 +231,37 @@
   line-height 1.7
   white-space nowrap
   z-index 110
+
+.term-wrap > .terminal-session-stopped
+  width 240px
+  max-width calc(100% - 16px)
+  padding 12px
+  border 1px solid var(--main-light)
+  border-radius 6px
+  background-image unquote('repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--text) 6%, transparent) 5px 10px)')
+  white-space normal
+  container-type inline-size
+  .terminal-session-actions
+    display grid
+    gap 8px
+    padding 0
+    p
+      margin 0
+      min-width 0
+    .ant-btn
+      width 100%
+      min-height 34px
+      height auto
+      justify-content flex-start
+      white-space normal
+      overflow-wrap anywhere
+    .mg1l
+      margin-left auto
+      font-size 12px
+      opacity .7
+  @container (max-width: 185px)
+    .terminal-session-actions .mg1l
+      display none
 
 .terminal-error-handle
   position absolute

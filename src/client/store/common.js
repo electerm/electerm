@@ -3,6 +3,7 @@
  */
 
 import { resolveSshAuth } from '../common/ssh-auth-fields.js'
+import { requestAgentNotificationPermission } from '../common/ai-feature'
 import handleError from '../common/error-handler'
 import Modal from '../components/common/modal'
 import { appendMandatoryGuardrails } from '../components/ai/ai-guardrails'
@@ -19,6 +20,7 @@ import {
   addPanelWidthLsKey,
   connectionMap,
   lastAiChatSessionIdKey,
+  aiChatModeLsKey,
   aiAutoCompressLsKey,
   mobileBreakpoint,
   splitMap,
@@ -426,6 +428,10 @@ export default Store => {
 
   Store.prototype.explainWithAi = function (txt) {
     const { store } = window
+    // The delayed submission below can outlive the menu's user gesture.
+    if (!store.agentRunning && !store.aiConfigMissing()) {
+      requestAgentNotificationPermission(refsStatic.get('AIChat')?.mode ?? ls.getItem(aiChatModeLsKey))
+    }
     store.handleOpenAIPanel()
     setTimeout(() => {
       refsStatic.get('AIChat')?.setPrompt(`explain terminal output: ${txt}`)

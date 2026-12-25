@@ -24,7 +24,7 @@ electerm is an open-source terminal that supports SSH, SFTP, Telnet, serial conn
 </p>
 
 <p>
-  <a href="https://electerm.org/#windows-win7">Windows&nbsp;7</a>&nbsp;·&nbsp;<a href="https://electerm.org/#mac">macOS&nbsp;10.15+</a>
+  <a href="https://electerm.org/#windows-win7">Windows&nbsp;7</a>&nbsp;·&nbsp;<a href="https://electerm.org/#mac-old">macOS&nbsp;10.15+</a>
   &emsp;
   <a href="https://electerm.org/#linux-x86_64_legacy">Ubuntu&nbsp;18.04</a>&nbsp;·&nbsp;<a href="https://electerm.org/#linux-x86_64_legacy">UOS</a>&nbsp;·&nbsp;<a href="https://electerm.org/#linux-x86_64_legacy">Kylin</a>
   &emsp;
@@ -99,9 +99,10 @@ Thank you to Shengsuanyun for sponsoring Electerm! Shengsuanyun gives AI-native 
 
 - Works as a terminal/file manager, ssh/sftp/ftp/telnet/serialport/RDP/VNC/Spice client
 - Global hotkey to toggle window visibility (similar to guake, default is `ctrl + 2`)
-- 🇺🇸 🇨🇳 🇧🇷 🇷🇺 🇪🇸 🇫🇷 🇹🇷 🇭🇰 🇯🇵 🇸🇦 🇰🇷 🇩🇪 🇮🇩 🇵🇱 🇭🇺 🇺🇦 Multi-language support([electerm-locales](https://github.com/electerm/electerm-locales), contributions/fixes welcome)
+- 🇺🇸 🇨🇳 🇧🇷 🇷🇺 🇪🇸 🇫🇷 🇹🇷 🇭🇰 🇯🇵 🇸🇦 🇰🇷 🇩🇪 🇮🇩 🇵🇱 🇭🇺 🇺🇦 🇸🇪 Multi-language support([electerm-locales](https://github.com/electerm/electerm-locales), contributions/fixes welcome)
 - Double click to directly edit (small) remote files.
 - All kind of auth methods: publicKey, password, ssh agent, certificates, otp, netbird etc.
+- [PKCS#11 smart cards for SSH](src/docs/ssh-smart-card.md) through an SSH agent
 - Support Zmodem(rz, sz), and [Trzsz](https://github.com/trzsz/trzsz)(trz/tsz).
 - Support ssh related features: tunnel, connection hopping.
 - Customizable UI: themes, background image, transparent window(Mac, win).
@@ -202,7 +203,7 @@ Address: TXk3pQNmQu1vihH76RaEFnK9wg13x4LLCZ
 
 git clone git@github.com:electerm/electerm.git
 cd electerm
-npm config set legacy-peer-deps true
+npm config set legacy-peer-deps true --location=project
 npm i
 
 # start vite dev server, requires port 5570
@@ -223,7 +224,7 @@ npm run fix
 ```bash
 npm run b
 npm run prepare-test
-cp ./src/build/.sample.env ./.env
+# npm install creates .env if missing and sets DATA_PATH to the project’s data directory.
 
 # edit .env, fill your test host/username/password, may only works in mac OS
 npm run test
@@ -231,10 +232,14 @@ npm run test
 
 ## Test build
 
+`npm run b` builds the renderer and stages the desktop app in `work/app`.
+For current Electron releases, Rolldown minifies the app's CommonJS files and
+bundles JavaScript dependencies. Keep native modules and packages that read
+adjacent files in the runtime list in `src/build/bin/bundle-app.js`.
+Electron 22 builds keep the original modules for Node 16 compatibility.
+
 ```bash
 # May only works in Linux
-# Install yarn first(to do yarn autoclean)
-# See https://yarnpkg.com/en/docs/install
 
 # Build linux only with -l
 npm i

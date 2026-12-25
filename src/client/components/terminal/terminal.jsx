@@ -341,6 +341,7 @@ class Term extends Component {
     this.searchAddon = null
     this.fitAddon = null
     this.cmdAddon = null
+    this.keywordAddon = null
     this.serializeAddon = null
     this.imageAddon = null
     this.webglAddon = null
@@ -439,6 +440,7 @@ class Term extends Component {
         top,
         zIndex: 10
       },
+      'data-touch-drop': 'file',
       onDrop: this.onDrop,
       onContextMenu: this.onContextMenuInner,
       onTouchStart: this.onTouchStart,

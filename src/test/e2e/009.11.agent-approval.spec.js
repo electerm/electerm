@@ -563,6 +563,7 @@ test.describe('Agent tool approvals', () => {
     await confirm()
     await expectDispatched([])
     expect(await client.evaluate(() => window.store.config.theme)).toBe(theme.id)
+    expect(await client.evaluate(() => window.store.itermThemes.length)).toBe(0)
   })
 
   test('saves quick command steps with labels, delays and per-step Enter after approval', async () => {
@@ -633,6 +634,23 @@ test.describe('Agent tool approvals', () => {
     }
   })
 
+  test('revalidates an approved iTerm theme after sync replaces the startup scheme', async () => {
+    const day = 'iterm#3024 Day'
+    const night = 'iterm#3024 Night'
+    const select = async id => {
+      await client.evaluate(id => window.store.setTheme(id), id)
+      await client.waitForFunction(id => window.store.getActiveTheme().id === id, id)
+    }
+    await select(day)
+    await requestTool('update_setting', { key: 'theme', value: day })
+    await expect(dialog).toContainText(day)
+    await select(night)
+    expect(await client.evaluate(() => window.store.itermThemes.map(t => t.id))).toEqual([night])
+    await confirm()
+    await expectDispatched([])
+    expect(await client.evaluate(() => window.store.getActiveTheme().id)).toBe(day)
+  })
+
   test('looks up a custom theme and rejects it if it disappears during review', async () => {
     const id = 'agent-test-theme'
     const label = 'Theme for agent test'
@@ -645,7 +663,7 @@ test.describe('Agent tool approvals', () => {
       await expectDispatched([])
       return client.evaluate(() => JSON.parse(window.store.aiChatHistory.at(-1).toolCalls.at(-1).result))
     }
-    await client.waitForFunction(() => window.store.itermThemes.length > 20)
+    expect(await client.evaluate(() => window.store.itermThemes.length)).toBe(0)
     const first = await themes()
     expect(first.options).toHaveLength(20)
     expect(first.nextOffset).toBe(20)
@@ -765,6 +783,212 @@ test.describe('Agent tool approvals', () => {
       expect(result.status).toBe(status)
       expect(result.values).toContain('ctrl+←')
     }
+  })
+
+  function mockDesktopNotifications () {
+    window.notices = []
+    window.Notification = class {
+      static permission = 'granted'
+      constructor (title, options) {
+        this.options = options
+        window.notices.push(this)
+      }
+    }
+    document.hasFocus = () => false
+  }
+
+  test('notifies once for a final background Agent reply and returns to its chat', async () => {
+    await client.evaluate(mockDesktopNotifications)
+    async function runAgent () {
+      await requestTool('list_tabs', {})
+      await client.waitForFunction(() => !window.nextAgentTool && !window.store.agentRunning)
+      return client.evaluate(() => window.notices.map(n => n.options))
+    }
+    await client.evaluate(() => { document.hasFocus = () => true })
+    expect(await runAgent()).toEqual([])
+
+    await client.evaluate(() => { document.hasFocus = () => false })
+    expect(await runAgent()).toEqual([{ body: e('agentReplyReady'), silent: false }])
+
+    const session = await client.evaluate(() => {
+      const { store } = window
+      const session = store.currentChatSessionId
+      store.startNewChat()
+      store.toggleAIPanel()
+      window.notices[0].onclick()
+      return session
+    })
+    await expect(client.locator('.ai-chat-textarea')).toBeVisible()
+    expect(await client.evaluate(() => window.store.currentChatSessionId)).toBe(session)
+
+    const zh = require('@electerm/electerm-locales').zh_cn.lang
+    await client.evaluate(() => window.store.setConfig({ language: 'zh_cn' }))
+    await openAISettings()
+    const notify = client.getByRole('switch', { name: zh.agentCompletionNotification, exact: true })
+    const sound = client.getByRole('switch', { name: zh.agentNotificationSound, exact: true })
+    await expect(notify).toBeChecked()
+    await expect(sound).toBeChecked()
+    await sound.click()
+    await client.locator('.alt-close-setting-wrap').click()
+    expect(await runAgent()).toEqual([
+      { body: e('agentReplyReady'), silent: false },
+      { body: zh.agentReplyReady, silent: true }
+    ])
+
+    await openAISettings()
+    await notify.click()
+    await expect(sound).toBeDisabled()
+    await client.locator('.alt-close-setting-wrap').click()
+    expect(await runAgent()).toHaveLength(2)
+    await expect.poll(() => client.evaluate(async () => {
+      const saved = await window.pre.runGlobalAsync('dbAction', 'data', 'findOne', { _id: 'userConfig' })
+      return [saved?.agentCompletionNotification, saved?.agentNotificationSound]
+    })).toEqual([false, false])
+
+    await openAISettings()
+    await notify.click()
+    await expect(sound).not.toBeChecked()
+    await client.locator('.alt-close-setting-wrap').click()
+    await client.evaluate(() => { window.Notification.permission = 'denied' })
+    expect(await runAgent()).toHaveLength(2)
+  })
+
+  test('requests undecided notification permission once when sending an Agent prompt', async () => {
+    await client.evaluate(mockDesktopNotifications)
+    await client.evaluate(() => {
+      window.permissionRequests = []
+      window.Notification.permission = 'default'
+      window.Notification.requestPermission = async () => {
+        window.permissionRequests.push(navigator.userActivation.isActive)
+        return 'default'
+      }
+      window.store.setConfig({ agentCompletionNotification: false })
+    })
+    await requestTool('list_tabs', {})
+    await expectDispatched(['list_tabs'])
+    expect(await client.evaluate(() => window.permissionRequests)).toEqual([])
+    await client.evaluate(() => window.store.setConfig({ agentCompletionNotification: true }))
+    await requestTool('list_tabs', {})
+    await expectDispatched(['list_tabs', 'list_tabs'])
+    await requestTool('list_tabs', {})
+    await expectDispatched(['list_tabs', 'list_tabs', 'list_tabs'])
+    expect(await client.evaluate(() => window.permissionRequests)).toEqual([true])
+    expect(await client.evaluate(() => window.notices.length)).toBe(0)
+  })
+
+  for (const action of ['Explain with AI', 'Retry with selected model']) {
+    test(`requests notification permission when starting an Agent reply via ${action}`, async () => {
+      await client.evaluate(mockDesktopNotifications)
+      await client.evaluate(() => {
+        window.Notification.permission = 'default'
+        window.Notification.requestPermission = async () => {
+          window.Notification.permission = 'granted'
+          return 'granted'
+        }
+      })
+      if (action === 'Explain with AI') {
+        // The terminal menu schedules the actual submission for later.
+        const permission = await client.evaluate(() => {
+          window.store.explainWithAi('sample output')
+          return window.Notification.permission
+        })
+        expect(permission).toBe('granted')
+      } else {
+        await client.evaluate(() => {
+          const { store } = window
+          store.aiChatHistory = [{
+            id: 'failed-turn',
+            mode: 'agent',
+            chatSessionId: store.currentChatSessionId,
+            timestamp: Date.now(),
+            prompt: 'Retry this',
+            requestError: 'Provider failed'
+          }]
+        })
+        await client.getByRole('button', { name: action }).click()
+      }
+      await expect(client.locator('.ai-stream-output')).toContainText('done')
+      expect(await client.evaluate(() => window.notices.length)).toBe(1)
+    })
+  }
+
+  test('shows and notifies for a final Agent reply with multiple text parts', async () => {
+    await client.evaluate(mockDesktopNotifications)
+    await client.evaluate(() => {
+      const run = window.pre.runGlobalAsync
+      window.pre.runGlobalAsync = async (name, ...args) => {
+        if (name !== 'AIchatWithTools') return run(name, ...args)
+        const content = [{ type: 'text', text: 'All ' }, { type: 'text', text: 'done' }]
+        return { message: { role: 'assistant', content } }
+      }
+    })
+    const composer = client.locator('.ai-chat-textarea')
+    await composer.fill('Multipart reply')
+    await composer.press('Enter')
+    await expect(client.locator('.ai-stream-output')).toContainText('All done')
+    expect(await client.evaluate(() => window.notices.length)).toBe(1)
+  })
+
+  test('ignores deleted Agent replies even when earlier messages remain in the chat', async () => {
+    await client.evaluate(mockDesktopNotifications)
+    await requestTool('list_tabs', {})
+    await expectDispatched(['list_tabs'])
+    await requestTool('list_tabs', {})
+    await expectDispatched(['list_tabs', 'list_tabs'])
+    const current = await client.evaluate(() => {
+      const { store } = window
+      store.removeAiHistory(store.aiChatHistory.at(-1).id)
+      const original = store.currentChatSessionId
+      store.startNewChat()
+      const next = store.currentChatSessionId
+      window.notices.at(-1).onclick()
+      const afterClick = store.currentChatSessionId
+      store.loadChatSession(original)
+      return { next, afterClick }
+    })
+    expect(current.afterClick).toBe(current.next)
+    await client.evaluate(() => {
+      const run = window.pre.runGlobalAsync
+      window.pre.runGlobalAsync = async (name, ...args) => {
+        if (name !== 'AIchatWithTools') return run(name, ...args)
+        await new Promise(resolve => { window.finishReply = resolve })
+        return { message: { role: 'assistant', content: 'Late answer' } }
+      }
+    })
+    const composer = client.locator('.ai-chat-textarea')
+    await composer.fill('Remove before completion')
+    await composer.press('Enter')
+    await client.waitForFunction(() => !!window.finishReply)
+    await client.evaluate(() => {
+      window.store.removeAiHistory(window.store.aiChatHistory.at(-1).id)
+      window.finishReply()
+    })
+    await client.waitForFunction(() => !window.store.agentRunning)
+    expect(await client.evaluate(() => window.notices.length)).toBe(2)
+  })
+
+  test('skips Agent notifications for stopped, failed and empty replies', async () => {
+    await client.evaluate(mockDesktopNotifications)
+    await requestTool('run_background_command', { command: 'whoami' })
+    await expect(dialog).toBeVisible()
+    await client.locator('.ai-stop-icon-square').dispatchEvent('click')
+    await expectDispatched([])
+    await client.evaluate(() => {
+      const run = window.pre.runGlobalAsync
+      const replies = [{ error: 'Provider failed' }, { message: { role: 'assistant', content: ' ' } }]
+      window.pre.runGlobalAsync = async (name, ...args) => {
+        if (name !== 'AIchatWithTools') return run(name, ...args)
+        return replies.shift()
+      }
+    })
+    const composer = client.locator('.ai-chat-textarea')
+    for (const prompt of ['Failure', 'Empty']) {
+      await composer.fill(prompt)
+      await composer.press('Enter')
+      await client.waitForFunction(prompt =>
+        window.store.aiChatHistory.at(-1)?.prompt === prompt && !window.store.agentRunning, prompt)
+    }
+    expect(await client.evaluate(() => window.notices)).toHaveLength(0)
   })
 
   test('groups AI preferences after Terminal and opens the active provider from that page', async () => {

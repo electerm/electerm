@@ -16,10 +16,8 @@
   &:nth-child(even)
     .sftp-file-prop
       background var(--main)
-  &:hover
-    .sftp-file-prop
-      background-color var(--primary)
-      color var(--primary-contrast)
+  // A touch can leave :hover on a row the finger passed over.
+  .loaded:not(.is-touch-device) &:hover
   &.selected
     .sftp-file-prop
       background-color var(--primary)
@@ -122,6 +120,8 @@
       width 12px
 .sftp-item
   &.sftp-dragover
+    outline 2px solid var(--primary)
+    outline-offset -2px
     .sftp-file-prop
       background var(--primary) !important
       color var(--text) !important
@@ -154,6 +154,7 @@
     background-color var(--primary) !important
 
 .sftp-keyword-bar
+  height 36px
   display flex
   align-items center
   justify-content space-between
@@ -166,6 +167,10 @@
   .sftp-keyword-bar-text
     flex 1
     min-width 0
+    color inherit
+    font inherit
+    background transparent
+    border 0
   .sftp-keyword-bar-close:hover
     color var(--error)
 

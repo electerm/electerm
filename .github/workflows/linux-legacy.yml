@@ -36,7 +36,6 @@ jobs:
         echo "=== Pre-installed versions ==="
         node --version
         npm --version
-        yarn --version
         python3 --version
         python --version
         gcc --version
@@ -63,6 +62,7 @@ jobs:
         pkg.dependencies['node-pty'] = '0.10.1';
         pkg.dependencies.serialport = '10.5.0';
         pkg.devDependencies.vite = '4';
+        delete pkg.devDependencies.rolldown;
         pkg.devDependencies['@vitejs/plugin-react'] = '4.7.0';
         // Node 16 legacy build: these security updates require Node 18/20.
         pkg.devDependencies.glob = '^13.0.6';

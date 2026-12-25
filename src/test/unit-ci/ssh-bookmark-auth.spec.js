@@ -283,3 +283,161 @@ test('saving a prompted password rechecks the bookmark route after login', async
     await openBookmarkSession(opts, store, () => assert.equal(opts.bookmarkPasswordRequest, undefined))
   }
 })
+
+test('a quick connect password can be saved as a new bookmark after login', async () => {
+  const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
+  const tab = {
+    id: 'tab-1',
+    _id: 'existing-database-row',
+    passwordEncrypted: true,
+    type: 'ssh',
+    host: 'quick.example',
+    port: 2222,
+    username: 'ops',
+    from: 'quickConnect',
+    status: 'processing',
+    batch: 0,
+    tabCount: 1,
+    autoTitle: true,
+    keepaliveEnabled: true,
+    oscTitle: 'title',
+    isTransporting: true,
+    sftpCreated: true,
+    sshSftpSplitView: true,
+    autoReConnect: true,
+    _reloadState: '{}',
+    isPinned: true,
+    term: 'xterm-256color',
+    encode: 'utf-8',
+    enableSftp: true
+  }
+  const added = []
+  const updates = []
+  const groups = [{ id: 'default', bookmarkIds: ['old'] }]
+  const store = {
+    config: {},
+    bookmarks: [],
+    bookmarkGroups: groups,
+    tabs: [tab],
+    addItem: (item, type) => {
+      assert.equal(type, 'bookmarks')
+      added.push(item)
+    },
+    updateTab: (id, update) => {
+      updates.push({ id, update })
+    },
+    editItem: assert.fail
+  }
+  const opts = { ...tab, tabId: tab.id, srcTabId: tab.id, type: 'remote', termType: 'ssh', proxy: '' }
+  await openBookmarkSession(opts, store, () => {
+    const request = getBookmarkPasswordRequest(opts.bookmarkPasswordRequest)
+    assert.equal(request.title, 'ops@quick.example:2222')
+    assert.equal(request.username, 'ops')
+    request.answers.set('typed', { username: 'ops', password: 'secret' })
+    return { acceptedPasswordPrompt: 'typed' }
+  })
+  assert.equal(added.length, 1)
+  const [bookmark] = added
+  assert.equal(bookmark.type, 'ssh')
+  assert.equal(bookmark.host, 'quick.example')
+  assert.equal(bookmark.port, 2222)
+  assert.equal(bookmark.username, 'ops')
+  assert.equal(bookmark.password, 'secret')
+  assert.equal(bookmark.title, 'ops@quick.example:2222')
+  assert.ok(bookmark.id)
+  for (const field of ['_id', 'passwordEncrypted', 'from', 'srcId', 'status', 'pane', 'batch', 'tabCount', 'keepaliveEnabled',
+    'oscTitle', 'isTransporting', 'sftpCreated', 'sshSftpSplitView', 'autoReConnect', '_reloadState',
+    'isPinned', 'autoTitle']) {
+    assert.equal(Object.hasOwn(bookmark, field), false, field)
+  }
+  assert.deepEqual(groups[0].bookmarkIds, [bookmark.id, 'old'])
+  assert.deepEqual(updates, [{
+    id: 'tab-1',
+    update: { username: 'ops', password: 'secret', from: 'bookmarks', srcId: bookmark.id }
+  }])
+})
+
+test('a quick connect bookmark is only created when the prompted password authenticated', async () => {
+  const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
+  const tab = { id: 'tab-2', type: 'ssh', host: 'quick.example', port: 22, from: 'quickConnect' }
+  const added = []
+  const store = {
+    config: {},
+    bookmarks: [],
+    bookmarkGroups: [{ id: 'default', bookmarkIds: [] }],
+    tabs: [tab],
+    addItem: (item, type) => added.push(item),
+    updateTab: assert.fail,
+    editItem: assert.fail
+  }
+  for (const result of [{}, { acceptedPasswordPrompt: 'other' }]) {
+    const opts = { ...tab, tabId: tab.id, type: 'remote', termType: 'ssh', proxy: '' }
+    await openBookmarkSession(opts, store, () => {
+      const request = getBookmarkPasswordRequest(opts.bookmarkPasswordRequest)
+      assert.equal(request.title, 'quick.example:22')
+      assert.equal(request.username, undefined)
+      request.answers.set('typed', { username: 'typed', password: 'secret' })
+      return result
+    })
+    assert.equal(added.length, 0)
+  }
+  // An unchecked password box leaves the answers map empty.
+  const opts = { ...tab, tabId: tab.id, type: 'remote', termType: 'ssh', proxy: '' }
+  await openBookmarkSession(opts, store, () => {
+    getBookmarkPasswordRequest(opts.bookmarkPasswordRequest).answers.clear()
+    return { acceptedPasswordPrompt: 'typed' }
+  })
+  assert.equal(added.length, 0)
+})
+
+test('quick connect only offers to save a prompted password when a new bookmark is possible', async () => {
+  const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
+  const tab = { id: 'tab-3', type: 'ssh', host: 'quick.example', port: 22, username: 'ops', from: 'quickConnect' }
+  const store = {
+    config: {},
+    bookmarks: [],
+    tabs: [tab],
+    addItem: assert.fail,
+    updateTab: assert.fail,
+    editItem: assert.fail
+  }
+  for (const blocked of [{ shareFrom: { pid: 'x' } }, { password: 'saved' }, { isMFA: true },
+    { interactiveValues: 'preset' }, { authType: 'profiles' }]) {
+    const opts = { ...tab, tabId: tab.id, type: 'remote', termType: 'ssh', proxy: '', ...blocked }
+    await openBookmarkSession(opts, store, () => {
+      assert.equal(opts.bookmarkPasswordRequest, undefined)
+      assert.equal(getBookmarkPasswordRequest(undefined), undefined)
+    })
+  }
+})
+
+test('a prompted password can replace a rejected saved bookmark password', async () => {
+  const { openBookmarkSession, getBookmarkPasswordRequest } = await import('../../client/common/bookmark-password.js')
+  const bookmark = { id: 'source', type: 'ssh', host: 'internal', username: 'ops', password: 'old' }
+  const tab = { ...bookmark, id: 'tab-4', from: 'bookmarks', srcId: 'source' }
+  const updated = []
+  const store = {
+    config: {},
+    bookmarks: [bookmark],
+    tabs: [tab],
+    editItem: (id, update, type) => updated.push({ id, update, type }),
+    updateTab: (id, update) => updated.push({ id, update, type: 'tab' }),
+    addItem: assert.fail
+  }
+  const opts = { ...tab, tabId: tab.id, type: 'remote', termType: 'ssh', proxy: '' }
+  await openBookmarkSession(opts, store, () => {
+    const request = getBookmarkPasswordRequest(opts.bookmarkPasswordRequest)
+    assert.equal(request.title, 'internal')
+    assert.equal(request.username, 'ops')
+    request.answers.set('typed', { username: 'ops', password: 'new' })
+    return { acceptedPasswordPrompt: 'typed' }
+  })
+  assert.deepEqual(updated, [
+    { id: 'source', update: { username: 'ops', password: 'new' }, type: 'bookmarks' },
+    { id: 'tab-4', update: { username: 'ops', password: 'new' }, type: 'tab' }
+  ])
+  // When the saved password works there is no prompt and nothing changes.
+  updated.length = 0
+  await openBookmarkSession(opts, store, () => ({}))
+  assert.equal(updated.length, 0)
+})

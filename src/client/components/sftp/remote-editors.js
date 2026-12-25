@@ -1,4 +1,4 @@
-import resolve from '../../common/resolve.js'
+import { fileEntryPath } from '../../common/resolve.js'
 import sanitizeFilename from '../../common/sanitize-filename.js'
 
 const changes = new Map()
@@ -86,7 +86,7 @@ export function createRemoteEditors (sftp) {
 
   function open (file, command) {
     if (closed) return
-    const path = resolve(file.path, file.name)
+    const path = fileEntryPath(file)
     const edit = edits.get(path) || { path, pending: Promise.resolve() }
     if (edit.opening) return edit.opening
     edits.set(path, edit)

@@ -3,7 +3,11 @@ import generate from './uid'
 import { defaultTheme } from './theme-defaults'
 import { convertThemeToText, maxThemeNameLength, maxThemeTextLength } from './terminal-theme'
 
-export const themeSite = 'https://theme.electerm.org'
+const themeSite = 'https://theme.electerm.org'
+
+export function themeUrl (onlineId) {
+  return onlineId ? `${themeSite}/theme/${encodeURIComponent(onlineId)}` : themeSite
+}
 
 // Community palettes become CSS variables. Accept only known color slots and
 // literal colors, never arbitrary properties or CSS from a published theme.

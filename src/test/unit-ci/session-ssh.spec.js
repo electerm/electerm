@@ -1750,6 +1750,7 @@ describe('session-ssh auth flows', () => {
         port: server.port,
         username: USERNAME,
         password: PASSCODE,
+        bookmarkPasswordRequest: 'request',
         useSshAgent: false,
         enableSsh: false,
         readyTimeout: 5000
@@ -1760,6 +1761,8 @@ describe('session-ssh auth flows', () => {
       // prompt, so the login dead-ended in "All configured authentication
       // methods failed" with nothing for the user to do
       assert.equal(ws.prompts.length, 1, 'exactly one prompt for the fresh code')
+      assert.equal(ws.prompts[0].bookmarkPasswordRequest, undefined)
+      assert.equal(term.acceptedPasswordPrompt, undefined)
       assert.deepEqual(state.rejected, [PASSCODE],
         'the first attempt replayed the spent code and was rejected')
     } finally {
@@ -1890,6 +1893,298 @@ describe('session-ssh auth flows', () => {
       }
     })
   }
+
+  for (const partialSuccess of [false, true]) {
+    test(`keyboard password followed by public key only counts with partial success (${partialSuccess})`, async () => {
+      const key = utils.generateKeyPairSync('ed25519')
+      const acceptKey = publicKeyOnlyAuth(key.public)
+      const server = await startServer(ctx => {
+        if (ctx.method === 'none') return ctx.reject(['keyboard-interactive'])
+        if (ctx.method === 'keyboard-interactive') {
+          return ctx.prompt([{ prompt: 'Password:', echo: false }], () => ctx.reject(['publickey'], partialSuccess))
+        }
+        return acceptKey(ctx)
+      })
+      const ws = createPromptWs(() => [PASSWORD])
+      let term
+      try {
+        term = await session({
+          ...passwordSessionOptions(server.port), password: '', privateKey: key.private, bookmarkPasswordRequest: 'request'
+        }, ws)
+        const prompt = sentOf(ws, 'session-interactive').find(p => p.options.bookmarkPasswordRequest)
+        assert.ok(prompt)
+        assert.equal(term.acceptedPasswordPrompt, partialSuccess ? prompt.id : undefined)
+      } finally {
+        term?.kill()
+        await server.close()
+      }
+    })
+  }
+
+  test('a rejected keyboard retry does not count when a key authenticates instead', async () => {
+    const key = utils.generateKeyPairSync('ed25519')
+    const acceptKey = publicKeyOnlyAuth(key.public)
+    const server = await startServer(ctx => {
+      if (ctx.method === 'none') return ctx.reject(['keyboard-interactive'])
+      if (ctx.method === 'keyboard-interactive') {
+        return ctx.prompt([{ prompt: 'Password:', echo: false }], ([value]) => {
+          ctx.reject(value === 'old' ? ['keyboard-interactive'] : ['publickey'])
+        })
+      }
+      return acceptKey(ctx)
+    })
+    const ws = createPromptWs(() => [PASSWORD])
+    let term
+    try {
+      term = await session({
+        ...passwordSessionOptions(server.port), password: 'old', privateKey: key.private, bookmarkPasswordRequest: 'request'
+      }, ws)
+      assert.equal(ws.prompts.length, 1)
+      assert.equal(ws.prompts[0].bookmarkPasswordRequest, 'request')
+      assert.equal(term.acceptedPasswordPrompt, undefined)
+    } finally {
+      term?.kill()
+      await server.close()
+    }
+  })
+
+  test('a keyboard-interactive password prompt offers to save the bookmark password', async () => {
+    const server = await startServer(emptyLabelPasswordAuth())
+    const ws = createPromptWs(() => [PASSWORD])
+    let term
+    try {
+      term = await session({
+        ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request'
+      }, ws)
+      const prompts = sentOf(ws, 'session-interactive').filter(p => p.options.mode !== 'confirm')
+      assert.equal(prompts.length, 1)
+      assert.equal(prompts[0].options.bookmarkPasswordRequest, 'request')
+      assert.equal(prompts[0].options.bookmarkUsername, USERNAME)
+      assert.equal(term.acceptedPasswordPrompt, prompts[0].id)
+    } finally {
+      term?.kill()
+      await server.close()
+    }
+  })
+
+  test('a saved password answered through keyboard-interactive is not offered for saving', async () => {
+    const server = await startServer(emptyLabelPasswordAuth())
+    const ws = createPromptWs(() => assert.fail('saved login should not prompt'))
+    let term
+    try {
+      term = await session({
+        ...passwordSessionOptions(server.port), bookmarkPasswordRequest: 'request'
+      }, ws)
+      assert.equal(ws.prompts.length, 0)
+      assert.equal(term.acceptedPasswordPrompt, undefined)
+    } finally {
+      term?.kill()
+      await server.close()
+    }
+  })
+
+  test('a keyboard-interactive prompt that also asks for a code is not offered for saving', async () => {
+    const server = await startServer(sameRoundKeyboardInteractiveAuth())
+    const ws = createPromptWs(() => [PASSWORD, OTP])
+    let term
+    try {
+      term = await session({
+        ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request'
+      }, ws)
+      assert.equal(ws.prompts.length, 1)
+      assert.equal(ws.prompts[0].bookmarkPasswordRequest, undefined)
+      assert.equal(ws.prompts[0].bookmarkUsername, undefined)
+      assert.equal(term.acceptedPasswordPrompt, undefined)
+    } finally {
+      term?.kill()
+      await server.close()
+    }
+  })
+
+  for (const [name, instructions, keyword2FA] of [
+    ['Login', 'Append your OTP'],
+    ['Access', 'Append the 6-digit code to your password.'],
+    ['Next code', 'Enter your password and the next OTP together.'],
+    ['Next instruction', 'Next, enter your password followed immediately by your OTP.'],
+    ['Single string', 'You will be asked to enter your password and OTP as a single string.'],
+    ['No spaces', 'You will be prompted for your password followed immediately by your OTP without spaces.'],
+    ['No separator', 'Do not include a space between your password and OTP.'],
+    ['No space', 'Enter your password, then enter your OTP without a space.'],
+    ['Single field', 'Your password and OTP must be entered in one field. Click Next.'],
+    ['Same field', 'Enter your password, then enter your OTP in the same field.'],
+    ['One field', 'Enter your password, then type the verification code (all in one field).'],
+    ['Compact', 'Enter your password, then enter your OTP (no spaces).'],
+    ['Single submission', 'Enter your password, then enter your OTP before pressing Enter.'],
+    ['No separate code', 'Enter your password followed by the OTP, do not enter the OTP separately.'],
+    ['Combined', 'Enter password and 6-digit code.'],
+    ['One entry', 'Enter your password followed by OTP (do not enter separately).'],
+    ['One answer', 'Enter your password followed by the OTP. Do not enter the OTP separately.'],
+    ['Custom keywords', 'Append your OTP', ['access token']],
+    ['Custom challenge', 'Append the access token', 'access token'],
+    ['Password + verification code', ''],
+    ['Password + code', '']
+  ]) {
+    test(`a combined password in the keyboard prompt hints is not saved (${name})`, async () => {
+      const server = await startServer(ctx => {
+        if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive'])
+        ctx.prompt([{ prompt: 'Password:', echo: false }], name, instructions, ([value]) => {
+          if (value === PASSCODE) ctx.accept()
+          else ctx.reject(['keyboard-interactive'])
+        })
+      })
+      const ws = createPromptWs(() => [PASSCODE])
+      let term
+      try {
+        term = await session({
+          ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request', keyword2FA
+        }, ws)
+        assert.equal(ws.prompts.length, 1)
+        assert.equal(ws.prompts[0].bookmarkPasswordRequest, undefined)
+        assert.equal(term.acceptedPasswordPrompt, undefined)
+      } finally {
+        term?.kill()
+        await server.close()
+      }
+    })
+  }
+
+  test('an account retry cannot save an answer auto-filled into a combined challenge', async () => {
+    const combined = oneTimePasscodeAuth({ used: new Set(), rejected: [], rounds: 0 })
+    let first = true
+    const server = await startServer(ctx => {
+      if (first) {
+        first = false
+        return ctx.reject(['password'])
+      }
+      return combined(ctx)
+    })
+    const ws = createPromptWs(() => [PASSCODE])
+    let term
+    try {
+      term = await session({
+        ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request'
+      }, ws)
+      assert.equal(ws.prompts.length, 1)
+      assert.equal(ws.prompts[0].bookmarkPasswordRequest, 'request')
+      assert.equal(term.acceptedPasswordPrompt, undefined)
+    } finally {
+      term?.kill()
+      await server.close()
+    }
+  })
+
+  for (const [label, instructions] of [['Password:', 'Append your OTP'], ['Response:', 'Password + OTP'], ['Passcode:', 'Password + OTP']]) {
+    test(`a combined challenge (${label}) stays unsaveable when a retry omits the instructions`, async () => {
+      const server = await startServer(ctx => {
+        if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive'])
+        ctx.prompt([{ prompt: label, echo: false }], 'Login', instructions, () => {
+          ctx.prompt([{ prompt: 'Password:', echo: false }], 'Retry', '', ([value]) => {
+            if (value === PASSCODE) ctx.accept()
+            else ctx.reject(['keyboard-interactive'])
+          })
+        })
+      })
+      const ws = createPromptWs((options, prompts) => [prompts.length === 1 ? 'spent' : PASSCODE])
+      let term
+      try {
+        term = await session({
+          ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request'
+        }, ws)
+        assert.equal(ws.prompts.length, 2)
+        for (const prompt of ws.prompts) assert.equal(prompt.bookmarkPasswordRequest, undefined)
+        assert.equal(term.acceptedPasswordPrompt, undefined)
+      } finally {
+        term?.kill()
+        await server.close()
+      }
+    })
+  }
+
+  for (const {
+    codeLabel, codeHint = '', codeTitle = '', instructions = '', name = 'Two-Factor Authentication', label = 'Password:'
+  } of [
+      { codeLabel: 'Verification code:', instructions: 'Enter your password. A verification code will be requested next.', name: 'MFA required' },
+      { codeLabel: 'Enter verification code:', instructions: 'Enter your password. A verification code will be requested next.', name: 'MFA Login' },
+      { codeLabel: 'Duo code:', instructions: 'Enter your password. A verification code will be requested next.', name: 'Duo Two-Factor Authentication' },
+      { codeLabel: 'Your OTP:', instructions: 'Enter your password. A verification code will be requested next.', name: 'Two-Factor Authentication for ops' },
+      { codeLabel: 'Security code:', instructions: 'Enter your password. A verification code will be requested next.', name: 'Login', label: '' },
+      { codeLabel: 'One-time password:' },
+      { codeLabel: 'One time password:' },
+      { codeLabel: 'Passcode:', instructions: 'Enter your password, followed by your OTP at the next prompt.' },
+      { codeLabel: 'OTP:', instructions: 'You will be prompted for your OTP separately.' },
+      { codeLabel: 'TOTP:', instructions: 'Enter your password. You will then be asked for your OTP.' },
+      { codeLabel: 'OTP only:', instructions: 'Enter your password only. Do not append your OTP.' },
+      { codeLabel: 'Enter OTP:', instructions: 'Enter your password. Next, enter your OTP.' },
+      { codeLabel: 'Enter the OTP:', instructions: 'Enter your password now. OTP will follow.' },
+      { codeLabel: 'SMS code:', instructions: 'Enter your password. An OTP will be sent to your phone.' },
+      { codeLabel: 'OTP:', codeTitle: 'Password authentication', codeHint: 'Enter your OTP' },
+      { codeLabel: 'Verification code:', codeHint: 'Enter the code sent to +1 555 555 1234.' },
+      { codeLabel: 'Verification code:', codeHint: 'Enter your verification code without spaces.' },
+      { codeLabel: 'OTP:', codeTitle: 'Login', codeHint: 'Password accepted. Enter your OTP.' },
+      { codeLabel: '', codeTitle: 'Login', codeHint: 'Password accepted. Next, enter your OTP.' },
+      { codeLabel: '', codeTitle: 'Login', codeHint: 'Enter your 6-digit code:' }
+    ]) {
+    const codeQuestion = codeLabel || codeHint
+    test(`only the password is saveable before ${codeHint || codeLabel}`, async () => {
+      const server = await startServer(ctx => {
+        if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive'])
+        if (ctx.username !== USERNAME) return ctx.reject(['keyboard-interactive'])
+        ctx.prompt([{ prompt: label, echo: false }], name, instructions, ([password]) => {
+          if (password !== PASSWORD) return ctx.reject(['keyboard-interactive'])
+          ctx.prompt([{ prompt: codeLabel, echo: false }], codeTitle, codeHint, ([code]) => {
+            if (code === OTP) ctx.accept()
+            else ctx.reject(['keyboard-interactive'])
+          })
+        })
+      })
+      const ws = createPromptWs(options => {
+        return options.prompts[0].prompt === codeQuestion ? [OTP] : [PASSWORD]
+      })
+      let term
+      try {
+        term = await session({
+          ...passwordSessionOptions(server.port), password: '', bookmarkPasswordRequest: 'request'
+        }, ws)
+        const prompts = sentOf(ws, 'session-interactive').filter(p => p.options.mode !== 'confirm')
+        assert.equal(prompts.length, 2)
+        const [password, code] = prompts
+        assert.equal(password.options.bookmarkPasswordRequest, 'request')
+        assert.equal(password.options.bookmarkUsername, USERNAME)
+        assert.equal(code.options.bookmarkPasswordRequest, undefined)
+        assert.equal(term.acceptedPasswordPrompt, password.id)
+
+        term.kill()
+        term = undefined
+        const reconnect = createPromptWs(() => [OTP])
+        term = await session({ ...passwordSessionOptions(server.port), bookmarkPasswordRequest: 'request' }, reconnect)
+        assert.deepEqual(reconnect.prompts.map(p => p.prompts[0].prompt), [codeQuestion])
+        assert.equal(reconnect.prompts[0].bookmarkPasswordRequest, undefined)
+        assert.equal(term.acceptedPasswordPrompt, undefined)
+      } finally {
+        term?.kill()
+        await server.close()
+      }
+    })
+  }
+
+  test('a replacement password prompted after a rejected saved password is accepted through keyboard-interactive', async () => {
+    const server = await startServer(emptyLabelPasswordAuth())
+    const ws = createPromptWs(() => [PASSWORD])
+    let term
+    try {
+      term = await session({
+        ...passwordSessionOptions(server.port), password: 'wrong', bookmarkPasswordRequest: 'request'
+      }, ws)
+      const prompts = sentOf(ws, 'session-interactive').filter(p => p.options.mode !== 'confirm')
+      assert.equal(prompts.length, 1)
+      assert.match(prompts[0].options.name, /password for/)
+      assert.equal(prompts[0].options.bookmarkPasswordRequest, 'request')
+      assert.equal(term.acceptedPasswordPrompt, prompts[0].id)
+    } finally {
+      term?.kill()
+      await server.close()
+    }
+  })
 
   test('a password prompt survives the close of the attempt that asked for it', async () => {
     // #4646: the first attempt has no password and is rejected, which puts the

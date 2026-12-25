@@ -59,6 +59,10 @@ module.exports = {
   readClipboard: () => {
     return clipboard.readText()
   },
+  // Decide whether xterm should keep Alt+V without decoding the image here.
+  hasClipboardImage: () => clipboard.availableFormats
+    ? clipboard.availableFormats().some(type => type.startsWith('image/'))
+    : clipboard.has('image/png'),
   writeClipboard: str => {
     clipboard.writeText(str)
   },
@@ -159,6 +163,7 @@ module.exports = {
         'openCustom',
         'closeCustom',
         'writeCustom',
+        'publishFile',
         'getFolderSize',
         // generate an ssh key pair on the machine the server runs on
         'generateSshKeyPair',
