@@ -21,11 +21,13 @@ export default (bytes, startTime) => {
 }
 
 function formatSpeed (speed) {
-  if (speed > m1) {
+  // Pick the unit from the rounded KB/s figure, so 999,960 B/s reads
+  // "1.0MB/s" and not "1000.0KB/s"
+  const kb = (speed / k1).toFixed(1)
+  if (Number(kb) >= 1000) {
     return (speed / m1).toFixed(1) + 'MB/s'
-  } else {
-    return (speed / k1).toFixed(1) + 'KB/s'
   }
+  return kb + 'KB/s'
 }
 
 // Sample the queue once for both metrics. A directory's own size isn't the
