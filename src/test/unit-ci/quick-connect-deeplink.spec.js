@@ -608,6 +608,31 @@ test('telnet, VNC, RDP, SPICE and FTP links carry IPv6 addresses like SSH ones',
   assert.deepEqual([host, port, password], ['fe80::1', 5930, 'secret'])
 })
 
+test('a copied bookmark keeps a password without a user name', async () => {
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const client = await import('../../client/common/parse-quick-connect.js')
+  for (const type of ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'ftp']) {
+    for (const password of ['secret', 'p@:ss', 'p?ss', 'p%3Fss', '100%', 'a/b#c']) {
+      const link = stringifyQuickConnect({ type, host: 'example.com', port: 5930, password })
+      for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
+        const parsed = parse(link)
+        assert.deepEqual([parsed.host, parsed.port, parsed.password], ['example.com', 5930, password], link)
+        assert.equal(parsed.username ?? parsed.user, undefined, link)
+      }
+    }
+  }
+  assert.equal(stringifyQuickConnect({ type: 'spice', host: 'example.com', password: 'secret' }), 'spice://:secret@example.com')
+  for (const type of ['telnet', 'vnc', 'rdp', 'spice']) {
+    for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
+      // Links copied before user info was encoded carry literal percent sequences.
+      assert.equal(parse(`${type}://me:p%3Fss@example.com`).password, 'p%3Fss', type)
+      const link = stringifyQuickConnect({ type, host: 'example.com', username: 'a?b', password: 'p?ss' })
+      const { username, password, host } = parse(link)
+      assert.deepEqual([username, password, host], ['a?b', 'p?ss', 'example.com'], link)
+    }
+  }
+})
+
 test('copying an SSH bookmark preserves its remote locale choice', async () => {
   const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
   const bookmark = { type: 'ssh', host: 'example.test' }
