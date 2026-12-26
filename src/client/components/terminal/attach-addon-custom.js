@@ -67,6 +67,8 @@ function restoreModes (skipped) {
     } else {
       for (const value of params.split(';')) {
         const code = Number(value)
+        // DECANM resets all four xterm charsets. Its inverse is a no-op.
+        if (flag && code === 2 && action === 'h') remember('defaultCharsets', ESC + '[?2h')
         if (flag ? !PRIVATE_MODES.has(code) : code !== 4 && code !== 20) continue
         const key = flag + code
         remember(key, ESC + '[' + key + action)

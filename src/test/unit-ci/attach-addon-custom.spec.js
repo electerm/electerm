@@ -620,9 +620,11 @@ test('truncation preserves charset, keypad and soft reset cleanup in stream orde
     assert.equal(term.modes.showCursor, true)
     await send('\x1b=', '\x1b>')
     assert.equal(term.modes.applicationKeypadMode, false)
-    await send('\x1b(0', '\x1b(B')
-    const b = term.buffer.active
-    assert.equal(b.getLine(b.baseY + b.cursorY).translateToString(true), 'prompt> ')
+    for (const reset of ['\x1b(B', '\x1b[?2h', '\x1b[?2h\x1b[?2l']) {
+      await send('\x1b(0', reset)
+      const b = term.buffer.active
+      assert.equal(b.getLine(b.baseY + b.cursorY).translateToString(true), 'prompt> ')
+    }
   }
 })
 
