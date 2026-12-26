@@ -19,6 +19,43 @@ const extendClient = require('./common/client-extend')
 const { ensureFreshRemoteHome } = require('./common/remote-home')
 
 describe('bookmarks', function () {
+  it('connects two desktop apps through an Electerm Remote bookmark', require('./common/remote-desktop'))
+
+  it('saves and reopens an Electerm Remote LAN bookmark without credentials', async () => {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.store?.configLoaded)
+      extendClient(page, app)
+      await page.newConnection()
+      await page.locator('#ssh-form_username').fill('ssh-only')
+      await page.locator('.bf-types').getByText('Electerm Remote', { exact: true }).click()
+      const form = page.locator('#electerm-remote-form')
+      const host = form.locator('#electerm-remote-form_host')
+      const port = form.locator('#electerm-remote-form_port')
+      const save = form.locator('.bf-actions').getByText(e('save'), { exact: true })
+      await expect(port).toHaveValue('7443')
+      await expect(form.locator('.bf-action-test, input[type=password]')).toHaveCount(0)
+      await form.locator('#electerm-remote-form_title').fill('LAN desktop')
+      await host.fill('203.0.113.1')
+      await save.click()
+      await expect(host).toHaveAttribute('aria-invalid', 'true')
+      await host.fill('192.168.1.20')
+      await port.fill('7444')
+      await save.click()
+      await expect(page.locator('.bf-title-tag')).toContainText('[Electerm Remote]LAN desktop')
+      const bookmark = await page.evaluate(() =>
+        window.store.bookmarks.find(item => item.title === 'LAN desktop'))
+      expect(bookmark).toMatchObject({ type: 'electerm-remote', host: '192.168.1.20', port: 7444 })
+      expect(bookmark).not.toHaveProperty('username')
+      expect(bookmark).not.toHaveProperty('password')
+      await expect(host).toHaveValue(bookmark.host)
+      await expect(port).toHaveValue('7444')
+    } finally {
+      await app.close()
+    }
+  })
+
   it('shows the formatted bookmark name as plain text in the edit tooltip', async () => {
     const app = await electron.launch(appOptions)
     try {

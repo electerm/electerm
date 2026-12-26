@@ -7,6 +7,7 @@ import telnet from './telnet'
 import serial from './serial'
 import local from './local'
 import rdp from './rdp'
+import remote from './electerm-remote'
 import ftp from './ftp'
 import spice from './spice'
 
@@ -17,6 +18,7 @@ const sessionConfig = {
   [connectionMap.local]: local,
   [connectionMap.vnc]: vnc,
   [connectionMap.rdp]: rdp,
+  [remote.type]: remote,
   [connectionMap.ftp]: ftp,
   [connectionMap.web]: web,
   [connectionMap.spice]: spice

@@ -1,0 +1,147 @@
+// Translate only known KeyboardEvent.code values to RobotJS names. Never
+// forward a peer-supplied key name or a native method name to the addon.
+const keys = new Map([
+  ['Escape', 'escape'], ['Backspace', 'backspace'], ['Tab', 'tab'], ['Space', 'space'],
+  ['Enter', 'enter'], ['NumpadEnter', 'enter'], ['CapsLock', 'capslock'], ['NumLock', 'numpad_lock'],
+  ['Delete', 'delete'], ['Insert', 'insert'], ['Home', 'home'], ['End', 'end'],
+  ['PageUp', 'pageup'], ['PageDown', 'pagedown'], ['PrintScreen', 'printscreen'], ['ContextMenu', 'menu'],
+  ['ArrowUp', 'up'], ['ArrowDown', 'down'], ['ArrowLeft', 'left'], ['ArrowRight', 'right'],
+  ['ShiftLeft', 'shift'], ['ShiftRight', 'right_shift'], ['MetaLeft', 'command'], ['MetaRight', 'command'],
+  ['ControlLeft', 'control'], ['ControlRight', 'right_control'], ['AltLeft', 'alt'], ['AltRight', 'right_alt'],
+  ['Minus', '-'], ['Equal', '='], ['Backquote', '`'], ['BracketLeft', '['], ['BracketRight', ']'],
+  ['Semicolon', ';'], ['Quote', "'"], ['Backslash', '\\'], ['IntlBackslash', '\\'],
+  ['Comma', ','], ['Period', '.'], ['Slash', '/'], ['NumpadEqual', '='], ['NumpadComma', ','],
+  ['NumpadAdd', 'numpad_+'], ['NumpadSubtract', 'numpad_-'], ['NumpadMultiply', 'numpad_*'],
+  ['NumpadDivide', 'numpad_/'], ['NumpadDecimal', 'numpad_.']
+])
+for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') keys.set('Key' + letter, letter.toLowerCase())
+for (const digit of '0123456789') {
+  keys.set('Digit' + digit, digit)
+  keys.set('Numpad' + digit, 'numpad_' + digit)
+}
+for (let i = 1; i <= 24; i++) keys.set('F' + i, 'f' + i)
+
+const modifiers = new Set(['shift', 'right_shift', 'alt', 'right_alt', 'control', 'right_control', 'command'])
+const buttons = ['left', 'middle', 'right']
+const normalized = n => Number.isFinite(n) && n >= 0 && n <= 1
+
+function createRemoteInput (robot, bounds, platform = process.platform) {
+  // CoreGraphics takes points. Windows and X11 take physical coordinates.
+  const scale = platform === 'darwin' ? 1 : bounds.scaleFactor || 1
+  const left = Math.round(bounds.x * scale)
+  const top = Math.round(bounds.y * scale)
+  const width = Math.round(bounds.width * scale)
+  const height = Math.round(bounds.height * scale)
+  const heldKeys = new Map()
+  const heldButtons = new Set()
+  let lastX, lastY
+  const wheel = [0, 0]
+  // RobotJS otherwise sleeps for 10 ms on every move and key transition.
+  robot.setMouseDelay(0)
+  robot.setKeyboardDelay(0)
+  robot.updateScreenMetrics()
+
+  function key (code, down) {
+    let name = keys.get(code)
+    if (!name || typeof down !== 'boolean') return false
+    // On macOS RobotJS posts the left-side key for a modifier flag, even
+    // for right_shift etc. Release the same physical key it pressed.
+    if (platform === 'darwin') name = name.replace(/^right_/, '')
+    // RobotJS does not implement numpad key names on X11.
+    if (platform === 'linux' && name.startsWith('numpad_')) {
+      if (name === 'numpad_lock') return false
+      name = name.slice(-1)
+    }
+    if (!down) {
+      if (!heldKeys.has(code)) return false
+      // Both Meta keys and both Enter keys share one RobotJS name.
+      if (![...heldKeys].some(([other, key]) => other !== code && key === name)) {
+        robot.keyToggle(name, 'up')
+      }
+      heldKeys.delete(code)
+      return true
+    }
+    // macOS sets flags on each individual key event. Other platforms
+    // already carry the modifiers through from their separate key downs.
+    const flags = platform === 'darwin' && !modifiers.has(name)
+      ? [...heldKeys.values()].filter(k => modifiers.has(k))
+      : []
+    robot.keyToggle(name, 'down', flags)
+    heldKeys.set(code, name)
+    return true
+  }
+
+  function scroll (delta, axis) {
+    // DOM pixels increase right/down, RobotJS increases left/up. X11 emits
+    // a click per unit, so bound the work and accumulate small trackpad deltas.
+    const unit = platform === 'linux' ? 100 : 1
+    // A typical 100 px DOM wheel step is 120 Windows wheel units.
+    wheel[axis] -= Math.max(-1200, Math.min(delta, 1200)) * (platform === 'win32' ? 1.2 : 1)
+    const ticks = Math.trunc(wheel[axis] / unit)
+    wheel[axis] -= ticks * unit
+    return ticks || 0
+  }
+
+  function release () {
+    for (const button of heldButtons) {
+      try { robot.mouseToggle('up', button) } catch {}
+    }
+    for (const name of new Set([...heldKeys.values()].reverse())) {
+      try { robot.keyToggle(name, 'up') } catch {}
+    }
+    heldButtons.clear()
+    heldKeys.clear()
+    wheel.fill(0)
+  }
+
+  function handle (event) {
+    if (!event || typeof event !== 'object' || Array.isArray(event)) return false
+    const { type, code, down, button, dx, dy, x, y } = event
+    try {
+      if (type === 'release') {
+        release()
+        return true
+      }
+      if (type === 'key') return key(code, down)
+      if (!normalized(x) || !normalized(y)) return false
+      if (type === 'button') {
+        if (!Number.isInteger(button) || button < 0 || button > 2 || typeof down !== 'boolean') return false
+        if (heldButtons.has(buttons[button]) === down) return false
+      } else if (type === 'wheel') {
+        if (!Number.isFinite(dx) || !Number.isFinite(dy)) return false
+      } else if (type !== 'move') return false
+
+      const px = left + Math.round(x * (width - 1))
+      const py = top + Math.round(y * (height - 1))
+      // macOS requires drag events while a mouse button is held.
+      if (!heldButtons.size) robot.moveMouse(px, py)
+      else if (px !== lastX || py !== lastY) robot.dragMouse(px, py, heldButtons.values().next().value)
+      lastX = px
+      lastY = py
+      if (type === 'button') {
+        const name = buttons[button]
+        // On macOS a second pair of ordinary down/up events is still two
+        // single clicks. RobotJS posts the second click with clickState=2.
+        if (platform === 'darwin' && down && button === 0 && event.clicks === 2) {
+          robot.mouseClick('left', true)
+          return true
+        }
+        robot.mouseToggle(down ? 'down' : 'up', name)
+        if (down) heldButtons.add(name)
+        else heldButtons.delete(name)
+      } else if (type === 'wheel') {
+        const sx = scroll(dx, 0)
+        const sy = scroll(dy, 1)
+        if (sx || sy) robot.scrollMouse(sx, sy)
+      }
+      return true
+    } catch {
+      // Some valid key names (e.g. Insert on macOS) are unsupported.
+      return false
+    }
+  }
+
+  return { handle, release }
+}
+
+module.exports = { createRemoteInput }

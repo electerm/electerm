@@ -3,7 +3,9 @@
  */
 
 import {
-  terminalLocalType
+  terminalLocalType,
+  terminalRemoteLabel,
+  terminalRemoteType
 } from './constants'
 import ItemIcon from '../components/common/item-icon.jsx'
 
@@ -54,7 +56,7 @@ export default function createTitle (res, hide = true, config = window.store.con
     f = `[mcp]${f}`
   }
   if (type && type !== 'ssh') {
-    f = `[${type}]${f}`
+    f = `[${type === terminalRemoteType ? terminalRemoteLabel : type}]${f}`
   }
   return f || e(terminalLocalType)
 }

@@ -1,0 +1,56 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { EventEmitter } = require('node:events')
+const { prepareControl } = require('../../app/lib/remote-platform')
+
+function setup () {
+  const screen = new EventEmitter()
+  const primary = { id: 7, bounds: { x: 0, y: 0, width: 1600, height: 900 }, scaleFactor: 1 }
+  screen.getPrimaryDisplay = () => primary
+  screen.getAllDisplays = () => [primary, { id: 8 }]
+  const desktopCapturer = {
+    getSources: async () => [{ display_id: '8' }, { display_id: '7' }]
+  }
+  const owner = {
+    mainFrame: {},
+    isDestroyed: () => false,
+    session: {
+      setDisplayMediaRequestHandler (handler) { this.handler = handler }
+    }
+  }
+  const robot = { setMouseDelay () {}, setKeyboardDelay () {}, updateScreenMetrics () {} }
+  const capture = overrides => new Promise(resolve => owner.session.handler({
+    frame: owner.mainFrame, userGesture: true, videoRequested: true, ...overrides
+  }, resolve))
+  const control = prepareControl(owner, robot, () => control.release(), { desktopCapturer, screen })
+  return { capture, control, desktopCapturer, owner, primary, screen }
+}
+
+test('one capture of the primary display is granted to the approving frame', async () => {
+  const { capture, control, owner } = setup()
+  assert.equal(await capture({ frame: {} }), null)
+  assert.equal(await capture({ userGesture: false }), null)
+  assert.equal(await capture({ audioRequested: true }), null)
+  assert.equal(await capture({ videoRequested: false }), null)
+  assert.deepEqual(await capture(), { video: { display_id: '7' } })
+  assert.equal(await capture(), null)
+  control.release()
+  assert.equal(owner.session.handler, null)
+})
+
+test('a display change aborts pending capture while a work area change does not', async () => {
+  const { capture, owner, primary, screen } = setup()
+  screen.emit('display-metrics-changed', {}, primary, ['workArea'])
+  const pending = capture()
+  screen.emit('display-metrics-changed', {}, primary, ['scaleFactor'])
+  assert.equal(await pending, null)
+  assert.equal(owner.session.handler, null)
+  assert.deepEqual(screen.eventNames(), [])
+})
+
+test('an unidentified screen on a multi-display host is never selected', async () => {
+  const { capture, control, desktopCapturer } = setup()
+  desktopCapturer.getSources = async () => [{ display_id: '' }]
+  assert.equal(await capture(), null)
+  control.release()
+})

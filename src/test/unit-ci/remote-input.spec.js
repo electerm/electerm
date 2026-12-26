@@ -1,0 +1,130 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { createRemoteInput } = require('../../app/lib/remote-input')
+
+// No Electron or native input library. Only record the calls the adapter makes.
+function setup (platform) {
+  const calls = []
+  const record = method => (...args) => calls.push([method, ...args])
+  const robot = {
+    setMouseDelay: record('mouseDelay'),
+    setKeyboardDelay: record('keyDelay'),
+    updateScreenMetrics: record('update'),
+    keyToggle: record('key'),
+    mouseToggle: record('button'),
+    mouseClick: record('click'),
+    moveMouse: record('move'),
+    dragMouse: record('drag'),
+    scrollMouse: record('scroll')
+  }
+  const { handle, release } = createRemoteInput(robot, { x: 10, y: 20, width: 800, height: 600, scaleFactor: 2 }, platform)
+  assert.deepEqual(calls.splice(0), [['mouseDelay', 0], ['keyDelay', 0], ['update']])
+  const key = (code, down = true) => handle({ type: 'key', code, down })
+  return { handle, release, key, calls, robot }
+}
+
+test('macOS uses points and emits drag events from mouse down through release', () => {
+  const { handle, calls } = setup('darwin')
+  handle({ type: 'button', button: 0, down: true, x: 0, y: 0 })
+  handle({ type: 'move', x: 0.5, y: 0.5 })
+  handle({ type: 'button', button: 0, down: false, x: 1, y: 1 })
+  handle({ type: 'move', x: 1, y: 0 })
+  assert.deepEqual(calls, [
+    ['move', 10, 20], ['button', 'down', 'left'],
+    ['drag', 410, 320, 'left'],
+    ['drag', 809, 619, 'left'], ['button', 'up', 'left'],
+    ['move', 809, 20]
+  ])
+})
+
+test('macOS sends a double click without leaving a mouse button held', () => {
+  const { handle, calls, release } = setup('darwin')
+  const button = { type: 'button', x: 0, y: 0, button: 0 }
+  for (const clicks of [1, 2]) {
+    handle({ ...button, clicks, down: true })
+    handle({ ...button, clicks, down: false })
+  }
+  release()
+  assert.equal(calls.some(([name]) => name === 'drag'), false)
+  assert.deepEqual(calls.filter(([name]) => ['click', 'button'].includes(name)), [
+    ['button', 'down', 'left'], ['button', 'up', 'left'], ['click', 'left', true]
+  ])
+})
+
+test('Windows and X11 scale display coordinates and translate wheel units', () => {
+  const wheel = { type: 'wheel', dx: 100, dy: -100, x: 1, y: 1 }
+  const win = setup('win32')
+  win.handle(wheel)
+  assert.deepEqual(win.calls, [['move', 1619, 1239], ['scroll', -120, 120]])
+  const linux = setup('linux')
+  linux.handle({ ...wheel, dx: 50, dy: -20 })
+  linux.handle({ ...wheel, dx: 50, dy: -80 })
+  linux.handle({ ...wheel, dx: 1e100, dy: 0 })
+  assert.deepEqual(linux.calls.filter(([name]) => name === 'scroll'), [['scroll', -1, 1], ['scroll', -12, 0]])
+})
+
+test('keyboard translation covers standard keyboard, editing, arrows and numpad', () => {
+  const { key, calls } = setup('win32')
+  const names = [
+    ['KeyQ', 'q'], ['Digit0', '0'], ['F12', 'f12'], ['F24', 'f24'],
+    ['ControlLeft', 'control'], ['AltRight', 'right_alt'], ['ShiftLeft', 'shift'],
+    ['Backslash', '\\'], ['Quote', "'"], ['Period', '.'], ['BracketRight', ']'],
+    ['ArrowLeft', 'left'], ['PageDown', 'pagedown'], ['Escape', 'escape'],
+    ['Numpad7', 'numpad_7'], ['NumpadAdd', 'numpad_+'], ['NumpadEnter', 'enter']
+  ]
+  for (const [code, name] of names) {
+    assert.equal(key(code), true)
+    assert.equal(key(code, false), true)
+    assert.deepEqual(calls.splice(0), [['key', name, 'down', []], ['key', name, 'up']])
+  }
+  const linux = setup('linux')
+  linux.key('Numpad7')
+  assert.deepEqual(linux.calls, [['key', '7', 'down', []]])
+})
+
+test('blur and teardown release all held keys and buttons once, including repeats', () => {
+  const { key, calls, handle, release } = setup('darwin')
+  key('MetaLeft')
+  key('ShiftRight')
+  key('KeyV')
+  key('KeyV')
+  assert.deepEqual(calls.at(-1), ['key', 'v', 'down', ['command', 'shift']])
+  handle({ type: 'button', button: 2, down: true, x: 0, y: 0 })
+  handle({ type: 'button', button: 1, down: true, x: 0, y: 0 })
+  calls.length = 0
+  handle({ type: 'release' })
+  release()
+  assert.deepEqual(calls, [
+    ['button', 'up', 'right'], ['button', 'up', 'middle'],
+    ['key', 'v', 'up'], ['key', 'shift', 'up'], ['key', 'command', 'up']
+  ])
+})
+
+test('failed or unsupported native keys do not prevent cleanup of other keys', () => {
+  const { key, robot, release, calls } = setup('darwin')
+  const toggle = robot.keyToggle
+  robot.keyToggle = (name, action, flags) => {
+    if (name === 'insert' || (name === 'a' && action === 'up')) throw new Error('unavailable')
+    toggle(name, action, flags)
+  }
+  key('MetaLeft')
+  key('MetaRight')
+  key('MetaLeft', false)
+  assert.equal(key('Insert'), false)
+  key('KeyA')
+  release()
+  assert.deepEqual(calls.filter(([, , action]) => action === 'up').map(([, name]) => name), ['command'])
+})
+
+test('invalid input and unsolicited ups do not affect the local desktop', () => {
+  const { handle, calls } = setup('linux')
+  for (const event of [
+    null, [], 'key', {}, { type: 'mouseClick' },
+    { type: 'move', x: NaN, y: 0 }, { type: 'move', x: 1.01, y: 0 }, { type: 'move', x: 0, y: '1' },
+    { type: 'button', x: 0, y: 0, button: 1, down: false }, { type: 'button', x: 0, y: 0, button: 3, down: true },
+    { type: 'wheel', x: 0, y: 0, dx: Infinity, dy: 0 }, { type: 'wheel', x: 0, y: 0, dy: -10 },
+    { type: 'key', code: 'KeyA', down: 1 }, { type: 'key', code: 'ShiftLeft', down: false },
+    { type: 'key', code: 'constructor', down: true }, { type: 'key', code: 'audio_play', down: true }
+  ]) assert.equal(handle(event), false)
+  assert.deepEqual(calls, [])
+})

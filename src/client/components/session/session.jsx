@@ -17,7 +17,9 @@ import { pick } from 'lodash-es'
 import classnames from 'classnames'
 import {
   paneMap,
+  remoteDesktopTypes,
   terminalRdpType,
+  terminalRemoteType,
   terminalVncType,
   terminalWebType,
   terminalTelnetType,
@@ -34,10 +36,13 @@ import { isNativeRdpTab } from '../rdp/native-rdp.js'
 import LazyBoundary from '../common/lazy-boundary'
 import './session.styl'
 
-const RdpSession = lazy(() => import('../rdp/rdp-session'))
-const VncSession = lazy(() => import('../vnc/vnc-session'))
+const desktopViewers = {
+  [terminalRdpType]: lazy(() => import('../rdp/rdp-session')),
+  [terminalVncType]: lazy(() => import('../vnc/vnc-session')),
+  [terminalSpiceType]: lazy(() => import('../spice/spice-session')),
+  [terminalRemoteType]: lazy(() => import('../electerm-remote/remote-session'))
+}
 const WebSession = lazy(() => import('../web/web-session.jsx'))
-const SpiceSession = lazy(() => import('../spice/spice-session'))
 const e = window.translate
 const splitKey = 'session.splitView'
 const minFilePaneWidth = 240
@@ -273,8 +278,11 @@ export default class SessionWrapper extends Component {
     if (isNativeRdpTab(tab)) {
       return <NativeRdpSession tab={tab} editTab={this.props.editTab} />
     }
-    if (type === terminalRdpType || type === terminalVncType || type === terminalSpiceType) {
-      const rdpProps = {
+    if (remoteDesktopTypes.has(type)) {
+      if (type === terminalRemoteType && window.et.isWebApp) {
+        return <div className='pd2' role='alert'>{e('Open this bookmark in the Electerm desktop app.')}</div>
+      }
+      const remoteProps = {
         tab: this.props.tab,
         ...pick(this.props, [
           'resolutions',
@@ -296,30 +304,10 @@ export default class SessionWrapper extends Component {
             'fullscreenIcon'
           ])
       }
-      if (type === terminalVncType) {
-        return (
-          <LazyBoundary>
-            <VncSession
-              {...rdpProps}
-            />
-          </LazyBoundary>
-        )
-      }
-      if (type === terminalSpiceType) {
-        return (
-          <LazyBoundary>
-            <SpiceSession
-              {...rdpProps}
-            />
-          </LazyBoundary>
-        )
-      }
-
+      const Viewer = desktopViewers[type]
       return (
         <LazyBoundary>
-          <RdpSession
-            {...rdpProps}
-          />
+          <Viewer {...remoteProps} />
         </LazyBoundary>
       )
     }
@@ -388,12 +376,10 @@ export default class SessionWrapper extends Component {
 
   isNotTerminalType = () => {
     const { type } = this.props.tab
-    return type === terminalRdpType ||
-      type === terminalVncType ||
+    return remoteDesktopTypes.has(type) ||
       type === terminalWebType ||
       type === terminalTelnetType ||
-      type === terminalFtpType ||
-      type === terminalSpiceType
+      type === terminalFtpType
   }
 
   paneSize = percent => {

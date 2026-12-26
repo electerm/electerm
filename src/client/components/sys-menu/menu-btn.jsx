@@ -8,6 +8,7 @@ import {
 } from 'antd'
 import {
   CodeOutlined,
+  DesktopOutlined,
   PlusSquareOutlined,
   BookOutlined,
   ClockCircleOutlined,
@@ -25,6 +26,7 @@ import {
 } from '@ant-design/icons'
 import logoSvg from '@electerm/electerm-resource/res/imgs/electerm.svg?raw'
 import { shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
+import { terminalRemoteLabel } from '../../common/constants'
 import MenuRender from './sys-menu.jsx'
 
 const e = window.translate
@@ -148,12 +150,20 @@ class MenuBtn extends PureComponent {
         text: e('close')
       }
     )
+    if (!window.et.isWebApp) {
+      items.splice(1, 0, {
+        key: 'remoteHost',
+        action: () => { window.store.showRemoteHost = true },
+        icon: DesktopOutlined,
+        text: terminalRemoteLabel
+      })
+    }
     return this.filterMenus(items)
   }
 
   // Only show menus listed in window.et.sysMenus, when it is defined,
   // eg: window.et.sysMenus = ['onNewSsh', 'bookmarks', 'openSetting', 'close']
-  // available keys: onNewSsh, addTab, bookmarks, history, sessions, layout,
+  // available keys: onNewSsh, remoteHost, addTab, bookmarks, history, sessions, layout,
   // openAbout, openSetting, openDevTools, zoom, minimize, maximize, reload,
   // onCheckUpdate, restart, close
   filterMenus = (items) => {

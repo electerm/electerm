@@ -62,6 +62,9 @@ export const statusMap = buildConst([
   'warning'
 ])
 
+export const terminalRemoteType = 'electerm-remote'
+export const terminalRemoteLabel = 'Electerm Remote'
+
 export const connectionMap = buildConst([
   'ssh',
   'telnet',
@@ -70,6 +73,7 @@ export const connectionMap = buildConst([
   'web',
   'rdp',
   'vnc',
+  terminalRemoteType,
   'ftp',
   'spice'
 ])
@@ -153,6 +157,7 @@ export const terminalTelnetType = 'telnet'
 export const terminalLocalType = 'local'
 export const terminalFtpType = 'ftp'
 export const terminalSpiceType = 'spice'
+export const remoteDesktopTypes = new Set([terminalRdpType, terminalVncType, terminalSpiceType, terminalRemoteType])
 export const openedSidebarKey = 'opened-sidebar'
 export const sidebarPinnedKey = 'sidebar-pinned'
 export const leftSideBarOpenKey = 'left-side-bar-open'

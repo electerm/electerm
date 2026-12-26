@@ -24,14 +24,16 @@ export default function SubmitButtons ({
 }) {
   return (
     <div className='bf-actions'>
-      <Button
-        className='bf-action-test'
-        icon={<ExperimentOutlined />}
-        loading={testing}
-        onClick={onTestConnection}
-      >
-        {e('testConnection')}
-      </Button>
+      {onTestConnection && (
+        <Button
+          className='bf-action-test'
+          icon={<ExperimentOutlined />}
+          loading={testing}
+          onClick={onTestConnection}
+        >
+          {e('testConnection')}
+        </Button>
+      )}
       <Button icon={<LinkOutlined />} onClick={onConnect}>
         {e('connect')}
       </Button>

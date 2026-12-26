@@ -1,0 +1,57 @@
+.remote-host
+  display grid
+  gap 12px
+  padding-top 14px
+  p
+    margin 0
+  [role=alert]
+    color var(--error, #dc5555)
+
+.remote-address
+  display grid
+  grid-template-columns 1fr 108px
+  gap 12px
+  label
+    display grid
+    gap 4px
+  .ant-input-number
+    width 100%
+
+.remote-sharing
+  position fixed
+  z-index 2000
+  bottom 16px
+  left 50%
+  transform translateX(-50%)
+  display flex
+  align-items center
+  gap 14px
+  padding 8px 10px 8px 16px
+  background var(--main)
+  color var(--text)
+  border 1px solid var(--error, #dc5555)
+  border-radius 8px
+  box-shadow 0 4px 16px rgba(0,0,0,.3)
+  -webkit-app-region no-drag
+
+.remote-video
+  object-fit contain
+  background black
+  touch-action none
+  outline none
+
+.remote-wait
+  display flex
+  flex-direction column
+  align-items center
+  justify-content center
+  gap 14px
+  padding 16px
+  word-break break-word
+  text-align center
+  color var(--text)
+
+.remote-code
+  font 600 22px monospace
+  letter-spacing 1px
+  user-select text

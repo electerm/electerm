@@ -44,6 +44,9 @@ async function prepare () {
   }
   execSync('npm install --omit=dev', { cwd: app, stdio: 'inherit' })
   rm('-rf', 'work/app/node_modules/.bin', 'work/app/node_modules/cpu-features', 'work/app/package-lock.json')
+  // RobotJS ships Node-API binaries. Rebuilding it would require X11
+  // development headers, even on targets where hosting is unavailable.
+  fs.rmSync(resolve(app, 'node_modules/robotjs/binding.gyp'), { force: true })
   if (isWin && !legacy) {
     require('./prepare-windows-pty')(resolve(app, 'node_modules/node-pty'), process.arch)
   }
