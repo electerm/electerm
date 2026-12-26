@@ -28,6 +28,21 @@ function str (value, max = 500) {
   return typeof value === 'string' && value.length <= max ? value : ''
 }
 
+// Use the first spelling in the index for a label, so "SFTP" and "sftp"
+// share a filter without losing the registry's capitalization.
+function sanitizeLabels (values, labels) {
+  if (!Array.isArray(values)) return []
+  const result = new Set()
+  for (const value of values.slice(0, 32)) {
+    const label = str(value, 100).trim()
+    if (!label) continue
+    const key = label.toLowerCase()
+    if (!labels.has(key)) labels.set(key, label)
+    result.add(labels.get(key))
+  }
+  return [...result]
+}
+
 async function loadJson (path) {
   const data = await fetchFromServer({
     action: 'fetch',
@@ -56,7 +71,7 @@ function isSummary (item) {
     item.status === 'public'
 }
 
-function sanitizeSummary (item) {
+function sanitizeSummary (item, categories, tags) {
   return {
     id: item.id,
     ref: item.ref,
@@ -68,6 +83,8 @@ function sanitizeSummary (item) {
     version: str(item.version, 64),
     name: str(item.name, 200) || item.id,
     description: str(item.description, 2000),
+    categories: sanitizeLabels(item.categories, categories),
+    tags: sanitizeLabels(item.tags, tags),
     i18n: sanitizeWidgetI18n(item.i18n),
     author: str(item.author, 200),
     license: str(item.license, 100),
@@ -85,17 +102,19 @@ export async function loadWidgetRegistry () {
     loadJson('/revocations.json').catch(() => ({ revocations: [] }))
   ])
   const lang = currentLang()
+  const categories = new Map()
+  const tags = new Map()
   const widgets = Array.isArray(index.widgets)
     ? index.widgets
       .filter(isSummary)
-      .map(item => localizeRegistryWidget(sanitizeSummary(item), lang))
+      .map(item => localizeRegistryWidget(sanitizeSummary(item, categories, tags), lang))
     : []
   const revocations = Array.isArray(revoked.revocations)
     ? revoked.revocations
       .filter(item => item && typeof item.id === 'string' && ID.test(item.id))
       .map(item => ({ id: item.id, ref: str(item.ref, 64), reason: str(item.reason, 500) }))
     : []
-  return { widgets, revocations }
+  return { widgets, revocations, categories: [...categories.values()], tags: [...tags.values()] }
 }
 
 /**
