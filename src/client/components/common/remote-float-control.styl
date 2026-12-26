@@ -4,6 +4,10 @@
   right 10px
   z-index 9999
 
+// Keep the same gap below the native Windows caption buttons in fullscreen.
+.wco .remote-float-control
+  top calc(env(titlebar-area-height, 36px) + 10px)
+
 .remote-float-control-inline
   display inline-block
   position relative
