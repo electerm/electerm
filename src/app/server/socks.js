@@ -4,6 +4,7 @@
 
 const { request } = require('http')
 const { isIP } = require('net')
+const formatHostPort = require('../common/format-host-port')
 
 /**
  * url hostname without the brackets a URL keeps around an IPv6 literal
@@ -67,7 +68,7 @@ module.exports = (initOptions) => {
         hostname: plainHostname(hostname),
         port: proxyPort,
         host: proxyHost,
-        path: `${host}:${port}`,
+        path: formatHostPort(host, port),
         method: 'CONNECT',
         timeout: readyTimeout,
         headers: {}
