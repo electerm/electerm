@@ -73,6 +73,17 @@ test('Windows keeps the titlebar draggable with long titles, overflowing tabs an
     expect(await hitTest(geometry.add)).toBe(HTCLIENT)
     expect(await hitTest(geometry.maximize)).toBe(HTMAXBUTTON)
 
+    await test.step('The fullscreen exit menu clears the native caption buttons', async () => {
+      await page.locator('.session-current .fullscreen-control-icon').click()
+      const menu = page.locator('.session-current .remote-float-btn')
+      await expect(menu).toBeVisible()
+      const box = await menu.boundingBox()
+      expect(await hitTest({ x: box.x + box.width / 2, y: box.y + 1 })).toBe(HTCLIENT)
+      await menu.click()
+      await page.locator('.anticon-fullscreen-exit').click()
+      await expect(addBtn).toBeVisible()
+    })
+
     await page.evaluate(() => {
       for (let i = 0; i < 10; i++) window.store.addTab()
     })
