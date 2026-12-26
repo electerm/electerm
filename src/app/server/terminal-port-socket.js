@@ -66,13 +66,16 @@ class TerminalPortSocket extends EventEmitter {
         this.expiry = null
         this.onOpen()
         if (this.readyState === 2) this.close()
+      } else if (frame.type === 'input-boundary' && this.opened) {
+        this.emit('input-boundary')
+        if (this.port === port && this.opened) this.post({ type: 'input-boundary' })
       } else if (frame.type === 'drained' && this.opened && this.pendingDrains) {
         this.pendingDrains--
         this.resumeOutput()
       } else if (frame.type === 'data' && this.opened) {
         const { data } = frame
         if (typeof data === 'string') {
-          this.emit('message', data)
+          this.emit('message', data, frame.interrupt === true)
         } else if (data instanceof ArrayBuffer || data instanceof Uint8Array) {
           this.emit('message', Buffer.from(data))
         }
@@ -98,6 +101,38 @@ class TerminalPortSocket extends EventEmitter {
 
   shouldDrain (bufferedBytes) {
     return this.opened && this.outputStreams && this.outputBytes + bufferedBytes >= drainIntervalBytes
+  }
+
+  // Desktop SSH merges stderr into the channel before it can be paused.
+  // read(n) on a paused Node Readable emits 'data' synchronously. Take just
+  // the bytes already queued when Ctrl+C was sent, through the usual logger
+  // and transfer parsers. Do not resume or credit any outstanding drains.
+  readInterruptedOutput () {
+    const channel = this.outputStreams?.[0]
+    if (!this.pausedStreams.includes(channel) || !channel.isPaused?.() ||
+        channel.readableLength < 2 * drainIntervalBytes) return
+    const chunks = []
+    this.interruptedOutput = chunks
+    try {
+      let remaining = channel.readableLength
+      while (remaining && this.opened && !channel.destroyed) {
+        const chunk = channel.read(Math.min(remaining, drainIntervalBytes))
+        if (!chunk?.length) break
+        remaining -= chunk.length
+      }
+    } finally {
+      this.interruptedOutput = null
+      if (chunks.length) this.send(Buffer.concat(chunks), true)
+    }
+  }
+
+  sendOutput (chunk) {
+    if (this.interruptedOutput) {
+      this.interruptedOutput.push(chunk)
+      return
+    }
+    this.send(chunk)
+    this.trackOutput(chunk.length)
   }
 
   // Only pause this shell's readable streams. Other shells may share its
@@ -154,9 +189,13 @@ class TerminalPortSocket extends EventEmitter {
     }
   }
 
-  send (chunk) {
+  send (chunk, interrupted = false) {
     if (this.readyState !== 1) return
-    if (this.opened && this.post({ type: 'data', data: portData(chunk) })) return
+    if (this.opened) {
+      const frame = { type: 'data', data: portData(chunk) }
+      if (interrupted) frame.interrupted = true
+      if (this.post(frame)) return
+    }
 
     let size = typeof chunk === 'string' ? Buffer.byteLength(chunk) : chunk.byteLength
     let data

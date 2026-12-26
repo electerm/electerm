@@ -14,6 +14,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('fs')
 const childProcess = require('child_process')
+const { parseQuickConnect } = require('../../app/common/parse-quick-connect')
 
 const MOD = '../../../src/app/lib/native-rdp-win'
 
@@ -98,6 +99,13 @@ test('buildRdpFileContent writes the connection without the password', () => {
   assert.doesNotMatch(content, /prompt for credentials/)
   assert.match(content, /enablecredsspsupport:i:1/)
   assert.ok(!/password/i.test(content), 'the .rdp file must not carry the password')
+})
+
+test('buildRdpFileContent brackets an IPv6 address exactly once before the port', () => {
+  const { buildRdpFileContent } = getMod()
+  const parsed = parseQuickConnect('rdp://[2001:db8::1]:3390')
+  assert.match(buildRdpFileContent(parsed), /^full address:s:\[2001:db8::1\]:3390\r\n/)
+  assert.match(buildRdpFileContent({ host: '[::1]' }), /^full address:s:\[::1\]:3389\r\n/)
 })
 
 test('buildRdpFileContent defaults to port 3389 and enables NLA', () => {

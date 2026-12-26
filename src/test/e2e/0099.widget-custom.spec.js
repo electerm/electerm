@@ -14,6 +14,90 @@ test.setTimeout(90000)
 
 const WIDGETS = path.resolve(process.cwd(), 'src/test/fixtures/widgets')
 
+test('online widgets combine category, tags and search', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
+    await page.evaluate(() => {
+      // Registry fetches use the desktop channel, outside browser routing.
+      const socket = window.et.commonWs
+      const send = socket.send
+      const base = { status: 'public', ref: 'a'.repeat(40), digest: 'sha256:' + 'b'.repeat(64) }
+      const widgets = [
+        { ...base, id: 'split', categories: ['Interface', 'File Transfer'], tags: ['SFTP', 'layout', ' Layout ', null] },
+        { ...base, id: 'server', categories: ['File Transfer'], tags: ['sftp'] },
+        { ...base, id: 'panes', categories: ['Interface'], tags: ['layout'] },
+        { ...base, id: 'legacy', tags: 'invalid' }
+      ]
+      socket.send = msg => {
+        if (msg.action === 'fetch' && msg.options.url.endsWith('/index.json')) {
+          return socket.receive({ id: msg.id, data: { widgets } })
+        }
+        if (msg.action === 'fetch' && msg.options.url.endsWith('/revocations.json')) {
+          return socket.receive({ id: msg.id, data: { revocations: [] } })
+        }
+        send(msg)
+      }
+      window.store.openWidgetsModal()
+    })
+    await page.getByRole('tab', { name: 'Online', exact: true }).click()
+    const names = page.locator('.ow-item-head > span:first-child')
+    const search = page.locator('.ow-filters').getByRole('searchbox')
+    const category = page.getByRole('combobox', { name: 'Category' })
+    const tags = page.getByRole('combobox', { name: 'Tags' })
+    const options = page.locator('.ant-select-dropdown:visible .ant-select-item-option-content')
+    const badges = page.locator('.ow-item').first().locator('.ow-labels')
+    await expect(names).toHaveText(['split', 'server', 'panes', 'legacy'])
+    await expect(badges.getByRole('button')).toHaveText([
+      'Interface', 'File Transfer', 'SFTP', 'layout'
+    ])
+    await search.fill('sftp')
+    await expect(names).toHaveText(['split', 'server'])
+    await search.fill('interface')
+    await expect(names).toHaveText(['split', 'panes'])
+    await search.clear()
+    await category.click()
+    await expect(options).toHaveText(['File Transfer', 'Interface'])
+    await options.getByText('File Transfer').click()
+    await expect(names).toHaveText(['split', 'server'])
+    await tags.click()
+    await expect(options).toHaveText(['layout', 'SFTP'])
+    // "panes" also has the layout tag but belongs to a different category.
+    await options.getByText('layout').click()
+    await expect(names).toHaveText(['split'])
+    await options.getByText('SFTP').click()
+    await tags.press('Escape')
+    await expect(names).toHaveText(['split'])
+    await search.fill('server')
+    await expect(page.getByText('No widgets found.')).toBeVisible()
+    await search.clear()
+    await page.locator('.ow-filters .ant-select-single .ant-select-clear').click()
+    await expect(names).toHaveText(['split'])
+
+    // Row badges replace the current filters, even when already selected.
+    const layout = badges.getByRole('button', { name: 'layout' })
+    await layout.click()
+    await expect(names).toHaveText(['split', 'panes'])
+    await search.fill('split')
+    await badges.getByRole('button', { name: 'File Transfer' }).click()
+    await expect(search).toHaveValue('')
+    await expect(page.locator('.ow-filters .ant-select-single')).toContainText('File Transfer')
+    await expect(page.locator('.ow-filters .ant-select-multiple')).toContainText('Tags')
+    await expect(names).toHaveText(['split', 'server'])
+    await search.fill('split')
+    await layout.press('Enter')
+    await expect(search).toHaveValue('')
+    await expect(page.locator('.ow-filters .ant-select-single')).toContainText('Category')
+    await expect(page.locator('.ow-filters .ant-select-multiple')).toContainText('layout')
+    await expect(names).toHaveText(['split', 'panes'])
+    await page.locator('.ow-filters .ant-select-multiple .ant-select-clear').click()
+    await expect(names).toHaveText(['split', 'server', 'panes', 'legacy'])
+  } finally {
+    await app.close()
+  }
+})
+
 test('custom widget UI talks to the host', async () => {
   const dataPath = appOptions.env.DATA_PATH
   const app = await electron.launch(appOptions)

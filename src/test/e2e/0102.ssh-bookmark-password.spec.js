@@ -123,3 +123,43 @@ test('a saved SSH bookmark reuses only a password the user opted to save after l
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('the copy menu hides a password that the copied value keeps', async () => {
+  test.setTimeout(60000)
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-copy-bookmark-'))
+  let app
+  try {
+    app = await electron.launch(isolatedAppOptions(root))
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
+    for (const type of ['spice', 'vnc']) {
+      const password = `${type}?test%3Fpass`
+      await page.evaluate(({ type, password }) => {
+        const bookmark = { id: `copy-${type}`, type, host: 'example.com', port: 5930, password }
+        window.store.addItem(bookmark, 'bookmarks')
+        window.store.openBookmarkEdit(window.store.bookmarks.find(b => b.id === bookmark.id))
+      }, { type, password })
+      await expect(page.locator(`#${type}-form`)).toBeVisible()
+      const menu = page.locator('.bookmark-copy-menu:not(.ant-dropdown-hidden)')
+      const copy = async name => {
+        await page.locator('.bf-heading-actions').getByRole('button', { name: 'Copy' }).click()
+        const item = menu.getByRole('menuitem').filter({ hasText: name })
+        await expect(item).toBeVisible()
+        const shown = await menu.evaluate(el => el.innerHTML)
+        expect(shown).toContain('••••')
+        expect(shown).not.toContain('test%3Fpass')
+        expect(shown).not.toContain('test%253Fpass')
+        await item.click()
+        await expect(menu).toHaveCount(0)
+        return page.evaluate(() => window.pre.readClipboard())
+      }
+      const link = await copy(`${type}://`)
+      const parsed = await page.evaluate(link => window.store.parseQuickConnect(link), link)
+      expect(parsed).toMatchObject({ type, host: 'example.com', port: 5930, password })
+      expect(JSON.parse(await copy('JSON')).password).toBe(password)
+    }
+  } finally {
+    await app?.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

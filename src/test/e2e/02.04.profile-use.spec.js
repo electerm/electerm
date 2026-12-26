@@ -137,8 +137,10 @@ describe('ssh profile login', function () {
       await copyMenu.click()
       const json = page.getByRole('menuitem').filter({ hasText: 'JSON' }).locator('span[title]').first()
       const preview = JSON.parse(await json.getAttribute('title'))
-      expect([preview.password, preview.privateKeyPath, preview.identityFiles]).deep.equal(['updated password', '/new/key', undefined])
-      await copyMenu.click()
+      expect(preview.password).equal('••••')
+      await json.click()
+      const copied = JSON.parse(await page.evaluate(() => window.pre.readClipboard()))
+      expect([copied.password, copied.privateKeyPath, copied.identityFiles]).deep.equal(['updated password', '/new/key', undefined])
       const save = form.locator('.bf-actions').getByText(e('save'), { exact: true })
       await save.click()
       await page.waitForFunction(() => {

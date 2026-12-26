@@ -6,6 +6,7 @@ import { Button, Dropdown } from 'antd'
 import { CopyOutlined, ShareAltOutlined } from '@ant-design/icons'
 import { copy } from '../../common/clipboard'
 import { stringifyQuickConnect } from '../../common/quick-connect-string'
+import { credentialMask, redactCredential } from '../ai/agent-redaction'
 
 const e = window.translate
 
@@ -37,12 +38,16 @@ function label (name, value) {
   )
 }
 
+// The menu shows its values on screen, so credentials are masked there.
+function withoutCredentials (values) {
+  return JSON.parse(JSON.stringify(values, (key, value) => value ? redactCredential(key, value) : value))
+}
+
 export default function CopyBookmark ({ getValues }) {
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState([])
 
-  const getStrings = () => {
-    const values = getValues() || {}
+  const getStrings = (values = getValues() || {}) => {
     return {
       sftp: sftpLink(values),
       quickConnect: stringifyQuickConnect(values),
@@ -55,12 +60,12 @@ export default function CopyBookmark ({ getValues }) {
     if (!next) {
       return
     }
-    const { sftp, quickConnect, json } = getStrings()
+    const { sftp, quickConnect, json } = getStrings(withoutCredentials(getValues() || {}))
     const items = [
       {
         key: 'quickConnect',
         disabled: !quickConnect,
-        label: label(e('quickConnect'), quickConnect)
+        label: label(e('quickConnect'), quickConnect.replaceAll(encodeURIComponent(credentialMask), credentialMask))
       },
       {
         key: 'json',
