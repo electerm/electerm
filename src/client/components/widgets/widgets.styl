@@ -187,6 +187,34 @@
   min-width 60px
   font-family monospace
 
+.ow-filters
+.ow-labels
+  display flex
+  flex-wrap wrap
+.ow-filters
+  align-items flex-start
+  gap 6px
+  .ant-input-search
+    flex-basis 100%
+  .ant-select
+    flex 1 1 120px
+    min-width 0
+.ow-labels
+  gap 4px
+  margin 2px 0
+  button
+    display flex
+    padding 0
+    background none
+    border 0
+    border-radius 4px
+    cursor pointer
+    &:hover, &:focus-visible
+      outline 1px solid var(--primary)
+  .ant-tag
+    white-space normal
+    overflow-wrap anywhere
+
 // online registry rows: antd 6 deprecated `List`, so these replace its
 // item chrome (a rule between rows, no rule after the last one)
 .ow-item

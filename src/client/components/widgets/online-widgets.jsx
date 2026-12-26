@@ -11,13 +11,15 @@
  * shared utility classes; the row chrome is the `.ow-item` rules in
  * widgets.styl. antd 6 deprecated `List`, so the rows are plain markup.
  */
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   Alert,
   Button,
   Input,
+  Select,
   Space,
   Spin,
+  Tag,
   Typography
 } from 'antd'
 import Modal from '../common/modal'
@@ -40,10 +42,16 @@ function formatSize (size) {
   return `${(size / 1024).toFixed(size < 1024 * 1024 ? 0 : 1)} KB`
 }
 
+function labelOptions (labels) {
+  return labels.map(value => ({ value, label: value })).sort((a, b) => a.label.localeCompare(b.label))
+}
+
 export default function OnlineWidgets ({ installed, onInstalled }) {
-  const [records, setRecords] = useState([])
-  const [revocations, setRevocations] = useState([])
+  const [registry, setRegistry] = useState({ widgets: [], revocations: [], categories: [], tags: [] })
   const [keyword, setKeyword] = useState('')
+  const [category, setCategory] = useState()
+  const [tags, setTags] = useState([])
+  const filtersRef = useRef(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busyId, setBusyId] = useState('')
@@ -53,8 +61,11 @@ export default function OnlineWidgets ({ installed, onInstalled }) {
     setError('')
     try {
       const res = await loadWidgetRegistry()
-      setRecords(res.widgets)
-      setRevocations(res.revocations)
+      setRegistry({
+        ...res,
+        categories: labelOptions(res.categories),
+        tags: labelOptions(res.tags)
+      })
     } catch (err) {
       setError((err && err.message) || String(err))
     } finally {
@@ -119,13 +130,35 @@ export default function OnlineWidgets ({ installed, onInstalled }) {
   const installedIds = new Set(
     (installed || []).filter(w => w.builtin === false).map(w => w.id)
   )
-  const revokedIds = new Set(revocations.map(r => r.id))
-  const filtered = keyword
-    ? records.filter(record => {
-      const haystack = `${record.name} ${record.description} ${record.author} ${record.repo}`.toLowerCase()
-      return haystack.includes(keyword.toLowerCase())
-    })
-    : records
+  const revokedIds = new Set(registry.revocations.map(r => r.id))
+  const query = keyword.trim().toLowerCase()
+  const filtered = registry.widgets.filter(record => {
+    if (category && !record.categories.includes(category)) return false
+    if (!tags.every(tag => record.tags.includes(tag))) return false
+    if (!query) return true
+    const fields = [record.name, record.description, record.author, record.repo, ...record.categories, ...record.tags]
+    return fields.join(' ').toLowerCase().includes(query)
+  })
+
+  const renderLabel = (type, label) => {
+    const isCategory = type === 'category'
+    const filterOnly = () => {
+      setKeyword('')
+      setCategory(isCategory ? label : undefined)
+      setTags(isCategory ? [] : [label])
+      filtersRef.current?.scrollIntoView({ block: 'nearest' })
+    }
+    return (
+      <button
+        key={`${type}-${label}`}
+        type='button'
+        title={`${e('filter')} · ${e(type)} · ${label}`}
+        onClick={filterOnly}
+      >
+        <Tag color={isCategory ? 'blue' : undefined}>{label}</Tag>
+      </button>
+    )
+  }
 
   const renderItem = (record) => {
     const isInstalled = installedIds.has(record.id)
@@ -140,6 +173,12 @@ export default function OnlineWidgets ({ installed, onInstalled }) {
         </div>
         <Space orientation='vertical' size={2} className='width-100'>
           <span className='wordbreak'>{record.description}</span>
+          {(record.categories.length > 0 || record.tags.length > 0) && (
+            <div className='ow-labels'>
+              {record.categories.map(label => renderLabel('category', label))}
+              {record.tags.map(label => renderLabel('tags', label))}
+            </div>
+          )}
           <Text type='secondary' className='wordbreak'>
             {record.author || 'unknown'} · {record.host}/{record.owner}/{record.repo} · {record.license || 'no license'}
           </Text>
@@ -174,14 +213,40 @@ export default function OnlineWidgets ({ installed, onInstalled }) {
 
   return (
     <div className='item-list'>
-      <div className='pd1y'>
+      <div className='pd1y ow-filters' ref={filtersRef}>
         <Input.Search
           type='text'
+          allowClear
           placeholder={e('search')}
           value={keyword}
           onChange={ev => setKeyword(ev.target.value)}
           className='form-control'
         />
+        {registry.categories.length > 0 && (
+          <Select
+            allowClear
+            showSearch
+            popupMatchSelectWidth={200}
+            aria-label={e('category')}
+            placeholder={e('category')}
+            value={category}
+            options={registry.categories}
+            onChange={setCategory}
+          />
+        )}
+        {registry.tags.length > 0 && (
+          <Select
+            allowClear
+            mode='multiple'
+            maxTagCount={3}
+            popupMatchSelectWidth={200}
+            aria-label={e('tags')}
+            placeholder={e('tags')}
+            value={tags}
+            options={registry.tags}
+            onChange={setTags}
+          />
+        )}
       </div>
       {error
         ? <Alert
