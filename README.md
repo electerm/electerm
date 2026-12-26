@@ -98,6 +98,7 @@ Thank you to Shengsuanyun for sponsoring Electerm! Shengsuanyun gives AI-native 
 ## Features
 
 - Works as a terminal/file manager, ssh/sftp/ftp/telnet/serialport/RDP/VNC/Spice client
+- [Electerm Remote](src/docs/electerm-remote.md) shares a desktop with mouse and keyboard control between two Electerm desktop apps on a LAN
 - Global hotkey to toggle window visibility (similar to guake, default is `ctrl + 2`)
 - 🇺🇸 🇨🇳 🇧🇷 🇷🇺 🇪🇸 🇫🇷 🇹🇷 🇭🇰 🇯🇵 🇸🇦 🇰🇷 🇩🇪 🇮🇩 🇵🇱 🇭🇺 🇺🇦 🇸🇪 Multi-language support([electerm-locales](https://github.com/electerm/electerm-locales), contributions/fixes welcome)
 - Double click to directly edit (small) remote files.

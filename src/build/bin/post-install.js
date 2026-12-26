@@ -36,6 +36,10 @@ try {
   console.warn('Failed to remove cpu-features:', e?.message || e)
 }
 
+// RobotJS is optional and uses its bundled Node-API binaries. Keep the
+// root electron-rebuild (including forced cross-builds) from compiling it.
+rm('-f', resolve(__dirname, '../../../node_modules/robotjs/binding.gyp'))
+
 // Quoted, because this resolves to an absolute path and is handed to a shell.
 // An unquoted path containing a space is split into separate arguments, so the
 // rebuild never runs on a checkout under e.g. C:\Users\me\Project Code\electerm.

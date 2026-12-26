@@ -455,6 +455,10 @@ function initIpc () {
   }
   const documentGlobals = {
     init,
+    remoteDesktop: (documents, id, ...args) => {
+      if (!documents.isAuthorized(id)) throw new Error('auth required')
+      return require('./remote-desktop').dispatch(documents, id, ...args)
+    },
     listAgentIdentities: authorizedAction(setting => require('./ssh-smart-card').listAgentIdentities(setting)),
     changeSshProvider: authorizedAction((action, pin) => require('./ssh-smart-card').changeProvider(async () => {
       const result = await dialog.showOpenDialog(globalState.get('win'), {

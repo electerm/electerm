@@ -228,6 +228,7 @@ export default () => {
 
     // info/help modal
     showInfoModal: false,
+    showRemoteHost: false,
     infoModalTab: infoTabs.info,
     commandLineHelp: '',
 

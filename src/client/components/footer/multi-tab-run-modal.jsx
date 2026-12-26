@@ -19,8 +19,7 @@ import { TabSelectList } from './tab-select'
 import { refs } from '../common/ref'
 import {
   terminalWebType,
-  terminalRdpType,
-  terminalVncType
+  remoteDesktopTypes
 } from '../../common/constants'
 
 const e = window.translate
@@ -30,8 +29,7 @@ export default auto(function MultiTabRunModal (props) {
   const selectedTabIds = store.batchInputSelectedTabIds
   const tabs = store.tabs.filter(tab => {
     return tab.type !== terminalWebType &&
-      tab.type !== terminalRdpType &&
-      tab.type !== terminalVncType
+      !remoteDesktopTypes.has(tab.type)
   }).sort((a, b) => {
     // current tab goes first
     if (a.id === store.activeTabId) return -1

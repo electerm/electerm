@@ -206,6 +206,10 @@
   },
   "allowScripts": {
     "@serialport/bindings-cpp@13.0.0": true,
-    "node-pty@1.2.0-beta.15": true
+    "node-pty@1.2.0-beta.15": true,
+    "robotjs@0.9.1": false
+  },
+  "optionalDependencies": {
+    "robotjs": "0.9.1"
   }
 }

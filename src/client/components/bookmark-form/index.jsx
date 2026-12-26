@@ -6,15 +6,7 @@ import { Radio, Button } from 'antd'
 import {
   settingMap,
   connectionMap,
-  terminalSerialType,
-  terminalWebType,
-  terminalRdpType,
-  terminalVncType,
-  terminalLocalType,
-  terminalTelnetType,
-  terminalFtpType,
-  newBookmarkIdPrefix,
-  terminalSpiceType
+  newBookmarkIdPrefix
 } from '../../common/constants'
 import createTitle, { createTitleWithTag } from '../../common/create-title'
 import { LoadingOutlined, BookOutlined, RobotOutlined } from '@ant-design/icons'
@@ -32,16 +24,7 @@ export default class BookmarkIndex2 extends PureComponent {
   constructor (props) {
     super(props)
     let initType = props.formData.type
-    if (![
-      terminalTelnetType,
-      terminalWebType,
-      terminalLocalType,
-      terminalSerialType,
-      terminalRdpType,
-      terminalVncType,
-      terminalFtpType,
-      terminalSpiceType
-    ].includes(initType)) {
+    if (typeof initType !== 'string' || !Object.hasOwn(sessionConfig, initType)) {
       initType = connectionMap.ssh
     }
     const v = this.getInitAiModeState()
@@ -107,12 +90,14 @@ export default class BookmarkIndex2 extends PureComponent {
 
   renderTypes (bookmarkType, isNew, keys) {
     if (!isNew || this.state.aiMode) return null
-    const filtered = window.et && Array.isArray(window.et.supportSessionTypes)
-      ? keys.filter(k => window.et.supportSessionTypes.includes(k))
-      : keys
+    const supported = window.et.supportSessionTypes
+    const filtered = keys.filter(k =>
+      (!sessionConfig[k].desktopOnly || !window.et.isWebApp) &&
+      (!Array.isArray(supported) || supported.includes(k))
+    )
     const options = filtered.map(value => ({
       value,
-      label: value === connectionMap.ssh ? 'Ssh/Sftp' : e(value)
+      label: value === connectionMap.ssh ? 'Ssh/Sftp' : sessionConfig[value].label || e(value)
     }))
     return (
       <Radio.Group

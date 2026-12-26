@@ -74,6 +74,7 @@ function lazyModal (load) {
   }
 }
 
+const RemoteHost = lazyModal(() => import('../electerm-remote/remote-host'))
 const LoadSshConfigs = lazyModal(() => import('../ssh-config/load-ssh-configs'))
 const MoveItemModal = lazyModal(() => import('../tree-list/move-item-modal'))
 const WorkspaceSaveModal = lazyModal(() => import('../tabs/workspace-save-modal'))
@@ -340,6 +341,7 @@ export default auto(function Index (props) {
     >
       <div {...ext1} ref={configLoaded || window.et.isWebApp ? dismissLoading : null}>
         <InputContextMenu />
+        {!window.et.isWebApp && store.showRemoteHost && <RemoteHost />}
         <ShortcutControl config={config} />
         <CssOverwrite
           {...confsCss}
