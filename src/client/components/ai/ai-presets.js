@@ -184,6 +184,21 @@ export const defaultAIPresets = [
     siteUrl: 'https://www.orcarouter.ai/ref/ref_2c4884ca28b88a82593f'
   },
   {
+    id: 'martllm',
+    nameAI: 'MartLLM',
+    baseURLAI: 'https://api.martllm.com/v1',
+    apiPathAI: '/chat/completions',
+    modelAI: 'deepseek/deepseek-v4.1-flash',
+    authHeaderNameAI: 'Authorization: Bearer',
+    siteUrl: 'https://martllm.com/dashboard/keys',
+    modelAIs: [
+      { value: 'deepseek/deepseek-v4.1-flash' },
+      { value: 'openai/gpt-6.1-sol' },
+      { value: 'google/gemini-3.1-pro-preview' },
+      { value: 'moonshotai/kimi-k3' }
+    ]
+  },
+  {
     id: 'google',
     nameAI: 'Google Gemini',
     baseURLAI: 'https://generativelanguage.googleapis.com/v1beta/openai',
