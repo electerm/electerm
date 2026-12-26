@@ -447,6 +447,27 @@ test('an application shortcut takes precedence over file list navigation', async
   }
 })
 
+test('Shift+Enter marks the new command before sending during a local interrupt', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
+  try {
+    const page = await app.firstWindow()
+    await activeTerminal(page)
+    await page.evaluate(async () => {
+      const { term, socket, attachAddon, startupQueue } = window.refs.get('term-' + window.store.activeTabId)
+      term.focus()
+      await startupQueue.waitForFirstPrompt(attachAddon, { acceptInitialData: true })
+      window.submission = []
+      socket.markInputBoundary = () => window.submission.push('boundary')
+      socket.send = data => window.submission.push(data)
+      attachAddon._interruptUntil = Date.now() + 5000
+    })
+    await page.keyboard.press('Shift+Enter')
+    expect(await page.evaluate(() => window.submission)).toEqual(['boundary', '\n'])
+  } finally {
+    await app.close()
+  }
+})
+
 test('terminal clear consumes its chord and Ctrl+C cancels transfers on a remapped layout', async () => {
   const app = await electron.launch(isolatedAppOptions(test.info().outputPath('profile')))
   try {
