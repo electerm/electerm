@@ -378,7 +378,13 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     } else {
       // No @ sign - check for special case: protocol://password:host (e.g., spice://password:host)
       // This only applies to spice protocol
-      if (protocol === 'spice') {
+      const ipv6 = /^(?:(.+):)?(\[[^\]]+\])(?::(\d+))?$/.exec(connectionString)
+      if (protocol === 'spice' && ipv6) {
+        // The colons inside the brackets separate neither a password nor a port.
+        password = ipv6[1] || ''
+        hostOrPath = ipv6[2]
+        port = ipv6[3] || ''
+      } else if (protocol === 'spice') {
         // Count colons in the connection string
         const colonCount = (connectionString.match(/:/g) || []).length
 
@@ -501,7 +507,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     } else {
       // SSH, Telnet, VNC, RDP, Spice, FTP
       // IPv6 brackets delimit the URL host but are not part of the address.
-      opts.host = finalProtocol === 'ssh' ? hostOrPath.replace(/^\[(.*:.*)\]$/, '$1') : hostOrPath
+      opts.host = hostOrPath.replace(/^\[(.*:.*)\]$/, '$1')
       if (port) {
         opts.port = parseInt(port, 10)
       }

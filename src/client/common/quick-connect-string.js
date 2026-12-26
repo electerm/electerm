@@ -133,7 +133,7 @@ export function stringifyQuickConnect (bookmark = {}) {
     ? `:${port}`
     : ''
 
-  const urlHost = type === 'ssh' && !host.startsWith('[') && host.indexOf(':') !== host.lastIndexOf(':')
+  const urlHost = !host.startsWith('[') && host.indexOf(':') !== host.lastIndexOf(':')
     ? `[${host}]`
     : host
   const query = encodeUserInfo && auth.includes('%') ? '?encodedUserInfo=1' : ''
