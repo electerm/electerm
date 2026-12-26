@@ -17,6 +17,7 @@ const net = require('net')
 const { once } = require('events')
 
 const socks = require('../../app/server/socks')
+const { parseQuickConnect } = require('../../app/common/parse-quick-connect')
 const { proxyAddress } = socks
 
 const V6 = '::1'
@@ -114,6 +115,25 @@ test('an http proxy given by ipv6 address is reachable, with a bracketed Host he
       proxy.seen[0].includes(`Host: [${V6}]:${proxy.port}`),
       `Host header was ${JSON.stringify(proxy.seen[0])}`
     )
+  } finally {
+    await close(proxy.server)
+  }
+})
+
+test('HTTP CONNECT brackets the IPv6 destination exactly once', async () => {
+  const proxy = await startHttpProxy('127.0.0.1')
+  try {
+    const { host, port } = parseQuickConnect('ftp://[2001:db8::1]:2121')
+    for (const destination of [host, '[2001:db8::1]']) {
+      const { socket } = await socks({
+        host: destination,
+        port,
+        proxy: `http://127.0.0.1:${proxy.port}`,
+        readyTimeout: 5000
+      })
+      socket.destroy()
+      assert.equal(proxy.seen.shift().split('\r\n')[0], 'CONNECT [2001:db8::1]:2121 HTTP/1.1')
+    }
   } finally {
     await close(proxy.server)
   }

@@ -20,6 +20,7 @@ const { spawn } = require('child_process')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
+const formatHostPort = require('../common/format-host-port')
 
 const DEFAULT_PORT = 3389
 const MSTSC = 'mstsc.exe'
@@ -80,7 +81,7 @@ function buildRdpFileContent (options = {}) {
   const username = singleLine(options.username, 'username')
   const domain = singleLine(options.domain, 'domain')
   const lines = [
-    `full address:s:${host}:${port}`,
+    `full address:s:${formatHostPort(host, port)}`,
     // the bookmark decides, exactly like the built-in client (see config/rdp.js)
     `enablecredsspsupport:i:${options.nla === false ? 0 : 1}`,
     // 2 = warn but still connect when the server identity cannot be verified:
