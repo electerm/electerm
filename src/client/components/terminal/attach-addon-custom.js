@@ -29,6 +29,9 @@ const INTERRUPT_TAIL = 4096
 const INTERRUPT_BURST_MS = 250
 const CSI = `(?:${ESC}\\[|\x9b)`
 const SCREEN_SWITCH = new RegExp(`${CSI}\\?(?:[0-9]+;)*0*(?:47|1047|1049)(?:;[0-9]+)*[hl]`)
+// DECSC/DECRC and their aliases save more than the cursor. They also
+// capture charset, origin and wraparound, which depend on earlier output.
+const SAVED_CURSOR = new RegExp(`${ESC}[78]|${CSI}(?:[0-9;]*[su]|\\?(?:[0-9]+;)*0*1048(?:;[0-9]+)*[hl])`, 'g')
 const MODE_PREFIX = new RegExp(`(?:${ESC}[%()*+./-]?|${CSI}\\??[0-9;]*!?)$`)
 // Keep the state needed to interpret the next prompt. Match only known
 // controls, never arbitrary strings, queries or cursor save operations.
@@ -71,6 +74,22 @@ function restoreModes (skipped) {
     }
   }
   return modes.size ? '\x18' + [...modes.values()].join('') : ''
+}
+
+function trimBacklog (text, limit, prefix, maxChars) {
+  // Never replay a restore at an invented cursor position. Parse through
+  // the last save/restore, then skip only the ordinary log that follows.
+  let keep = 0
+  for (const match of (prefix + text).matchAll(SAVED_CURSOR)) {
+    keep = match.index + match[0].length - prefix.length
+  }
+  // Continuous cursor animations may never have a safe log tail. Retain
+  // the existing hard cap for that case, independently of Ctrl+C.
+  if (text.length > maxChars && keep + limit > maxChars) keep = 0
+  const { output, dropped } = truncateTerminalOutput(text.slice(keep), limit)
+  if (!dropped) return { output: text, dropped }
+  const skipped = (keep ? '' : prefix) + text.slice(keep, keep + dropped)
+  return { output: text.slice(0, keep) + restoreModes(skipped) + output, dropped }
 }
 
 export function isTerminalReport (data) {
@@ -926,10 +945,10 @@ export default class AttachAddonCustom {
     if (interrupted && str.length >= WRITE_WINDOW && this._canInterruptOutput(str)) {
       // Decode the whole snapshot for automation and split UTF-8 characters,
       // but don't split millions of stale lines to find the latest prompt.
-      const { output, dropped } = truncateTerminalOutput(str, INTERRUPT_TAIL)
-      this._droppedChars += dropped
       const prefix = (this._modePrefix + this._writeBuffer.join('')).slice(-64).match(MODE_PREFIX)?.[0] || ''
-      str = restoreModes(prefix + str.slice(0, dropped)) + output
+      const { output, dropped } = trimBacklog(str, INTERRUPT_TAIL, prefix, this._maxBufferChars)
+      this._droppedChars += dropped
+      str = output
     }
     const challenge = this._readAuthPrompt(str)
     // A query or a color change leaves the pre-submission prompt on screen.
@@ -1037,7 +1056,8 @@ export default class AttachAddonCustom {
     const late = this._socket.pendingInputBoundaries || Date.now() < this._interruptUntil
     if (late && this._bufferChars >= WRITE_WINDOW && this._canInterruptOutput()) {
       this._dropOldestUntil(INTERRUPT_TAIL)
-    } else if (this._bufferChars > this._maxBufferChars) {
+    }
+    if (this._bufferChars > this._maxBufferChars) {
       // Leave room for the next burst instead of copying 2 MiB per packet.
       this._dropOldestUntil(Math.floor(this._maxBufferChars / 2))
     }
@@ -1083,10 +1103,10 @@ export default class AttachAddonCustom {
   _dropOldestUntil = (limit = this._maxBufferChars) => {
     if (this._bufferChars <= limit) return
     const buffered = this._writeBuffer.join('')
-    const { output, dropped } = truncateTerminalOutput(buffered, limit)
-    const skipped = this._modePrefix + buffered.slice(0, dropped)
-    this._writeBuffer = [restoreModes(skipped) + output]
-    this._bufferChars = this._writeBuffer[0].length
+    const { output, dropped } = trimBacklog(buffered, limit, this._modePrefix, this._maxBufferChars)
+    this._writeBuffer = [output]
+    this._bufferChars = output.length
+    if (!dropped) return
     this._droppedChars += dropped
     if (!this._droppedWarned) {
       this._droppedWarned = true

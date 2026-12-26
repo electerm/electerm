@@ -377,6 +377,19 @@ describe('terminal output truncation', () => {
     assert.ok(addon._bufferChars <= addon._maxBufferChars)
     assert.match(addon._writeBuffer[0], /output truncated/)
   })
+
+  test('continuous cursor save and restore cannot defeat the hard cap', async t => {
+    const { addon } = await expectTerminal(t, {}, { write () {} })
+    addon._maxBufferChars = 100000
+    addon.writeToTerminal('x'.repeat(32768))
+    addon.sendToServer('\x03')
+    const redraw = '\x1b7progress\x1b8'.repeat(4000)
+    for (let i = 0; i < 8; i++) {
+      addon.writeToTerminal(redraw)
+      assert.ok(addon._bufferChars <= addon._maxBufferChars)
+    }
+    assert.ok(addon._droppedChars > 0)
+  })
 })
 
 const makeAddon = async () => {
@@ -641,6 +654,26 @@ test('truncation cannot leave the new prompt inside an OSC 8 hyperlink', async t
   await new Promise(resolve => addon._drainOutput(resolve))
   const b = term.buffer.active
   assert.equal(b.getLine(b.baseY + b.cursorY).getCell(0).extended.urlId, 0)
+})
+
+test('cursor restores also restore charset and wrapping across an interrupt', async t => {
+  const pairs = [['\x1b7', '\x1b8'], ['\x1b[s', '\x1b[u'], ['\x1b[?1048h', '\x1b[?1048l']]
+  for (const [save, restore] of pairs) {
+    for (const interrupted of [false, true]) {
+      const term = new (require('@xterm/xterm').Terminal)()
+      t.after(() => term.dispose())
+      const { addon } = await expectTerminal(t, {}, term)
+      const start = '\x1b(B' + save + '\x1b(0\x1b[?7l'
+      addon.writeToTerminal(start.padEnd(32767) + restore[0])
+      addon.writeToTerminal(restore.slice(1) + 'y\r\n'.repeat(12000), interrupted)
+      if (!interrupted) addon.sendToServer('\x03')
+      addon.writeToTerminal('prompt> ')
+      await new Promise(resolve => addon._drainOutput(resolve))
+      const b = term.buffer.active
+      assert.equal(b.getLine(b.baseY + b.cursorY).translateToString(true), 'prompt> ')
+      assert.equal(term.modes.wraparoundMode, true)
+    }
+  }
 })
 
 test('a parsed alternate-screen exit allows interrupting the remaining flood', async t => {
