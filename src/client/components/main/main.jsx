@@ -270,6 +270,7 @@ export default auto(function Index (props) {
       'leftSidePanelWidth',
       'maxLeftSidePanelWidth',
       'leftSideBarWidth',
+      'remoteConnectionCount',
       'sidebarPanelTab',
       'openWidgetsModal'
     ]),

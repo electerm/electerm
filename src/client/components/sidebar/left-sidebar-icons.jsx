@@ -29,6 +29,7 @@ const e = window.translate
 export default function LeftSidebarIcons (props) {
   const {
     iconIds,
+    remoteConnectionCount,
     handleClickBookmark,
     onNewSsh,
     openSetting,
@@ -90,10 +91,12 @@ export default function LeftSidebarIcons (props) {
         <button
           type='button'
           className='remote-host-button control-icon font20'
-          aria-label={terminalRemoteLabel}
+          aria-label={remoteConnectionCount ? `${terminalRemoteLabel} (${remoteConnectionCount})` : terminalRemoteLabel}
           onClick={() => { window.store.showRemoteHost = true }}
         >
-          <DesktopOutlined />
+          <Badge count={remoteConnectionCount} size='small' color='green'>
+            <DesktopOutlined />
+          </Badge>
         </button>
       </SideIcon>
     ),

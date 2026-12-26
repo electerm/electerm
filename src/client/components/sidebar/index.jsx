@@ -39,6 +39,7 @@ export default function Sidebar (props) {
     openWidgetsModal,
     zoom,
     leftSideBarIcons,
+    remoteConnectionCount,
     widgetInstancesLength,
     isMobile
   } = props
@@ -147,6 +148,7 @@ export default function Sidebar (props) {
         </div>
         <LeftSidebarIcons
           iconIds={leftSideBarIcons}
+          remoteConnectionCount={remoteConnectionCount}
           handleClickBookmark={handleClickBookmark}
           onNewSsh={onNewSsh}
           openSetting={openSetting}

@@ -24,6 +24,7 @@ export function remotePeer (update, video) {
   const call = (action, data) => window.pre.runGlobalAsync('remoteDesktop', action, id, data)
   let stream, channel, timer
   let closed = false
+  let connected = false
   const unsubscribe = window.api.onRemoteDesktop(({ id: target, type, value }) => {
     if (target !== id || closed) return
     if (type === 'closed') return close(value)
@@ -36,6 +37,7 @@ export function remotePeer (update, video) {
   function close (reason) {
     if (closed) return
     closed = true
+    if (connected) window.store.remoteConnectionCount--
     unsubscribe()
     clearTimeout(timer)
     call('stop').catch(() => {})
@@ -62,7 +64,10 @@ export function remotePeer (update, video) {
     channel = data
     channel.onclose = () => close('Control channel closed.')
     channel.onopen = () => {
-      if (closed) return
+      if (closed || connected) return
+      // Hosts and viewers both open a control channel after approval.
+      connected = true
+      window.store.remoteConnectionCount++
       clearTimeout(timer)
       update('connected')
     }
