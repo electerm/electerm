@@ -1,4 +1,5 @@
 import { containRect, eventToRemotePos } from '../common/remote-pointer.js'
+import { isMac } from '../../common/platform.js'
 
 export function bindViewerInput (video, { send, setFocus }) {
   const listeners = new window.AbortController()
@@ -6,6 +7,7 @@ export function bindViewerInput (video, { send, setFocus }) {
   let frame
   let pending
   const buttons = new Set()
+  const commandKeys = new Set()
   let focused = false
 
   function focus (active) {
@@ -17,6 +19,7 @@ export function bindViewerInput (video, { send, setFocus }) {
   function release () {
     focus(false)
     buttons.clear()
+    commandKeys.clear()
     pending = null
     send({ type: 'release' })
   }
@@ -28,7 +31,18 @@ export function bindViewerInput (video, { send, setFocus }) {
     event.preventDefault()
     event.stopPropagation()
     send({ type: 'key', code: event.code, down: event.type === 'keydown' })
-    if (event.key === 'Meta' && event.type === 'keyup') send({ type: 'release' })
+    // macOS may omit keyup for keys pressed with Command. Keep unrelated
+    // modifiers and mouse buttons held until their own up events.
+    if (!isMac) return
+    if (event.type === 'keyup') {
+      commandKeys.delete(event.code)
+      if (event.key === 'Meta' && !event.metaKey) {
+        for (const code of commandKeys) send({ type: 'key', code, down: false })
+        commandKeys.clear()
+      }
+    } else if (event.metaKey && !['Meta', 'Alt', 'Control', 'Shift'].includes(event.key)) {
+      commandKeys.add(event.code)
+    }
   }
 
   function pointer (event) {

@@ -28,8 +28,7 @@ function start (documents, documentId, id, hosting, { host, port, sdp }) {
       sessions.delete(id)
       if (sharing === entry) sharing = null
       documents.removeListener('revoke', revoke)
-      powerMonitor.removeListener('lock-screen', stop)
-      powerMonitor.removeListener('suspend', stop)
+      unwatch()
       entry.control?.release()
       if (!hosting) setRemoteFocus(owner, id, false)
     }
@@ -38,8 +37,7 @@ function start (documents, documentId, id, hosting, { host, port, sdp }) {
     }
   }
   documents.on('revoke', revoke)
-  powerMonitor.on('lock-screen', stop)
-  powerMonitor.on('suspend', stop)
+  const unwatch = platform.watchSession(powerMonitor, stop)
   if (hosting) link.listen().catch(err => link.close(err.message))
   else link.connect(sdp)
 }

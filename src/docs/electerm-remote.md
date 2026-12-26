@@ -18,3 +18,7 @@ One invitation accepts one viewer. To reconnect, start a fresh invitation and op
 - On Linux, hosting requires an X11 session. The host build must include the optional RobotJS native module. On Windows, control is limited to applications the running user can control.
 
 This version supports attended sessions on a private IPv4 network. It has no relay, unattended sign-in, audio, clipboard sync or file transfer. Changes to the display configuration can end the session.
+
+On Linux, Electerm checks for screen lock every half second. Some X11 screen lockers do not report their state to Electron. Stop sharing before locking or leaving the computer.
+
+Linux hosts ignore Num Lock and the numeric keypad's plus and multiply keys. Use the main keyboard for `+` and `*` with the host's keyboard layout.

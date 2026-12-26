@@ -67,7 +67,7 @@ test('keyboard translation covers standard keyboard, editing, arrows and numpad'
   const { key, calls } = setup('win32')
   const names = [
     ['KeyQ', 'q'], ['Digit0', '0'], ['F12', 'f12'], ['F24', 'f24'],
-    ['ControlLeft', 'control'], ['AltRight', 'right_alt'], ['ShiftLeft', 'shift'],
+    ['ControlLeft', 'control'], ['AltRight', 'alt'], ['ShiftLeft', 'shift'],
     ['Backslash', '\\'], ['Quote', "'"], ['Period', '.'], ['BracketRight', ']'],
     ['ArrowLeft', 'left'], ['PageDown', 'pagedown'], ['Escape', 'escape'],
     ['Numpad7', 'numpad_7'], ['NumpadAdd', 'numpad_+'], ['NumpadEnter', 'enter']
@@ -78,8 +78,23 @@ test('keyboard translation covers standard keyboard, editing, arrows and numpad'
     assert.deepEqual(calls.splice(0), [['key', name, 'down', []], ['key', name, 'up']])
   }
   const linux = setup('linux')
+  for (const code of ['NumpadAdd', 'NumpadMultiply', 'NumLock']) {
+    assert.equal(linux.key(code), false)
+    assert.equal(linux.key(code, false), false)
+  }
   linux.key('Numpad7')
   assert.deepEqual(linux.calls, [['key', '7', 'down', []]])
+})
+
+test('Windows Alt stays pressed until both physical keys are released', () => {
+  const { key, calls } = setup('win32')
+  key('AltLeft')
+  key('AltRight')
+  calls.length = 0
+  key('AltLeft', false)
+  assert.deepEqual(calls, [])
+  key('AltRight', false)
+  assert.deepEqual(calls, [['key', 'alt', 'up']])
 })
 
 test('blur and teardown release all held keys and buttons once, including repeats', () => {

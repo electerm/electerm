@@ -1,7 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
-const { prepareControl } = require('../../app/lib/remote-platform')
+const { prepareControl, watchSession } = require('../../app/lib/remote-platform')
 
 function setup () {
   const screen = new EventEmitter()
@@ -53,4 +53,23 @@ test('an unidentified screen on a multi-display host is never selected', async (
   desktopCapturer.getSources = async () => [{ display_id: '' }]
   assert.equal(await capture(), null)
   control.release()
+})
+
+test('Linux lock stops the session and removes polling and power listeners', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const monitor = new EventEmitter()
+  let state = 'idle'
+  let checks = 0
+  monitor.getSystemIdleState = () => {
+    checks++
+    return state
+  }
+  const unwatch = watchSession(monitor, () => unwatch(), 'linux')
+  t.mock.timers.tick(500)
+  assert.equal(monitor.listenerCount('suspend'), 1)
+  state = 'locked'
+  t.mock.timers.tick(500)
+  assert.deepEqual(monitor.eventNames(), [])
+  t.mock.timers.tick(1000)
+  assert.equal(checks, 2)
 })

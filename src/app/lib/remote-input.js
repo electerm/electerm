@@ -47,14 +47,18 @@ function createRemoteInput (robot, bounds, platform = process.platform) {
     // On macOS RobotJS posts the left-side key for a modifier flag, even
     // for right_shift etc. Release the same physical key it pressed.
     if (platform === 'darwin') name = name.replace(/^right_/, '')
+    // RobotJS maps both Windows Alt keys to VK_MENU.
+    if (platform === 'win32' && name === 'right_alt') name = 'alt'
     // RobotJS does not implement numpad key names on X11.
     if (platform === 'linux' && name.startsWith('numpad_')) {
-      if (name === 'numpad_lock') return false
+      // RobotJS cannot infer layout-specific Shift for + and * on X11.
+      // Sending those keysyms unmodified can type '=' and '8' instead.
+      if (['numpad_lock', 'numpad_+', 'numpad_*'].includes(name)) return false
       name = name.slice(-1)
     }
     if (!down) {
       if (!heldKeys.has(code)) return false
-      // Both Meta keys and both Enter keys share one RobotJS name.
+      // Release a shared native key only after its last physical key goes up.
       if (![...heldKeys].some(([other, key]) => other !== code && key === name)) {
         robot.keyToggle(name, 'up')
       }
