@@ -79,6 +79,7 @@ class SessionPortSocket extends EventTarget {
   protocol = ''
   port = null
   attached = false
+  pendingInputBoundaries = 0
 
   constructor (requestPort, route, url) {
     super()
@@ -108,6 +109,7 @@ class SessionPortSocket extends EventTarget {
         const wasAttached = this.attached
         this.port = null
         this.attached = false
+        this.pendingInputBoundaries = 0
         clearTimeout(this.timer)
         // Retry the same worker once per interruption, only after a working
         // attachment. Repeated losses during recovery fall through to the
@@ -123,6 +125,14 @@ class SessionPortSocket extends EventTarget {
     }, () => this.finish(true))
   }
 
+  // The worker echoes this marker behind output already in transit and
+  // ahead of the next command. Never block the input on the round trip.
+  markInputBoundary () {
+    if (!this.attached || this.route !== 'terminals' || this.readyState !== WebSocket.OPEN) return
+    this.port.postMessage({ type: 'input-boundary' })
+    this.pendingInputBoundaries++
+  }
+
   receive (message) {
     if (message.type === 'open' && !this.attached) {
       clearTimeout(this.timer)
@@ -133,6 +143,8 @@ class SessionPortSocket extends EventTarget {
       this.dispatchEvent(new Event(first ? 'open' : 'reattached'))
     } else if (message.type === 'close') {
       this.finish(false, message.code, message.reason)
+    } else if (message.type === 'input-boundary' && this.pendingInputBoundaries) {
+      this.pendingInputBoundaries--
     } else if (message.type === 'drain' && this.attached && this.route === 'terminals') {
       let port = this.port
       const done = () => {
@@ -149,7 +161,9 @@ class SessionPortSocket extends EventTarget {
         ? payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength)
         : payload
       const data = this.binaryType === 'blob' && chunk instanceof ArrayBuffer ? new Blob([chunk]) : chunk
-      this.dispatchEvent(new MessageEvent('message', { data }))
+      const event = new MessageEvent('message', { data })
+      if (message.interrupted && this.route === 'terminals') event.interrupted = true
+      this.dispatchEvent(event)
       if (this.graphics) {
         const bytes = typeof chunk === 'string' ? new TextEncoder().encode(chunk).byteLength : chunk.byteLength
         this.port?.postMessage({ type: 'ack', bytes })
@@ -169,7 +183,9 @@ class SessionPortSocket extends EventTarget {
       data = byteLength === buffer.byteLength ? buffer : buffer.slice(byteOffset, byteOffset + byteLength)
     }
     if (!(data instanceof Blob) && !this.pendingWrite) {
-      this.port.postMessage({ type: 'data', data })
+      const frame = { type: 'data', data }
+      if (data === '\x03' && this.canInterruptOutput?.()) frame.interrupt = true
+      this.port.postMessage(frame)
       return
     }
     // IronRDP wraps its outbound packets in Blobs. A utility process cannot

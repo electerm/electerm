@@ -384,8 +384,10 @@ export const socketMixin = {
     // input enabled. Preserve the transport's own sender for that path.
     this.sendControl = originalSend.bind(this.socket)
     this.socket.send = (data) => {
-      // Call original send first
-      if (originalSend.call(this.socket, data) === false) return
+      // Only defer the local PTY write. Broadcast to the targets selected
+      // at keydown, exactly once, even if focus changes before the prompt.
+      if (!this.attachAddon?.holdInterruptInput?.(data, this.sendControl) &&
+          originalSend.call(this.socket, data) === false) return
 
       // Keyboard input, quick commands and broadcast writes can all change
       // the line while SFTP is busy. Focus and cursor reports do not.

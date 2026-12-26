@@ -22,6 +22,78 @@ const MAX_STARTUP_SCREEN_CHARS = 32768
 // A 1024-character Expect prompt can also contain terminal styling.
 const MAX_RAW_PROMPT_CHARS = 4096
 
+// xterm yields between writes, never in the middle of one. Keep the backlog
+// here, where Ctrl+C can skip it, rather than filling xterm's parser queue.
+const WRITE_WINDOW = 32 * 1024
+const INTERRUPT_TAIL = 4096
+const INTERRUPT_BURST_MS = 250
+const CSI = `(?:${ESC}\\[|\x9b)`
+const SCREEN_SWITCH = new RegExp(`${CSI}\\?(?:[0-9]+;)*0*(?:47|1047|1049)(?:;[0-9]+)*[hl]`)
+// DECSC/DECRC and their aliases save more than the cursor. They also
+// capture charset, origin and wraparound, which depend on earlier output.
+const SAVED_CURSOR = new RegExp(`${ESC}[78]|${CSI}(?:[0-9;]*[su]|\\?(?:[0-9]+;)*0*1048(?:;[0-9]+)*[hl])`, 'g')
+const MODE_PREFIX = new RegExp(`(?:${ESC}[%()*+./-]?|${CSI}\\??[0-9;]*!?)$`)
+// Keep the state needed to interpret the next prompt. Match only known
+// controls, never arbitrary strings, queries or cursor save operations.
+const MODE_CHANGE = new RegExp([
+  `${CSI}(\\??)([0-9;]+)([hl])`,
+  `${ESC}c`, // reset to initial state
+  `${CSI}!p`, // soft reset
+  `${CSI}[0-9;]{0,16}r`, // scrolling margins
+  `${ESC}[=>]`, // keypad
+  `${ESC}[%()*+./-][0-~]`, // charset designation
+  `${ESC}[no|}~]|[\x0e\x0f]` // charset selection
+].join('|'), 'g')
+const PRIVATE_MODES = new Set([1, 6, 7, 9, 12, 25, 45, 47, 66, 1000, 1002, 1003, 1004, 1006, 1016, 1047, 1049, 2004, 2026, 2031, 9001])
+
+// Preserve the last change per mode, in order (mouse protocols and alternate
+// screens share state). A program's cleanup often precedes a large final log.
+function restoreModes (skipped) {
+  const modes = new Map()
+  const remember = (key, sequence) => {
+    modes.delete(key)
+    modes.set(key, sequence)
+  }
+  for (const [sequence, flag, params, action] of skipped.matchAll(MODE_CHANGE)) {
+    if (sequence === ESC + 'c') {
+      modes.clear()
+      remember('fullReset', sequence)
+    } else if (!params) {
+      if (sequence.endsWith('!p')) remember('reset', sequence)
+      else if (sequence.startsWith(ESC + '[') || sequence.startsWith('\x9b')) remember('margins', sequence)
+      else if (sequence.length === 3) remember('charset' + sequence[1], sequence)
+      else if (sequence === ESC + '=' || sequence === ESC + '>') remember('?66', sequence)
+      else remember('shift', sequence)
+    } else {
+      for (const value of params.split(';')) {
+        const code = Number(value)
+        // DECANM resets all four xterm charsets. Its inverse is a no-op.
+        if (flag && code === 2 && action === 'h') remember('defaultCharsets', ESC + '[?2h')
+        if (flag ? !PRIVATE_MODES.has(code) : code !== 4 && code !== 20) continue
+        const key = flag + code
+        remember(key, ESC + '[' + key + action)
+      }
+    }
+  }
+  return modes.size ? '\x18' + [...modes.values()].join('') : ''
+}
+
+function trimBacklog (text, limit, prefix, maxChars) {
+  // Never replay a restore at an invented cursor position. Parse through
+  // the last save/restore, then skip only the ordinary log that follows.
+  let keep = 0
+  for (const match of (prefix + text).matchAll(SAVED_CURSOR)) {
+    keep = match.index + match[0].length - prefix.length
+  }
+  // Continuous cursor animations may never have a safe log tail. Retain
+  // the existing hard cap for that case, independently of Ctrl+C.
+  if (text.length > maxChars && keep + limit > maxChars) keep = 0
+  const { output, dropped } = truncateTerminalOutput(text.slice(keep), limit)
+  if (!dropped) return { output: text, dropped }
+  const skipped = (keep ? '' : prefix) + text.slice(keep, keep + dropped)
+  return { output: text.slice(0, keep) + restoreModes(skipped) + output, dropped }
+}
+
 export function isTerminalReport (data) {
   if (typeof data !== 'string' || !data.startsWith(ESC)) return false
   const report = data.slice(1)
@@ -139,7 +211,9 @@ function startAfterPartialAnsi (str, start) {
 
 function truncationMarker (dropped) {
   const kb = Math.round(dropped / 1024)
-  return `\r\n...[electerm] output truncated, ${kb}K skipped...\r\n`
+  // Cancel unfinished controls, close any OSC 8 link and reset log colors
+  // before writing the marker and prompt. SGR 0 alone leaves links active.
+  return `\x18\x1b]8;;\x1b\\\x1b[0m\r\n...[electerm] output truncated, ${kb}K skipped...\r\n`
 }
 
 export function truncateTerminalOutput (str, maxChars) {
@@ -240,9 +314,16 @@ export default class AttachAddonCustom {
     this._writeBuffer = []
     this._bufferChars = 0
     this._pendingWrite = null
+    // Upper bound since the last completed batch. Older callbacks can be
+    // replayed by resize, so only the newest one releases the window.
+    this._inFlight = 0
+    this._interruptUntil = 0
+    this._repeatInterruptUntil = 0
+    this._screenWrite = null
+    this._modePrefix = ''
     this._flushScheduled = false
     this._flushTimer = null
-    // Coalescing window. Output is flushed at most once per interval.
+    // Coalesce arriving packets. Already queued text drains at parser speed.
     // 16ms ~= one frame; low enough that interactive echo feels instant,
     // high enough to merge a multi-MB/s flood into ~60 writes/s.
     this._flushIntervalMs = 16
@@ -302,6 +383,49 @@ export default class AttachAddonCustom {
     return held
   }
 
+  // ConPTY can discard type-ahead while PowerShell takes the console back
+  // from the interrupted child. Wait for its next OSC 633;A, with a short
+  // fallback for nested programs that handle Ctrl+C and keep running.
+  _waitForPowerShell = () => {
+    const tracker = this.term?.parent?.cmdAddon
+    const socket = this._socket
+    if (!this.isWindowsShell || !tracker?.powerShellVersion || socket.attached === false) return
+    const port = socket.port
+    const pending = []
+    const repeated = Date.now() < this._repeatInterruptUntil
+    this._repeatInterruptUntil = this._interruptUntil
+    const finish = (cancel = false) => {
+      clearTimeout(timer)
+      unsubscribe?.()
+      this._cancelInterruptInput = null
+      this.holdInterruptInput = null
+      this._interruptUntil = 0
+      if (cancel || this.disposed || socket.readyState !== 1 || socket.port !== port) return
+      for (const { data, send } of pending) send(data)
+    }
+    const timer = setTimeout(finish, INTERRUPT_BURST_MS)
+    // Two rapid interrupts can redraw the prompt several times. ConPTY
+    // discards input between redraws, so use the timeout for repeats.
+    let unsubscribe
+    this._cancelInterruptInput = () => finish(true)
+    this.holdInterruptInput = (data, send) => {
+      if (data === '\x03' || socket.port !== port || socket.attached === false) {
+        finish(true)
+        return false
+      }
+      if (isTerminalReport(data)) return false
+      pending.push({ data, send })
+      return true
+    }
+    // An earlier prompt may still be waiting in xterm's parser queue.
+    if (!repeated) {
+      const hold = this.holdInterruptInput
+      this._drainOutput(() => {
+        if (this.holdInterruptInput === hold && !unsubscribe) unsubscribe = tracker.onPrompt(finish)
+      })
+    }
+  }
+
   _initBase = async () => {
     const AttachAddon = await loadAttachAddon()
     const base = new AttachAddon(this._socket, { bidirectional: this._bidirectional })
@@ -328,7 +452,28 @@ export default class AttachAddonCustom {
           queue?.cancelExpect?.(this)
         }
         if (submitsInput(data)) this._awaitingOutput = true
+        // A multiline paste can run its first line while the last line is
+        // still being edited. Bracketed paste waits for a separate Enter.
+        if (this._interruptUntil && !this.holdInterruptInput &&
+            typeof data === 'string' && /[\r\n]/.test(data) &&
+            !(data.startsWith(ESC + '[200~') && data.endsWith(ESC + '[201~'))) {
+          if (Date.now() < this._interruptUntil) this._socket.markInputBoundary?.()
+          this._interruptUntil = 0
+        }
+        // Capture this before sending. A second Ctrl+C cancels held
+        // PowerShell input, but the previous flood may still be in transit.
+        const interrupt = data === '\x03' && (this._inFlight + this._bufferChars >= WRITE_WINDOW ||
+          this._socket.pendingInputBoundaries || Date.now() < Math.max(this._interruptUntil, this._repeatInterruptUntil))
         base._sendData(data)
+        if (interrupt && this._canInterruptOutput()) {
+          if (this._bufferChars >= WRITE_WINDOW) this._dropOldestUntil(INTERRUPT_TAIL)
+          // Desktop SSH tags the exact backlog. Only unpaced transports need
+          // a grace period for packets still in transit after the interrupt.
+          if (!this._socket.canInterruptOutput) {
+            this._interruptUntil = Date.now() + INTERRUPT_BURST_MS
+            this._waitForPowerShell()
+          }
+        }
       }
       if (submitsInput(data)) {
         this._startupAuthInputActive = false
@@ -485,7 +630,10 @@ export default class AttachAddonCustom {
   activate = async (terminal = this.term) => {
     await this._initBase()
     this._disposables.push(this.addSocketListener(this._socket, 'message', this.onMsg))
-    if (this._socket.route === 'terminals') this._socket.onTerminalDrain = this._drainOutput
+    if (this._socket.route === 'terminals') {
+      this._socket.onTerminalDrain = this._drainOutput
+      if (terminal.parent?.isSsh?.()) this._socket.canInterruptOutput = this._canInterruptOutput
+    }
 
     if (this._bidirectional) {
       // Modified F3 and a cursor position report can have identical bytes.
@@ -501,6 +649,12 @@ export default class AttachAddonCustom {
     this._disposables.push(this.addSocketListener(this._socket, 'error', () => this.dispose()))
   }
 
+  // xterm's active buffer can lag behind received data. Keep screen changes
+  // intact until the parser catches up, including a mode split across frames.
+  _canInterruptOutput = (incoming = '') => !!this.term && this.term.buffer?.active?.type !== 'alternate' &&
+    !this._screenWrite && !this.term.parent?.onZmodem && !this.outputSuppressed &&
+    !SCREEN_SWITCH.test(this._modePrefix + this._writeBuffer.join('') + incoming)
+
   onMsg = (ev) => {
     if (typeof ev.data === 'string') {
       try {
@@ -508,7 +662,7 @@ export default class AttachAddonCustom {
         if (msg.action === 'session-exit') {
           // The socket closes immediately afterwards, cancelling the timer.
           clearTimeout(this._flushTimer)
-          this._flushWrites()
+          this._flushWrites(true)
           return
         }
         if (msg.action === 'serial-encoding') {
@@ -531,7 +685,7 @@ export default class AttachAddonCustom {
     }
 
     this._lastDataTime = Date.now()
-    this.writeToTerminal(ev.data)
+    this.writeToTerminal(ev.data, ev.interrupted)
   }
 
   static passwordPromptPatterns = [
@@ -711,15 +865,42 @@ export default class AttachAddonCustom {
     // A synchronous resize can replay earlier xterm callbacks. Only the
     // newest write can confirm that the screen matches the current raw line.
     const parsed = () => {
+      if (this._screenWrite === parsed) this._screenWrite = null
       if (this._pendingWrite !== parsed) return
       this._pendingWrite = null
-      this._recordLineBaseline()
+      this._inFlight = 0
+      if (this._bufferChars) {
+        // A synchronous resize can still be walking xterm's write queue.
+        queueMicrotask(() => {
+          if (!this._flushScheduled && !this._pendingWrite && this._bufferChars) this._flushWrites()
+        })
+      } else {
+        this._recordLineBaseline()
+      }
     }
+    const previous = this._pendingWrite
+    const previousScreen = this._screenWrite
+    const prefix = this._modePrefix
+    const text = prefix + data
+    if (SCREEN_SWITCH.test(text)) this._screenWrite = parsed
+    this._modePrefix = text.slice(-64).match(MODE_PREFIX)?.[0] || ''
+    this._inFlight += data.length
     this._pendingWrite = parsed
-    return this.term.write(data, parsed)
+    try {
+      return this.term.write(data, parsed)
+    } catch (error) {
+      // Rejected writes never get a callback. Don't stall later output.
+      if (this._pendingWrite === parsed) {
+        this._pendingWrite = previous
+        this._screenWrite = previousScreen
+        this._modePrefix = prefix
+        this._inFlight -= data.length
+      }
+      throw error
+    }
   }
 
-  writeToTerminal = (data) => {
+  writeToTerminal = (data, interrupted = false) => {
     const { term } = this
     if (term.parent?.onZmodem) {
       return
@@ -763,6 +944,14 @@ export default class AttachAddonCustom {
 
     if (!this.outputSuppressed) this._handleEchoDetection(str)
     let tapData = str
+    if (interrupted && str.length >= WRITE_WINDOW && this._canInterruptOutput(str)) {
+      // Decode the whole snapshot for automation and split UTF-8 characters,
+      // but don't split millions of stale lines to find the latest prompt.
+      const prefix = (this._modePrefix + this._writeBuffer.join('')).slice(-64).match(MODE_PREFIX)?.[0] || ''
+      const { output, dropped } = trimBacklog(str, INTERRUPT_TAIL, prefix, this._maxBufferChars)
+      this._droppedChars += dropped
+      str = output
+    }
     const challenge = this._readAuthPrompt(str)
     // A query or a color change leaves the pre-submission prompt on screen.
     // Inspect the assembled line so a split control cannot count as text.
@@ -833,13 +1022,23 @@ export default class AttachAddonCustom {
     // (and after the suppression early-return above, so suppressed
     // keepalive/shell-integration echo never triggers automations).
     if (this._dataTaps.size) {
-      for (const fn of this._dataTaps) {
-        try {
-          fn(tapData)
-        } catch (e) {
-          console.error('[dataTap]', e)
+      // Both trigger and wait scans retain 64 KiB. Feed a combined SSH
+      // snapshot in half-window chunks so matches can span boundaries.
+      let start = 0
+      do {
+        let end = interrupted ? Math.min(start + WRITE_WINDOW, tapData.length) : tapData.length
+        const next = tapData.charCodeAt(end)
+        if ((next >= 0xdc00 && next <= 0xdfff) || (next === 10 && tapData[end - 1] === '\r')) end--
+        const chunk = tapData.slice(start, end)
+        for (const fn of this._dataTaps) {
+          try {
+            fn(chunk)
+          } catch (e) {
+            console.error('[dataTap]', e)
+          }
         }
-      }
+        start = end
+      } while (start < tapData.length)
     }
     this._enqueueWrite(str)
   }
@@ -854,13 +1053,21 @@ export default class AttachAddonCustom {
     this._writeBuffer.push(str)
     this._bufferChars += str.length
     this.term.parent?.startupQueue?.onExpectOutput?.(this, str.length)
-    if (this._bufferChars > this._maxBufferChars) {
-      this._dropOldestUntil()
+    // Classify late packets on arrival. A stalled parser can take longer
+    // than the interrupt window to release the previous write.
+    const late = this._socket.pendingInputBoundaries || Date.now() < this._interruptUntil
+    if (late && this._bufferChars >= WRITE_WINDOW && this._canInterruptOutput()) {
+      this._dropOldestUntil(INTERRUPT_TAIL)
     }
+    if (this._bufferChars > this._maxBufferChars) {
+      // Leave room for the next burst instead of copying 2 MiB per packet.
+      this._dropOldestUntil(Math.floor(this._maxBufferChars / 2))
+    }
+    if (this._inFlight >= WRITE_WINDOW) return
     // A hidden window gets its timers throttled by Chromium (Electron's
     // backgroundThrottling defaults to true), which would stall the flush
     // timer and force the cap to drop real output. Nothing is painted
-    // while hidden, so coalescing buys nothing — flush synchronously.
+    // while hidden, so submit available work without a timer.
     if (document.hidden) {
       clearTimeout(this._flushTimer)
       this._flushWrites()
@@ -895,14 +1102,13 @@ export default class AttachAddonCustom {
   // and overwrite it, which is far worse than the dropped data. Stripping them
   // (see stripLeadingCursorOps) degrades output to appending from wherever the
   // cursor actually is.
-  _dropOldestUntil = () => {
+  _dropOldestUntil = (limit = this._maxBufferChars) => {
+    if (this._bufferChars <= limit) return
     const buffered = this._writeBuffer.join('')
-    if (buffered.length <= this._maxBufferChars) {
-      return
-    }
-    const { output, dropped } = truncateTerminalOutput(buffered, this._maxBufferChars)
+    const { output, dropped } = trimBacklog(buffered, limit, this._modePrefix, this._maxBufferChars)
     this._writeBuffer = [output]
     this._bufferChars = output.length
+    if (!dropped) return
     this._droppedChars += dropped
     if (!this._droppedWarned) {
       this._droppedWarned = true
@@ -915,24 +1121,43 @@ export default class AttachAddonCustom {
   // even if the last frame was suppressed or contained a partial character.
   _drainOutput = (done) => {
     clearTimeout(this._flushTimer)
-    this._flushWrites()
+    this._flushWrites(true)
     // xterm's synchronous resize flush stops at a falsy chunk and discards
     // the rest of the queue. An empty byte array survives that flush.
     this.term.write(new Uint8Array(0), done)
   }
 
-  _flushWrites = () => {
+  // Consume only the prefix we can submit. Joining the entire backlog for
+  // each slice would copy megabytes on every parser callback.
+  _takeWrite = (budget) => {
+    const buf = this._writeBuffer
+    if (this._bufferChars <= budget) {
+      this._writeBuffer = []
+      return buf.length === 1 ? buf[0] : buf.join('')
+    }
+    let count = 0
+    let size = 0
+    while (size < budget) size += buf[count++].length
+    const parts = buf.splice(0, count)
+    const last = parts.pop()
+    let end = last.length - (size - budget)
+    const next = last.charCodeAt(end)
+    if (next >= 0xdc00 && next <= 0xdfff) end--
+    if (end < last.length) buf.unshift(last.slice(end))
+    return parts.join('') + last.slice(0, end)
+  }
+
+  _flushWrites = (force = false) => {
     this._flushScheduled = false
     this._flushTimer = null
-    const buf = this._writeBuffer
-    if (!buf.length || !this.term) {
-      this._writeBuffer = []
-      this._bufferChars = 0
-      return
-    }
-    this._writeBuffer = []
-    this._bufferChars = 0
-    const data = buf.length === 1 ? buf[0] : buf.join('')
+    if (!this._bufferChars || !this.term) return
+    // SSH drain barriers and final session output must stay ordered even
+    // when the socket closes before another parser callback can run.
+    const budget = force ? this._bufferChars : WRITE_WINDOW - this._inFlight
+    if (budget <= 0) return
+    const data = this._takeWrite(budget)
+    if (!data) return
+    this._bufferChars -= data.length
     const { term } = this
     this._lastFlushTime = Date.now()
     // The callback fires once xterm has parsed the chunk into the buffer; that
@@ -1118,9 +1343,11 @@ export default class AttachAddonCustom {
       return
     }
     this.disposed = true
+    this._cancelInterruptInput?.()
     this._startupAuthInputActive = false
     this._startupOutput = ''
     if (this._socket.onTerminalDrain === this._drainOutput) this._socket.onTerminalDrain = null
+    if (this._socket.canInterruptOutput === this._canInterruptOutput) this._socket.canInterruptOutput = null
     this.term?.parent?.startupQueue?.cancelExpect?.(this)
     this._stopKeepalive()
     clearTimeout(this._echoCheckTimer)

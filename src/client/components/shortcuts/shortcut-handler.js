@@ -210,9 +210,7 @@ export function shortcutExtend (Cls) {
     ) {
       event.preventDefault()
       event.stopPropagation()
-      const shiftEnterText = shiftEnterSequence(this.props.config.shiftEnterMode)
-      this.socket.send(shiftEnterText)
-      recordInput(this, shiftEnterText)
+      sendInputData(this, shiftEnterSequence(this.props.config.shiftEnterMode))
       this.term.scrollToBottom()
       return false
     } else if (!normalTerminal) {

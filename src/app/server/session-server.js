@@ -205,10 +205,7 @@ if (type === 'rdp') {
     let lastFlushTime = 0
     const flushIntervalMs = 10
 
-    const sendOutput = chunk => {
-      ws.send(chunk)
-      ws.trackOutput?.(chunk.length)
-    }
+    const sendOutput = chunk => ws.sendOutput ? ws.sendOutput(chunk) : ws.send(chunk)
 
     const flushBufferedData = () => {
       if (!dataBuffer.length) {
@@ -553,7 +550,12 @@ if (type === 'rdp') {
       term.on('close', onClose)
     }
 
-    ws.on('message', function (msg) {
+    ws.on('input-boundary', () => {
+      clearTimeout(sendTimeout)
+      flushBufferedData()
+    })
+
+    ws.on('message', function (msg, interrupt) {
       try {
         // Check if message is a zmodem or trzsz control message (JSON)
         if (typeof msg === 'string') {
@@ -620,8 +622,11 @@ if (type === 'rdp') {
         }
         // Let an active zmodem session observe Ctrl-C (transfer abort);
         // the keystroke itself is still written through untouched.
+        const skipBacklog = interrupt && msg === '\x03' && shell &&
+          !zmodemManager.isActive(pid) && !trzszManager.isActive(pid) && !xmodemManager.isActive(pid)
         zmodemManager.handleUserInput(pid, msg)
         term.write(msg)
+        if (skipBacklog) ws.readInterruptedOutput()
       } catch (ex) {
         log.error(ex)
       }

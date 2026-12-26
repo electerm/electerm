@@ -141,6 +141,51 @@ test('an attach deadline settles the socket and tears down a late port', async t
   port2.close()
 })
 
+test('a desktop input boundary distinguishes queued output from the next reply', async t => {
+  const { socket, attach } = await desktop()
+  const peer = await attach(0)
+  t.after(() => { socket.close(); peer.close() })
+  const open = once(socket, 'open')
+  peer.postMessage({ type: 'open' })
+  await open
+  const boundary = once(peer, 'message')
+  socket.markInputBoundary()
+  assert.deepEqual(await boundary, [{ type: 'input-boundary' }])
+  const pending = []
+  socket.addEventListener('message', () => pending.push(socket.pendingInputBoundaries))
+  const received = once(socket, 'message')
+  peer.postMessage({ type: 'data', data: 'old' })
+  peer.postMessage({ type: 'input-boundary' })
+  peer.postMessage({ type: 'data', data: 'new' })
+  await received
+  await once(socket, 'message')
+  assert.deepEqual(pending, [1, 0])
+})
+
+test('only an opted-in Ctrl+C asks the SSH worker to mark old output', async t => {
+  const { socket, attach } = await desktop()
+  const peer = await attach(0)
+  t.after(() => { socket.close(); peer.close() })
+  const open = once(socket, 'open')
+  peer.postMessage({ type: 'open' })
+  await open
+  for (const [data, allowed, interrupt] of [['\x03', false, false], ['a\x03', true, false], ['\x03', true, true]]) {
+    socket.canInterruptOutput = () => allowed
+    const input = once(peer, 'message')
+    socket.send(data)
+    const [frame] = await input
+    assert.equal(frame.data, data)
+    assert.equal(!!frame.interrupt, interrupt)
+  }
+  for (const interrupted of [true, false]) {
+    const received = once(socket, 'message')
+    peer.postMessage({ type: 'data', data: Uint8Array.of(65), interrupted })
+    const [event] = await received
+    assert.equal(!!event.interrupted, interrupted)
+    assert.deepEqual(new Uint8Array(event.data), Uint8Array.of(65))
+  }
+})
+
 test('a dropped port reattaches the same socket and discards input typed in the gap', async () => {
   const { socket, requests, attach } = await desktop()
   let opens = 0
