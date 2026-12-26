@@ -1,3 +1,4 @@
+const { isDeepStrictEqual } = require('node:util')
 const { dbAction } = require('./db')
 const defaultSetting = require('../common/config-default')
 const getPort = require('./get-port')
@@ -31,6 +32,14 @@ exports.getConfig = async (inited) => {
   delete userConfig.hashedPassword
   delete userConfig.salt
   migrateRightClickBehavior(userConfig)
+  // Preferences include the full default layout. Upgrade that exact list
+  // once, so users can still put Themes back in the same position later.
+  if (userConfig.leftSideBarIconsVersion === undefined && isDeepStrictEqual(
+    userConfig.leftSideBarIcons,
+    ['bookmarks', 'quickConnect', 'terminalThemes', 'setting', 'settingSync', 'widgets']
+  )) {
+    delete userConfig.leftSideBarIcons
+  }
   const port = inited
     ? globalState.get('config').port
     : await getPort()

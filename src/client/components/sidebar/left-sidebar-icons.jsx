@@ -11,6 +11,7 @@ import {
   AppstoreOutlined,
   BookOutlined,
   CloudSyncOutlined,
+  DesktopOutlined,
   PictureOutlined,
   PieChartFilled,
   PlusCircleOutlined,
@@ -20,7 +21,7 @@ import {
 import { Badge, Popover } from 'antd'
 import SideIcon from './side-icon'
 import QuickConnect from '../tabs/quick-connect'
-import { settingMap } from '../../common/constants'
+import { settingMap, terminalRemoteLabel } from '../../common/constants'
 import { normalizeLeftSideBarIcons } from '../../common/left-sidebar-icon-defs'
 
 const e = window.translate
@@ -82,6 +83,18 @@ export default function LeftSidebarIcons (props) {
           onClick={handleClickBookmark}
           className='font20 iblock control-icon bookmark-sidebar-toggle'
         />
+      </SideIcon>
+    ),
+    remoteHost: (
+      <SideIcon key='remoteHost' title={terminalRemoteLabel} active={window.store.showRemoteHost}>
+        <button
+          type='button'
+          className='remote-host-button control-icon font20'
+          aria-label={terminalRemoteLabel}
+          onClick={() => { window.store.showRemoteHost = true }}
+        >
+          <DesktopOutlined />
+        </button>
       </SideIcon>
     ),
     terminalThemes: (

@@ -49,8 +49,11 @@ module.exports = async function remoteDesktop () {
         return stream
       }
     })
-    await sharing.locator('.menu-control').click()
-    await sharing.getByText('Electerm Remote', { exact: true }).click()
+    const bar = sharing.locator('.sidebar-bar')
+    const remote = bar.getByRole('button', { name: 'Electerm Remote' })
+    await expect(bar.locator('.anticon-picture')).toHaveCount(0)
+    await expect(bar.locator('.control-icon-wrap:has(.anticon-thunderbolt) + .control-icon-wrap')).toHaveAttribute('title', 'Electerm Remote')
+    await remote.click()
     await sharing.getByLabel('LAN port').fill(String(port))
     await sharing.getByText('Start sharing', { exact: true }).click()
     await expect(sharing.locator('.remote-code')).toHaveText('127.0.0.1:' + port)

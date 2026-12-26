@@ -4,7 +4,7 @@ Use two Electerm desktop apps on a trusted LAN. The **host** shares its primary 
 
 ## Connect
 
-1. On the host, open the Electerm logo menu and choose **Electerm Remote**. Select the private IPv4 address reachable from the viewer and click **Start sharing**. The invitation lasts five minutes.
+1. On the host, click **Electerm Remote** in the left sidebar or the Electerm logo menu. Select the private IPv4 address reachable from the viewer and click **Start sharing**. The invitation lasts five minutes.
 2. On the viewer, create an **Electerm Remote** bookmark. Enter the host address and port shown on the host, then choose **Save and connect**.
 3. Check the viewer's address on the host. Read the eight-digit code from the viewer and enter it on the host within 90 seconds. Click **Allow control**. A wrong code ends the invitation.
 4. Click inside the video to send keyboard input. Click **Stop sharing** on the host or disconnect the viewer tab to end the session.

@@ -1,3 +1,6 @@
+import { terminalRemoteLabel } from './constants'
+import defaultSettings from './default-setting'
+
 /**
  * customizable icons for the far-left sidebar.
  *
@@ -5,21 +8,17 @@
  * "hide sidebar" and "file transfer" icons are intentionally excluded —
  * they are always visible / conditionally rendered and not part of the
  * customizable set.
- *
- * order of `leftSidebarIconOptions` is the default order shown in the sidebar.
  */
 export const leftSidebarIconOptions = [
   { id: 'newBookmark', text: 'newBookmark' },
-  { id: 'quickConnect', text: 'quickConnect' },
   { id: 'bookmarks', text: 'bookmarks' },
+  { id: 'quickConnect', text: 'quickConnect' },
+  { id: 'remoteHost', text: terminalRemoteLabel, desktopOnly: true },
   { id: 'terminalThemes', text: 'terminalThemes' },
   { id: 'setting', text: 'setting' },
   { id: 'settingSync', text: 'settingSync' },
   { id: 'widgets', text: 'widgets' }
-]
-
-// default ordered list of icon ids — mirrors the order above
-export const defaultLeftSideBarIcons = leftSidebarIconOptions.map(o => o.id)
+].filter(icon => !icon.desktopOnly || !window.et.isWebApp)
 
 // valid ids, for sanitizing persisted/synced config
 export const leftSidebarIconIds = new Set(leftSidebarIconOptions.map(o => o.id))
@@ -30,7 +29,7 @@ export const leftSidebarIconIds = new Set(leftSidebarIconOptions.map(o => o.id))
  */
 export function normalizeLeftSideBarIcons (value) {
   if (!Array.isArray(value) || !value.length) {
-    return [...defaultLeftSideBarIcons]
+    value = defaultSettings.leftSideBarIcons
   }
   return value.filter(id => leftSidebarIconIds.has(id))
 }

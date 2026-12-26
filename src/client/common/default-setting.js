@@ -109,7 +109,7 @@ export default {
   leftSideBarIcons: [
     'bookmarks',
     'quickConnect',
-    'terminalThemes',
+    'remoteHost',
     'setting',
     'settingSync',
     'widgets'
