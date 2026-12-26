@@ -15,7 +15,7 @@ function watchSession (monitor, stop, platform = process.platform) {
   }
 }
 
-// Only load the optional native module on a machine sharing its desktop.
+// A missing native binary must not prevent startup or viewing another desktop.
 function hostInput () {
   if (process.platform === 'linux' && (process.env.XDG_SESSION_TYPE === 'wayland' || !process.env.DISPLAY)) {
     throw new Error('Electerm Remote hosting requires an X11 session on Linux.')
@@ -25,8 +25,8 @@ function hostInput () {
   }
   try {
     return require('robotjs')
-  } catch {
-    throw new Error('Native keyboard and mouse control is unavailable on this build.')
+  } catch (cause) {
+    throw new Error('Cannot share this desktop because RobotJS could not load. You can still connect to another computer.', { cause })
   }
 }
 

@@ -12,6 +12,9 @@ test('production bundles run outside the checkout without the development depend
   const src = resolve(__dirname, '../../app')
   fs.cpSync(src, dir, { recursive: true })
   await bundleApp(dir)
+  // The staged manifest includes only runtime dependencies.
+  assert.ok(runtime.includes('robotjs'))
+  assert.ok(require('../../../package.json').dependencies.robotjs)
   for (const name of runtime) {
     const dest = join(dir, 'node_modules', name)
     fs.mkdirSync(resolve(dest, '..'), { recursive: true })

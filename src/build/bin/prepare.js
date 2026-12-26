@@ -42,7 +42,13 @@ async function prepare () {
   if (fs.existsSync('package-lock.json')) {
     fs.copyFileSync('package-lock.json', resolve(app, 'package-lock.json'))
   }
-  execSync('npm install --omit=dev', { cwd: app, stdio: 'inherit' })
+  // Older npm versions ignore allowScripts. node-gyp-build checks ROBOTJS
+  // to skip probing the build machine and compiling against its X11 headers.
+  execSync('npm install --omit=dev', {
+    cwd: app,
+    stdio: 'inherit',
+    env: { ...process.env, ROBOTJS: '1' }
+  })
   rm('-rf', 'work/app/node_modules/.bin', 'work/app/node_modules/cpu-features', 'work/app/package-lock.json')
   // RobotJS ships Node-API binaries. Rebuilding it would require X11
   // development headers, even on targets where hosting is unavailable.

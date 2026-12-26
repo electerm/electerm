@@ -15,10 +15,15 @@ One invitation accepts one viewer. To reconnect, start a fresh invitation and op
 
 - Allow direct connectivity between the two machines. Electerm uses TCP port `7443` by default for TLS signaling and WebRTC for the display and input. The firewall must allow direct WebRTC traffic, including dynamic UDP ports. Guest Wi-Fi may isolate devices.
 - On macOS, the host needs **Accessibility** and **Screen & System Audio Recording** (called **Screen Recording** on earlier versions) in **System Settings → Privacy & Security**. Restart Electerm if prompted.
-- On Linux, hosting requires an X11 session. The host build must include the optional RobotJS native module. On Windows, control is limited to applications the running user can control.
+- Electerm installs RobotJS for mouse and keyboard control. If its native module is missing or cannot load, you can still use Electerm and connect as a viewer, but you cannot host a session.
+- On Linux, hosting requires an X11 session. On Windows, control is limited to applications the running user can control.
 
 This version supports attended sessions on a private IPv4 network. It has no relay, unattended sign-in, audio, clipboard sync or file transfer. Changes to the display configuration can end the session.
 
 On Linux, Electerm checks for screen lock every half second. Some X11 screen lockers do not report their state to Electron. Stop sharing before locking or leaving the computer.
 
 Linux hosts ignore Num Lock and the numeric keypad's plus and multiply keys. Use the main keyboard for `+` and `*` with the host's keyboard layout.
+
+## Running from source
+
+If an older npm version tries to compile RobotJS and fails because the build machine lacks X11 headers, run `ROBOTJS=1 npm install` on Linux. This skips the RobotJS native build check for that install. Hosting still requires a working binary for the target machine.

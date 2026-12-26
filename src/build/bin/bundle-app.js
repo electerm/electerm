@@ -5,10 +5,10 @@ const { globSync } = require('tinyglobby')
 // Native addons, runtime locale files, platform helpers and SSH's adjacent WASM.
 // Share iconv-lite with SSH instead of embedding a second copy.
 const runtime = [
-  'node-pty', 'serialport', 'font-list', '@electerm/electerm-locales',
+  'node-pty', 'robotjs', 'serialport', 'font-list', '@electerm/electerm-locales',
   '@electerm/ssh2', 'iconv-lite'
 ]
-const external = ['electron', 'original-fs', 'robotjs', ...runtime]
+const external = ['electron', 'original-fs', ...runtime]
 
 const untouched = [
   // Patched after preparation by AppImage, ppc64le and per-target builds.
