@@ -43,15 +43,16 @@ async function load () {
     rcs.type = 'module'
     document.body.appendChild(rcs)
   }
-  const initLocale = window.pre.runSync('getInitLocale') || {}
-  window.langMap = initLocale.langMap
-  window.initLanguage = initLocale.language
-  // Plain property access instead of lodash `get`: importing lodash-es put six
-  // extra chunks in front of this file, and an ES module cannot execute until
-  // its imports have arrived -- ~90ms of the startup critical path for two
-  // lookups. Keep this module dependency-free so it runs as soon as it lands.
-  window.getLang = (lang = window.store?.config.language || window.initLanguage || 'en_us') => {
-    return (window.langMap || {})[lang]?.lang
+  let { language, lang } = window.pre.runSync('getLocale')
+  window.initLanguage = language
+  // Settings can change before a reload. Keep just the current dictionary
+  // and only cross IPC when the requested language changes.
+  window.getLang = (id = window.store?._config.language || window.initLanguage) => {
+    if (id !== language) {
+      lang = window.pre.runSync('getLocale', id).lang
+      language = id
+    }
+    return lang
   }
   window.translate = txt => {
     const lang = window.getLang()

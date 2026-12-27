@@ -456,6 +456,10 @@ test.describe('Agent tool approvals', () => {
     await client.reload()
     await client.waitForFunction(() => window.store?.activeTabId && !window.store.initLoadingData &&
       window.store.config.language === 'en_us')
+    expect(await client.evaluate(() => ({
+      languageName: window.store.getLangName('zh_cn'),
+      hasDictionaries: !!window.langMap || window.et.langs.some(item => item.lang)
+    }))).toEqual({ languageName: '简体中文', hasDictionaries: false })
     await client.evaluate(() => window.store.handleOpenAIPanel())
     await client.locator('.ai-chat-controls .ant-segmented-item').filter({ hasText: 'Agent' }).click()
     await client.evaluate(() => {
@@ -486,6 +490,7 @@ test.describe('Agent tool approvals', () => {
     expect(await client.evaluate(() => window.discoveryStrict)).toBe(false)
     await confirm()
     await client.waitForFunction(() => !window.store.agentRunning && window.store.config.language === 'zh_cn')
+    expect(await client.evaluate(() => window.translate('settings'))).toBe('设置')
     expect(await client.evaluate(() => window.store.aiChatHistory.at(-1).response)).toContain('reloadRequired')
     const restartLabel = await client.evaluate(() => window.translate('restartNow'))
     await Promise.all([
@@ -494,6 +499,7 @@ test.describe('Agent tool approvals', () => {
     ])
     await client.waitForFunction(() => window.store && !window.store.initLoadingData &&
       window.store.config.language === 'zh_cn' && window.translate('settings') === '设置')
+    expect(await client.evaluate(() => window.initLanguage)).toBe('zh_cn')
   })
 
   test('rejects invalid setting values, password fields and unknown keys without mutating configuration', async () => {

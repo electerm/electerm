@@ -29,7 +29,7 @@ async function makeAsar (dir, filename, electron, installSrc, missingVendor = fa
     'lib/desktop-update-worker.js', 'assets/index.html', `assets/js/electerm-${version}.js`,
     'node_modules/node-pty/package.json', 'node_modules/serialport/package.json',
     'node_modules/@electerm/ssh2/lib/protocol/sntrup761.wasm',
-    'node_modules/@electerm/electerm-locales/dist/cjs/list.json',
+    'node_modules/@electerm/electerm-locales/dist/locale-index.json',
     'lib/install.sh', 'lib/install.ps1', 'lib/launch.ps1', 'widgets/protocol-legacy.js'
   ]) put(root, name)
   put(root, 'lib/install-src.js', `module.exports = '${installSrc}'`)

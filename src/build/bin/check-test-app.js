@@ -107,7 +107,7 @@ function checkResources (resources, src, reference, electronVersion) {
     'lib/desktop-update-worker.js', 'assets/index.html', `assets/js/electerm-${version}.js`,
     'node_modules/node-pty/package.json', 'node_modules/serialport/package.json',
     'node_modules/@electerm/ssh2/lib/protocol/sntrup761.wasm',
-    'node_modules/@electerm/electerm-locales/dist/cjs/list.json'
+    'node_modules/@electerm/electerm-locales/dist/locale-index.json'
   ]
   for (const f of required) assert(read(f).length, f)
   const installSrc = read('lib/install-src.js').toString()

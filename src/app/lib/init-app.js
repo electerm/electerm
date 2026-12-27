@@ -24,23 +24,13 @@ function menuAccelerators (menu) {
   })
 }
 
-function initApp (langMap, config) {
-  globalState.set('langMap', langMap)
-  globalState.set('getLang', (lang = config.language || 'en_us') => {
-    return langMap[lang].lang
-  })
-  globalState.set('translate', txt => {
-    const config = globalState.get('config')
-    if (config.language === 'en_us') {
-      return capitalizeFirstLetter(
-        globalState.get('getLang')()[txt] || txt
-      )
-    }
-    return globalState.get('getLang')()[txt] || txt
-  })
-  const menu = buildMenu()
+function initApp (lang, config) {
+  const e = txt => {
+    const str = lang[txt] || txt
+    return config.language === 'en_us' ? capitalizeFirstLetter(str) : str
+  }
+  const menu = buildMenu(e)
   Menu.setApplicationMenu(menu)
-  const e = globalState.get('translate')
   // handle autohide flag
   if (process.argv.includes('--autohide')) {
     globalState.set('timer', setTimeout(() => globalState.get('win').minimize(), 500))
