@@ -2,6 +2,7 @@ import { PureComponent, createRef } from 'react'
 import { Button, Input } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import { statusMap } from '../../common/constants'
+import { maskHost } from '../../common/create-title'
 import RemoteSessionShell from '../common/remote-session-shell'
 import RemoteFloatControl from '../common/remote-float-control'
 import { bindViewerInput } from './viewer-input'
@@ -50,7 +51,7 @@ export default class RemoteSession extends PureComponent {
   }
 
   render () {
-    const { tab, fullscreen, fullscreenIcon } = this.props
+    const { tab, config, fullscreen, fullscreenIcon } = this.props
     const { step, value } = this.state
     const connected = step === 'connected'
     const closed = step === 'closed'
@@ -67,7 +68,7 @@ export default class RemoteSession extends PureComponent {
     return (
       <RemoteSessionShell
         fit
-        controlLeft={<span>{tab.host}:{tab.port || remotePort}</span>}
+        controlLeft={<span>{config.hideIP ? maskHost(tab.host) : tab.host}:{tab.port || remotePort}</span>}
         controlRight={controls}
         floatControl={<RemoteFloatControl isFullScreen={fullscreen} />}
       >

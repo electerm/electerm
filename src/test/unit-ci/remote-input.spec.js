@@ -94,12 +94,18 @@ test('printable host layout labels keep their native key through repeats and rel
   key('KeyY', false)
   press('KeyA', 'q')
   key('KeyA', false)
+  press('BracketRight', '+')
+  key('BracketRight', false)
+  press('IntlBackslash', '<')
+  key('IntlBackslash', false)
   press('ShiftLeft', 'a')
   press('KeyA', 'command')
   assert.equal(press('unknown', 'a'), false)
   assert.deepEqual(calls, [
     ['key', 'z', 'down', []], ['key', 'z', 'down', []], ['key', 'z', 'up'],
     ['key', 'q', 'down', []], ['key', 'q', 'up'],
+    ['key', '+', 'down', []], ['key', '+', 'up'],
+    ['key', '<', 'down', []], ['key', '<', 'up'],
     ['key', 'shift', 'down', []], ['key', 'a', 'down', []]
   ])
 })

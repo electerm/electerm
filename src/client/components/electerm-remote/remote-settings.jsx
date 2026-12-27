@@ -3,6 +3,7 @@ import { auto } from 'manate/react'
 import { Badge, Button, Input, InputNumber, Radio, Select, Space, Switch } from 'antd'
 import { CopyOutlined, PlayCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
 import { copy } from '../../common/clipboard'
+import { maskHost } from '../../common/create-title'
 import { electermRemoteWikiLink, terminalRemoteLabel } from '../../common/constants'
 import HelpIcon from '../common/help-icon'
 import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layout'
@@ -142,7 +143,7 @@ export default auto(function RemoteSettings () {
         </div>
         {!idle && (
           <div className='preferences-row'>
-            <strong className='remote-code'>{host}:{port}</strong>
+            <strong className='remote-code'>{window.store.config.hideIP ? maskHost(host) : host}:{port}</strong>
           </div>
         )}
         {(error || addressError || (idle && missing)) && (

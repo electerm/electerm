@@ -13,9 +13,8 @@ async function checkRemoteHelp (page, container) {
   const link = page.getByRole('tooltip').locator(`a[href="${url}"]`)
   await expect(async () => {
     await help.hover()
-    await expect(link).toBeVisible({ timeout: 1000 })
+    await link.click({ timeout: 1200 })
   }).toPass({ timeout: 5000 })
-  await link.click()
   expect(await page.evaluate(() => window.remoteHelpUrl)).toBe(url)
 }
 
@@ -27,9 +26,17 @@ async function mockClipboard (page) {
 }
 
 async function quickConnect (page, link, typeAddress = false) {
-  const button = page.locator('.sidebar-bar .anticon-thunderbolt')
+  if (!typeAddress) {
+    // Exercise the input context menu with the invitation off the OS clipboard.
+    await page.evaluate(link => {
+      window.pre.readClipboard = window.pre.readClipboardSync = () => link
+      window.store.removeTabs(() => true)
+    }, link)
+  }
+  const container = typeAddress ? '.sidebar-bar' : '.no-session-btns'
+  const button = page.locator(container + ' .anticon-thunderbolt')
   await button.click()
-  const input = page.locator('.ant-popover:visible input')
+  const input = page.locator(typeAddress ? '.ant-popover:visible input' : '.no-session-btns input')
   const address = link.slice(link.indexOf('@') + 1)
   if (typeAddress) {
     await input.fill(link.slice(0, link.indexOf('@') + 1))
@@ -37,12 +44,15 @@ async function quickConnect (page, link, typeAddress = false) {
     await input.press('Backspace')
     await input.pressSequentially(address.slice(-1))
   } else {
-    await input.fill(link)
+    await input.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: e('paste') }).click()
   }
   await expect(input).toHaveValue('electerm-remote://:********@' + address)
   await input.press('Enter')
-  await expect(input).toHaveValue('')
-  await button.click()
+  if (typeAddress) {
+    await expect(input).toHaveValue('')
+    await button.click()
+  }
 }
 
 // Exercise both desktop processes, password authentication, the display permission
@@ -169,6 +179,9 @@ module.exports = async function remoteDesktop () {
     await expect(page.locator('.remote-host-button')).toHaveAccessibleName('Electerm Remote · Ready (1)')
     await expect(page.locator('.control-icon-wrap:has(.remote-host-button)')).toHaveAttribute('title', 'Electerm Remote · Ready (1)')
     await expect.poll(() => video.evaluate(el => el.videoWidth), { timeout: 10000 }).toBeGreaterThan(0)
+    await sharing.evaluate(() => window.store.setConfig({ hideIP: true }))
+    await expect(sharing.locator('.remote-sharing')).toContainText('127.0.*.*')
+    await sharing.evaluate(() => window.store.setConfig({ hideIP: false }))
     await video.click()
     await page.keyboard.press('KeyA')
     await page.keyboard.press('KeyY')
@@ -232,7 +245,11 @@ module.exports = async function remoteDesktop () {
     // End the session from the viewer's list without closing the tab.
     const viewerRemote = page.locator('.sidebar-bar .remote-host-button')
     const viewerSessions = page.locator('#remote-sessions')
+    await page.evaluate(() => window.store.setConfig({ hideIP: true }))
+    await expect(page.locator('.remote-session-control-left:visible')).toHaveText('127.0.*.*:' + port)
     await viewerRemote.click()
+    await expect(viewerSessions.getByRole('listitem')).toContainText('Outgoing · 127.0.*.*:' + port)
+    await page.evaluate(() => window.store.setConfig({ hideIP: false }))
     await expect(viewerSessions.getByRole('listitem')).toContainText('Outgoing · 127.0.0.1:' + port)
     await expect(viewerSessions.locator('time')).toHaveAttribute('datetime', /T/)
     await expect(viewerSessions.getByRole('button')).toHaveCount(1)
@@ -276,6 +293,10 @@ module.exports = async function remoteDesktop () {
     await expect(staticLink).toHaveCount(0)
     await expect(copyPassword).toHaveCount(0)
     await expect(hostSessions.getByRole('listitem')).toContainText('Incoming · 127.0.0.1')
+    await sharing.evaluate(() => window.store.setConfig({ hideIP: true }))
+    await expect(sharing.locator('.remote-code')).toHaveText('127.0.*.*:' + port)
+    await expect(hostSessions.getByRole('listitem')).toContainText('Incoming · 127.0.*.*')
+    await sharing.evaluate(() => window.store.setConfig({ hideIP: false }))
     await expect(hostSessions.getByRole('button')).toHaveCount(1)
     // On narrow windows the breadcrumb hides the content but keeps Remote selected.
     await host.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 740))
@@ -346,8 +367,11 @@ module.exports = async function remoteDesktop () {
     // Replacing the entire link with a masked preview must ask for a password.
     await page.locator('.sidebar-bar .anticon-thunderbolt').click()
     const input = page.locator('.ant-popover:visible input')
-    await input.fill(copiedStatic)
-    await input.fill('electerm-remote://:********' + suffix)
+    await input.fill(copiedTemporary)
+    const preview = 'electerm-remote://:********' + suffix
+    await expect(input).toHaveValue(preview)
+    await input.selectText()
+    await page.keyboard.insertText(preview)
     await input.press('Enter')
     await expect(page.locator('.remote-wait:visible').getByText(e('connect'), { exact: true })).toBeVisible()
   } finally {

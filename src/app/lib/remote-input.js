@@ -22,7 +22,6 @@ for (const digit of '0123456789') {
 for (let i = 1; i <= 24; i++) keys.set('F' + i, 'f' + i)
 
 const modifiers = new Set(['shift', 'right_shift', 'alt', 'right_alt', 'control', 'right_control', 'command'])
-const printable = new Set([...keys.values()].filter(name => name.length === 1))
 const buttons = ['left', 'middle', 'right']
 const normalized = n => Number.isFinite(n) && n >= 0 && n <= 1
 
@@ -45,9 +44,11 @@ function createRemoteInput (robot, bounds, platform = process.platform) {
   function key (code, down, label) {
     let name = keys.get(code)
     if (!name || typeof down !== 'boolean') return false
-    // Keep the selected native key stable across repeats and keyup.
+    // RobotJS accepts single ASCII characters, including punctuation that
+    // is unshifted on the host but shifted on a US keyboard. Keep the
+    // selected native key stable across repeats and keyup.
     if (heldKeys.has(code)) name = heldKeys.get(code)
-    else if (name.length === 1 && printable.has(label)) name = label
+    else if (name.length === 1 && typeof label === 'string' && /^[!-~]$/.test(label)) name = label.toLowerCase()
     // On macOS RobotJS posts the left-side key for a modifier flag, even
     // for right_shift etc. Release the same physical key it pressed.
     if (platform === 'darwin') name = name.replace(/^right_/, '')

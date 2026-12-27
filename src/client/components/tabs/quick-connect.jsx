@@ -58,7 +58,10 @@ export default function QuickConnect ({ batch, inputOnly }) {
 
   function handleChange (e) {
     const { value, selectionStart } = e.target
-    const { data, inputType } = e.nativeEvent
+    const { data, inputType } = e.nativeEvent || {}
+    // The context menu replays a plain input event after the native edit.
+    // The field has already been masked again by then.
+    if (credentials && !inputType && value === displayValue) return
     // Only edits after the masked userinfo retain the original password.
     // Pasting a new link (even a masked preview) replaces it entirely.
     if (credentials && value.startsWith(maskedPrefix) && isRemote(value) && (data || inputType?.startsWith('delete')) &&
@@ -90,7 +93,8 @@ export default function QuickConnect ({ batch, inputOnly }) {
     const inputProps = {
       ref: inputRef,
       value: displayValue,
-      onChange: handleChange,
+      // React skips onChange if a replacement looks identical to the mask.
+      onInput: handleChange,
       className: 'width-100 quick-connect-input',
       onPressEnter: handleConnect,
       placeholder: 'ssh|rdp|vnc|electerm-remote|spice|serial|http|https://[username]:[password]@host:port?opts={...}',

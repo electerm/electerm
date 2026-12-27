@@ -130,7 +130,7 @@ export function remotePeer (update, video, tabId) {
           if (closed || typeof data !== 'string' || data.length > 512) return
           try {
             const input = JSON.parse(data)
-            if (input?.type === 'key') input.label = layout?.get(input.code)?.toLowerCase()
+            if (input?.type === 'key') input.label = layout?.get(input.code)
             call('input', input).catch(fail)
           } catch {}
         }

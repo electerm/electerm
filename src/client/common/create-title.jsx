@@ -11,13 +11,10 @@ import ItemIcon from '../components/common/item-icon.jsx'
 
 const e = window.translate
 
-function maskHost (hostOrIp = '') {
-  if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostOrIp)) {
-    const arr = hostOrIp.split('.')
-    return arr.slice(0, arr.length - 2).join('.') + '.*.*'
-  } else {
-    return hostOrIp.replace(/^.{3}/, '***')
-  }
+export function maskHost (hostOrIp = '') {
+  // Session readouts can include a port alongside the IPv4 address.
+  const ip = /^(\d{1,3}\.\d{1,3})\.\d{1,3}\.\d{1,3}(:\d+)?$/.exec(hostOrIp)
+  return ip ? ip[1] + '.*.*' + (ip[2] || '') : hostOrIp.replace(/^.{3}/, '***')
 }
 
 export default function createTitle (res, hide = true, config = window.store.config) {
