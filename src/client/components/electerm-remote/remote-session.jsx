@@ -1,5 +1,5 @@
 import { PureComponent, createRef } from 'react'
-import { Button } from 'antd'
+import { Button, Input } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import { statusMap } from '../../common/constants'
 import RemoteSessionShell from '../common/remote-session-shell'
@@ -14,9 +14,11 @@ const e = window.translate
 export default class RemoteSession extends PureComponent {
   state = { step: 'connecting' }
   video = createRef()
+  password = createRef()
 
   componentDidMount () {
-    this.handleConnect()
+    if (this.props.tab.password) this.handleConnect(this.props.tab.password)
+    else this.update('password')
   }
 
   componentWillUnmount () {
@@ -24,11 +26,12 @@ export default class RemoteSession extends PureComponent {
     this.peer?.close()
   }
 
-  handleConnect = () => {
+  handleConnect = (password) => {
+    if (!password) return
     const { host, port = remotePort } = this.props.tab
     this.update('connecting')
     this.peer = remotePeer(this.update, this.video.current)
-    this.peer.connect(host, port)
+    this.peer.connect(host, port, password)
   }
 
   update = (step, value) => {
@@ -52,7 +55,7 @@ export default class RemoteSession extends PureComponent {
     const closed = step === 'closed'
     const controls = (
       <>
-        {!closed && (
+        {!closed && step !== 'password' && (
           <Button size='small' type='text' onClick={() => this.peer.close(e('Disconnected'))}>
             {e('disconnect')}
           </Button>
@@ -74,22 +77,24 @@ export default class RemoteSession extends PureComponent {
         />
         {!connected && (
           <div className='remote-wait' role='status'>
-            {closed
+            {closed && <span>{value}</span>}
+            {step === 'password' || closed
               ? (
                 <>
-                  <span>{value}</span>
-                  <Button icon={<ReloadOutlined />} onClick={this.handleConnect}>{e('reconnect')}</Button>
+                  <Input.Password
+                    ref={this.password} aria-label='Remote password' autoComplete='off'
+                    placeholder={e('Enter the static or temporary password')}
+                    onPressEnter={ev => this.handleConnect(ev.target.value)}
+                  />
+                  <Button
+                    type='primary' icon={closed && <ReloadOutlined />}
+                    onClick={() => this.handleConnect(this.password.current.input.value || tab.password)}
+                  >
+                    {e(closed ? 'reconnect' : 'connect')}
+                  </Button>
                 </>
                 )
-              : step === 'code'
-                ? (
-                  <>
-                    <span>{e('Enter this code on the computer you want to control.')}</span>
-                    <strong className='remote-code'>{value}</strong>
-                    <span>{e('Waiting for approval…')}</span>
-                  </>
-                  )
-                : e('Connecting…')}
+              : e('Connecting…')}
           </div>
         )}
       </RemoteSessionShell>

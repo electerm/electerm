@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react'
 import { auto } from 'manate/react'
-import { Badge, Button, InputNumber, Select, Space, Switch } from 'antd'
+import { Badge, Button, Input, InputNumber, Select, Space, Switch } from 'antd'
 import { PlayCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
 import { terminalRemoteLabel } from '../../common/constants'
 import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layout'
-import { savePreferences, startHost, stopHost } from './host'
+import { savePreferences, setPassword, startHost, stopHost } from './host'
 import { hostStatus } from './lan'
 import './remote.styl'
 
 const e = window.translate
 
 export default auto(function RemoteSettings () {
-  const { preferences, step, viewer, error } = window.store.remoteHost
+  const { preferences, step, viewer, error, temporary, hasPassword, savingPassword } = window.store.remoteHost
+  const [password, setDraft] = useState('')
   const [addresses, setAddresses] = useState(null)
   const [addressError, setAddressError] = useState('')
   const [draftPort, setDraftPort] = useState()
@@ -39,6 +40,10 @@ export default auto(function RemoteSettings () {
     savePreferences({ ...preferences, host, ...change })
   }
 
+  async function changePassword (value) {
+    if (await setPassword(value)) setDraft('')
+  }
+
   function start () {
     save({ port })
     startHost()
@@ -56,7 +61,7 @@ export default auto(function RemoteSettings () {
             {connected && <span> · {viewer}</span>}
           </div>
           {idle
-            ? <Button type='primary' icon={<PlayCircleOutlined />} disabled={!preferences || !valid} onClick={start}>{e('Start sharing')}</Button>
+            ? <Button type='primary' icon={<PlayCircleOutlined />} disabled={!preferences || !valid || savingPassword || !!password} onClick={start}>{e('Start sharing')}</Button>
             : <Button danger icon={<StopOutlined />} onClick={stopHost}>{e(connected ? 'Stop sharing' : 'Stop listening')}</Button>}
         </div>
         {!idle && (
@@ -68,6 +73,47 @@ export default auto(function RemoteSettings () {
         {(error || addressError || (idle && missing)) && (
           <div role='alert' className='preferences-row settings-error'>
             {addressError || (missing ? e('The saved LAN address is unavailable. Choose another address.') : error)}
+          </div>
+        )}
+      </SettingsSection>
+      <SettingsSection title={e('password')}>
+        <div className='preferences-row stacked'>
+          <strong>{e(hasPassword ? 'Static password' : 'Temporary password')}</strong>
+          {temporary && (
+            <Input.Password
+              readOnly aria-label='Temporary password' value={temporary}
+              className='remote-password' autoComplete='off'
+            />
+          )}
+          <span>
+            {e(hasPassword
+              ? 'Anyone with this password can connect whenever Electerm is listening.'
+              : 'A new single-use password is generated each time listening starts.')}
+          </span>
+          <span>{e('The viewer can see your primary display and control your keyboard and mouse without further approval.')}</span>
+        </div>
+        {idle && preferences && (
+          <div className='preferences-row stacked'>
+            <label htmlFor='remote-static-password'>{e(hasPassword ? 'New static password' : 'Set a static password for repeat access')}</label>
+            <Space wrap>
+              <Input.Password
+                id='remote-static-password' className='remote-password' aria-label='Static password' autoComplete='new-password'
+                placeholder={e('12–256 characters')}
+                disabled={savingPassword} maxLength={256} value={password}
+                onChange={ev => setDraft(ev.target.value)}
+              />
+              <Button
+                disabled={savingPassword || password.trim().length < 12}
+                onClick={() => changePassword(password)}
+              >
+                {e(hasPassword ? 'Change password' : 'Set static password')}
+              </Button>
+              {hasPassword && (
+                <Button disabled={savingPassword} onClick={() => changePassword(null)}>
+                  {e('Use temporary password')}
+                </Button>
+              )}
+            </Space>
           </div>
         )}
       </SettingsSection>
@@ -110,7 +156,6 @@ export default auto(function RemoteSettings () {
           </div>
         </div>
       </SettingsSection>
-      <p>{e('Each viewer needs your approval and a new pairing code before they can see and control your primary display.')}</p>
     </div>
   )
 })

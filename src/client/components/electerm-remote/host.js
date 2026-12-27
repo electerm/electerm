@@ -3,7 +3,7 @@ import { remotePort } from './lan.js'
 import message from '../common/message'
 
 // The listener belongs to the desktop window. Navigating away from its
-// settings must not dismiss a request or stop an active session.
+// settings must not stop the listener or an active session.
 let peer
 let saving = Promise.resolve()
 let savedAutoStart = false
@@ -25,18 +25,19 @@ export function savePreferences (preferences) {
 }
 
 export function startHost () {
-  if (peer) return
+  if (peer || window.store.remoteHost.savingPassword) return
   const state = window.store.remoteHost
   const { host, port } = state.preferences
   Object.assign(state, { step: 'starting', error: '', viewer: '' })
   peer = remotePeer((type, value, stopped) => {
-    if (type === 'request') state.viewer = value
+    state.temporary = type === 'listening' ? value : ''
+    if (type === 'connecting') state.viewer = value
     if (type === 'closed') {
       peer = null
       // A consumed invitation cannot be reused. Keep listening with a new
       // one unless startup failed or the host stopped (including lock).
       if (!stopped && state.step !== 'starting') {
-        if (state.step === 'approving' || state.step === 'connecting') message.error(value)
+        if (state.step === 'connecting') message.error(value)
         return startHost()
       }
       state.error = value
@@ -51,24 +52,33 @@ export function startHost () {
 export function stopHost () {
   peer?.close()
   peer = null
-  Object.assign(window.store.remoteHost, { step: 'idle', error: '', viewer: '' })
+  Object.assign(window.store.remoteHost, { step: 'idle', error: '', viewer: '', temporary: '' })
 }
 
-export function declineViewer () {
-  stopHost()
-  startHost()
-}
-
-export function approveViewer (code) {
-  window.store.remoteHost.step = 'approving'
-  peer.approve(code)
+export async function setPassword (password) {
+  const state = window.store.remoteHost
+  if (peer || state.savingPassword) return
+  state.savingPassword = true
+  try {
+    await window.pre.runGlobalAsync('remoteDesktop', 'setPassword', null, password)
+    state.hasPassword = password !== null
+    return true
+  } catch (err) {
+    message.error(err.message)
+  } finally {
+    state.savingPassword = false
+  }
 }
 
 export function initHost () {
   const state = window.store.remoteHost
   let disposed = false
-  window.pre.runGlobalAsync('remoteDesktop', 'preferences').then(saved => {
+  Promise.all([
+    window.pre.runGlobalAsync('remoteDesktop', 'preferences'),
+    window.pre.runGlobalAsync('remoteDesktop', 'hasPassword')
+  ]).then(([saved, hasPassword]) => {
     if (disposed) return
+    state.hasPassword = hasPassword
     state.preferences = saved || { host: '', port: remotePort, autoStart: false }
     savedAutoStart = saved?.autoStart === true
     if (savedAutoStart) startHost()

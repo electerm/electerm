@@ -35,7 +35,8 @@ describe('bookmarks', function () {
       const port = form.locator('#electerm-remote-form_port')
       const save = form.locator('.bf-actions').getByText(e('save'), { exact: true })
       await expect(port).toHaveValue('7443')
-      await expect(form.locator('.bf-action-test, input[type=password]')).toHaveCount(0)
+      await expect(form.locator('.bf-action-test')).toHaveCount(0)
+      await expect(form.locator('input[type=password]')).toHaveCount(1)
       await form.locator('#electerm-remote-form_title').fill('LAN desktop')
       await host.fill('203.0.113.1')
       await save.click()
@@ -48,7 +49,7 @@ describe('bookmarks', function () {
         window.store.bookmarks.find(item => item.title === 'LAN desktop'))
       expect(bookmark).toMatchObject({ type: 'electerm-remote', host: '192.168.1.20', port: 7444 })
       expect(bookmark).not.toHaveProperty('username')
-      expect(bookmark).not.toHaveProperty('password')
+      expect(bookmark.password).toBeFalsy()
       await expect(host).toHaveValue(bookmark.host)
       await expect(port).toHaveValue('7444')
     } finally {

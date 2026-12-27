@@ -26,13 +26,12 @@ function setup () {
   return { capture, control, desktopCapturer, owner, primary, screen }
 }
 
-test('one capture of the primary display is granted to the approving frame', async () => {
+test('one capture of the primary display is granted to the authenticated hosting frame without another click', async () => {
   const { capture, control, owner } = setup()
   assert.equal(await capture({ frame: {} }), null)
-  assert.equal(await capture({ userGesture: false }), null)
   assert.equal(await capture({ audioRequested: true }), null)
   assert.equal(await capture({ videoRequested: false }), null)
-  assert.deepEqual(await capture(), { video: { display_id: '7' } })
+  assert.deepEqual(await capture({ userGesture: false }), { video: { display_id: '7' } })
   assert.equal(await capture(), null)
   control.release()
   assert.equal(owner.session.handler, null)

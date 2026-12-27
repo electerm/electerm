@@ -28,6 +28,10 @@ export function remotePeer (update, video) {
   const unsubscribe = window.api.onRemoteDesktop(({ id: target, type, value, stopped }) => {
     if (target !== id || closed) return
     if (type === 'closed') return close(value, stopped)
+    if (type === 'authenticated') {
+      connecting(value.viewer)
+      return share(value.sdp)
+    }
     if (type === 'answer') {
       connecting()
       pc.setRemoteDescription({ type, sdp: value }).catch(fail)
@@ -51,8 +55,8 @@ export function remotePeer (update, video) {
     close(err.message.replace(/^Error invoking remote method 'async': Error: /, ''))
   }
 
-  function connecting () {
-    update('connecting')
+  function connecting (viewer) {
+    update('connecting', viewer)
     timer = setTimeout(() => close('Direct connection failed. Check the LAN and UDP firewall settings.'), 20000)
   }
 
@@ -65,7 +69,7 @@ export function remotePeer (update, video) {
     channel.onclose = () => close('Control channel closed.')
     channel.onopen = () => {
       if (closed || connected) return
-      // Hosts and viewers both open a control channel after approval.
+      // Hosts and viewers both open a control channel after authentication.
       connected = true
       window.store.remoteConnectionCount++
       clearTimeout(timer)
@@ -73,13 +77,13 @@ export function remotePeer (update, video) {
     }
   }
 
-  async function connect (host, port) {
+  async function connect (host, port, password) {
     try {
       pc.addTransceiver('video', { direction: 'recvonly' })
       pc.ontrack = ({ streams }) => { video.srcObject = streams[0] }
       bind(pc.createDataChannel('input'))
       const sdp = await description(pc)
-      if (!closed) await call('connect', { host, port, sdp })
+      if (!closed) await call('connect', { host, port, sdp, password })
     } catch (err) { fail(err) }
   }
 
@@ -89,11 +93,8 @@ export function remotePeer (update, video) {
     channel.send(JSON.stringify(message))
   }
 
-  async function approve (code) {
+  async function share (sdp) {
     try {
-      const sdp = await call('approve', code)
-      if (closed || !sdp) return
-      connecting()
       stream = await navigator.mediaDevices.getDisplayMedia({
         video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { max: 30 } },
         audio: false
@@ -122,7 +123,6 @@ export function remotePeer (update, video) {
   return {
     setFocus: active => call('focus', active).catch(fail),
     listen: (host, port) => call('listen', { host, port }).catch(fail),
-    approve,
     connect,
     send,
     close

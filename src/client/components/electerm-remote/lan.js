@@ -4,8 +4,6 @@ export const hostStatus = {
   idle: 'Ready',
   starting: 'Starting…',
   listening: 'Waiting for connection',
-  request: 'Waiting for approval',
-  approving: 'Connecting…',
   connecting: 'Connecting…',
   connected: 'Sharing desktop',
   error: 'Unable to start'

@@ -1,26 +1,16 @@
-.remote-host
-  display grid
-  gap 12px
-  padding-top 14px
-  p
-    margin 0
-  [role=alert]
-    color var(--error, #dc5555)
-
 .remote-settings
   .remote-code
     font-family 'Maple Mono', monospace
     letter-spacing normal
     overflow-wrap anywhere
-  .remote-address
-    width min(100%, 240px)
+  .preferences-row .remote-password
+    max-width 300px
+  .preferences-control.remote-address
+    max-width min(100%, 260px)
   .ant-select
     width 100%
   .ant-badge
     margin-right 8px
-  p
-    line-height 1.6
-    color var(--text-dark)
 
 .remote-sharing
   position fixed
@@ -56,7 +46,5 @@
   text-align center
   color var(--text)
 
-.remote-code
-  font 600 22px monospace
-  letter-spacing 1px
-  user-select text
+.remote-wait .ant-input-password
+  max-width 320px

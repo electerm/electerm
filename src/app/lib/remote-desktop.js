@@ -1,5 +1,6 @@
 const { powerMonitor } = require('electron')
 const signaling = require('./remote-signaling')
+const passwords = require('./remote-password')
 const platform = require('./remote-platform')
 const { setRemoteFocus } = require('./key-bind')
 
@@ -8,7 +9,7 @@ const { setRemoteFocus } = require('./key-bind')
 const sessions = new Map()
 let sharing
 
-function start (documents, documentId, id, hosting, { host, port, sdp }) {
+function start (documents, documentId, id, hosting, { host, port, sdp, password }) {
   if (sessions.has(id) || (hosting && sharing)) throw new Error('Electerm Remote is already running.')
   const owner = documents.owner(documentId)
   const robot = hosting && platform.hostInput()
@@ -25,6 +26,14 @@ function start (documents, documentId, id, hosting, { host, port, sdp }) {
     if (revoked === documentId) stop()
   }
   function notify (type, value) {
+    if (type === 'authenticated') {
+      if (!hosting || sharing !== entry || documents.owner(documentId) !== owner || owner.isDestroyed()) return stop()
+      const changed = () => {
+        entry.stopped = true
+        link.close('The display configuration changed.')
+      }
+      entry.control = platform.prepareControl(owner, robot, changed)
+    }
     if (type === 'closed') {
       sessions.delete(id)
       if (sharing === entry) sharing = null
@@ -39,12 +48,19 @@ function start (documents, documentId, id, hosting, { host, port, sdp }) {
   }
   documents.on('revoke', revoke)
   const unwatch = platform.watchSession(powerMonitor, stop)
-  if (hosting) link.listen().catch(err => link.close(err.message))
-  else link.connect(sdp)
+  const starting = hosting
+    ? passwords.credentials().then(link.listen)
+    : link.connect(sdp, password)
+  starting.catch(err => link.close(err.message))
 }
 
 function dispatch (documents, documentId, action, id, data) {
   if (action === 'addresses') return signaling.addresses()
+  if (action === 'hasPassword') return require('./last-state').get('remotePassword').then(Boolean)
+  if (action === 'setPassword') {
+    if (sharing) throw new Error('Stop listening before changing the password.')
+    return passwords.setPassword(data)
+  }
   // Keep listening preferences local to this installation, out of synced settings.
   if (action === 'preferences') return require('./last-state').get('remoteHost')
   if (action === 'savePreferences') {
@@ -66,16 +82,6 @@ function dispatch (documents, documentId, action, id, data) {
     return setRemoteFocus(documents.owner(documentId), id, data === true)
   }
   if (entry !== sharing) return
-  if (action === 'approve' && !entry.control) {
-    const offer = link.approve(data)
-    if (!offer) return
-    const stop = () => {
-      entry.stopped = true
-      link.close('The display configuration changed.')
-    }
-    entry.control = platform.prepareControl(documents.owner(documentId), entry.robot, stop)
-    return offer
-  }
   if (action === 'answer' && entry.control && !entry.active) {
     link.answer(data)
     entry.active = true

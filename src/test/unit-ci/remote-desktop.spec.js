@@ -5,7 +5,7 @@ const Module = require('node:module')
 
 test('a missing or broken RobotJS blocks hosting but leaves the viewer usable', t => {
   const powerMonitor = new EventEmitter()
-  const connect = t.mock.fn()
+  const connect = t.mock.fn(async () => {})
   const load = Module._load
   let attempts = 0
   let failure

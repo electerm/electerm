@@ -1,13 +1,13 @@
-// One LAN-only TLS listener per invitation. SDP is the only
-// application data on this connection. Media and input stay on WebRTC.
-// Closing either end of the signaling socket ends the whole session.
+// Password-authenticated LAN signaling. Media and input stay on WebRTC.
+// Closing either end of the authenticated socket ends the whole session.
+const { hostLogin, viewerLogin } = require('./remote-password')
 const { isIPv4 } = require('node:net')
 const { networkInterfaces } = require('node:os')
 const tls = require('node:tls')
 const { promisify } = require('node:util')
 
 const maxSize = 64 * 1024
-const protocol = 'electerm-remote/1'
+const protocol = 'electerm-remote/2'
 const tlsOptions = { minVersion: 'TLSv1.3', ALPNProtocols: [protocol] }
 
 function isLanAddress (address) {
@@ -33,19 +33,42 @@ async function certificate () {
   return { key: pki.privateKeyToPem(keys.privateKey), cert: pki.certificateToPem(cert) }
 }
 
-// The viewer displays this value. The host types it locally before sharing.
-// Both peers derive it from this particular TLS session, never from a
-// bookmark, a field supplied by the other device, or a reusable password.
-function pairingCode (socket) {
-  const bytes = socket.exportKeyingMaterial(4, 'EXPORTER-Electerm-Remote-v1')
-  return String(bytes.readUInt32BE() % 100000000).padStart(8, '0')
+function checkSdp (sdp) {
+  if (typeof sdp !== 'string' || sdp.length > maxSize || !sdp.startsWith('v=0\r\n')) {
+    throw new Error('Invalid session description.')
+  }
+  return sdp
+}
+
+// Each side waits for a reply before sending the next message. After SDP,
+// leave the socket open only to track disconnection.
+function exchange (peer, next, fail) {
+  let data = ''
+  peer.setEncoding('utf8')
+  peer.setKeepAlive(true, 10000)
+  peer.on('data', chunk => {
+    data += chunk
+    if (!next || data.length > maxSize) return fail()
+    if (!data.includes('\n')) return
+    try {
+      const message = JSON.parse(data)
+      data = ''
+      next = next(message)
+    } catch {
+      fail()
+    }
+  })
+}
+
+function send (peer, message) {
+  peer.write(JSON.stringify(message) + '\n')
 }
 
 function createSignaling (host, port, notify) {
   if (!isLanAddress(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('Use a private IPv4 address and a port between 1 and 65535.')
   }
-  let server, socket, offer, timer
+  let server, socket, timer
   let closed = false
   const pending = new Set()
 
@@ -68,54 +91,46 @@ function createSignaling (host, port, notify) {
     close(err.message)
   }
 
-  function send (sdp) {
-    if (typeof sdp !== 'string' || sdp.length > maxSize) throw new Error('Invalid session description.')
-    socket.write(JSON.stringify(sdp) + '\n')
-  }
-
-  function receive (isHost) {
-    socket.setKeepAlive(true, 10000)
-    socket.once('close', () => close('The other computer disconnected.'))
-    socket.on('error', fail)
-    let data = ''
-    let received = false
-    socket.setEncoding('utf8')
-    socket.on('data', chunk => {
-      data += chunk
-      if (received || data.length > maxSize) return close('Invalid signaling message.')
-      if (!data.includes('\n')) return
-      received = true
-      try {
-        const sdp = JSON.parse(data)
-        if (typeof sdp !== 'string' || !sdp.startsWith('v=0\r\n')) throw new Error()
-        if (isHost) {
-          offer = sdp
-          // Waiting for a person to approve or decline has no deadline.
-          clearTimeout(timer)
-          notify('request', socket.remoteAddress)
-        } else {
-          clearTimeout(timer)
-          notify('answer', sdp)
-        }
-      } catch {
-        close('Invalid session description.')
-      }
-    })
-  }
-
-  async function listen () {
+  async function listen ({ record, temporary }) {
     if (!addresses(true).includes(host)) throw new Error('Select a local network interface.')
     const credentials = await certificate()
     if (closed) return
+    let nextAttempt = 0
     server = tls.createServer({ ...tlsOptions, ...credentials, handshakeTimeout: 5000 }, peer => {
       if (closed || socket || peer.alpnProtocol !== protocol || !isLanAddress(peer.remoteAddress)) {
         return peer.destroy()
       }
-      socket = peer
-      server.close()
-      server = null
-      deadline(10000)
-      receive(true)
+      // A failed login must neither consume the temporary password nor
+      // tear down the listener. Limit the rate of password attempts.
+      const delay = nextAttempt - Date.now()
+      if (delay > 0) peer.pause()
+      const resume = delay > 0 && setTimeout(() => peer.resume(), delay)
+      const timeout = setTimeout(() => peer.destroy(), 15000)
+      peer.once('close', () => {
+        clearTimeout(timeout)
+        clearTimeout(resume)
+        if (socket === peer) close('The other computer disconnected.')
+      })
+      peer.on('error', () => peer.destroy())
+      exchange(peer, start => {
+        nextAttempt = Date.now() + 1000
+        const login = hostLogin(peer, record, start)
+        send(peer, login.loginResponse)
+        return finish => {
+          const hostProof = login.finish(finish)
+          clearTimeout(timeout)
+          socket = peer
+          server.close()
+          server = null
+          deadline(10000)
+          send(peer, hostProof)
+          return offer => {
+            const sdp = checkSdp(offer)
+            deadline(30000)
+            notify('authenticated', { viewer: peer.remoteAddress, sdp })
+          }
+        }
+      }, () => peer.destroy())
     })
     server.maxConnections = 1
     server.on('connection', peer => {
@@ -123,43 +138,45 @@ function createSignaling (host, port, notify) {
       peer.once('close', () => pending.delete(peer))
     })
     server.on('error', fail)
-    server.listen(port, host, () => notify('listening'))
+    server.listen(port, host, () => notify('listening', temporary))
   }
 
-  function connect (sdp) {
-    deadline(12000)
-    // Each invitation has a new, self-signed certificate. Authentication is
-    // the out-of-band TLS channel binding above. Do not change global trust.
+  async function connect (sdp, password) {
+    checkSdp(sdp)
+    const login = await viewerLogin(password)
+    if (closed) return
+    deadline(15000)
+    // Trust is established per connection by OPAQUE and TLS channel binding.
     socket = tls.connect({ ...tlsOptions, host, port, rejectUnauthorized: false }, () => {
       if (socket.alpnProtocol !== protocol) return close('Not an Electerm Remote host.')
-      clearTimeout(timer)
-      try {
-        send(sdp)
-        notify('code', pairingCode(socket))
-      } catch (err) {
-        fail(err)
-      }
+      send(socket, login.startLoginRequest)
     })
-    receive(false)
-  }
-
-  function approve (code) {
-    if (closed || !offer || pairingCode(socket) !== code) {
-      close('Pairing code did not match.')
-      return
-    }
-    deadline(30000)
-    const sdp = offer
-    offer = null
-    return sdp
+    let authenticated = false
+    const end = () => close(authenticated ? 'The other computer disconnected.' : 'Authentication failed. Check the remote password and try again.')
+    socket.once('close', end)
+    socket.on('error', fail)
+    exchange(socket, response => {
+      const result = login.finish(socket, response)
+      send(socket, result.request)
+      return hostProof => {
+        result.check(hostProof)
+        authenticated = true
+        deadline(30000)
+        send(socket, sdp)
+        return answer => {
+          clearTimeout(timer)
+          notify('answer', checkSdp(answer))
+        }
+      }
+    }, end)
   }
 
   function answer (sdp) {
     clearTimeout(timer)
-    send(sdp)
+    send(socket, checkSdp(sdp))
   }
 
-  return { listen, connect, approve, answer, close }
+  return { listen, connect, answer, close }
 }
 
 module.exports = { addresses, isLanAddress, createSignaling }

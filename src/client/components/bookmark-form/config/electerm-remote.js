@@ -11,7 +11,6 @@ export default {
   type: terminalRemoteType,
   label: terminalRemoteLabel,
   desktopOnly: true,
-  // Connecting requires approval on the host.
   testConnection: false,
   initValues: props => createBaseInitValues(props, terminalRemoteType, { port: remotePort }),
   layout: formItemLayout,
@@ -21,7 +20,7 @@ export default {
     {
       ...commonFields.host,
       props: { placeholder: '192.168.1.10' },
-      extra: e('On the other computer, open the main menu → Electerm Remote and start sharing.'),
+      extra: e('On the other computer, open Settings → Electerm Remote and start sharing.'),
       normalize: value => value?.trim(),
       rules: [
         ...commonFields.host.rules,
@@ -35,6 +34,10 @@ export default {
     {
       ...commonFields.port,
       rules: [{ type: 'integer', required: true, min: 1, max: 65535 }]
+    },
+    {
+      ...commonFields.password,
+      extra: e('Save a static password here, or leave blank to enter a password when connecting.')
     },
     commonFields.description,
     commonFields.type

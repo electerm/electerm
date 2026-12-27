@@ -37,9 +37,9 @@ function prepareControl (owner, robot, stop, { desktopCapturer, screen } = requi
   let active = true
   let requested = false
   // Electron shares this handler across the whole session, including webviews.
-  // Grant a single request from the app document that approved this invitation.
+  // Grant a single request from the hosting frame after password authentication.
   session.setDisplayMediaRequestHandler(async (request, callback) => {
-    if (!active || requested || !request.userGesture || request.audioRequested ||
+    if (!active || requested || request.audioRequested ||
       !request.videoRequested || owner.isDestroyed() || request.frame !== owner.mainFrame) {
       return callback(null)
     }
