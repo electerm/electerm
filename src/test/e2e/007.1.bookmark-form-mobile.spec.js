@@ -14,8 +14,8 @@ test('bookmark form fits a phone and keeps the active tab and draft on resize', 
 
     const form = page.locator('.bookmark-form-wrap')
     const host = form.locator('#ssh-form_host')
-    const [tunnel, auth, advanced, type, web] = await page.evaluate(() =>
-      ['sshTunnel', 'auth', 'advanced', 'type', 'web'].map(key => window.translate(key)))
+    const [tunnel, auth, advanced, type, local, telnet, serial, web] = await page.evaluate(() =>
+      ['sshTunnel', 'auth', 'advanced', 'type', 'local', 'telnet', 'serial', 'web'].map(key => window.translate(key)))
     const tabBar = form.getByRole('tablist')
     const authTab = tabBar.getByRole('tab', { name: auth })
     const advancedTab = tabBar.getByRole('tab', { name: advanced })
@@ -50,6 +50,9 @@ test('bookmark form fits a phone and keeps the active tab and draft on resize', 
       })
     })).toBe(true)
     const typeButtons = form.getByRole('radiogroup', { name: type, exact: true })
+    await expect(typeButtons.locator('label')).toHaveText([
+      'SSH/SFTP', 'Electerm Remote', 'RDP', 'VNC', local, telnet, serial, 'FTP', 'SPICE', web
+    ])
     const typeRows = await typeButtons.locator('label').evaluateAll(labels =>
       new Set(labels.map(label => label.getBoundingClientRect().top)).size)
     expect(typeRows).toBeGreaterThan(1)
@@ -73,7 +76,7 @@ test('bookmark form fits a phone and keeps the active tab and draft on resize', 
     await expect(submit).toBeInViewport({ ratio: 1 })
 
     await page.setViewportSize({ width: 320, height: 700 })
-    await expect(typeButtons.getByRole('radio', { name: 'Ssh/Sftp' })).toBeChecked()
+    await expect(typeButtons.getByRole('radio', { name: 'SSH/SFTP' })).toBeChecked()
     await typeButtons.getByText(web, { exact: true }).click()
     await expect(form.locator('#web-form_url')).toBeVisible()
     const webRadio = typeButtons.getByRole('radio', { name: web, exact: true })
