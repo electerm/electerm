@@ -19,6 +19,8 @@ test('selects from metadata and keeps only the active dictionary loaded', () => 
   assert.equal(resolveLanguage('removed', 'zh-HK'), 'zh_tw')
   assert.equal(resolveLanguage(undefined, 'zh-Hans-HK'), 'zh_cn')
   assert.equal(resolveLanguage(undefined, 'C'), 'en_us')
+  const index = require('@electerm/electerm-locales/locale-index.json')
+  assert.deepEqual(langs, index.map(({ id, name }) => ({ id, name })))
   assert.deepEqual(langs.find(l => l.id === 'zh_tw'), { id: 'zh_tw', name: '繁體中文' })
   checkLoaded([])
 
@@ -37,11 +39,4 @@ test('selects from metadata and keeps only the active dictionary loaded', () => 
     assert.ok(loadLocale(id).lang.settings)
     checkLoaded([id + '.js'])
   }
-})
-
-test('the locale index matches the installed package in display order', () => {
-  const index = require('../../build/bin/locale-index')
-  assert.deepEqual(require('../../app/lib/locale-index.json'), index,
-    'Run node src/build/bin/locale-index.js after updating @electerm/electerm-locales')
-  assert.deepEqual(langs, index.map(({ id, name }) => ({ id, name })))
 })

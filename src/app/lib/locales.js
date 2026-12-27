@@ -3,7 +3,7 @@
  */
 
 const { defaultLang } = require('../common/runtime-constants')
-const index = require('./locale-index.json')
+const index = require('@electerm/electerm-locales/locale-index.json')
 
 function getOsLocale () {
   const { LC_ALL, LC_MESSAGES, LANG, LANGUAGE } = process.env
