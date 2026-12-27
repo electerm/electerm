@@ -49,7 +49,9 @@ export default function LeftSidebarIcons (props) {
   } = props
 
   const ids = normalizeLeftSideBarIcons(iconIds)
-  const remoteTitle = terminalRemoteLabel + ' · ' + e(hostStatus[remoteHostStep])
+  const showCount = remoteHostStep === 'idle' || remoteConnectionCount > 0
+  const remoteTitle = terminalRemoteLabel + ' · ' + e(hostStatus[remoteHostStep]) +
+    (showCount ? ` (${remoteConnectionCount})` : '')
 
   const registry = {
     newBookmark: (
@@ -95,13 +97,12 @@ export default function LeftSidebarIcons (props) {
         <button
           type='button'
           className='remote-host-button control-icon font20'
-          aria-label={remoteConnectionCount ? `${remoteTitle} (${remoteConnectionCount})` : remoteTitle}
+          aria-label={remoteTitle}
           data-status={remoteHostStep}
           onClick={() => window.store.openRemoteHost()}
         >
           <Badge
-            count={remoteConnectionCount} size='small'
-            dot={!remoteConnectionCount && remoteHostStep !== 'idle'}
+            count={remoteConnectionCount} size='small' showZero={showCount} dot={!showCount}
             color={remoteConnectionCount ? 'green' : remoteHostStep === 'error' ? 'red' : 'blue'}
           >
             <DesktopOutlined />

@@ -22,8 +22,8 @@ export default {
     {
       ...commonFields.host,
       props: { placeholder: '192.168.1.10' },
-      extra: createElement('span', null,
-        e('On the other computer, open Settings → Electerm Remote and start sharing.'),
+      label: () => createElement('span', null,
+        e('host'),
         createElement(HelpIcon, { link: electermRemoteWikiLink })
       ),
       normalize: value => value?.trim(),
@@ -40,10 +40,7 @@ export default {
       ...commonFields.port,
       rules: [{ type: 'integer', required: true, min: 1, max: 65535 }]
     },
-    {
-      ...commonFields.password,
-      extra: e('Save a static password here, or leave blank to enter a password when connecting.')
-    },
+    commonFields.password,
     commonFields.description,
     commonFields.type
   ]

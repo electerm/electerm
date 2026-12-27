@@ -63,7 +63,6 @@ function TemporaryPassword ({ endpoint }) {
         />
       </Space.Compact>
       {error && <span role='alert' className='settings-error'>{error}</span>}
-      <span>{e('Refreshes every 30 minutes. You can reconnect with this password until it changes.')}</span>
       {endpoint && current && <RemoteQuickConnect {...endpoint} temporary={current.password} />}
     </>
   )
@@ -84,7 +83,7 @@ export default auto(function RemoteSettings () {
   const port = draftPort === undefined ? preferences?.port : draftPort
   const valid = addresses?.includes(host) && Number.isInteger(port) && port > 0 && port <= 65535
   const hidden = connected || step === 'connecting'
-  const endpoint = valid && !hidden && !savingPassword && { host, port }
+  const endpoint = valid && !savingPassword && { host, port }
   const autoLabel = e('Start listening when Electerm opens')
 
   // Allow one-click copying right after setting a password. Keep it local
@@ -137,9 +136,8 @@ export default auto(function RemoteSettings () {
             : <Button danger icon={<StopOutlined />} onClick={stopHost}>{e(connected ? 'Stop sharing' : 'Stop listening')}</Button>}
         </div>
         {!idle && (
-          <div className='preferences-row stacked'>
+          <div className='preferences-row'>
             <strong className='remote-code'>{host}:{port}</strong>
-            {step === 'listening' && <span>{e('On the other computer, use Quick Connect or an Electerm Remote bookmark. You can close Settings while you wait.')}</span>}
           </div>
         )}
         {(error || addressError || (idle && missing)) && (
@@ -149,52 +147,48 @@ export default auto(function RemoteSettings () {
         )}
       </SettingsSection>
       <ActiveSessions />
-      <SettingsSection title={e('password')}>
-        <div className='preferences-row stacked'>
-          {hasPassword && (
-            <Radio.Group
-              aria-label={e('Allowed passwords')} value={passwordMode}
-              disabled={!idle || savingPassword}
-              onChange={ev => setPassword(undefined, ev.target.value === 'both')}
-            >
-              <Radio value='static'>{e('Static password only')}</Radio>
-              <Radio value='both'>{e('Static and temporary passwords')}</Radio>
-            </Radio.Group>
-          )}
-          {passwordMode === 'static'
-            ? <span>{e('Anyone with this password can connect whenever Electerm is listening.')}</span>
-            : hidden
-              ? <span>{e('Temporary password hidden while sharing.')}</span>
-              : preferences && <TemporaryPassword endpoint={endpoint} />}
-          {hasPassword && endpoint && <RemoteQuickConnect key={host + ':' + port} {...endpoint} justSet={justSet} />}
-          {endpoint && <span>{e('Copied Quick Connect strings include the password. Share them privately.')}</span>}
-          <span>{e('The viewer can see your primary display and control your keyboard and mouse without further approval.')}</span>
-        </div>
-        {idle && preferences && (
+      {preferences && !hidden && (
+        <SettingsSection title={e('password')}>
           <div className='preferences-row stacked'>
-            <label htmlFor='remote-static-password'>{e(hasPassword ? 'New static password' : 'Set a static password for repeat access')}</label>
-            <Space wrap>
-              <Input.Password
-                id='remote-static-password' className='remote-password' aria-label='Static password' autoComplete='new-password'
-                placeholder={e('12–256 characters')}
-                disabled={savingPassword} maxLength={256} value={password}
-                onChange={ev => setDraft(ev.target.value)}
-              />
-              <Button
-                disabled={savingPassword || password.trim().length < 12}
-                onClick={() => changePassword(password)}
+            {hasPassword && (
+              <Radio.Group
+                aria-label={e('Allowed passwords')} value={passwordMode}
+                disabled={!idle || savingPassword}
+                onChange={ev => setPassword(undefined, ev.target.value === 'both')}
               >
-                {e(hasPassword ? 'Change password' : 'Set static password')}
-              </Button>
-              {hasPassword && (
-                <Button disabled={savingPassword} onClick={() => changePassword(null)}>
-                  {e('Remove static password')}
-                </Button>
-              )}
-            </Space>
+                <Radio value='static'>{e('Static password only')}</Radio>
+                <Radio value='both'>{e('Static and temporary passwords')}</Radio>
+              </Radio.Group>
+            )}
+            {passwordMode !== 'static' && <TemporaryPassword endpoint={endpoint} />}
+            {hasPassword && endpoint && <RemoteQuickConnect key={host + ':' + port} {...endpoint} justSet={justSet} />}
           </div>
-        )}
-      </SettingsSection>
+          {idle && (
+            <div className='preferences-row stacked'>
+              <label htmlFor='remote-static-password'>{e(hasPassword ? 'New static password' : 'Static password')}</label>
+              <Space wrap>
+                <Input.Password
+                  id='remote-static-password' className='remote-password' aria-label='Static password' autoComplete='new-password'
+                  placeholder={e('12–256 characters')}
+                  disabled={savingPassword} maxLength={256} value={password}
+                  onChange={ev => setDraft(ev.target.value)}
+                />
+                <Button
+                  disabled={savingPassword || password.trim().length < 12}
+                  onClick={() => changePassword(password)}
+                >
+                  {e(hasPassword ? 'Change password' : 'Set static password')}
+                </Button>
+                {hasPassword && (
+                  <Button disabled={savingPassword} onClick={() => changePassword(null)}>
+                    {e('Remove static password')}
+                  </Button>
+                )}
+              </Space>
+            </div>
+          )}
+        </SettingsSection>
+      )}
       <SettingsSection title={e('Connection')}>
         <div className='preferences-row'>
           <label className='preferences-label' htmlFor='remote-address'>{e('LAN address')}</label>
