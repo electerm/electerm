@@ -1,5 +1,5 @@
 import { terminalRemoteLabel } from './constants'
-import defaultSettings from './default-setting'
+import defaultSettings from './default-setting.js'
 
 /**
  * customizable icons for the far-left sidebar.
@@ -28,8 +28,13 @@ export const leftSidebarIconIds = new Set(leftSidebarIconOptions.map(o => o.id))
  * unknown ids dropped, missing default ids left to the user's choice.
  */
 export function normalizeLeftSideBarIcons (value) {
+  const defaults = defaultSettings.leftSideBarIcons
   if (!Array.isArray(value) || !value.length) {
-    value = defaultSettings.leftSideBarIcons
+    value = defaults
+  }
+  // The web client shares the desktop defaults but cannot host a session.
+  if (window.et.isWebApp && value.length === defaults.length && defaults.every((id, i) => id === value[i])) {
+    return defaults.map(id => id === 'remoteHost' ? 'terminalThemes' : id)
   }
   return value.filter(id => leftSidebarIconIds.has(id))
 }

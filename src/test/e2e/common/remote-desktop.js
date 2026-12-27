@@ -9,8 +9,13 @@ async function checkRemoteHelp (page, container) {
   await page.evaluate(() => {
     window.pre.openExternal = href => { window.remoteHelpUrl = href }
   })
-  await page.locator(container).getByRole('img', { name: 'question-circle' }).hover()
-  await page.getByRole('tooltip').locator(`a[href="${url}"]`).click()
+  const help = page.locator(container).getByRole('img', { name: 'question-circle' })
+  const link = page.getByRole('tooltip').locator(`a[href="${url}"]`)
+  await expect(async () => {
+    await help.hover()
+    await expect(link).toBeVisible({ timeout: 1000 })
+  }).toPass({ timeout: 5000 })
+  await link.click()
   expect(await page.evaluate(() => window.remoteHelpUrl)).toBe(url)
 }
 
@@ -28,7 +33,9 @@ async function quickConnect (page, link, typeAddress = false) {
   const address = link.slice(link.indexOf('@') + 1)
   if (typeAddress) {
     await input.fill(link.slice(0, link.indexOf('@') + 1))
-    await input.pressSequentially(address)
+    await input.pressSequentially(address.slice(0, -1) + '0')
+    await input.press('Backspace')
+    await input.pressSequentially(address.slice(-1))
   } else {
     await input.fill(link)
   }
@@ -76,6 +83,9 @@ module.exports = async function remoteDesktop () {
       })
     })
     await sharing.evaluate(() => {
+      Object.defineProperty(navigator, 'keyboard', {
+        value: { getLayoutMap: async () => new Map([['KeyY', 'z']]) }
+      })
       const devices = navigator.mediaDevices
       const capture = devices.getDisplayMedia.bind(devices)
       devices.getDisplayMedia = async options => {
@@ -161,12 +171,14 @@ module.exports = async function remoteDesktop () {
     await expect.poll(() => video.evaluate(el => el.videoWidth), { timeout: 10000 }).toBeGreaterThan(0)
     await video.click()
     await page.keyboard.press('KeyA')
+    await page.keyboard.press('KeyY')
     await page.mouse.wheel(0, 100)
     const inputs = () => host.evaluate(() => global.inputs)
     await expect.poll(inputs).toContainEqual(['wheel'])
     expect(await inputs()).toEqual(expect.arrayContaining([
       ['button', 'down', 'left'], ['button', 'up', 'left'],
-      ['key', 'a', 'down'], ['key', 'a', 'up']
+      ['key', 'a', 'down'], ['key', 'a', 'up'],
+      ['key', 'z', 'down'], ['key', 'z', 'up']
     ]))
     await page.mouse.down({ button: 'left' })
     await page.mouse.down({ button: 'right' })
@@ -265,6 +277,14 @@ module.exports = async function remoteDesktop () {
     await expect(copyPassword).toHaveCount(0)
     await expect(hostSessions.getByRole('listitem')).toContainText('Incoming · 127.0.0.1')
     await expect(hostSessions.getByRole('button')).toHaveCount(1)
+    // On narrow windows the breadcrumb hides the content but keeps Remote selected.
+    await host.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(740, 740))
+    await sharing.locator('.setting-mobile-back-btn:visible').click()
+    await expect(hostSessions).toBeHidden()
+    await expect(sharing.locator('.remote-sharing button')).toHaveText('Stop sharing')
+    await sharing.locator('.preferences-nav [aria-current=page]').click()
+    await expect(hostSessions).toBeVisible()
+    await expect(sharing.locator('.remote-sharing')).toHaveCount(0)
     await hostSessions.getByRole('button', { name: e('disconnect') }).click()
     await expect(hostSessions).toContainText(e('notFoundContent'))
     await expect(hostCount).toHaveCount(0)
@@ -323,6 +343,13 @@ module.exports = async function remoteDesktop () {
     await sharing.waitForFunction(() => window.store?.remoteHost.preferences)
     await expect(remote).toHaveAccessibleName('Electerm Remote · Ready (0)')
     expect(await tryBind(port)).toBe(port)
+    // Replacing the entire link with a masked preview must ask for a password.
+    await page.locator('.sidebar-bar .anticon-thunderbolt').click()
+    const input = page.locator('.ant-popover:visible input')
+    await input.fill(copiedStatic)
+    await input.fill('electerm-remote://:********' + suffix)
+    await input.press('Enter')
+    await expect(page.locator('.remote-wait:visible').getByText(e('connect'), { exact: true })).toBeVisible()
   } finally {
     await viewer?.close()
     await host.close()

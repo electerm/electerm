@@ -86,6 +86,24 @@ test('keyboard translation covers standard keyboard, editing, arrows and numpad'
   assert.deepEqual(linux.calls, [['key', '7', 'down', []]])
 })
 
+test('printable host layout labels keep their native key through repeats and release', () => {
+  const { handle, key, calls } = setup('win32')
+  const press = (code, label) => handle({ type: 'key', code, label, down: true })
+  press('KeyY', 'z')
+  press('KeyY', 'y')
+  key('KeyY', false)
+  press('KeyA', 'q')
+  key('KeyA', false)
+  press('ShiftLeft', 'a')
+  press('KeyA', 'command')
+  assert.equal(press('unknown', 'a'), false)
+  assert.deepEqual(calls, [
+    ['key', 'z', 'down', []], ['key', 'z', 'down', []], ['key', 'z', 'up'],
+    ['key', 'q', 'down', []], ['key', 'q', 'up'],
+    ['key', 'shift', 'down', []], ['key', 'a', 'down', []]
+  ])
+})
+
 test('Windows Alt stays pressed until both physical keys are released', () => {
   const { key, calls } = setup('win32')
   key('AltLeft')

@@ -8,6 +8,11 @@ import HelpIcon from '../common/help-icon'
 
 const e = window.translate
 
+function isRemote (value) {
+  return /^\s*electerm-remote:\/\//i.test(value) ||
+    (/^\s*electerm:\/\//i.test(value) && /[?&](type|tp)=electerm-remote(?:&|$)/.test(value))
+}
+
 /**
  * Connect using parsed options
  * @param {object} opts - Connection options
@@ -29,10 +34,10 @@ export default function QuickConnect ({ batch, inputOnly }) {
   const [showInput, setShowInput] = useState(false)
   const [inputValue, setInputValue] = useState('')
   const inputRef = useRef(null)
-  const remote = /^\s*electerm-remote:\/\//i.test(inputValue) ||
-    (/^\s*electerm:\/\//i.test(inputValue) && /[?&](type|tp)=electerm-remote(?:&|$)/.test(inputValue))
-  const displayValue = remote
-    ? inputValue.replace(/^(\s*electerm(?:-remote)?:\/\/:)[^?]+@/i, '$1' + REMOTE_PASSWORD_MASK + '@')
+  const credentials = isRemote(inputValue) && inputValue.match(/^(\s*electerm(?:-remote)?:\/\/:)[^?]+@/i)
+  const maskedPrefix = credentials && credentials[1] + REMOTE_PASSWORD_MASK + '@'
+  const displayValue = credentials
+    ? maskedPrefix + inputValue.slice(credentials[0].length)
     : inputValue
 
   // When inputOnly is true, always show the input (without auto-focus)
@@ -52,13 +57,15 @@ export default function QuickConnect ({ batch, inputOnly }) {
   }
 
   function handleChange (e) {
-    const value = e.target.value
-    // Keep the original password when typing the address after the masked
-    // prefix. Replacing the field discards the old credentials.
-    const appended = e.nativeEvent.data
-    setInputValue(displayValue !== inputValue && appended && value === displayValue + appended
-      ? inputValue + appended
-      : value)
+    const { value, selectionStart } = e.target
+    const { data, inputType } = e.nativeEvent
+    // Only edits after the masked userinfo retain the original password.
+    // Pasting a new link (even a masked preview) replaces it entirely.
+    if (credentials && value.startsWith(maskedPrefix) && isRemote(value) && (data || inputType?.startsWith('delete')) &&
+      selectionStart - (data?.length || 0) >= maskedPrefix.length) {
+      return setInputValue(credentials[0] + value.slice(maskedPrefix.length))
+    }
+    setInputValue(value)
   }
 
   const handleConnect = () => {

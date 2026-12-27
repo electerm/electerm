@@ -1,3 +1,5 @@
+import { readNativeKeyLayout } from '../shortcuts/native-hotkey.js'
+
 // Keep live peer handles outside the UI store. A reconnect in the same tab
 // has a new id, so a stale disconnect action cannot close its replacement.
 const activePeers = new Map()
@@ -117,13 +119,19 @@ export function remotePeer (update, video, tabId) {
       const [track] = stream.getVideoTracks()
       track.contentHint = 'detail'
       track.onended = () => close('Screen capture stopped.', true)
+      // The viewer sends physical key positions. RobotJS looks up printable
+      // characters in the host layout, which may be QWERTZ or AZERTY.
+      const layout = await readNativeKeyLayout()
+      if (closed) return
       pc.ondatachannel = ({ channel: data }) => {
         if (channel || data.label !== 'input') return data.close()
         bind(data)
         data.onmessage = ({ data }) => {
           if (closed || typeof data !== 'string' || data.length > 512) return
           try {
-            call('input', JSON.parse(data)).catch(fail)
+            const input = JSON.parse(data)
+            if (input?.type === 'key') input.label = layout?.get(input.code)?.toLowerCase()
+            call('input', input).catch(fail)
           } catch {}
         }
       }
