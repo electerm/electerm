@@ -41,7 +41,7 @@ Turn on **Start listening when Electerm opens** to listen automatically after lo
 - Allow direct connectivity between the two machines. Electerm uses TCP port `7443` by default for TLS signaling and WebRTC for the display and input. The firewall must allow direct WebRTC traffic, including dynamic UDP ports. Guest Wi-Fi may isolate devices.
 - On macOS, the host needs **Accessibility** and **Screen & System Audio Recording** (called **Screen Recording** on earlier versions) in **System Settings → Privacy & Security**. Restart Electerm if prompted.
 - Electerm installs RobotJS for mouse and keyboard control. If its native module is missing or cannot load, you can still use Electerm and connect as a viewer, but you cannot host a session.
-- On Linux, hosting requires an X11 session and the XTest library (`libxtst6` on Ubuntu). The x64 and ARM64 packages include [RobotJS builds for Ubuntu 18.04](https://github.com/electerm/robotjs-prebuild) that work with glibc 2.27. ARMv7, RISC-V, PowerPC and LoongArch support viewing only.
+- On Linux, hosting requires an X11 session and the XTest library (`libxtst6` on Ubuntu). On x64 and ARM64, standard packages require glibc 2.29 or newer for RobotJS. Legacy packages use [RobotJS builds for Ubuntu 18.04](https://github.com/electerm/robotjs-prebuild) that work with glibc 2.27. ARMv7, RISC-V, PowerPC and LoongArch support viewing only.
 - On Windows, control is limited to applications the running user can control.
 
 Sessions require a private IPv4 network and an unlocked desktop. If the desktop is locked at startup, unlock it and start listening manually. There is no relay, audio, clipboard sync or file transfer. Changes to the display configuration can end the session.
