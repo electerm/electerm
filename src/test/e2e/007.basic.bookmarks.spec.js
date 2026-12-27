@@ -77,6 +77,21 @@ describe('bookmarks', function () {
       expect(bookmark.password).toBeFalsy()
       await expect(host).toHaveValue(bookmark.host)
       await expect(port).toHaveValue('7444')
+
+      await page.evaluate(() => {
+        window.store.setConfig({ hideIP: true })
+        window.pre.writeClipboard = value => { window.copiedLink = value }
+      })
+      await form.locator('#electerm-remote-form_password').fill('test-password')
+      await page.locator('.bf-heading-actions .anticon-share-alt').click()
+      const menu = page.locator('.bookmark-copy-menu:visible')
+      const preview = menu.locator('[title^="electerm-remote://"]')
+      const masked = 'electerm-remote://:••••@192.168.*.*:7444'
+      await expect(preview).toContainText(masked)
+      await expect(preview).toHaveAttribute('title', /^electerm-remote:\/\/:••••@192\.168\.\*\.\*:7444/)
+      await expect(menu.locator('[title*="192.168.1.20"]')).toHaveCount(0)
+      await preview.click()
+      expect(await page.evaluate(() => window.copiedLink)).toContain('electerm-remote://:test-password@192.168.1.20:7444')
     } finally {
       await app.close()
     }

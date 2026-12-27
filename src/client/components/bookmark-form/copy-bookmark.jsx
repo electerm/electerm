@@ -5,6 +5,8 @@ import { useState } from 'react'
 import { Button, Dropdown } from 'antd'
 import { CopyOutlined, ShareAltOutlined } from '@ant-design/icons'
 import { copy } from '../../common/clipboard'
+import { terminalRemoteType } from '../../common/constants'
+import { maskIPv4 } from '../../common/is-ip'
 import { stringifyQuickConnect } from '../../common/quick-connect-string'
 import { credentialMask, redactCredential } from '../ai/agent-redaction'
 
@@ -60,16 +62,19 @@ export default function CopyBookmark ({ getValues }) {
     if (!next) {
       return
     }
-    const { sftp, quickConnect, json } = getStrings(withoutCredentials(getValues() || {}))
+    const values = withoutCredentials(getValues() || {})
+    const { sftp, quickConnect, json } = getStrings(values)
+    const hideIP = values.type === terminalRemoteType && window.store.config.hideIP
+    const preview = hideIP ? maskIPv4(quickConnect) : quickConnect
     const items = [
       {
         key: 'quickConnect',
         disabled: !quickConnect,
-        label: label(e('quickConnect'), quickConnect.replaceAll(encodeURIComponent(credentialMask), credentialMask))
+        label: label(e('quickConnect'), preview.replaceAll(encodeURIComponent(credentialMask), credentialMask))
       },
       {
         key: 'json',
-        label: label('JSON', json)
+        label: label('JSON', hideIP ? maskIPv4(json) : json)
       }
     ]
     if (sftp) {
