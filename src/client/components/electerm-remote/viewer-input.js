@@ -17,11 +17,16 @@ export function bindViewerInput (video, { send, setFocus }) {
   }
 
   function release () {
-    focus(false)
     buttons.clear()
     commandKeys.clear()
     pending = null
     send({ type: 'release' })
+  }
+
+  // A canceled pointer gesture can leave keyboard focus on the video.
+  function blur () {
+    focus(false)
+    release()
   }
 
   // Handle keys before Electerm's document-level shortcut listener. Never
@@ -82,7 +87,7 @@ export function bindViewerInput (video, { send, setFocus }) {
   }
 
   video.addEventListener('focus', () => focus(true), { signal })
-  video.addEventListener('blur', release, { signal })
+  video.addEventListener('blur', blur, { signal })
   video.addEventListener('pointercancel', release, { signal })
   video.addEventListener('contextmenu', event => event.preventDefault(), { signal })
   // Pointer capture keeps drags on the surface. Use mouse transitions for
@@ -91,12 +96,12 @@ export function bindViewerInput (video, { send, setFocus }) {
   for (const type of ['mousedown', 'pointermove', 'mouseup', 'wheel']) {
     video.addEventListener(type, pointer, { signal, passive: false })
   }
-  window.addEventListener('blur', release, { signal })
+  window.addEventListener('blur', blur, { signal })
   window.addEventListener('keydown', key, { signal, capture: true })
   window.addEventListener('keyup', key, { signal, capture: true })
   return () => {
     window.cancelAnimationFrame(frame)
     listeners.abort()
-    release()
+    blur()
   }
 }
