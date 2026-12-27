@@ -3,12 +3,17 @@ const opaque = require('@serenity-kit/opaque')
 const { createHmac, timingSafeEqual, randomBytes } = require('node:crypto')
 
 const userIdentifier = 'electerm-remote'
+const lifetime = 30 * 60 * 1000
 
 async function register (password) {
   if (typeof password !== 'string' || password.trim().length < 12 || password.length > 256) {
     throw new Error('Use a password with 12 to 256 characters.')
   }
   await opaque.ready
+  return createRecord(password)
+}
+
+function createRecord (password) {
   const serverSetup = opaque.server.createSetup()
   const { clientRegistrationState, registrationRequest } = opaque.client.startRegistration({ password })
   const { registrationResponse } = opaque.server.createRegistrationResponse({
@@ -18,6 +23,29 @@ async function register (password) {
     password, clientRegistrationState, registrationResponse
   })
   return { serverSetup, registrationRecord }
+}
+
+// One in-memory password per desktop document, independent of viewer
+// sessions. Check the clock on access so a sleeping UI cannot extend it.
+function createTemporaryPassword () {
+  let current, record
+  function display (refresh = false) {
+    const now = Date.now()
+    if (refresh || !current || now >= current.expiresAt) {
+      current = { password: randomBytes(12).toString('base64url'), expiresAt: now + lifetime }
+      record = undefined
+    }
+    return current
+  }
+  function registration () {
+    const issued = display()
+    if (!record) {
+      record = createRecord(issued.password)
+      record.isCurrent = () => current === issued && Date.now() < issued.expiresAt
+    }
+    return record
+  }
+  return { display, registration }
 }
 
 // Older profiles store just the encrypted static registration. Enabling
@@ -48,11 +76,11 @@ async function setPassword ({ password, allowTemporary }) {
   return both ? 'both' : 'static'
 }
 
-async function credentials () {
+async function credentials (temporary) {
   const saved = await require('./last-state').get('remotePassword')
+  await opaque.ready
   let record
   if (saved) {
-    await opaque.ready
     try {
       record = JSON.parse(require('./safe-storage').safeDecrypt(saved.staticRecord || saved))
     } catch {}
@@ -61,9 +89,8 @@ async function credentials () {
     }
     if (!saved.staticRecord) return { record }
   }
-  const temporary = randomBytes(12).toString('base64url')
-  const temporaryRecord = await register(temporary)
-  return record ? { record, temporaryRecord, temporary } : { record: temporaryRecord, temporary }
+  temporary.display()
+  return { record, temporary }
 }
 
 // Bind both proofs to this TLS connection before exchanging WebRTC
@@ -85,13 +112,16 @@ function hostLogin (socket, record, start, temporaryRecord) {
   const records = temporaryRecord ? [record, temporaryRecord] : [record]
   const requests = temporaryRecord ? start : [start]
   if (!Array.isArray(requests) || requests.length !== records.length) throw new Error('Invalid login request.')
-  const logins = records.map((item, i) => opaque.server.startLogin({
-    ...item, userIdentifier, startLoginRequest: requests[i]
+  const logins = records.map(({ serverSetup, registrationRecord }, i) => opaque.server.startLogin({
+    serverSetup, registrationRecord, userIdentifier, startLoginRequest: requests[i]
   }))
   return {
     loginResponse: temporaryRecord ? logins.map(item => item.loginResponse) : logins[0].loginResponse,
     finish ({ finishLoginRequest, viewerProof, temporary }) {
-      const { serverLoginState } = logins[temporary === true ? 1 : 0]
+      const index = temporary === true ? 1 : 0
+      const { serverLoginState } = logins[index]
+      // Expiration or a manual refresh can occur during authentication.
+      if (records[index].isCurrent && !records[index].isCurrent()) throw new Error('Password expired.')
       const { sessionKey } = opaque.server.finishLogin({ serverLoginState, finishLoginRequest })
       verify(viewerProof, proof(sessionKey, socket, 'viewer'))
       return proof(sessionKey, socket, 'host')
@@ -132,4 +162,4 @@ async function viewerLogin (password) {
   }
 }
 
-module.exports = { register, passwordMode, setPassword, credentials, hostLogin, viewerLogin }
+module.exports = { register, createTemporaryPassword, passwordMode, setPassword, credentials, hostLogin, viewerLogin }

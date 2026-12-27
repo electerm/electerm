@@ -93,12 +93,12 @@ function createSignaling (host, port, notify) {
     close(err.message)
   }
 
-  async function listen ({ record, temporaryRecord, temporary }) {
+  async function listen ({ record, temporary }) {
     if (!addresses(true).includes(host)) throw new Error('Select a local network interface.')
     const credentials = await certificate()
     if (closed) return
     let nextAttempt = 0
-    const ALPNProtocols = temporaryRecord ? tlsOptions.ALPNProtocols : [protocol]
+    const ALPNProtocols = record && temporary ? tlsOptions.ALPNProtocols : [protocol]
     server = tls.createServer({ ...tlsOptions, ALPNProtocols, ...credentials, handshakeTimeout: 5000 }, peer => {
       if (closed || socket || !ALPNProtocols.includes(peer.alpnProtocol) || !isLanAddress(peer.remoteAddress)) {
         return peer.destroy()
@@ -117,7 +117,8 @@ function createSignaling (host, port, notify) {
       peer.on('error', () => peer.destroy())
       exchange(peer, start => {
         nextAttempt = Date.now() + 1000
-        const login = hostLogin(peer, record, start, peer.alpnProtocol === dualProtocol ? temporaryRecord : undefined)
+        const dual = peer.alpnProtocol === dualProtocol
+        const login = hostLogin(peer, record || temporary.registration(), start, dual ? temporary.registration() : undefined)
         send(peer, login.loginResponse)
         return finish => {
           const hostProof = login.finish(finish)
@@ -141,7 +142,7 @@ function createSignaling (host, port, notify) {
       peer.once('close', () => pending.delete(peer))
     })
     server.on('error', fail)
-    server.listen(port, host, () => notify('listening', temporary))
+    server.listen(port, host, () => notify('listening'))
   }
 
   async function connect (sdp, password) {

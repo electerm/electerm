@@ -7,7 +7,17 @@ const { setRemoteFocus } = require('./key-bind')
 // A viewer tab and a host invitation each own a signaling connection. Only
 // one invitation can own the OS input devices and display picker at a time.
 const sessions = new Map()
+const temporaryPasswords = new WeakMap()
 let sharing
+
+function temporaryPassword (owner, documentId) {
+  let entry = temporaryPasswords.get(owner)
+  if (entry?.documentId !== documentId) {
+    entry = { documentId, password: passwords.createTemporaryPassword() }
+    temporaryPasswords.set(owner, entry)
+  }
+  return entry.password
+}
 
 function start (documents, documentId, id, hosting, { host, port, sdp, password }) {
   if (sessions.has(id) || (hosting && sharing)) throw new Error('Electerm Remote is already running.')
@@ -49,7 +59,7 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password 
   documents.on('revoke', revoke)
   const unwatch = platform.watchSession(powerMonitor, stop)
   const starting = hosting
-    ? passwords.credentials().then(link.listen)
+    ? passwords.credentials(temporaryPassword(owner, documentId)).then(link.listen)
     : link.connect(sdp, password)
   starting.catch(err => link.close(err.message))
 }
@@ -57,9 +67,18 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password 
 function dispatch (documents, documentId, action, id, data) {
   if (action === 'addresses') return signaling.addresses()
   if (action === 'passwordMode') return passwords.passwordMode()
+  if (action === 'temporaryPassword') {
+    const owner = documents.owner(documentId)
+    if (sharing?.control) throw new Error('Password hidden while sharing.')
+    return temporaryPassword(owner, documentId).display(data === true)
+  }
   if (action === 'setPassword') {
     if (sharing) throw new Error('Stop listening before changing the password.')
-    return passwords.setPassword(data)
+    const owner = documents.owner(documentId)
+    return passwords.setPassword(data).then(mode => {
+      if (mode === 'static') temporaryPasswords.delete(owner)
+      return mode
+    })
   }
   // Keep listening preferences local to this installation, out of synced settings.
   if (action === 'preferences') return require('./last-state').get('remoteHost')

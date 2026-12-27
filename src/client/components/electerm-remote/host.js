@@ -30,7 +30,6 @@ export function startHost () {
   const { host, port } = state.preferences
   Object.assign(state, { step: 'starting', error: '', viewer: '' })
   peer = remotePeer((type, value, stopped) => {
-    state.temporary = type === 'listening' ? value : ''
     if (type === 'connecting') state.viewer = value
     if (type === 'closed') {
       peer = null
@@ -52,7 +51,7 @@ export function startHost () {
 export function stopHost () {
   peer?.close()
   peer = null
-  Object.assign(window.store.remoteHost, { step: 'idle', error: '', viewer: '', temporary: '' })
+  Object.assign(window.store.remoteHost, { step: 'idle', error: '', viewer: '' })
 }
 
 export async function setPassword (password, allowTemporary) {

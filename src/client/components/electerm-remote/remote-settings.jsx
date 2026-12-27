@@ -10,8 +10,56 @@ import './remote.styl'
 
 const e = window.translate
 
+function TemporaryPassword () {
+  const [current, setCurrent] = useState(null)
+  const [error, setError] = useState('')
+  const [refresh, setRefresh] = useState(0)
+  useEffect(() => {
+    let disposed = false
+    let timer
+    async function load (rotate) {
+      try {
+        const value = await window.pre.runGlobalAsync('remoteDesktop', 'temporaryPassword', null, rotate)
+        if (disposed) return
+        setCurrent(value)
+        setError('')
+        timer = setTimeout(() => load(false), Math.max(0, value.expiresAt - Date.now()))
+      } catch (err) {
+        if (!disposed) {
+          setCurrent(null)
+          setError(err.message)
+        }
+      }
+    }
+    load(refresh > 0)
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+    }
+  }, [refresh])
+
+  const label = e('Refresh temporary password')
+  return (
+    <>
+      <label htmlFor='remote-temporary-password'><strong>{e('Temporary password')}</strong></label>
+      <Space.Compact className='remote-password'>
+        <Input
+          id='remote-temporary-password' readOnly autoComplete='off'
+          value={current?.password || ''} onFocus={ev => ev.target.select()}
+        />
+        <Button
+          icon={<ReloadOutlined />} title={label} aria-label={label}
+          onClick={() => setRefresh(n => n + 1)}
+        />
+      </Space.Compact>
+      {error && <span role='alert' className='settings-error'>{error}</span>}
+      <span>{e('Refreshes every 30 minutes. You can reconnect with this password until it changes.')}</span>
+    </>
+  )
+}
+
 export default auto(function RemoteSettings () {
-  const { preferences, step, viewer, error, temporary, passwordMode, savingPassword } = window.store.remoteHost
+  const { preferences, step, viewer, error, passwordMode, savingPassword } = window.store.remoteHost
   const hasPassword = passwordMode !== 'temporary'
   const [password, setDraft] = useState('')
   const [addresses, setAddresses] = useState(null)
@@ -89,18 +137,11 @@ export default auto(function RemoteSettings () {
               <Radio value='both'>{e('Static and temporary passwords')}</Radio>
             </Radio.Group>
           )}
-          {passwordMode !== 'static' && <strong>{e('Temporary password')}</strong>}
-          {temporary && (
-            <Input.Password
-              readOnly aria-label='Temporary password' value={temporary}
-              className='remote-password' autoComplete='off'
-            />
-          )}
-          <span>
-            {e(passwordMode === 'static'
-              ? 'Anyone with this password can connect whenever Electerm is listening.'
-              : 'A new single-use password is generated each time listening starts.')}
-          </span>
+          {passwordMode === 'static'
+            ? <span>{e('Anyone with this password can connect whenever Electerm is listening.')}</span>
+            : connected || step === 'connecting'
+              ? <span>{e('Temporary password hidden while sharing.')}</span>
+              : preferences && <TemporaryPassword />}
           <span>{e('The viewer can see your primary display and control your keyboard and mouse without further approval.')}</span>
         </div>
         {idle && preferences && (

@@ -4,7 +4,7 @@ const { EventEmitter, once } = require('node:events')
 const { tryBind } = require('../../app/lib/free-port')
 const { createSignaling, isLanAddress } = require('../../app/lib/remote-signaling')
 
-const { register, hostLogin, viewerLogin } = require('../../app/lib/remote-password')
+const { register, createTemporaryPassword, hostLogin, viewerLogin } = require('../../app/lib/remote-password')
 const password = 'local test password'
 const loopback = '127.0.0.1'
 const offer = 'v=0\r\ns=offer\r\n'
@@ -62,15 +62,14 @@ test('a wrong password never grants capture or consumes the listener', { timeout
 })
 
 test('both mode accepts either password and rejects a mismatch on the same listener', { timeout: 15000 }, async t => {
-  const temporary = 'random temporary password'
   const record = await register(password)
-  const temporaryRecord = await register(temporary)
-  for (const supplied of [password, temporary]) {
+  const temporary = createTemporaryPassword()
+  for (const supplied of [password, temporary.display().password]) {
     const port = await tryBind(0, loopback)
     const host = peer(t, port)
     const listening = host.wait('listening')
-    await host.listen({ record, temporaryRecord, temporary })
-    assert.equal(await listening, temporary)
+    await host.listen({ record, temporary })
+    await listening
     const wrong = peer(t, port)
     const rejected = wrong.wait('closed')
     await wrong.connect(offer, 'incorrect password')
@@ -82,6 +81,32 @@ test('both mode accepts either password and rejects a mismatch on the same liste
     assert.deepEqual(await ready, { viewer: loopback, sdp: offer })
     host.close()
   }
+})
+
+test('a temporary password lasts 30 minutes and expires even during login', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const temporary = createTemporaryPassword()
+  const first = temporary.display()
+  const socket = { exportKeyingMaterial: () => Buffer.alloc(32, 1) }
+  async function login () {
+    const viewer = await viewerLogin(first.password)
+    const host = hostLogin(socket, temporary.registration(), viewer.start(false))
+    const proof = viewer.finish(socket, host.loginResponse)
+    return () => proof.check(host.finish(proof.request))
+  }
+  const duration = 30 * 60 * 1000
+  assert.equal(first.expiresAt, Date.now() + duration)
+  assert.doesNotThrow(await login())
+  t.mock.timers.tick(duration - 1)
+  assert.deepEqual(temporary.display(), first)
+  const finish = await login()
+  t.mock.timers.tick(1)
+  assert.throws(finish, /expired/)
+  const second = temporary.display()
+  assert.notEqual(second.password, first.password)
+  assert.equal(second.expiresAt, Date.now() + duration)
+  await assert.rejects(login(), /Authentication failed/)
+  assert.notEqual(temporary.display(true).password, second.password)
 })
 
 test('both password proofs must match the TLS channel', async () => {
