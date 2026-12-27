@@ -3,10 +3,10 @@ const assert = require('assert').strict
 const { app } = require('electron')
 
 process.env.NODE_ENV = 'development'
-const { loadLocales, getLang } = require('../../app/lib/locales')
+const { getOsLocale, resolveLanguage, loadLocale } = require('../../app/lib/locales')
 const { serverEnv } = require('../../app/server/child-process')
 
-app.whenReady().then(async () => {
+app.whenReady().then(() => {
   Object.assign(process.env, {
     LC_ALL: 'fr_FR.UTF-8',
     LC_MESSAGES: 'de_DE',
@@ -19,16 +19,16 @@ app.whenReady().then(async () => {
     ['LANG', 'zh-CN'],
     ['LANGUAGE', 'ja-JP']
   ]) {
-    const { sysLocale } = await loadLocales()
-    assert.equal(sysLocale, expected)
+    assert.equal(getOsLocale(), expected)
     delete process.env[key]
   }
 
   const native = app.getSystemLocale()
-  const { langs, sysLocale } = await loadLocales()
+  const sysLocale = getOsLocale()
   assert.ok(native)
   assert.equal(sysLocale, native)
-  assert.equal(getLang({ language: 'en_us' }, sysLocale, langs), 'en_us')
+  assert.equal(resolveLanguage('en_us', sysLocale), 'en_us')
+  assert.equal(loadLocale().language, resolveLanguage(undefined, native))
   for (const [tag, expected] of [
     ['de-ES', 'de_de'],
     ['nl-FR', 'en_us'],
@@ -36,7 +36,7 @@ app.whenReady().then(async () => {
     ['zh-Hans-CN', 'zh_cn'],
     ['zh_HK', 'zh_tw']
   ]) {
-    assert.equal(getLang({}, tag, langs), expected)
+    assert.equal(resolveLanguage(undefined, tag), expected)
   }
   if (process.platform === 'darwin') {
     assert.equal(serverEnv({}, {}, 'fr-FI').LANG, 'en_US.UTF-8')

@@ -9,9 +9,7 @@ const {
 const { packInfo } = require('../common/runtime-constants')
 const globalState = require('./glob-state')
 
-function buildMenu () {
-  const e = globalState.get('translate')
-
+function buildMenu (e) {
   const template = [
     {
       label: e('edit'),

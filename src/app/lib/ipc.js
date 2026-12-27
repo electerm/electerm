@@ -57,10 +57,7 @@ const {
   checkPassword
 } = require('./auth')
 const initServer = require('./init-server')
-const {
-  getLang,
-  loadLocales
-} = require('./locales')
+const { getOsLocale, resolveLanguage, loadLocale, langs } = require('./locales')
 const { saveUserConfig } = require('./user-config-controller')
 const { changeHotkeyReg, initShortCut } = require('./shortcut')
 const lastStateManager = require('./last-state')
@@ -165,14 +162,8 @@ async function initAppServer () {
   // must happen before the server child is forked: it opens its own log level
   // from the inherited ELECTERM_DEBUG (see ../server/child-process.js)
   log.setDebugMode(!!config.debug)
-  const {
-    langs,
-    langMap,
-    sysLocale
-  } = await loadLocales()
-  const language = getLang(config, sysLocale, langs)
-  config.language = language
-  globalState.set('langMap', langMap)
+  const sysLocale = getOsLocale()
+  config.language = resolveLanguage(config.language, sysLocale)
   if (!globalState.get('serverInited')) {
     await initPassword(credentials)
     const child = await initServer(config, {
@@ -227,18 +218,14 @@ function initIpc () {
     globalState.get('win').webContents.send('power-resume', null)
   })
   async function init (documents, documentId) {
-    const {
-      langs,
-      langMap
-    } = await loadLocales()
     const config = globalState.get('config')
     const { required: locked, recoveryFile } = getPasswordState()
     if (!locked && !documents.authorize(documentId)) throw new Error('Desktop document unavailable')
+    const { language, lang } = loadLocale(config.language)
     const globs = {
       passwordRecoveryFile: recoveryFile,
-      config: { ...config, requireAuth: locked, tokenElecterm: documentId },
+      config: { ...config, language, requireAuth: locked, tokenElecterm: documentId },
       langs,
-      langMap,
       installSrc,
       appPath,
       exePath,
@@ -247,7 +234,7 @@ function initIpc () {
       // straight off disk (see widgets/instance-log.js)
       widgetLogPath: widgetLog.getLogDir()
     }
-    globs.menuAccelerators = initApp(langMap, config)
+    globs.menuAccelerators = initApp(lang, globs.config)
     initShortCut(globalShortcut, globalState.get('win'), config)
     return globs
   }

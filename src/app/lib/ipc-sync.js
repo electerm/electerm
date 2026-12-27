@@ -9,6 +9,7 @@ const {
 const log = require('../common/log')
 const constants = require('../common/runtime-constants')
 const globalState = require('./glob-state')
+const { loadLocale } = require('./locales')
 const { transferKeys } = require('../common/constants')
 const os = require('os')
 const {
@@ -120,14 +121,7 @@ module.exports = {
     globalState.set('startupTheme', null)
     return initial || require('./startup-theme').getStartupTheme(globalState.get('config').theme)
   },
-  getInitLocale: () => {
-    const config = globalState.get('config')
-    const langMap = globalState.get('langMap')
-    return {
-      language: config?.language || 'en_us',
-      langMap: langMap || {}
-    }
-  },
+  getLocale: (language = globalState.get('config').language) => loadLocale(language),
   getConstants: () => {
     return {
       sep: require('path').sep,

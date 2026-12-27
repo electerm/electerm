@@ -9,7 +9,7 @@ import Modal from '../components/common/modal'
 import { appendMandatoryGuardrails } from '../components/ai/ai-guardrails'
 import { buildSessionMessages } from '../components/ai/ai-context'
 import { COMPRESS_SUMMARY_PROMPT } from '../components/ai/ai-auto-compress'
-import { debounce, get, pickBy } from 'lodash-es'
+import { debounce, pickBy } from 'lodash-es'
 import {
   leftSidePanelWidthKey,
   leftSideBarOpenKey,
@@ -660,9 +660,9 @@ export default Store => {
   }
 
   Store.prototype.getLangName = function (
-    lang = window.store?.config.language || 'en_us'
+    lang = window.store?.config.language || window.initLanguage || 'en_us'
   ) {
-    return get(window.langMap, `[${lang}].name`)
+    return window.et.langs?.find(item => item.id === lang)?.name
   }
 
   Store.prototype.getLangNames = function () {

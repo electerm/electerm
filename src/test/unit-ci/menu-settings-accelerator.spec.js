@@ -8,7 +8,6 @@ const assert = require('node:assert/strict')
 const Module = require('node:module')
 
 const menuPath = require.resolve('../../app/lib/menu')
-const globalStatePath = require.resolve('../../app/lib/glob-state')
 
 describe('application menu settings item', () => {
   const originalLoad = Module._load
@@ -35,7 +34,6 @@ describe('application menu settings item', () => {
       }
       return originalLoad.call(this, request, ...rest)
     }
-    require(globalStatePath).set('translate', k => k)
     delete require.cache[menuPath]
   })
 
@@ -47,7 +45,7 @@ describe('application menu settings item', () => {
 
   function findSettings (template) {
     for (const top of template) {
-      const item = (top.submenu || []).find(d => d.label === 'settings')
+      const item = (top.submenu || []).find(d => d.label === 'translated-settings')
       if (item) return item
     }
   }
@@ -56,7 +54,7 @@ describe('application menu settings item', () => {
     it(`settings shortcut on ${platform}`, () => {
       Object.defineProperty(process, 'platform', { value: platform })
       delete require.cache[menuPath]
-      require(menuPath)()
+      require(menuPath)(key => 'translated-' + key)
       const item = findSettings(captured)
       assert.ok(item, 'settings item exists')
       // Cmd+, is the macOS convention; Ctrl+, is left to the terminal elsewhere
