@@ -169,6 +169,36 @@ test('stopping an unused invitation releases the port exactly once', { timeout: 
   assert.equal(await tryBind(port, loopback), port)
 })
 
+test('connection refusal retries are bounded and stop when the viewer closes', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let socket
+  const dial = t.mock.method(require('node:tls'), 'connect', () => {
+    socket = Object.assign(new EventEmitter(), { setEncoding () {}, setKeepAlive () {}, destroy () {} })
+    return socket
+  })
+  const refuse = () => {
+    socket.emit('error', Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }))
+    socket.emit('close')
+  }
+  const first = peer(t, 7443)
+  await first.connect(offer, password)
+  refuse()
+  first.close()
+  t.mock.timers.tick(4000)
+  assert.equal(dial.mock.callCount(), 1)
+  const second = peer(t, 7443)
+  await second.connect(offer, password)
+  for (const delay of [200, 400, 800, 1600]) {
+    refuse()
+    assert.deepEqual(second.messages, [])
+    t.mock.timers.tick(delay)
+  }
+  refuse()
+  assert.deepEqual(second.messages, ['closed'])
+  t.mock.timers.tick(4000)
+  assert.equal(dial.mock.callCount(), 6)
+})
+
 test('bookmark validation and signaling agree on private IPv4 and loopback addresses', async () => {
   const client = await import('../../client/components/electerm-remote/lan.js')
   const valid = [loopback, '10.0.0.1', '172.16.0.1', '172.31.255.254', '192.168.1.5']

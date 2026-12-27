@@ -269,6 +269,25 @@ module.exports = async function remoteDesktop () {
     await page.locator('#electerm-remote-form_password').fill(password)
     await actions.locator('.ant-btn-primary').click()
     await expect(hostCount).toHaveAttribute('title', '1', { timeout: 20000 })
+    // Simulate a slow host preparing the next listener as the connected tab reloads.
+    await host.evaluate(({ app }) => {
+      const signaling = process.mainModule.require(app.getAppPath() + '/lib/remote-signaling')
+      const create = signaling.createSignaling
+      signaling.createSignaling = (...args) => {
+        signaling.createSignaling = create
+        const link = create(...args)
+        const listen = link.listen
+        link.listen = async credentials => {
+          await new Promise(resolve => setTimeout(resolve, 800))
+          return listen(credentials)
+        }
+        return link
+      }
+    })
+    const reloaded = await page.evaluate(() => window.store.reloadTab(window.store.activeTabId).id)
+    await expect.poll(() => page.evaluate(id => {
+      return window.store.remoteSessions.some(session => session.tabId === id)
+    }, reloaded), { timeout: 15000 }).toBe(true)
     // End the session from the viewer's list without closing the tab.
     const viewerRemote = page.locator('.sidebar-bar .remote-host-button')
     const viewerSessions = page.locator('#remote-sessions')

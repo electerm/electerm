@@ -73,7 +73,7 @@ function createSignaling (host, port, notify) {
   if (!isLanAddress(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('Use a private IPv4 address and a port between 1 and 65535.')
   }
-  let server, socket, timer
+  let server, socket, timer, retry
   let closed = false
   const pending = new Set()
 
@@ -81,6 +81,7 @@ function createSignaling (host, port, notify) {
     if (closed) return
     closed = true
     clearTimeout(timer)
+    clearTimeout(retry)
     server?.close()
     for (const connection of pending) connection.destroy()
     socket?.destroy()
@@ -160,23 +161,39 @@ function createSignaling (host, port, notify) {
     const login = await viewerLogin(password)
     if (closed) return
     deadline(15000)
+    dial(sdp, login, 0)
+  }
+
+  function dial (sdp, login, attempt) {
+    if (closed) return
+    let connected = false
     // Trust is established per connection by OPAQUE and TLS channel binding.
-    socket = tls.connect({ ...tlsOptions, host, port, rejectUnauthorized: false }, () => {
-      if (!tlsOptions.ALPNProtocols.includes(socket.alpnProtocol)) return close('Not an Electerm Remote host.')
-      send(socket, login.start(socket.alpnProtocol === dualProtocol))
+    const peer = tls.connect({ ...tlsOptions, host, port, rejectUnauthorized: false }, () => {
+      connected = true
+      if (!tlsOptions.ALPNProtocols.includes(peer.alpnProtocol)) return close('Not an Electerm Remote host.')
+      send(peer, login.start(peer.alpnProtocol === dualProtocol))
     })
+    socket = peer
     let authenticated = false
     const end = () => close({ messageKey: authenticated ? 'remotePeerDisconnected' : 'remoteAuthenticationFailed' })
-    socket.once('close', end)
-    socket.on('error', fail)
-    exchange(socket, response => {
-      const result = login.finish(socket, response)
-      send(socket, result.request)
+    peer.once('close', end)
+    peer.on('error', err => {
+      if (closed || socket !== peer) return
+      // A tab reload can beat the host's next listener. Retry only refused
+      // connections before login, within the original handshake deadline.
+      if (connected || err.code !== 'ECONNREFUSED' || attempt >= 4) return fail(err)
+      peer.removeListener('close', end)
+      socket = null
+      retry = setTimeout(() => dial(sdp, login, attempt + 1), 200 * 2 ** attempt)
+    })
+    exchange(peer, response => {
+      const result = login.finish(peer, response)
+      send(peer, result.request)
       return hostProof => {
         result.check(hostProof)
         authenticated = true
         deadline(30000)
-        send(socket, sdp)
+        send(peer, sdp)
         return answer => {
           clearTimeout(timer)
           notify('answer', checkSdp(answer))
@@ -186,7 +203,7 @@ function createSignaling (host, port, notify) {
       // Wait for the listener to release its one connection slot before
       // offering a retry. The handshake deadline still bounds this wait.
       if (authenticated) end()
-      else socket.end()
+      else peer.end()
     })
   }
 
