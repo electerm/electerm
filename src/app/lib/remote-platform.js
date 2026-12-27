@@ -24,7 +24,12 @@ function hostInput () {
     throw new Error('Allow Electerm in System Settings → Privacy & Security → Accessibility to share mouse and keyboard control.')
   }
   try {
-    return require('robotjs')
+    const robot = require('robotjs')
+    // RobotJS tries :0.0 before DISPLAY, which can control a different desktop.
+    if (process.platform === 'linux' && robot.getXDisplayName() !== process.env.DISPLAY) {
+      robot.setXDisplayName(process.env.DISPLAY)
+    }
+    return robot
   } catch (cause) {
     throw new Error('Cannot share this desktop because RobotJS could not load. You can still connect to another computer.', { cause })
   }

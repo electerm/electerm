@@ -1,7 +1,27 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
-const { prepareControl, watchSession } = require('../../app/lib/remote-platform')
+const Module = require('node:module')
+const { hostInput, prepareControl, watchSession } = require('../../app/lib/remote-platform')
+
+test('Linux hosts use the X11 display of the sharing app across reconnects', t => {
+  t.mock.property(process, 'platform', 'linux')
+  t.mock.property(process, 'env', { ...process.env, DISPLAY: ':99', XDG_SESSION_TYPE: 'x11' })
+  let display = ':0.0'
+  const robot = {
+    getXDisplayName: () => display,
+    setXDisplayName: t.mock.fn(name => { display = name })
+  }
+  const load = Module._load
+  t.mock.method(Module, '_load', function (name, ...args) {
+    if (name === 'robotjs') return robot
+    return load.call(this, name, ...args)
+  })
+  assert.equal(hostInput(), robot)
+  assert.equal(display, ':99')
+  assert.equal(hostInput(), robot)
+  assert.equal(robot.setXDisplayName.mock.callCount(), 1)
+})
 
 function setup () {
   const screen = new EventEmitter()
