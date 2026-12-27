@@ -50,6 +50,8 @@ export default function LeftSidebarIcons (props) {
 
   const ids = normalizeLeftSideBarIcons(iconIds)
   const showCount = remoteHostStep === 'idle' || remoteConnectionCount > 0
+  const waiting = remoteHostStep === 'listening'
+  const statusColor = waiting ? 'yellow' : remoteHostStep === 'error' ? 'red' : 'blue'
   const remoteTitle = terminalRemoteLabel + ' · ' + hostStatusLabel(remoteHostStep) +
     (showCount ? ` (${remoteConnectionCount})` : '')
 
@@ -102,10 +104,16 @@ export default function LeftSidebarIcons (props) {
           onClick={() => window.store.openRemoteHost()}
         >
           <Badge
-            count={remoteConnectionCount} size='small' showZero={showCount} dot={!showCount}
-            color={remoteConnectionCount ? 'green' : remoteHostStep === 'error' ? 'red' : 'blue'}
+            count={remoteConnectionCount} size='small' showZero={showCount}
+            color={remoteConnectionCount ? 'green' : 'blue'}
           >
-            <DesktopOutlined />
+            <Badge
+              dot={waiting || !showCount}
+              color={statusColor}
+              style={showCount ? { insetInlineEnd: '100%' } : undefined}
+            >
+              <DesktopOutlined />
+            </Badge>
           </Badge>
         </button>
       </SideIcon>
