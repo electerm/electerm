@@ -1,0 +1,84 @@
+import { remotePeer } from './peer.js'
+import { remotePort } from './lan.js'
+import message from '../common/message'
+
+// The listener belongs to the desktop window. Navigating away from its
+// settings must not dismiss a request or stop an active session.
+let peer
+let saving = Promise.resolve()
+let savedAutoStart = false
+
+export function savePreferences (preferences) {
+  const state = window.store.remoteHost
+  const { host, port, autoStart } = preferences
+  state.preferences = { host, port, autoStart }
+  saving = saving.then(async () => {
+    try {
+      await window.pre.runGlobalAsync('remoteDesktop', 'savePreferences', null, { host, port, autoStart })
+      savedAutoStart = autoStart
+    } catch (err) {
+      // Never show the startup switch as off if disabling it failed.
+      if (state.preferences.autoStart === autoStart) state.preferences.autoStart = savedAutoStart
+      message.error(err.message)
+    }
+  })
+}
+
+export function startHost () {
+  if (peer) return
+  const state = window.store.remoteHost
+  const { host, port } = state.preferences
+  Object.assign(state, { step: 'starting', error: '', viewer: '' })
+  peer = remotePeer((type, value, stopped) => {
+    if (type === 'request') state.viewer = value
+    if (type === 'closed') {
+      peer = null
+      // A consumed invitation cannot be reused. Keep listening with a new
+      // one unless startup failed or the host stopped (including lock).
+      if (!stopped && state.step !== 'starting') {
+        if (state.step === 'approving' || state.step === 'connecting') message.error(value)
+        return startHost()
+      }
+      state.error = value
+      state.step = stopped ? 'idle' : 'error'
+      return
+    }
+    state.step = type
+  })
+  peer.listen(host, port)
+}
+
+export function stopHost () {
+  peer?.close()
+  peer = null
+  Object.assign(window.store.remoteHost, { step: 'idle', error: '', viewer: '' })
+}
+
+export function declineViewer () {
+  stopHost()
+  startHost()
+}
+
+export function approveViewer (code) {
+  window.store.remoteHost.step = 'approving'
+  peer.approve(code)
+}
+
+export function initHost () {
+  const state = window.store.remoteHost
+  let disposed = false
+  window.pre.runGlobalAsync('remoteDesktop', 'preferences').then(saved => {
+    if (disposed) return
+    state.preferences = saved || { host: '', port: remotePort, autoStart: false }
+    savedAutoStart = saved?.autoStart === true
+    if (savedAutoStart) startHost()
+  }).catch(err => {
+    if (disposed) return
+    state.error = err.message
+    state.step = 'error'
+  })
+  return () => {
+    disposed = true
+    stopHost()
+  }
+}

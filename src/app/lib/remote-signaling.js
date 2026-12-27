@@ -1,4 +1,4 @@
-// One short-lived, LAN-only TLS listener per invitation. SDP is the only
+// One LAN-only TLS listener per invitation. SDP is the only
 // application data on this connection. Media and input stay on WebRTC.
 // Closing either end of the signaling socket ends the whole session.
 const { isIPv4 } = require('node:net')
@@ -90,7 +90,8 @@ function createSignaling (host, port, notify) {
         if (typeof sdp !== 'string' || !sdp.startsWith('v=0\r\n')) throw new Error()
         if (isHost) {
           offer = sdp
-          deadline(90000)
+          // Waiting for a person to approve or decline has no deadline.
+          clearTimeout(timer)
           notify('request', socket.remoteAddress)
         } else {
           clearTimeout(timer)
@@ -122,7 +123,6 @@ function createSignaling (host, port, notify) {
       peer.once('close', () => pending.delete(peer))
     })
     server.on('error', fail)
-    deadline(300000)
     server.listen(port, host, () => notify('listening'))
   }
 
@@ -132,7 +132,7 @@ function createSignaling (host, port, notify) {
     // the out-of-band TLS channel binding above. Do not change global trust.
     socket = tls.connect({ ...tlsOptions, host, port, rejectUnauthorized: false }, () => {
       if (socket.alpnProtocol !== protocol) return close('Not an Electerm Remote host.')
-      deadline(120000)
+      clearTimeout(timer)
       try {
         send(sdp)
         notify('code', pairingCode(socket))
@@ -145,7 +145,7 @@ function createSignaling (host, port, notify) {
 
   function approve (code) {
     if (closed || !offer || pairingCode(socket) !== code) {
-      close('Pairing code did not match. Start a new invitation.')
+      close('Pairing code did not match.')
       return
     }
     deadline(30000)

@@ -153,7 +153,7 @@ class MenuBtn extends PureComponent {
     if (!window.et.isWebApp) {
       items.splice(1, 0, {
         key: 'remoteHost',
-        action: () => { window.store.showRemoteHost = true },
+        action: () => window.store.openRemoteHost(),
         icon: DesktopOutlined,
         text: terminalRemoteLabel
       })

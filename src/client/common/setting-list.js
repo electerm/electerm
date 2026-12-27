@@ -1,5 +1,7 @@
 import {
   settingSyncId,
+  settingRemoteId,
+  terminalRemoteLabel,
   settingShortcutsId,
   settingTerminalId,
   settingAIId,
@@ -24,6 +26,7 @@ export default () => {
       id: settingSyncId,
       title: e('settingSync')
     },
+    ...(window.et.isWebApp ? [] : [{ id: settingRemoteId, title: terminalRemoteLabel }]),
     {
       id: settingPasswordsId,
       title: e('password')

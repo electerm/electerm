@@ -7,15 +7,20 @@
   [role=alert]
     color var(--error, #dc5555)
 
-.remote-address
-  display grid
-  grid-template-columns 1fr 108px
-  gap 12px
-  label
-    display grid
-    gap 4px
-  .ant-input-number
+.remote-settings
+  .remote-code
+    font-family 'Maple Mono', monospace
+    letter-spacing normal
+    overflow-wrap anywhere
+  .remote-address
+    width min(100%, 240px)
+  .ant-select
     width 100%
+  .ant-badge
+    margin-right 8px
+  p
+    line-height 1.6
+    color var(--text-dark)
 
 .remote-sharing
   position fixed

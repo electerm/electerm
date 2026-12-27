@@ -10,6 +10,7 @@ import SideBarPanel from './sidebar-panel'
 import MenuBtn from '../sys-menu/menu-btn'
 import {
   settingMap,
+  settingRemoteId,
   modals
 } from '../../common/constants'
 import SideIcon from './side-icon'
@@ -40,6 +41,7 @@ export default function Sidebar (props) {
     zoom,
     leftSideBarIcons,
     remoteConnectionCount,
+    remoteHostStep,
     widgetInstancesLength,
     isMobile
   } = props
@@ -149,6 +151,8 @@ export default function Sidebar (props) {
         <LeftSidebarIcons
           iconIds={leftSideBarIcons}
           remoteConnectionCount={remoteConnectionCount}
+          remoteHostStep={remoteHostStep}
+          remoteActive={showSetting && settingItem.id === settingRemoteId}
           handleClickBookmark={handleClickBookmark}
           onNewSsh={onNewSsh}
           openSetting={openSetting}

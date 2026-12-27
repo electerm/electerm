@@ -23,6 +23,7 @@ import SideIcon from './side-icon'
 import QuickConnect from '../tabs/quick-connect'
 import { settingMap, terminalRemoteLabel } from '../../common/constants'
 import { normalizeLeftSideBarIcons } from '../../common/left-sidebar-icon-defs'
+import { hostStatus } from '../electerm-remote/lan'
 
 const e = window.translate
 
@@ -30,6 +31,8 @@ export default function LeftSidebarIcons (props) {
   const {
     iconIds,
     remoteConnectionCount,
+    remoteHostStep,
+    remoteActive,
     handleClickBookmark,
     onNewSsh,
     openSetting,
@@ -46,6 +49,7 @@ export default function LeftSidebarIcons (props) {
   } = props
 
   const ids = normalizeLeftSideBarIcons(iconIds)
+  const remoteTitle = terminalRemoteLabel + ' · ' + e(hostStatus[remoteHostStep])
 
   const registry = {
     newBookmark: (
@@ -87,14 +91,19 @@ export default function LeftSidebarIcons (props) {
       </SideIcon>
     ),
     remoteHost: (
-      <SideIcon key='remoteHost' title={terminalRemoteLabel} active={window.store.showRemoteHost}>
+      <SideIcon key='remoteHost' title={remoteTitle} active={remoteActive}>
         <button
           type='button'
           className='remote-host-button control-icon font20'
-          aria-label={remoteConnectionCount ? `${terminalRemoteLabel} (${remoteConnectionCount})` : terminalRemoteLabel}
-          onClick={() => { window.store.showRemoteHost = true }}
+          aria-label={remoteConnectionCount ? `${remoteTitle} (${remoteConnectionCount})` : remoteTitle}
+          data-status={remoteHostStep}
+          onClick={() => window.store.openRemoteHost()}
         >
-          <Badge count={remoteConnectionCount} size='small' color='green'>
+          <Badge
+            count={remoteConnectionCount} size='small'
+            dot={!remoteConnectionCount && remoteHostStep !== 'idle'}
+            color={remoteConnectionCount ? 'green' : remoteHostStep === 'error' ? 'red' : 'blue'}
+          >
             <DesktopOutlined />
           </Badge>
         </button>

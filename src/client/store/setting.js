@@ -8,6 +8,7 @@ import copy from 'json-deep-copy'
 import {
   settingMap,
   settingCommonId,
+  settingRemoteId,
   settingSyncId,
   modals
 } from '../common/constants'
@@ -127,6 +128,18 @@ export default Store => {
     store.settingTab = settingMap.setting
     store.setSettingItem(getInitItem([], settingMap.setting))
     store.openSettingModal()
+  }
+
+  Store.prototype.openRemoteHost = function () {
+    const { store } = window
+    if (window.et.isWebApp) return
+    if (store.showModal === modals.setting && store.settingItem.id === settingRemoteId) {
+      return store.hideSettingModal()
+    }
+    store.settingTab = settingMap.setting
+    store.setSettingItem(settingList().find(item => item.id === settingRemoteId))
+    store.openSettingModal()
+    store.settingMobileView = 'content'
   }
 
   Store.prototype.openSettingSync = function () {

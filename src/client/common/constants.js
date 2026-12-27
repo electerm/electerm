@@ -271,6 +271,7 @@ export const syncTokenCreateUrls = {
   webdav: 'https://github.com/electerm/electerm/wiki/WebDAV-sync'
 }
 export const settingSyncId = 'setting-sync'
+export const settingRemoteId = 'setting-electerm-remote'
 export const settingTerminalId = 'setting-terminal'
 export const settingAIId = 'setting-ai'
 export const settingShortcutsId = 'setting-shortcuts'

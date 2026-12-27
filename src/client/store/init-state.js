@@ -229,7 +229,7 @@ export default () => {
 
     // info/help modal
     showInfoModal: false,
-    showRemoteHost: false,
+    remoteHost: { step: 'idle', viewer: '', error: '', preferences: null },
     infoModalTab: infoTabs.info,
     commandLineHelp: '',
 

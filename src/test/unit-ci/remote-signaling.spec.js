@@ -66,6 +66,20 @@ test('a mismatched code ends the invitation without an answer or retry', { timeo
   assert.equal(await tryBind(port, loopback), port)
 })
 
+test('listening and waiting for local approval have no expiry', { timeout: 10000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { host, port } = await invitation(t)
+  t.mock.timers.tick(3600000)
+  assert.deepEqual(host.messages, ['listening'])
+  const viewer = peer(t, port)
+  const ready = Promise.all([host.wait('request'), viewer.wait('code')])
+  viewer.connect(offer)
+  const [, code] = await ready
+  t.mock.timers.tick(3600000)
+  assert.deepEqual(viewer.messages, ['code'])
+  assert.equal(host.approve(code), offer)
+})
+
 test('stopping an unused invitation releases the port exactly once', { timeout: 10000 }, async t => {
   const { host, port } = await invitation(t)
   host.close()

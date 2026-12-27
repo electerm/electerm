@@ -25,16 +25,16 @@ export function remotePeer (update, video) {
   let stream, channel, timer
   let closed = false
   let connected = false
-  const unsubscribe = window.api.onRemoteDesktop(({ id: target, type, value }) => {
+  const unsubscribe = window.api.onRemoteDesktop(({ id: target, type, value, stopped }) => {
     if (target !== id || closed) return
-    if (type === 'closed') return close(value)
+    if (type === 'closed') return close(value, stopped)
     if (type === 'answer') {
       connecting()
       pc.setRemoteDescription({ type, sdp: value }).catch(fail)
     } else update(type, value)
   })
 
-  function close (reason) {
+  function close (reason, stopped = false) {
     if (closed) return
     closed = true
     if (connected) window.store.remoteConnectionCount--
@@ -44,7 +44,7 @@ export function remotePeer (update, video) {
     stream?.getTracks().forEach(track => track.stop())
     pc.close()
     if (video) video.srcObject = null
-    if (reason) update('closed', reason)
+    if (reason) update('closed', reason, stopped)
   }
 
   function fail (err) {
@@ -101,7 +101,7 @@ export function remotePeer (update, video) {
       if (closed) return stream.getTracks().forEach(track => track.stop())
       const [track] = stream.getVideoTracks()
       track.contentHint = 'detail'
-      track.onended = () => close('Screen capture stopped.')
+      track.onended = () => close('Screen capture stopped.', true)
       pc.ondatachannel = ({ channel: data }) => {
         if (channel || data.label !== 'input') return data.close()
         bind(data)

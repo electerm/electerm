@@ -4,12 +4,16 @@ Use two Electerm desktop apps on a trusted LAN. The **host** shares its primary 
 
 ## Connect
 
-1. On the host, click **Electerm Remote** in the left sidebar or the Electerm logo menu. Select the private IPv4 address reachable from the viewer and click **Start sharing**. The invitation lasts five minutes.
+1. On the host, open **Settings → Electerm Remote** or click the desktop icon in the left sidebar. Select the private IPv4 address reachable from the viewer and click **Start sharing**.
 2. On the viewer, create an **Electerm Remote** bookmark. Enter the host address and port shown on the host, then choose **Save and connect**.
-3. Check the viewer's address on the host. Read the eight-digit code from the viewer and enter it on the host within 90 seconds. Click **Allow control**. A wrong code ends the invitation.
+3. Check the viewer's address on the host. Enter the eight-digit code shown on the viewer and click **Allow control**. Each connection requires a new code and local approval.
 4. Click inside the video to send keyboard input. Click **Stop sharing** on the host or disconnect the viewer tab to end the session.
 
-One invitation accepts one viewer. To reconnect, start a fresh invitation and open the saved bookmark. Each connection requires a new code and local approval.
+## Host status and startup
+
+**Ready** means the host is idle. **Waiting for connection** means it is listening for one viewer. You can close Settings. Neither listening nor waiting for approval has a time limit. If you decline a request, enter a wrong code or the viewer disconnects, the host returns to listening. Use **Stop listening** or **Stop sharing** to stop the host.
+
+Turn on **Start listening when Electerm opens** to listen automatically after login. This setting is off by default and uses the address and port saved on this computer. If the address is unavailable, select another one in Settings. Stopping the host leaves your startup preference unchanged.
 
 ## Requirements
 
