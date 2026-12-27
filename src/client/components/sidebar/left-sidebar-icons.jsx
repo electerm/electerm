@@ -23,7 +23,7 @@ import SideIcon from './side-icon'
 import QuickConnect from '../tabs/quick-connect'
 import { settingMap, terminalRemoteLabel } from '../../common/constants'
 import { normalizeLeftSideBarIcons } from '../../common/left-sidebar-icon-defs'
-import { hostStatus } from '../electerm-remote/lan'
+import { hostStatusLabel } from '../electerm-remote/labels'
 
 const e = window.translate
 
@@ -50,7 +50,7 @@ export default function LeftSidebarIcons (props) {
 
   const ids = normalizeLeftSideBarIcons(iconIds)
   const showCount = remoteHostStep === 'idle' || remoteConnectionCount > 0
-  const remoteTitle = terminalRemoteLabel + ' · ' + e(hostStatus[remoteHostStep]) +
+  const remoteTitle = terminalRemoteLabel + ' · ' + hostStatusLabel(remoteHostStep) +
     (showCount ? ` (${remoteConnectionCount})` : '')
 
   const registry = {

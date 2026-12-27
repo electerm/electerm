@@ -9,10 +9,12 @@ import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layou
 import ActiveSessions from './active-sessions'
 import RemoteQuickConnect from './remote-quick-connect'
 import { savePreferences, setPassword, startHost, stopHost } from './host'
-import { hostStatus } from './lan'
+import { characterRange, hostActionLabel, hostStatusLabel, passwordLabel } from './labels'
 import './remote.styl'
 
 const e = window.translate
+const minPasswordLength = 12
+const maxPasswordLength = 256
 
 function TemporaryPassword ({ endpoint }) {
   const [current, setCurrent] = useState(null)
@@ -43,7 +45,7 @@ function TemporaryPassword ({ endpoint }) {
     }
   }, [refresh])
 
-  const label = e('Temporary password')
+  const label = passwordLabel('temporary')
   const copyLabel = `${e('copy')} · ${label}`
   const refreshLabel = `${e('refresh')} · ${label}`
   return (
@@ -86,7 +88,7 @@ export default auto(function RemoteSettings () {
   const hidden = connected || step === 'connecting'
   const endpoint = valid && !savingPassword && { host, port }
   const autoLabel = e('Start listening when Electerm opens')
-  const staticLabel = e('Static password')
+  const staticLabel = passwordLabel('static')
   const hostLabel = `${e('host')} (IPv4)`
 
   // Allow one-click copying right after setting a password. Keep it local
@@ -132,11 +134,11 @@ export default auto(function RemoteSettings () {
         <div className='preferences-row'>
           <div role='status'>
             <Badge status={step === 'error' ? 'error' : connected ? 'success' : idle ? 'default' : 'processing'} />
-            <strong>{e(hostStatus[step])}</strong>
+            <strong>{hostStatusLabel(step)}</strong>
           </div>
           {idle
-            ? <Button type='primary' icon={<PlayCircleOutlined />} disabled={!preferences || !valid || savingPassword || !!password} onClick={start}>{e('Start sharing')}</Button>
-            : <Button danger icon={<StopOutlined />} onClick={stopHost}>{e(connected ? 'Stop sharing' : 'Stop listening')}</Button>}
+            ? <Button type='primary' icon={<PlayCircleOutlined />} disabled={!preferences || !valid || savingPassword || !!password} onClick={start}>{hostActionLabel('start', 'sharing')}</Button>
+            : <Button danger icon={<StopOutlined />} onClick={stopHost}>{hostActionLabel('stop', connected ? 'sharing' : 'listening')}</Button>}
         </div>
         {!idle && (
           <div className='preferences-row'>
@@ -160,7 +162,7 @@ export default auto(function RemoteSettings () {
                 onChange={ev => setPassword(undefined, ev.target.value === 'both')}
               >
                 <Radio value='static'>{staticLabel}</Radio>
-                <Radio value='both'>{staticLabel} + {e('Temporary password')}</Radio>
+                <Radio value='both'>{staticLabel} + {passwordLabel('temporary')}</Radio>
               </Radio.Group>
             )}
             {passwordMode !== 'static' && <TemporaryPassword endpoint={endpoint} />}
@@ -172,12 +174,12 @@ export default auto(function RemoteSettings () {
               <Space wrap>
                 <Input.Password
                   id='remote-static-password' className='remote-password' autoComplete='new-password'
-                  placeholder={e('12–256 characters')}
-                  disabled={savingPassword} maxLength={256} value={password}
+                  placeholder={characterRange(minPasswordLength, maxPasswordLength)}
+                  disabled={savingPassword} maxLength={maxPasswordLength} value={password}
                   onChange={ev => setDraft(ev.target.value)}
                 />
                 <Button
-                  disabled={savingPassword || password.trim().length < 12}
+                  disabled={savingPassword || password.trim().length < minPasswordLength}
                   onClick={() => changePassword(password)}
                 >
                   {e(hasPassword ? 'update' : 'savePassword')}

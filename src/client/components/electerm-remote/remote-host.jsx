@@ -4,9 +4,8 @@ import { Button } from 'antd'
 import { StopOutlined } from '@ant-design/icons'
 import { settingRemoteId, modals } from '../../common/constants'
 import { initHost, stopHost } from './host'
+import { hostActionLabel, hostStatusLabel } from './labels'
 import './remote.styl'
-
-const e = window.translate
 
 export default auto(function RemoteHost () {
   const { store } = window
@@ -17,8 +16,8 @@ export default auto(function RemoteHost () {
   if (store.showModal === modals.setting && store.settingItem.id === settingRemoteId) return null
   return (
     <div className='remote-sharing' role='status'>
-      <span>{e('Sharing desktop')} · {viewer}</span>
-      <Button danger type='primary' icon={<StopOutlined />} onClick={stopHost}>{e('Stop sharing')}</Button>
+      <span>{hostStatusLabel(step)} · {viewer}</span>
+      <Button danger type='primary' icon={<StopOutlined />} onClick={stopHost}>{hostActionLabel('stop', 'sharing')}</Button>
     </div>
   )
 })

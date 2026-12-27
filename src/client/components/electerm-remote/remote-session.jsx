@@ -7,6 +7,7 @@ import RemoteFloatControl from '../common/remote-float-control'
 import { bindViewerInput } from './viewer-input'
 import { remotePeer } from './peer'
 import { remotePort } from './lan'
+import { hostStatusLabel } from './labels'
 import './remote.styl'
 
 const e = window.translate
@@ -56,7 +57,7 @@ export default class RemoteSession extends PureComponent {
     const controls = (
       <>
         {!closed && step !== 'password' && (
-          <Button size='small' type='text' onClick={() => this.peer.close(e('Disconnected'))}>
+          <Button size='small' type='text' onClick={() => this.peer.close(e('disconnected'))}>
             {e('disconnect')}
           </Button>
         )}
@@ -94,7 +95,7 @@ export default class RemoteSession extends PureComponent {
                   </Button>
                 </>
                 )
-              : e('Connecting…')}
+              : hostStatusLabel('connecting')}
           </div>
         )}
       </RemoteSessionShell>

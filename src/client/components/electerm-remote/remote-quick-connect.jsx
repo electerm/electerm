@@ -5,6 +5,7 @@ import { copy } from '../../common/clipboard'
 import { terminalRemoteType } from '../../common/constants'
 import { REMOTE_PASSWORD_MASK } from '../../common/parse-quick-connect'
 import { stringifyQuickConnect } from '../../common/quick-connect-string'
+import { passwordLabel } from './labels'
 
 const e = window.translate
 
@@ -15,8 +16,8 @@ export default function RemoteQuickConnect ({ host, port, temporary, justSet }) 
   const [error, setError] = useState('')
   const input = useRef(null)
   const isStatic = temporary === undefined
-  const passwordLabel = e(isStatic ? 'Static password' : 'Temporary password')
-  const label = `${e('quickConnect')} · ${passwordLabel}`
+  const passwordType = passwordLabel(isStatic ? 'static' : 'temporary')
+  const label = `${e('quickConnect')} · ${passwordType}`
   const copyLabel = `${e('copy')} · ${label}`
 
   function format (password) {
@@ -68,7 +69,7 @@ export default function RemoteQuickConnect ({ host, port, temporary, justSet }) 
         <Space.Compact block>
           <Input
             autoFocus ref={input} type='password' autoComplete='off' maxLength={256}
-            placeholder={passwordLabel} aria-label={`${e('copy')} · ${passwordLabel}`}
+            placeholder={passwordType} aria-label={`${e('copy')} · ${passwordType}`}
             value={password} disabled={checking} onPressEnter={confirm}
             onChange={ev => { setPassword(ev.target.value); setError('') }}
           />

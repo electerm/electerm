@@ -23,7 +23,7 @@ export default auto(function ActiveSessions () {
                   <div className='remote-session-info'>
                     <strong>
                       {incoming ? <ArrowDownOutlined /> : <ArrowUpOutlined />}
-                      {' '}{e(incoming ? 'Incoming' : 'Outgoing')} · {address}
+                      {' '}{e(incoming ? 'incoming' : 'outgoing')} · {address}
                     </strong>
                     {tab && <span>{e('tabNumber')} {tab.tabCount}{tab.title && ` · ${tab.title}`}</span>}
                     <span>{e('startTime')} <time dateTime={since.toISOString()}>{since.toLocaleString()}</time></span>
@@ -31,7 +31,7 @@ export default auto(function ActiveSessions () {
                   <Button
                     danger icon={<DisconnectOutlined />}
                     title={incoming ? e('Disconnect this viewer and keep listening') : undefined}
-                    onClick={() => disconnectSession(id, e('Disconnected'))}
+                    onClick={() => disconnectSession(id, e('disconnected'))}
                   >
                     {e('disconnect')}
                   </Button>

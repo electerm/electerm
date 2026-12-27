@@ -29,11 +29,19 @@ describe('bookmarks', function () {
       await app.evaluate(({ app }) => {
         process.mainModule.require(app.getAppPath() + '/lib/remote-signaling').addresses = () => ['127.0.0.1']
       })
+      // Supply only the new terms. Keep the existing password and action translations.
+      await page.evaluate(() => {
+        Object.assign(window.getLang(), {
+          temporary: '临时', static: '固定', characters: '个字符', sharing: '共享'
+        })
+      })
       await page.locator('.remote-host-button').click()
       const panel = page.locator('.remote-settings')
       await expect(panel.locator('#remote-sessions h3')).toHaveText('连接 (0)')
-      await expect(panel.getByRole('button', { name: /^复制 · 快速连接 · / })).toBeVisible()
-      await expect(panel.getByRole('button', { name: /^刷新 · / })).toBeVisible()
+      await expect(panel.getByRole('button', { name: '启动共享' })).toBeVisible()
+      await expect(panel.getByRole('button', { name: '复制 · 快速连接 · 临时密码' })).toBeVisible()
+      await expect(panel.getByRole('button', { name: '刷新 · 临时密码' })).toBeVisible()
+      await expect(panel.getByLabel('固定密码')).toHaveAttribute('placeholder', '12–256 个字符')
       await expect(panel.getByLabel('主机地址 (IPv4)')).toBeVisible()
       await expect(panel.getByLabel('端口')).toHaveValue('7443')
       await expect(panel.getByRole('button', { name: '保存密码' })).toBeVisible()
