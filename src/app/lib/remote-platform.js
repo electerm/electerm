@@ -53,7 +53,8 @@ function prepareControl (owner, robot, stop, { desktopCapturer, screen } = requi
     callback(active && source ? { video: source } : null)
   })
   const metrics = (event, display, changed) => {
-    if (display.id === id && changed.some(key => key !== 'workArea')) stop()
+    // RobotJS maps Windows pointer coordinates across all displays.
+    if (changed.some(key => key !== 'workArea')) stop()
   }
   screen.on('display-metrics-changed', metrics)
   screen.on('display-added', stop)

@@ -47,6 +47,16 @@ test('a display change aborts pending capture while a work area change does not'
   assert.deepEqual(screen.eventNames(), [])
 })
 
+test('changing a secondary display invalidates virtual desktop coordinates', () => {
+  const { owner, screen } = setup()
+  const secondary = screen.getAllDisplays()[1]
+  screen.emit('display-metrics-changed', {}, secondary, ['workArea'])
+  assert.equal(typeof owner.session.handler, 'function')
+  screen.emit('display-metrics-changed', {}, secondary, ['bounds', 'workArea'])
+  assert.equal(owner.session.handler, null)
+  assert.deepEqual(screen.eventNames(), [])
+})
+
 test('an unidentified screen on a multi-display host is never selected', async () => {
   const { capture, control, desktopCapturer } = setup()
   desktopCapturer.getSources = async () => [{ display_id: '' }]

@@ -123,6 +123,28 @@ test('unsupported host characters never press a different physical key', () => {
   }
 })
 
+test('X11 keypad fallbacks require an unshifted main key on the current host layout', () => {
+  const { handle, calls } = setup('linux')
+  const german = { Digit7: '7', Slash: '-', BracketRight: '+', NumpadDivide: '/', Numpad7: '7' }
+  const french = { Digit1: '&', Numpad1: '1', Comma: ';', Period: ':', NumpadComma: ',' }
+  const press = (code, layout, down = true) => handle({ type: 'key', code, down }, layout)
+  assert.equal(press('NumpadDivide', german), false)
+  assert.equal(press('Numpad1', french), false)
+  assert.equal(press('NumpadComma', french), false)
+  assert.equal(press('NumpadEqual', german), false)
+  assert.equal(press('NumpadDecimal', french), false)
+  assert.deepEqual(calls, [])
+  for (const code of ['Numpad7', 'NumpadAdd', 'NumpadSubtract']) {
+    assert.equal(press(code, german), true)
+    assert.equal(press(code, french, false), true)
+  }
+  assert.deepEqual(calls, [
+    ['key', '7', 'down', []], ['key', '7', 'up'],
+    ['key', '+', 'down', []], ['key', '+', 'up'],
+    ['key', '-', 'down', []], ['key', '-', 'up']
+  ])
+})
+
 test('macOS keeps the first printable layout across shares using the same RobotJS addon', () => {
   const { handle, release, calls, robot } = setup('darwin')
   const us = { KeyY: 'y', KeyZ: 'z' }

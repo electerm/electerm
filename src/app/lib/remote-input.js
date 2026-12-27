@@ -28,6 +28,15 @@ const normalized = n => Number.isFinite(n) && n >= 0 && n <= 1
 // the lifetime of the addon, including reconnects and renderer reloads.
 const macLayouts = new WeakMap()
 
+// Only emulate a keypad key with an unshifted main key. Otherwise RobotJS
+// can type a different character, e.g. an unmodified 7 for German '/'.
+function hasUnshiftedKey (layout, name) {
+  for (const [code, label] of layout ? Object.entries(layout) : keys) {
+    if (!code.startsWith('Numpad') && label === name) return true
+  }
+  return false
+}
+
 function createRemoteInput (robot, bounds, platform = process.platform) {
   // CoreGraphics takes points. Windows and X11 take physical coordinates.
   const scale = platform === 'darwin' ? 1 : bounds.scaleFactor || 1
@@ -47,6 +56,11 @@ function createRemoteInput (robot, bounds, platform = process.platform) {
   function key (code, down, layout) {
     let name = keys.get(code)
     if (!name || typeof down !== 'boolean') return false
+    // RobotJS does not implement native keypad codes on X11.
+    if (platform === 'linux' && name.startsWith('numpad_')) {
+      if (name === 'numpad_lock') return false
+      name = name.slice(-1)
+    }
     // RobotJS accepts single ASCII characters, including punctuation that
     // is unshifted on the host but shifted on a US keyboard. Keep the
     // selected native key stable across repeats and keyup.
@@ -62,6 +76,7 @@ function createRemoteInput (robot, bounds, platform = process.platform) {
         if (typeof label !== 'string' || !/^[!-~]$/.test(label)) return false
         name = label.toLowerCase()
       }
+      if (code.startsWith('Numpad') && !hasUnshiftedKey(layout, name)) return false
       if (mac && !macLayouts.has(robot)) macLayouts.set(robot, layout)
     }
     // On macOS RobotJS posts the left-side key for a modifier flag, even
@@ -69,13 +84,6 @@ function createRemoteInput (robot, bounds, platform = process.platform) {
     if (platform === 'darwin') name = name.replace(/^right_/, '')
     // RobotJS maps both Windows Alt keys to VK_MENU.
     if (platform === 'win32' && name === 'right_alt') name = 'alt'
-    // RobotJS does not implement numpad key names on X11.
-    if (platform === 'linux' && name.startsWith('numpad_')) {
-      // RobotJS cannot infer layout-specific Shift for + and * on X11.
-      // Sending those keysyms unmodified can type '=' and '8' instead.
-      if (['numpad_lock', 'numpad_+', 'numpad_*'].includes(name)) return false
-      name = name.slice(-1)
-    }
     if (!down) {
       if (!heldKeys.has(code)) return false
       // Release a shared native key only after its last physical key goes up.
