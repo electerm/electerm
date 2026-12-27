@@ -1,0 +1,19 @@
+[
+  {"id":"en_us","name":"English","match":"en"},
+  {"id":"zh_cn","name":"简体中文","match":"zh(-|_)cn|zh(-|_)mo|zh(-|_)sg"},
+  {"id":"zh_tw","name":"繁體中文","match":"zh(-|_)tw|zh(-|_)hk"},
+  {"id":"es_es","name":"Español","match":"es"},
+  {"id":"fr_fr","name":"Français","match":"fr"},
+  {"id":"ar_ar","name":"العربية","match":"ar"},
+  {"id":"pt_br","name":"Português do Brasil","match":"pt"},
+  {"id":"ru_ru","name":"Русский","match":"ru"},
+  {"id":"id_id","name":"Bahasa Indonesia","match":"id"},
+  {"id":"de_de","name":"Deutsch","match":"de"},
+  {"id":"ja_jp","name":"日本語","match":"ja|ja(-|_)jp"},
+  {"id":"tr_tr","name":"Türkçe","match":"tr"},
+  {"id":"ko_kr","name":"한국어","match":"ko|ko(-|_)kr"},
+  {"id":"pl_pl","name":"Polski","match":"pl"},
+  {"id":"hu_hu","name":"Magyar","match":"hu"},
+  {"id":"sv_se","name":"Svenska","match":"sv"},
+  {"id":"uk_ua","name":"Українська","match":"uk"}
+]

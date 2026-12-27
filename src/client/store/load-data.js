@@ -287,7 +287,8 @@ export default (Store) => {
   Store.prototype.initApp = async function () {
     const { store } = window
     const globs = window.et.globs || await window.pre.runGlobalAsync('init')
-    window.langMap = globs.langMap
+    // Web hosts supply a map here. Desktop already has its startup dictionary.
+    if (globs.langMap) window.langMap = globs.langMap
     store.installSrc = globs.installSrc
     store.appPath = globs.appPath
     store.exePath = globs.exePath
