@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { auto } from 'manate/react'
-import { Badge, Button, Input, InputNumber, Select, Space, Switch } from 'antd'
+import { Badge, Button, Input, InputNumber, Radio, Select, Space, Switch } from 'antd'
 import { PlayCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
 import { terminalRemoteLabel } from '../../common/constants'
 import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layout'
@@ -11,7 +11,8 @@ import './remote.styl'
 const e = window.translate
 
 export default auto(function RemoteSettings () {
-  const { preferences, step, viewer, error, temporary, hasPassword, savingPassword } = window.store.remoteHost
+  const { preferences, step, viewer, error, temporary, passwordMode, savingPassword } = window.store.remoteHost
+  const hasPassword = passwordMode !== 'temporary'
   const [password, setDraft] = useState('')
   const [addresses, setAddresses] = useState(null)
   const [addressError, setAddressError] = useState('')
@@ -41,7 +42,7 @@ export default auto(function RemoteSettings () {
   }
 
   async function changePassword (value) {
-    if (await setPassword(value)) setDraft('')
+    if (await setPassword(value, passwordMode === 'both')) setDraft('')
   }
 
   function start () {
@@ -78,7 +79,17 @@ export default auto(function RemoteSettings () {
       </SettingsSection>
       <SettingsSection title={e('password')}>
         <div className='preferences-row stacked'>
-          <strong>{e(hasPassword ? 'Static password' : 'Temporary password')}</strong>
+          {hasPassword && (
+            <Radio.Group
+              aria-label={e('Allowed passwords')} value={passwordMode}
+              disabled={!idle || savingPassword}
+              onChange={ev => setPassword(undefined, ev.target.value === 'both')}
+            >
+              <Radio value='static'>{e('Static password only')}</Radio>
+              <Radio value='both'>{e('Static and temporary passwords')}</Radio>
+            </Radio.Group>
+          )}
+          {passwordMode !== 'static' && <strong>{e('Temporary password')}</strong>}
           {temporary && (
             <Input.Password
               readOnly aria-label='Temporary password' value={temporary}
@@ -86,7 +97,7 @@ export default auto(function RemoteSettings () {
             />
           )}
           <span>
-            {e(hasPassword
+            {e(passwordMode === 'static'
               ? 'Anyone with this password can connect whenever Electerm is listening.'
               : 'A new single-use password is generated each time listening starts.')}
           </span>
@@ -110,7 +121,7 @@ export default auto(function RemoteSettings () {
               </Button>
               {hasPassword && (
                 <Button disabled={savingPassword} onClick={() => changePassword(null)}>
-                  {e('Use temporary password')}
+                  {e('Remove static password')}
                 </Button>
               )}
             </Space>

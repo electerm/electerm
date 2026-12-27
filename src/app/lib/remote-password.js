@@ -20,25 +20,50 @@ async function register (password) {
   return { serverSetup, registrationRecord }
 }
 
-async function setPassword (password) {
+// Older profiles store just the encrypted static registration. Enabling
+// both wraps that same registration without persisting a temporary one.
+async function passwordMode () {
+  const saved = await require('./last-state').get('remotePassword')
+  if (!saved) return 'temporary'
+  return saved.staticRecord ? 'both' : 'static'
+}
+
+async function setPassword ({ password, allowTemporary }) {
   const state = require('./last-state')
-  if (password === null) return state.clear('remotePassword')
-  const record = await register(password)
-  return state.set('remotePassword', require('./safe-storage').safeEncrypt(JSON.stringify(record)))
+  if (password === null) {
+    await state.clear('remotePassword')
+    return 'temporary'
+  }
+  let staticRecord
+  if (password === undefined) {
+    const saved = await state.get('remotePassword')
+    staticRecord = saved?.staticRecord || saved
+    if (typeof staticRecord !== 'string' || !staticRecord) throw new Error('Set a static password first.')
+  } else {
+    const record = await register(password)
+    staticRecord = require('./safe-storage').safeEncrypt(JSON.stringify(record))
+  }
+  const both = allowTemporary === true
+  await state.set('remotePassword', both ? { staticRecord } : staticRecord)
+  return both ? 'both' : 'static'
 }
 
 async function credentials () {
   const saved = await require('./last-state').get('remotePassword')
+  let record
   if (saved) {
     await opaque.ready
     try {
-      const record = JSON.parse(require('./safe-storage').safeDecrypt(saved))
-      if (record?.serverSetup && record.registrationRecord) return { record }
+      record = JSON.parse(require('./safe-storage').safeDecrypt(saved.staticRecord || saved))
     } catch {}
-    throw new Error('Could not read the static password. Set a new password or switch to temporary passwords.')
+    if (!record?.serverSetup || !record.registrationRecord) {
+      throw new Error('Could not read the static password. Set a new password or switch to temporary passwords.')
+    }
+    if (!saved.staticRecord) return { record }
   }
   const temporary = randomBytes(12).toString('base64url')
-  return { temporary, record: await register(temporary) }
+  const temporaryRecord = await register(temporary)
+  return record ? { record, temporaryRecord, temporary } : { record: temporaryRecord, temporary }
 }
 
 // Bind both proofs to this TLS connection before exchanging WebRTC
@@ -56,13 +81,17 @@ function verify (actual, expected) {
   }
 }
 
-function hostLogin (socket, record, startLoginRequest) {
-  const { loginResponse, serverLoginState } = opaque.server.startLogin({
-    ...record, userIdentifier, startLoginRequest
-  })
+function hostLogin (socket, record, start, temporaryRecord) {
+  const records = temporaryRecord ? [record, temporaryRecord] : [record]
+  const requests = temporaryRecord ? start : [start]
+  if (!Array.isArray(requests) || requests.length !== records.length) throw new Error('Invalid login request.')
+  const logins = records.map((item, i) => opaque.server.startLogin({
+    ...item, userIdentifier, startLoginRequest: requests[i]
+  }))
   return {
-    loginResponse,
-    finish ({ finishLoginRequest, viewerProof }) {
+    loginResponse: temporaryRecord ? logins.map(item => item.loginResponse) : logins[0].loginResponse,
+    finish ({ finishLoginRequest, viewerProof, temporary }) {
+      const { serverLoginState } = logins[temporary === true ? 1 : 0]
       const { sessionKey } = opaque.server.finishLogin({ serverLoginState, finishLoginRequest })
       verify(viewerProof, proof(sessionKey, socket, 'viewer'))
       return proof(sessionKey, socket, 'host')
@@ -73,19 +102,34 @@ function hostLogin (socket, record, startLoginRequest) {
 async function viewerLogin (password) {
   if (!password || typeof password !== 'string' || password.length > 256) throw new Error('Enter a remote password.')
   await opaque.ready
-  const { clientLoginState, startLoginRequest } = opaque.client.startLogin({ password })
+  // Each registration gets an independent OPAQUE exchange. The viewer
+  // supplies one password and completes only the matching exchange.
+  const logins = [opaque.client.startLogin({ password })]
   return {
-    startLoginRequest,
-    finish (socket, loginResponse) {
-      const result = opaque.client.finishLogin({ clientLoginState, loginResponse, password })
+    start (both) {
+      if (!both) return logins[0].startLoginRequest
+      logins.push(opaque.client.startLogin({ password }))
+      return logins.map(item => item.startLoginRequest)
+    },
+    finish (socket, response) {
+      const responses = logins.length === 2 ? response : [response]
+      if (!Array.isArray(responses) || responses.length !== logins.length) throw new Error('Invalid login response.')
+      let result, temporary
+      for (const [i, { clientLoginState }] of logins.entries()) {
+        result = opaque.client.finishLogin({ clientLoginState, loginResponse: responses[i], password })
+        if (result) {
+          temporary = i === 1
+          break
+        }
+      }
       if (!result) throw new Error('Authentication failed.')
       const { finishLoginRequest, sessionKey } = result
       return {
-        request: { finishLoginRequest, viewerProof: proof(sessionKey, socket, 'viewer') },
+        request: { finishLoginRequest, viewerProof: proof(sessionKey, socket, 'viewer'), temporary },
         check: hostProof => verify(hostProof, proof(sessionKey, socket, 'host'))
       }
     }
   }
 }
 
-module.exports = { register, setPassword, credentials, hostLogin, viewerLogin }
+module.exports = { register, passwordMode, setPassword, credentials, hostLogin, viewerLogin }

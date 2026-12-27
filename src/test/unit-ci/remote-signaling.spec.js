@@ -61,13 +61,36 @@ test('a wrong password never grants capture or consumes the listener', { timeout
   await assert.rejects(register('short'), /12 to 256/)
 })
 
+test('both mode accepts either password and rejects a mismatch on the same listener', { timeout: 15000 }, async t => {
+  const temporary = 'random temporary password'
+  const record = await register(password)
+  const temporaryRecord = await register(temporary)
+  for (const supplied of [password, temporary]) {
+    const port = await tryBind(0, loopback)
+    const host = peer(t, port)
+    const listening = host.wait('listening')
+    await host.listen({ record, temporaryRecord, temporary })
+    assert.equal(await listening, temporary)
+    const wrong = peer(t, port)
+    const rejected = wrong.wait('closed')
+    await wrong.connect(offer, 'incorrect password')
+    assert.match(await rejected, /Authentication failed/)
+    assert.deepEqual(host.messages, ['listening'])
+    const viewer = peer(t, port)
+    const ready = host.wait('authenticated')
+    await viewer.connect(offer, supplied)
+    assert.deepEqual(await ready, { viewer: loopback, sdp: offer })
+    host.close()
+  }
+})
+
 test('both password proofs must match the TLS channel', async () => {
   const record = await register(password)
   assert.equal(JSON.stringify(record).includes(password), false)
   const socket = { exportKeyingMaterial: () => Buffer.alloc(32, 1) }
   const other = { exportKeyingMaterial: () => Buffer.alloc(32, 2) }
   const viewer = await viewerLogin(password)
-  const host = hostLogin(socket, record, viewer.startLoginRequest)
+  const host = hostLogin(socket, record, viewer.start(false))
   const login = viewer.finish(other, host.loginResponse)
   assert.throws(() => host.finish(login.request), /Authentication failed/)
   assert.throws(() => login.check(login.request.viewerProof), /Authentication failed/)

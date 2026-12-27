@@ -7,7 +7,10 @@ Use two Electerm desktop apps on a trusted LAN. Both computers need a version th
 Open **Settings → Electerm Remote** or click the desktop icon in the left sidebar. Stop listening before changing the password.
 
 - **Temporary password** is the default. Click **Start sharing** and use the eye icon to reveal the generated password. Share it privately. It works for one connection and changes when listening starts again. To invalidate an unused password, stop and restart listening.
-- **Static password** is for repeat access. Enter a unique password of 12 to 256 characters and click **Set static password**. The host keeps a local verification record. Click **Use temporary password** to remove the static password.
+- **Static password only** is selected when you set a static password. Enter a unique password of 12 to 256 characters and click **Set static password**. The host keeps a local verification record and generates no temporary password in this mode.
+- **Static and temporary passwords** lets a regular viewer keep using a saved static password while another viewer can use a one-time password. Either password works in the same viewer password field. Only one viewer can connect at a time. Each time listening resumes, the temporary password changes and the static password stays the same.
+
+Switching between the two static password options preserves the saved password. Click **Remove static password** to return to temporary passwords only.
 
 ## Connect
 

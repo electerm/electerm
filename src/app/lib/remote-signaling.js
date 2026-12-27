@@ -8,7 +8,9 @@ const { promisify } = require('node:util')
 
 const maxSize = 64 * 1024
 const protocol = 'electerm-remote/2'
-const tlsOptions = { minVersion: 'TLSv1.3', ALPNProtocols: [protocol] }
+// In both mode a previous viewer can still use the static registration.
+const dualProtocol = 'electerm-remote/3'
+const tlsOptions = { minVersion: 'TLSv1.3', ALPNProtocols: [dualProtocol, protocol] }
 
 function isLanAddress (address) {
   return typeof address === 'string' && isIPv4(address) && /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.)/.test(address)
@@ -91,13 +93,14 @@ function createSignaling (host, port, notify) {
     close(err.message)
   }
 
-  async function listen ({ record, temporary }) {
+  async function listen ({ record, temporaryRecord, temporary }) {
     if (!addresses(true).includes(host)) throw new Error('Select a local network interface.')
     const credentials = await certificate()
     if (closed) return
     let nextAttempt = 0
-    server = tls.createServer({ ...tlsOptions, ...credentials, handshakeTimeout: 5000 }, peer => {
-      if (closed || socket || peer.alpnProtocol !== protocol || !isLanAddress(peer.remoteAddress)) {
+    const ALPNProtocols = temporaryRecord ? tlsOptions.ALPNProtocols : [protocol]
+    server = tls.createServer({ ...tlsOptions, ALPNProtocols, ...credentials, handshakeTimeout: 5000 }, peer => {
+      if (closed || socket || !ALPNProtocols.includes(peer.alpnProtocol) || !isLanAddress(peer.remoteAddress)) {
         return peer.destroy()
       }
       // A failed login must neither consume the temporary password nor
@@ -114,7 +117,7 @@ function createSignaling (host, port, notify) {
       peer.on('error', () => peer.destroy())
       exchange(peer, start => {
         nextAttempt = Date.now() + 1000
-        const login = hostLogin(peer, record, start)
+        const login = hostLogin(peer, record, start, peer.alpnProtocol === dualProtocol ? temporaryRecord : undefined)
         send(peer, login.loginResponse)
         return finish => {
           const hostProof = login.finish(finish)
@@ -148,8 +151,8 @@ function createSignaling (host, port, notify) {
     deadline(15000)
     // Trust is established per connection by OPAQUE and TLS channel binding.
     socket = tls.connect({ ...tlsOptions, host, port, rejectUnauthorized: false }, () => {
-      if (socket.alpnProtocol !== protocol) return close('Not an Electerm Remote host.')
-      send(socket, login.startLoginRequest)
+      if (!tlsOptions.ALPNProtocols.includes(socket.alpnProtocol)) return close('Not an Electerm Remote host.')
+      send(socket, login.start(socket.alpnProtocol === dualProtocol))
     })
     let authenticated = false
     const end = () => close(authenticated ? 'The other computer disconnected.' : 'Authentication failed. Check the remote password and try again.')
@@ -168,7 +171,12 @@ function createSignaling (host, port, notify) {
           notify('answer', checkSdp(answer))
         }
       }
-    }, end)
+    }, () => {
+      // Wait for the listener to release its one connection slot before
+      // offering a retry. The handshake deadline still bounds this wait.
+      if (authenticated) end()
+      else socket.end()
+    })
   }
 
   function answer (sdp) {

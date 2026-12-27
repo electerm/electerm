@@ -56,7 +56,7 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password 
 
 function dispatch (documents, documentId, action, id, data) {
   if (action === 'addresses') return signaling.addresses()
-  if (action === 'hasPassword') return require('./last-state').get('remotePassword').then(Boolean)
+  if (action === 'passwordMode') return passwords.passwordMode()
   if (action === 'setPassword') {
     if (sharing) throw new Error('Stop listening before changing the password.')
     return passwords.setPassword(data)

@@ -55,13 +55,12 @@ export function stopHost () {
   Object.assign(window.store.remoteHost, { step: 'idle', error: '', viewer: '', temporary: '' })
 }
 
-export async function setPassword (password) {
+export async function setPassword (password, allowTemporary) {
   const state = window.store.remoteHost
   if (peer || state.savingPassword) return
   state.savingPassword = true
   try {
-    await window.pre.runGlobalAsync('remoteDesktop', 'setPassword', null, password)
-    state.hasPassword = password !== null
+    state.passwordMode = await window.pre.runGlobalAsync('remoteDesktop', 'setPassword', null, { password, allowTemporary })
     return true
   } catch (err) {
     message.error(err.message)
@@ -75,10 +74,10 @@ export function initHost () {
   let disposed = false
   Promise.all([
     window.pre.runGlobalAsync('remoteDesktop', 'preferences'),
-    window.pre.runGlobalAsync('remoteDesktop', 'hasPassword')
-  ]).then(([saved, hasPassword]) => {
+    window.pre.runGlobalAsync('remoteDesktop', 'passwordMode')
+  ]).then(([saved, passwordMode]) => {
     if (disposed) return
-    state.hasPassword = hasPassword
+    state.passwordMode = passwordMode
     state.preferences = saved || { host: '', port: remotePort, autoStart: false }
     savedAutoStart = saved?.autoStart === true
     if (savedAutoStart) startHost()
