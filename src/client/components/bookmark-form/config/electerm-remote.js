@@ -1,5 +1,7 @@
+import { createElement } from 'react'
 import { formItemLayout } from '../../../common/form-layout.js'
-import { terminalRemoteType, terminalRemoteLabel } from '../../../common/constants.js'
+import { electermRemoteWikiLink, terminalRemoteType, terminalRemoteLabel } from '../../../common/constants.js'
+import HelpIcon from '../../common/help-icon.jsx'
 import { isLanAddress, remotePort } from '../../electerm-remote/lan.js'
 import { createBaseInitValues } from '../common/init-values.js'
 import { commonFields } from './common-fields.js'
@@ -20,7 +22,10 @@ export default {
     {
       ...commonFields.host,
       props: { placeholder: '192.168.1.10' },
-      extra: e('On the other computer, open Settings → Electerm Remote and start sharing.'),
+      extra: createElement('span', null,
+        e('On the other computer, open Settings → Electerm Remote and start sharing.'),
+        createElement(HelpIcon, { link: electermRemoteWikiLink })
+      ),
       normalize: value => value?.trim(),
       rules: [
         ...commonFields.host.rules,

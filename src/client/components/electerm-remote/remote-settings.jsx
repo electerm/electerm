@@ -3,7 +3,8 @@ import { auto } from 'manate/react'
 import { Badge, Button, Input, InputNumber, Radio, Select, Space, Switch } from 'antd'
 import { CopyOutlined, PlayCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
 import { copy } from '../../common/clipboard'
-import { terminalRemoteLabel } from '../../common/constants'
+import { electermRemoteWikiLink, terminalRemoteLabel } from '../../common/constants'
+import HelpIcon from '../common/help-icon'
 import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layout'
 import ActiveSessions from './active-sessions'
 import { savePreferences, setPassword, startHost, stopHost } from './host'
@@ -109,7 +110,7 @@ export default auto(function RemoteSettings () {
   const missing = host && addresses && !addresses.includes(host)
   return (
     <div className='preferences remote-settings'>
-      <SettingsHeader title={terminalRemoteLabel} />
+      <SettingsHeader title={terminalRemoteLabel} action={<HelpIcon link={electermRemoteWikiLink} />} />
       <SettingsSection>
         <div className='preferences-row'>
           <div role='status'>

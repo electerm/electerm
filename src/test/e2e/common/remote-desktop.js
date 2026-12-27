@@ -4,6 +4,16 @@ const { tryBind } = require('../../../app/lib/free-port')
 const extendClient = require('./client-extend')
 const e = require('./lang')
 
+async function checkRemoteHelp (page, container) {
+  const url = 'https://github.com/electerm/electerm/wiki/Electerm-Remote'
+  await page.evaluate(() => {
+    window.pre.openExternal = href => { window.remoteHelpUrl = href }
+  })
+  await page.locator(container).getByRole('img', { name: 'question-circle' }).hover()
+  await page.getByRole('tooltip').locator(`a[href="${url}"]`).click()
+  expect(await page.evaluate(() => window.remoteHelpUrl)).toBe(url)
+}
+
 // Exercise both desktop processes, password authentication, the display permission
 // handler, WebRTC and the input adapter. Only capture the test app's own tab.
 module.exports = async function remoteDesktop () {
@@ -56,6 +66,7 @@ module.exports = async function remoteDesktop () {
     await expect(bar.locator('.control-icon-wrap:has(.anticon-thunderbolt) + .control-icon-wrap')).toHaveAttribute('title', 'Electerm Remote · Ready')
     await remote.click()
     await expect(sharing.locator('.preferences-nav [aria-current=page]')).toHaveText('Electerm Remote')
+    await checkRemoteHelp(sharing, '.remote-settings .preferences-header')
     const hostSessions = sharing.locator('#remote-sessions')
     await expect(hostSessions).toContainText('No active sessions')
     const startup = sharing.getByRole('switch', { name: 'Start listening when Electerm opens' })
@@ -78,6 +89,7 @@ module.exports = async function remoteDesktop () {
     extendClient(page, viewer)
     await page.newConnection()
     await page.locator('.bf-types').getByText('Electerm Remote', { exact: true }).click()
+    await checkRemoteHelp(page, '#electerm-remote-form .ant-form-item-extra')
     await page.locator('#electerm-remote-form_host').fill('127.0.0.1')
     await page.locator('#electerm-remote-form_port').fill(String(port))
     await page.locator('#electerm-remote-form .bf-actions .ant-btn-primary').click()
