@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { auto } from 'manate/react'
 import { Badge, Button, Input, InputNumber, Radio, Select, Space, Switch } from 'antd'
-import { PlayCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
+import { CopyOutlined, PlayCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
+import { copy } from '../../common/clipboard'
 import { terminalRemoteLabel } from '../../common/constants'
 import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layout'
 import { savePreferences, setPassword, startHost, stopHost } from './host'
@@ -18,6 +19,7 @@ function TemporaryPassword () {
     let disposed = false
     let timer
     async function load (rotate) {
+      setCurrent(null)
       try {
         const value = await window.pre.runGlobalAsync('remoteDesktop', 'temporaryPassword', null, rotate)
         if (disposed) return
@@ -38,7 +40,8 @@ function TemporaryPassword () {
     }
   }, [refresh])
 
-  const label = e('Refresh temporary password')
+  const copyLabel = e('Copy temporary password')
+  const refreshLabel = e('Refresh temporary password')
   return (
     <>
       <label htmlFor='remote-temporary-password'><strong>{e('Temporary password')}</strong></label>
@@ -48,7 +51,11 @@ function TemporaryPassword () {
           value={current?.password || ''} onFocus={ev => ev.target.select()}
         />
         <Button
-          icon={<ReloadOutlined />} title={label} aria-label={label}
+          icon={<CopyOutlined />} title={copyLabel} aria-label={copyLabel}
+          disabled={!current} onClick={() => copy(current.password)}
+        />
+        <Button
+          icon={<ReloadOutlined />} title={refreshLabel} aria-label={refreshLabel}
           onClick={() => setRefresh(n => n + 1)}
         />
       </Space.Compact>
