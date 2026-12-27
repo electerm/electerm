@@ -87,7 +87,8 @@ export default auto(function RemoteSettings () {
   const { hideIP } = window.store.config
   const displayHost = hideIP ? maskIPv4(host) : host
   const port = draftPort === undefined ? preferences?.port : draftPort
-  const valid = addresses?.includes(host) && Number.isInteger(port) && port > 0 && port <= 65535
+  const validPort = Number.isInteger(port) && port > 0 && port <= 65535
+  const valid = addresses?.includes(host) && validPort
   const hidden = connected || step === 'connecting'
   const endpoint = valid && !savingPassword && { host, port, displayHost }
   const autoLabel = e('remoteListenOnStart')
@@ -114,7 +115,8 @@ export default auto(function RemoteSettings () {
   }, [refresh])
 
   function save (change) {
-    savePreferences({ ...preferences, host, ...change })
+    // The port may have been edited while the old interface was unavailable.
+    savePreferences({ ...preferences, host, port: validPort ? port : preferences.port, ...change })
   }
 
   async function changePassword (value) {
@@ -125,7 +127,7 @@ export default auto(function RemoteSettings () {
   }
 
   function start () {
-    save({ port })
+    save()
     startHost()
   }
 
@@ -223,7 +225,7 @@ export default auto(function RemoteSettings () {
             <InputNumber
               id='remote-port' min={1} max={65535} precision={0}
               disabled={!idle || !preferences} value={port} onChange={setDraftPort}
-              onBlur={() => { if (valid && port !== preferences.port) save({ port }) }}
+              onBlur={() => { if (host && validPort && port !== preferences.port) save() }}
             />
           </div>
         </div>
@@ -233,7 +235,7 @@ export default auto(function RemoteSettings () {
             <Switch
               id='remote-startup' aria-label={autoLabel} checked={!!preferences?.autoStart}
               disabled={!preferences || (!valid && !preferences.autoStart)}
-              onChange={autoStart => save({ autoStart, port: valid ? port : preferences.port })}
+              onChange={autoStart => save({ autoStart })}
             />
           </div>
         </div>

@@ -130,9 +130,19 @@ module.exports = async function remoteDesktop () {
     const staticLink = sharing.getByLabel(staticLabel, { exact: true })
     const copyStatic = sharing.getByRole('button', { name: e('copy') + ' · ' + staticLabel })
     await expect(staticLink).toHaveCount(0)
+    // After a network change, the saved address may be unavailable. Edit
+    // the port first, then choose a new interface without starting yet.
+    await sharing.evaluate(() => {
+      window.store.remoteHost.preferences = { host: '192.168.1.91', port: 7443, autoStart: false }
+    })
+    await expect(tempLink).toHaveCount(0)
     await sharing.getByLabel(e('port'), { exact: true }).fill(String(port))
+    await sharing.locator('.remote-address .ant-select').click()
+    await sharing.locator('.ant-select-item-option').getByText('127.0.0.1', { exact: true }).click()
     const suffix = '@127.0.0.1:' + port
     await expect(tempLink).toHaveValue('electerm-remote://:' + temporary + suffix)
+    const saved = () => sharing.evaluate(() => window.pre.runGlobalAsync('remoteDesktop', 'preferences'))
+    await expect.poll(saved).toEqual({ host: '127.0.0.1', port, autoStart: false })
     await sharing.getByText('Start sharing', { exact: true }).click()
     await expect(sharing.locator('.remote-code')).toHaveText('127.0.0.1:' + port)
     await expect(sharing.locator('.remote-settings [role=status]')).toHaveText('Waiting for connection')
@@ -215,7 +225,6 @@ module.exports = async function remoteDesktop () {
 
     // The mock input adapter remains installed in the main process.
     await remote.click()
-    const saved = () => sharing.evaluate(() => window.pre.runGlobalAsync('remoteDesktop', 'preferences'))
     await mockClipboard(sharing)
     const clipboard = () => sharing.evaluate(() => window.copiedPassword)
     const password = 'static-test-@:/?#%3F+值'
