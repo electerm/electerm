@@ -150,24 +150,13 @@ module.exports = async function remoteDesktop () {
     await page.locator('#electerm-remote-form_password').fill(password)
     await page.locator('#electerm-remote-form .bf-actions .ant-btn-primary').click()
     await expect(hostCount).toHaveAttribute('title', '1', { timeout: 20000 })
-    // Return to the connected tab from another tab, then end the session
-    // from the viewer's list without closing the tab.
+    // End the session from the viewer's list without closing the tab.
     const viewerRemote = page.locator('.sidebar-bar .remote-host-button')
     const viewerSessions = page.locator('#remote-sessions')
-    const activeId = await page.evaluate(() => {
-      const { store } = window
-      const id = store.activeTabId
-      const other = store.tabs.find(tab => tab.id !== id)
-      store.clickTab(other.id, other.batch)
-      return id
-    })
     await viewerRemote.click()
     await expect(viewerSessions.getByRole('listitem')).toContainText('Outgoing · 127.0.0.1:' + port)
     await expect(viewerSessions.locator('time')).toHaveAttribute('datetime', /T/)
-    await viewerSessions.getByText('Go to tab').click()
-    await expect.poll(() => page.evaluate(() => window.store.activeTabId)).toBe(activeId)
-    await expect(page.locator('.remote-video:visible')).toHaveCount(1)
-    await viewerRemote.click()
+    await expect(viewerSessions.getByRole('button')).toHaveCount(1)
     await viewerSessions.getByRole('button', { name: e('disconnect') }).click()
     await expect(viewerSessions).toContainText('No active sessions')
     await expect(viewerCount).toHaveCount(0)
@@ -194,7 +183,7 @@ module.exports = async function remoteDesktop () {
     await expect(visiblePassword).toHaveCount(0)
     await expect(copyPassword).toHaveCount(0)
     await expect(hostSessions.getByRole('listitem')).toContainText('Incoming · 127.0.0.1')
-    await expect(hostSessions.getByText('Go to tab')).toHaveCount(0)
+    await expect(hostSessions.getByRole('button')).toHaveCount(1)
     await hostSessions.getByRole('button', { name: e('disconnect') }).click()
     await expect(hostSessions).toContainText('No active sessions')
     await expect(hostCount).toHaveCount(0)

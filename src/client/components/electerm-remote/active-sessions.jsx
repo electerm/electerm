@@ -1,15 +1,10 @@
 import { auto } from 'manate/react'
-import { Button, Space } from 'antd'
+import { Button } from 'antd'
 import { ArrowDownOutlined, ArrowUpOutlined, DisconnectOutlined } from '@ant-design/icons'
 import { SettingsSection } from '../setting-panel/settings-layout'
 import { disconnectSession } from './peer'
 
 const e = window.translate
-
-function goToTab (tab) {
-  window.store.hideSettingModal()
-  window.store.clickTab(tab.id, tab.batch)
-}
 
 export default auto(function ActiveSessions () {
   const { remoteSessions, tabs } = window.store
@@ -33,16 +28,13 @@ export default auto(function ActiveSessions () {
                     {tab && <span>{e('Tab')} {tab.tabCount}{tab.title && ` · ${tab.title}`}</span>}
                     <span>{e('Connected since')} <time dateTime={since.toISOString()}>{since.toLocaleString()}</time></span>
                   </div>
-                  <Space wrap>
-                    {tab && <Button onClick={() => goToTab(tab)}>{e('Go to tab')}</Button>}
-                    <Button
-                      danger icon={<DisconnectOutlined />}
-                      title={incoming ? e('Disconnect this viewer and keep listening') : undefined}
-                      onClick={() => disconnectSession(id, e('Disconnected'))}
-                    >
-                      {e('disconnect')}
-                    </Button>
-                  </Space>
+                  <Button
+                    danger icon={<DisconnectOutlined />}
+                    title={incoming ? e('Disconnect this viewer and keep listening') : undefined}
+                    onClick={() => disconnectSession(id, e('Disconnected'))}
+                  >
+                    {e('disconnect')}
+                  </Button>
                 </div>
               )
             })}

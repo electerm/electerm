@@ -21,7 +21,7 @@ Switching between the two static password options preserves the saved password. 
 
 ## Manage sessions
 
-Open **Settings → Electerm Remote → Active sessions** to see each connected computer and when it connected. **Incoming** means someone is controlling this computer. **Outgoing** means you are viewing another computer. Click **Go to tab** to return to an outgoing session.
+Open **Settings → Electerm Remote → Active sessions** to see each connected computer and when it connected. **Incoming** means someone is controlling this computer. **Outgoing** means you are viewing another computer.
 
 **Disconnect** ends only the selected session. Disconnecting an incoming viewer leaves the host listening, so the viewer can reconnect with a valid password. Use **Stop sharing** to disconnect the viewer and stop listening.
 
