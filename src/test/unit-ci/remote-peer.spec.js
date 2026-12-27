@@ -78,7 +78,7 @@ test('the Remote list counts open channels once and disconnects only the selecte
 })
 
 test('the host refreshes printable key labels and stops watching when sharing ends', async t => {
-  let notify, pc
+  let notify
   const id = 'host'
   let label = 'z'
   const keyboard = new EventTarget()
@@ -90,13 +90,12 @@ test('the host refreshes printable key labels and stops watching when sharing en
     api: { onRemoteDesktop: callback => { notify = callback; return () => {} } },
     pre: {
       runGlobalAsync: async (_, action, id, data) => {
-        if (action === 'input') labels.push(data.label)
+        if (action === 'layout') labels.push(data.KeyY)
       }
     },
     RTCPeerConnection: class {
       iceGatheringState = 'complete'
       localDescription = { sdp: 'answer' }
-      constructor () { pc = this }
       addTrack () {}
       async setRemoteDescription () {}
       async setLocalDescription () {}
@@ -116,19 +115,11 @@ test('the host refreshes printable key labels and stops watching when sharing en
   const peer = remotePeer(() => {})
   t.after(() => peer.close())
   await notify({ id, type: 'authenticated', value: { viewer: '127.0.0.1', sdp: 'offer' } })
-  const channel = { label: 'input' }
-  pc.ondatachannel({ channel })
-  function press () {
-    for (const down of [true, false]) {
-      channel.onmessage({ data: JSON.stringify({ type: 'key', code: 'KeyY', label: 'a', down }) })
-    }
-  }
-  press()
+  assert.deepEqual(labels, ['z'])
   label = 'y'
   keyboard.dispatchEvent(new Event('layoutchange'))
   await new Promise(resolve => setImmediate(resolve))
-  press()
-  assert.deepEqual(labels, ['z', 'z', 'y', 'y'])
+  assert.deepEqual(labels, ['z', 'y'])
   peer.close()
   keyboard.dispatchEvent(new Event('layoutchange'))
   window.dispatchEvent(new Event('focus'))

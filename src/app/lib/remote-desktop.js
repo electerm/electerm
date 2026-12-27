@@ -102,11 +102,12 @@ function dispatch (documents, documentId, action, id, data) {
     return setRemoteFocus(documents.owner(documentId), id, data === true)
   }
   if (entry !== sharing) return
+  if (action === 'layout' && entry.control) entry.layout = data
   if (action === 'answer' && entry.control && !entry.active) {
     link.answer(data)
     entry.active = true
   }
-  if (action === 'input' && entry.active) entry.control.handle(data)
+  if (action === 'input' && entry.active) entry.control.handle(data, entry.layout)
 }
 
 module.exports = { dispatch }

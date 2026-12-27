@@ -24,6 +24,9 @@ for (let i = 1; i <= 24; i++) keys.set('F' + i, 'f' + i)
 const modifiers = new Set(['shift', 'right_shift', 'alt', 'right_alt', 'control', 'right_control', 'command'])
 const buttons = ['left', 'middle', 'right']
 const normalized = n => Number.isFinite(n) && n >= 0 && n <= 1
+// On macOS RobotJS builds its character table lazily and keeps it for
+// the lifetime of the addon, including reconnects and renderer reloads.
+const macLayouts = new WeakMap()
 
 function createRemoteInput (robot, bounds, platform = process.platform) {
   // CoreGraphics takes points. Windows and X11 take physical coordinates.
@@ -41,14 +44,22 @@ function createRemoteInput (robot, bounds, platform = process.platform) {
   robot.setKeyboardDelay(0)
   robot.updateScreenMetrics()
 
-  function key (code, down, label) {
+  function key (code, down, layout) {
     let name = keys.get(code)
     if (!name || typeof down !== 'boolean') return false
     // RobotJS accepts single ASCII characters, including punctuation that
     // is unshifted on the host but shifted on a US keyboard. Keep the
     // selected native key stable across repeats and keyup.
-    if (heldKeys.has(code)) name = heldKeys.get(code)
-    else if (name.length === 1 && typeof label === 'string' && /^[!-~]$/.test(label)) name = label.toLowerCase()
+    if (heldKeys.has(code)) {
+      name = heldKeys.get(code)
+    } else if (down && name.length === 1) {
+      if (platform === 'darwin') {
+        if (!macLayouts.has(robot)) macLayouts.set(robot, layout)
+        layout = macLayouts.get(robot)
+      }
+      const label = layout?.[code]
+      if (typeof label === 'string' && /^[!-~]$/.test(label)) name = label.toLowerCase()
+    }
     // On macOS RobotJS posts the left-side key for a modifier flag, even
     // for right_shift etc. Release the same physical key it pressed.
     if (platform === 'darwin') name = name.replace(/^right_/, '')
@@ -103,7 +114,7 @@ function createRemoteInput (robot, bounds, platform = process.platform) {
     wheel.fill(0)
   }
 
-  function handle (event) {
+  function handle (event, layout) {
     if (!event || typeof event !== 'object' || Array.isArray(event)) return false
     const { type, code, down, button, dx, dy, x, y } = event
     try {
@@ -111,7 +122,7 @@ function createRemoteInput (robot, bounds, platform = process.platform) {
         release()
         return true
       }
-      if (type === 'key') return key(code, down, event.label)
+      if (type === 'key') return key(code, down, layout)
       if (!normalized(x) || !normalized(y)) return false
       if (type === 'button') {
         if (!Number.isInteger(button) || button < 0 || button > 2 || typeof down !== 'boolean') return false

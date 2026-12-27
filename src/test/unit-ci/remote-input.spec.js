@@ -88,7 +88,7 @@ test('keyboard translation covers standard keyboard, editing, arrows and numpad'
 
 test('printable host layout labels keep their native key through repeats and release', () => {
   const { handle, key, calls } = setup('win32')
-  const press = (code, label) => handle({ type: 'key', code, label, down: true })
+  const press = (code, label) => handle({ type: 'key', code, down: true }, { [code]: label })
   press('KeyY', 'z')
   press('KeyY', 'y')
   key('KeyY', false)
@@ -108,6 +108,21 @@ test('printable host layout labels keep their native key through repeats and rel
     ['key', '<', 'down', []], ['key', '<', 'up'],
     ['key', 'shift', 'down', []], ['key', 'a', 'down', []]
   ])
+})
+
+test('macOS keeps the first printable layout across shares using the same RobotJS addon', () => {
+  const { handle, release, calls, robot } = setup('darwin')
+  const us = { KeyY: 'y', KeyZ: 'z' }
+  const german = { KeyY: 'z', KeyZ: 'y' }
+  const down = code => ({ type: 'key', code, down: true })
+  handle(down('ShiftLeft'), german)
+  handle(down('KeyY'), us)
+  release()
+  const next = createRemoteInput(robot, { x: 0, y: 0, width: 800, height: 600 }, 'darwin')
+  calls.length = 0
+  next.handle({ ...down('KeyZ'), label: 'a' }, german)
+  next.release()
+  assert.deepEqual(calls, [['key', 'z', 'down', []], ['key', 'z', 'up']])
 })
 
 test('Windows Alt stays pressed until both physical keys are released', () => {
