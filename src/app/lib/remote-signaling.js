@@ -48,14 +48,17 @@ function exchange (peer, next, fail) {
   let data = ''
   peer.setEncoding('utf8')
   peer.setKeepAlive(true, 10000)
-  peer.on('data', chunk => {
+  peer.on('data', async chunk => {
     data += chunk
     if (!next || data.length > maxSize) return fail()
     if (!data.includes('\n')) return
     try {
       const message = JSON.parse(data)
       data = ''
-      next = next(message)
+      // A profile read can be asynchronous. Process one message at a time.
+      peer.pause()
+      next = await next(message)
+      peer.resume()
     } catch {
       fail()
     }
@@ -93,7 +96,7 @@ function createSignaling (host, port, notify) {
     close(err.message)
   }
 
-  async function listen ({ record, temporary }) {
+  async function listen ({ record, temporary, isCurrent }) {
     if (!addresses(true).includes(host)) throw new Error('Select a local network interface.')
     const credentials = await certificate()
     if (closed) return
@@ -115,12 +118,18 @@ function createSignaling (host, port, notify) {
         if (socket === peer) close({ messageKey: 'remotePeerDisconnected' })
       })
       peer.on('error', () => peer.destroy())
-      exchange(peer, start => {
+      async function current () {
+        if (isCurrent && !await isCurrent()) close('Remote password settings changed. Please reconnect.')
+        return !closed && !peer.destroyed
+      }
+      exchange(peer, async start => {
         nextAttempt = Date.now() + 1000
+        if (!await current()) return
         const dual = peer.alpnProtocol === dualProtocol
         const login = hostLogin(peer, record || temporary.registration(), start, dual ? temporary.registration() : undefined)
         send(peer, login.loginResponse)
-        return finish => {
+        return async finish => {
+          if (!await current()) return
           const hostProof = login.finish(finish)
           clearTimeout(timeout)
           socket = peer
@@ -142,7 +151,8 @@ function createSignaling (host, port, notify) {
       peer.once('close', () => pending.delete(peer))
     })
     server.on('error', fail)
-    server.listen(port, host, () => notify('listening'))
+    const mode = !record ? 'temporary' : temporary ? 'both' : 'static'
+    server.listen(port, host, () => notify('listening', mode))
   }
 
   async function connect (sdp, password) {

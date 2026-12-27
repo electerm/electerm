@@ -31,6 +31,7 @@ export function startHost () {
   const { host, port } = state.preferences
   Object.assign(state, { step: 'starting', error: '', viewer: '' })
   peer = remotePeer((type, value, stopped) => {
+    if (type === 'listening') state.passwordMode = value
     if (type === 'connecting') state.viewer = value
     if (type === 'closed') {
       peer = null

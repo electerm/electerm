@@ -1,10 +1,11 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
+const Module = require('node:module')
 const { EventEmitter, once } = require('node:events')
 const { tryBind } = require('../../app/lib/free-port')
 const { createSignaling, isLanAddress } = require('../../app/lib/remote-signaling')
 
-const { register, createTemporaryPassword, hostLogin, viewerLogin } = require('../../app/lib/remote-password')
+const { register, createTemporaryPassword, credentials, hostLogin, viewerLogin } = require('../../app/lib/remote-password')
 const password = 'local test password'
 const loopback = '127.0.0.1'
 const offer = 'v=0\r\ns=offer\r\n'
@@ -59,6 +60,45 @@ test('a wrong password never grants capture or consumes the listener', { timeout
   assert.deepEqual(viewer.messages, ['closed'])
   await assert.rejects(viewer.connect(offer, ''), /password/)
   await assert.rejects(register('short'), /12 to 256/)
+})
+
+test('a waiting host reloads after another instance changes the shared password settings', { timeout: 15000 }, async t => {
+  let saved = JSON.stringify(await register(password))
+  const read = async () => structuredClone(saved)
+  const load = Module._load
+  t.mock.method(Module, '_load', function (name, ...args) {
+    if (name === './last-state') return { get: read, read }
+    if (name === './safe-storage') return { safeDecrypt: value => value }
+    return load.call(this, name, ...args)
+  })
+  const port = await tryBind(0, loopback)
+  const host = peer(t, port)
+  const listening = host.wait('listening')
+  const temporary = createTemporaryPassword()
+  await host.listen(await credentials(temporary))
+  await listening
+  const replacement = 'replacement password'
+  saved = JSON.stringify(await register(replacement))
+  const viewer = peer(t, port)
+  const result = Promise.race([viewer.wait('closed'), host.wait('authenticated')])
+  await viewer.connect(offer, password)
+  await result
+  assert.deepEqual(host.messages, ['listening', 'closed'])
+  const updated = peer(t, port)
+  const ready = updated.wait('listening')
+  await updated.listen(await credentials(temporary))
+  await ready
+  const authenticated = updated.wait('authenticated')
+  await peer(t, port).connect(offer, replacement)
+  assert.equal((await authenticated).sdp, offer)
+  saved = { staticRecord: saved }
+  const both = await credentials(temporary)
+  assert.equal(await both.isCurrent(), true)
+  saved = null
+  assert.equal(await both.isCurrent(), false)
+  const temporaryOnly = await credentials(temporary)
+  saved = JSON.stringify(await register(password))
+  assert.equal(await temporaryOnly.isCurrent(), false)
 })
 
 test('both mode accepts either password and rejects a mismatch on the same listener', { timeout: 15000 }, async t => {

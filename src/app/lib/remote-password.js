@@ -1,6 +1,7 @@
 // Register locally. Only the OPAQUE login messages cross the LAN.
 const opaque = require('@serenity-kit/opaque')
 const { createHmac, timingSafeEqual, randomBytes } = require('node:crypto')
+const { isDeepStrictEqual } = require('node:util')
 
 const userIdentifier = 'electerm-remote'
 const lifetime = 30 * 60 * 1000
@@ -77,7 +78,7 @@ async function setPassword ({ password, allowTemporary }) {
 }
 
 async function readRegistration () {
-  const saved = await require('./last-state').get('remotePassword')
+  const saved = await require('./last-state').read('remotePassword')
   await opaque.ready
   let record
   if (saved) {
@@ -88,14 +89,16 @@ async function readRegistration () {
       throw new Error('Could not read the static password. Set a new password or switch to temporary passwords.')
     }
   }
-  return { record, allowTemporary: !saved || !!saved.staticRecord }
+  return { record, allowTemporary: !saved || !!saved.staticRecord, saved }
 }
 
 async function credentials (temporary) {
-  const { record, allowTemporary } = await readRegistration()
-  if (!allowTemporary) return { record }
-  temporary.display()
-  return { record, temporary }
+  const { record, allowTemporary, saved } = await readRegistration()
+  if (allowTemporary) temporary.display()
+  // Another instance sharing this profile can replace the password or mode
+  // while this window is waiting. Compare the stored value without decrypting it.
+  const isCurrent = async () => isDeepStrictEqual(saved, await require('./last-state').read('remotePassword'))
+  return { record, temporary: allowTemporary ? temporary : undefined, isCurrent }
 }
 
 // Check a re-entered password locally before copying an invitation. The
