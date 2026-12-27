@@ -49,7 +49,9 @@ On Linux, Electerm checks for screen lock every half second. Some X11 screen loc
 
 Remote sends key positions using the host's keyboard layout. RobotJS can only map printable keys with a single ASCII character. Electerm skips unsupported keys such as `ß` on a German keyboard. If the host's keyboard layout is unavailable, Electerm assumes a US layout.
 
-Linux hosts ignore Num Lock and emulate the numeric keypad using the main keyboard. Windows hosts also emulate keypad division this way. If a character requires Shift on the host, use the main keyboard with Shift. For example, use Shift+7 for `/` on a German layout.
+Linux and macOS hosts ignore Num Lock and the context menu key. Linux hosts also ignore Caps Lock. Use Shift for uppercase letters. macOS hosts skip Print Screen, Insert and F21 through F24.
+
+Linux hosts emulate the numeric keypad using the main keyboard. Windows hosts also emulate keypad division this way. If a character requires Shift on the host, use the main keyboard with Shift. For example, use Shift+7 for `/` on a German layout.
 
 ## Running from source
 

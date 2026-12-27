@@ -173,6 +173,27 @@ test('macOS keeps the first printable layout across shares using the same RobotJ
   assert.deepEqual(calls, [['key', 'z', 'down', []], ['key', 'z', 'up']])
 })
 
+test('unsupported platform keys never reach RobotJS, including X11 Shift Lock', () => {
+  for (const [platform, codes] of [
+    ['linux', ['CapsLock', 'NumLock', 'ContextMenu']],
+    ['darwin', ['NumLock', 'ContextMenu', 'PrintScreen', 'Insert', 'F21', 'F22', 'F23', 'F24']]
+  ]) {
+    const { calls, key, release } = setup(platform)
+    for (const code of codes) {
+      assert.equal(key(code), false, code)
+      assert.equal(key(code, false), false, code)
+    }
+    release()
+    assert.deepEqual(calls, [])
+  }
+  for (const platform of ['darwin', 'win32']) {
+    const { key, calls } = setup(platform)
+    key('CapsLock')
+    key('CapsLock', false)
+    assert.deepEqual(calls, [['key', 'capslock', 'down', []], ['key', 'capslock', 'up']])
+  }
+})
+
 test('Windows Alt stays pressed until both physical keys are released', () => {
   const { key, calls } = setup('win32')
   key('AltLeft')
@@ -206,13 +227,13 @@ test('failed or unsupported native keys do not prevent cleanup of other keys', (
   const { key, robot, release, calls } = setup('darwin')
   const toggle = robot.keyToggle
   robot.keyToggle = (name, action, flags) => {
-    if (name === 'insert' || (name === 'a' && action === 'up')) throw new Error('unavailable')
+    if (name === 'home' || (name === 'a' && action === 'up')) throw new Error('unavailable')
     toggle(name, action, flags)
   }
   key('MetaLeft')
   key('MetaRight')
   key('MetaLeft', false)
-  assert.equal(key('Insert'), false)
+  assert.equal(key('Home'), false)
   key('KeyA')
   release()
   assert.deepEqual(calls.filter(([, , action]) => action === 'up').map(([, name]) => name), ['command'])

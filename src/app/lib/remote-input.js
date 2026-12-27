@@ -21,6 +21,12 @@ for (const digit of '0123456789') {
 }
 for (let i = 1; i <= 24; i++) keys.set('F' + i, 'f' + i)
 
+// RobotJS maps CapsLock to Shift_Lock on X11. The remaining entries
+// resolve to K_NOT_A_KEY on the indicated platform.
+const unsupportedKeys = {
+  linux: new Set(['CapsLock', 'NumLock', 'ContextMenu']),
+  darwin: new Set(['NumLock', 'ContextMenu', 'PrintScreen', 'Insert', 'F21', 'F22', 'F23', 'F24'])
+}
 const modifiers = new Set(['shift', 'right_shift', 'alt', 'right_alt', 'control', 'right_control', 'command'])
 const buttons = ['left', 'middle', 'right']
 const normalized = n => Number.isFinite(n) && n >= 0 && n <= 1
@@ -55,10 +61,9 @@ function createRemoteInput (robot, bounds, platform = process.platform) {
 
   function key (code, down, layout) {
     let name = keys.get(code)
-    if (!name || typeof down !== 'boolean') return false
+    if (!name || typeof down !== 'boolean' || unsupportedKeys[platform]?.has(code)) return false
     // RobotJS does not implement native keypad codes on X11.
     if (platform === 'linux' && name.startsWith('numpad_')) {
-      if (name === 'numpad_lock') return false
       name = name.slice(-1)
     }
     // RobotJS omits the extended scan-code flag for Windows keypad
@@ -171,7 +176,7 @@ function createRemoteInput (robot, bounds, platform = process.platform) {
       }
       return true
     } catch {
-      // Some valid key names (e.g. Insert on macOS) are unsupported.
+      // A native input call can fail even for a known key.
       return false
     }
   }
