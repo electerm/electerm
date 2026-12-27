@@ -26,17 +26,9 @@ async function mockClipboard (page) {
 }
 
 async function quickConnect (page, link, typeAddress = false) {
-  if (!typeAddress) {
-    // Exercise the input context menu with the invitation off the OS clipboard.
-    await page.evaluate(link => {
-      window.pre.readClipboard = window.pre.readClipboardSync = () => link
-      window.store.removeTabs(() => true)
-    }, link)
-  }
-  const container = typeAddress ? '.sidebar-bar' : '.no-session-btns'
-  const button = page.locator(container + ' .anticon-thunderbolt')
+  const button = page.locator('.sidebar-bar .anticon-thunderbolt')
   await button.click()
-  const input = page.locator(typeAddress ? '.ant-popover:visible input' : '.no-session-btns input')
+  const input = page.locator('.ant-popover:visible input')
   const address = link.slice(link.indexOf('@') + 1)
   if (typeAddress) {
     await input.fill(link.slice(0, link.indexOf('@') + 1))
@@ -44,15 +36,17 @@ async function quickConnect (page, link, typeAddress = false) {
     await input.press('Backspace')
     await input.pressSequentially(address.slice(-1))
   } else {
+    // Exercise the input context menu with the invitation off the OS clipboard.
+    await page.evaluate(link => {
+      window.pre.readClipboard = window.pre.readClipboardSync = () => link
+    }, link)
     await input.click({ button: 'right' })
     await page.getByRole('menuitem', { name: e('paste') }).click()
   }
   await expect(input).toHaveValue('electerm-remote://:********@' + address)
   await input.press('Enter')
-  if (typeAddress) {
-    await expect(input).toHaveValue('')
-    await button.click()
-  }
+  await expect(input).toHaveValue('')
+  await button.click()
 }
 
 // Exercise both desktop processes, password authentication, the display permission
