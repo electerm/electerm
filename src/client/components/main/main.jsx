@@ -270,7 +270,6 @@ export default auto(function Index (props) {
       'leftSidePanelWidth',
       'maxLeftSidePanelWidth',
       'leftSideBarWidth',
-      'remoteConnectionCount',
       'sidebarPanelTab',
       'openWidgetsModal'
     ]),
@@ -279,6 +278,7 @@ export default auto(function Index (props) {
     pinned,
     isMobile: store.isMobile,
     leftSideBarIcons: config.leftSideBarIcons,
+    remoteConnectionCount: store.remoteSessions.length,
     remoteHostStep: store.remoteHost.step,
     widgetInstancesLength: widgetInstances.length
   }

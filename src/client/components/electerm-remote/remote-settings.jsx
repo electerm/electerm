@@ -5,6 +5,7 @@ import { CopyOutlined, PlayCircleOutlined, ReloadOutlined, StopOutlined } from '
 import { copy } from '../../common/clipboard'
 import { terminalRemoteLabel } from '../../common/constants'
 import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layout'
+import ActiveSessions from './active-sessions'
 import { savePreferences, setPassword, startHost, stopHost } from './host'
 import { hostStatus } from './lan'
 import './remote.styl'
@@ -66,7 +67,7 @@ function TemporaryPassword () {
 }
 
 export default auto(function RemoteSettings () {
-  const { preferences, step, viewer, error, passwordMode, savingPassword } = window.store.remoteHost
+  const { preferences, step, error, passwordMode, savingPassword } = window.store.remoteHost
   const hasPassword = passwordMode !== 'temporary'
   const [password, setDraft] = useState('')
   const [addresses, setAddresses] = useState(null)
@@ -114,7 +115,6 @@ export default auto(function RemoteSettings () {
           <div role='status'>
             <Badge status={step === 'error' ? 'error' : connected ? 'success' : idle ? 'default' : 'processing'} />
             <strong>{e(hostStatus[step])}</strong>
-            {connected && <span> · {viewer}</span>}
           </div>
           {idle
             ? <Button type='primary' icon={<PlayCircleOutlined />} disabled={!preferences || !valid || savingPassword || !!password} onClick={start}>{e('Start sharing')}</Button>
@@ -132,6 +132,7 @@ export default auto(function RemoteSettings () {
           </div>
         )}
       </SettingsSection>
+      <ActiveSessions />
       <SettingsSection title={e('password')}>
         <div className='preferences-row stacked'>
           {hasPassword && (

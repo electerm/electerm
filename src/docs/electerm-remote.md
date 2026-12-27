@@ -19,6 +19,12 @@ Switching between the two static password options preserves the saved password. 
 3. Choose **Save and connect**. If prompted, enter the password on the viewer. Click inside the video to send keyboard input.
 4. Click **Stop sharing** on the host to stop the session and listener. Disconnecting from the viewer leaves the host ready for a new connection.
 
+## Manage sessions
+
+Open **Settings → Electerm Remote → Active sessions** to see each connected computer and when it connected. **Incoming** means someone is controlling this computer. **Outgoing** means you are viewing another computer. Click **Go to tab** to return to an outgoing session.
+
+**Disconnect** ends only the selected session. Disconnecting an incoming viewer leaves the host listening, so the viewer can reconnect with a valid password. Use **Stop sharing** to disconnect the viewer and stop listening.
+
 ## Host status and startup
 
 **Ready** means the host is idle. **Waiting for connection** means it is listening for one viewer without a time limit. An incorrect password leaves the listener running. Use **Stop listening** to close it.

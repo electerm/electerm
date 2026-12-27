@@ -1,3 +1,11 @@
+// Keep live peer handles outside the UI store. A reconnect in the same tab
+// has a new id, so a stale disconnect action cannot close its replacement.
+const activePeers = new Map()
+
+export function disconnectSession (id, reason) {
+  activePeers.get(id)?.(reason)
+}
+
 // One WebRTC connection per invitation. Wait for all host candidates so the
 // local TLS socket only has to exchange one offer and one answer.
 async function description (pc) {
@@ -18,17 +26,17 @@ async function description (pc) {
   return pc.localDescription.sdp
 }
 
-export function remotePeer (update, video) {
+export function remotePeer (update, video, tabId) {
   const id = window.crypto.randomUUID()
   const pc = new window.RTCPeerConnection({ iceServers: [] })
   const call = (action, data) => window.pre.runGlobalAsync('remoteDesktop', action, id, data)
-  let stream, channel, timer
+  let stream, channel, timer, address
   let closed = false
-  let connected = false
   const unsubscribe = window.api.onRemoteDesktop(({ id: target, type, value, stopped }) => {
     if (target !== id || closed) return
     if (type === 'closed') return close(value, stopped)
     if (type === 'authenticated') {
+      address = value.viewer
       connecting(value.viewer)
       return share(value.sdp)
     }
@@ -41,7 +49,9 @@ export function remotePeer (update, video) {
   function close (reason, stopped = false) {
     if (closed) return
     closed = true
-    if (connected) window.store.remoteConnectionCount--
+    if (activePeers.delete(id)) {
+      window.store.remoteSessions = window.store.remoteSessions.filter(session => session.id !== id)
+    }
     unsubscribe()
     clearTimeout(timer)
     call('stop').catch(() => {})
@@ -68,16 +78,17 @@ export function remotePeer (update, video) {
     channel = data
     channel.onclose = () => close('Control channel closed.')
     channel.onopen = () => {
-      if (closed || connected) return
+      if (closed || activePeers.has(id)) return
       // Hosts and viewers both open a control channel after authentication.
-      connected = true
-      window.store.remoteConnectionCount++
+      activePeers.set(id, close)
+      window.store.remoteSessions.push({ id, incoming: !video, address, tabId, connectedAt: Date.now() })
       clearTimeout(timer)
       update('connected')
     }
   }
 
   async function connect (host, port, password) {
+    address = `${host}:${port}`
     try {
       pc.addTransceiver('video', { direction: 'recvonly' })
       pc.ontrack = ({ streams }) => { video.srcObject = streams[0] }
