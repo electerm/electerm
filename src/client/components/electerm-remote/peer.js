@@ -73,11 +73,25 @@ export function remotePeer (update, video, tabId) {
 
   function connecting (viewer) {
     update('connecting', viewer)
-    timer = setTimeout(() => close('Direct connection failed. Check the LAN and UDP firewall settings.'), 20000)
+    timer = setTimeout(() => setupFailed(window.translate('remoteTimedOut')), 20000)
+  }
+
+  function setupFailed (reason) {
+    // Report transport states only. SDP and candidate details can expose LAN addresses.
+    const dtls = pc.sctp?.transport?.state || 'new'
+    const hint = ['checking', 'disconnected', 'failed'].includes(pc.iceConnectionState)
+      ? ' Check the LAN and UDP firewall settings.'
+      : ''
+    close(`${reason} (WebRTC: ICE ${pc.iceConnectionState}, DTLS ${dtls})${hint}`)
   }
 
   pc.onconnectionstatechange = () => {
-    if (['failed', 'disconnected', 'closed'].includes(pc.connectionState)) close(window.translate('connectionEnded'))
+    const state = pc.connectionState
+    if (closed || !['failed', 'disconnected', 'closed'].includes(state)) return
+    // ICE can recover before the control channel opens. Keep the original
+    // setup deadline, but release held input immediately in an active session.
+    if (activePeers.has(id)) return close(window.translate('connectionEnded'))
+    if (state !== 'disconnected') setupFailed(window.translate('connectionEnded'))
   }
 
   function bind (data) {

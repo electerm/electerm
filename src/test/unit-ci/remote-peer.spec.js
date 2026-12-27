@@ -26,6 +26,69 @@ test('Remote translates known close events and preserves diagnostic text', async
   }
 })
 
+test('Remote allows ICE to recover during setup but stops immediately once input is active', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let notify, pc
+  const store = { remoteSessions: [] }
+  global.window = {
+    store,
+    crypto: { randomUUID: () => 'viewer' },
+    api: { onRemoteDesktop: callback => { notify = callback; return () => {} } },
+    pre: { runGlobalAsync: async () => {} },
+    translate: key => key,
+    RTCPeerConnection: class {
+      constructor () { pc = this }
+      iceGatheringState = 'complete'
+      localDescription = { sdp: 'offer' }
+      iceConnectionState = 'disconnected'
+      sctp = { transport: { state: 'connecting' } }
+      addTransceiver () {}
+      async setLocalDescription () {}
+      async setRemoteDescription () {}
+      createDataChannel () { return (this.channel = {}) }
+      close () {}
+      change (state) {
+        this.connectionState = state
+        this.onconnectionstatechange()
+      }
+    }
+  }
+  t.after(() => { delete global.window })
+  const { remotePeer } = await import('../../client/components/electerm-remote/peer.js')
+  const closed = []
+  async function start () {
+    const peer = remotePeer((step, value) => {
+      if (step === 'closed') closed.push(value)
+    }, {})
+    await peer.connect('127.0.0.1', 7443, 'test password')
+    notify({ id: 'viewer', type: 'answer', value: 'answer' })
+  }
+
+  await start()
+  t.mock.timers.tick(6000)
+  pc.change('disconnected')
+  t.mock.timers.tick(7000)
+  assert.deepEqual(closed, [])
+  pc.change('connected')
+  pc.channel.onopen()
+  t.mock.timers.tick(20000)
+  assert.equal(store.remoteSessions.length, 1)
+  pc.change('disconnected')
+  assert.equal(store.remoteSessions.length, 0)
+  assert.deepEqual(closed, ['connectionEnded'])
+
+  await start()
+  t.mock.timers.tick(6000)
+  pc.change('disconnected')
+  t.mock.timers.tick(14000)
+  assert.match(closed[1], /ICE disconnected.*DTLS connecting/)
+
+  await start()
+  pc.iceConnectionState = 'failed'
+  pc.change('failed')
+  assert.match(closed[2], /ICE failed/)
+})
+
 test('the Remote list counts open channels once and disconnects only the selected session', async t => {
   const store = { remoteSessions: [] }
   const channels = []
