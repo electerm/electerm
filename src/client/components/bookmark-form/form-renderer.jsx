@@ -342,6 +342,9 @@ export default function FormRenderer ({ config, props, onForm }) {
     <Form
       form={form}
       onFinish={handleFinish}
+      onFinishFailed={({ outOfDate }) => {
+        if (!outOfDate) action.current = 'submit'
+      }}
       initialValues={initialValues}
       name={formName}
     >
