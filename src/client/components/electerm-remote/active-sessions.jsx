@@ -8,11 +8,11 @@ const e = window.translate
 
 export default auto(function ActiveSessions () {
   const { remoteSessions, tabs } = window.store
-  const title = e('Active sessions')
+  const title = e('sessions')
   return (
     <SettingsSection id='remote-sessions' title={`${title} (${remoteSessions.length})`}>
       {remoteSessions.length === 0
-        ? <div className='preferences-row'>{e('No active sessions')}</div>
+        ? <div className='preferences-row'>{e('notFoundContent')}</div>
         : (
           <div role='list' aria-label={title}>
             {remoteSessions.map(({ id, incoming, address, tabId, connectedAt }) => {
@@ -25,8 +25,8 @@ export default auto(function ActiveSessions () {
                       {incoming ? <ArrowDownOutlined /> : <ArrowUpOutlined />}
                       {' '}{e(incoming ? 'Incoming' : 'Outgoing')} · {address}
                     </strong>
-                    {tab && <span>{e('Tab')} {tab.tabCount}{tab.title && ` · ${tab.title}`}</span>}
-                    <span>{e('Connected since')} <time dateTime={since.toISOString()}>{since.toLocaleString()}</time></span>
+                    {tab && <span>{e('tabNumber')} {tab.tabCount}{tab.title && ` · ${tab.title}`}</span>}
+                    <span>{e('startTime')} <time dateTime={since.toISOString()}>{since.toLocaleString()}</time></span>
                   </div>
                   <Button
                     danger icon={<DisconnectOutlined />}

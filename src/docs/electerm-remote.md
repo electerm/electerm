@@ -7,10 +7,10 @@ Use two Electerm desktop apps on a trusted LAN. Both computers need a version th
 Open **Settings → Electerm Remote** or click the desktop icon in the left sidebar. Stop listening before changing the password.
 
 - **Temporary password** is the default. Settings shows it in plain text while the host is idle or listening. Share it privately. It refreshes automatically every 30 minutes, and you can reconnect with it until it changes. Click the refresh button beside it to replace it immediately. The password is hidden during screen sharing. Expiration blocks new connections with the old password and leaves an active session connected.
-- **Static password only** is selected when you set a static password. Enter a unique password of 12 to 256 characters and click **Set static password**. The host keeps a local verification record and generates no temporary password in this mode.
-- **Static and temporary passwords** lets a regular viewer keep using a saved static password while another viewer can use the current temporary password. Either password works in the same viewer password field. Only one viewer can connect at a time. Refreshing the temporary password leaves the static password unchanged.
+- **Static password** is selected when you set a static password. Enter a unique password of 12 to 256 characters and click **Save password**. The host keeps a local verification record and generates no temporary password in this mode.
+- **Static password + Temporary password** lets a regular viewer keep using a saved static password while another viewer can use the current temporary password. Either password works in the same viewer password field. Only one viewer can connect at a time. Refreshing the temporary password leaves the static password unchanged.
 
-Switching between the two static password options preserves the saved password. Click **Remove static password** to return to temporary passwords only.
+Switching between the two static password options preserves the saved password. Click **Delete** beside the static password to return to temporary passwords only.
 
 ## Connect
 
@@ -24,7 +24,7 @@ Click inside the video to send keyboard input. Click **Stop sharing** on the hos
 
 ## Manage sessions
 
-Open **Settings → Electerm Remote → Active sessions** to see each connected computer and when it connected. **Incoming** means someone is controlling this computer. **Outgoing** means you are viewing another computer.
+Open **Settings → Electerm Remote → Sessions** to see each connected computer and when it connected. **Incoming** means someone is controlling this computer. **Outgoing** means you are viewing another computer.
 
 **Disconnect** ends only the selected session. Disconnecting an incoming viewer leaves the host listening, so the viewer can reconnect with a valid password. Use **Stop sharing** to disconnect the viewer and stop listening.
 

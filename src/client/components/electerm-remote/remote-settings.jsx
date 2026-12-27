@@ -43,11 +43,12 @@ function TemporaryPassword ({ endpoint }) {
     }
   }, [refresh])
 
-  const copyLabel = e('Copy temporary password')
-  const refreshLabel = e('Refresh temporary password')
+  const label = e('Temporary password')
+  const copyLabel = `${e('copy')} · ${label}`
+  const refreshLabel = `${e('refresh')} · ${label}`
   return (
     <>
-      <label htmlFor='remote-temporary-password'><strong>{e('Temporary password')}</strong></label>
+      <label htmlFor='remote-temporary-password'><strong>{label}</strong></label>
       <Space.Compact className='remote-password'>
         <Input
           id='remote-temporary-password' readOnly autoComplete='off'
@@ -85,6 +86,8 @@ export default auto(function RemoteSettings () {
   const hidden = connected || step === 'connecting'
   const endpoint = valid && !savingPassword && { host, port }
   const autoLabel = e('Start listening when Electerm opens')
+  const staticLabel = e('Static password')
+  const hostLabel = `${e('host')} (IPv4)`
 
   // Allow one-click copying right after setting a password. Keep it local
   // to this settings view and discard it before sharing the screen.
@@ -152,12 +155,12 @@ export default auto(function RemoteSettings () {
           <div className='preferences-row stacked'>
             {hasPassword && (
               <Radio.Group
-                aria-label={e('Allowed passwords')} value={passwordMode}
+                aria-label={e('auth')} value={passwordMode}
                 disabled={!idle || savingPassword}
                 onChange={ev => setPassword(undefined, ev.target.value === 'both')}
               >
-                <Radio value='static'>{e('Static password only')}</Radio>
-                <Radio value='both'>{e('Static and temporary passwords')}</Radio>
+                <Radio value='static'>{staticLabel}</Radio>
+                <Radio value='both'>{staticLabel} + {e('Temporary password')}</Radio>
               </Radio.Group>
             )}
             {passwordMode !== 'static' && <TemporaryPassword endpoint={endpoint} />}
@@ -165,10 +168,10 @@ export default auto(function RemoteSettings () {
           </div>
           {idle && (
             <div className='preferences-row stacked'>
-              <label htmlFor='remote-static-password'>{e(hasPassword ? 'New static password' : 'Static password')}</label>
+              <label htmlFor='remote-static-password'>{staticLabel}</label>
               <Space wrap>
                 <Input.Password
-                  id='remote-static-password' className='remote-password' aria-label='Static password' autoComplete='new-password'
+                  id='remote-static-password' className='remote-password' autoComplete='new-password'
                   placeholder={e('12–256 characters')}
                   disabled={savingPassword} maxLength={256} value={password}
                   onChange={ev => setDraft(ev.target.value)}
@@ -177,11 +180,11 @@ export default auto(function RemoteSettings () {
                   disabled={savingPassword || password.trim().length < 12}
                   onClick={() => changePassword(password)}
                 >
-                  {e(hasPassword ? 'Change password' : 'Set static password')}
+                  {e(hasPassword ? 'update' : 'savePassword')}
                 </Button>
                 {hasPassword && (
-                  <Button disabled={savingPassword} onClick={() => changePassword(null)}>
-                    {e('Remove static password')}
+                  <Button danger aria-label={`${e('del')} · ${staticLabel}`} disabled={savingPassword} onClick={() => changePassword(null)}>
+                    {e('del')}
                   </Button>
                 )}
               </Space>
@@ -189,13 +192,13 @@ export default auto(function RemoteSettings () {
           )}
         </SettingsSection>
       )}
-      <SettingsSection title={e('Connection')}>
+      <SettingsSection title='LAN'>
         <div className='preferences-row'>
-          <label className='preferences-label' htmlFor='remote-address'>{e('LAN address')}</label>
+          <label className='preferences-label' htmlFor='remote-address'>{hostLabel}</label>
           <div className='preferences-control remote-address'>
             <Space.Compact block>
               <Select
-                id='remote-address' aria-label='LAN address' value={host}
+                id='remote-address' aria-label={hostLabel} value={host}
                 disabled={!idle || !preferences}
                 options={(addresses || []).map(value => ({ value, label: value }))}
                 onChange={host => save({ host })}
@@ -211,7 +214,7 @@ export default auto(function RemoteSettings () {
           <label className='preferences-label' htmlFor='remote-port'>{e('port')}</label>
           <div className='preferences-control'>
             <InputNumber
-              id='remote-port' aria-label='LAN port' min={1} max={65535} precision={0}
+              id='remote-port' min={1} max={65535} precision={0}
               disabled={!idle || !preferences} value={port} onChange={setDraftPort}
               onBlur={() => { if (valid && port !== preferences.port) save({ port }) }}
             />

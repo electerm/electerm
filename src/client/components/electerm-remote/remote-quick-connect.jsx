@@ -15,8 +15,9 @@ export default function RemoteQuickConnect ({ host, port, temporary, justSet }) 
   const [error, setError] = useState('')
   const input = useRef(null)
   const isStatic = temporary === undefined
-  const label = e(isStatic ? 'Static Quick Connect string' : 'Temporary Quick Connect string')
-  const copyLabel = e(isStatic ? 'Copy static Quick Connect string' : 'Copy temporary Quick Connect string')
+  const passwordLabel = e(isStatic ? 'Static password' : 'Temporary password')
+  const label = `${e('quickConnect')} · ${passwordLabel}`
+  const copyLabel = `${e('copy')} · ${label}`
 
   function format (password) {
     return stringifyQuickConnect({ type: terminalRemoteType, host, port, password })
@@ -67,7 +68,7 @@ export default function RemoteQuickConnect ({ host, port, temporary, justSet }) 
         <Space.Compact block>
           <Input
             autoFocus ref={input} type='password' autoComplete='off' maxLength={256}
-            placeholder={e('Enter static password to copy')} aria-label={e('Enter static password to copy')}
+            placeholder={passwordLabel} aria-label={`${e('copy')} · ${passwordLabel}`}
             value={password} disabled={checking} onPressEnter={confirm}
             onChange={ev => { setPassword(ev.target.value); setError('') }}
           />

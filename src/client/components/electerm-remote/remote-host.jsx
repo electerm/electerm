@@ -17,7 +17,7 @@ export default auto(function RemoteHost () {
   if (store.showModal === modals.setting && store.settingItem.id === settingRemoteId) return null
   return (
     <div className='remote-sharing' role='status'>
-      <span>{e('Sharing desktop with')} {viewer}</span>
+      <span>{e('Sharing desktop')} · {viewer}</span>
       <Button danger type='primary' icon={<StopOutlined />} onClick={stopHost}>{e('Stop sharing')}</Button>
     </div>
   )

@@ -21,6 +21,27 @@ const { ensureFreshRemoteHome } = require('./common/remote-home')
 describe('bookmarks', function () {
   it('connects two desktop apps through an Electerm Remote bookmark', require('./common/remote-desktop'))
 
+  it('uses localized Electerm Remote labels and copy actions', async () => {
+    const app = await electron.launch({ ...appOptions, env: { ...appOptions.env, LC_ALL: 'zh_CN.UTF-8' } })
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.store?.configLoaded)
+      await app.evaluate(({ app }) => {
+        process.mainModule.require(app.getAppPath() + '/lib/remote-signaling').addresses = () => ['127.0.0.1']
+      })
+      await page.locator('.remote-host-button').click()
+      const panel = page.locator('.remote-settings')
+      await expect(panel.locator('#remote-sessions h3')).toHaveText('连接 (0)')
+      await expect(panel.getByRole('button', { name: /^复制 · 快速连接 · / })).toBeVisible()
+      await expect(panel.getByRole('button', { name: /^刷新 · / })).toBeVisible()
+      await expect(panel.getByLabel('主机地址 (IPv4)')).toBeVisible()
+      await expect(panel.getByLabel('端口')).toHaveValue('7443')
+      await expect(panel.getByRole('button', { name: '保存密码' })).toBeVisible()
+    } finally {
+      await app.close()
+    }
+  })
+
   it('saves and reopens an Electerm Remote LAN bookmark without credentials', async () => {
     const app = await electron.launch(appOptions)
     try {

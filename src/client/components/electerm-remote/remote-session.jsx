@@ -82,15 +82,15 @@ export default class RemoteSession extends PureComponent {
               ? (
                 <>
                   <Input.Password
-                    ref={this.password} aria-label='Remote password' autoComplete='off'
-                    placeholder={e('Enter the static or temporary password')}
+                    ref={this.password} aria-label={e('loginPassword')} autoComplete='off'
+                    placeholder={e('loginPassword')}
                     onPressEnter={ev => this.handleConnect(ev.target.value)}
                   />
                   <Button
                     type='primary' icon={closed && <ReloadOutlined />}
                     onClick={() => this.handleConnect(this.password.current.input.value || tab.password)}
                   >
-                    {e(closed ? 'reconnect' : 'connect')}
+                    {e(closed ? 'retry' : 'connect')}
                   </Button>
                 </>
                 )
