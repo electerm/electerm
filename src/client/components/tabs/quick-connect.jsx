@@ -7,6 +7,7 @@ import InputAutoFocus from '../common/input-auto-focus'
 import HelpIcon from '../common/help-icon'
 
 const e = window.translate
+const encodedUserInfo = /[?&]encodedUserInfo=1(?:&|$)/
 
 function isRemote (value) {
   return /^\s*electerm-remote:\/\//i.test(value) ||
@@ -32,7 +33,7 @@ function connectWithOptions (opts, batch) {
 
 export default function QuickConnect ({ batch, inputOnly }) {
   const [showInput, setShowInput] = useState(false)
-  const [inputValue, setInputValue] = useState('')
+  const [{ value: inputValue, encoded }, setInput] = useState({ value: '' })
   const inputRef = useRef(null)
   const credentials = isRemote(inputValue) && inputValue.match(/^(\s*electerm(?:-remote)?:\/\/:)[^?]+@/i)
   const maskedPrefix = credentials && credentials[1] + REMOTE_PASSWORD_MASK + '@'
@@ -52,7 +53,7 @@ export default function QuickConnect ({ batch, inputOnly }) {
   const handleToggle = () => {
     setShowInput(!showInput)
     if (showInput) {
-      setInputValue('')
+      setInput({ value: '' })
     }
   }
 
@@ -66,23 +67,30 @@ export default function QuickConnect ({ batch, inputOnly }) {
     // Pasting a new link (even a masked preview) replaces it entirely.
     if (credentials && value.startsWith(maskedPrefix) && isRemote(value) && (data || inputType?.startsWith('delete')) &&
       selectionStart - (data?.length || 0) >= maskedPrefix.length) {
-      return setInputValue(credentials[0] + value.slice(maskedPrefix.length))
+      // A pasted address can replace the whole query. The encoding flag
+      // belongs to the hidden password and must survive that edit.
+      return setInput({
+        value: credentials[0] + value.slice(maskedPrefix.length),
+        encoded: encoded || encodedUserInfo.test(inputValue)
+      })
     }
-    setInputValue(value)
+    setInput({ value })
   }
 
   const handleConnect = () => {
-    if (!inputValue.trim()) {
-      return
+    let link = inputValue.trim()
+    if (!link) return
+    if (encoded && !encodedUserInfo.test(link)) {
+      link = link.replace(/\/+$/, '')
+      link = link.includes('?') ? link.replace('?', '?encodedUserInfo=1&') : link + '?encodedUserInfo=1'
     }
-
-    const opts = window.store.parseQuickConnect(inputValue)
+    const opts = window.store.parseQuickConnect(link)
     if (!opts) {
       return message.error('Format error, please check the input', 10)
     }
 
     connectWithOptions(opts, batch)
-    setInputValue('')
+    setInput({ value: '' })
     setShowInput(false)
   }
 

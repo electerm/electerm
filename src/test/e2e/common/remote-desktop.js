@@ -44,6 +44,13 @@ async function quickConnect (page, link, typeAddress = false) {
     await page.getByRole('menuitem', { name: e('paste') }).click()
   }
   await expect(input).toHaveValue('electerm-remote://:********@' + address)
+  if (address.includes('?encodedUserInfo=1')) {
+    // A corrected host and port can replace the whole suffix, including
+    // the flag describing how to decode the hidden static password.
+    await input.evaluate(el => el.setSelectionRange(el.value.indexOf('@') + 1, el.value.length))
+    await page.keyboard.insertText(address.split('?')[0])
+    await expect(input).toHaveValue('electerm-remote://:********@' + address.split('?')[0])
+  }
   await input.press('Enter')
   await expect(input).toHaveValue('')
   await button.click()
