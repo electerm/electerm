@@ -7,14 +7,17 @@ import {
   terminalRemoteLabel,
   terminalRemoteType
 } from './constants'
+import { maskIPv4 } from './is-ip.js'
 import ItemIcon from '../components/common/item-icon.jsx'
 
 const e = window.translate
 
-export function maskHost (hostOrIp = '') {
-  // Session readouts can include a port alongside the IPv4 address.
-  const ip = /^(\d{1,3}\.\d{1,3})\.\d{1,3}\.\d{1,3}(:\d+)?$/.exec(hostOrIp)
-  return ip ? ip[1] + '.*.*' + (ip[2] || '') : hostOrIp.replace(/^.{3}/, '***')
+function maskHost (hostOrIp = '') {
+  if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostOrIp)) {
+    return maskIPv4(hostOrIp)
+  } else {
+    return hostOrIp.replace(/^.{3}/, '***')
+  }
 }
 
 export default function createTitle (res, hide = true, config = window.store.config) {

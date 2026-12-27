@@ -3,7 +3,7 @@ import { auto } from 'manate/react'
 import { Badge, Button, Input, InputNumber, Radio, Select, Space, Switch } from 'antd'
 import { CopyOutlined, PlayCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
 import { copy } from '../../common/clipboard'
-import { maskHost } from '../../common/create-title'
+import { maskIPv4 } from '../../common/is-ip.js'
 import { electermRemoteWikiLink, terminalRemoteLabel } from '../../common/constants'
 import HelpIcon from '../common/help-icon'
 import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layout'
@@ -84,10 +84,12 @@ export default auto(function RemoteSettings () {
   const idle = step === 'idle' || step === 'error'
   const connected = step === 'connected'
   const host = preferences?.host || addresses?.[0]
+  const { hideIP } = window.store.config
+  const displayHost = hideIP ? maskIPv4(host) : host
   const port = draftPort === undefined ? preferences?.port : draftPort
   const valid = addresses?.includes(host) && Number.isInteger(port) && port > 0 && port <= 65535
   const hidden = connected || step === 'connecting'
-  const endpoint = valid && !savingPassword && { host, port }
+  const endpoint = valid && !savingPassword && { host, port, displayHost }
   const autoLabel = e('remoteListenOnStart')
   const staticLabel = passwordLabel('static')
   const hostLabel = `${e('host')} (IPv4)`
@@ -128,6 +130,7 @@ export default auto(function RemoteSettings () {
   }
 
   const missing = host && addresses && !addresses.includes(host)
+  const diagnostic = addressError || (missing ? e('remoteLanUnavailable') : error)
   return (
     <div className='preferences remote-settings'>
       <SettingsHeader title={terminalRemoteLabel} action={<HelpIcon link={electermRemoteWikiLink} />} />
@@ -143,12 +146,12 @@ export default auto(function RemoteSettings () {
         </div>
         {!idle && (
           <div className='preferences-row'>
-            <strong className='remote-code'>{window.store.config.hideIP ? maskHost(host) : host}:{port}</strong>
+            <strong className='remote-code'>{displayHost}:{port}</strong>
           </div>
         )}
         {(error || addressError || (idle && missing)) && (
           <div role='alert' className='preferences-row settings-error'>
-            {addressError || (missing ? e('remoteLanUnavailable') : error)}
+            {hideIP ? maskIPv4(diagnostic) : diagnostic}
           </div>
         )}
       </SettingsSection>
@@ -203,6 +206,7 @@ export default auto(function RemoteSettings () {
               <Select
                 id='remote-address' aria-label={hostLabel} value={host}
                 disabled={!idle || !preferences}
+                labelRender={() => displayHost} title={displayHost}
                 options={(addresses || []).map(value => ({ value, label: value }))}
                 onChange={host => save({ host })}
               />

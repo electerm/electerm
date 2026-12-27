@@ -37,3 +37,11 @@ test('Remote combines reusable terms with existing labels and keeps limits out o
   assert.equal(passwordLabel('temporary'), 'Mot de passe (Temporaire)')
   assert.equal(hostActionLabel('stop', 'sharing'), 'Partage · Arrêter')
 })
+
+test('Hide IP masks both endpoints and addresses in Remote connection errors', async () => {
+  const { maskIPv4 } = await import('../../client/common/is-ip.js')
+  assert.equal(maskIPv4('connect ECONNREFUSED 192.168.1.20:7443'), 'connect ECONNREFUSED 192.168.*.*:7443')
+  assert.equal(maskIPv4('listen EADDRINUSE 10.0.1.2:7443'), 'listen EADDRINUSE 10.0.*.*:7443')
+  assert.equal(maskIPv4('Connection ended.'), 'Connection ended.')
+  assert.equal(maskIPv4(undefined), undefined)
+})

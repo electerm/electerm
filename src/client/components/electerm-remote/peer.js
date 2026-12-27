@@ -32,7 +32,7 @@ export function remotePeer (update, video, tabId) {
   const id = window.crypto.randomUUID()
   const pc = new window.RTCPeerConnection({ iceServers: [] })
   const call = (action, data) => window.pre.runGlobalAsync('remoteDesktop', action, id, data)
-  let stream, channel, timer, address
+  let stream, channel, timer, address, unwatchLayout
   let closed = false
   const unsubscribe = window.api.onRemoteDesktop(({ id: target, type, value, stopped }) => {
     if (target !== id || closed) return
@@ -58,6 +58,7 @@ export function remotePeer (update, video, tabId) {
       window.store.remoteSessions = window.store.remoteSessions.filter(session => session.id !== id)
     }
     unsubscribe()
+    unwatchLayout?.()
     clearTimeout(timer)
     call('stop').catch(() => {})
     stream?.getTracks().forEach(track => track.stop())
@@ -121,7 +122,25 @@ export function remotePeer (update, video, tabId) {
       track.onended = () => close('Screen capture stopped.', true)
       // The viewer sends physical key positions. RobotJS looks up printable
       // characters in the host layout, which may be QWERTZ or AZERTY.
-      const layout = await readNativeKeyLayout()
+      let layout
+      let latest = 0
+      async function refreshLayout () {
+        const request = ++latest
+        const next = await readNativeKeyLayout()
+        if (request === latest && next) layout = next
+      }
+      // RobotJS caches the initial macOS layout. Windows and X11 resolve
+      // printable keys against the active layout on each call.
+      if (!window.et.isMac) {
+        const keyboard = navigator.keyboard
+        keyboard?.addEventListener?.('layoutchange', refreshLayout)
+        window.addEventListener('focus', refreshLayout)
+        unwatchLayout = () => {
+          keyboard?.removeEventListener?.('layoutchange', refreshLayout)
+          window.removeEventListener('focus', refreshLayout)
+        }
+      }
+      await refreshLayout()
       if (closed) return
       pc.ondatachannel = ({ channel: data }) => {
         if (channel || data.label !== 'input') return data.close()

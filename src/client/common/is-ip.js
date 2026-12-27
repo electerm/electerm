@@ -1,3 +1,8 @@
+// Keep ports and diagnostic text intact while hiding the last two octets.
+export function maskIPv4 (text) {
+  return text?.replace(/\b(\d{1,3}\.\d{1,3})\.\d{1,3}\.\d{1,3}\b/g, '$1.*.*')
+}
+
 export function isValidIP (input) {
   // Check IPv4 format
   const ipv4Pattern = /^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/

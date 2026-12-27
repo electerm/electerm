@@ -1,7 +1,7 @@
 import { auto } from 'manate/react'
 import { Button } from 'antd'
 import { ArrowDownOutlined, ArrowUpOutlined, DisconnectOutlined } from '@ant-design/icons'
-import { maskHost } from '../../common/create-title'
+import { maskIPv4 } from '../../common/is-ip.js'
 import { SettingsSection } from '../setting-panel/settings-layout'
 import { disconnectSession } from './peer'
 
@@ -24,7 +24,7 @@ export default auto(function ActiveSessions () {
                   <div className='remote-session-info'>
                     <strong>
                       {incoming ? <ArrowDownOutlined /> : <ArrowUpOutlined />}
-                      {' '}{e(incoming ? 'incoming' : 'outgoing')} · {config.hideIP ? maskHost(address) : address}
+                      {' '}{e(incoming ? 'incoming' : 'outgoing')} · {config.hideIP ? maskIPv4(address) : address}
                     </strong>
                     {tab && <span>{e('tabNumber')} {tab.tabCount}{tab.title && ` · ${tab.title}`}</span>}
                     <span>{e('startTime')} <time dateTime={since.toISOString()}>{since.toLocaleString()}</time></span>

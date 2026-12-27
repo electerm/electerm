@@ -1,5 +1,6 @@
 import { remotePeer } from './peer.js'
 import { remotePort } from './lan.js'
+import { maskIPv4 } from '../../common/is-ip.js'
 import message from '../common/message'
 
 // The listener belongs to the desktop window. Navigating away from its
@@ -36,7 +37,7 @@ export function startHost () {
       // A consumed invitation cannot be reused. Keep listening with a new
       // one unless startup failed or the host stopped (including lock).
       if (!stopped && state.step !== 'starting') {
-        if (state.step === 'connecting') message.error(value)
+        if (state.step === 'connecting') message.error(window.store.config.hideIP ? maskIPv4(value) : value)
         return startHost()
       }
       state.error = value

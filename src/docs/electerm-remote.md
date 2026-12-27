@@ -22,6 +22,8 @@ On the host, select a private IPv4 address reachable from the viewer and click *
 
 Click inside the video to send keyboard input. Click **Stop sharing** on the host to stop the session and listener. Disconnecting from the viewer leaves the host ready for a new connection.
 
+With **Hide IP** enabled, Electerm masks addresses in session details and Quick Connect previews. Open the LAN address list to see the available addresses. The copy button includes the full address and password.
+
 ## Manage sessions
 
 Open **Settings → Electerm Remote → Sessions** to see each connected computer and when it connected. **Incoming** means someone is controlling this computer. **Outgoing** means you are viewing another computer.

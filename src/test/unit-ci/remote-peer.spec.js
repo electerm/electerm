@@ -76,3 +76,61 @@ test('the Remote list counts open channels once and disconnects only the selecte
   peers[1].close()
   assert.deepEqual(store.remoteSessions, [])
 })
+
+test('the host refreshes printable key labels and stops watching when sharing ends', async t => {
+  let notify, pc
+  const id = 'host'
+  let label = 'z'
+  const keyboard = new EventTarget()
+  keyboard.getLayoutMap = t.mock.fn(async () => new Map([['KeyY', label]]))
+  const labels = []
+  global.window = Object.assign(new EventTarget(), {
+    et: { isMac: false },
+    crypto: { randomUUID: () => id },
+    api: { onRemoteDesktop: callback => { notify = callback; return () => {} } },
+    pre: {
+      runGlobalAsync: async (_, action, id, data) => {
+        if (action === 'input') labels.push(data.label)
+      }
+    },
+    RTCPeerConnection: class {
+      iceGatheringState = 'complete'
+      localDescription = { sdp: 'answer' }
+      constructor () { pc = this }
+      addTrack () {}
+      async setRemoteDescription () {}
+      async setLocalDescription () {}
+      close () {}
+    }
+  })
+  const mediaDevices = {
+    getDisplayMedia: async () => ({ getVideoTracks: () => [{}], getTracks: () => [] })
+  }
+  Object.assign(navigator, { keyboard, mediaDevices })
+  t.after(() => {
+    delete global.window
+    delete navigator.keyboard
+    delete navigator.mediaDevices
+  })
+  const { remotePeer } = await import('../../client/components/electerm-remote/peer.js')
+  const peer = remotePeer(() => {})
+  t.after(() => peer.close())
+  await notify({ id, type: 'authenticated', value: { viewer: '127.0.0.1', sdp: 'offer' } })
+  const channel = { label: 'input' }
+  pc.ondatachannel({ channel })
+  function press () {
+    for (const down of [true, false]) {
+      channel.onmessage({ data: JSON.stringify({ type: 'key', code: 'KeyY', label: 'a', down }) })
+    }
+  }
+  press()
+  label = 'y'
+  keyboard.dispatchEvent(new Event('layoutchange'))
+  await new Promise(resolve => setImmediate(resolve))
+  press()
+  assert.deepEqual(labels, ['z', 'z', 'y', 'y'])
+  peer.close()
+  keyboard.dispatchEvent(new Event('layoutchange'))
+  window.dispatchEvent(new Event('focus'))
+  assert.equal(keyboard.getLayoutMap.mock.callCount(), 2)
+})

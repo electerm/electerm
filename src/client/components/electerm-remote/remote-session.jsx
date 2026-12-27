@@ -2,7 +2,7 @@ import { PureComponent, createRef } from 'react'
 import { Button, Input } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import { statusMap } from '../../common/constants'
-import { maskHost } from '../../common/create-title'
+import { maskIPv4 } from '../../common/is-ip.js'
 import RemoteSessionShell from '../common/remote-session-shell'
 import RemoteFloatControl from '../common/remote-float-control'
 import { bindViewerInput } from './viewer-input'
@@ -68,7 +68,7 @@ export default class RemoteSession extends PureComponent {
     return (
       <RemoteSessionShell
         fit
-        controlLeft={<span>{config.hideIP ? maskHost(tab.host) : tab.host}:{tab.port || remotePort}</span>}
+        controlLeft={<span>{config.hideIP ? maskIPv4(tab.host) : tab.host}:{tab.port || remotePort}</span>}
         controlRight={controls}
         floatControl={<RemoteFloatControl isFullScreen={fullscreen} />}
       >
@@ -79,7 +79,7 @@ export default class RemoteSession extends PureComponent {
         />
         {!connected && (
           <div className='remote-wait' role='status'>
-            {closed && <span>{value}</span>}
+            {closed && <span>{config.hideIP ? maskIPv4(value) : value}</span>}
             {step === 'password' || closed
               ? (
                 <>

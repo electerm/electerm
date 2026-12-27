@@ -9,7 +9,7 @@ import { passwordLabel } from './labels'
 
 const e = window.translate
 
-export default function RemoteQuickConnect ({ host, port, temporary, justSet }) {
+export default function RemoteQuickConnect ({ host, displayHost, port, temporary, justSet }) {
   const [prompt, setPrompt] = useState(false)
   const [password, setPassword] = useState('')
   const [checking, setChecking] = useState(false)
@@ -20,8 +20,8 @@ export default function RemoteQuickConnect ({ host, port, temporary, justSet }) 
   const label = `${e('quickConnect')} · ${passwordType}`
   const copyLabel = `${e('copy')} · ${label}`
 
-  function format (password) {
-    return stringifyQuickConnect({ type: terminalRemoteType, host, port, password })
+  function format (password, address = host) {
+    return stringifyQuickConnect({ type: terminalRemoteType, host: address, port, password })
   }
 
   function copyLink () {
@@ -60,7 +60,7 @@ export default function RemoteQuickConnect ({ host, port, temporary, justSet }) 
       <Space.Compact block className='remote-quick-connect'>
         <Input
           readOnly aria-label={label} autoComplete='off'
-          value={format(isStatic ? REMOTE_PASSWORD_MASK : temporary)}
+          value={format(isStatic ? REMOTE_PASSWORD_MASK : temporary, displayHost)}
           onFocus={ev => ev.target.select()}
         />
         <Button icon={<CopyOutlined />} title={copyLabel} aria-label={copyLabel} onClick={copyLink} />
