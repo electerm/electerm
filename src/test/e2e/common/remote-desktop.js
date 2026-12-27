@@ -120,6 +120,15 @@ module.exports = async function remoteDesktop () {
     await expect(remote).toHaveAccessibleName('Electerm Remote · Waiting for connection')
     await expect(waitingDot).toBeVisible()
 
+    // An outgoing session changes the count while the host keeps listening.
+    await sharing.evaluate(() => {
+      window.store.remoteSessions.push({ id: 'outgoing', incoming: false, address: '127.0.0.1', connectedAt: Date.now() })
+    })
+    await expect(hostCount).toHaveAttribute('title', '1')
+    await expect(remote.locator('.ant-badge-dot')).toHaveCount(0)
+    await sharing.evaluate(() => { window.store.remoteSessions.pop() })
+    await expect(waitingDot).toBeVisible()
+
     viewer = await electron.launch(buildLaunchOptions())
     const page = await viewer.firstWindow()
     await page.waitForFunction(() => window.store?.configLoaded)

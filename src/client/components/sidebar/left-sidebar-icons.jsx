@@ -104,16 +104,13 @@ export default function LeftSidebarIcons (props) {
           onClick={() => window.store.openRemoteHost()}
         >
           <Badge
-            count={remoteConnectionCount} size='small' showZero={showCount}
-            color={remoteConnectionCount ? 'green' : 'blue'}
+            count={showCount ? remoteConnectionCount : null}
+            showZero
+            dot={!showCount}
+            size='small'
+            color={remoteConnectionCount > 0 ? 'green' : statusColor}
           >
-            <Badge
-              dot={waiting || !showCount}
-              color={statusColor}
-              style={showCount ? { insetInlineEnd: '100%' } : undefined}
-            >
-              <DesktopOutlined />
-            </Badge>
+            <DesktopOutlined />
           </Badge>
         </button>
       </SideIcon>
