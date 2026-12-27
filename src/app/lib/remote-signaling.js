@@ -86,7 +86,7 @@ function createSignaling (host, port, notify) {
 
   function deadline (ms) {
     clearTimeout(timer)
-    timer = setTimeout(() => close('Electerm Remote timed out.'), ms)
+    timer = setTimeout(() => close({ messageKey: 'remoteTimedOut' }), ms)
   }
 
   function fail (err) {
@@ -112,7 +112,7 @@ function createSignaling (host, port, notify) {
       peer.once('close', () => {
         clearTimeout(timeout)
         clearTimeout(resume)
-        if (socket === peer) close('The other computer disconnected.')
+        if (socket === peer) close({ messageKey: 'remotePeerDisconnected' })
       })
       peer.on('error', () => peer.destroy())
       exchange(peer, start => {
@@ -156,7 +156,7 @@ function createSignaling (host, port, notify) {
       send(socket, login.start(socket.alpnProtocol === dualProtocol))
     })
     let authenticated = false
-    const end = () => close(authenticated ? 'The other computer disconnected.' : 'Authentication failed. Check the remote password and try again.')
+    const end = () => close({ messageKey: authenticated ? 'remotePeerDisconnected' : 'remoteAuthenticationFailed' })
     socket.once('close', end)
     socket.on('error', fail)
     exchange(socket, response => {

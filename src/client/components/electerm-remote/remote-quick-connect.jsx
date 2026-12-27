@@ -44,7 +44,7 @@ export default function RemoteQuickConnect ({ host, port, temporary, justSet }) 
       const matches = await window.pre.runGlobalAsync('remoteDesktop', 'verifyStaticPassword', null, password)
       // The settings panel may have closed or sharing may have started.
       if (!input.current) return
-      if (!matches) return setError(e('Incorrect static password.'))
+      if (!matches) return setError(e('incorrectStaticPassword'))
       copy(format(password))
       cancel()
     } catch (err) {

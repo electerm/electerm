@@ -45,7 +45,7 @@ test('only an authenticated viewer can exchange SDP, including after a long wait
   assert.equal(await received, answer)
   const closed = viewer.wait('closed')
   host.close()
-  await closed
+  assert.deepEqual(await closed, { messageKey: 'remotePeerDisconnected' })
   assert.deepEqual(viewer.messages, ['answer', 'closed'])
 })
 
@@ -54,7 +54,7 @@ test('a wrong password never grants capture or consumes the listener', { timeout
   const viewer = peer(t, port)
   const closed = viewer.wait('closed')
   await viewer.connect(offer, 'a different password')
-  assert.match(await closed, /Authentication failed/)
+  assert.deepEqual(await closed, { messageKey: 'remoteAuthenticationFailed' })
   assert.deepEqual(host.messages, ['listening'])
   assert.deepEqual(viewer.messages, ['closed'])
   await assert.rejects(viewer.connect(offer, ''), /password/)
@@ -73,7 +73,7 @@ test('both mode accepts either password and rejects a mismatch on the same liste
     const wrong = peer(t, port)
     const rejected = wrong.wait('closed')
     await wrong.connect(offer, 'incorrect password')
-    assert.match(await rejected, /Authentication failed/)
+    assert.deepEqual(await rejected, { messageKey: 'remoteAuthenticationFailed' })
     assert.deepEqual(host.messages, ['listening'])
     const viewer = peer(t, port)
     const ready = host.wait('authenticated')

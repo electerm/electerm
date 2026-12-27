@@ -280,7 +280,7 @@ export default class SessionWrapper extends Component {
     }
     if (remoteDesktopTypes.has(type)) {
       if (type === terminalRemoteType && window.et.isWebApp) {
-        return <div className='pd2' role='alert'>{e('Open this bookmark in the Electerm desktop app.')}</div>
+        return <div className='pd2' role='alert'>{e('openBookmarkInDesktop')}</div>
       }
       const remoteProps = {
         tab: this.props.tab,

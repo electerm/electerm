@@ -87,7 +87,7 @@ export default auto(function RemoteSettings () {
   const valid = addresses?.includes(host) && Number.isInteger(port) && port > 0 && port <= 65535
   const hidden = connected || step === 'connecting'
   const endpoint = valid && !savingPassword && { host, port }
-  const autoLabel = e('Start listening when Electerm opens')
+  const autoLabel = e('remoteListenOnStart')
   const staticLabel = passwordLabel('static')
   const hostLabel = `${e('host')} (IPv4)`
 
@@ -103,7 +103,7 @@ export default auto(function RemoteSettings () {
     window.pre.runGlobalAsync('remoteDesktop', 'addresses').then(list => {
       if (disposed) return
       setAddresses(list)
-      setAddressError(list.length ? '' : e('Connect this computer to a LAN with a private IPv4 address.'))
+      setAddressError(list.length ? '' : e('remoteLanRequired'))
     }).catch(err => {
       if (!disposed) setAddressError(err.message)
     })
@@ -147,7 +147,7 @@ export default auto(function RemoteSettings () {
         )}
         {(error || addressError || (idle && missing)) && (
           <div role='alert' className='preferences-row settings-error'>
-            {addressError || (missing ? e('The saved LAN address is unavailable. Choose another address.') : error)}
+            {addressError || (missing ? e('remoteLanUnavailable') : error)}
           </div>
         )}
       </SettingsSection>

@@ -1,6 +1,31 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
+test('Remote translates known close events and preserves diagnostic text', async t => {
+  const { lang } = require('@electerm/electerm-locales').zh_cn
+  let notify
+  global.window = {
+    crypto: { randomUUID: () => 'viewer' },
+    api: { onRemoteDesktop: callback => { notify = callback; return () => {} } },
+    pre: { runGlobalAsync: async () => {} },
+    RTCPeerConnection: class { close () {} },
+    translate: key => lang[key]
+  }
+  t.after(() => { delete global.window })
+  const { remotePeer } = await import('../../client/components/electerm-remote/peer.js')
+  for (const [value, expected] of [
+    [{ messageKey: 'remoteTimedOut' }, 'Electerm Remote 连接超时。'],
+    [{ messageKey: 'remoteAuthenticationFailed' }, '身份验证失败，请检查远程连接密码后重试。'],
+    [{ messageKey: 'remotePeerDisconnected' }, '对方电脑已断开连接。'],
+    ['connect ECONNREFUSED', 'connect ECONNREFUSED']
+  ]) {
+    const update = t.mock.fn()
+    remotePeer(update)
+    notify({ id: 'viewer', type: 'closed', value })
+    assert.deepEqual(update.mock.calls[0].arguments, ['closed', expected, false])
+  }
+})
+
 test('the Remote list counts open channels once and disconnects only the selected session', async t => {
   const store = { remoteSessions: [] }
   const channels = []

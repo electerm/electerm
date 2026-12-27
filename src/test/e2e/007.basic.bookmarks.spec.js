@@ -29,15 +29,11 @@ describe('bookmarks', function () {
       await app.evaluate(({ app }) => {
         process.mainModule.require(app.getAppPath() + '/lib/remote-signaling').addresses = () => ['127.0.0.1']
       })
-      // Supply only the new terms. Keep the existing password and action translations.
-      await page.evaluate(() => {
-        Object.assign(window.getLang(), {
-          temporary: '临时', static: '固定', characters: '个字符', sharing: '共享'
-        })
-      })
+      await expect(page.locator('.remote-host-button')).toHaveAccessibleName('Electerm Remote · 就绪 (0)')
       await page.locator('.remote-host-button').click()
       const panel = page.locator('.remote-settings')
       await expect(panel.locator('#remote-sessions h3')).toHaveText('连接 (0)')
+      await expect(panel.getByRole('switch', { name: '启动 Electerm 时自动监听' })).toBeVisible()
       await expect(panel.getByRole('button', { name: '启动共享' })).toBeVisible()
       await expect(panel.getByRole('button', { name: '复制 · 快速连接 · 临时密码' })).toBeVisible()
       await expect(panel.getByRole('button', { name: '刷新 · 临时密码' })).toBeVisible()

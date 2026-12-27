@@ -1,5 +1,4 @@
-// Keep the existing English wording until the locale pack supplies each
-// new term. Use standalone labels where the words would need inflection.
+// Use standalone labels where the words would need inflection.
 function language () {
   return (window.store?.config?.language || window.initLanguage || 'en_us').split('_')[0]
 }
@@ -7,15 +6,13 @@ function language () {
 export function passwordLabel (kind) {
   const lang = window.getLang()
   const type = window.translate(kind)
-  if (!lang?.[kind]) return `${type} password`
   if (language() === 'en') return `${type} ${lang.password}`
   if (['zh', 'ja'].includes(language())) return type + lang.password
   return `${window.translate('password')} (${type})`
 }
 
 export function hostActionLabel (action, activity) {
-  const term = window.getLang()?.[activity]
-  if (!term) return window.capitalizeFirstLetter(action) + ' ' + activity
+  const term = window.getLang()[activity]
   const verb = window.translate(action)
   if (language() === 'en') return `${verb} ${term}`
   if (language() === 'zh') return verb + term
@@ -23,8 +20,7 @@ export function hostActionLabel (action, activity) {
 }
 
 export function characterRange (min, max) {
-  const unit = window.getLang()?.characters || 'characters'
-  return `${min}–${max} ${unit}`
+  return `${min}–${max} ${window.getLang().characters}`
 }
 
 export function hostStatusLabel (step) {
@@ -33,8 +29,8 @@ export function hostStatusLabel (step) {
     case 'idle': return e('ready')
     case 'starting': return e('starting') + '…'
     case 'connecting': return e('connecting') + '…'
-    case 'listening': return e('Waiting for connection')
-    case 'connected': return e('Sharing desktop')
-    case 'error': return e('Unable to start')
+    case 'listening': return e('waitingForConnection')
+    case 'connected': return e('sharingDesktop')
+    case 'error': return e('unableToStart')
   }
 }

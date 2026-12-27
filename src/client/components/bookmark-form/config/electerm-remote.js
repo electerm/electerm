@@ -32,7 +32,7 @@ export default {
         {
           validator: (_, value) => !value || isLanAddress(value)
             ? Promise.resolve()
-            : Promise.reject(new Error(e('Enter a private LAN IPv4 address.')))
+            : Promise.reject(new Error(e('remotePrivateIpRequired')))
         }
       ]
     },

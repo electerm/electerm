@@ -30,7 +30,7 @@ export default auto(function ActiveSessions () {
                   </div>
                   <Button
                     danger icon={<DisconnectOutlined />}
-                    title={incoming ? e('Disconnect this viewer and keep listening') : undefined}
+                    title={incoming ? e('remoteDisconnectViewer') : undefined}
                     onClick={() => disconnectSession(id, e('disconnected'))}
                   >
                     {e('disconnect')}

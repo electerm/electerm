@@ -34,7 +34,10 @@ export function remotePeer (update, video, tabId) {
   let closed = false
   const unsubscribe = window.api.onRemoteDesktop(({ id: target, type, value, stopped }) => {
     if (target !== id || closed) return
-    if (type === 'closed') return close(value, stopped)
+    if (type === 'closed') {
+      // Localize common session events and preserve diagnostic text from the OS.
+      return close(value?.messageKey ? window.translate(value.messageKey) : value, stopped)
+    }
     if (type === 'authenticated') {
       address = value.viewer
       connecting(value.viewer)
@@ -71,7 +74,7 @@ export function remotePeer (update, video, tabId) {
   }
 
   pc.onconnectionstatechange = () => {
-    if (['failed', 'disconnected', 'closed'].includes(pc.connectionState)) close('Connection ended.')
+    if (['failed', 'disconnected', 'closed'].includes(pc.connectionState)) close(window.translate('connectionEnded'))
   }
 
   function bind (data) {
