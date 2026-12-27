@@ -99,23 +99,37 @@ test('printable host layout labels keep their native key through repeats and rel
   press('IntlBackslash', '<')
   key('IntlBackslash', false)
   press('ShiftLeft', 'a')
-  press('KeyA', 'command')
+  assert.equal(press('KeyA', 'command'), false)
   assert.equal(press('unknown', 'a'), false)
   assert.deepEqual(calls, [
     ['key', 'z', 'down', []], ['key', 'z', 'down', []], ['key', 'z', 'up'],
     ['key', 'q', 'down', []], ['key', 'q', 'up'],
     ['key', '+', 'down', []], ['key', '+', 'up'],
     ['key', '<', 'down', []], ['key', '<', 'up'],
-    ['key', 'shift', 'down', []], ['key', 'a', 'down', []]
+    ['key', 'shift', 'down', []]
   ])
+})
+
+test('unsupported host characters never press a different physical key', () => {
+  const german = { Minus: 'ß', Slash: '-' }
+  for (const platform of ['darwin', 'win32', 'linux']) {
+    const { handle, calls, release } = setup(platform)
+    for (const down of [true, false]) {
+      assert.equal(handle({ type: 'key', code: 'Minus', down }, german), false)
+      assert.equal(handle({ type: 'key', code: 'Slash', down }, german), true)
+    }
+    release()
+    assert.deepEqual(calls, [['key', '-', 'down', []], ['key', '-', 'up']])
+  }
 })
 
 test('macOS keeps the first printable layout across shares using the same RobotJS addon', () => {
   const { handle, release, calls, robot } = setup('darwin')
   const us = { KeyY: 'y', KeyZ: 'z' }
-  const german = { KeyY: 'z', KeyZ: 'y' }
+  const german = { KeyY: 'z', KeyZ: 'y', Minus: 'ß' }
   const down = code => ({ type: 'key', code, down: true })
   handle(down('ShiftLeft'), german)
+  assert.equal(handle(down('Minus'), german), false)
   handle(down('KeyY'), us)
   release()
   const next = createRemoteInput(robot, { x: 0, y: 0, width: 800, height: 600 }, 'darwin')

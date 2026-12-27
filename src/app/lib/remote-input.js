@@ -53,12 +53,16 @@ function createRemoteInput (robot, bounds, platform = process.platform) {
     if (heldKeys.has(code)) {
       name = heldKeys.get(code)
     } else if (down && name.length === 1) {
-      if (platform === 'darwin') {
-        if (!macLayouts.has(robot)) macLayouts.set(robot, layout)
-        layout = macLayouts.get(robot)
-      }
+      const mac = platform === 'darwin'
+      if (mac && macLayouts.has(robot)) layout = macLayouts.get(robot)
       const label = layout?.[code]
-      if (typeof label === 'string' && /^[!-~]$/.test(label)) name = label.toLowerCase()
+      if (label !== undefined) {
+        // RobotJS only accepts one-byte printable names. A US fallback
+        // could hit a different key (German Minus is ß, Slash is -).
+        if (typeof label !== 'string' || !/^[!-~]$/.test(label)) return false
+        name = label.toLowerCase()
+      }
+      if (mac && !macLayouts.has(robot)) macLayouts.set(robot, layout)
     }
     // On macOS RobotJS posts the left-side key for a modifier flag, even
     // for right_shift etc. Release the same physical key it pressed.

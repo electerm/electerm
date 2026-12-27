@@ -43,9 +43,11 @@ Turn on **Start listening when Electerm opens** to listen automatically after lo
 - Electerm installs RobotJS for mouse and keyboard control. If its native module is missing or cannot load, you can still use Electerm and connect as a viewer, but you cannot host a session.
 - On Linux, hosting requires an X11 session. On Windows, control is limited to applications the running user can control.
 
-Sessions require a private IPv4 network and an unlocked desktop. There is no relay, audio, clipboard sync or file transfer. Changes to the display configuration can end the session.
+Sessions require a private IPv4 network and an unlocked desktop. If the desktop is locked at startup, unlock it and start listening manually. There is no relay, audio, clipboard sync or file transfer. Changes to the display configuration can end the session.
 
 On Linux, Electerm checks for screen lock every half second. Some X11 screen lockers do not report their state to Electron. Stop sharing before locking or leaving the computer.
+
+Remote sends key positions using the host's keyboard layout. RobotJS can only map printable keys with a single ASCII character. Electerm skips unsupported keys such as `ß` on a German keyboard. If the host's keyboard layout is unavailable, Electerm assumes a US layout.
 
 Linux hosts ignore Num Lock and the numeric keypad's plus and multiply keys. Use the main keyboard for `+` and `*` with the host's keyboard layout.
 

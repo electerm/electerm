@@ -21,6 +21,8 @@ function temporaryPassword (owner, documentId) {
 
 function start (documents, documentId, id, hosting, { host, port, sdp, password }) {
   if (sessions.has(id) || (hosting && sharing)) throw new Error('Electerm Remote is already running.')
+  // Auto-start can finish loading preferences after the lock event.
+  if (powerMonitor.getSystemIdleState(1) === 'locked') throw new Error('Unlock the desktop before starting Electerm Remote.')
   const owner = documents.owner(documentId)
   const robot = hosting && platform.hostInput()
   const link = signaling.createSignaling(host, port, notify)

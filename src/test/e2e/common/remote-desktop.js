@@ -226,6 +226,12 @@ module.exports = async function remoteDesktop () {
     await expect(both).toBeChecked()
     await startup.click()
     await expect.poll(saved).toEqual({ host: '127.0.0.1', port, autoStart: true })
+    // Auto-start may run after the lock-screen event has already fired.
+    await host.evaluate(({ powerMonitor }) => { powerMonitor.getSystemIdleState = () => 'locked' })
+    await sharing.reload()
+    await expect.poll(() => sharing.evaluate(() => window.store?.remoteHost.error)).toContain('Unlock the desktop')
+    expect(await tryBind(port)).toBe(port)
+    await host.evaluate(({ powerMonitor }) => { powerMonitor.getSystemIdleState = () => 'active' })
     await sharing.reload()
     await expect(remote).toHaveAccessibleName('Electerm Remote · Waiting for connection')
     // Auto-start accepts a saved password with no interaction on the host.
