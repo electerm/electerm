@@ -76,7 +76,7 @@ async function setPassword ({ password, allowTemporary }) {
   return both ? 'both' : 'static'
 }
 
-async function credentials (temporary) {
+async function readRegistration () {
   const saved = await require('./last-state').get('remotePassword')
   await opaque.ready
   let record
@@ -87,10 +87,29 @@ async function credentials (temporary) {
     if (!record?.serverSetup || !record.registrationRecord) {
       throw new Error('Could not read the static password. Set a new password or switch to temporary passwords.')
     }
-    if (!saved.staticRecord) return { record }
   }
+  return { record, allowTemporary: !saved || !!saved.staticRecord }
+}
+
+async function credentials (temporary) {
+  const { record, allowTemporary } = await readRegistration()
+  if (!allowTemporary) return { record }
   temporary.display()
   return { record, temporary }
+}
+
+// Check a re-entered password locally before copying an invitation. The
+// stored registration cannot be used to reconstruct a static password.
+async function verifyStaticPassword (password) {
+  if (typeof password !== 'string' || password.trim().length < 12 || password.length > 256) return false
+  const { record } = await readRegistration()
+  if (!record) return false
+  const { clientLoginState, startLoginRequest } = opaque.client.startLogin({ password })
+  const { serverLoginState, loginResponse } = opaque.server.startLogin({ ...record, userIdentifier, startLoginRequest })
+  const result = opaque.client.finishLogin({ clientLoginState, loginResponse, password })
+  if (!result) return false
+  opaque.server.finishLogin({ serverLoginState, finishLoginRequest: result.finishLoginRequest })
+  return true
 }
 
 // Bind both proofs to this TLS connection before exchanging WebRTC
@@ -162,4 +181,4 @@ async function viewerLogin (password) {
   }
 }
 
-module.exports = { register, createTemporaryPassword, passwordMode, setPassword, credentials, hostLogin, viewerLogin }
+module.exports = { register, createTemporaryPassword, passwordMode, setPassword, verifyStaticPassword, credentials, hostLogin, viewerLogin }

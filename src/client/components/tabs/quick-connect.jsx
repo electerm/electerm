@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { Button, Space, Input } from 'antd'
 import { ArrowRightOutlined, ThunderboltOutlined } from '@ant-design/icons'
+import { REMOTE_PASSWORD_MASK } from '../../common/parse-quick-connect'
 import message from '../common/message'
 import InputAutoFocus from '../common/input-auto-focus'
 import HelpIcon from '../common/help-icon'
@@ -28,6 +29,11 @@ export default function QuickConnect ({ batch, inputOnly }) {
   const [showInput, setShowInput] = useState(false)
   const [inputValue, setInputValue] = useState('')
   const inputRef = useRef(null)
+  const remote = /^\s*electerm-remote:\/\//i.test(inputValue) ||
+    (/^\s*electerm:\/\//i.test(inputValue) && /[?&](type|tp)=electerm-remote(?:&|$)/.test(inputValue))
+  const displayValue = remote
+    ? inputValue.replace(/^(\s*electerm(?:-remote)?:\/\/:)[^?]+@/i, '$1' + REMOTE_PASSWORD_MASK + '@')
+    : inputValue
 
   // When inputOnly is true, always show the input (without auto-focus)
   useEffect(() => {
@@ -46,7 +52,13 @@ export default function QuickConnect ({ batch, inputOnly }) {
   }
 
   function handleChange (e) {
-    setInputValue(e.target.value)
+    const value = e.target.value
+    // Keep the original password when typing the address after the masked
+    // prefix. Replacing the field discards the old credentials.
+    const appended = e.nativeEvent.data
+    setInputValue(displayValue !== inputValue && appended && value === displayValue + appended
+      ? inputValue + appended
+      : value)
   }
 
   const handleConnect = () => {
@@ -70,11 +82,11 @@ export default function QuickConnect ({ batch, inputOnly }) {
     }
     const inputProps = {
       ref: inputRef,
-      value: inputValue,
+      value: displayValue,
       onChange: handleChange,
       className: 'width-100 quick-connect-input',
       onPressEnter: handleConnect,
-      placeholder: 'ssh|rdp|vnc|spice|serial|http|https://[username]:[password]@host:port?opts={...}',
+      placeholder: 'ssh|rdp|vnc|electerm-remote|spice|serial|http|https://[username]:[password]@host:port?opts={...}',
       prefix: inputOnly ? <HelpIcon link={wiki} /> : undefined
     }
     const iconProps = {

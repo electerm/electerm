@@ -67,9 +67,10 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password 
 function dispatch (documents, documentId, action, id, data) {
   if (action === 'addresses') return signaling.addresses()
   if (action === 'passwordMode') return passwords.passwordMode()
-  if (action === 'temporaryPassword') {
-    const owner = documents.owner(documentId)
+  if (action === 'temporaryPassword' || action === 'verifyStaticPassword') {
     if (sharing?.control) throw new Error('Password hidden while sharing.')
+    if (action === 'verifyStaticPassword') return passwords.verifyStaticPassword(data)
+    const owner = documents.owner(documentId)
     return temporaryPassword(owner, documentId).display(data === true)
   }
   if (action === 'setPassword') {

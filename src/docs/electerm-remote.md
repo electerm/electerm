@@ -14,10 +14,13 @@ Switching between the two static password options preserves the saved password. 
 
 ## Connect
 
-1. On the host, select a private IPv4 address reachable from the viewer and click **Start sharing**. You can close Settings while waiting.
-2. On the viewer, create an **Electerm Remote** bookmark with the host address and port. Optionally save the static password in the bookmark for automatic connection. For a temporary password, leave the bookmark password blank.
-3. Choose **Save and connect**. If prompted, enter the password on the viewer. Click inside the video to send keyboard input.
-4. Click **Stop sharing** on the host to stop the session and listener. Disconnecting from the viewer leaves the host ready for a new connection.
+On the host, select a private IPv4 address reachable from the viewer and click **Start sharing**. When the status reads **Waiting for connection**, choose how to connect.
+
+- **Quick Connect** — Click the copy icon beside the temporary or static Quick Connect string. Paste the string into **Quick Connect** on the viewer and press Enter. The static preview stays masked. If you already closed Settings after setting the static password, enter it again when copying. **The clipboard contains the full password.** Share the string privately. A temporary string expires when the password changes.
+- **Address only** — Enter `electerm-remote://192.168.1.10:7443` in Quick Connect with the host's address and port. Enter the password when prompted.
+- **Bookmark** — Create an **Electerm Remote** bookmark on the viewer with the host address and port. Optionally save the static password for automatic connection. For a temporary password, leave the bookmark password blank. Choose **Save and connect**.
+
+Click inside the video to send keyboard input. Click **Stop sharing** on the host to stop the session and listener. Disconnecting from the viewer leaves the host ready for a new connection.
 
 ## Manage sessions
 

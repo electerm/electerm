@@ -17,7 +17,7 @@ import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields.js'
 import { DEFAULT_PORTS, TYPE_DEFAULT_VALUES, hasSshIdentity } from './parse-quick-connect.js'
 
 // the protocols a bookmark type can actually be expressed as
-const STRINGIFY_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', 'ftp']
+const STRINGIFY_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', 'ftp', 'electerm-remote']
 
 // carried by the URL itself, internal to the config, or not connection data
 const SKIP_FIELDS = [
@@ -121,15 +121,15 @@ export function stringifyQuickConnect (bookmark = {}) {
     return ''
   }
 
-  const name = username || user
+  const name = type === 'electerm-remote' ? '' : username || user
   // SPICE has no user name and VNC often none, so a password can stand alone
   const secret = isBlank(password) ? '' : `:${encodeURIComponent(password)}`
   const auth = name || secret
     ? encodeURIComponent(name || '') + secret + '@'
     : ''
 
-  // a default port is restored by the parser, so leave it out
-  const portStr = !isBlank(port) && Number(port) !== DEFAULT_PORTS[type]
+  // Show the listening port in Remote invitations, even when it is the default.
+  const portStr = !isBlank(port) && (type === 'electerm-remote' || Number(port) !== DEFAULT_PORTS[type])
     ? `:${port}`
     : ''
 

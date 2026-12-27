@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { auto } from 'manate/react'
 import { Badge, Button, Input, InputNumber, Radio, Select, Space, Switch } from 'antd'
 import { CopyOutlined, PlayCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
@@ -7,13 +7,14 @@ import { electermRemoteWikiLink, terminalRemoteLabel } from '../../common/consta
 import HelpIcon from '../common/help-icon'
 import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layout'
 import ActiveSessions from './active-sessions'
+import RemoteQuickConnect from './remote-quick-connect'
 import { savePreferences, setPassword, startHost, stopHost } from './host'
 import { hostStatus } from './lan'
 import './remote.styl'
 
 const e = window.translate
 
-function TemporaryPassword () {
+function TemporaryPassword ({ endpoint }) {
   const [current, setCurrent] = useState(null)
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
@@ -63,6 +64,7 @@ function TemporaryPassword () {
       </Space.Compact>
       {error && <span role='alert' className='settings-error'>{error}</span>}
       <span>{e('Refreshes every 30 minutes. You can reconnect with this password until it changes.')}</span>
+      {endpoint && current && <RemoteQuickConnect {...endpoint} temporary={current.password} />}
     </>
   )
 }
@@ -71,6 +73,7 @@ export default auto(function RemoteSettings () {
   const { preferences, step, error, passwordMode, savingPassword } = window.store.remoteHost
   const hasPassword = passwordMode !== 'temporary'
   const [password, setDraft] = useState('')
+  const justSet = useRef('')
   const [addresses, setAddresses] = useState(null)
   const [addressError, setAddressError] = useState('')
   const [draftPort, setDraftPort] = useState()
@@ -79,8 +82,17 @@ export default auto(function RemoteSettings () {
   const connected = step === 'connected'
   const host = preferences?.host || addresses?.[0]
   const port = draftPort === undefined ? preferences?.port : draftPort
-  const valid = addresses?.includes(host) && port > 0 && port <= 65535
+  const valid = addresses?.includes(host) && Number.isInteger(port) && port > 0 && port <= 65535
+  const hidden = connected || step === 'connecting'
+  const endpoint = valid && !hidden && !savingPassword && { host, port }
   const autoLabel = e('Start listening when Electerm opens')
+
+  // Allow one-click copying right after setting a password. Keep it local
+  // to this settings view and discard it before sharing the screen.
+  useEffect(() => {
+    if (hidden) justSet.current = ''
+    return () => { justSet.current = '' }
+  }, [hidden])
 
   useEffect(() => {
     let disposed = false
@@ -99,7 +111,10 @@ export default auto(function RemoteSettings () {
   }
 
   async function changePassword (value) {
-    if (await setPassword(value, passwordMode === 'both')) setDraft('')
+    if (await setPassword(value, passwordMode === 'both')) {
+      justSet.current = value || ''
+      setDraft('')
+    }
   }
 
   function start () {
@@ -124,7 +139,7 @@ export default auto(function RemoteSettings () {
         {!idle && (
           <div className='preferences-row stacked'>
             <strong className='remote-code'>{host}:{port}</strong>
-            {step === 'listening' && <span>{e('On the other computer, open an Electerm Remote bookmark with this address and port. You can close Settings while you wait.')}</span>}
+            {step === 'listening' && <span>{e('On the other computer, use Quick Connect or an Electerm Remote bookmark. You can close Settings while you wait.')}</span>}
           </div>
         )}
         {(error || addressError || (idle && missing)) && (
@@ -148,9 +163,11 @@ export default auto(function RemoteSettings () {
           )}
           {passwordMode === 'static'
             ? <span>{e('Anyone with this password can connect whenever Electerm is listening.')}</span>
-            : connected || step === 'connecting'
+            : hidden
               ? <span>{e('Temporary password hidden while sharing.')}</span>
-              : preferences && <TemporaryPassword />}
+              : preferences && <TemporaryPassword endpoint={endpoint} />}
+          {hasPassword && endpoint && <RemoteQuickConnect key={host + ':' + port} {...endpoint} justSet={justSet} />}
+          {endpoint && <span>{e('Copied Quick Connect strings include the password. Share them privately.')}</span>}
           <span>{e('The viewer can see your primary display and control your keyboard and mouse without further approval.')}</span>
         </div>
         {idle && preferences && (

@@ -2,7 +2,7 @@
  * Quick Connect String Parser
  * Parses connection strings according to temp/quick-connect.wiki.md specification
  *
- * Supported Protocols: ssh, telnet, vnc, rdp, spice, serial, ftp, http, https, electerm
+ * Supported Protocols: ssh, telnet, vnc, rdp, spice, serial, ftp, http, https, electerm, electerm-remote
  *
  * Basic Format:
  * protocol://[username:password@]host[:port]?anyQueryParam=anyValue&opts={"key":"value"}
@@ -21,7 +21,16 @@
 
 const DANGEROUS_SESSION_FIELDS = require('./dangerous-session-fields')
 
-const SUPPORTED_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', 'ftp', 'http', 'https', 'electerm']
+const SUPPORTED_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', 'ftp', 'http', 'https', 'electerm', 'electerm-remote']
+
+const REMOTE_PASSWORD_MASK = '********'
+
+function isRemoteLanAddress (host) {
+  return typeof host === 'string' &&
+    /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.)/.test(host) &&
+    host.split('.').length === 4 &&
+    host.split('.').every(part => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255)
+}
 
 /**
  * Deny list for opts keys.
@@ -60,6 +69,7 @@ const DEFAULT_PORTS = {
   telnet: 23,
   vnc: 5900,
   rdp: 3389,
+  'electerm-remote': 7443,
   spice: 5900,
   serial: undefined, // Serial doesn't have a default port
   ftp: 21,
@@ -99,6 +109,7 @@ const TYPE_DEFAULT_VALUES = {
   rdp: {
     port: 3389
   },
+  'electerm-remote': { port: DEFAULT_PORTS['electerm-remote'] },
   spice: {
     port: 5900,
     viewOnly: false,
@@ -220,7 +231,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     const input = trimmed.replace(/\/+$/, '')
 
     // Detect protocol
-    const protocolMatch = input.match(/^(ssh|telnet|vnc|rdp|spice|serial|ftp|https?|electerm):\/\//i)
+    const protocolMatch = input.match(/^(ssh|telnet|vnc|rdp|spice|serial|ftp|https?|electerm|electerm-remote):\/\//i)
 
     let protocol = ''
     let connectionString = ''
@@ -581,6 +592,12 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
       })
     }
 
+    if (finalProtocol === 'electerm-remote') {
+      if (!isRemoteLanAddress(opts.host) || opts.username || (port && !/^\d+$/.test(port)) ||
+        connectionString.endsWith(':') || !Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535) return null
+      // Selecting the masked preview instead of using Copy still opens a password prompt.
+      if (opts.password === REMOTE_PASSWORD_MASK) delete opts.password
+    }
     return opts
   } catch (error) {
     console.error('Error parsing quick connect string:', error)
@@ -609,6 +626,8 @@ module.exports = {
   parseQuickConnect,
   getDefaultPort,
   getSupportedProtocols,
+  isRemoteLanAddress,
+  REMOTE_PASSWORD_MASK,
   hasSshIdentity,
   inferSshAuthType,
   SUPPORTED_PROTOCOLS,
