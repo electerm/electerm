@@ -61,6 +61,9 @@ function createRemoteInput (robot, bounds, platform = process.platform) {
       if (name === 'numpad_lock') return false
       name = name.slice(-1)
     }
+    // RobotJS omits the extended scan-code flag for Windows keypad
+    // divide, so use the same layout-checked fallback as on X11.
+    if (platform === 'win32' && code === 'NumpadDivide') name = '/'
     // RobotJS accepts single ASCII characters, including punctuation that
     // is unshifted on the host but shifted on a US keyboard. Keep the
     // selected native key stable across repeats and keyup.

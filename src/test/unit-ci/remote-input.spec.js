@@ -145,6 +145,18 @@ test('X11 keypad fallbacks require an unshifted main key on the current host lay
   ])
 })
 
+test('Windows keypad divide only uses a main slash that the host can type unshifted', () => {
+  const { handle, key, calls } = setup('win32')
+  const divide = { type: 'key', code: 'NumpadDivide', down: true }
+  assert.equal(handle(divide, { Slash: '-', Digit7: '7', NumpadDivide: '/' }), false)
+  assert.equal(handle(divide, { Slash: '/', NumpadDivide: '/' }), true)
+  key('Slash')
+  key('NumpadDivide', false)
+  assert.deepEqual(calls, [['key', '/', 'down', []], ['key', '/', 'down', []]])
+  key('Slash', false)
+  assert.deepEqual(calls.at(-1), ['key', '/', 'up'])
+})
+
 test('macOS keeps the first printable layout across shares using the same RobotJS addon', () => {
   const { handle, release, calls, robot } = setup('darwin')
   const us = { KeyY: 'y', KeyZ: 'z' }
