@@ -25,7 +25,7 @@ test('web keeps Themes in the default sidebar and hides Remote in custom layouts
   assert.deepEqual(normalizeLeftSideBarIcons(['setting', 'remoteHost', 'widgets']), ['setting', 'widgets'])
 })
 
-test('only the previous default sidebar switches from Themes to Remote on upgrade', async t => {
+test('desktop adds Remote once to default and customized sidebars on upgrade', async t => {
   const previous = ['bookmarks', 'quickConnect', 'terminalThemes', 'setting', 'settingSync', 'widgets']
   let saved = { leftSideBarIcons: previous }
   const load = Module._load
@@ -41,8 +41,21 @@ test('only the previous default sidebar switches from Themes to Remote on upgrad
   assert.deepEqual(config.leftSideBarIcons, defaults.leftSideBarIcons)
   saved = { ...config, leftSideBarIcons: previous }
   assert.deepEqual((await getConfig()).config.leftSideBarIcons, previous)
-  saved = { leftSideBarIcons: ['terminalThemes', 'bookmarks'] }
-  assert.deepEqual((await getConfig()).config.leftSideBarIcons, saved.leftSideBarIcons)
+
+  const custom = ['terminalThemes', 'bookmarks']
+  for (const version of [undefined, 2]) {
+    saved = { leftSideBarIcons: custom, leftSideBarIconsVersion: version }
+    const upgraded = (await getConfig()).config
+    assert.deepEqual(upgraded.leftSideBarIcons, [...custom, 'remoteHost'])
+    saved = { ...upgraded, leftSideBarIcons: custom }
+    assert.deepEqual((await getConfig()).config.leftSideBarIcons, custom)
+  }
+
+  const reordered = ['widgets', 'remoteHost', 'quickConnect']
+  saved = { leftSideBarIcons: reordered }
+  assert.deepEqual((await getConfig()).config.leftSideBarIcons, reordered)
+  saved = { leftSideBarIcons: [] }
+  assert.deepEqual((await getConfig()).config.leftSideBarIcons, defaults.leftSideBarIcons)
 })
 
 test('a concurrent legacy settings save preserves the migrated AI profile selection', async t => {

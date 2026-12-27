@@ -4,7 +4,7 @@ Use two Electerm desktop apps on a trusted LAN. Both computers need a version th
 
 ## Choose a password on the host
 
-Open **Settings → Electerm Remote** or click the desktop icon in the left sidebar. Stop listening before changing the password.
+Open **Settings → Electerm Remote**, click the desktop icon in the left sidebar, or select **Electerm Remote Host** below the **Host** field in an Electerm Remote bookmark. Stop listening before changing the password.
 
 - **Temporary password** is the default. Settings shows it in plain text while the host is idle or listening. Share it privately. It refreshes automatically every 30 minutes, and you can reconnect with it until it changes. Click the refresh button beside it to replace it immediately. The password is hidden during screen sharing. Expiration blocks new connections with the old password and leaves an active session connected.
 - **Static password** is selected when you set a static password. Enter a unique password of 12 to 256 characters and click **Save password**. The host keeps a local verification record and generates no temporary password in this mode.
@@ -26,7 +26,7 @@ With **Hide IP** enabled, Electerm masks addresses in session details and Quick 
 
 ## Manage sessions
 
-Open **Settings → Electerm Remote → Sessions** to see each connected computer and when it connected. **Incoming** means someone is controlling this computer. **Outgoing** means you are viewing another computer.
+The sidebar badge counts active connections. Click the icon or open **Settings → Electerm Remote → Sessions** to see each connected computer and when it connected. **Incoming** means someone is controlling this computer. **Outgoing** means you are viewing another computer.
 
 **Disconnect** ends only the selected session. Disconnecting an incoming viewer leaves the host listening, so the viewer can reconnect with a valid password. Use **Stop sharing** to disconnect the viewer and stop listening.
 

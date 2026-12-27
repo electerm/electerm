@@ -1,4 +1,6 @@
 import { createElement } from 'react'
+import { Button } from 'antd'
+import { DesktopOutlined } from '@ant-design/icons'
 import { formItemLayout } from '../../../common/form-layout.js'
 import { electermRemoteWikiLink, terminalRemoteType, terminalRemoteLabel } from '../../../common/constants.js'
 import HelpIcon from '../../common/help-icon.jsx'
@@ -26,6 +28,13 @@ export default {
         e('host'),
         createElement(HelpIcon, { link: electermRemoteWikiLink })
       ),
+      extra: !window.et.isWebApp && createElement(Button, {
+        type: 'link',
+        size: 'small',
+        icon: createElement(DesktopOutlined, { 'aria-hidden': true }),
+        title: `${e('setting')} → ${terminalRemoteLabel}`,
+        onClick: () => window.store.openRemoteHost()
+      }, createElement('span', { className: 'under-line' }, `${terminalRemoteLabel} Host`)),
       normalize: value => value?.trim(),
       rules: [
         ...commonFields.host.rules,

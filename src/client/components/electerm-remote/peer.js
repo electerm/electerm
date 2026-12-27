@@ -42,7 +42,7 @@ export function remotePeer (update, video, tabId) {
     }
     if (type === 'authenticated') {
       address = value.viewer
-      connecting(value.viewer)
+      connecting()
       return share(value.sdp)
     }
     if (type === 'answer') {
@@ -71,8 +71,8 @@ export function remotePeer (update, video, tabId) {
     close(err.message.replace(/^Error invoking remote method 'async': Error: /, ''))
   }
 
-  function connecting (viewer) {
-    update('connecting', viewer)
+  function connecting () {
+    update('connecting')
     timer = setTimeout(() => setupFailed(window.translate('remoteTimedOut')), 20000)
   }
 

@@ -29,10 +29,9 @@ export function startHost () {
   if (peer || window.store.remoteHost.savingPassword) return
   const state = window.store.remoteHost
   const { host, port } = state.preferences
-  Object.assign(state, { step: 'starting', error: '', viewer: '' })
+  Object.assign(state, { step: 'starting', error: '' })
   peer = remotePeer((type, value, stopped) => {
     if (type === 'listening') state.passwordMode = value
-    if (type === 'connecting') state.viewer = value
     if (type === 'closed') {
       peer = null
       // A consumed invitation cannot be reused. Keep listening with a new
@@ -53,7 +52,7 @@ export function startHost () {
 export function stopHost () {
   peer?.close()
   peer = null
-  Object.assign(window.store.remoteHost, { step: 'idle', error: '', viewer: '' })
+  Object.assign(window.store.remoteHost, { step: 'idle', error: '' })
 }
 
 export async function setPassword (password, allowTemporary) {

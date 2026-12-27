@@ -20,6 +20,23 @@ function migrateRightClickBehavior (userConfig) {
   delete userConfig.pasteWhenContextMenu
 }
 
+function migrateLeftSideBarIcons (userConfig) {
+  const { leftSideBarIcons: icons, leftSideBarIconsVersion: version } = userConfig
+  if (version >= defaultSetting.leftSideBarIconsVersion) return
+
+  // The next preferences save records the version even if Remote is then hidden.
+  userConfig.leftSideBarIconsVersion = defaultSetting.leftSideBarIconsVersion
+  // Only the original default layout replaces Themes. Keep custom layouts in order.
+  const wasDefault = version === undefined && isDeepStrictEqual(icons, [
+    'bookmarks', 'quickConnect', 'terminalThemes', 'setting', 'settingSync', 'widgets'
+  ])
+  if (!Array.isArray(icons) || !icons.length || wasDefault) {
+    delete userConfig.leftSideBarIcons
+  } else if (!icons.includes('remoteHost')) {
+    userConfig.leftSideBarIcons = [...icons, 'remoteHost']
+  }
+}
+
 exports.getConfig = async (inited) => {
   const userConfig = await dbAction('data', 'findOne', {
     _id: userConfigId
@@ -32,14 +49,7 @@ exports.getConfig = async (inited) => {
   delete userConfig.hashedPassword
   delete userConfig.salt
   migrateRightClickBehavior(userConfig)
-  // Preferences include the full default layout. Upgrade that exact list
-  // once, so users can still put Themes back in the same position later.
-  if (userConfig.leftSideBarIconsVersion === undefined && isDeepStrictEqual(
-    userConfig.leftSideBarIcons,
-    ['bookmarks', 'quickConnect', 'terminalThemes', 'setting', 'settingSync', 'widgets']
-  )) {
-    delete userConfig.leftSideBarIcons
-  }
+  migrateLeftSideBarIcons(userConfig)
   const port = inited
     ? globalState.get('config').port
     : await getPort()

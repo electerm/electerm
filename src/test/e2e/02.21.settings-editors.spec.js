@@ -411,6 +411,7 @@ async function checkEditors (labels) {
     app = await electron.launch(options)
     const reopened = await app.firstWindow()
     await reopened.waitForFunction(() => window.store?.config.cursorBlink)
+    expect(await reopened.evaluate(() => window.store.config.leftSideBarIcons)).toEqual(['bookmarks'])
     expect(await reopened.evaluate(() => window.store.config.terminalDownloadDirectory)).toBe(root)
     expect(await reopened.evaluate(() => window.store.config.fontSize)).toBe(22)
     expect(await reopened.evaluate(() => window.store.config.keyword2FA)).toBe('updated')
