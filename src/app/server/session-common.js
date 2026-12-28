@@ -8,7 +8,9 @@ exports.commonExtends = function (Cls) {
       return {}
     }
     return envs.split(' ').reduce((p, k) => {
-      const [key, value] = k.split('=')
+      // only the first = ends the name, the value can contain more
+      const [key, ...rest] = k.split('=')
+      const value = rest.join('=')
       if (key && value) {
         p[key] = value
       }
