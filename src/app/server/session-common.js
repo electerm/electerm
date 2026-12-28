@@ -2,6 +2,8 @@
  * terminal/sftp/serial class
  */
 
+const { StringDecoder } = require('string_decoder')
+
 exports.commonExtends = function (Cls) {
   Cls.prototype.customEnv = function (envs) {
     if (!envs) {
@@ -46,13 +48,14 @@ exports.commonExtends = function (Cls) {
         if (err) reject(err)
         if (stream) {
           let r = ''
+          // A character can be split between two chunks
+          const decoder = new StringDecoder('utf8')
           stream
             .on('data', function (data) {
-              const d = data.toString()
-              r = r + d
+              r = r + decoder.write(data)
             })
             .on('close', (code, signal) => {
-              resolve(r)
+              resolve(r + decoder.end())
             })
         } else {
           resolve('')
@@ -81,6 +84,8 @@ exports.commonExtends = function (Cls) {
       let stream
       let stdout = ''
       let stderr = ''
+      const stdoutDecoder = new StringDecoder('utf8')
+      const stderrDecoder = new StringDecoder('utf8')
       let exitCode = null
       const clearTimers = () => {
         if (timer) {
@@ -106,6 +111,8 @@ exports.commonExtends = function (Cls) {
         }
         settled = true
         clearTimers()
+        stdout += stdoutDecoder.end()
+        stderr += stderrDecoder.end()
         resolve({ stdout, stderr, exitCode, timedOut })
       }
       const closeChannel = channel => {
@@ -144,11 +151,11 @@ exports.commonExtends = function (Cls) {
         }
         if (timeoutMs > 0 && totalTimeoutMs <= 0) timer = setTimeout(onTimeout, timeoutMs)
         stream.on('data', (data) => {
-          stdout += data.toString()
+          stdout += stdoutDecoder.write(data)
         })
         if (stream.stderr) {
           stream.stderr.on('data', (data) => {
-            stderr += data.toString()
+            stderr += stderrDecoder.write(data)
           })
         }
         stream.on('exit', (code) => {

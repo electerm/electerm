@@ -54,6 +54,22 @@ describe('execCommand – session layer', () => {
     assert.equal(r.timedOut, false)
   })
 
+  test('keeps characters that are split between two chunks', async () => {
+    const [stdout, stderr] = [Buffer.from('日本語'), Buffer.from('ошибка')]
+    const client = makeClient((stream) => {
+      stream.emit('data', stdout.subarray(0, 4))
+      stream.stderr.emit('data', stderr.subarray(0, 3))
+      stream.emit('data', stdout.subarray(4))
+      stream.stderr.emit('data', stderr.subarray(3))
+      stream.emit('close')
+    })
+    const session = makeSession(client)
+    const r = await session.execCommand('ls')
+    assert.equal(r.stdout, '日本語')
+    assert.equal(r.stderr, 'ошибка')
+    assert.equal(await session.runCmd('ls'), '日本語')
+  })
+
   test('resolves non-zero exit codes without rejecting', async () => {
     const client = makeClient((stream) => {
       stream.stderr.emit('data', Buffer.from('boom'))
