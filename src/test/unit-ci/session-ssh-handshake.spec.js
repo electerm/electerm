@@ -24,40 +24,21 @@ function startHandshake (ask) {
   return { aborted, conn, options, ready }
 }
 
-test('the initial handshake preserves the logger and stops collecting offers on success', async t => {
+test('a similar message on an unrelated error does not trigger algorithm handling', async () => {
   const { conn, ready } = startHandshake(assert.fail)
-  const debug = t.mock.fn()
-  conn._protocol = { _debug: debug }
-  conn.emit('connect')
-  const trace = 'Handshake: (remote) C->S cipher: aes128-cbc'
-  conn._protocol._debug(trace)
-  assert.deepEqual(debug.mock.calls[0].arguments, [trace])
-  conn.emit('handshake')
-  assert.equal(conn._protocol._debug, debug)
-  conn.emit('ready')
-  await ready
-})
-
-test('malformed remote offers cannot leak into an error or reuse the previous category', async () => {
-  const { conn, ready } = startHandshake(assert.fail)
-  conn._protocol = {}
-  conn.emit('connect')
-  conn._protocol._debug?.('Handshake: (remote) Host key format: ssh-rsa')
-  conn._protocol._debug?.('Handshake: (remote) C->S cipher: <invalid>')
   const error = new Error('Handshake failed: no matching C->S cipher')
-  if (NegotiationError) error.remoteAlgorithms = ['<invalid>']
   error.level = 'handshake'
+  error.remoteAlgorithms = ['aes128-cbc']
   conn.emit('error', error)
   await assert.rejects(ready, error)
+  assert.equal(error.code, undefined)
   assert.equal(error.serverAlgorithms, undefined)
 })
 
 test('structured peer offers preserve padded GSSAPI names and exclude unsafe text', async () => {
   const { conn, ready } = startHandshake(assert.fail)
   const name = 'gss-group1-sha1-toWM5Slw5Ew8Mqkay+al2g=='
-  const error = new Error('Handshake failed: no matching key exchange algorithm')
-  error.level = 'handshake'
-  error.remoteAlgorithms = [name, '<invalid>', 'diffie-hellman-group14-sha1']
+  const error = new NegotiationError('key exchange algorithm', [name, '<invalid>', 'diffie-hellman-group14-sha1'])
   conn.emit('error', error)
   await assert.rejects(ready, error)
   assert.equal(error.serverAlgorithms, name + ',diffie-hellman-group14-sha1')
@@ -65,9 +46,8 @@ test('structured peer offers preserve padded GSSAPI names and exclude unsafe tex
 
 test('long peer offers are truncated between complete algorithm names', async () => {
   const { conn, ready } = startHandshake(assert.fail)
-  const error = new Error('Handshake failed: no matching key exchange algorithm')
-  error.level = 'handshake'
-  error.remoteAlgorithms = Array.from({ length: 80 }, (_, i) => 'algorithm-' + i + '@example.org')
+  const offer = Array.from({ length: 80 }, (_, i) => 'algorithm-' + i + '@example.org')
+  const error = new NegotiationError('key exchange algorithm', offer)
   conn.emit('error', error)
   await assert.rejects(ready, error)
   const names = error.serverAlgorithms.split(',')
@@ -80,10 +60,7 @@ test('long peer offers are truncated between complete algorithm names', async ()
 test('bookmark tests preserve the mismatch even when the offer cannot be shown', async t => {
   const message = 'Handshake failed: no matching C->S cipher'
   t.mock.method(Client.prototype, 'connect', function () {
-    const error = new Error(message)
-    error.level = 'handshake'
-    error.remoteAlgorithms = ['<invalid>']
-    this.emit('error', error)
+    this.emit('error', new NegotiationError('C->S cipher', ['<invalid>']))
   })
   const bookmark = { host: 'fixture.invalid', username: 'user', useSshAgent: false }
   await assert.rejects(testTerm(bookmark), { message })
