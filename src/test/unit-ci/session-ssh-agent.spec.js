@@ -829,16 +829,20 @@ describe('SSH agent auth', () => {
     fs.writeFileSync(configPath, ['Include ' + include, 'Host *', '  LocalForward 6743 localhost:23'].join('\n'))
     fs.writeFileSync(include, [
       'Host target relay', '  HostName 127.0.0.1', '  ServerAliveInterval 97', '  ServerAliveCountMax 8',
-      '  LocalForward 6742 localhost:22', '  RemoteForward [::1]:4400 localhost:44', '  DynamicForward 1080'
+      '  LocalForward 6742 localhost:22', '  RemoteForward [::1]:4400 localhost:44', '  DynamicForward 1080',
+      '  RemoteForward 9000 localhost:3000'
     ].join('\n'))
     const bookmarks = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     assert.deepEqual(bookmarks.map(b => b.title), ['target', 'relay'])
     for (const bookmark of bookmarks) {
       assert.equal(bookmark.keepaliveInterval, 97000)
       assert.equal(bookmark.keepaliveCountMax, 8)
-      assert.deepEqual(bookmark.sshTunnels.map(t => [t.sshTunnel, t.sshTunnelLocalHost, t.sshTunnelLocalPort, t.sshTunnelRemotePort]), [
-        ['forwardLocalToRemote', '127.0.0.1', 6742, 22], ['forwardLocalToRemote', '127.0.0.1', 6743, 23],
-        ['forwardRemoteToLocal', '::1', 4400, 44], ['dynamicForward', '127.0.0.1', 1080, undefined]
+      // [type, local host, local port, remote host, remote port]
+      assert.deepEqual(bookmark.sshTunnels.map(t => [t.sshTunnel, t.sshTunnelLocalHost, t.sshTunnelLocalPort, t.sshTunnelRemoteHost, t.sshTunnelRemotePort]), [
+        ['forwardLocalToRemote', '127.0.0.1', 6742, 'localhost', 22], ['forwardLocalToRemote', '127.0.0.1', 6743, 'localhost', 23],
+        // RemoteForward: the server listens (remote) and this machine is the target (local)
+        ['forwardRemoteToLocal', 'localhost', 44, '::1', 4400], ['forwardRemoteToLocal', 'localhost', 3000, '127.0.0.1', 9000],
+        ['dynamicForward', '127.0.0.1', 1080, undefined, undefined]
       ])
     }
   })
