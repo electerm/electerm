@@ -9,15 +9,11 @@
  * @return {object} {read: Boolean, write: Boolean, exec: Boolean}
  */
 
-import parseInt10 from './parse-int10'
+import parseInt10 from './parse-int10.js'
 
 function digit2permission (_d) {
   const d = parseInt10(_d)
-  const arr = d.toString(2).split('')
-  const len = arr.length
-  for (let a = len - 3, i = 0; i < a; i++) {
-    arr.unshift('0')
-  }
+  const arr = d.toString(2).padStart(3, '0').split('')
   const [rr, ww, xx] = arr
   const read = rr === '1'
   const write = ww === '1'
