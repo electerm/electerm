@@ -117,3 +117,22 @@ test('a failed source unlink removes the extra link', async t => {
   assert.equal(result.error, 'unlink failed')
   assert.deepEqual(readFiles(directory), { 'a.jpg': 'a.jpg' })
 })
+
+test('the date and the time of a new name are in the same time zone', async t => {
+  const { TZ } = process.env
+  t.after(() => {
+    if (TZ === undefined) delete process.env.TZ
+    else process.env.TZ = TZ
+  })
+  // At any moment, at least one of these zones has another date than UTC.
+  for (const zone of ['Etc/GMT-14', 'Etc/GMT+12']) {
+    process.env.TZ = zone
+    const directory = createFiles(t, ['a.jpg'])
+    const { birthtime } = fs.statSync(path.join(directory, 'a.jpg'))
+    const result = await widgetRun({ directory, template: '{date}_{time}.{ext}' })
+    assert.equal(result.success, true)
+    // The Swedish format is 2026-12-28 08:30:00
+    const expected = birthtime.toLocaleString('sv-SE').replace(' ', '_').replaceAll(':', '-')
+    assert.deepEqual(Object.keys(readFiles(directory)), [`${expected}.jpg`])
+  }
+})

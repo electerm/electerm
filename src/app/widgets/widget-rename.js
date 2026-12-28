@@ -1,6 +1,7 @@
 const fs = require('fs').promises
 const path = require('path')
 const { randomUUID } = require('crypto')
+const formatTime = require('../common/time')
 
 // Define defaults in one place
 const DEFAULTS = {
@@ -87,7 +88,7 @@ function processTemplate (template, filePath, index, startNumber, preserveCase, 
     },
     name: () => preserveCase ? parsedPath.name : parsedPath.name.toLowerCase(),
     ext: () => parsedPath.ext.slice(1),
-    date: () => date.toISOString().split('T')[0],
+    date: () => formatTime(date).split(' ')[0],
     time: () => date.toTimeString().split(' ')[0].replace(/:/g, '-'),
     random: () => Math.random().toString(36).substring(2, 8),
     parent: () => parsedPath.dir.split(path.sep).pop()
