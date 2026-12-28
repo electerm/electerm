@@ -751,6 +751,34 @@ describe('SSH agent auth', () => {
     assert.equal(bookmarks[2].identitiesOnly, false)
   })
 
+  test('import expands escaped host and agent socket tokens only once', async () => {
+    const configPath = path.join(tmpDir, 'escaped-tokens')
+    fs.writeFileSync(configPath, [
+      'Host app', '  HostName fe80::1%%host0', '  IdentityAgent /tmp/%n-%%p-%p'
+    ].join('\n'))
+    const [bookmark] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    assert.equal(bookmark.host, 'fe80::1%host0')
+    assert.equal(bookmark.sshAgent, '/tmp/app-%p-22')
+  })
+
+  test('import keeps agent authentication separate from forwarding on each hop', async () => {
+    const configPath = path.join(tmpDir, 'agent-forwarding')
+    fs.writeFileSync(configPath, [
+      'Host app', '  ProxyJump relay', '  IdentityAgent $SSH_AUTH_SOCK',
+      'Match exec "true" originalhost app', '  ForwardAgent no',
+      'Host relay', '  IdentityAgent /tmp/relay.sock', '  ForwardAgent /tmp/relay.sock',
+      'Host *', '  ForwardAgent yes'
+    ].join('\n'))
+    const [bookmark] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const [hop] = bookmark.connectionHoppings
+    assert.equal(bookmark.sshAgent, '$SSH_AUTH_SOCK')
+    assert.equal(hop.sshAgent, '/tmp/relay.sock')
+    for (const endpoint of [bookmark, hop]) {
+      assert.equal(endpoint.useSshAgent, true)
+      assert.notEqual(endpoint.agentForward, true)
+    }
+  })
+
   test('Match host and originalhost ignore case, while tagged matches the configured tag', async () => {
     const configPath = path.join(tmpDir, 'match-config')
     fs.writeFileSync(configPath, [

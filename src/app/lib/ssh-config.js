@@ -53,17 +53,13 @@ module.exports = async function loadBookmarks (options = {}) {
     const tokens = sshPathTokens(alias, values, port, username, config.localUser)
     const rawFiles = values.identityfile || []
     const files = rawFiles.map(file => expandSshPath(file, tokens)).filter(file => file && file !== 'none')
-    const socket = values.identityagent
-    // A bare agent variable (e.g. SSH_AUTH_SOCK) follows the live desktop session.
-    const agent = socket && !/^\$(?:\w+|\{\w+\})$/.test(socket) ? expandSshPath(socket, tokens) || 'none' : socket
     const restricted = /^(yes|true)$/i.test(values.identitiesonly)
     const bookmark = sshConfigHostToBookmark({
       host: alias,
-      hostName: tokens.h,
+      // The loader expands HostName tokens. Every % in our resolved host is literal.
+      hostName: tokens.h.replaceAll('%', '%%'),
       port,
       user: username,
-      identityAgent: agent,
-      forwardAgent: values.forwardagent,
       proxyCommand: values.proxycommand,
       controlMaster: values.controlmaster,
       serverAliveInterval: parseKeepaliveSeconds(values.serveraliveinterval),
@@ -94,6 +90,13 @@ module.exports = async function loadBookmarks (options = {}) {
     bookmark.identityFiles = rawFiles.length ? files : [...defaultIdentities]
     const privateFile = files.find(file => !file.endsWith('.pub'))
     if (privateFile) bookmark.privateKeyPath = privateFile
+    // Resolve the authentication socket once with this hop's tokens. Agent
+    // forwarding stays opt-in on the bookmark, as it was before loader 2.0.
+    const socket = values.identityagent
+    if (socket) {
+      // Bare variables follow the live desktop session.
+      bookmark.sshAgent = /^\$(?:\w+|\{\w+\})$/.test(socket) ? socket : expandSshPath(socket, tokens) || 'none'
+    }
     bookmark.useSshAgent = bookmark.sshAgent !== 'none'
     return {
       bookmark,
