@@ -267,6 +267,13 @@ describe('session-ftp transport flows', () => {
     assert.deepEqual(list.map(item => item.name), ['hello.txt'])
   })
 
+  test('reads characters that are split between two chunks', async () => {
+    const text = '日本語\n'.repeat(20000)
+    fs.writeFileSync(path.join(ftpServer.root, 'long.txt'), text)
+
+    assert.equal(await ftp.readFile('/long.txt') === text, true)
+  })
+
   test('copies directories recursively and removes them recursively', async () => {
     await ftp.mkdir('/source')
     await ftp.mkdir('/source/nested')
