@@ -232,6 +232,14 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     // Strip trailing slashes (supports pasted URLs like host/ or ssh://host/)
     const input = trimmed.replace(/\/+$/, '')
 
+    // One-use Internet invitations carry no password or arbitrary session options.
+    const invite = input.match(/^electerm-remote:\/\/([a-z\d.-]{1,253}):(\d{1,5})\/join\/([a-f\d]{32})$/i)
+    if (invite) {
+      const [, host, port, room] = invite
+      if (!Number(port) || Number(port) > 65535 || host.split('.').some(s => !s || s.length > 63 || /^-|-$/.test(s))) return null
+      return { type: 'electerm-remote', host: host.toLowerCase(), port: Number(port), remoteRoom: room.toLowerCase() }
+    }
+
     // Detect protocol
     const protocolMatch = input.match(/^(ssh|telnet|vnc|rdp|spice|serial|ftp|https?|electerm|electerm-remote):\/\//i)
 
@@ -595,6 +603,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     }
 
     if (finalProtocol === 'electerm-remote') {
+      delete opts.remoteRoom
       if (!isRemoteLanAddress(opts.host) || opts.username || (port && !/^\d+$/.test(port)) ||
         connectionString.endsWith(':') || !Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535) return null
       // Selecting the masked preview instead of using Copy still opens a password prompt.

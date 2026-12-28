@@ -8,11 +8,10 @@ export function disconnectSession (id, reason) {
   activePeers.get(id)?.(reason)
 }
 
-// One WebRTC connection per invitation. Wait for all host candidates so the
-// local TLS socket only has to exchange one offer and one answer.
-async function description (pc) {
+// LAN uses one offer/answer. Internet peers send ICE candidates as they arrive.
+async function description (pc, trickle) {
   await pc.setLocalDescription()
-  if (pc.iceGatheringState !== 'complete') {
+  if (!trickle && pc.iceGatheringState !== 'complete') {
     await new Promise(resolve => {
       const finish = () => {
         clearTimeout(timer)
@@ -34,22 +33,69 @@ export function remotePeer (update, video, tabId) {
   const call = (action, data) => window.pre.runGlobalAsync('remoteDesktop', action, id, data)
   let stream, channel, timer, address, unwatchLayout
   let closed = false
+  let internet = false
+  let sent = false
+  let received = false
+  const localCandidates = []
+  const remoteCandidates = []
   const unsubscribe = window.api.onRemoteDesktop(({ id: target, type, value, stopped }) => {
     if (target !== id || closed) return
     if (type === 'closed') {
       // Localize common session events and preserve diagnostic text from the OS.
       return close(value?.messageKey ? window.translate(value.messageKey) : value, stopped)
     }
+    if (type === 'offerNeeded') return offer(value)
+    if (type === 'candidate') {
+      if (received) pc.addIceCandidate(value).catch(fail)
+      else remoteCandidates.push(value)
+      return
+    }
+    if (type === 'lease') {
+      const session = window.store.remoteSessions.find(session => session.id === id)
+      if (session) session.expiresAt = Date.now() + value * 1000
+      return
+    }
     if (type === 'authenticated') {
       address = value.viewer
       connecting()
-      return share(value.sdp)
+      return share(value.sdp, value.iceServers)
     }
     if (type === 'answer') {
       connecting()
-      pc.setRemoteDescription({ type, sdp: value }).catch(fail)
+      receiveDescription(type, value).catch(fail)
     } else update(type, value)
   })
+
+  function configure (iceServers) {
+    pc.setConfiguration({ iceServers })
+    pc.onicecandidate = ({ candidate }) => {
+      if (closed || !candidate) return
+      const value = candidate.toJSON()
+      if (sent) call('candidate', value).catch(fail)
+      else localCandidates.push(value)
+    }
+  }
+
+  async function sendDescription (type) {
+    const sdp = await description(pc, internet)
+    if (closed) return
+    await call(type, sdp)
+    sent = true
+    for (const candidate of localCandidates.splice(0)) await call('candidate', candidate)
+  }
+
+  async function receiveDescription (type, sdp) {
+    await pc.setRemoteDescription({ type, sdp })
+    received = true
+    for (const candidate of remoteCandidates.splice(0)) await pc.addIceCandidate(candidate)
+  }
+
+  async function offer (iceServers) {
+    try {
+      configure(iceServers)
+      await sendDescription('offer')
+    } catch (err) { fail(err) }
+  }
 
   function close (reason, stopped = false) {
     if (closed) return
@@ -80,7 +126,7 @@ export function remotePeer (update, video, tabId) {
     // Report transport states only. SDP and candidate details can expose LAN addresses.
     const dtls = pc.sctp?.transport?.state || 'new'
     const hint = ['checking', 'disconnected', 'failed'].includes(pc.iceConnectionState)
-      ? ' Check the LAN and UDP firewall settings.'
+      ? (internet ? ' Direct connection failed. Check the server TURN configuration.' : ' Check the LAN and UDP firewall settings.')
       : ''
     close(`${reason} (WebRTC: ICE ${pc.iceConnectionState}, DTLS ${dtls})${hint}`)
   }
@@ -103,16 +149,22 @@ export function remotePeer (update, video, tabId) {
       activePeers.set(id, close)
       window.store.remoteSessions.push({ id, incoming: !video, address, tabId, connectedAt: Date.now() })
       clearTimeout(timer)
+      if (internet) call('active').catch(fail)
       update('connected')
     }
   }
 
-  async function connect (host, port, password) {
+  async function connect (host, port, password, room) {
     address = `${host}:${port}`
     try {
       pc.addTransceiver('video', { direction: 'recvonly' })
       pc.ontrack = ({ streams }) => { video.srcObject = streams[0] }
       bind(pc.createDataChannel('input'))
+      if (room) {
+        internet = true
+        await call('connect', { server: address, room, password })
+        return
+      }
       const sdp = await description(pc)
       if (!closed) await call('connect', { host, port, sdp, password })
     } catch (err) { fail(err) }
@@ -124,8 +176,9 @@ export function remotePeer (update, video, tabId) {
     channel.send(JSON.stringify(message))
   }
 
-  async function share (sdp) {
+  async function share (sdp, iceServers) {
     try {
+      if (internet) configure(iceServers)
       stream = await navigator.mediaDevices.getDisplayMedia({
         video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { max: 30 } },
         audio: false
@@ -163,16 +216,19 @@ export function remotePeer (update, video, tabId) {
           } catch {}
         }
       }
-      await pc.setRemoteDescription({ type: 'offer', sdp })
+      await receiveDescription('offer', sdp)
       pc.addTrack(track, stream)
-      const answer = await description(pc)
-      if (!closed) await call('answer', answer)
+      await sendDescription('answer')
     } catch (err) { fail(err) }
   }
 
   return {
     setFocus: active => call('focus', active).catch(fail),
     listen: (host, port, autoStart) => call('listen', { host, port, autoStart }).catch(fail),
+    invite (server) {
+      internet = true
+      return call('listen', { server }).catch(fail)
+    },
     connect,
     send,
     close

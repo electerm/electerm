@@ -121,6 +121,9 @@ export function stringifyQuickConnect (bookmark = {}) {
     return ''
   }
 
+  if (type === 'electerm-remote' && bookmark.remoteRoom) {
+    return `electerm-remote://${host}:${port}/join/${bookmark.remoteRoom}`
+  }
   const name = type === 'electerm-remote' ? '' : username || user
   // SPICE has no user name and VNC often none, so a password can stand alone
   const secret = isBlank(password) ? '' : `:${encodeURIComponent(password)}`

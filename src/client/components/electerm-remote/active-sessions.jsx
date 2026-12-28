@@ -17,7 +17,7 @@ export default auto(function ActiveSessions () {
         ? <div className='preferences-row'>{e('notFoundContent')}</div>
         : (
           <div role='list' aria-label={title}>
-            {remoteSessions.map(({ id, incoming, address, tabId, connectedAt }) => {
+            {remoteSessions.map(({ id, incoming, address, tabId, connectedAt, expiresAt }) => {
               const tab = !incoming && tabs.find(item => item.id === tabId)
               const since = new Date(connectedAt)
               return (
@@ -29,6 +29,7 @@ export default auto(function ActiveSessions () {
                     </strong>
                     {tab && <span>{e('tabNumber')} {tab.tabCount}{tab.title && display(` · ${tab.title}`)}</span>}
                     <span>{e('startTime')} <time dateTime={since.toISOString()}>{since.toLocaleString()}</time></span>
+                    {expiresAt && <span>{e('finishTime')} <time>{new Date(expiresAt).toLocaleTimeString()}</time></span>}
                   </div>
                   <Button
                     danger icon={<DisconnectOutlined />}

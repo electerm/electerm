@@ -19,7 +19,7 @@ function temporaryPassword (owner, documentId) {
   return entry.password
 }
 
-function start (documents, documentId, id, hosting, { host, port, sdp, password, autoStart }) {
+function start (documents, documentId, id, hosting, { host, port, sdp, password, autoStart, server, room }) {
   if (sessions.has(id) || (hosting && sharing)) throw new Error('Electerm Remote is already running.')
   // Auto-start can finish loading preferences after the lock event.
   if (powerMonitor.getSystemIdleState(1) === 'locked') throw new Error('Unlock the desktop before starting Electerm Remote.')
@@ -28,10 +28,34 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
   }
   const owner = documents.owner(documentId)
   const robot = hosting && platform.hostInput()
-  const link = signaling.createSignaling(host, port, notify)
+  const internet = server !== undefined
+  if (internet && autoStart) throw new Error('Internet sharing requires a new invitation.')
+  const link = internet
+    ? require('./remote-internet').createInternet(server, notify, approve)
+    : signaling.createSignaling(host, port, notify)
   const entry = { documentId, link, hosting, robot }
   sessions.set(id, entry)
   if (hosting) sharing = entry
+
+  async function approve (address, seconds) {
+    if (entry !== sharing || owner.isDestroyed() || documents.owner(documentId) !== owner) return false
+    const { BrowserWindow, dialog } = require('electron')
+    const win = BrowserWindow.fromWebContents(owner)
+    if (!win) return false
+    entry.prompt = new AbortController()
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning',
+      title: 'Electerm Remote',
+      message: 'Allow this viewer to see and control your desktop?',
+      detail: 'A viewer with your invitation password is requesting keyboard and mouse access through ' +
+        address + ' for up to ' + seconds + ' seconds. Only allow someone you trust.',
+      buttons: ['Decline', 'Allow control'],
+      defaultId: 0,
+      cancelId: 0,
+      signal: entry.prompt.signal
+    })
+    return response === 1 && entry === sharing && powerMonitor.getSystemIdleState(1) !== 'locked'
+  }
 
   function stop () {
     entry.stopped = true
@@ -50,6 +74,7 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
       entry.control = platform.prepareControl(owner, robot, changed)
     }
     if (type === 'closed') {
+      entry.prompt?.abort()
       sessions.delete(id)
       if (sharing === entry) sharing = null
       documents.removeListener('revoke', revoke)
@@ -63,9 +88,9 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
   }
   documents.on('revoke', revoke)
   const unwatch = platform.watchSession(powerMonitor, stop)
-  const starting = hosting
-    ? passwords.credentials(temporaryPassword(owner, documentId)).then(link.listen)
-    : link.connect(sdp, password)
+  const starting = internet
+    ? (hosting ? link.listen() : link.connect(room, password))
+    : (hosting ? passwords.credentials(temporaryPassword(owner, documentId)).then(link.listen) : link.connect(sdp, password))
   starting.catch(err => link.close(err.message))
 }
 
@@ -102,6 +127,9 @@ function dispatch (documents, documentId, action, id, data) {
   if (!entry || entry.documentId !== documentId) return
   const { link } = entry
   if (action === 'stop') return link.close()
+  if (action === 'offer' && !entry.hosting) return link.offer?.(data)
+  if (action === 'candidate') return link.candidate?.(data)
+  if (action === 'active') return link.active?.()
   if (action === 'focus' && !entry.hosting) {
     return setRemoteFocus(documents.owner(documentId), id, data === true)
   }

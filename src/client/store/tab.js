@@ -636,6 +636,8 @@ export default Store => {
   }
 
   Store.prototype.updateHistory = function (tab) {
+    // A one-use invitation is neither reusable nor suitable for synced history.
+    if (tab.type === terminalRemoteType && tab.remoteRoom) return
     if (
       !tab.type &&
       !tab.host

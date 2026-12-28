@@ -33,7 +33,7 @@ export default class RemoteSession extends PureComponent {
     const { host, port = remotePort } = this.props.tab
     this.update('connecting')
     this.peer = remotePeer(this.update, this.video.current, this.props.tab.id)
-    this.peer.connect(host, port, password)
+    this.peer.connect(host, port, password, this.props.tab.remoteRoom)
   }
 
   update = (step, value) => {

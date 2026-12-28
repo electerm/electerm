@@ -31,30 +31,39 @@ export function startHost (autoStart = false) {
   if (peer || window.store.remoteHost.savingPassword) return
   const state = window.store.remoteHost
   const { host, port } = state.preferences
-  Object.assign(state, { step: 'starting', error: '' })
+  const internet = !autoStart && state.network && state.network !== 'lan'
+  Object.assign(state, { step: 'starting', error: '', invitation: null })
   peer = remotePeer((type, value, stopped) => {
+    if (type === 'invitation') {
+      state.invitation = value
+      state.step = 'listening'
+      return
+    }
     if (type === 'listening') state.passwordMode = value
+    if (internet && type === 'connecting') state.invitation = null
     if (type === 'closed') {
       peer = null
+      state.invitation = null
       // A consumed invitation cannot be reused. Keep listening with a new
       // one unless startup failed or the host stopped (including lock).
-      if (!stopped && state.step !== 'starting') {
+      if (!internet && !stopped && state.step !== 'starting') {
         if (state.step === 'connecting') message.error(window.store.config.hideIP ? maskIPv4(value) : value)
         return startHost()
       }
       state.error = value
-      state.step = stopped ? 'idle' : 'error'
+      state.step = stopped || (internet && state.step === 'connected') ? 'idle' : 'error'
       return
     }
     state.step = type
   })
-  peer.listen(host, port, autoStart)
+  if (internet) peer.invite(state.network === 'official' ? 'official' : state.customServer.trim())
+  else peer.listen(host, port, autoStart)
 }
 
 export function stopHost () {
   peer?.close()
   peer = null
-  Object.assign(window.store.remoteHost, { step: 'idle', error: '' })
+  Object.assign(window.store.remoteHost, { step: 'idle', error: '', invitation: null })
 }
 
 export async function setPassword (password, allowTemporary) {

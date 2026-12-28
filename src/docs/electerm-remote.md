@@ -1,8 +1,27 @@
 # Electerm Remote
 
-Use two Electerm desktop apps on a trusted LAN. Both computers need a version that supports password authentication. **Anyone with the password can see the host’s primary display and control its keyboard and mouse without a confirmation prompt.** Share it only with someone you trust.
+Use two Electerm desktop apps. **LAN** is the default and needs no account or server. **Official** and **Custom server** use one-time Internet invitations. Internet sharing requires both a temporary password and confirmation on the host.
 
-## Choose a password on the host
+## Share over the Internet
+
+Both computers need a version with Internet support. The official service is a preview. Its planned address is `remote.electerm.org:443`. Use a custom server until the service launches.
+
+1. On the host, open **Settings → Electerm Remote**. Select **Official** for a free session of up to five minutes, or **Custom server** and enter a trusted server address such as `remote.example.org:443`.
+2. Select **Start sharing**. Send the invitation to the viewer and provide the temporary password separately. The link contains the server address and a one-use room ID. The password stays out of the link.
+3. On the viewer, paste the invitation into **Quick Connect**, check the server address and enter the password. An invitation looks like `electerm-remote://remote.example.org:443/join/0123456789abcdef0123456789abcdef`.
+4. The host must approve control before desktop capture begins. Only approve a viewer you trust with your keyboard and mouse. Use **Sessions** to see when the session ends or to disconnect.
+
+Waiting invitations expire after ten minutes by default. A paired connection has 60 seconds for authentication, approval and setup. After a failed login, declined request, disconnect or time limit, create a fresh invitation. Internet sharing never starts automatically. The LAN startup preference applies only to LAN mode.
+
+The server reserves one slot per pair and starts the session clock when both control channels open. If the pool is full, try later or [deploy your own server](https://github.com/electerm/electerm-remote-server). For a local test on one computer, run the broker and enter `127.0.0.1:8787` as the custom server.
+
+The broker sees connection timing and IP addresses. The apps authenticate each other over an inner TLS connection before exchanging WebRTC session details. Direct WebRTC connections reveal network addresses to the other peer. **Hide IP** only masks the display. A server can configure STUN to discover addresses and TURN for networks that block direct connections. Only loopback testing uses plain WebSocket transport to the broker. Other addresses require WSS with a trusted certificate.
+
+## Share on a LAN
+
+Both computers need a version that supports password authentication. **On a LAN, anyone with the password can see the host’s primary display and control its keyboard and mouse without a confirmation prompt.** Share it only with someone you trust.
+
+### Choose a password on the host
 
 Open **Settings → Electerm Remote**, click the desktop icon in the left sidebar, or select **Electerm Remote Host** below the **Host** field in an Electerm Remote bookmark. Stop listening before changing the password.
 
@@ -12,7 +31,7 @@ Open **Settings → Electerm Remote**, click the desktop icon in the left sideba
 
 Switching between the two static password options preserves the saved password. Click **Delete** beside the static password to return to temporary passwords only.
 
-## Connect
+### Connect
 
 On the host, select a private IPv4 address reachable from the viewer and click **Start sharing**. When the status reads **Waiting for connection**, choose how to connect.
 
@@ -24,13 +43,13 @@ Click inside the video to send keyboard input. Click **Stop sharing** on the hos
 
 With **Hide IP** enabled, Electerm masks addresses in session details and Quick Connect previews. Open the LAN address list to see the available addresses.
 
-## Manage sessions
+### Manage LAN sessions
 
 The sidebar badge counts active connections. Click the icon or open **Settings → Electerm Remote → Sessions** to see each connected computer and when it connected. **Incoming** means someone is controlling this computer. **Outgoing** means you are viewing another computer.
 
 **Disconnect** ends only the selected session. Disconnecting an incoming viewer leaves the host listening, so the viewer can reconnect with a valid password. Use **Stop sharing** to disconnect the viewer and stop listening.
 
-## Host status and startup
+### LAN host status and startup
 
 **Ready** means the host is idle. **Waiting for connection** means it is listening for one viewer without a time limit. An incorrect password leaves the listener running. Use **Stop listening** to close it.
 
@@ -38,13 +57,14 @@ Turn on **Start listening when Electerm opens** to listen automatically after lo
 
 ## Requirements
 
-- Allow direct connectivity between the two machines. Electerm uses TCP port `7443` by default for TLS signaling and WebRTC for the display and input. The firewall must allow direct WebRTC traffic, including dynamic UDP ports. Guest Wi-Fi may isolate devices.
+- **LAN** requires private IPv4 connectivity. Electerm uses TCP port `7443` by default for TLS signaling and WebRTC for the display and input. The firewall must allow direct WebRTC traffic, including dynamic UDP ports. Guest Wi-Fi may isolate devices.
+- **Internet** requires outbound WebSocket access to the server and a working direct or relayed WebRTC route. Neither desktop needs to publish port `7443`.
 - On macOS, the host needs **Accessibility** and **Screen & System Audio Recording** (called **Screen Recording** on earlier versions) in **System Settings → Privacy & Security**. Restart Electerm if prompted.
 - Electerm installs RobotJS for mouse and keyboard control. If its native module is missing or cannot load, you can still use Electerm and connect as a viewer, but you cannot host a session.
 - On Linux, hosting requires an X11 session and the XTest library (`libxtst6` on Ubuntu). On x64 and ARM64, standard packages require glibc 2.29 or newer for RobotJS. Legacy packages use [RobotJS builds for Ubuntu 18.04](https://github.com/electerm/robotjs-prebuild) that work with glibc 2.27. ARMv7, RISC-V, PowerPC and LoongArch support viewing only.
 - On Windows, control is limited to applications the running user can control.
 
-Sessions require a private IPv4 network and an unlocked desktop. If the desktop is locked at startup, unlock it and start listening manually. There is no relay, audio, clipboard sync or file transfer. Changes to the display configuration can end the session.
+Sessions require an unlocked desktop. If the desktop is locked at startup, unlock it and start listening manually. There is no audio, clipboard sync or file transfer. Changes to the display configuration can end the session.
 
 On Linux, Electerm checks for screen lock every half second. Some X11 screen lockers do not report their state to Electron. Stop sharing before locking or leaving the computer.
 
