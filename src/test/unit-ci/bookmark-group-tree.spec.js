@@ -4,12 +4,14 @@ const assert = require('node:assert/strict')
 let getRootBookmarkGroups
 let mapBookmarkGroupTree
 let findBookmarkGroupParent
+let getGroupBookmarkIds
 
 before(async () => {
   const mod = await import('../../client/common/bookmark-group-tree.js')
   getRootBookmarkGroups = mod.getRootBookmarkGroups
   mapBookmarkGroupTree = mod.mapBookmarkGroupTree
   findBookmarkGroupParent = mod.findBookmarkGroupParent
+  getGroupBookmarkIds = mod.getGroupBookmarkIds
 })
 
 // a group as it arrives from an import: `level` is simply absent
@@ -183,6 +185,33 @@ describe('mapBookmarkGroupTree', () => {
 
   test('accepts no arguments', () => {
     assert.deepStrictEqual(mapBookmarkGroupTree(), [])
+  })
+})
+
+describe('getGroupBookmarkIds', () => {
+  test('collects bookmarks from every nesting level', () => {
+    const groups = [
+      group('A', { bookmarkIds: ['a'], bookmarkGroupIds: ['B', 'D'] }),
+      group('B', { bookmarkIds: ['b'], bookmarkGroupIds: ['C'] }),
+      group('C', { bookmarkIds: ['c'] }),
+      group('D', { bookmarkIds: ['d'] }),
+      group('other', { bookmarkIds: ['x'] })
+    ]
+    assert.deepStrictEqual(getGroupBookmarkIds(groups, groups[0]), ['a', 'b', 'c', 'd'])
+    assert.deepStrictEqual(getGroupBookmarkIds(groups, groups[1]), ['b', 'c'])
+  })
+
+  test('visits each group of a cycle once and skips missing groups', () => {
+    const groups = [
+      group('A', { bookmarkIds: ['a'], bookmarkGroupIds: ['B', 'ghost'] }),
+      group('B', { bookmarkIds: ['b'], bookmarkGroupIds: ['A'] })
+    ]
+    assert.deepStrictEqual(getGroupBookmarkIds(groups, groups[0]), ['a', 'b'])
+  })
+
+  test('accepts a group without a bookmark list', () => {
+    const groups = [{ id: 'A', bookmarkGroupIds: ['B'] }, group('B', { bookmarkIds: ['b'] })]
+    assert.deepStrictEqual(getGroupBookmarkIds(groups, groups[0]), ['b'])
   })
 })
 

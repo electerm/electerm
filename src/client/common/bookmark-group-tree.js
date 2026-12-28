@@ -130,6 +130,27 @@ export function mapBookmarkGroupTree (
 }
 
 /**
+ * Bookmark ids of `group` and every group nested below it: the group's own
+ * bookmarks first, then those of each child group in order. A group is visited
+ * once, so a cycle in imported data ends.
+ */
+export function getGroupBookmarkIds (bookmarkGroups = [], group) {
+  const byId = buildMap(bookmarkGroups)
+  const seen = new Set()
+  const walk = group => {
+    if (!group || seen.has(group.id)) {
+      return []
+    }
+    seen.add(group.id)
+    return [
+      ...(group.bookmarkIds || []),
+      ...(group.bookmarkGroupIds || []).flatMap(id => walk(byId.get(id)))
+    ]
+  }
+  return walk(group)
+}
+
+/**
  * The group that owns `groupId`, or undefined when it is a root. Replaces the
  * old "is this group a level 2?" checks, which misread level-less imports.
  */
