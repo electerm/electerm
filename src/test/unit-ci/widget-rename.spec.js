@@ -128,7 +128,7 @@ test('the date and the time of a new name are in the same time zone', async t =>
   for (const zone of ['Etc/GMT-14', 'Etc/GMT+12']) {
     process.env.TZ = zone
     const directory = createFiles(t, ['a.jpg'])
-    const { birthtime } = fs.statSync(path.join(directory, 'a.jpg'))
+    const { birthtime } = fs.statSync(path.join(directory, 'a.jpg'), { bigint: true })
     const result = await widgetRun({ directory, template: '{date}_{time}.{ext}' })
     assert.equal(result.success, true)
     // The Swedish format is 2026-12-28 08:30:00
