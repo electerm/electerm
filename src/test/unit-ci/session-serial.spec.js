@@ -47,6 +47,30 @@ function setup () {
 const isAsciiRedraw = buf => Buffer.isBuffer(buf) &&
   buf.toString('latin1').startsWith('\x1b[H\x1b[2J')
 
+test('the first serial line update uses the bookmark defaults independently', async t => {
+  const { SerialPort } = require('serialport')
+  const sets = []
+  t.mock.method(SerialPort.prototype, 'open', function (cb) { cb() })
+  t.mock.method(SerialPort.prototype, 'set', function (signals, cb) {
+    sets.push({ ...signals })
+    cb()
+  })
+  for (const [options, dtr, rts] of [
+    [{}, true, true],
+    [{ initialRts: false }, true, false],
+    [{ initialDtr: false }, false, true],
+    [{ initialDtr: true, initialRts: true }, true, true],
+    [{ initialDtr: true, initialRts: false }, true, false],
+    [{ initialDtr: false, initialRts: true }, false, true],
+    [{ initialDtr: false, initialRts: false }, false, false]
+  ]) {
+    const term = new TerminalSerial({ path: 'mock', ...options })
+    t.after(() => term.kill())
+    await term.init()
+    assert.deepEqual(sets.splice(0), [{ dtr, rts, brk: false }])
+  }
+})
+
 describe('serial event', () => {
   test('encoding changes mark the receive stream before the next port read', async () => {
     const { term, ws, sent } = setup()

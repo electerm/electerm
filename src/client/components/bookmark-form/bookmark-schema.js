@@ -96,6 +96,8 @@ const bookmarkSchema = {
     parity: 'string - "none", "even", "odd", "mark", "space"',
     title: 'string - bookmark title',
     rtscts: 'boolean - enable RTS/CTS flow control, default is false',
+    initialDtr: 'boolean - assert DTR after opening the port, default is true',
+    initialRts: 'boolean - assert RTS after opening the port, default is true',
     xon: 'boolean - enable XON flow control, default is false',
     xoff: 'boolean - enable XOFF flow control, default is false',
     xany: 'boolean - enable XANY flow control, default is false',

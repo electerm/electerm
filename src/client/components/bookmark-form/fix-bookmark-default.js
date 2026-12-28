@@ -26,6 +26,8 @@ const defaultValues = {
     stopBits: 1,
     parity: 'none',
     rtscts: false,
+    initialDtr: true,
+    initialRts: true,
     xon: false,
     xoff: false,
     xany: false

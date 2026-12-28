@@ -122,6 +122,8 @@ const serialBookmarkSchema = {
   stopBits: z.number().optional().describe('Stop bits (default 1)'),
   parity: z.enum(['none', 'even', 'odd', 'mark', 'space']).optional().describe('Parity (default none)'),
   rtscts: z.boolean().optional().describe('RTS/CTS flow control'),
+  initialDtr: z.boolean().optional().describe('Assert DTR after opening the serial port (default true)'),
+  initialRts: z.boolean().optional().describe('Assert RTS after opening the serial port (default true, driver may control RTS with RTS/CTS flow control)'),
   xon: z.boolean().optional().describe('XON flow control'),
   xoff: z.boolean().optional().describe('XOFF flow control'),
   xany: z.boolean().optional().describe('XANY flow control'),

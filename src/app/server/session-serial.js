@@ -26,6 +26,8 @@ class TerminalSerial extends TerminalBase {
       stopBits = 1,
       parity = 'none',
       rtscts = false,
+      initialDtr = true,
+      initialRts = true,
       xon = false,
       xoff = false,
       xany = false,
@@ -41,7 +43,7 @@ class TerminalSerial extends TerminalBase {
     this.framer = null
     // control lines as electerm set them: port.set() always sets all, and
     // the os may open the port with others, so they are set right away
-    this.signals = { dtr: true, rts: true, brk: false }
+    this.signals = { dtr: initialDtr, rts: initialRts, brk: false }
     await new Promise((resolve, reject) => {
       this.port = new SerialPort({
         // binding: MockBinding,
