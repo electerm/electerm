@@ -7,7 +7,7 @@ Use two Electerm desktop apps on a trusted LAN. Both computers need a version th
 Open **Settings → Electerm Remote**, click the desktop icon in the left sidebar, or select **Electerm Remote Host** below the **Host** field in an Electerm Remote bookmark. Stop listening before changing the password.
 
 - **Temporary password** is the default. Settings shows it in plain text while the host is idle or listening. Share it privately. It refreshes automatically every 30 minutes, and you can reconnect with it until it changes. Click the refresh button beside it to replace it immediately. The password is hidden during screen sharing. Expiration blocks new connections with the old password and leaves an active session connected.
-- **Static password** is selected when you set a static password. Enter a unique password of 12 to 256 characters and click **Save password**. The host keeps a local verification record and generates no temporary password in this mode.
+- **Static password** is selected when you set a static password. Enter a unique password of 12 to 256 characters and click **Save password**. The host keeps only a local verification record, so it cannot generate a Quick Connect link for that password. Share the address and port with the viewer and provide the password separately.
 - **Static password + Temporary password** lets a regular viewer keep using a saved static password while another viewer can use the current temporary password. Either password works in the same viewer password field. Only one viewer can connect at a time. Refreshing the temporary password leaves the static password unchanged.
 
 Switching between the two static password options preserves the saved password. Click **Delete** beside the static password to return to temporary passwords only.
@@ -16,13 +16,13 @@ Switching between the two static password options preserves the saved password. 
 
 On the host, select a private IPv4 address reachable from the viewer and click **Start sharing**. When the status reads **Waiting for connection**, choose how to connect.
 
-- **Quick Connect** — Click the copy icon beside the temporary or static Quick Connect string. Paste the string into **Quick Connect** on the viewer and press Enter. The static preview stays masked. If you already closed Settings after setting the static password, enter it again when copying. **The clipboard contains the full password.** Share the string privately. A temporary string expires when the password changes.
+- **Temporary password link** — When temporary passwords are enabled, click the copy icon beside **Quick Connect** or select the whole link and use **Copy**. **The clipboard contains the full address and temporary password.** Share the link privately. Paste it into **Quick Connect** on the viewer and press Enter. The link expires when the temporary password changes.
 - **Address only** — Enter `electerm-remote://192.168.1.10:7443` in Quick Connect with the host's address and port. Enter the password when prompted.
 - **Bookmark** — Create an **Electerm Remote** bookmark on the viewer with the host address and port. Optionally save the static password for automatic connection. For a temporary password, leave the bookmark password blank. Choose **Save and connect**.
 
 Click inside the video to send keyboard input. Click **Stop sharing** on the host to stop the session and listener. Disconnecting from the viewer leaves the host ready for a new connection.
 
-With **Hide IP** enabled, Electerm masks addresses in session details and Quick Connect previews. Open the LAN address list to see the available addresses. The copy button includes the full address and password.
+With **Hide IP** enabled, Electerm masks addresses in session details and Quick Connect previews. Open the LAN address list to see the available addresses.
 
 ## Manage sessions
 

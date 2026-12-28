@@ -20,9 +20,11 @@ test('bookmark form fits a phone and keeps the active tab and draft on resize', 
     const authTab = tabBar.getByRole('tab', { name: auth })
     const advancedTab = tabBar.getByRole('tab', { name: advanced })
     await expect(advancedTab).toBeInViewport({ ratio: 1 })
-    expect(await tabBar.evaluate(el =>
-      el.getBoundingClientRect().top >= el.closest('.bookmark-form-wrap').querySelector('.bf-header').getBoundingClientRect().bottom
-    )).toBe(true)
+    // Chromium can report the same edge a fraction of a pixel apart at scaled DPI.
+    const gap = await tabBar.evaluate(el =>
+      el.getBoundingClientRect().top - el.closest('.bookmark-form-wrap').querySelector('.bf-header').getBoundingClientRect().bottom
+    )
+    expect(gap).toBeGreaterThanOrEqual(-0.01)
     await expect(host).not.toBeFocused()
 
     const noContainer = await page.addStyleTag({ content: '.bookmark-form-wrap { container-type: normal !important }' })

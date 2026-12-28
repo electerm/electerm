@@ -28,6 +28,15 @@ export const copy = (str) => {
   window.pre.writeClipboard(str)
 }
 
+// Only a full selection requests the invitation. Copying just the visible
+// address or port must never add a password to the clipboard.
+export function copyFullSelection (event, copyLink) {
+  const { value, selectionStart, selectionEnd } = event.currentTarget
+  if (!value || selectionStart !== 0 || selectionEnd !== value.length) return
+  event.preventDefault()
+  copyLink()
+}
+
 export const cut = (str, itemTitle = '') => {
   message.success('Cutted ' + itemTitle, 2)
   window.pre.writeClipboard(str)

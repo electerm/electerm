@@ -19,10 +19,13 @@ function temporaryPassword (owner, documentId) {
   return entry.password
 }
 
-function start (documents, documentId, id, hosting, { host, port, sdp, password }) {
+function start (documents, documentId, id, hosting, { host, port, sdp, password, autoStart }) {
   if (sessions.has(id) || (hosting && sharing)) throw new Error('Electerm Remote is already running.')
   // Auto-start can finish loading preferences after the lock event.
   if (powerMonitor.getSystemIdleState(1) === 'locked') throw new Error('Unlock the desktop before starting Electerm Remote.')
+  if (hosting && autoStart && require('./glob-state').get('remoteLockedAtStartup')) {
+    throw new Error('The desktop was locked at startup. Start sharing manually.')
+  }
   const owner = documents.owner(documentId)
   const robot = hosting && platform.hostInput()
   const link = signaling.createSignaling(host, port, notify)
@@ -69,9 +72,8 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password 
 function dispatch (documents, documentId, action, id, data) {
   if (action === 'addresses') return signaling.addresses()
   if (action === 'passwordMode') return passwords.passwordMode()
-  if (action === 'temporaryPassword' || action === 'verifyStaticPassword') {
+  if (action === 'temporaryPassword') {
     if (sharing?.control) throw new Error('Password hidden while sharing.')
-    if (action === 'verifyStaticPassword') return passwords.verifyStaticPassword(data)
     const owner = documents.owner(documentId)
     return temporaryPassword(owner, documentId).display(data === true)
   }

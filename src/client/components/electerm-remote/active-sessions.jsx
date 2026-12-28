@@ -10,6 +10,7 @@ const e = window.translate
 export default auto(function ActiveSessions () {
   const { remoteSessions, tabs, config } = window.store
   const title = e('sessions')
+  const display = text => config.hideIP ? maskIPv4(text) : text
   return (
     <SettingsSection id='remote-sessions' title={`${title} (${remoteSessions.length})`}>
       {remoteSessions.length === 0
@@ -24,9 +25,9 @@ export default auto(function ActiveSessions () {
                   <div className='remote-session-info'>
                     <strong>
                       {incoming ? <ArrowDownOutlined /> : <ArrowUpOutlined />}
-                      {' '}{e(incoming ? 'incoming' : 'outgoing')} · {config.hideIP ? maskIPv4(address) : address}
+                      {' '}{e(incoming ? 'incoming' : 'outgoing')} · {display(address)}
                     </strong>
-                    {tab && <span>{e('tabNumber')} {tab.tabCount}{tab.title && ` · ${tab.title}`}</span>}
+                    {tab && <span>{e('tabNumber')} {tab.tabCount}{tab.title && display(` · ${tab.title}`)}</span>}
                     <span>{e('startTime')} <time dateTime={since.toISOString()}>{since.toLocaleString()}</time></span>
                   </div>
                   <Button

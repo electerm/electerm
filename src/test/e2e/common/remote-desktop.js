@@ -22,6 +22,13 @@ async function mockClipboard (page) {
   // Keep test passwords off the system clipboard.
   await page.evaluate(() => {
     window.pre.writeClipboard = text => { window.copiedPassword = text }
+    window.pre.readClipboard = window.pre.readClipboardSync = () => window.copiedPassword || ''
+    window.addEventListener('copy', event => {
+      if (!event.isTrusted || event.defaultPrevented) return
+      event.preventDefault()
+      const { value, selectionStart, selectionEnd } = event.target
+      window.copiedPassword = value?.slice(selectionStart, selectionEnd)
+    })
   })
 }
 
@@ -50,6 +57,10 @@ async function quickConnect (page, link, typeAddress = false) {
     await input.evaluate(el => el.setSelectionRange(el.value.indexOf('@') + 1, el.value.length))
     await page.keyboard.insertText(address.split('?')[0])
     await expect(input).toHaveValue('electerm-remote://:********@' + address.split('?')[0])
+    await mockClipboard(page)
+    await input.selectText()
+    await input.press('ControlOrMeta+c')
+    expect(await page.evaluate(() => window.copiedPassword)).toBe(link)
   }
   await input.press('Enter')
   await expect(input).toHaveValue('')
@@ -129,11 +140,9 @@ module.exports = async function remoteDesktop () {
     await expect(visiblePassword).toHaveValue(/^[a-zA-Z0-9_-]{16}$/)
     const temporary = await visiblePassword.inputValue()
     const tempLabel = e('quickConnect') + ' · Temporary password'
-    const staticLabel = e('quickConnect') + ' · Static password'
+    const invitations = sharing.locator('.remote-settings .remote-quick-connect')
     const tempLink = sharing.getByLabel(tempLabel, { exact: true })
-    const staticLink = sharing.getByLabel(staticLabel, { exact: true })
-    const copyStatic = sharing.getByRole('button', { name: e('copy') + ' · ' + staticLabel })
-    await expect(staticLink).toHaveCount(0)
+    const copyTempLink = sharing.getByRole('button', { name: e('copy') + ' · ' + tempLabel })
     // After a network change, the saved address may be unavailable. Edit
     // the port first, then choose a new interface without starting yet.
     await sharing.evaluate(() => {
@@ -232,25 +241,23 @@ module.exports = async function remoteDesktop () {
     await expect(hostCount).toHaveAttribute('title', '0')
     await expect(viewerCount).toHaveAttribute('title', '0')
     expect(await inputs()).toContainEqual(['key', 'shift', 'up'])
+    await page.keyboard.up('Shift')
     expect(await sharing.evaluate(() => window.testTrack.readyState)).toBe('ended')
     expect(await tryBind(port)).toBe(port)
 
     // The mock input adapter remains installed in the main process.
-    await mockClipboard(sharing)
-    const clipboard = () => sharing.evaluate(() => window.copiedPassword)
     const password = 'static-test-@:/?#%3F+值'
-    const invitation = 'electerm-remote://:' + encodeURIComponent(password) + suffix + '?encodedUserInfo=1'
     await sharing.getByLabel('Static password', { exact: true }).fill(password)
     await sharing.getByText(e('savePassword'), { exact: true }).click()
     const onlyStatic = sharing.getByRole('radio', { name: 'Static password', exact: true })
     const both = sharing.getByRole('radio', { name: 'Static password + Temporary password' })
     await expect(onlyStatic).toBeChecked()
-    await expect(tempLink).toHaveCount(0)
-    await expect(staticLink).toHaveValue('electerm-remote://:********' + suffix)
-    await copyStatic.click()
-    expect(await clipboard()).toBe(invitation)
+    await expect(sharing.locator('#remote-static-password')).toHaveValue('')
+    await expect(invitations).toHaveCount(0)
     await both.click()
     await expect(both).toBeChecked()
+    await expect(tempLink).toBeVisible()
+    await expect(invitations).toHaveCount(1)
     await startup.click()
     await expect.poll(saved).toEqual({ host: '127.0.0.1', port, autoStart: true })
     // Auto-start may run after the lock-screen event has already fired.
@@ -258,7 +265,22 @@ module.exports = async function remoteDesktop () {
     await sharing.reload()
     await expect.poll(() => sharing.evaluate(() => window.store?.remoteHost.error)).toContain('Unlock the desktop')
     expect(await tryBind(port)).toBe(port)
-    await host.evaluate(({ powerMonitor }) => { powerMonitor.getSystemIdleState = () => 'active' })
+    // The OS can unlock before Electerm finishes its own login.
+    await host.evaluate(({ app, powerMonitor }) => {
+      powerMonitor.getSystemIdleState = () => 'active'
+      process.mainModule.require(app.getAppPath() + '/lib/glob-state').set('remoteLockedAtStartup', true)
+    })
+    await sharing.reload()
+    await expect.poll(() => sharing.evaluate(() => window.store?.remoteHost.error)).toContain('locked at startup')
+    expect(await tryBind(port)).toBe(port)
+    await remote.click()
+    await expect(startup).toBeChecked()
+    await sharing.getByText('Start sharing', { exact: true }).click()
+    await expect(remote).toHaveAccessibleName('Electerm Remote · Waiting for connection')
+    await sharing.getByText('Stop listening', { exact: true }).click()
+    await host.evaluate(({ app }) => {
+      process.mainModule.require(app.getAppPath() + '/lib/glob-state').set('remoteLockedAtStartup', false)
+    })
     await sharing.reload()
     await expect(remote).toHaveAccessibleName('Electerm Remote · Waiting for connection')
     // Auto-start accepts a saved password with no interaction on the host.
@@ -269,6 +291,7 @@ module.exports = async function remoteDesktop () {
     await expect(address).toHaveAttribute('aria-invalid', 'true')
     await address.fill('127.0.0.1')
     await page.locator('#electerm-remote-form_port').fill(String(port))
+    await page.locator('#electerm-remote-form_title').fill('Office_127.0.0.1_backup')
     await page.locator('#electerm-remote-form_password').fill(password)
     await actions.locator('.ant-btn-primary').click()
     await expect(hostCount).toHaveAttribute('title', '1', { timeout: 20000 })
@@ -294,12 +317,17 @@ module.exports = async function remoteDesktop () {
     // End the session from the viewer's list without closing the tab.
     const viewerRemote = page.locator('.sidebar-bar .remote-host-button')
     const viewerSessions = page.locator('#remote-sessions')
+    const tabTitle = page.locator('.tab.active-all .tab-title-text')
     await page.evaluate(() => window.store.setConfig({ hideIP: true }))
     await expect(page.locator('.remote-session-control-left:visible')).toHaveText('127.0.*.*:' + port)
+    await expect(tabTitle).toContainText('Office_127.0.*.*_backup')
     await viewerRemote.click()
     await expect(viewerSessions.getByRole('listitem')).toContainText('Outgoing · 127.0.*.*:' + port)
+    await expect(viewerSessions.getByRole('listitem')).toContainText('Office_127.0.*.*_backup')
     await page.evaluate(() => window.store.setConfig({ hideIP: false }))
     await expect(viewerSessions.getByRole('listitem')).toContainText('Outgoing · 127.0.0.1:' + port)
+    await expect(viewerSessions.getByRole('listitem')).toContainText('Office_127.0.0.1_backup')
+    await expect(tabTitle).toContainText('Office_127.0.0.1_backup')
     await expect(viewerSessions.locator('time')).toHaveAttribute('datetime', /T/)
     await expect(viewerSessions.getByRole('button')).toHaveCount(1)
     await viewerSessions.getByRole('button', { name: e('disconnect') }).click()
@@ -317,36 +345,34 @@ module.exports = async function remoteDesktop () {
     await expect(visiblePassword).toHaveValue(/^[a-zA-Z0-9_-]{16}$/)
     const reusable = await visiblePassword.inputValue()
     await mockClipboard(sharing)
+    const clipboard = () => sharing.evaluate(() => window.copiedPassword)
     const copyPassword = sharing.getByRole('button', { name: e('copy') + ' · Temporary password' })
     await copyPassword.click()
     expect(await clipboard()).toBe(reusable)
-    await expect(tempLink).toHaveValue('electerm-remote://:' + reusable + suffix)
-    await expect(staticLink).toHaveValue('electerm-remote://:********' + suffix)
+    const invitation = 'electerm-remote://:' + reusable + suffix
+    await expect(tempLink).toHaveValue(invitation)
+    await expect(invitations).toHaveCount(1)
     await sharing.evaluate(() => window.store.setConfig({ hideIP: true }))
     const maskedSuffix = '@127.0.*.*:' + port
     await expect(tempLink).toHaveValue('electerm-remote://:' + reusable + maskedSuffix)
-    await expect(staticLink).toHaveValue('electerm-remote://:********' + maskedSuffix)
     await expect(sharing.locator('.remote-address')).toContainText('127.0.*.*')
     await expect(sharing.locator('.remote-address [title="127.0.0.1"]')).toHaveCount(0)
-    await copyStatic.click()
-    const confirm = sharing.getByLabel(e('copy') + ' · Static password', { exact: true })
-    await expect(confirm).toHaveJSProperty('type', 'password')
-    await confirm.fill('wrong-static-password')
-    await confirm.press('Enter')
-    await expect(sharing.getByText('Incorrect static password.')).toBeVisible()
-    expect(await clipboard()).toBe(reusable)
-    await confirm.fill(password)
-    await confirm.press('Enter')
-    await expect(confirm).toHaveCount(0)
-    const copiedStatic = await clipboard()
-    expect(copiedStatic).toBe(invitation)
+    await tempLink.selectText()
+    await tempLink.press('ControlOrMeta+c')
+    await expect.poll(clipboard).toBe(invitation)
+    await tempLink.evaluate(el => el.setSelectionRange(el.value.indexOf('@') + 1, el.value.length))
+    await tempLink.press('ControlOrMeta+c')
+    await expect.poll(clipboard).toBe(maskedSuffix.slice(1))
+    await tempLink.selectText()
+    await tempLink.click({ button: 'right' })
+    await sharing.getByRole('menuitem', { name: e('copy') }).click()
+    await expect.poll(clipboard).toBe(invitation)
     await sharing.evaluate(() => window.store.setConfig({ hideIP: false }))
     await retry.getByLabel(e('loginPassword')).fill(reusable)
     await retry.getByText(e('retry'), { exact: true }).click()
     await expect(hostCount).toHaveAttribute('title', '1', { timeout: 20000 })
     await expect(visiblePassword).toHaveCount(0)
-    await expect(tempLink).toHaveCount(0)
-    await expect(staticLink).toHaveCount(0)
+    await expect(invitations).toHaveCount(0)
     await expect(copyPassword).toHaveCount(0)
     await expect(hostSessions.getByRole('listitem')).toContainText('Incoming · 127.0.0.1')
     await sharing.evaluate(() => window.store.setConfig({ hideIP: true }))
@@ -387,7 +413,10 @@ module.exports = async function remoteDesktop () {
     await expect(remote).toHaveAccessibleName('Electerm Remote · Waiting for connection')
     await expect(visiblePassword).toHaveCount(0)
     await expect(copyPassword).toHaveCount(0)
-    await quickConnect(page, copiedStatic)
+    await expect(invitations).toHaveCount(0)
+    await expect(sharing.locator('.remote-code')).toHaveText('127.0.0.1:' + port)
+    // Viewers can still paste an existing link with an encoded password.
+    await quickConnect(page, 'electerm-remote://:' + encodeURIComponent(password) + suffix + '?encodedUserInfo=1')
     await expect(hostCount).toHaveAttribute('title', '1', { timeout: 20000 })
     await sharing.getByText('Stop sharing', { exact: true }).click()
     await expect(remote).toHaveAccessibleName('Electerm Remote · Ready (0)')
@@ -401,8 +430,8 @@ module.exports = async function remoteDesktop () {
     await expect(retry).toContainText('Authentication failed', { timeout: 15000 })
     await expect(remote).toHaveAccessibleName('Electerm Remote · Waiting for connection')
     await expect(hostCount).toHaveCount(0)
-    await expect(staticLink).toHaveCount(0)
-    await sharing.getByRole('button', { name: e('copy') + ' · ' + tempLabel }).click()
+    await expect(invitations).toHaveCount(1)
+    await copyTempLink.click()
     const copiedTemporary = await clipboard()
     expect(copiedTemporary).toBe(await tempLink.inputValue())
     await quickConnect(page, copiedTemporary, true)

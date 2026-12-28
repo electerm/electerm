@@ -172,7 +172,7 @@ export function remotePeer (update, video, tabId) {
 
   return {
     setFocus: active => call('focus', active).catch(fail),
-    listen: (host, port) => call('listen', { host, port }).catch(fail),
+    listen: (host, port, autoStart) => call('listen', { host, port, autoStart }).catch(fail),
     connect,
     send,
     close

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { auto } from 'manate/react'
 import { Badge, Button, Input, InputNumber, Radio, Select, Space, Switch } from 'antd'
 import { CopyOutlined, PlayCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
@@ -76,7 +76,6 @@ export default auto(function RemoteSettings () {
   const { preferences, step, error, passwordMode, savingPassword } = window.store.remoteHost
   const hasPassword = passwordMode !== 'temporary'
   const [password, setDraft] = useState('')
-  const justSet = useRef('')
   const [addresses, setAddresses] = useState(null)
   const [addressError, setAddressError] = useState('')
   const [draftPort, setDraftPort] = useState()
@@ -94,13 +93,6 @@ export default auto(function RemoteSettings () {
   const autoLabel = e('remoteListenOnStart')
   const staticLabel = passwordLabel('static')
   const hostLabel = `${e('host')} (IPv4)`
-
-  // Allow one-click copying right after setting a password. Keep it local
-  // to this settings view and discard it before sharing the screen.
-  useEffect(() => {
-    if (hidden) justSet.current = ''
-    return () => { justSet.current = '' }
-  }, [hidden])
 
   useEffect(() => {
     let disposed = false
@@ -121,7 +113,6 @@ export default auto(function RemoteSettings () {
 
   async function changePassword (value) {
     if (await setPassword(value, passwordMode === 'both')) {
-      justSet.current = value || ''
       setDraft('')
     }
   }
@@ -172,7 +163,6 @@ export default auto(function RemoteSettings () {
               </Radio.Group>
             )}
             {passwordMode !== 'static' && <TemporaryPassword endpoint={endpoint} />}
-            {hasPassword && endpoint && <RemoteQuickConnect key={host + ':' + port} {...endpoint} justSet={justSet} />}
           </div>
           {idle && (
             <div className='preferences-row stacked'>

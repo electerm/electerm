@@ -38,6 +38,7 @@ export default function createTitle (res, hide = true, config = window.store.con
   let f = title
     ? `${title}` + (extra && !onlyTitle ? ` - ${extra}` : '')
     : extra
+  if (type === terminalRemoteType && hide && config.hideIP) f = maskIPv4(f)
   if (connectionHoppings && connectionHoppings.length) {
     f = `[⋙]${f}`
   }

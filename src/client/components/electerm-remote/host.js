@@ -13,19 +13,21 @@ export function savePreferences (preferences) {
   const state = window.store.remoteHost
   const { host, port, autoStart } = preferences
   state.preferences = { host, port, autoStart }
-  saving = saving.then(async () => {
+  const request = saving.then(async () => {
     try {
       await window.pre.runGlobalAsync('remoteDesktop', 'savePreferences', null, { host, port, autoStart })
       savedAutoStart = autoStart
     } catch (err) {
-      // Never show the startup switch as off if disabling it failed.
-      if (state.preferences.autoStart === autoStart) state.preferences.autoStart = savedAutoStart
+      // A newer queued write may carry the same switch value.
+      if (saving === request) state.preferences.autoStart = savedAutoStart
       message.error(err.message)
     }
   })
+  saving = request
+  return request
 }
 
-export function startHost () {
+export function startHost (autoStart = false) {
   if (peer || window.store.remoteHost.savingPassword) return
   const state = window.store.remoteHost
   const { host, port } = state.preferences
@@ -46,7 +48,7 @@ export function startHost () {
     }
     state.step = type
   })
-  peer.listen(host, port)
+  peer.listen(host, port, autoStart)
 }
 
 export function stopHost () {
@@ -80,7 +82,7 @@ export function initHost () {
     state.passwordMode = passwordMode
     state.preferences = saved || { host: '', port: remotePort, autoStart: false }
     savedAutoStart = saved?.autoStart === true
-    if (savedAutoStart) startHost()
+    if (savedAutoStart) startHost(true)
   }).catch(err => {
     if (disposed) return
     state.error = err.message

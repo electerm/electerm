@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { Button, Space, Input } from 'antd'
 import { ArrowRightOutlined, ThunderboltOutlined } from '@ant-design/icons'
+import { copy, copyFullSelection } from '../../common/clipboard'
 import { REMOTE_PASSWORD_MASK } from '../../common/parse-quick-connect'
 import message from '../common/message'
 import InputAutoFocus from '../common/input-auto-focus'
@@ -77,13 +78,18 @@ export default function QuickConnect ({ batch, inputOnly }) {
     setInput({ value })
   }
 
-  const handleConnect = () => {
+  function connectionString () {
     let link = inputValue.trim()
-    if (!link) return
     if (encoded && !encodedUserInfo.test(link)) {
       link = link.replace(/\/+$/, '')
       link = link.includes('?') ? link.replace('?', '?encodedUserInfo=1&') : link + '?encodedUserInfo=1'
     }
+    return link
+  }
+
+  const handleConnect = () => {
+    const link = connectionString()
+    if (!link) return
     const opts = window.store.parseQuickConnect(link)
     if (!opts) {
       return message.error('Format error, please check the input', 10)
@@ -103,6 +109,7 @@ export default function QuickConnect ({ batch, inputOnly }) {
       value: displayValue,
       // React skips onChange if a replacement looks identical to the mask.
       onInput: handleChange,
+      onCopy: credentials ? event => copyFullSelection(event, () => copy(connectionString())) : undefined,
       className: 'width-100 quick-connect-input',
       onPressEnter: handleConnect,
       placeholder: 'ssh|rdp|vnc|electerm-remote|spice|serial|http|https://[username]:[password]@host:port?opts={...}',

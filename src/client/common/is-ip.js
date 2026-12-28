@@ -1,6 +1,6 @@
-// Keep ports and diagnostic text intact while hiding the last two octets.
+// Titles can join an address to letters or underscores. Only digits extend an octet.
 export function maskIPv4 (text) {
-  return text?.replace(/\b(\d{1,3}\.\d{1,3})\.\d{1,3}\.\d{1,3}\b/g, '$1.*.*')
+  return text?.replace(/(?<!\d)(\d{1,3}\.\d{1,3})\.\d{1,3}\.\d{1,3}(?!\d)/g, '$1.*.*')
 }
 
 export function isValidIP (input) {

@@ -1,12 +1,17 @@
 /**
  * app entry
  */
-const { dialog } = require('electron')
+const { app: electronApp, dialog, powerMonitor } = require('electron')
 const log = require('./common/log')
 const { createApp } = require('./lib/create-app')
 const globalState = require('./lib/glob-state')
 
 globalState.set('initTime', Date.now())
+
+// The desktop may unlock while Electerm waits for its own login.
+electronApp.once('ready', () => {
+  globalState.set('remoteLockedAtStartup', powerMonitor.getSystemIdleState(1) === 'locked')
+})
 
 log.debug('electerm start')
 
