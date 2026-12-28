@@ -140,7 +140,7 @@ class InteractivePrompts {
     this.closedConnections = new WeakSet()
     // Both retry loops stop for the rest of the session if a user cancels or
     // a connection dies with an unanswered prompt. Losing a connection with
-    // no pending prompt of its own leaves credential and algorithm retries available.
+    // no pending prompt of its own leaves credential retries available.
     this.aborted = false
   }
 

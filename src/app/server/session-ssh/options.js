@@ -1,10 +1,11 @@
 const fs = require('fs')
 const { agentSocket, expandKeyPath } = require('../../common/ssh-paths')
+// Install the DH compatibility patch before ssh2 captures the crypto functions.
+const { bookmarkAlgorithms } = require('../ssh2-alg')
 const { utils } = require('@electerm/ssh2')
 const { pick } = require('../../lib/lodash')
 const log = require('../../common/log')
 const defaultIdentities = require('../../common/ssh-default-identities')
-const { bookmarkAlgorithms } = require('../ssh2-alg')
 const { IdentityAgent, fingerprint, identityFingerprint, publicPart } = require('./agent')
 
 const endpointFields = [

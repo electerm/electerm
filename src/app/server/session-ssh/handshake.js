@@ -5,6 +5,7 @@ const {
   askAccountPassword, isPasswordField, credentialPrompt, isLikely2FAPrompts, passwordPrompt, combinedPasswordPrompt
 } = require('./prompts')
 const { enableX11Forwarding } = require('../x11')
+const { NegotiationError } = require('@electerm/ssh2')
 
 function authOrder (options) {
   const methods = ['none']
@@ -115,6 +116,38 @@ function authentication (options, passwordState, passwordPromptId, requestPasswo
   }
 }
 
+// Compatibility with ssh2 1.26.1, which only exposes the proposal in the
+// initial handshake trace. Remove once the dependency ships NegotiationError.
+function captureServerOffer (conn, setOffer) {
+  const protocol = conn._protocol
+  if (!protocol) return
+  const debug = protocol._debug
+  protocol._debug = message => {
+    debug?.(message)
+    if (message.startsWith('Handshake: (remote) ')) {
+      const names = /^Handshake: \(remote\) [^:]+: (.*)$/.exec(message)?.[1]
+      setOffer(names?.split(','))
+    }
+  }
+  conn.once('handshake', () => {
+    protocol._debug = debug
+    setOffer(undefined)
+  })
+}
+
+function displayOffer (names) {
+  if (!Array.isArray(names)) return
+  // Peer-supplied names may include base64 suffixes. Keep display text bounded.
+  let list = ''
+  for (const name of names) {
+    if (typeof name !== 'string' || !/^[\w@.+/=-]{1,64}$/.test(name)) continue
+    const next = list ? list + ',' + name : name
+    if (next.length > 1024 - 4) return list + ',...'
+    list = next
+  }
+  return list || undefined
+}
+
 function handshake (session, conn, connectOptions, target, {
   forwardX11, bookmarkEndpoint, savedPassword, skipHostVerification, allowMfaRetry, passwordState = {}, passwordPromptId
 }) {
@@ -142,8 +175,13 @@ function handshake (session, conn, connectOptions, target, {
   return new Promise((resolve, reject) => {
     let ready = false
     let lastSigningError
+    let legacyOffer
     function fail (err) {
       disconnected = true
+      if (err.level === 'handshake' && err.message?.startsWith('Handshake failed: no matching ')) {
+        err.code = 'ERR_SSH_ALGORITHMS'
+        err.serverAlgorithms = displayOffer(err.remoteAlgorithms ?? legacyOffer)
+      }
       const exhausted = err.message?.includes('All configured authentication methods failed')
       const reason = verificationError || (exhausted && lastSigningError) || err
       session.prompts.abort(conn, reason)
@@ -217,6 +255,9 @@ function handshake (session, conn, connectOptions, target, {
       if (!disconnected) finish(answers)
     }
 
+    if (!NegotiationError) {
+      conn.once('connect', () => captureServerOffer(conn, names => { legacyOffer = names }))
+    }
     conn.on('keyboard-interactive', (...args) => answerKeyboard(...args).catch(fail))
     if (forwardX11 && x11 === true) {
       enableX11Forwarding(session, conn)

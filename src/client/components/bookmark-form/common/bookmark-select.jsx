@@ -22,7 +22,12 @@ const hoppingProps = [
   'useSshAgent',
   'agentIdentity',
   'identityFiles',
-  'identitiesOnly'
+  'identitiesOnly',
+  'kex',
+  'serverHostKey',
+  'cipher',
+  'hmac',
+  'compress'
 ]
 
 function buildTreeData (bookmarkGroups, bookmarkMap) {

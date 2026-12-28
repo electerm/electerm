@@ -32,8 +32,9 @@ const fs = require('node:fs')
 // DH groups, and ssh2 captures those function references when its protocol
 // modules load. Loading ssh2 before ssh2-alg would test a different setup than
 // the app runs.
-const { algDefault, algAlt } = require('../../app/server/ssh2-alg')
+const { algDefault } = require('../../app/server/ssh2-alg')
 const { session } = require('../../app/server/session-ssh')
+const { testTerm } = require('../../app/server/session-api')
 const { Client } = require('@electerm/ssh2')
 const {
   SUPPORTED_KEX,
@@ -146,6 +147,7 @@ function closeSession (term) {
 
 describe('legacy ssh algorithms — in-process server', () => {
   let server
+  let connections
 
   after(async () => {
     if (server) await stopTestSshServer(server)
@@ -154,6 +156,9 @@ describe('legacy ssh algorithms — in-process server', () => {
   async function startPinned (algorithms) {
     if (server) await stopTestSshServer(server)
     server = await startTestSshServer({ port: 0, algorithms })
+    // ssh2 emits connection after the identification string, before negotiation.
+    connections = 0
+    server.on('connection', () => { connections++ })
     return server.address().port
   }
 
@@ -162,8 +167,8 @@ describe('legacy ssh algorithms — in-process server', () => {
       ['kex', algDefault().kex, SUPPORTED_KEX],
       ['hmac', algDefault().hmac, SUPPORTED_MAC],
       ['compress', algDefault().compress, SUPPORTED_COMPRESSION],
-      ['cipher', algAlt().cipher, SUPPORTED_CIPHER],
-      ['serverHostKey', algAlt().serverHostKey, SUPPORTED_SERVER_HOST_KEY]
+      ['cipher', algDefault().cipher, SUPPORTED_CIPHER],
+      ['serverHostKey', algDefault().serverHostKey, SUPPORTED_SERVER_HOST_KEY]
     ]
     for (const [name, list, supported] of lists) {
       const unsupported = list.filter(a => !supported.includes(a))
@@ -255,9 +260,7 @@ describe('legacy ssh algorithms — in-process server', () => {
     }
   })
 
-  test('falls back to CBC/hmac-sha1 for an old device (algAlt retry)', async () => {
-    // aes128-cbc is only in algAlt(), so a
-    // successful connect proves the legacy retry negotiated a usable cipher
+  test('negotiates CBC and hmac-sha1 on the first connection to an old device', async () => {
     const port = await startPinned({
       kex: ['diffie-hellman-group14-sha1'],
       cipher: ['aes128-cbc'],
@@ -269,18 +272,18 @@ describe('legacy ssh algorithms — in-process server', () => {
       assert.equal(alg.kex, 'diffie-hellman-group14-sha1')
       assert.equal(alg.cs.cipher, 'aes128-cbc')
       assert.equal(alg.cs.mac, 'hmac-sha1')
-      assert.ok(term.altAlg, 'expected the alt algorithm retry to have run')
+      assert.equal(connections, 1)
     } finally {
       closeSession(term)
     }
   })
 
-  test('retries a Blowfish-only server when the runtime supports it', async t => {
+  test('connects directly to a Blowfish-only server when the runtime supports it', async t => {
     if (!SUPPORTED_CIPHER.includes('blowfish-cbc')) return t.skip('runtime does not offer Blowfish')
     const port = await startPinned({ cipher: ['blowfish-cbc'] })
     const term = await connect(port)
     try {
-      assert.ok(term.altAlg)
+      assert.equal(connections, 1)
       const alg = negotiated(term)
       assert.equal(alg.cs.cipher, 'blowfish-cbc')
       assert.equal(alg.sc.cipher, 'blowfish-cbc')
@@ -289,7 +292,7 @@ describe('legacy ssh algorithms — in-process server', () => {
     }
   })
 
-  test('a CBC retry preserves the bookmark KEX and MAC priority', async () => {
+  test('automatic CBC negotiation preserves explicit KEX, MAC and cipher restrictions', async () => {
     const port = await startPinned({
       kex: ['curve25519-sha256', 'diffie-hellman-group14-sha1'],
       cipher: ['aes128-cbc'],
@@ -302,7 +305,7 @@ describe('legacy ssh algorithms — in-process server', () => {
       }
     })
     try {
-      assert.ok(term.altAlg)
+      assert.equal(connections, 1)
       const alg = negotiated(term)
       assert.equal(alg.kex, 'diffie-hellman-group14-sha1')
       assert.equal(alg.cs.mac, 'hmac-sha1')
@@ -310,7 +313,67 @@ describe('legacy ssh algorithms — in-process server', () => {
       closeSession(term)
     }
 
-    await assert.rejects(connect(port, { initOptions: { cipher: ['aes128-ctr'] } }), /no matching .* cipher/)
+    await assert.rejects(connect(port, { initOptions: { cipher: ['aes128-ctr'] } }), /no matching .* cipher\. Server offered: aes128-cbc$/)
+    assert.equal(connections, 2)
+  })
+
+  test('a restricted host key fails once with the server offer for that category', async () => {
+    const port = await startPinned({ serverHostKey: ['ssh-ed25519'] })
+    await assert.rejects(connect(port, { initOptions: { serverHostKey: ['ssh-rsa'] } }),
+      /no matching host key format\. Server offered: ssh-ed25519$/)
+    assert.equal(connections, 1)
+  })
+
+  test('the bookmark connection test reports the mismatch without retrying', async () => {
+    const port = await startPinned({ cipher: ['aes128-cbc'] })
+    const bookmark = {
+      type: 'ssh', host: '127.0.0.1', port, username: TEST_USERNAME, password: TEST_PASSWORD, useSshAgent: false
+    }
+    await assert.rejects(testTerm({ ...bookmark, cipher: ['aes128-ctr'] }, createTrustingWs()),
+      /no matching .* cipher\. Server offered: aes128-cbc$/)
+    assert.equal(connections, 1)
+    assert.equal(await testTerm(bookmark, createTrustingWs()), true)
+    assert.equal(connections, 2)
+  })
+
+  test('prefers CTR over CBC by default and honors the reverse bookmark order', async () => {
+    const cipher = ['aes128-cbc', 'aes128-ctr']
+    const port = await startPinned({ cipher })
+    for (const [initOptions, expected] of [[{}, 'aes128-ctr'], [{ cipher }, 'aes128-cbc']]) {
+      const term = await connect(port, { initOptions })
+      try {
+        const { cs, sc } = negotiated(term)
+        assert.equal(cs.cipher, expected)
+        assert.equal(sc.cipher, expected)
+      } finally {
+        closeSession(term)
+      }
+    }
+    assert.equal(connections, 2)
+  })
+
+  test('a modern jump host and a CBC-only destination negotiate independently', async t => {
+    const port = await startPinned({ cipher: ['aes128-cbc'] })
+    const jump = await startTestSshServer({ port: 0, algorithms: { cipher: ['aes128-ctr'] } })
+    t.after(() => stopTestSshServer(jump))
+    jump.on('connection', client => {
+      client.on('tcpip', accept => server.injectSocket(accept()))
+    })
+    const hop = { host: '127.0.0.1', port: jump.address().port, username: TEST_USERNAME, password: TEST_PASSWORD }
+    const route = { hasHopping: true, connectionHoppings: [hop] }
+    for (const initOptions of [route, { ...route, cipher: ['aes128-cbc'] }]) {
+      const term = await connect(port, { initOptions })
+      try {
+        assert.equal(negotiated(term.conns[0]).cs.cipher, 'aes128-ctr')
+        assert.equal(negotiated(term).cs.cipher, 'aes128-cbc')
+      } finally {
+        closeSession(term)
+      }
+    }
+    const restrictedHop = { ...hop, cipher: ['aes128-cbc'] }
+    await assert.rejects(connect(port, { initOptions: { ...route, connectionHoppings: [restrictedHop] } }),
+      /no matching .* cipher\. Server offered: aes128-ctr$/)
+    assert.equal(connections, 2)
   })
 
   test('runs a shell over a legacy connection', async () => {

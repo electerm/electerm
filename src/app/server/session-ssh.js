@@ -44,6 +44,8 @@ class TerminalSsh extends TerminalBase {
       return this
     } catch (err) {
       this.kill()
+      // Keep peer-supplied names out of the authentication retry decisions.
+      if (err?.serverAlgorithms) err.message += `. Server offered: ${err.serverAlgorithms}`
       throw err
     }
   }
@@ -229,6 +231,7 @@ exports.test = async (options, ws) => {
     await new TerminalSsh(options, ws, true).init()
     return true
   } catch (err) {
+    if (err?.code === 'ERR_SSH_ALGORITHMS') throw err
     log.error('test ssh error', err)
     return false
   }
