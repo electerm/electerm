@@ -1,6 +1,7 @@
 /**
  * Decides how a tab asks for attention when its terminal rings the bell
- * (BEL, \x07) while the user is not looking at it.
+ * (BEL, \x07) or sends a notification message (OSC 9, OSC 777) while the user
+ * is not looking at it.
  *
  * Kept free of React and the store so the rules can be unit tested.
  *
@@ -55,17 +56,20 @@ export function bellAttention ({ mode, visible, windowFocused }) {
 }
 
 // One desktop notification per tab per this many ms: a program that rings
-// the bell in a loop must not flood the desktop.
+// the bell in a loop must not flood the desktop. A program may ring the bell
+// just before it sends its message, so the first message after a plain bell
+// passes and takes that notification's place.
 export const bellNotifyIntervalMs = 5000
 
 const lastBellNotify = new Map()
 
-export function bellNotifyAllowed (tabId, now = Date.now()) {
+export function bellNotifyAllowed (tabId, now = Date.now(), hasMessage = false) {
   const last = lastBellNotify.get(tabId)
-  if (last !== undefined && now - last < bellNotifyIntervalMs) {
+  const addsMessage = hasMessage && !last?.hasMessage
+  if (last && now - last.time < bellNotifyIntervalMs && !addsMessage) {
     return false
   }
-  lastBellNotify.set(tabId, now)
+  lastBellNotify.set(tabId, { time: now, hasMessage })
   return true
 }
 
