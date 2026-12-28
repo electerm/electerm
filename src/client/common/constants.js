@@ -62,6 +62,9 @@ export const statusMap = buildConst([
   'warning'
 ])
 
+export const terminalRemoteType = 'electerm-remote'
+export const terminalRemoteLabel = 'Electerm Remote'
+
 export const connectionMap = buildConst([
   'ssh',
   'telnet',
@@ -70,6 +73,7 @@ export const connectionMap = buildConst([
   'web',
   'rdp',
   'vnc',
+  terminalRemoteType,
   'ftp',
   'spice'
 ])
@@ -153,6 +157,7 @@ export const terminalTelnetType = 'telnet'
 export const terminalLocalType = 'local'
 export const terminalFtpType = 'ftp'
 export const terminalSpiceType = 'spice'
+export const remoteDesktopTypes = new Set([terminalRdpType, terminalVncType, terminalSpiceType, terminalRemoteType])
 export const openedSidebarKey = 'opened-sidebar'
 export const sidebarPinnedKey = 'sidebar-pinned'
 export const leftSideBarOpenKey = 'left-side-bar-open'
@@ -266,6 +271,7 @@ export const syncTokenCreateUrls = {
   webdav: 'https://github.com/electerm/electerm/wiki/WebDAV-sync'
 }
 export const settingSyncId = 'setting-sync'
+export const settingRemoteId = 'setting-electerm-remote'
 export const settingTerminalId = 'setting-terminal'
 export const settingAIId = 'setting-ai'
 export const settingShortcutsId = 'setting-shortcuts'
@@ -331,6 +337,7 @@ export const aiConfigWikiLink = 'https://github.com/electerm/electerm/wiki/AI-mo
 export const installCommandHelpLink = 'https://github.com/electerm/electerm/wiki/Install-electerm-command'
 export const sshKeyContentOrPathHelpLink = 'https://github.com/electerm/electerm/wiki/SSH-Key-Content-vs-Key-Path'
 export const serialControlWikiLink = 'https://github.com/electerm/electerm/wiki/Serial-port-control-panel'
+export const electermRemoteWikiLink = 'https://github.com/electerm/electerm/wiki/Electerm-Remote'
 
 export const terminalSettingWikiLinks = {
   disableWrap: 'https://github.com/electerm/electerm/wiki/Disable-terminal-wrapping',

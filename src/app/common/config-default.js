@@ -11,6 +11,7 @@ module.exports = exports.default = {
   rightClickBehavior: 'context',
   ctrlOrMetaOpenTerminalLink: false,
   ...defaultSettings,
+  leftSideBarIconsVersion: 3,
   terminalTimeout: 5000,
   enableGlobalProxy: false,
   zoom: 1,

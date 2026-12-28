@@ -11,6 +11,7 @@ import {
   AppstoreOutlined,
   BookOutlined,
   CloudSyncOutlined,
+  DesktopOutlined,
   PictureOutlined,
   PieChartFilled,
   PlusCircleOutlined,
@@ -20,14 +21,18 @@ import {
 import { Badge, Popover } from 'antd'
 import SideIcon from './side-icon'
 import QuickConnect from '../tabs/quick-connect'
-import { settingMap } from '../../common/constants'
+import { settingMap, terminalRemoteLabel } from '../../common/constants'
 import { normalizeLeftSideBarIcons } from '../../common/left-sidebar-icon-defs'
+import { hostStatusLabel } from '../electerm-remote/labels'
 
 const e = window.translate
 
 export default function LeftSidebarIcons (props) {
   const {
     iconIds,
+    remoteConnectionCount,
+    remoteHostStep,
+    remoteActive,
     handleClickBookmark,
     onNewSsh,
     openSetting,
@@ -44,6 +49,11 @@ export default function LeftSidebarIcons (props) {
   } = props
 
   const ids = normalizeLeftSideBarIcons(iconIds)
+  const showCount = remoteHostStep === 'idle' || remoteConnectionCount > 0
+  const waiting = remoteHostStep === 'listening'
+  const statusColor = waiting ? 'yellow' : remoteHostStep === 'error' ? 'red' : 'blue'
+  const remoteTitle = terminalRemoteLabel + ' · ' + hostStatusLabel(remoteHostStep) +
+    (showCount ? ` (${remoteConnectionCount})` : '')
 
   const registry = {
     newBookmark: (
@@ -82,6 +92,27 @@ export default function LeftSidebarIcons (props) {
           onClick={handleClickBookmark}
           className='font20 iblock control-icon bookmark-sidebar-toggle'
         />
+      </SideIcon>
+    ),
+    remoteHost: (
+      <SideIcon key='remoteHost' title={remoteTitle} active={remoteActive}>
+        <button
+          type='button'
+          className='remote-host-button control-icon font20'
+          aria-label={remoteTitle}
+          data-status={remoteHostStep}
+          onClick={() => window.store.openRemoteHost()}
+        >
+          <Badge
+            count={showCount ? remoteConnectionCount : null}
+            showZero
+            dot={!showCount}
+            size='small'
+            color={remoteConnectionCount > 0 ? 'green' : statusColor}
+          >
+            <DesktopOutlined />
+          </Badge>
+        </button>
       </SideIcon>
     ),
     terminalThemes: (

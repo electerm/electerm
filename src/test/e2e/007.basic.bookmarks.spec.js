@@ -19,6 +19,84 @@ const extendClient = require('./common/client-extend')
 const { ensureFreshRemoteHome } = require('./common/remote-home')
 
 describe('bookmarks', function () {
+  it('connects two desktop apps through an Electerm Remote bookmark', require('./common/remote-desktop'))
+
+  it('uses localized Electerm Remote labels and copy actions', async () => {
+    const app = await electron.launch({ ...appOptions, env: { ...appOptions.env, LC_ALL: 'zh_CN.UTF-8' } })
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.store?.configLoaded)
+      await app.evaluate(({ app }) => {
+        process.mainModule.require(app.getAppPath() + '/lib/remote-signaling').addresses = () => ['127.0.0.1']
+      })
+      await expect(page.locator('.remote-host-button')).toHaveAccessibleName('Electerm Remote · 就绪 (0)')
+      await page.locator('.remote-host-button').click()
+      const panel = page.locator('.remote-settings')
+      await expect(panel.locator('#remote-sessions h3')).toHaveText('连接 (0)')
+      await expect(panel.getByRole('switch', { name: '启动 Electerm 时自动监听' })).toBeVisible()
+      await expect(panel.getByRole('button', { name: '启动共享' })).toBeVisible()
+      await expect(panel.getByRole('button', { name: '复制 · 快速连接 · 临时密码' })).toBeVisible()
+      await expect(panel.getByRole('button', { name: '刷新 · 临时密码' })).toBeVisible()
+      await expect(panel.getByLabel('固定密码')).toHaveAttribute('placeholder', '12–256 个字符')
+      await expect(panel.getByLabel('主机地址 (IPv4)')).toBeVisible()
+      await expect(panel.getByLabel('端口')).toHaveValue('7443')
+      await expect(panel.getByRole('button', { name: '保存密码' })).toBeVisible()
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('saves and reopens an Electerm Remote LAN bookmark without credentials', async () => {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.store?.configLoaded)
+      extendClient(page, app)
+      await page.newConnection()
+      await page.locator('#ssh-form_username').fill('ssh-only')
+      await page.locator('.bf-types').getByText('Electerm Remote', { exact: true }).click()
+      const form = page.locator('#electerm-remote-form')
+      const host = form.locator('#electerm-remote-form_host')
+      const port = form.locator('#electerm-remote-form_port')
+      const save = form.locator('.bf-actions').getByText(e('save'), { exact: true })
+      await expect(port).toHaveValue('7443')
+      await expect(form.locator('.bf-action-test')).toHaveCount(0)
+      await expect(form.locator('input[type=password]')).toHaveCount(1)
+      await form.locator('#electerm-remote-form_title').fill('LAN desktop')
+      await host.fill('203.0.113.1')
+      await save.click()
+      await expect(host).toHaveAttribute('aria-invalid', 'true')
+      await host.fill('192.168.1.20')
+      await port.fill('7444')
+      await save.click()
+      await expect(page.locator('.bf-title-tag')).toContainText('[Electerm Remote]LAN desktop')
+      const bookmark = await page.evaluate(() =>
+        window.store.bookmarks.find(item => item.title === 'LAN desktop'))
+      expect(bookmark).toMatchObject({ type: 'electerm-remote', host: '192.168.1.20', port: 7444 })
+      expect(bookmark).not.toHaveProperty('username')
+      expect(bookmark.password).toBeFalsy()
+      await expect(host).toHaveValue(bookmark.host)
+      await expect(port).toHaveValue('7444')
+
+      await page.evaluate(() => {
+        window.store.setConfig({ hideIP: true })
+        window.pre.writeClipboard = value => { window.copiedLink = value }
+      })
+      await form.locator('#electerm-remote-form_password').fill('test-password')
+      await page.locator('.bf-heading-actions .anticon-share-alt').click()
+      const menu = page.locator('.bookmark-copy-menu:visible')
+      const preview = menu.locator('[title^="electerm-remote://"]')
+      const masked = 'electerm-remote://:••••@192.168.*.*:7444'
+      await expect(preview).toContainText(masked)
+      await expect(preview).toHaveAttribute('title', /^electerm-remote:\/\/:••••@192\.168\.\*\.\*:7444/)
+      await expect(menu.locator('[title*="192.168.1.20"]')).toHaveCount(0)
+      await preview.click()
+      expect(await page.evaluate(() => window.copiedLink)).toContain('electerm-remote://:test-password@192.168.1.20:7444')
+    } finally {
+      await app.close()
+    }
+  })
+
   it('shows the formatted bookmark name as plain text in the edit tooltip', async () => {
     const app = await electron.launch(appOptions)
     try {

@@ -45,6 +45,7 @@ export default function FormRenderer ({ config, props, onForm }) {
 
   useEffect(() => {
     const init = config.initValues(props)
+    action.current = 'submit'
     form.resetFields()
     form.setFieldsValue(init)
     setAuthType(init.authType || authTypeMap.password)
@@ -341,6 +342,9 @@ export default function FormRenderer ({ config, props, onForm }) {
     <Form
       form={form}
       onFinish={handleFinish}
+      onFinishFailed={({ outOfDate }) => {
+        if (!outOfDate) action.current = 'submit'
+      }}
       initialValues={initialValues}
       name={formName}
     >
@@ -349,7 +353,7 @@ export default function FormRenderer ({ config, props, onForm }) {
         onSave={save}
         onSaveAndCreateNew={saveAndCreateNew}
         onConnect={connect}
-        onTestConnection={testConnection}
+        onTestConnection={config.testConnection === false ? undefined : testConnection}
         testing={testing}
       />
     </Form>

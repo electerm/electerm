@@ -7,6 +7,7 @@ import {
   splitConfig,
   statusMap,
   paneMap,
+  terminalRemoteType,
   maxHistory
 } from '../common/constants'
 import { refs, sharedSshRequests } from '../components/common/ref'
@@ -669,6 +670,9 @@ export default Store => {
       'oscTitle',
       'autoTitle'
     ]
+    // A Remote invitation may contain a rotating or static password. Never
+    // copy it from the live tab into synced connection history.
+    if (tab.type === terminalRemoteType) tabPropertiesExcludes.push('password')
     const { history } = store
     const index = history.filter(d => d.id && d.tab).findIndex(d => {
       for (const key in tab) {

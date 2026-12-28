@@ -15,7 +15,8 @@
   ],
   "asar": true,
   "asarUnpack": [
-    "node_modules/node-pty/build/Release/**"
+    "node_modules/node-pty/build/Release/**",
+    "node_modules/robotjs/prebuilds/**"
   ],
   "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
   "win": {

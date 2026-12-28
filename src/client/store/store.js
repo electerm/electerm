@@ -38,6 +38,7 @@ import deepCopy from 'json-deep-copy'
 import getBrand from '../components/ai/get-brand'
 import {
   settingMap,
+  remoteDesktopTypes,
   terminalFtpType,
   terminalSshConfigType,
   paneMap,
@@ -230,7 +231,7 @@ class Store {
     const {
       type
     } = currentTab
-    if (type === 'web' || type === 'rdp' || type === 'vnc' || type === 'spice') {
+    if (type === 'web' || remoteDesktopTypes.has(type)) {
       return false
     }
     return currentTab.sshSftpSplitView ||

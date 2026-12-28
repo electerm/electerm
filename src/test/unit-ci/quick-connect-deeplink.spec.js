@@ -633,6 +633,26 @@ test('a copied bookmark keeps a password without a user name', async () => {
   }
 })
 
+test('Electerm Remote Quick Connect strings preserve passwords and validate LAN endpoints', async () => {
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const client = await import('../../client/common/parse-quick-connect.js')
+  const remote = { type: 'electerm-remote', host: '192.168.1.2', port: 7443 }
+  assert.equal(stringifyQuickConnect({ ...remote, password: 'temp-test' }), 'electerm-remote://:temp-test@192.168.1.2:7443')
+  for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
+    for (const password of ['temporary-123_456', 'static?@%3F#字／:/+ &=', '   padded password   ', '************']) {
+      const opts = { ...remote, port: 49001, password }
+      assert.deepEqual(parse(stringifyQuickConnect(opts)), opts)
+    }
+    assert.deepEqual(parse('electerm-remote://192.168.1.2'), remote)
+    assert.deepEqual(parse('electerm-remote://:********@192.168.1.2:7443'), remote)
+    assert.deepEqual(parse('electerm://:secret@192.168.1.2?type=electerm-remote'), { ...remote, password: 'secret' })
+    for (const address of ['example.com', '8.8.8.8', '10.0.0.256', 'user:pass@10.0.0.1', '10.0.0.1:0',
+      '10.0.0.1:70000', ':pass@10.0.0.1:', ':pass@10.0.0.1:123abc', ':pass@10.0.0.1:1.5']) {
+      assert.equal(parse('electerm-remote://' + address), null, address)
+    }
+  }
+})
+
 test('copying an SSH bookmark preserves its remote locale choice', async () => {
   const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
   const bookmark = { type: 'ssh', host: 'example.test' }

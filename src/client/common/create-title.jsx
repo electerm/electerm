@@ -3,16 +3,18 @@
  */
 
 import {
-  terminalLocalType
+  terminalLocalType,
+  terminalRemoteLabel,
+  terminalRemoteType
 } from './constants'
+import { maskIPv4 } from './is-ip.js'
 import ItemIcon from '../components/common/item-icon.jsx'
 
 const e = window.translate
 
 function maskHost (hostOrIp = '') {
   if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostOrIp)) {
-    const arr = hostOrIp.split('.')
-    return arr.slice(0, arr.length - 2).join('.') + '.*.*'
+    return maskIPv4(hostOrIp)
   } else {
     return hostOrIp.replace(/^.{3}/, '***')
   }
@@ -36,6 +38,7 @@ export default function createTitle (res, hide = true, config = window.store.con
   let f = title
     ? `${title}` + (extra && !onlyTitle ? ` - ${extra}` : '')
     : extra
+  if (type === terminalRemoteType && hide && config.hideIP) f = maskIPv4(f)
   if (connectionHoppings && connectionHoppings.length) {
     f = `[⋙]${f}`
   }
@@ -54,7 +57,7 @@ export default function createTitle (res, hide = true, config = window.store.con
     f = `[mcp]${f}`
   }
   if (type && type !== 'ssh') {
-    f = `[${type}]${f}`
+    f = `[${type === terminalRemoteType ? terminalRemoteLabel : type}]${f}`
   }
   return f || e(terminalLocalType)
 }

@@ -19,8 +19,7 @@ import {
 } from 'antd'
 import {
   terminalWebType,
-  terminalRdpType,
-  terminalVncType
+  remoteDesktopTypes
 } from '../../common/constants'
 import TabSelect from './tab-select'
 import classNames from 'classnames'
@@ -102,8 +101,7 @@ export default class BatchInput extends Component {
     const { activeTabId } = this.props
     return deepCopy(this.props.tabs.filter(tab => {
       return tab.type !== terminalWebType &&
-        tab.type !== terminalRdpType &&
-        tab.type !== terminalVncType
+        !remoteDesktopTypes.has(tab.type)
     })).sort((a, b) => {
       // current tab goes first
       if (a.id === activeTabId) return -1

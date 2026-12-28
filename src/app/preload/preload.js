@@ -56,6 +56,11 @@ contextBridge.exposeInMainWorld(
     sendMcpResponse: (response) => {
       ipcRenderer.send('mcp-response', response)
     },
+    onRemoteDesktop: cb => {
+      const handler = (event, data) => cb(data)
+      ipcRenderer.on('remote-desktop', handler)
+      return () => ipcRenderer.removeListener('remote-desktop', handler)
+    },
     onWebviewAuthRequest: (cb) => {
       const handler = (event, data) => cb(data)
       ipcRenderer.on('webview-auth-request', handler)

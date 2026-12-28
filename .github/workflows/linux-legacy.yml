@@ -61,6 +61,10 @@ jobs:
         pkg.devDependencies['@electron/rebuild'] = '3.7.2';
         pkg.dependencies['node-pty'] = '0.10.1';
         pkg.dependencies.serialport = '10.5.0';
+        // Use the glibc 2.27 prebuilds only for legacy Linux.
+        delete pkg.allowScripts['robotjs@' + pkg.dependencies.robotjs];
+        pkg.dependencies.robotjs = 'https://github.com/electerm/robotjs-prebuild/releases/download/v0.9.1-legacy.1/robotjs-0.9.1-legacy.1.tgz';
+        pkg.allowScripts[pkg.dependencies.robotjs] = false;
         pkg.devDependencies.vite = '4';
         delete pkg.devDependencies.rolldown;
         pkg.devDependencies['@vitejs/plugin-react'] = '4.7.0';
@@ -75,6 +79,9 @@ jobs:
 
     - name: Install npm dependencies
       working-directory: /tmp/electerm_build
+      env:
+        # npm 8 ignores allowScripts. Use RobotJS's Node-API prebuilds without probing X11 in the builder.
+        ROBOTJS: '1'
       run: npm i && npm i -S @electron/rebuild@3.7.2
 
     - name: Install R2 dependencies if needed

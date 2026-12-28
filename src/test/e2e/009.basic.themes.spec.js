@@ -16,6 +16,11 @@ const { seedIsolatedData } = require('./common/isolated-data')
 const e = require('./common/lang')
 const extendClient = require('./common/client-extend')
 
+async function openThemeSettings (page) {
+  await page.locator('.sidebar-bar .anticon-setting').click()
+  await page.locator('.setting-tabs').getByRole('tab', { name: e('uiThemes'), exact: true }).click()
+}
+
 describe('terminal themes', function () {
   it('keeps the saved light background from the loading page through React startup', () => checkLightStartup('defaultLight'))
 
@@ -120,7 +125,7 @@ describe('terminal themes', function () {
           }
         })
       })
-      await client.click('.btns .anticon-picture')
+      await openThemeSettings(client)
       const panel = client.locator('.setting-tabs-terminal-themes')
       const tab = panel.getByRole('tab', { name: e('online') })
       await tab.waitFor()
@@ -205,7 +210,7 @@ describe('terminal themes', function () {
       seedIsolatedData(appOptions.env.DATA_PATH)
       app = await electron.launch(appOptions)
       const reopened = await app.firstWindow()
-      await reopened.click('.btns .anticon-picture')
+      await openThemeSettings(reopened)
       expect(await reopened.evaluate(() => window.et.startupTheme.main)).equal('#123456')
       await expect(reopened.locator('.theme-current')).toHaveText(theme.name)
       const nameInput = reopened.locator('#terminal-theme-form_themeName')
@@ -238,7 +243,7 @@ describe('terminal themes', function () {
           }]
         }
       }))
-      await client.click('.btns .anticon-picture')
+      await openThemeSettings(client)
       const panel = client.locator('.setting-tabs-terminal-themes')
       const online = panel.getByRole('tab', { name: e('online') })
       const row = panel.locator('.online-theme .list-item-title')
@@ -262,7 +267,7 @@ describe('terminal themes', function () {
     const app = await electron.launch(appOptions)
     try {
       const client = await app.firstWindow()
-      await client.click('.btns .anticon-picture')
+      await openThemeSettings(client)
       const panel = client.locator('.setting-tabs-terminal-themes')
       const textTab = panel.getByRole('tab', { name: e('editWithTextEditor') })
       const picker = panel.getByRole('tab', { name: e('editWithColorPicker') })
@@ -299,7 +304,7 @@ describe('terminal themes', function () {
     async function openThemes () {
       app = await electron.launch(appOptions)
       const client = await app.firstWindow()
-      await client.click('.btns .anticon-picture')
+      await openThemeSettings(client)
       const panel = client.locator('.setting-tabs-terminal-themes')
       const filter = panel.locator('.ant-input-prefix .theme-filter')
       await filter.waitFor()
@@ -395,6 +400,7 @@ describe('terminal themes', function () {
     await delay(3500)
 
     log('open themes')
+    await client.evaluate(() => window.store.setConfig({ leftSideBarIcons: ['terminalThemes'] }))
     await client.click('.btns .anticon-picture')
     await delay(500)
     const sel = '.setting-wrap .ant-tabs-nav-list .ant-tabs-tab-active'

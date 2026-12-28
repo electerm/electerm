@@ -54,6 +54,9 @@ function handleCopy (element) {
 
   const selectedText = element.value.substring(element.selectionStart, element.selectionEnd)
   if (selectedText) {
+    // Let fields with a masked preview handle Copy just as they do for Ctrl/Cmd+C.
+    const event = new window.ClipboardEvent('copy', { bubbles: true, cancelable: true })
+    if (!element.dispatchEvent(event)) return
     copy(selectedText)
   }
 }
@@ -287,6 +290,9 @@ const InputContextMenu = () => {
       }}
     >
       <Dropdown
+        // A body-level menu counts as an outside click and dismisses the
+        // Quick Connect popover before Paste can update its input.
+        getPopupContainer={() => targetElement?.closest('.ant-popover') || document.body}
         menu={{
           items: menuItems,
           onClick: handleMenuClick

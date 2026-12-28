@@ -1,0 +1,49 @@
+.remote-settings
+  .remote-session-info
+    display grid
+    gap 3px
+    min-width 0
+    overflow-wrap anywhere
+    > span
+      color var(--text-dark)
+  #remote-sessions .ant-btn
+    flex-shrink 0
+  .remote-code
+    font-family 'Maple Mono', monospace
+    letter-spacing normal
+    overflow-wrap anywhere
+  .preferences-row .remote-password
+    max-width 300px
+  .remote-quick-connect .ant-input
+    font-family 'Maple Mono', monospace
+    user-select text
+  #remote-temporary-password
+    font 600 16px 'Maple Mono', monospace
+    letter-spacing 1px
+    user-select text
+  .preferences-control.remote-address
+    max-width min(100%, 260px)
+  .ant-select
+    width 100%
+  .ant-badge
+    margin-right 8px
+
+.remote-video
+  object-fit contain
+  background black
+  touch-action none
+  outline none
+
+.remote-wait
+  display flex
+  flex-direction column
+  align-items center
+  justify-content center
+  gap 14px
+  padding 16px
+  word-break break-word
+  text-align center
+  color var(--text)
+
+.remote-wait .ant-input-password
+  max-width 320px

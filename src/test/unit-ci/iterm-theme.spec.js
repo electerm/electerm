@@ -8,7 +8,7 @@ async function setup (t, request) {
   const hook = registerHooks({
     resolve (name, context, next) {
       if (name === '../common/constants') {
-        return { shortCircuit: true, url: 'data:text/javascript,export const settingMap = {terminalThemes:"terminalThemes"}, settingCommonId="", settingSyncId="", modals={}' }
+        return { shortCircuit: true, url: 'data:text/javascript,export const settingMap = {terminalThemes:"terminalThemes"}, settingCommonId="", settingSyncId="", settingRemoteId="", modals={}' }
       }
       if (context.parentURL?.endsWith('/store/setting.js') && name.startsWith('.')) {
         return { shortCircuit: true, url: 'data:text/javascript,export default () => {}%3B export const upgradeSshBookmark=null, requireTermOfUse=null' }

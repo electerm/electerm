@@ -1,11 +1,19 @@
 import { useState, useRef, useEffect } from 'react'
 import { Button, Space, Input } from 'antd'
 import { ArrowRightOutlined, ThunderboltOutlined } from '@ant-design/icons'
+import { copy, copyFullSelection } from '../../common/clipboard'
+import { REMOTE_PASSWORD_MASK } from '../../common/parse-quick-connect'
 import message from '../common/message'
 import InputAutoFocus from '../common/input-auto-focus'
 import HelpIcon from '../common/help-icon'
 
 const e = window.translate
+const encodedUserInfo = /[?&]encodedUserInfo=1(?:&|$)/
+
+function isRemote (value) {
+  return /^\s*electerm-remote:\/\//i.test(value) ||
+    (/^\s*electerm:\/\//i.test(value) && /[?&](type|tp)=electerm-remote(?:&|$)/.test(value))
+}
 
 /**
  * Connect using parsed options
@@ -26,8 +34,13 @@ function connectWithOptions (opts, batch) {
 
 export default function QuickConnect ({ batch, inputOnly }) {
   const [showInput, setShowInput] = useState(false)
-  const [inputValue, setInputValue] = useState('')
+  const [{ value: inputValue, encoded }, setInput] = useState({ value: '' })
   const inputRef = useRef(null)
+  const credentials = isRemote(inputValue) && inputValue.match(/^(\s*electerm(?:-remote)?:\/\/:)[^?]+@/i)
+  const maskedPrefix = credentials && credentials[1] + REMOTE_PASSWORD_MASK + '@'
+  const displayValue = credentials
+    ? maskedPrefix + inputValue.slice(credentials[0].length)
+    : inputValue
 
   // When inputOnly is true, always show the input (without auto-focus)
   useEffect(() => {
@@ -41,26 +54,49 @@ export default function QuickConnect ({ batch, inputOnly }) {
   const handleToggle = () => {
     setShowInput(!showInput)
     if (showInput) {
-      setInputValue('')
+      setInput({ value: '' })
     }
   }
 
   function handleChange (e) {
-    setInputValue(e.target.value)
+    const { value, selectionStart } = e.target
+    const { data, inputType } = e.nativeEvent || {}
+    // The context menu replays a plain input event after the native edit.
+    // The field has already been masked again by then.
+    if (credentials && !inputType && value === displayValue) return
+    // Only edits after the masked userinfo retain the original password.
+    // Pasting a new link (even a masked preview) replaces it entirely.
+    if (credentials && value.startsWith(maskedPrefix) && isRemote(value) && (data || inputType?.startsWith('delete')) &&
+      selectionStart - (data?.length || 0) >= maskedPrefix.length) {
+      // A pasted address can replace the whole query. The encoding flag
+      // belongs to the hidden password and must survive that edit.
+      return setInput({
+        value: credentials[0] + value.slice(maskedPrefix.length),
+        encoded: encoded || encodedUserInfo.test(inputValue)
+      })
+    }
+    setInput({ value })
+  }
+
+  function connectionString () {
+    let link = inputValue.trim()
+    if (encoded && !encodedUserInfo.test(link)) {
+      link = link.replace(/\/+$/, '')
+      link = link.includes('?') ? link.replace('?', '?encodedUserInfo=1&') : link + '?encodedUserInfo=1'
+    }
+    return link
   }
 
   const handleConnect = () => {
-    if (!inputValue.trim()) {
-      return
-    }
-
-    const opts = window.store.parseQuickConnect(inputValue)
+    const link = connectionString()
+    if (!link) return
+    const opts = window.store.parseQuickConnect(link)
     if (!opts) {
       return message.error('Format error, please check the input', 10)
     }
 
     connectWithOptions(opts, batch)
-    setInputValue('')
+    setInput({ value: '' })
     setShowInput(false)
   }
 
@@ -70,11 +106,13 @@ export default function QuickConnect ({ batch, inputOnly }) {
     }
     const inputProps = {
       ref: inputRef,
-      value: inputValue,
-      onChange: handleChange,
+      value: displayValue,
+      // React skips onChange if a replacement looks identical to the mask.
+      onInput: handleChange,
+      onCopy: credentials ? event => copyFullSelection(event, () => copy(connectionString())) : undefined,
       className: 'width-100 quick-connect-input',
       onPressEnter: handleConnect,
-      placeholder: 'ssh|rdp|vnc|spice|serial|http|https://[username]:[password]@host:port?opts={...}',
+      placeholder: 'ssh|rdp|vnc|electerm-remote|spice|serial|http|https://[username]:[password]@host:port?opts={...}',
       prefix: inputOnly ? <HelpIcon link={wiki} /> : undefined
     }
     const iconProps = {

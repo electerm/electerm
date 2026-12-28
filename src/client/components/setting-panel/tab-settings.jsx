@@ -5,14 +5,16 @@ import SettingCol from './col'
 import SyncSetting from '../setting-sync/setting-sync'
 import Shortcuts from '../shortcuts/shortcuts'
 import SettingPasswords from './setting-passwords'
+import RemoteSettings from '../electerm-remote/remote-settings'
 import {
-  CodeOutlined, ControlOutlined, KeyOutlined, RobotOutlined,
+  CodeOutlined, ControlOutlined, DesktopOutlined, KeyOutlined, RobotOutlined,
   SwapOutlined, ThunderboltOutlined
 } from '@ant-design/icons'
 import {
   settingMap,
   settingCommonId,
   settingSyncId,
+  settingRemoteId,
   settingTerminalId,
   settingAIId,
   settingShortcutsId,
@@ -27,6 +29,7 @@ const icons = {
   [settingAIId]: RobotOutlined,
   [settingShortcutsId]: ThunderboltOutlined,
   [settingSyncId]: SwapOutlined,
+  [settingRemoteId]: DesktopOutlined,
   [settingPasswordsId]: KeyOutlined
 }
 
@@ -55,6 +58,8 @@ export default auto(function TabSettings (props) {
       'syncServerStatus'
     ])
     elem = <SyncSetting {...syncProps} />
+  } else if (sid === settingRemoteId && !window.et.isWebApp) {
+    elem = <RemoteSettings />
   } else if (sid === settingAIId && !isAIDisabled()) {
     elem = <SettingAI autoCompress={store.aiAutoCompress} config={store.config} />
   } else if (sid === settingShortcutsId) {
