@@ -233,14 +233,19 @@ describe('deep link surface: the server does not get access to this computer', f
     assert.deepEqual(result.sshTunnels, [local, socks])
   })
 
-  test('does the same for a link as a browser encodes it', () => {
-    const opts = encodeURIComponent(JSON.stringify({
+  test('filters forwarding options in browser-serialized and percent-encoded links', () => {
+    const base = 'ssh://user@192.168.1.100?opts='
+    const json = JSON.stringify({
+      term: 'xterm',
       agentForward: true,
       sshTunnels: [{ sshTunnel: 'remoteDynamicForward', sshTunnelRemotePort: 1080 }]
-    }))
-    const result = parseQuickConnect('ssh://user@192.168.1.100?opts=' + opts)
-    assert.notStrictEqual(result.agentForward, true)
-    assert.deepEqual(result.sshTunnels, [])
+    })
+    for (const link of [new URL(base + json).href, base + encodeURIComponent(json)]) {
+      const result = parseQuickConnect(link)
+      assert.strictEqual(result.term, 'xterm')
+      assert.strictEqual(result.agentForward, false)
+      assert.deepEqual(result.sshTunnels, [])
+    }
   })
 })
 
