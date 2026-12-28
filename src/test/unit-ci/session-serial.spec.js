@@ -59,6 +59,9 @@ test('the first serial line update uses the bookmark defaults independently', as
     [{}, true, true],
     [{ initialRts: false }, true, false],
     [{ initialDtr: false }, false, true],
+    [{ initialDtr: true, initialRts: true }, true, true],
+    [{ initialDtr: true, initialRts: false }, true, false],
+    [{ initialDtr: false, initialRts: true }, false, true],
     [{ initialDtr: false, initialRts: false }, false, false]
   ]) {
     const term = new TerminalSerial({ path: 'mock', ...options })
