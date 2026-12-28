@@ -97,6 +97,12 @@ function generateKey ({ dir, name, type = 'ed25519', passphrase = '', bits }) {
   }
 }
 
+// ssh-config-loader 1.x embedded a single key without identityFiles or
+// identitiesOnly. Keep that saved format independent of the installed loader.
+function legacyInlineBookmark (privateKey) {
+  return { type: 'ssh', authType: 'privateKey', privateKey }
+}
+
 /**
  * Start ssh-agent on a unique socket and load the given key into it.
  * Returns { env, kill }.
@@ -879,10 +885,7 @@ describe('SSH agent auth', () => {
     t.after(() => agent.kill())
     runCommand('ssh-add', [old.keyPath], { env: agent.env })
     runCommand('ssh-keygen', ['-p', '-P', '', '-N', 'legacy-secret', '-f', old.keyPath])
-    const configPath = path.join(tmpDir, 'legacy-inline-config')
-    fs.writeFileSync(configPath, ['Host target', '  IdentityFile ' + old.keyPath, '  IdentitiesOnly yes'].join('\n'))
-    const [legacy] = require('ssh-config-loader').loadAndConvert({ configPath, includeDefaultPaths: false })
-    assert.equal(legacy.privateKeyPath, undefined)
+    const legacy = legacyInlineBookmark(fs.readFileSync(old.keyPath, 'utf8'))
     fs.unlinkSync(old.keyPath)
     fs.unlinkSync(old.keyPath + '.pub')
     const offered = []
@@ -1050,11 +1053,7 @@ describe('SSH agent auth', () => {
   test('changing a legacy imported path replaces its embedded private key at login', async t => {
     const previous = generateKey({ dir: tmpDir, name: 'old' })
     const selected = generateKey({ dir: tmpDir, name: 'replacement' })
-    const configPath = path.join(tmpDir, 'legacy-config')
-    fs.writeFileSync(configPath, ['Host target', '  IdentityFile ' + previous.keyPath].join('\n'))
-    const [legacy] = require('ssh-config-loader').loadAndConvert({ configPath, includeDefaultPaths: false })
-    assert.equal(legacy.privateKey, previous.privateKey)
-    assert.equal(legacy.identityFiles, undefined)
+    const legacy = legacyInlineBookmark(previous.privateKey)
     const agent = startAgent(previous.keyPath)
     t.after(() => agent.kill())
     const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')

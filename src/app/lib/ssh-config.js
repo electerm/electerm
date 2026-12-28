@@ -73,17 +73,6 @@ module.exports = async function loadBookmarks (options = {}) {
       dynamicForward: parseForwards(values.dynamicforward, true),
       extraOptions: Object.fromEntries(Object.entries(values).filter(([name]) => !knownOptions.has(name)))
     })
-    // ssh-config-loader puts the listening end of a RemoteForward on the local
-    // side. In a bookmark the server listens on Remote and Local is the target.
-    for (const tunnel of bookmark.sshTunnels || []) {
-      if (tunnel.sshTunnel !== 'forwardRemoteToLocal') continue
-      Object.assign(tunnel, {
-        sshTunnelRemoteHost: tunnel.sshTunnelLocalHost,
-        sshTunnelRemotePort: tunnel.sshTunnelLocalPort,
-        sshTunnelLocalHost: tunnel.sshTunnelRemoteHost,
-        sshTunnelLocalPort: tunnel.sshTunnelRemotePort
-      })
-    }
     // Imported certificates are snapshots. A missing optional certificate
     // must leave the configured identities available for ordinary signing.
     const certificates = []
