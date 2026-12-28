@@ -5,6 +5,7 @@ const {
   askAccountPassword, isPasswordField, credentialPrompt, isLikely2FAPrompts, passwordPrompt, combinedPasswordPrompt
 } = require('./prompts')
 const { enableX11Forwarding } = require('../x11')
+const { NegotiationError } = require('@electerm/ssh2')
 
 function authOrder (options) {
   const methods = ['none']
@@ -115,6 +116,19 @@ function authentication (options, passwordState, passwordPromptId, requestPasswo
   }
 }
 
+function displayOffer (names) {
+  if (!Array.isArray(names)) return
+  // Peer-supplied names may include base64 suffixes. Keep display text bounded.
+  let list = ''
+  for (const name of names) {
+    if (typeof name !== 'string' || !/^[\w@.+/=-]{1,64}$/.test(name)) continue
+    const next = list ? list + ',' + name : name
+    if (next.length > 1024 - 4) return list + ',...'
+    list = next
+  }
+  return list || undefined
+}
+
 function handshake (session, conn, connectOptions, target, {
   forwardX11, bookmarkEndpoint, savedPassword, skipHostVerification, allowMfaRetry, passwordState = {}, passwordPromptId
 }) {
@@ -144,6 +158,10 @@ function handshake (session, conn, connectOptions, target, {
     let lastSigningError
     function fail (err) {
       disconnected = true
+      if (err instanceof NegotiationError) {
+        err.code = 'ERR_SSH_ALGORITHMS'
+        err.serverAlgorithms = displayOffer(err.remoteAlgorithms)
+      }
       const exhausted = err.message?.includes('All configured authentication methods failed')
       const reason = verificationError || (exhausted && lastSigningError) || err
       session.prompts.abort(conn, reason)

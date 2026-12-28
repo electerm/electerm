@@ -1,6 +1,36 @@
 const { _electron: electron, expect, test } = require('@playwright/test')
 const appOptions = require('./common/app-options')
 
+test('selecting a jump bookmark preserves its own algorithm list', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded)
+    await page.evaluate(() => {
+      const ssh = { type: 'ssh', username: 'tester', port: 22, authType: 'password' }
+      const jump = { ...ssh, id: 'jump', title: 'Test bastion', host: 'jump.example', cipher: ['aes128-ctr'] }
+      const target = { ...ssh, id: 'target', host: 'target.example', cipher: ['aes128-cbc'] }
+      const { store } = window
+      store.setItems('bookmarks', [jump, target])
+      store.setItems('bookmarkGroups', [{ id: 'default', title: 'Default', bookmarkIds: [jump.id, target.id] }])
+      store.openBookmarkEdit(target)
+    })
+    const form = page.locator('#ssh-form')
+    await form.getByRole('tab', { name: 'Jump hosts', exact: true }).click()
+    const picker = form.locator('.ant-select').filter({ hasText: 'Choose from bookmarks' })
+    await picker.click()
+    await picker.getByRole('combobox').fill('Test bastion')
+    await page.locator('.ant-select-dropdown').getByText('Test bastion').click()
+    await form.locator('.bf-actions').getByText('Save', { exact: true }).click()
+    await expect.poll(() => page.evaluate(() => {
+      const target = window.store.bookmarks.find(b => b.id === 'target')
+      return [target.cipher, target.connectionHoppings?.[0]?.cipher]
+    })).toEqual([['aes128-cbc'], ['aes128-ctr']])
+  } finally {
+    await app.close()
+  }
+})
+
 test('reset, reorder and manually edit SSH algorithms on a bookmark', async () => {
   const app = await electron.launch(appOptions)
   try {

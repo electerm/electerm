@@ -6,7 +6,8 @@ const { EventEmitter } = require('node:events')
 const fs = require('node:fs')
 const { handshake } = require('../../app/server/session-ssh/handshake')
 const { InteractivePrompts, credentialPrompt } = require('../../app/server/session-ssh/prompts')
-const { utils } = require('@electerm/ssh2')
+const { Client, utils, NegotiationError } = require('@electerm/ssh2')
+const { testTerm } = require('../../app/server/session-api')
 
 // Drive ssh2's event order directly: a real TCP connection cannot guarantee
 // that the close falls between a known_hosts read and the ensuing prompt.
@@ -22,6 +23,49 @@ function startHandshake (ask) {
   const ready = handshake(session, conn, {}, { host: 'fixture.invalid' }, {})
   return { aborted, conn, options, ready }
 }
+
+test('a similar message on an unrelated error does not trigger algorithm handling', async () => {
+  const { conn, ready } = startHandshake(assert.fail)
+  const error = new Error('Handshake failed: no matching C->S cipher')
+  error.level = 'handshake'
+  error.remoteAlgorithms = ['aes128-cbc']
+  conn.emit('error', error)
+  await assert.rejects(ready, error)
+  assert.equal(error.code, undefined)
+  assert.equal(error.serverAlgorithms, undefined)
+})
+
+test('structured peer offers preserve padded GSSAPI names and exclude unsafe text', async () => {
+  const { conn, ready } = startHandshake(assert.fail)
+  const name = 'gss-group1-sha1-toWM5Slw5Ew8Mqkay+al2g=='
+  const error = new NegotiationError('key exchange algorithm', [name, '<invalid>', 'diffie-hellman-group14-sha1'])
+  conn.emit('error', error)
+  await assert.rejects(ready, error)
+  assert.equal(error.serverAlgorithms, name + ',diffie-hellman-group14-sha1')
+})
+
+test('long peer offers are truncated between complete algorithm names', async () => {
+  const { conn, ready } = startHandshake(assert.fail)
+  const offer = Array.from({ length: 80 }, (_, i) => 'algorithm-' + i + '@example.org')
+  const error = new NegotiationError('key exchange algorithm', offer)
+  conn.emit('error', error)
+  await assert.rejects(ready, error)
+  const names = error.serverAlgorithms.split(',')
+  assert.ok(error.serverAlgorithms.length <= 1024)
+  assert.equal(names.pop(), '...')
+  assert.ok(names.length > 0)
+  assert.deepEqual(names, error.remoteAlgorithms.slice(0, names.length))
+})
+
+test('bookmark tests preserve the mismatch even when the offer cannot be shown', async t => {
+  const message = 'Handshake failed: no matching C->S cipher'
+  t.mock.method(Client.prototype, 'connect', function () {
+    this.emit('error', new NegotiationError('C->S cipher', ['<invalid>']))
+  })
+  const bookmark = { host: 'fixture.invalid', username: 'user', useSshAgent: false }
+  await assert.rejects(testTerm(bookmark), { message })
+  await assert.rejects(testTerm({ ...bookmark, cipher: ['not-a-cipher'] }), /No supported SSH cipher/)
+})
 
 test('a clean close before ready rejects even when no prompt is outstanding', async () => {
   const { conn, ready, aborted } = startHandshake(assert.fail)

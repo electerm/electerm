@@ -1,6 +1,11 @@
 const { connectEndpoint, configuredCredentials } = require('./connect')
 const { createDiscoveryIO, DiscoveryTimeout } = require('./discovery-io')
 const { endpointFields, buildConnectOptions, isIdentityPublicKey } = require('./options')
+const { supported } = require('../ssh2-supported')
+
+// Each hop negotiates with a different server. Keep algorithm restrictions
+// with their endpoint, including when the first jump replaces the destination.
+const hopFields = [...endpointFields, ...Object.keys(supported)]
 
 function firstHopOptions (options) {
   const result = { ...options }
@@ -8,7 +13,7 @@ function firstHopOptions (options) {
 
   const [first, ...rest] = options.connectionHoppings
   const destination = {}
-  for (const field of endpointFields) {
+  for (const field of hopFields) {
     destination[field] = options[field]
     result[field] = first[field]
   }
@@ -131,7 +136,7 @@ async function connectHop (session, upstream, hop, isDestination) {
     bookmarkEndpoint: isDestination && session.initOptions.hasHopping
   }
   const shared = { ...session.initOptions }
-  for (const field of endpointFields) delete shared[field]
+  for (const field of hopFields) delete shared[field]
   const options = buildConnectOptions({ ...shared, ...hop })
   const discovery = {}
   try {

@@ -2,11 +2,10 @@ const fs = require('fs')
 const path = require('path')
 const defaultIdentities = require('../../common/ssh-default-identities')
 const log = require('../../common/log')
-const { bookmarkAlgorithms, canRetryWithAltAlgorithms } = require('../ssh2-alg')
+const { buildConnectOptions, isIdentityPublicKey, orderedKeyFiles, resolveKeyFile } = require('./options')
 const { Client } = require('@electerm/ssh2')
 const proxySock = require('../socks')
 const { maybeProxyCommand } = require('../ssh-proxy-command')
-const { buildConnectOptions, isIdentityPublicKey, orderedKeyFiles, resolveKeyFile } = require('./options')
 const { askAccountPassword, credentialPrompt } = require('./prompts')
 const { handshake } = require('./handshake')
 
@@ -80,20 +79,14 @@ async function connectWithCredentials (session, credentials, endpoint) {
     delete options.password
     delete options.discoverSigningKeys
   }
-  if (!upstream) {
-    if (session.altAlg) options.algorithms = bookmarkAlgorithms(session.initOptions, true)
-    session.connectOptions = options
-  }
+  if (!upstream) session.connectOptions = options
   let askedPassphrase = false
   while (true) {
     try {
       return await connectAttempt(session, options, settings)
     } catch (err) {
       if (session.prompts.aborted || typeof err?.message !== 'string') throw err
-      if (!upstream && !session.altAlg && canRetryWithAltAlgorithms(err, session.initOptions)) {
-        session.altAlg = true
-        options.algorithms = bookmarkAlgorithms(session.initOptions, true)
-      } else if (settings.allowMfaRetry && err.message === '2FA_RETRY') {
+      if (settings.allowMfaRetry && err.message === '2FA_RETRY') {
         settings.allowMfaRetry = false
         delete options.password
       } else if (!options.signingFiles && !askedPassphrase && err.message.includes('passphrase')) {
