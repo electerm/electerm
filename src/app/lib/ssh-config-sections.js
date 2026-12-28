@@ -157,7 +157,10 @@ function readSshConfigSections ({ configPath, includeDefaultPaths = true }) {
   function includeFiles (pattern, tokens, parents) {
     const expanded = expandSshPath(pattern, tokens)
     if (!expanded) return []
-    const files = globSync(expanded.replace(/^~(?=[/\\]|$)/, os.homedir()), {
+    let search = expanded.replace(/^~(?=[/\\]|$)/, os.homedir())
+    // A glob reads a backslash as an escape, so Windows separators become '/'.
+    if (process.platform === 'win32') search = search.replace(/\\/g, '/')
+    const files = globSync(search, {
       cwd: userDir, absolute: true, expandDirectories: false, globstar: false, extglob: false, braceExpansion: false
     }).sort()
     return files.map(file => load(file, parents))

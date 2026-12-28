@@ -1186,6 +1186,23 @@ describe('SSH agent auth', () => {
     assert.equal(bookmarks.some(b => b.title === 'cycle'), false)
   })
 
+  test('imports hosts from Include paths under the home directory or with native separators', async () => {
+    const sshDir = path.join(os.homedir(), '.ssh')
+    const fragments = path.join(sshDir, 'conf.d')
+    fs.mkdirSync(fragments, { recursive: true })
+    for (const name of ['tilde', 'absolute', 'relative']) {
+      fs.writeFileSync(path.join(fragments, name), 'Host ' + name)
+    }
+    const configPath = path.join(sshDir, 'config')
+    fs.writeFileSync(configPath, [
+      'Include ~/.ssh/conf.d/tilde*',
+      'Include "' + path.join(fragments, 'absolute') + '"',
+      'Include ' + path.join('conf.d', 'relative')
+    ].join('\n'))
+    const bookmarks = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    assert.deepEqual(bookmarks.map(b => b.title), ['tilde', 'absolute', 'relative'])
+  })
+
   test('an agent-selected public IdentityFile completes a password challenge on the same connection', async t => {
     const sshDir = path.join(os.homedir(), '.ssh')
     fs.mkdirSync(sshDir)
