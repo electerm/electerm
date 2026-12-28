@@ -37,7 +37,9 @@ export function parseOsc9 (data) {
 export function parseOsc777 (data) {
   const [command, title = '', ...body] = data.split(';')
   if (command !== 'notify') return ''
-  return [title, body.join(';')].map(cleanOscMessage).filter(Boolean).join(': ')
+  const text = [title, body.join(';')].map(cleanOscMessage).filter(Boolean).join(': ')
+  // The limit is for the whole message, not for each part.
+  return cleanOscMessage(text)
 }
 
 /**

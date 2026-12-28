@@ -82,4 +82,10 @@ describe('OSC 9 and OSC 777 notifications', () => {
     assert.equal(cleanOscMessage('😀'.repeat(max * 20)), '😀'.repeat(max - 1) + '…')
     assert.equal(Array.from(cleanOscMessage('a' + '😀'.repeat(max * 20))).length, max)
   })
+
+  test('the length limit covers the OSC 777 title and body together', async () => {
+    const { parseOsc777, maxOscMessageLength: max } = await load()
+    assert.equal(parseOsc777('notify;Deploy;' + 'b'.repeat(max)), 'Deploy: ' + 'b'.repeat(max - 9) + '…')
+    assert.equal(parseOsc777(`notify;${'a'.repeat(max * 2)};${'b'.repeat(max * 2)}`), 'a'.repeat(max - 1) + '…')
+  })
 })

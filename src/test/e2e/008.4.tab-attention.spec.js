@@ -144,6 +144,18 @@ test('a terminal message respects hideIP and is ignored when the bell is off', a
     // The masked notification counts as a plain bell: a message may follow it.
     const shown = await send({ hideIP: false }, message)
     expect(shown).toEqual([hidden[0] + '\ndb1.example.com is down'])
+    // A message with no bell marks its tab once another tab covers it.
+    const marks = await page.evaluate(async message => {
+      const { store } = window
+      const id = store.activeTabId
+      const { term } = window.refs.get('term-' + id)
+      store.setConfig({ terminalBell: 'tabIcon' })
+      const before = store.ringingTabIds.has(id)
+      store.addTab()
+      await new Promise(resolve => term.write(message, resolve))
+      return [before, store.ringingTabIds.has(id)]
+    }, message)
+    expect(marks).toEqual([false, true])
   } finally {
     await app.close()
   }
