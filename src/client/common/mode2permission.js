@@ -49,9 +49,7 @@ function permission2digit ({
  * @return {array}
  */
 export function mode2permission (mode) {
-  const str = mode.toString(8)
-  const len = str.length
-  const perms = str.slice(len - 3, len).split('')
+  const perms = mode.toString(8).slice(-3).padStart(3, '0')
   const permNames = [
     'owner',
     'group',
