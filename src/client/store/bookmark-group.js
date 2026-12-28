@@ -28,7 +28,8 @@ export default Store => {
 
   Store.prototype.openAllBookmarkInCategory = function (item, panel) {
     const { store } = window
-    store.openBookmarks(getGroupBookmarkIds(store.bookmarkGroups, item), panel)
+    const ids = getGroupBookmarkIds(store.bookmarkGroups, item, [defaultBookmarkGroupId])
+    store.openBookmarks(ids, panel)
   }
 
   Store.prototype.delBookmarkGroup = action(function ({ id }) {

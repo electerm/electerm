@@ -14,6 +14,7 @@ import {
 } from '../../common/constants'
 import { getItemJSON, setItemJSON } from '../../common/safe-local-storage'
 import findParentBySel from '../../common/find-parent'
+import createName from '../../common/create-title'
 import { groupDropRules, resolveTreeDrop, applyTreeDrop } from './tree-list-drop.js'
 import copy from 'json-deep-copy'
 import NewButtonsGroup from './bookmark-toolbar'
@@ -236,9 +237,15 @@ export default class ItemListTree extends Component {
 
   getVisibleTreeData = () => {
     const sort = this.state.sort
+    // store.config returns a deep copy. Share one snapshot for this search.
+    let titleConfig
     return buildVisibleTreeRows({
       bookmarkGroups: this.props.bookmarkGroups,
-      bookmarkGroupTree: this.props.bookmarkGroupTree,
+      defaultBookmarkGroupId,
+      getBookmarkTitle: item => {
+        titleConfig ??= window.store.config
+        return createName(item, true, titleConfig)
+      },
       bookmarksMap: this.props.bookmarksMap,
       expandedKeys: this.props.expandedKeys,
       keyword: this.state.keyword,
