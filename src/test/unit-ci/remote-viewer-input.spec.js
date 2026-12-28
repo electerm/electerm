@@ -1,5 +1,73 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
+const { createRemoteInput } = require('../../app/lib/remote-input')
+
+async function keyboard (t, swapCtrlCmd = false, platform = 'win32') {
+  global.window = Object.assign(new EventTarget(), {
+    et: { isMac: true }, AbortController, cancelAnimationFrame () {}
+  })
+  const { bindViewerInput } = await import('../../client/components/electerm-remote/viewer-input.js')
+  const calls = []
+  const robot = {
+    setMouseDelay () {},
+    setKeyboardDelay () {},
+    updateScreenMetrics () {},
+    keyToggle: (name, action, flags = []) => calls.push([name, action, ...flags])
+  }
+  const input = createRemoteInput(robot, { x: 0, y: 0, width: 100, height: 100 }, platform)
+  const detach = bindViewerInput(window, { send: input.handle, setFocus () {} }, swapCtrlCmd)
+  t.after(() => {
+    detach()
+    delete global.window
+  })
+  const key = (code, down, flags) => {
+    const event = new Event(down ? 'keydown' : 'keyup', { cancelable: true })
+    window.dispatchEvent(Object.assign(event, { code, ...flags }))
+    assert.ok(event.defaultPrevented)
+  }
+  return { calls, key }
+}
+
+test('Ctrl+C recovers a modifier held before focus, including right-side release and lost keyup', async t => {
+  const { key, calls } = await keyboard(t)
+  key('KeyC', true, { ctrlKey: true })
+  key('KeyC', false, { ctrlKey: true })
+  key('ControlRight', false, { ctrlKey: false })
+  assert.deepEqual(calls.splice(0), [
+    ['control', 'down'], ['c', 'down'], ['c', 'up'], ['control', 'up']
+  ])
+  key('ControlRight', true, { ctrlKey: true })
+  key('KeyC', true, { ctrlKey: true })
+  key('KeyC', false, { ctrlKey: true })
+  key('KeyA', true, { ctrlKey: false })
+  assert.deepEqual(calls, [
+    ['right_control', 'down'], ['c', 'down'], ['c', 'up'], ['right_control', 'up'], ['a', 'down']
+  ])
+})
+
+test('swapped right Command forwards Ctrl+C and recovers the missing macOS C release', async t => {
+  const { key, calls } = await keyboard(t, true)
+  key('MetaRight', true, { metaKey: true })
+  key('KeyC', true, { metaKey: true })
+  key('MetaRight', false, { metaKey: false })
+  assert.deepEqual(calls, [
+    ['right_control', 'down'], ['c', 'down'], ['right_control', 'up'], ['c', 'up']
+  ])
+})
+
+test('swapped Ctrl+Shift+C sets Command and Shift flags on macOS and clears them on blur', async t => {
+  const { key, calls } = await keyboard(t, true, 'darwin')
+  key('ControlLeft', true, { ctrlKey: true })
+  key('ShiftRight', true, { ctrlKey: true, shiftKey: true })
+  key('KeyC', true, { ctrlKey: true, shiftKey: true })
+  window.dispatchEvent(new Event('blur'))
+  key('KeyC', true, { ctrlKey: true })
+  assert.deepEqual(calls, [
+    ['command', 'down'], ['shift', 'down'], ['c', 'down', 'command', 'shift'],
+    ['c', 'up'], ['shift', 'up'], ['command', 'up'],
+    ['command', 'down'], ['c', 'down', 'command']
+  ])
+})
 
 test('pointer cancellation releases held input but keeps keyboard focus until blur', async t => {
   global.window = Object.assign(new EventTarget(), {

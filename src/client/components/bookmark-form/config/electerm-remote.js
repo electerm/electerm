@@ -5,6 +5,8 @@ import { formItemLayout } from '../../../common/form-layout.js'
 import { electermRemoteWikiLink, terminalRemoteType, terminalRemoteLabel } from '../../../common/constants.js'
 import HelpIcon from '../../common/help-icon.jsx'
 import { isLanAddress, remotePort } from '../../electerm-remote/lan.js'
+import { videoQualityLabel } from '../../electerm-remote/labels.js'
+import { defaultQuality, qualityOptions } from '../../electerm-remote/video-quality.js'
 import { createBaseInitValues } from '../common/init-values.js'
 import { commonFields } from './common-fields.js'
 
@@ -16,7 +18,11 @@ export default {
   label: terminalRemoteLabel,
   desktopOnly: true,
   testConnection: false,
-  initValues: props => createBaseInitValues(props, terminalRemoteType, { port: remotePort }),
+  initValues: props => createBaseInitValues(props, terminalRemoteType, {
+    port: remotePort,
+    videoQuality: defaultQuality,
+    swapCtrlCmd: false
+  }),
   layout: formItemLayout,
   fields: [
     commonFields.category,
@@ -50,6 +56,8 @@ export default {
       rules: [{ type: 'integer', required: true, min: 1, max: 65535 }]
     },
     commonFields.password,
+    { type: 'select', name: 'videoQuality', label: videoQualityLabel, options: qualityOptions },
+    { type: 'switch', name: 'swapCtrlCmd', label: 'Ctrl ⇄ Cmd', valuePropName: 'checked' },
     commonFields.description,
     commonFields.type
   ]

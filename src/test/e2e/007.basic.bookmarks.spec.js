@@ -58,8 +58,12 @@ describe('bookmarks', function () {
       const form = page.locator('#electerm-remote-form')
       const host = form.locator('#electerm-remote-form_host')
       const port = form.locator('#electerm-remote-form_port')
+      const quality = form.locator('.ant-select:has(#electerm-remote-form_videoQuality)')
+      const swap = form.getByRole('switch', { name: 'Ctrl ⇄ Cmd' })
       const save = form.locator('.bf-actions').getByText(e('save'), { exact: true })
       await expect(port).toHaveValue('7443')
+      await expect(quality).toContainText('1080p')
+      await expect(swap).not.toBeChecked()
       await expect(form.locator('.bf-action-test')).toHaveCount(0)
       await expect(form.locator('input[type=password]')).toHaveCount(1)
       await form.locator('#electerm-remote-form_title').fill('LAN desktop')
@@ -68,15 +72,22 @@ describe('bookmarks', function () {
       await expect(host).toHaveAttribute('aria-invalid', 'true')
       await host.fill('192.168.1.20')
       await port.fill('7444')
+      await quality.click()
+      await page.locator('.ant-select-item-option').getByText(/4K/).click()
+      await swap.click()
       await save.click()
       await expect(page.locator('.bf-title-tag')).toContainText('[Electerm Remote]LAN desktop')
       const bookmark = await page.evaluate(() =>
         window.store.bookmarks.find(item => item.title === 'LAN desktop'))
-      expect(bookmark).toMatchObject({ type: 'electerm-remote', host: '192.168.1.20', port: 7444 })
+      expect(bookmark).toMatchObject({
+        type: 'electerm-remote', host: '192.168.1.20', port: 7444, videoQuality: 'high', swapCtrlCmd: true
+      })
       expect(bookmark).not.toHaveProperty('username')
       expect(bookmark.password).toBeFalsy()
       await expect(host).toHaveValue(bookmark.host)
       await expect(port).toHaveValue('7444')
+      await expect(quality).toContainText('4K')
+      await expect(swap).toBeChecked()
 
       await page.evaluate(() => {
         window.store.setConfig({ hideIP: true })
