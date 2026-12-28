@@ -15,6 +15,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const net = require('net')
 const { once } = require('events')
+const { createServer, auth } = require('socksv5-server')
 
 const socks = require('../../app/server/socks')
 const { parseQuickConnect } = require('../../app/common/parse-quick-connect')
@@ -150,6 +151,57 @@ test('an http proxy given by ipv4 address still works', async () => {
     })
     socket.destroy()
     assert.ok(proxy.seen[0].includes(`Host: 127.0.0.1:${proxy.port}`))
+  } finally {
+    await close(proxy.server)
+  }
+})
+
+// typed as is, percent-encoded, and with a % that is not an escape
+const credentials = [
+  ['user:p@ss=word', 'user', 'p@ss=word'],
+  ['corp%5Cuser:p%40ss%23w%2Ford', 'corp\\user', 'p@ss#w/ord'],
+  ['user:50%off@', 'user', '50%off@']
+]
+
+test('a socks5 proxy gets the plain user name and password', async () => {
+  const seen = []
+  const server = createServer((info, accept) => accept(true).end('connected'))
+  server.useAuth(auth.UserPasswordAuth((username, password, allow) => {
+    seen.push([username, password])
+    allow(true)
+  }))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    for (const [typed, ...expected] of credentials) {
+      const { socket } = await socks({
+        host: 'example.com',
+        port: 80,
+        proxy: `socks5://${typed}@127.0.0.1:${server.address().port}`,
+        readyTimeout: 5000
+      })
+      socket.destroy()
+      assert.deepEqual(seen.pop(), expected)
+    }
+  } finally {
+    await close(server)
+  }
+})
+
+test('an http proxy gets the plain user name and password', async () => {
+  const proxy = await startHttpProxy('127.0.0.1')
+  try {
+    for (const [typed, username, password] of credentials) {
+      const { socket } = await socks({
+        host: 'example.com',
+        port: 80,
+        proxy: `http://${typed}@127.0.0.1:${proxy.port}`,
+        readyTimeout: 5000
+      })
+      socket.destroy()
+      const [, encoded] = /^Proxy-Authorization: Basic (.+)$/im.exec(proxy.seen.pop())
+      assert.equal(Buffer.from(encoded, 'base64').toString(), `${username}:${password}`)
+    }
   } finally {
     await close(proxy.server)
   }

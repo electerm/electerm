@@ -4,6 +4,7 @@
 
 const { request } = require('http')
 const { isIP } = require('net')
+const { unescape } = require('querystring')
 const formatHostPort = require('../common/format-host-port')
 
 /**
@@ -50,10 +51,12 @@ module.exports = (initOptions) => {
   // use http proxy
   const {
     protocol,
-    hostname,
-    username,
-    password
+    hostname
   } = proxyURL
+  // URL percent-encodes special characters in the credentials, even when they
+  // were typed as is, and the proxy expects the plain text
+  const username = unescape(proxyURL.username)
+  const password = unescape(proxyURL.password)
   const proxyPort = Number(proxyURL.port)
   const proxyHost = proxyURL.host
   if (protocol === 'http:' || protocol === 'https:') {
