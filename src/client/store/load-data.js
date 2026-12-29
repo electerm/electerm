@@ -326,8 +326,16 @@ export default (Store) => {
         profile && window.pre.runGlobalAsync('windowStorage')
       ])
       if (profile) {
-        restoreWindowStorage(windowStorageKeys, snapshot)
-        if (snapshot) Object.assign(store, initWindowState())
+        // A fresh window can reuse a closed window's slot. Reset both the
+        // origin's local keys and the saved mirror before the first tab
+        // uses its layout, so reloading cannot bring the old slot back.
+        const fresh = window.et.restoreWindow === false
+        const state = fresh
+          ? Object.fromEntries(Array.from(windowStorageKeys, key => [key, null]))
+          : snapshot
+        restoreWindowStorage(windowStorageKeys, state)
+        if (state) Object.assign(store, initWindowState())
+        if (fresh) await window.pre.runGlobalAsync('windowStorage', state)
       }
       await store.migrateAIConfigs(ext).catch(store.onError)
       // Local SFTP favorites belong to this profile, never to cloud sync.

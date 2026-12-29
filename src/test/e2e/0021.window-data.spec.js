@@ -256,6 +256,40 @@ test('restore keeps distinct bookmark sessions across app quit and forgets a clo
   }
 })
 
+test('a fresh window reusing a closed slot starts with a clean layout and sidebar', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const [first, second] = await twoWindows(app)
+    await second.evaluate(() => {
+      const { store } = window
+      store.setLayout('c2')
+      store.handlePin()
+      store.loadChatSession('old-chat')
+    })
+    await expect.poll(() => second.evaluate(() => window.pre.runGlobalAsync('windowStorage'))).toMatchObject({
+      'layout:1': 'c2', 'sidebar-pinned:1': 'true', 'last-ai-chat-session-id:1': 'old-chat'
+    })
+    const closed = second.waitForEvent('close')
+    await second.evaluate(() => { window.pre.runGlobalAsync('closeApp') })
+    await closed
+    const opened = app.waitForEvent('window')
+    await first.evaluate(() => window.pre.runGlobalAsync('newWindow'))
+    const fresh = await opened
+    const check = async () => {
+      await ready(fresh)
+      expect(await fresh.evaluate(() => {
+        const { layout, pinned, currentChatSessionId, tabs } = window.store
+        return [layout, pinned, currentChatSessionId, tabs.length]
+      })).toEqual(['c1', false, '', 1])
+    }
+    await check()
+    await fresh.reload()
+    await check()
+  } finally {
+    await app.close()
+  }
+})
+
 test('different data profiles reusing a Chromium directory keep sessions and local favorites separate', async () => {
   let app = await electron.launch(appOptions)
   try {
