@@ -1,3 +1,5 @@
+import { isMac, isWin } from './platform.js'
+
 let permissionRequested = false
 
 // A dismissed prompt leaves permission at "default". Only an explicit
@@ -13,10 +15,19 @@ export async function requestNotificationPermission (Notification, { once = fals
   }
 }
 
+// Linux desktops read the body as markup, and Electron passes it on unescaped,
+// so text could turn into links or images. Browsers escape it themselves.
+export function plainTextBody (body, isLinuxApp = !isWin && !isMac && !window.et?.isWebApp) {
+  return isLinuxApp
+    ? body.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    : body
+}
+
+// options.body is plain text.
 export function showDesktopNotification (options, onClick) {
   if (window.Notification?.permission !== 'granted') return
   try {
-    const notice = new window.Notification('electerm', options)
+    const notice = new window.Notification('electerm', { ...options, body: plainTextBody(options.body) })
     notice.onclick = () => {
       // The web app has no such IPC function: ignore the failure there.
       Promise.resolve(window.pre?.runGlobalAsync?.('focusWindow')).catch(() => {})

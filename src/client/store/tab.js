@@ -771,11 +771,12 @@ export default Store => {
     tabActivity.set(tabId, { type: 'feed', timer })
   }
 
-  // The terminal in a tab rang the bell (BEL). Shows a bell icon on the tab
-  // when it is not shown and, if the terminalBell setting asks for it, a
-  // desktop notification when electerm is not focused; clicking the
-  // notification brings the window back on that tab.
-  Store.prototype.notifyTabBell = function (tabId) {
+  // The terminal in a tab rang the bell (BEL) or sent a notification message
+  // (OSC 9, OSC 777). Shows a bell icon on the tab when it is not shown and, if
+  // the terminalBell setting asks for it, a desktop notification when electerm
+  // is not focused; clicking the notification brings the window back on that
+  // tab.
+  Store.prototype.notifyTabBell = function (tabId, message = '') {
     const { store } = window
     const tab = store.tabs.find(t => t.id === tabId)
     if (!tab) {
@@ -789,8 +790,10 @@ export default Store => {
     if (mark) {
       store.ringingTabIds.add(tabId)
     }
-    if (desktop && window.Notification?.permission === 'granted' && bellNotifyAllowed(tabId)) {
-      showBellNotification(tab)
+    // The program controls the message, so hideIP cannot mask a host in it.
+    const text = store._config.hideIP ? '' : message
+    if (desktop && window.Notification?.permission === 'granted' && bellNotifyAllowed(tabId, Date.now(), !!text)) {
+      showBellNotification(tab, text)
     }
   }
 
@@ -825,10 +828,11 @@ export default Store => {
 // toast ID above 64 characters. Tab numbers are unique within one window.
 const bellTagPrefix = 'bell-' + uid() + '-'
 
-// createTitle masks the host when hideIP is on.
-function showBellNotification (tab) {
+// createTitle masks the host when hideIP is on. The tab title comes first, so
+// a message cannot pass for one from another tab.
+function showBellNotification (tab, message) {
   showDesktopNotification({
-    body: '\u{1F514} ' + createTitle(tab),
+    body: '\u{1F514} ' + createTitle(tab) + (message ? '\n' + message : ''),
     // One notification per tab on screen: a newer bell replaces the older.
     tag: bellTagPrefix + tab.tabCount
   }, () => {
