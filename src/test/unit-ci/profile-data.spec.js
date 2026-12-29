@@ -217,6 +217,26 @@ for (const adapter of ['sqlite', 'nedb']) {
     assert.deepEqual(await dbAction('bookmarkGroups', 'find', {}), [{ _id: 'default', bookmarkIds: ['a'] }])
   })
 
+  test(adapter + ' recovers a peer edit when a replacement removes the last folder', async t => {
+    const { dbAction, profile } = openDb(t)
+    const save = (owner, name, changes) => profile.commit(owner, name, {
+      added: [], removed: [], updates: [], ...changes
+    })
+    const home = { id: 'default', title: 'Home', bookmarkIds: ['a', 'b'], bookmarkGroupIds: [] }
+    const items = [{ id: 'a' }, { id: 'b' }]
+    await save(1, 'bookmarks', { added: items })
+    await save(1, 'bookmarkGroups', { added: [home], order: { before: [], after: ['default'] } })
+    await save(1, 'bookmarks', { updates: [[items[0], { id: 'a', title: 'winner' }]] })
+    assert.equal(await save(2, 'bookmarks', { removed: items }), true)
+    await save(2, 'bookmarkGroups', { removed: [home], order: { before: ['default'], after: [] } })
+    assert.deepEqual(await dbAction('bookmarks', 'find', {}), [{ _id: 'a', title: 'winner' }])
+    assert.deepEqual(await dbAction('bookmarkGroups', 'find', {}), [
+      { _id: 'default', title: 'Home', bookmarkIds: ['a'], bookmarkGroupIds: [] }
+    ])
+    const order = await dbAction('data', 'findOne', { _id: 'bookmarkGroups:order' })
+    assert.deepEqual(order.value, ['default'])
+  })
+
   test(adapter + ' retains a peer edit omitted from the imported contents of an existing folder', async t => {
     const { dbAction, profile } = openDb(t)
     const save = (owner, name, change) => profile.commit(owner, name, {

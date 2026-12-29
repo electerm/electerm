@@ -238,10 +238,9 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
 
   // Bookmark rows and their memberships are saved separately. File only
   // live, still unassigned IDs in default after applying all group changes.
-  async function recoverBookmarks (ids) {
+  async function recoverBookmarks (ids, previousHome) {
     const groups = await dbAction('bookmarkGroups', 'find', {})
     const home = groups.find(group => group._id === 'default') || groups[0]
-    if (!home) return
     for (const group of groups) {
       for (const id of group.bookmarkIds || []) ids.delete(id)
     }
@@ -255,9 +254,17 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
       }
     }
     if (!live.length) return
+    if (!home) {
+      // A sparse backup can replace every folder. Rebuild the default
+      // with just the survivors, without restoring old child links.
+      await dbAction('bookmarkGroups', 'insert', {
+        _id: 'default', title: 'default', ...previousHome, bookmarkIds: live, bookmarkGroupIds: []
+      })
+      return { created: true }
+    }
     const bookmarkIds = [...(home.bookmarkIds || []), ...live]
     await dbAction('bookmarkGroups', 'update', { _id: home._id }, { ...home, bookmarkIds }, { upsert: false })
-    return true
+    return { created: false }
   }
 
   async function changeRows (name, { added, removed, updates, order }) {
@@ -343,12 +350,14 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
       else if (!equal(current, item)) conflict = true
     }
     if (inserts.size) await dbAction(name, 'insert', [...inserts.values()].map(toRow))
-    if (unassigned.size && await recoverBookmarks(unassigned)) refresh = true
+    const recovery = unassigned.size && await recoverBookmarks(unassigned, bulk.get('default'))
+    if (recovery) refresh = true
     if (order) {
       const query = { _id: name + ':order' }
       const saved = await dbAction('data', 'findOne', query)
       const before = order.before.filter(id => !retained.has(id))
       const { value, conflict: orderConflict } = mergeOrder(before, order.after, saved?.value || order.before)
+      if (recovery?.created && !value.includes('default')) value.unshift('default')
       conflict ||= orderConflict
       refresh ||= !equal(value, order.after)
       await dbAction('data', 'update', query, { $set: { value } }, { upsert: true })
