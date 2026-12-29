@@ -218,6 +218,31 @@ test('a cancelled upload does not consume the shared sync interval', async t => 
   assert.equal(recorded(), 1)
 })
 
+test('a stale download leaves the shared interval available but a network failure does not retry', async t => {
+  const { store, snapshot, changeConfig, ipc } = await setup(t, 5)
+  store.config.syncSetting.autoSyncDirection = 'download'
+  store.setItems = t.mock.fn()
+  const response = Promise.withResolvers()
+  window.upload.mock.mockImplementationOnce(() => response.promise)
+  const run = store.runAutoSync(5)
+  await settle()
+  assert.equal(window.upload.mock.callCount(), 1)
+  changeConfig()
+  snapshot.resolve({ fontSize: 18 })
+  await settle()
+  response.resolve({ files: { 'bookmarks.json': { content: '[]' } } })
+  assert.equal(await run, false)
+  const recorded = () => ipc.mock.calls.filter(call => call.arguments[0] === 'recordAutoSync').length
+  assert.equal(recorded(), 0)
+  assert.equal(store.setItems.mock.callCount(), 0)
+  assert.equal(store.onError.mock.callCount(), 0)
+  window.upload.mock.mockImplementationOnce(async () => { throw new Error('offline') })
+  assert.equal(await store.runAutoSync(5), true)
+  assert.equal(recorded(), 1)
+  assert.equal(window.upload.mock.callCount(), 2)
+  assert.equal(store.onError.mock.callCount(), 1)
+})
+
 test('a failed profile refresh waits for another notification before retrying the upload', async t => {
   const { profile, store, snapshot, changeConfig, ipc } = await setup(t)
   window.getData.mock.mockImplementationOnce(changeConfig)

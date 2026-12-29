@@ -300,9 +300,10 @@ export default (Store) => {
       const { autoSync, autoSyncInterval, autoSyncDirection } = store.config.syncSetting || {}
       if (!autoSync || autoSyncInterval !== interval || window.onSyncAll) return
       if (window.et.profileBusy?.()) return false
-      if (autoSyncDirection === 'download') await store.downloadSettingAll()
-      else if (await store.uploadSettingAll() === staleProfile) return false
-      return true
+      const result = autoSyncDirection === 'download'
+        ? await store.downloadSettingAll()
+        : await store.uploadSettingAll()
+      return result !== staleProfile
     }
     if (window.et.isWebApp) return run()
     return navigator.locks.request('electerm-auto-sync', { ifAvailable: !!interval }, async lock => {
@@ -348,17 +349,11 @@ export default (Store) => {
     }
     window.onSyncAll = true
     try {
-      const types = Object.keys(syncTypes)
-      for (const type of types) {
-        const gistId = store.getSyncGistId(type)
-        if (type === syncTypes.webdav) {
-          const serverUrl = get(window.store.config, 'syncSetting.webdavServerUrl')
-          if (serverUrl) {
-            await store.downloadSetting(type)
-          }
-        } else if (gistId) {
-          await store.downloadSetting(type)
-        }
+      for (const type of Object.keys(syncTypes)) {
+        const destination = type === syncTypes.webdav
+          ? store.config.syncSetting.webdavServerUrl
+          : store.getSyncGistId(type)
+        if (destination && await store.downloadSetting(type, true) === staleProfile) return staleProfile
       }
     } finally {
       window.onSyncAll = false
@@ -636,16 +631,19 @@ export default (Store) => {
     return !!res
   }
 
-  Store.prototype.downloadSetting = async function (type) {
+  Store.prototype.downloadSetting = async function (type, automatic = false) {
     const { store } = window
-    await trackTransfer(store.downloadSettingAction(type)).catch(store.onError)
+    return trackTransfer(store.downloadSettingAction(type, automatic)).catch(store.onError)
   }
 
-  Store.prototype.downloadSettingAction = async function (type) {
+  Store.prototype.downloadSettingAction = async function (type, automatic = false) {
     const { store } = window
     if (window.et?.profileBusy?.()) {
       await window.et.waitForProfileSaves()
-      if (window.et.profileBusy()) throw new Error(pendingProfileMessage)
+      if (window.et.profileBusy()) {
+        if (automatic) return staleProfile
+        throw new Error(pendingProfileMessage)
+      }
     }
     const revision = window.et?.profileRevision
     const token = store.getSyncToken(type)
@@ -697,6 +695,7 @@ export default (Store) => {
       staged.set(n, arr)
     }
     if (revision !== window.et?.profileRevision) {
+      if (automatic) return staleProfile
       throw new Error('Local data changed during download. Review the changes and try again.')
     }
     // Suppress the echo only while the watchers apply the downloaded rows.
