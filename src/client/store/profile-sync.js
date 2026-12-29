@@ -190,7 +190,13 @@ export function observeProfile (store) {
         shared.has(name) && (s.dirty || s.reading || s.pending || s.paused))
       // A transfer immediately after Save can wait for the write. An open
       // editor may defer a peer refresh indefinitely, so never wait on it.
-      window.et.waitForProfileSaves = () => Promise.all(writes)
+      window.et.waitForProfileSaves = async () => {
+        // A failed collection must not release an import's lock while
+        // another collection is still being saved.
+        const results = await Promise.allSettled(writes)
+        const failure = results.find(result => result.status === 'rejected')
+        if (failure) throw failure.reason
+      }
       autoRun(() => {
         editing = store.showModal === modals.setting ? store.settingTab : null
         if (editing === settingMap.setting) {

@@ -125,6 +125,62 @@ test('a peer can edit and delete an SSH bookmark after its authentication type i
   }
 })
 
+test('a peer cannot auto-upload a partially committed backup import', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const [first, second] = await twoWindows(app)
+    await Promise.all([first, second].map(page => page.waitForFunction(() =>
+      window.store.autoSyncReady && !window.et.profileBusy())))
+    await second.evaluate(() => {
+      window.uploads = []
+      window.store.uploadSettingAll = async () => {
+        window.uploads.push(window.store.bookmarkGroups.some(g => g.id === 'imported-group'))
+      }
+      window.store.setConfig({
+        syncSetting: { autoSync: true, autoSyncInterval: 5, autoSyncDirection: 'upload' }
+      })
+    })
+    await first.waitForFunction(() => window.store.config.syncSetting.autoSync && !window.et.profileBusy())
+    await first.evaluate(() => {
+      // Simulate minimizing the importing window between watcher restarts.
+      const watcher = window.watchbookmarks
+      const start = watcher.start
+      watcher.start = () => {
+        watcher.start = start
+        start()
+        const nextFrame = window.requestAnimationFrame
+        const frames = []
+        window.requestAnimationFrame = fn => frames.push(fn)
+        window.resumeImport = () => {
+          window.requestAnimationFrame = nextFrame
+          frames.forEach(fn => window.requestAnimationFrame(fn))
+        }
+      }
+      window.importDone = window.store.importAll({
+        fileContent: JSON.stringify({
+          bookmarks: [{ id: 'imported', host: 'imported.example' }],
+          bookmarkGroups: [{ id: 'imported-group', bookmarkIds: ['imported'] }]
+        })
+      })
+    })
+    await second.waitForFunction(() => window.store.bookmarksMap.has('imported') && !window.et.profileBusy())
+    const upload = () => second.evaluate(async () => {
+      await window.store.runAutoSync(5)
+      return window.uploads
+    })
+    expect(await upload()).toEqual([])
+    await first.evaluate(() => {
+      window.resumeImport()
+      return window.importDone
+    })
+    await second.waitForFunction(() =>
+      window.store.bookmarkGroups.some(g => g.id === 'imported-group') && !window.et.profileBusy())
+    expect(await upload()).toEqual([true])
+  } finally {
+    await app.close()
+  }
+})
+
 test('a peer can edit an imported numeric bookmark ID in the SSH form', async () => {
   const app = await electron.launch(appOptions)
   try {

@@ -31,7 +31,30 @@ const e = window.translate
 // Only an outdated profile snapshot warrants an automatic retry. An ordinary
 // failed transfer also returns false and must wait for the next sync trigger.
 const staleProfile = Symbol('stale profile')
+const syncLock = 'electerm-auto-sync'
 const pendingProfileMessage = 'Profile changes are pending. Close open editors or finish importing, then try syncing again.'
+
+function guardTransfer (transfer) {
+  return async (type, automatic = false) => {
+    const run = async () => {
+      if (window.et?.profileBusy?.()) {
+        await window.et.waitForProfileSaves()
+        if (window.et.profileBusy()) {
+          if (automatic) return staleProfile
+          throw new Error(pendingProfileMessage)
+        }
+      }
+      return transfer(type, automatic)
+    }
+    // Automatic jobs already hold the exclusive lock. Manual transfers can
+    // run together, but must not use another window's half-imported profile.
+    if (automatic || window.et.isWebApp) return run()
+    return navigator.locks.request(syncLock, { mode: 'shared', ifAvailable: true }, lock => {
+      if (!lock) throw new Error(pendingProfileMessage)
+      return run()
+    })
+  }
+}
 
 const {
   version: packVer
@@ -307,7 +330,7 @@ export default (Store) => {
       return result !== staleProfile
     }
     if (window.et.isWebApp) return run()
-    return navigator.locks.request('electerm-auto-sync', { ifAvailable: !!interval }, async lock => {
+    return navigator.locks.request(syncLock, { ifAvailable: !!interval }, async lock => {
       if (!lock) return
       if (window.et.profileBusy()) return false
       if (interval && !await window.pre.runGlobalAsync('autoSyncDue', interval)) return
@@ -519,15 +542,8 @@ export default (Store) => {
     }
   }
 
-  Store.prototype.uploadSettingAction = async function (type, automatic = false) {
+  Store.prototype.uploadSettingAction = guardTransfer(async (type, automatic) => {
     const { store } = window
-    if (window.et?.profileBusy?.()) {
-      await window.et.waitForProfileSaves()
-      if (window.et.profileBusy()) {
-        if (automatic) return staleProfile
-        throw new Error(pendingProfileMessage)
-      }
-    }
     const revision = window.et?.profileRevision
     const options = getUploadOptions(store, type)
     const { token, gistId, proxy, pass, names, syncConfig } = options
@@ -630,22 +646,15 @@ export default (Store) => {
       }
     }
     return !!res
-  }
+  })
 
   Store.prototype.downloadSetting = async function (type, automatic = false) {
     const { store } = window
     return trackTransfer(store.downloadSettingAction(type, automatic)).catch(store.onError)
   }
 
-  Store.prototype.downloadSettingAction = async function (type, automatic = false) {
+  Store.prototype.downloadSettingAction = guardTransfer(async (type, automatic) => {
     const { store } = window
-    if (window.et?.profileBusy?.()) {
-      await window.et.waitForProfileSaves()
-      if (window.et.profileBusy()) {
-        if (automatic) return staleProfile
-        throw new Error(pendingProfileMessage)
-      }
-    }
     const revision = window.et?.profileRevision
     const token = store.getSyncToken(type)
     const gistId = store.getSyncGistId(type)
@@ -730,7 +739,7 @@ export default (Store) => {
       up[type + 'SyncPassword'] = pass
     }
     store.updateSyncSetting(up)
-  }
+  })
 
   // store.syncSetting = async (syncSetting = store.config.syncSetting || {}) => {
   //   let gist = await store.getGist(syncSetting)
@@ -807,6 +816,19 @@ export default (Store) => {
       store.onError(err)
       return
     }
+    if (window.et.isWebApp) return replaceData(store, names, fixed, objs.config)
+    // Watchers restart one per frame. Hold the same lock as automatic
+    // transfers until the last collection and settings have reached disk.
+    return navigator.locks.request(syncLock, {}, async () => {
+      try {
+        await replaceData(store, names, fixed, objs.config)
+      } finally {
+        await window.et.waitForProfileSaves()
+      }
+    })
+  }
+
+  async function replaceData (store, names, fixed, config) {
     // Import replaces data sets, so the store has to end up holding exactly
     // `fixed`. Keep a copy of what it holds now: if the import is cancelled or
     // throws, this goes back, so the store and the watcher snapshots agree
@@ -872,7 +894,7 @@ export default (Store) => {
       }
     })
     if (!cancelled && !error) {
-      await applyImportedConfig(store, objs.config, { fromBackup: true })
+      await applyImportedConfig(store, config, { fromBackup: true })
     }
   }
 

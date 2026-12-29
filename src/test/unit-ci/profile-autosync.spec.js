@@ -14,7 +14,7 @@ async function setup (t, interval = 0) {
     '../common/fetch-from-server': 'export default request => window.upload(request)',
     '../common/db': 'export const update = null, dbNamesForSync = [\'bookmarks\'], getData = key => window.getData(key)',
     '../common/download': 'export default null',
-    '../common/import-task': 'export const runImportTask = null',
+    '../common/import-task': 'export const runImportTask = options => window.importTask(options)',
     '../components/setting-sync/transfer-confirmation': 'export const confirmUnencryptedTransfer = async () => true'
   }
   const hook = registerHooks({
@@ -35,6 +35,7 @@ async function setup (t, interval = 0) {
   })
   global.window = {
     et: {},
+    translate: k => k,
     pre: { osInfo: () => [], ipcOnEvent: (_, fn) => { notify = fn }, runGlobalAsync: ipc },
     upload: t.mock.fn(async () => 'ok'),
     getData: t.mock.fn()
@@ -63,6 +64,69 @@ async function setup (t, interval = 0) {
   profile.start()
   return { store, profile, locks, ipc, snapshot, changeConfig: () => notify(null, 'config') }
 }
+
+test('replacement imports exclude manual and interval transfers through the final settings write', async t => {
+  const { store, locks, ipc } = await setup(t, 5)
+  let importing = false
+  locks.mock.mockImplementation(async (name, options, run) => {
+    assert.equal(name, 'electerm-auto-sync')
+    if (importing) {
+      assert.ok(options.ifAvailable)
+      return run(null)
+    }
+    importing = true
+    try {
+      return await run({})
+    } finally {
+      importing = false
+    }
+  })
+  // A peer sees the first table before the other watchers restart.
+  const nextFrame = Promise.withResolvers()
+  const write = Promise.withResolvers()
+  window.importTask = () => nextFrame.promise
+  store.importLegacyAIConfig = data => data
+  const setConfig = store.setConfig
+  store.setConfig = patch => {
+    setConfig(patch)
+    window.et.flushConfig()
+  }
+  const task = store.importAll({ fileContent: JSON.stringify({ config: { fontSize: 18 } }) })
+  await settle()
+  assert.equal(window.et.profileBusy(), false)
+  assert.equal(importing, true)
+  assert.ok(!await store.runAutoSync(5))
+  await assert.rejects(store.uploadSettingAction('cloud'), /finish importing/)
+  await assert.rejects(store.downloadSettingAction('cloud'), /finish importing/)
+  assert.equal(window.upload.mock.callCount(), 0)
+  ipc.mock.mockImplementationOnce(() => write.promise)
+  nextFrame.resolve({})
+  await settle()
+  assert.equal(store.config.fontSize, 18)
+  assert.equal(importing, true)
+  write.resolve({ changed: true })
+  await task
+  assert.equal(importing, false)
+  assert.equal(await store.runAutoSync(5), true)
+  assert.equal(window.upload.mock.callCount(), 1)
+})
+
+test('one failed save does not release the import lock ahead of the other tables', async t => {
+  const { profile, ipc } = await setup(t, 5)
+  const first = Promise.withResolvers()
+  const last = Promise.withResolvers()
+  ipc.mock.mockImplementation((method, name) => method === 'readProfile'
+    ? Promise.resolve({ tables: { bookmarks: { rows: [{ _id: 'saved' }] } } })
+    : name === 'bookmarks' ? first.promise : last.promise)
+  const saving = Promise.allSettled([profile.commit('bookmarks', {}), profile.commit('config', {})])
+  let done = false
+  const drained = assert.rejects(window.et.waitForProfileSaves(), /write failed/).then(() => { done = true })
+  first.reject(new Error('write failed'))
+  await settle()
+  assert.equal(done, false)
+  last.resolve({ changed: true })
+  await Promise.all([saving, drained])
+})
 
 test('a peer edit during upload requeues the saved bookmark after the profile refresh', async t => {
   const { store, profile, locks, snapshot, changeConfig } = await setup(t)
