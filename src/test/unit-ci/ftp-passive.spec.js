@@ -167,8 +167,13 @@ test('a SOCKS download keeps bytes that arrive before the FTP transfer reply', {
       return
     }
     socket.write('220 Ready\r\n')
-    createInterface({ input: socket }).on('line', line => {
+    const commands = createInterface({ input: socket })
+    commands.on('error', err => {
+      if (err.code !== 'ECONNRESET') throw err
+    })
+    commands.on('line', line => {
       const command = line.split(' ')[0]
+      if (command === 'QUIT') return socket.end()
       if (command === 'RETR') {
         // Independent control and data channels can deliver these in either order.
         data.write('prefix')
@@ -186,7 +191,7 @@ test('a SOCKS download keeps bytes that arrive before the FTP transfer reply', {
   server.useAuth(auth.NoneAuth())
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  t.after(() => server.close())
+  t.after(() => new Promise(resolve => server.close(resolve)))
   const proxy = `socks5://127.0.0.1:${server.address().port}`
   const session = new Ftp({ proxy, host: 'ftp.invalid', user: 'test' })
   assert.equal(await session.readFile('/sample.txt'), 'prefixsuffix')
