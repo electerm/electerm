@@ -14,6 +14,8 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const net = require('net')
+const tls = require('tls')
+const forge = require('node-forge')
 const { once } = require('events')
 const { createServer, auth } = require('socksv5-server')
 
@@ -224,5 +226,63 @@ test('an http proxy gets the plain user name and password', async () => {
     }
   } finally {
     await close(proxy.server)
+  }
+})
+
+// a certificate for 127.0.0.1 that signs itself
+function selfSignedCert () {
+  const keys = forge.pki.rsa.generateKeyPair(2048)
+  const cert = forge.pki.createCertificate()
+  const subject = [{ name: 'commonName', value: '127.0.0.1' }]
+  cert.publicKey = keys.publicKey
+  cert.serialNumber = '01'
+  cert.validity.notBefore = new Date(Date.now() - 60 * 1000)
+  cert.validity.notAfter = new Date(Date.now() + 3600 * 1000)
+  cert.setSubject(subject)
+  cert.setIssuer(subject)
+  cert.setExtensions([{ name: 'subjectAltName', altNames: [{ type: 7, ip: '127.0.0.1' }] }])
+  cert.sign(keys.privateKey, forge.md.sha256.create())
+  return {
+    key: forge.pki.privateKeyToPem(keys.privateKey),
+    cert: forge.pki.certificateToPem(cert)
+  }
+}
+
+test('an https proxy is spoken to over TLS, and its certificate is checked', async () => {
+  const seen = []
+  const server = tls.createServer(selfSignedCert(), socket => {
+    socket.on('error', () => {})
+    socket.once('data', chunk => {
+      seen.push(chunk.toString())
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+      socket.once('data', data => socket.end(data))
+    })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const options = {
+    host: 'example.com',
+    port: 22,
+    proxy: `https://127.0.0.1:${server.address().port}`,
+    readyTimeout: 5000
+  }
+  const rejectUnauthorized = process.env.NODE_TLS_REJECT_UNAUTHORIZED
+  try {
+    await assert.rejects(socks(options), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' })
+    // the system does not trust the test certificate
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
+    const { socket } = await socks(options)
+    socket.write('ping')
+    const [data] = await once(socket, 'data')
+    socket.destroy()
+    assert.equal(data.toString(), 'ping')
+    assert.match(seen[0], /^CONNECT example\.com:22 HTTP\/1\.1\r\n/)
+  } finally {
+    if (rejectUnauthorized === undefined) {
+      delete process.env.NODE_TLS_REJECT_UNAUTHORIZED
+    } else {
+      process.env.NODE_TLS_REJECT_UNAUTHORIZED = rejectUnauthorized
+    }
+    await close(server)
   }
 })

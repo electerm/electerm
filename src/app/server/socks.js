@@ -2,7 +2,8 @@
  * socks proxy wrapper
  */
 
-const { request } = require('http')
+const http = require('http')
+const https = require('https')
 const { isIP } = require('net')
 const { unescape } = require('querystring')
 const formatHostPort = require('../common/format-host-port')
@@ -60,6 +61,9 @@ module.exports = (initOptions) => {
   const proxyPort = Number(proxyURL.port)
   const proxyHost = proxyURL.host
   if (protocol === 'http:' || protocol === 'https:') {
+    // an https proxy wants TLS before the CONNECT, and http.request throws
+    // on the https: protocol
+    const { request } = protocol === 'https:' ? https : http
     return new Promise((resolve, reject) => {
       const opts = {
         agent: false,
