@@ -47,7 +47,9 @@ test('a locked desktop blocks startup, while a missing RobotJS only blocks hosti
   assert.equal(connect.mock.callCount(), 0)
   state = 'idle'
   // Unlocking before login still requires a manual start on this launch.
-  assert.throws(() => dispatch(documents, 'doc', 'listen', 'session', { autoStart: true }), /locked at startup/)
+  for (const server of [undefined, 'official', 'example.org:8443']) {
+    assert.throws(() => dispatch(documents, 'doc', 'listen', 'session', { server, autoStart: true }), /locked at startup/)
+  }
   assert.equal(attempts, 0)
   for (const code of ['MODULE_NOT_FOUND', 'ERR_DLOPEN_FAILED']) {
     failure = Object.assign(new Error(code), { code })
@@ -61,7 +63,7 @@ test('a locked desktop blocks startup, while a missing RobotJS only blocks hosti
   assert.deepEqual(documents.eventNames(), [])
 })
 
-test('a failed preference write cannot roll back a newer startup switch save', async t => {
+function loadHost (t, remoteHost, pre) {
   const hook = Module.registerHooks({
     resolve (name, context, next) {
       if (name === '../common/message') {
@@ -70,21 +72,61 @@ test('a failed preference write cannot roll back a newer startup switch save', a
       return next(name, context)
     }
   })
-  const remoteHost = {}
-  let saved
-  const pre = {
-    async runGlobalAsync (_, action, id, data) {
-      if (data.port === 7443) throw new Error('write failed')
-      saved = data
-    }
+  global.window = {
+    store: { remoteHost },
+    pre,
+    crypto: { randomUUID: () => 'host' },
+    api: { onRemoteDesktop: () => () => {} },
+    RTCPeerConnection: class { close () {} }
   }
-  global.window = { store: { remoteHost }, pre }
   t.after(() => {
     hook.deregister()
     delete global.window
   })
-  const { savePreferences } = await import('../../client/components/electerm-remote/host.js')
-  const preferences = { host: '127.0.0.1', port: 7443, autoStart: true }
+  return import('../../client/components/electerm-remote/host.js')
+}
+
+test('startup restores legacy LAN and Internet preferences and passes the startup flag to the desktop', async t => {
+  const remoteHost = {}
+  const calls = []
+  let saved
+  const { initHost } = await loadHost(t, remoteHost, {
+    async runGlobalAsync (_, action, id, data) {
+      if (action === 'preferences') return saved
+      if (action === 'passwordMode') return 'temporary'
+      if (action === 'listen') calls.push(data)
+    }
+  })
+  const lan = { host: '127.0.0.1', port: 7443, autoStart: true }
+  const customServer = 'example.org:8443'
+  for (const [preferences, expected] of [
+    [lan, [lan]],
+    [{ ...lan, network: 'official', customServer }, [{ server: 'official', autoStart: true }]],
+    [{ ...lan, network: 'custom', customServer }, [{ server: customServer, autoStart: true }]],
+    [{ ...lan, network: 'custom', customServer: '' }, []],
+    [{ ...lan, network: 'custom', customServer: 'official' }, []],
+    [{ ...lan, network: 'custom', customServer: 'user:pass@host' }, []],
+    [{ ...lan, network: 'custom', customServer, autoStart: false }, []]
+  ]) {
+    saved = preferences
+    const dispose = initHost()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(remoteHost.preferences.network, preferences.network || 'lan')
+    assert.deepEqual(calls.splice(0), expected)
+    dispose()
+  }
+})
+
+test('a failed preference write cannot roll back a newer startup switch save', async t => {
+  const remoteHost = {}
+  let saved
+  const { savePreferences } = await loadHost(t, remoteHost, {
+    async runGlobalAsync (_, action, id, data) {
+      if (data.port === 7443) throw new Error('write failed')
+      saved = data
+    }
+  })
+  const preferences = { network: 'lan', customServer: '', host: '127.0.0.1', port: 7443, autoStart: true }
   savePreferences(preferences)
   await savePreferences({ ...preferences, port: 7444 })
   assert.equal(saved.autoStart, true)

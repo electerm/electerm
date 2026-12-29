@@ -25,6 +25,17 @@ const SUPPORTED_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', '
 
 const REMOTE_PASSWORD_MASK = '********'
 
+function parseRemoteServer (address) {
+  // The desktop API reserves "official" for the built-in server.
+  if (typeof address !== 'string' || address === 'official') return null
+  const match = /^([a-z\d.-]{1,253})(?::(\d{1,5}))?$/i.exec(address)
+  if (!match) return null
+  const [, host, raw = '443'] = match
+  const port = Number(raw)
+  if (!port || port > 65535 || host.split('.').some(s => !s || s.length > 63 || /^-|-$/.test(s))) return null
+  return { host: host.toLowerCase(), port }
+}
+
 function isRemoteLanAddress (host) {
   return typeof host === 'string' &&
     /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.)/.test(host) &&
@@ -247,12 +258,12 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     const input = trimmed.replace(/\/+$/, '')
 
     // Internet links carry no password or arbitrary session options.
-    const invite = input.match(/^electerm-remote:\/\/([a-z\d.-]{1,253}):(\d{1,5})\/(?:join\/([a-f\d]{32})|host\/([a-f\d]{64}))$/i)
+    const invite = input.match(/^electerm-remote:\/\/([a-z\d.-]{1,253}:\d{1,5})\/(?:join\/([a-f\d]{32})|host\/([a-f\d]{64}))$/i)
     if (invite) {
-      const [, host, port, invitation, permanent] = invite
-      const room = invitation || permanent
-      if (!Number(port) || Number(port) > 65535 || host.split('.').some(s => !s || s.length > 63 || /^-|-$/.test(s))) return null
-      return { type: 'electerm-remote', host: host.toLowerCase(), port: Number(port), remoteRoom: room.toLowerCase() }
+      const [, address, invitation, permanent] = invite
+      const server = parseRemoteServer(address)
+      if (!server) return null
+      return { type: 'electerm-remote', ...server, remoteRoom: (invitation || permanent).toLowerCase() }
     }
 
     // Detect protocol
@@ -656,6 +667,7 @@ module.exports = {
   getDefaultPort,
   getSupportedProtocols,
   isRemoteLanAddress,
+  parseRemoteServer,
   REMOTE_PASSWORD_MASK,
   hasSshIdentity,
   inferSshAuthType,

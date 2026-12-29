@@ -62,7 +62,9 @@ test('a protected desktop requires a new login when its document reloads on the 
       await password.fill('fixture-password')
       await password.press('Enter')
       await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
-      await expect.poll(() => page.evaluate(() => window.store.remoteHost.preferences)).toEqual(remote)
+      await expect.poll(() => page.evaluate(() => window.store.remoteHost.preferences)).toEqual({
+        ...remote, network: 'lan', customServer: ''
+      })
       const stat = await page.evaluate(dir => window.wsFetch({ action: 'fs', func: 'statCustom', args: [dir] }), home)
       expect(stat.isD).toBe(true)
       expect(await page.evaluate(() => window.pre.runGlobalAsync('listWidgetInstances'))).toBeInstanceOf(Array)

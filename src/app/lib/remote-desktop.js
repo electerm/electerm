@@ -1,4 +1,5 @@
 const { powerMonitor } = require('electron')
+const { DEFAULT_PORTS, parseRemoteServer } = require('../common/parse-quick-connect')
 const signaling = require('./remote-signaling')
 const passwords = require('./remote-password')
 const platform = require('./remote-platform')
@@ -29,7 +30,6 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
   const owner = documents.owner(documentId)
   const robot = hosting && platform.hostInput()
   const internet = server !== undefined
-  if (internet && autoStart) throw new Error('Start Internet sharing manually.')
   const link = internet
     ? require('./remote-internet').createInternet(server, notify, approve)
     : signaling.createSignaling(host, port, notify)
@@ -116,11 +116,14 @@ function dispatch (documents, documentId, action, id, data) {
   // Keep listening preferences local to this installation, out of synced settings.
   if (action === 'preferences') return require('./last-state').get('remoteHost')
   if (action === 'savePreferences') {
-    const { host, port, autoStart } = data
-    if (!signaling.isLanAddress(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
+    const { network = 'lan', customServer = '', host = '', port = DEFAULT_PORTS['electerm-remote'], autoStart } = data
+    // A user can select a mode before an interface or custom server is available.
+    if (!['lan', 'official', 'custom'].includes(network) ||
+      (customServer !== '' && !parseRemoteServer(customServer)) ||
+      (host !== '' && !signaling.isLanAddress(host)) || !Number.isInteger(port) || port < 1 || port > 65535) {
       throw new Error('Invalid Electerm Remote address or port.')
     }
-    return require('./last-state').set('remoteHost', { host, port, autoStart: autoStart === true })
+    return require('./last-state').set('remoteHost', { network, customServer, host, port, autoStart: autoStart === true })
   }
   if (typeof id !== 'string' || !id || id.length > 64) throw new Error('Invalid remote session.')
   if (action === 'listen' || action === 'connect') {

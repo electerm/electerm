@@ -5,6 +5,7 @@ const { createHash } = require('node:crypto')
 const { Duplex } = require('node:stream')
 const { once } = require('node:events')
 const WebSocket = require('ws')
+const { parseRemoteServer } = require('../common/parse-quick-connect')
 const { certificate, checkSdp } = require('./remote-signaling')
 const { hostLogin, viewerLogin, hostKey, createTemporaryPassword } = require('./remote-password')
 
@@ -38,15 +39,9 @@ function limitReason (code, reason, seconds) {
 
 function endpoint (address) {
   if (address === 'official') return { host: official, port: 443 }
-  if (typeof address !== 'string' || address.length > 259 || !/^[a-z0-9.-]+(:\d{1,5})?$/i.test(address)) {
-    throw new Error('Enter a server hostname and optional port.')
-  }
-  const [host, raw = '443'] = address.toLowerCase().split(':')
-  const port = Number(raw)
-  if (!port || port > 65535 || host.split('.').some(s => !s || s.length > 63 || /^-|-$/.test(s))) {
-    throw new Error('Invalid server address or port.')
-  }
-  return { host, port }
+  const server = parseRemoteServer(address)
+  if (!server) throw new Error('Enter a server hostname and optional port.')
+  return server
 }
 
 async function staticAddress (server) {

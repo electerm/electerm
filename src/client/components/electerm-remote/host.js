@@ -1,6 +1,7 @@
 import { limitNotice } from './limits.js'
 import { remotePeer } from './peer.js'
 import { remotePort } from './lan.js'
+import { parseRemoteServer } from '../../common/parse-quick-connect.js'
 import { maskIPv4 } from '../../common/is-ip.js'
 import message from '../common/message'
 
@@ -10,14 +11,26 @@ let peer, retry
 let saving = Promise.resolve()
 let savedAutoStart = false
 
+function customAddress (value) {
+  const address = typeof value === 'string' ? value.trim() : ''
+  return parseRemoteServer(address) ? address : ''
+}
+
+export function internetServer (network, customServer) {
+  if (network === 'official') return 'official'
+  return network === 'custom' ? customAddress(customServer) : ''
+}
+
 export function savePreferences (preferences) {
   const state = window.store.remoteHost
-  const { host, port, autoStart } = preferences
-  state.preferences = { host, port, autoStart }
+  state.preferences = preferences
+  // Keep incomplete input in the editor only. Never restart on a previous
+  // address after the user has cleared or replaced it.
+  const saved = { ...preferences, customServer: customAddress(preferences.customServer) }
   const request = saving.then(async () => {
     try {
-      await window.pre.runGlobalAsync('remoteDesktop', 'savePreferences', null, { host, port, autoStart })
-      savedAutoStart = autoStart
+      await window.pre.runGlobalAsync('remoteDesktop', 'savePreferences', null, saved)
+      savedAutoStart = saved.autoStart
     } catch (err) {
       // A newer queued write may carry the same switch value.
       if (saving === request) state.preferences.autoStart = savedAutoStart
@@ -33,8 +46,10 @@ export function startHost (autoStart = false) {
   const state = window.store.remoteHost
   clearTimeout(retry)
   let reusablePaired = false
-  const { host, port } = state.preferences
-  const internet = !autoStart && state.network && state.network !== 'lan'
+  const { host, port, network = 'lan', customServer } = state.preferences
+  const internet = network !== 'lan'
+  const server = internetServer(network, customServer)
+  if (internet ? !server : !host) return
   Object.assign(state, { step: 'starting', error: '', invitation: null })
   peer = remotePeer((type, value, stopped) => {
     if (type === 'notice') return message.warning(limitNotice(value), 12)
@@ -73,7 +88,7 @@ export function startHost (autoStart = false) {
     }
     state.step = type
   })
-  if (internet) peer.invite(state.network === 'official' ? 'official' : state.customServer.trim())
+  if (internet) peer.invite(server, autoStart)
   else peer.listen(host, port, autoStart)
 }
 
@@ -107,7 +122,7 @@ export function initHost () {
   ]).then(([saved, passwordMode]) => {
     if (disposed) return
     state.passwordMode = passwordMode
-    state.preferences = saved || { host: '', port: remotePort, autoStart: false }
+    state.preferences = { network: 'lan', customServer: '', host: '', port: remotePort, autoStart: false, ...saved }
     savedAutoStart = saved?.autoStart === true
     if (savedAutoStart) startHost(true)
   }).catch(err => {

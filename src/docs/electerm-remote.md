@@ -2,6 +2,12 @@
 
 Use two Electerm desktop apps. **LAN** is the default and needs no account or server. **Official** and **Custom server** support one-time invitations and reusable links. Every Internet connection requires a password and confirmation on the host.
 
+## Start listening when Electerm opens
+
+Electerm remembers the last mode you selected in **Settings â†’ Electerm Remote** on this computer. It keeps your LAN address and port and your custom server address when you switch modes.
+
+Turn on **Start listening when Electerm opens** to start the selected mode automatically after login. The switch is off by default and applies to all three modes. Stopping the host leaves the switch unchanged. If the saved address is unavailable, choose another address in Settings. Internet viewers still need your approval.
+
 ## Share over the Internet
 
 Both computers need a version with Internet support. The official preview runs at `remote.electerm.org:443`. It allows ten simultaneous pairs and shares 100 GB of server egress per UTC day across all users. Direct WebRTC media does not use this allowance. At the daily limit, invitations and sessions end. Try again after 00:00 UTC or [deploy your own server](https://github.com/electerm/electerm-remote-server) and create a fresh invitation in **Custom server**.
@@ -17,7 +23,7 @@ On the viewer, choose **New bookmark** in the session toolbar or paste the full 
 
 The link uses `electerm-remote://server:port/host/<64 hex digits>`. It contains no password. The same desktop profile generates a different address for each server. Updating the password preserves these addresses. Deleting it retires all of them, even if you later set the same password. Both desktops and the custom broker must support static links.
 
-One-time links use `/join/<32 hex digits>` and cannot be bookmarked. Create a new invitation after each attempt. For a static link, the host resumes listening after a failed login, decline or ordinary viewer disconnect. Stop sharing to go offline. Waiting expires after ten minutes by default, and authentication, approval and setup have a 60-second deadline. After a timeout or session limit, start sharing again using the same static link. Internet sharing never starts on app launch.
+One-time links use `/join/<32 hex digits>` and cannot be bookmarked. Create a new invitation after each attempt. For a static link, the host resumes listening after a failed login, decline or ordinary viewer disconnect. Stop sharing to go offline. Waiting expires after ten minutes by default, and authentication, approval and setup have a 60-second deadline. After a timeout or session limit, start sharing again using the same static link.
 
 The server reserves one slot per pair and starts the session clock when both control channels open. If the pool is full, try later or [deploy your own server](https://github.com/electerm/electerm-remote-server). For a local test on one computer, run the broker and enter `127.0.0.1:8787` as the custom server.
 
@@ -55,11 +61,9 @@ The sidebar badge counts active connections. Click the icon or open **Settings â
 
 **Disconnect** ends only the selected session. Disconnecting an incoming viewer leaves the host listening, so the viewer can reconnect with a valid password. Use **Stop sharing** to disconnect the viewer and stop listening.
 
-### LAN host status and startup
+### LAN host status
 
 **Ready** means the host is idle. **Waiting for connection** means it is listening for one viewer without a time limit. An incorrect password leaves the listener running. Use **Stop listening** to close it.
-
-Turn on **Start listening when Electerm opens** to listen automatically after login. This setting is off by default and uses the address and port saved on this computer. If the address is unavailable, select another one in Settings. Stopping the host leaves your startup preference unchanged.
 
 ## Video quality and keyboard shortcuts
 

@@ -234,8 +234,6 @@ export default () => {
       preferences: null,
       passwordMode: 'temporary',
       savingPassword: false,
-      network: 'lan',
-      customServer: '',
       invitation: null
     },
     remoteSessions: [],

@@ -20,6 +20,7 @@ const { ensureFreshRemoteHome } = require('./common/remote-home')
 
 describe('bookmarks', function () {
   it('connects two desktop apps through an Electerm Remote bookmark', require('./common/remote-desktop'))
+  it('remembers the Electerm Remote server and starts only the selected mode', require('./common/remote-startup'))
 
   it('uses localized Electerm Remote labels and copy actions', async () => {
     const app = await electron.launch({ ...appOptions, env: { ...appOptions.env, LC_ALL: 'zh_CN.UTF-8' } })

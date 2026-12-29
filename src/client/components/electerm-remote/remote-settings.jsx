@@ -10,7 +10,7 @@ import HelpIcon from '../common/help-icon'
 import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layout'
 import ActiveSessions from './active-sessions'
 import RemoteQuickConnect, { CopyField } from './remote-quick-connect'
-import { savePreferences, setPassword, startHost, stopHost } from './host'
+import { internetServer, savePreferences, setPassword, startHost, stopHost } from './host'
 import { characterRange, hostActionLabel, hostStatusLabel, passwordLabel } from './labels'
 import './remote.styl'
 
@@ -110,8 +110,8 @@ function TemporaryPassword ({ endpoint }) {
 }
 
 export default auto(function RemoteSettings () {
-  const { preferences, step, error, passwordMode, savingPassword } = window.store.remoteHost
-  const { network, customServer, invitation } = window.store.remoteHost
+  const { preferences, step, error, passwordMode, savingPassword, invitation } = window.store.remoteHost
+  const { network = 'lan', customServer = '' } = preferences || {}
   const internet = network !== 'lan'
   const hasPassword = passwordMode !== 'temporary'
   const [password, setDraft] = useState('')
@@ -126,9 +126,10 @@ export default auto(function RemoteSettings () {
   const displayHost = hideIP ? maskIPv4(host) : host
   const port = draftPort === undefined ? preferences?.port : draftPort
   const validPort = Number.isInteger(port) && port > 0 && port <= 65535
-  const valid = internet ? network === 'official' || !!customServer.trim() : addresses?.includes(host) && validPort
+  const server = internetServer(network, customServer)
+  const valid = internet ? !!server : addresses?.includes(host) && validPort
+  const invalidServer = network === 'custom' && customServer && !server
   const hidden = connected || step === 'connecting'
-  const server = network === 'official' ? 'official' : customServer.trim()
   const endpoint = valid && !savingPassword && { host, port, displayHost }
   const autoLabel = e('remoteListenOnStart')
   const staticLabel = passwordLabel('static')
@@ -146,9 +147,14 @@ export default auto(function RemoteSettings () {
     return () => { disposed = true }
   }, [refresh])
 
-  function save (change) {
+  function save (change = {}) {
     // The port may have been edited while the old interface was unavailable.
-    savePreferences({ ...preferences, host, port: validPort ? port : preferences.port, ...change })
+    const next = { ...preferences, ...change }
+    if (next.network === 'lan') {
+      next.host = change.host || host || ''
+      if (validPort) next.port = port
+    }
+    savePreferences(next)
   }
 
   async function changePassword (value) {
@@ -163,7 +169,8 @@ export default auto(function RemoteSettings () {
   }
 
   const missing = !internet && host && addresses && !addresses.includes(host)
-  const diagnostic = internet ? error : addressError || (missing ? e('remoteLanUnavailable') : error)
+  const serverError = invalidServer ? 'Enter a server hostname and optional port.' : error
+  const diagnostic = internet ? serverError : addressError || (missing ? e('remoteLanUnavailable') : error)
   return (
     <div className='preferences remote-settings'>
       <SettingsHeader title={terminalRemoteLabel} action={<HelpIcon link={electermRemoteWikiLink} />} />
@@ -173,7 +180,8 @@ export default auto(function RemoteSettings () {
             aria-label='Connection mode' value={network} disabled={!idle || !preferences || savingPassword}
             onChange={ev => {
               setDraft('')
-              Object.assign(window.store.remoteHost, { network: ev.target.value, error: '', step: 'idle' })
+              Object.assign(window.store.remoteHost, { error: '', step: 'idle' })
+              save({ network: ev.target.value })
             }}
           >
             <Radio.Button value='lan'>LAN</Radio.Button>
@@ -184,7 +192,8 @@ export default auto(function RemoteSettings () {
             <Input
               aria-label='Custom server' placeholder='remote.example.org:443'
               value={customServer} disabled={!idle} maxLength={259} autoComplete='off'
-              onChange={ev => { window.store.remoteHost.customServer = ev.target.value }}
+              status={invalidServer ? 'error' : undefined}
+              onChange={ev => save({ customServer: ev.target.value })}
             />
           )}
           {internet && !diagnostic?.limit && (
@@ -213,6 +222,16 @@ export default auto(function RemoteSettings () {
             {diagnostic?.limit ? limitNotice(diagnostic) : hideIP ? maskIPv4(diagnostic) : diagnostic}
           </div>
         )}
+        <div className='preferences-row'>
+          <label className='preferences-label' htmlFor='remote-startup'>{autoLabel}</label>
+          <div className='preferences-control'>
+            <Switch
+              id='remote-startup' aria-label={autoLabel} checked={!!preferences?.autoStart}
+              disabled={!preferences || (!valid && !preferences.autoStart)}
+              onChange={autoStart => save({ autoStart })}
+            />
+          </div>
+        </div>
       </SettingsSection>
       <ActiveSessions />
       {internet && !hidden && (invitation || (idle && hasPassword && valid && !savingPassword)) && (
@@ -287,16 +306,6 @@ export default auto(function RemoteSettings () {
                 id='remote-port' min={1} max={65535} precision={0}
                 disabled={!idle || !preferences} value={port} onChange={setDraftPort}
                 onBlur={() => { if (host && validPort && port !== preferences.port) save() }}
-              />
-            </div>
-          </div>
-          <div className='preferences-row'>
-            <label className='preferences-label' htmlFor='remote-startup'>{autoLabel}</label>
-            <div className='preferences-control'>
-              <Switch
-                id='remote-startup' aria-label={autoLabel} checked={!!preferences?.autoStart}
-                disabled={!preferences || (!valid && !preferences.autoStart)}
-                onChange={autoStart => save({ autoStart })}
               />
             </div>
           </div>
