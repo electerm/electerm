@@ -62,7 +62,7 @@ export function initWindowState () {
       defaultBookmarkGroupId
     ]),
     checkedKeys: ls.getItemJSON(checkedKeysLsKey, []),
-    currentChatSessionId: window.localStorage.getItem(lastAiChatSessionIdKey) || '',
+    currentChatSessionId: ls.getItem(lastAiChatSessionIdKey),
     sftpSortSetting: ls.getItemJSON(sftpDefaultSortSettingKey, {
       local: {
         prop: 'modifyTime',
