@@ -145,6 +145,19 @@ function autoUploadEnabled (store) {
 
 export default (Store) => {
   let pendingAutoSyncEnable
+  const pendingTransfers = new Set()
+
+  async function trackTransfer (transfer) {
+    const { store } = window
+    pendingTransfers.add(transfer)
+    store.isSyncingSetting = true
+    try {
+      return await transfer
+    } finally {
+      pendingTransfers.delete(transfer)
+      store.isSyncingSetting = pendingTransfers.size > 0
+    }
+  }
 
   Store.prototype.updateSyncSetting = async function (data, enteredWebdavOrigin) {
     const { store } = window
@@ -280,6 +293,9 @@ export default (Store) => {
   Store.prototype.runAutoSync = async function (interval) {
     const { store } = window
     if (store.autoSyncReady === false || window.onSyncAll) return
+    // A local edit may have invalidated an in-flight manual transfer.
+    // Wait for it to release the provider before uploading the latest rows.
+    while (pendingTransfers.size) await Promise.allSettled(pendingTransfers)
     const run = async () => {
       const { autoSync, autoSyncInterval, autoSyncDirection } = store.config.syncSetting || {}
       if (!autoSync || autoSyncInterval !== interval || window.onSyncAll) return
@@ -355,17 +371,15 @@ export default (Store) => {
     }
     window[type + 'IsSyncing'] = true
     const { store } = window
-    store.isSyncingSetting = true
     store.isSyncUpload = true
     try {
-      return await store.uploadSettingAction(type, automatic)
+      return await trackTransfer(store.uploadSettingAction(type, automatic))
     } catch (err) {
       store.onError(err)
       return false
     } finally {
       window[type + 'IsSyncing'] = false
       store.isSyncUpload = false
-      store.isSyncingSetting = false
     }
   }
 
@@ -624,11 +638,7 @@ export default (Store) => {
 
   Store.prototype.downloadSetting = async function (type) {
     const { store } = window
-    store.isSyncingSetting = true
-    store.isSyncDownload = true
-    await store.downloadSettingAction(type).catch(store.onError)
-    store.isSyncingSetting = false
-    store.isSyncDownload = false
+    await trackTransfer(store.downloadSettingAction(type)).catch(store.onError)
   }
 
   Store.prototype.downloadSettingAction = async function (type) {
@@ -657,11 +667,7 @@ export default (Store) => {
       token,
       store.getSyncProxy(type)
     )
-    if (webdav && !gist?.files) {
-      store.isSyncingSetting = false
-      store.isSyncDownload = false
-      return
-    }
+    if (webdav && !gist?.files) return
     // Validate the whole selection before replacing any local collection.
     // For example, groups can fail validation after bookmarks have decoded.
     const { names, syncConfig } = store.getDataSyncNames()
@@ -693,10 +699,17 @@ export default (Store) => {
     if (revision !== window.et?.profileRevision) {
       throw new Error('Local data changed during download. Review the changes and try again.')
     }
-    action(() => {
-      for (const [name, rows] of staged) store.setItems(name, rows)
-      if (gist) updateSyncServerStatusFromGist(store, gist, type)
-    })()
+    // Suppress the echo only while the watchers apply the downloaded rows.
+    // Edits made while waiting for the provider are still local saves.
+    store.isSyncDownload = true
+    try {
+      action(() => {
+        for (const [name, rows] of staged) store.setItems(name, rows)
+        if (gist) updateSyncServerStatusFromGist(store, gist, type)
+      })()
+    } finally {
+      store.isSyncDownload = false
+    }
     if (syncConfig) {
       const userConfig = parseJsonSafe(
         get(gist, 'files["userConfig.json"].content')
@@ -717,8 +730,6 @@ export default (Store) => {
       up[type + 'SyncPassword'] = pass
     }
     store.updateSyncSetting(up)
-    store.isSyncingSetting = false
-    store.isSyncDownload = false
   }
 
   // store.syncSetting = async (syncSetting = store.config.syncSetting || {}) => {

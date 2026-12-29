@@ -15,7 +15,7 @@ async function setup (t, interval = 0) {
     '../common/db': 'export const update = null, dbNamesForSync = [\'bookmarks\'], getData = key => window.getData(key)',
     '../common/download': 'export default null',
     '../common/import-task': 'export const runImportTask = null',
-    '../components/setting-sync/transfer-confirmation': 'export const confirmUnencryptedTransfer = null'
+    '../components/setting-sync/transfer-confirmation': 'export const confirmUnencryptedTransfer = async () => true'
   }
   const hook = registerHooks({
     resolve (name, context, next) {
@@ -125,6 +125,55 @@ test('pausing an import invalidates an in-flight upload and retries after the wa
   await settle()
   assert.equal(window.upload.mock.callCount(), 1)
   assert.equal(store.onError.mock.callCount(), 0)
+})
+
+test('a local edit supersedes a manual upload that is still collecting the old rows', async t => {
+  const { profile, store } = await setup(t)
+  const order = Promise.withResolvers()
+  window.getData.mock.mockImplementationOnce(() => order.promise)
+  const transfer = store.uploadSetting('cloud')
+  await settle()
+  assert.equal(window.getData.mock.callCount(), 1)
+  store.getItems = () => [{ id: 'newer' }]
+  await profile.commit('bookmarks', {})
+  await settle()
+  assert.equal(window.upload.mock.callCount(), 0)
+  order.resolve([])
+  assert.equal(await transfer, false)
+  await settle()
+  assert.equal(window.upload.mock.callCount(), 1)
+  const { files } = window.upload.mock.calls[0].arguments[0].args[1]
+  assert.deepEqual(JSON.parse(files['bookmarks.json'].content), [{ id: 'newer' }])
+})
+
+test('a local edit during a manual download uploads after the stale download is cancelled', async t => {
+  const { profile, store } = await setup(t)
+  const response = Promise.withResolvers()
+  window.upload.mock.mockImplementationOnce(() => response.promise)
+  store.setItems = t.mock.fn()
+  const download = store.downloadSetting('cloud')
+  await profile.commit('bookmarks', {})
+  await settle()
+  assert.equal(window.upload.mock.callCount(), 1)
+  response.resolve({ files: { 'bookmarks.json': { content: '[]' } } })
+  await download
+  await settle()
+  assert.match(store.onError.mock.calls[0].arguments[0].message, /Local data changed/)
+  assert.equal(store.setItems.mock.callCount(), 0)
+  assert.equal(window.upload.mock.callCount(), 2)
+  const { files } = window.upload.mock.calls[1].arguments[0].args[1]
+  assert.deepEqual(JSON.parse(files['bookmarks.json'].content), [{ id: 'saved' }])
+})
+
+test('applying the downloaded rows does not trigger an upload back to the provider', async t => {
+  const { profile, store } = await setup(t)
+  window.upload.mock.mockImplementationOnce(async () => ({ files: { 'bookmarks.json': { content: '[]' } } }))
+  store.setItems = t.mock.fn(name => profile.commit(name, {}))
+  await store.downloadSetting('cloud')
+  await settle()
+  assert.equal(store.onError.mock.callCount(), 0)
+  assert.equal(store.setItems.mock.callCount(), 1)
+  assert.equal(window.upload.mock.callCount(), 1)
 })
 
 test('a download cannot replace rows during an import, even if it finishes after cancellation', async t => {
