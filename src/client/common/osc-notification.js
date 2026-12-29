@@ -13,19 +13,36 @@ const controlChars = /[\p{Cc}\p{Zl}\p{Zp}]/gu
 // Format characters can hide or reorder text, and lone surrogates are not valid
 // text. Keep ZWNJ and ZWJ: Persian and emoji need them.
 const hiddenChars = /(?![\u200c\u200d])[\p{Cf}\p{Cs}]/gu
+const visibleText = /[^\s\p{Default_Ignorable_Code_Point}]/u
+let graphemes
 
-export function cleanOscMessage (text) {
-  // A sequence can carry megabytes: cut it before running the regexes.
-  const line = text.slice(0, maxOscMessageLength * 10)
+function cleanPart (text, start = 0, end = text.length) {
+  // Limit each field before cleaning it, even if the sequence spans megabytes.
+  const line = text.slice(start, Math.min(end, start + maxOscMessageLength * 10))
     .replace(controlChars, ' ')
     .replace(hiddenChars, '')
     .replace(/\s+/g, ' ')
     .trim()
-  // Count code points so an emoji is never cut in half.
+  // Joiners and variation selectors alone must not consume the bell interval.
+  return visibleText.test(line) ? line : ''
+}
+
+function limitMessage (line) {
+  if (line.length <= maxOscMessageLength) return line
   const chars = Array.from(line)
-  return chars.length > maxOscMessageLength
-    ? chars.slice(0, maxOscMessageLength - 1).join('') + '…'
-    : line
+  if (chars.length <= maxOscMessageLength) return line
+  let prefix = chars.slice(0, maxOscMessageLength - 1).join('')
+  // Keep the code point budget, but back up if it cuts a flag, accent or ZWJ sequence.
+  if (typeof Intl.Segmenter === 'function') {
+    graphemes ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    const { index } = graphemes.segment(line).containing(prefix.length)
+    prefix = line.slice(0, index)
+  }
+  return visibleText.test(prefix) ? prefix + '…' : ''
+}
+
+export function cleanOscMessage (text) {
+  return limitMessage(cleanPart(text))
 }
 
 // ConEmu gave OSC 9 numbered subcommands: 9;4 progress, 9;9 current directory,
@@ -35,11 +52,13 @@ export function parseOsc9 (data) {
 }
 
 export function parseOsc777 (data) {
-  const [command, title = '', ...body] = data.split(';')
-  if (command !== 'notify') return ''
-  const text = [title, body.join(';')].map(cleanOscMessage).filter(Boolean).join(': ')
-  // The limit is for the whole message, not for each part.
-  return cleanOscMessage(text)
+  const prefix = 'notify;'
+  if (!data.startsWith(prefix)) return ''
+  // Only the first separator after "notify;" is structural. Leave the rest in the body.
+  const separator = data.indexOf(';', prefix.length)
+  const title = cleanPart(data, prefix.length, separator < 0 ? data.length : separator)
+  const body = separator < 0 ? '' : cleanPart(data, separator + 1)
+  return limitMessage([title, body].filter(Boolean).join(': '))
 }
 
 /**

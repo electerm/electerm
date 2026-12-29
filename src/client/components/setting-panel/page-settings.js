@@ -115,7 +115,7 @@ export function pageSettings () {
         { value: terminalBellModes.tabIcon, label: e('terminalBellTabIcon') },
         { value: terminalBellModes.tabIconAndDesktop, label: e('terminalBellTabIconAndDesktop') }
       ]),
-      description: 'When a terminal rings the bell (BEL) in a tab you are not looking at, tabIcon shows a bell icon on the tab until you view it. tabIconAndDesktop also shows a desktop notification when electerm is not focused. off ignores the bell.'
+      description: 'For terminal bells (BEL) and OSC 9 or OSC 777 messages, tabIcon marks hidden tabs until viewed. tabIconAndDesktop also sends a desktop notification when electerm loses focus. It includes the program message unless hideIP is on. off ignores both bells and messages.'
     },
     backspaceMode: {
       ...select(backspaceModes),

@@ -15,14 +15,14 @@ function onClick (e, href) {
 }
 
 export default memo(props => {
-  const { to, children = '', ...rest } = props
+  const { to, children = '', icon = <LinkOutlined />, ...rest } = props
   return (
     <a
       href={to}
       onClick={e => onClick(e, to)}
       {...rest}
     >
-      {children} <LinkOutlined />
+      {children}{children ? ' ' : null}{icon}
     </a>
   )
 })

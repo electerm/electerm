@@ -13,7 +13,7 @@ import {
   subscribeAgentPermissions
 } from '../ai/agent-permission-preferences'
 import message from '../common/message'
-import { SettingsHeader, SettingsSection } from './settings-layout'
+import { SettingsHeader, SettingsLabel, SettingsSection } from './settings-layout'
 import TextareaConfirm from '../common/textarea-confirm'
 
 const e = window.translate
@@ -25,7 +25,7 @@ function readCommandLines () {
 function SwitchRow ({ id, label, ...props }) {
   return (
     <div className='preferences-row'>
-      <label className='preferences-label' htmlFor={id}>{label}</label>
+      <SettingsLabel name={id} label={label} />
       <div className='preferences-control'>
         <Switch id={id} aria-label={label} {...props} />
       </div>

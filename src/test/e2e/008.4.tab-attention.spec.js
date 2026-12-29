@@ -138,6 +138,7 @@ test('a terminal message respects hideIP and is ignored when the bell is off', a
     const message = '\x1b]9;db1.example.com is down\x07'
     expect(await send({ terminalBell: 'off' }, message)).toEqual([])
     expect(await send({ terminalBell: 'tabIcon' }, message)).toEqual([])
+    expect(await send({ terminalBell: 'tabIconAndDesktop' }, '\x1b]9;\u200c\x07\x1b]777;notify;;\u200d\x07')).toEqual([])
     const hidden = await send({ terminalBell: 'tabIconAndDesktop', hideIP: true }, message)
     expect(hidden).toHaveLength(1)
     expect(hidden[0]).not.toContain('example')
@@ -203,6 +204,8 @@ test('desktop bell permission is requested from settings, never from a bell', as
     await ready(page)
     const labels = await page.evaluate(() => {
       window.requests = 0
+      window.helpUrls = []
+      window.pre.openExternal = url => window.helpUrls.push(url)
       window.Notification = class {
         static permission = 'default'
         static async requestPermission () { window.requests++ }
@@ -222,12 +225,19 @@ test('desktop bell permission is requested from settings, never from a bell', as
     await options.getByText(labels.unseenTabOutputUntilViewed, { exact: true }).click()
     await expect(bell.locator('label')).toHaveText(labels.terminalBell)
     await expect(bell).toContainText(labels.terminalBellTabIcon)
-    await bell.locator('.anticon-question-circle').hover()
-    await expect(page.getByRole('tooltip')).toHaveText(labels.terminalBellTip)
+    const guide = 'https://github.com/electerm/electerm/wiki/Terminal-bell-and-notifications'
+    await output.getByRole('link', { name: labels.unseenTabOutput }).click()
+    await bell.getByRole('link', { name: labels.terminalBell }).press('Enter')
+    expect(await page.evaluate(() => window.helpUrls)).toEqual([guide + '#标签页未读输出提示', guide + '#终端响铃'])
+    expect(await page.evaluate(() => window.requests)).toBe(0)
+    await expect(bell).toContainText(labels.terminalBellTabIcon)
     await page.locator('#setting-terminalBell').click()
     await expect(options).toContainText(labels.turnOff)
     await options.getByText(labels.terminalBellTabIconAndDesktop, { exact: true }).click()
     expect(await page.evaluate(() => window.requests)).toBe(1)
+    await page.evaluate(() => window.store.setConfig({ language: 'en_us' }))
+    await expect(output.getByRole('link')).toHaveAttribute('href', guide + '#unseen-output-in-tabs')
+    await expect(bell.getByRole('link')).toHaveAttribute('href', guide + '#terminal-bell')
     await page.evaluate(() => {
       document.hasFocus = () => false
       window.store.notifyTabBell(window.store.activeTabId)
