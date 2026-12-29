@@ -13,7 +13,6 @@ const { join, dirname } = require('node:path')
 const { DatabaseSync } = require('node:sqlite')
 const appOptions = require('./common/app-options')
 const inheritedInstanceEnvKeys = require('../common/inherited-instance-env')
-const { userNoEncryptConfigId } = require('../../app/common/constants')
 const defaultUserName = require('../../app/common/default-user-name')
 
 const seen = []
@@ -56,14 +55,11 @@ function checkRoot () {
   }
   seen.push(root)
 
-  // usable on arrival: the SFTP helpers wait for .bashrc to know the panel is
-  // home, and without allowMultiInstance a launch forwards to whatever
-  // electerm the developer already has running instead of opening a window
+  // The SFTP helpers wait for .bashrc to know the panel is home.
   expect(existsSync(join(env.HOME, '.bashrc'))).toBe(true)
   const db = new DatabaseSync(join(env.DATA_PATH, 'users', defaultUserName, 'electerm_data.db'))
   try {
-    const row = db.prepare('SELECT data FROM data WHERE _id = ?').get(userNoEncryptConfigId)
-    expect(JSON.parse(row.data).allowMultiInstance).toBe(true)
+    expect(db.prepare('SELECT * FROM data').all()).toHaveLength(0)
   } finally {
     db.close()
   }

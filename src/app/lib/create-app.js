@@ -48,10 +48,8 @@ exports.createApp = async function () {
   function routeLaunch (launch) {
     if (launch?.options?.mcp) return
     if (!started) return launches.push(launch)
-    // The preference controls the user-visible window, never DB ownership.
-    const config = globalState.get('config')
-    if (launch?.options?.newWindow || config.allowMultiInstance) {
-      createWindow(config, { launch }).catch(console.error)
+    if (launch?.options?.newWindow) {
+      createWindow(globalState.get('config'), { launch }).catch(console.error)
     } else if (launch?.vvFile) {
       openVvFileFromOs(launch.vvFile)
     } else {
@@ -75,14 +73,13 @@ exports.createApp = async function () {
 
   const { createWindow } = require('./create-window')
   const { waitForWindowWrites, rememberOpenWindows } = require('./window-control')
-  const { getUserConfigNoEnc, getDbConfig } = require('./get-config')
-  const { allowMultiInstance = false } = await getUserConfigNoEnc()
+  const { getDbConfig } = require('./get-config')
   app.on('will-quit', event => waitForWindowWrites(event, require('./ipc').pendingProfileWrites()))
   app.on('before-quit', event => {
     require('./on-close').beforeQuit(event)
     if (!event.defaultPrevented && globalState.get('config').restoreSessionOnStart) rememberOpenWindows()
   })
-  configureMcpLaunch(allowMultiInstance)
+  configureMcpLaunch()
   app.whenReady().then(async () => {
     const startup = await getDbConfig()
     initWidgetProtocol()

@@ -12,7 +12,6 @@ const delay = require('./common/wait')
 const log = require('./common/log')
 const { expect } = require('./common/expect')
 const appOptions = require('./common/app-options')
-const { seedIsolatedData } = require('./common/isolated-data')
 const e = require('./common/lang')
 const extendClient = require('./common/client-extend')
 
@@ -45,7 +44,7 @@ describe('terminal themes', function () {
     const db = new DatabaseSync(join(appOptions.env.DATA_PATH, 'users', defaultUserName, 'electerm_data.db'))
     try {
       db.prepare('INSERT INTO data (_id, data) VALUES (?, ?)').run(userConfigId, JSON.stringify({
-        theme, allowMultiInstance: true, initDefaultTabOnStart: false
+        theme, initDefaultTabOnStart: false
       }))
     } finally {
       db.close()
@@ -207,7 +206,6 @@ describe('terminal themes', function () {
         return config?.theme === window.store.config.theme
       })).toBe(true)
       await app.close()
-      seedIsolatedData(appOptions.env.DATA_PATH)
       app = await electron.launch(appOptions)
       const reopened = await app.firstWindow()
       await openThemeSettings(reopened)
@@ -374,8 +372,6 @@ describe('terminal themes', function () {
       await expect(rows.locator('.elli')).toHaveText(['IR_Black'])
       await app.close()
       app = null
-      // Restore the test profile's multi-instance flag before relaunching.
-      seedIsolatedData(appOptions.env.DATA_PATH)
 
       const reopened = await openThemes()
       await reopened.panel.getByRole('tab', { name: e('favorites') }).click()

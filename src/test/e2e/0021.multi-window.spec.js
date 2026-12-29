@@ -3,6 +3,26 @@ const appOptions = require('./common/app-options')
 
 test.setTimeout(90000)
 
+test('the Electerm menu opens a window and Ctrl/Cmd+N still creates a bookmark', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const first = await app.firstWindow()
+    await first.waitForFunction(() => window.store?.configLoaded)
+    const label = await first.evaluate(() => window.translate('newWindow'))
+    await first.locator('.menu-control').click()
+    const opened = app.waitForEvent('window')
+    await first.locator('.system-menu-panel .context-item').getByText(label, { exact: true }).click()
+    const second = await opened
+    await expect(first.locator('.menu-control')).toHaveAttribute('aria-expanded', 'false')
+    await expect(second.locator('.session-current .xterm').first()).toBeVisible()
+    await second.keyboard.press('ControlOrMeta+n')
+    await expect(second.locator('#ssh-form_host')).toBeVisible()
+    expect(app.windows()).toHaveLength(2)
+  } finally {
+    await app.close()
+  }
+})
+
 test('windows own their tabs and bounds, and dragging a tab outside opens a new window', async () => {
   let app
   try {
@@ -12,17 +32,17 @@ test('windows own their tabs and bounds, and dragging a tab outside opens a new 
     const firstWindowId = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].id)
 
     const secondWindow = app.waitForEvent('window')
-    const accelerator = await app.evaluate(({ Menu }) => {
-      const item = Menu.getApplicationMenu().items
-        .flatMap(menuItem => menuItem.submenu?.items || [])
-        .find(menuItem => menuItem.accelerator === 'CmdOrCtrl+N')
+    const label = await first.evaluate(() => window.translate('newWindow'))
+    const accelerator = await app.evaluate(({ Menu }, label) => {
+      const menu = Menu.getApplicationMenu().items.find(item => item.role === 'window')
+      const item = menu?.submenu.items.find(item => item.label.toLowerCase() === label.toLowerCase())
       if (!item) {
-        throw new Error('New Window menu accelerator is not registered')
+        throw new Error('New Window is missing from the Window menu')
       }
       item.click()
       return item.accelerator
-    })
-    expect(accelerator).toBe('CmdOrCtrl+N')
+    }, label)
+    expect(accelerator).toBeFalsy()
     const second = await secondWindow
     await second.waitForFunction(() => window.store?.configLoaded && window.store.tabs.length)
     expect(app.windows()).toHaveLength(2)

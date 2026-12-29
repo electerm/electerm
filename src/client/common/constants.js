@@ -305,7 +305,6 @@ export const webAppHiddenSettings = [
   'opacity',
   'useSystemTitleBar',
   'checkUpdateOnStart',
-  'allowMultiInstance',
   'disableDeveloperTool'
 ]
 export const defaultEnvLang = 'en_US.UTF-8'

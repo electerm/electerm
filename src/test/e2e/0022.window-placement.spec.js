@@ -10,7 +10,7 @@ test('the loading page and configured layout use the same saved zoom', async () 
   const db = new DatabaseSync(resolve(env.DATA_PATH, 'users', defaultUserName, 'electerm_data.db'))
   try {
     db.prepare('INSERT INTO data (_id, data) VALUES (?, ?)').run(userConfigId, JSON.stringify({
-      zoom: 1.25, allowMultiInstance: true, initDefaultTabOnStart: false
+      zoom: 1.25, initDefaultTabOnStart: false
     }))
   } finally {
     db.close()

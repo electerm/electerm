@@ -4,7 +4,6 @@ const { rm } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
-const { seedIsolatedData } = require('./common/isolated-data')
 
 test('local history restores a virtualized selection across visits and app launches', async () => {
   test.setTimeout(90000)
@@ -51,7 +50,6 @@ test('local history restores a virtualized selection across visits and app launc
     await revisit()
     await app.close()
     app = null
-    seedIsolatedData(options.env.DATA_PATH)
     pane = await openPane()
     await revisit()
   } finally {

@@ -61,7 +61,8 @@ describe('second instance .vv dispatch', () => {
       '../common/app-props': { isTest: true, packInfo: { version: '1' } },
       './create-window': { createWindow: async (_, opts) => windows.push(opts) },
       './window-control': { waitForWindowWrites: noop },
-      './get-config': { getUserConfigNoEnc: () => ({}), getDbConfig: () => ({}) },
+      './get-config': { getDbConfig: () => ({}) },
+      './glob-state': { set: noop, get: () => ({ allowMultiInstance: true }) },
       './deep-link': { setupDeepLinkHandlers: noop },
       './vv-file-open': { setupVvFileHandlers: noop, openVvFileFromOs: file => opened.push(file) },
       './single-instance': { handleSingleInstance: () => true, forwardSecondInstance: data => forwarded.push(data) },
@@ -87,6 +88,7 @@ describe('second instance .vv dispatch', () => {
     emit(['--title=label.vv', 'user@example.org'])
     emit(['ssh://user@example.org'])
     emit(['--mcp'])
+    assert.equal(windows.length, 2, 'the old multi-instance preference must not open extra windows')
     assert.deepEqual(opened, [path.join(cwd, 'parsed.vv'), path.join(cwd, 'console.vv')])
     assert.deepEqual(forwarded, [{ ...progs, cwd }, { ...progs, cwd }, { cwd, argv: ['ssh://user@example.org'], options: {}, vvFile: null }])
 

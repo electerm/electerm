@@ -262,6 +262,7 @@ async function checkEditors (labels) {
     const initial = JSON.parse(await editor.inputValue())
     expect(initial.keyword2FA).toBe('otp,test')
     expect(initial).not.toHaveProperty('loginPassword')
+    expect(initial).not.toHaveProperty('allowMultiInstance')
     expect(initial).not.toHaveProperty('customEditorCommand')
     expect(initial).not.toHaveProperty('customEditorAutoOpen')
     expect(initial).not.toHaveProperty('syncSetting')
@@ -274,8 +275,7 @@ async function checkEditors (labels) {
     await editor.fill('{"keyword2FA":"partial","fontSize":16}')
     await expect(panel.getByRole('alert')).toContainText('fontSize')
     expect(await read('keyword2FA')).toBe('otp,test')
-    // Keep the isolated app independently launchable after saving its first config.
-    await editor.fill('{"keyword2FA":"updated","onStartSessions":["bookmark-id"],"allowMultiInstance":true}')
+    await editor.fill('{"keyword2FA":"updated","onStartSessions":["bookmark-id"]}')
     await expect(panel.getByRole('alert')).toHaveCount(0)
     expect(await read('keyword2FA')).toBe('updated')
     expect(await read('onStartSessions')).toEqual(['bookmark-id'])

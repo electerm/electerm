@@ -24,11 +24,6 @@ function buildMenu (e) {
       label: e('edit'),
       submenu: [
         {
-          label: e('newWindow'),
-          accelerator: 'CmdOrCtrl+N',
-          click: createNewWindow
-        },
-        {
           label: e('newBookmark'),
           click () {
             sendToFocusedWindow('new-ssh', null)
@@ -131,6 +126,13 @@ function buildMenu (e) {
       role: 'window',
       label: e('window'),
       submenu: [
+        {
+          label: e('newWindow'),
+          click: createNewWindow
+        },
+        {
+          type: 'separator'
+        },
         {
           role: 'minimize',
           label: e('minimize')

@@ -3,13 +3,11 @@
  */
 
 const { dbAction } = require('./db')
-const { userConfigId, userNoEncryptConfigId } = require('../common/constants')
+const { userConfigId } = require('../common/constants')
 const { getDbConfig } = require('./get-config')
 const globalState = require('./glob-state')
 const log = require('../common/log')
 const legacyAIFields = Object.keys(require('../common/ai-config-defaults.json'))
-
-const configNoEncryptFields = ['allowMultiInstance']
 
 function cleanMigratedConfig (config) {
   if ('activeAIConfigId' in config) {
@@ -20,19 +18,10 @@ function cleanMigratedConfig (config) {
   return config
 }
 
-function hasNoEncryptFields (userConfig) {
-  for (const f of configNoEncryptFields) {
-    if (f in userConfig) {
-      return true
-    }
-  }
-  return false
-}
-
 function sharedSettings (values = globalState.get('config')) {
   const config = { ...values }
   for (const key of ['_id', 'host', 'terminalTypes', 'tokenElecterm', 'port', 'server',
-    'requireAuth', 'salt', 'hashedPassword']) delete config[key]
+    'requireAuth', 'salt', 'hashedPassword', 'allowMultiInstance']) delete config[key]
   return config
 }
 
@@ -51,20 +40,6 @@ async function saveUserConfig (userConfig) {
     log.setDebugMode(!!userConfig.debug)
   }
   const conf = await getDbConfig()
-  if (hasNoEncryptFields(userConfig)) {
-    const q1 = {
-      _id: userNoEncryptConfigId
-    }
-    const noEncryptConfig = {}
-    for (const f of configNoEncryptFields) {
-      if (f in userConfig) {
-        noEncryptConfig[f] = userConfig[f]
-      }
-    }
-    await dbAction('data', 'update', q1, noEncryptConfig, {
-      upsert: true
-    })
-  }
   const result = await dbAction('data', 'update', q, cleanMigratedConfig({
     ...q,
     ...conf,

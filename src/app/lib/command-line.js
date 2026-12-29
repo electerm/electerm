@@ -34,6 +34,7 @@ function parseCommandLine (argv, options) {
     .description(`
 ### Connect ssh server from command line examples:
 - electerm user@xx.com
+- electerm --new-window user@xx.com
 - electerm user@xx.com:22
 - electerm --password password --set-env "SECRET=xxx USER=hhhh" user@xx.com:22
 - electerm -l user -P 22 -i /path/to/private-key -pw password xx.com -T -t "XX Server"
@@ -58,7 +59,7 @@ using Streamable HTTP. Send the same key on each request:
 With electerm --mcp alone, Electerm reuses the saved key or generates one.
 For interactive setup, open Widgets, select the running MCP Server and use
 Copy URL to give the client the authenticated URL.
-MCP Auto Run uses its saved settings. Multi-instance mode skips CLI startup.
+MCP Auto Run uses its saved settings.
 
 ### other connection types
 - telnet:
@@ -184,8 +185,8 @@ exports.secondInstanceCommandLine = function (commandLine, cwd, additionalData) 
 
 // Only the primary process's own startup arguments can select the file.
 // The single-instance socket and renderer IPC never supply this path.
-exports.configureMcpLaunch = function (allowMultiInstance) {
-  if (options?.mcp) mcpLaunch = { allowMultiInstance }
+exports.configureMcpLaunch = function () {
+  if (options?.mcp) mcpLaunch = {}
 }
 
 // The renderer resolves Auto Run from its database entry and saved form
@@ -193,11 +194,9 @@ exports.configureMcpLaunch = function (allowMultiInstance) {
 exports.prepareMcpLaunch = async function (hasMcpAutoRun) {
   const launch = mcpLaunch
   if (!launch) return
-  if (launch.allowMultiInstance || hasMcpAutoRun) {
+  if (hasMcpAutoRun) {
     mcpLaunch = undefined
-    const notice = launch.allowMultiInstance
-      ? 'Multi-instance mode is enabled. Electerm ignored --mcp and will use the usual widget Auto Run settings.'
-      : 'MCP Server Auto Run is enabled. Electerm will use its saved settings and ignore --mcp for this launch.'
+    const notice = 'MCP Server Auto Run is enabled. Electerm will use its saved settings and ignore --mcp for this launch.'
     console.warn(notice)
     return { notice }
   }

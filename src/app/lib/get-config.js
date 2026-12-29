@@ -2,7 +2,7 @@ const { isDeepStrictEqual } = require('node:util')
 const { dbAction } = require('./db')
 const defaultSetting = require('../common/config-default')
 const getPort = require('./get-port')
-const { userConfigId, userNoEncryptConfigId } = require('../common/constants')
+const { userConfigId } = require('../common/constants')
 const generate = require('../common/uid')
 const globalState = require('./glob-state')
 
@@ -42,6 +42,7 @@ async function getDbConfig () {
   const userConfig = await dbAction('data', 'findOne', {
     _id: userConfigId
   }) || {}
+  delete userConfig.allowMultiInstance
   migrateRightClickBehavior(userConfig)
   migrateLeftSideBarIcons(userConfig)
   return userConfig
@@ -72,11 +73,4 @@ exports.getConfig = async (inited) => {
     credentials,
     config
   }
-}
-
-exports.getUserConfigNoEnc = async () => {
-  const userConfig = await dbAction('data', 'findOne', {
-    _id: userNoEncryptConfigId
-  }) || {}
-  return userConfig
 }

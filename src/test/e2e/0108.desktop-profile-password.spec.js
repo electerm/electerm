@@ -20,7 +20,7 @@ test('windows share password changes and recover a damaged profile verifier', as
     const salt = randomBytes(16).toString('hex')
     const hashedPassword = pbkdf2Sync('old-password', salt, 1000, 64, 'sha512').toString('hex')
     db.prepare('INSERT INTO data (_id, data) VALUES (?, ?)').run(userConfigId, JSON.stringify({
-      salt, hashedPassword, allowMultiInstance: true, theme: 'defaultLight'
+      salt, hashedPassword, theme: 'defaultLight'
     }))
   } finally {
     db.close()
@@ -73,8 +73,9 @@ test('windows share password changes and recover a damaged profile verifier', as
     // A second launch must hand off to the existing profile owner. It
     // cannot recover a password or bypass the new document's login.
     const opened = apps[0].waitForEvent('window')
-    const child = spawn(require('electron'), [...options.args, '--reset-app-password'], {
-      env: options.env, stdio: 'ignore', windowsHide: true
+    // NODE_TEST disables CLI parsing. Let the secondary process parse the flags.
+    const child = spawn(require('electron'), [...options.args, '--new-window', '--reset-app-password'], {
+      env: { ...options.env, NODE_TEST: '' }, stdio: 'ignore', windowsHide: true
     })
     const [second, [exitCode]] = await Promise.all([opened, once(child, 'exit')])
     expect(exitCode).toBe(0)
