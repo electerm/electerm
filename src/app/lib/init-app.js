@@ -32,7 +32,7 @@ function initApp (lang, config) {
   const menu = buildMenu(e)
   Menu.setApplicationMenu(menu)
   // handle autohide flag
-  if (process.argv.includes('--autohide')) {
+  if (process.argv.includes('--autohide') && !globalState.get('timer')) {
     globalState.set('timer', setTimeout(() => globalState.get('win').minimize(), 500))
     if (Notification.isSupported()) {
       const notice = new Notification({

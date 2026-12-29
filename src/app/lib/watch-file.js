@@ -1,46 +1,46 @@
 const fs = require('original-fs')
-const globalState = require('./glob-state')
 const _ = require('./lodash.js')
 
-const onWatch = _.debounce(() => {
-  try {
-    const filePath = globalState.get('watchFilePath')
-    if (fs.existsSync(filePath)) {
-      const text = fs.readFileSync(filePath, 'utf8')
-      globalState.get('win').webContents.send('file-change', text)
-    } else {
-      console.log('Watched file no longer exists')
-      globalState.get('win').webContents.send('file-deleted')
-    }
-  } catch (e) {
-    console.error('Error reading file:', e)
-    globalState.get('win').webContents.send('file-read-error', e.message)
-  }
-}, 300, { leading: false, trailing: true })
+// Each editor owns its subscription, even when another window gains focus.
+const watches = new Map()
 
-exports.watchFile = (path) => {
-  const prev = globalState.get('watchFilePath')
-  if (prev && prev !== path) {
-    fs.unwatchFile(prev, onWatch)
+exports.watchFile = (path, owner) => {
+  const previous = watches.get(owner)
+  if (previous?.path === path) return
+  previous?.stop()
+
+  const onWatch = _.debounce(() => {
+    if (watches.get(owner)?.onWatch !== onWatch || owner.isDestroyed()) return
+    try {
+      if (fs.existsSync(path)) {
+        owner.send('file-change', fs.readFileSync(path, 'utf8'))
+      } else {
+        owner.send('file-deleted')
+      }
+    } catch (e) {
+      owner.send('file-read-error', e.message)
+    }
+  }, 300)
+  function stop () {
+    watches.delete(owner)
+    fs.unwatchFile(path, onWatch)
+    owner.removeListener('destroyed', stop)
+    owner.removeListener('did-navigate', stop)
   }
-  globalState.set('watchFilePath', path)
   fs.watchFile(path, onWatch)
+  watches.set(owner, { path, onWatch, stop })
+  owner.once('destroyed', stop)
+  owner.once('did-navigate', stop)
 }
 
-exports.unwatchFile = (path) => {
+exports.unwatchFile = (path, owner) => {
+  const watch = watches.get(owner)
   // An earlier launch can fail after another editor has taken over the watch.
-  if (process.platform === 'win32' && globalState.get('watchFilePath') !== path) return
-  globalState.set('watchFilePath', '')
-  fs.unwatchFile(path, onWatch)
+  if (watch?.path === path) watch.stop()
 }
 
 exports.cleanWatchFile = () => {
-  const filePath = globalState.get('watchFilePath')
-  globalState.set('watchFilePath', '')
-  if (!filePath) {
-    return
-  }
-  fs.unwatchFile(filePath, onWatch)
+  for (const watch of watches.values()) watch.stop()
 }
 
 process.on('exit', exports.cleanWatchFile)

@@ -10,11 +10,18 @@ const {
   dialog,
   powerMonitor,
   globalShortcut,
-  shell,
-  webContents
+  shell
 } = require('electron')
 const path = require('path')
 const globalState = require('./glob-state')
+const {
+  consumeInitialTab,
+  getFocusedWindow,
+  getWindowByWebContents,
+  getWindowState,
+  getWindows,
+  setCloseAction
+} = require('./window-manager')
 const { isSameOrigin } = require('./nav-guard')
 const log = require('../common/log')
 const ipcSyncFuncs = require('./ipc-sync')
@@ -137,14 +144,16 @@ function isExportedIpcFunc (obj, name) {
 // still be ours (./nav-guard.js enforces the same thing at the navigation).
 // `event.senderFrame` is null once the frame is gone (reload/crash race).
 function isTrustedIpcSender (event) {
-  const win = globalState.get('win')
-  if (!win || win.isDestroyed()) {
-    return false
-  }
-  return event.sender === win.webContents &&
+  return !!getWindowByWebContents(event.sender) &&
     !!event.senderFrame &&
     isSameOrigin(event.senderFrame.url, globalState.get('appOrigin'))
 }
+
+function createNewWindow (options) {
+  return require('./create-window').createWindow(globalState.get('config'), options)
+}
+
+let ipcInitialized = false
 
 // Electron 43 made file dialogs default to Downloads and stopped the OS from
 // restoring the last used directory, so we keep that memory ourselves. See
@@ -191,7 +200,7 @@ async function initAppServer () {
 const NON_APP_SCHEME = /^(devtools|electerm-widget|chrome|chrome-extension|about|data):/i
 
 function appWindows () {
-  return webContents.getAllWebContents().filter(wc => (
+  return getWindows().map(win => win.webContents).filter(wc => (
     !wc.isDestroyed() &&
     wc.getType() === 'window' &&
     !NON_APP_SCHEME.test(wc.getURL() || '')
@@ -208,6 +217,10 @@ function broadcastWidgetEvent (event, payload) {
 }
 
 function initIpc () {
+  if (ipcInitialized) {
+    return
+  }
+  ipcInitialized = true
   // Widget stylesheets are applied in the renderer (see
   // client/common/widget-style-host.js), so a widget's css travels as an ipc
   // event to every app window. Same code path on desktop and in the web app:
@@ -215,7 +228,7 @@ function initIpc () {
   cssBus.configure(payload => broadcastWidgetEvent('widget-css', payload))
   clientAssetEvents.on('change', payload => broadcastWidgetEvent('widget-assets', payload))
   powerMonitor.on('resume', () => {
-    globalState.get('win').webContents.send('power-resume', null)
+    getWindows().forEach(win => win.webContents.send('power-resume', null))
   })
   async function init (documents, documentId) {
     const config = globalState.get('config')
@@ -235,7 +248,7 @@ function initIpc () {
       widgetLogPath: widgetLog.getLogDir()
     }
     globs.menuAccelerators = initApp(lang, globs.config)
-    initShortCut(globalShortcut, globalState.get('win'), config)
+    initShortCut(globalShortcut, getFocusedWindow, config)
     return globs
   }
 
@@ -266,7 +279,10 @@ function initIpc () {
       console.error('[security] blocked IPC call: ' + name)
       return
     }
-    const result = ipcSyncFuncs[name](...args)
+    const funcArgs = name === 'isMaximized'
+      ? [getWindowByWebContents(event.sender), ...args]
+      : args
+    const result = ipcSyncFuncs[name](...funcArgs)
     // Electron 44 made the clipboard module async: clipboard.readText() now
     // returns a Promise. A Promise cannot be structured-cloned into a sync IPC
     // reply, so assigning one to event.returnValue throws "An object could not
@@ -322,32 +338,46 @@ function initIpc () {
     safeEncrypt: (str) => safeEncrypt(str),
     safeDecrypt: (str) => safeDecrypt(str),
     dbAction,
+    newWindow: async () => {
+      return !!(await createNewWindow())
+    },
+    moveTabToNewWindow: async (win, tab, position = {}) => {
+      const sourceBounds = win.getNormalBounds()
+      const hasPosition = Number.isFinite(position.x) && Number.isFinite(position.y)
+      const bounds = {
+        ...sourceBounds,
+        x: hasPosition ? Math.round(position.x - sourceBounds.width / 2) : sourceBounds.x + 24,
+        y: hasPosition ? Math.round(position.y - 24) : sourceBounds.y + 24
+      }
+      return !!(await createNewWindow({ initialTab: tab, bounds }))
+    },
     loadInitData,
     getScreenSize,
-    closeApp: (closeAction = '') => {
-      globalState.set('closeAction', closeAction)
-      const win = globalState.get('win')
-      win && win.close()
+    closeApp: (win, closeAction = '') => {
+      setCloseAction(win, closeAction)
+      win.close()
     },
-    exit: () => {
-      const win = globalState.get('win')
-      win && win.close()
+    exit: win => {
+      win.close()
     },
-    restart: (closeAction = '') => {
-      globalState.set('closeAction', '')
-      globalState.get('win').close()
+    quit: () => {
+      globalState.set('quitting', true)
+      app.quit()
+    },
+    restart: () => {
+      globalState.set('quitting', true)
       relaunch()
+      app.quit()
     },
-    setCloseAction: (closeAction = '') => {
-      globalState.set('closeAction', closeAction)
+    setCloseAction: (win, closeAction = '') => {
+      setCloseAction(win, closeAction)
     },
-    minimize: () => {
-      globalState.get('win').minimize()
+    minimize: win => {
+      win.minimize()
     },
     // Used by the terminal bell desktop notification: clicking it brings
     // electerm back from another window or from the taskbar.
-    focusWindow: () => {
-      const win = globalState.get('win')
+    focusWindow: win => {
       if (!win || win.isDestroyed()) return
       if (win.isMinimized()) win.restore()
       win.show()
@@ -356,8 +386,8 @@ function initIpc () {
     listItermThemes: id => require('./iterm-theme').listItermThemes(id),
     maximize,
     unmaximize,
-    openDevTools: () => {
-      globalState.get('win').webContents.openDevTools()
+    openDevTools: win => {
+      win.webContents.openDevTools()
     },
     setWindowSize: (update) => {
       // Windows saves native placement directly from BrowserWindow events.
@@ -371,23 +401,20 @@ function initIpc () {
     getStreamContent: (...args) => require('./ai').getStreamContent(...args),
     stopStream: (...args) => require('./ai').stopStream(...args),
     abortAIRequest: (...args) => require('./ai').abortAIRequest(...args),
-    setTitle: (title) => {
-      const win = globalState.get('win')
+    setTitle: (win, title) => {
       win && win.setTitle(packInfo.name + ' - ' + title)
     },
-    setBackgroundColor: (color) => {
-      const win = globalState.get('win')
+    setBackgroundColor: (win, color) => {
       win && win.setBackgroundColor(color === null ? '#00000000' : opaqueHex(color))
     },
     // Windows + system title bar only (window controls overlay)
-    setTitleBarOverlay: (opts = {}) => {
-      const win = globalState.get('win')
+    setTitleBarOverlay: (win, opts = {}) => {
       if (win && process.platform === 'win32' && globalState.get('systemTitleBar')) {
         win.setTitleBarOverlay(getOverlayColors({ 'main-dark': opts.color, text: opts.symbolColor }))
       }
     },
-    changeHotkey: changeHotkeyReg(globalShortcut, globalState.get('win')),
-    initCommandLine,
+    changeHotkey: changeHotkeyReg(globalShortcut, getFocusedWindow),
+    initCommandLine: win => !getWindowState(win).secondary && initCommandLine(),
     // No renderer-supplied options: the main process owns platform/execPath.
     // `packaged` is the guard against a dev run, where execPath is Electron.
     getElectermCommandStatus: () =>
@@ -397,8 +424,8 @@ function initIpc () {
     uninstallElectermCommand: () =>
       require('./install-command').uninstallCommand({ packaged: app.isPackaged }),
     explorerContextMenu: action => require('./explorer-context-menu').explorerContextMenu(action, app.isPackaged),
-    watchFile: (...args) => require('./watch-file').watchFile(...args),
-    unwatchFile: (...args) => require('./watch-file').unwatchFile(...args),
+    watchFile: (win, path) => require('./watch-file').watchFile(path, win.webContents),
+    unwatchFile: (win, path) => require('./watch-file').unwatchFile(path, win.webContents),
     openFileWithEditor: (...args) => require('./open-file-with-editor').openFileWithEditor(...args),
     // open an RDP bookmark with the local Windows client, see ./native-rdp-win.js
     launchNativeRdp: (...args) => require('./native-rdp-win').launchNativeRdp(...args),
@@ -419,11 +446,8 @@ function initIpc () {
     // but a registered app-menu accelerator (Cmd+C/V/A/Z/X) is consumed by
     // AppKit before the page sees the keydown, so those keys would never reach
     // the remote. The renderer scopes this to "the swapped canvas has focus".
-    setRdpSwapCtrlCmd: (active) => {
-      const win = globalState.get('win')
-      if (win && !win.isDestroyed()) {
-        win.webContents.setIgnoreMenuShortcuts(!!active)
-      }
+    setRdpSwapCtrlCmd: (win, active) => {
+      win.webContents.setIgnoreMenuShortcuts(!!active)
     },
     getEnv: (key) => {
       if (key) {
@@ -436,12 +460,35 @@ function initIpc () {
       )
     }
   }
+  const windowScopedAsyncFuncs = new Set([
+    'getScreenSize',
+    'closeApp',
+    'exit',
+    'setCloseAction',
+    'minimize',
+    'maximize',
+    'unmaximize',
+    'openDevTools',
+    'focusWindow',
+    'initCommandLine',
+    'watchFile',
+    'unwatchFile',
+    'setTitle',
+    'setBackgroundColor',
+    'setTitleBarOverlay',
+    'setRdpSwapCtrlCmd',
+    'moveTabToNewWindow'
+  ])
   const authorizedAction = action => (documents, id, ...args) => {
     if (!documents.isAuthorized(id)) throw new Error('auth required')
     return action(...args)
   }
   const documentGlobals = {
     init,
+    getInitialTab: (documents, id) => {
+      if (!documents.isAuthorized(id)) throw new Error('auth required')
+      return consumeInitialTab(getWindowByWebContents(documents.owner(id)))
+    },
     remoteDesktop: (documents, id, ...args) => {
       if (!documents.isAuthorized(id)) throw new Error('auth required')
       return require('./remote-desktop').dispatch(documents, id, ...args)
@@ -480,7 +527,12 @@ function initIpc () {
   }
   ipcMain.handle('async', (event, { name, args }) => {
     if (isTrustedIpcSender(event)) {
-      if (isExportedIpcFunc(asyncGlobals, name)) return asyncGlobals[name](...args)
+      if (isExportedIpcFunc(asyncGlobals, name)) {
+        if (windowScopedAsyncFuncs.has(name)) {
+          return asyncGlobals[name](getWindowByWebContents(event.sender), ...args)
+        }
+        return asyncGlobals[name](...args)
+      }
       if (isExportedIpcFunc(documentGlobals, name) && event.senderFrame === event.sender.mainFrame) {
         const documents = globalState.get('desktopDocuments')
         if (!documents) throw new Error('Desktop backend unavailable')

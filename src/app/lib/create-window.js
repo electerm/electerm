@@ -24,6 +24,13 @@ const { disableShortCuts } = require('./key-bind')
 const _ = require('./lodash.js')
 const getPort = require('./get-port')
 const globalState = require('./glob-state')
+const {
+  getFocusedWindow,
+  getWindowState,
+  registerWindow,
+  removeWindow,
+  setFocusedWindow
+} = require('./window-manager')
 const webviewHandler = require('./webview-handler')
 const { installNavGuard } = require('./nav-guard')
 const { getTitleBarOptions } = require('./title-bar')
@@ -43,10 +50,13 @@ function safeSend (win, channel, data) {
   }
 }
 
-exports.createWindow = async function (userConfig) {
-  globalState.set('closeAction', 'closeApp')
+exports.createWindow = async function (userConfig, { initialTab = null, bounds: requestedBounds } = {}) {
+  const previousWindow = getFocusedWindow()
+  const previous = previousWindow?.getNormalBounds()
   const [{ maximized, ...bounds }, startupTheme] = await Promise.all([
-    getWindowSize(),
+    requestedBounds || (previous
+      ? { ...previous, x: previous.x + 24, y: previous.y + 24 }
+      : getWindowSize()),
     getStartupTheme(userConfig.theme)
   ])
   const { useSystemTitleBar = defaults.useSystemTitleBar } = userConfig
@@ -81,6 +91,9 @@ exports.createWindow = async function (userConfig) {
     },
     icon: iconPath
   })
+  registerWindow(win, { initialTab, secondary: !!previousWindow })
+  win.on('close', e => onClose(e, win))
+  win.on('closed', () => removeWindow(win))
   // Safety net: verify the window is actually visible on a connected
   // display and move it to the primary display if not.
   if (isWin) applyWindowsWindowBounds(win, bounds)
@@ -107,7 +120,6 @@ exports.createWindow = async function (userConfig) {
 
   webviewHandler.init(win)
 
-  globalState.set('win', win)
   globalState.set('startupTheme', startupTheme)
 
   // A backend that cannot bind its port used to leave this await pending
@@ -179,17 +191,19 @@ exports.createWindow = async function (userConfig) {
       ))
     } else {
       win.on('resize', _.debounce(() => {
-        if (!win.isMaximized()) {
-          globalState.set('oldRectangle', win.getBounds())
+        if (!win.isDestroyed() && !win.isMaximized()) {
+          getWindowState(win).oldRectangle = win.getBounds()
         }
       }, 200))
       win.on('move', _.debounce(() => {
+        if (win.isDestroyed()) return
         const { x, y } = win.getBounds()
         setWindowPos({ x, y })
       }, 100))
     }
 
     win.on('focus', () => {
+      setFocusedWindow(win)
       safeSend(win, 'focused', null)
     })
     win.on('blur', () => {
@@ -202,7 +216,7 @@ exports.createWindow = async function (userConfig) {
     // frame was repaired, the resize event recovers the renderer with its
     // normal logic.
     if (isMac) {
-      const repairGeometry = () => repairFullScreenGeometry()
+      const repairGeometry = () => repairFullScreenGeometry(win)
       win.on('focus', () => {
         if (win.isFullScreen()) {
           setTimeout(repairGeometry, 300)
@@ -218,5 +232,5 @@ exports.createWindow = async function (userConfig) {
     }
     disableShortCuts(win)
   })
-  win.on('close', onClose)
+  return win
 }

@@ -67,6 +67,7 @@ exports.createApp = async function () {
     }
   }
 
+  app.on('before-quit', event => require('./on-close').beforeQuit(event))
   app.on('second-instance', (event, commandLine, cwd, additionalData) => {
     if (withoutMcpLaunchArgs(commandLine).length !== commandLine.length) return
     const newWindowFlag = commandLine.includes('--new-window')
@@ -99,7 +100,7 @@ exports.createApp = async function () {
     // On macOS it's common to re-create a window in the app when the
     // dock icon is clicked and there are no other windows open.
     if (globalState.get('win') === null) {
-      app.once('ready', () => createWindow(conf))
+      createWindow(conf)
     }
   })
   return app

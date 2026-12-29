@@ -233,16 +233,18 @@ export async function addTabFromCommandLine (store, opts) {
 }
 
 export default (Store) => {
-  Store.prototype.openInitSessions = function () {
+  Store.prototype.openInitSessions = async function () {
     const { store } = window
+    const initialTab = !window.et.isWebApp && await window.pre.runGlobalAsync('getInitialTab')
     const { restoreSessionOnStart, onStartSessions, initDefaultTabOnStart } = store.config
 
-    if (restoreSessionOnStart) {
+    if (initialTab) {
+      store.addTab(initialTab)
+    } else if (restoreSessionOnStart) {
       store.loadWorkspaceState(safeGetItemJSON(startupWorkspaceLsKey))
     } else if (typeof onStartSessions === 'string' && onStartSessions) {
       store.loadWorkspace(onStartSessions)
     } else {
-      // Otherwise, it's an array of bookmark IDs
       const arr = Array.isArray(onStartSessions) ? onStartSessions : []
       for (const s of arr) {
         store.onSelectBookmark(s)
@@ -262,6 +264,7 @@ export default (Store) => {
       store.loadTime = finishLoadTime - initTime
       window.pre.runSync('setLoadTime', store.loadTime)
     }
+    return !!initialTab
   }
   // The import hint and preview can open together. Share only an in-flight
   // read so a later Reload always picks up changes to the file.
@@ -328,8 +331,8 @@ export default (Store) => {
       Object.assign(store, ext)
       await store.loadActiveItermTheme().catch(store.onError)
       initWidgetAssets()
-      store.openInitSessions()
-      const commandLine = store.initCommandLine().catch(store.onError)
+      const hasInitialTab = await store.openInitSessions()
+      const commandLine = !hasInitialTab && store.initCommandLine().catch(store.onError)
       initWatch(store)
       setTimeout(
         () => {

@@ -8,6 +8,15 @@ const {
 } = require('electron')
 const { packInfo } = require('../common/runtime-constants')
 const globalState = require('./glob-state')
+const { getFocusedWindow } = require('./window-manager')
+
+function sendToFocusedWindow (channel) {
+  getFocusedWindow()?.webContents.send(channel, null)
+}
+
+function createNewWindow () {
+  return require('./create-window').createWindow(globalState.get('config'))
+}
 
 function buildMenu (e) {
   const template = [
@@ -15,9 +24,14 @@ function buildMenu (e) {
       label: e('edit'),
       submenu: [
         {
+          label: e('newWindow'),
+          accelerator: 'CmdOrCtrl+N',
+          click: createNewWindow
+        },
+        {
           label: e('newBookmark'),
           click () {
-            globalState.get('win').webContents.send('new-ssh', null)
+            sendToFocusedWindow('new-ssh', null)
           }
         },
         {
@@ -57,7 +71,7 @@ function buildMenu (e) {
           label: e('selectall'),
           accelerator: 'CmdOrCtrl+A',
           click () {
-            globalState.get('win').webContents.send('selectall', null)
+            sendToFocusedWindow('selectall', null)
           }
         },
         {
@@ -67,7 +81,7 @@ function buildMenu (e) {
           label: e('settings'),
           accelerator: process.platform === 'darwin' ? 'Cmd+,' : undefined,
           click () {
-            globalState.get('win').webContents.send('openSettings', null)
+            sendToFocusedWindow('openSettings', null)
           }
         }
       ]
@@ -88,19 +102,19 @@ function buildMenu (e) {
         },
         {
           click () {
-            globalState.get('win').webContents.send('zoom-reset', null)
+            sendToFocusedWindow('zoom-reset', null)
           },
           label: e('resetzoom')
         },
         {
           click () {
-            globalState.get('win').webContents.send('zoomin', null)
+            sendToFocusedWindow('zoomin', null)
           },
           label: e('zoomin')
         },
         {
           click () {
-            globalState.get('win').webContents.send('zoomout', null)
+            sendToFocusedWindow('zoomout', null)
           },
           label: e('zoomout')
         },
@@ -124,14 +138,15 @@ function buildMenu (e) {
         {
           label: e('maximize'),
           click () {
-            globalState.get('win').maximize()
+            getFocusedWindow()?.maximize()
           }
         },
         {
           label: e('restart'),
           click () {
-            globalState.get('win').close()
+            globalState.set('quitting', true)
             require('./command-line').relaunch()
+            app.quit()
           }
         }
       ]
@@ -143,13 +158,13 @@ function buildMenu (e) {
         {
           label: e('about'),
           click () {
-            globalState.get('win').webContents.send('open-about', null)
+            sendToFocusedWindow('open-about', null)
           }
         },
         {
           label: e('checkUpdate'),
           click () {
-            globalState.get('win').webContents.send('checkupdate', null)
+            sendToFocusedWindow('checkupdate', null)
           }
         },
         {
@@ -176,7 +191,7 @@ function buildMenu (e) {
         {
           label: e('toggledevtools'),
           click () {
-            globalState.get('win').webContents.openDevTools()
+            getFocusedWindow()?.webContents.openDevTools()
           }
         }
       ]
@@ -255,9 +270,7 @@ function buildMenu (e) {
     const dockMenuTemplate = [
       {
         label: e('newWindow'),
-        click () {
-          require('child_process').exec(`"${process.execPath}" --new-window`)
-        }
+        click: createNewWindow
       }
     ]
     const dockMenu = Menu.buildFromTemplate(dockMenuTemplate)
