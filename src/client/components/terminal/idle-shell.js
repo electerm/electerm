@@ -1,0 +1,124 @@
+import { refs } from '../common/ref.js'
+import { probeAccountShell } from './shell-detect.js'
+import { shellName } from './ssh-reload-state.js'
+
+const posixShells = new Set(['bash', 'zsh', 'sh', 'ash', 'dash', 'fish'])
+const accountShells = new WeakMap()
+const devicePrompt = /^(?:<[a-z\d][\w.-]*>|[a-z\d][\w.-]*(?:\([\w.-]+\))?[>#])$/i
+const loginChallenge = /^<?(?:login|username|password|passphrase|passcode|pin|otp|mfa|2fa|token)[>#]$/i
+
+const userHost = /^(?:\[[\p{L}\p{M}\p{N}_.-]+@[\p{L}\p{M}\p{N}_.-]+ [\p{L}\p{M}\p{N}_.~ /-]+\]|[\p{L}\p{M}\p{N}_.-]+@[\p{L}\p{M}\p{N}_.-]+(?:[ :][\p{L}\p{M}\p{N}_.~ /-]*)?)$/u
+
+function isShellPrompt (session, line, shell, afterExpect = false) {
+  if (!line) return false
+  if (!posixShells.has(shell) && !['cmd', 'powershell', 'pwsh'].includes(shell)) return false
+  const tracked = session.cmdAddon?.hasShellIntegration?.()
+  const atTrackedPrompt = tracked && session.cmdAddon.isAtTrackedPrompt(line)
+  // A nested shell reached by Expect may not inherit shell integration.
+  if (tracked && !atTrackedPrompt && !afterExpect) return false
+  if (shell === 'powershell' || shell === 'pwsh') {
+    return /^PS (?:[A-Za-z]:[\\/]|\/)[^<>]*>$/.test(line)
+  }
+  if (shell === 'cmd') return /^[A-Za-z]:\\[^<>]*>$/.test(line)
+  if (atTrackedPrompt && ['bash', 'zsh', 'fish'].includes(shell)) return true
+  // Match the prompt prefix and terminator separately so an interactive
+  // program's 'postgres=#', 'router#' or bare continuation '>' cannot pass.
+  const ending = line.slice(-1)
+  const prefix = line.slice(0, -1).trimEnd()
+  if (ending === '>') return shell === 'fish' && userHost.test(prefix)
+  if (!'#$%❯'.includes(ending)) return false
+  return !prefix || userHost.test(prefix) ||
+    /^(?:ba|z|da|a)?sh(?:-[\d.]+)?$/.test(prefix) ||
+    (ending === '%' && /^[\p{L}\p{M}\p{N}_.-]+$/u.test(prefix)) ||
+    (ending === '$' && /^[\p{L}\p{M}\p{N}_.-]+:[\p{L}\p{M}\p{N}_.~/-]+ [\p{L}\p{M}\p{N}_.-]+$/u.test(prefix))
+}
+
+function promptLine (session, afterExpect = false, duringStartup = false) {
+  const addon = session?.attachAddon
+  if (!addon || session.onClose || session.onZmodem || session.state?.sessionStopped ||
+      addon.disposed || addon.socket?.readyState !== 1 || !addon.hasReceivedInitialData ||
+      addon.outputSuppressed || (!afterExpect && !duringStartup && session.startupQueue?.running) ||
+      addon._bufferChars || addon._pendingWrite || addon._pendingInputUnknown || addon._awaitingOutput ||
+      addon._lastInputTime > addon.getLastOutputTime() ||
+      addon._lineHasUnsubmittedInput() || (!afterExpect && session.cmdAddon?.currentCommand)) return ''
+
+  const buffer = session.term?.buffer?.active
+  if (buffer?.type !== 'normal') return ''
+  const row = buffer.getLine(buffer.baseY + buffer.cursorY)
+  if (!row || row.isWrapped || row.translateToString(true, buffer.cursorX)) return ''
+  return row.translateToString(true, 0, buffer.cursorX).trimEnd()
+}
+
+async function getAccountShell (connection, pid) {
+  const cached = accountShells.get(connection)
+  if (cached) return cached
+  const probe = probeAccountShell(pid)
+  accountShells.set(connection, probe)
+  const shell = await probe
+  // A null entry allows one later retry after a transient failure. Concurrent
+  // callers share each probe; a second failure lasts until reconnection.
+  if (!shell && cached === undefined) accountShells.set(connection, null)
+  return shell
+}
+
+function isInteractiveArgument (shell, arg) {
+  if (posixShells.has(shell)) return ['-i', '-l', '--login'].includes(arg)
+  if (typeof arg !== 'string') return false
+  if (shell === 'cmd') return arg.toLowerCase() === '/d'
+  return ['-nologo', '-noprofile'].includes(arg.toLowerCase())
+}
+
+export async function getIdleShellType (tabId, { afterExpect = false, duringStartup = false } = {}) {
+  const session = refs.get('term-' + tabId)
+  let line = promptLine(session, afterExpect, duringStartup)
+  if (!line) return ''
+  let shell
+  if (session.isLocal()) {
+    const exec = session.startupQueue.getLocalExec()
+    // A shell executable launched with a script can draw an unrelated prompt.
+    shell = shellName(exec.shell)
+    if (!Array.isArray(exec.args) || !exec.args.every(arg => isInteractiveArgument(shell, arg))) return ''
+  } else if (session.isSsh() && session.pid) {
+    const { attachAddon, pid } = session
+    shell = await getAccountShell(attachAddon, pid)
+    if (refs.get('term-' + tabId) !== session || session.attachAddon !== attachAddon || session.pid !== pid) return ''
+    line = promptLine(session, afterExpect, duringStartup)
+  }
+  return isShellPrompt(session, line, shell, afterExpect) ? shell : ''
+}
+
+// The current prompt may still belong to cd or another earlier submission.
+// Check distinct rendered rows so split writes, coalesced replies and redraws
+// of the same prompt are counted alike. Only integration reuses the first row.
+function hasReturnedPrompts (session, submissions, shell) {
+  if (!submissions || submissions.count < 2) return true
+  let { count } = submissions
+  const row = submissions.marker?.line
+  const buffer = session.term?.buffer?.active
+  if (!buffer || row === undefined || row < 0) return false
+  const current = buffer.baseY + buffer.cursorY
+  const prompt = buffer.getLine(current)?.translateToString(true).trimEnd()
+  if (!prompt) return false
+  const first = submissions.repaint ? row : row + 1
+  for (let i = current - 1; i >= first; i--) {
+    const line = buffer.getLine(i)
+    if (!line || line.isWrapped) continue
+    const text = line.translateToString(true)
+    // A buffered cd can change the cwd in the prompt. Recognize the
+    // previous prefix separately from the command echoed on that line.
+    const prefix = text.match(/^[^#$%❯>]*[#$%❯>]/u)?.[0]
+    if ((text.startsWith(prompt) || isShellPrompt(session, prefix, shell, true)) && --count === 1) return true
+  }
+  return false
+}
+
+export async function hasStartupPrompt (session, options) {
+  if (session.isTelnet?.() || session.isSerial?.()) {
+    // Raw consoles can return to a device CLI or a shell after login.
+    const line = promptLine(session, false, options?.duringStartup)
+    return (isShellPrompt(session, line, 'sh') || (devicePrompt.test(line) && !loginChallenge.test(line))) &&
+      hasReturnedPrompts(session, options?.submissions, 'sh')
+  }
+  const shell = await getIdleShellType(session.props.tab.id, options)
+  return !!shell && hasReturnedPrompts(session, options?.submissions, shell)
+}

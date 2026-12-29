@@ -1,0 +1,111 @@
+import { refs } from '../components/common/ref.js'
+import { getIdleShellType } from '../components/terminal/idle-shell.js'
+import { quotePosixShellArg } from '../components/terminal/ssh-reload-state.js'
+
+const retry = 'Wait for an idle, supported shell prompt or use SFTP or a manual transfer.'
+
+function checkPath (path) {
+  // These are terminal keystrokes. Quoting cannot protect line editing,
+  // escape sequences or a premature Enter.
+  if (typeof path !== 'string' || !path.trim() || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(path)) {
+    throw new Error('Expected a non-empty file path without control characters')
+  }
+}
+
+function quoteRemoteFile (file, shell) {
+  // Quoting alone does not stop sz/tsz from parsing a leading option.
+  const path = file.startsWith('-') ? './' + file : file
+  switch (shell) {
+    case 'bash':
+    case 'zsh':
+    case 'sh':
+    case 'dash':
+    case 'ash':
+      return quotePosixShellArg(path)
+    case 'fish':
+      return "'" + path.replace(/['\\]/g, '\\$&') + "'"
+    case 'pwsh':
+    case 'powershell':
+      // PowerShell also treats typographic single quotes as delimiters.
+      if (/[\u2018-\u201b]/.test(path)) break
+      return "'" + path.replace(/'/g, "''") + "'"
+    case 'cmd':
+      // Percent and delayed expansion can happen inside double quotes.
+      if (/["%!]/.test(path)) break
+      return '"' + path + '"'
+  }
+  throw new Error('Cannot safely quote this file name. ' + retry)
+}
+
+export function zmodemCommand (direction, args, shell) {
+  const upload = direction === 'upload'
+  const files = upload ? args.files : args.remoteFiles
+  if (!Array.isArray(files) || !files.length) {
+    throw new Error((upload ? 'files' : 'remoteFiles') + ' array is required')
+  }
+  files.forEach(checkPath)
+  const trzsz = args.protocol === 'trzsz'
+  if (upload) return trzsz ? 'trz' : 'rz'
+  checkPath(args.saveFolder)
+  return (trzsz ? 'tsz ' : 'sz ') + files.map(file => quoteRemoteFile(file, shell)).join(' ')
+}
+
+export async function prepareZmodem (args) {
+  const tabId = args.tabId || window.store.activeTabId
+  const shell = tabId && await getIdleShellType(tabId)
+  if (!shell) throw new Error(retry)
+  return { tabId, command: zmodemCommand(args.direction, args, shell) }
+}
+
+export async function startZmodem (direction, args, policy) {
+  const { store } = window
+  const { tabId, protocol = 'rzsz', saveFolder } = args
+  const tab = store.tabs.find(t => t.id === tabId)
+  const term = refs.get('term-' + tabId)
+  const client = protocol === 'trzsz' ? term?.trzszClient : term?.zmodemClient
+  if (!tab || !client || !policy?.approvedCommand || !Number.isFinite(policy.expiresAt)) {
+    throw new Error('Missing Zmodem session or command approval')
+  }
+
+  const upload = direction === 'upload'
+  const files = upload ? args.files : args.remoteFiles
+  for (const fromPath of files) {
+    if (Date.now() >= policy.expiresAt) throw new Error('Zmodem request timed out')
+    const name = fromPath.split(/[/\\]/).pop().trimStart()
+    await store.mcpApproveTransfer({
+      direction,
+      fromPath,
+      toPath: upload ? './' + name : saveFolder + '/' + name,
+      host: tab.host
+    }, policy)
+  }
+
+  // Approval can take time. Never type into a replacement connection, a
+  // partially edited line or a different shell after the dialog closes.
+  const shell = await getIdleShellType(tabId)
+  if (Date.now() >= policy.expiresAt) throw new Error('Zmodem request timed out')
+  if (!shell || refs.get('term-' + tabId) !== term || client.socket !== term.socket ||
+      zmodemCommand(direction, args, shell) !== policy.approvedCommand) {
+    throw new Error(retry)
+  }
+  if ([term.trzszClient, term.zmodemClient, term.xmodemClient].some(c => c?.isActive || c?.pendingMcpSelection)) {
+    throw new Error('A transfer is already in progress')
+  }
+  client.setMcpSelection(upload ? { files } : { saveFolder })
+  try {
+    term.runQuickCommand(policy.approvedCommand)
+  } catch (err) {
+    client.clearMcpSelection()
+    throw err
+  }
+
+  const command = policy.approvedCommand.split(' ')[0]
+  return {
+    success: true,
+    protocol,
+    command,
+    message: command + ' ' + direction + ' initiated for ' + files.length + ' file(s)' + (upload ? '' : ' to ' + saveFolder),
+    ...(upload ? { files } : { remoteFiles: files, saveFolder }),
+    tabId
+  }
+}

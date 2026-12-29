@@ -16,23 +16,21 @@ function capitalizeFirstLetter (string) {
   return string.charAt(0).toUpperCase() + string.slice(1)
 }
 
-function initApp (langMap, config) {
-  globalState.set('langMap', langMap)
-  globalState.set('getLang', (lang = config.language || 'en_us') => {
-    return langMap[lang].lang
+function menuAccelerators (menu) {
+  return menu.items.flatMap(item => {
+    if (item.submenu) return menuAccelerators(item.submenu)
+    const shortcut = item.userAccelerator || item.accelerator
+    return shortcut ? [shortcut] : []
   })
-  globalState.set('translate', txt => {
-    const config = globalState.get('config')
-    if (config.language === 'en_us') {
-      return capitalizeFirstLetter(
-        globalState.get('getLang')()[txt] || txt
-      )
-    }
-    return globalState.get('getLang')()[txt] || txt
-  })
-  const menu = buildMenu()
+}
+
+function initApp (lang, config) {
+  const e = txt => {
+    const str = lang[txt] || txt
+    return config.language === 'en_us' ? capitalizeFirstLetter(str) : str
+  }
+  const menu = buildMenu(e)
   Menu.setApplicationMenu(menu)
-  const e = globalState.get('translate')
   // handle autohide flag
   if (process.argv.includes('--autohide') && !globalState.get('timer')) {
     globalState.set('timer', setTimeout(() => globalState.get('win').minimize(), 500))
@@ -43,6 +41,8 @@ function initApp (langMap, config) {
       notice.show()
     }
   }
+  // AppKit handles these before the focused renderer sees the key.
+  return process.platform === 'darwin' ? menuAccelerators(menu) : []
 }
 
 module.exports = initApp

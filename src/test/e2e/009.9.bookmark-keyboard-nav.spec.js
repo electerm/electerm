@@ -1,15 +1,8 @@
 /**
  * bookmark list keyboard navigation
  * arrow up/down moves a cursor row, enter toggles a category or opens a bookmark
- *
- * runs against its own DATA_PATH so the seeded bookmark data never touches the
- * developer's real bookmark database
  */
 
-const fs = require('fs')
-const { mkdtempSync } = require('fs')
-const { tmpdir } = require('os')
-const { join } = require('path')
 const { _electron: electron } = require('@playwright/test')
 const {
   test: it,
@@ -20,18 +13,7 @@ it.setTimeout(100000)
 const delay = require('./common/wait')
 const log = require('./common/log')
 const extendClient = require('./common/client-extend')
-
-const baseOptions = require('./common/app-options')
-const launchEnv = { ...baseOptions.env }
-// an IDE terminal exports this and Electron then starts as plain node
-delete launchEnv.ELECTRON_RUN_AS_NODE
-const appOptions = {
-  ...baseOptions,
-  env: {
-    ...launchEnv,
-    DATA_PATH: mkdtempSync(join(tmpdir(), 'electerm-kbd-nav-'))
-  }
-}
+const appOptions = require('./common/app-options')
 
 const sidebarWrap = '.sidebar-panel-bookmarks .item-list-wrap'
 const settingWrap = '.setting-wrap .tree-list .item-list-wrap'
@@ -69,6 +51,50 @@ function seed () {
 }
 
 describe('bookmark keyboard nav', function () {
+  it('searches a large group without copying the configuration for every bookmark', async function () {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.watchbookmarks && !window.store.initLoadingData)
+      const size = 1000
+      await page.evaluate(size => {
+        const store = window.store
+        const bookmarks = Array.from({ length: size }, (_, i) => ({
+          id: 'server-' + i, title: 'server-' + i, type: 'ssh', host: 'host-' + i
+        }))
+        store.setItems('bookmarks', bookmarks)
+        store.setItems('bookmarkGroups', [{
+          id: 'default', title: 'Default', bookmarkIds: bookmarks.map(b => b.id)
+        }])
+        store.pinned = true
+        store.setOpenedSideBar('bookmarks')
+      }, size)
+      await page.waitForFunction(() => window.store.bookmarksMap.has('server-999'))
+      const search = page.locator('.sidebar-panel-bookmarks .tree-sort-wrap input')
+      await search.focus()
+      // Count config copies instead of relying on machine-specific timing.
+      await page.evaluate(() => {
+        const proto = Object.getPrototypeOf(window.store)
+        const { get } = Object.getOwnPropertyDescriptor(proto, 'config')
+        window.configReads = 0
+        Object.defineProperty(proto, 'config', {
+          get () {
+            window.configReads++
+            return get.call(this)
+          }
+        })
+      })
+      await search.fill('host-999')
+      const match = page.locator(sidebarWrap + ' .tree-item[data-item-id="server-999"]')
+      await expect(match).toBeVisible()
+      await search.press('ArrowDown')
+      await expect(match).toHaveClass(/kb-selected/)
+      expect(await page.evaluate(() => window.configReads)).toBeLessThan(size)
+    } finally {
+      await app.close()
+    }
+  })
+
   it('arrow keys and enter drive the bookmark list', async function () {
     const electronApp = await electron.launch(appOptions)
     client = await electronApp.firstWindow()
@@ -211,7 +237,20 @@ describe('bookmark keyboard nav', function () {
     await delay(300)
     expect(await kbId(sidebarWrap)).toEqual('kb-e2e-b1')
 
-    fs.rmSync(appOptions.env.DATA_PATH, { recursive: true, force: true })
+    log('a whitespace-only search lets the group caret expand and collapse its children')
+    const search = client.locator('.sidebar-panel-bookmarks .tree-sort-wrap input')
+    const category = client.locator(sidebarWrap).locator('.tree-list-row-group')
+      .filter({ has: client.locator('.tree-item[data-item-id="kb-e2e-cat"]') })
+    const child = client.locator(sidebarWrap).locator('.tree-item[data-item-id="kb-e2e-b2"]')
+    await client.evaluate(() => { window.store.expandedKeys = ['default'] })
+    await search.fill('   ')
+    await expect(category).toBeVisible()
+    await expect(child).toHaveCount(0)
+    await category.locator('.tree-expander').click()
+    await expect(child).toBeVisible()
+    await category.locator('.tree-expander').click()
+    await expect(child).toHaveCount(0)
+
     await electronApp.close().catch(console.log)
   })
 })

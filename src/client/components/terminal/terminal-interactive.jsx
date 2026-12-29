@@ -226,6 +226,7 @@ export default function TermInteractive () {
 
   return (
     <TermInteractiveUI
+      key={current.id}
       opts={current}
       onSend={onSend}
       onClose={onClose}

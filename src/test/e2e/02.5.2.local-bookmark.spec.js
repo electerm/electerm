@@ -24,7 +24,8 @@ describe('Local bookmark', function () {
     await delay(500)
 
     // Select local bookmark type
-    await client.click('.setting-wrap .ant-radio-button-wrapper', 3)
+    const local = await client.evaluate(() => window.translate('local'))
+    await client.locator('.bf-types').getByText(local, { exact: true }).click()
     await delay(500)
 
     // Generate a unique title for the bookmark

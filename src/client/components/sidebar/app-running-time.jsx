@@ -27,9 +27,9 @@ export default function RunningTime () {
     return dayjs.duration(seconds, 'seconds').format('HH:mm:ss')
   }
   return (
-    <p className='mg2b'>
-      <ClockCircleOutlined /> <b>{e('runningTime')} ➾</b>
+    <span>
+      <ClockCircleOutlined /> {e('runningTime')}
       <span className='mg1l'>{formatRunningTime(runningTime)}</span>
-    </p>
+    </span>
   )
 }

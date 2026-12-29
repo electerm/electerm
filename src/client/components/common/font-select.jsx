@@ -1,15 +1,20 @@
-import React, { useMemo, useCallback } from 'react'
+import React, { useMemo, useCallback, useState, useEffect } from 'react'
 import { Select } from 'antd'
 
 const e = window.translate
 
 export default function FontSelect ({
+  id,
   value,
   onChange,
   placeholder,
   style
 }) {
-  const { fonts = [] } = window.et || {}
+  const [fonts, setFonts] = useState(window.et.fonts || [])
+
+  useEffect(() => {
+    window.store.loadFontList().then(setFonts)
+  }, [])
 
   const options = useMemo(() => {
     return fonts.map(f => ({
@@ -31,11 +36,12 @@ export default function FontSelect ({
 
   return (
     <Select
+      id={id}
       mode='tags'
       value={value}
       onChange={handleChange}
       className='width-100'
-      placeholder={placeholder || e('selectFontFamily')}
+      placeholder={placeholder || e('fontFamily')}
       showSearch
       options={options}
       filterOption={(input, option) =>

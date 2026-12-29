@@ -8,7 +8,7 @@
 
 const { test, describe, before, after } = require('node:test')
 const assert = require('assert/strict')
-const { EventEmitter } = require('events')
+const { EventEmitter, once } = require('events')
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. execCommand (session-common.js) with mock ssh2 client
@@ -52,6 +52,22 @@ describe('execCommand – session layer', () => {
     assert.equal(r.stderr, 'warn\n')
     assert.equal(r.exitCode, 0)
     assert.equal(r.timedOut, false)
+  })
+
+  test('keeps characters that are split between two chunks', async () => {
+    const [stdout, stderr] = [Buffer.from('日本語'), Buffer.from('ошибка')]
+    const client = makeClient((stream) => {
+      stream.emit('data', stdout.subarray(0, 4))
+      stream.stderr.emit('data', stderr.subarray(0, 3))
+      stream.emit('data', stdout.subarray(4))
+      stream.stderr.emit('data', stderr.subarray(3))
+      stream.emit('close')
+    })
+    const session = makeSession(client)
+    const r = await session.execCommand('ls')
+    assert.equal(r.stdout, '日本語')
+    assert.equal(r.stderr, 'ошибка')
+    assert.equal(await session.runCmd('ls'), '日本語')
   })
 
   test('resolves non-zero exit codes without rejecting', async () => {
@@ -551,4 +567,33 @@ describe('MCP server – Host/Origin guard and API key', () => {
     assert.equal(res.status, 403)
     assert.ok(!JSON.stringify(res.data).includes('stdout'))
   })
+})
+
+test('widget stop ends an open MCP SSE stream', { timeout: 2000 }, async t => {
+  const port = 30866
+  const instance = widgetRun({ host: '127.0.0.1', port, apiKey: TEST_API_KEY })
+  await instance.start()
+  let stream = null
+  let stopping = null
+  t.after(async () => {
+    stream?.destroy()
+    await (stopping || instance.stop())
+  })
+
+  const sid = await initSession(port)
+  const response = await axios.get(`http://127.0.0.1:${port}/mcp`, {
+    headers: {
+      Accept: 'text/event-stream',
+      Authorization: `Bearer ${TEST_API_KEY}`,
+      'mcp-session-id': sid
+    },
+    responseType: 'stream',
+    proxy: false
+  })
+  stream = response.data
+  assert.equal(response.headers['content-type'], 'text/event-stream')
+  const ended = once(stream, 'end')
+  stream.resume()
+  stopping = instance.stop()
+  await Promise.all([stopping, ended])
 })

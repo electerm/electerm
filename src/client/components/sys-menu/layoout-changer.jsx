@@ -41,20 +41,19 @@ export default function LayoutChanger (props) {
     const v = splitMapDesc[t]
     const Icon = getLayoutIcon(v)
     return (
-      <div
+      <button
+        type='button'
         key={t}
         className='sub-context-menu-item'
         onClick={() => handleChangeLayout({ key: t })}
       >
-        <span>
-          <Icon /> {e(v)}
-        </span>
-      </div>
+        <Icon /> {e(v)}
+      </button>
     )
   })
 
   return (
-    <div className='sub-context-menu bookmarks-sub-context-menu'>
+    <div className='sub-context-menu'>
       {items}
     </div>
   )

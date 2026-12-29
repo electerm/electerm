@@ -9,9 +9,13 @@
 #
 #   sudo bash src/build/bin/local-ssh-test-server.sh
 #   TEST_HOST=127.0.0.1 TEST_PORT=2222 TEST_USER=etest \
-#     TEST_PASS=electerm-test npm run test1
+#     TEST_PASS=electerm-test E2E_RESET_DISPOSABLE_SSH_HOME=1 npm run test1
 #
-# It is idempotent: re-running reuses the user, the host key and the port.
+# On a disposable Linux runner with Xvfb, provision one fixture per worker:
+#   sudo bash src/build/bin/local-ssh-test-server.sh --workers 4
+#   E2E_WORKERS=4 E2E_RESET_DISPOSABLE_SSH_HOME=1 npm run test1
+#
+# Re-running reuses only a previously provisioned disposable account.
 # Linux only (it creates a user and starts sshd); the macOS CI jobs do not run
 # the e2e suite. On macOS run it in a container and publish the port:
 #   docker run --rm -d --name electerm-sshd -p 2222:2222 \
@@ -36,6 +40,23 @@ TEST_USER="${LOCAL_SSH_USER:-etest}"
 TEST_PASS="${LOCAL_SSH_PASS:-electerm-test}"
 HOME_DIR="/home/${TEST_USER}"
 CONF_DIR="/etc/electerm-sshd"
+# Each Playwright parallel index owns a listener, account, key and marker.
+# Keep the no-argument fixture independent of the CI pool.
+if [[ ${1:-} == --workers ]]; then
+  [[ ${2:-} =~ ^[1-4]$ ]] || { echo 'Expected 1..4 workers' >&2; exit 1; }
+  for ((slot = 0; slot < $2; slot++)); do
+    bash "$0" --slot "$slot"
+  done
+  exit 0
+elif [[ ${1:-} == --slot ]]; then
+  [[ ${2:-} =~ ^[0-3]$ ]] || exit 1
+  TEST_USER="etest$2"
+  TEST_PASS=electerm-test
+  HOME_DIR="/home/$TEST_USER"
+  PORT=$((2230 + $2))
+  BIND_ADDR=127.0.0.1
+  CONF_DIR="/etc/electerm-sshd-$2"
+fi
 HOST_KEY="${CONF_DIR}/host_ed25519_key"
 CONFIG="${CONF_DIR}/sshd_config"
 PID_FILE="${CONF_DIR}/sshd.pid"
@@ -148,19 +169,38 @@ if ! have_trzsz; then
 fi
 
 # ------------------------------------------------------------------- user ---
+mkdir -p "$CONF_DIR"
+chmod 0755 "$CONF_DIR"
+ACCOUNT_MARKER="$CONF_DIR/disposable-sshd-user"
 if ! id "$TEST_USER" >/dev/null 2>&1; then
-  log "creating user $TEST_USER"
+  log "creating disposable user $TEST_USER"
   useradd --create-home --home-dir "$HOME_DIR" --shell /bin/bash "$TEST_USER"
+  install -m 0644 /dev/null "$ACCOUNT_MARKER"
+  printf '%s:%s:%s\n' "$TEST_USER" "$(id -u "$TEST_USER")" "$HOME_DIR" > "$ACCOUNT_MARKER"
+fi
+# Do not adopt an existing account or a home redirected outside the fixture.
+if [ ! -f "$ACCOUNT_MARKER" ] || [ "$(stat -c %u "$ACCOUNT_MARKER")" != 0 ] ||
+   [ "$(cat "$ACCOUNT_MARKER")" != "$TEST_USER:$(id -u "$TEST_USER"):$HOME_DIR" ] ||
+   [ "$(getent passwd "$TEST_USER" | cut -d: -f6)" != "$HOME_DIR" ] ||
+   [ "$(realpath -e "$HOME_DIR")" != "$HOME_DIR" ]; then
+  echo '[local-ssh] refusing an unmanaged user or home; use a fresh fixture/container' >&2
+  exit 1
 fi
 echo "${TEST_USER}:${TEST_PASS}" | chpasswd
 
 # A fresh CI runner gets an empty home, while the external test server kept a
 # normal login environment there. Seed the shell startup files the way Ubuntu
 # ships them, so interactive terminals and the file manager see the same shape.
+# Keep this list in sync with HOME_SEED_FILES in
+# src/test/e2e/common/isolated-data.js: the e2e suite wipes and re-seeds this
+# home before every test, and both sides must produce the same entries.
 if [ ! -f "${HOME_DIR}/.bashrc" ]; then
   cp -f /etc/skel/.bashrc "${HOME_DIR}/.bashrc" 2>/dev/null || true
   cp -f /etc/skel/.profile "${HOME_DIR}/.profile" 2>/dev/null || true
   cp -f /etc/skel/.bash_logout "${HOME_DIR}/.bash_logout" 2>/dev/null || true
+fi
+if [ ! -f "${HOME_DIR}/.bash_history" ]; then
+  touch "${HOME_DIR}/.bash_history"
 fi
 if [ ! -d "${HOME_DIR}/Documents" ]; then
   mkdir -p "${HOME_DIR}/Documents"
@@ -169,8 +209,6 @@ chown -R "${TEST_USER}:${TEST_USER}" "$HOME_DIR"
 chmod 0755 "$HOME_DIR"
 
 # ----------------------------------------------------------------- sshd -----
-mkdir -p "$CONF_DIR"
-chmod 0755 "$CONF_DIR"
 
 if [ ! -f "$HOST_KEY" ]; then
   log 'generating host key'
@@ -220,13 +258,9 @@ if [ -f "$PID_FILE" ]; then
   fi
   rm -f "$PID_FILE"
 fi
-# a leftover listener from another host-side sshd would make the new one abort
-if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q ":${PORT} "; then
-  log "port ${PORT} already in use, reusing the running server"
-else
-  log "starting sshd on 127.0.0.1:${PORT}"
-  /usr/sbin/sshd -f "$CONFIG" -E "$LOG_FILE"
-fi
+# Never adopt another SSH listener, even if it accepts the test credentials.
+log "starting sshd on 127.0.0.1:${PORT}"
+/usr/sbin/sshd -f "$CONFIG" -E "$LOG_FILE"
 
 # --------------------------------------------------------------- smoke test --
 for _ in $(seq 1 50); do
@@ -239,6 +273,8 @@ done
 
 node - <<EOF
 const { Client } = require('@electerm/ssh2')
+const { readFileSync } = require('node:fs')
+const fixtureKey = Buffer.from(readFileSync('${HOST_KEY}.pub', 'utf8').trim().split(' ')[1], 'base64')
 const conn = new Client()
 const fail = (msg) => {
   console.error('[local-ssh] smoke test failed: ' + msg)
@@ -280,10 +316,10 @@ conn.on('ready', () => {
 conn.on('error', e => fail(e.message))
 conn.connect({
   host: '127.0.0.1',
-  port: Number(process.env.LOCAL_SSH_PORT || ${PORT}),
+  port: Number('${PORT}'),
   username: '${TEST_USER}',
   password: '${TEST_PASS}',
-  hostVerifier: () => true,
+  hostVerifier: key => key.equals(fixtureKey),
   readyTimeout: 20000
 })
 EOF

@@ -1,50 +1,77 @@
 
 .tabs
   position relative
-  height 36px
+  height var(--tabs-height)
   overflow hidden
   background var(--main-dark)
   z-index 12
+  --tab-tools-width 166px
   ::-webkit-scrollbar
     width 0
     display none
-.not-system-ui.is-mac .layout-item.v1 .tabs-inner
-  margin-left 42px
-.not-system-ui.is-mac.not-webapp .layout-item.v1
-  .tabs-inner
-    margin-left 72px
-.not-system-ui.is-mac.not-webapp.pinned .layout-item.v1
-  .tabs-inner
-    margin-left 0
-.not-system-ui.not-mac.not-webapp
+.tabs.wco-bar
+  --tab-controls-width var(--wco-controls-width)
+.tabs:not(.mobile-tabs)
+  padding-right var(--tab-controls-width, 0px)
+.tabs.has-drag-area:not(.mobile-tabs)
+  // Measure inside the window controls and leave the tab strip at least
+  // 40px before taking any space for the drag area in a narrow split.
+  container-type inline-size
+  --drag-width unquote('clamp(0px, 100cqw - var(--tab-tools-width) - 40px, 40px)')
+  // Empty panes have an inline add button and no overflow toolbar.
+  .tabs-outer &
+    --tab-tools-width 36px
+  .app-drag
+    padding-right var(--drag-width)
   .tabs-extra
-    right 96px
-// Windows system title bar: native min/max/close are drawn over the tab bar's
-// top-right (window controls overlay). The strip they occupy is whatever the
-// titlebar area does not cover; 140px is the fallback for when the env() vars
-// are unavailable — it has to match windowControlsOverlayWidthFallback in
-// common/constants.js (the JS side of the same measurement).
-.wco
-  --wco-controls-width calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 140px)))
-  // Only the pane whose tab bar sits under those buttons has to clear them —
-  // the same pane that owns the window controls (shouldRenderWindowControl in
-  // index.jsx). In a split layout the other panes' tab bars are not under the
-  // buttons, so their own buttons stay at their own right edge.
-  .tabs.wco-bar
-    .tabs-extra
-      right var(--wco-controls-width)
+    margin-right var(--drag-width)
+    // Clipped tabs can still exclude native dragging beyond the scroll edge.
+    &::after
+      content ''
+      position absolute
+      left 100%
+      top 0
+      width var(--drag-width)
+      height var(--tabs-height)
+      -webkit-app-region drag
 .tabs-inner
   position relative
   z-index 2
+  width unquote('max(0px, calc(100% - var(--tab-tools-width)))')
   padding 0
   margin-top 0
   display inline-block
-  height 36px
+  height var(--tabs-height)
   overflow-x scroll
   overflow-y hidden
 
 .tabs-wrapper
   z-index 3
+  width max-content
+.tabs-row
+  --tab-curve 6px
+  width max-content
+  padding-left var(--tab-curve)
+  white-space nowrap
+  // Reserve the inline add button's width when it moves to the toolbar.
+  &.overflow
+    padding-right 22px
+  .tab.active
+    z-index 1
+    border-radius var(--tab-curve) var(--tab-curve) 0 0
+    // Keep ::after available for the drag insertion marker.
+    &::before
+      content ''
+      position absolute
+      pointer-events none
+      bottom 0
+      left calc(0px - var(--tab-curve))
+      right calc(0px - var(--tab-curve))
+      height var(--tab-curve)
+      background-image radial-gradient(circle at top left, transparent calc(var(--tab-curve) - 0.5px), var(--main) var(--tab-curve)), radial-gradient(circle at top right, transparent calc(var(--tab-curve) - 0.5px), var(--main) var(--tab-curve))
+      background-position left bottom, right bottom
+      background-size var(--tab-curve) 100%
+      background-repeat no-repeat
 .tab
   display inline-block
   vertical-align middle
@@ -133,6 +160,16 @@
   animation blink 2s infinite
   &.password
     color var(--warn)
+// terminalBell: bottom right, clear of the output and password icons (bottom
+// left) and the status dots (top left).
+.tab-bell-icon
+  position absolute
+  right 3px
+  bottom 2px
+  font-size 10px
+  line-height 10px
+  color var(--warn)
+  pointer-events none
 .tab-close
   position absolute
   right 5px
@@ -168,12 +205,10 @@
   position absolute
   height 40px
   top 0
-  right 0
+  right var(--tab-controls-width, 0px)
   line-height 40px
   z-index 20
 
-  .tabs-dd-icon
-    font-size 12px
   .tabs-add-btn
     margin-top 0
 
@@ -267,11 +302,23 @@
     > *
       flex none
     > .tab-title
-    > .tab-title-text
+    > .tab-title-labels
       flex 0 1 auto
       min-width 0
       overflow hidden
+    // The whole title (OSC status + session name) truncates as one unit; the
+    // leading status stays visible and the full text remains in the tooltip.
+    .tab-title-labels
       text-overflow ellipsis
+      white-space nowrap
+      // Only the clipped label box should exclude dragging.
+      > *
+        -webkit-app-region initial
+    .tab-osc-sep
+      margin 0 4px
+
+.tab-osc-tooltip
+  overflow-wrap anywhere
 
 .ssh-tunnel-list-wrapper
   max-height 300px
@@ -351,5 +398,88 @@
   .window-control-box
   .tab-close
   .tab-reload
+  .layout-dd-icon
   .tabs-extra
     -webkit-app-region no-drag
+
+.session-list-trigger
+.session-list-row button
+  border 0
+  background transparent
+  color inherit
+  font inherit
+  cursor pointer
+  &:hover
+    background var(--main-dark)
+
+.session-list-trigger
+.layout-dd-icon
+  display inline-flex
+  align-items center
+  justify-content center
+  cursor pointer
+
+.session-list-trigger
+  width 32px
+  height 32px
+  vertical-align middle
+
+.layout-dd-icon
+  width 36px
+  height var(--tabs-height)
+  vertical-align top
+  font-size 12px
+
+// A pinned panel can squeeze a split below the width of its controls.
+// Measure the space left after the window controls on either side.
+.tabs.has-layout-menu
+  container-name layout-menu-bar
+  container-type inline-size
+
+@container layout-menu-bar (max-width: 150px)
+  .tabs-extra
+    padding 0
+    .tab-scroll-icon
+      display none
+
+@container layout-menu-bar (max-width: 90px)
+  .tabs-extra .tabs-add-btn
+    display none
+  .layout-dd-icon
+  .tabs-extra .session-list-trigger
+    width unquote('min(32px, 50cqw)')
+
+.tabs-extra .session-list-trigger
+  font-size 16px
+
+.session-list-popup
+  width 344px
+  max-width calc(100vw - 16px)
+
+.session-list-results
+  margin-top 6px
+  max-height unquote('min(320px, 50vh)')
+  overflow-y auto
+
+.session-list-row
+  display flex
+  button
+    padding 6px 8px
+    border-radius 4px
+  .session-list-title
+    flex 1
+    min-width 0
+    text-align left
+    overflow hidden
+    text-overflow ellipsis
+    white-space nowrap
+
+.session-list-close
+  visibility hidden
+
+.session-list-row:hover
+.session-list-row:focus-within
+// The popover is portaled to body, outside the app's input-modality class.
+body:has(.is-touch-device) .session-list-row
+  .session-list-close
+    visibility visible

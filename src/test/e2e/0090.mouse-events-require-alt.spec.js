@@ -10,9 +10,6 @@
  * `term.onData`, the single funnel for every byte heading to the pty.
  *
  * Traps this spec deliberately works around:
- *  - `TMPDIR` must point at an existing dir, otherwise Electron falls back to
- *    the shared OS temp dir, finds the running instance's lock socket and quits
- *    ("Target page, context or browser has been closed").
  *  - `work/app/package.json` version must equal the root one or the window
  *    boots the previous bundle and the new option is never set.
  *  - On macOS Playwright's `modifiers: 1` does NOT set `altKey`; hold the real
@@ -21,9 +18,6 @@
 
 const { _electron: electron, test } = require('@playwright/test')
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const os = require('node:os')
-const path = require('node:path')
 const appOptions = require('./common/app-options')
 const delay = require('./common/wait')
 
@@ -34,42 +28,20 @@ const sgr = /\x1b\[<(\d+);(\d+);(\d+)([Mm])/
 test.setTimeout(180000)
 
 test('mouseEventsRequireAlt keeps drag-selection while forwarding wheel and option clicks', async () => {
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mea-4559-'))
-  const tmpDir = path.join(profileRoot, 'tmp')
-  fs.mkdirSync(tmpDir, { recursive: true })
-
-  const app = await electron.launch({
-    ...appOptions,
-    env: {
-      ...appOptions.env,
-      DATA_PATH: path.join(profileRoot, 'data'),
-      XDG_CONFIG_HOME: path.join(profileRoot, 'config'),
-      TMPDIR: tmpDir
-    }
-  })
+  const app = await electron.launch(appOptions)
 
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
-    await page.waitForFunction(
-      () => window.store && window.refs && window.refs.size > 0,
-      null, { timeout: 60000 }
-    )
-
-    const tabId = await page.evaluate(() => window.store.getTabs()[0].id)
-    await page.waitForFunction(
-      id => {
-        const t = window.refs.get('term-' + id)
-        return !!(t && t.term)
-      },
-      tabId, { timeout: 60000 }
-    )
+    const terminal = await page.waitForFunction(() => {
+      const tab = window.store?.getTabs()[0]
+      return tab && window.refs?.get('term-' + tab.id)?.term
+    }, null, { timeout: 60000 })
 
     // term.onData is where every byte bound for the pty shows up: keystrokes
     // and forwarded mouse reports alike.
-    await page.evaluate(() => {
-      const t = window.refs.get('term-' + window.store.getTabs()[0].id)
-      window.__term = t.term
+    await terminal.evaluate(term => {
+      window.__term = term
       window.__sent = []
       window.__term.onData(d => window.__sent.push(String(d)))
     })
@@ -189,6 +161,5 @@ test('mouseEventsRequireAlt keeps drag-selection while forwarding wheel and opti
     assert.equal(off.sent, 0, 'nothing may be forwarded')
   } finally {
     await app.close().catch(() => {})
-    fs.rmSync(profileRoot, { recursive: true, force: true })
   }
 })

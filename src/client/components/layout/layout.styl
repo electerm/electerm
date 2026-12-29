@@ -2,6 +2,33 @@
 .layout-item
   position absolute
   background var(--main)
-  overflow hidden
   &.drag-over
     border 2px solid var(--primary)
+.layout-item
+  overflow hidden
+// The per-pane outline ring (session.styl) spans the whole pane edge and would
+// fill the divider gap with a full-length dark line; when a layout has dividers
+// the handle is the separator, so the ring is dropped there.
+.sessions-split .session-wrap
+  box-shadow none
+// Extend the top-left tab strip to the window edge. Its empty-session page
+// still starts beside the sidebar, aligned with occupied sessions.
+.layout-item.v1
+  margin-left calc(0px - var(--sidebar-inset))
+  .no-sessions
+    left var(--sidebar-inset)
+
+.drag-handle.layout-handle
+  position absolute
+  z-index 100
+
+// While a divider is being dragged the panes must not eat the pointer: xterm
+// reports mouse events and remote desktop canvases capture them.
+body:has(.layout-handle.dragging)
+  .sessions
+  .layout-item
+    pointer-events none
+body:has(.layout-handle-x.dragging) .layout-wrap
+  cursor col-resize
+body:has(.layout-handle-y.dragging) .layout-wrap
+  cursor row-resize

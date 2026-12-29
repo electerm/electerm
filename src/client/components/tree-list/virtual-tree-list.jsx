@@ -1,3 +1,4 @@
+import useDragWindow from '../common/use-drag-window'
 import { useEffect, useRef, useState } from 'react'
 
 function getMetrics (container, rowHeight) {
@@ -77,7 +78,7 @@ export default function VirtualTreeList (props) {
     items.length,
     Math.ceil(adjustedViewportBottom / rowHeight) + overscan
   )
-  const visibleItems = items.slice(startIndex, endIndex)
+  const { indices, dragProps } = useDragWindow(startIndex, endIndex, items.length)
   const totalHeight = items.length * rowHeight + gapHeight
 
   if (!items.length && !gapHeight) {
@@ -86,20 +87,25 @@ export default function VirtualTreeList (props) {
 
   return (
     <div
+      {...dragProps}
       className='tree-list-virtual-spacer'
       style={{ height: totalHeight }}
     >
       {
-        visibleItems.map((item, offset) => {
-          const index = startIndex + offset
+        indices.map(index => {
+          const item = items[index]
           const top = index * rowHeight + (index >= gapIndex ? gapHeight : 0)
+          const count = item.descendantCount || 0
+          const childGap = index < gapIndex && gapIndex <= index + count ? gapHeight : 0
           return (
             <div
               key={item.key}
-              className='tree-list-virtual-row'
+              data-virtual-index={index}
+              className={count ? 'tree-list-virtual-row has-visible-children' : 'tree-list-virtual-row'}
               style={{
                 top,
-                height: rowHeight
+                height: rowHeight,
+                '--tree-subtree-offset': count ? (count * rowHeight + childGap) + 'px' : undefined
               }}
             >
               {renderItem(item, index)}

@@ -8,7 +8,7 @@ const {
 } = require('electron')
 const { packInfo } = require('../common/runtime-constants')
 const globalState = require('./glob-state')
-const { getFocusedWindow, getWindows, setCloseAction } = require('./window-manager')
+const { getFocusedWindow } = require('./window-manager')
 
 function sendToFocusedWindow (channel) {
   getFocusedWindow()?.webContents.send(channel, null)
@@ -18,9 +18,7 @@ function createNewWindow () {
   return require('./create-window').createWindow(globalState.get('config'))
 }
 
-function buildMenu () {
-  const e = globalState.get('translate')
-
+function buildMenu (e) {
   const template = [
     {
       label: e('edit'),
@@ -81,6 +79,7 @@ function buildMenu () {
         },
         {
           label: e('settings'),
+          accelerator: process.platform === 'darwin' ? 'Cmd+,' : undefined,
           click () {
             sendToFocusedWindow('openSettings', null)
           }
@@ -139,14 +138,14 @@ function buildMenu () {
         {
           label: e('maximize'),
           click () {
-            getFocusedWindow().maximize()
+            getFocusedWindow()?.maximize()
           }
         },
         {
           label: e('restart'),
           click () {
-            getWindows().forEach(win => setCloseAction(win, ''))
-            app.relaunch()
+            globalState.set('quitting', true)
+            require('./command-line').relaunch()
             app.quit()
           }
         }
@@ -192,7 +191,7 @@ function buildMenu () {
         {
           label: e('toggledevtools'),
           click () {
-            getFocusedWindow().webContents.openDevTools()
+            getFocusedWindow()?.webContents.openDevTools()
           }
         }
       ]

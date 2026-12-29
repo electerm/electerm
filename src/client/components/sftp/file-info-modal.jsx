@@ -5,22 +5,21 @@
 import React from 'react'
 import { Button } from 'antd'
 import Modal from '../common/modal'
-import resolve from '../../common/resolve'
-import time from '../../common/time'
+import { fileEntryPath } from '../../common/resolve'
+import { formatFileTime } from '../../common/time'
 import { update } from 'lodash-es'
 import { mode2permission, permission2mode } from '../../common/mode2permission'
 import renderPermission from './permission-render'
 import FileIcon from './file-icon'
-import { filesize } from 'filesize'
+import { formatFileSize } from './file-size'
 import { runCmd } from '../terminal/terminal-apis'
 import {
   isWin,
   typeMap
 } from '../../common/constants'
-import { refsStatic, refs } from '../common/ref'
+import { filesRef } from '../common/ref'
 
 const e = window.translate
-const formatTime = time
 
 export default class FileMode extends React.PureComponent {
   state = {
@@ -33,10 +32,6 @@ export default class FileMode extends React.PureComponent {
     editPermission: false
   }
 
-  componentDidMount () {
-    refsStatic.add('file-modal', this)
-  }
-
   setStateProxy = (state, cb) => {
     if (state && typeof state.file !== 'undefined') {
       window.store.showFileModal = !!state.file.id
@@ -44,7 +39,7 @@ export default class FileMode extends React.PureComponent {
     return this.setState(state, cb)
   }
 
-  showFileInfoModal (data) {
+  showFileInfoModal (data, sftp) {
     if (data.pid !== this.remoteExecPid) {
       this.remoteExecPid = data.pid
       this.remoteExecPlatform = null
@@ -54,6 +49,15 @@ export default class FileMode extends React.PureComponent {
       ...data,
       size: 0,
       editPermission: false
+    }, () => {
+      const { file } = data
+      if (!file.rawModifyTime || !sftp) return
+      sftp.stat(fileEntryPath(file)).then(stat => {
+        if (!Number.isFinite(stat.modifyTime)) return
+        this.setState(current => current.visible && current.file === file
+          ? { file: { ...file, modifyTime: stat.modifyTime } }
+          : null)
+      }).catch(() => {}) // Keep the listing text if the server cannot provide a precise time.
     })
   }
 
@@ -105,17 +109,14 @@ export default class FileMode extends React.PureComponent {
       file: {},
       visible: false
     })
-    if (this.state.fileId) {
-      refs.get(this.state.fileId)?.clearRef()
-    }
   }
 
   getSize = (str = '') => {
     if (isWin) {
       const s = (str.stdout || '').split('\n').find(s => s.trim().startsWith('Sum'))
-      return s ? filesize(parseInt((s.split(':')[1]).trim(), 10)) : 0
+      return s ? parseInt(s.split(':')[1], 10) : 0
     } else {
-      return str.split(/\s+/)[0]
+      return parseInt(str, 10) * 1024
     }
   }
 
@@ -174,7 +175,7 @@ export default class FileMode extends React.PureComponent {
     const folderB64 = this.b64Folder(winFolder)
     const cmd = `powershell.exe -NoLogo -NonInteractive -NoProfile -Command "$result = Get-ChildItem -LiteralPath ([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${folderB64}'))) -Recurse -File | Measure-Object -Property Length -Sum; if ($null -eq $result.Sum) { 0 } else { [int64]$result.Sum }"`
     const result = await runCmd(this.state.pid, cmd).catch(window.store.onError)
-    return filesize(parseInt(String(result || '').trim(), 10) || 0)
+    return parseInt(result, 10) || 0
   }
 
   calcLocal = async (folder) => {
@@ -185,7 +186,7 @@ export default class FileMode extends React.PureComponent {
       return this.getSize(res)
     }
     const safeFolder = this.escapePosixShellArg(folder)
-    const res = await window.fs.run(`du -sh '${safeFolder}'`).catch(window.store.onError)
+    const res = await window.fs.run(`du -sk '${safeFolder}'`).catch(window.store.onError)
     return this.getSize(res)
   }
 
@@ -195,21 +196,21 @@ export default class FileMode extends React.PureComponent {
       return this.calcRemoteWin(folder)
     }
     const safeFolder = this.escapePosixShellArg(folder)
-    const cmd = `du -sh '${safeFolder}'`
+    const cmd = `du -sk '${safeFolder}'`
     const r = await runCmd(
       this.state.pid,
       cmd
     ).catch(window.store.onError)
-    return r ? r.split(/\s+/)[0] : 0
+    return parseInt(r, 10) * 1024 || 0
   }
 
   handleCalc = async () => {
     const { file } = this.state
-    const { type, path, name } = file
+    const { type } = file
     this.setStateProxy({
       loading: true
     })
-    const fp = resolve(path, name)
+    const fp = fileEntryPath(file)
     const size = type === typeMap.local
       ? await this.calcLocal(fp)
       : await this.calcRemote(fp)
@@ -220,7 +221,7 @@ export default class FileMode extends React.PureComponent {
   }
 
   handleSubmit = () => {
-    refs.get(this.state.fileId)?.changeFileMode(this.state.file)
+    filesRef.get(this.state.fileId)?.changeFileMode(this.state.file)
     this.onClose()
   }
 
@@ -241,9 +242,9 @@ export default class FileMode extends React.PureComponent {
   getFileSize = () => {
     const { isDirectory, size } = this.state.file
     if (isDirectory) {
-      return this.state.size || 0
+      return formatFileSize(this.state.size, window.store.config.sftpFileSizeUnit)
     }
-    return size
+    return formatFileSize(size, window.store.config.sftpFileSizeUnit, true)
   }
 
   renderSizeRow = () => {
@@ -259,7 +260,7 @@ export default class FileMode extends React.PureComponent {
     return (
       <>
         <p className='bold'>{e('size')}:</p>
-        <p className='pd1b'>{this.getFileSize()}{this.renderCalc()}</p>
+        <p className='pd1b'>{size}{this.renderCalc()}</p>
       </>
     )
   }
@@ -299,7 +300,6 @@ export default class FileMode extends React.PureComponent {
       modifyTime,
       isDirectory,
       isSymbolicLink,
-      path,
       mode,
       type,
       owner,
@@ -321,7 +321,7 @@ export default class FileMode extends React.PureComponent {
       footer: this.renderFooter(),
       onCancel: this.onClose
     }
-    const fp = resolve(path, name)
+    const fp = fileEntryPath(file)
     const ffp = type === 'local'
       ? fp
       : `${username}@${host}:${port}:${fp}`
@@ -368,9 +368,9 @@ export default class FileMode extends React.PureComponent {
             <p className='pd1b'>{gidTree['' + group]}</p>
             {this.renderSizeRow()}
             <p className='bold'>{e('accessTime')}:</p>
-            <p className='pd1b'>{formatTime(accessTime)}</p>
+            <p className='pd1b'>{formatFileTime(accessTime)}</p>
             <p className='bold'>{e('modifyTime')}:</p>
-            <p className='pd1b'>{formatTime(modifyTime)}</p>
+            <p className='pd1b'>{formatFileTime(modifyTime, file.rawModifyTime)}</p>
           </div>
         </div>
       </Modal>

@@ -267,6 +267,13 @@ describe('session-ftp transport flows', () => {
     assert.deepEqual(list.map(item => item.name), ['hello.txt'])
   })
 
+  test('reads characters that are split between two chunks', async () => {
+    const text = '日本語\n'.repeat(20000)
+    fs.writeFileSync(path.join(ftpServer.root, 'long.txt'), text)
+
+    assert.equal(await ftp.readFile('/long.txt') === text, true)
+  })
+
   test('copies directories recursively and removes them recursively', async () => {
     await ftp.mkdir('/source')
     await ftp.mkdir('/source/nested')
@@ -340,6 +347,26 @@ describe('session-serial transport flows', () => {
     term = null
 
     assert.equal(globalState.getSession('serial-session-ci'), undefined)
+  })
+
+  test('serial text uses the bookmark encoding and switches on the open port', async () => {
+    term = await sessionSerial.session({
+      uid: 'serial-encoding-ci',
+      path: SERIAL_PATH,
+      encode: 'gbk',
+      txLineEnding: '\r\n'
+    })
+    const echo = async () => {
+      const received = once(term.port, 'data')
+      term.write('中文\r')
+      const [data] = await received
+      return data
+    }
+    const gbk = await echo()
+    assert.deepEqual([...gbk], [0xd6, 0xd0, 0xce, 0xc4, 13, 10])
+    assert.equal(new TextDecoder('gbk').decode(gbk), '中文\r\n')
+    await term.serialEvent({ cmd: 'encoding', encode: 'utf-8' }, { readyState: 1, s: msg => assert.ifError(msg.error) })
+    assert.deepEqual(await echo(), Buffer.from('中文\r\n'))
   })
 
   test('reports serial connectivity through the exported test helper', async () => {

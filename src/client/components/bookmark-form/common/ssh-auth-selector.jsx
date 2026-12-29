@@ -105,7 +105,7 @@ function KeyField ({
       {...formItemLayout}
       label={e(label)}
       hasFeedback
-      className='mg1b'
+      className='mg1b bf-stacked'
       rules={[{
         max: 13000, message: '13000 chars max'
       }]}

@@ -6,13 +6,12 @@ import { Component } from 'manate/react/class-components'
 import React from 'react'
 import runIdle from '../../common/run-idle'
 import { throttle } from 'lodash-es'
-import TabTitle from './tab-title'
+import SessionList from './session-list'
+import { refs } from '../common/ref'
 import {
-  DownOutlined,
   LeftOutlined,
   RightOutlined
 } from '@ant-design/icons'
-import { Dropdown } from 'antd'
 import Tab from './tab'
 import LayoutMenu from './layout-menu'
 import './tabs.styl'
@@ -33,28 +32,21 @@ import classNames from 'classnames'
 export default class Tabs extends Component {
   constructor (props) {
     super(props)
-    this.tabsRef = React.createRef()
     this.domRef = React.createRef()
+    this.rowRef = React.createRef()
     this.state = {
       overflow: false
     }
   }
 
   componentDidMount () {
-    const {
-      tabsRef
-    } = this
-    tabsRef.current.addEventListener('wheel', this.handleWheelEvent, {
-      passive: false
-    })
-    // Tab widths follow their titles, so they can change without a tab being
-    // added or removed, such as on rename. Watch them to keep the wrapper width
-    // and the overflow state in step with the tabs.
-    this.resizeObserver = new ResizeObserver(this.handleTabsResize)
-    this.observeTabs()
+    refs.add('tab-bar-' + this.props.batch, this)
+    this.resizeObserver = new ResizeObserver(this.updateOverflow)
+    this.observeTabBar()
   }
 
   componentDidUpdate (prevProps) {
+    this.observeTabBar()
     if (
       prevProps.currentBatchTabId !== this.props.currentBatchTabId ||
       prevProps.width !== this.props.width ||
@@ -62,31 +54,31 @@ export default class Tabs extends Component {
     ) {
       this.adjustScroll()
     }
-    this.observeTabs()
   }
 
   componentWillUnmount () {
+    refs.remove('tab-bar-' + this.props.batch)
     this.resizeObserver.disconnect()
+    this.scrollByWheel.cancel()
   }
 
-  observeTabs = () => {
-    const { resizeObserver, domRef } = this
-    resizeObserver.disconnect()
-    if (!domRef.current) {
-      return
+  observeTabBar () {
+    const row = this.rowRef.current
+    if (row === this.observedRow) return
+    this.resizeObserver.disconnect()
+    this.observedRow = row
+    if (row) {
+      this.resizeObserver.observe(row)
+      this.resizeObserver.observe(this.domRef.current)
     }
-    domRef.current.querySelectorAll('.tab').forEach(el => {
-      resizeObserver.observe(el)
-    })
+    this.updateOverflow()
   }
 
-  // render reads the tab widths from the DOM before React commits the new
-  // titles, so render again once the measured widths differ
-  handleTabsResize = () => {
-    if (this.tabsWidth() !== this.renderedTabsWidth) {
-      this.setState({
-        overflow: this.isOverflow()
-      })
+  updateOverflow = () => {
+    const row = this.rowRef.current
+    const overflow = !!(row && this.props.tabs?.length && row.offsetWidth > this.domRef.current.clientWidth)
+    if (overflow !== this.state.overflow) {
+      this.setState({ overflow })
     }
   }
 
@@ -102,36 +94,8 @@ export default class Tabs extends Component {
     window.store.onNewSsh()
   }
 
-  tabsWidth = () => {
-    const { batch } = this.props
-    return Array.from(
-      document.querySelectorAll(`.v${batch + 1} .tab`)
-    ).reduce((prev, c) => {
-      return prev + c.clientWidth
-    }, 0)
-  }
-
-  isOverflow = () => {
-    if (this.props.isMobile || !this.domRef.current) {
-      return false
-    }
-    const { tabs = [] } = this.props
-    const len = tabs.length
-    const addBtnWidth = 22
-    const tabsWidth = this.tabsWidth() + tabMargin * len + addBtnWidth
-    const tabsInnerWidth = this.getInnerWidth()
-    return tabsWidth > tabsInnerWidth
-  }
-
-  getInnerWidth = () => {
-    const { batch } = this.props
-    const cls = `.v${batch + 1} .tabs-inner`
-    const inner = document.querySelector(cls)
-    return inner ? inner.clientWidth : 0
-  }
-
   handleAdd = e => {
-    if (!e.target.className.includes('tabs-wrapper')) {
+    if (e.target !== e.currentTarget) {
       return
     }
     window.store.addTab(
@@ -156,6 +120,7 @@ export default class Tabs extends Component {
   // store.tabs order itself is untouched by pinning.
   getSortedTabs = () => {
     const { tabs = [] } = this.props
+    if (this.props.isMobile) return tabs
     return [
       ...tabs.filter(t => t.isPinned),
       ...tabs.filter(t => !t.isPinned)
@@ -166,23 +131,20 @@ export default class Tabs extends Component {
     if (this.props.isMobile || !this.domRef.current) {
       return
     }
-    const { currentBatchTabId, batch } = this.props
+    const { currentBatchTabId } = this.props
     const tabs = this.getSortedTabs()
     const index = tabs.findIndex(t => t.id === currentBatchTabId)
     const tabsDomWith = Array.from(
-      document.querySelectorAll(`.v${batch + 1} .tab`)
+      this.domRef.current.querySelectorAll('.tab')
     ).slice(0, index + 2).reduce((prev, c) => {
       return prev + c.clientWidth
     }, 0)
     const w = (index + 1) * tabMargin + tabsDomWith
-    const tabsInnerWidth = this.getInnerWidth()
+    const tabsInnerWidth = this.domRef.current.clientWidth
     const scrollLeft = w > tabsInnerWidth
       ? w - tabsInnerWidth
       : 0
     this.domRef.current.scrollTo({ left: scrollLeft, behavior: 'smooth' })
-    this.setState({
-      overflow: this.isOverflow()
-    })
   }
 
   handleScrollLeft = () => {
@@ -209,9 +171,19 @@ export default class Tabs extends Component {
     this.domRef.current.scrollTo({ left: scrollLeft, behavior: 'smooth' })
   }
 
-  handleWheelEvent = throttle((e) => {
-    if (this.isOverflow()) {
-      if (e.deltaY < 0) {
+  handleWheelEvent = e => {
+    // React bubbles events from portaled popups through the tab bar. Check
+    // containment while currentTarget is still available, before throttling.
+    if (!e.currentTarget.contains(e.target)) return
+    // Leave horizontal gestures, Shift+wheel and shortcuts to their handlers.
+    if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey ||
+      Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return
+    this.scrollByWheel(e.deltaY)
+  }
+
+  scrollByWheel = throttle((deltaY) => {
+    if (this.state.overflow) {
+      if (deltaY < 0) {
         this.handleScrollLeft()
       } else {
         this.handleScrollRight()
@@ -219,9 +191,15 @@ export default class Tabs extends Component {
     }
   }, 100, { leading: true, trailing: true })
 
-  handleClickMenu = ({ key }) => {
-    const id = key.split('##')[1]
-    window.store['activeTabId' + this.props.batch] = id
+  renderSessionList (tabs) {
+    return (
+      <SessionList
+        tabs={tabs}
+        isMobile={this.props.isMobile}
+        config={this.props.config}
+        batch={this.props.batch}
+      />
+    )
   }
 
   renderAddBtn = () => {
@@ -241,31 +219,7 @@ export default class Tabs extends Component {
     )
   }
 
-  renderNoExtra () {
-    return (
-      <div className='tabs-extra pd1x'>
-        {this.renderLayoutMenu()}
-      </div>
-    )
-  }
-
   renderExtra () {
-    const items = this.getSortedTabs().map((t, i) => {
-      return {
-        key: i + '##' + t.id,
-        label: (
-          <span><TabTitle tab={t} config={this.props.config} /></span>
-        ),
-        onClick: () => this.handleClickMenu({ key: i + '##' + t.id })
-      }
-    })
-    const dropProps = {
-      className: 'tabs-add-btn font16',
-      menu: {
-        items
-      },
-      placement: 'bottomRight'
-    }
     return (
       <div className='tabs-extra pd1x'>
         {this.renderAddBtn()}
@@ -277,97 +231,66 @@ export default class Tabs extends Component {
           className='mg1x iblock pointer font12 tab-scroll-icon'
           onClick={this.handleScrollRight}
         />
-        <Dropdown
-          {...dropProps}
-        >
-          <DownOutlined className='tabs-dd-icon' />
-        </Dropdown>
-        {
-          this.renderLayoutMenu()
-        }
+        {this.renderSessionList(this.getSortedTabs())}
       </div>
     )
   }
 
   renderContent () {
-    if (window.store.hasNativeTitleStrip) {
-      return this.renderContentInner()
-    }
-    return (
-      <AppDrag>
+    const { showLayoutMenu, layout } = this.props
+    const content = (
+      <>
+        {showLayoutMenu && <LayoutMenu key={layout} layout={layout} />}
         {this.renderContentInner()}
-      </AppDrag>
+      </>
     )
+    if (window.store.hasNativeTitleStrip) {
+      return content
+    }
+    return <AppDrag>{content}</AppDrag>
   }
 
   renderContentInner () {
-    const { width } = this.props
     const tabs = this.getSortedTabs()
     const len = tabs.length
-    this.renderedTabsWidth = this.tabsWidth()
-    const tabsWidthAll = tabMargin * len + 10 + this.renderedTabsWidth
     const { overflow } = this.state
-    const left = overflow
-      ? '100%'
-      : tabsWidthAll
-    const w1 = isMacJs && (window.store.isSystemTitleBar || window.et.isWebApp)
-      ? 30
-      : this.getExtraTabWidth()
-    const style = {
-      width: width - w1 - 166
-    }
     return (
       <div
         className='tabs-inner'
         ref={this.domRef}
-        style={style}
       >
         <div
-          style={{
-            left
-          }}
-        />
-        <div
           className='tabs-wrapper relative'
-          style={{
-            width: tabsWidthAll + extraTabWidth + 10
-          }}
+          style={{ paddingRight: extraTabWidth }}
           onDoubleClick={this.handleAdd}
         >
-          {
-            tabs.map((tab, i) => {
-              const isLast = i === len - 1
-              const tabProps = {
-                ...this.props,
-                tab,
-                isLast,
-                addTab: this.handleTabAdd,
-                tabIndex: i
-              }
-              return (
-                <Tab
-                  {...tabProps}
-                  key={tab.id}
-                />
-              )
-            })
-          }
-          {
-            overflow
-              ? null
-              : this.renderAddBtn()
-          }
+          <div ref={this.rowRef} className={classNames('tabs-row', { overflow })}>
+            {
+              tabs.map((tab, i) => {
+                const isLast = i === len - 1
+                const tabProps = {
+                  ...this.props,
+                  tab,
+                  isLast,
+                  addTab: this.handleTabAdd,
+                  tabIndex: i
+                }
+                return (
+                  <Tab
+                    {...tabProps}
+                    key={tab.id}
+                  />
+                )
+              })
+            }
+            {
+              overflow
+                ? null
+                : this.renderAddBtn()
+            }
+          </div>
         </div>
       </div>
-    )
-  }
-
-  renderLayoutMenu = () => {
-    return (
-      <LayoutMenu
-        layout={this.props.layout}
-        visible={this.shouldRenderWindowControl()}
-      />
     )
   }
 
@@ -386,22 +309,50 @@ export default class Tabs extends Component {
     return batch === batchToRender[layout]
   }
 
-  getExtraTabWidth = () => {
-    if (!this.shouldRenderWindowControl()) {
-      return 0
-    }
-    return window.store.isWindowControlsOverlay
-      ? getWindowControlsOverlayWidth()
-      : windowControlWidth
-  }
-
   // The pane whose tab bar sits under Windows' native caption buttons is the
   // same pane that owns the window controls; only it has to clear that strip.
-  // The class is inert unless the root also has .wco.
-  tabsClassName = (extra) => {
-    return classNames('tabs', extra, {
-      'wco-bar': window.store.isWindowControlsOverlay && this.shouldRenderWindowControl()
-    })
+  // The pinned right panel takes that role over: it is a full-height dock
+  // owning the right column (layout.jsx reserves rightPanelWidth), so the
+  // buttons land on the strip the panel reserves (side-panel-r/
+  // right-side-panel.styl) and the tab bar stops at the panel's left edge.
+  // Clearing the strip there protects nothing — it just leaves a dead gap the
+  // width of the caption buttons at the end of the tab bar.
+  wcoBarNeedsClearance = () => {
+    const {
+      isMobile,
+      isWindowControlsOverlay,
+      rightPanelPinned,
+      rightPanelVisible
+    } = window.store
+    if (!isWindowControlsOverlay || !this.shouldRenderWindowControl()) {
+      return false
+    }
+    const pinnedRightPanel = !isMobile && rightPanelVisible && rightPanelPinned
+    return !pinnedRightPanel
+  }
+
+  tabBarProps (extra) {
+    const clearsOverlay = this.wcoBarNeedsClearance()
+    const ownsTitleBar = this.shouldRenderWindowControl()
+    const hasWindowControls = !isMacJs && !window.store.isSystemTitleBar && ownsTitleBar
+    const style = { paddingLeft: this.props.tabBarInset }
+    if (clearsOverlay) {
+      style['--wco-controls-width'] = `${getWindowControlsOverlayWidth()}px`
+    } else if (hasWindowControls) {
+      style['--tab-controls-width'] = `${windowControlWidth}px`
+    }
+    return {
+      className: classNames('tabs', extra, {
+        'wco-bar': clearsOverlay,
+        'has-drag-area': ownsTitleBar && !window.et.isWebApp && !window.store.hasNativeTitleStrip,
+        'has-layout-menu': this.props.showLayoutMenu && !this.props.isMobile
+      }),
+      style,
+      // React prop instead of a listener on the mount-time node: the tab bar
+      // swaps its root DOM node when tabs go from empty to non-empty (the
+      // .tabs-outer wrapper), which silently dropped the wheel handler.
+      onWheel: this.handleWheelEvent
+    }
   }
 
   renderWindowControl = () => {
@@ -415,25 +366,13 @@ export default class Tabs extends Component {
     return null
   }
 
-  renderMobileTabsDropdown (items) {
-    return (
-      <Dropdown
-        menu={{ items }}
-        placement='bottomRight'
-        trigger={['click']}
-      >
-        <DownOutlined className='tabs-dd-icon' />
-      </Dropdown>
-    )
-  }
-
-  renderMobileTabsExtra (items) {
+  renderMobileTabsExtra (tabs) {
     return (
       <div className='mobile-tabs-extra'>
         {this.renderAddBtn()}
         {
-          items && items.length
-            ? this.renderMobileTabsDropdown(items)
+          tabs.length
+            ? this.renderSessionList(tabs)
             : null
         }
       </div>
@@ -459,15 +398,6 @@ export default class Tabs extends Component {
   renderMobileTabs () {
     const { tabs = [], currentBatchTabId } = this.props
     const currentTab = tabs.find(t => t.id === currentBatchTabId)
-    const items = tabs.map((t, i) => {
-      return {
-        key: i + '##' + t.id,
-        label: (
-          <span><TabTitle tab={t} config={this.props.config} /></span>
-        ),
-        onClick: () => this.handleClickMenu({ key: i + '##' + t.id })
-      }
-    })
     const tabProps = {
       ...this.props,
       tab: currentTab,
@@ -479,9 +409,9 @@ export default class Tabs extends Component {
       ? <Tab {...tabProps} key={currentTab.id} />
       : null
     return (
-      <div className={this.tabsClassName('mobile-tabs')} ref={this.tabsRef}>
+      <div {...this.tabBarProps('mobile-tabs')}>
         {this.renderMobileTabsInner(currentTabEl)}
-        {this.renderMobileTabsExtra(items)}
+        {this.renderMobileTabsExtra(tabs)}
         {this.renderWindowControl()}
       </div>
     )
@@ -493,16 +423,12 @@ export default class Tabs extends Component {
       return this.renderMobileTabs()
     }
     return (
-      <div className={this.tabsClassName()} ref={this.tabsRef}>
+      <div {...this.tabBarProps()}>
         {this.renderContent()}
         {
           this.renderWindowControl()
         }
-        {
-          overflow
-            ? this.renderExtra()
-            : this.renderNoExtra()
-        }
+        {overflow && this.renderExtra()}
       </div>
     )
   }

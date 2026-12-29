@@ -15,6 +15,7 @@ import {
   AimOutlined
 } from '@ant-design/icons'
 import { refs } from '../common/ref.js'
+import message from '../common/message'
 import NormalBuffer from './normal-buffer.jsx'
 import createDefaultLogPath from '../../common/default-log-path.js'
 import SearchResultBar from './terminal-search-bar'
@@ -25,6 +26,7 @@ import DropFileModal from './drop-file-modal.jsx'
 import TerminalSelectText from './terminal-select-text.jsx'
 import { StartupQueue } from './startup-queue.js'
 import { detectRemoteShell } from './shell-detect.js'
+import { hasStartupPrompt } from './idle-shell.js'
 import { shortcutExtend, shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
 import { applyMixins } from './mixins/index.js'
 import { initMixin } from './mixins/term-init.js'
@@ -35,6 +37,7 @@ import { socketMixin } from './mixins/term-socket.js'
 import { clearNeedsInteractiveInput } from './interactive-prompt-state.js'
 import { configMixin } from './mixins/term-config.jsx'
 import { contextMenuMixin } from './mixins/term-context-menu.jsx'
+import { viewPauseMixin } from './mixins/term-view-pause.js'
 import { contentMixin } from './mixins/term-content.js'
 import { logMixin } from './mixins/term-log.jsx'
 import { touchMixin } from './mixins/term-touch.js'
@@ -59,6 +62,7 @@ const mixins = [
   configMixin,
   contextMenuMixin,
   contentMixin,
+  viewPauseMixin,
   logMixin,
   touchMixin,
   fileDropMixin,
@@ -70,8 +74,10 @@ class Term extends Component {
     super(props)
     applyMixins(this, mixins)
     this.state = {
-      loading: false,
+      loading: true,
+      reattaching: false,
       hasSelection: false,
+      viewPaused: false,
       saveTerminalLogToFile: !!this.props.config.saveTerminalLogToFile,
       addTimeStampToTermLog: !!this.props.config.addTimeStampToTermLog,
       logPath: this.props.config.sessionLogPath || createDefaultLogPath(),
@@ -102,7 +108,7 @@ class Term extends Component {
     refs.add(this.id, this)
     this.currentInput = ''
     // Owns the shell integration injection + cd + runScripts sequence.
-    this.startupQueue = new StartupQueue(this, { detectRemoteShell })
+    this.startupQueue = new StartupQueue(this, { detectRemoteShell, hasStartupPrompt, warn: message.warning })
   }
 
   domRef = createRef()
@@ -112,6 +118,10 @@ class Term extends Component {
   // Config keys that cannot be applied by a re-render - they are pushed into
   // the live xterm options instead.
   terminalConfigProps = [
+    {
+      name: 'scrollOnEraseInDisplay',
+      type: 'glob'
+    },
     {
       name: 'rightClickSelectsWord',
       type: 'glob'
@@ -192,6 +202,10 @@ class Term extends Component {
       this.reconcileRenderer(reason)
         .catch(error => console.error('renderer reconcile failed', error))
     })
+    // Attached before the terminal exists: the guard bails out on a missing
+    // `term`, and a right click during the (async) xterm bootstrap has nothing
+    // to report to yet either. See mixins/term-context-menu.jsx.
+    this.attachRightClickGuard()
     // xterm and every addon are dynamic imports: a failed chunk fetch would
     // otherwise end as a silent unhandled rejection with a permanently blank
     // terminal pane
@@ -199,12 +213,12 @@ class Term extends Component {
       console.error(e)
       this.handleError({ message: e.message })
     })
-    if (this.props.tab.enableSsh === false) {
-      this.props.tab.pane = paneMap.fileManager
-    }
   }
 
-  componentDidUpdate (prevProps) {
+  componentDidUpdate (prevProps, prevState) {
+    if (prevState.viewPaused !== this.state.viewPaused) {
+      this.onViewPausedChange?.()
+    }
     const shouldChange = (
       prevProps.currentBatchTabId !== this.props.currentBatchTabId &&
       this.props.tab.id === this.props.currentBatchTabId &&
@@ -243,18 +257,9 @@ class Term extends Component {
     ) {
       this.refreshTriggers()
     }
-    const themeChanged = !isEqual(
-      this.props.themeConfig,
-      prevProps.themeConfig
-    )
-    // Also detect theme ID changes. Two different themes might share the
-    // same terminal colour config but have different UI colours (--main),
-    // which means the WebGL background needs to change even though
-    // themeConfig (terminal colours) is identical.
-    const themeIdChanged = prevProps.config?.theme !== this.props.config?.theme
-    if ((themeChanged || themeIdChanged) && this.term) {
+    if (this.term && !isEqual(this.props.themeConfig, prevProps.themeConfig)) {
       this.registerTerminalColorQueryHandlers(this.term, this.props.themeConfig)
-      this.applyTerminalTheme(true)
+      this.applyTerminalTheme()
     }
     // Reconcile visibility after every React commit, unconditionally: a tab
     // that just got hidden must release WebGL here even when shouldChange is
@@ -266,11 +271,15 @@ class Term extends Component {
   }
 
   componentWillUnmount () {
+    this.fileSessionLifetime?.abort()
+    this._openSuggestionsDebounced?.cancel()
+    this.onOscTitleChange?.cancel()
     // Renderer lifecycle first: it must stop reacting (and stop holding the
     // GPU context) before the terminal and socket it only borrows go away.
     // Only renderer resources are released here: socket.close() and
     // term.dispose() stay in the existing cleanup below.
     this.onClose = true
+    this.disposePausedView()
     this.rendererLifecycleReady = false
     this.webglCircuitDisposable?.dispose?.()
     this.webglCircuitDisposable = null
@@ -278,6 +287,7 @@ class Term extends Component {
       ?.catch?.(error => console.error('renderer dispose failed', error))
     this.rendererLifecycle = null
     refs.remove(this.id)
+    this.detachRightClickGuard()
     // this tab id will never be connected again (reload mints a new one)
     clearNeedsInteractiveInput(this.props.tab.id)
     window.cancelAnimationFrame(this.timers.focusRefreshRaf)
@@ -303,8 +313,6 @@ class Term extends Component {
       this._notifyOnDataDebounced?.cancel?.()
     } catch (_) {}
     this._notifyOnDataDebounced = null
-    window.cancelAnimationFrame(this.timers.themeRaf)
-    this.timers.themeRaf = null
     Object.keys(this.timers).forEach(k => {
       clearTimeout(this.timers[k])
       clearInterval(this.timers[k])
@@ -333,6 +341,7 @@ class Term extends Component {
     this.searchAddon = null
     this.fitAddon = null
     this.cmdAddon = null
+    this.keywordAddon = null
     this.serializeAddon = null
     this.imageAddon = null
     this.webglAddon = null
@@ -431,6 +440,7 @@ class Term extends Component {
         top,
         zIndex: 10
       },
+      'data-touch-drop': 'file',
       onDrop: this.onDrop,
       onContextMenu: this.onContextMenuInner,
       onTouchStart: this.onTouchStart,
@@ -446,7 +456,8 @@ class Term extends Component {
     const prps3 = {
       id: this.getDomId(),
       ref: this.domRef,
-      className: 'absolute term-wrap-2',
+      inert: this.state.viewPaused || loading,
+      className: classnames('absolute term-wrap-2', { 'terminal-view-paused': this.state.viewPaused }),
       style: {
         left: 0,
         top: 0,
@@ -469,7 +480,7 @@ class Term extends Component {
       totalLines: this.state.totalLines,
       height
     }
-    const spin = loading ? <Spin className='loading-wrapper' spinning={loading} /> : null
+    const spin = loading || this.state.reattaching ? <Spin className='loading-wrapper' /> : null
     return (
       <Dropdown {...dropdownProps}>
         <div
@@ -478,6 +489,12 @@ class Term extends Component {
           <div
             {...prps3}
           />
+          {this.state.viewPaused && (
+            <div
+              ref={this.mountPausedView}
+              className='terminal-paused-view'
+            />
+          )}
           <NormalBuffer
             lines={this.state.lines}
             close={this.closeNormalBuffer}
@@ -496,21 +513,25 @@ class Term extends Component {
             // alert says what went wrong, these are the way out of it. The two
             // do not stack - the alert is pinned to the top of the pane and
             // this one is centred, so the message stays readable.
+            active={isActive}
+            terminalInput={this.term?.textarea}
             stopped={this.state.sessionStopped}
             countdown={this.state.reconnectCountdown}
+            reloadLabel={this.sharedOpenFailed ? e('newSsh') : undefined}
             reloadShortcut={this.getShortcut('app_reloadCurrentTab')}
             closeShortcut={this.getShortcut('app_closeCurrentTab')}
             onReload={this.handleReloadStoppedSession}
             onClose={this.handleCloseStoppedSession}
           />
           {this.renderResetFontSizeButton()}
-          <DropFileModal
-            visible={this.state.dropFileModalVisible}
-            files={this.state.droppedFiles}
-            isSerial={this.props.tab?.type === connectionMap.serial}
-            onSelect={this.handleDropFileAction}
-            onCancel={this.handleDropFileModalCancel}
-          />
+          {this.state.dropFileModalVisible && (
+            <DropFileModal
+              files={this.state.droppedFiles}
+              isSerial={this.props.tab?.type === connectionMap.serial}
+              onSelect={this.handleDropFileAction}
+              onCancel={this.handleDropFileModalCancel}
+            />
+          )}
           {spin}
           <TerminalSelectText
             visible={this.state.selectTextVisible}

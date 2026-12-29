@@ -21,7 +21,7 @@ export default class KeywordsTransport extends BookmarkTransport {
     } catch (e) {
       store.onError(e)
     }
-    setTimeout(this.props.resetKeywordForm, 100)
+    this.props.resetKeywordForm()
     return false
   }
 
@@ -42,7 +42,7 @@ export default class KeywordsTransport extends BookmarkTransport {
     store.setConfig({
       keywords: mergeKeywordPreset(store.config.keywords, preset)
     })
-    setTimeout(this.props.resetKeywordForm, 100)
+    this.props.resetKeywordForm()
   }
 
   renderPresets () {

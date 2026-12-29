@@ -39,21 +39,15 @@ exports.initShortCut = (globalShortcut, getFocusedWindow, config) => {
 
 exports.changeHotkeyReg = (globalShortcut, getFocusedWindow) => {
   return newHotkey => {
-    if (shortcut) {
-      globalShortcut.unregister(shortcut)
-    }
-    if (newHotkey) {
-      globalShortcut.register(newHotkey, () => {
-        getFocusedWindow()?.show()
-      })
-      const ok = globalShortcut.isRegistered(newHotkey)
-      if (ok) {
-        shortcut = newHotkey
-      }
-      return ok
-    } else {
-      shortcut = ''
+    if (newHotkey === shortcut && (!shortcut || globalShortcut.isRegistered(shortcut))) {
       return true
     }
+    // Keep the working accelerator if Electron rejects the requested one.
+    if (newHotkey && !globalShortcut.register(newHotkey, () => getFocusedWindow()?.show())) {
+      return false
+    }
+    if (shortcut && shortcut !== newHotkey) globalShortcut.unregister(shortcut)
+    shortcut = newHotkey
+    return true
   }
 }

@@ -1,19 +1,21 @@
 window.xtermAddons = window.xtermAddons || {}
 
-let xtermCssLoaded = false
-
-function loadXtermCss () {
-  if (xtermCssLoaded) return
-  xtermCssLoaded = true
-  import('@xterm/xterm/css/xterm.css')
-}
+let terminalLoad
 
 export async function loadTerminal () {
   if (window.xtermAddons.Terminal) return window.xtermAddons.Terminal
-  loadXtermCss()
-  const mod = await import('@xterm/xterm')
-  window.xtermAddons.Terminal = mod.Terminal
-  return window.xtermAddons.Terminal
+  // Concurrent restored sessions must all wait for the stylesheet before
+  // opening and measuring the terminal, even when the JS is already cached.
+  if (!terminalLoad) {
+    terminalLoad = Promise.all([
+      import('@xterm/xterm'),
+      import('@xterm/xterm/css/xterm.css')
+    ]).then(([mod]) => {
+      window.xtermAddons.Terminal = mod.Terminal
+      return mod.Terminal
+    }).finally(() => { terminalLoad = null })
+  }
+  return terminalLoad
 }
 
 export async function loadFitAddon () {

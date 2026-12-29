@@ -9,7 +9,8 @@ const {
 const log = require('../common/log')
 const constants = require('../common/runtime-constants')
 const globalState = require('./glob-state')
-const { transferKeys } = require('../server/transfer')
+const { loadLocale } = require('./locales')
+const { transferKeys } = require('../common/constants')
 const os = require('os')
 const {
   isTest
@@ -18,9 +19,13 @@ const {
   getScreenSize
 } = require('./window-control')
 const _ = require('./lodash.js')
+const { requiresPassword } = require('./auth')
 const { getStorageKey } = require('./storage-key')
+const { openInBrowser } = require('./nav-guard')
+const widgetLoader = require('../widgets/load-widget')
 
 const isMaximized = (win) => {
+  if (constants.isWin) return win.isMaximized()
   const {
     width: widthMax,
     height: heightMax,
@@ -46,9 +51,18 @@ module.exports = {
   },
   // the title bar the window was created with - a changed setting only applies after restart
   isSystemTitleBar: () => !!globalState.get('systemTitleBar'),
+  // The css of every running widget, derived from the instances (nothing is
+  // stored), so a renderer that just loaded can rebuild it without waiting for
+  // a widget to re-apply (client/common/widget-style-host.js).
+  getWidgetStyles: () => widgetLoader.runningCss(),
+  getWidgetAssetInstances: () => widgetLoader.widgetAssetInstances(),
   readClipboard: () => {
     return clipboard.readText()
   },
+  // Decide whether xterm should keep Alt+V without decoding the image here.
+  hasClipboardImage: () => clipboard.availableFormats
+    ? clipboard.availableFormats().some(type => type.startsWith('image/'))
+    : clipboard.has('image/png'),
   writeClipboard: str => {
     clipboard.writeText(str)
   },
@@ -59,12 +73,12 @@ module.exports = {
     shell.showItemInFolder(href)
   },
   openExternal: (url) => {
-    shell.openExternal(url)
+    openInBrowser(shell, url)
   },
   getArgs: () => {
     return globalState.get('rawArgs')
   },
-  shouldAuth: () => globalState.get('requireAuth'),
+  shouldAuth: requiresPassword,
   getLoadTime: () => {
     return globalState.get('loadTime')
       ? { loadTime: globalState.get('loadTime') }
@@ -99,14 +113,14 @@ module.exports = {
       return { k, v }
     }).filter(d => d)
   },
-  getInitLocale: () => {
-    const config = globalState.get('config')
-    const langMap = globalState.get('langMap')
-    return {
-      language: config?.language || 'en_us',
-      langMap: langMap || {}
-    }
+  getStartupTheme: () => {
+    // Reuse the window colors once. On reload the user may have edited or
+    // switched themes, so resolve the current selection again.
+    const initial = globalState.get('startupTheme')
+    globalState.set('startupTheme', null)
+    return initial || require('./startup-theme').getStartupTheme(globalState.get('config').theme)
   },
+  getLocale: (language = globalState.get('config').language) => loadLocale(language),
   getConstants: () => {
     return {
       sep: require('path').sep,
@@ -142,6 +156,7 @@ module.exports = {
         'openCustom',
         'closeCustom',
         'writeCustom',
+        'publishFile',
         'getFolderSize',
         // generate an ssh key pair on the machine the server runs on
         'generateSshKeyPair',

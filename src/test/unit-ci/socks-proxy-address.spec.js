@@ -15,8 +15,11 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const net = require('net')
 const { once } = require('events')
+const { createServer, auth } = require('socksv5-server')
 
 const socks = require('../../app/server/socks')
+const { buildProxyString } = require('../../app/lib/build-proxy')
+const { parseQuickConnect } = require('../../app/common/parse-quick-connect')
 const { proxyAddress } = socks
 
 const V6 = '::1'
@@ -119,6 +122,25 @@ test('an http proxy given by ipv6 address is reachable, with a bracketed Host he
   }
 })
 
+test('HTTP CONNECT brackets the IPv6 destination exactly once', async () => {
+  const proxy = await startHttpProxy('127.0.0.1')
+  try {
+    const { host, port } = parseQuickConnect('ftp://[2001:db8::1]:2121')
+    for (const destination of [host, '[2001:db8::1]']) {
+      const { socket } = await socks({
+        host: destination,
+        port,
+        proxy: `http://127.0.0.1:${proxy.port}`,
+        readyTimeout: 5000
+      })
+      socket.destroy()
+      assert.equal(proxy.seen.shift().split('\r\n')[0], 'CONNECT [2001:db8::1]:2121 HTTP/1.1')
+    }
+  } finally {
+    await close(proxy.server)
+  }
+})
+
 test('an http proxy given by ipv4 address still works', async () => {
   const proxy = await startHttpProxy('127.0.0.1')
   try {
@@ -130,6 +152,76 @@ test('an http proxy given by ipv4 address still works', async () => {
     })
     socket.destroy()
     assert.ok(proxy.seen[0].includes(`Host: 127.0.0.1:${proxy.port}`))
+  } finally {
+    await close(proxy.server)
+  }
+})
+
+test('legacy proxy fields are encoded once on migration and bookmark import', async () => {
+  const { fixBookmarks } = await import('../../client/common/db-fix.js')
+  const legacy = {
+    proxyType: 5,
+    proxyIp: '127.0.0.1',
+    proxyPort: 1080,
+    proxyUsername: 'team%40user',
+    proxyPassword: 'pass%41#/?'
+  }
+  const expected = 'socks5://team%2540user:pass%2541%23%2F%3F@127.0.0.1:1080'
+  assert.equal(buildProxyString(legacy), expected)
+  const malformed = { ...legacy, proxyUsername: '\ud800🔑' }
+  const bookmarks = fixBookmarks([{ proxy: malformed }, { proxy: legacy }, { proxy: expected }])
+  assert.equal(decodeURIComponent(new URL(bookmarks[0].proxy).username), '\uFFFD🔑')
+  assert.equal(bookmarks[1].proxy, expected)
+  assert.equal(bookmarks[2].proxy, expected)
+})
+
+// typed as is, percent-encoded, and with a % that is not an escape
+const credentials = [
+  ['team%2540user:pass%2541%23%2F%3F', 'team%40user', 'pass%41#/?'],
+  ['user:p@ss=word', 'user', 'p@ss=word'],
+  ['corp%5Cuser:p%40ss%23w%2Ford', 'corp\\user', 'p@ss#w/ord'],
+  ['user:50%off@', 'user', '50%off@']
+]
+
+test('a socks5 proxy gets the plain user name and password', async () => {
+  const seen = []
+  const server = createServer((info, accept) => accept(true).end('connected'))
+  server.useAuth(auth.UserPasswordAuth((username, password, allow) => {
+    seen.push([username, password])
+    allow(true)
+  }))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    for (const [typed, ...expected] of credentials) {
+      const { socket } = await socks({
+        host: 'example.com',
+        port: 80,
+        proxy: `socks5://${typed}@127.0.0.1:${server.address().port}`,
+        readyTimeout: 5000
+      })
+      socket.destroy()
+      assert.deepEqual(seen.pop(), expected)
+    }
+  } finally {
+    await close(server)
+  }
+})
+
+test('an http proxy gets the plain user name and password', async () => {
+  const proxy = await startHttpProxy('127.0.0.1')
+  try {
+    for (const [typed, username, password] of credentials) {
+      const { socket } = await socks({
+        host: 'example.com',
+        port: 80,
+        proxy: `http://${typed}@127.0.0.1:${proxy.port}`,
+        readyTimeout: 5000
+      })
+      socket.destroy()
+      const [, encoded] = /^Proxy-Authorization: Basic (.+)$/im.exec(proxy.seen.pop())
+      assert.equal(Buffer.from(encoded, 'base64').toString(), `${username}:${password}`)
+    }
   } finally {
     await close(proxy.server)
   }

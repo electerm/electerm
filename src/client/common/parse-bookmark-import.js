@@ -12,6 +12,8 @@
  * unrecognized object now raises instead of silently importing nothing.
  */
 
+import { validateImportIds } from './validate-import-ids.js'
+
 function isPlainObject (value) {
   return Object.prototype.toString.call(value) === '[object Object]'
 }
@@ -40,22 +42,19 @@ function unsupported () {
  * @returns {{bookmarks: Array, bookmarkGroups: Array}}
  */
 export default function parseBookmarkImport (content) {
+  let bookmarks
+  let bookmarkGroups = []
   if (Array.isArray(content)) {
-    return { bookmarks: content, bookmarkGroups: [] }
-  }
-  if (!isPlainObject(content)) {
+    bookmarks = content
+  } else if (isPlainObject(content) && Array.isArray(content.bookmarks)) {
+    bookmarks = content.bookmarks
+    if (Array.isArray(content.bookmarkGroups)) bookmarkGroups = content.bookmarkGroups
+  } else if (isPlainObject(content) && isBookmark(content)) {
+    bookmarks = [content]
+  } else {
     throw unsupported()
   }
-  if (Array.isArray(content.bookmarks)) {
-    return {
-      bookmarks: content.bookmarks,
-      bookmarkGroups: Array.isArray(content.bookmarkGroups)
-        ? content.bookmarkGroups
-        : []
-    }
-  }
-  if (isBookmark(content)) {
-    return { bookmarks: [content], bookmarkGroups: [] }
-  }
-  throw unsupported()
+  validateImportIds(bookmarks, 'bookmarks')
+  validateImportIds(bookmarkGroups, 'bookmarkGroups')
+  return { bookmarks, bookmarkGroups }
 }

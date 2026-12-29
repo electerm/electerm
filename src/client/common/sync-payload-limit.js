@@ -1,21 +1,11 @@
 /**
  * Upload size limit for the electerm-cloud sync API.
  *
- * Kept in step with electerm-cloud/src/server/control/sync-limits.ts. The
- * server publishes the value on every response as `X-Sync-Max-KB`, but the
- * client has to warn *before* it has ever talked to the server, so it carries
- * its own copy.
- *
- * Compression does NOT raise this number. The server compresses only after it
- * has already checked the raw payload, so this stays a hard ceiling on how
- * much data can be synced at all; gzip makes the resulting row cheaper to
- * write, not the upload bigger.
- *
- * Deliberately dependency-free — no imports, no `window` — so the unit-ci
- * suite can exercise it directly without an Electron renderer.
+ * Match X-Sync-Max-KB so the client can reject oversized uploads locally.
+ * Only the server knows the final item size after compression and encryption.
  */
 
-export const maxSyncPayloadKb = 280
+export const maxSyncPayloadKb = 2048
 
 export const maxSyncPayload = maxSyncPayloadKb * 1024
 
@@ -34,16 +24,6 @@ export function payloadSize (obj) {
   return new TextEncoder().encode(JSON.stringify(obj)).length
 }
 
-/**
- * Classify an upload against the cap.
- *
- * Returns `{ bytes, kb, level }` with level 'ok' | 'warn' | 'over'.
- *
- * The server's cap is applied to the raw payload before it is compressed, so a
- * payload over it comes back as a 413 that surfaces in the UI as a bare
- * HTTPError. Checking here turns that into a message naming the actual size and
- * the limit.
- */
 export function checkSyncPayloadSize (obj) {
   const bytes = payloadSize(obj)
   const kb = Math.ceil(bytes / 1024)
@@ -59,5 +39,9 @@ export function tooLargeMessage (kb) {
 }
 
 export function nearLimitMessage (kb) {
-  return `Sync data is close to the limit: ${kb}KB of ${maxSyncPayloadKb}KB max`
+  return `The sync upload uses ${kb}KB of the ${maxSyncPayloadKb}KB limit.`
+}
+
+export function storageLimitMessage ({ kb, maxKb }) {
+  return `Sync succeeded. Stored data uses ${kb}KB of the ${maxKb}KB limit. Consider syncing fewer data types.`
 }

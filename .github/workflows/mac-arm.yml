@@ -26,7 +26,6 @@ jobs:
     # before_install:
     - run: pip install setuptools
     - run: npm config set legacy-peer-deps true
-    - run: npm install -g yarn
     - run: npm i
 
     - name: Install R2 dependencies if needed

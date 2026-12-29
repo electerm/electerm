@@ -1,6 +1,7 @@
 import {
   Form,
   InputNumber,
+  Select,
   Space,
   Button,
   Input
@@ -12,14 +13,82 @@ const FormItem = Form.Item
 const FormList = Form.List
 const e = window.translate
 
-export default function renderRunScripts () {
-  function renderItem (field, remove) {
-    return (
-      <Space
-        align='baseline'
-        className='width-100 run-scripts-space'
-        key={field.key}
+const stepTypes = [
+  { value: 'command', label: 'Command' },
+  { value: 'expect', label: 'Expect' }
+]
+
+function renderExpectFields (field, removeButton) {
+  return (
+    <>
+      <FormItem
+        name={[field.name, 'prompt']}
+        rules={[{ required: true, pattern: /^[^\p{Cc}]{1,1024}$/u, whitespace: true, message: 'Enter the prompt on one line.' }]}
+        noStyle
       >
+        <Input aria-label='Prompt' placeholder='Text to match' maxLength={1024} />
+      </FormItem>
+      <FormItem
+        name={[field.name, 'response']}
+        rules={[{ required: true, pattern: /^[^\p{Cc}]+$/u, message: 'Enter the response on one line.' }]}
+        noStyle
+      >
+        <Input
+          aria-label='Response'
+          placeholder='Response'
+          autoComplete='off'
+        />
+      </FormItem>
+      {removeButton}
+    </>
+  )
+}
+
+export default function renderRunScripts (allowExpect) {
+  const rowProps = {
+    align: allowExpect ? 'center' : 'baseline',
+    wrap: allowExpect,
+    className: 'width-100 run-scripts-space',
+    style: allowExpect ? { marginBottom: 24 } : undefined
+  }
+
+  function renderItem (field, remove, form) {
+    const rowPath = ['runScripts', field.name]
+    const { type } = form?.getFieldValue(rowPath) || {}
+    const changeType = value => {
+      if (value === 'command') {
+        for (const name of ['prompt', 'response']) {
+          form.setFieldValue([...rowPath, name], undefined)
+        }
+      }
+    }
+    const typeSelect = allowExpect && (
+      <FormItem
+        name={[field.name, 'type']}
+        getValueProps={value => ({ value: value === 'expect' ? 'expect' : 'command' })}
+        noStyle
+      >
+        <Select aria-label='Type' prefix='Type' options={stepTypes} onChange={changeType} />
+      </FormItem>
+    )
+    const removeButton = (
+      <Button
+        icon={<MinusCircleOutlined />}
+        onClick={() => remove(field.name)}
+        className={allowExpect ? undefined : 'mg24b'}
+      />
+    )
+    if (type === 'expect') {
+      return (
+        <Space {...rowProps} key={field.key}>
+          {typeSelect}
+          {renderExpectFields(field, removeButton)}
+        </Space>
+      )
+    }
+    return (
+      <Space {...rowProps} key={field.key}>
+        {typeSelect}
         <FormItem
           label=''
           name={[field.name, 'delay']}
@@ -36,7 +105,7 @@ export default function renderRunScripts () {
             rules={[{ required: true, message: e('loginScriptDelay') + ' required' }]}
           />
         </FormItem>
-        <Space.Compact>
+        <Space.Compact style={allowExpect ? { alignItems: 'center' } : undefined}>
           <FormItem
             label=''
             name={[field.name, 'script']}
@@ -48,13 +117,22 @@ export default function renderRunScripts () {
               placeholder={e('loginScript')}
             />
           </FormItem>
-          <Button
-            icon={<MinusCircleOutlined />}
-            onClick={() => remove(field.name)}
-            className='mg24b'
-          />
+          {removeButton}
         </Space.Compact>
       </Space>
+    )
+  }
+
+  function renderField (field, remove) {
+    if (!allowExpect) return renderItem(field, remove)
+    return (
+      <FormItem
+        key={field.key}
+        noStyle
+        shouldUpdate={(prev, next) => prev.runScripts?.[field.name]?.type !== next.runScripts?.[field.name]?.type}
+      >
+        {form => renderItem(field, remove, form)}
+      </FormItem>
     )
   }
 
@@ -68,7 +146,7 @@ export default function renderRunScripts () {
             return (
               <>
                 {
-                  fields.map(field => renderItem(field, remove))
+                  fields.map(field => renderField(field, remove))
                 }
                 <FormItem>
                   <Button

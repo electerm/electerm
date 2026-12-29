@@ -7,6 +7,7 @@ const { app } = require('electron')
 const log = require('../common/log')
 const globalState = require('./glob-state')
 const {
+  getFocusedWindow,
   getWindowState,
   getWindows,
   setCloseAction
@@ -19,13 +20,24 @@ exports.getExitStatus = async () => {
   return res && res.value ? res.value : ''
 }
 
+// Confirm once, before Electron starts closing individual windows.
+exports.beforeQuit = function (event) {
+  if (globalState.get('quitting')) return
+  const win = getFocusedWindow()
+  if (globalState.get('config').confirmBeforeExit && getWindowState(win)?.closeAction) {
+    event.preventDefault()
+    win.webContents.send('confirm-exit', 'quit')
+    return
+  }
+  globalState.set('quitting', true)
+}
+
 exports.onClose = async function (e, win) {
   const config = globalState.get('config')
   const quitting = globalState.get('quitting')
   const closeAction = getWindowState(win)?.closeAction
-  if (config.confirmBeforeExit && closeAction) {
-    globalState.set('quitting', false)
-    win.webContents.send('confirm-exit', quitting ? 'quit' : closeAction)
+  if (!quitting && config.confirmBeforeExit && closeAction) {
+    win.webContents.send('confirm-exit', closeAction)
     setCloseAction(win, '')
     return e.preventDefault()
   }

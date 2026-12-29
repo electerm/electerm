@@ -1,21 +1,12 @@
 const { _electron: electron, test, expect } = require('@playwright/test')
-const { mkdtempSync, rmSync } = require('node:fs')
-const { tmpdir } = require('node:os')
-const { join, resolve } = require('node:path')
 const appOptions = require('./common/app-options')
 
 test.setTimeout(90000)
 
 test('windows own their tabs and bounds, and dragging a tab outside opens a new window', async () => {
-  const dataDir = mkdtempSync(join(tmpdir(), 'electerm-multi-window-'))
-  const env = { ...appOptions.env, DATA_PATH: dataDir }
-  const args = [
-    resolve(__dirname, 'common/multi-window-app.js'),
-    ...appOptions.args.slice(1)
-  ]
   let app
   try {
-    app = await electron.launch({ ...appOptions, env, args })
+    app = await electron.launch(appOptions)
     const first = await app.firstWindow()
     await first.waitForFunction(() => window.store?.configLoaded && window.store.tabs.length)
     const firstWindowId = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].id)
@@ -57,10 +48,18 @@ test('windows own their tabs and bounds, and dragging a tab outside opens a new 
       firstWin.setBounds({ x: 60, y: 50, width: 1000, height: 700 })
       secondWin.setBounds({ x: 120, y: 90, width: 940, height: 660 })
     }, firstWindowId)
-    await expect.poll(() => first.evaluate(() => window.outerWidth)).toBe(1000)
-    await expect.poll(() => second.evaluate(() => window.outerWidth)).toBe(940)
-    expect(await first.evaluate(() => window.outerHeight)).toBe(700)
-    expect(await second.evaluate(() => window.outerHeight)).toBe(660)
+    // Query the same native bounds we set. On Windows, outerWidth includes
+    // extra frame pixels and setBounds can round by one DIP at fractional DPI.
+    const bounds = () => app.evaluate(({ BrowserWindow }, id) => {
+      const windows = BrowserWindow.getAllWindows()
+      return [windows.find(win => win.id === id), windows.find(win => win.id !== id)]
+        .map(win => win.getBounds())
+    }, firstWindowId)
+    await expect.poll(async () => {
+      const [a, b] = await bounds()
+      return Math.max(Math.abs(a.width - 1000), Math.abs(a.height - 700),
+        Math.abs(b.width - 940), Math.abs(b.height - 660))
+    }).toBeLessThanOrEqual(1)
 
     const secondClosed = second.waitForEvent('close')
     await second.evaluate(() => {
@@ -96,6 +95,5 @@ test('windows own their tabs and bounds, and dragging a tab outside opens a new 
     if (app) {
       await app.close()
     }
-    rmSync(dataDir, { recursive: true, force: true })
   }
 })

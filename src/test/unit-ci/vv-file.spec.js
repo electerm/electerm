@@ -43,7 +43,8 @@ function runMainTests (getMod) {
     it('absolutises against the current working directory', () => {
       const { resolveVvFile } = getMod()
       assert.strictEqual(resolveVvFile('console.vv'), path.resolve('console.vv'))
-      assert.strictEqual(resolveVvFile('/a/b/console.vv'), '/a/b/console.vv')
+      const absolute = path.resolve('/a/b/console.vv')
+      assert.strictEqual(resolveVvFile(absolute), absolute)
     })
 
     it('returns null for anything that is not a .vv file', () => {
@@ -57,19 +58,20 @@ function runMainTests (getMod) {
   describe('findVvFile', () => {
     it('finds the .vv argument wherever it sits', () => {
       const { findVvFile } = getMod()
+      const file = path.resolve('/a/VM 100.vv')
       assert.strictEqual(
-        findVvFile(['/electron', '/app/app.js', '/a/console.vv']),
-        '/a/console.vv'
+        findVvFile(['/electron', '/app/app.js', file]),
+        file
       )
       // the packaged layout has no script path, so the file is argv[1]
       assert.strictEqual(
-        findVvFile(['/Applications/electerm', '/a/console.vv']),
-        '/a/console.vv'
+        findVvFile(['/Applications/electerm', file]),
+        file
       )
       // flags before or after do not matter
       assert.strictEqual(
-        findVvFile(['/e', '/a/console.vv', '--disable-gpu', '--no-sandbox']),
-        '/a/console.vv'
+        findVvFile(['/e', file, '--disable-gpu', '--no-sandbox']),
+        file
       )
     })
 
@@ -103,7 +105,7 @@ function runMainTests (getMod) {
       const { findVvFile } = getMod()
       assert.strictEqual(
         findVvFile(['/e', '/a/one.vv', '/b/two.vv']),
-        '/a/one.vv'
+        path.resolve('/a/one.vv')
       )
     })
   })

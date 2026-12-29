@@ -1,4 +1,4 @@
-const { _electron: electron } = require('@playwright/test')
+const { _electron: electron, expect: playwrightExpect } = require('@playwright/test')
 const {
   test: it
 } = require('@playwright/test')
@@ -9,57 +9,34 @@ const log = require('./common/log')
 const { expect } = require('./common/expect')
 const appOptions = require('./common/app-options')
 const extendClient = require('./common/client-extend')
-const { spawn } = require('child_process')
-const fs = require('node:fs')
-const os = require('node:os')
-const path = require('path')
+const useMockAI = require('./common/ai-api')
 
 describe('AI Create Quick Command', function () {
-  let aiServer
+  const ai = useMockAI(it)
 
-  it.beforeAll(async () => {
-    const serverPath = path.join(__dirname, 'common', 'ai-api.js')
-    aiServer = spawn('node', [serverPath])
-    await new Promise(resolve => setTimeout(resolve, 1000))
-  })
-
-  it.afterAll(() => {
-    if (aiServer) {
-      aiServer.kill()
+  it('opens the AI Settings tab for recorded commands outside Settings', async () => {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.store?.configLoaded === true)
+      await page.evaluate(() => {
+        window.store.qmRecordedSteps = [{ command: 'pwd', id: 'step', delay: 100 }]
+      })
+      await page.locator('.qm-form-tab-ai').click()
+      await page.locator('.qm-ai-editor textarea').fill('list files')
+      await page.locator('.qm-ai-editor .ant-btn-primary').click()
+      await playwrightExpect(page.locator('.setting-wrap .ai-config-form')).toBeVisible()
+      await playwrightExpect(page.locator('.ai-config-modal')).toHaveCount(0)
+    } finally {
+      await app.close()
     }
   })
 
   it('should create a quick command with AI in the quick command form', async function () {
-    // isolated profile: the quick command generated here must not leak into
-    // other runs, and the profile own http cache can not serve a stale bundle
-    const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-qm-ai-'))
-    const electronApp = await electron.launch({
-      ...appOptions,
-      args: [...appOptions.args, `--user-data-dir=${profileRoot}`],
-      env: {
-        ...appOptions.env,
-        DATA_PATH: path.join(profileRoot, 'data'),
-        XDG_CONFIG_HOME: path.join(profileRoot, 'config')
-      }
-    })
+    const electronApp = await electron.launch(appOptions)
     const client = await electronApp.firstWindow()
     extendClient(client, electronApp)
     await delay(5500)
-
-    log('configure AI')
-    await client.evaluate(() => {
-      return window.store.setConfig({
-        nameAI: 'test',
-        modelAI: 'gpt-3.5-turbo',
-        baseURLAI: 'http://localhost:43434',
-        apiPathAI: '/chat/completions',
-        apiKeyAI: 'test-api-key',
-        roleAI: 'You are a helpful assistant',
-        authHeaderNameAI: 'Authorization: Bearer',
-        languageAI: 'English'
-      })
-    })
-    await delay(500)
 
     log('open quick commands setting')
     await client.evaluate(() => {
@@ -80,7 +57,23 @@ describe('AI Create Quick Command', function () {
     await client.hasElem('.qm-ai-editor')
 
     log('describe the quick command and generate it')
-    await client.setValue('.qm-ai-editor textarea', 'list files and show disk usage')
+    const description = 'list files and show disk usage'
+    const draft = client.locator('.qm-ai-editor textarea')
+    await draft.fill(description)
+    await client.click('.qm-ai-editor .ant-btn-primary')
+    const modal = client.locator('.ai-config-modal')
+    await playwrightExpect(modal.locator('.ai-config-form')).toBeVisible()
+    await client.keyboard.press('Escape')
+    await playwrightExpect(modal).toHaveCount(0)
+    await playwrightExpect(draft).toHaveValue(description)
+
+    log('configure AI')
+    await ai.configure(client, {
+      roleAI: 'You are a helpful assistant',
+      languageAI: 'English'
+    })
+    await delay(500)
+
     await client.click('.qm-ai-editor .ant-btn-primary')
     await delay(2000)
 

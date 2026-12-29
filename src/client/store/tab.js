@@ -2,15 +2,16 @@
  * tabs related functions
  */
 
-import { debounce, isEqual } from 'lodash-es'
+import { isEqual } from 'lodash-es'
 import {
   splitConfig,
   statusMap,
   paneMap,
+  terminalRemoteType,
   maxHistory
 } from '../common/constants'
-import { refs, refsTabs } from '../components/common/ref'
-import message from '../components/common/message'
+import { refs, sharedSshRequests } from '../components/common/ref'
+import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
 import * as ls from '../common/safe-local-storage'
 import deepCopy from 'json-deep-copy'
 import generate from '../common/id-with-stamp'
@@ -20,6 +21,11 @@ import { action } from 'manate'
 import { shouldCaptureTerminalReloadState } from '../components/terminal/ssh-reload-state.js'
 import dangerousSessionFields from '../common/dangerous-session-fields'
 import { distributeTabsEvenly } from '../common/distribute-tabs'
+import { isNativeRdpTab } from '../components/rdp/native-rdp.js'
+import { publishTabEvent } from '../common/widget-tab-events'
+import { bellAttention, bellNotifyAllowed } from '../common/tab-bell'
+import { showDesktopNotification } from '../common/desktop-notification'
+import createTitle from '../common/create-title'
 
 function captureSshSessionState (tab, config) {
   return shouldCaptureTerminalReloadState(tab, config)
@@ -41,6 +47,7 @@ export default Store => {
     store.tabs.forEach(tab => {
       if (tab.host && tab.status !== statusMap.error) {
         tab.status = statusMap.error
+        publishTabEvent('tabStatusChange', tab)
       }
     })
   }
@@ -115,7 +122,7 @@ export default Store => {
       ...oldTab,
       tabCount: store.nextTabCount(),
       id: generate(), // Need to create new ID
-      status: statusMap.processing // Reset status
+      status: isNativeRdpTab(oldTab) ? statusMap.default : statusMap.processing
     }
     delete newTab._reloadState
     // Keepalive is per-session runtime state (the toolbar heartbeat icon /
@@ -123,6 +130,9 @@ export default Store => {
     // reloaded session starts with a fresh terminal that is not sending
     // keepalives, so the flag must not be carried over.
     delete newTab.keepaliveEnabled
+    delete newTab.sshTunnelResults
+    // the reloaded shell has not emitted an OSC title yet; don't show the old one
+    delete newTab.oscTitle
     if (reloadState) {
       newTab._reloadState = reloadState
     }
@@ -151,6 +161,7 @@ export default Store => {
       store[batchProp] = newTab.id
     }
 
+    publishTabEvent('tabOpen', newTab)
     return newTab
   }
 
@@ -165,7 +176,7 @@ export default Store => {
     })
   }
 
-  Store.prototype.duplicateTab = function (tabId) {
+  Store.prototype.duplicateTab = function (tabId, reuseConnection = false) {
     const { store } = window
     const { tabs } = store
 
@@ -176,28 +187,34 @@ export default Store => {
     }
 
     const sourceTab = tabs[targetIndex]
-    const sessionState = captureSshSessionState(sourceTab, store.config)
+    const source = reuseConnection && refs.get(`term-${tabId}`)?.sshShareToken
+    if (reuseConnection && !source) return
+    const sessionState = !reuseConnection && captureSshSessionState(sourceTab, store.config)
     const duplicatedTab = {
       ...deepCopy(sourceTab),
       id: generate(),
       tabCount: store.nextTabCount(),
-      status: statusMap.processing,
+      status: isNativeRdpTab(sourceTab) ? statusMap.default : statusMap.processing,
       isTransporting: undefined
     }
     delete duplicatedTab._reloadState
     // see reloadTab: keepalive is per-session runtime state, never inherited
     delete duplicatedTab.keepaliveEnabled
+    delete duplicatedTab.sshTunnelResults
+    delete duplicatedTab.oscTitle
     if (sessionState) {
       duplicatedTab._reloadState = sessionState
     }
 
     // Insert the duplicated tab after the source tab
     tabs.splice(targetIndex + 1, 0, duplicatedTab)
+    if (reuseConnection) sharedSshRequests.set(tabs[targetIndex + 1], { pid: tabId, token: source })
     store.updateHistory(duplicatedTab)
 
     // Set the duplicated tab as current
     store.activeTabId = duplicatedTab.id
     store[`activeTabId${sourceTab.batch}`] = duplicatedTab.id
+    publishTabEvent('tabOpen', duplicatedTab)
   }
 
   Store.prototype.moveTabToNewWindow = async function (tabId, position) {
@@ -374,17 +391,13 @@ export default Store => {
   Store.prototype.initFirstTab = function (batch) {
     const { store } = window
     if (batch !== undefined) {
-      const newTab = newTerm()
-      newTab.batch = batch // Set batch number
-      store.addTab(newTab)
+      store.addTab(undefined, undefined, batch)
       return
     }
     const { layout } = store
     const batchCount = splitConfig[layout].children || 1
     for (let i = 0; i < batchCount; i++) {
-      const newTab = newTerm()
-      newTab.batch = i // Set batch number
-      store.addTab(newTab)
+      store.addTab(undefined, undefined, i)
     }
   }
 
@@ -398,7 +411,12 @@ export default Store => {
       return
     }
     // Directly update the tab properties
-    Object.assign(tabs[targetIndex], update)
+    const tab = tabs[targetIndex]
+    const previousStatus = tab.status
+    Object.assign(tab, update)
+    if (tab.status !== previousStatus) {
+      publishTabEvent('tabStatusChange', tab)
+    }
   }
 
   Store.prototype.clickTab = function (id, batch) {
@@ -414,22 +432,19 @@ export default Store => {
     store[`activeTabId${batch}`] = id
   }
 
-  Store.prototype.addTab = function (
-    newTab = newTerm(),
-    index,
-    batch
-  ) {
+  Store.prototype.addTab = function (newTab, index, batch) {
+    const isFreshTab = newTab === undefined
+    if (isFreshTab) {
+      newTab = newTerm()
+    }
     if (
       (!newTab.type || newTab.type === 'local') &&
       !newTab.host &&
       !window.store.hasNodePty
     ) {
-      if (window.et.isWebApp || window.et.hideLocalTerminal) {
-        return
-      }
-      return message.warning(
-        'local terminal is not supported, due to node-pty not working in this build'
-      )
+      // Startup reports the failed check once, even with multiple split panes.
+      if (window.store.configLoaded) notifyNodePtyUnavailable()
+      return
     }
     const { store } = window
     const { tabs } = store
@@ -454,6 +469,13 @@ export default Store => {
     // a brand-new tab must not render as keepalive-on while its terminal
     // is not actually sending keepalives.
     delete newTab.keepaliveEnabled
+    delete newTab.sshTunnelResults
+    // oscTitle/autoTitle are internal title state, not creation input: strip
+    // them so external callers can't bypass the OSC gate (autoTitle: fresh only)
+    delete newTab.oscTitle
+    if (!isFreshTab) {
+      delete newTab.autoTitle
+    }
     if (!newTab.id) {
       newTab.id = generate()
     }
@@ -472,6 +494,8 @@ export default Store => {
     store.activeTabId = newTab.id
     store.currentLayoutBatch = batchNum
     store.updateHistory(newTab)
+    publishTabEvent('tabOpen', newTab)
+    return newTab.id
   }
 
   Store.prototype.ipcOpenTab = function (parsed) {
@@ -480,14 +504,6 @@ export default Store => {
     )
     return window.store.addTab(safeTab)
   }
-
-  Store.prototype.clickNextTab = debounce(function () {
-    window.store.clickBioTab(1)
-  }, 100)
-
-  Store.prototype.clickPrevTab = debounce(function () {
-    window.store.clickBioTab(-1)
-  }, 100)
 
   Store.prototype.clickBioTab = function (diff) {
     const { store } = window
@@ -551,7 +567,11 @@ export default Store => {
     if (layout === 'c1') {
       store.setLayout('c2', false)
     }
-    store.addTab(ntb)
+    const newId = store.addTab(ntb)
+    // a clone is an internal copy: restore the auto-placeholder flag addTab stripped
+    if (tab.autoTitle) {
+      store.updateTab(newId, { autoTitle: true })
+    }
   }
 
   // Spread tabs over the panes of a layout with more panes.
@@ -680,8 +700,13 @@ export default Store => {
       'displayRaw',
       'autoReConnect',
       '_reloadState',
-      'isPinned'
+      'isPinned',
+      'oscTitle',
+      'autoTitle'
     ]
+    // A Remote invitation may contain a rotating or static password. Never
+    // copy it from the live tab into synced connection history.
+    if (tab.type === terminalRemoteType) tabPropertiesExcludes.push('password')
     const { history } = store
     const index = history.filter(d => d.id && d.tab).findIndex(d => {
       for (const key in tab) {
@@ -769,25 +794,53 @@ export default Store => {
     store._batchInputSelectedTabIds.add(store.activeTabId)
   })
 
+  // The header can remount during a layout change. Keep its lock and the
+  // four-second activity signal read by MCP with the live session instead.
   Store.prototype.notifyTabOnData = function (tabId) {
-    const tab = refsTabs.get('tab-' + tabId)
-    if (tab) {
-      tab.notifyOnData()
+    const { tabActivity, tabs } = window.store
+    const current = tabActivity.get(tabId)
+    if (current?.type === 'password' || !tabs.some(t => t.id === tabId)) return
+    clearTimeout(current?.timer)
+    const timer = setTimeout(() => tabActivity.delete(tabId), 4000)
+    tabActivity.set(tabId, { type: 'feed', timer })
+  }
+
+  // The terminal in a tab rang the bell (BEL) or sent a notification message
+  // (OSC 9, OSC 777). Shows a bell icon on the tab when it is not shown and, if
+  // the terminalBell setting asks for it, a desktop notification when electerm
+  // is not focused; clicking the notification brings the window back on that
+  // tab.
+  Store.prototype.notifyTabBell = function (tabId, message = '') {
+    const { store } = window
+    const tab = store.tabs.find(t => t.id === tabId)
+    if (!tab) {
+      return
+    }
+    const { mark, desktop } = bellAttention({
+      mode: store._config.terminalBell,
+      visible: store[`activeTabId${tab.batch}`] === tabId,
+      windowFocused: document.hasFocus()
+    })
+    if (mark) {
+      store.ringingTabIds.add(tabId)
+    }
+    // The program controls the message, so hideIP cannot mask a host in it.
+    const text = store._config.hideIP ? '' : message
+    if (desktop && window.Notification?.permission === 'granted' && bellNotifyAllowed(tabId, Date.now(), !!text)) {
+      showBellNotification(tab, text)
     }
   }
 
   Store.prototype.notifyTabPasswordPrompt = function (tabId) {
-    const tab = refsTabs.get('tab-' + tabId)
-    if (tab) {
-      tab.notifyPasswordPrompt()
-    }
+    const { tabActivity, tabs } = window.store
+    if (!tabs.some(t => t.id === tabId)) return
+    clearTimeout(tabActivity.get(tabId)?.timer)
+    tabActivity.set(tabId, { type: 'password' })
   }
 
   Store.prototype.clearTabPasswordPrompt = function (tabId) {
-    const tab = refsTabs.get('tab-' + tabId)
-    if (tab) {
-      tab.clearPasswordPrompt()
-    }
+    const { tabActivity } = window.store
+    if (tabActivity.get(tabId)?.type === 'password') tabActivity.delete(tabId)
   }
 
   Store.prototype.remoteList = function (tabId) {
@@ -803,4 +856,23 @@ export default Store => {
       sftp.localListDebounce()
     }
   }
+}
+
+// Electron prepends the origin to the tag. Windows rejects the resulting
+// toast ID above 64 characters. Tab numbers are unique within one window.
+const bellTagPrefix = 'bell-' + uid() + '-'
+
+// createTitle masks the host when hideIP is on. The tab title comes first, so
+// a message cannot pass for one from another tab.
+function showBellNotification (tab, message) {
+  showDesktopNotification({
+    body: '\u{1F514} ' + createTitle(tab) + (message ? '\n' + message : ''),
+    // One notification per tab on screen: a newer bell replaces the older.
+    tag: bellTagPrefix + tab.tabCount
+  }, () => {
+    const current = window.store.tabs.find(t => t.id === tab.id)
+    if (current) {
+      window.store.clickTab(current.id, current.batch)
+    }
+  })
 }

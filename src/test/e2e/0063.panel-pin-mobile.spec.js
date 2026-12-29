@@ -13,24 +13,12 @@
 
 const { _electron: electron, test } = require('@playwright/test')
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const os = require('node:os')
-const path = require('node:path')
 const appOptions = require('./common/app-options')
 
 test.setTimeout(60000)
 
 test('panel pin and drawer behaviour follow isMobile', async () => {
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-panel-pin-'))
-  const app = await electron.launch({
-    ...appOptions,
-    args: [...appOptions.args, `--user-data-dir=${profileRoot}`],
-    env: {
-      ...appOptions.env,
-      DATA_PATH: path.join(profileRoot, 'data'),
-      XDG_CONFIG_HOME: path.join(profileRoot, 'config')
-    }
-  })
+  const app = await electron.launch(appOptions)
   try {
     let page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded').catch(() => {})
@@ -97,6 +85,28 @@ test('panel pin and drawer behaviour follow isMobile', async () => {
       panelBottom: document.querySelector('.right-side-panel').getBoundingClientRect().bottom
     }))
 
+    const checkTabClearance = async () => {
+      const bounds = await page.evaluate(() => {
+        const tabs = document.querySelector('.layout-item.v1 .tabs')
+        const bar = tabs.getBoundingClientRect()
+        const sidebar = document.querySelector('.sidebar')
+        return {
+          tabLeft: bar.left,
+          tabBottom: bar.bottom,
+          sidebarTop: sidebar.getBoundingClientRect().top,
+          panelTop: sidebar.querySelector('.sidebar-panel').getBoundingClientRect().top,
+          aboveSidebar: tabs.contains(document.elementFromPoint(10, bar.bottom - 1)),
+          sidebarColor: window.getComputedStyle(sidebar).backgroundColor,
+          mainColor: window.getComputedStyle(tabs.closest('.layout-item')).backgroundColor
+        }
+      })
+      assert.equal(bounds.tabLeft, 0)
+      assert.equal(bounds.sidebarTop, bounds.tabBottom)
+      assert.equal(bounds.panelTop, bounds.tabBottom)
+      assert.equal(bounds.aboveSidebar, true)
+      assert.equal(bounds.sidebarColor, bounds.mainColor)
+    }
+
     // --- desktop: both pins present, panels behave as overlay then dock
     await page.setViewportSize({ width: 1200, height: 800 })
     await page.waitForFunction(() => window.store.width === 1200)
@@ -112,7 +122,7 @@ test('panel pin and drawer behaviour follow isMobile', async () => {
     // stops above the 36px footer
     assert.deepEqual(await drawer(), {
       viewport: 1200,
-      left: { left: 43, top: 0, width: 300, height: 800 },
+      left: { left: 43, top: 36, width: 300, height: 764 },
       right: { left: 700, top: 36, width: 500, height: 728 },
       leftHandle: 1,
       rightHandle: 1
@@ -120,6 +130,7 @@ test('panel pin and drawer behaviour follow isMobile', async () => {
     // unpinned: the overlay clears the footer, the open left panel pushes the
     // footer to 43 + 300 (footer-entry.jsx sets that inline)
     assert.deepEqual(await geometry(), { footerLeft: 343, panelBottom: 764 })
+    await checkTabClearance()
 
     await page.evaluate(() => {
       window.store.setRightPanelPinned(true)
@@ -129,6 +140,7 @@ test('panel pin and drawer behaviour follow isMobile', async () => {
     await page.waitForFunction(() => document.querySelector('.is-desktop').classList.contains('pinned'))
     // pinned: the right panel becomes a full-height dock
     assert.equal((await geometry()).panelBottom, 800)
+    await checkTabClearance()
 
     // --- mobile: no pin in either panel, and the dock mode is inert
     await page.setViewportSize({ width: 375, height: 800 })
@@ -144,11 +156,12 @@ test('panel pin and drawer behaviour follow isMobile', async () => {
     // to the bottom edge (footer included) and render no resize handle
     assert.deepEqual(await drawer(), {
       viewport: 375,
-      left: { left: 0, top: 0, width: 375, height: 800 },
+      left: { left: 0, top: 36, width: 375, height: 764 },
       right: { left: 0, top: 36, width: 375, height: 764 },
       leftHandle: 0,
       rightHandle: 0
     })
+    await checkTabClearance()
     // ... and they really paint over the footer, which is what the extra
     // z-index is for. Probed one drawer at a time: they overlap when both are
     // open, and the right one wins there.
@@ -224,13 +237,140 @@ test('panel pin and drawer behaviour follow isMobile', async () => {
     assert.ok(back.rootClasses.includes('pinned'))
     assert.deepEqual(await drawer(), {
       viewport: 1200,
-      left: { left: 43, top: 0, width: 300, height: 800 },
+      left: { left: 43, top: 36, width: 300, height: 764 },
       right: { left: 700, top: 0, width: 500, height: 800 },
       leftHandle: 1,
       rightHandle: 1
     })
   } finally {
     await app.close().catch(() => {})
-    fs.rmSync(profileRoot, { recursive: true, force: true })
+  }
+})
+
+test('desktop panel and new-tab menu handles follow their moving edge', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.waitForFunction(() => window.store.width === 1280)
+    await page.evaluate(() => {
+      Object.assign(window.store, {
+        openedSideBar: 'bookmarks',
+        pinned: true,
+        rightPanelTab: 'info',
+        rightPanelVisible: true
+      })
+    })
+
+    async function resize (selector, direction, key) {
+      const panel = page.locator(selector)
+      const handle = panel.locator('.panel-handle')
+      await handle.waitFor({ state: 'visible' })
+      const before = await panel.boundingBox()
+      const box = await handle.boundingBox()
+      const x = box.x + box.width / 2
+      const y = box.y + box.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + direction * 40, y, { steps: 5 })
+      await page.mouse.up()
+      await page.waitForFunction(([selector, width]) =>
+        document.querySelector(selector).offsetWidth === width, [selector, before.width + 40])
+      const after = await panel.boundingBox()
+      assert.equal(after.x, before.x + (direction < 0 ? -40 : 0))
+      await handle.press(direction > 0 ? 'ArrowLeft' : 'ArrowRight')
+      assert.equal(await page.evaluate(key => Number(window.localStorage.getItem(key)), key), before.width + 30)
+    }
+
+    await resize('.sidebar-list', 1, 'left-sidebar-width')
+    await resize('.right-side-panel', -1, 'right-sidebar-width')
+    await page.locator('.tabs-add-btn').first().click()
+    await resize('.add-menu-right', 1, 'addPanelWidth')
+    await page.keyboard.press('Escape')
+
+    // The last pane has too little room on the right for the saved width.
+    await page.evaluate(() => window.store.setLayout('c3'))
+    await page.locator('.layout-item.v3 .tabs-add-btn:visible').first().click()
+    await resize('.add-menu-left', -1, 'addPanelWidth')
+  } finally {
+    await app.close()
+  }
+})
+
+test('new-tab menu stays in the viewport with a wider saved desktop size', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded)
+    await page.evaluate(() => window.store.setAddPanelWidth(600))
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.locator('.mobile-tabs-extra .tabs-add-btn').click()
+    const menu = page.locator('.add-menu-wrap')
+    const handle = menu.locator('.panel-handle')
+    await handle.waitFor({ state: 'visible' })
+
+    async function checkBounds () {
+      const box = await menu.boundingBox()
+      assert.ok(box.x >= 0 && box.x + box.width <= 375)
+      assert.equal(await handle.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el
+      }), true)
+    }
+
+    await checkBounds()
+    assert.equal(await page.evaluate(() => window.localStorage.getItem('addPanelWidth')), '600')
+    await handle.press('Shift+ArrowLeft')
+    await checkBounds()
+    await handle.press('Shift+ArrowRight')
+    await checkBounds()
+  } finally {
+    await app.close()
+  }
+})
+
+test('keyboard resizing keeps side panel handles inside a narrow desktop window', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded)
+    await page.setViewportSize({ width: 620, height: 800 })
+    await page.waitForFunction(() => window.store.width === 620)
+    await page.evaluate(() => {
+      Object.assign(window.store, {
+        _leftSideBarOpen: true,
+        _rightPanelWidth: 900,
+        _leftSidePanelWidth: 560,
+        rightPanelVisible: true
+      })
+    })
+    const right = page.locator('.right-side-panel .panel-handle')
+    await right.press('Shift+ArrowLeft')
+    // Growing past the viewport limit must not replace the wider saved size.
+    assert.equal(await page.evaluate(() => window.store._rightPanelWidth), 900)
+    const grip = await right.boundingBox()
+    assert.ok(grip.x >= 0)
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(5, grip.y + grip.height / 2, { steps: 4 })
+    await page.mouse.up()
+    assert.equal(await page.evaluate(() => window.store._rightPanelWidth), 900)
+    await page.evaluate(() => {
+      Object.assign(window.store, {
+        rightPanelVisible: false,
+        openedSideBar: 'bookmarks',
+        pinned: true
+      })
+    })
+    const left = page.locator('.sidebar-list .panel-handle')
+    // The desktop handle is mounted but hidden until the pin renders.
+    await left.waitFor({ state: 'visible' })
+    await left.press('Shift+ArrowRight')
+    assert.equal(await page.evaluate(() => window.store._leftSidePanelWidth), 620 - 43)
+    const box = await left.boundingBox()
+    assert.ok(box.x + box.width <= 620)
+  } finally {
+    await app.close()
   }
 })

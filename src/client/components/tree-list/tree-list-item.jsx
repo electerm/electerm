@@ -8,6 +8,7 @@ import classnames from 'classnames'
 import highlight from '../common/highlight'
 import ItemIcon from '../common/item-icon'
 import uid from '../../common/uid'
+import { parseSearchKeywords } from '../../common/search-keywords.js'
 
 function areEqual (prevProps, nextProps) {
   const prevSelected = prevProps.selectedItemId === prevProps.item.id
@@ -16,6 +17,7 @@ function areEqual (prevProps, nextProps) {
   const nextRowSelected = Boolean(nextProps.rowSelected)
 
   return prevProps.isGroup === nextProps.isGroup &&
+    prevProps.ownerId === nextProps.ownerId &&
     prevProps.parentId === nextProps.parentId &&
     prevProps.staticList === nextProps.staticList &&
     prevProps.keyword === nextProps.keyword &&
@@ -36,16 +38,20 @@ function TreeListItem (props) {
     props.onSelect(e)
   }
 
+  // Keep imported IDs typed and intact. The DOM path is only a display
+  // attribute and can contain '#' within an ID.
+  const dragItem = { id: props.item.id, ownerId: props.ownerId, isGroup: props.isGroup }
+
   const onDragOver = e => {
-    props.onDragOver(e)
+    props.onDragOver(e, dragItem)
   }
 
   const onDragStart = e => {
-    props.onDragStart(e)
+    props.onDragStart(e, dragItem)
   }
 
   const onDragEnter = e => {
-    props.onDragEnter(e)
+    props.onDragEnter(e, dragItem)
   }
 
   const onDragLeave = e => {
@@ -53,7 +59,7 @@ function TreeListItem (props) {
   }
 
   const onDrop = e => {
-    props.onDrop(e)
+    props.onDrop(e, dragItem)
   }
 
   const {
@@ -113,12 +119,13 @@ function TreeListItem (props) {
     ? item.title || 'no title'
     : highlight(
       title,
-      props.keyword
+      parseSearchKeywords(props.keyword).include
     )
   const propsAll = {
     className: cls,
     title: titleAll,
     draggable: true,
+    'data-touch-drag': 'bookmark',
     'data-item-id': item.id,
     'data-parent-id': props.parentId,
     'data-is-group': isGroup ? 'true' : 'false',
@@ -129,7 +136,7 @@ function TreeListItem (props) {
     onDrop
   }
   const titleProps = {
-    className: 'tree-item-title elli',
+    className: 'tree-item-title',
     onClick: onSelect,
     'data-item-id': item.id,
     'data-is-group': isGroup ? 'true' : 'false',
@@ -144,7 +151,8 @@ function TreeListItem (props) {
       <div
         {...titleProps}
       >
-        {depthMark}{isGroup ? groupTag : tag}{titleHighlight}
+        {depthMark}{isGroup ? groupTag : tag}
+        <span className='elli'>{titleHighlight}</span>
       </div>
     </div>
   )

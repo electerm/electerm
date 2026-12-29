@@ -92,3 +92,46 @@ describe('getTransferPolicy', () => {
     assert.equal(make({ autoConfirmTransfers: true }).getTransferPolicy().autoConfirm, true)
   })
 })
+
+describe('Zmodem tool command policy', () => {
+  function setup (config, command) {
+    const server = make({ enableSftp: true, enableSftpWrite: true, ...config })
+    const calls = []
+    const tools = {}
+    server.mcpServer = { registerTool (name, schema, handler) { tools[name] = handler } }
+    server.sendToRenderer = async (action, data) => {
+      calls.push(data)
+      return { tabId: 'selected', command }
+    }
+    server.registerTools()
+    return { calls, tools }
+  }
+
+  test('checks the full prepared line before authorizing either direction', async () => {
+    for (const [tool, config, line] of [
+      ['download', { commandBlacklist: 'private' }, "tsz 'private.txt'"],
+      ['download', { commandWhitelist: '^ls$' }, "sz 'notes.txt'"],
+      ['upload', { commandBlacklist: '^rz$' }, 'rz']
+    ]) {
+      const { calls, tools } = setup(config, line)
+      const result = await tools['electerm_zmodem_' + tool]({})
+      assert.equal(result.isError, true)
+      assert.deepEqual(calls.map(c => c.toolName), ['prepare_zmodem'])
+    }
+  })
+
+  test('pins the selected tab, exact command and server policy across IPC', async () => {
+    const command = "tsz 'my file'"
+    const { calls, tools } = setup({ commandWhitelist: '^tsz ' }, command)
+    const args = { remoteFiles: ['my file'], saveFolder: '/tmp', protocol: 'trzsz' }
+    await tools.electerm_zmodem_download({ ...args, transferPolicy: { strict: false } })
+    assert.equal(calls[0].args.direction, 'download')
+    const { expiresAt } = calls[1].transferPolicy
+    assert.ok(expiresAt > Date.now())
+    assert.deepEqual(calls[1], {
+      toolName: 'zmodem_download',
+      args: { ...args, tabId: 'selected' },
+      transferPolicy: { approvedCommand: command, strict: true, autoConfirm: false, expiresAt }
+    })
+  })
+})

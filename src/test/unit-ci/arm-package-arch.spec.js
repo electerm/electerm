@@ -1,0 +1,25 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { assertArm32 } = require('../../build/bin/prepare-linux-arm')
+
+test('ARMv7 packaging rejects native binaries compiled for ARM64 or another architecture', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-arm-arch-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const file = path.join(dir, 'fixture.node')
+  const header = Buffer.alloc(20)
+  header.set([0x7f, 0x45, 0x4c, 0x46, 1, 1])
+  header.writeUInt16LE(40, 18)
+  fs.writeFileSync(file, header)
+  assert.doesNotThrow(() => assertArm32(file))
+  header[4] = 2
+  header.writeUInt16LE(183, 18)
+  fs.writeFileSync(file, header)
+  assert.throws(() => assertArm32(file), /not ELF32/)
+  header[4] = 1
+  header.writeUInt16LE(3, 18)
+  fs.writeFileSync(file, header)
+  assert.throws(() => assertArm32(file), /not ARM/)
+})

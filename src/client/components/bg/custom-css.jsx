@@ -2,14 +2,14 @@
  * ui theme
  */
 
-import { useEffect } from 'react'
+import { useLayoutEffect } from 'react'
 
 const themeDomId = 'custom-css'
 
 export default function CustomCss (props) {
   const { customCss, configLoaded } = props
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (configLoaded) {
       const style = document.getElementById(themeDomId)
       if (style) {

@@ -10,6 +10,7 @@ import SideBarPanel from './sidebar-panel'
 import MenuBtn from '../sys-menu/menu-btn'
 import {
   settingMap,
+  settingRemoteId,
   modals
 } from '../../common/constants'
 import SideIcon from './side-icon'
@@ -23,7 +24,6 @@ const e = window.translate
 
 export default function Sidebar (props) {
   const {
-    height,
     upgradeInfo,
     settingTab,
     settingItem,
@@ -33,16 +33,15 @@ export default function Sidebar (props) {
     // far-left icon bar (43px; 0 when hidden)
     leftSideBarWidth,
     pinned,
-    fileTransfers,
     openedSideBar,
-    transferHistory,
-    transferTab,
     showModal,
     showInfoModal,
     sidebarPanelTab,
     openWidgetsModal,
     zoom,
     leftSideBarIcons,
+    remoteConnectionCount,
+    remoteHostStep,
     widgetInstancesLength,
     isMobile
   } = props
@@ -140,14 +139,8 @@ export default function Sidebar (props) {
   const sidebarProps = {
     className: `sidebar type-${openedSideBar}${leftSideBarWidth === 0 ? ' collapsed' : ''}`,
     style: {
-      width: leftSideBarWidth,
-      height
+      width: leftSideBarWidth
     }
-  }
-  const transferProps = {
-    fileTransfers,
-    transferTab,
-    transferHistory
   }
   return (
     <div {...sidebarProps}>
@@ -157,6 +150,9 @@ export default function Sidebar (props) {
         </div>
         <LeftSidebarIcons
           iconIds={leftSideBarIcons}
+          remoteConnectionCount={remoteConnectionCount}
+          remoteHostStep={remoteHostStep}
+          remoteActive={showSetting && settingItem.id === settingRemoteId}
           handleClickBookmark={handleClickBookmark}
           onNewSsh={onNewSsh}
           openSetting={openSetting}
@@ -171,7 +167,7 @@ export default function Sidebar (props) {
           isSyncingSetting={isSyncingSetting}
           widgetInstancesLength={widgetInstancesLength}
         />
-        <TransferList {...transferProps} />
+        <TransferList />
         <SideIcon
           title={e('about')}
           active={showInfoModal}
@@ -227,8 +223,9 @@ export default function Sidebar (props) {
         sideProps={sideProps}
         setLeftSidePanelWidth={setLeftSidePanelWidth}
         leftSidePanelWidth={leftSidePanelWidth}
-        leftSideBarWidth={leftSideBarWidth}
+        maxLeftSidePanelWidth={props.maxLeftSidePanelWidth}
         isMobile={isMobile}
+        pinned={pinnedActive}
       >
         <SideBarPanel
           pinned={pinnedActive}

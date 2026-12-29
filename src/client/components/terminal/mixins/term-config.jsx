@@ -18,13 +18,14 @@ export const configMixin = {
   },
 
   checkConfigChange (prevProps, props) {
+    if (prevProps.config.keywords !== props.config.keywords) {
+      this.keywordAddon?.setKeywords(props.config.keywords)
+    }
     for (const k of this.terminalConfigProps) {
       const { name, type } = k
       const prev = this.getValue(prevProps, type, name)
       const curr = this.getValue(props, type, name)
-      if (
-        prev !== curr
-      ) {
+      if (this.term && prev !== curr) {
         this.term.options[name] = curr
         if (['fontFamily', 'fontSize'].includes(name)) {
           this.onResize()
@@ -33,6 +34,13 @@ export const configMixin = {
           this.originalFontSize = curr
           this.setState({ fontSizeChanged: false })
         }
+      }
+    }
+
+    if (this.term && prevProps.config.terminalWordSeparator !== props.config.terminalWordSeparator) {
+      this.term.options.wordSeparator = props.config.terminalWordSeparator
+      if (this.pausedTerm) {
+        this.pausedTerm.options.wordSeparator = this.term.options.wordSeparator
       }
     }
 
@@ -74,15 +82,23 @@ export const configMixin = {
     const prevRestoreTerminal = prevProps.config.restoreTerminalSessionOnReload
     const currRestoreTerminal = props.config.restoreTerminalSessionOnReload
 
+    if (this.supportsLocalCwd && prevSftpFollow !== currSftpFollow) {
+      this.setLocalCwdFollow(currSftpFollow)
+    }
+    const followWithShellHook = currSftpFollow && !this.supportsLocalCwd
+    if (prevShowSuggestions && !currShowSuggestions) {
+      this._openSuggestionsDebounced?.cancel()
+      this.closeSuggestions()
+    }
     if (
       (!prevShowSuggestions && currShowSuggestions) ||
-      (!prevSftpFollow && currSftpFollow) ||
+      (!prevSftpFollow && followWithShellHook) ||
       (!prevRestoreTerminal && currRestoreTerminal)
     ) {
       // Config was toggled to true, try to inject shell integration if not already done
       if (this.startupQueue.canInjectShellIntegration() && !this.startupQueue.shellInjected) {
-        this.startupQueue.enqueueShellIntegration(currSftpFollow)
-      } else if (this.startupQueue.shellInjected && currSftpFollow) {
+        this.startupQueue.enqueueShellIntegration(followWithShellHook)
+      } else if (this.startupQueue.shellInjected && followWithShellHook) {
         this.getCwd()
       }
     }
@@ -90,7 +106,8 @@ export const configMixin = {
       !prevSftpFollow &&
       currSftpFollow &&
       this.isLocal() &&
-      isWin
+      isWin &&
+      !this.startupQueue.canInjectShellIntegration()
     ) {
       return this.warnSftpFollowUnsupported()
     }

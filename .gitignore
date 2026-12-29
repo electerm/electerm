@@ -49,6 +49,9 @@ typings/
 # TypeScript cache
 *.tsbuildinfo
 
+# Local npm configuration
+/.npmrc
+
 # Optional npm cache directory
 .npm
 
@@ -117,6 +120,7 @@ dist
 /*.gz
 .vscode
 /test-results
+.electerm-test-proxy-*/
 
 ftp-root
 *.asc
@@ -130,8 +134,10 @@ ftp-root
 .catpaw
 .workbuddy-ai
 /test-results*
+/test-timings
 .codeartsdoer
 .kilo
 .cursor
 .lintcache
 .npmcache
+/data

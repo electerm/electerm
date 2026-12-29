@@ -6,22 +6,15 @@ import { Radio, Button } from 'antd'
 import {
   settingMap,
   connectionMap,
-  terminalSerialType,
-  terminalWebType,
-  terminalRdpType,
-  terminalVncType,
-  terminalLocalType,
-  terminalTelnetType,
-  terminalFtpType,
-  newBookmarkIdPrefix,
-  terminalSpiceType
+  newBookmarkIdPrefix
 } from '../../common/constants'
-import { createTitleWithTag } from '../../common/create-title'
+import createTitle, { createTitleWithTag } from '../../common/create-title'
 import { LoadingOutlined, BookOutlined, RobotOutlined } from '@ant-design/icons'
 import sessionConfig from './config/session-config'
 import renderForm from './render-form'
 import AIBookmarkForm from './ai-bookmark-form'
 import CopyBookmark from './copy-bookmark'
+import { sshFormValues } from '../../common/ssh-auth-fields.js'
 import { isAIDisabled } from '../../common/ai-feature'
 import './bookmark-form.styl'
 
@@ -31,16 +24,7 @@ export default class BookmarkIndex2 extends PureComponent {
   constructor (props) {
     super(props)
     let initType = props.formData.type
-    if (![
-      terminalTelnetType,
-      terminalWebType,
-      terminalLocalType,
-      terminalSerialType,
-      terminalRdpType,
-      terminalVncType,
-      terminalFtpType,
-      terminalSpiceType
-    ].includes(initType)) {
+    if (typeof initType !== 'string' || !Object.hasOwn(sessionConfig, initType)) {
       initType = connectionMap.ssh
     }
     const v = this.getInitAiModeState()
@@ -77,8 +61,8 @@ export default class BookmarkIndex2 extends PureComponent {
     return true
   }
 
-  handleChange = (e) => {
-    this.setState({ bookmarkType: e.target.value })
+  handleChange = (event) => {
+    this.setState({ bookmarkType: event.target.value })
   }
 
   // the form instance lives in FormRenderer, the copy menu lives in the header
@@ -88,10 +72,12 @@ export default class BookmarkIndex2 extends PureComponent {
 
   // same shape the form submits: saved bookmark + what is currently typed
   getFormValues = () => {
-    return {
-      ...this.props.formData,
-      ...(this.form ? this.form.getFieldsValue() : {})
-    }
+    const { formData } = this.props
+    if (!this.form) return { ...formData }
+    const values = this.form.getFieldsValue()
+    return this.state.bookmarkType === connectionMap.ssh
+      ? sshFormValues(this.form, values, formData)
+      : { ...formData, ...values }
   }
 
   handleCancelAiMode = () => {
@@ -99,41 +85,40 @@ export default class BookmarkIndex2 extends PureComponent {
   }
 
   handleToggleAIMode = () => {
-    if (window.store.aiConfigMissing()) {
-      window.store.toggleAIConfig()
-      return
-    }
     this.setState(prev => ({ aiMode: !prev.aiMode }))
   }
 
   renderTypes (bookmarkType, isNew, keys) {
     if (!isNew || this.state.aiMode) return null
-    const filtered = window.et && Array.isArray(window.et.supportSessionTypes)
-      ? keys.filter(k => window.et.supportSessionTypes.includes(k))
-      : keys
+    const supported = window.et.supportSessionTypes
+    const filtered = keys.filter(k =>
+      (!sessionConfig[k].desktopOnly || !window.et.isWebApp) &&
+      (!Array.isArray(supported) || supported.includes(k))
+    )
+    const options = filtered.map(value => ({
+      value,
+      label: sessionConfig[value].label || e(value)
+    }))
     return (
       <Radio.Group
+        aria-label={e('type')}
+        optionType='button'
         buttonStyle='solid'
         size='small'
-        className='mg1l'
+        className='bf-pills bf-types'
+        options={options}
         value={bookmarkType}
-        disabled={!isNew}
         onChange={this.handleChange}
-      >
-        {filtered.map(v => {
-          const txt = v === 'ssh' ? 'Ssh/Sftp' : e(v)
-          return (<Radio.Button key={v} value={v}>{txt}</Radio.Button>)
-        })}
-      </Radio.Group>
+      />
     )
   }
 
   renderTitle (formData, isNew) {
     if (isNew) return null
     return (
-      <b className='mg1x'>
+      <span className='bf-title-tag' title={createTitle(formData)}>
         {createTitleWithTag(formData)}
-      </b>
+      </span>
     )
   }
 
@@ -144,7 +129,7 @@ export default class BookmarkIndex2 extends PureComponent {
     return (
       <Button
         size='small'
-        className='mg1l create-ai-btn'
+        className='create-ai-btn'
         icon={<RobotOutlined />}
         onClick={this.handleToggleAIMode}
       >
@@ -159,10 +144,6 @@ export default class BookmarkIndex2 extends PureComponent {
         onCancel={this.handleCancelAiMode}
       />
     )
-  }
-
-  renderCopy () {
-    return <CopyBookmark getValues={this.getFormValues} />
   }
 
   renderForm () {
@@ -189,17 +170,21 @@ export default class BookmarkIndex2 extends PureComponent {
     const isNew = id.startsWith(newBookmarkIdPrefix)
     const keys = Object.keys(sessionConfig)
     return (
-      <div className='form-wrap pd1x mg2b'>
-        <div className='form-title pd1t pd1x pd2b bold'>
-          <p>
-            <BookOutlined className='mg1r' />
-            <span>
-              {((!isNew ? e('edit') : e('new')) + ' ' + e(settingMap.bookmarks))}
-            </span>
-            {this.renderTitle(formData, isNew)}
-            {this.renderAIButton(isNew)}
-            {this.renderCopy()}
-          </p>
+      <div className='form-wrap bookmark-form-wrap pd1x'>
+        <div className='form-title bf-header'>
+          <div className='bf-heading'>
+            <h2 className='bf-title'>
+              <BookOutlined />
+              <span>
+                {isNew ? e('newBookmark') : `${e('edit')} ${e(settingMap.bookmarks)}`}
+              </span>
+              {this.renderTitle(formData, isNew)}
+            </h2>
+            <div className='bf-heading-actions'>
+              {this.renderAIButton(isNew)}
+              <CopyBookmark getValues={this.getFormValues} />
+            </div>
+          </div>
           {this.renderTypes(bookmarkType, isNew, keys)}
         </div>
         {this.renderForm()}

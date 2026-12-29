@@ -51,7 +51,15 @@ export function estimateMessagesTokens (messages) {
       continue
     }
     total += PER_MESSAGE_OVERHEAD
-    total += estimateTokens(m.content)
+    if (Array.isArray(m.content)) {
+      // Image token cost varies by provider and resolution. Use a rough
+      // per-image allowance rather than counting encoded bytes as text.
+      for (const part of m.content) {
+        total += part.type === 'image_url' ? 1000 : estimateTokens(part.text)
+      }
+    } else {
+      total += estimateTokens(m.content)
+    }
     if (m.role) {
       total += estimateTokens(m.role)
     }
@@ -79,8 +87,8 @@ export function estimateToolsTokens (tools) {
   }
 }
 
-// Best effort hints, checked 2026-09. No provider publishes the window over
-// the API, and relays rename models freely, so this is only a starting point:
+// Best effort hints, checked 2026-12. Model lists don't always include the
+// context window, and relays rename models freely, so this is a starting point:
 // the "Context length" field in the AI config always wins over it.
 // Longest / most specific pattern first -- the list is scanned in order.
 const MODEL_CONTEXT_WINDOWS = [
@@ -89,15 +97,17 @@ const MODEL_CONTEXT_WINDOWS = [
   // 1M class
   [/gpt-6|gpt-5\.6|gpt-5-6/, 1050000],
   [/gemini/, 1048576],
-  [/claude-(opus|sonnet|fable)-5/, 1000000],
-  [/deepseek-v4/, 1000000],
+  [/claude-(opus|sonnet|haiku|fable)-5/, 1000000],
+  [/deepseek-(v4|flash)/, 1000000],
+  [/minimax-m[34]|mistral-large-4/, 1000000],
+  [/glm-5\.4/, 1048576],
   [/qwen3\.(7|8)|qwen3-max|qwen3\.5-max/, 1000000],
   [/kimi-?k3/, 1048576],
 
   // 500k / 400k / 256k class
-  [/grok-4\.6/, 500000],
+  [/grok-4\.[67]/, 500000],
   [/gpt-5/, 400000],
-  [/kimi-?k2\.7/, 262144],
+  [/kimi-?k2\.7|qwen3-coder$/, 262144],
   [/grok-4/, 256000],
 
   // 200k class
@@ -106,7 +116,7 @@ const MODEL_CONTEXT_WINDOWS = [
 
   // 128k class
   [/gpt-4\.1|gpt-4o|gpt-4-turbo|gpt-4-1106|gpt-4-0125/, 128000],
-  [/llama-?[34]/, 131072],
+  [/llama-?[34]|gpt-oss-120b/, 131072],
   [/qwen/, 131072],
   [/kimi|moonshot/, 131072],
   [/glm|zhipu|chatglm/, 131072],
@@ -139,7 +149,7 @@ export function getContextWindow (model, override) {
 }
 
 // The single source of truth for "what gets sent": both the request in
-// ai-chat-history-item.jsx and the indicator in ai-chat.jsx go through here,
+// ai-chat-request.js and the indicator in ai-chat.jsx go through here,
 // so the number on screen is the number that leaves the machine.
 //
 // Returns null when there is no session to build from -- the sender reads
@@ -164,10 +174,19 @@ export function buildSessionMessages ({
     .filter(h => h.chatSessionId === chatSessionId && h.timestamp <= upto)
     .sort((a, b) => a.timestamp - b.timestamp)
 
+  // The target is the final message even when later entries share its timestamp.
+  const target = excludeId === null ? -1 : entries.findIndex(entry => entry.id === excludeId)
+  if (target >= 0) entries.length = target + 1
+
   // A compressed entry replaces everything before it.
   let lastCompressIndex = -1
+  let firstImageIndex = -1
   for (let i = entries.length - 1; i >= 0; i--) {
-    if (entries[i].compressed) {
+    const entry = entries[i]
+    if (firstImageIndex < 0 && entry.omitEarlierImages && (!entry.requestError || i === target)) {
+      firstImageIndex = i
+    }
+    if (entry.compressed) {
       lastCompressIndex = i
       break
     }
@@ -180,18 +199,25 @@ export function buildSessionMessages ({
   const startIndex = lastCompressIndex >= 0 ? lastCompressIndex : 0
   for (let i = startIndex; i < entries.length; i++) {
     const entry = entries[i]
+    if (entry.requestError && i !== target) continue
     if (entry.compressed) {
       messages.push({
         role: 'user',
         content: `Here is a summary of our previous conversation for context:\n\n${entry.response}`
       })
     } else {
-      messages.push({
-        role: 'user',
-        // promptWithAttachments carries the inlined file blocks;
-        // falls back to the plain prompt for legacy entries
-        content: entry.promptWithAttachments || entry.prompt
-      })
+      const text = entry.promptWithAttachments || entry.prompt
+      const images = (entry.attachments || []).filter(a => a.imageFile || a.dataUrl)
+      const omitted = i < firstImageIndex && images.length > 0
+      const content = images.length && !omitted
+        ? [
+            ...(text ? [{ type: 'text', text }] : []),
+            ...images.map(a => a.imageFile
+              ? { type: 'image_url', imageRef: { sessionId: chatSessionId, file: a.imageFile, key: a.imageKey, mime: a.imageType } }
+              : { type: 'image_url', image_url: { url: a.dataUrl } })
+          ]
+        : (omitted && !text ? '[Earlier image omitted]' : text)
+      messages.push({ role: 'user', content })
       if (entry.response && entry.id !== excludeId) {
         messages.push({ role: 'assistant', content: entry.response })
       }
@@ -234,13 +260,15 @@ export function summarizeContext (messages, { model, contextLength, tools } = {}
 
 export function formatTokens (n) {
   const v = Number(n) || 0
-  if (v < 1000) {
+  // Each bound is where the shorter form would round up to the next one,
+  // so 9,950 reads "10k" and 999,500 reads "1.0M", not "10.0k" and "1000k"
+  if (v < 999.5) {
     return String(Math.round(v))
   }
-  if (v < 10000) {
+  if (v < 9950) {
     return (v / 1000).toFixed(1) + 'k'
   }
-  if (v < 1000000) {
+  if (v < 999500) {
     return Math.round(v / 1000) + 'k'
   }
   return (v / 1000000).toFixed(1) + 'M'

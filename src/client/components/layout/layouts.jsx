@@ -3,20 +3,21 @@ import {
 } from '../../common/constants'
 import LayoutItem from './layout-item'
 import pixed from './pixed'
+import { getSplitAxes } from './layout-splits.js'
+import DragHandle from '../common/drag-handle'
 
 export default function LayoutWrap (props) {
   const {
     children,
+    store,
     layout,
     wrapStyles,
     handleStyles,
     layoutStyle,
-    handleMousedown
+    splits
   } = props
-  const {
-    children: childrenCount,
-    handle: handleCount
-  } = splitConfig[layout]
+  const { children: childrenCount } = splitConfig[layout]
+  const axes = getSplitAxes(layout)
   const wrapStyle = {
     className: 'layout-wrap layout-wrap-' + layout,
     style: layoutStyle
@@ -42,21 +43,26 @@ export default function LayoutWrap (props) {
         })
       }
       {
-        new Array(handleCount).fill(0).map((v, i) => {
-          const itemProps = {
-            className: 'layout-handle h' + (i + 1),
-            'data-layout': layout,
-            'data-index': i,
-            style: handleStyles[i],
-            onMouseDown: handleMousedown
-          }
-          return (
-            <div
-              key={i + 'layout-handle'}
-              {...itemProps}
-            />
-          )
-        })
+        axes.map((axis, i) => (
+          <DragHandle
+            key={layout + '-' + i}
+            className={`layout-handle h${i + 1} layout-handle-${axis}`}
+            data-layout={layout}
+            data-index={i}
+            data-axis={axis}
+            style={pixed(handleStyles[i])}
+            axis={axis}
+            value={splits[i] * 100}
+            onResize={(value, finished, total) => {
+              store.setLayoutSplit(i, value / 100, total)
+              if (finished) store.saveLayoutSplits()
+            }}
+            onReset={total => {
+              store.resetLayoutSplit(i, total)
+              store.saveLayoutSplits()
+            }}
+          />
+        ))
       }
     </div>
   )

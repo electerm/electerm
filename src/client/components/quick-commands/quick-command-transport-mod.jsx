@@ -2,6 +2,7 @@ import BookmarkTransport from '../tree-list/bookmark-transport'
 import download from '../../common/download'
 import time from '../../common/time'
 import { runImportTask } from '../../common/import-task'
+import { validateImportIds } from '../../common/validate-import-ids.js'
 
 const e = window.translate
 
@@ -15,6 +16,7 @@ export default class QmTransport extends BookmarkTransport {
       : await window.fs.readFile(file.filePath)
     try {
       const arr = JSON.parse(txt)
+      validateImportIds(arr, this.name)
       const state = store[this.name]
       const existing = new Set(state.map(v => v.id))
       const fresh = arr.filter(bg => !existing.has(bg.id))

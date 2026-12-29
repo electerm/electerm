@@ -1,9 +1,15 @@
 import { notification } from '../common/notification'
+import message from '../common/message'
 import { CopyOutlined } from '@ant-design/icons'
 import { copy } from '../../common/clipboard'
 import { maskUrl } from '../../common/mask-url'
 
-export function showMsg (message, type = 'success', serverInfo = null, duration = 10, description = '') {
+export function showMsg (text, type = 'success', serverInfo = null, duration = 10, description = '') {
+  if (type === 'success' && !serverInfo && !description) {
+    message.success(<span className='widget-run-message'>{text || window.translate('finished')}</span>, duration)
+    return
+  }
+
   const handleCopy = () => {
     if (serverInfo && serverInfo.url) {
       copy(serverInfo.url)
@@ -28,7 +34,7 @@ export function showMsg (message, type = 'success', serverInfo = null, duration 
   }
 
   notification[type]({
-    message,
+    message: text,
     description: desc,
     duration
   })

@@ -13,7 +13,10 @@ async function getPort (fromPort = 30975) {
     port = parseInt(serverPort, 10)
     return port
   }
-  port = await getFreePort({ from: fromPort })
+  // Concurrent test apps would all probe the same port before any backend
+  // child has time to bind it. Each worker starts in its own probe range.
+  const testPort = process.env.NODE_TEST && Number(process.env.E2E_SERVER_PORT)
+  port = await getFreePort({ from: testPort || fromPort })
   return port
 }
 

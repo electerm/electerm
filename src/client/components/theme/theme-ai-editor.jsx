@@ -11,6 +11,7 @@ import {
   LoadingOutlined
 } from '@ant-design/icons'
 import message from '../common/message'
+import { useAIConfig } from '../ai/ai-config-modal'
 import { appendMandatoryGuardrails } from '../ai/ai-guardrails'
 import AiHistory, { addHistoryItem } from '../ai/ai-history.jsx'
 import HelpIcon from '../common/help-icon'
@@ -72,7 +73,7 @@ const themePropDescriptions = {
  * @return {string}
  */
 function buildThemePrompt (description) {
-  const lang = window.store.config.languageAI || window.store.getLangName()
+  const lang = window.store.activeAIConfig?.languageAI || window.store.getLangName()
   const fieldList = requiredThemeProps
     .map(key => `  ${key}=${themePropDescriptions[key] || 'color value'}`)
     .join('\n')
@@ -135,6 +136,7 @@ function normalizeGeneratedTheme (raw) {
 
 export default function ThemeAiEditor (props) {
   const { onChange, disabled } = props
+  const { ensureAIConfig, configModal } = useAIConfig()
   const [description, setDescription] = useState(() => getItem(STORAGE_KEY_DESC) || '')
   const [loading, setLoading] = useState(false)
 
@@ -146,16 +148,13 @@ export default function ThemeAiEditor (props) {
     if (disabled) {
       return
     }
-    if (window.store.aiConfigMissing()) {
-      window.store.toggleAIConfig()
-      return
-    }
     if (!description.trim()) {
       return message.warning(e('description') + ' required')
     }
+    if (!ensureAIConfig()) return
     setLoading(true)
     try {
-      const config = window.store.config
+      const config = window.store.activeAIConfig
       const prompt = buildThemePrompt(description)
       const aiResponse = await window.pre.runGlobalAsync(
         'AIchat',
@@ -205,6 +204,7 @@ export default function ThemeAiEditor (props) {
 
   return (
     <div className='theme-ai-editor'>
+      {configModal}
       <div className='pd1b'>
         <Alert
           type='info'

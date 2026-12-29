@@ -5,6 +5,7 @@ import BookmarkTransport from '../tree-list/bookmark-transport'
 import download from '../../common/download'
 import time from '../../common/time'
 import { runImportTask } from '../../common/import-task'
+import { validateImportIds } from '../../common/validate-import-ids.js'
 import { normalizeTrigger } from '../../store/trigger'
 import { validateTriggers } from '../terminal/automation/trigger-engine'
 
@@ -20,6 +21,7 @@ export default class TriggerTransport extends BookmarkTransport {
       : await window.fs.readFile(file.filePath)
     try {
       const arr = JSON.parse(txt).map(normalizeTrigger)
+      validateImportIds(arr, this.name)
       const errors = validateTriggers(arr)
       if (errors.length) {
         throw new Error(errors[0])

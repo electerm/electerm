@@ -4,6 +4,8 @@
 
 const { request } = require('http')
 const { isIP } = require('net')
+const { unescape } = require('querystring')
+const formatHostPort = require('../common/format-host-port')
 
 /**
  * url hostname without the brackets a URL keeps around an IPv6 literal
@@ -49,10 +51,12 @@ module.exports = (initOptions) => {
   // use http proxy
   const {
     protocol,
-    hostname,
-    username,
-    password
+    hostname
   } = proxyURL
+  // URL percent-encodes special characters in the credentials, even when they
+  // were typed as is, and the proxy expects the plain text
+  const username = unescape(proxyURL.username)
+  const password = unescape(proxyURL.password)
   const proxyPort = Number(proxyURL.port)
   const proxyHost = proxyURL.host
   if (protocol === 'http:' || protocol === 'https:') {
@@ -67,7 +71,7 @@ module.exports = (initOptions) => {
         hostname: plainHostname(hostname),
         port: proxyPort,
         host: proxyHost,
-        path: `${host}:${port}`,
+        path: formatHostPort(host, port),
         method: 'CONNECT',
         timeout: readyTimeout,
         headers: {}

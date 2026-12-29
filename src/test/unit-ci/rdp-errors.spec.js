@@ -10,7 +10,8 @@ const net = require('net')
 const {
   buildRDCleanPathError,
   rdCleanPathErrorFor,
-  performRDPHandshake
+  performRDPHandshake,
+  setupRelay
 } = require('../../app/server/rdp-proxy')
 const { checkHost, tcpOpen, pingArgs, pingAnswered } = require('../../app/lib/check-host')
 
@@ -26,6 +27,12 @@ before(async () => {
   negotiationText = mod.negotiationText
   const logon = await import('../../client/components/rdp/rdp-logon.js')
   logonSettings = logon.logonSettings
+})
+
+test('a lost port during the handshake response releases the RDP transport before relay starts', () => {
+  let destroyed = false
+  setupRelay({ readyState: 3 }, { destroy () { destroyed = true } })
+  assert.equal(destroyed, true)
 })
 
 describe('RDP logon: NLA is the bookmark decision', () => {

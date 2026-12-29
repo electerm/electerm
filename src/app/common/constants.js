@@ -29,9 +29,14 @@ exports.serverManagedConfigKeys = [
   'terminalTypes'
 ]
 
+exports.transferKeys = ['pause', 'resume', 'destroy']
+
 exports.instSftpKeys = [
   'connect',
   'list',
+  'listPage',
+  'acceptDirectory',
+  'discardDirectory',
   'download',
   'upload',
   'mkdir',
@@ -48,5 +53,7 @@ exports.instSftpKeys = [
   'mv',
   'cp',
   'readFile',
-  'writeFile'
+  'uploadClipboardImage',
+  'writeFile',
+  'openWithDefaultApp'
 ]

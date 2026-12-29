@@ -1,9 +1,9 @@
-import { useRef, useEffect } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { copy } from '../../common/clipboard'
 import Link from '../common/external-link'
-import { Tag, Popconfirm, Button, Alert } from 'antd'
+import MarkdownLink from '../common/markdown-link'
+import { Popconfirm, Button, Alert } from 'antd'
 import {
   CopyOutlined,
   PlayCircleOutlined,
@@ -11,26 +11,19 @@ import {
   FlagFilled
 } from '@ant-design/icons'
 import getBrand from './get-brand'
+import { findAIPreset, formatAIPresetLinkLabel, getAIPresets } from './ai-presets'
 import CopyIcon from './copy-icon'
 
 const e = window.translate
 
 const enableAIFlag = !!(window.et && window.et.enableAIFlag)
 
-export default function AIOutput ({ item }) {
-  const outputRef = useRef(null)
+export default function AIOutput ({ item, response }) {
   const {
-    response,
     baseURLAI,
     nameAI,
     modelAI
   } = item
-
-  useEffect(() => {
-    if (outputRef.current) {
-      outputRef.current.scrollTop = outputRef.current.scrollHeight
-    }
-  }, [response])
 
   if (!response && !(item.flagged && enableAIFlag)) {
     return null
@@ -126,46 +119,51 @@ export default function AIOutput ({ item }) {
   }
 
   function renderBrand () {
-    if (!brand) {
+    const preset = findAIPreset(baseURLAI, getAIPresets())
+    const providerUrl = preset?.siteUrl || brandUrl
+    const providerName = brand || preset?.nameAI
+    if (!providerUrl || !providerName) {
       return null
     }
     const nameLabel = nameAI || modelAI
-    const label = nameLabel ? `${brand}:${nameLabel}` : brand
+    const label = formatAIPresetLinkLabel(
+      nameLabel ? `${providerName} · ${nameLabel}` : providerName,
+      preset
+    )
     return (
-      <div className='pd1y'>
-        <Link to={brandUrl}>
-          <Tag>{label}</Tag>
-        </Link>
-      </div>
+      <Link className='ai-answer-provider' to={providerUrl}>{label}</Link>
     )
   }
 
   // remark-gfm: react-markdown only does CommonMark by default, so GFM tables
   // (and strikethrough / task lists / autolinks) arrive as literal text.
   // Styling for the resulting table lives in ai.styl.
+  //
+  // `a`: an AI answer is untrusted content, and a bare anchor click would load
+  // the target into this window, preload bridge included. MarkdownLink keeps
+  // external links going to the system browser and everything else inert.
   const mdProps = {
     children: response,
     remarkPlugins: [remarkGfm],
     components: {
-      code: renderCode
+      code: renderCode,
+      a: MarkdownLink
     }
   }
 
   return (
-    <div className='ai-stream-output' ref={outputRef}>
-      {renderFlag()}
-      <div className='pd1'>
-        {item.flagged && enableAIFlag
-          ? <Alert type='warning' message='user flagged as harmful info' />
-          : (
-            <>
-              {renderBrand()}
-              <ReactMarkdown {...mdProps} />
-              <div className='ai-output-actions'>
-                <CopyIcon text={response} />
-              </div>
-            </>
-            )}
+    <div className='ai-stream-output'>
+      {item.flagged && enableAIFlag
+        ? <Alert type='warning' title='user flagged as harmful info' />
+        : <div className='ai-answer-text'><ReactMarkdown {...mdProps} /></div>}
+      <div className='ai-output-actions'>
+        {!(item.flagged && enableAIFlag) && (
+          <>
+            <CopyIcon text={response} />
+            {renderBrand()}
+          </>
+        )}
+        {renderFlag()}
       </div>
     </div>
   )

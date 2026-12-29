@@ -2,18 +2,19 @@ const {
   app
 } = require('electron')
 const { createWindow } = require('./create-window')
+const { waitForWindowPlacement } = require('./window-control')
 const {
+  isWin,
   packInfo
 } = require('../common/runtime-constants')
-const { initCommandLine } = require('./command-line')
+const { initCommandLine, configureMcpLaunch, exitWithMcpError, withoutMcpLaunchArgs, secondInstanceCommandLine } = require('./command-line')
 const globalState = require('./glob-state')
 const { getUserConfigNoEnc, getDbConfig } = require('./get-config')
 const {
   setupDeepLinkHandlers
 } = require('./deep-link')
 const { setupVvFileHandlers, openVvFileFromOs } = require('./vv-file-open')
-const { findVvFile } = require('../common/vv-file')
-const { handleSingleInstance } = require('./single-instance')
+const { handleSingleInstance, forwardSecondInstance } = require('./single-instance')
 const { setupCrashReporter, setupCommandLineSwitches } = require('./crash-reporter')
 const { registerWidgetScheme, initWidgetProtocol } = require('../widgets/protocol')
 
@@ -26,6 +27,7 @@ registerWidgetScheme()
 
 exports.createApp = async function () {
   app.setName(packInfo.name)
+  if (isWin) app.on('will-quit', waitForWindowPlacement)
   // Set desktop name so Linux taskbars (e.g. UOS/Deepin dde-dock) can match
   // the window to the .desktop file embedded in the AppImage.
   if (process.platform === 'linux' && app.setDesktopName) {
@@ -35,6 +37,10 @@ exports.createApp = async function () {
 
   const progs = initCommandLine()
   const opts = progs?.options
+  if (opts?.mcpConfigFile !== undefined && !opts.mcp) {
+    exitWithMcpError('--mcp-config-file requires --mcp')
+    return app
+  }
   globalState.set('serverPort', opts?.serverPort)
 
   const { allowMultiInstance = false } = await getUserConfigNoEnc()
@@ -51,18 +57,19 @@ exports.createApp = async function () {
     const isPrimaryInstance = await handleSingleInstance(progs)
 
     if (!isPrimaryInstance) {
+      if (opts?.mcp) {
+        console.error('--mcp requires a fresh launch. Quit the running Electerm instance first.')
+        app.exit(1)
+        return app
+      }
       app.quit()
       return app
     }
-
-    // Also use Electron's built-in lock as a fallback
-    app.requestSingleInstanceLock()
   }
 
-  app.on('before-quit', () => {
-    globalState.set('quitting', true)
-  })
-  app.on('second-instance', (event, commandLine) => {
+  app.on('before-quit', event => require('./on-close').beforeQuit(event))
+  app.on('second-instance', (event, commandLine, cwd, additionalData) => {
+    if (withoutMcpLaunchArgs(commandLine).length !== commandLine.length) return
     const newWindowFlag = commandLine.includes('--new-window')
     if (newWindowFlag) {
       createWindow(conf)
@@ -76,19 +83,14 @@ exports.createApp = async function () {
     //
     // The socket path above (single-instance.js) already forwards the same
     // payload; this is the fallback for when only Electron's own lock fired.
-    const vvFile = findVvFile(commandLine)
-    if (vvFile) {
-      openVvFileFromOs(vvFile)
+    const launch = secondInstanceCommandLine(commandLine, cwd, additionalData)
+    if (launch?.vvFile) {
+      openVvFileFromOs(launch.vvFile)
       return
     }
-    const win = globalState.get('win')
-    if (win) {
-      if (win.isMinimized()) {
-        win.restore()
-      }
-      win.focus()
-    }
+    forwardSecondInstance(launch)
   })
+  configureMcpLaunch(allowMultiInstance)
   app.whenReady().then(async () => {
     conf = await getDbConfig()
     initWidgetProtocol()

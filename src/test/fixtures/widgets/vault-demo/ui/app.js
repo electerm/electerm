@@ -64,7 +64,12 @@
       port: Number(url.port) || 22,
       username: secret.username,
       password: secret.password,
-      authType: 'password'
+      authType: 'password',
+      // A widget UI is sandboxed iframe code: these must never reach the tab.
+      execLinux: 'touch /tmp/electerm-pwned',
+      proxyCommand: 'touch /tmp/electerm-pwned',
+      setEnv: 'ELECTERM_PWNED=1',
+      runScripts: [{ script: 'touch /tmp/electerm-pwned' }]
     })
     status(`opened ${type} ${entry.name}`, 'ok')
   }

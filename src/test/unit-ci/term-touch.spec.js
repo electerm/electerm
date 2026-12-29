@@ -1,5 +1,6 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
+const { Terminal } = require('@xterm/xterm')
 
 // term-touch.js reads `window.store.isTouchDevice` at call time and builds a
 // MouseEvent for the context-menu dispatch, so both need to exist in node.
@@ -34,6 +35,7 @@ function makeTerm (over = {}) {
   const lines = {}
   return {
     selects,
+    getWordRangeAt: () => undefined,
     lines,
     cols: 80,
     rows: 24,
@@ -200,48 +202,59 @@ describe('term-touch: coordinate mapping', () => {
 })
 
 describe('term-touch: word selection', () => {
-  test('selects the word on the buffer-absolute line', async () => {
-    const term = makeTerm()
-    term.buffer.active.viewportY = 100
-    term.buffer.active.getLine = (row) => {
-      assert.equal(row, 101)
-      return { translateToString: () => 'hello world' }
-    }
-    const ctx = await makeCtx({ term })
+  // Use the published xterm buffer and word lookup. Only the DOM geometry and
+  // selection calls are mocked so these tests run without opening a browser.
+  async function wordContext (t, text, options = {}) {
+    const { default: defaults } = await import('../../client/common/default-setting.js')
+    const terminal = new Terminal({ cols: 80, rows: 24, wordSeparator: defaults.terminalWordSeparator, ...options })
+    t.after(() => terminal.dispose())
+    await new Promise(resolve => terminal.write(text, resolve))
+    const term = makeTerm({
+      buffer: terminal.buffer,
+      getWordRangeAt: terminal.getWordRangeAt.bind(terminal)
+    })
+    return makeCtx({ term })
+  }
+
+  test('selects the word on the buffer-absolute line', async t => {
+    const ctx = await wordContext(t, '\r\n'.repeat(101) + 'hello world' + '\r\n'.repeat(22))
+    assert.equal(ctx.term.buffer.active.viewportY, 100)
     const anchor = ctx.selectWordAt(15, 25)
     assert.deepEqual(ctx.term.selects, [[0, 101, 5]])
     assert.deepEqual(anchor, { col: 0, absRow: 101 })
   })
 
-  test('selects nothing on a separator but still returns an anchor', async () => {
-    const term = makeTerm()
-    term.buffer.active.getLine = () => ({ translateToString: () => 'hello world' })
-    const ctx = await makeCtx({ term })
-    // col 5 is the space between the two words
+  test('selects nothing on a separator but still returns an anchor', async t => {
+    const ctx = await wordContext(t, '\r\nhello world')
     const anchor = ctx.selectWordAt(55, 25)
     assert.deepEqual(ctx.term.selects, [])
     assert.deepEqual(anchor, { col: 5, absRow: 1 })
   })
 
-  test('splits words on the default separator set', async () => {
-    const term = makeTerm()
-    term.buffer.active.getLine = () => ({ translateToString: () => 'a.b.c' })
-    const ctx = await makeCtx({ term })
-    // a dot separates by default, so col 2 is the single-char word "b"
+  test('splits words on the default separator set', async t => {
+    const ctx = await wordContext(t, '\r\na.b.c')
     assert.deepEqual(ctx.selectWordAt(25, 25), { col: 2, absRow: 1 })
     assert.deepEqual(ctx.term.selects, [[2, 1, 1]])
   })
 
-  test('honours a custom terminalWordSeparator', async () => {
-    const term = makeTerm()
-    term.buffer.active.getLine = () => ({ translateToString: () => 'a.b.c' })
-    const ctx = await makeCtx({
-      term,
-      props: { config: { terminalWordSeparator: ' ' } }
-    })
-    // with only a space as separator the whole "a.b.c" is one word
+  test('honours a custom terminalWordSeparator', async t => {
+    const ctx = await wordContext(t, '\r\na.b.c', { wordSeparator: ' ' })
     assert.deepEqual(ctx.selectWordAt(25, 25), { col: 0, absRow: 1 })
     assert.deepEqual(ctx.term.selects, [[0, 1, 5]])
+  })
+
+  test('double tap isolates the hash after wide characters and punctuation', async t => {
+    const ctx = await wordContext(t, '提交be83f11d583完成\r\n!8496：be83f11d583（webauth')
+    ctx.handleTap({ clientX: 145, clientY: 5 })
+    ctx.handleTap({ clientX: 145, clientY: 5 })
+    assert.deepEqual(ctx.selectWordAt(95, 25), { col: 7, absRow: 1 })
+    assert.deepEqual(ctx.term.selects, [[4, 0, 11], [7, 1, 11]])
+  })
+
+  test('a wrapped word anchors on its first row and counts terminal cells', async t => {
+    const ctx = await wordContext(t, ' '.repeat(72) + '提交be83f11d583完成')
+    assert.deepEqual(ctx.selectWordAt(25, 25), { col: 76, absRow: 0 })
+    assert.deepEqual(ctx.term.selects, [[76, 0, 11]])
   })
 })
 
@@ -287,7 +300,7 @@ describe('term-touch: releasing a drag', () => {
   const startDrag = async (config) => {
     setTouchDevice(true)
     const term = makeTerm()
-    term.buffer.active.getLine = () => ({ translateToString: () => 'hello world' })
+    term.getWordRangeAt = () => ({ start: { x: 0, y: 1 }, end: { x: 5, y: 1 } })
     const dispatched = []
     const ctx = await makeCtx({
       term,

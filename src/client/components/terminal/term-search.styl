@@ -10,7 +10,9 @@
     color #aaa
 .term-search-wrap
   position absolute
-  top 100px
   right 5px
+  max-width calc(100% - 10px)
   z-index 200
   background var(--main)
+  .ant-input-suffix
+    flex-wrap wrap

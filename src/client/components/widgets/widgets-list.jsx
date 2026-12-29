@@ -1,6 +1,7 @@
 /**
  * widgets list
  */
+import ListItemActions from '../common/list-item-actions'
 import React, { useState, useEffect } from 'react'
 import {
   Button,
@@ -15,6 +16,7 @@ import {
   WarningOutlined
 } from '@ant-design/icons'
 import WidgetInstances from './widget-instances'
+import WidgetContact from './widget-contact'
 import WidgetImportModal from './widget-import-modal'
 import OnlineWidgets from './online-widgets'
 import HelpIcon from '../common/help-icon'
@@ -31,8 +33,6 @@ import {
 
 const e = window.translate
 
-// Where "how do I write one / where do I get one" is answered. Kept next to the
-// import button because that is the moment the question comes up.
 const WIDGET_WIKI = 'https://github.com/electerm/electerm/wiki/User-widget-guide'
 
 export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) {
@@ -139,6 +139,7 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
     const item = installed.find(w => w.id === result.id)
     if (item) {
       onClickWidget(item)
+      await window.store.startInstalledAssetWidget(item)
     }
   }
 
@@ -162,7 +163,14 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
   const handleDelete = async (widget) => {
     try {
       await window.pre.runGlobalAsync('deleteWidget', widget.id)
+      // the launch list lives in the renderer, so uninstalling has to clear it
+      // here: a leftover entry tries to start a folder that is gone, on every
+      // launch
+      window.store.forgetWidgetAutoRun(widget.id)
       await loadWidgets()
+      // deleting stops whatever the widget had running, and the instance list
+      // is the main process's (see refreshWidgetInstances)
+      await window.store.refreshWidgetInstances()
       if (activeItemId === widget.id) {
         window.store.closeWidgetInstance()
       }
@@ -233,7 +241,9 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
         >
           {tag}{titleHighlight || e('new')}
         </div>
-        {renderWidgetActions(widget)}
+        <ListItemActions>
+          {renderWidgetActions(widget)}
+        </ListItemActions>
       </div>
     )
   }
@@ -245,10 +255,10 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
 
     return (
       <div className='item-list item-type-widgets'>
-        {/* its own row, above the search box: as a search addon the import
-            icon looked like part of the search feature. The help icon points at
-            the wiki page from the same row, so "where do I get a widget?" is
-            answered where the button is. */}
+        {/* On narrow screens the empty detail panel is hidden behind the list. */}
+        {!activeItemId && store.innerWidth <= settingPanelMobileBreakpoint && (
+          <div className='pd1y'><WidgetContact /></div>
+        )}
         <div className='pd1y widgets-import-row'>
           <Button
             block
@@ -256,13 +266,15 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
             onClick={() => setImportOpen(true)}
           >
             {e('import')}
+            <span onClick={event => event.stopPropagation()}>
+              <HelpIcon link={WIDGET_WIKI} />
+            </span>
           </Button>
-          <HelpIcon link={WIDGET_WIKI} />
         </div>
         <div className='pd1y'>
           <Input.Search
             type='text'
-            placeholder='Search widgets...'
+            placeholder={e('search')}
             value={keyword}
             onChange={handleSearch}
             className='form-control'
@@ -285,7 +297,7 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
       },
       {
         key: 'online',
-        label: 'Online',
+        label: e('online'),
         children: null
       },
       {

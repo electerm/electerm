@@ -4,11 +4,12 @@
  */
 
 import React from 'react'
+import { autoRun } from 'manate'
 import { shortcutExtend } from './shortcut-handler.js'
-import { throttle } from 'lodash-es'
-import {
-  typeMap
-} from '../../common/constants'
+import { TabSwitcher } from './tab-switcher.js'
+import { getKeyCombo } from './terminal-key-combo.js'
+import { debounce, throttle } from 'lodash-es'
+import { splitConfig } from '../../common/constants'
 import { refs, refsStatic } from '../common/ref'
 import keyControlPressed from '../../common/key-control-pressed'
 import keyPressed from '../../common/key-pressed'
@@ -22,20 +23,91 @@ function isInputActive () {
   )
 }
 
+// Keep both existing sequential delays together so switching modes can
+// cancel pending steps before they interrupt a live MRU cycle.
+function sequentialShortcut (direction) {
+  const select = debounce(() => window.store.clickBioTab(direction), 100)
+  const step = throttle(select, 500)
+  return {
+    step,
+    cancel () {
+      step.cancel()
+      select.cancel()
+    }
+  }
+}
+
 class ShortcutControl extends React.PureComponent {
+  tabSwitcher = new TabSwitcher()
+
   componentDidMount () {
-    const onEvent = this.handleKeyboardEvent.bind(this)
+    this.tabWatch = autoRun(() => {
+      if (window.store._config.tabSwitchingOrder === 'mru') this.cancelSequentialTabs()
+      this.tabSwitcher.sync(window.store)
+    })
+    this.tabWatch.start()
+    window.addEventListener('blur', this.finishTabSwitch)
+    document.addEventListener('focusin', this.onFocusIn, true)
+    document.addEventListener('keyup', this.onKeyUp, true)
     document.addEventListener('keydown', this.onEvent, true)
-    document.addEventListener('mousedown', onEvent)
-    document.addEventListener('mousewheel', onEvent)
+    document.addEventListener('mousedown', this.onMouseDown)
+    document.addEventListener('wheel', this.onTerminalWheel, { capture: true, passive: false })
+    document.addEventListener('wheel', this.onWheel, { passive: false })
+  }
+
+  componentWillUnmount () {
+    this.tabWatch.stop()
+    this.cancelSequentialTabs()
+    window.removeEventListener('blur', this.finishTabSwitch)
+    document.removeEventListener('focusin', this.onFocusIn, true)
+    document.removeEventListener('keyup', this.onKeyUp, true)
+    document.removeEventListener('keydown', this.onEvent, true)
+    document.removeEventListener('mousedown', this.onMouseDown)
+    document.removeEventListener('wheel', this.onTerminalWheel, true)
+    document.removeEventListener('wheel', this.onWheel)
+  }
+
+  finishTabSwitch = () => this.tabSwitcher.finish()
+
+  onFocusIn = e => {
+    if (!this.tabSwitcher.cycle) return
+    // A live preview can focus the newly visible terminal. Moving focus
+    // within that session or into another part of the UI ends traversal.
+    const session = e.target.closest('.session-current')
+    if (!session || session.contains(e.relatedTarget)) this.finishTabSwitch()
+  }
+
+  onKeyUp = e => this.tabSwitcher.keyUp(e)
+
+  onMouseDown = e => {
+    this.finishTabSwitch()
+    this.handleKeyboardEvent(e)
+  }
+
+  onTerminalWheel = e => {
+    if (!getKeyCombo(e)) return
+    const terminal = refs.get('term-' + window.store.activeTabId)
+    const term = terminal?.term
+    if (!term?.element?.contains(e.target) || term.buffer.active.type === 'alternate') return
+    // These protocols report wheel movement to the running program, even in
+    // the normal buffer. X10 reports button presses only.
+    if (['vt200', 'drag', 'any'].includes(term.modes.mouseTrackingMode)) return
+    terminal.handleKeyboardEvent(e)
+    if (!e.cancelBubble) this.handleKeyboardEvent(e)
+  }
+
+  onWheel = e => {
+    // Remote desktops and terminal mouse reporting can claim the wheel at the target.
+    if (!e.defaultPrevented) this.handleKeyboardEvent(e)
   }
 
   onEvent = (e) => {
-    // First check SFTP shortcuts
-    this.handleSftpKeyboardEvent(e)
-    // Then handle extended shortcuts
+    if (e.isComposing || e.getModifierState?.('AltGraph')) return
+    // This capture listener runs before the dialog can stop propagation.
+    // In split view a focused dialog button would also trigger SFTP actions.
+    if (e.target.closest?.('dialog.custom-modal-wrap')) return
     this.handleKeyboardEvent(e)
-    this.handleAiChat(e)
+    if (!e.cancelBubble) this.handleSftpKeyboardEvent(e)
   }
 
   getActiveSftp = () => {
@@ -46,63 +118,50 @@ class ShortcutControl extends React.PureComponent {
     return ref
   }
 
-  handleAiChat = (e) => {
-    const { rightPanelTab } = window.store
-    if (rightPanelTab !== 'ai') {
-      return
-    }
-    const elem = document.activeElement
-    if (
-      e.ctrlKey &&
-      e.key === 'Enter' &&
-      !e.shiftKey &&
-      !e.altKey &&
-      !e.metaKey &&
-      elem?.tagName === 'TEXTAREA' &&
-      elem?.classList.contains('ai-chat-textarea')
-    ) {
-      refsStatic.get('AIChat')?.handleSubmit()
-    }
-  }
-
   // SFTP shortcuts handler
   handleSftpKeyboardEvent = (e) => {
     const activeSftp = this.getActiveSftp()
-    if (!activeSftp || activeSftp.state.onDelete || isInputActive()) {
+    if (!activeSftp || activeSftp.onDelete || isInputActive() ||
+      e.target.closest?.('.drag-handle, .sftp-title button, .sftp-panel-title button, .transfer-footer, .transfer-list-card')) {
       return
     }
 
-    const lastClickedFile = activeSftp.state.lastClickedFile || {
-      type: typeMap.local
-    }
-    const { type } = lastClickedFile
-    const { inputFocus } = activeSftp
-
-    if (!inputFocus && activeSftp.handleTypeToFilter(e)) {
+    if (activeSftp.handleTypeToFilter(e)) {
       return
     }
-    if (keyControlPressed(e) && keyPressed(e, 'keyA') && !inputFocus) {
+    const type = activeSftp.getShortcutTarget()
+    if (activeSftp.movingSelection && (
+      keyPressed(e, 'delete') || keyPressed(e, 'enter') ||
+      (keyControlPressed(e) && (keyPressed(e, 'keyC') || keyPressed(e, 'keyX')))
+    )) {
+      e.stopPropagation()
+      e.preventDefault()
+      return
+    }
+    if (keyControlPressed(e) && keyPressed(e, 'keyA')) {
       e.stopPropagation()
       activeSftp.selectAll(type, e)
-    } else if (keyPressed(e, 'arrowdown') && !inputFocus) {
+    } else if (keyPressed(e, 'arrowdown')) {
+      e.preventDefault()
       e.stopPropagation()
       activeSftp.selectNext(type)
-    } else if (keyPressed(e, 'arrowup') && !inputFocus) {
+    } else if (keyPressed(e, 'arrowup')) {
+      e.preventDefault()
       e.stopPropagation()
       activeSftp.selectPrev(type)
-    } else if (keyPressed(e, 'delete') && !inputFocus && !activeSftp.state.onEditFile) {
+    } else if (keyPressed(e, 'delete') && !activeSftp.state.onEditFile) {
       e.stopPropagation()
       activeSftp.delFiles(type)
-    } else if (keyPressed(e, 'enter') && !inputFocus && !activeSftp.onDelete) {
+    } else if (keyPressed(e, 'enter') && !activeSftp.onDelete) {
       e.stopPropagation()
       activeSftp.enter(type, e)
-    } else if (keyControlPressed(e) && keyPressed(e, 'keyC') && !inputFocus) {
+    } else if (keyControlPressed(e) && keyPressed(e, 'keyC')) {
       e.stopPropagation()
       activeSftp.doCopy(type, e)
-    } else if (keyControlPressed(e) && keyPressed(e, 'keyX') && !inputFocus) {
+    } else if (keyControlPressed(e) && keyPressed(e, 'keyX')) {
       e.stopPropagation()
       activeSftp.doCut(type, e)
-    } else if (keyControlPressed(e) && keyPressed(e, 'keyV') && !inputFocus) {
+    } else if (keyControlPressed(e) && keyPressed(e, 'keyV')) {
       e.stopPropagation()
       activeSftp.doPaste(type, e)
     } else if (keyPressed(e, 'f5')) {
@@ -111,8 +170,17 @@ class ShortcutControl extends React.PureComponent {
     }
   }
 
-  searchShortcut = throttle((e) => {
+  searchShortcut = e => {
     e.stopPropagation()
+    this.finishTabSwitch()
+    if (window.store.inActiveFileManager) {
+      this.getActiveSftp()?.focusFilter()
+      return
+    }
+    this.toggleTerminalSearch()
+  }
+
+  toggleTerminalSearch = throttle(() => {
     refsStatic.get('term-search')?.toggleSearch()
   }, 500)
 
@@ -165,15 +233,38 @@ class ShortcutControl extends React.PureComponent {
     window.store.stopQuickCommand()
   }, 500)
 
-  prevTabShortcut = throttle((e) => {
-    e.stopPropagation()
-    window.store.clickPrevTab()
-  }, 500)
+  prevTabShortcut = e => this.switchTab(-1, e)
+  nextTabShortcut = e => this.switchTab(1, e)
 
-  nextTabShortcut = throttle((e) => {
-    e.stopPropagation()
-    window.store.clickNextTab()
-  }, 500)
+  prevSequentialTab = sequentialShortcut(-1)
+  nextSequentialTab = sequentialShortcut(1)
+
+  cancelSequentialTabs () {
+    this.prevSequentialTab.cancel()
+    this.nextSequentialTab.cancel()
+  }
+
+  switchTab = (direction, e) => {
+    const { store } = window
+    if (store._config.tabSwitchingOrder === 'mru') {
+      this.tabSwitcher.step(store, direction, e)
+    } else if (direction === 1) {
+      this.nextSequentialTab.step()
+    } else {
+      this.prevSequentialTab.step()
+    }
+  }
+
+  switchToTabShortcut = e => {
+    const { store } = window
+    let index = Number(e.code.slice(5)) - 1
+    for (let batch = 0; batch < splitConfig[store.layout].children; batch++) {
+      const tabs = refs.get('tab-bar-' + batch)?.getSortedTabs() || []
+      const tab = tabs[index]
+      if (tab) return store.clickTab(tab.id, batch)
+      index -= tabs.length
+    }
+  }
 
   newBookmarkShortcut = throttle((e) => {
     e.stopPropagation()

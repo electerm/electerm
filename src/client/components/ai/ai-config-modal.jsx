@@ -1,52 +1,70 @@
-import Modal from '../common/modal'
+import { useState } from 'react'
+import { Modal } from 'antd'
 import { auto } from 'manate/react'
-import AIConfigForm from './ai-config'
-import message from '../common/message'
-import { aiConfigsArr } from './ai-config-props'
-import { pick } from 'lodash-es'
+import { getAIConfigsLabel, isAIDisabled } from '../../common/ai-feature'
+import { settingMap } from '../../common/constants'
+import { requireTermOfUse } from '../../common/term-of-use'
+import TabAIConfigs from '../setting-panel/tab-ai-configs'
 
-const e = window.translate
+// Load setup with the generator so a later network failure cannot strand a
+// draft. Quick commands launched outside Settings keep their normal navigation.
+export function useAIConfig (onMissing) {
+  const [show, setShow] = useState(false)
 
-export default auto(function AIConfigModal ({ store }) {
-  const { showAIConfigModal } = store
-
-  if (!showAIConfigModal) {
-    return null
+  function ensureAIConfig () {
+    if (isAIDisabled()) return false
+    if (!window.store.aiConfigMissing()) return true
+    if (onMissing) onMissing()
+    else requireTermOfUse('ai', () => setShow(true))
+    return false
   }
 
-  function getInitialValues () {
-    const res = pick(store.config, aiConfigsArr)
-    if (!res.languageAI) {
-      res.languageAI = window.store.getLangName()
+  return {
+    ensureAIConfig,
+    configModal: show && <AIConfigModal store={window.store} afterClose={() => setShow(false)} />
+  }
+}
+
+// Keep the caller mounted. Only the saved profiles and active provider are
+// shared with Settings, not the selection or the narrow-screen navigation.
+const AIConfigModal = auto(function AIConfigModal ({ store, afterClose }) {
+  const [open, setOpen] = useState(true)
+  const [selected, setSelected] = useState(() => store.activeAIConfig || store.newAIConfig())
+  const [mobileView, setMobileView] = useState('content')
+
+  const close = () => setOpen(false)
+
+  const listProps = {
+    store,
+    type: settingMap.aiConfigs,
+    list: store.getSidebarList(settingMap.aiConfigs),
+    shouldConfirmDel: true,
+    onClickItem: item => {
+      setSelected(item)
+      setMobileView('content')
     }
-    return res
-  }
-
-  function handleSubmit (values) {
-    window.store.updateConfig(values)
-    message.success(e('saved') || 'Saved')
-    window.store.showAIConfigModal = false
-  }
-
-  function handleClose () {
-    window.store.showAIConfigModal = false
   }
 
   return (
     <Modal
-      open={showAIConfigModal}
-      onCancel={handleClose}
-      footer={null}
-      title='AI Config'
-      width='80%'
-      destroyOnClose
-      maskClosable={false}
+      open={open}
+      afterClose={afterClose}
+      centered
       className='ai-config-modal'
+      rootClassName={store.isTouchDevice ? 'is-touch-device' : undefined}
+      title={getAIConfigsLabel()}
+      width={1060}
+      mask={{ closable: false }}
+      onCancel={close}
+      footer={null}
     >
-      <AIConfigForm
-        initialValues={getInitialValues()}
-        onSubmit={handleSubmit}
-        showAIConfig
+      <TabAIConfigs
+        store={store}
+        settingItem={selected}
+        setSelection={setSelected}
+        listProps={listProps}
+        colProps={{ mobileView, onBack: () => setMobileView('menu'), hidePlaceholder: true, resizable: false }}
+        onApplied={close}
       />
     </Modal>
   )

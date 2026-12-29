@@ -1,12 +1,12 @@
 import { debounce } from 'lodash-es'
 import { refsStatic } from '../../common/ref.js'
-
-/**
- * Lines that end the shell on purpose. `userTypeExit` decides whether a closed
- * socket closes the tab straight away or shows the "session stopped" notice,
- * so anything a user would type to leave has to be listed here.
- */
-const exitCommandReg = /^(?:exit|logout)(?:\s|$)/
+import {
+  emptyTypedLine,
+  echoedLength,
+  inputToCursor,
+  applyTypedInput,
+  isExitCommandLine
+} from '../typed-line.js'
 
 /**
  * How long a submitted exit/logout line still explains the connection going
@@ -59,7 +59,12 @@ export const suggestionsMixin = {
     }
   },
 
+  canShowSuggestions () {
+    return this.props.config.showCmdSuggestions && this.props.tab.id === this.props.activeTabId
+  },
+
   closeSuggestions () {
+    if (this.props.tab.id !== this.props.activeTabId) return
     refsStatic
       .get('terminal-suggestions')
       ?.closeSuggestions()
@@ -138,14 +143,32 @@ export const suggestionsMixin = {
   },
 
   /**
-   * Handle special input events for command history tracking
-   * The actual input reading is done via getCurrentInput from buffer
+   * Drop the composed line: a new session starts empty.
+   */
+  resetTypedLine () {
+    this.typedLine = emptyTypedLine()
+  },
+
+  /**
+   * Track the composed line from the keystrokes and remember whether the
+   * submitted one ends the session. History still reads the rendered buffer
+   * (`getCurrentInput`), which needs a prompt it can recognise.
    */
   handleInputEvent (d) {
+    // History and completion are rendered by the shell. Pick up their
+    // result at the next edit without trusting it as a typed exit command.
+    let line = this.typedLine || emptyTypedLine()
+    if (line.history || line.completionAt) {
+      const text = this.getCurrentInput()
+      if (line.history || (text.startsWith(line.text) && text.length > line.text.length)) {
+        line = { text, trusted: false, shellEdit: true, promptLength: line.promptLength }
+      }
+    }
     // Ctrl+D on an empty line is EOF, which ends the shell like `exit`. Typed
     // anywhere else it is delete-char, so only an empty line counts.
     if (d === '\x04') {
-      this.setUserTypeExit(!this.getCurrentInput().trim())
+      this.setUserTypeExit(line.trusted === true && !line.tail && !line.text.trim())
+      if (!line.tail) return
     }
     // Handle Enter - add command to history
     if (d === '\r' || d === '\n') {
@@ -153,17 +176,46 @@ export const suggestionsMixin = {
       if (currentCmd && currentCmd.trim() && this.shouldUseManualHistory()) {
         window.store.addCmdHistory(currentCmd.trim())
       }
-      // Recomputed on every submitted line rather than only ever set: an
-      // `exit` that did not actually end the shell must not silence the next
-      // real disconnect.
-      this.setUserTypeExit(
-        !!currentCmd && exitCommandReg.test(currentCmd.trim())
-      )
+      // The submitted line, taken from the keystrokes themselves: the rendered
+      // row can not be parsed on network gear (see `typed-line.js`), and the
+      // device's own wording is not evidence either. Recomputed on every
+      // submitted line rather than only ever set: an `exit` that did not
+      // actually end the session must not silence the next real disconnect.
+      this.setUserTypeExit(isExitCommandLine(line))
+      this.resetTypedLine()
       this.closeSuggestions()
+      return
+    }
+    const trackEcho = !!this.isSsh?.()
+    this.typedLine = applyTypedInput(line, d, trackEcho)
+    // A two-byte Meta chord can edit a word. Longer escape sequences
+    // include automatic terminal reports, which are not editing requests.
+    if (trackEcho && (this.typedLine.history || (d.length === 2 && d[0] === '\x1b') || d === '\t')) {
+      this.typedLine.shellEdit = true
+    }
+    if (this.typedLine.shellEdit && this.typedLine.promptLength == null) {
+      const shown = inputToCursor(this.term)?.text || ''
+      const n = echoedLength(shown, line.text)
+      this.typedLine.promptLength = line.promptLength ?? shown.slice(0, shown.length - n).trimEnd().length
+    }
+    // A delayed deletion can remove typed input, never the prompt preceding
+    // it. Keep only its boundary, so no erased text needs to be retained.
+    if (trackEcho && this.typedLine.erased > (line.erased || 0)) {
+      const shown = inputToCursor(this.term)
+      if (!shown) return
+      // A forward deletion may start at Home, with the entire input after
+      // the caret. Fall back to the prefix for a shell autosuggestion.
+      const full = echoedLength(shown.fullText, line.text + (line.tail || ''))
+      const n = full || echoedLength(shown.text, line.text)
+      if (n) {
+        const start = (full ? shown.fullText : shown.text).slice(0, -n).trimEnd().length
+        this.typedLine.eraseFrom = Math.min(line.eraseFrom ?? start, start)
+      }
     }
   },
 
   onData (d) {
+    if (this.sendingBatchInput) return
     this.handleInputEvent(d)
     if (window.store.qmRecording) {
       window.store.recordQuickCommandInput(this.props.tab.id, d)
@@ -176,7 +228,7 @@ export const suggestionsMixin = {
       }
       return
     }
-    if (this.props.config.showCmdSuggestions) {
+    if (this.canShowSuggestions()) {
       if (d === '\r' || d === '\n') {
         this.closeSuggestions()
         return
@@ -197,7 +249,7 @@ export const suggestionsMixin = {
    * server-side echo to update the buffer.
    */
   onTerminalWrite () {
-    if (!this.props.config.showCmdSuggestions) {
+    if (!this.canShowSuggestions()) {
       return
     }
     const suggestions = refsStatic.get('terminal-suggestions')
@@ -211,6 +263,7 @@ export const suggestionsMixin = {
   _debouncedOpenSuggestions () {
     if (!this._openSuggestionsDebounced) {
       this._openSuggestionsDebounced = debounce(() => {
+        if (!this.canShowSuggestions()) return
         const data = this.getCurrentInput()
         if (!data) {
           this.closeSuggestions()
@@ -225,7 +278,16 @@ export const suggestionsMixin = {
 
   onPasswordPromptDetected () {
     window.store.notifyTabPasswordPrompt(this.props.tab.id)
-    if (!this.props.config.showCmdSuggestions) {
+    this.showPendingPasswordSuggestions()
+  },
+
+  showPendingPasswordSuggestions () {
+    if (
+      !this.attachAddon?._passwordPromptDetected ||
+      !this.canShowSuggestions() ||
+      this.state.sessionStopped ||
+      !this.isElementVisible()
+    ) {
       return
     }
     const cursorPos = this.getCursorPosition()
@@ -240,7 +302,7 @@ export const suggestionsMixin = {
     window.store.clearTabPasswordPrompt(this.props.tab.id)
     const suggestions = refsStatic.get('terminal-suggestions')
     if (suggestions?.state?.passwordMode) {
-      suggestions.closeSuggestions()
+      this.closeSuggestions()
     }
   },
 
@@ -263,6 +325,28 @@ export const suggestionsMixin = {
 
   setCwd (cwd) {
     this.props.setCwd(cwd, this.state.id)
+  },
+
+  /**
+   * Where the shell was started. Shell integration reports the live cwd, but
+   * only some shells can (PowerShell, bash/zsh/fish - not cmd), and it arrives
+   * one prompt late; a relative path the user ctrl+clicks still has to resolve
+   * before that, so this is the base until a live cwd exists.
+   */
+  setInitialCwd (cwd) {
+    this.initialCwd = cwd || ''
+  },
+
+  /**
+   * Base directory for resolving a local path from terminal output: the live
+   * shell cwd when shell integration gives us one, else the start directory.
+   */
+  getLinkCwd () {
+    const live = this.cmdAddon?.getCwd()
+    if (live) {
+      return live
+    }
+    return this.initialCwd || ''
   },
 
   shouldUseManualHistory () {

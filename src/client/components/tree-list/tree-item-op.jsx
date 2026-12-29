@@ -2,15 +2,18 @@ import {
   CloseOutlined,
   CopyOutlined,
   EditOutlined,
+  EllipsisOutlined,
   FolderAddOutlined,
   FolderOpenOutlined,
   RightSquareOutlined
 } from '@ant-design/icons'
 import {
-  Popconfirm,
-  Tooltip
+  Button,
+  Dropdown,
+  Popconfirm
 } from 'antd'
 import { useState } from 'react'
+import CopyBookmark from '../bookmark-form/copy-bookmark'
 import {
   defaultBookmarkGroupId
 } from '../../common/constants'
@@ -69,26 +72,44 @@ export default function TreeItemOp (props) {
 
   const buttons = []
 
+  if (!isGroup && item.id) {
+    buttons.push(
+      <CopyBookmark key='share-bookmark' getValues={() => item} />
+    )
+  }
+
   if (isGroup && !staticList) {
     buttons.push(
       <FolderAddOutlined
         key='new-tree'
         title={`${e('new')} ${e('bookmarkCategory')}`}
         onClick={handleAddSubCat}
-        className='pointer tree-control-btn'
       />
     )
   }
 
   if (isGroup && staticList) {
     buttons.push(
-      <Tooltip title={e('openAll')} key='open-all-tooltip'>
-        <FolderOpenOutlined
-          key='open-all-tree'
-          onClick={handleOpenAll}
-          className='pointer open-all-icon tree-control-btn'
+      <Dropdown
+        key='group-menu'
+        trigger={['click']}
+        placement='bottomRight'
+        menu={{
+          items: [{
+            key: 'open-all-tree',
+            icon: <FolderOpenOutlined />,
+            label: e('openAll'),
+            onClick: handleOpenAll
+          }]
+        }}
+      >
+        <Button
+          type='text'
+          icon={<EllipsisOutlined />}
+          aria-label={e('menu')}
+          aria-haspopup='menu'
         />
-      </Tooltip>
+      </Dropdown>
     )
   }
 
@@ -97,7 +118,6 @@ export default function TreeItemOp (props) {
       <CopyOutlined
         key='duplicate-tree'
         title={e('duplicate')}
-        className='pointer tree-control-btn'
         onClick={handleDuplicateItem}
       />
     )
@@ -107,7 +127,6 @@ export default function TreeItemOp (props) {
     buttons.push(
       <RightSquareOutlined
         key='move-tree'
-        className='pointer tree-control-btn'
         onClick={handleOpenMoveModal}
       />
     )
@@ -125,7 +144,7 @@ export default function TreeItemOp (props) {
         cancelText={e('cancel')}
         placement='top'
       >
-        <CloseOutlined title={e('del')} className='pointer tree-control-btn' />
+        <CloseOutlined title={e('del')} />
       </Popconfirm>
     )
   }
@@ -137,7 +156,7 @@ export default function TreeItemOp (props) {
         title={e('edit')}
         key='edit-tree'
         onClick={handleEditItem}
-        className='pointer edit-icon tree-control-btn'
+        className='edit-icon'
       />
     )
   }

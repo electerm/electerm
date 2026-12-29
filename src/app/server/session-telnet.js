@@ -95,6 +95,11 @@ class TerminalTelnet extends TerminalBase {
     this.channel.sendWindowSize()
   }
 
+  get outputStreams () {
+    // The Telnet parser pushes into the shell stream independently of disk backpressure.
+    return [this.port, this.channel?.socket]
+  }
+
   on = (event, cb) => {
     if (event === 'data' && this.rxConverter) {
       const wrapper = (data) => {

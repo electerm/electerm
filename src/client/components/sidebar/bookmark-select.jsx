@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import { auto } from 'manate/react'
 import TreeList from '../tree-list/tree-list'
+import { BookmarkSessionCounts } from '../tree-list/bookmark-session-count'
 
 export default auto(function BookmarkSelect (props) {
   const { store, from, autoFocus } = props
@@ -27,7 +28,7 @@ export default auto(function BookmarkSelect (props) {
     if (!(store.pinned && !store.isMobile)) {
       store.setOpenedSideBar('')
     }
-    store.onSelectBookmark(item.id)
+    store.openBookmarks([item.id], props.panel)
     // used by the system menu submenu, which has to dismiss its popover
     if (props.onClose) {
       props.onClose()
@@ -47,6 +48,7 @@ export default auto(function BookmarkSelect (props) {
       ? item => setActiveItemId(item.id)
       : openBookmark,
     onDoubleClickItem: openOnDoubleClick ? openBookmark : undefined,
+    panel: props.panel,
     listStyle,
     staticList: true
   }
@@ -57,13 +59,16 @@ export default auto(function BookmarkSelect (props) {
     bookmarkGroups: store.getBookmarkGroupsTotal(),
     expandedKeys,
     leftSidePanelWidth,
-    bookmarkGroupTree: store.bookmarkGroupTree,
     autoFocus,
     initLoadingData
   }
+  const tree = <TreeList {...propsTree} />
+  if (from !== 'sidebar' && from !== 'addTabMenu') return tree
+  // Keep the tab subscription inside the visible picker. Translating once
+  // here avoids copying store.config for every badge as the list scrolls.
   return (
-    <TreeList
-      {...propsTree}
-    />
+    <BookmarkSessionCounts sessionsLabel={window.translate('sessions')}>
+      {tree}
+    </BookmarkSessionCounts>
   )
 })

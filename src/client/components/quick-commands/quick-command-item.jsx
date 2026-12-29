@@ -173,6 +173,8 @@ export default class QuickCommandsItem extends PureComponent {
       onClick: this.handleSelect,
       'data-id': id,
       draggable,
+      'data-touch-drag': draggable ? 'command' : undefined,
+      'data-touch-menu': true,
       onDragOver: handleDragOver,
       onDragStart: handleDragStart,
       onDragEnter: handleDragEnter,

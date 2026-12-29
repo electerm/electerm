@@ -45,16 +45,18 @@ export default function SshConfigLoadNotify (props) {
   useEffect(() => {
     const ignoreSshConfig = ls.getItem(sshConfigKey)
     const sshConfigLoaded = ls.getItem(sshConfigLoadKey)
-    const shouldShow =
-      sshConfigs.length &&
+    const eligible =
       ignoreSshConfig !== 'yes' &&
       settingTab === 'bookmarks' &&
       showModal &&
       sshConfigLoaded !== 'yes' &&
       window.store.hasNodePty
 
-    if (shouldShow) {
+    if (!eligible) return
+    if (sshConfigs.length) {
       showNotification()
+    } else {
+      window.store.fetchSshConfigItems()
     }
   }, [settingTab, showModal, sshConfigs.length])
 

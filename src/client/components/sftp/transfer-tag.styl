@@ -1,9 +1,28 @@
-.transfer-tag
-  border-radius 2px
-  padding 0 2px
-.transfer-status-init
-  color var(--primary)
-.transfer-status-started
-  color var(--success)
-.transfer-status-error
+.transfer-heading, .transfer-route, .transfer-actions
+  display flex
+  align-items center
+  gap 8px
+  min-width 0
+.transfer-heading
+  strong
+    min-width 0
+    font-weight 600
+    color var(--text)
+  .transfer-direction
+    font-size 16px
+    color var(--primary)
+  .transfer-host
+    max-width 30%
+.transfer-actions
+  flex-shrink 0
+  margin-left auto
+  white-space nowrap
+  gap 6px
+.transfer-route
+  margin-top 3px
+  span.elli
+    min-width 0
+.transfer-error
+  font-size 12px
   color var(--error)
+  overflow-wrap anywhere

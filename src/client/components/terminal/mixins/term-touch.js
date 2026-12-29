@@ -53,8 +53,6 @@ import {
   shouldOpenContextMenu
 } from '../../../common/right-click-behavior.js'
 
-const DEFAULT_WORD_SEPARATOR = './\\()"\'-:,.;<>~!@#$%^&*|+=[]{}`~ ?'
-
 // the select-text overlay; its own native selection must stay out of the
 // terminal gesture layer
 const SELECT_TEXT_CLASS = '.terminal-select-text'
@@ -204,7 +202,8 @@ export const touchMixin = {
    * double → select the word, triple → select the line.
    */
   handleTap (touch) {
-    if (!touch || !this.term) {
+    const term = this.getVisibleTerminal()
+    if (!touch || !term) {
       return
     }
     const { clientX, clientY } = touch
@@ -219,7 +218,7 @@ export const touchMixin = {
     this.lastTapPos = { clientX, clientY }
 
     if (this.tapCount === 2 && this.selectWordAt(clientX, clientY)) {
-      this.term.focus()
+      term.focus()
       return
     }
     if (this.tapCount >= 3) {
@@ -227,20 +226,20 @@ export const touchMixin = {
       const coords = this.toBufferCoords(clientX, clientY)
       if (coords) {
         // selectLines() takes buffer-absolute line indices, same as select()
-        this.term.selectLines(coords.absRow, coords.absRow)
-        this.term.focus()
+        term.selectLines(coords.absRow, coords.absRow)
+        term.focus()
         return
       }
     }
-    if (this.term.hasSelection()) {
-      this.term.clearSelection()
+    if (term.hasSelection()) {
+      term.clearSelection()
     }
     // xterm's own touch handler calls preventDefault()/stopPropagation() on
     // touchstart/touchend, which suppresses the synthesised mousedown xterm
     // relies on to focus its hidden helper textarea — so a tap never focuses
     // the terminal by itself and the soft keyboard would never open. Focusing
     // here runs synchronously inside the user gesture, so iOS/Android show it.
-    this.term.focus()
+    term.focus()
   },
 
   handleLongPress () {
@@ -337,7 +336,8 @@ export const touchMixin = {
    * whole word. Returns null when there is no usable coordinate mapping.
    */
   selectWordAt (clientX, clientY) {
-    if (!this.term) {
+    const term = this.getVisibleTerminal()
+    if (!term) {
       return null
     }
     const coords = this.toBufferCoords(clientX, clientY)
@@ -345,34 +345,16 @@ export const touchMixin = {
       return null
     }
     const { col, absRow } = coords
-    const anchor = { col, absRow }
-    const line = this.term.buffer.active.getLine(absRow)
-    if (!line) {
-      return anchor
+    // Use the same cell boundaries as double click, including wide glyphs
+    // and soft wraps. Blanks and separators still give a valid drag anchor.
+    const range = term.getWordRangeAt(col, absRow)
+    if (!range) {
+      return { col, absRow }
     }
-    const text = line.translateToString(true)
-    const wordSeparator = this.props.config.terminalWordSeparator ||
-      DEFAULT_WORD_SEPARATOR
-
-    // touched a blank/separator cell: nothing to expand, but it is still a
-    // valid place to start dragging from
-    const char = col < text.length ? text[col] : ''
-    if (!char || wordSeparator.includes(char)) {
-      return anchor
-    }
-
-    let start = col
-    while (start > 0 && !wordSeparator.includes(text[start - 1])) {
-      start--
-    }
-    let end = col
-    while (end < text.length && !wordSeparator.includes(text[end])) {
-      end++
-    }
-    if (end > start) {
-      this.term.select(start, absRow, end - start)
-    }
-    return { col: start, absRow }
+    const { start, end } = range
+    const length = (end.y - start.y) * term.cols + end.x - start.x
+    term.select(start.x, start.y, length)
+    return { col: start.x, absRow: start.y }
   },
 
   /**
@@ -380,7 +362,7 @@ export const touchMixin = {
    * below the screen area, which is what drives edge auto-scrolling.
    */
   toBufferCoords (clientX, clientY) {
-    const term = this.term
+    const term = this.getVisibleTerminal()
     if (!term || !term.element || !term.cols || !term.rows) {
       return null
     }
@@ -421,16 +403,17 @@ export const touchMixin = {
    * private API.
    */
   applySelection (a, b) {
-    if (!this.term || !a || !b) {
+    const term = this.getVisibleTerminal()
+    if (!term || !a || !b) {
       return
     }
     const forward = a.absRow < b.absRow ||
       (a.absRow === b.absRow && a.col <= b.col)
     const start = forward ? a : b
     const end = forward ? b : a
-    const length = this.term.cols * (end.absRow - start.absRow) +
+    const length = term.cols * (end.absRow - start.absRow) +
       (end.col - start.col + 1)
-    this.term.select(start.col, start.absRow, Math.max(1, length))
+    term.select(start.col, start.absRow, Math.max(1, length))
   },
 
   /**
@@ -477,7 +460,7 @@ export const touchMixin = {
       if (!this.autoScrollDir || !this.dragSelect) {
         return
       }
-      this.term.scrollLines(this.autoScrollDir)
+      this.getVisibleTerminal().scrollLines(this.autoScrollDir)
       const touch = this.lastDragTouch
       if (touch) {
         const coords = this.toBufferCoords(touch.clientX, touch.clientY)

@@ -2,66 +2,65 @@
  * multi language support
  */
 
-const { isDev, defaultLang } = require('../common/runtime-constants')
-const { resolve } = require('path')
+const { defaultLang } = require('../common/runtime-constants')
+const index = require('@electerm/electerm-locales/locale-index.json')
 
 function getOsLocale () {
-  return require('os-locale-s')
-    .osLocale()
-    .catch(() => '')
-}
-
-async function loadLocales () {
-  const sysLocale = await getOsLocale() || defaultLang
-  const path = (isDev
-    ? '../../'
-    : '') +
-    '../node_modules/@electerm/electerm-locales/dist/cjs'
-  const localeFolder = resolve(__dirname, path)
-  // languages array
-  const langs = require(resolve(localeFolder, 'list.json'))
-    .map(fileName => {
-      const filePath = resolve(localeFolder, fileName)
-      const lang = require(filePath)
-      return {
-        path: filePath,
-        id: fileName.replace('.js', ''),
-        name: lang.name,
-        reg: lang.match,
-        lang: lang.lang
-      }
-    })
-  const langMap = langs.reduce((prev, l) => {
-    prev[l.id] = l
-    return prev
-  }, {})
-  return {
-    langs,
-    langMap,
-    sysLocale
+  const { LC_ALL, LC_MESSAGES, LANG, LANGUAGE } = process.env
+  const override = LC_ALL || LC_MESSAGES || LANG || LANGUAGE
+  if (override) {
+    // Strip the encoding or LANGUAGE fallback list before matching a locale.
+    return (override.split(/[.:]/, 1)[0] || 'en_US').replace(/_/g, '-')
+  }
+  try {
+    return require('electron').app.getSystemLocale() || defaultLang
+  } catch {
+    return defaultLang
   }
 }
 
-function findLang (langs, la) {
-  let res = false
-  for (const l of langs) {
-    res = new RegExp(l.reg).test(la)
-    if (res) {
-      res = l.id
-      break
+function resolveLanguage (language, sysLocale) {
+  // Only package IDs may reach the dynamic require, including on IPC requests.
+  if (index.some(item => item.id === language)) return language
+  let locale
+  try {
+    const tag = sysLocale ?? getOsLocale()
+    locale = new Intl.Locale(tag.split('@')[0].replace(/_/g, '-'))
+  } catch {
+    return defaultLang
+  }
+  let candidates = index.filter(({ id }) => id.split('_')[0] === locale.language)
+  if (locale.script) {
+    // The explicit script distinguishes translations such as zh-Hant and zh-Hans.
+    const sameScript = candidates.filter(({ id }) =>
+      new Intl.Locale(id.replace(/_/g, '-')).maximize().script === locale.script
+    )
+    if (sameScript.length) {
+      candidates = sameScript
     }
   }
-  return res
+  const tag = [locale.language, locale.region].filter(Boolean).join('-').toLowerCase()
+  return (candidates.find(l => new RegExp(l.match).test(tag)) || candidates[0])?.id || defaultLang
 }
 
-const getLang = (config, sysLocale, langs) => {
-  if (config.language) {
-    return config.language
+let activeFile
+
+function loadLocale (requested) {
+  const language = resolveLanguage(requested)
+  const file = require.resolve('@electerm/electerm-locales/cjs/' + language)
+  const { lang } = require(file)
+  if (activeFile && activeFile !== file) {
+    // A renderer reload leaves the main process running. CommonJS keeps
+    // references in both the module cache and the importing module's children.
+    const previous = module.children.indexOf(require.cache[activeFile])
+    if (previous !== -1) module.children.splice(previous, 1)
+    delete require.cache[activeFile]
   }
-  let l = sysLocale
-  l = l ? l.toLowerCase().replace('-', '_') : defaultLang
-  return findLang(langs, l) || defaultLang
+  activeFile = file
+  return { language, lang }
 }
 
-exports.getLang = getLang
-exports.loadLocales = loadLocales
+exports.getOsLocale = getOsLocale
+exports.resolveLanguage = resolveLanguage
+exports.loadLocale = loadLocale
+exports.langs = index.map(({ id, name }) => ({ id, name }))

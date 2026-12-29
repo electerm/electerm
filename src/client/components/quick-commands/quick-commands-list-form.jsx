@@ -20,7 +20,7 @@ import HelpIcon from '../common/help-icon'
 import { isDropAfterHalf, setDropIndicator, clearDropIndicator } from '../../common/drop-position'
 import { keyOptions } from '../terminal/automation/key-sequences'
 import generate from '../../common/uid'
-import { defaultWaitTimeout } from '../../common/quick-command-steps'
+import { defaultWaitTimeout, maxStepNameLength } from '../../common/quick-command-steps'
 import { useRef } from 'react'
 
 const FormItem = Form.Item
@@ -132,7 +132,7 @@ function StepRow (props) {
     return (
       <FormItem name={[field.name, 'command']} noStyle>
         <Input.TextArea
-          autoSize={{ minRows: 1 }}
+          autoSize={{ minRows: 1, maxRows: 10 }}
           placeholder={e('command')}
           className='qm-input'
           spellCheck={false}
@@ -183,6 +183,7 @@ function StepRow (props) {
   return (
     <div
       className='qm-step-row'
+      data-touch-drop='step'
       onDragOver={ev => drag.over(ev)}
       onDragLeave={ev => drag.leave(ev)}
       onDrop={ev => drag.drop(ev, index)}
@@ -191,6 +192,8 @@ function StepRow (props) {
       <span
         className='qm-step-drag drag'
         draggable
+        data-touch-drag='step'
+        data-touch-label={index + 1}
         onDragStart={ev => drag.start(ev, index)}
       >
         <HolderOutlined />
@@ -207,12 +210,12 @@ function StepRow (props) {
       <FormItem
         name={[field.name, 'name']}
         noStyle
-        rules={[{ max: 100, message: '100 chars max' }]}
+        rules={[{ max: maxStepNameLength, message: maxStepNameLength + ' chars max' }]}
       >
         <Input
           placeholder={e('name')}
           className='qm-step-name'
-          maxLength={100}
+          maxLength={maxStepNameLength}
         />
       </FormItem>
       <div className='qm-step-value'>
@@ -259,7 +262,7 @@ function StepRow (props) {
   )
 }
 
-export default function renderQm (form) {
+export default function QuickCommandSteps ({ form, requireCommand }) {
   const dragIndexRef = useRef(null)
 
   const drag = {
@@ -322,9 +325,22 @@ export default function renderQm (form) {
     <FormItem label={label}>
       <FormList
         name='commands'
+        rules={[{
+          async validator (_, steps = []) {
+            if (requireCommand && !steps.length) {
+              throw new Error(e('required'))
+            }
+            for (const step of steps) {
+              if ((step.type === 'wait' && !step.text?.trim()) ||
+                (requireCommand && step.type === 'command' && !step.command)) {
+                throw new Error(e('required'))
+              }
+            }
+          }
+        }]}
       >
         {
-          (fields, { add, remove }) => {
+          (fields, { add, remove }, { errors }) => {
             return (
               <div className='qm-steps'>
                 {
@@ -356,6 +372,7 @@ export default function renderQm (form) {
                     />
                   ))
                 }
+                <Form.ErrorList errors={errors} />
                 <FormItem className='qm-step-add'>
                   <Button
                     type='dashed'

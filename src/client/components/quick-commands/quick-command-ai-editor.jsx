@@ -14,6 +14,7 @@ import {
   LoadingOutlined
 } from '@ant-design/icons'
 import message from '../common/message'
+import { useAIConfig } from '../ai/ai-config-modal'
 import { appendMandatoryGuardrails } from '../ai/ai-guardrails'
 import AiHistory, { addHistoryItem } from '../ai/ai-history.jsx'
 import HelpIcon from '../common/help-icon'
@@ -38,7 +39,7 @@ const wiki = 'https://github.com/electerm/electerm/wiki/Create-quick-command-by-
  * @return {string}
  */
 export function buildPrompt (description) {
-  const lang = window.store.config.languageAI || window.store.getLangName()
+  const lang = window.store.activeAIConfig?.languageAI || window.store.getLangName()
   const templateList = templates.map(t => `{{${t}}}`).join(', ')
   return `You are an electerm quick command generator. Based on the user's natural language description, generate ONE quick command definition in JSON format.
 
@@ -152,6 +153,7 @@ export function normalizeQuickCommand (raw) {
 
 export default function QuickCommandAiEditor (props) {
   const { onChange } = props
+  const { ensureAIConfig, configModal } = useAIConfig(props.onMissingAIConfig)
   const [description, setDescription] = useState(() => getItem(STORAGE_KEY_DESC) || '')
   const [loading, setLoading] = useState(false)
   const [preview, setPreview] = useState('')
@@ -161,16 +163,13 @@ export default function QuickCommandAiEditor (props) {
   }, [description])
 
   async function handleGenerate () {
-    if (window.store.aiConfigMissing()) {
-      window.store.toggleAIConfig()
-      return
-    }
     if (!description.trim()) {
       return message.warning(e('description') + ' ' + e('required'))
     }
+    if (!ensureAIConfig()) return
     setLoading(true)
     try {
-      const config = window.store.config
+      const config = window.store.activeAIConfig
       const aiResponse = await window.pre.runGlobalAsync(
         'AIchat',
         buildPrompt(description),
@@ -188,15 +187,15 @@ export default function QuickCommandAiEditor (props) {
       }
       const data = normalizeQuickCommand(aiResponse && aiResponse.response)
       if (!data) {
-        throw new Error('no quick command found in AI response')
+        return message.error('No quick command found in AI response')
       }
       setPreview(JSON.stringify(data, null, 2))
       addHistoryItem(STORAGE_KEY_HISTORY, description, EVENT_NAME_HISTORY)
       onChange(data)
-      message.success(e('Done'))
+      message.success(e('finished'))
     } catch (err) {
       console.error('AI quick command generation error:', err)
-      message.error('Can not generate quick command from AI response: ' + err.message)
+      message.error(`${e('quickCommand')} · ${err.message || e('error')}`)
     } finally {
       setLoading(false)
     }
@@ -220,6 +219,7 @@ export default function QuickCommandAiEditor (props) {
 
   return (
     <div className='qm-ai-editor'>
+      {configModal}
       <div className='pd1b'>
         <Alert
           type='info'

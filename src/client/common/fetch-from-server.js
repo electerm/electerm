@@ -9,11 +9,13 @@ import { NewPromise } from './promise-timeout'
 const id = 's'
 window.et.wsOpened = false
 
-export const initWsCommon = async () => {
-  if (window.et.wsOpened) {
-    return
-  }
-  const ws = await initWs('common', id, undefined, true)
+let opening
+
+async function openCommonSocket () {
+  const openDesktop = window.et.openCommonChannel
+  const ws = await (openDesktop
+    ? openDesktop(window.store.config.tokenElecterm)
+    : initWs('common', id, undefined, true))
   if (!ws) {
     return
   }
@@ -25,6 +27,20 @@ export const initWsCommon = async () => {
   window.store.wsInited = true
 }
 
+export const initWsCommon = async () => {
+  if (window.et.wsOpened) {
+    return
+  }
+  // The worker indexes pending creates by socket ID. Share the handshake
+  // so concurrent callers cannot replace each other's resolver for 's'.
+  if (!opening) {
+    opening = openCommonSocket().finally(() => {
+      opening = undefined
+    })
+  }
+  return opening
+}
+
 window.pre.ipcOnEvent('power-resume', initWsCommon)
 
 const wsFetch = async (data, options = {}) => {
@@ -33,8 +49,10 @@ const wsFetch = async (data, options = {}) => {
     await initWsCommon()
   }
   const id = generate()
-  return new NewPromise((resolve, reject) => {
-    window.et.commonWs.once((arg) => {
+  const socket = window.et.commonWs
+  let dispose
+  const request = new NewPromise((resolve, reject) => {
+    dispose = socket.once((arg) => {
       if (arg.error) {
         // Rejections are propagated to the caller via the returned promise, so
         // callers decide severity. Many fetches (shell detection, owner lookup,
@@ -46,15 +64,21 @@ const wsFetch = async (data, options = {}) => {
         if (!silent) {
           console.warn('fetch error:', arg.error.message || arg.error)
         }
-        return reject(new Error(arg.error.message))
+        return reject(new Error(arg.error.message || arg.error))
       }
       resolve(arg.data)
-    }, id)
-    window.et.commonWs.s({
+    }, id, reject)
+    socket.s({
       id,
       ...data
     })
   })
+  try {
+    return await request
+  } finally {
+    // The desktop peer returns a disposer for requests that time out.
+    if (typeof dispose === 'function') dispose()
+  }
 }
 window.wsFetch = wsFetch
 export default wsFetch

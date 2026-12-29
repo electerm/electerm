@@ -2,6 +2,7 @@ import { auto } from 'manate/react'
 import Layouts from './layouts'
 import TabsWrap from '../tabs/index'
 import {
+  isMac,
   splitConfig,
   quickCommandBoxHeight,
   footerHeight,
@@ -10,7 +11,7 @@ import {
 } from '../../common/constants'
 import layoutAlg from './layout-alg'
 import calcSessionSize from './session-size-alg'
-import TermSearch from '../terminal/term-search'
+import { getTabBarLayout } from './layout-splits'
 import Footer from '../footer/footer-entry'
 import RemoteMonitorBar from '../remote-monitor/remote-monitor-bar-entry'
 import { isRemoteMonitorBarVisible } from '../remote-monitor/visibility'
@@ -22,15 +23,8 @@ import './layout.styl'
 
 export default auto(function Layout (props) {
   const { store } = props
-  const {
-    layout, config, currentTab
-  } = store
+  const { layout } = store
   const conf = splitConfig[layout]
-
-  const handleMousedown = (e) => {
-
-  }
-
   const calcLayoutStyle = () => {
     const {
       width,
@@ -74,14 +68,20 @@ export default auto(function Layout (props) {
     height
   } = layoutSize
   const pixedLayoutStyle = pixed(layoutSize)
-  const styles = layoutAlg(layout, width, height)
+  const splits = store.layoutSplits[layout]
+  const styles = layoutAlg(layout, width, height, splits)
   const layoutProps = {
+    store,
     layout,
     ...styles,
-    layoutStyle: pixedLayoutStyle,
-    handleMousedown
+    splits,
+    layoutStyle: { ...pixedLayoutStyle, '--sidebar-inset': pixedLayoutStyle.left }
   }
-  const sizes = calcSessionSize(layout, width, height)
+  const sizes = calcSessionSize(layout, width, height, splits)
+  const leftControls = isMac && !store.isSystemTitleBar && !store.isMobile
+    ? (window.et.isWebApp ? 42 : 72)
+    : 0
+  const tabBars = getTabBarLayout(styles.wrapStyles, layoutSize, leftControls)
 
   function renderSessions (conf, layout) {
     const {
@@ -109,6 +109,7 @@ export default auto(function Layout (props) {
         layout,
         currentBatchTabId: store[`activeTabId${i}`],
         ...v,
+        ...tabBars[i],
         tabs: tabsBatch[i] || [],
         ...pick(store, [
           'isMaximized',
@@ -134,18 +135,6 @@ export default auto(function Layout (props) {
     })
   }
 
-  const termProps = {
-    currentTab,
-    config,
-    ...pick(store, [
-      'activeTabId',
-      'termSearchOpen',
-      'termSearch',
-      'termSearchOptions',
-      'termSearchMatchCount',
-      'termSearchMatchIndex'
-    ])
-  }
   const footerProps = {
     store
   }
@@ -185,10 +174,6 @@ export default auto(function Layout (props) {
       {renderSessions(conf, layout)}
     </Layouts>,
     <SessionsWrap key='SessionsWrap' {...sessionsProps} />,
-    <TermSearch
-      key='TermSearch'
-      {...termProps}
-    />,
     <QuickCommandsFooterBox
       key='QuickCommandsFooterBox'
       {...qmProps}

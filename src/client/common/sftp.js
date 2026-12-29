@@ -10,9 +10,9 @@ import initWs from './ws'
 const transferKeys = Object.keys(transferTypeMap)
 
 class Sftp {
-  async init (terminalId, port) {
+  async init (terminalId, port, session) {
     const id = generate()
-    const ws = await initWs('sftp', id, terminalId, undefined, port)
+    const ws = await initWs('sftp', id, terminalId, undefined, port, session)
     this.ws = ws
     this.id = id
     this.terminalId = terminalId
@@ -34,7 +34,8 @@ class Sftp {
             ...args[0],
             terminalId,
             type: func,
-            port
+            port,
+            session
           })
         }
         const fid = generate()
@@ -64,18 +65,20 @@ class Sftp {
 
   async destroy () {
     const { ws } = this
-    ws.s({
-      action: 'sftp-destroy',
-      id: this.id,
-      terminalId: this.terminalId
-    })
+    if (ws.connected !== false) {
+      ws.s({
+        action: 'sftp-destroy',
+        id: this.id,
+        terminalId: this.terminalId
+      })
+    }
     ws.close()
   }
 }
 
-export default async (terminalId, type = 'sftp', port) => {
+export default async (terminalId, type = 'sftp', port, session) => {
   const sftp = new Sftp()
   sftp.type = type
-  await sftp.init(terminalId, port)
+  await sftp.init(terminalId, port, session)
   return sftp
 }

@@ -1,4 +1,4 @@
-<h1 align="center" style="padding-top: 60px;padding-bottom: 40px;">
+<h1 style="padding-top: 60px;padding-bottom: 40px;">
     <a href="https://electerm.org">
         <img src="https://github.com/electerm/electerm-resource/raw/master/static/images/electerm.png", alt="" />
     </a>
@@ -8,27 +8,45 @@
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/electerm/electerm/blob/master/LICENSE)
 [![GitHub Sponsors](https://img.shields.io/github/sponsors/electerm?label=Sponsors)](https://github.com/sponsors/electerm)
 [![star](https://atomgit.com/electerm/electerm/star/badge.svg)](https://atomgit.com/electerm/electerm)
+[![X](https://img.shields.io/badge/X-@zxdong-black?logo=x)](https://x.com/zxdong)
 
 [English](../../README.md) | [中文](README_cn.md) | [日本語](README_jp.md)
 
-
-开源终端/ssh/telnet/serialport/RDP/VNC/Spice/sftp/ftp客户端(Linux, Mac, Windows, Android, HarmonyOS, iOS)。
-
-除了主流的 Windows/macOS/Linux/Android，electerm 还支持鸿蒙(HarmonyOS)、iOS，以及老旧系统——如 Ubuntu 18、Windows 7、macOS 10+，以及国产特殊 Linux 发行版如 UOS、麒麟(Kylin)、龙芯(LoongArch，含旧世界与新世界)，同时还支持 RISC-V (riscv64) 与 PowerPC 64位小端 (ppc64le) Linux。
+electerm 是一款开源终端，支持 SSH、SFTP、Telnet、串口、RDP、VNC、Spice 和 FTP (Linux, Mac, Windows, Android, HarmonyOS, iOS)。
 
 <p>
-  <a href="https://electerm.org">主页 / 下载</a> ·
+  <a href="https://electerm.org/zh-cn/#windows"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/windows.svg" width="104" alt="下载 Windows 版"></a>
+  <a href="https://electerm.org/zh-cn/#mac"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/mac.svg" width="104" alt="下载 macOS 版"></a>
+  <a href="https://electerm.org/zh-cn/#linux"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/linux.svg" width="104" alt="下载 Linux 版"></a>
+  <a href="https://electerm.org/zh-cn/#android"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/android.svg" width="104" alt="下载 Android 版"></a>
+  <a href="https://electerm.org/zh-cn/#harmony"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/harmony.svg" width="104" alt="下载 HarmonyOS 版"></a>
+  <a href="https://electerm.org/zh-cn/#ios"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/ios.svg" width="104" alt="下载 iOS 版"></a>
+</p>
+
+<p>
+  <a href="https://electerm.org/zh-cn/#windows-win7">Windows&nbsp;7</a>&nbsp;·&nbsp;<a href="https://electerm.org/zh-cn/#mac-old">macOS&nbsp;10.15+</a>
+  &emsp;
+  <a href="https://electerm.org/zh-cn/#linux-x86_64_legacy">Ubuntu&nbsp;18.04</a>&nbsp;·&nbsp;<a href="https://electerm.org/zh-cn/#linux-x86_64_legacy">UOS</a>&nbsp;·&nbsp;<a href="https://electerm.org/zh-cn/#linux-x86_64_legacy">麒&#8288;麟</a>
+  &emsp;
+  <a href="https://electerm.org/zh-cn/#linux-loong64">龙&#8288;芯</a>&nbsp;·&nbsp;<a href="https://electerm.org/zh-cn/#linux-riscv64">RISC&#8209;V</a>&nbsp;·&nbsp;<a href="https://electerm.org/zh-cn/#linux-ppc64le">PowerPC</a>
+</p>
+
+<p>
+  <a href="https://electerm.org">主页</a> ·
+  <a href="https://demo.electerm.org">在线演示</a> ·
+  <a href="https://docs.electerm.org">文档</a> ·
   <a href="https://theme.electerm.org">主题</a> ·
   <a href="https://github.com/electerm/electerm-web-docker">Docker</a> ·
-  <a href="https://demo.electerm.org">在线演示</a> ·
-  <a href="https://github.com/electerm/electerm-android">Android</a> ·
-  <a href="https://github.com/electerm/electerm-harmony">鸿蒙</a> ·
-  <a href="https://apps.apple.com/us/app/electerm/id6792971552">App Store</a> ·
-  <a href="https://appgallery.huawei.com/app/detail?id=org.electerm.electerm">华为应用市场</a> ·
   <a href="https://www.microsoft.com/store/apps/9NCN7272GTFF">微软商店</a> ·
-  <a href="https://snapcraft.io/electerm">Snap 商店</a> ·
-  <a href="https://repos.electerm.org/deb">deb 仓库</a> ·
-  <a href="https://repos.electerm.org/rpm">rpm 仓库</a>
+  <a href="https://apps.apple.com/us/app/electerm/id6792971552">App&nbsp;Store</a> ·
+  <a href="https://play.google.com/store/apps/details?id=org.electerm.electerm">Google&nbsp;Play</a> ·
+  <a href="https://appgallery.huawei.com/app/detail?id=org.electerm.electerm">华&#8288;为&#8288;应&#8288;用&#8288;市&#8288;场</a> ·
+  <a href="https://snapcraft.io/electerm">Snap&nbsp;商店</a>
+  <br>
+  <a href="https://repos.electerm.org/deb">deb&nbsp;仓库</a> ·
+  <a href="https://repos.electerm.org/rpm">rpm&nbsp;仓库</a> ·
+  <a href="https://github.com/electerm/electerm-android">Android</a> ·
+  <a href="https://github.com/electerm/electerm-harmony">鸿蒙</a>
 </p>
 
 <div>🌐 <strong><a href="https://cloud.electerm.org">electerm 在线版</a></strong> — 公共免费在线 electerm 应用</div>
@@ -38,12 +56,22 @@
 ## 赞助商
 
 <div align="center">
-  <a href="https://www.atlascloud.ai/?ref=PCAEL2&utm_source=github&utm_medium=link&utm_campaign=electerm">
-    <img src="https://github.com/electerm/electerm-resource/blob/master/static/images/atlas-cloud.png?raw=true" alt="Atlas Cloud" width="260" />
+  <a href="https://console.x6.ai/register?code=5LRJSi67">
+    <img src="https://github.com/electerm/electerm-resource/blob/master/static/images/x6-ai.png?raw=true" alt="x6.ai" width="210" height="84" />
   </a>
 </div>
 
-[Atlas Cloud](https://www.atlascloud.ai/?ref=PCAEL2&utm_source=github&utm_medium=link&utm_campaign=electerm) 提供与 OpenAI 兼容的 AI API 和模型访问，用于在 electerm 中实现 AI 驱动的工作流程。
+x6.ai 一个 Key 直连 Claude、GPT、Gemini、Grok 及国产主流模型等 100+ 模型，缓存命中保底 91%。客户端一键下载登录、免配置，会员 $5/月起，支持支付宝、Visa、万事达。通过[专属链接](https://console.x6.ai/register?code=5LRJSi67)注册，送 8 折、9 折优惠券。
+
+----
+
+<div align="center">
+  <a href="https://www.shengsuanyun.com/zh/?from=Electerm">
+    <img src="https://github.com/electerm/electerm-resource/blob/master/static/images/shengsuanyun.png?raw=true" alt="胜算云" width="210" />
+  </a>
+</div>
+
+感谢胜算云对本项目的赞助！胜算云是面向 AI 原生团队的模型 API 聚合平台，汇集 Claude、ChatGPT、Gemini 等海内外大语言模型及多媒体模型，支持统一接入与按量调用。平台坚持合规 API 服务，杜绝逆向工程和资源稀释。此外，平台提供企业级定制网关，包括团队成本与权限管理、智能路由、安全防护及 BYOK 密钥托管，并提供发票服务。新用户通过[此链接](https://www.shengsuanyun.com/zh/?from=Electerm)注册，即可领取 5 元体验额度。
 
 ----
 
@@ -58,22 +86,8 @@
 ----
 
 <div align="center">
-  <br />
-  <br />
-  <a href="https://go.apimart.ai/gh-electerm">
-    <img src="https://github.com/electerm/electerm-resource/blob/master/static/images/apimart.jpg?raw=true" alt="ApiMart" width="200" />
-  </a>
-  <br />
-  <br />
-</div>
 
-感谢 APIMart 赞助 electerm！APIMart 是一个低成本的 AI 图像和视频生成 API 平台 —— GPT-Image-2 低至 $0.006/张，1 美元可生成 160+ 张图片。一个异步 API 同时支持图像和视频：提交任务，获取任务 ID，通过轮询或回调获取结果。可批量生成数万张图片而不超时，切换模型无需修改代码。按量付费，无月费 —— [点击这里注册开始使用](https://go.apimart.ai/gh-electerm)。
-
-----
-
-<div align="center">
-
-<a href="https://www.infistar.cc/register?aff=4R4JT29X&ref_source=link"><img align="middle" src="https://github.com/electerm/electerm-resource/blob/master/static/images/infistar-wordmark.png?raw=true" alt="Infistar" height="40" /></a>&nbsp;&nbsp;&nbsp;<a href="https://www.digitalocean.com/?refcode=c10bcb28b846&utm_campaign=Referral_Invite&utm_medium=Referral_Program&utm_source=badge"><img align="middle" src="https://web-platforms.sfo2.cdn.digitaloceanspaces.com/WWW/Badge%202.svg" alt="DigitalOcean Referral Badge" /></a>
+<a href="https://trymorse.ai/inference?src=aff-electerm"><img align="middle" src="https://github.com/electerm/electerm-resource/blob/master/static/images/trymorse.png?raw=true" alt="Morse" width="180" /></a>&nbsp;&nbsp;&nbsp;<a href="https://www.infistar.cc/register?aff=4R4JT29X&ref_source=link"><img align="middle" src="https://github.com/electerm/electerm-resource/blob/master/static/images/infistar-wordmark.png?raw=true" alt="Infistar" height="40" /></a>&nbsp;&nbsp;&nbsp;<a href="https://www.digitalocean.com/?refcode=c10bcb28b846&utm_campaign=Referral_Invite&utm_medium=Referral_Program&utm_source=badge"><img align="middle" src="https://web-platforms.sfo2.cdn.digitaloceanspaces.com/WWW/Badge%202.svg" alt="DigitalOcean Referral Badge" /></a>
 
 </div>
 
@@ -84,11 +98,11 @@
 ## 功能特性
 
 - 可作为终端/文件管理器，以及 ssh/sftp/ftp/telnet/serialport/RDP/VNC/Spice 客户端
-- 支持 Window 7+(X64/ARM64), 鸿蒙, 安卓, iOS, Mac OS 10.15+(x64/arm64), Linux(x64/arm64/riscv64/ppc64le/Loong64 新世界 & 旧世界), 甚至 glibc 2.17+ 的老旧 Linux 如 UOS/Kylin/Ubuntu 18.04 等
 - 全局快捷键切换窗口显隐(类似 guake, 默认快捷键 `ctrl + 2`)
 - 🇺🇸 🇨🇳 🇧🇷 🇷🇺 🇪🇸 🇫🇷 🇹🇷 🇭🇰 🇯🇵 🇸🇦 🇩🇪 🇰🇷 🇮🇩 🇵🇱 多国语言支持([electerm-locales](https://github.com/electerm/electerm-locales), 欢迎提交代码)
 - 双击直接编辑(小)远程文件.
 - 全类型认证方式: publicKey, password, ssh agent, 证书, otp, netbird 等.
+- 通过 SSH 代理使用 [PKCS#11 智能卡](ssh-smart-card.md) 登录
 - 支持 Zmodem(rz, sz), 以及 [Trzsz](https://github.com/trzsz/trzsz)(trz/tsz).
 - 支持 ssh 相关特性: 隧道, 连接跳转.
 - 可定制 UI: 主题, 背景图片, 透明窗口(Mac, win).
@@ -106,6 +120,8 @@
 
 - Mac OS用户: `brew install --cask electerm`
 - Snap: `sudo snap install electerm --classic`
+- 在 Fedora 44（x86_64 或 aarch64）和 Fedora 45（x86_64）上，先运行 `sudo dnf copr enable zxdong262/electerm` 启用 [electerm Copr 软件仓库](https://copr.fedorainfracloud.org/coprs/zxdong262/electerm/)，再运行 `sudo dnf install electerm` 安装。
+- 手动下载 Linux 的 `tar.gz` 后，请先将压缩包的 SHA-256 与官方发布页上的值进行比对，再解压并在解压目录中运行 `./electerm`。如果系统限制使用用户命名空间，启动器会请求管理员授权，以离线安装包内的 Chromium 沙箱辅助程序。
 - 一些Linux发行版的内置软件商店(Ubuntu, Deepin, Mint...).
 - 不支持`rpm`, `deb`, or `snap` 的Linux发行版可以尝试 `tar.gz`版本.
 - Windows用户可以从[windows store](https://www.microsoft.com/store/apps/9NCN7272GTFF), 命令行安装工具 [winget](https://github.com/microsoft/winget-cli)，以及[scoop](https://github.com/lukesampson/scoop) :
@@ -187,7 +203,7 @@ TRON TRN20
 
 git clone git@github.com:electerm/electerm.git
 cd electerm
-npm config set legacy-peer-deps true
+npm config set legacy-peer-deps true --location=project
 npm i
 
 # start vite dev server, requires port 5570
@@ -208,7 +224,7 @@ npm run fix
 ```bash
 npm run b
 npm run prepare-test
-cp ./src/build/.sample.env ./.env
+# 如果项目根目录下没有 .env，npm install 会创建它，并将 DATA_PATH 设为项目根目录下的 data 目录。
 
 # edit .env, fill your test host/username/password, may only works in mac OS
 npm run test
@@ -218,8 +234,6 @@ npm run test
 
 ```bash
 # May only works in Linux
-# Install yarn first(to do yarn autoclean)
-# See https://yarnpkg.com/en/docs/install
 
 # Build linux only with -l
 npm i

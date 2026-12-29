@@ -17,7 +17,7 @@ const {
   verifyWidgetTree,
   registrySource,
   importWidgetFromRegistry
-} = require('../../app/widgets/widget-registry')
+} = require('../../app/widgets/user-widget-registry')
 
 const sha = 'a'.repeat(40)
 const pkg = JSON.stringify({

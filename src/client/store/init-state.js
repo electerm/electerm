@@ -35,6 +35,7 @@ import {
 import * as ls from '../common/safe-local-storage'
 import { exclude } from 'manate'
 import initSettingItem from '../common/init-setting-item'
+import { loadLayoutSplits } from './layout'
 
 const e = window.translate
 
@@ -63,6 +64,10 @@ export default () => {
     loadTime: 0,
     lastDataUpdateTime: 0,
     tabs: [],
+    // Runtime only. A tab may move between panes or have no mounted tab header.
+    tabActivity: new Map(),
+    unseenTabIds: new Set(),
+    ringingTabIds: new Set(),
     activeTabId: '',
     history: [],
     sshConfigs: [],
@@ -73,6 +78,7 @@ export default () => {
     bookmarkGroups: getDefaultBookmarkGroups([]),
     _config: {},
     terminalThemes: [],
+    themePreview: null,
     itermThemes: exclude([]),
     currentBookmarkGroupId: defaultBookmarkGroupId,
     expandedKeys: ls.getItemJSON(expandedKeysLsKey, [
@@ -98,6 +104,7 @@ export default () => {
 
     // batch input selected tab ids
     _batchInputSelectedTabIds: new Set(),
+    aiConfigs: [],
     aiChatHistory: [],
     agentRunning: false,
     // ask turns and the agent loop compact their conversation when the window
@@ -112,8 +119,8 @@ export default () => {
     showChatSessions: false,
 
     // sftp
+    splitPaneFocus: null,
     fileOperation: fileOperationsMap.cp, // cp or mv
-    pauseAllTransfer: false,
     transferTab: 'transfer',
     transferHistory: [],
     fileTransfers: [],
@@ -129,6 +136,7 @@ export default () => {
       }
     }),
     layout,
+    layoutSplits: loadLayoutSplits(),
     prevLayout: layout,
     resizeTrigger: 0,
     currentLayoutBatch: 0,
@@ -143,7 +151,6 @@ export default () => {
     cmdHistoryInRightPanel: ls.getItem(cmdHistoryInRightPanelKey) === 'true',
     quickCommandsInRightPanel: ls.getItem(quickCommandsInRightPanelKey) === 'true',
     _rightPanelWidth: parseInt(ls.getItem(rightSidebarWidthKey), 10) || 500,
-    showAIConfigModal: false,
 
     // for settings related
     settingItem: initSettingItem([], settingMap.bookmarks),
@@ -164,6 +171,7 @@ export default () => {
 
     // term search
     termSearchOpen: false,
+    termSearchFocusPending: false,
     termSearch: '',
     termSearchMatchCount: 0,
     termSearchMatchIndex: 0,
@@ -220,6 +228,8 @@ export default () => {
 
     // info/help modal
     showInfoModal: false,
+    remoteHost: { step: 'idle', error: '', preferences: null, passwordMode: 'temporary', savingPassword: false },
+    remoteSessions: [],
     infoModalTab: infoTabs.info,
     commandLineHelp: '',
 
@@ -246,6 +256,10 @@ export default () => {
     // where running widgets write their logs, from the main process
     widgetLogPath: '',
     showSshConfigModal: false,
+    // pending bookmark export request from the AI agent: { filter, ids,
+    // requestedAt }, rendered by components/bookmark-export. Null when the
+    // panel is closed.
+    bookmarkExport: null,
 
     // batch inputs
     batchInputs: ls.getItemJSON(batchInputLsKey, []),
@@ -267,6 +281,7 @@ export default () => {
     // widgets
     widgets: [],
     widgetInstances: [],
+    widgetTheme: null,
     autoRunWidgets: [],
     // name of the installed password manager widget, '' without one (the
     // bookmark form shows "Ignore password manager" with one)

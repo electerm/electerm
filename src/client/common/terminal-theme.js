@@ -2,14 +2,16 @@
  * theme control
  */
 
-import { settingMap } from '../common/constants'
 import download from '../common/download'
+import sanitizeFilename from './sanitize-filename'
 import {
   defaultTheme
 } from './theme-defaults'
 
 const e = window.translate
 const terminalPrefix = 'terminal:'
+export const maxThemeTextLength = 1000
+export const maxThemeNameLength = 50
 export const requiredThemeProps = [
   'main',
   'main-dark',
@@ -101,7 +103,7 @@ export const convertTheme = (themeTxt) => {
       return prev
     }
     if (key === 'themeName') {
-      prev.name = value.slice(0, 50)
+      prev.name = value.slice(0, maxThemeNameLength)
     } else {
       const isTerminal = key.startsWith(terminalPrefix)
       key = key.replace(terminalPrefix, '')
@@ -121,6 +123,40 @@ export const convertTheme = (themeTxt) => {
   })
 }
 
+export function validateThemeText (text, allowedProps = validThemeProps) {
+  if (typeof text !== 'string') throw new Error('Expected theme text')
+  if (text.length > maxThemeTextLength) throw new Error(maxThemeTextLength + ' chars max')
+  const colors = new Map()
+  const errors = []
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue
+    const [key, value] = line.split('=').map(part => part.trim())
+    if (!allowedProps.includes(key)) errors.push('Not supported prop: ' + key)
+    colors.set(key, value)
+  }
+  const hex = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i
+  const rgba = /^rgba\(\d{1,3},\s*\d{1,3},\s*\d{1,3},\s*(0|0?\.\d+|1)\)$/
+  for (const key of requiredThemeProps) {
+    const color = colors.get(key)
+    if (!color) {
+      errors.push('Missing prop: ' + key)
+    } else if (!hex.test(color) && !(key.startsWith('terminal:') && rgba.test(color))) {
+      errors.push('Invalid color format for prop: ' + key)
+    }
+  }
+  if (errors.length) throw new Error(errors.join('\n'))
+  const theme = themeFromText(text)
+  // Saving copies main to terminal:background, which can lengthen the text shown on reopen.
+  if (convertThemeToText(theme).length > maxThemeTextLength) throw new Error(maxThemeTextLength + ' chars max')
+  return theme
+}
+
+export function themeFromText (text) {
+  const converted = convertTheme(text)
+  converted.themeConfig.background = converted.uiThemeConfig.main
+  return converted
+}
+
 /**
  * verify theme config
  * @param {object} themeConfig
@@ -135,18 +171,14 @@ export const verifyTheme = (themeConfig) => {
 
 /**
  * export theme as txt
- * @param {string} themeId
+ * @param {object} item
  */
-export const exportTheme = (themeId) => {
-  const themes = window.store.getSidebarList(settingMap.terminalThemes)
-  const theme = themes.find(d => d.id === themeId)
-  if (!theme) {
-    console.error('export error', themeId)
-    return
-  }
+export const exportTheme = (item) => {
+  // The form holds a snapshot. Prefer the latest saved version after edits.
+  const theme = window.store.getTerminalThemes().find(t => t.id === item.id) || item
   const text = convertThemeToText(theme, true)
   download(
-    `${theme.name}.txt`,
+    `${sanitizeFilename(theme.name)}.txt`,
     text
   )
 }

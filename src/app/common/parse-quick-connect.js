@@ -2,7 +2,7 @@
  * Quick Connect String Parser
  * Parses connection strings according to temp/quick-connect.wiki.md specification
  *
- * Supported Protocols: ssh, telnet, vnc, rdp, spice, serial, ftp, http, https, electerm
+ * Supported Protocols: ssh, telnet, vnc, rdp, spice, serial, ftp, http, https, electerm, electerm-remote
  *
  * Basic Format:
  * protocol://[username:password@]host[:port]?anyQueryParam=anyValue&opts={"key":"value"}
@@ -21,20 +21,29 @@
 
 const DANGEROUS_SESSION_FIELDS = require('./dangerous-session-fields')
 
-const SUPPORTED_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', 'ftp', 'http', 'https', 'electerm']
+const SUPPORTED_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', 'ftp', 'http', 'https', 'electerm', 'electerm-remote']
+
+const REMOTE_PASSWORD_MASK = '********'
+
+function isRemoteLanAddress (host) {
+  return typeof host === 'string' &&
+    /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.)/.test(host) &&
+    host.split('.').length === 4 &&
+    host.split('.').every(part => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255)
+}
 
 /**
  * Deny list for opts keys.
  *
  * `type` and `host` are parsed from the URL itself, so `opts` must not be able
  * to override them. Everything else is a field that reaches
- * child_process.spawn(), a shell, the environment or the terminal input stream
- * - see common/dangerous-session-fields.js.
+ * child_process.spawn(), a shell, the environment, the terminal input stream or
+ * the local desktop - see common/dangerous-session-fields.js.
  *
  * Deliberately a deny list rather than an allow list: a quick connect string
  * may legitimately carry any session option (encode, term, authType,
- * agentForward, sshTunnels, ...), so an allow list would silently break every
- * field it does not know about.
+ * sshTunnels, ...), so an allow list would silently break every field it does
+ * not know about.
  */
 const OPTS_DENY_LIST = ['type', 'host', ...DANGEROUS_SESSION_FIELDS]
 
@@ -53,6 +62,20 @@ function withoutDenied (obj, denyList = OPTS_DENY_LIST) {
 }
 
 /**
+ * Tunnel types a quick connect string may carry. These listen on this computer
+ * and connect out through the server. The other types (forwardRemoteToLocal and
+ * remoteDynamicForward) listen on the server and connect out from this
+ * computer, so whoever runs the server reaches localhost and the local network.
+ */
+const OPTS_TUNNEL_TYPES = ['forwardLocalToRemote', 'dynamicForward']
+
+function withoutInboundTunnels (tunnels) {
+  return Array.isArray(tunnels)
+    ? tunnels.filter(t => t && OPTS_TUNNEL_TYPES.includes(t.sshTunnel))
+    : []
+}
+
+/**
  * Default ports for each protocol
  */
 const DEFAULT_PORTS = {
@@ -60,6 +83,7 @@ const DEFAULT_PORTS = {
   telnet: 23,
   vnc: 5900,
   rdp: 3389,
+  'electerm-remote': 7443,
   spice: 5900,
   serial: undefined, // Serial doesn't have a default port
   ftp: 21,
@@ -99,6 +123,7 @@ const TYPE_DEFAULT_VALUES = {
   rdp: {
     port: 3389
   },
+  'electerm-remote': { port: DEFAULT_PORTS['electerm-remote'] },
   spice: {
     port: 5900,
     viewOnly: false,
@@ -111,6 +136,8 @@ const TYPE_DEFAULT_VALUES = {
     stopBits: 1,
     parity: 'none',
     rtscts: false,
+    initialDtr: true,
+    initialRts: true,
     xon: false,
     xoff: false,
     xany: false,
@@ -120,10 +147,84 @@ const TYPE_DEFAULT_VALUES = {
   ftp: {
     port: 21,
     encode: 'utf-8',
-    secure: false
+    secure: false,
+    ignorePasvIp: false,
+    disableEpsv: false
   },
   web: {},
   local: {}
+}
+
+// Electerm writes raw JSON in quick-connect strings. Its strings can contain
+// '&' and braces, so only the closing brace of the outer object ends opts.
+function rawOptsLength (value) {
+  const browserEncoded = /^\{\s*%/.test(value)
+  const tokens = browserEncoded ? /%([\da-f]{2})|./gi : /./g
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (const token of value.matchAll(tokens)) {
+    const char = token[1] ? String.fromCharCode(parseInt(token[1], 16)) : token[0]
+    if (escaped) {
+      escaped = false
+    } else if (char === '\\' && inString) {
+      escaped = true
+    } else if (char === '"') {
+      inString = !inString
+    } else if (!inString && char === '{') {
+      depth++
+    } else if (!inString && char === '}') {
+      depth--
+      if (depth === 0) return token.index + token[0].length
+    }
+  }
+  return 0
+}
+
+function hasSshIdentity (options) {
+  return Boolean(options.privateKey || options.privateKeyPath || options.certificate || options.certificatePath ||
+    options.identitiesOnly === true || Array.isArray(options.identityFiles))
+}
+
+function inferSshAuthType (values) {
+  if (['password', 'privateKey', 'profiles'].includes(values.authType)) return values.authType
+  return hasSshIdentity(values) && !values.password ? 'privateKey' : 'password'
+}
+
+// A user editing a copied URL may type a literal percent sign in one field.
+function decodeUserInfo (value) {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
+// URL treats backslashes as path separators and can trim whitespace. The
+// whole candidate must be a server address, including any explicit port.
+function isUrlServer (host) {
+  if (/[\\\s]/.test(host)) return false
+  try {
+    return !!new URL('http://' + host).hostname
+  } catch {
+    return false
+  }
+}
+
+// Older links may contain literal slashes and hashes in user info. Prefer
+// the first valid server so an '@' later in the path cannot change it.
+function urlPathIndex (address) {
+  const delimiters = /[/#]/g
+  let match
+  while ((match = delimiters.exec(address))) {
+    const index = match.index
+    const at = address.indexOf('@', index)
+    if (at < 0) return index
+    const host = address.slice(address.lastIndexOf('@', index) + 1, index)
+    if (isUrlServer(host)) return index
+    delimiters.lastIndex = at + 1
+  }
+  return -1
 }
 
 /**
@@ -131,7 +232,7 @@ const TYPE_DEFAULT_VALUES = {
  * @param {string} str - The connection string
  * @returns {object|null} - Parsed options or null if invalid
  */
-function parseQuickConnect (str) {
+function parseQuickConnect (str, { defaultAuthType = true } = {}) {
   if (!str || typeof str !== 'string') {
     return null
   }
@@ -146,7 +247,7 @@ function parseQuickConnect (str) {
     const input = trimmed.replace(/\/+$/, '')
 
     // Detect protocol
-    const protocolMatch = input.match(/^(ssh|telnet|vnc|rdp|spice|serial|ftp|https?|electerm):\/\//i)
+    const protocolMatch = input.match(/^(ssh|telnet|vnc|rdp|spice|serial|ftp|https?|electerm|electerm-remote):\/\//i)
 
     let protocol = ''
     let connectionString = ''
@@ -164,7 +265,8 @@ function parseQuickConnect (str) {
       // Shortcut format - default to SSH
       // Match user@host or user@host:port or just host or host:port
       // Use last colon to determine port for host:port format
-      if (/^[\w.-]+(?::[^@]+)?@[\w.-]+/.test(input)) {
+      // The password may itself start or end with '@'. Stop at the query.
+      if (/^[\w.-]+(?::[^?]+)?@(?:[\w.-]+|\[[^\]]+\])/.test(input)) {
         // user@host, user:password@host, or user@host:port
         protocol = 'ssh'
         connectionString = input
@@ -190,37 +292,92 @@ function parseQuickConnect (str) {
       return null
     }
 
-    // Extract opts from the connection string before parsing
-    let optsStr = ''
-    const optsMatch = connectionString.match(/[?&]opts=('|")(.+?)('|")$/)
-    if (!optsMatch) {
-      // Try without quotes
-      const optsMatchNoQuote = connectionString.match(/[?&]opts=(\{.+?\})$/)
-      if (optsMatchNoQuote) {
-        optsStr = optsMatchNoQuote[1]
-        connectionString = connectionString.slice(0, optsMatchNoQuote.index)
-      }
-    } else {
-      optsStr = optsMatch[2]
-      connectionString = connectionString.slice(0, optsMatch.index)
-    }
-
-    // Extract query string for web type and electerm type
     let queryStr = ''
-    const queryMatch = connectionString.match(/\?(.+)$/)
-    if (queryMatch) {
-      queryStr = queryMatch[1]
-      connectionString = connectionString.slice(0, queryMatch.index)
+    let optsStr = ''
+    let optsInFragment = false
+    const queryIndex = connectionString.indexOf('?')
+    // Copy Bookmark adds '?opts=' to a URL without a query and '&opts='
+    // when a '?' is already present, even if that query is empty.
+    const keepEmptyQuery = protocol === 'web' && queryIndex >= 0 && !connectionString.startsWith('?opts=', queryIndex)
+    if (queryIndex >= 0) {
+      queryStr = connectionString.slice(queryIndex + 1)
+      connectionString = connectionString.slice(0, queryIndex)
+
+      const prefix = queryStr.match(/(?:^|&)opts=(["']|%22)?(?:\s|%20|\+)*(?=\{|%7[bB])/)
+      if (prefix) {
+        const value = queryStr.slice(prefix.index + prefix[0].length)
+        const quote = prefix[1] || ''
+        const rawLength = value.startsWith('{') ? rawOptsLength(value) : undefined
+        // Raw JSON can contain both '&' and '#'. Look for a delimiter only
+        // after the complete object, including when a fragment follows opts.
+        const start = rawLength || 0
+        const separator = value.slice(start).search(/[&#]/)
+        const end = separator < 0 ? value.length : start + separator
+        const field = value.slice(0, end)
+        const json = field.slice(0, field.length - quote.length).trimEnd()
+        if (field.endsWith(quote) && (rawLength === undefined || rawLength === json.length)) {
+          optsStr = json
+          optsInFragment = queryStr.slice(0, prefix.index).includes('#')
+          queryStr = (queryStr.slice(0, prefix.index) + value.slice(end)).replace(/^&/, '')
+        }
+      }
     }
 
-    // Parse username:password@host:port
-    // First, check if there's an @ for auth
+    let fragment = ''
+    const hashIndex = queryStr.indexOf('#')
+    if (hashIndex >= 0 && ['web', 'ftp', 'electerm'].includes(protocol)) {
+      fragment = queryStr.slice(hashIndex)
+      queryStr = queryStr.slice(0, hashIndex)
+    }
+
+    // The effective protocol determines whether the URL can have a path.
+    let finalProtocol = protocol
+    let webProtocol = originalProtocol
+    if (protocol === 'electerm') {
+      const params = new URLSearchParams(queryStr)
+      finalProtocol = params.get('type') || params.get('tp') || 'ssh'
+      if (!SUPPORTED_PROTOCOLS.includes(finalProtocol) && finalProtocol !== 'web') {
+        return null
+      }
+      if (finalProtocol === 'http' || finalProtocol === 'https') {
+        webProtocol = finalProtocol
+        finalProtocol = 'web'
+        params.delete('type')
+        params.delete('tp')
+        queryStr = params.toString()
+      }
+    }
+
+    // Keep '@' and ':' in paths and fragments out of both credential and port
+    // parsing. Web tabs need the suffix back, FTP sessions use just the server.
+    let webPath = ''
+    if (finalProtocol === 'web' || finalProtocol === 'ftp') {
+      // Skip extra slashes before the server when locating the path. They
+      // may still be part of a username in an older FTP bookmark.
+      const leadingSlashes = connectionString.match(/^\/*/)[0]
+      connectionString = connectionString.slice(leadingSlashes.length)
+      const pathIndex = urlPathIndex(connectionString)
+      if (pathIndex >= 0) {
+        const suffix = connectionString.slice(pathIndex)
+        connectionString = connectionString.slice(0, pathIndex)
+        if (finalProtocol === 'web') {
+          webPath = suffix
+        } else if (suffix.includes('#')) {
+          // A '?' after an FTP fragment belongs to the fragment.
+          queryStr = ''
+          optsStr = ''
+        }
+      }
+      if (finalProtocol === 'ftp' && connectionString.includes('@')) {
+        connectionString = leadingSlashes + connectionString
+      }
+    }
+
     let username = ''
     let password = ''
     let hostOrPath = ''
     let port = ''
-
-    const atIndex = connectionString.indexOf('@')
+    const atIndex = connectionString.lastIndexOf('@')
     if (atIndex !== -1) {
       // Has auth
       const authPart = connectionString.slice(0, atIndex)
@@ -232,8 +389,13 @@ function parseQuickConnect (str) {
       } else {
         username = authPart
       }
+      // Older Copy Bookmark links used literal percent sequences.
+      if (protocolMatch && !['serial', 'web'].includes(finalProtocol) && new URLSearchParams(queryStr).get('encodedUserInfo') === '1') {
+        username = decodeUserInfo(username)
+        password = decodeUserInfo(password)
+      }
       // Parse host:port from hostPart
-      const hostColonIndex = hostPart.lastIndexOf(':')
+      const hostColonIndex = hostPart.endsWith(']') ? -1 : hostPart.lastIndexOf(':')
       if (hostColonIndex !== -1) {
         hostOrPath = hostPart.slice(0, hostColonIndex)
         port = hostPart.slice(hostColonIndex + 1)
@@ -243,7 +405,13 @@ function parseQuickConnect (str) {
     } else {
       // No @ sign - check for special case: protocol://password:host (e.g., spice://password:host)
       // This only applies to spice protocol
-      if (protocol === 'spice') {
+      const ipv6 = /^(?:(.+):)?(\[[^\]]+\])(?::(\d+))?$/.exec(connectionString)
+      if (protocol === 'spice' && ipv6) {
+        // The colons inside the brackets separate neither a password nor a port.
+        password = ipv6[1] || ''
+        hostOrPath = ipv6[2]
+        port = ipv6[3] || ''
+      } else if (protocol === 'spice') {
         // Count colons in the connection string
         const colonCount = (connectionString.match(/:/g) || []).length
 
@@ -320,7 +488,7 @@ function parseQuickConnect (str) {
         if (hostColonIndex !== -1) {
           // Make sure it's a port number (all digits)
           const potentialPort = connectionString.slice(hostColonIndex + 1)
-          if (/^\d+$/.test(potentialPort)) {
+          if (/^\d+$/.test(potentialPort) || (finalProtocol === 'ftp' && potentialPort === '')) {
             hostOrPath = connectionString.slice(0, hostColonIndex)
             port = potentialPort
           } else {
@@ -334,35 +502,6 @@ function parseQuickConnect (str) {
 
     if (!hostOrPath) {
       return null
-    }
-
-    // Build base options
-    // For electerm protocol, we need to handle the type from query params
-    let finalProtocol = protocol
-    let webProtocol = originalProtocol // Store original for web type
-
-    // Handle electerm:// protocol - extract type from query params, default to ssh
-    if (originalProtocol === 'electerm') {
-      // Parse query params to get type
-      const params = new URLSearchParams(queryStr)
-      finalProtocol = params.get('type') || params.get('tp') || 'ssh'
-
-      // Validate the type is supported
-      if (!SUPPORTED_PROTOCOLS.includes(finalProtocol) && finalProtocol !== 'web') {
-        return null
-      }
-
-      // Normalize http/https to web
-      if (finalProtocol === 'http' || finalProtocol === 'https') {
-        webProtocol = finalProtocol // Store the http/https before normalizing
-        finalProtocol = 'web'
-        // Remove type/tp from query string for web URL construction
-        params.delete('type')
-        params.delete('tp')
-        queryStr = params.toString()
-      }
-    } else {
-      webProtocol = originalProtocol
     }
 
     const opts = {
@@ -384,24 +523,18 @@ function parseQuickConnect (str) {
         }
       }
     } else if (finalProtocol === 'web') {
-      // Web: construct URL from protocol + host + port + query
-      let url = `${webProtocol}://${hostOrPath}`
-      if (port) {
-        // Add non-standard port to URL
-        const defaultPort = originalProtocol === 'https' ? 443 : 80
-        if (parseInt(port, 10) !== defaultPort) {
-          url += `:${port}`
-        }
-      }
-      // Add query string if present
-      if (queryStr) {
-        const separator = url.includes('?') ? '&' : '?'
-        url += `${separator}${queryStr}`
-      }
-      opts.url = url
+      // Literal type=web keeps the electerm scheme and uses the HTTP default.
+      const defaultPort = webProtocol === 'https' ? DEFAULT_PORTS.https : DEFAULT_PORTS.http
+      const portPart = port && Number(port) !== defaultPort ? `:${port}` : ''
+      const query = queryStr || keepEmptyQuery ? `?${queryStr}` : ''
+      // Normalize a bare host/ but keep trailing slashes within web content.
+      const suffix = webPath + query + fragment
+      const trailing = suffix ? trimmed.slice(input.length) : ''
+      opts.url = `${webProtocol}://${hostOrPath}${portPart}${suffix}${trailing}`
     } else {
       // SSH, Telnet, VNC, RDP, Spice, FTP
-      opts.host = hostOrPath
+      // IPv6 brackets delimit the URL host but are not part of the address.
+      opts.host = hostOrPath.replace(/^\[(.*:.*)\]$/, '$1')
       if (port) {
         opts.port = parseInt(port, 10)
       }
@@ -425,9 +558,18 @@ function parseQuickConnect (str) {
       }
     }
 
-    // Parse opts JSON to extend params
-    if (optsStr) {
+    // Copy Bookmark can append options to a web URL after its fragment.
+    // The effective protocol is known now, including for electerm:// links.
+    if (optsStr && (!optsInFragment || finalProtocol === 'web')) {
       try {
+        if (/^%7b/i.test(optsStr)) {
+          // Form encoding uses '+' for a space and '%2B' for a literal plus.
+          optsStr = new URLSearchParams('opts=' + optsStr).get('opts')
+        } else if (/^\{\s*%/.test(optsStr)) {
+          // Browser serialization keeps '+' literal. An existing %xx sequence
+          // is indistinguishable from an escape introduced by the browser.
+          optsStr = optsStr.replace(/(?:%[\da-f]{2})+/gi, decodeURIComponent)
+        }
         const extraOpts = JSON.parse(optsStr)
         if (
           extraOpts &&
@@ -435,6 +577,9 @@ function parseQuickConnect (str) {
           !Array.isArray(extraOpts)
         ) {
           Object.assign(opts, withoutDenied(extraOpts))
+        }
+        if ('sshTunnels' in opts) {
+          opts.sshTunnels = withoutInboundTunnels(opts.sshTunnels)
         }
         // a hop entry is spread into a sub-session (server/session-hop.js),
         // so it is its own untrusted surface and needs the same filtering.
@@ -456,11 +601,22 @@ function parseQuickConnect (str) {
       Object.keys(typeDefaults).forEach(key => {
         // Only apply default if not already set
         if (opts[key] === undefined) {
-          opts[key] = typeDefaults[key]
+          if (key === 'authType' && !defaultAuthType) return
+          if (key === 'authType' && finalProtocol === 'ssh') {
+            opts.authType = inferSshAuthType(opts)
+          } else {
+            opts[key] = typeDefaults[key]
+          }
         }
       })
     }
 
+    if (finalProtocol === 'electerm-remote') {
+      if (!isRemoteLanAddress(opts.host) || opts.username || (port && !/^\d+$/.test(port)) ||
+        connectionString.endsWith(':') || !Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535) return null
+      // Selecting the masked preview instead of using Copy still opens a password prompt.
+      if (opts.password === REMOTE_PASSWORD_MASK) delete opts.password
+    }
     return opts
   } catch (error) {
     console.error('Error parsing quick connect string:', error)
@@ -489,6 +645,10 @@ module.exports = {
   parseQuickConnect,
   getDefaultPort,
   getSupportedProtocols,
+  isRemoteLanAddress,
+  REMOTE_PASSWORD_MASK,
+  hasSshIdentity,
+  inferSshAuthType,
   SUPPORTED_PROTOCOLS,
   DEFAULT_PORTS,
   TYPE_DEFAULT_VALUES,

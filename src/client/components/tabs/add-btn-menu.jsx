@@ -2,7 +2,7 @@
  * Add button menu component
  */
 
-import React, { useCallback, useState } from 'react'
+import React, { useLayoutEffect, useState } from 'react'
 import { Tabs } from 'antd'
 import {
   CodeFilled,
@@ -11,9 +11,11 @@ import {
 } from '@ant-design/icons'
 import BookmarksList from '../sidebar/bookmark-select'
 import History from '../sidebar/history'
-import DragHandle from '../common/drag-handle'
+import { PanelDragHandle } from '../common/drag-handle'
 import QuickConnect from './quick-connect'
 import { isAIDisabled } from '../../common/ai-feature'
+import generate from '../../common/uid'
+import { registerWidgetPanel } from '../../common/widget-tab-events'
 
 const e = window.translate
 
@@ -21,8 +23,9 @@ export default function AddBtnMenu ({
   menuRef,
   menuPosition,
   menuTop,
-  menuLeft,
+  menuAnchor,
   onMenuScroll,
+  onClose,
   onTabAdd,
   batch,
   addPanelWidth,
@@ -30,6 +33,8 @@ export default function AddBtnMenu ({
 }) {
   const { onNewSsh, onNewSshAI } = window.store
   const [activeTab, setActiveTab] = useState('bookmarks')
+  const [panel] = useState(() => ({ type: 'addTabMenu', id: generate() }))
+  useLayoutEffect(() => registerWidgetPanel(panel.id, onClose), [panel, onClose])
   const cls = 'pd2x pd1y context-item pointer'
   const addTabBtn = window.store.hasNodePty
     ? (
@@ -42,26 +47,16 @@ export default function AddBtnMenu ({
       )
     : null
 
-  const onDragEnd = useCallback((nw) => {
-    if (setAddPanelWidth) {
-      setAddPanelWidth(nw)
-    }
-  }, [setAddPanelWidth])
-
-  const onDragMove = useCallback((nw) => {
-    if (menuRef.current) {
-      menuRef.current.style.width = nw + 'px'
-    }
-  }, [menuRef])
-
-  const dragProps = {
-    min: 300,
-    max: 600,
-    width: addPanelWidth || 300,
-    onDragEnd,
-    onDragMove,
-    left: menuPosition === 'right'
-  }
+  const reverse = menuPosition === 'left'
+  // Keep the moving edge reachable, including when a saved width comes
+  // from a larger window or the window shrinks while the menu is open.
+  const viewport = window.innerWidth
+  const min = Math.min(300, viewport)
+  const anchor = reverse
+    ? Math.max(min, Math.min(menuAnchor, viewport))
+    : Math.max(0, Math.min(menuAnchor, viewport - min))
+  const max = Math.min(600, Math.floor(reverse ? anchor : viewport - anchor))
+  const width = Math.min(max, Math.max(min, addPanelWidth || min))
 
   const tabItems = [
     {
@@ -76,7 +71,7 @@ export default function AddBtnMenu ({
 
   let listContent
   if (activeTab === 'bookmarks') {
-    listContent = <BookmarksList store={window.store} autoFocus />
+    listContent = <BookmarksList store={window.store} from='addTabMenu' panel={panel} autoFocus />
   } else {
     listContent = <History store={window.store} />
   }
@@ -88,18 +83,25 @@ export default function AddBtnMenu ({
       style={{
         maxHeight: window.innerHeight - menuTop - 50,
         top: menuTop,
-        left: menuLeft,
-        width: addPanelWidth ? addPanelWidth + 'px' : undefined
+        left: reverse ? anchor - width : anchor,
+        width
       }}
       onScroll={onMenuScroll}
     >
-      <DragHandle
-        {...dragProps}
+      <PanelDragHandle
+        min={min}
+        max={max}
+        value={width}
+        reverse={reverse}
+        onResize={setAddPanelWidth}
       />
       <div className='add-menu-header'>
         <div
           className={cls}
-          onClick={onNewSsh}
+          onClick={() => {
+            onClose()
+            onNewSsh()
+          }}
         >
           <CodeFilled /> {e('newBookmark')}
         </div>

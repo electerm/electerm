@@ -36,7 +36,6 @@ jobs:
         echo "=== Pre-installed versions ==="
         node --version
         npm --version
-        yarn --version
         python3 --version
         python --version
         gcc --version
@@ -62,14 +61,27 @@ jobs:
         pkg.devDependencies['@electron/rebuild'] = '3.7.2';
         pkg.dependencies['node-pty'] = '0.10.1';
         pkg.dependencies.serialport = '10.5.0';
+        // Use the glibc 2.27 prebuilds only for legacy Linux.
+        delete pkg.allowScripts['robotjs@' + pkg.dependencies.robotjs];
+        pkg.dependencies.robotjs = 'https://github.com/electerm/robotjs-prebuild/releases/download/v0.9.1-legacy.1/robotjs-0.9.1-legacy.1.tgz';
+        pkg.allowScripts[pkg.dependencies.robotjs] = false;
         pkg.devDependencies.vite = '4';
+        delete pkg.devDependencies.rolldown;
         pkg.devDependencies['@vitejs/plugin-react'] = '4.7.0';
+        // Node 16 legacy build: these security updates require Node 18/20.
+        pkg.devDependencies.glob = '^13.0.6';
+        delete pkg.overrides['minimatch@10'];
+        delete pkg.overrides['@electron/universal'];
+        delete pkg.overrides.stylus;
         fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2));
         "
         rm -f package-lock.json
 
     - name: Install npm dependencies
       working-directory: /tmp/electerm_build
+      env:
+        # npm 8 ignores allowScripts. Use RobotJS's Node-API prebuilds without probing X11 in the builder.
+        ROBOTJS: '1'
       run: npm i && npm i -S @electron/rebuild@3.7.2
 
     - name: Install R2 dependencies if needed
@@ -84,6 +96,16 @@ jobs:
     - name: Run pb
       working-directory: /tmp/electerm_build
       run: npm run pb
+
+    - name: Install ARM cross-compiler and AppImage runtime tools
+      run: |
+        if [ "$(id -u)" = 0 ]; then
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf curl
+        else
+          sudo apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf curl
+        fi
 
     - name: Build legacy packages
       working-directory: /tmp/electerm_build

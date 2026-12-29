@@ -4,7 +4,11 @@
 import '../css/basic.styl'
 import '../css/mobile.styl'
 import '../common/pre'
+import { installDesktopCommon } from './desktop-common.js'
+import { installSessionPort } from './session-port.js'
 
+installSessionPort(window)
+installDesktopCommon(window)
 const { isDev } = window.et
 const { version } = window.pre.packInfo
 
@@ -37,35 +41,27 @@ async function load () {
     const url = !isDev ? `js/electerm-${version}.js` : 'js/electerm.js'
     rcs.src = url
     rcs.type = 'module'
-    rcs.onload = () => {
-      const loadingEl = document.getElementById('content-loading')
-      if (loadingEl) {
-        document.body.removeChild(loadingEl)
-      }
-    }
     document.body.appendChild(rcs)
   }
-  const initLocale = window.pre.runSync('getInitLocale') || {}
-  window.langMap = initLocale.langMap
-  window.initLanguage = initLocale.language
-  // Plain property access instead of lodash `get`: importing lodash-es put six
-  // extra chunks in front of this file, and an ES module cannot execute until
-  // its imports have arrived -- ~90ms of the startup critical path for two
-  // lookups. Keep this module dependency-free so it runs as soon as it lands.
-  window.getLang = (lang = window.store?.config.language || window.initLanguage || 'en_us') => {
-    return (window.langMap || {})[lang]?.lang
+  let { language, lang } = window.pre.runSync('getLocale')
+  window.initLanguage = language
+  // Settings can change before a reload. Keep just the current dictionary
+  // and only cross IPC when the requested language changes.
+  window.getLang = (id = window.store?._config.language || window.initLanguage) => {
+    if (id !== language) {
+      lang = window.pre.runSync('getLocale', id).lang
+      language = id
+    }
+    return lang
   }
   window.translate = txt => {
     const lang = window.getLang()
     const str = (lang && lang[txt]) || txt
     return window.capitalizeFirstLetter(str)
   }
-  // Start the app bundle immediately instead of waiting for the worker's init
-  // handshake: the worker is only used once a session opens, and this `await`
-  // used to sit between "basic.js ran" and "request the app bundle" (measured:
-  // ~130ms of pure serial time). window.worker is assigned synchronously inside
-  // loadWorker(), so anything that needs it still finds it.
-  const workerReady = loadWorker()
+  // Hosts using network sockets still need their worker initialized before
+  // the app bundle runs. Desktop handles both control and data through IPC.
+  const workerReady = window.et.openCommonChannel && window.et.openSessionSocket ? null : loadWorker()
   loadScript()
   await workerReady
 }

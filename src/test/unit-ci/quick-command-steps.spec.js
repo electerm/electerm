@@ -92,6 +92,36 @@ describe('step runner', () => {
     assert.deepEqual(sent, ['echo pasted\r'])
   })
 
+  test('types only the command when a saved step or clipboard value ends in line breaks', async () => {
+    const { runSteps } = await loadRunner()
+    const { sent, send } = recorder()
+    const result = await runSteps([
+      { type: 'text', value: 'pwd\n', enter: false },
+      { type: 'text', value: '{{clipboard}}', enter: false },
+      { type: 'text', value: '\r\n', enter: false }
+    ], { send, resolveText: async s => s.replace('{{clipboard}}', 'ls -l \r\n') }).done
+    assert.deepEqual(result, { status: 'done', index: 3 })
+    assert.deepEqual(sent, ['pwd', 'ls -l '])
+  })
+
+  test('stops before sending any part of a multiline type-only step after expansion', async () => {
+    const { runSteps } = await loadRunner()
+    for (const separator of ['\n', '\r', '\r\n', '\n\r']) {
+      const { sent, send } = recorder()
+      const value = 'pwd' + separator + 'ls'
+      const result = await runSteps([
+        { type: 'text', value: '{{clipboard}}', enter: false },
+        { type: 'key', value: 'Enter' }
+      ], { send, resolveText: async () => value }).done
+      assert.equal(result.status, 'error')
+      assert.equal(result.index, 0)
+      assert.match(result.error.message, /single line/)
+      assert.deepEqual(sent, [])
+      await runSteps([{ type: 'text', value, enter: true }], { send }).done
+      assert.deepEqual(sent, [value + '\r'])
+    }
+  })
+
   test('uses application cursor mode from the terminal', async () => {
     const { runSteps } = await loadRunner()
     const { sent, send } = recorder()

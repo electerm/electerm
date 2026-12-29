@@ -1,5 +1,5 @@
 const {
-  BrowserWindow, screen, dialog, app
+  BrowserWindow, screen, dialog, app, shell
 } = require('electron')
 const { resolve } = require('path')
 const {
@@ -9,11 +9,13 @@ const {
 const defaults = require('../common/default-setting')
 const {
   getWindowSize,
+  trackWindowsWindowState,
   setWindowPos,
   repairFullScreenGeometry
 } = require('./window-control')
 const {
   ensureWindowVisible,
+  applyWindowsWindowBounds,
   createDisplayRefitter
 } = require('./window-restore')
 const { onClose } = require('./on-close')
@@ -30,7 +32,9 @@ const {
   setFocusedWindow
 } = require('./window-manager')
 const webviewHandler = require('./webview-handler')
-const { getTitleBarOptions, windowBackground } = require('./title-bar')
+const { installNavGuard } = require('./nav-guard')
+const { getTitleBarOptions } = require('./title-bar')
+const { getStartupTheme } = require('./startup-theme')
 
 // A crashed / reloaded renderer leaves the window object alive, and sending to
 // it then throws "Render frame was disposed before WebFrameMain could be
@@ -46,16 +50,15 @@ function safeSend (win, channel, data) {
   }
 }
 
-exports.createWindow = async function (userConfig, { initialTab = null, bounds = null } = {}) {
-  globalState.set('requireAuth', !!userConfig.hashedPassword)
+exports.createWindow = async function (userConfig, { initialTab = null, bounds: requestedBounds } = {}) {
   const previousWindow = getFocusedWindow()
-  const windowBounds = bounds || (previousWindow
-    ? {
-        ...previousWindow.getBounds(),
-        x: previousWindow.getBounds().x + 24,
-        y: previousWindow.getBounds().y + 24
-      }
-    : await getWindowSize())
+  const previous = previousWindow?.getNormalBounds()
+  const [{ maximized, ...bounds }, startupTheme] = await Promise.all([
+    requestedBounds || (previous
+      ? { ...previous, x: previous.x + 24, y: previous.y + 24 }
+      : getWindowSize()),
+    getStartupTheme(userConfig.theme)
+  ])
   const { useSystemTitleBar = defaults.useSystemTitleBar } = userConfig
   // Windows always keeps the native frame (window controls overlay, see
   // title-bar.js), so the renderer must treat the frame as the system one there
@@ -63,15 +66,21 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds =
   // chrome.
   globalState.set('systemTitleBar', isWin || !!useSystemTitleBar)
   const win = new BrowserWindow({
-    ...windowBounds,
+    ...bounds,
+    // Correct Windows frame/DPI rounding before the first visible rectangle.
+    show: !isWin,
     fullscreenable: true,
     minWidth: minWindowWidth,
     minHeight: minWindowHeight,
     title: packInfo.name,
-    backgroundColor: windowBackground,
+    backgroundColor: startupTheme.main,
     // frame / transparent / titleBarStyle / titleBarOverlay, per platform
-    ...getTitleBarOptions(useSystemTitleBar, isWin),
+    ...getTitleBarOptions(useSystemTitleBar, isWin, startupTheme),
     webPreferences: {
+      // Match store.zoom's limits before the loading logo is first painted.
+      zoomFactor: Number.isFinite(userConfig.zoom)
+        ? Math.min(8, Math.max(0.5, userConfig.zoom))
+        : 1,
       contextIsolation: true,
       nodeIntegration: false,
       enableRemoteModule: false,
@@ -82,10 +91,19 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds =
     },
     icon: iconPath
   })
-  registerWindow(win, { initialTab })
+  registerWindow(win, { initialTab, secondary: !!previousWindow })
+  win.on('close', e => onClose(e, win))
+  win.on('closed', () => removeWindow(win))
   // Safety net: verify the window is actually visible on a connected
   // display and move it to the primary display if not.
+  if (isWin) applyWindowsWindowBounds(win, bounds)
   ensureWindowVisible(win, screen)
+  if (isWin) {
+    // maximize() also shows a hidden window. Don't show the normal size first.
+    if (maximized) win.maximize()
+    else win.show()
+    trackWindowsWindowState(win, screen)
+  }
   // hides the traffic lights
   if (isMac) {
     win.setWindowButtonVisibility(true)
@@ -101,6 +119,8 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds =
   win.webContents.session.setSpellCheckerDictionaryDownloadURL('https://00.00/')
 
   webviewHandler.init(win)
+
+  globalState.set('startupTheme', startupTheme)
 
   // A backend that cannot bind its port used to leave this await pending
   // forever: window created, nothing in it, no message, app just sits there.
@@ -129,6 +149,10 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds =
     ? process.env.devPort || 5570
     : await getPort()
   const opts = `http://127.0.0.1:${port}/index.html?v=${packInfo.version}`
+  // The window keeps its preload bridge across a navigation, so anything but
+  // our own origin must be stopped before it loads; the origin is then reused
+  // by the IPC sender check.
+  globalState.set('appOrigin', installNavGuard(win, opts, shell))
   // If loading the URL fails (e.g. proxy/firewall interference), show error page
   win.webContents.once('did-fail-load', (event, errorCode, errorDescription) => {
     console.error('Failed to load app URL:', errorCode, errorDescription)
@@ -153,16 +177,6 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds =
         win.center()
       }
     })
-    win.on('resize', _.debounce(() => {
-      if (!win.isMaximized()) {
-        getWindowState(win).oldRectangle = win.getBounds()
-      }
-    }, 200))
-    win.on('move', _.debounce(() => {
-      const { x, y } = win.getBounds()
-      setWindowPos({ x, y })
-    }, 100))
-
     // Windows only. Windows keeps a window's size in DIP across a per-monitor
     // DPI boundary and only refits *maximized* windows, so a window dragged
     // from a large monitor onto a smaller one is left hanging off the new
@@ -175,6 +189,17 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds =
         minWindowWidth,
         minWindowHeight
       ))
+    } else {
+      win.on('resize', _.debounce(() => {
+        if (!win.isDestroyed() && !win.isMaximized()) {
+          getWindowState(win).oldRectangle = win.getBounds()
+        }
+      }, 200))
+      win.on('move', _.debounce(() => {
+        if (win.isDestroyed()) return
+        const { x, y } = win.getBounds()
+        setWindowPos({ x, y })
+      }, 100))
     }
 
     win.on('focus', () => {
@@ -207,7 +232,5 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds =
     }
     disableShortCuts(win)
   })
-  win.on('close', e => onClose(e, win))
-  win.on('closed', () => removeWindow(win))
   return win
 }

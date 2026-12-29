@@ -167,18 +167,18 @@ describe('cleanupWebglLaunchOptions', () => {
 // process.env.wsPort/type and calls app.listen directly. A stale session port
 // inherited from the parent overrides the freshly allocated one, binding the
 // old port (out of sync with what the frontend expects) or failing outright.
-// The factory therefore has to delete those five keys from each launch's env
-// copy while leaving base.env and every other variable untouched.
+// Every launch path therefore has to delete those keys from its env copy
+// -- the shared builder in common/launch-options.js does it once for all of
+// them, base included -- while keeping every other variable.
 describe('inherited session environment', () => {
-  const KEYS = ['electermPort', 'electermHost', 'tokenElecterm', 'wsPort', 'type']
+  const KEYS = ['electermPort', 'electermHost', 'tokenElecterm', 'requireAuth', 'wsPort', 'type', 'ELECTRON_RUN_AS_NODE']
   // Unrelated to isolation; proves the cleanup is not a wholesale env replace.
   const SENTINEL_KEY = 'ELECTERM_E2E_ISOLATION_SENTINEL'
   const SENTINEL_VALUE = 'sentinel-kept'
 
-  // The real path has to be loaded while "the parent env already carries these
-  // five", otherwise there is no proof they were in the base.env snapshot. A
-  // child process simulates it and prints key names and booleans only, never a
-  // token or any value.
+  // The real path has to be loaded while the parent env already carries these
+  // keys, otherwise an empty result proves nothing. A child process simulates
+  // it and prints key names and booleans only, never a token or any value.
   function readFactoryWithInheritedEnv (inherited) {
     const script = `
       const iso = require('./src/test/e2e/common/webgl-test-isolation')
@@ -211,27 +211,33 @@ describe('inherited session environment', () => {
     return JSON.parse(out)
   }
 
-  it('strips the inherited instance and session env from the launch env only', () => {
+  it('strips the inherited instance and session env from every launch env', () => {
     const inherited = {
       electermPort: '39876',
       electermHost: '127.0.0.1',
       tokenElecterm: 'inherited-placeholder-token',
+      requireAuth: 'yes',
       wsPort: '39878',
       type: 'local',
+      ELECTRON_RUN_AS_NODE: '1',
       [SENTINEL_KEY]: SENTINEL_VALUE
     }
     const result = readFactoryWithInheritedEnv(inherited)
 
-    // Precondition: the simulated parent env really carries all five, and the
-    // base snapshot inherited their values.
+    // Precondition: the simulated parent env really carries them all, so an
+    // empty result below is the stripping and not an absent variable.
     assert.deepEqual(result.parentHas, KEYS)
-    assert.deepEqual(result.baseHas, KEYS)
-    assert.deepEqual(result.baseMatchesParent, KEYS)
-    assert.equal(result.baseSentinel, true, 'base.env must keep unrelated variables')
 
-    // The fix: each launch env no longer carries them, everything else is kept.
+    // No launch env carries them, the shared base options included: a spec that
+    // launches with app-options directly is exactly as exposed as one that goes
+    // through this factory.
+    assert.deepEqual(result.baseHas, [])
+    assert.deepEqual(result.baseMatchesParent, [])
     assert.deepEqual(result.launchHas, [])
     assert.deepEqual(result.secondLaunchHas, [])
+
+    // Stripping is not a wholesale env replace.
+    assert.equal(result.baseSentinel, true, 'base.env must keep unrelated variables')
     assert.equal(result.launchSentinel, true, 'unrelated variables must survive the cleanup')
   })
 })

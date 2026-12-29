@@ -14,9 +14,6 @@
 
 const { _electron: electron, test } = require('@playwright/test')
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const os = require('node:os')
-const path = require('node:path')
 const { once } = require('node:events')
 const { Server, utils } = require('@electerm/ssh2')
 const appOptions = require('./common/app-options')
@@ -89,17 +86,7 @@ async function startMfaServer () {
 
 test('an unanswered MFA prompt closes itself and stops the reconnect loop', async () => {
   const server = await startMfaServer()
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-mfa-e2e-'))
-  const app = await electron.launch({
-    ...appOptions,
-    args: [...appOptions.args, `--user-data-dir=${path.join(root, 'userdata')}`],
-    env: {
-      ...appOptions.env,
-      DATA_PATH: path.join(root, 'data'),
-      // keep known_hosts / ~/.ssh away from the real home
-      HOME: path.join(root, 'home')
-    }
-  })
+  const app = await electron.launch(appOptions)
   try {
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.store?.configLoaded === true, null, { timeout: 30000 })

@@ -11,10 +11,10 @@
 const { _electron: electron, test } = require('@playwright/test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
 require('./common/env')
 const appOptions = require('./common/app-options')
+const { baseDir } = require('./common/launch-options')
 const extendClient = require('./common/client-extend')
 const delay = require('./common/wait')
 const { setupSshConnection } = require('./common/common')
@@ -22,7 +22,8 @@ const {
   ensureKnownHostsEntry,
   startTestSshServer,
   stopTestSshServer,
-  TEST_PORT
+  TEST_USERNAME,
+  TEST_PASSWORD
 } = require('../integration/lib/ssh-test-server')
 
 test.setTimeout(180000)
@@ -112,13 +113,10 @@ const clearSent = page => page.evaluate(() => {
 
 let sshServer
 let fixtureRoot
-let profileRoot
 
 test.beforeAll(async () => {
-  ensureKnownHostsEntry(TEST_PORT)
-  fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-sc-hold-'))
-  profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-sc-hold-profile-'))
-  sshServer = await startTestSshServer({ port: TEST_PORT, rootDir: fixtureRoot })
+  fixtureRoot = fs.mkdtempSync(path.join(baseDir(), 'electerm-sc-hold-'))
+  sshServer = await startTestSshServer({ port: 0, rootDir: fixtureRoot })
 })
 
 test.afterAll(async () => {
@@ -128,21 +126,11 @@ test.afterAll(async () => {
   if (fixtureRoot) {
     fs.rmSync(fixtureRoot, { recursive: true, force: true })
   }
-  if (profileRoot) {
-    fs.rmSync(profileRoot, { recursive: true, force: true })
-  }
 })
 
 test('shortcut bar repeats a key while it is held', async () => {
-  const app = await electron.launch({
-    ...appOptions,
-    args: [...appOptions.args, `--user-data-dir=${profileRoot}`],
-    env: {
-      ...appOptions.env,
-      DATA_PATH: path.join(profileRoot, 'data'),
-      XDG_CONFIG_HOME: path.join(profileRoot, 'config')
-    }
-  })
+  ensureKnownHostsEntry(sshServer.address().port, console.log, appOptions.env.HOME)
+  const app = await electron.launch(appOptions)
   try {
     let page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded').catch(() => {})
@@ -156,7 +144,13 @@ test('shortcut bar repeats a key while it is held', async () => {
     await page.setViewportSize({ width: 1200, height: 800 })
 
     // a terminal session, so the bar has somewhere to send keys
-    await setupSshConnection(page, { waitAfterConnect: 1500 })
+    await setupSshConnection(page, {
+      host: '127.0.0.1',
+      username: TEST_USERNAME,
+      password: TEST_PASSWORD,
+      port: String(sshServer.address().port),
+      waitAfterConnect: 1500
+    })
     await page.waitForFunction(() => window.store.currentTab?.status === 'success', null, {
       timeout: 30000
     })

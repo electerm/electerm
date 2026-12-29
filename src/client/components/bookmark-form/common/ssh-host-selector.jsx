@@ -49,6 +49,7 @@ export default function SshHostSelector ({ ips = [], useIp, form, onBlur, onPast
       }
       <FormItem noStyle name='host'>
         <InputAutoFocus
+          skipOnMobile
           name='host'
           onBlur={props.onBlur}
           onPaste={e => onPaste(e, form)}

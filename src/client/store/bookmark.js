@@ -2,11 +2,13 @@
  * bookmark
  */
 
-import uid from '../common/uid'
+import uid from '../common/uid.js'
+import { publishWidgetEvent } from '../common/widget-tab-events.js'
 
 export default Store => {
   Store.prototype.handleGetSerials = async function () {
     const { store } = window
+    if (store.loaddingSerials) return
     store.loaddingSerials = true
     const res = await window.pre.runGlobalAsync('listSerialPorts')
       .catch(store.onError)
@@ -19,23 +21,28 @@ export default Store => {
     return window.store.setItems('bookmarks', items)
   }
 
-  Store.prototype.openBookmarks = function (ids) {
+  Store.prototype.openBookmarks = function (ids, panel) {
     const { store } = window
-    ids.forEach(id => {
-      store.onSelectBookmark(id)
-    })
+    for (const bookmarkId of ids) {
+      const tabId = store.onSelectBookmark(bookmarkId)
+      if (typeof tabId === 'string') {
+        publishWidgetEvent('bookmarkOpen', { bookmarkId, tabId, panel })
+      }
+    }
   }
 
   Store.prototype.addSshConfigs = function (items) {
     const { store } = window
 
-    const bookmarksToAdd = items.map(t => {
+    // OpenSSH imports create new bookmarks. The editable preview must not
+    // supply either the group membership ID or the database key.
+    const bookmarksToAdd = items.map(({ id, _id, ...config }) => {
       return {
         term: 'xterm-256color',
         id: uid(),
         type: 'ssh',
         color: '#0088cc',
-        ...t
+        ...config
       }
     })
     const ids = bookmarksToAdd.map(d => d.id)

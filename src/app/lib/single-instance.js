@@ -6,30 +6,60 @@
 const net = require('net')
 const fs = require('fs')
 const path = require('path')
+const { createHash } = require('crypto')
 const { app } = require('electron')
 const globalState = require('./glob-state')
 
-// Get socket path based on platform
-function getSocketPath () {
-  const appName = app.getName()
-  if (process.platform === 'win32') {
-    return `\\\\.\\pipe\\${appName}-instance-lock`
-  }
-  // Unix socket
-  const tmpDir = app.getPath('temp')
-  return path.join(tmpDir, `${appName}-instance.sock`)
+// Instances with separate DATA_PATH folders share no data, so a launch must not
+// be handed to one that uses another folder. Without DATA_PATH the name stays
+// the same as in earlier versions.
+function getInstanceName () {
+  const { DATA_PATH } = process.env
+  if (!DATA_PATH) return app.getName()
+  const hash = createHash('sha256').update(path.resolve(DATA_PATH)).digest('hex')
+  return app.getName() + '-' + hash.slice(0, 12)
 }
 
-const socketPath = getSocketPath()
-
-// Clean up stale socket file on Unix
-function cleanupSocket () {
-  if (process.platform !== 'win32' && fs.existsSync(socketPath)) {
+// Get socket path based on platform. Resolved on use, not at require time:
+// create-app.js sets the app name after this module is loaded, and the name is
+// part of the path.
+function getSocketPath () {
+  const instanceName = getInstanceName()
+  if (process.platform === 'win32') {
+    return `\\\\.\\pipe\\${instanceName}-instance-lock`
+  }
+  // Both launches must choose a private directory before sending CLI data.
+  // A stale XDG_RUNTIME_DIR should not prevent the app from starting.
+  const userData = app.getPath('userData')
+  for (const base of [process.env.XDG_RUNTIME_DIR, userData]) {
+    if (!base || !path.isAbsolute(base)) continue
+    const dir = path.join(base, 'run')
+    const socketPath = path.join(dir, instanceName + '-instance.sock')
+    // Leave room for the terminator in sockaddr_un, including on macOS.
+    if (Buffer.byteLength(socketPath) > 103) continue
     try {
-      fs.unlinkSync(socketPath)
-    } catch (e) {
-      // Ignore errors
+      if (base === userData) fs.mkdirSync(base, { recursive: true, mode: 0o700 })
+      const parent = fs.statSync(base)
+      if (parent.uid !== process.getuid() || (parent.mode & 0o022)) continue
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+      // mkdir leaves existing permissions untouched. Never follow a run/ link.
+      const st = fs.lstatSync(dir)
+      if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o077)) continue
+      fs.accessSync(dir, fs.constants.W_OK | fs.constants.X_OK)
+      return socketPath
+    } catch {
+      // Try the next per-user location.
     }
+  }
+  return null
+}
+
+function cleanupSocket (socketPath) {
+  if (process.platform === 'win32') return
+  try {
+    fs.unlinkSync(socketPath)
+  } catch {
+    // No stale socket.
   }
 }
 
@@ -38,7 +68,10 @@ function cleanupSocket () {
  * @param {Function} onSecondInstance - Callback when second instance sends data
  */
 function startSocketServer (onSecondInstance) {
-  cleanupSocket()
+  const socketPath = getSocketPath()
+  // Electron's native lock still works without the IPC fallback.
+  if (!socketPath) return null
+  cleanupSocket(socketPath)
 
   const server = net.createServer((socket) => {
     let data = ''
@@ -46,6 +79,7 @@ function startSocketServer (onSecondInstance) {
       data += chunk.toString()
     })
     socket.on('end', () => {
+      if (!data) return // A launch probe sends no command line.
       try {
         const parsed = JSON.parse(data)
         onSecondInstance(parsed)
@@ -59,12 +93,20 @@ function startSocketServer (onSecondInstance) {
     console.error('Socket server error:', err)
   })
 
-  server.listen(socketPath)
+  server.listen(socketPath, () => {
+    if (process.platform !== 'win32') {
+      try {
+        fs.chmodSync(socketPath, 0o600)
+      } catch (e) {
+        // The 0700 parent directory is what actually keeps other users out.
+      }
+    }
+  })
 
   // Clean up on app quit
   app.on('will-quit', () => {
     server.close()
-    cleanupSocket()
+    cleanupSocket(socketPath)
   })
 
   return server
@@ -77,9 +119,10 @@ function startSocketServer (onSecondInstance) {
  */
 function sendToFirstInstance (data) {
   return new Promise((resolve) => {
+    const socketPath = getSocketPath()
+    if (!socketPath) return resolve(false)
     const client = net.createConnection(socketPath, () => {
-      client.write(JSON.stringify(data))
-      client.end()
+      client.end(JSON.stringify(data))
     })
 
     client.on('error', () => {
@@ -100,28 +143,30 @@ function sendToFirstInstance (data) {
  */
 async function handleSingleInstance (progs) {
   // Try to send to existing instance first via socket
-  const sent = await sendToFirstInstance(progs)
-  if (sent) {
-    // Successfully sent to primary instance, quit this one
-    return false
-  }
+  const data = progs?.options?.mcp ? undefined : progs
+  if (await sendToFirstInstance(data)) return false
+  // Claim the native lock before binding the socket. Two fresh launches
+  // racing to start must not remove each other's socket.
+  // When the socket is unavailable, Electron can also carry the parsed CLI.
+  if (!app.requestSingleInstanceLock(data ? { progs: data } : {})) return false
 
   // We are the primary instance, start socket server
-  startSocketServer((data) => {
-    const win = globalState.get('win')
-    if (win) {
-      if (win.isMinimized()) {
-        win.restore()
-      }
-      win.focus()
-      win.webContents.send('add-tab-from-command-line', data)
-    }
-  })
-
+  startSocketServer(forwardSecondInstance)
   return true
 }
 
+function forwardSecondInstance (data) {
+  // Older launchers can still send the full payload instead of an empty probe.
+  if (data?.options?.mcp) return
+  const win = globalState.get('win')
+  if (!win) return
+  if (win.isMinimized()) win.restore()
+  win.focus()
+  if (data) win.webContents.send('add-tab-from-command-line', data)
+}
+
 module.exports = {
+  forwardSecondInstance,
   handleSingleInstance,
   sendToFirstInstance,
   startSocketServer

@@ -13,6 +13,28 @@
     align-items center
     flex 1
     min-width 0
+.session-more-toggle
+  border 0
+  padding 0
+  background transparent
+  color inherit
+  font inherit
+
+.session-menu-settings
+  display grid
+  gap 6px
+  max-width unquote('min(80vw, 654px)')
+  max-height 60vh
+  overflow-y auto
+  .session-setting-row
+    display flex
+    align-items center
+    justify-content space-between
+    gap 8px
+
+.mobile-control-icons:not(:empty) + .session-menu-settings
+  margin-top 8px
+
 .mobile-control-toggle
 .mobile-context-menu-toggle
   font-size 16px
@@ -22,8 +44,12 @@
   &:hover
     color var(--text-light)
 
-// touch-only terminal context menu icon, in the bar next to the toggle above
+// touch-only terminal context menu icon, in the bar next to the toggle above.
+// The hamburger glyph fills its em box edge to edge, so at the shared 16px it
+// reads a size larger than the fine three-dot toggle beside it and the 14px
+// pane tabs — step it down to 14px to keep the bar visually even.
 .mobile-context-menu-toggle
+  font-size 14px
   margin-right 10px
 
 // Popover content — icons laid out in a row, wrapping as needed
@@ -41,3 +67,63 @@
     margin-left 0
   .sess-icon
     margin-right 0
+
+.ssh-tunnel-panel
+  width 100%
+  max-width 440px
+  max-height 65vh
+  overflow auto
+  overflow-wrap anywhere
+  // the shared tunnel form ends with a 60px gap that belongs to the bookmark
+  // modal; the popover/panel does not have room for it
+  .mg60b
+    margin-bottom 8px
+.ant-popover .ssh-tunnel-panel
+  width 80vw
+.ssh-tunnel-row
+  display flex
+  align-items center
+  justify-content space-between
+  gap 12px
+  padding-bottom 10px
+.ssh-tunnel-desc
+  flex 1
+  min-width 0
+.ssh-tunnel-ops
+  display flex
+  align-items center
+  gap 4px
+  flex-shrink 0
+
+.session-split-options
+  display grid
+  gap 6px
+  padding-bottom 8px
+  border-bottom 1px solid var(--main-lighter)
+  .ant-radio-group
+    display flex
+    flex-wrap wrap
+  .ant-radio-button-wrapper
+    display inline-flex
+    align-items center
+    justify-content center
+    flex auto
+    height 30px
+  .split-preview
+    display flex
+    width 22px
+    height 16px
+    border 1px solid currentColor
+    border-radius 3px
+    padding 1px
+    &::before
+      content ''
+      background currentColor
+      border-radius 1px
+      flex 0 0 50%
+    &.right
+      flex-direction row-reverse
+    &.top
+      flex-direction column
+    &.bottom
+      flex-direction column-reverse

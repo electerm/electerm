@@ -4,10 +4,9 @@
  * the window.electerm bridge wired to the host.
  */
 
-const { _electron: electron, test } = require('@playwright/test')
+const { _electron: electron, test, expect } = require('@playwright/test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
 const appOptions = require('./common/app-options')
 
@@ -15,17 +14,93 @@ test.setTimeout(90000)
 
 const WIDGETS = path.resolve(process.cwd(), 'src/test/fixtures/widgets')
 
+test('online widgets combine category, tags and search', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
+    await page.evaluate(() => {
+      // Registry fetches use the desktop channel, outside browser routing.
+      const socket = window.et.commonWs
+      const send = socket.send
+      const base = { status: 'public', ref: 'a'.repeat(40), digest: 'sha256:' + 'b'.repeat(64) }
+      const widgets = [
+        { ...base, id: 'split', categories: ['Interface', 'File Transfer'], tags: ['SFTP', 'layout', ' Layout ', null] },
+        { ...base, id: 'server', categories: ['File Transfer'], tags: ['sftp'] },
+        { ...base, id: 'panes', categories: ['Interface'], tags: ['layout'] },
+        { ...base, id: 'legacy', tags: 'invalid' }
+      ]
+      socket.send = msg => {
+        if (msg.action === 'fetch' && msg.options.url.endsWith('/index.json')) {
+          return socket.receive({ id: msg.id, data: { widgets } })
+        }
+        if (msg.action === 'fetch' && msg.options.url.endsWith('/revocations.json')) {
+          return socket.receive({ id: msg.id, data: { revocations: [] } })
+        }
+        send(msg)
+      }
+      window.store.openWidgetsModal()
+    })
+    await page.getByRole('tab', { name: 'Online', exact: true }).click()
+    const names = page.locator('.ow-item-head > span:first-child')
+    const search = page.locator('.ow-filters').getByRole('searchbox')
+    const category = page.getByRole('combobox', { name: 'Category' })
+    const tags = page.getByRole('combobox', { name: 'Tags' })
+    const options = page.locator('.ant-select-dropdown:visible .ant-select-item-option-content')
+    const badges = page.locator('.ow-item').first().locator('.ow-labels')
+    await expect(names).toHaveText(['split', 'server', 'panes', 'legacy'])
+    await expect(badges.getByRole('button')).toHaveText([
+      'Interface', 'File Transfer', 'SFTP', 'layout'
+    ])
+    await search.fill('sftp')
+    await expect(names).toHaveText(['split', 'server'])
+    await search.fill('interface')
+    await expect(names).toHaveText(['split', 'panes'])
+    await search.clear()
+    await category.click()
+    await expect(options).toHaveText(['File Transfer', 'Interface'])
+    await options.getByText('File Transfer').click()
+    await expect(names).toHaveText(['split', 'server'])
+    await tags.click()
+    await expect(options).toHaveText(['layout', 'SFTP'])
+    // "panes" also has the layout tag but belongs to a different category.
+    await options.getByText('layout').click()
+    await expect(names).toHaveText(['split'])
+    await options.getByText('SFTP').click()
+    await tags.press('Escape')
+    await expect(names).toHaveText(['split'])
+    await search.fill('server')
+    await expect(page.getByText('No widgets found.')).toBeVisible()
+    await search.clear()
+    await page.locator('.ow-filters .ant-select-single .ant-select-clear').click()
+    await expect(names).toHaveText(['split'])
+
+    // Row badges replace the current filters, even when already selected.
+    const layout = badges.getByRole('button', { name: 'layout' })
+    await layout.click()
+    await expect(names).toHaveText(['split', 'panes'])
+    await search.fill('split')
+    await badges.getByRole('button', { name: 'File Transfer' }).click()
+    await expect(search).toHaveValue('')
+    await expect(page.locator('.ow-filters .ant-select-single')).toContainText('File Transfer')
+    await expect(page.locator('.ow-filters .ant-select-multiple')).toContainText('Tags')
+    await expect(names).toHaveText(['split', 'server'])
+    await search.fill('split')
+    await layout.press('Enter')
+    await expect(search).toHaveValue('')
+    await expect(page.locator('.ow-filters .ant-select-single')).toContainText('Category')
+    await expect(page.locator('.ow-filters .ant-select-multiple')).toContainText('layout')
+    await expect(names).toHaveText(['split', 'panes'])
+    await page.locator('.ow-filters .ant-select-multiple .ant-select-clear').click()
+    await expect(names).toHaveText(['split', 'server', 'panes', 'legacy'])
+  } finally {
+    await app.close()
+  }
+})
+
 test('custom widget UI talks to the host', async () => {
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-widget-e2e-'))
-  const app = await electron.launch({
-    ...appOptions,
-    args: [...appOptions.args, `--user-data-dir=${profileRoot}`],
-    env: {
-      ...appOptions.env,
-      DATA_PATH: path.join(profileRoot, 'data'),
-      XDG_CONFIG_HOME: path.join(profileRoot, 'config')
-    }
-  })
+  const dataPath = appOptions.env.DATA_PATH
+  const app = await electron.launch(appOptions)
   try {
     const page = await app.firstWindow()
     await page.waitForFunction(() => window.store?.configLoaded === true, null, { timeout: 30000 })
@@ -37,7 +112,7 @@ test('custom widget UI talks to the host', async () => {
     )
     assert.deepEqual(imported, { id: 'hello-ui', success: true })
 
-    const installedDir = path.join(profileRoot, 'data', 'widgets', 'hello-ui')
+    const installedDir = path.join(dataPath, 'widgets', 'hello-ui')
     assert.ok(fs.existsSync(path.join(installedDir, 'ui', 'app.js')), 'nested file copied')
     assert.ok(fs.existsSync(path.join(installedDir, 'ui', 'style.css')), 'stylesheet copied')
 
@@ -56,6 +131,11 @@ test('custom widget UI talks to the host', async () => {
     //    user widgets, revealed on hover like every other list action
     await page.evaluate(() => window.store.openWidgetsModal())
     await page.waitForSelector('.item-type-widgets .item-list-unit')
+    const contact = page.getByRole('link', { name: 'Just ask electerm author to create one for you(free)' })
+    await expect(contact).toHaveAttribute('href', 'https://electerm.org/contact')
+    await page.evaluate(() => { window.pre.openExternal = url => { window.widgetContactURL = url } })
+    await contact.click()
+    assert.equal(await page.evaluate(() => window.widgetContactURL), 'https://electerm.org/contact')
     assert.equal(await page.locator('.item-type-widgets .anticon-import').count(), 1)
     const importRow = await page.evaluate(() => {
       const list = document.querySelector('.item-type-widgets')
@@ -68,11 +148,10 @@ test('custom widget UI talks to the host', async () => {
         text: btn.innerText.trim(),
         groupedWithSearch: !!btn.closest('.ant-input-search, .ant-space-compact'),
         aboveSearch: b.bottom <= input.top,
-        // the help icon takes its ~17px out of the row, nothing else should
-        fillsRow: Math.abs(b.width - (r.width - 17)) <= 4,
+        fillsRow: Math.abs(b.width - r.width) < 1,
         rowWidth: Math.round(r.width),
         listWidth: Math.round(list.getBoundingClientRect().width),
-        helpIcons: row.querySelectorAll('.anticon-question-circle').length
+        helpIcons: btn.querySelectorAll('.anticon-question-circle').length
       }
     })
     assert.equal(importRow.text, 'Import', 'import carries a label, not just an icon')
@@ -80,9 +159,10 @@ test('custom widget UI talks to the host', async () => {
     assert.equal(importRow.aboveSearch, true, 'own row above the search box')
     assert.equal(importRow.fillsRow, true)
     assert.equal(importRow.rowWidth, importRow.listWidth, 'the row itself is list-wide')
-    assert.equal(importRow.helpIcons, 1, 'wiki help icon sits next to it')
+    assert.equal(importRow.helpIcons, 1, 'wiki help icon sits inside the import button')
     // the icon must link at the wiki page, not just exist
-    const helpBox = await page.locator('.widgets-import-row .anticon-question-circle').boundingBox()
+    const helpIcon = page.locator('.widgets-import-row .anticon-question-circle')
+    const helpBox = await helpIcon.boundingBox()
     let helpHref = ''
     for (let i = 0; i < 10 && !helpHref; i++) {
       await page.mouse.move(helpBox.x + helpBox.width / 2, helpBox.y + helpBox.height / 2)
@@ -93,6 +173,13 @@ test('custom widget UI talks to the host', async () => {
       })
     }
     assert.equal(helpHref, 'https://github.com/electerm/electerm/wiki/User-widget-guide')
+    const repoInput = page.getByPlaceholder('owner/repo or https://github.com/owner/repo')
+    await helpIcon.click()
+    assert.equal(await repoInput.isVisible(), false, 'help does not open the import dialog')
+    await page.locator('.widgets-import-row button').click()
+    await repoInput.waitFor()
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await repoInput.waitFor({ state: 'hidden' })
     const row = page.locator('.item-type-widgets .item-list-unit', { hasText: 'Hello UI' })
     assert.equal(await row.count(), 1)
     const builtinRow = page.locator('.item-type-widgets .item-list-unit', { hasText: 'SSH Server' })
@@ -117,6 +204,7 @@ test('custom widget UI talks to the host', async () => {
       window.store.settingTab = 'widgets'
       window.store.setSettingItem(widget)
     }, hello)
+    await expect(contact).toHaveCount(0)
 
     const frame = await (async () => {
       for (let i = 0; i < 100; i++) {
@@ -164,7 +252,7 @@ test('custom widget UI talks to the host', async () => {
     })
     assert.match(await frame.textContent('#out'), /rejected: .*does not export the function notExported/)
 
-    await page.screenshot({ path: '/tmp/widget-panel.png' })
+    await page.screenshot({ path: test.info().outputPath('widget-panel.png') })
 
     // 6. a passbolt-shaped widget: config, file dialog, main-process calls,
     //    and a tab opened with the secret the widget produced
@@ -213,13 +301,29 @@ test('custom widget UI talks to the host', async () => {
     await vaultFrame.waitForFunction(() => document.getElementById('status').textContent.includes('opened ssh'))
     const tab = await page.evaluate(() => {
       const t = window.store.tabs.find(t => t.from === 'widget:vault-demo')
-      return t ? { host: t.host, username: t.username, password: t.password } : null
+      if (!t) return null
+      return {
+        host: t.host,
+        username: t.username,
+        password: t.password,
+        // the fixture sends these; a sandboxed widget UI must not get exec
+        dangerous: [
+          'execLinux', 'execMac', 'execWindows', 'execLinuxArgs',
+          'proxyCommand', 'runScripts', 'setEnv', 'interactiveValues',
+          'triggers', 'watchers'
+        ].filter(k => k in t)
+      }
     })
-    assert.deepEqual(tab, { host: '10.0.0.12', username: 'root', password: 's3cret' })
+    assert.deepEqual(tab, {
+      host: '10.0.0.12',
+      username: 'root',
+      password: 's3cret',
+      dangerous: []
+    })
 
     // 7. uninstall removes the folder and the entry
     await page.evaluate(() => window.pre.runGlobalAsync('deleteWidget', 'vault-demo'))
-    assert.equal(fs.existsSync(path.join(profileRoot, 'data', 'widgets', 'vault-demo')), false)
+    assert.equal(fs.existsSync(path.join(dataPath, 'widgets', 'vault-demo')), false)
     const after = await page.evaluate(() => window.store.listWidgets())
     assert.equal(after.some(w => w.id === 'vault-demo'), false)
   } finally {

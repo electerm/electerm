@@ -14,7 +14,8 @@ import {
 } from '../../common/constants'
 import { getItemJSON, setItemJSON } from '../../common/safe-local-storage'
 import findParentBySel from '../../common/find-parent'
-import { isDropAfterHalf, setDropIndicator, clearDropIndicator } from '../../common/drop-position'
+import createName from '../../common/create-title'
+import { groupDropRules, resolveTreeDrop, applyTreeDrop } from './tree-list-drop.js'
 import copy from 'json-deep-copy'
 import NewButtonsGroup from './bookmark-toolbar'
 import findBookmarkGroupId from '../../common/find-bookmark-group-id'
@@ -34,6 +35,8 @@ import {
   treeIndentPx,
   treeRowHeight
 } from './tree-list-layout'
+
+const treeDragType = 'application/x-electerm-tree-item'
 
 export default class ItemListTree extends Component {
   constructor (props) {
@@ -111,7 +114,7 @@ export default class ItemListTree extends Component {
 
   handleChange = keyword => {
     this.setState({
-      keyword,
+      keyword: keyword.trim(),
       selectedRowKey: ''
     })
   }
@@ -126,8 +129,7 @@ export default class ItemListTree extends Component {
   handleKeyDown = (e) => {
     const { keyword } = this.state
     if (!keyword) return
-    const { rows, matchedRowKeys } = this.getVisibleTreeData()
-    this.handleRowKeyDown(e, rows, matchedRowKeys)
+    this.handleRowKeyDown(e, true)
   }
 
   // the same keys once the list itself has focus (a click anywhere in it gives
@@ -145,11 +147,14 @@ export default class ItemListTree extends Component {
     ) {
       return
     }
-    const { rows } = this.getVisibleTreeData()
-    this.handleRowKeyDown(e, rows, rows.map(row => row.key))
+    this.handleRowKeyDown(e, false)
   }
 
-  handleRowKeyDown = (e, rows, rowKeys) => {
+  handleRowKeyDown = (e, matchesOnly) => {
+    // Typing will filter the tree on change. Don't scan the previous query too.
+    if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return
+    const { rows, matchedRowKeys } = this.getVisibleTreeData()
+    const rowKeys = matchesOnly ? matchedRowKeys : rows.map(row => row.key)
     if (!rowKeys.length) {
       return
     }
@@ -232,9 +237,15 @@ export default class ItemListTree extends Component {
 
   getVisibleTreeData = () => {
     const sort = this.state.sort
+    // store.config returns a deep copy. Share one snapshot for this search.
+    let titleConfig
     return buildVisibleTreeRows({
       bookmarkGroups: this.props.bookmarkGroups,
-      bookmarkGroupTree: this.props.bookmarkGroupTree,
+      defaultBookmarkGroupId,
+      getBookmarkTitle: item => {
+        titleConfig ??= window.store.config
+        return createName(item, true, titleConfig)
+      },
       bookmarksMap: this.props.bookmarksMap,
       expandedKeys: this.props.expandedKeys,
       keyword: this.state.keyword,
@@ -564,220 +575,73 @@ export default class ItemListTree extends Component {
   }
 
   openAll = (item) => {
-    window.store.openAllBookmarkInCategory(item)
+    window.store.openAllBookmarkInCategory(item, this.props.panel)
   }
 
-  onDragStart = e => {
-    let {
-      target
-    } = e
-    const tar = findParentBySel(target, '.tree-item')
-    if (tar) {
-      target = tar
+  onDragStart = (e, source) => {
+    // The browser protects getData() during dragover, so keep the source
+    // available to this tree while it previews the drop.
+    this.dragItem = source
+    this.dropRules = source.isGroup ? groupDropRules(window.store.bookmarkGroupTree, source.id) : null
+    e.dataTransfer.setData(treeDragType, this.dragItem.id)
+    e.dataTransfer.effectAllowed = 'move'
+  }
+
+  getDrop = (e, target) => {
+    if (!this.dragItem || !e.dataTransfer.types.includes(treeDragType)) {
+      return null
     }
-    const id = target.getAttribute('data-item-id')
-    const pid = target.getAttribute('data-parent-id')
-    const isGroup = target.getAttribute('data-is-group')
-    e.dataTransfer
-      .setData(
-        'idDragged', `${id}@${pid}@${isGroup}`
-      )
-  }
-
-  // resolve the .tree-item under the pointer and show a directional
-  // drop indicator (top edge = before, bottom edge = after).
-  // NOTE: preventDefault on dragover is required for onDrop to fire.
-  updateDropIndicator = e => {
-    let {
-      target
-    } = e
-    const tar = findParentBySel(target, '.tree-item')
-    if (tar) {
-      target = tar
+    // A sync or import may have changed the graph since dragstart.
+    if (e.type === 'drop' && this.dragItem.isGroup) {
+      this.dropRules = groupDropRules(window.store.bookmarkGroupTree, this.dragItem.id)
     }
-    setDropIndicator(target, isDropAfterHalf(e, target))
+    const { top, height } = e.currentTarget.getBoundingClientRect()
+    return resolveTreeDrop(
+      this.dragItem,
+      target,
+      (e.clientY - top) / height,
+      defaultBookmarkGroupId,
+      this.dropRules
+    )
   }
 
-  onDragEnter = e => {
+  clearDropIndicator = () => {
+    this.dropTarget?.classList.remove('dnd-before', 'dnd-after', 'dnd-inside')
+    this.dropTarget = null
+  }
+
+  onDragOver = (e, target) => {
+    const drop = this.getDrop(e, target)
+    this.clearDropIndicator()
+    if (!this.dragItem) return
     e.preventDefault()
-    this.updateDropIndicator(e)
+    e.dataTransfer.dropEffect = drop ? 'move' : 'none'
+    if (!drop) return
+    this.dropTarget = e.currentTarget
+    this.dropTarget.classList.add('dnd-' + drop.position)
   }
+
+  onDragEnter = this.onDragOver
 
   onDragLeave = e => {
-    e.preventDefault()
-    let {
-      target
-    } = e
-    const tar = findParentBySel(target, '.tree-item')
-    if (tar) {
-      target = tar
+    if (this.dropTarget === e.currentTarget && !e.currentTarget.contains(e.relatedTarget)) {
+      this.clearDropIndicator()
     }
-    clearDropIndicator(target)
   }
 
-  onDragOver = e => {
-    e.preventDefault()
-    this.updateDropIndicator(e)
+  handleDragEnd = () => {
+    this.clearDropIndicator()
+    this.dragItem = null
+    this.dropRules = null
   }
 
-  onDrop = action(e => {
+  onDrop = action((e, target) => {
     e.preventDefault()
-    const elems = document.querySelectorAll(
-      '.tree-item.dnd-before, .tree-item.dnd-after'
-    )
-    elems.forEach(elem => {
-      clearDropIndicator(elem)
-    })
-    let {
-      target
-    } = e
-    const tar = findParentBySel(target, '.tree-item')
-    if (tar) {
-      target = tar
-    }
-    const dataDragged = e.dataTransfer.getData('idDragged')
-    const [idDragged, pidDrags, isGroupDragged] = dataDragged.split('@')
-    const isGroupDrag = isGroupDragged === 'true'
-    const pidDragsArr = pidDrags.split('#')
-    const pidDragged = pidDragsArr[pidDragsArr.length - 1]
-    const idDrop = target.getAttribute('data-item-id')
-    const isGroupDrop = target.getAttribute('data-is-group') === 'true'
-    const pidDrops = target.getAttribute('data-parent-id') || ''
-    const pidDropsArr = pidDrops.split('#')
-    const pidDrop = pidDropsArr[pidDropsArr.length - 1]
-    // bottom half of the target row => insert after it, so the last
-    // item/group in a list can receive a drop (append to the end).
-    const insertAfter = isDropAfterHalf(e, target)
-    // can not drag item to its own children
-    if (
-      (idDragged === 'default' &&
-      pidDrop !== '') ||
-      (
-        pidDrop &&
-        pidDrags !== pidDrops &&
-        pidDrops.includes(idDragged)
-      ) ||
-      idDragged === idDrop
-    ) {
-      return
-    }
-
-    const {
-      bookmarkGroups
-    } = window.store
-
-    if (!pidDragged && !pidDrop) {
-      const indexDrag = bookmarkGroups.findIndex(item => item.id === idDragged)
-      if (indexDrag < 0) {
-        return
-      }
-      const dragItem = bookmarkGroups.splice(indexDrag, 1)[0]
-      dragItem.level = 1
-      const indexDrop = bookmarkGroups.findIndex(item => item.id === idDrop)
-      if (indexDrop < 0) {
-        return
-      }
-      const insertIndex = insertAfter ? indexDrop + 1 : indexDrop
-      bookmarkGroups.splice(
-        insertIndex,
-        0,
-        dragItem
-      )
-      return
-    }
-    if (isGroupDrag) {
-      const parentDrag = pidDragged
-        ? bookmarkGroups.find(
-          item => item.id === pidDragged
-        )
-        : false
-      if (parentDrag) {
-        // remove from old parent IN PLACE: manate only reacts to in-place
-        // array mutations (the delete inside splice), not reassignment.
-        const fromArr = parentDrag.bookmarkGroupIds || []
-        const fromIdx = fromArr.indexOf(idDragged)
-        if (fromIdx >= 0) {
-          fromArr.splice(fromIdx, 1)
-        }
-      }
-      const parentDrop = pidDrop
-        ? bookmarkGroups.find(
-          item => item.id === pidDrop
-        )
-        : bookmarkGroups.find(
-          item => item.id === idDrop
-        )
-      if (!parentDrop) {
-        return
-      }
-      const dropArr = parentDrop.bookmarkGroupIds || []
-      if (!pidDrop) {
-        if (!dropArr.includes(idDragged)) {
-          dropArr.push(idDragged)
-        }
-      } else {
-        let index = dropArr.findIndex(item => item === idDrop)
-        if (index < 0) {
-          index = 0
-        }
-        const insertIndex = insertAfter ? index + 1 : index
-        dropArr.splice(insertIndex, 0, idDragged)
-      }
-    } else {
-      const parentDrag = bookmarkGroups.find(
-        item => item.id === pidDragged
-      )
-      if (!parentDrag) {
-        return
-      }
-      // remove from old parent IN PLACE: manate only reacts to in-place
-      // array mutations (the delete inside splice), not reassignment.
-      const fromArr = parentDrag.bookmarkIds || []
-      const fromIdx = fromArr.indexOf(idDragged)
-      if (fromIdx >= 0) {
-        fromArr.splice(fromIdx, 1)
-      }
-      const parentDrop = isGroupDrop
-        ? bookmarkGroups.find(
-          item => item.id === idDrop
-        )
-        : bookmarkGroups.find(
-          item => item.id === pidDrop
-        )
-      if (!parentDrop) {
-        return
-      }
-      const dropArr = parentDrop.bookmarkIds || []
-      if (isGroupDrop) {
-        if (!dropArr.includes(idDragged)) {
-          dropArr.push(idDragged)
-        }
-      } else {
-        let index = dropArr.findIndex(item => item === idDrop)
-        if (index < 0) {
-          index = 0
-        }
-        const insertIndex = insertAfter ? index + 1 : index
-        dropArr.splice(insertIndex, 0, idDragged)
-      }
-      // a manual bookmark reorder overrides any active sort, otherwise
-      // buildVisibleTreeRows would re-sort bookmarks and hide this order.
-      setItemJSON(treeSortLsKey, null)
-      this.setState({
-        sort: null
-      })
-    }
-    if (
-      isGroupDrag &&
-      pidDrop &&
-      !pidDragged
-    ) {
-      const i = bookmarkGroups.findIndex(item => item.id === idDragged)
-      if (i >= 0) {
-        const item = bookmarkGroups[i]
-        item.level = 2
-      }
-    }
+    const drop = this.getDrop(e, target)
+    this.handleDragEnd()
+    if (!drop || !applyTreeDrop(window.store.bookmarkGroups, drop)) return
+    // A manual bookmark order takes precedence over the toolbar sort.
+    if (!drop.source.isGroup) this.handleSortChange(null)
   })
 
   duplicateItem = (e, item) => {
@@ -1032,6 +896,7 @@ export default class ItemListTree extends Component {
           ref={this.listRef}
           tabIndex={0}
           onKeyDown={this.handleListKeyDown}
+          onDragEnd={this.handleDragEnd}
           onDoubleClick={this.handleDoubleClick}
         >
           {this.renderVirtualTreeContent(rows, editor)}

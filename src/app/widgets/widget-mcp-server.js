@@ -363,6 +363,30 @@ class ElectermMCPServer {
     return { allowed: true }
   }
 
+  // Only the renderer knows the active tab and its shell. Check the exact
+  // line it prepared, then pin both the tab and line for the actual transfer.
+  async runZmodem (direction, args) {
+    const { tabId, command } = await this.sendToRenderer('tool-call', {
+      toolName: 'prepare_zmodem',
+      args: { ...args, direction }
+    })
+    const check = this.validateCommand(command)
+    if (!check.allowed) {
+      return { content: [{ type: 'text', text: JSON.stringify({ error: check.reason }) }], isError: true }
+    }
+    const timeoutMs = 30000
+    const result = await this.sendToRenderer('tool-call', {
+      toolName: 'zmodem_' + direction,
+      args: { ...args, tabId },
+      transferPolicy: {
+        ...this.getTransferPolicy(),
+        approvedCommand: command,
+        expiresAt: Date.now() + timeoutMs
+      }
+    }, timeoutMs)
+    return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+  }
+
   // Send request to renderer process via IPC
   sendToRenderer (action, data, timeoutMs = 30000) {
     return new Promise((resolve, reject) => {
@@ -579,7 +603,7 @@ class ElectermMCPServer {
     server.registerTool(
       'send_electerm_terminal_command',
       {
-        description: 'Send a command to the active electerm terminal. For non-interactive commands, prefer execute_electerm_command — it returns structured stdout/stderr/exitCode in one call instead of requiring send + wait + read.',
+        description: 'Check get_electerm_terminal_status for the target shell before sending a command. For non-interactive commands, prefer execute_electerm_command — it returns structured stdout/stderr/exitCode in one call instead of requiring send + wait + read.',
         inputSchema: {
           command: z.string().describe('Command to send'),
           tabId: z.string().optional().describe('Optional: specific tab ID'),
@@ -661,7 +685,8 @@ class ElectermMCPServer {
     server.registerTool(
       'get_electerm_terminal_status',
       {
-        description: 'Get the current status of a terminal tab. Returns whether it is actively receiving data (running), idle (no data for 4+ seconds), or has a password prompt, plus whether session keepalive is on. Also returns the last 20 lines of terminal output. This is a lightweight, non-blocking check ideal for monitoring long-running commands.',
+        description: 'Check before choosing shell syntax or retrying a command. Returns type, platform, shell, shellSource, shellVersion, cwd and default executionMode, plus running, idle, password prompt, keepalive and the last 20 lines. ' +
+          'Shell hints describe the launch session and may be unknown or differ inside nested shells. Idle means no recent output, not proof of completion.',
         inputSchema: {
           tabId: z.string().optional().describe('Tab ID to check (default: active tab)')
         }
@@ -716,7 +741,8 @@ class ElectermMCPServer {
       {
         description: 'Execute a non-interactive shell command and return a structured result: { stdout, stderr, exitCode, durationMs, timedOut, truncated, mode, tabId }. ' +
           'On SSH tabs this uses a dedicated exec channel (mode="exec") with real stdout/stderr/exit code capture — no terminal buffer parsing needed. ' +
-          'On other tabs it falls back to sentinel-based PTY capture (mode="pty", stderr merged into stdout). ' +
+          'Check get_electerm_terminal_status first and use syntax for the target shell. PTY merges stderr into stdout. PowerShell and cmd.exe report 0 for success or 1 for failure. Use one line with & or && in cmd.exe. Only simple literal cmd.exe session changes persist. Compound commands and variable expansions run in a child shell. ' +
+          'After a timeout check status and output before retrying. The command may already have run. ' +
           'Prefer this over send_electerm_terminal_command + wait_for_electerm_terminal_idle for regular commands like git status, docker ps, npm test. ' +
           'For interactive programs (vim, top, ssh) use the terminal send/read tools instead. ' +
           'For long-running commands pass wait=false: runs in the background and returns an MCP task handle (poll with tasks/get, stop with tasks/cancel). Requires the MCP Tasks extension.',
@@ -1110,7 +1136,7 @@ class ElectermMCPServer {
             inputSchema: {
               tabId: z.string().optional().describe('SSH tab ID (default: active tab)'),
               localPath: z.string().describe('Local file or folder path to upload'),
-              remotePath: z.string().describe('Remote destination path'),
+              remotePath: z.string().describe('Remote destination path. When uploading a file to an existing directory, the local filename is appended.'),
               conflictPolicy: z.enum(['mergeOrOverwriteAll', 'renameAll']).optional().describe('Conflict policy: mergeOrOverwriteAll or renameAll (default: mergeOrOverwriteAll). Only applies when autoConfirmTransfers is on; otherwise the user resolves conflicts in the transfer dialog.')
             }
           },
@@ -1148,23 +1174,20 @@ class ElectermMCPServer {
         server.registerTool(
           'electerm_zmodem_upload',
           {
-            description: 'Upload local files to the remote SSH server using trzsz (trz) or rzsz (rz). The SSH tab must have the chosen protocol installed.',
+            description: 'Upload local files using trzsz (trz) or rzsz (rz). Requires an idle shell prompt and the chosen protocol installed on the remote host. Command rules and transfer approvals apply.',
             inputSchema: {
               tabId: z.string().optional().describe('SSH tab ID (default: active tab)'),
               files: z.array(z.string()).describe('List of local file paths to upload'),
               protocol: z.enum(['trzsz', 'rzsz']).optional().describe('Transfer protocol: trzsz (trz) or rzsz (rz) (default: rzsz)')
             }
           },
-          async ({ tabId, files, protocol }) => {
-            const result = await self.sendToRenderer('tool-call', { toolName: 'zmodem_upload', args: { tabId, files, protocol } })
-            return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
-          }
+          ({ tabId, files, protocol }) => self.runZmodem('upload', { tabId, files, protocol })
         )
 
         server.registerTool(
           'electerm_zmodem_download',
           {
-            description: 'Download remote files from the SSH server using trzsz (tsz) or rzsz (sz). The SSH tab must have the chosen protocol installed.',
+            description: 'Download remote files using trzsz (tsz) or rzsz (sz). Requires an idle shell prompt and the chosen protocol installed on the remote host. Supply literal paths without shell quoting. Command rules and transfer approvals apply.',
             inputSchema: {
               tabId: z.string().optional().describe('SSH tab ID (default: active tab)'),
               remoteFiles: z.array(z.string()).describe('List of remote file paths to download'),
@@ -1172,10 +1195,7 @@ class ElectermMCPServer {
               protocol: z.enum(['trzsz', 'rzsz']).optional().describe('Transfer protocol: trzsz (tsz) or rzsz (sz) (default: rzsz)')
             }
           },
-          async ({ tabId, remoteFiles, saveFolder, protocol }) => {
-            const result = await self.sendToRenderer('tool-call', { toolName: 'zmodem_download', args: { tabId, remoteFiles, saveFolder, protocol } })
-            return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
-          }
+          ({ tabId, remoteFiles, saveFolder, protocol }) => self.runZmodem('download', { tabId, remoteFiles, saveFolder, protocol })
         )
       }
 
@@ -1461,15 +1481,17 @@ class ElectermMCPServer {
           return
         }
 
+        const urlHost = require('net').isIPv6(host) ? `[${host}]` : host
+        const url = `http://${urlHost}:${port}/mcp`
         const serverInfo = {
           // the key rides in the URL so that "copy the URL" is the whole
           // client setup: paste it, done, no header to find a field for
-          url: `http://${host}:${port}/mcp?apiKey=${encodeURIComponent(self.config.apiKey)}`,
+          url: `${url}?apiKey=${encodeURIComponent(self.config.apiKey)}`,
           protocol: 'mcp',
           version: self.mcpServer.supportedProtocolVersions[0],
           apiKey: self.config.apiKey
         }
-        const msg = `MCP Server is running at http://${host}:${port}/mcp (API key required)`
+        const msg = `MCP Server is running at ${url} (API key required)`
         self.logLine('info', `API key required, ${Object.keys(self.config).length} config options applied`)
         resolve({
           serverInfo,

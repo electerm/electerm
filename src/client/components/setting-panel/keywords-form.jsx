@@ -1,141 +1,97 @@
-import {
-  Form,
-  Select,
-  Space,
-  Button
-} from 'antd'
-import { formItemLayout } from '../../common/form-layout'
-import {
-  MinusCircleOutlined,
-  PlusOutlined
-} from '@ant-design/icons'
-import { useEffect } from 'react'
-import InputConfirm from '../common/input-confirm'
+import { useState } from 'react'
+import { Button, Form, Input, Pagination, Select } from 'antd'
+import { MinusCircleOutlined, PlusOutlined } from '@ant-design/icons'
+import { keywordColors } from '../../common/setting-options'
+import { validationError } from './page-settings'
+import { useSettingsLocale } from './settings-antd-locale'
 
-const FormItem = Form.Item
-const FormList = Form.List
-const OptionSel = Select.Option
 const e = window.translate
+const pageSize = 10
 
-export default function KeywordForm (props) {
-  const {
-    formData
-  } = props
-  const [formChild] = Form.useForm()
-  function handleTrigger () {
-    formChild.submit()
-  }
-
-  function handleFinish (data) {
-    props.submit(data)
-  }
-
-  function checker (_, value) {
+function invalidPatterns (keywords) {
+  const invalid = new Set()
+  if (!Array.isArray(keywords)) return invalid
+  keywords.forEach((rule, index) => {
     try {
-      return Promise.resolve(!!new RegExp(`(${value})`, 'gi'))
-    } catch (e) {
-      console.log(e, 'check keyword error')
-      return Promise.reject(e)
+      RegExp(rule?.keyword || '', 'gi')
+    } catch {
+      invalid.add(index)
     }
-  }
+  })
+  return invalid
+}
 
-  function renderItem (field, i, add, remove) {
-    return (
-      <Space.Compact
-        align='center'
-        key={field.key}
-        className='mg3r mg2b'
-      >
-        <FormItem
-          noStyle
-          required
-          name={[field.name, 'keyword']}
-          rules={[{ validator: checker }]}
-        >
-          <InputConfirm
-            addonBefore={renderBefore(field.name)}
-            onChange={handleTrigger}
-          />
-        </FormItem>
-        <Button
-          icon={<MinusCircleOutlined />}
-          onClick={() => remove(field.name)}
-        />
-      </Space.Compact>
-    )
-  }
-
-  function renderBefore (name) {
-    const colors = ['red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white']
-    const { themeConfig } = props
-    return (
-      <FormItem name={[name, 'color']} noStyle>
-        <Select
-          onChange={handleTrigger}
-        >
-          {
-            colors.map(color => {
-              const ps = {
-                className: 'color-picker-choose iblock',
-                style: {
-                  backgroundColor: themeConfig[color]
-                }
-              }
-              return (
-                <OptionSel key={color} value={color}>
-                  <span
-                    {...ps}
-                  />
-                </OptionSel>
-              )
-            })
-          }
-        </Select>
-      </FormItem>
-    )
-  }
-
-  useEffect(() => {
-    formChild.resetFields()
-  }, [props.keywordFormReset])
-
+export default function KeywordForm ({ formData, submit, themeConfig }) {
+  const [form] = Form.useForm()
+  const [page, setPage] = useState(1)
+  const [invalid, setInvalid] = useState(() => invalidPatterns(formData.keywords))
+  const start = (page - 1) * pageSize
+  const locale = useSettingsLocale(window.store.config.language || window.initLanguage)
+  const errorMessage = label => validationError(locale.Form.defaultValidateMessages.types.regexp, { label, type: 'RegExp' }).message
+  const hiddenError = [...invalid].find(index => index < start || index >= start + pageSize)
+  const colors = keywordColors.map(color => ({
+    value: color,
+    label: <span className='color-picker-choose iblock' title={color} style={{ backgroundColor: themeConfig[color] }} />
+  }))
   return (
     <Form
-      form={formChild}
-      onValuesChange={handleTrigger}
+      form={form}
       initialValues={formData}
-      onFinish={handleFinish}
+      onValuesChange={() => {
+        // The change event only includes mounted fields. Keep the other pages too.
+        const keywords = form.getFieldValue('keywords')
+        const errors = invalidPatterns(keywords)
+        setInvalid(errors)
+        if (!errors.size) submit({ keywords })
+      }}
     >
-      <FormItem {...formItemLayout}>
-        <FormList
-          name='keywords'
-        >
-          {
-            (fields, { add, remove }, { errors }) => {
-              return (
-                <>
-                  {
-                    fields.map((field, i) => {
-                      return renderItem(field, i, add, remove)
-                    })
-                  }
-                  <FormItem>
-                    <Button
-                      type='dashed'
-                      onClick={() => add({
-                        color: 'red'
-                      })}
-                      icon={<PlusOutlined />}
-                    >
-                      {e('keyword')}
-                    </Button>
-                  </FormItem>
-                </>
-              )
-            }
-          }
-        </FormList>
-      </FormItem>
+      <Form.List name='keywords'>
+        {(fields, { add, remove }) => (
+          <>
+            {fields.slice(start, start + pageSize).map(({ key, name }) => (
+              <div key={key} className='settings-keyword'>
+                <Form.Item name={[name, 'color']} noStyle>
+                  <Select aria-label={e('color')} options={colors} />
+                </Form.Item>
+                <Form.Item
+                  name={[name, 'keyword']}
+                  validateStatus={invalid.has(name) ? 'error' : undefined}
+                  help={invalid.has(name) ? errorMessage(e('keyword')) : undefined}
+                >
+                  <Input aria-label={e('keyword')} />
+                </Form.Item>
+                <Button
+                  aria-label={e('del')} icon={<MinusCircleOutlined />}
+                  onClick={() => {
+                    remove(name)
+                    if (page > 1 && fields.length === start + 1) setPage(page - 1)
+                  }}
+                />
+              </div>
+            ))}
+            <Pagination
+              className='mg1t' size='small' hideOnSinglePage showSizeChanger={false}
+              total={fields.length} pageSize={pageSize} current={page}
+              onChange={setPage}
+            />
+            {hiddenError !== undefined && (
+              <Button danger type='link' onClick={() => setPage(Math.floor(hiddenError / pageSize) + 1)}>
+                {errorMessage(e('keyword') + ' #' + (hiddenError + 1))}
+              </Button>
+            )}
+            <Button
+              className='mg1t' type='dashed' icon={<PlusOutlined />}
+              disabled={invalid.size > 0}
+              onClick={() => {
+                add({ color: 'red', keyword: '' })
+                setPage(Math.floor(fields.length / pageSize) + 1)
+              }}
+            >
+              {e('keyword')}
+            </Button>
+          </>
+        )}
+      </Form.List>
     </Form>
   )
 }

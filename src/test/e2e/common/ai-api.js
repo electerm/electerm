@@ -1,6 +1,7 @@
 const express = require('express')
+const { once } = require('node:events')
+const configureMockAI = require('./configure-mock-ai')
 const app = express()
-const port = 43434
 
 // Middleware for JSON parsing
 app.use(express.json())
@@ -55,6 +56,29 @@ function generateTestQuickCommand () {
     labels: ['test']
   }
 }
+
+// Echo the received parts so retry tests can verify the actual HTTP payload.
+app.post('/images/chat/completions', (req, res) => {
+  const { messages, model, stream } = req.body
+  if (model === 'text-only') {
+    return res.status(400).json({ error: { message: 'Image input is unsupported' } })
+  }
+  if (stream && model === 'pending-stream') {
+    res.type('text/event-stream').flushHeaders()
+    return
+  }
+  if (stream && model === 'empty-stream') {
+    return res.type('text/event-stream').end('data: {"choices":[{"delta":{},"finish_reason":"content_filter"}]}\n\ndata: [DONE]\n\n')
+  }
+  const content = messages.at(-1).content === 'Follow up'
+    ? JSON.stringify(messages.filter(m => m.role !== 'system'))
+    : JSON.stringify(messages.filter(m => m.role === 'user').map(m => m.content))
+  if (stream) {
+    res.type('text/event-stream').end(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: [DONE]\n\n`)
+  } else {
+    res.json({ choices: [{ message: { role: 'assistant', content } }] })
+  }
+})
 
 // Chat completions endpoint
 app.post('/chat/completions', (req, res) => {
@@ -178,6 +202,24 @@ app.post('/chat/completions', (req, res) => {
   }
 })
 
-app.listen(port, '127.0.0.1', () => {
-  console.log(`Mock AI API server running at http://127.0.0.1:${port}`)
-})
+// Bind port zero and wait for the actual listener instead of sleeping while
+// another Node process starts. Pending streaming responses must also close.
+module.exports = function useMockAI (test) {
+  let server
+  test.beforeEach(async () => {
+    server = app.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+  })
+  test.afterEach(() => {
+    server?.close()
+    server?.closeAllConnections()
+  })
+  return {
+    get url () {
+      return `http://127.0.0.1:${server.address().port}`
+    },
+    configure (page, overrides) {
+      return page.evaluate(configureMockAI, { baseURLAI: this.url, ...overrides })
+    }
+  }
+}

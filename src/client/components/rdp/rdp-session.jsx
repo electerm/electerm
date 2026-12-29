@@ -1,5 +1,6 @@
 import { PureComponent, createRef } from 'react'
 import { createTerm } from '../terminal/terminal-apis'
+import { graphicsTarget } from '../terminal/terminal-transport.js'
 import deepCopy from 'json-deep-copy'
 import { pick } from 'lodash-es'
 import clone from '../../common/to-simple-obj'
@@ -10,12 +11,11 @@ import {
 import {
   ReloadOutlined,
   EditOutlined,
-  UploadOutlined,
-  DownloadOutlined
+  SwapOutlined
 } from '@ant-design/icons'
 import {
-  Select,
-  Tooltip
+  Button,
+  Select
 } from 'antd'
 import * as ls from '../../common/safe-local-storage'
 import { isMac } from '../../common/platform'
@@ -36,7 +36,7 @@ import { credentialOptions } from '../../common/credential-provider-utils.js'
 import { FileTransferManager, createFileLogger } from './file-transfer'
 import { notification } from '../common/notification'
 import message from '../common/message'
-import ShowItem from '../common/show-item'
+import FileTransferPanel from './file-transfer-panel'
 import './rdp.styl'
 
 const { Option } = Select
@@ -85,14 +85,12 @@ export default class RdpSession extends PureComponent {
       scaleViewport,
       swapCtrlCmd,
       ...resObj,
-      hasRemoteFiles: false,
-      downloadBtnDisabled: true,
-      uploadReady: false,
+      transferOpen: false,
+      transfer: null,
       showCredPrompt: false
     }
     this.session = null
     this.fileTransfer = null
-    this.fileUploadInProgress = false
     this.log = createFileLogger()
     // what the main process currently believes; see syncMenuShortcuts
     this._menuShortcutsIgnored = false
@@ -107,6 +105,7 @@ export default class RdpSession extends PureComponent {
   }
 
   cleanup = () => {
+    this.channelLifetime?.abort()
     // a closed/reloaded tab must not leave the app menu ignoring its shortcuts
     this.setMenuShortcutsIgnored(false)
     if (this.session) {
@@ -158,13 +157,14 @@ export default class RdpSession extends PureComponent {
    * @param {object} [credOverride] user name and password from the form
    */
   remoteInit = async (credOverride) => {
+    const lifetime = this.channelLifetime = new AbortController()
     this.setState({
       loading: true
     })
     const { config } = this.props
     const { id } = this.props
     const tab = {
-      ...window.store.applyProfile(deepCopy(this.props.tab || {})),
+      ...window.store.applyProfileToTabs(deepCopy(this.props.tab || {})),
       ...credOverride
     }
     // a bookmark that asks a password manager for its password, when it has
@@ -196,11 +196,13 @@ export default class RdpSession extends PureComponent {
       ...tab
     })
 
-    const r = await createTerm(opts)
+    if (lifetime.signal.aborted) return
+    const r = await createTerm(opts, lifetime.signal)
       .catch(err => {
         const text = err.message
         handleErr({ message: text })
       })
+    if (lifetime.signal.aborted) return
     if (!r) {
       this.setState({ loading: false })
       this.setStatus(statusMap.error)
@@ -213,18 +215,21 @@ export default class RdpSession extends PureComponent {
     this.pid = pid
 
     const { width, height } = this.state
-    const extra = `&width=${width}&height=${height}`
-    const proxyAddress = this.buildWsUrl(port, 'rdp', extra)
 
     try {
       await loadWasmModule()
     } catch (e) {
+      if (lifetime.signal.aborted) return
+      lifetime.abort()
       this.log(`Failed to load WASM module: ${e.message}`, 'error')
       this.setState({ loading: false })
       this.setStatus(statusMap.error)
       return
     }
 
+    if (lifetime.signal.aborted) return
+    const proxyAddress = graphicsTarget(r, 'rdp', { width, height },
+      () => this.buildWsUrl(port, 'rdp', `&width=${width}&height=${height}`))
     this.setStatus(statusMap.success)
 
     const mode = logonSettings(tab)
@@ -269,31 +274,9 @@ export default class RdpSession extends PureComponent {
       this.fileTransfer = new FileTransferManager(
         () => this.session,
         this.log,
-        (inProgress) => {
-          this.fileUploadInProgress = inProgress
-        },
-        () => {
-          this.setState({ uploadReady: false })
-        },
-        (filePath, fileName, fileSize) => {
-          notification.success({
-            message: 'File downloaded from remote',
-            description: (
-              <ShowItem to={filePath}>
-                {`${fileName} (${this.fileTransfer.formatFileSize(fileSize)})`}
-              </ShowItem>
-            ),
-            duration: 0
-          })
-        }
+        transfer => this.setState({ transfer }),
+        readClipboardAsync
       )
-
-      this.fileTransfer.setStateChangeCallback((state) => {
-        this.setState({
-          hasRemoteFiles: state.hasRemoteFiles,
-          downloadBtnDisabled: !state.hasRemoteFiles
-        })
-      })
 
       const fileTransferExtensions = this.fileTransfer.createExtensions()
       fileTransferExtensions.forEach((ext) => {
@@ -302,24 +285,14 @@ export default class RdpSession extends PureComponent {
 
       builder.remoteClipboardChangedCallback((clipboardData) => {
         try {
-          if (clipboardData.isEmpty()) {
-            return
-          }
-          const items = clipboardData.items()
-          for (const item of items) {
-            const mimeType = item.mimeType()
-            if (mimeType === 'text/plain') {
-              const text = item.value()
-              window.pre.writeClipboard(text)
-            }
-          }
+          if (!lifetime.signal.aborted) this.fileTransfer.remoteClipboardChanged(clipboardData)
         } catch (e) {
           this.log(`Clipboard error: ${e.message}`, 'error')
         }
       })
 
       builder.forceClipboardUpdateCallback(() => {
-        this.syncLocalToRemote()
+        if (!lifetime.signal.aborted) this.syncLocalToRemote(true)
       })
 
       builder.setCursorStyleCallbackContext(canvas)
@@ -327,7 +300,12 @@ export default class RdpSession extends PureComponent {
         canvas.style.cursor = style || 'default'
       })
 
-      this.session = await builder.connect()
+      const session = await builder.connect()
+      if (lifetime.signal.aborted) {
+        session.shutdown()
+        return
+      }
+      this.session = session
       // logged on with a password typed in the form: save or offer it; only
       // NLA proves it, without NLA it is not even sent
       if (credOverride?.password && mode.nla) {
@@ -349,13 +327,17 @@ export default class RdpSession extends PureComponent {
       canvas.focus()
 
       this.session.run().then((info) => {
+        if (lifetime.signal.aborted) return
         this.log(`Session ended: ${info.reason()}`, 'info')
         this.onSessionEnd()
       }).catch((e) => {
+        if (lifetime.signal.aborted) return
         this.showError(e)
         this.onSessionEnd()
       })
     } catch (e) {
+      if (lifetime.signal.aborted) return
+      lifetime.abort()
       this.showError(e)
       this.setState({
         loading: false,
@@ -462,24 +444,16 @@ export default class RdpSession extends PureComponent {
     )
   }
 
-  syncLocalToRemote = async () => {
-    if (!this.session || this.fileUploadInProgress) {
-      return
-    }
-    try {
-      const text = await readClipboardAsync()
-      if (text) {
-        const data = new window.ironRdp.ClipboardData()
-        data.addText('text/plain', text)
-        await this.session.onClipboardPaste(data)
-      }
-    } catch (e) {
+  syncLocalToRemote = (initial = false) => {
+    return this.fileTransfer?.syncClipboard(initial).catch(e => {
       this.log(`Local clipboard sync error: ${e.message}`, 'error')
-    }
+    })
   }
 
   onSessionEnd = () => {
     this.session = null
+    this.cleanup()
+    this.setState({ transfer: null, transferOpen: false })
     this.setStatus(statusMap.error)
   }
 
@@ -620,11 +594,6 @@ export default class RdpSession extends PureComponent {
 
     canvas.addEventListener('contextmenu', (e) => e.preventDefault())
 
-    canvas.addEventListener('paste', (e) => {
-      e.preventDefault()
-      this.handlePasteEvent()
-    })
-
     canvas.addEventListener('focus', () => {
       this.syncMenuShortcuts()
       this.syncLocalToRemote()
@@ -727,6 +696,7 @@ export default class RdpSession extends PureComponent {
     return {
       isFullScreen: this.props.fullscreen,
       onSendCtrlAltDel: this.handleSendCtrlAltDel,
+      onFileTransfer: fixedPosition && this.session ? this.handleToggleTransfer : null,
       screens: [],
       currentScreen: null,
       onSelectScreen: () => { },
@@ -736,85 +706,98 @@ export default class RdpSession extends PureComponent {
     }
   }
 
-  handleSendCtrlAltDel = () => {
+  sendShortcut = (codes) => {
     if (!this.session) return
     try {
-      const tx = new window.ironRdp.InputTransaction()
-      const ctrlScancode = 0x1D
-      tx.addEvent(window.ironRdp.DeviceEvent.keyPressed(ctrlScancode))
-      const altScancode = 0x38
-      tx.addEvent(window.ironRdp.DeviceEvent.keyPressed(altScancode))
-      const delScancode = 0x53
-      tx.addEvent(window.ironRdp.DeviceEvent.keyPressed(delScancode))
-      tx.addEvent(window.ironRdp.DeviceEvent.keyReleased(delScancode))
-      tx.addEvent(window.ironRdp.DeviceEvent.keyReleased(altScancode))
-      tx.addEvent(window.ironRdp.DeviceEvent.keyReleased(ctrlScancode))
+      const { DeviceEvent, InputTransaction } = window.ironRdp
+      const tx = new InputTransaction()
+      for (const code of codes) tx.addEvent(DeviceEvent.keyPressed(code))
+      for (const code of [...codes].reverse()) tx.addEvent(DeviceEvent.keyReleased(code))
       this.session.applyInputs(tx)
     } catch (err) {
-      this.log(`Failed to send Ctrl+Alt+Del: ${err.message}`, 'error')
+      this.log(`Failed to send shortcut: ${err.message}`, 'error')
     }
   }
 
-  handleUploadButtonClick = async () => {
-    const properties = [
-      'openFile',
-      'multiSelections',
-      'showHiddenFiles',
-      'noResolveAliases',
-      'treatPackageAsDirectory',
-      'dontAddToRecent'
-    ]
+  handleSendCtrlAltDel = () => this.sendShortcut([0x1D, 0x38, 0x53])
 
-    const files = await window.api.openDialog({
-      title: 'Choose files to upload to remote desktop',
-      message: 'Choose files to upload',
-      properties,
-      noBrowserTransfer: true
-    }).catch((err) => {
-      this.log(`File dialog error: ${err.message}`, 'error')
-      return false
+  handlePasteOnRemote = () => {
+    this.canvasRef.current?.focus()
+    this.sendShortcut([0x1D, 0x2F]) // Ctrl+V in the active remote window
+  }
+
+  handleToggleTransfer = () => {
+    this.setState(({ transferOpen }) => ({ transferOpen: !transferOpen }), () => {
+      if (!this.state.transferOpen) this.canvasRef.current?.focus()
     })
+  }
 
-    if (!files || !files.length) {
-      return
-    }
-
-    message.info('Ready to paste on remote to upload files', 5)
-    this.setState({ uploadReady: true })
-
-    if (this.fileTransfer) {
-      await this.fileTransfer.uploadFromPaths(files)
+  handleStageFiles = (files) => {
+    try {
+      if (this.fileTransfer?.uploadFiles(Array.from(files))) {
+        this.setState({ transferOpen: true }, () => this.canvasRef.current?.focus())
+      }
+    } catch (err) {
+      message.error(this.formatError(err))
     }
   }
 
-  handleDownloadButtonClick = () => {
-    if (this.fileTransfer) {
-      this.fileTransfer.downloadFiles()
+  handleFileDrop = (event) => {
+    event.preventDefault()
+    const data = event.dataTransfer || event.clipboardData
+    if (!data.files.length) {
+      message.info('Copy files in your file manager, then paste them here.')
+      return
+    }
+    if (this.state.transfer?.downloading) {
+      message.info('Wait for the download to finish or cancel it first.')
+      return
+    }
+    if (Array.from(data.items).some(item => item.webkitGetAsEntry?.()?.isDirectory)) {
+      message.warning('Choose individual files to transfer over RDP.')
+      return
+    }
+    this.handleStageFiles(data.files)
+  }
+
+  handlePasteEvent = async (event) => {
+    event.preventDefault()
+    const transfer = this.fileTransfer
+    if (transfer?.uploads.some(file => file.status === 'offering')) return
+    if (transfer?.pending) {
+      // An Edit > Paste accelerator can consume the key before the canvas.
+      if (!transfer.uploading) await this.syncLocalToRemote()
+      if (transfer !== this.fileTransfer) return
+      this.handlePasteOnRemote()
+    } else if (event.clipboardData.files.length) {
+      this.handleFileDrop(event)
+    } else {
+      this.syncLocalToRemote()
     }
   }
 
-  handlePasteEvent = async () => {
-    const text = await readClipboardAsync()
-
-    if (!text) {
-      this.syncLocalToRemote()
-      return
+  handleDownload = async (index) => {
+    try {
+      await this.fileTransfer.downloadFiles(index)
+    } catch (err) {
+      message.error(this.formatError(err))
     }
+  }
 
-    const fileRegWin = /^\w:\\.+/
-    const fileReg = /^\/.+/
-    const lines = text.split('\n')
-
-    const filePaths = lines.filter(line => fileReg.test(line) || fileRegWin.test(line))
-
-    if (filePaths.length === 0) {
-      this.syncLocalToRemote()
-      return
-    }
-
-    if (this.fileTransfer) {
-      await this.fileTransfer.uploadFromPaths(filePaths)
-    }
+  renderTransferPanel = () => {
+    if (!this.state.transferOpen || !this.session) return null
+    return (
+      <FileTransferPanel
+        transfer={this.state.transfer}
+        onFiles={this.handleStageFiles}
+        onDrop={this.handleFileDrop}
+        onPasteRemote={this.handlePasteOnRemote}
+        onDownload={this.handleDownload}
+        onCancel={() => this.fileTransfer.cancelDownload()}
+        onClear={() => this.fileTransfer.clear()}
+        onClose={this.handleToggleTransfer}
+      />
+    )
   }
 
   componentDidUpdate () {
@@ -822,11 +805,9 @@ export default class RdpSession extends PureComponent {
   }
 
   renderControlLeft = () => {
-    const {
-      id,
-      hasRemoteFiles,
-      uploadReady
-    } = this.state
+    const { id, transfer, transferOpen } = this.state
+    const count = transfer?.downloads.filter(f => f.status !== 'done').length ||
+      transfer?.uploads.filter(f => f.status !== 'done').length || 0
     const sleProps = {
       value: id,
       onChange: this.handleResChange,
@@ -848,8 +829,6 @@ export default class RdpSession extends PureComponent {
       label: 'ctrl ⇄ cmd',
       className: 'mg1l'
     }
-    const uploadTitle = window.translate('upload') || 'Upload files to remote'
-    const downloadTitle = window.translate('download') || 'Download files from remote'
     return (
       <>
         <ReloadOutlined
@@ -886,18 +865,17 @@ export default class RdpSession extends PureComponent {
             ? <SwitchLabel {...swapProps} />
             : null
         }
-        <Tooltip title={uploadTitle}>
-          <UploadOutlined
-            onClick={this.handleUploadButtonClick}
-            className={`mg1r mg2l pointer rdp-file-transfer-btn${uploadReady ? ' rdp-download-flash' : ''}`}
-          />
-        </Tooltip>
-        <Tooltip title={downloadTitle}>
-          <DownloadOutlined
-            onClick={this.handleDownloadButtonClick}
-            className={`mg2r mg1l pointer rdp-file-transfer-btn${hasRemoteFiles ? ' rdp-download-flash' : ' rdp-download-disabled'}`}
-          />
-        </Tooltip>
+        <Button
+          className='mg2l'
+          size='small'
+          type={transferOpen || count ? 'primary' : 'default'}
+          icon={<SwapOutlined />}
+          onClick={this.handleToggleTransfer}
+          disabled={!this.session}
+          aria-expanded={transferOpen}
+        >
+          {window.translate('fileTransfers')}{count ? ` (${count})` : ''}
+        </Button>
         <HelpIcon
           link='https://github.com/electerm/electerm/wiki/RDP-File-Transfer'
           className='mg2r mg1l'
@@ -944,13 +922,16 @@ export default class RdpSession extends PureComponent {
         controlLeft={this.renderControlLeft()}
         controlRight={this.renderControlRight()}
         floatControl={<RemoteFloatControl {...controlProps} />}
-        overlay={this.renderCredPrompt()}
+        overlay={this.renderCredPrompt() || this.renderTransferPanel()}
       >
         <canvas
           className='rdp-canvas'
           width={width}
           height={height}
           tabIndex={0}
+          onPaste={this.handlePasteEvent}
+          onDragOver={event => event.preventDefault()}
+          onDrop={this.handleFileDrop}
           ref={this.canvasRef}
         />
       </RemoteSessionShell>

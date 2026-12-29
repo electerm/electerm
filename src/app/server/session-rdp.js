@@ -41,9 +41,12 @@ class TerminalRdp extends TerminalBase {
 
     // Buffer any messages that arrive during the async hop setup so they
     // are not dropped before handleConnection sets up its own listener.
+    const ws = this.ws
     const bufferedMessages = []
+    // The client waits for the RDCleanPath response before sending RDP data.
+    // Only the first request can belong to this phase.
     const bufferMsg = (data) => bufferedMessages.push(data)
-    this.ws.on('message', bufferMsg)
+    ws.once('message', bufferMsg)
 
     const { readyTimeout } = this.initOptions
 
@@ -53,8 +56,12 @@ class TerminalRdp extends TerminalBase {
     }
 
     // Hand off to the proxy handler, replaying any buffered messages.
-    this.ws.off('message', bufferMsg)
-    handleConnection(this.ws, {
+    ws.off('message', bufferMsg)
+    if (ws.readyState !== 1) {
+      this.kill()
+      return
+    }
+    handleConnection(ws, {
       proxy: proxyUrl,
       readyTimeout
     }, bufferedMessages)

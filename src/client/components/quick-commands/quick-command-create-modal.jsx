@@ -55,6 +55,7 @@ export default function QuickCommandCreateModal (props) {
             store={store}
             formData={formData}
             onSaved={onClose}
+            onMissingAIConfig={() => store.toggleAIConfig()}
           />
         </Suspense>
       </LazyBoundary>

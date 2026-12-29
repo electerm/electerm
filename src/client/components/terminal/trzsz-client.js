@@ -83,31 +83,6 @@ export class TrzszClient extends TransferClientBase {
   }
 
   /**
-   * Handle receive session start (download from remote)
-   */
-  async onReceiveStart () {
-    this.isActive = true
-    this.writeBanner('RECEIVE')
-
-    // Ask user for save directory
-    const savePath = await this.openSaveFolderSelect()
-    if (savePath) {
-      this.savePath = savePath
-      this.sendToServer({
-        event: 'set-save-path',
-        path: savePath
-      })
-    } else {
-      // User cancelled, end session
-      this.sendToServer({
-        event: 'set-save-path',
-        path: null
-      })
-      this.onSessionEnd()
-    }
-  }
-
-  /**
    * Handle send session start (upload to remote)
    * @param {boolean} directory - Whether to select directories
    */
@@ -130,8 +105,7 @@ export class TrzszClient extends TransferClientBase {
     } else {
       // User cancelled, end session
       this.sendToServer({
-        event: 'send-files',
-        files: []
+        event: 'cancel'
       })
       this.onSessionEnd()
     }

@@ -26,10 +26,11 @@ function getFocusedWindow () {
   return all[all.length - 1] || null
 }
 
-function registerWindow (win, { initialTab = null } = {}) {
+function registerWindow (win, { initialTab = null, secondary = false } = {}) {
   windows.set(win.id, win)
   windowStates.set(win.id, {
     initialTab,
+    secondary,
     closeAction: 'closeApp',
     oldRectangle: null
   })

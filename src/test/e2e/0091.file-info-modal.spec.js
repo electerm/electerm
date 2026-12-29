@@ -1,3 +1,5 @@
+const { statSync } = require('node:fs')
+const { join } = require('node:path')
 const { _electron: electron } = require('@playwright/test')
 const { test: it, expect } = require('@playwright/test')
 const { describe } = it
@@ -9,6 +11,45 @@ const extendClient = require('./common/client-extend')
 const { setupSftpConnection, closeApp } = require('./common/common')
 
 describe('file info modal', function () {
+  it('drops a pending permission dialog when its file row goes away', async () => {
+    it.skip(process.platform === 'win32', 'Local permission editing requires POSIX')
+    const app = await electron.launch({ ...appOptions, env: { ...appOptions.env, LC_ALL: 'en_US.UTF-8' } })
+    try {
+      const page = await app.firstWindow()
+      extendClient(page, app)
+      await page.locator('.session-current .split-view-toggle').click()
+      const folder = '.session-current .sftp-local-section .real-file-item[title="Documents"]'
+      const edit = '.ant-dropdown-menu-item:has-text("Edit Permission")'
+      let chunk
+      await page.route(/\/chunk\/file-info-modal-/, route => { chunk = route })
+      await page.withContextMenu(folder, edit)
+      await expect.poll(() => !!chunk).toBe(true)
+
+      // Navigate before the first import resolves. The original row can no
+      // longer apply chmod, so discard its request.
+      await page.locator(folder).dblclick()
+      await expect(page.locator(folder)).toHaveCount(0)
+      const response = page.waitForResponse(chunk.request().url())
+      await chunk.continue()
+      await (await response).finished()
+      await delay(500)
+      await expect(page.locator('.file-props')).toHaveCount(0)
+
+      await page.locator('.session-current .sftp-local-section .parent-file-item').dblclick()
+      await page.withContextMenu(folder, edit)
+      await expect(page.locator('.custom-modal-title')).toHaveText('Edit Folder Permission')
+      const dir = join(appOptions.env.HOME, 'Documents')
+      const mode = () => statSync(dir).mode & 0o777
+      const before = mode()
+      await page.locator('.file-props .pd1b > .pd1b:has-text("other") button:has-text("read")').click()
+      await page.locator('.custom-modal-footer .ant-btn-primary').click()
+      await expect.poll(mode).toBe(before ^ 0o004)
+      await expect(page.locator('.file-props')).toHaveCount(0)
+    } finally {
+      await app.close()
+    }
+  })
+
   it('should open window and basic file info modal works for both local and remote', async function () {
     const electronApp = await electron.launch(appOptions)
     try {
@@ -35,6 +76,9 @@ describe('file info modal', function () {
 
       // Create SSH connection
       await setupSftpConnection(client)
+
+      // Disposable test folders: headless CI may lack an OS Trash service.
+      await client.evaluate(() => window.store.setConfig({ moveLocalFilesToTrash: false }))
 
       // Test local file edit permission
       await testEditFolderPermission(client, 'local')
@@ -116,14 +160,14 @@ async function testEditFolderPermission (client, folderType) {
 
   // Clean up - delete the test folder
   await client.click(`.session-current .file-list.${folderType} .sftp-item[title="${folderName}"]`)
-  await delay(400)
   await client.keyboard.press('Delete')
-  await delay(400)
-  await client.keyboard.press('Enter')
-  await delay(2500)
+  const confirm = client.locator('.custom-modal-ok-btn')
+  await expect(confirm).toBeVisible()
+  await confirm.click()
+  await expect(confirm).toBeHidden()
 
-  // Verify folder is deleted
-  await client.hasElem(`.session-current .file-list.${folderType} .sftp-item[title="${folderName}"]`, false)
+  // Wait for the confirmed cleanup to finish.
+  await expect(client.locator(`.session-current .file-list.${folderType} .sftp-item[title="${folderName}"]`)).toHaveCount(0)
 }
 
 async function testFileInfoModal (client, fileType, closeMethod) {

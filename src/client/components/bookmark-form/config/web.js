@@ -1,5 +1,6 @@
 import { formItemLayout } from '../../../common/form-layout.js'
 import { terminalWebType } from '../../../common/constants.js'
+import { parseWebBookmarkUrl } from '../../../common/web-bookmark-url.js'
 import { createBaseInitValues } from '../common/init-values.js'
 import { commonFields } from './common-fields.js'
 
@@ -27,7 +28,7 @@ const webConfig = {
             { required: true, message: e('Please input URL') },
             {
               validator: (_, value) =>
-                /^[a-z\d.+-]+:\/\/[^\s/$.?#].[^\s]*$/i.test(value)
+                parseWebBookmarkUrl(value)
                   ? Promise.resolve()
                   : Promise.reject(new Error(e('URL must start with http:// or https://')))
             }

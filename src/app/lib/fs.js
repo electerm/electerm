@@ -29,17 +29,27 @@ function decodeBase64String (base64String) {
 
 /**
  * run cmd
+ *
+ * node-bash keeps its shell process alive until dispose() is called. Leaving
+ * it undisposed leaked one login shell per call: on macOS ~/.bash_profile
+ * commonly does `exec /bin/zsh -l`, so every local terminal info probe left a
+ * `/bin/zsh -l` behind (issue #5018).
  * @param {string} cmd
  */
-const run = (cmd) => {
+const run = async (cmd) => {
   const { Bash } = require('node-bash')
   const ps = new Bash({
     executableOptions: {
       '--login': true
     }
   })
-  return ps.invokeCommand(cmd)
-    .then(s => s.stdout.toString())
+  try {
+    const s = await ps.invokeCommand(cmd)
+    return s.stdout.toString()
+  } finally {
+    // Never let the shell outlive the call, whether the command worked or not.
+    await ps.dispose().catch(() => {})
+  }
 }
 
 /**
@@ -295,13 +305,26 @@ const readCustom = (p1, len, ...args) => {
 const writeCustom = (p1, arr) => {
   return new Promise((resolve, reject) => {
     const narr = decodeBase64String(arr)
-    fs.write(p1, narr, (err, n) => {
+    // A single fs.write may only write part of a transfer chunk. With an
+    // open descriptor writeFile writes all bytes at the current position.
+    fs.writeFile(p1, narr, (err) => {
       if (err) {
         return reject(err)
       }
       return resolve(1)
     })
   })
+}
+
+// Publish a completed download without replacing a file that was created
+// during the transfer. FAT and some network shares lack hard links.
+async function publishFile (source, destination) {
+  try {
+    await fss.link(source, destination)
+  } catch (err) {
+    if (!['EPERM', 'EXDEV', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL'].includes(err.code)) throw err
+    await fss.copyFile(source, destination, fs.constants.COPYFILE_EXCL)
+  }
 }
 
 const openCustom = async (...args) => {
@@ -362,6 +385,7 @@ const fsExport = Object.assign(
     openFile,
     readCustom,
     writeCustom,
+    publishFile,
     openCustom,
     closeCustom,
     statCustom,

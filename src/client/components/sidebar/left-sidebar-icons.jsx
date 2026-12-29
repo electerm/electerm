@@ -11,7 +11,9 @@ import {
   AppstoreOutlined,
   BookOutlined,
   CloudSyncOutlined,
+  DesktopOutlined,
   PictureOutlined,
+  PieChartFilled,
   PlusCircleOutlined,
   SettingOutlined,
   ThunderboltOutlined
@@ -19,14 +21,18 @@ import {
 import { Badge, Popover } from 'antd'
 import SideIcon from './side-icon'
 import QuickConnect from '../tabs/quick-connect'
-import { settingMap } from '../../common/constants'
-import { defaultLeftSideBarIcons } from '../../common/left-sidebar-icon-defs'
+import { settingMap, terminalRemoteLabel } from '../../common/constants'
+import { normalizeLeftSideBarIcons } from '../../common/left-sidebar-icon-defs'
+import { hostStatusLabel } from '../electerm-remote/labels'
 
 const e = window.translate
 
 export default function LeftSidebarIcons (props) {
   const {
     iconIds,
+    remoteConnectionCount,
+    remoteHostStep,
+    remoteActive,
     handleClickBookmark,
     onNewSsh,
     openSetting,
@@ -42,9 +48,12 @@ export default function LeftSidebarIcons (props) {
     widgetInstancesLength
   } = props
 
-  const ids = Array.isArray(iconIds) && iconIds.length
-    ? iconIds
-    : defaultLeftSideBarIcons
+  const ids = normalizeLeftSideBarIcons(iconIds)
+  const showCount = remoteHostStep === 'idle' || remoteConnectionCount > 0
+  const waiting = remoteHostStep === 'listening'
+  const statusColor = waiting ? 'yellow' : remoteHostStep === 'error' ? 'red' : 'blue'
+  const remoteTitle = terminalRemoteLabel + ' · ' + hostStatusLabel(remoteHostStep) +
+    (showCount ? ` (${remoteConnectionCount})` : '')
 
   const registry = {
     newBookmark: (
@@ -85,6 +94,27 @@ export default function LeftSidebarIcons (props) {
         />
       </SideIcon>
     ),
+    remoteHost: (
+      <SideIcon key='remoteHost' title={remoteTitle} active={remoteActive}>
+        <button
+          type='button'
+          className='remote-host-button control-icon font20'
+          aria-label={remoteTitle}
+          data-status={remoteHostStep}
+          onClick={() => window.store.openRemoteHost()}
+        >
+          <Badge
+            count={showCount ? remoteConnectionCount : null}
+            showZero
+            dot={!showCount}
+            size='small'
+            color={remoteConnectionCount > 0 ? 'green' : statusColor}
+          >
+            <DesktopOutlined />
+          </Badge>
+        </button>
+      </SideIcon>
+    ),
     terminalThemes: (
       <SideIcon
         key='terminalThemes'
@@ -115,11 +145,23 @@ export default function LeftSidebarIcons (props) {
         title={e('settingSync')}
         active={syncActive}
       >
-        <CloudSyncOutlined
-          className='iblock font20 control-icon'
+        <Badge
+          count={isSyncingSetting && <PieChartFilled spin className='font12 color-green' aria-hidden />}
+          className='control-icon'
+          role='button'
+          tabIndex={0}
+          aria-label={e('settingSync')}
+          aria-busy={isSyncingSetting}
           onClick={openSettingSync}
-          spin={isSyncingSetting}
-        />
+          onKeyDown={event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              openSettingSync()
+            }
+          }}
+        >
+          <CloudSyncOutlined className='iblock font20' />
+        </Badge>
       </SideIcon>
     ),
     widgets: (

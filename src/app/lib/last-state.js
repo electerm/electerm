@@ -21,16 +21,17 @@ const set = (key, value) => {
   })
 }
 
-const get = async (key) => {
-  const res = await dbAction('lastStates', 'findOne', {
-    _id: key
-  })
-    .catch(e => {
-      log.error(e)
-      log.error('last state get error')
-    })
+// Callers that must distinguish a missing setting from a failed read use read().
+const read = async (key) => {
+  const res = await dbAction('lastStates', 'findOne', { _id: key })
   return res ? res.value : null
 }
+
+const get = key => read(key).catch(e => {
+  log.error(e)
+  log.error('last state get error')
+  return null
+})
 
 const clear = (key) => {
   const q = key
@@ -42,5 +43,6 @@ const clear = (key) => {
 module.exports = {
   set,
   get,
+  read,
   clear
 }

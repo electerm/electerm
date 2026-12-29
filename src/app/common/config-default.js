@@ -11,11 +11,13 @@ module.exports = exports.default = {
   rightClickBehavior: 'context',
   ctrlOrMetaOpenTerminalLink: false,
   ...defaultSettings,
+  leftSideBarIconsVersion: 3,
   terminalTimeout: 5000,
   enableGlobalProxy: false,
   zoom: 1,
   debug: false,
   theme: 'default',
+  favoriteThemeIds: [],
   syncSetting: {
     lastUpdateTime: Date.now(),
     autoSync: false,

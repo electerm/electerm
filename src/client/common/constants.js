@@ -62,6 +62,9 @@ export const statusMap = buildConst([
   'warning'
 ])
 
+export const terminalRemoteType = 'electerm-remote'
+export const terminalRemoteLabel = 'Electerm Remote'
+
 export const connectionMap = buildConst([
   'ssh',
   'telnet',
@@ -70,6 +73,7 @@ export const connectionMap = buildConst([
   'web',
   'rdp',
   'vnc',
+  terminalRemoteType,
   'ftp',
   'spice'
 ])
@@ -108,12 +112,14 @@ export const settingMap = buildConst([
   'addressBookmarks',
   'profiles',
   'widgets',
+  'aiConfigs',
   'workspaces',
   'triggers'
 ])
 
 export const staticNewItemTabs = new Set([
   'terminalThemes',
+  'aiConfigs',
   'quickCommands',
   'profiles',
   'triggers'
@@ -151,6 +157,7 @@ export const terminalTelnetType = 'telnet'
 export const terminalLocalType = 'local'
 export const terminalFtpType = 'ftp'
 export const terminalSpiceType = 'spice'
+export const remoteDesktopTypes = new Set([terminalRdpType, terminalVncType, terminalSpiceType, terminalRemoteType])
 export const openedSidebarKey = 'opened-sidebar'
 export const sidebarPinnedKey = 'sidebar-pinned'
 export const leftSideBarOpenKey = 'left-side-bar-open'
@@ -161,6 +168,7 @@ export const rightPanelPinnedKey = 'right-panel-pinned'
 export const cmdHistoryInRightPanelKey = 'cmd-history-in-right-panel'
 export const quickCommandsInRightPanelKey = 'quick-commands-in-right-panel'
 export const addPanelWidthLsKey = 'addPanelWidth'
+export const layoutSplitsLsKey = 'layout-splits'
 export const sftpDefaultSortSettingKey = 'sftp-default-sort'
 export const qmSortByFrequencyKey = 'qm-sort-by-frequency'
 export const qmGroupByLabelKey = 'qm-group-by-label'
@@ -210,10 +218,7 @@ export const commonLineEndings = commonTxLineEndings
 export const maxBatchInput = 30
 export const windowControlWidth = 94
 // Fallback room for Windows' native min/max/close drawn over the tab bar.
-// The real width is measured at runtime (getWindowControlsOverlayWidth) or, in
-// CSS, read from env(titlebar-area-*); this is only for when neither is
-// available. Keep the number in step with the env() fallback in
-// components/tabs/tabs.styl and css/mobile.styl.
+// Used when Electron cannot report the caption inset for the renderer viewport.
 export const windowControlsOverlayWidthFallback = 140
 
 // Width the native caption buttons take from the right edge of the tab bar.
@@ -225,7 +230,8 @@ export const getWindowControlsOverlayWidth = () => {
   if (overlay && typeof overlay.getTitlebarAreaRect === 'function') {
     const rect = overlay.getTitlebarAreaRect()
     const width = window.innerWidth - rect.x - rect.width
-    // 0 when the overlay is hidden (empty rect) — fall back then
+    // Side-docked DevTools can leave the reported titlebar wider than the
+    // renderer. Use the fallback for that case and for an empty rect.
     if (width > 0 && width < window.innerWidth) {
       return width
     }
@@ -265,9 +271,10 @@ export const syncTokenCreateUrls = {
   webdav: 'https://github.com/electerm/electerm/wiki/WebDAV-sync'
 }
 export const settingSyncId = 'setting-sync'
+export const settingRemoteId = 'setting-electerm-remote'
 export const settingTerminalId = 'setting-terminal'
+export const settingAIId = 'setting-ai'
 export const settingShortcutsId = 'setting-shortcuts'
-export const settingAiId = 'setting-ai'
 export const settingCommonId = 'setting-common'
 export const settingPasswordsId = 'setting-passwords'
 // Built in items the user is not allowed to delete: the two settings tabs,
@@ -285,6 +292,7 @@ export const undeletableIds = new Set([
 // settings that only apply to the desktop (electron) app,
 // hidden when window.et.isWebApp is true
 export const webAppHiddenSettings = [
+  'moveLocalFilesToTrash',
   'hotkey',
   'opacity',
   'useSystemTitleBar',
@@ -308,14 +316,14 @@ export const srcsSkipUpgradeCheck = [
   '.snap',
   'skip-upgrade-check'
 ]
-export const termLSPrefix = 'term:sess:'
+export { termLSPrefix } from './safe-local-storage.js'
 export const batchInputLsKey = 'batch-inputs'
 export const rendererTypes = {
   dom: 'dom',
   webGL: 'webGL'
 }
-export const downloadUpgradeTimeout = 20000
 export const expandedKeysLsKey = 'expanded-keys'
+export const startupWorkspaceLsKey = 'startup-workspace'
 export const resolutionsLsKey = 'custom-resolution-key'
 export const checkedKeysLsKey = 'checked-keys'
 export const quickCommandLabelsLsKey = 'quick-command-label'
@@ -328,12 +336,18 @@ export const connectionHoppingWikiLink = 'https://github.com/electerm/electerm/w
 export const aiConfigWikiLink = 'https://github.com/electerm/electerm/wiki/AI-model-config-guide'
 export const installCommandHelpLink = 'https://github.com/electerm/electerm/wiki/Install-electerm-command'
 export const sshKeyContentOrPathHelpLink = 'https://github.com/electerm/electerm/wiki/SSH-Key-Content-vs-Key-Path'
+export const serialControlWikiLink = 'https://github.com/electerm/electerm/wiki/Serial-port-control-panel'
+export const electermRemoteWikiLink = 'https://github.com/electerm/electerm/wiki/Electerm-Remote'
+export const notificationWikiLink = 'https://github.com/electerm/electerm/wiki/Terminal-bell-and-notifications'
 
-// Toggle options that have a wiki page explaining what they actually change.
-// renderToggle() looks the config key up here and renders a HelpIcon only for
-// the keys listed, so a toggle without an explanation stays clean. Add a page
-// under https://github.com/electerm/electerm/wiki first, then add its key here.
-export const toggleWikiMap = {
+export const terminalSettingWikiLinks = {
+  terminalBell: notificationWikiLink,
+  unseenTabOutput: notificationWikiLink,
+  disableWrap: 'https://github.com/electerm/electerm/wiki/Disable-terminal-wrapping',
+  disableKeywordHighlight: regexHelpLink,
+  showCmdSuggestions: 'https://github.com/electerm/electerm/wiki/Terminal-command-suggestions',
+  backspaceMode: 'https://github.com/electerm/electerm/wiki/Terminal-Backspace-sequence',
+  shiftEnterMode: 'https://github.com/electerm/electerm/wiki/Terminal-Shift-Enter-sequence',
   mouseEventsRequireAlt:
     'https://github.com/electerm/electerm/wiki/Mouse-events-require-alt',
   sftpPathFollowSsh:
@@ -351,6 +365,9 @@ export const modals = {
 export const instSftpKeys = [
   'connect',
   'list',
+  'listPage',
+  'acceptDirectory',
+  'discardDirectory',
   'download',
   'upload',
   'mkdir',
@@ -368,7 +385,9 @@ export const instSftpKeys = [
   'mv',
   'cp',
   'readFile',
-  'writeFile'
+  'uploadClipboardImage',
+  'writeFile',
+  'openWithDefaultApp'
 ]
 export const zmodemTransferPackSize = 1024 * 8
 export const splitMap = {
@@ -414,7 +433,7 @@ export const splitConfig = {
   },
   c2x2: {
     children: 4,
-    handle: 3
+    handle: 2
   },
   c1r2: {
     children: 3,
@@ -431,6 +450,7 @@ export const syncDataMaps = {
   terminalThemes: ['terminalThemes'],
   quickCommands: ['quickCommands'],
   profiles: ['profiles'],
+  aiConfigs: ['aiConfigs'],
   addressBookmarks: ['addressBookmarks'],
   workspaces: ['workspaces'],
   triggers: ['triggers']

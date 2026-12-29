@@ -3,6 +3,7 @@ import { terminalSerialType, commonBaudRates, commonDataBits, commonStopBits, co
 import defaultSettings from '../../../common/default-setting.js'
 import { createBaseInitValues, getTerminalBackgroundDefaults } from '../common/init-values.js'
 import { commonFields, lineEndingFields, triggersTab } from './common-fields.js'
+import { serialEncoding, serialEncodingOptions } from '../common/encodes.js'
 
 const e = window.translate
 
@@ -10,13 +11,15 @@ const serialConfig = {
   key: 'serial',
   type: terminalSerialType,
   initValues: (props) => {
-    return createBaseInitValues(props, terminalSerialType, {
+    const values = createBaseInitValues(props, terminalSerialType, {
       baudRate: 9600,
       dataBits: 8,
       lock: true,
       stopBits: 1,
       parity: 'none',
       rtscts: false,
+      initialDtr: true,
+      initialRts: true,
       xon: false,
       xoff: false,
       xany: false,
@@ -30,6 +33,8 @@ const serialConfig = {
       ignoreKeyboardInteractive: false,
       ...getTerminalBackgroundDefaults(defaultSettings)
     })
+    values.encode = serialEncoding(values.encode)
+    return values
   },
   layout: formItemLayout,
   tabs: () => [
@@ -58,9 +63,12 @@ const serialConfig = {
         { type: 'select', name: 'parity', label: 'parity', options: commonParities.map(d => ({ value: d, label: d })) },
         { type: 'switch', name: 'lock', label: 'lock', valuePropName: 'checked' },
         { type: 'switch', name: 'rtscts', label: 'rtscts', valuePropName: 'checked' },
+        { type: 'switch', name: 'initialDtr', label: 'DTR on open', valuePropName: 'checked' },
+        { type: 'switch', name: 'initialRts', label: 'RTS on open', valuePropName: 'checked' },
         { type: 'switch', name: 'xon', label: 'xon', valuePropName: 'checked' },
         { type: 'switch', name: 'xoff', label: 'xoff', valuePropName: 'checked' },
         { type: 'switch', name: 'xany', label: 'xany', valuePropName: 'checked' },
+        { ...commonFields.encode, options: serialEncodingOptions },
         ...lineEndingFields,
         {
           type: 'input',
@@ -81,7 +89,7 @@ const serialConfig = {
     },
     {
       key: 'settings',
-      label: e('settings'),
+      label: e('advanced'),
       fields: [
         { type: 'terminalBackground', name: 'terminalBackground', label: () => e('terminalBackgroundImage') }
       ]

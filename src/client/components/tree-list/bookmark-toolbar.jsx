@@ -11,8 +11,8 @@ import { Button, Space, Dropdown, Flex } from 'antd'
 import copy from 'json-deep-copy'
 import time from '../../common/time'
 import download from '../../common/download'
-import Upload from '../common/upload'
-import { beforeBookmarkUpload } from './bookmark-upload'
+import Upload, { openFileSelect } from '../common/upload'
+import { beforeBookmarkUpload, bookmarkUpload } from './bookmark-upload'
 
 const e = window.translate
 
@@ -38,7 +38,7 @@ export default function BookmarkToolbar (props) {
   const handleToggleEdit = () => {
     window.store.bookmarkSelectMode = true
   }
-  const titleNew = `${e('new')} ${e('bookmarks')}`
+  const titleNew = e('newBookmark')
   const titleEdit = `${e('new')} ${e('bookmarkCategory')}`
   const items = [
     {
@@ -67,6 +67,14 @@ export default function BookmarkToolbar (props) {
       icon: <ImportOutlined />
     },
     {
+      label: 'Import and replace bookmarks with matching IDs',
+      onClick: async () => {
+        const file = await openFileSelect()
+        if (file) await bookmarkUpload(file, { overwrite: true })
+      },
+      icon: <ImportOutlined />
+    },
+    {
       label: e('export'),
       onClick: onExport,
       icon: <ExportOutlined />
@@ -90,7 +98,7 @@ export default function BookmarkToolbar (props) {
       <Flex justify='space-between' align='center'>
         <div>
           <Space.Compact>
-            <Button onClick={onNewBookmark}>
+            <Button onClick={onNewBookmark} title={titleNew}>
               <BookOutlined className='with-plus' />
             </Button>
             <Button onClick={onNewBookmarkGroup}>

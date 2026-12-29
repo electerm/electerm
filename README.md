@@ -1,4 +1,4 @@
-<h1 align="center" style="padding-top: 60px;padding-bottom: 40px;">
+<h1 style="padding-top: 60px;padding-bottom: 40px;">
     <a href="https://electerm.org">
         <img src="https://github.com/electerm/electerm-resource/raw/master/static/images/electerm.png", alt="" />
     </a>
@@ -8,26 +8,45 @@
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/electerm/electerm/blob/master/LICENSE)
 [![GitHub Sponsors](https://img.shields.io/github/sponsors/electerm?label=Sponsors)](https://github.com/sponsors/electerm)
 [![star](https://atomgit.com/electerm/electerm/star/badge.svg)](https://atomgit.com/electerm/electerm)
+[![X](https://img.shields.io/badge/X-@zxdong-black?logo=x)](https://x.com/zxdong)
 
 [English](README.md) | [中文](src/docs/README_cn.md) | [日本語](src/docs/README_jp.md)
 
-Open-sourced terminal/ssh/sftp/telnet/serialport/RDP/VNC/Spice/ftp client(Linux, Mac, Windows, Android, HarmonyOS, iOS).
-
-Besides mainstream Windows/macOS/Linux/Android, electerm also supports HarmonyOS, iOS, and older systems — Ubuntu 18, Windows 7, macOS 10+, and special Chinese Linux distributions such as UOS, Kylin, and LoongArch (both old-world and new-world), as well as RISC-V (riscv64) and PowerPC 64-bit little-endian (ppc64le) Linux.
+electerm is an open-source terminal that supports SSH, SFTP, Telnet, serial connections, RDP, VNC, Spice, and FTP (Linux, Mac, Windows, Android, HarmonyOS, iOS).
 
 <p>
-  <a href="https://electerm.org">Homepage / Downloads</a> ·
+  <a href="https://electerm.org/#windows"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/windows.svg" width="104" alt="Download for Windows"></a>
+  <a href="https://electerm.org/#mac"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/mac.svg" width="104" alt="Download for macOS"></a>
+  <a href="https://electerm.org/#linux"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/linux.svg" width="104" alt="Download for Linux"></a>
+  <a href="https://electerm.org/#android"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/android.svg" width="104" alt="Download for Android"></a>
+  <a href="https://electerm.org/#harmony"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/harmony.svg" width="104" alt="Download for HarmonyOS"></a>
+  <a href="https://electerm.org/#ios"><img src="https://raw.githubusercontent.com/electerm/electerm-resource/master/static/icons/ios.svg" width="104" alt="Download for iOS"></a>
+</p>
+
+<p>
+  <a href="https://electerm.org/#windows-win7">Windows&nbsp;7</a>&nbsp;·&nbsp;<a href="https://electerm.org/#mac-old">macOS&nbsp;10.15+</a>
+  &emsp;
+  <a href="https://electerm.org/#linux-x86_64_legacy">Ubuntu&nbsp;18.04</a>&nbsp;·&nbsp;<a href="https://electerm.org/#linux-x86_64_legacy">UOS</a>&nbsp;·&nbsp;<a href="https://electerm.org/#linux-x86_64_legacy">Kylin</a>
+  &emsp;
+  <a href="https://electerm.org/#linux-loong64">LoongArch</a>&nbsp;·&nbsp;<a href="https://electerm.org/#linux-riscv64">RISC&#8209;V</a>&nbsp;·&nbsp;<a href="https://electerm.org/#linux-ppc64le">PowerPC</a>
+</p>
+
+<p>
+  <a href="https://electerm.org">Home</a> ·
+  <a href="https://demo.electerm.org">Demo</a> ·
+  <a href="https://docs.electerm.org">Docs</a> ·
   <a href="https://theme.electerm.org">Theme</a> ·
   <a href="https://github.com/electerm/electerm-web-docker">Docker</a> ·
-  <a href="https://demo.electerm.org">Online demo</a> ·
+  <a href="https://www.microsoft.com/store/apps/9NCN7272GTFF">Microsoft&nbsp;Store</a> ·
+  <a href="https://apps.apple.com/us/app/electerm/id6792971552">App&nbsp;Store</a> ·
+  <a href="https://play.google.com/store/apps/details?id=org.electerm.electerm">Google&nbsp;Play</a> ·
+  <a href="https://appgallery.huawei.com/app/detail?id=org.electerm.electerm">AppGallery</a> ·
+  <a href="https://snapcraft.io/electerm">Snap&nbsp;Store</a>
+  <br>
+  <a href="https://repos.electerm.org/deb">deb&nbsp;repo</a> ·
+  <a href="https://repos.electerm.org/rpm">rpm&nbsp;repo</a> ·
   <a href="https://github.com/electerm/electerm-android">Android</a> ·
-  <a href="https://github.com/electerm/electerm-harmony">HarmonyOS</a> ·
-  <a href="https://apps.apple.com/us/app/electerm/id6792971552">Apple App Store</a> ·
-  <a href="https://appgallery.huawei.com/app/detail?id=org.electerm.electerm">Huawei AppGallery</a> ·
-  <a href="https://www.microsoft.com/store/apps/9NCN7272GTFF">Microsoft Store</a> ·
-  <a href="https://snapcraft.io/electerm">Snap Store</a> ·
-  <a href="https://repos.electerm.org/deb">deb repo</a> ·
-  <a href="https://repos.electerm.org/rpm">rpm repo</a>
+  <a href="https://github.com/electerm/electerm-harmony">HarmonyOS</a>
 </p>
 
 <div>🌐 <strong><a href="https://cloud.electerm.org">electerm online</a></strong> — Public free online electerm app</div>
@@ -37,12 +56,22 @@ Besides mainstream Windows/macOS/Linux/Android, electerm also supports HarmonyOS
 ## Sponsors
 
 <div align="center">
-  <a href="https://www.atlascloud.ai/?ref=PCAEL2&utm_source=github&utm_medium=link&utm_campaign=electerm">
-    <img src="https://github.com/electerm/electerm-resource/blob/master/static/images/atlas-cloud.png?raw=true" alt="Atlas Cloud" width="260" />
+  <a href="https://console.x6.ai/register?code=5LRJSi67">
+    <img src="https://github.com/electerm/electerm-resource/blob/master/static/images/x6-ai.png?raw=true" alt="x6.ai" width="210" height="84" />
   </a>
 </div>
 
-[Atlas Cloud](https://www.atlascloud.ai/?ref=PCAEL2&utm_source=github&utm_medium=link&utm_campaign=electerm) provides OpenAI-compatible AI APIs and model access for AI-powered workflows in electerm.
+x6.ai gives you access to 100+ models with one API key, including Claude, GPT, Gemini, Grok, and leading Chinese models. It guarantees a cache hit rate of at least 91%. Download the client and sign in to get started with no configuration. Membership starts at $5 per month, and you can pay with Alipay, Visa, or Mastercard. [Sign up through this link](https://console.x6.ai/register?code=5LRJSi67) to get coupons for 20% off and 10% off.
+
+----
+
+<div align="center">
+  <a href="https://www.shengsuanyun.com/zh/?from=Electerm">
+    <img src="https://github.com/electerm/electerm-resource/blob/master/static/images/shengsuanyun.png?raw=true" alt="Shengsuanyun" width="210" />
+  </a>
+</div>
+
+Thank you to Shengsuanyun for sponsoring Electerm! Shengsuanyun gives AI-native teams access to Chinese and international language and multimedia models, including Claude, ChatGPT, and Gemini, through a single pay-as-you-go API. The platform uses compliant APIs and rules out reverse engineering and resource dilution. Its customizable enterprise gateway supports team cost tracking, access controls, intelligent routing, security protections, and bring-your-own-key (BYOK) management. Invoicing is available. New users who [sign up through this link](https://www.shengsuanyun.com/zh/?from=Electerm) receive ¥5 in trial credit.
 
 ----
 
@@ -57,22 +86,8 @@ Besides mainstream Windows/macOS/Linux/Android, electerm also supports HarmonyOS
 ----
 
 <div align="center">
-  <br />
-  <br />
-  <a href="https://go.apimart.ai/gh-electerm">
-    <img src="https://github.com/electerm/electerm-resource/blob/master/static/images/apimart.jpg?raw=true" alt="ApiMart" width="200" />
-  </a>
-  <br />
-  <br />
-</div>
 
-Thanks to APIMart for sponsoring electerm! APIMart is a low-cost API platform for AI image & video generation — GPT-Image-2 from $0.006/image, 160+ images per dollar. One async API covers both image and video: submit a task, get an ID, fetch results via polling or callback. Batch tens of thousands of images without timeouts, switch models without changing code. Pay-as-you-go with no monthly fee — [sign up here to get started](https://go.apimart.ai/gh-electerm).
-
-----
-
-<div align="center">
-
-<a href="https://www.infistar.cc/register?aff=4R4JT29X&ref_source=link"><img align="middle" src="https://github.com/electerm/electerm-resource/blob/master/static/images/infistar-wordmark.png?raw=true" alt="Infistar" height="40" /></a>&nbsp;&nbsp;&nbsp;<a href="https://www.digitalocean.com/?refcode=c10bcb28b846&utm_campaign=Referral_Invite&utm_medium=Referral_Program&utm_source=badge"><img align="middle" src="https://web-platforms.sfo2.cdn.digitaloceanspaces.com/WWW/Badge%202.svg" alt="DigitalOcean Referral Badge" /></a>
+<a href="https://trymorse.ai/inference?src=aff-electerm"><img align="middle" src="https://github.com/electerm/electerm-resource/blob/master/static/images/trymorse.png?raw=true" alt="Morse" width="180" /></a>&nbsp;&nbsp;&nbsp;<a href="https://www.infistar.cc/register?aff=4R4JT29X&ref_source=link"><img align="middle" src="https://github.com/electerm/electerm-resource/blob/master/static/images/infistar-wordmark.png?raw=true" alt="Infistar" height="40" /></a>&nbsp;&nbsp;&nbsp;<a href="https://www.digitalocean.com/?refcode=c10bcb28b846&utm_campaign=Referral_Invite&utm_medium=Referral_Program&utm_source=badge"><img align="middle" src="https://web-platforms.sfo2.cdn.digitaloceanspaces.com/WWW/Badge%202.svg" alt="DigitalOcean Referral Badge" /></a>
 
 </div>
 
@@ -83,11 +98,12 @@ Thanks to APIMart for sponsoring electerm! APIMart is a low-cost API platform fo
 ## Features
 
 - Works as a terminal/file manager, ssh/sftp/ftp/telnet/serialport/RDP/VNC/Spice client
-- Support Window 7+(X64/ARM64), HarmonyOS，Android, iOS, Mac OS 10.15+(x64/arm64), Linux(x64/arm64/riscv64/ppc64le/Loong64 new world & old world), even old Linux with glibc 2.17+ like UOS/Kylin/Ubuntu 18.04 etc
+- [Electerm Remote](src/docs/electerm-remote.md) shares a desktop with mouse and keyboard control between two Electerm desktop apps on a LAN
 - Global hotkey to toggle window visibility (similar to guake, default is `ctrl + 2`)
-- 🇺🇸 🇨🇳 🇧🇷 🇷🇺 🇪🇸 🇫🇷 🇹🇷 🇭🇰 🇯🇵 🇸🇦 🇩🇪 🇰🇷 🇮🇩 🇵🇱 Multi-language support([electerm-locales](https://github.com/electerm/electerm-locales), contributions/fixes welcome)
+- 🇺🇸 🇨🇳 🇧🇷 🇷🇺 🇪🇸 🇫🇷 🇹🇷 🇭🇰 🇯🇵 🇸🇦 🇰🇷 🇩🇪 🇮🇩 🇵🇱 🇭🇺 🇺🇦 🇸🇪 Multi-language support([electerm-locales](https://github.com/electerm/electerm-locales), contributions/fixes welcome)
 - Double click to directly edit (small) remote files.
 - All kind of auth methods: publicKey, password, ssh agent, certificates, otp, netbird etc.
+- [PKCS#11 smart cards for SSH](src/docs/ssh-smart-card.md) through an SSH agent
 - Support Zmodem(rz, sz), and [Trzsz](https://github.com/trzsz/trzsz)(trz/tsz).
 - Support ssh related features: tunnel, connection hopping.
 - Customizable UI: themes, background image, transparent window(Mac, win).
@@ -104,6 +120,8 @@ Thanks to APIMart for sponsoring electerm! APIMart is a low-cost API platform fo
 
 - For Mac user: `brew install --cask electerm`
 - With snap: `sudo snap install electerm --classic`
+- On Fedora 44 (x86_64 or aarch64) and Fedora 45 (x86_64), enable the [electerm Copr repository](https://copr.fedorainfracloud.org/coprs/zxdong262/electerm/) with `sudo dnf copr enable zxdong262/electerm`, then run `sudo dnf install electerm`.
+- For a manual Linux tar.gz download, compare the archive’s SHA-256 with the digest on the official release page before extracting it. Run `./electerm` from the extracted directory. If the system restricts user namespaces, the launcher asks for administrator approval to install the bundled Chromium sandbox helper offline.
 - For some Linux distribution, you can find it from OS default App store(Ubuntu, Deepin, Mint...).
 - For some linux OS, the `rpm`, `deb`, or `snap` release may not work, you can try the `tar.gz` or `.appImage` release.
 - For Windows users, you can install it from [windows store](https://www.microsoft.com/store/apps/9NCN7272GTFF), command-line installer [winget](https://github.com/microsoft/winget-cli) and [scoop](https://github.com/lukesampson/scoop) is also recommended:
@@ -186,7 +204,7 @@ Address: TXk3pQNmQu1vihH76RaEFnK9wg13x4LLCZ
 
 git clone git@github.com:electerm/electerm.git
 cd electerm
-npm config set legacy-peer-deps true
+npm config set legacy-peer-deps true --location=project
 npm i
 
 # start vite dev server, requires port 5570
@@ -207,7 +225,7 @@ npm run fix
 ```bash
 npm run b
 npm run prepare-test
-cp ./src/build/.sample.env ./.env
+# npm install creates .env if missing and sets DATA_PATH to the project’s data directory.
 
 # edit .env, fill your test host/username/password, may only works in mac OS
 npm run test
@@ -215,10 +233,14 @@ npm run test
 
 ## Test build
 
+`npm run b` builds the renderer and stages the desktop app in `work/app`.
+For current Electron releases, Rolldown minifies the app's CommonJS files and
+bundles JavaScript dependencies. Keep native modules and packages that read
+adjacent files in the runtime list in `src/build/bin/bundle-app.js`.
+Electron 22 builds keep the original modules for Node 16 compatibility.
+
 ```bash
 # May only works in Linux
-# Install yarn first(to do yarn autoclean)
-# See https://yarnpkg.com/en/docs/install
 
 # Build linux only with -l
 npm i

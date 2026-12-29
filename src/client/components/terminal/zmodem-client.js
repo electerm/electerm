@@ -62,6 +62,10 @@ export class ZmodemClient extends TransferClientBase {
       case 'file-skipped':
         this.onFileSkipped(msg.name, msg.message)
         break
+      case 'transfer-error':
+      case 'session-timeout':
+        this.writeToTerminal(`\r\n${msg.message}\r\n`)
+        break
       case 'session-end':
         this.onSessionEnd()
         break
@@ -71,25 +75,8 @@ export class ZmodemClient extends TransferClientBase {
   /**
    * Handle receive session start
    */
-  async onReceiveStart () {
-    this.isActive = true
-    this.writeBanner('RECEIVE', 'Recommend use trzsz instead: https://github.com/trzsz/trzsz')
-
-    // Ask user for save directory
-    const savePath = await this.openSaveFolderSelect()
-    if (savePath) {
-      this.savePath = savePath
-      this.sendToServer({
-        event: 'set-save-path',
-        path: savePath
-      })
-    } else {
-      // User cancelled, end session
-      this.sendToServer({
-        event: 'cancel'
-      })
-      this.onSessionEnd()
-    }
+  onReceiveStart () {
+    return super.onReceiveStart('Recommend use trzsz instead: https://github.com/trzsz/trzsz')
   }
 
   /**

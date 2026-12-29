@@ -7,6 +7,7 @@ const { once } = require('node:events')
 const findFreePort = require('find-free-port')
 
 const sessionTelnet = require('../../../src/app/server/session-telnet')
+const { ZmodemSession } = require('../../../src/app/server/zmodem')
 
 const IAC = 0xff
 const SB = 0xfa
@@ -255,5 +256,21 @@ describe('telnet option negotiation', () => {
       await waitFor(() => device.clientBytes().includes(suboption(NEGO_WINDOW_SIZE, [0, 132, 0, 43]))),
       'expected the resized window to be reported'
     )
+  })
+
+  test('pauses the TCP socket during ZMODEM disk backpressure and resumes delivery', async (t) => {
+    device = await startDevice()
+    term = await connect(device)
+    await waitForText(term.port, output => output.includes('ZXR10# '))
+    const transfer = new ZmodemSession(term)
+    t.after(() => transfer.destroy())
+
+    transfer.pauseReceiver()
+    assert.ok(term.channel.socket.isPaused())
+    const reply = waitForText(term.port, output => output.includes('ZXR10# resumed'))
+    term.write('resumed\r\n')
+    transfer.resumeReceiver()
+    assert.equal(term.channel.socket.isPaused(), false)
+    await reply
   })
 })

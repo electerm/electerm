@@ -2,15 +2,16 @@
  * setting modal
  */
 
+import { upgradeSshBookmark } from '../common/ssh-auth-fields.js'
 import message from '../components/common/message'
 import copy from 'json-deep-copy'
 import {
   settingMap,
   settingCommonId,
+  settingRemoteId,
   settingSyncId,
   modals
 } from '../common/constants'
-import { buildNewTheme } from '../common/terminal-theme'
 import getInitItem from '../common/init-setting-item'
 import newTerm from '../common/new-terminal'
 import settingList from '../common/setting-list'
@@ -19,12 +20,43 @@ import { requireTermOfUse } from '../common/term-of-use'
 const e = window.translate
 
 export default Store => {
-  Store.prototype.setConfig = function (conf) {
+  // A catalog lookup or other host check can outlive the editor. Order writes
+  // here so gallery selections and imports also supersede older pending edits.
+  let revision = 0
+  const lastCommit = new Map()
+
+  function recordConfigWrite (conf, version = ++revision) {
+    for (const key of Object.keys(conf)) lastCommit.set(key, version)
+  }
+
+  Store.prototype.cancelPendingConfigChanges = function (defaults) {
+    recordConfigWrite(defaults)
+  }
+
+  Store.prototype.prepareConfigPatch = function (patch) {
+    const version = ++revision
+    const isCurrent = key => (lastCommit.get(key) || 0) <= version
+    function commit () {
+      const current = {}
+      for (const [key, value] of Object.entries(patch)) {
+        if (isCurrent(key)) current[key] = value
+      }
+      if (Object.keys(current).length) window.store.setConfig(current, version)
+      return current
+    }
+    return { commit, isCurrent }
+  }
+
+  Store.prototype.setConfig = function (conf, version) {
     const { store } = window
+    const previousTheme = store._config.theme
+    recordConfigWrite(conf, version)
     Object.assign(
       store._config,
       copy(conf)
     )
+    // A sync or import can select a scheme before the picker has opened.
+    if (previousTheme !== store._config.theme) store.loadActiveItermTheme().catch(store.onError)
   }
   Store.prototype.setSftpSortSetting = function (conf) {
     Object.assign(
@@ -55,14 +87,14 @@ export default Store => {
   Store.prototype.onSelectHistory = function (tab) {
     const { store } = window
     store.addTab({
-      ...copy(tab),
+      ...upgradeSshBookmark(copy(tab)),
       ...newTerm(true, true),
       batch: window.openTabBatch ?? store.currentLayoutBatch
     })
     delete window.openTabBatch
   }
 
-  Store.prototype.onSelectBookmark = function (id) {
+  Store.prototype.onSelectBookmark = function (id, batch, sshSftpSplitView) {
     const { store } = window
     const bookmarks = store.bookmarks
     const item = copy(
@@ -71,15 +103,17 @@ export default Store => {
     if (!item) {
       return
     }
-    store.addTab({
+    const tabId = store.addTab({
       ...item,
       from: 'bookmarks',
       srcId: item.id,
       ...newTerm(true, true),
-      batch: window.openTabBatch ?? store.currentLayoutBatch
+      ...(sshSftpSplitView !== undefined && { sshSftpSplitView }),
+      batch: batch ?? window.openTabBatch ?? store.currentLayoutBatch
     })
 
     delete window.openTabBatch
+    return tabId
   }
 
   Store.prototype.openSetting = function () {
@@ -94,6 +128,18 @@ export default Store => {
     store.settingTab = settingMap.setting
     store.setSettingItem(getInitItem([], settingMap.setting))
     store.openSettingModal()
+  }
+
+  Store.prototype.openRemoteHost = function () {
+    const { store } = window
+    if (window.et.isWebApp) return
+    if (store.showModal === modals.setting && store.settingItem.id === settingRemoteId) {
+      return store.hideSettingModal()
+    }
+    store.settingTab = settingMap.setting
+    store.setSettingItem(settingList().find(item => item.id === settingRemoteId))
+    store.openSettingModal()
+    store.settingMobileView = 'content'
   }
 
   Store.prototype.openSettingSync = function () {
@@ -122,14 +168,11 @@ export default Store => {
     const { store } = window
     if (
       store.settingTab === settingMap.terminalThemes &&
-      store.settingItem.id === ''
+      store.showModal === modals.setting
     ) {
       return store.hideSettingModal()
     }
-    store.storeAssign({
-      settingTab: settingMap.terminalThemes
-    })
-    store.setSettingItem(buildNewTheme())
+    store.handleChangeSettingTab(settingMap.terminalThemes)
     store.openSettingModal()
   }
 
@@ -166,17 +209,29 @@ export default Store => {
     store.settingMobileView = 'menu'
   }
 
-  Store.prototype.loadFontList = async function () {
-    const fonts = await window.pre.runGlobalAsync('loadFontList')
-      .catch(err => {
-        console.log('loadFontList error', err)
-        return []
-      })
-    window.et.fonts = fonts
+  // An early opening of the font picker shares the background scan.
+  let fontList
+  Store.prototype.loadFontList = function () {
+    if (!fontList) {
+      fontList = window.pre.runGlobalAsync('loadFontList')
+        .then(fonts => {
+          window.et.fonts = fonts
+          return fonts
+        })
+        .catch(err => {
+          fontList = null
+          console.log('loadFontList error', err)
+          return []
+        })
+    }
+    return fontList
   }
 
   Store.prototype.handleChangeSettingTab = function (settingTab) {
     const { store } = window
+    if (settingTab === settingMap.aiConfigs) {
+      return store.toggleAIConfig(false)
+    }
     const arr = store.getItems(settingTab)
     const item = getInitItem(arr, settingTab)
     store.storeAssign({

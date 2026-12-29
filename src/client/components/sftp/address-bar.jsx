@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   ArrowUpOutlined,
   EyeInvisibleFilled,
@@ -8,9 +8,11 @@ import {
   LoadingOutlined,
   HomeOutlined,
   PlusOutlined,
+  HistoryOutlined,
   MenuOutlined
 } from '@ant-design/icons'
 import {
+  Button,
   Input,
   Tooltip,
   Popover
@@ -18,7 +20,6 @@ import {
 import {
   typeMap
 } from '../../common/constants'
-import classnames from 'classnames'
 import AddrBookmark from './address-bookmark'
 
 const e = window.translate
@@ -65,7 +66,7 @@ function AddressPrefixIcons (props) {
         host={host}
         type={type}
         className='mg1r'
-        onClickHistory={props.onClickHistory}
+        navigate={props.navigate}
       />
     </>
   )
@@ -132,40 +133,6 @@ function renderAddonAfter (isLoadingRemote, onGoto, GoIcon, type, handleUploadFr
   )
 }
 
-function renderHistory (props, type) {
-  const currentPath = props[type + 'Path']
-  const options = props[type + 'PathHistory']
-    .filter(o => o !== currentPath)
-  const focused = props[type + 'InputFocus']
-  if (!options.length) {
-    return null
-  }
-  const cls = classnames(
-    'sftp-history',
-    `sftp-history-${type}`,
-    { focused }
-  )
-  return (
-    <div
-      className={cls}
-    >
-      {
-        options.map(o => {
-          return (
-            <div
-              key={o}
-              className='sftp-history-item'
-              onClick={() => props.onClickHistory(type, o)}
-            >
-              {o}
-            </div>
-          )
-        })
-      }
-    </div>
-  )
-}
-
 export default function AddressBar (props) {
   const {
     loadingSftp,
@@ -179,35 +146,67 @@ export default function AddressBar (props) {
   const GoIcon = isLoadingRemote
     ? LoadingOutlined
     : (realPath === path ? ReloadOutlined : ArrowRightOutlined)
-  const inputRef = useRef(null)
-
-  useEffect(() => {
-    const wrapEl = inputRef.current
-    if (!wrapEl) return
-    const inputEl = wrapEl.querySelector('input')
-    if (!inputEl) return
-    const handler = () => props.onInputFocus(type)
-    inputEl.addEventListener('click', handler)
-    return () => {
-      inputEl.removeEventListener('click', handler)
-    }
-  }, [type])
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const locations = useMemo(() => historyOpen
+    ? props.history.read().filter(entry => entry.path !== realPath || entry.item)
+    : [], [historyOpen, props.history, realPath])
+  const history = historyOpen && locations.map(({ path, item }) => (
+    <Button
+      key={path}
+      type='text'
+      className='sftp-location'
+      title={item ? path + ' · ' + item : path}
+      onClick={() => {
+        setHistoryOpen(false)
+        props.navigate(type, path, item)
+      }}
+    >
+      <span className='elli'>{path}</span>
+      {item && <small className='elli'>{item}</small>}
+    </Button>
+  ))
 
   return (
     <div className='pd1y sftp-title-wrap'>
-      <div className='sftp-title' ref={inputRef}>
+      <div
+        className='sftp-title'
+        onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setHistoryOpen(false)
+        }}
+        onKeyDown={event => {
+          if (event.key === 'Escape') {
+            setHistoryOpen(false)
+            event.currentTarget.querySelector('input')?.focus()
+          }
+        }}
+      >
         <Input
           value={path}
-          onChange={e => props.onChange(e, n)}
-          onPressEnter={e => props.onGoto(type, e)}
+          onChange={event => {
+            setHistoryOpen(false)
+            props.onChange(event, n)
+          }}
+          onPressEnter={event => {
+            setHistoryOpen(false)
+            onGoto(type, event)
+          }}
           prefix={renderAddonBefore(props, realPath)}
-          onBlur={() => props.onInputBlur(type)}
+          onClick={event => { if (event.target.tagName === 'INPUT') setHistoryOpen(true) }}
           disabled={loadingSftp}
           suffix={
-            renderAddonAfter(isLoadingRemote, onGoto, GoIcon, type, props.handleUploadFromBrowser)
+            <>
+              <Button
+                type='text' size='small'
+                aria-label={e('history')} title={e('history')}
+                aria-expanded={historyOpen}
+                icon={<HistoryOutlined />}
+                onClick={() => setHistoryOpen(open => !open)}
+              />
+              {renderAddonAfter(isLoadingRemote, onGoto, GoIcon, type, props.handleUploadFromBrowser)}
+            </>
           }
         />
-        {renderHistory(props, type)}
+        {historyOpen && <div className='sftp-locations'>{locations.length ? history : e('noData')}</div>}
       </div>
     </div>
   )

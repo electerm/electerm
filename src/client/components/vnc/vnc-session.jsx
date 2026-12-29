@@ -1,5 +1,6 @@
 import { PureComponent, createRef } from 'react'
 import { createTerm } from '../terminal/terminal-apis'
+import { graphicsTarget } from '../terminal/terminal-transport.js'
 import deepCopy from 'json-deep-copy'
 import clone from '../../common/to-simple-obj'
 import { handleErr } from '../../common/fetch'
@@ -16,6 +17,7 @@ import message from '../common/message'
 import Modal from '../common/modal'
 import { copy, readClipboard } from '../../common/clipboard'
 import VncForm from './vnc-form'
+import { VncClipboardSync } from './clipboard-sync.js'
 import { credentialsFromProvider } from '../../common/credential-provider.jsx'
 import { credentialOptions } from '../../common/credential-provider-utils.js'
 import RemoteFloatControl from '../common/remote-float-control'
@@ -87,9 +89,12 @@ export default class VncSession extends PureComponent {
 
   domRef = createRef()
 
-  // clipboard sync state (local -> remote direction)
-  lastClip = null
-  vncViewOnly = false
+  clipboardSync = new VncClipboardSync({
+    read: readClipboard,
+    write: copy,
+    getRfb: () => this.rfb
+  })
+
   // why the last connection attempt failed, see captureFailure()
   vncFailureReason = ''
 
@@ -98,7 +103,8 @@ export default class VncSession extends PureComponent {
   }
 
   componentWillUnmount () {
-    this._detachClipboardSync()
+    this.channelLifetime?.abort()
+    this.clipboardSync.detach()
     this.rfb && this.rfb.disconnect()
     delete this.rfb
     clearTimeout(this.timer)
@@ -204,6 +210,8 @@ export default class VncSession extends PureComponent {
   }
 
   remoteInit = async (term = this.term) => {
+    this.channelLifetime?.abort()
+    const lifetime = this.channelLifetime = new AbortController()
     this.vncFailureReason = ''
     this.setState({
       loading: true,
@@ -211,7 +219,7 @@ export default class VncSession extends PureComponent {
     })
     const { config } = this.props
     const { id } = this.props
-    const tab = window.store.applyProfile(deepCopy(this.props.tab || {}))
+    const tab = window.store.applyProfileToTabs(deepCopy(this.props.tab || {}))
     // a bookmark that asks a password manager for its password, when it has
     // none saved: noVNC and the proxy both take it from here
     Object.assign(tab, credentialOptions(await credentialsFromProvider(tab), 'vnc'))
@@ -236,11 +244,13 @@ export default class VncSession extends PureComponent {
       termType: type,
       ...tab
     })
-    const r = await createTerm(opts)
+    if (lifetime.signal.aborted) return
+    const r = await createTerm(opts, lifetime.signal)
       .catch(err => {
         const text = err.message
         handleErr({ message: text })
       })
+    if (lifetime.signal.aborted) return
     this.setState({
       loading: false
     })
@@ -257,6 +267,8 @@ export default class VncSession extends PureComponent {
     try {
       await loadVncModule()
     } catch (e) {
+      if (lifetime.signal.aborted) return
+      lifetime.abort()
       console.error('[VNC-CLIENT] Failed to load VNC module:', e)
       this.setState({ loading: false })
       this.setStatus(statusMap.error)
@@ -264,7 +276,9 @@ export default class VncSession extends PureComponent {
     }
 
     const { width, height } = this.calcCanvasSize()
-    const wsUrl = this.buildWsUrl(port, 'vnc', `&width=${width}&height=${height}`)
+    if (lifetime.signal.aborted) return
+    const channel = graphicsTarget(r, 'vnc', { width, height },
+      () => this.buildWsUrl(port, 'vnc', `&width=${width}&height=${height}`))
     // noVNC sizes its own canvas (`_screen` fills whatever box it is mounted
     // into, the canvas is centered in it), so scaling is entirely driven by
     // `scaleViewport` plus the size of the mount node.
@@ -286,7 +300,7 @@ export default class VncSession extends PureComponent {
     const RFB = window.novnc.RFB
     const rfb = new RFB(
       this.getDom(),
-      wsUrl,
+      channel,
       vncOpts
     )
     captureFailure(rfb, reason => {
@@ -414,7 +428,6 @@ export default class VncSession extends PureComponent {
     rfb.compressionLevel = compressionLevel
     rfb.viewOnly = viewOnly
     rfb.showDotCursor = showDotCursor
-    this.vncViewOnly = viewOnly
     this.rfb = rfb
   }
 
@@ -426,14 +439,14 @@ export default class VncSession extends PureComponent {
       loading: false,
       failure: ''
     })
-    this._attachClipboardSync()
+    this.clipboardSync.attach(this.domRef.current)
   }
 
   onDesktopsize = (event) => {
   }
 
   onDisconnect = (event) => {
-    this._detachClipboardSync()
+    this.clipboardSync.detach()
     this.setStatus(statusMap.error)
     // a clean disconnect is the user closing the session, not a failure
     if (event?.detail?.clean) {
@@ -482,61 +495,7 @@ export default class VncSession extends PureComponent {
   }
 
   onClipboard = (event) => {
-    const text = event?.detail?.text
-    if (!text || text === this.lastClip) {
-      return
-    }
-    // Track so our click-driven sync won't echo this same text back to the
-    // server (some servers re-broadcast what they receive).
-    this.lastClip = text
-    copy(text)
-  }
-
-  // Push the current local clipboard to the remote when it has changed.
-  // This implements the local -> remote direction that noVNC cannot do itself.
-  // Triggered on view click instead of polling, so it only runs right when the
-  // user is about to interact with the remote desktop (e.g. before pasting).
-  handleViewMouseDown = () => {
-    const rfb = this.rfb
-    if (!rfb || this.vncViewOnly) {
-      return
-    }
-    let text
-    try {
-      text = readClipboard()
-    } catch (e) {
-      return
-    }
-    if (!text || text === this.lastClip) {
-      return
-    }
-    this.lastClip = text
-    try {
-      rfb.clipboardPasteFrom(text)
-    } catch (e) {
-      // clipboardPasteFrom can throw if the socket is in a bad state; ignore
-    }
-  }
-
-  // noVNC calls stopPropagation() on canvas mouse events in the bubble phase,
-  // so React's delegated onClick (or any bubble-phase listener) never fires.
-  // We attach a CAPTURE-phase mousedown listener on the wrapper so it runs
-  // before noVNC can stop propagation. mousedown also fires earlier than click,
-  // giving the remote clipboard time to update before the user pastes.
-  _attachClipboardSync = () => {
-    this._detachClipboardSync()
-    const el = this.domRef.current
-    if (!el) {
-      return
-    }
-    el.addEventListener('mousedown', this.handleViewMouseDown, true)
-  }
-
-  _detachClipboardSync = () => {
-    const el = this.domRef.current
-    if (el) {
-      el.removeEventListener('mousedown', this.handleViewMouseDown, true)
-    }
+    this.clipboardSync.receive(event?.detail?.text)
   }
 
   onBell = (event) => {
@@ -647,7 +606,7 @@ export default class VncSession extends PureComponent {
   }
 
   handleReInit = () => {
-    this._detachClipboardSync()
+    this.clipboardSync.detach()
     this.rfb?.disconnect()
     delete this.rfb
     this.remoteInit()

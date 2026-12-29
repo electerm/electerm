@@ -105,6 +105,24 @@ function sameBounds (a, b) {
     a.height === b.height
 }
 
+// Windows can add frame pixels to the constructor size. At fractional DPI,
+// setBounds and getBounds also round in opposite directions. Correct the
+// requested rectangle against the native result before Windows remembers it
+// as the Restore Down rectangle.
+exports.applyWindowsWindowBounds = (win, bounds) => {
+  if (sameBounds(win.getBounds(), bounds)) return
+  const request = { ...bounds }
+  // An initial placement and up to two corrections for DIP/pixel rounding.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    win.setBounds(request)
+    const actual = win.getBounds()
+    if (sameBounds(actual, bounds)) return
+    for (const key of ['x', 'y', 'width', 'height']) {
+      request[key] += Math.sign(bounds[key] - actual[key])
+    }
+  }
+}
+
 /**
  * Build the handler for a window's `moved` event: after the window is dragged
  * somewhere, refit it to the display it landed on (see fitBoundsToWorkArea).
@@ -199,6 +217,19 @@ exports.ensureWindowVisible = function (win, screen) {
   }
 }
 
+exports.getWindowsWindowState = (win, screen) => {
+  if (win.isMinimized() || win.isFullScreen()) return null
+  const isMaximized = win.isMaximized()
+  const normalBounds = isMaximized ? win.getNormalBounds() : win.getBounds()
+  const { workArea } = screen.getDisplayMatching(normalBounds)
+  return {
+    normalBounds,
+    isMaximized,
+    screenWidth: workArea.width,
+    screenHeight: workArea.height
+  }
+}
+
 exports.restoreWindowBounds = ({
   screen,
   windowSizeLastState,
@@ -224,9 +255,10 @@ exports.restoreWindowBounds = ({
     }
   }
 
+  const { normalBounds } = windowSizeLastState
   const savedPosition = {
-    x: finiteOr(windowPosLastState && windowPosLastState.x, 0),
-    y: finiteOr(windowPosLastState && windowPosLastState.y, 0)
+    x: finiteOr(windowPosLastState?.x, 0),
+    y: finiteOr(windowPosLastState?.y, 0)
   }
 
   const allDisplays = screen.getAllDisplays()
@@ -247,13 +279,13 @@ exports.restoreWindowBounds = ({
     : screen.getPrimaryDisplay()
   const { workArea } = targetDisplay
   const width = limitWindowSize(
-    windowSizeLastState.innerWidth,
+    normalBounds?.width ?? windowSizeLastState.innerWidth,
     windowSizeLastState.screenWidth,
     workArea.width,
     minWindowWidth
   )
   const height = limitWindowSize(
-    windowSizeLastState.height,
+    normalBounds?.height ?? windowSizeLastState.height,
     windowSizeLastState.screenHeight,
     workArea.height,
     minWindowHeight

@@ -1,8 +1,10 @@
 import {
   settingSyncId,
+  settingRemoteId,
+  terminalRemoteLabel,
   settingShortcutsId,
   settingTerminalId,
-  settingAiId,
+  settingAIId,
   settingPasswordsId
 } from '../common/constants'
 import { isAIDisabled } from './ai-feature'
@@ -10,11 +12,12 @@ import { isAIDisabled } from './ai-feature'
 const e = window.translate
 
 export default () => {
-  const list = [
+  return [
     {
       id: settingTerminalId,
       title: e('terminal')
     },
+    ...(isAIDisabled() ? [] : [{ id: settingAIId, title: 'AI' }]),
     {
       id: settingShortcutsId,
       title: e('settingShortcuts')
@@ -23,17 +26,10 @@ export default () => {
       id: settingSyncId,
       title: e('settingSync')
     },
-    {
-      id: settingAiId,
-      title: 'AI'
-    },
+    ...(window.et.isWebApp ? [] : [{ id: settingRemoteId, title: terminalRemoteLabel }]),
     {
       id: settingPasswordsId,
       title: e('password')
     }
   ]
-  if (isAIDisabled()) {
-    return list.filter(item => item.id !== settingAiId)
-  }
-  return list
 }

@@ -23,7 +23,16 @@ const sshTunnelSchema = z.object({
   name: z.string().optional().describe('Tunnel name')
 })
 
+const sshAgentFields = {
+  useSshAgent: z.boolean().optional().describe('Use SSH agent, default is true'),
+  agentIdentity: z.string().optional().describe('Agent public key or SHA256 fingerprint'),
+  identityFiles: z.array(z.string()).optional().describe('OpenSSH IdentityFile paths in preference order'),
+  identitiesOnly: z.boolean().optional().describe('Limit the agent to identityFiles, default true when a list is supplied'),
+  sshAgent: z.string().optional().describe('SSH agent path')
+}
+
 const connectionHoppingSchema = z.object({
+  ...sshAgentFields,
   host: z.string().describe('Host address'),
   port: z.number().optional().describe('Port number'),
   username: z.string().optional().describe('Username'),
@@ -44,7 +53,7 @@ const commonNetworkBookmarkProps = {
   username: z.string().optional().describe('Username'),
   password: z.string().optional().describe('Password'),
   description: z.string().optional().describe('Bookmark description'),
-  startDirectoryRemote: z.string().optional().describe('Remote starting directory'),
+  startDirectory: z.string().optional().describe('Remote starting directory'),
   startDirectoryLocal: z.string().optional().describe('Local starting directory'),
   profile: z.string().optional().describe('Profile id'),
   proxy: z.string().optional().describe('Proxy address (socks5://...)')
@@ -56,7 +65,7 @@ export const sshBookmarkSchema = {
   port: z.number().optional().describe('SSH port (default 22)'),
   username: z.string().optional().describe('SSH username'),
   password: z.string().optional().describe('SSH password'),
-  authType: z.enum(['password', 'privateKey', 'profiles']).optional().describe('Authentication type'),
+  authType: z.enum(['password', 'privateKey', 'profiles']).optional().describe('SSH credential editor tab or profile selection'),
   privateKey: z.string().optional().describe('Private key content, used instead of privateKeyPath when both are set'),
   privateKeyPath: z.string().optional().describe('Path of the private key file to read, ignored when privateKey content is set'),
   passphrase: z.string().optional().describe('Passphrase for private key/certificate'),
@@ -64,9 +73,11 @@ export const sshBookmarkSchema = {
   certificatePath: z.string().optional().describe('Path of the certificate file to read, ignored when certificate content is set'),
   enableSsh: z.boolean().optional().describe('Enable ssh, default is true'),
   enableSftp: z.boolean().optional().describe('Enable sftp, default is true'),
-  useSshAgent: z.boolean().optional().describe('Use SSH agent, default is true'),
-  sshAgent: z.string().optional().describe('SSH agent path'),
+  disableRemoteMonitoring: z.boolean().optional().describe('Disable remote metrics and custom watchers for this SSH bookmark(some old device do no support)'),
+  ...sshAgentFields,
   agentForward: z.boolean().optional().describe('Enable SSH agent forwarding (like ssh -A), requires SSH agent, default is false'),
+  kex: z.array(z.string()).optional().describe('Key exchange algorithms in preference order'),
+  hmac: z.array(z.string()).optional().describe('MAC algorithms in preference order'),
   serverHostKey: z.array(z.string()).optional().describe('Server host key algorithms'),
   cipher: z.array(z.string()).optional().describe('Cipher list'),
   compress: z.array(z.string()).optional().describe('Compression algorithms'),
@@ -75,7 +86,7 @@ export const sshBookmarkSchema = {
   term: z.string().optional().describe('Terminal type, default is xterm-256color'),
   displayRaw: z.boolean().optional().describe('Display raw output, default is false'),
   encode: z.string().optional().describe('Charset, default is utf8'),
-  envLang: z.string().optional().describe('ENV LANG, default is en_US.UTF-8'),
+  envLang: z.string().optional().describe('SSH LANG, empty string uses the remote locale, default is en_US.UTF-8'),
   color: z.string().optional().describe('Tag color, like #000000'),
   icon: z.string().optional().describe('Icon of the bookmark: `icon:<name>` for a built-in icon (see electerm-icons, e.g. `icon:ubuntu`), or an absolute path of a local image file. Takes precedence over the colour'),
   sshTunnels: z.array(sshTunnelSchema).optional().describe('SSH tunnel definitions'),
@@ -97,11 +108,14 @@ export const telnetBookmarkSchema = {
 export const serialBookmarkSchema = {
   title: z.string().describe('Bookmark title'),
   path: z.string().describe('Serial device path, e.g., /dev/ttyUSB0 or COM1'),
+  encode: z.string().optional().describe('Serial text encoding for sending and receiving, default is utf-8'),
   baudRate: z.number().optional().describe('Baud rate (default 9600)'),
   dataBits: z.number().optional().describe('Data bits (default 8)'),
   stopBits: z.number().optional().describe('Stop bits (default 1)'),
   parity: z.enum(['none', 'even', 'odd', 'mark', 'space']).optional().describe('Parity (default none)'),
   rtscts: z.boolean().optional().describe('RTS/CTS flow control'),
+  initialDtr: z.boolean().optional().describe('Assert DTR after opening the serial port (default true)'),
+  initialRts: z.boolean().optional().describe('Assert RTS after opening the serial port (default true, driver may control RTS with RTS/CTS flow control)'),
   xon: z.boolean().optional().describe('XON flow control'),
   xoff: z.boolean().optional().describe('XOFF flow control'),
   xany: z.boolean().optional().describe('XANY flow control'),
@@ -128,7 +142,8 @@ export const rdpBookmarkSchema = {
   ...commonNetworkBookmarkProps,
   host: z.string().describe('RDP host address'),
   port: z.number().optional().describe('RDP port (default 3389)'),
-  domain: z.string().optional().describe('Login domain')
+  domain: z.string().optional().describe('Login domain'),
+  nativeRdp: z.boolean().optional().describe('Windows only: open the bookmark with the local RDP client (mstsc.exe) instead of the built-in one, default is false')
 }
 
 export const ftpBookmarkSchema = {
@@ -138,6 +153,8 @@ export const ftpBookmarkSchema = {
   user: z.string().optional().describe('FTP username'),
   password: z.string().optional().describe('FTP password'),
   secure: z.boolean().optional().describe('Use secure FTP (FTPS), default is false'),
+  ignorePasvIp: z.boolean().optional().describe('Use the control connection IP for PASV on direct IPv4 connections, default is false'),
+  disableEpsv: z.boolean().optional().describe('Skip EPSV on direct IPv4 connections, default is false'),
   encode: z.string().optional().describe('Charset for file names, default is utf-8'),
   profile: z.string().optional().describe('Profile id'),
   description: z.string().optional().describe('Bookmark description')

@@ -94,3 +94,34 @@ describe('application window registry', () => {
     assert.equal(getWindowState(second).closeAction, 'closeApp')
   })
 })
+
+it('confirms application quit once on the focused window before closing any window', async t => {
+  const Module = require('node:module')
+  const load = Module._load
+  t.mock.method(Module, '_load', function (name, ...args) {
+    if (name === 'electron' || name === './db' || name === '../common/log') return {}
+    return load.call(this, name, ...args)
+  })
+  const { beforeQuit, onClose } = require('../../app/lib/on-close')
+  const first = createWindow()
+  const second = createWindow()
+  first.focused = true
+  const messages = []
+  first.webContents.send = (...args) => messages.push(args)
+  globalState.set('config', { confirmBeforeExit: true })
+  t.after(() => {
+    globalState.set('config', {})
+    globalState.set('quitting', false)
+  })
+  const event = { preventDefault: t.mock.fn() }
+  beforeQuit(event)
+  assert.equal(event.preventDefault.mock.callCount(), 1)
+  assert.deepEqual(messages, [['confirm-exit', 'quit']])
+  assert.equal(globalState.get('quitting'), false)
+  globalState.set('quitting', true)
+  beforeQuit(event)
+  await onClose(event, first)
+  await onClose(event, second)
+  assert.equal(event.preventDefault.mock.callCount(), 1)
+  assert.equal(messages.length, 1)
+})

@@ -2,6 +2,7 @@ import {
   Form,
   Input
 } from 'antd'
+import { AgentIdentityField } from '../bookmark-form/common/ssh-agent'
 import renderAuth from '../bookmark-form/common/render-auth-ssh'
 import { formItemLayout } from '../../common/form-layout'
 
@@ -23,19 +24,9 @@ export default function ProfileFormSsh (props) {
       >
         <Input />
       </FormItem>
-      {
-        renderAuth({
-          store: window.store,
-          form,
-          authType: 'password'
-        })
-      }
-      {
-        renderAuth({
-          store: window.store,
-          form
-        })
-      }
+      {renderAuth({ store: window.store, form, authType: 'password' })}
+      {renderAuth({ store: window.store, form })}
+      <AgentIdentityField />
     </>
   )
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { editedSshAuthFields } from '../../common/ssh-auth-fields.js'
 import {
   Input
 } from 'antd'
@@ -20,7 +21,7 @@ export default function LoadSshConfigsItem (props) {
     if (isEditing) {
       try {
         const parsed = JSON.parse(editValue)
-        onUpdate(index, parsed)
+        onUpdate(index, editedSshAuthFields(item, parsed))
       } catch (err) {
         console.error('Invalid JSON:', err)
         setEditValue(JSON.stringify(item, null, 2))

@@ -2,6 +2,7 @@
  * theme related functions
  */
 
+import { exclude } from 'manate'
 import {
   settingMap
 } from '../common/constants'
@@ -10,6 +11,18 @@ import {
   defaultTheme,
   defaultThemeLight
 } from '../common/theme-defaults'
+
+function parseItermTheme (theme) {
+  // Older hosts can still supply the 1.x array of raw theme strings.
+  const obj = convertTheme(theme.text ?? theme)
+  return {
+    ...obj,
+    tags: theme.tags || [],
+    id: 'iterm#' + obj.name,
+    readonly: true,
+    type: 'iterm'
+  }
+}
 
 export default Store => {
   Store.prototype.getTerminalThemes = function () {
@@ -22,6 +35,13 @@ export default Store => {
         return d && d.id !== t1.id && d.id !== t2.id
       })
     ]
+  }
+
+  Store.prototype.getActiveTheme = function () {
+    const { store } = window
+    const id = store._config.theme
+    return store.getTerminalThemes().find(item => item.id === id) ||
+      store.itermThemes.find(item => item.id === id) || defaultTheme()
   }
 
   Store.prototype.setTheme = function (id) {
@@ -41,13 +61,24 @@ export default Store => {
   }
 
   Store.prototype.delTheme = function ({ id }) {
-    window.store.delItem({ id }, settingMap.terminalThemes)
+    const { store } = window
+    store.delItem({ id }, settingMap.terminalThemes)
+    if (store.config.theme === id) store.setTheme(defaultTheme().id)
+    if (store.settingItem.id === id) store.setSettingItem(store.getActiveTheme())
+    if (store.config.favoriteThemeIds?.includes(id)) {
+      store.toggleThemeFavorite(id)
+    }
+  }
+
+  Store.prototype.toggleThemeFavorite = function (id) {
+    const { store } = window
+    const ids = new Set(store.config.favoriteThemeIds)
+    if (!ids.delete(id)) ids.add(id)
+    store.updateConfig({ favoriteThemeIds: [...ids] })
   }
 
   Store.prototype.getThemeConfig = function () {
-    const { store } = window
-    const all = store.getSidebarList(settingMap.terminalThemes)
-    return (all.find(d => d.id === store.config.theme) || {}).themeConfig || {}
+    return { ...window.store.getEffectiveTheme().themeConfig }
   }
 
   Store.prototype.fixThemes = function (themes) {
@@ -67,22 +98,41 @@ export default Store => {
     })
   }
 
-  Store.prototype.setItermThemes = function (arr) {
-    window.store.itermThemes = arr
+  let catalogRequest
+  let catalogLoaded = false
+
+  Store.prototype.needsItermTheme = function (id) {
+    return !catalogLoaded && typeof id === 'string' && id.startsWith('iterm#') &&
+      !window.store.itermThemes.some(item => item.id === id)
   }
 
-  Store.prototype.fetchItermThemes = async function () {
-    const list = await window.pre.runGlobalAsync('listItermThemes')
-    window.store.setItermThemes(
-      list.map(d => {
-        const obj = convertTheme(d)
-        return {
-          ...obj,
-          id: 'iterm#' + obj.name,
-          readonly: true,
-          type: 'iterm'
-        }
+  Store.prototype.loadActiveItermTheme = async function () {
+    const { store } = window
+    const id = store._config.theme
+    if (!store.needsItermTheme(id)) return
+    if (catalogRequest) return catalogRequest
+    const list = await window.pre.runGlobalAsync('listItermThemes', id)
+    // A newer selection or the full gallery may have arrived during IPC.
+    if (catalogLoaded || store._config.theme !== id) return
+    // Older hosts ignore the ID and return the whole catalog.
+    const selected = list.find(item => {
+      const name = item.name ?? (item.text ?? item).match(/^themeName=(.+)$/m)?.[1]
+      return 'iterm#' + name === id
+    })
+    if (selected) store.itermThemes = exclude([parseItermTheme(selected)])
+  }
+
+  Store.prototype.fetchItermThemes = function () {
+    catalogRequest ??= window.pre.runGlobalAsync('listItermThemes')
+      .then(list => {
+        // Track replacement of the list, not every immutable palette and tag.
+        window.store.itermThemes = exclude(list.map(parseItermTheme))
+        catalogLoaded = true
       })
-    )
+      .catch(err => {
+        catalogRequest = null
+        throw err
+      })
+    return catalogRequest
   }
 }

@@ -5,6 +5,7 @@
 /**
  * bookmark form
  */
+import { webdavOrigin } from '../../common/webdav-origin'
 import { useEffect, useRef } from 'react'
 import { ArrowDownOutlined, ArrowUpOutlined, SaveOutlined, ClearOutlined } from '@ant-design/icons'
 import { Button, Input, Form, Alert } from 'antd'
@@ -37,9 +38,11 @@ export default function SyncForm (props) {
   const isHttp = typeof serverUrl === 'string' &&
     serverUrl.trim().toLowerCase().startsWith('http://')
   const prevRef = useRef(null)
+  const credentialOrigin = useRef(webdavOrigin(props.formData.serverUrl))
 
   useEffect(() => {
     if (prevRef.current && !eq(prevRef.current, props.formData)) {
+      credentialOrigin.current = webdavOrigin(props.formData.serverUrl)
       form.resetFields()
     }
     prevRef.current = props.formData
@@ -59,6 +62,15 @@ export default function SyncForm (props) {
       gistId
     } = props.formData
     return !token || !gistId
+  }
+
+  function onValuesChange (changed) {
+    if (!Object.hasOwn(changed, 'serverUrl')) return
+    const origin = webdavOrigin(changed.serverUrl)
+    if (origin !== credentialOrigin.current) {
+      form.setFieldsValue({ username: '', password: '', skipVerify: false })
+      credentialOrigin.current = origin
+    }
   }
 
   async function save (res) {
@@ -92,7 +104,11 @@ export default function SyncForm (props) {
       up[syncType + 'SkipVerify'] = res.skipVerify || false
     }
 
-    window.store.updateSyncSetting(up)
+    try {
+      await window.store.updateSyncSetting(up, credentialOrigin.current)
+    } catch (err) {
+      return notification.error({ message: err.message })
+    }
     const test = await window.store.testSyncToken(syncType, res.gistId)
     if (isError(test)) {
       return notification.error({
@@ -389,6 +405,7 @@ export default function SyncForm (props) {
   return (
     <Form
       onFinish={save}
+      onValuesChange={onValuesChange}
       form={form}
       className='form-wrap pd1x'
       name={'setting-sync-form' + syncType}

@@ -26,6 +26,19 @@ function entry (over = {}) {
   }
 }
 
+it('replays image-only messages and omits rejected turns from subsequent requests', () => {
+  const url = 'data:image/png;base64,AQID'
+  const history = [
+    entry({ id: 'failed', requestError: 'Unsupported image' }),
+    entry({ prompt: '', attachments: [{ name: 'terminal.png', dataUrl: url }] })
+  ]
+  const messages = m.buildSessionMessages({ history, chatSessionId: 's1' })
+  assert.deepEqual(messages.slice(1), [
+    { role: 'user', content: [{ type: 'image_url', image_url: { url } }] },
+    { role: 'assistant', content: 'hi' }
+  ])
+})
+
 describe('estimateTokens', () => {
   it('is 0 for empty input', () => {
     assert.equal(m.estimateTokens(''), 0)
@@ -140,6 +153,17 @@ describe('getContextWindow', () => {
   })
 
   it('knows the current model families', () => {
+    assert.equal(m.getContextWindow('deepseek-flash').size, 1000000)
+    assert.equal(m.getContextWindow('deepseek/deepseek-flash-discount').size, 1000000)
+    assert.equal(m.getContextWindow('deepseek-ai/DeepSeek-V4.1-Flash').size, 1000000)
+    assert.equal(m.getContextWindow('deepseek-chat').size, 65536)
+    assert.equal(m.getContextWindow('claude-haiku-5-5').size, 1000000)
+    assert.equal(m.getContextWindow('MiniMax-M4').size, 1000000)
+    assert.equal(m.getContextWindow('mistral-large-4-0').size, 1000000)
+    assert.equal(m.getContextWindow('zai-org/glm-5.4').size, 1048576)
+    assert.equal(m.getContextWindow('grok-4.7').size, 500000)
+    assert.equal(m.getContextWindow('openai/gpt-oss-120b').size, 131072)
+    assert.equal(m.getContextWindow('qwen/qwen3-coder').size, 262144)
     assert.equal(m.getContextWindow('deepseek-v4-flash-0731').size, 1000000)
     assert.equal(m.getContextWindow('claude-sonnet-5').size, 1000000)
     assert.equal(m.getContextWindow('claude-3-5-sonnet-20241022').size, 200000)
@@ -338,6 +362,16 @@ describe('formatting', () => {
     assert.equal(m.formatTokens(1048576), '1.0M')
   })
 
+  it('moves to the next unit when a token count rounds up to it', () => {
+    assert.equal(m.formatTokens(999.4), '999')
+    assert.equal(m.formatTokens(999.5), '1.0k')
+    assert.equal(m.formatTokens(9949), '9.9k')
+    assert.equal(m.formatTokens(9950), '10k')
+    assert.equal(m.formatTokens(999499), '999k')
+    assert.equal(m.formatTokens(999500), '1.0M')
+    assert.equal(m.formatTokens(999999), '1.0M')
+  })
+
   it('formats percentages', () => {
     assert.equal(m.formatPercent(33.4), '33%')
     assert.equal(m.formatPercent(0.4), '0.4%')
@@ -352,4 +386,22 @@ describe('formatting', () => {
     assert.equal(m.getUsageLevel(140), 'danger')
     assert.equal(m.getUsageLevel(null), 'unknown')
   })
+})
+
+it('can retry a failed turn with only its images while retaining earlier text', () => {
+  const image = { name: 'example.png', imageFile: 'ref' }
+  const history = [
+    entry({ id: 'old', prompt: 'earlier', attachments: [image] }),
+    entry({ id: 'skip', requestError: 'other failure' }),
+    entry({ id: 'retry', prompt: 'current', attachments: [image], requestError: 'limit', omitEarlierImages: true }),
+    entry({ id: 'summary', compressed: true, response: 'later summary with same timestamp' })
+  ]
+  const build = () => m.buildSessionMessages({ history, chatSessionId: 's1', excludeId: 'retry' })
+  const messages = build()
+  assert.deepEqual(messages.map(m => m.role), ['system', 'user', 'assistant', 'user'])
+  assert.equal(messages[1].content, 'earlier')
+  assert.equal(messages[3].content[0].text, 'current')
+  assert.equal(messages[3].content[1].imageRef.file, 'ref')
+  delete history[2].omitEarlierImages
+  assert.equal(build()[1].content[1].imageRef.file, 'ref')
 })

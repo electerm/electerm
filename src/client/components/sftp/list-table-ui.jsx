@@ -4,9 +4,8 @@
 
 import { Component, createRef } from 'react'
 import { Dropdown } from 'antd'
-import classnames from 'classnames'
 import FileSection from './file-item'
-import PagedList from './paged-list'
+import PagedList, { rowHeight } from './paged-list'
 import FileListTableHeader from './file-table-header'
 import {
   CheckOutlined
@@ -21,6 +20,10 @@ const fileItemCls = 'sftp-item'
 const onDragCls = 'sftp-ondrag'
 const onDragOverCls = 'sftp-dragover'
 const onMultiDragCls = 'sftp-dragover-multi'
+
+// Leave space for the parent directory and two file rows below the controls.
+const sftpControlsHeight = 42 + 30 + 32 + 22
+export const minSftpHeight = sftpControlsHeight + 3 * rowHeight
 
 export default class FileListTable extends Component {
   constructor (props) {
@@ -94,16 +97,71 @@ export default class FileListTable extends Component {
     e && e.dataTransfer && e.dataTransfer.clearData()
   }
 
+  componentDidMount () {
+    this.revealItem()
+    this.checkForMore()
+  }
+
   componentDidUpdate (prevProps) {
-    const prevList = prevProps.fileList
-    const nextList = this.props.fileList
-    const contentChanged = prevList.length !== nextList.length ||
-      prevList.some((f, i) => f.id !== nextList[i].id)
-    if (contentChanged) {
-      if (this.containerRef.current) {
-        this.containerRef.current.scrollTop = 0
+    const { reveal, fileList, path } = this.props
+    const filterChanged = prevProps.keyword !== this.props.keyword
+    const reposition = filterChanged || prevProps.height !== this.props.height ||
+      prevProps.showFilter !== this.props.showFilter
+    if (prevProps.path !== path || (reveal && (prevProps.reveal !== reveal || reposition))) {
+      this.revealItem()
+    } else if (prevProps.sortProp !== this.props.sortProp || prevProps.sortDirection !== this.props.sortDirection ||
+      filterChanged || prevProps.showHidden !== this.props.showHidden ||
+      (prevProps.fileList !== this.props.fileList && this.props.fileList[0]?.isEditing)) {
+      this.containerRef.current.scrollTop = 0
+    } else if (reveal && prevProps.fileList !== fileList) {
+      // Appending a page leaves the target in place. Resolving symlinks
+      // can move it or remove rows above it, even in server order.
+      const previous = prevProps.fileList.findIndex(file => file.id === reveal.id)
+      if (previous >= 0 && fileList[previous]?.id !== reveal.id) this.revealItem()
+    }
+    this.checkForMore()
+  }
+
+  visibleEnd () {
+    const { scrollTop, clientHeight } = this.containerRef.current
+    return scrollTop ? Math.ceil((scrollTop + clientHeight) / rowHeight) : 0
+  }
+
+  checkForMore = () => {
+    const content = this.containerRef.current
+    if (this.props.loadMore && content.clientHeight &&
+      content.scrollHeight - content.scrollTop - content.clientHeight < 10 * rowHeight) {
+      this.props.loadMore()
+    }
+  }
+
+  revealItem = () => {
+    const { reveal, fileList, parentItem } = this.props
+    const content = this.containerRef.current
+    const index = reveal ? fileList.findIndex(file => file.id === reveal.id) : -1
+    if (index < 0) {
+      content.scrollTop = 0
+    } else {
+      const top = (index + Number(!!parentItem)) * rowHeight
+      if (top < content.scrollTop || top + rowHeight > content.scrollTop + content.clientHeight) {
+        content.scrollTop = top
       }
-      this.setState({ scrollTop: 0 })
+      if (this.props.scrollSection) {
+        // Virtualized rows may not be mounted yet. Use the row offset after
+        // scrolling the list to also reveal it within the outer section.
+        const section = content.closest('.sftp-section')
+        // In very short cells the caret and the selected row may not fit
+        // together. Plain type-to-filter keeps the row in view instead.
+        const filter = section.querySelector('.sftp-keyword-bar input:focus')
+        if (filter) {
+          filter.scrollIntoView({ block: 'nearest' })
+          return
+        }
+        const offset = content.getBoundingClientRect().top - section.getBoundingClientRect().top
+        const y = offset + top - content.scrollTop
+        if (y < 0) section.scrollTop += y
+        else if (y + rowHeight > section.clientHeight) section.scrollTop += y + rowHeight - section.clientHeight
+      }
     }
   }
 
@@ -168,25 +226,16 @@ export default class FileListTable extends Component {
     ]
   }
 
-  otherDirection = (direction) => {
-    return direction === this.props.directions[0]
-      ? this.props.directions[1]
-      : this.props.directions[0]
-  }
-
-  onResize = size => {
+  // Only the columns touching the handle exchange space. Both the header
+  // and the file rows use the same percentages.
+  onResize = (index, size) => {
     this.setState(old => {
-      const { properties } = old
-      const total = size.reduce((a, b) => a + b, 0)
-      const newProps = properties.map((d, i) => {
-        return {
-          ...d,
-          size: size[i] * 100 / total
-        }
-      })
-      return {
-        properties: newProps
-      }
+      const properties = old.properties.slice()
+      const left = properties[index]
+      const right = properties[index + 1]
+      properties[index] = { ...left, size }
+      properties[index + 1] = { ...right, size: left.size + right.size - size }
+      return { properties }
     })
   }
 
@@ -198,16 +247,11 @@ export default class FileListTable extends Component {
       onResize: this.onResize,
       properties: this.getRenderProperties(),
       sortDirection: this.props.sortDirection,
-      sortProp: this.props.sortProp,
-      maxWidth: this.props.width
+      sortProp: this.props.serverOrder ? null : this.props.sortProp
     }
     return (
       <FileListTableHeader {...headerProps} />
     )
-  }
-
-  computePos = (e, height) => {
-    return e.target.getBoundingClientRect()
   }
 
   onToggleProp = name => {
@@ -226,7 +270,7 @@ export default class FileListTable extends Component {
   }
 
   onClickName = (e) => {
-    const id = e.target.getAttribute('data-id')
+    const id = e.currentTarget.getAttribute('data-id')
     const { properties } = this.state
     const propObj = properties.find(
       p => p.id === id
@@ -236,9 +280,7 @@ export default class FileListTable extends Component {
     }
     const { id: name } = propObj
     const { sortDirection, sortProp } = this.props
-    const sortDirectionNew = sortProp === name
-      ? this.otherDirection(sortDirection)
-      : this.props.defaultDirection()
+    const sortDirectionNew = sortProp === name && sortDirection === 'desc' ? 'asc' : 'desc'
     const { type } = this.props
     window.store.setSftpSortSetting({
       [type]: {
@@ -270,16 +312,6 @@ export default class FileListTable extends Component {
     })
   }
 
-  positionProps = [
-    'width',
-    'left'
-  ]
-
-  // reset
-  resetWidth = () => {
-    this.setState(this.initFromProps())
-  }
-
   setClickFileId = (id) => {
     this.currentFileId = id
   }
@@ -290,6 +322,7 @@ export default class FileListTable extends Component {
     const key = item.id ?? index + 'file-item'
     const fileProps = {
       ...this.props.getFileProps(item, type),
+      virtualIndex: index,
       cls,
       properties: this.getRenderProperties(),
       setClickFileId: this.setClickFileId
@@ -363,7 +396,8 @@ export default class FileListTable extends Component {
 
   render () {
     const { fileList, height, type } = this.props
-    const containerHeight = height - 42 - 30 - 32 - 90
+    const reserved = sftpControlsHeight + (this.props.showFilter ? rowHeight : 0)
+    const containerHeight = Math.max(0, (this.props.scrollSection ? minSftpHeight : height) - reserved)
     const props = {
       ref: this.containerRef,
       className: 'sftp-table-content overscroll-y relative',
@@ -380,7 +414,6 @@ export default class FileListTable extends Component {
       onDrop: this.onDrop,
       onDragEnd: this.onDragEnd
     }
-    const cls = classnames('sftp-table relative')
     const ddProps = {
       menu: {
         items: this.renderContextMenuFile(),
@@ -390,7 +423,7 @@ export default class FileListTable extends Component {
       onOpenChange: this.handleDropdownOpenChange
     }
     return (
-      <div className={cls}>
+      <div className='sftp-table relative'>
         {this.renderTableHeader()}
         <Dropdown {...ddProps}>
           <div
@@ -409,6 +442,7 @@ export default class FileListTable extends Component {
               list={fileList}
               renderItem={this.renderItem}
               scrollTop={this.state.scrollTop}
+              hasParent={!!this.props.parentItem}
               containerHeight={containerHeight}
             />
           </div>

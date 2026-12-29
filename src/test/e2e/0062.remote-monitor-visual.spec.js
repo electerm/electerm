@@ -4,24 +4,12 @@
 
 const { _electron: electron, test } = require('@playwright/test')
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const os = require('node:os')
-const path = require('node:path')
 const appOptions = require('./common/app-options')
 
 test.setTimeout(60000)
 
 test('remote monitor styles, panel geometry and mobile overflow', async () => {
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-remote-monitor-visual-'))
-  const app = await electron.launch({
-    ...appOptions,
-    args: [...appOptions.args, `--user-data-dir=${profileRoot}`],
-    env: {
-      ...appOptions.env,
-      DATA_PATH: path.join(profileRoot, 'data'),
-      XDG_CONFIG_HOME: path.join(profileRoot, 'config')
-    }
-  })
+  const app = await electron.launch(appOptions)
   try {
     let page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded').catch(() => {})
@@ -30,6 +18,20 @@ test('remote monitor styles, panel geometry and mobile overflow', async () => {
     await page.waitForFunction(() => window.store?.configLoaded === true, null, {
       timeout: 30000
     })
+    await page.waitForFunction(() => window.store.currentTab?.status === 'success')
+    await page.evaluate(() => window.store.openInfoPanel())
+    const localInfo = page.locator('.right-side-panel [data-monitor-detail="hostname"]')
+    await localInfo.locator('dl').waitFor()
+    assert.ok((await localInfo.innerText()).includes('OS'))
+    await page.locator('.right-side-panel-close').click()
+    await page.evaluate(() => {
+      const { store } = window
+      store.updateTab(store.activeTabId, { host: 'monitor.invalid', type: 'ssh', status: 'error' })
+      store.setConfig({ remoteMonitorBarEnabled: true })
+    })
+    // The monitor styles load with the panel and bar.
+    const bar = page.locator('.remote-monitor-bar')
+    await bar.waitFor({ state: 'visible' })
     const result = await page.evaluate(() => {
       const root = document.querySelector('#outside-context') || document.body
       const warning = document.createElement('button')
@@ -60,19 +62,6 @@ test('remote monitor styles, panel geometry and mobile overflow', async () => {
     assert.match(result.warningLabel, /Warning/)
     assert.match(result.criticalLabel, /High usage/)
 
-    await page.waitForFunction(() => window.store.currentTab?.status === 'success')
-    await page.evaluate(() => window.store.openInfoPanel())
-    const localInfo = page.locator('.right-side-panel [data-monitor-detail="hostname"]')
-    await localInfo.locator('dl').waitFor()
-    assert.ok((await localInfo.innerText()).includes('OS'))
-    await page.locator('.right-side-panel-close').click()
-    await page.evaluate(() => {
-      const { store } = window
-      store.updateTab(store.activeTabId, { host: 'monitor.invalid', type: 'ssh', status: 'error' })
-      store.setConfig({ remoteMonitorBarEnabled: true })
-    })
-    const bar = page.locator('.remote-monitor-bar')
-    await bar.waitFor({ state: 'visible' })
     // Opening an overlay must not move the bar; only desktop pins reserve space.
     for (const width of [1200, 375]) {
       await page.setViewportSize({ width, height: 800 })
@@ -115,7 +104,6 @@ test('remote monitor styles, panel geometry and mobile overflow', async () => {
     }
     await page.evaluate(() => {
       window.store.rightPanelVisible = false
-      window.store.showAIConfigModal = false
       window.store.pinned = false
       window.store.openedSideBar = ''
       window.store._leftSideBarOpen = false
@@ -126,21 +114,30 @@ test('remote monitor styles, panel geometry and mobile overflow', async () => {
       const bounds = document.querySelector('.remote-monitor-bar').getBoundingClientRect()
       return bounds.left === 0 && bounds.width === window.innerWidth
     })
+    // Simulate an overlay keyboard so the app loads the shortcut bar and its CSS.
     await page.evaluate(() => {
-      document.body.classList.add('shortcut-bar-on')
-      document.documentElement.style.setProperty('--shortcut-bar-h', '44px')
-      document.documentElement.style.setProperty('--shortcut-bar-kb-offset', '240px')
+      const input = document.querySelector('.session-current .xterm-helper-textarea')
+      input.blur()
+      input.focus()
+      const viewport = window.visualViewport
+      Object.defineProperty(viewport, 'height', { configurable: true, value: viewport.height - 240 })
+      viewport.dispatchEvent(new window.Event('resize'))
     })
+    await page.locator('.shortcut-bar').waitFor()
     await page.waitForFunction(() => {
       const monitor = document.querySelector('.remote-monitor-bar').getBoundingClientRect()
       const terminal = document.querySelector('.session-current .term-wrap').getBoundingClientRect()
       const footer = document.querySelector('.main-footer').getBoundingClientRect()
-      return Math.abs(monitor.bottom - footer.top) < 1 && Math.abs(terminal.bottom - monitor.top) < 1
+      const shortcut = document.querySelector('.shortcut-bar').getBoundingClientRect()
+      return Math.abs(shortcut.bottom - window.visualViewport.height) < 1 &&
+        Math.abs(footer.bottom - shortcut.top) < 1 &&
+        Math.abs(monitor.bottom - footer.top) < 1 &&
+        Math.abs(terminal.bottom - monitor.top) < 1
     })
     await page.evaluate(() => {
-      document.body.classList.remove('shortcut-bar-on')
-      document.documentElement.style.removeProperty('--shortcut-bar-h')
-      document.documentElement.style.removeProperty('--shortcut-bar-kb-offset')
+      delete window.visualViewport.height
+      window.visualViewport.dispatchEvent(new window.Event('resize'))
+      window.store.shortcutBarVisible = false
       window.store.toggleSessFullscreen(false)
       window.store.updateTab(window.store.activeTabId, { status: 'success' })
     })
@@ -175,6 +172,5 @@ test('remote monitor styles, panel geometry and mobile overflow', async () => {
     assert.ok(filterBounds.x >= 0 && filterBounds.x + filterBounds.width <= 375)
   } finally {
     await app.close().catch(() => {})
-    fs.rmSync(profileRoot, { recursive: true, force: true })
   }
 })

@@ -18,6 +18,7 @@ import React, { useState } from 'react'
 import { Alert, Button, Input } from 'antd'
 import { FolderOpenOutlined } from '@ant-design/icons'
 import Modal from '../common/modal'
+import WidgetTrustWarning from './widget-trust-warning'
 
 const e = window.translate
 
@@ -60,7 +61,7 @@ export default function WidgetImportModal ({ open, onCancel, onImport, onChooseF
         disabled={busy}
         onClick={onChooseFolder}
       >
-        {e('import')} folder
+        {e('import')} {e('folder')}
       </Button>
       <Button
         disabled={busy}
@@ -81,16 +82,18 @@ export default function WidgetImportModal ({ open, onCancel, onImport, onChooseF
   return (
     <Modal
       open={open}
-      title={e('import') + ' widget'}
+      title={e('import')}
       width={480}
       onCancel={close}
       footer={footer}
     >
       <p className='cwf-desc'>
         Paste a GitHub or AtomGit repository, or a link to a folder inside one.
-        The widget is copied into electerm's data folder; nothing runs until you
-        open it.
+        The widget is copied into electerm's data folder. An instance widget
+        that declares autoRun starts as soon as it is installed; all other
+        widgets start when you press Run.
       </p>
+      <WidgetTrustWarning className='mg1t' />
       <Input
         autoFocus
         value={value}

@@ -1,4 +1,5 @@
 const FtpClientWrapper = require('./ftp-client')
+const { RemoteFileCopies } = require('./open-remote-file')
 const { TerminalBase } = require('./session-base')
 const { commonExtends } = require('./session-common')
 const { readRemoteFile, writeRemoteFile } = require('./ftp-file')
@@ -6,7 +7,16 @@ const { Readable, PassThrough } = require('stream')
 const { posix: path } = require('path')
 const globalState = require('./global-state')
 
+function getFileTimes (item, date = item.modifiedAt) {
+  const ms = date?.getTime()
+  return Number.isFinite(ms)
+    ? { modifyTime: ms }
+    : { rawModifyTime: item.rawModifiedAt || undefined }
+}
+
 class Ftp extends TerminalBase {
+  openCopies = new RemoteFileCopies()
+
   constructor (initOptions) {
     super({
       ...initOptions,
@@ -28,10 +38,15 @@ class Ftp extends TerminalBase {
   }
 
   async createConnectedClient (initOptions = this.initOptions) {
-    const client = new FtpClientWrapper()
+    const client = new FtpClientWrapper(initOptions)
     client.verbose = initOptions.debug
     client.setEncoding(initOptions.encode || 'utf-8')
-    await client.access(this.getClientAccessOptions(initOptions))
+    try {
+      await client.access(this.getClientAccessOptions(initOptions))
+    } catch (err) {
+      await client.close().catch(() => {})
+      throw err
+    }
     return client
   }
 
@@ -51,18 +66,24 @@ class Ftp extends TerminalBase {
     }
   }
 
-  async connect (initOptions) {
+  async testConnection () {
+    const client = await this.createConnectedClient()
+    await client.close().catch(() => {})
+    return true
+  }
+
+  async connect (initOptions, { returnAccount } = {}) {
     this.initOptions = {
       ...this.initOptions,
       ...initOptions
     }
-    const client = await this.createConnectedClient(this.initOptions)
-    await client.close().catch(() => {})
+    await this.testConnection()
     globalState.setSession(this.pid, this)
-    return 'ok'
+    return returnAccount ? { username: this.initOptions.user ?? 'anonymous', canOpenFile: true } : 'ok'
   }
 
   kill () {
+    this.openCopies.close()
     Object.values(this.transfers).forEach(transfer => {
       transfer?.destroy?.()
     })
@@ -201,8 +222,7 @@ class Ftp extends TerminalBase {
       }
       return {
         size: item.size,
-        accessTime: new Date(item.modifiedAt).getTime(),
-        modifyTime: new Date(item.modifiedAt).getTime(),
+        ...getFileTimes(item, item.modifiedAt ?? await currentClient.lastMod(remotePath)),
         mode: 0o777, // Default permissions since FTP doesn't provide this
         isDirectory: item.type === 2
       }
@@ -250,29 +270,31 @@ class Ftp extends TerminalBase {
   async list (remotePath, client) {
     return this.withOperationClient(async currentClient => {
       const list = await currentClient.list(remotePath)
-      return list.map(item => {
-        const dt = new Date(item.rawModifiedAt).getTime()
-        return {
-          type: item.type === 2 ? 'd' : '-',
-          name: item.name,
-          size: item.size,
-          modifyTime: dt,
-          accessTime: dt,
-          mode: 0o777, // Default permissions since FTP doesn't provide this
-          rights: {
-            user: 'rwx',
-            group: 'rwx',
-            other: 'rwx'
-          },
-          owner: 'owner',
-          group: 'group'
-        }
-      })
+      return list.map(item => ({
+        type: item.type === 2 ? 'd' : '-',
+        name: item.name,
+        size: item.size,
+        ...getFileTimes(item),
+        mode: 0o777, // Default permissions since FTP doesn't provide this
+        rights: {
+          user: 'rwx',
+          group: 'rwx',
+          other: 'rwx'
+        },
+        owner: 'owner',
+        group: 'group'
+      }))
     }, client)
   }
 
   async readFile (remotePath, client) {
     return this.withOperationClient(currentClient => readRemoteFile(currentClient, remotePath), client)
+  }
+
+  async openWithDefaultApp (remotePath, name) {
+    return this.openCopies.open(name, output =>
+      this.withOperationClient(client => client.downloadTo(output, remotePath))
+    )
   }
 
   async writeFile (remotePath, str, mode, client) {
@@ -304,3 +326,9 @@ class Ftp extends TerminalBase {
 }
 
 exports.Ftp = commonExtends(Ftp)
+exports.test = options => new Ftp(options).testConnection()
+exports.session = async options => {
+  const session = new Ftp(options)
+  await session.connect()
+  return session
+}

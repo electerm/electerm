@@ -1,5 +1,4 @@
-import { useEffect, useRef } from 'react'
-import eq from 'fast-deep-equal'
+import { useEffect } from 'react'
 
 const opacityDomId = 'opacity-style'
 
@@ -8,16 +7,16 @@ const opacityDomId = 'opacity-style'
  * Handles conditional CSS rendering based on opacity setting
  * @param {Object} props
  * @param {number} props.opacity - Opacity value from store.config
+ * @param {string} props.background - active UI background
  * @returns {null}
  */
-export default function Opacity ({ opacity }) {
+export default function Opacity ({ opacity, background }) {
   // Default to 1 if opacity is not provided.
   // window opacity is electron-only: this component is lazy-loaded and never
   // rendered (nor loaded) in web app — see main.jsx
   const currentOpacity = opacity !== undefined ? opacity : 1
-  const prevRef = useRef(null)
 
-  function applyOpacity () {
+  useEffect(() => {
     let styleElement = document.getElementById(opacityDomId)
 
     // Create style element if it doesn't exist
@@ -30,9 +29,9 @@ export default function Opacity ({ opacity }) {
     // Update style content based on opacity value
     if (currentOpacity === 1) {
       styleElement.innerHTML = ''
-      window.pre.runGlobalAsync('setBackgroundColor', '#333333')
+      window.pre.runGlobalAsync('setBackgroundColor', background)
     } else {
-      window.pre.runGlobalAsync('setBackgroundColor', '#33333300')
+      window.pre.runGlobalAsync('setBackgroundColor', null)
       styleElement.innerHTML = `
         html {
           background: transparent !important;
@@ -45,10 +44,6 @@ export default function Opacity ({ opacity }) {
         }
       `
     }
-  }
-
-  useEffect(() => {
-    applyOpacity()
 
     // Cleanup function
     return () => {
@@ -57,14 +52,7 @@ export default function Opacity ({ opacity }) {
         document.head.removeChild(styleElement)
       }
     }
-  }, [])
-
-  useEffect(() => {
-    if (prevRef.current && !eq(prevRef.current, currentOpacity)) {
-      applyOpacity()
-    }
-    prevRef.current = currentOpacity
-  }, [currentOpacity])
+  }, [currentOpacity, background])
 
   return null
 }

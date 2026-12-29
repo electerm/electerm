@@ -6,3 +6,96 @@
 // constants.js) ResponsiveTabs replaces the bar with a single "current tab +
 // dropdown" selector (common/responsive-tabs.jsx), so the labels stay readable
 // everywhere instead of being collapsed to icons.
+
+#terminal-theme-form
+  max-width 1060px
+  .theme-editor-head
+    display flex
+    align-items center
+    flex-wrap wrap
+    gap 10px
+    min-height 42px
+    margin-bottom 12px
+    h2, .ant-form-item
+      flex 1 1 150px
+      min-width 0
+      margin-bottom 0
+    h2
+      font-size 21px
+      font-weight 600
+      margin-top 0
+      line-height 32px
+  .theme-resources
+    margin 12px 0
+    > a:first-child
+      margin-right auto
+  .theme-terminal-sample
+    display flex
+    flex-flow row-reverse wrap
+    align-items flex-start
+    gap 6px 12px
+    padding 16px 18px
+    font 13px/1.75 monospace
+    border 1px solid var(--main-light)
+    border-radius 8px
+    overflow-wrap anywhere
+    box-shadow inset 0 0 0 1px rgba(128,128,128,.15)
+  .theme-sample-tag
+    margin 0
+    color var(--text)
+    background var(--main-light)
+  .theme-sample-output
+    flex auto
+  .theme-sample-cursor
+    display inline-block
+    width 0.55em
+    height 1.05em
+    vertical-align text-bottom
+  .theme-colors
+    margin-bottom 22px
+    h3
+      font-size 14px
+      font-weight 600
+      margin 0 0 10px
+      color var(--text)
+  .theme-color-grid
+    display grid
+    grid-template-columns repeat(auto-fill, minmax(152px, 1fr))
+    gap 12px 16px
+  .theme-edit-slot
+    display flex
+    align-items center
+    gap 10px
+    min-width 0
+    font-size 13px
+    line-height 18px
+    .color-picker-choose
+      flex none
+      width 30px
+      height 30px
+      border-radius 6px
+      box-shadow inset 0 0 0 1px rgba(128,128,128,.4)
+  .theme-color-detail
+    min-width 0
+    code
+      font 12px/16px monospace
+      display block
+      color var(--text)
+      opacity .75
+
+@media (max-width: 430px)
+  #terminal-theme-form
+    .theme-terminal-sample
+      padding 12px
+      font-size 12px
+    .theme-color-grid
+      grid-template-columns repeat(2, minmax(0, 1fr))
+      gap 12px 8px
+    .theme-edit-slot
+      gap 6px
+      font-size 12px
+      .color-picker-choose
+        width 22px
+        height 26px
+    .theme-colors
+      margin-top 12px

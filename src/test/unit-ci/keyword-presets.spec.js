@@ -147,6 +147,6 @@ describe('keyword presets', () => {
     assert.ok(conflict.includes('\u001b[31mCONFLICT'))
     assert.ok(conflict.includes('\u001b[34msrc/x.js'))
     // "M " and "??" are too short to colour without hitting ordinary text
-    assert.equal(addon.highlightKeywords(' M src/x.js'), ' M \u001b[34msrc/x.js\u001b[0m')
+    assert.equal(addon.highlightKeywords(' M src/x.js'), ' M \u001b[34msrc/x.js\u001b[39m')
   })
 })

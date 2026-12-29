@@ -31,7 +31,7 @@ test('parseEditorCommand preserves quoted executable and args', () => {
   assert.deepEqual(result.args, ['-multiInst', '-nosession'])
 })
 
-test('openFileWithEditor passes malicious filenames as a literal Windows argument', async () => {
+test('openFileWithEditor passes the filename directly to a Windows executable', async () => {
   let spawnCall
   childProcess.spawn = (command, args, options) => {
     spawnCall = { command, args, options }
@@ -49,23 +49,27 @@ test('openFileWithEditor passes malicious filenames as a literal Windows argumen
     }
   }
 
+  const editor = 'C:\\Program Files\\Editor\\editor.exe'
+  const file = 'C:\\Temp\\report & 100%!(draft).txt'
   await withPlatform('win32', async () => {
     const { openFileWithEditor } = require('../../../src/app/lib/open-file-with-editor')
-    await openFileWithEditor('C:\\Temp\\poc";Start-Process calc;#.txt', 'notepad.exe')
+    await openFileWithEditor(file, `"${editor}" --wait "one option"`)
   })
 
-  assert.equal(spawnCall.command, 'powershell.exe')
-  assert.deepEqual(spawnCall.args.slice(0, 2), ['-NoLogo', '-Command'])
-  assert.match(spawnCall.args[2], /& \$editor @editorArgs/)
-  assert.equal(
-    Buffer.from(spawnCall.options.env.ELECTERM_EDITOR_COMMAND_B64, 'base64').toString('utf8'),
-    'notepad.exe'
-  )
-  assert.deepEqual(
-    JSON.parse(Buffer.from(spawnCall.options.env.ELECTERM_EDITOR_ARGS_B64, 'base64').toString('utf8')),
-    ['C:\\Temp\\poc";Start-Process calc;#.txt']
-  )
-  assert.equal(spawnCall.options.windowsHide, true)
+  assert.equal(spawnCall.command, editor)
+  assert.deepEqual(spawnCall.args, ['--wait', 'one option', file])
+  assert.equal(spawnCall.options.shell, false)
+  assert.notEqual(spawnCall.options.windowsHide, true)
+})
+
+test('explicit batch editors are rejected before spawning a process', async () => {
+  childProcess.spawn = assert.fail
+  await withPlatform('win32', async () => {
+    const { openFileWithEditor } = require('../../../src/app/lib/open-file-with-editor')
+    for (const command of ['wrapper.Cmd', '"C:\\Program Files\\editor.BAT" --wait']) {
+      await assert.rejects(openFileWithEditor('file.txt', command), /unsupported.*batch.*\.exe/i)
+    }
+  })
 })
 
 test('openFileWithEditor passes malicious filenames as a literal shell argument on Unix', async () => {
@@ -90,25 +94,27 @@ test('openFileWithEditor passes malicious filenames as a literal shell argument 
   process.env.SHELL = '/bin/zsh'
 
   try {
-    await withPlatform('darwin', async () => {
-      const { openFileWithEditor } = require('../../../src/app/lib/open-file-with-editor')
-      await openFileWithEditor('/tmp/poc";touch /tmp/pwn;#.txt', 'code --wait')
-    })
+    for (const platform of ['darwin', 'linux']) {
+      await withPlatform(platform, async () => {
+        const { openFileWithEditor } = require('../../../src/app/lib/open-file-with-editor')
+        await openFileWithEditor('/tmp/poc";touch /tmp/pwn;#.txt', 'code --wait')
+      })
+      assert.equal(spawnCall.command, '/bin/zsh')
+      assert.deepEqual(spawnCall.args, [
+        '-l',
+        '-i',
+        '-c',
+        'exec "$0" "$@"',
+        'code',
+        '--wait',
+        '/tmp/poc";touch /tmp/pwn;#.txt'
+      ])
+      assert.equal(spawnCall.options.detached, false)
+    }
   } finally {
-    process.env.SHELL = originalShell
+    if (originalShell === undefined) delete process.env.SHELL
+    else process.env.SHELL = originalShell
   }
-
-  assert.equal(spawnCall.command, '/bin/zsh')
-  assert.deepEqual(spawnCall.args, [
-    '-l',
-    '-i',
-    '-c',
-    'exec "$0" "$@"',
-    'code',
-    '--wait',
-    '/tmp/poc";touch /tmp/pwn;#.txt'
-  ])
-  assert.equal(spawnCall.options.detached, false)
 })
 
 test('parseEditorCommand rejects unmatched quotes', () => {

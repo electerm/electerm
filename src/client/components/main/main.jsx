@@ -1,12 +1,14 @@
 import { auto } from 'manate/react'
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import Layout from '../layout/layout'
-import FileInfoModal from '../sftp/file-info-modal'
+import { dismissLoading } from '../../common/dismiss-loading'
+import FileInfoModalEntry from '../sftp/file-info-modal-entry'
 import FileCompareModal from '../sftp/file-compare-modal'
 import UpdateCheck from './upgrade'
 import SettingModal from '../setting-panel/setting-modal'
 import TextEditor from '../text-editor/text-editor-entry'
 import Sidebar from '../sidebar'
+import { TransferContext } from '../sidebar/transfer-modal'
 import CssOverwrite from '../bg/css-overwrite'
 import UiTheme from './ui-theme'
 import TitleBarOverlay from './title-bar-overlay'
@@ -27,6 +29,7 @@ import {
   textTerminalBgValue
 } from '../../common/constants'
 import { isAIDisabled } from '../../common/ai-feature'
+import { AgentApproval } from '../ai/agent-approval'
 import { ConfigProvider } from 'antd'
 import { NotificationContainer } from '../common/notification'
 import RightSidePanel from '../side-panel-r/side-panel-r'
@@ -34,38 +37,64 @@ import CmdHistory from '../footer/cmd-history'
 import QuickCommandsFooterBox from '../quick-commands/quick-commands-box'
 import ConnectionHoppingWarning from './connection-hopping-warnning'
 import SshConfigLoadNotify from '../ssh-config/ssh-config-load-notify'
-import LoadSshConfigs from '../ssh-config/load-ssh-configs'
 import AIChat from '../ai/ai-chat-entry'
-import MoveItemModal from '../tree-list/move-item-modal'
 import InputContextMenu from '../common/input-context-menu'
-import WorkspaceSaveModal from '../tabs/workspace-save-modal'
 import BookmarkFromHistoryModal from '../bookmark-form/bookmark-from-history-modal'
+import '../bookmark-form/bookmark-shared.styl'
 import AutoSync from '../setting-sync/auto-sync'
+import { TransferConfirmation } from '../setting-sync/transfer-confirmation'
 import BatchOpRunner from '../batch-op/batch-op-runner'
 import UnixTimestampTooltip from '../terminal/unix-timestamp-tooltip'
 import ImportProgress from '../common/import-progress.jsx'
 import { pick } from 'lodash-es'
 import deepCopy from 'json-deep-copy'
+import { installTouchDrag } from '../../common/touch-drag.js'
+import './touch-drag.styl'
 import './wrapper.styl'
 import TerminalInfo from '../terminal-info/terminal-info-entry'
 import ShortcutBarEntry from '../terminal/shortcut-bar-entry'
 import LazyBoundary from '../common/lazy-boundary'
 import { isRemoteMonitorBarVisible } from '../remote-monitor/visibility'
 import '../../common/fs.js'
+import installAutoCapitalizeOff from '../../common/input-autocapitalize.js'
+import { initWidgetStyleHost } from '../../common/widget-style-host'
 import './term-fullscreen.styl'
 
+function lazyModal (load) {
+  return function LazyModal ({ onLoadError, ...props }) {
+    // React.lazy caches rejections, so give each opening a fresh component.
+    const Modal = useMemo(() => lazy(load), [])
+    return (
+      <LazyBoundary onError={onLoadError}>
+        <Suspense fallback={null}>
+          <Modal {...props} />
+        </Suspense>
+      </LazyBoundary>
+    )
+  }
+}
+
+const RemoteHost = lazyModal(() => import('../electerm-remote/remote-host'))
+const LoadSshConfigs = lazyModal(() => import('../ssh-config/load-ssh-configs'))
+const MoveItemModal = lazyModal(() => import('../tree-list/move-item-modal'))
+const WorkspaceSaveModal = lazyModal(() => import('../tabs/workspace-save-modal'))
+const ExportBookmarksModal = lazyModal(() => import('../bookmark-export/export-bookmarks-modal'))
 const Resolutions = lazy(() => import('../rdp/resolution-edit'))
 const InfoModal = lazy(() => import('../sidebar/info-modal.jsx'))
-const AIConfigModal = lazy(() => import('../ai/ai-config-modal'))
 // window opacity is electron-only: lazy so the web app never loads the chunk
 const Opacity = lazy(() => import('../common/opacity'))
 
 export default auto(function Index (props) {
+  useEffect(installTouchDrag, [])
+
   useEffect(() => {
     const { store } = props
     window.addEventListener('resize', store.onResize)
     setTimeout(store.triggerResize, 200)
     const { ipcOnEvent } = window.pre
+    // widgets that restyle the app: their css is applied here, in the document
+    // the user is looking at, on desktop and in the web app alike
+    initWidgetStyleHost()
     ipcOnEvent('checkupdate', store.onCheckUpdate)
     ipcOnEvent('open-about', store.openAbout)
     ipcOnEvent('new-ssh', store.onNewSsh)
@@ -95,7 +124,6 @@ export default auto(function Index (props) {
     store.isSecondInstance = window.pre.runSync('isSecondInstance')
     store.initData()
     store.checkForDbUpgrade()
-    store.handleGetSerials()
     store.checkPendingDeepLink()
     store.checkPendingVvFile()
   }, [])
@@ -113,6 +141,9 @@ export default auto(function Index (props) {
       if (e.pointerType === 'mouse') {
         store.isTouchDevice = false
       } else if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+        // same modality switch that sets store.isTouchDevice: install here,
+        // before a tap on an input focuses it and iOS picks its keyboard mode
+        installAutoCapitalizeOff()
         store.isTouchDevice = true
       }
     }
@@ -127,6 +158,7 @@ export default auto(function Index (props) {
   const { store } = props
   const {
     configLoaded,
+    showSshConfigModal,
     config,
     fullscreen,
     pinned,
@@ -136,13 +168,18 @@ export default auto(function Index (props) {
     installSrc,
     fileTransfers,
     uiThemeConfig,
-    transferHistory,
     transferToConfirm,
     openResolutionEdit,
     rightPanelTitle,
     rightPanelTab,
     widgetInstances
   } = store
+  // Keep the SSH preview alive after first use so closing it during Reload
+  // cannot re-enable Import before the pending read finishes.
+  const [sshConfigRequested, setSshConfigRequested] = useState(false)
+  useEffect(() => {
+    if (showSshConfigModal) setSshConfigRequested(true)
+  }, [showSshConfigModal])
   const upgradeInfo = deepCopy(store.upgradeInfo)
   const remoteMonitorBarVisible = isRemoteMonitorBarVisible(store)
   const cls = classnames({
@@ -159,8 +196,7 @@ export default auto(function Index (props) {
     'not-mac': !isMac,
     'is-win': isWin,
     // The left sidebar dock is desktop-only (see sidebar/index.jsx). This
-    // class drives the docked-layout CSS — the footer's left offset and the
-    // sidebar panel's top padding — so it has to follow the same gate as the
+    // class drives the docked-layout CSS, so it has to follow the same gate as the
     // layout maths in layout.jsx, or a pin persisted from a desktop session
     // would restyle the mobile layout.
     pinned: pinned && !store.isMobile,
@@ -169,9 +205,9 @@ export default auto(function Index (props) {
     // in the footer — docked in the right panel it renders there instead
     'qm-pinned': pinnedQuickCommandBar && !quickCommandsInRightPanel,
     fullscreen,
-    // terminal fullscreen keeps the footer visible (rdp/vnc/spice fullscreen
-    // does not — the footer would be an empty bar there)
-    'fs-with-footer': fullscreen && store.inActiveTerminal,
+    'fs-with-footer': fullscreen && (store.inActiveFileManager
+      ? store.transferCount > 0 || store.transferHistory.length > 0
+      : store.inActiveTerminal),
     'is-main': !isSecondInstance,
     'is-mobile': store.isMobile,
     'is-desktop': !store.isMobile,
@@ -181,6 +217,7 @@ export default auto(function Index (props) {
   const ext1 = {
     className: cls,
     style: {
+      '--tabs-height': store.tabsHeight + 'px',
       '--left-side-bar-width': store.leftSideBarWidth + 'px',
       '--footer-stack-height': `${footerHeight + (remoteMonitorBarVisible ? remoteMonitorBarHeight : 0)}px`
     }
@@ -220,7 +257,6 @@ export default auto(function Index (props) {
     themeConfig: store.getUiThemeConfig()
   }
   const copiedTransfer = deepCopy(fileTransfers)
-  const copiedHistory = deepCopy(transferHistory)
   const sidebarProps = {
     ...pick(store, [
       'activeItemId',
@@ -228,30 +264,28 @@ export default auto(function Index (props) {
       'showModal',
       'showInfoModal',
       'openedSideBar',
-      'height',
       'settingTab',
       'settingItem',
       'isSyncingSetting',
       'leftSidePanelWidth',
+      'maxLeftSidePanelWidth',
       'leftSideBarWidth',
-      'transferTab',
       'sidebarPanelTab',
       'openWidgetsModal'
     ]),
     zoom: config.zoom,
-    fileTransfers: copiedTransfer,
-    transferHistory: copiedHistory,
     upgradeInfo,
     pinned,
     isMobile: store.isMobile,
     leftSideBarIcons: config.leftSideBarIcons,
+    remoteConnectionCount: store.remoteSessions.length,
+    remoteHostStep: store.remoteHost.step,
     widgetInstancesLength: widgetInstances.length
   }
 
   const infoModalProps = {
     ...pick(store, [
       'infoModalTab',
-      'showInfoModal',
       'commandLineHelp'
     ]),
     installSrc,
@@ -270,6 +304,7 @@ export default auto(function Index (props) {
     rightPanelVisible: store.rightPanelVisible,
     rightPanelPinned: store.rightPanelPinned,
     rightPanelWidth: store.rightPanelWidth,
+    maxRightPanelWidth: store.maxRightPanelWidth,
     title: rightPanelTitle,
     rightPanelTab,
     isMobile: store.isMobile
@@ -287,11 +322,10 @@ export default auto(function Index (props) {
   }
   const aiChatProps = {
     aiChatHistory: store.aiChatHistory,
-    config,
+    activeAIConfig: store.activeAIConfig,
     selectedTabIds: store.batchInputSelectedTabIds,
     tabs: store.getTabs(),
     activeTabId: store.activeTabId,
-    showAIConfig: store.showAIConfig,
     rightPanelTab,
     agentRunning: store.agentRunning,
     aiContextInfo: store.aiContextInfo,
@@ -300,14 +334,16 @@ export default auto(function Index (props) {
     showChatSessions: store.showChatSessions
   }
   const cmdSuggestionsProps = {
+    activeTabId: store.activeTabId,
     suggestions: store.terminalCommandSuggestions
   }
   return (
     <ConfigProvider
       theme={uiThemeConfig}
     >
-      <div {...ext1}>
+      <div {...ext1} ref={configLoaded || window.et.isWebApp ? dismissLoading : null}>
         <InputContextMenu />
+        {!window.et.isWebApp && configLoaded && !isSecondInstance && <RemoteHost />}
         <ShortcutControl config={config} />
         <CssOverwrite
           {...confsCss}
@@ -318,7 +354,7 @@ export default auto(function Index (props) {
           : (
             <LazyBoundary>
               <Suspense fallback={null}>
-                <Opacity opacity={config.opacity} />
+                <Opacity opacity={config.opacity} background={themeProps.themeConfig.main} />
               </Suspense>
             </LazyBoundary>
             )}
@@ -338,17 +374,19 @@ export default auto(function Index (props) {
           upgradeInfo={upgradeInfo}
           installSrc={installSrc}
         />
-        <FileInfoModal />
+        <FileInfoModalEntry />
         <FileCompareModal />
         <SettingModal store={store} />
-        <MoveItemModal store={store} />
+        {store.openMoveModal && (
+          <MoveItemModal store={store} onLoadError={() => { store.openMoveModal = false }} />
+        )}
         <div
           id='outside-context'
         >
-          <Sidebar {...sidebarProps} />
-          <Layout
-            store={store}
-          />
+          <TransferContext.Provider value={copiedTransfer}>
+            <Sidebar {...sidebarProps} />
+            <Layout store={store} />
+          </TransferContext.Provider>
         </div>
         <ConfirmModalStore
           transferToConfirm={transferToConfirm}
@@ -383,27 +421,41 @@ export default auto(function Index (props) {
           <QuickCommandsFooterBox store={store} inline />
         </RightSidePanel>
         <SshConfigLoadNotify {...sshConfigProps} />
-        <LoadSshConfigs
-          showSshConfigModal={store.showSshConfigModal}
-          sshConfigs={store.sshConfigs}
-        />
+        {sshConfigRequested && (
+          <LoadSshConfigs
+            showSshConfigModal={showSshConfigModal}
+            sshConfigs={store.sshConfigs}
+            onLoadError={() => {
+              store.showSshConfigModal = false
+              setSshConfigRequested(false)
+            }}
+          />
+        )}
         <ConnectionHoppingWarning {...warningProps} />
         <TerminalCmdSuggestions {...cmdSuggestionsProps} />
         <TransferQueue />
+        <TransferConfirmation />
+        {!isAIDisabled() && <AgentApproval />}
         <AutoSync config={config} />
-        <WorkspaceSaveModal store={store} />
+        {store.workspaceSaveModalVisible && (
+          <WorkspaceSaveModal
+            store={store}
+            onLoadError={() => { store.workspaceSaveModalVisible = false }}
+          />
+        )}
         <BookmarkFromHistoryModal />
+        {/* opened by the AI agent's export_bookmarks tool, see
+            components/bookmark-export */}
+        {store.bookmarkExport && (
+          <ExportBookmarksModal
+            request={store.bookmarkExport}
+            onLoadError={() => { store.bookmarkExport = null }}
+          />
+        )}
         <NotificationContainer />
         <BatchOpRunner />
         <ImportProgress />
         <ShortcutBarEntry store={store} />
-        {!isAIDisabled() && store.showAIConfigModal && (
-          <LazyBoundary>
-            <Suspense fallback={null}>
-              <AIConfigModal store={store} />
-            </Suspense>
-          </LazyBoundary>
-        )}
         <UnixTimestampTooltip />
       </div>
     </ConfigProvider>

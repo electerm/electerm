@@ -10,7 +10,7 @@ const uid = require('../common/uid')
 const { DatabaseSync } = require('node:sqlite')
 
 // Tables whose stored data values should be encrypted at rest
-const ENC_TABLES = new Set(['bookmarks', 'profiles', 'data', 'history', 'terminalCommandHistory', 'aiChatHistory'])
+const ENC_TABLES = new Set(['bookmarks', 'profiles', 'data', 'history', 'terminalCommandHistory', 'aiChatHistory', 'aiConfigs'])
 
 // Within the 'data' table, only this specific record is encrypted
 const DATA_ENC_ID = 'userConfig'
@@ -54,6 +54,7 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     'history',
     'terminalCommandHistory',
     'aiChatHistory',
+    'aiConfigs',
     'autoRunWidgets'
   ]
 
@@ -124,6 +125,20 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     }
   }
 
+  function prepareInsert (dbName) {
+    return getDatabase(dbName).prepare(`INSERT OR REPLACE INTO \`${dbName}\` (_id, data) VALUES (?, ?)`)
+  }
+
+  function importNedbRecord (dbName, doc) {
+    if (!tables.includes(dbName)) throw new Error(`Unknown table ${dbName}`)
+    const id = doc._id || doc.id
+    // The adapters use the same ciphertext format. Keep the original payload
+    // when upgrading an encrypted NeDB row, including AI keys and userConfig.
+    const encrypted = shouldEncForRow(dbName, id) && typeof doc._encdata === 'string' && doc._encdata.startsWith(ENC_PREFIX)
+    const row = encrypted ? { _id: id, data: doc._encdata } : toRow(doc, dbName)
+    prepareInsert(dbName).run(row._id, row.data)
+  }
+
   async function dbAction (dbName, op, ...args) {
     if (op === 'compactDatafile') {
       return
@@ -150,11 +165,21 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     } else if (op === 'insert') {
       const inserts = Array.isArray(args[0]) ? args[0] : [args[0]]
       const inserted = []
-      for (const doc of inserts) {
-        const { _id, data } = toRow(doc, dbName)
-        const stmt = db.prepare(`INSERT OR REPLACE INTO \`${dbName}\` (_id, data) VALUES (?, ?)`)
-        stmt.run(_id, data)
-        inserted.push({ ...doc, _id })
+      const stmt = prepareInsert(dbName)
+      // The main process writes synchronously. Commit a batch once instead
+      // of waiting for a separate disk flush for every imported bookmark.
+      const batch = inserts.length > 1
+      if (batch) db.exec('BEGIN')
+      try {
+        for (const doc of inserts) {
+          const { _id, data } = toRow(doc, dbName)
+          stmt.run(_id, data)
+          inserted.push({ ...doc, _id })
+        }
+        if (batch) db.exec('COMMIT')
+      } catch (err) {
+        if (batch && db.isTransaction !== false) db.exec('ROLLBACK')
+        throw err
       }
       return Array.isArray(args[0]) ? inserted : inserted[0]
     } else if (op === 'remove') {
@@ -190,6 +215,11 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
 
   return {
     dbAction,
+    importNedbRecord,
+    close () {
+      mainDb.close()
+      dataDb.close()
+    },
     tables
   }
 }

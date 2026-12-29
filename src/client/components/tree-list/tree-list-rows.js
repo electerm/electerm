@@ -1,6 +1,9 @@
-import createName from '../../common/create-title'
-import { defaultBookmarkGroupId } from '../../common/constants'
-import { getRootBookmarkGroups } from '../../common/bookmark-group-tree.js'
+import { mapBookmarkGroupTree } from '../../common/bookmark-group-tree.js'
+import {
+  parseSearchKeywords,
+  hasSearchKeywords,
+  matchesSearchKeywords
+} from '../../common/search-keywords.js'
 
 // the row identity the list navigates by, kept here so the keyboard cursor and
 // the click handler below agree on it
@@ -34,31 +37,21 @@ function bookmarkCompare (a, b, bookmarksMap, sortTitle, sortHost) {
 
 export function buildVisibleTreeRows ({
   bookmarkGroups,
-  bookmarkGroupTree,
+  defaultBookmarkGroupId,
+  getBookmarkTitle,
   bookmarksMap,
   expandedKeys,
   keyword,
   sortTitle,
   sortHost
 }) {
-  const groupTree = bookmarkGroupTree || new Map()
-  const getGroup = id => groupTree instanceof Map
-    ? groupTree.get(id)
-    : groupTree[id]
   const rows = []
   const matchedRowKeys = []
-  const groups = bookmarkGroups || []
-  const visitedGroupIds = new Set()
   const visitedBookmarkIds = new Set()
   const expandedKeySet = new Set(expandedKeys || [])
-  const lowerKeyword = (keyword || '').toLowerCase()
+  const parsedKeyword = parseSearchKeywords(keyword)
+  const hasFilter = hasSearchKeywords(parsedKeyword)
   const bookmarkMatchCache = new Map()
-  const groupMatchCache = new Map()
-  const groupMatchInProgress = new Set()
-
-  // a group is a root when nothing references it, never by its `level` field —
-  // see src/client/common/bookmark-group-tree.js
-  const rootGroups = getRootBookmarkGroups(groups, [defaultBookmarkGroupId])
 
   const bookmarkMatches = (bookmarkId) => {
     if (bookmarkMatchCache.has(bookmarkId)) {
@@ -67,71 +60,57 @@ export function buildVisibleTreeRows ({
     const item = bookmarksMap.get(bookmarkId)
     const matched = Boolean(
       item &&
-      (!lowerKeyword ||
-        createName(item).toLowerCase().includes(lowerKeyword) ||
-        (item.description || '').toLowerCase().includes(lowerKeyword))
+      (!hasFilter ||
+        matchesSearchKeywords(
+          `${getBookmarkTitle(item)} ${item.description || ''}`,
+          parsedKeyword
+        ))
     )
     bookmarkMatchCache.set(bookmarkId, matched)
     return matched
   }
 
-  const groupHasMatchedBookmarks = (group) => {
-    if (!lowerKeyword) {
-      return true
+  // Place shared groups before applying expansion or search, so collapsing
+  // one branch cannot move a group into another branch's Open all selection.
+  const rootGroups = mapBookmarkGroupTree(bookmarkGroups || [], {
+    alwaysRootIds: [defaultBookmarkGroupId],
+    mapGroup (group, children) {
+      if (hasFilter && !children.length && !(group.bookmarkIds || []).some(bookmarkMatches)) {
+        return null
+      }
+      return { group, children }
     }
-    if (!group) {
-      return false
-    }
-    if (groupMatchCache.has(group.id)) {
-      return groupMatchCache.get(group.id)
-    }
-    if (groupMatchInProgress.has(group.id)) {
-      return false
-    }
-    groupMatchInProgress.add(group.id)
-    const hasMatch = (group.bookmarkIds || []).some(bookmarkMatches) ||
-      (group.bookmarkGroupIds || []).some(id => {
-        return groupHasMatchedBookmarks(getGroup(id))
-      })
-    groupMatchInProgress.delete(group.id)
-    groupMatchCache.set(group.id, hasMatch)
-    return hasMatch
-  }
+  })
 
   // `path` is the ancestor group titles (not including the row itself): the row
   // tooltip shows it, which is what keeps a capped indent readable — a row at
   // the indent ceiling looks like a sibling of the level above it, the tooltip
   // still says where it actually lives.
-  const visitGroup = (group, parentId = '', depth = 1, path = []) => {
-    if (
-      !group ||
-      visitedGroupIds.has(group.id) ||
-      (lowerKeyword && !groupHasMatchedBookmarks(group))
-    ) {
-      return
-    }
-    visitedGroupIds.add(group.id)
+  const visitGroup = ({ group, children }, parent, path = []) => {
     const groupPath = group.title ? [...path, group.title] : path
 
-    rows.push({
+    const index = rows.length
+    const depth = (parent?.depth || 0) + 1
+    const row = {
       key: getRowKey(group.id, true),
       item: group,
       isGroup: true,
-      parentId,
+      hasChildren: Boolean(children.length || group.bookmarkIds?.length),
+      ownerId: parent?.item.id,
+      parentId: parent ? parent.parentId + '#' + parent.item.id : '',
       depth,
       path
-    })
+    }
+    rows.push(row)
 
-    if (!lowerKeyword && !expandedKeySet.has(group.id)) {
+    if (!hasFilter && !expandedKeySet.has(group.id)) {
       return
     }
 
-    const nextParentId = parentId
-      ? `${parentId}#${group.id}`
-      : `#${group.id}`
+    const nextParentId = row.parentId + '#' + group.id
 
-    for (const groupId of group.bookmarkGroupIds || []) {
-      visitGroup(getGroup(groupId), nextParentId, depth + 1, groupPath)
+    for (const child of children) {
+      visitGroup(child, row, groupPath)
     }
 
     const bookmarkIds = group.bookmarkIds || []
@@ -144,7 +123,7 @@ export function buildVisibleTreeRows ({
         continue
       }
       const item = bookmarksMap.get(bookmarkId)
-      if (!item || (lowerKeyword && !bookmarkMatches(bookmarkId))) {
+      if (!item || (hasFilter && !bookmarkMatches(bookmarkId))) {
         continue
       }
       visitedBookmarkIds.add(bookmarkId)
@@ -153,14 +132,17 @@ export function buildVisibleTreeRows ({
         key,
         item,
         isGroup: false,
+        ownerId: group.id,
         parentId: nextParentId,
         depth,
         path: groupPath
       })
-      if (lowerKeyword) {
+      if (hasFilter) {
         matchedRowKeys.push(key)
       }
     }
+    // A sibling dropped after an expanded group lands below its whole subtree.
+    row.descendantCount = rows.length - index - 1
   }
 
   for (const group of rootGroups) {
