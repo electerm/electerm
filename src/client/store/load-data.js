@@ -222,9 +222,9 @@ export async function addTabFromCommandLine (store, opts) {
       store.ipcOpenTab(applyCliAuth(merged))
     } else if (
       options.initFolder &&
-      !store.config.restoreSessionOnStart &&
-      !(store.config.onStartSessions || []).length &&
-      store.config.initDefaultTabOnStart
+      store.config.initDefaultTabOnStart &&
+      (window.et.restoreWindow === false ||
+        (!store.config.restoreSessionOnStart && !store.config.onStartSessions?.length))
     ) {
       window.initFolder = options.initFolder
     }
@@ -258,7 +258,6 @@ export default (Store) => {
       }
     }
 
-    store.confirmLoad()
     if (!store.hasNodePty) notifyNodePtyUnavailable()
     const { initTime, loadTime } = window.pre.runSync('getLoadTime')
     if (loadTime) {
@@ -359,7 +358,9 @@ export default (Store) => {
       await store.loadActiveItermTheme().catch(store.onError)
       initWidgetAssets()
       const hasInitialTab = await store.openInitSessions()
-      const commandLine = !hasInitialTab && store.initCommandLine().catch(store.onError)
+      // A default terminal reads --init-folder as it mounts.
+      const mcp = !hasInitialTab && await store.initCommandLine().catch(store.onError)
+      store.confirmLoad()
       initWatch(store, profile)
       if (profile) {
         const launches = await window.pre.runGlobalAsync('windowReady')
@@ -388,8 +389,7 @@ export default (Store) => {
         .catch(err => {
           console.error('Failed to list widget instances:', err)
         })
-        .then(() => commandLine)
-        .then(mcp => store.startAutoRunWidgets(mcp))
+        .then(() => store.startAutoRunWidgets(mcp))
         .catch(err => {
           console.error('Failed to start autorun widgets:', err)
         })

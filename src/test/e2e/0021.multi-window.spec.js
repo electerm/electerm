@@ -1,7 +1,33 @@
 const { _electron: electron, test, expect } = require('@playwright/test')
+const { spawn } = require('node:child_process')
+const { once } = require('node:events')
 const appOptions = require('./common/app-options')
 
 test.setTimeout(90000)
+
+test('a fresh window honors --init-folder even with session restore enabled', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const first = await app.firstWindow()
+    await first.waitForFunction(() => window.watchbookmarks && window.store.configLoaded)
+    await first.evaluate(async () => {
+      window.store.setConfig({ restoreSessionOnStart: true, initDefaultTabOnStart: true })
+      await window.et.flushConfig()
+    })
+    const folder = appOptions.env.DATA_PATH
+    const opened = app.waitForEvent('window')
+    const child = spawn(require('electron'), [...appOptions.args, '--new-window', '--init-folder', folder], {
+      env: { ...appOptions.env, NODE_TEST: '' }, stdio: 'ignore', windowsHide: true
+    })
+    const [second, [code]] = await Promise.all([opened, once(child, 'exit')])
+    expect(code).toBe(0)
+    await expect(second.locator('.session-current .xterm').first()).toBeVisible()
+    expect(await second.evaluate(() => [window.store.config.restoreSessionOnStart, window.initFolder])).toEqual([true, folder])
+    expect(await first.evaluate(() => window.initFolder)).toBeFalsy()
+  } finally {
+    await app.close()
+  }
+})
 
 test('the Electerm menu opens a window and Ctrl/Cmd+N still creates a bookmark', async () => {
   const app = await electron.launch(appOptions)
