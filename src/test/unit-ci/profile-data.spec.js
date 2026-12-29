@@ -115,6 +115,23 @@ for (const adapter of ['sqlite', 'nedb']) {
     assert.deepEqual(await dbAction('addressBookmarksLocal', 'find', {}), [])
   })
 
+  test(adapter + ' treats competing default profile selections as one change', async t => {
+    const { dbAction, profile } = openDb(t)
+    const old = { id: 'old', isDefault: true }
+    const a = { id: 'a' }
+    const b = { id: 'b' }
+    const commit = change => profile.commit(1, 'profiles', { added: [], removed: [], updates: [], ...change })
+    await commit({ added: [old, a, b] })
+    const clear = [old, { id: 'old' }]
+    const select = item => commit({ updates: [clear, [item, { ...item, name: 'changed', isDefault: true }]] })
+    assert.deepEqual(await Promise.all([select(b), select(a)]), [false, true])
+    assert.equal(await commit({ added: [{ id: 'c', isDefault: true }], updates: [clear] }), true)
+    const rows = await dbAction('profiles', 'find', {})
+    assert.deepEqual(rows.filter(row => row.isDefault).map(row => row._id), ['b'])
+    assert.equal(rows.find(row => row._id === 'a').name, 'changed')
+    assert.ok(rows.some(row => row._id === 'c'))
+  })
+
   function openGroups (t) {
     const { dbAction, profile } = openDb(t)
     const commit = (owner, change) => profile.commit(owner, 'bookmarkGroups', { added: [], removed: [], updates: [], ...change })
@@ -145,6 +162,40 @@ for (const adapter of ['sqlite', 'nedb']) {
     }), true)
     assert.deepEqual((await read('new')).bookmarkIds, ['new-bookmark'])
     assert.deepEqual((await read('new')).bookmarkGroupIds, ['other'])
+  })
+
+  test(adapter + ' rejects opposing group moves without losing unrelated edits or changing the root level', async t => {
+    const { commit, read } = openGroups(t)
+    const a = { id: 'a', level: 1, bookmarkGroupIds: [] }
+    const b = { id: 'b', level: 1, bookmarkGroupIds: [] }
+    await commit(1, { added: [a, b, { id: 'other' }] })
+    const first = commit(1, { updates: [[a, { ...a, level: 2 }], [b, { ...b, bookmarkGroupIds: ['a'] }]] })
+    const second = commit(2, {
+      updates: [
+        [b, { ...b, level: 2, title: 'renamed' }],
+        [a, { ...a, bookmarkGroupIds: ['b', 'other'] }]
+      ]
+    })
+    assert.deepEqual(await Promise.all([first, second]), [false, true])
+    assert.deepEqual(await read('a'), { _id: 'a', level: 2, bookmarkGroupIds: ['other'] })
+    assert.deepEqual(await read('b'), { _id: 'b', level: 1, title: 'renamed', bookmarkGroupIds: ['a'] })
+  })
+
+  test(adapter + ' checks longer group cycles against all moves in the same save', async t => {
+    const { commit, read } = openGroups(t)
+    const a = { id: 'a', bookmarkGroupIds: ['c'] }
+    const b = { id: 'b', bookmarkGroupIds: [] }
+    const c = { id: 'c', bookmarkGroupIds: [] }
+    const parent = { ...b, bookmarkGroupIds: ['a'] }
+    const moved = { ...c, bookmarkGroupIds: ['b'] }
+    await commit(1, { added: [a, b, c] })
+    assert.equal(await commit(1, { updates: [[b, parent]] }), false)
+    assert.equal(await commit(2, { updates: [[c, moved]] }), true)
+    assert.deepEqual((await read('c')).bookmarkGroupIds, [])
+    // Moving A out of B in the same save makes B a valid child of C.
+    assert.equal(await commit(2, { updates: [[c, moved], [parent, b]] }), false)
+    assert.deepEqual((await read('c')).bookmarkGroupIds, ['b'])
+    assert.deepEqual((await read('b')).bookmarkGroupIds, [])
   })
 
   test(adapter + ' preserves a move to the root and rejects moves into a deleted group', async t => {

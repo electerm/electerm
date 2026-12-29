@@ -277,15 +277,21 @@ export default (Store) => {
     if (store.autoSyncReady === false || window.onSyncAll) return
     const run = async () => {
       const { autoSync, autoSyncInterval, autoSyncDirection } = store.config.syncSetting || {}
-      if (!autoSync || autoSyncInterval !== interval || window.et.profileBusy?.()) return
+      if (!autoSync || autoSyncInterval !== interval || window.onSyncAll) return
+      if (window.et.profileBusy?.()) return false
       if (autoSyncDirection === 'download') await store.downloadSettingAll()
       else await store.uploadSettingAll()
+      return true
     }
     if (window.et.isWebApp) return run()
-    return navigator.locks.request('electerm-auto-sync', async () => {
+    return navigator.locks.request('electerm-auto-sync', { ifAvailable: !!interval }, async lock => {
+      if (!lock) return
       if (window.et.profileBusy()) return false
-      if (interval && !await window.pre.runGlobalAsync('claimAutoSync', interval)) return
-      await run()
+      if (interval && !await window.pre.runGlobalAsync('autoSyncDue', interval)) return
+      const started = await run()
+      // A busy or closed renderer must not consume an entire interval.
+      if (interval && started) await window.pre.runGlobalAsync('recordAutoSync')
+      return started
     })
   }
 

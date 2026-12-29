@@ -104,6 +104,34 @@ function mergeFields (before, after, current, name) {
   return { merged, conflict }
 }
 
+// Two valid moves in different windows can put each group inside the other.
+// Follow the proposed parent links, sharing checked paths across siblings.
+// Reject only changed links on the cycle. Restoring their old parents can
+// expose another cycle, so recheck if any links were rejected.
+function rejectGroupCycles (parents, from, to, conflicts) {
+  let previous
+  do {
+    previous = conflicts.size
+    const seen = new Set()
+    for (const [id, target] of to) {
+      if (seen.has(id) || conflicts.has(id) || parents.get(id) === target) continue
+      const path = []
+      let current = id
+      while (current !== undefined && !seen.has(current)) {
+        seen.add(current)
+        path.push(current)
+        const moving = !conflicts.has(current) && (from.has(current) || to.has(current))
+        current = moving ? to.get(current) : parents.get(current)
+      }
+      const start = path.indexOf(current)
+      if (start < 0) continue
+      for (const member of path.slice(start)) {
+        if (to.has(member) && to.get(member) !== parents.get(member)) conflicts.add(member)
+      }
+    }
+  } while (previous !== conflicts.size)
+}
+
 // A move spans two rows. Check its source and destination against the same
 // snapshot, including parents the sender didn't edit and moves from the root.
 function groupMoveConflicts (groups, added, removed, updates, retained) {
@@ -145,6 +173,7 @@ function groupMoveConflicts (groups, added, removed, updates, retained) {
       if (parent !== from.get(id) || retained.has(parent) || unavailable.has(to.get(id)) ||
         (key === 'bookmarkGroupIds' && retained.has(id))) conflicts.add(id)
     }
+    if (key === 'bookmarkGroupIds' && to.size) rejectGroupCycles(parents, from, to, conflicts)
     if (conflicts.size) blocked.set(key, conflicts)
   }
   if (!blocked.size) return
@@ -184,9 +213,27 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
     let refresh = false
     // Snapshot once for bulk imports instead of decrypting the same table
     // or paying an async NeDB round trip for each of thousands of rows.
-    const bulk = name === 'bookmarkGroups' || added.length + removed.length + updates.length > 100
+    const selecting = name === 'profiles' && (added.find(item => item.isDefault) ||
+      updates.find(([before, after]) => !before.isDefault && after.isDefault)?.[1])
+    const bulk = name === 'bookmarkGroups' || selecting || added.length + removed.length + updates.length > 100
       ? new Map((await dbAction(name, 'find', {})).map(row => [row._id, row]))
       : null
+    if (selecting) {
+      // The default is one choice across all rows. Changing it must also
+      // clear the previous default, or neither half of the move may win.
+      const previous = [...removed, ...updates.map(([before]) => before)].find(item => item.isDefault)
+      const current = [...bulk.values()].find(row => row.isDefault)
+      const target = bulk.get(selecting.id)
+      const available = added.includes(selecting) ? !target : !!target
+      const retainedDefault = previous && removed.includes(previous) && !equal(previous, toItem(current))
+      if (current?._id !== selecting.id && (previous?.id !== current?._id || !available || retainedDefault)) {
+        conflict = true
+        const omitDefault = ({ isDefault, ...item }) => item
+        added = added.map(omitDefault)
+        updates = updates.map(pair => pair.map(omitDefault))
+        if (previous && removed.includes(previous)) retained.add(previous.id)
+      }
+    }
     if (name === 'bookmarkGroups') {
       const omitConflicts = groupMoveConflicts(bulk, added, removed, updates, retained)
       if (omitConflicts) {

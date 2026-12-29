@@ -532,13 +532,11 @@ function initIpc () {
   }
   let lastAutoSync = 0
   const documentGlobals = {
-    claimAutoSync: authorizedAction(interval => {
-      const now = Date.now()
+    autoSyncDue: authorizedAction(interval => {
       const sync = globalState.get('config').syncSetting
-      if (!sync?.autoSync || sync.autoSyncInterval !== interval || now - lastAutoSync < interval * 60000) return false
-      lastAutoSync = now
-      return true
+      return sync?.autoSync && sync.autoSyncInterval === interval && Date.now() - lastAutoSync >= interval * 60000
     }),
+    recordAutoSync: authorizedAction(() => { lastAutoSync = Date.now() }),
     init,
     // The few direct writers (startup migrations and attachment storage)
     // participate in the same queue as ordinary watched changes.

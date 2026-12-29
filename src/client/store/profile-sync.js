@@ -1,5 +1,5 @@
 import { action, autoRun } from 'manate'
-import { modals, settingMap } from '../common/constants'
+import { modals, settingMap, settingPasswordsId } from '../common/constants'
 import { dbNamesForSync } from '../common/db'
 import copy from 'json-deep-copy'
 import equal from 'fast-deep-equal'
@@ -41,7 +41,7 @@ export function observeProfile (store) {
     // Editors submit full forms. Keep their original comparison baseline
     // until the form closes, so a stale submission cannot undo a peer edit.
     if (editing === name || (editing === 'bookmarks' && name === 'bookmarkGroups')) return false
-    if (!settings || s.pending || s.paused || window.migrating) return false
+    if (!settings || s.pending || s.paused || s.editors || window.migrating) return false
     if (name === 'config') return equal(settings, store.config)
     // Compare the same JSON representation the watcher persists. Manate
     // proxies and omitted undefined properties differ from a DB snapshot.
@@ -151,11 +151,24 @@ export function observeProfile (store) {
     start () {
       settings = store.config
       window.et.flushConfig = saveConfig
+      // Embedded editors can open on top of an unrelated settings page.
+      window.et.deferProfileRefresh = name => {
+        const s = state(name)
+        s.editors = (s.editors || 0) + 1
+        return () => {
+          s.editors--
+          refresh(name)
+        }
+      }
       window.et.profileBusy = () => [...states].some(([name, s]) =>
         shared.has(name) && (s.dirty || s.reading || s.pending || s.paused))
       autoRun(() => {
         editing = store.showModal === modals.setting ? store.settingTab : null
-        if (editing === settingMap.setting) editing = 'config'
+        if (editing === settingMap.setting) {
+          // The bulk password editor writes bookmarks from the account
+          // list it displayed, even though it lives under Preferences.
+          editing = store.settingItem.id === settingPasswordsId ? settingMap.bookmarks : 'config'
+        }
         for (const name of states.keys()) refresh(name)
       }).start()
     },

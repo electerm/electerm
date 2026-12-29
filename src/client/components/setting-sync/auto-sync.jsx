@@ -27,8 +27,7 @@ export default function AutoSync ({ config }) {
       const intervalMs = autoSyncInterval * 60 * 1000
       if (now - lastSyncTimeRef.current >= intervalMs) {
         const { store } = window
-        await store.runAutoSync(autoSyncInterval)
-        lastSyncTimeRef.current = now
+        if (await store.runAutoSync(autoSyncInterval)) lastSyncTimeRef.current = now
       }
     }
 

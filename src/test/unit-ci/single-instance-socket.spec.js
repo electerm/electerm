@@ -211,6 +211,7 @@ test('the native lock follows the database even when Chromium uses a shared dire
   const { app, single } = load(t, paths, undefined)
   const original = paths.userData
   const locked = []
+  const sessions = []
   app.requestSingleInstanceLock = () => {
     locked.push(app.getPath('userData'))
     return false
@@ -219,9 +220,11 @@ test('the native lock follows the database even when Chromium uses a shared dire
     process.env.DATA_PATH = path.join(base, name)
     assert.equal(await single.handleSingleInstance({}), false)
     assert.equal(paths.userData, original)
+    sessions.push(paths.sessionData)
     assert.equal(locked.at(-1), fs.realpathSync.native(process.env.DATA_PATH))
   }
   assert.notEqual(locked[0], locked[1])
+  assert.notEqual(sessions[0], sessions[1])
 })
 
 test('launches stay queued while the destination loads or awaits login', t => {

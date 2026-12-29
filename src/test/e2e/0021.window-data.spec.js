@@ -1,4 +1,5 @@
 const { _electron: electron, test, expect } = require('@playwright/test')
+const { join } = require('node:path')
 const appOptions = require('./common/app-options')
 
 test.setTimeout(90000)
@@ -128,6 +129,39 @@ test('restore keeps distinct bookmark sessions across app quit and forgets a clo
   }
 })
 
+test('different data profiles reusing a Chromium directory keep sessions and local favorites separate', async () => {
+  let app = await electron.launch(appOptions)
+  try {
+    const first = await app.firstWindow()
+    await ready(first)
+    await first.evaluate(() => {
+      const { store } = window
+      store.addItem({ id: 'one', type: 'local', title: 'first' }, 'bookmarks')
+      store.setConfig({ restoreSessionOnStart: true })
+      store.removeTabs(() => true)
+      store.onSelectBookmark('one')
+      window.localStorage.setItem('local-addr-bookmark-keys', JSON.stringify([{ id: 'old', host: '', addr: '/old' }]))
+    })
+    await first.waitForFunction(() => !window.et.profileBusy())
+    await app.close()
+    app = await electron.launch({
+      args: appOptions.args,
+      env: { ...appOptions.env, DATA_PATH: join(appOptions.env.HOME, 'other') }
+    })
+    const other = await app.firstWindow()
+    await ready(other)
+    expect(await other.evaluate(() => window.store.addressBookmarksLocal)).toEqual([])
+    await app.close()
+    app = await electron.launch(appOptions)
+    const restored = await app.firstWindow()
+    await ready(restored)
+    expect(await restored.evaluate(() => window.store.tabs.map(tab => tab.srcId))).toEqual(['one'])
+    expect(await restored.evaluate(() => window.store.addressBookmarksLocal.map(f => f.id))).toEqual(['old'])
+  } finally {
+    await app.close()
+  }
+})
+
 test('settings refresh preserves an open sync form and catches up after close', async () => {
   const app = await electron.launch(appOptions)
   try {
@@ -151,6 +185,57 @@ test('settings refresh preserves an open sync form and catches up after close', 
   }
 })
 
+test('an AI editor opened inside the bookmark form retains its draft until it closes', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const [first, second] = await twoWindows(app)
+    await first.evaluate(() => window.store.saveAIConfig({ id: 'draft', nameAI: 'Incomplete', modelAI: '' }))
+    await second.waitForFunction(() => window.store.activeAIConfig?.id === 'draft')
+    await second.evaluate(() => window.store.onNewSshAI())
+    await second.locator('.ai-bookmark-form textarea').fill('Development server')
+    const submit = await second.evaluate(() => window.translate('submit'))
+    await second.locator('.ai-bookmark-form').getByRole('button', { name: submit }).click()
+    const name = second.locator('.ai-config-modal #nameAI')
+    await expect(name).toHaveValue('Incomplete')
+    await name.fill('Unsaved')
+    await first.evaluate(() => window.store.editItem('draft', { nameAI: 'Updated' }, 'aiConfigs'))
+    await second.waitForFunction(() => window.et.profileBusy(), null, { timeout: 5000 })
+    await expect(name).toHaveValue('Unsaved')
+    await second.keyboard.press('Escape')
+    await expect.poll(() => second.evaluate(() => window.store.activeAIConfig.nameAI)).toBe('Updated')
+  } finally {
+    await app.close()
+  }
+})
+
+test('bulk password changes cannot follow a bookmark to a different host', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const [first, second] = await twoWindows(app)
+    await first.evaluate(() => window.store.addItem({
+      id: 'account', title: 'original account', type: 'ssh', host: 'first.example', password: 'old'
+    }, 'bookmarks'))
+    await second.waitForFunction(() => window.store.bookmarksMap.has('account'))
+    const labels = await second.evaluate(() => {
+      window.store.openSetting()
+      window.store.setSettingItem({ id: 'setting-passwords' })
+      return { password: window.translate('password'), save: window.translate('save') }
+    })
+    await second.locator('.preferences-row').filter({ hasText: 'original account' })
+      .getByRole('button', { name: new RegExp(labels.password, 'i') }).click()
+    const editor = second.getByRole('dialog')
+    await editor.getByLabel(labels.password, { exact: true }).fill('draft')
+    await first.evaluate(() => window.store.editItem('account', { host: 'second.example' }, 'bookmarks'))
+    await second.waitForFunction(() => window.et.profileBusy(), null, { timeout: 5000 })
+    await editor.getByRole('button', { name: labels.save, exact: true }).click()
+    await second.evaluate(() => window.store.hideSettingModal())
+    await expect.poll(() => second.evaluate(() => window.store.bookmarksMap.get('account')))
+      .toMatchObject({ host: 'second.example', password: 'old' })
+  } finally {
+    await app.close()
+  }
+})
+
 test('auto-sync runs once per interval or bookmark save and queues edits during upload', async () => {
   const app = await electron.launch(appOptions)
   try {
@@ -168,7 +253,15 @@ test('auto-sync runs once per interval or bookmark save and queues edits during 
     for (const page of pages) {
       await page.waitForFunction(() => window.store.config.syncSetting.autoSync && !window.et.profileBusy())
     }
-    await Promise.all(pages.map(page => page.evaluate(() => window.store.runAutoSync(5))))
+    const skipped = await pages[0].evaluate(async () => {
+      window.watchbookmarks.stop()
+      const started = await window.store.runAutoSync(5)
+      window.watchbookmarks.start()
+      return started
+    })
+    expect(skipped).toBe(false)
+    const runs = await Promise.all(pages.map(page => page.evaluate(() => window.store.runAutoSync(5))))
+    expect(runs.filter(Boolean)).toHaveLength(1)
     const counts = await Promise.all(pages.map(page => page.evaluate(() => window.syncCount)))
     expect(counts.sort()).toEqual([0, 1])
 

@@ -156,15 +156,26 @@ function sendToFirstInstance (data) {
  */
 async function handleSingleInstance (progs, onSecondInstance = forwardSecondInstance) {
   fs.mkdirSync(dataDirectory(), { recursive: true, mode: 0o700 })
+  const profile = canonicalPath(dataDirectory())
+  const userData = app.getPath('userData')
+  // Chromium localStorage is keyed by the backend origin. Different
+  // profiles routinely reuse the same port. Reserve the legacy session
+  // directory for the default profile and isolate custom/portable ones
+  // before app.ready, leaving userData and the OS storage keys unchanged.
+  const name = getInstanceName(profile)
+  if (name !== app.getName()) {
+    const session = path.join(userData, 'profiles', name)
+    fs.mkdirSync(session, { recursive: true, mode: 0o700 })
+    app.setPath('sessionData', session)
+  }
   // Try to send to existing instance first via socket
   const data = progs?.options?.mcp ? undefined : progs
   if (await sendToFirstInstance(data)) return false
   // Electron keys its native lock by userData, which can be shared by
   // different DATA_PATHs. Scope just the synchronous lock acquisition to
   // the database directory, preserving the existing Chromium storage path.
-  const userData = app.getPath('userData')
   try {
-    app.setPath('userData', canonicalPath(dataDirectory()))
+    app.setPath('userData', profile)
     if (!app.requestSingleInstanceLock(data ? { progs: data } : {})) return false
   } finally {
     app.setPath('userData', userData)
