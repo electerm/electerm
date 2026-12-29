@@ -264,3 +264,16 @@ test('NeDB to SQLite migration preserves local SFTP favorites and their saved or
   assert.deepEqual(await sqlite.dbAction('data', 'findOne', { _id: order._id }), order)
   assert.ok(fs.existsSync(path.join(tmpDataPath, 'users', defaultUserName, 'electerm.addressBookmarksLocal.nedb.bak')))
 })
+
+test('SQLite preserves numeric IDs when copying encrypted NeDB bookmarks', {
+  skip: Number(process.versions.node.split('.')[0]) < 22
+}, async t => {
+  const { enc, dec } = require('../../app/common/pass-enc')
+  const { createDb } = require('../../app/lib/sqlite')
+  const db = createDb(tmpDataPath, 'typed-ids', { dec })
+  t.after(() => db.close())
+  db.importNedbRecord('bookmarks', { _id: 42, _encdata: 'enc:' + enc(JSON.stringify({ title: 'number' })) })
+  db.importNedbRecord('bookmarks', { _id: '42.0', title: 'text' })
+  assert.deepEqual(await db.dbAction('bookmarks', 'findOne', { _id: 42 }), { _id: 42, title: 'number' })
+  assert.deepEqual(await db.dbAction('bookmarks', 'findOne', { _id: '42.0' }), { _id: '42.0', title: 'text' })
+})

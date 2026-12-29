@@ -233,6 +233,27 @@ for (const adapter of ['sqlite', 'nedb']) {
     assert.deepEqual(await dbAction('bookmarks', 'find', {}), [])
   })
 
+  test(adapter + ' keeps numeric and numeric-looking string IDs independent in a batch', async t => {
+    const { dbAction } = openDb(t)
+    const numeric = { _id: 42, title: 'number' }
+    const text = { _id: '42.0', title: 'text' }
+    const read = _id => dbAction('bookmarks', 'findOne', { _id })
+    await dbAction('bookmarks', 'insert', [numeric, text])
+    assert.deepEqual(await read(42), numeric)
+    assert.deepEqual(await read('42.0'), text)
+
+    await dbAction('bookmarks', 'update', { _id: 42 }, { title: 'edited' })
+    await dbAction('bookmarks', 'update', { _id: '42.0' }, { title: 'renamed' })
+    assert.deepEqual(await read(42), { _id: 42, title: 'edited' })
+    await dbAction('bookmarks', 'remove', { _id: 42 }, {})
+    assert.equal(await read(42), null)
+    assert.deepEqual(await read('42.0'), { _id: '42.0', title: 'renamed' })
+
+    await dbAction('bookmarks', 'update', { _id: 42 }, numeric, { upsert: true })
+    await dbAction('bookmarks', 'remove', { _id: '42.0' }, {})
+    assert.deepEqual(await dbAction('bookmarks', 'find', {}), [numeric])
+  })
+
   test(adapter + ' keeps a concurrently edited bookmark visible after a bulk folder deletion', async t => {
     const { dbAction, profile } = openDb(t)
     const save = (owner, name, changes) => profile.commit(owner, name, {
