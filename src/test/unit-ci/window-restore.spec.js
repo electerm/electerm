@@ -867,7 +867,7 @@ it('restores a detached window on Linux without a drag and flushes each final mo
     return mocks[name] || load.call(this, name, ...args)
   })
   const { createWindow } = require('../../app/lib/create-window')
-  const { getWindowSize } = require('../../app/lib/window-control')
+  const { getWindowSize, rememberOpenWindows } = require('../../app/lib/window-control')
   const bounds = { x: 310, y: 110, width: 1000, height: 700 }
   const first = await createWindow({}, { bounds })
   const detached = await createWindow({}, { initialTab: { id: 'tab' }, bounds: { ...bounds, x: 530, y: 5 } })
@@ -885,8 +885,14 @@ it('restores a detached window on Linux without a drag and flushes each final mo
   // The final native position can settle without another move event.
   next.normal.y = 240
   next.maximized = true
+  require('../../app/lib/window-manager').getWindowState(next).restore = true
+  rememberOpenWindows()
+  assert.deepEqual(states.get('openWindowSlots'), [0, 1])
   first.close()
   next.close()
+  // A quit retry after pending writes drain has no live windows left.
+  rememberOpenWindows()
+  assert.deepEqual(states.get('openWindowSlots'), [0, 1])
   assert.deepEqual(states.get('windowPos'), { x: 360, y: 110 })
   assert.deepEqual(states.get('windowPos:1'), { x: 334, y: 240 })
 })

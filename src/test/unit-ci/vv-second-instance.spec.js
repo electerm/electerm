@@ -55,12 +55,14 @@ describe('second instance .vv dispatch', () => {
     const opened = []
     const forwarded = []
     const windows = []
+    const rememberOpenWindows = t.mock.fn()
     const mocks = {
       electron: { app },
       '../common/runtime-constants': { packInfo: { name: 'electerm' } },
       '../common/app-props': { isTest: true, packInfo: { version: '1' } },
       './create-window': { createWindow: async (_, opts) => windows.push(opts) },
-      './window-control': { waitForWindowWrites: noop },
+      './window-control': { waitForWindowWrites: noop, rememberOpenWindows },
+      './on-close': { beforeQuit: noop },
       './get-config': { getDbConfig: () => ({}) },
       './glob-state': { set: noop, get: () => ({ allowMultiInstance: true }) },
       './deep-link': { setupDeepLinkHandlers: noop },
@@ -89,6 +91,12 @@ describe('second instance .vv dispatch', () => {
     emit(['ssh://user@example.org'])
     emit(['--mcp'])
     assert.equal(windows.length, 2, 'the old multi-instance preference must not open extra windows')
+    // The restore preference can be queued behind another profile write
+    // when the user quits. Capture both windows before they are destroyed.
+    app.emit('before-quit', { defaultPrevented: true })
+    assert.equal(rememberOpenWindows.mock.callCount(), 0)
+    app.emit('before-quit', { defaultPrevented: false })
+    assert.equal(rememberOpenWindows.mock.callCount(), 1)
     assert.deepEqual(opened, [path.join(cwd, 'parsed.vv'), path.join(cwd, 'console.vv')])
     assert.deepEqual(forwarded, [{ ...progs, cwd }, { ...progs, cwd }, { cwd, argv: ['ssh://user@example.org'], options: {}, vvFile: null }])
 

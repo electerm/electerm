@@ -77,7 +77,9 @@ exports.createApp = async function () {
   app.on('will-quit', event => waitForWindowWrites(event, require('./ipc').pendingProfileWrites()))
   app.on('before-quit', event => {
     require('./on-close').beforeQuit(event)
-    if (!event.defaultPrevented && globalState.get('config').restoreSessionOnStart) rememberOpenWindows()
+    // The restore preference may still be in the save queue. Capture
+    // live slots now and consult the committed preference on startup.
+    if (!event.defaultPrevented) rememberOpenWindows()
   })
   configureMcpLaunch()
   app.whenReady().then(async () => {
