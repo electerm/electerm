@@ -779,6 +779,30 @@ describe('SSH agent auth', () => {
     }
   })
 
+  test('imports certificate snapshots without restoring disabled identities or forwarding the agent', async () => {
+    const configPath = path.join(tmpDir, 'certificate-snapshots')
+    for (const alias of ['target', 'relay']) {
+      fs.writeFileSync(path.join(os.homedir(), alias + '.pub'), alias + ' first\n')
+      fs.writeFileSync(path.join(os.homedir(), alias + '-2.pub'), alias + ' second\n')
+    }
+    fs.writeFileSync(configPath, [
+      'Host target', '  ProxyJump relay', 'Host relay', '  IdentityAgent none',
+      'Host *', '  IdentityFile none', '  ForwardAgent yes',
+      '  CertificateFile ~/%n.pub', '  CertificateFile ~/%n-2.pub'
+    ].join('\n'))
+    const [target] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const [relay] = target.connectionHoppings
+    assert.equal(target.useSshAgent, true)
+    assert.equal(relay.useSshAgent, false)
+    for (const endpoint of [target, relay]) {
+      assert.deepEqual(endpoint.identityFiles, [])
+      assert.equal(endpoint.agentForward, undefined)
+      assert.equal(endpoint.certificate, endpoint.host + ' first\n' + endpoint.host + ' second')
+      assert.equal(endpoint.certificateFiles, undefined)
+      assert.equal(endpoint.certificatePath, undefined)
+    }
+  })
+
   test('Match host and originalhost ignore case, while tagged matches the configured tag', async () => {
     const configPath = path.join(tmpDir, 'match-config')
     fs.writeFileSync(configPath, [
