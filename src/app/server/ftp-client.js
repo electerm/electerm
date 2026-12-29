@@ -8,6 +8,10 @@ const ftp = require('basic-ftp')
 const transfer = require('basic-ftp/dist/transfer')
 const iconv = require('iconv-lite')
 
+// basic-ftp counts bytesRead + bytesWritten on each data socket. A plain FTP
+// tunnel has already exchanged proxy messages before the transfer starts.
+const tunnelOverhead = new WeakMap()
+
 function passiveStrategy (ignorePasvIp, disableEpsv) {
   return async context => {
     const host = context.socket.remoteAddress?.replace(/^::ffff:/i, '')
@@ -56,6 +60,7 @@ function proxiedTransfer (endpoint, secure) {
         data.on('session', session => { context.tlsSessionStore = session })
         context.dataSocket = data
       } else {
+        tunnelOverhead.set(socket, socket.bytesRead + socket.bytesWritten - socket.readableLength)
         context.dataSocket = socket
         // socks resumes a newly connected socket in setImmediate. Pause it
         // again before sending the transfer command. basic-ftp only starts
@@ -280,7 +285,18 @@ class FtpClientWrapper {
   }
 
   trackProgress (handler) {
-    return this.client.trackProgress(handler)
+    if (!handler) return this.client.trackProgress()
+    let totalOverhead = 0
+    let lastSocket
+    return this.client.trackProgress(info => {
+      const socket = this.client.ftp.dataSocket
+      const overhead = tunnelOverhead.get(socket) || 0
+      if (socket !== lastSocket) {
+        totalOverhead += overhead
+        lastSocket = socket
+      }
+      handler({ ...info, bytes: info.bytes - overhead, bytesOverall: info.bytesOverall - totalOverhead })
+    })
   }
 }
 

@@ -143,14 +143,19 @@ for (const secure of [false, true]) {
     }, credentials)
     t.after(() => server.close())
     const session = new Ftp({ proxy, host: 'localhost', port, secure, user: 'test', password: 'test' })
-    await session.writeFile('/sample.txt', 'sample')
-    assert.deepEqual((await session.list('/')).map(entry => entry.name), ['sample.txt'])
-    assert.equal(await session.readFile('/sample.txt'), 'sample')
-    assert.equal(requests.length, 6)
-    for (const [i, authority] of requests.entries()) {
-      if (i % 2 === 0) assert.equal(authority, `localhost:${port}`)
-      else assert.match(authority, /^localhost:\d+$/)
-    }
+    const progress = []
+    await session.withOperationClient(async client => {
+      client.trackProgress(info => progress.push(info))
+      await session.writeFile('/sample.txt', 'sample', undefined, client)
+      assert.equal(progress.at(-1).bytes, 6)
+      assert.equal(await session.readFile('/sample.txt', client), 'sample')
+      assert.equal(progress.at(-1).bytes, 6)
+      assert.equal(progress.at(-1).bytesOverall, 12)
+      assert.deepEqual((await session.list('/', client)).map(entry => entry.name), ['sample.txt'])
+    })
+    assert.equal(requests.length, 4)
+    assert.equal(requests.shift(), `localhost:${port}`)
+    for (const authority of requests) assert.match(authority, /^localhost:\d+$/)
   })
 }
 
@@ -194,5 +199,11 @@ test('a SOCKS download keeps bytes that arrive before the FTP transfer reply', {
   t.after(() => new Promise(resolve => server.close(resolve)))
   const proxy = `socks5://127.0.0.1:${server.address().port}`
   const session = new Ftp({ proxy, host: 'ftp.invalid', user: 'test' })
-  assert.equal(await session.readFile('/sample.txt'), 'prefixsuffix')
+  await session.withOperationClient(async client => {
+    const progress = []
+    client.trackProgress(info => progress.push(info))
+    assert.equal(await session.readFile('/sample.txt', client), 'prefixsuffix')
+    assert.equal(progress.at(-1).bytes, 12)
+    assert.equal(progress.at(-1).bytesOverall, 12)
+  })
 })
