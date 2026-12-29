@@ -1,17 +1,23 @@
 # Electerm Remote
 
-Use two Electerm desktop apps. **LAN** is the default and needs no account or server. **Official** and **Custom server** use one-time Internet invitations. Internet sharing requires both a temporary password and confirmation on the host.
+Use two Electerm desktop apps. **LAN** is the default and needs no account or server. **Official** and **Custom server** support one-time invitations and reusable links. Every Internet connection requires a password and confirmation on the host.
 
 ## Share over the Internet
 
-Both computers need a version with Internet support. The official service is a preview. Its planned address is `remote.electerm.org:443`. Use a custom server until the service launches.
+Both computers need a version with Internet support. The official preview runs at `remote.electerm.org:443`. It allows ten simultaneous pairs and shares 100 GB of server egress per UTC day across all users. Direct WebRTC media does not use this allowance. At the daily limit, invitations and sessions end. Try again after 00:00 UTC or [deploy your own server](https://github.com/electerm/electerm-remote-server) and create a fresh invitation in **Custom server**.
 
 1. On the host, open **Settings → Electerm Remote**. Select **Official** for a free session of up to five minutes, or **Custom server** and enter a trusted server address such as `remote.example.org:443`.
-2. Select **Start sharing**. Send the invitation to the viewer and provide the temporary password separately. The link contains the server address and a one-use room ID. The password stays out of the link.
-3. On the viewer, paste the invitation into **Quick Connect**, check the server address and enter the password. An invitation looks like `electerm-remote://remote.example.org:443/join/0123456789abcdef0123456789abcdef`.
-4. The host must approve control before desktop capture begins. Only approve a viewer you trust with your keyboard and mouse. Use **Sessions** to see when the session ends or to disconnect.
+2. For a one-time invitation, leave the default temporary password mode enabled. For a reusable link, save a **Static password** (12–256 characters). LAN, Official and Custom share the same password settings. With **Static password + Temporary password**, either password works with the reusable link. Each new Internet invitation generates a fresh temporary password.
+3. Select **Start sharing**. Send the link and password separately. The viewer can paste the link into **Quick Connect** and enter the password. Check the server address before connecting.
+4. Approve the request on the host before capture begins. Only approve a viewer you trust with your keyboard and mouse. Use **Sessions** to see when the session ends or to disconnect.
 
-Waiting invitations expire after ten minutes by default. A paired connection has 60 seconds for authentication, approval and setup. After a failed login, declined request, disconnect or time limit, create a fresh invitation. Internet sharing never starts automatically. The LAN startup preference applies only to LAN mode.
+### Save an Internet bookmark
+
+On the viewer, choose **New bookmark** in the session toolbar or paste the full **Static link** into the **Host** field of an **Electerm Remote** bookmark. Give it a name and optionally enter the static password. Leaving the password blank prompts you on each connection. The toolbar never copies the password you used to connect. Open the bookmark next time to skip Quick Connect.
+
+The link uses `electerm-remote://server:port/host/<64 hex digits>`. It contains no password. The same desktop profile generates a different address for each server. Updating the password preserves these addresses. Deleting it retires all of them, even if you later set the same password. Both desktops and the custom broker must support static links.
+
+One-time links use `/join/<32 hex digits>` and cannot be bookmarked. Create a new invitation after each attempt. For a static link, the host resumes listening after a failed login, decline or ordinary viewer disconnect. Stop sharing to go offline. Waiting expires after ten minutes by default, and authentication, approval and setup have a 60-second deadline. After a timeout or session limit, start sharing again using the same static link. Internet sharing never starts on app launch.
 
 The server reserves one slot per pair and starts the session clock when both control channels open. If the pool is full, try later or [deploy your own server](https://github.com/electerm/electerm-remote-server). For a local test on one computer, run the broker and enter `127.0.0.1:8787` as the custom server.
 
@@ -57,7 +63,7 @@ Turn on **Start listening when Electerm opens** to listen automatically after lo
 
 ## Video quality and keyboard shortcuts
 
-During a LAN or Internet session, use the selector next to **Disconnect** to change video quality until you reconnect. For LAN connections, you can also set **Video quality** in the viewer's bookmark. Older hosts keep their own settings and have no live selector.
+During a LAN or Internet session, use the selector next to **Disconnect** to change video quality until you reconnect. For LAN and static Internet connections, you can also set **Video quality** in the viewer's bookmark. Older hosts keep their own settings and have no live selector.
 
 | Preset | Maximum video size | Frame rate limit | Bitrate limit | When to use it |
 | --- | --- | --- | --- | --- |

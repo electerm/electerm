@@ -33,6 +33,7 @@ export function remotePeer (update, video, tabId) {
   const pc = new window.RTCPeerConnection({ iceServers: [] })
   const call = (action, data) => window.pre.runGlobalAsync('remoteDesktop', action, id, data)
   let stream, channel, timer, address, unwatchLayout
+  let relayLimit
   let closed = false
   let internet = false
   let sent = false
@@ -68,6 +69,12 @@ export function remotePeer (update, video, tabId) {
   })
 
   function configure (iceServers) {
+    // Browsers may try multiple TURN URLs even when a direct route works.
+    // Only surface an allocation error if setup actually fails.
+    pc.onicecandidateerror = ({ errorCode }) => {
+      if (errorCode === 486) relayLimit = 'allocations'
+      if (errorCode === 508) relayLimit = 'relayCapacity'
+    }
     pc.setConfiguration({ iceServers })
     pc.onicecandidate = ({ candidate }) => {
       if (closed || !candidate) return
@@ -124,6 +131,8 @@ export function remotePeer (update, video, tabId) {
   }
 
   function setupFailed (reason) {
+    if (internet && relayLimit) return close({ limit: relayLimit })
+    if (internet && reason === window.translate('remoteTimedOut')) return close({ limit: 'setup', amount: 20 })
     // Report transport states only. SDP and candidate details can expose LAN addresses.
     const dtls = pc.sctp?.transport?.state || 'new'
     const hint = ['checking', 'disconnected', 'failed'].includes(pc.iceConnectionState)

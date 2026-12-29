@@ -1,7 +1,8 @@
 /**
  * Generic form renderer driven by config (flattened path)
  */
-import { sshFormValues, syncSavedSshIdentity } from '../../common/ssh-auth-fields.js'
+import { bookmarkFormValues } from './common/init-values.js'
+import { syncSavedSshIdentity } from '../../common/ssh-auth-fields.js'
 import { useEffect, useState, useRef } from 'react'
 import { Form, Tabs } from 'antd'
 import message from '../common/message'
@@ -170,7 +171,7 @@ export default function FormRenderer ({ config, props, onForm }) {
     if (res.enableSsh === false && res.enableSftp === false) {
       return message.warning('SSH and SFTP all disabled')
     }
-    const obj = config.key === 'ssh' ? sshFormValues(form, res, props.formData) : { ...props.formData, ...res }
+    const obj = bookmarkFormValues(config, form, res, props.formData)
     if (!obj.terminalBackground?.terminalBackgroundImagePath) {
       delete obj.terminalBackground
     }

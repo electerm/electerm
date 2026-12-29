@@ -29,7 +29,7 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
   const owner = documents.owner(documentId)
   const robot = hosting && platform.hostInput()
   const internet = server !== undefined
-  if (internet && autoStart) throw new Error('Internet sharing requires a new invitation.')
+  if (internet && autoStart) throw new Error('Start Internet sharing manually.')
   const link = internet
     ? require('./remote-internet').createInternet(server, notify, approve)
     : signaling.createSignaling(host, port, notify)
@@ -47,7 +47,7 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
       type: 'warning',
       title: 'Electerm Remote',
       message: 'Allow this viewer to see and control your desktop?',
-      detail: 'A viewer with your invitation password is requesting keyboard and mouse access through ' +
+      detail: 'A viewer with your remote password is requesting keyboard and mouse access through ' +
         address + ' for up to ' + seconds + ' seconds. Only allow someone you trust.',
       buttons: ['Decline', 'Allow control'],
       defaultId: 0,
@@ -64,7 +64,7 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
   function revoke (revoked) {
     if (revoked === documentId) stop()
   }
-  function notify (type, value) {
+  function notify (type, value, stopped) {
     if (type === 'authenticated') {
       if (!hosting || sharing !== entry || documents.owner(documentId) !== owner || owner.isDestroyed()) return stop()
       const changed = () => {
@@ -83,19 +83,22 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
       if (!hosting) setRemoteFocus(owner, id, false)
     }
     if (documents.owner(documentId) === owner && !owner.isDestroyed()) {
-      owner.send('remote-desktop', { id, type, value, stopped: entry.stopped })
+      owner.send('remote-desktop', { id, type, value, stopped: entry.stopped || stopped })
     }
   }
   documents.on('revoke', revoke)
   const unwatch = platform.watchSession(powerMonitor, stop)
-  const starting = internet
-    ? (hosting ? link.listen() : link.connect(room, password))
-    : (hosting ? passwords.credentials(temporaryPassword(owner, documentId)).then(link.listen) : link.connect(sdp, password))
+  const starting = hosting
+    ? passwords.credentials(internet ? passwords.createTemporaryPassword() : temporaryPassword(owner, documentId)).then(link.listen)
+    : link.connect(internet ? room : sdp, password)
   starting.catch(err => link.close(err.message))
 }
 
 function dispatch (documents, documentId, action, id, data) {
   if (action === 'addresses') return signaling.addresses()
+  if (action === 'staticLink') {
+    return passwords.passwordMode().then(mode => mode === 'temporary' ? null : require('./remote-internet').staticLink(data))
+  }
   if (action === 'passwordMode') return passwords.passwordMode()
   if (action === 'temporaryPassword') {
     if (sharing?.control) throw new Error('Password hidden while sharing.')

@@ -1,3 +1,4 @@
+import { limitNotice } from './limits.js'
 import { remotePeer } from './peer.js'
 import { remotePort } from './lan.js'
 import { maskIPv4 } from '../../common/is-ip.js'
@@ -5,7 +6,7 @@ import message from '../common/message'
 
 // The listener belongs to the desktop window. Navigating away from its
 // settings must not stop the listener or an active session.
-let peer
+let peer, retry
 let saving = Promise.resolve()
 let savedAutoStart = false
 
@@ -30,11 +31,19 @@ export function savePreferences (preferences) {
 export function startHost (autoStart = false) {
   if (peer || window.store.remoteHost.savingPassword) return
   const state = window.store.remoteHost
+  clearTimeout(retry)
+  let reusablePaired = false
   const { host, port } = state.preferences
   const internet = !autoStart && state.network && state.network !== 'lan'
   Object.assign(state, { step: 'starting', error: '', invitation: null })
   peer = remotePeer((type, value, stopped) => {
+    if (type === 'notice') return message.warning(limitNotice(value), 12)
+    if (type === 'paired') {
+      reusablePaired = true
+      return
+    }
     if (type === 'invitation') {
+      state.passwordMode = value.mode
       state.invitation = value
       state.step = 'listening'
       return
@@ -50,8 +59,16 @@ export function startHost (autoStart = false) {
         if (state.step === 'connecting') message.error(window.store.config.hideIP ? maskIPv4(value) : value)
         return startHost()
       }
+      // Wait for the broker to release the previous pair. Never retry an
+      // idle timeout, quota, explicit stop, lock or failed registration.
+      if (reusablePaired && !stopped && !value?.limit) {
+        state.step = 'starting'
+        retry = setTimeout(() => startHost(), 1000)
+        return
+      }
+      if (value?.limit) message.warning(limitNotice(value), 12)
       state.error = value
-      state.step = stopped || (internet && state.step === 'connected') ? 'idle' : 'error'
+      state.step = stopped || (internet && state.step === 'connected' && !value?.limit) ? 'idle' : 'error'
       return
     }
     state.step = type
@@ -61,6 +78,7 @@ export function startHost (autoStart = false) {
 }
 
 export function stopHost () {
+  clearTimeout(retry)
   peer?.close()
   peer = null
   Object.assign(window.store.remoteHost, { step: 'idle', error: '', invitation: null })

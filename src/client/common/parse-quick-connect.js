@@ -246,10 +246,11 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     // Strip trailing slashes (supports pasted URLs like host/ or ssh://host/)
     const input = trimmed.replace(/\/+$/, '')
 
-    // One-use Internet invitations carry no password or arbitrary session options.
-    const invite = input.match(/^electerm-remote:\/\/([a-z\d.-]{1,253}):(\d{1,5})\/join\/([a-f\d]{32})$/i)
+    // Internet links carry no password or arbitrary session options.
+    const invite = input.match(/^electerm-remote:\/\/([a-z\d.-]{1,253}):(\d{1,5})\/(?:join\/([a-f\d]{32})|host\/([a-f\d]{64}))$/i)
     if (invite) {
-      const [, host, port, room] = invite
+      const [, host, port, invitation, permanent] = invite
+      const room = invitation || permanent
       if (!Number(port) || Number(port) > 65535 || host.split('.').some(s => !s || s.length > 63 || /^-|-$/.test(s))) return null
       return { type: 'electerm-remote', host: host.toLowerCase(), port: Number(port), remoteRoom: room.toLowerCase() }
     }

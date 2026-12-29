@@ -1,24 +1,39 @@
 // The broker pairs outbound WebSockets. Only the two desktop apps terminate
 // the inner TLS connection, so OPAQUE proofs bind to the same TLS exporter.
 const tls = require('node:tls')
+const { createHash } = require('node:crypto')
 const { Duplex } = require('node:stream')
 const { once } = require('node:events')
 const WebSocket = require('ws')
 const { certificate, checkSdp } = require('./remote-signaling')
-const { hostLogin, viewerLogin, createTemporaryPassword } = require('./remote-password')
+const { hostLogin, viewerLogin, hostKey, createTemporaryPassword } = require('./remote-password')
 
 const official = 'remote.electerm.org'
 const protocol = 'electerm-remote/internet/1'
-const options = { minVersion: 'TLSv1.3', ALPNProtocols: [protocol] }
+const dualProtocol = 'electerm-remote/internet/2'
+const options = { minVersion: 'TLSv1.3', ALPNProtocols: [dualProtocol, protocol] }
+const staticRoom = /^[a-f0-9]{64}$/
 const roomId = /^[a-f0-9]{32}$/
 const disconnected = { messageKey: 'remotePeerDisconnected' }
 const failed = { messageKey: 'remoteAuthenticationFailed' }
 const timeout = { messageKey: 'remoteTimedOut' }
-const reasons = {
-  4401: 'The session time limit was reached. Start a new invitation to reconnect.',
-  4404: 'Invitation unavailable. Ask the host for a new invitation.',
-  4408: 'Invitation or connection setup timed out.',
-  4429: 'All sessions are in use. Try again later or deploy a custom server at github.com/electerm/electerm-remote-server.'
+// Only forward known categories and bounded numbers from a custom broker.
+// Never display a server-supplied close reason or URL as a trusted notice.
+function limitReason (code, reason, seconds) {
+  const [, kind, raw] = /^([a-z]+)(?::([1-9]\d{0,6}))?$/.exec(String(reason)) || []
+  const amount = Number(raw) || undefined
+  switch (code) {
+    case 4400:
+      if (['bytes', 'frames', 'buffer', 'limit'].includes(kind)) return { limit: kind, amount }
+      break
+    case 4401: return { limit: 'expired', amount: seconds || amount }
+    case 4408:
+      return { limit: ['invitation', 'setup', 'hello'].includes(kind) ? kind : 'timeout', amount }
+    case 4420: return { limit: 'daily', amount }
+    case 4429: return { limit: ['waiting', 'connections'].includes(kind) ? kind : 'sessions', amount }
+    case 4503: return { limit: 'meter' }
+    case 1009: return { limit: 'size' }
+  }
 }
 
 function endpoint (address) {
@@ -32,6 +47,17 @@ function endpoint (address) {
     throw new Error('Invalid server address or port.')
   }
   return { host, port }
+}
+
+async function staticAddress (server) {
+  const key = await hostKey(server)
+  const room = createHash('sha256').update(key).digest('hex')
+  return { key, room, link: 'electerm-remote://' + server + '/host/' + room }
+}
+
+async function staticLink (address) {
+  const { host, port } = endpoint(address)
+  return (await staticAddress(host + ':' + port)).link
 }
 
 function iceConfiguration (list) {
@@ -52,7 +78,7 @@ function createInternet (address, notify, approve) {
   const { host, port } = endpoint(address)
   const server = host + ':' + port
   const scheme = host === '127.0.0.1' ? 'ws' : 'wss'
-  let ws, tunnel, peer, timer, watchdog, limit, seconds, login, keys, invitation
+  let ws, tunnel, peer, timer, watchdog, limit, seconds, login, keys, credentials, reusable
   let closed = false
   let authenticated = false
   let hosting = false
@@ -60,8 +86,9 @@ function createInternet (address, notify, approve) {
   let active = false
   let started = false
   let waiting = false
+  const notices = new Set()
 
-  function close (reason) {
+  function close (reason, stopped = false) {
     if (closed) return
     closed = true
     clearTimeout(timer)
@@ -70,12 +97,12 @@ function createInternet (address, notify, approve) {
     peer?.destroy()
     tunnel?.destroy()
     ws?.close()
-    notify('closed', reason || disconnected)
+    notify('closed', reason || disconnected, stopped)
   }
 
-  function deadline (ms) {
+  function deadline (ms, reason = timeout) {
     clearTimeout(timer)
-    timer = setTimeout(() => close(timeout), ms)
+    timer = setTimeout(() => close(reason), ms)
   }
 
   function heartbeat () {
@@ -96,7 +123,8 @@ function createInternet (address, notify, approve) {
     })
     tunnel.on('error', () => close(disconnected))
     if (hosting) {
-      const listener = tls.createServer({ ...options, ...keys })
+      const ALPNProtocols = credentials.record && credentials.temporary ? options.ALPNProtocols : [protocol]
+      const listener = tls.createServer({ ...options, ...keys, ALPNProtocols })
       listener.on('tlsClientError', () => close(failed))
       const connected = once(listener, 'secureConnection')
       listener.emit('connection', tunnel)
@@ -109,8 +137,9 @@ function createInternet (address, notify, approve) {
       await once(peer, 'secureConnect')
     }
     if (closed) return peer.destroy()
-    if (peer.alpnProtocol !== protocol) return close(failed)
-    if (!hosting) send(login.start(false))
+    if (!options.ALPNProtocols.includes(peer.alpnProtocol)) return close(failed)
+    const dual = peer.alpnProtocol === dualProtocol
+    if (!hosting) send(login.start(dual))
     let step = 0
     let buffer = ''
     peer.setEncoding('utf8')
@@ -123,7 +152,9 @@ function createInternet (address, notify, approve) {
         buffer = buffer.slice(end + 1)
         if (step === 0) {
           if (hosting) {
-            login = hostLogin(peer, invitation.registration(), message)
+            const { record, temporary, isCurrent } = credentials
+            if (isCurrent && !await isCurrent()) return close('Remote password settings changed.', true)
+            login = hostLogin(peer, record || temporary.registration(), message, dual ? temporary.registration() : undefined)
             send(login.loginResponse)
           } else {
             login = login.finish(peer, message)
@@ -132,7 +163,10 @@ function createInternet (address, notify, approve) {
         } else if (step === 1) {
           if (hosting) {
             const proof = login.finish(message)
-            if (!await approve(server, seconds) || closed) return close('Sharing declined.')
+            const current = credentials.isCurrent
+            if (current && !await current()) return close('Remote password settings changed.', true)
+            if (closed || !await approve(server, seconds) || closed) return close('Sharing declined.')
+            if (current && !await current()) return close('Remote password settings changed.', true)
             send(proof)
           } else {
             login.check(message)
@@ -161,10 +195,23 @@ function createInternet (address, notify, approve) {
     })
     ws.on('open', () => {
       heartbeat()
-      ws.send(JSON.stringify(hello))
+      ws.send(JSON.stringify({ ...hello, notices: true }))
     })
     ws.on('ping', heartbeat)
-    ws.on('close', code => close(reasons[code] || (tunnel && !authenticated ? failed : disconnected)))
+    ws.on('close', (code, reason) => {
+      if (code === 4409) return close('This host is already connected. Try again later.')
+      if (code === 4404 && staticRoom.test(hello.room)) return close('Host offline. Ask the host to start sharing on this server.')
+      if (code === 4400 && reusable && !waiting) return close('This server does not support static links. Update the server or use a temporary password.')
+      if (code === 4404) return close('Invitation unavailable. Ask the host for a new invitation.')
+      close(limitReason(code, reason, seconds) || (tunnel && !authenticated ? failed : disconnected))
+    })
+    ws.on('unexpected-response', (req, res) => {
+      res.destroy()
+      if (res.statusCode !== 429) return close('Remote server connection failed. HTTP ' + res.statusCode)
+      const [kind, number] = String(res.headers['x-electerm-limit']).split(':')
+      const amount = /^[1-9]\d{0,6}$/.test(number) ? Number(number) : undefined
+      close({ limit: kind === 'connections' ? 'ipConnections' : 'rate', amount })
+    })
     ws.on('error', err => close('Remote server connection failed. ' + err.message))
     ws.on('message', data => {
       try {
@@ -172,38 +219,49 @@ function createInternet (address, notify, approve) {
         if (Buffer.isBuffer(data) && tunnel) return tunnel.push(data)
         if (typeof data !== 'string' || data.length > 16384) return close(disconnected)
         const msg = JSON.parse(data)
+        if (msg.type === 'notice' && tunnel) {
+          if (!['bandwidth', 'allocations', 'relayCapacity'].includes(msg.limit) || notices.has(msg.limit)) return
+          notices.add(msg.limit)
+          const amount = Number.isInteger(msg.amount) && msg.amount > 0 && msg.amount <= 1000000 ? msg.amount : undefined
+          notify('notice', { limit: msg.limit, amount })
+          return
+        }
         if (msg.type === 'started' && active && !started) {
           started = true
           clearTimeout(timer)
-          limit = setTimeout(() => close(reasons[4401]), seconds * 1000)
+          limit = setTimeout(() => close({ limit: 'expired', amount: seconds }), seconds * 1000)
           notify('lease', seconds)
           return
         }
         if (tunnel || !Number.isInteger(msg.seconds) || msg.seconds < 1 || msg.seconds > 86400) return close(disconnected)
         seconds = host === official ? Math.min(msg.seconds, 300) : msg.seconds
-        if (msg.type === 'waiting' && hosting && !waiting && typeof msg.room === 'string' && roomId.test(msg.room)) {
+        if (msg.type === 'waiting' && hosting && !waiting && typeof msg.room === 'string') {
+          if (reusable ? msg.room !== reusable.room : !roomId.test(msg.room)) return close(disconnected)
           waiting = true
-          deadline(30 * 60 * 1000)
-          const link = 'electerm-remote://' + server + '/join/' + msg.room
-          notify('invitation', { link, seconds, password: invitation.display().password })
+          deadline(30 * 60 * 1000, { limit: 'invitation', amount: 1800 })
+          const link = reusable?.link || 'electerm-remote://' + server + '/join/' + msg.room
+          const mode = !reusable ? 'temporary' : credentials.temporary ? 'both' : 'static'
+          notify('invitation', { link, seconds, mode, password: credentials.temporary?.display().password })
         } else if (msg.type === 'paired' && (!hosting || waiting)) {
-          deadline(60000)
+          if (reusable) notify('paired')
+          deadline(60000, { limit: 'setup', amount: 60 })
           negotiate(iceConfiguration(msg.iceServers)).catch(() => close(authenticated ? disconnected : failed))
         } else close(disconnected)
       } catch { close(disconnected) }
     })
   }
 
-  async function listen () {
+  async function listen (auth = { temporary: createTemporaryPassword() }) {
     hosting = true
-    invitation = createTemporaryPassword()
+    credentials = auth
+    if (auth.record) reusable = await staticAddress(server)
     keys = await certificate()
     await require('@serenity-kit/opaque').ready
-    open({ type: 'host' })
+    open(reusable ? { type: 'host-static', key: reusable.key } : { type: 'host' })
   }
 
   async function connect (room, password) {
-    if (typeof room !== 'string' || !roomId.test(room)) throw new Error('Invalid invitation.')
+    if (typeof room !== 'string' || (!roomId.test(room) && !staticRoom.test(room))) throw new Error('Invalid invitation.')
     login = await viewerLogin(password)
     open({ type: 'join', room })
   }
@@ -233,4 +291,4 @@ function createInternet (address, notify, approve) {
   }
 }
 
-module.exports = { createInternet, endpoint }
+module.exports = { createInternet, endpoint, limitReason, staticLink }

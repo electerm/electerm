@@ -1,3 +1,4 @@
+import { limitNotice, serverLink } from './limits.js'
 import { useEffect, useState } from 'react'
 import { auto } from 'manate/react'
 import { Badge, Button, Input, InputNumber, Radio, Select, Space, Switch } from 'antd'
@@ -8,7 +9,7 @@ import { electermRemoteWikiLink, terminalRemoteLabel } from '../../common/consta
 import HelpIcon from '../common/help-icon'
 import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layout'
 import ActiveSessions from './active-sessions'
-import RemoteQuickConnect from './remote-quick-connect'
+import RemoteQuickConnect, { CopyField } from './remote-quick-connect'
 import { savePreferences, setPassword, startHost, stopHost } from './host'
 import { characterRange, hostActionLabel, hostStatusLabel, passwordLabel } from './labels'
 import './remote.styl'
@@ -17,22 +18,37 @@ const e = window.translate
 const minPasswordLength = 12
 const maxPasswordLength = 256
 
-function InternetInvitation ({ invitation, hideIP }) {
-  const { link, password, seconds } = invitation
-  const fields = [
-    [e('quickConnect'), link, hideIP ? maskIPv4(link) : link],
-    [passwordLabel('temporary'), password, password]
-  ]
+function InternetInvitation ({ invitation, server, hideIP }) {
+  const [preview, setPreview] = useState(null)
+  useEffect(() => {
+    if (invitation || !server) return
+    let disposed = false
+    const timer = setTimeout(async () => {
+      try {
+        const link = await window.pre.runGlobalAsync('remoteDesktop', 'staticLink', null, server)
+        if (!disposed) setPreview({ server, link })
+      } catch (err) {
+        if (!disposed) setPreview({ server, error: err.message })
+      }
+    }, 200)
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+    }
+  }, [server, invitation])
+  const current = preview?.server === server && preview
+  const link = invitation?.link || current?.link
+  if (!link) return current?.error ? <span role='alert' className='settings-error'>{current.error}</span> : null
+  const reusable = invitation?.mode !== 'temporary'
   return (
-    <SettingsSection title={`Internet · ${seconds} s`}>
+    <SettingsSection title={invitation ? `Internet · ${invitation.seconds} s` : 'Internet'}>
       <div className='preferences-row stacked'>
-        <span>Share the invitation and password separately. Approve the viewer before sharing your screen.</span>
-        {fields.map(([label, value, display]) => (
-          <Space.Compact key={label} block className='remote-quick-connect'>
-            <Input readOnly aria-label={label} prefix={label} value={display} onFocus={ev => ev.target.select()} />
-            <Button icon={<CopyOutlined />} aria-label={`${e('copy')} · ${label}`} onClick={() => copy(value)} />
-          </Space.Compact>
-        ))}
+        <CopyField label={reusable ? 'Static link' : e('quickConnect')} value={link} display={hideIP ? maskIPv4(link) : link} />
+        {invitation?.password && <CopyField label={passwordLabel('temporary')} value={invitation.password} />}
+        <span>
+          {reusable && 'Viewers can bookmark this link. Start sharing to accept requests. '}
+          Share the password separately. Each connection requires your approval.
+        </span>
       </div>
     </SettingsSection>
   )
@@ -112,6 +128,7 @@ export default auto(function RemoteSettings () {
   const validPort = Number.isInteger(port) && port > 0 && port <= 65535
   const valid = internet ? network === 'official' || !!customServer.trim() : addresses?.includes(host) && validPort
   const hidden = connected || step === 'connecting'
+  const server = network === 'official' ? 'official' : customServer.trim()
   const endpoint = valid && !savingPassword && { host, port, displayHost }
   const autoLabel = e('remoteListenOnStart')
   const staticLabel = passwordLabel('static')
@@ -170,10 +187,10 @@ export default auto(function RemoteSettings () {
               onChange={ev => { window.store.remoteHost.customServer = ev.target.value }}
             />
           )}
-          {internet && (
+          {internet && !diagnostic?.limit && (
             <span>
-              {network === 'official' ? 'Preview · Five minutes per session. Service launch pending. ' : 'Use a trusted WSS server. '}
-              <a href='https://github.com/electerm/electerm-remote-server' target='_blank' rel='noreferrer'>Deploy a custom server</a>
+              {network === 'official' ? 'Five minutes per session. ' : 'Use a trusted WSS server. '}
+              {serverLink()}
             </span>
           )}
         </div>
@@ -193,15 +210,18 @@ export default auto(function RemoteSettings () {
         )}
         {diagnostic && (
           <div role='alert' className='preferences-row settings-error'>
-            {hideIP ? maskIPv4(diagnostic) : diagnostic}
+            {diagnostic?.limit ? limitNotice(diagnostic) : hideIP ? maskIPv4(diagnostic) : diagnostic}
           </div>
         )}
       </SettingsSection>
       <ActiveSessions />
-      {internet && invitation && !hidden && <InternetInvitation invitation={invitation} hideIP={hideIP} />}
-      {!internet && preferences && !hidden && (
+      {internet && !hidden && (invitation || (idle && hasPassword && valid && !savingPassword)) && (
+        <InternetInvitation invitation={invitation} server={server} hideIP={hideIP} />
+      )}
+      {preferences && !hidden && (
         <SettingsSection title={e('password')}>
           <div className='preferences-row stacked'>
+            {internet && <span>LAN, Official and Custom share the same static password and password mode. Delete the static password to retire all static links.</span>}
             {hasPassword && (
               <Radio.Group
                 aria-label={e('auth')} value={passwordMode}
@@ -212,7 +232,7 @@ export default auto(function RemoteSettings () {
                 <Radio value='both'>{staticLabel} + {passwordLabel('temporary')}</Radio>
               </Radio.Group>
             )}
-            {passwordMode !== 'static' && <TemporaryPassword endpoint={endpoint} />}
+            {!internet && passwordMode !== 'static' && <TemporaryPassword endpoint={endpoint} />}
           </div>
           {idle && (
             <div className='preferences-row stacked'>

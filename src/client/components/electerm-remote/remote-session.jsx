@@ -1,7 +1,10 @@
+import message from '../common/message'
+import { limitNotice } from './limits.js'
 import { PureComponent, createRef } from 'react'
 import { Button, Input, Select } from 'antd'
-import { ReloadOutlined } from '@ant-design/icons'
-import { statusMap } from '../../common/constants'
+import { BookOutlined, ReloadOutlined } from '@ant-design/icons'
+import getInitItem from '../../common/init-setting-item'
+import { settingMap, statusMap, terminalRemoteType } from '../../common/constants'
 import { maskIPv4 } from '../../common/is-ip.js'
 import RemoteSessionShell from '../common/remote-session-shell'
 import RemoteFloatControl from '../common/remote-float-control'
@@ -37,11 +40,25 @@ export default class RemoteSession extends PureComponent {
     this.peer.connect(host, port, password, this.props.tab.remoteRoom)
   }
 
+  handleSaveBookmark = () => {
+    const { host, port, remoteRoom, videoQuality, swapCtrlCmd } = this.props.tab
+    window.store.openBookmarkEdit({
+      ...getInitItem([], settingMap.bookmarks),
+      type: terminalRemoteType,
+      host,
+      port,
+      remoteRoom,
+      videoQuality: videoQuality || defaultQuality,
+      swapCtrlCmd: swapCtrlCmd === true
+    })
+  }
+
   handleQualityChange = value => this.peer.send({ type: 'quality', value })
 
   update = (step, value) => {
     // Only hosts that understand quality requests reply. Older hosts keep
     // their original capture and the viewer omits the live selector.
+    if (step === 'notice') return message.warning(limitNotice(value), 12)
     if (step === 'quality') return this.setState({ quality: value })
     let status = statusMap.processing
     if (step === 'connected') {
@@ -50,6 +67,7 @@ export default class RemoteSession extends PureComponent {
       this.handleQualityChange(isQuality(videoQuality) ? videoQuality : defaultQuality)
       this.detach = bindViewerInput(this.video.current, this.peer, swapCtrlCmd === true)
     } else if (step === 'closed') {
+      if (value?.limit) message.warning(limitNotice(value), 12)
       status = statusMap.error
       this.detach?.()
       this.detach = null
@@ -65,6 +83,11 @@ export default class RemoteSession extends PureComponent {
     const closed = step === 'closed'
     const controls = (
       <>
+        {tab.remoteRoom?.length === 64 && tab.from !== settingMap.bookmarks && (
+          <Button size='small' type='text' aria-label={e('newBookmark')} icon={<BookOutlined />} onClick={this.handleSaveBookmark}>
+            {e('newBookmark')}
+          </Button>
+        )}
         {connected && quality && (
           <Select
             size='small' aria-label={videoQualityLabel()} title={videoQualityLabel()}
@@ -94,7 +117,7 @@ export default class RemoteSession extends PureComponent {
         />
         {!connected && (
           <div className='remote-wait' role='status'>
-            {closed && <span>{config.hideIP ? maskIPv4(value) : value}</span>}
+            {closed && <span role='alert'>{value?.limit ? limitNotice(value) : config.hideIP ? maskIPv4(value) : value}</span>}
             {step === 'password' || closed
               ? (
                 <>
