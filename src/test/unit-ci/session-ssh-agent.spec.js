@@ -788,7 +788,7 @@ describe('SSH agent auth', () => {
     fs.writeFileSync(configPath, [
       'Host target', '  ProxyJump relay', 'Host relay', '  IdentityAgent none',
       'Host *', '  IdentityFile none', '  ForwardAgent yes',
-      '  CertificateFile ~/%n.pub', '  CertificateFile ~/%n-2.pub'
+      '  CertificateFile ~/%n.pub', '  CertificateFile ~\\%n-2.pub'
     ].join('\n'))
     const [target] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
     const [relay] = target.connectionHoppings

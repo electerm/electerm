@@ -1,6 +1,7 @@
 const fs = require('fs')
 const os = require('os')
 const uid = require('../common/uid')
+const { expandKeyPath } = require('../common/ssh-paths')
 const { loadAndConvertAsync } = require('ssh-config-loader')
 const defaultIdentities = require('../common/ssh-default-identities').map(name => '~/.ssh/' + name)
 
@@ -19,8 +20,7 @@ async function prepareEndpoint (bookmark) {
   const certificates = []
   for (const file of bookmark.certificateFiles || []) {
     try {
-      const expanded = file.replace(/^~(?=[/\\]|$)/, () => os.homedir())
-      const certificate = (await fs.promises.readFile(expanded, 'utf8')).trim()
+      const certificate = (await fs.promises.readFile(expandKeyPath(file), 'utf8')).trim()
       if (certificate) certificates.push(certificate)
     } catch (err) {
       console.warn('could not import SSH certificate', file, err.message)
