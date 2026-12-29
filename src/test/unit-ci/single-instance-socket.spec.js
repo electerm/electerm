@@ -297,10 +297,44 @@ test('launches stay queued while the destination loads or awaits login', t => {
   state.readyDocument = 'revoked'
   single.forwardSecondInstance({ argv: ['second'] })
   assert.deepEqual(sent, [])
-  assert.deepEqual(state.pendingLaunches, [{ argv: ['first'] }, { argv: ['second'] }])
+  assert.deepEqual(state.pendingLaunches, ['first', 'second'].map(arg =>
+    ({ channel: 'add-tab-from-command-line', data: { argv: [arg] } })))
   state.readyDocument = 'authorized'
   single.forwardSecondInstance({ argv: ['third'] })
   assert.deepEqual(sent, [{ argv: ['third'] }])
+})
+
+test('OS links and files wait for login in the window that received them', t => {
+  const { paths } = fixture(t)
+  const { app } = load(t, paths)
+  const original = Module._load
+  t.mock.method(Module, '_load', function (name, ...args) {
+    if (name === '../common/runtime-constants') return { isMac: true }
+    if (name === '../common/log') return { info () {} }
+    return original.call(this, name, ...args)
+  })
+  require('../../app/lib/deep-link').setupDeepLinkHandlers()
+  require('../../app/lib/vv-file-open').setupVvFileHandlers()
+  const { registerWindow, removeWindow, getWindowState } = require('../../app/lib/window-manager')
+  const sent = []
+  const win = id => registerWindow({
+    id, isMinimized: () => false, focus () {}, webContents: { send: (...args) => sent.push(args) }
+  })
+  const event = { preventDefault () {} }
+  app.emit('open-url', event, 'ssh://one.example')
+  app.emit('open-file', event, 'one.vv')
+  const first = win(1)
+  const second = win(2)
+  t.after(() => {
+    removeWindow(second)
+    removeWindow(first)
+  })
+  app.emit('open-url', event, 'ssh://two.example')
+  assert.deepEqual(sent, [])
+  const queued = target => getWindowState(target).pendingLaunches.map(({ channel, data }) =>
+    [channel, data.host || data.vvFile])
+  assert.deepEqual(queued(first), [['open-tab', 'one.example'], ['add-tab-from-command-line', 'one.vv']])
+  assert.deepEqual(queued(second), [['open-tab', 'two.example']])
 })
 
 test('a directory alias still hands off to the owner of the same profile', async t => {

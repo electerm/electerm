@@ -73,10 +73,8 @@ const { createDialogLastDir } = require('./dialog-last-dir')
 const {
   registerDeepLink,
   unregisterDeepLink,
-  checkProtocolRegistration,
-  getPendingDeepLink
+  checkProtocolRegistration
 } = require('./deep-link')
-const { getPendingVvFile } = require('./vv-file-open')
 const {
   packInfo,
   appPath,
@@ -477,8 +475,6 @@ function initIpc () {
     registerDeepLink,
     unregisterDeepLink,
     checkProtocolRegistration,
-    getPendingDeepLink,
-    getPendingVvFile,
     // macOS RDP with Control/Command swapped: the renderer sends Cmd as Ctrl,
     // but a registered app-menu accelerator (Cmd+C/V/A/Z/X) is consumed by
     // AppKit before the page sees the keydown, so those keys would never reach

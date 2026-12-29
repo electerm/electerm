@@ -14,7 +14,7 @@
  */
 const { app } = require('electron')
 const log = require('../common/log')
-const globalState = require('./glob-state')
+const { sendLaunch } = require('./window-manager')
 const { isVvFile } = require('../common/vv-file')
 
 /**
@@ -33,28 +33,8 @@ function openVvFileFromOs (filePath) {
     log.warn('open-file for a non-.vv path, ignoring:', filePath)
     return false
   }
-  const win = globalState.get('win')
-  if (win && !win.isDestroyed()) {
-    require('./single-instance').forwardSecondInstance({ vvFile: filePath })
-  } else {
-    globalState.set('pendingVvFile', filePath)
-  }
+  sendLaunch('add-tab-from-command-line', { vvFile: filePath })
   return true
-}
-
-/**
- * Take the file that arrived before the window did, if any.
- * Cleared on read, so a reload does not open it twice.
- *
- * @returns {{vvFile: string}|null}
- */
-function getPendingVvFile () {
-  const pending = globalState.get('pendingVvFile')
-  if (pending) {
-    globalState.set('pendingVvFile', null)
-    return { vvFile: pending }
-  }
-  return null
 }
 
 /**
@@ -71,6 +51,5 @@ function setupVvFileHandlers () {
 
 module.exports = {
   openVvFileFromOs,
-  getPendingVvFile,
   setupVvFileHandlers
 }

@@ -9,8 +9,7 @@ const path = require('path')
 const { createHash } = require('crypto')
 const { app } = require('electron')
 const { appPath } = require('../common/app-props')
-const globalState = require('./glob-state')
-const { getWindowState } = require('./window-manager')
+const { sendLaunch } = require('./window-manager')
 
 // Use the same root as the database adapters, including portable installs.
 function dataDirectory () {
@@ -230,17 +229,7 @@ async function handleSingleInstance (progs, onSecondInstance = forwardSecondInst
 function forwardSecondInstance (data) {
   // Older launchers can still send the full payload instead of an empty probe.
   if (data?.options?.mcp) return
-  const win = globalState.get('win')
-  if (!win) return
-  if (win.isMinimized()) win.restore()
-  win.focus()
-  if (!data) return
-  const state = getWindowState(win)
-  if (state && !globalState.get('desktopDocuments')?.isAuthorized(state.readyDocument)) {
-    state.pendingLaunches.push(data)
-    return
-  }
-  win.webContents.send('add-tab-from-command-line', data)
+  sendLaunch('add-tab-from-command-line', data)
 }
 
 module.exports = {

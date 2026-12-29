@@ -362,7 +362,10 @@ export default (Store) => {
       initWatch(store, profile)
       if (profile) {
         const launches = await window.pre.runGlobalAsync('windowReady')
-        for (const launch of launches) addTabFromCommandLine(store, launch).catch(store.onError)
+        for (const { channel, data } of launches) {
+          if (channel === 'open-tab') store.ipcOpenTab(data)
+          else addTabFromCommandLine(store, data).catch(store.onError)
+        }
       }
       setTimeout(
         () => {
@@ -410,12 +413,6 @@ export default (Store) => {
       window.store.ipcOpenTab(pending)
     }
   }
-  /**
-   * A .vv file that arrived before the window existed -- macOS delivers
-   * 'open-file' during launch, so a cold double-click always lands here. The
-   * payload is the same shape initCommandLine() returns, so it goes through the
-   * same entry point as `electerm /path/to/console.vv`.
-   */
   Store.prototype.checkPendingVvFile = async function () {
     const pending = await window.pre.runGlobalAsync('getPendingVvFile')
     if (pending) {

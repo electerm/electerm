@@ -14,9 +14,7 @@ class GlobalState {
       loadTime: null,
       initTime: null,
       serverPort: null,
-      isSecondInstance: false,
-      pendingDeepLink: null,
-      pendingVvFile: null
+      isSecondInstance: false
     }
   }
 

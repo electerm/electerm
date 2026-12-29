@@ -2,6 +2,7 @@ const globalState = require('./glob-state')
 
 const windows = new Map()
 const windowStates = new Map()
+const startupLaunches = []
 
 function isAlive (win) {
   return !!win && (typeof win.isDestroyed !== 'function' || !win.isDestroyed())
@@ -30,6 +31,26 @@ function windowKey (name, slot) {
   return slot ? name + ':' + slot : name
 }
 
+// macOS may hand us a link or file before the first window exists. Once
+// assigned, only the target window may drain it after installing listeners
+// and signing in, even if another window becomes ready first.
+function sendLaunch (channel, data) {
+  const win = globalState.get('win')
+  if (!isAlive(win)) {
+    if (data) startupLaunches.push({ channel, data })
+    return
+  }
+  if (win.isMinimized()) win.restore()
+  win.focus()
+  if (!data) return
+  const state = getWindowState(win)
+  if (state && !globalState.get('desktopDocuments')?.isAuthorized(state.readyDocument)) {
+    state.pendingLaunches.push({ channel, data })
+    return
+  }
+  win.webContents.send(channel, data)
+}
+
 function registerWindow (win, { initialTab = null, secondary = false, slot, launch, restore = slot !== undefined || !secondary } = {}) {
   const used = new Set(Array.from(windowStates.values(), state => state.slot))
   if (slot === undefined || used.has(slot)) {
@@ -49,7 +70,7 @@ function registerWindow (win, { initialTab = null, secondary = false, slot, laun
     slot,
     restore,
     launch,
-    pendingLaunches: [],
+    pendingLaunches: startupLaunches.splice(0),
     closeAction: 'closeApp',
     oldRectangle: null
   })
@@ -99,6 +120,7 @@ function setCloseAction (win, closeAction) {
 }
 
 module.exports = {
+  sendLaunch,
   windowKey,
   consumeInitialTab,
   getFocusedWindow,

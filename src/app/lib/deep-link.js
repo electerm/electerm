@@ -8,7 +8,7 @@ const log = require('../common/log')
 const {
   isMac
 } = require('../common/runtime-constants')
-const globalState = require('./glob-state')
+const { sendLaunch } = require('./window-manager')
 const { parseQuickConnect } = require('../common/parse-quick-connect')
 
 /**
@@ -112,32 +112,7 @@ function handleDeepLink (url) {
     return
   }
 
-  const win = globalState.get('win')
-
-  if (win) {
-    // If window exists, send message to open new tab
-    if (win.isMinimized()) {
-      win.restore()
-    }
-    win.focus()
-    win.webContents.send('open-tab', parsed)
-  } else {
-    // Store the URL to open when window is ready
-    globalState.set('pendingDeepLink', parsed)
-  }
-}
-
-/**
- * Check if there's a pending deep link to open
- * @returns {object|null} - Pending deep link in the same format as initCommandLine or null
- */
-function getPendingDeepLink () {
-  const pending = globalState.get('pendingDeepLink')
-  if (pending) {
-    globalState.set('pendingDeepLink', null)
-    return pending
-  }
-  return null
+  sendLaunch('open-tab', parsed)
 }
 
 /**
@@ -168,6 +143,5 @@ module.exports = {
   unregisterDeepLink,
   checkProtocolRegistration,
   handleDeepLink,
-  getPendingDeepLink,
   setupDeepLinkHandlers
 }
