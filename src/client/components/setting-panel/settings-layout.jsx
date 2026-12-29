@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import { Input } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
-import HelpIcon, { HelpLink } from '../common/help-icon'
+import HelpIcon from '../common/help-icon'
 import './settings-page.styl'
 
 const notificationGuide = 'https://github.com/electerm/electerm/wiki/Terminal-bell-and-notifications'
@@ -21,12 +21,11 @@ function notificationHelp (name) {
 }
 
 export function SettingsLabel ({ name, label, htmlFor = name, help }) {
-  const link = notificationHelp(name)
+  const link = help || notificationHelp(name)
   return (
     <div className='preferences-label'>
       <label htmlFor={htmlFor}>{label}</label>
-      {link && <HelpLink link={link} label={label} />}
-      {help && <HelpIcon link={help} />}
+      {link && <HelpIcon link={link} />}
     </div>
   )
 }

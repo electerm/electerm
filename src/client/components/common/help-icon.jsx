@@ -5,15 +5,6 @@ import {
 } from 'antd'
 import { QuestionCircleOutlined } from '@ant-design/icons'
 
-export function HelpLink ({ link, label }) {
-  return (
-    <Link
-      className='mg1l' to={link} icon={<QuestionCircleOutlined />}
-      aria-label={window.translate('help') + ' · ' + label}
-    />
-  )
-}
-
 export default memo(props => {
   const { link, title, ...rest } = props
   const cont = title || (

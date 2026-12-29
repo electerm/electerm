@@ -838,8 +838,14 @@ test.describe('Agent tool approvals', () => {
       return urls
     })
     const help = 'https://github.com/electerm/electerm/wiki/Terminal-bell-and-notifications#agent-通知'
-    await client.getByRole('link', { name: zh.agentCompletionNotification }).click()
-    await client.getByRole('link', { name: zh.agentNotificationSound }).click()
+    const link = client.getByRole('tooltip').locator(`a[href="${help}"]`)
+    for (const control of [notify, sound]) {
+      const row = client.locator('.preferences-row').filter({ has: control })
+      await row.getByRole('img', { name: 'question-circle' }).hover()
+      await link.click()
+      await control.hover()
+      await expect(link).toBeHidden()
+    }
     expect(await opened.jsonValue()).toEqual([help, help])
     await expect(notify).toBeChecked()
     await expect(sound).toBeChecked()

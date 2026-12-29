@@ -227,8 +227,19 @@ test('desktop bell permission is requested from settings, never from a bell', as
     await expect(bell.locator('label')).toHaveText(labels.terminalBell)
     await expect(bell).toContainText(labels.terminalBellTabIcon)
     const guide = 'https://github.com/electerm/electerm/wiki/Terminal-bell-and-notifications'
-    await output.getByRole('link', { name: labels.unseenTabOutput }).click()
-    await bell.getByRole('link', { name: labels.terminalBell }).press('Enter')
+    async function openHelp (row, section, touch = false) {
+      const icon = row.getByRole('img', { name: 'question-circle' })
+      if (touch) {
+        await icon.scrollIntoViewIfNeeded()
+        await icon.dispatchEvent('touchstart')
+        await icon.dispatchEvent('touchend')
+      } else {
+        await icon.hover()
+      }
+      await page.getByRole('tooltip').locator(`a[href="${guide}#${section}"]`).click()
+    }
+    await openHelp(output, '标签页未读输出提示')
+    await openHelp(bell, '终端响铃')
     expect(await page.evaluate(() => window.helpUrls)).toEqual([guide + '#标签页未读输出提示', guide + '#终端响铃'])
     expect(await page.evaluate(() => window.requests)).toBe(0)
     await expect(bell).toContainText(labels.terminalBellTabIcon)
@@ -237,8 +248,9 @@ test('desktop bell permission is requested from settings, never from a bell', as
     await options.getByText(labels.terminalBellTabIconAndDesktop, { exact: true }).click()
     expect(await page.evaluate(() => window.requests)).toBe(1)
     await page.evaluate(() => window.store.setConfig({ language: 'en_us' }))
-    await expect(output.getByRole('link')).toHaveAttribute('href', guide + '#unseen-output-in-tabs')
-    await expect(bell.getByRole('link')).toHaveAttribute('href', guide + '#terminal-bell')
+    await openHelp(output, 'unseen-output-in-tabs', true)
+    await openHelp(bell, 'terminal-bell', true)
+    expect(await page.evaluate(() => window.helpUrls.slice(2))).toEqual([guide + '#unseen-output-in-tabs', guide + '#terminal-bell'])
     await page.evaluate(() => {
       document.hasFocus = () => false
       window.store.notifyTabBell(window.store.activeTabId)
