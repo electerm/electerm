@@ -33,7 +33,7 @@ async function loadWidgetStore () {
   }
 }
 
-test('MCP autorun uses the remembered key across launches', async t => {
+async function mockWidgetStore (t) {
   const values = new Map()
   const store = await loadWidgetStore()
   global.window = {
@@ -45,8 +45,48 @@ test('MCP autorun uses the remembered key across launches', async t => {
     }
   }
   t.after(() => { delete global.window })
-  const { rememberApiKey } = await import('../../client/common/widget-api-key.js')
   store.widgetInstances = []
+  store.autoRunWidgets = []
+  return { store, values }
+}
+
+test('the widget switch and sidebar in different windows enable the same launch entry', async t => {
+  const { store: first } = await mockWidgetStore(t)
+  const widgetId = 'probe'
+  const config = { port: 1234 }
+  first.setWidgetAutoRun(widgetId, true, config)
+
+  // The peer has not received the first window's edit yet. Profile commits
+  // merge additions by row ID, so both controls must choose the same ID.
+  const { store: second } = await mockWidgetStore(t)
+  second.widgetInstances = [{ id: 'running', widgetId, config }]
+  second.toggleAutoRunWidget(second.widgetInstances[0])
+  assert.equal(first.autoRunWidgets.length, 1)
+  assert.deepEqual(second.autoRunWidgets, first.autoRunWidgets)
+  assert.equal(second.widgetInstances[0].autoRunId, first.autoRunWidgets[0].id)
+  second.toggleAutoRunWidget(second.widgetInstances[0])
+  assert.deepEqual(second.autoRunWidgets, [])
+})
+
+test('disabling autorun clears old duplicate rows and leaves other widgets alone', async t => {
+  const { store } = await mockWidgetStore(t)
+  const unrelated = { id: 'other', widgetId: 'other', config: {} }
+  store.autoRunWidgets = [
+    { id: 'old-1', widgetId: 'probe', config: {} },
+    { id: 'old-2', widgetId: 'probe', config: {} },
+    unrelated
+  ]
+  store.widgetInstances = ['one', 'two'].map(id => ({
+    id, widgetId: 'probe', autoRun: true, autoRunId: 'old-2'
+  }))
+  store.toggleAutoRunWidget(store.widgetInstances[1])
+  assert.deepEqual(store.autoRunWidgets, [unrelated])
+  assert.deepEqual(store.widgetInstances.map(i => i.autoRun), [false, false])
+})
+
+test('MCP autorun uses the remembered key across launches', async t => {
+  const { store, values } = await mockWidgetStore(t)
+  const { rememberApiKey } = await import('../../client/common/widget-api-key.js')
   async function launch (apiKey) {
     store.autoRunWidgets = [{ widgetId: 'mcp-server', config: { apiKey } }]
     const run = t.mock.fn()
@@ -72,18 +112,7 @@ test('MCP autorun uses the remembered key across launches', async t => {
 })
 
 test('a successful server restart updates an existing autorun entry', async t => {
-  const values = new Map()
-  const store = await loadWidgetStore()
-  global.window = {
-    store,
-    et: { isWebApp: true },
-    localStorage: {
-      getItem: key => values.get(key),
-      setItem: (key, value) => values.set(key, value)
-    }
-  }
-  t.after(() => { delete global.window })
-  store.widgetInstances = []
+  const { store } = await mockWidgetStore(t)
   for (const [widgetId, password] of [['ssh-server', 'test'], ['local-ftp-server', 'ftppass']]) {
     store.autoRunWidgets = [{ id: 'saved', widgetId, config: { autoRun: true, password } }]
     store.runWidget = t.mock.fn()
