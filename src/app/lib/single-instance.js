@@ -6,16 +6,27 @@
 const net = require('net')
 const fs = require('fs')
 const path = require('path')
+const { createHash } = require('crypto')
 const { app } = require('electron')
 const globalState = require('./glob-state')
+
+// Instances with separate DATA_PATH folders share no data, so a launch must not
+// be handed to one that uses another folder. Without DATA_PATH the name stays
+// the same as in earlier versions.
+function getInstanceName () {
+  const { DATA_PATH } = process.env
+  if (!DATA_PATH) return app.getName()
+  const hash = createHash('sha256').update(path.resolve(DATA_PATH)).digest('hex')
+  return app.getName() + '-' + hash.slice(0, 12)
+}
 
 // Get socket path based on platform. Resolved on use, not at require time:
 // create-app.js sets the app name after this module is loaded, and the name is
 // part of the path.
 function getSocketPath () {
-  const appName = app.getName()
+  const instanceName = getInstanceName()
   if (process.platform === 'win32') {
-    return `\\\\.\\pipe\\${appName}-instance-lock`
+    return `\\\\.\\pipe\\${instanceName}-instance-lock`
   }
   // Both launches must choose a private directory before sending CLI data.
   // A stale XDG_RUNTIME_DIR should not prevent the app from starting.
@@ -23,7 +34,7 @@ function getSocketPath () {
   for (const base of [process.env.XDG_RUNTIME_DIR, userData]) {
     if (!base || !path.isAbsolute(base)) continue
     const dir = path.join(base, 'run')
-    const socketPath = path.join(dir, appName + '-instance.sock')
+    const socketPath = path.join(dir, instanceName + '-instance.sock')
     // Leave room for the terminator in sockaddr_un, including on macOS.
     if (Buffer.byteLength(socketPath) > 103) continue
     try {
