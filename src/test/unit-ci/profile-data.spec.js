@@ -31,6 +31,19 @@ test('config saves merge edits from the same snapshot and keep the first conflic
   assert.equal(profile.pending(), null)
 })
 
+test('workspace overwrites keep the winning tabs and layout together while merging an independent rename', () => {
+  const base = { name: 'Shared', layout: 'c2', tabsByBatch: { 0: [], 1: [] } }
+  const narrow = { ...base, layout: 'c1', tabsByBatch: { 0: [] } }
+  const wide = { ...base, layout: 'c3', tabsByBatch: { ...base.tabsByBatch, 2: [{ srcId: 'extra' }] } }
+  const tabs = { ...base, tabsByBatch: { 0: [], 1: [{ srcId: 'other' }] } }
+  for (const [after, current] of [[wide, narrow], [narrow, wide], [tabs, narrow], [narrow, tabs]]) {
+    const result = mergeFields(base, { ...after, name: 'Renamed' }, current, 'workspaces')
+    assert.deepEqual(result, { conflict: true, merged: { ...current, name: 'Renamed' } })
+  }
+  assert.deepEqual(mergeFields(base, wide, { ...base, name: 'Renamed' }, 'workspaces'),
+    { conflict: false, merged: { ...wide, name: 'Renamed' } })
+})
+
 test('order merges preserve unrelated inserts and deletions, including group membership', () => {
   assert.deepEqual(mergeOrder(['a', 'b'], ['b', 'a', 'd'], ['b', 'c']).value, ['b', 'c', 'd'])
   assert.deepEqual(mergeOrder(['a', 'b'], ['a', 'c', 'd', 'b'], ['x', 'a', 'b']).value, ['x', 'a', 'c', 'd', 'b'])

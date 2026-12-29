@@ -79,6 +79,10 @@ function mergeFields (before, after, current, name) {
   let conflict = false
   const changedConnection = ['bookmarks', 'profiles', 'aiConfigs'].includes(name) &&
     [...connectionKeys].some(key => !equal(current[key], before[key]) && !equal(current[key], after[key]))
+  // Batch indices refer to panes in this particular layout. A competing
+  // overwrite must not splice tabs from a different layout into the winner.
+  const changedWorkspace = name === 'workspaces' &&
+    (current.layout !== before.layout || !equal(current.tabsByBatch, before.tabsByBatch))
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (['__proto__', 'constructor', 'prototype', '_id'].includes(key)) continue
     if (name && key === 'id') continue
@@ -86,7 +90,9 @@ function mergeFields (before, after, current, name) {
     const value = after[key]
     const saved = current[key]
     if (equal(old, value) || equal(saved, value)) continue
-    if (changedConnection && connectionKeys.has(key)) {
+    if (changedWorkspace && (key === 'layout' || key === 'tabsByBatch')) {
+      conflict = true
+    } else if (changedConnection && connectionKeys.has(key)) {
       conflict = true
     } else if (equal(old, saved)) {
       if (value === undefined) delete merged[key]
