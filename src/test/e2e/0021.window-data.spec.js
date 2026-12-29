@@ -213,10 +213,6 @@ test('a new bookmark saved to a deleted group remains visible in the default gro
     await app.close()
   }
 })
-  } finally {
-    await app.close()
-  }
-})
 
 test('saving history to a folder deleted by a peer keeps the bookmark visible', async () => {
   const app = await electron.launch(appOptions)
