@@ -234,6 +234,7 @@ function groupMoveConflicts (groups, { added, removed, updates }, retained, unas
 
 function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notify }) {
   const collections = new Set(tables.filter(name => !['data', 'lastStates', 'dbUpgradeLog', 'log'].includes(name)))
+  const deletedProfileIds = new Set()
   let pending
 
   // Both adapters share one queue, including NeDB's asynchronous read/write
@@ -246,6 +247,27 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
     const barrier = result.then(done, done)
     pending = barrier
     return result
+  }
+
+  // The form displays the ID before Save. Coordinate the original short
+  // names across open forms as well as the records already on disk.
+  function reserveProfileId (state, windows, localIds) {
+    return enqueue(async () => {
+      if (!localIds) {
+        delete state.profileDraftId
+        return
+      }
+      const rows = await dbAction('profiles', 'find', {})
+      const used = new Set([...localIds, ...rows.map(p => p._id)])
+      for (const peer of windows) {
+        if (peer !== state && peer.profileDraftId) used.add(peer.profileDraftId)
+      }
+      let n = Math.max(rows.length, localIds.length)
+      let id = 'PROFILE' + (n || '')
+      while (used.has(id) || deletedProfileIds.has(id)) id = 'PROFILE' + ++n
+      state.profileDraftId = id
+      return id
+    })
   }
 
   // Bookmark rows and their memberships are saved separately. File only
@@ -342,6 +364,8 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
         continue
       }
       await dbAction(name, 'remove', { _id: item.id }, {})
+      // Another window can still be editing this ID until the app exits.
+      if (name === 'profiles') deletedProfileIds.add(item.id)
       changed = true
     }
     for (const [before, after] of updates) {
@@ -434,7 +458,7 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
     })
   }
 
-  return { enqueue, commit, collections, pending: () => pending }
+  return { enqueue, commit, reserveProfileId, collections, pending: () => pending }
 }
 
 module.exports = { createProfileData, mergeFields, mergeOrder }

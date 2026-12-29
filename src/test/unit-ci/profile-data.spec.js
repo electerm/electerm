@@ -185,6 +185,24 @@ for (const adapter of ['sqlite', 'nedb']) {
     assert.deepEqual(await dbAction('addressBookmarksLocal', 'find', {}), [])
   })
 
+  test(adapter + ' reserves short profile IDs across drafts, saves and deletions', async t => {
+    const { profile } = openDb(t)
+    const windows = [{}, {}]
+    const reserve = (i, ids = []) => profile.reserveProfileId(windows[i], windows, ids)
+    assert.deepEqual(await Promise.all([reserve(0), reserve(1)]), ['PROFILE', 'PROFILE1'])
+    await reserve(0, null)
+    assert.equal(await reserve(0), 'PROFILE')
+    const item = { id: 'PROFILE', name: 'Personal' }
+    const save = (added, removed) => profile.commit(1, 'profiles', { added, removed, updates: [] })
+    await save([item], [])
+    await reserve(0, null)
+    assert.equal(await reserve(1), 'PROFILE1')
+    await save([], [item])
+    // An editor can still hold the deleted row. Reusing its ID could
+    // apply a stale edit to an unrelated profile.
+    assert.equal(await reserve(0), 'PROFILE2')
+  })
+
   test(adapter + ' treats competing default profile selections as one change', async t => {
     const { dbAction, profile } = openDb(t)
     const old = { id: 'old', isDefault: true }

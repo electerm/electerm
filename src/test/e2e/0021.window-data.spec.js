@@ -464,6 +464,7 @@ test('two profile forms can save independent new profiles from the same list', a
       })
       await page.getByRole('tab', { name: heading, exact: true }).click()
       await page.locator('.setting-tabs-profile input#name').fill(names[index])
+      await expect(page.locator('.setting-tabs-profile .form-wrap > p')).toHaveText('ID: PROFILE' + (index || ''))
     }
     for (const [index, page] of pages.entries()) {
       await page.locator('.setting-tabs-profile button[type=submit]').click()
@@ -471,7 +472,9 @@ test('two profile forms can save independent new profiles from the same list', a
     }
     for (const page of pages) await page.evaluate(() => window.store.hideSettingModal())
     for (const page of pages) {
-      await expect.poll(() => page.evaluate(() => window.store.profiles.map(p => p.name).sort())).toEqual(names)
+      await expect.poll(() => page.evaluate(() =>
+        Object.fromEntries(window.store.profiles.map(p => [p.id, p.name]))
+      )).toEqual({ PROFILE: names[0], PROFILE1: names[1] })
     }
   } finally {
     await app.close()

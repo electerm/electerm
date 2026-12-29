@@ -549,6 +549,10 @@ function initIpc () {
     saveAIChatImageTurn: authorizedOwner((owner, row) =>
       writeProfile(owner, 'aiChatHistory', () => saveAIChatImageTurn(row))),
     commitProfileChange: authorizedOwner(profile.commit),
+    reserveProfileId: authorizedOwner((owner, ids) => {
+      const state = getWindowState(getWindowByWebContents(owner))
+      return profile.reserveProfileId(state, getWindows().map(getWindowState), ids)
+    }),
     readProfile: authorizedAction(name => profile.enqueue(() => {
       if (name === 'config') return sharedSettings()
       if (!profile.collections.has(name)) throw new Error('Unknown profile collection')
