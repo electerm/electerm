@@ -172,6 +172,51 @@ for (const adapter of ['sqlite', 'nedb']) {
     return { commit, read }
   }
 
+  test(adapter + ' rejects a missing or inconsistent row ID before deleting anything', async t => {
+    const { dbAction, profile } = openDb(t)
+    const item = { id: 'keep', name: 'original' }
+    const save = (added, removed) => profile.commit(1, 'quickCommands', { added, removed, updates: [] })
+    await save([item], [])
+    for (const invalid of [{}, { id: '' }, { id: {} }, { id: 'a', _id: 'b' }]) {
+      await assert.rejects(save([invalid], [item]), /Invalid quickCommands ID/)
+      assert.deepEqual(await dbAction('quickCommands', 'find', {}), [{ _id: 'keep', name: 'original' }])
+    }
+  })
+
+  test(adapter + ' preserves numeric bookmark IDs and references from older backups across edits', async t => {
+    const { dbAction, profile } = openDb(t)
+    const save = changes => profile.commit(1, 'bookmarks', { added: [], removed: [], updates: [], ...changes })
+    const bookmark = { id: 42, title: 'legacy' }
+    await save({ added: [bookmark] })
+    await profile.commit(1, 'bookmarkGroups', {
+      added: [{ id: 'default', bookmarkIds: [42] }], removed: [], updates: []
+    })
+    const [group] = await dbAction('bookmarkGroups', 'find', {})
+    const [row] = await dbAction('bookmarks', 'find', {})
+    assert.equal(row._id, group.bookmarkIds[0])
+    const edited = { ...bookmark, title: 'changed' }
+    assert.equal(await save({ updates: [[bookmark, edited]] }), false)
+    assert.equal(await save({ removed: [edited] }), false)
+    assert.deepEqual(await dbAction('bookmarks', 'find', {}), [])
+  })
+
+  test(adapter + ' keeps a concurrently edited bookmark visible after a bulk folder deletion', async t => {
+    const { dbAction, profile } = openDb(t)
+    const save = (owner, name, changes) => profile.commit(owner, name, {
+      added: [], removed: [], updates: [], ...changes
+    })
+    const home = { id: 'default', bookmarkIds: [] }
+    const folder = { id: 'folder', bookmarkIds: ['a', 'b'] }
+    const items = [{ id: 'a' }, { id: 'b' }]
+    await save(1, 'bookmarks', { added: items })
+    await save(1, 'bookmarkGroups', { added: [home, folder] })
+    await save(1, 'bookmarks', { updates: [[items[0], { id: 'a', title: 'winner' }]] })
+    assert.equal(await save(2, 'bookmarks', { removed: items }), true)
+    await save(2, 'bookmarkGroups', { removed: [folder] })
+    assert.deepEqual(await dbAction('bookmarks', 'find', {}), [{ _id: 'a', title: 'winner' }])
+    assert.deepEqual(await dbAction('bookmarkGroups', 'find', {}), [{ _id: 'default', bookmarkIds: ['a'] }])
+  })
+
   test(adapter + ' files new bookmarks in default when another window deleted their destination', async t => {
     const { dbAction, profile } = openDb(t)
     const save = (owner, name, change) => profile.commit(owner, name, { added: [], removed: [], updates: [], ...change })

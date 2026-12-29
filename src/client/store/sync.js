@@ -23,7 +23,7 @@ import { collectUncategorizedBookmarks } from '../common/bookmark-uncategorized'
 import dayjs from 'dayjs'
 import parseJsonSafe from '../common/parse-json-safe'
 import { runImportTask } from '../common/import-task'
-import { validateImportIds } from '../common/validate-import-ids.js'
+import { normalizeImportIds } from '../common/validate-import-ids.js'
 import { encodeSyncData, decryptSyncData, isJSONArray } from '../common/sync-data-codec'
 
 const e = window.translate
@@ -89,7 +89,8 @@ function applyImportedConfig (store, config, { fromBackup = false } = {}) {
 }
 
 function prepareImportedItems (store, name, rows) {
-  validateImportIds(rows, name)
+  rows = normalizeImportIds(rows, name)
+  if (new Set(rows.map(row => row.id)).size !== rows.length) throw new Error('Duplicate ' + name + ' ID')
   if (name === settingMap.terminalThemes) return store.fixThemes(rows)
   if (name === settingMap.bookmarks) return fixBookmarks(rows)
   return rows
@@ -545,7 +546,7 @@ export default (Store) => {
     }
     // Reading and encrypting the selected tables is asynchronous. A change to
     // the destination, encryption password, or selection cancels this snapshot.
-    if (revision !== window.et?.profileRevision) return automatic ? staleProfile : false
+    if (revision !== window.et?.profileRevision || window.et?.profileImporting?.()) return automatic ? staleProfile : false
     if (!equal(options, getUploadOptions(store, type)) || (automatic && !autoUploadEnabled(store))) {
       return false
     }
@@ -678,7 +679,7 @@ export default (Store) => {
       }
       staged.set(n, arr)
     }
-    if (revision !== window.et?.profileRevision) {
+    if (revision !== window.et?.profileRevision || window.et?.profileImporting?.()) {
       throw new Error('Local data changed during download. Review the changes and try again.')
     }
     action(() => {

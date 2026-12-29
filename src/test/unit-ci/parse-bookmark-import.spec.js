@@ -68,8 +68,19 @@ describe('parseBookmarkImport', () => {
     assert.throws(() => parseBookmarkImport({
       bookmarks: [valid], bookmarkGroups: [{ id: ['bad'] }]
     }), /bookmarkGroups\[0\]\.id/)
-    const compatible = [{ host: 'new.example' }, { host: 'legacy.example', id: 42 }]
-    assert.deepEqual(parseBookmarkImport(compatible).bookmarks, compatible)
+    assert.throws(() => parseBookmarkImport({ ...valid, _id: 'other' }), /Inconsistent bookmarks/)
+  })
+
+  test('assigns distinct IDs and uses legacy storage IDs before building group memberships', () => {
+    const { bookmarks, bookmarkGroups } = parseBookmarkImport({
+      bookmarks: [{ host: 'one' }, { host: 'two' }, { host: 'old', _id: 'old' }, { id: 42 }],
+      bookmarkGroups: [{ _id: 'group', bookmarkIds: ['old'] }]
+    })
+    assert.ok(bookmarks[0].id && bookmarks[1].id)
+    assert.notEqual(bookmarks[0].id, bookmarks[1].id)
+    assert.deepEqual(bookmarks[2], { host: 'old', id: 'old' })
+    assert.equal(bookmarks[3].id, 42)
+    assert.deepEqual(bookmarkGroups, [{ id: 'group', bookmarkIds: ['old'] }])
   })
 
   test('an object that is not bookmarks is reported instead of importing nothing', () => {

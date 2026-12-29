@@ -61,9 +61,9 @@ export function observeProfile (store) {
     }
     const rows = buildInitData(data, [name])[name]
     const items = name === 'bookmarks' ? rows.map(upgradeSshBookmark) : rows
-    // Seed before publishing. The store watcher must see this as already
-    // persisted, including when an import is restarted after cancellation.
-    refsStatic.add('oldState-' + name, copy(items))
+    // As at startup, compare against the actual rows on disk. An inferred
+    // SSH auth type is a local upgrade until the watcher saves it.
+    refsStatic.add('oldState-' + name, copy(rows))
     store[name] = items
     if (name === 'bookmarks') store.bookmarksMap = new Map(store.bookmarks.map(d => [d.id, d]))
     if (name === 'autoRunWidgets') store.refreshWidgetInstances()
@@ -169,6 +169,7 @@ export function observeProfile (store) {
       }
       window.et.profileBusy = () => [...states].some(([name, s]) =>
         shared.has(name) && (s.dirty || s.reading || s.pending || s.paused))
+      window.et.profileImporting = () => [...states].some(([name, s]) => shared.has(name) && s.paused)
       autoRun(() => {
         editing = store.showModal === modals.setting ? store.settingTab : null
         if (editing === settingMap.setting) {
@@ -183,10 +184,16 @@ export function observeProfile (store) {
       const s = state(name)
       const { stop, start } = watcher
       watcher.stop = () => {
+        // An in-flight sync may already be reading the collections that
+        // the import will clear and refill before restarting the watcher.
+        if (shared.has(name)) window.et.profileRevision++
         s.paused = true
         stop()
       }
       watcher.start = () => {
+        // A manual transfer may have started while the data was partial.
+        // Invalidate it even if the import was rolled back without a save.
+        if (s.paused && shared.has(name)) window.et.profileRevision++
         s.paused = false
         start()
         refresh(name)

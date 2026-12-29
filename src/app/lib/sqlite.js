@@ -110,14 +110,18 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     }
     return {
       ...r,
-      _id: row._id
+      _id: Number.isFinite(r._id) ? r._id : row._id
     }
   }
 
   function toRow (doc, dbName) {
     const _id = doc._id || doc.id || uid()
     const copy = { ...doc }
-    delete copy._id
+    // SQLite's TEXT key turns a legacy numeric ID such as 42 into "42.0".
+    // Keep its original type alongside the payload so a peer can match the
+    // same bookmark, membership and order entries after a refresh.
+    if (Number.isFinite(_id)) copy._id = _id
+    else delete copy._id
     delete copy.id
     const jsonStr = JSON.stringify(copy)
     return {

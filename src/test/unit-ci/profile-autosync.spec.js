@@ -92,6 +92,44 @@ test('a failed upload does not continuously retry on-change sync', async t => {
   assert.equal(window.upload.mock.callCount(), 1)
 })
 
+test('pausing an import invalidates an in-flight upload and retries after the watcher restarts', async t => {
+  const { profile, store } = await setup(t)
+  const watcher = { start () {}, stop () {} }
+  profile.track('bookmarks', watcher)
+  window.getData.mock.mockImplementationOnce(() => watcher.stop())
+  await profile.commit('bookmarks', {})
+  await settle()
+  assert.equal(window.upload.mock.callCount(), 0)
+  store.config.syncSetting.cloudSyncPassword = 'test'
+  store.config.dataSyncSelected = 'settings'
+  assert.equal(await store.uploadSettingAction('cloud'), false)
+  assert.equal(window.upload.mock.callCount(), 0)
+  watcher.start()
+  await settle()
+  assert.equal(window.upload.mock.callCount(), 1)
+  assert.equal(store.onError.mock.callCount(), 0)
+})
+
+test('a download cannot replace rows during an import, even if it finishes after cancellation', async t => {
+  const { profile, store } = await setup(t)
+  const watcher = { start () {}, stop () {} }
+  profile.track('bookmarks', watcher)
+  const response = Promise.withResolvers()
+  const files = { 'bookmarks.json': { content: '[]' } }
+  window.upload.mock.mockImplementation(() => response.promise)
+  store.setItems = t.mock.fn()
+  const download = store.downloadSettingAction('cloud')
+  watcher.stop()
+  const startedWhilePaused = store.downloadSettingAction('cloud')
+  window.upload.mock.mockImplementationOnce(async () => ({ files }))
+  await assert.rejects(store.downloadSettingAction('cloud'), /Local data changed/)
+  watcher.start()
+  response.resolve({ files })
+  await assert.rejects(download, /Local data changed/)
+  await assert.rejects(startedWhilePaused, /Local data changed/)
+  assert.equal(store.setItems.mock.callCount(), 0)
+})
+
 test('a cancelled upload does not consume the shared sync interval', async t => {
   const { store, snapshot, changeConfig, ipc } = await setup(t, 5)
   window.getData.mock.mockImplementationOnce(changeConfig)

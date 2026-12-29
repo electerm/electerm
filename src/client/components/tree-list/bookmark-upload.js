@@ -4,27 +4,14 @@
 
 import { importBookmarksById } from '../../common/import-bookmarks-by-id.js'
 import copy from 'json-deep-copy'
-import { uniq, isPlainObject } from 'lodash-es'
+import { uniq } from 'lodash-es'
 import { action } from 'manate'
-import uid from '../../common/uid'
 import { fixBookmarks } from '../../common/db-fix'
 import { runImportTask } from '../../common/import-task'
 import { collectUncategorizedBookmarks } from '../../common/bookmark-uncategorized'
 import parseBookmarkImport from '../../common/parse-bookmark-import'
 
 const e = window.translate
-
-function fixBookmarksId (bookmarks) {
-  return bookmarks.map(item => {
-    if (!isPlainObject(item)) {
-      return null
-    }
-    if (!item.id) {
-      item.id = uid()
-    }
-    return item
-  }).filter(Boolean)
-}
 
 // Merge category memberships while retaining titles the user already assigned.
 function mergeGroups (byId, groups) {
@@ -71,7 +58,7 @@ export const bookmarkUpload = action(async (file, { overwrite = false } = {}) =>
       {
         label: e('bookmarks'),
         items: parsed.bookmarks,
-        process: chunk => imported.push(...fixBookmarks(fixBookmarksId(chunk)))
+        process: chunk => imported.push(...fixBookmarks(chunk))
       },
       {
         label: e('bookmarkCategory'),

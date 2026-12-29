@@ -1,14 +1,28 @@
-// A single unbindable ID rolls back the entire SQLite insert. Check both
-// fields used by db.insert before publishing the batch to the store.
+import uid from './uid.js'
+
+// A single unbindable ID rolls back the entire SQLite insert.
 export function validateImportIds (rows, name) {
   if (!Array.isArray(rows)) throw new Error(`Expected an array of ${name}`)
   for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
+    if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error(`Invalid ${name}[${i}]`)
     for (const key of ['id', '_id']) {
-      const id = rows[i]?.[key]
+      const id = row[key]
       // Missing IDs can be generated on import. Older exports can use numbers.
       if (id != null && typeof id !== 'string' && !Number.isFinite(id)) {
         throw new Error(`Invalid ${name}[${i}].${key}: expected a string or number`)
       }
     }
+    if (row.id && row._id && row.id !== row._id) throw new Error(`Inconsistent ${name}[${i}] ID`)
   }
+}
+
+// Assign IDs before diffing or building category memberships. Both the
+// watcher and the database must see the same ID, including on later edits.
+export function normalizeImportIds (rows, name) {
+  validateImportIds(rows, name)
+  return rows.map(({ _id, ...item }) => {
+    item.id = item.id || _id || uid()
+    return item
+  })
 }

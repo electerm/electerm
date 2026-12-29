@@ -225,8 +225,8 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
     return result
   }
 
-  // The form saves a new bookmark and its membership separately. If its
-  // destination vanished, file only live, still unassigned IDs in default.
+  // Bookmark rows and their memberships are saved separately. File only
+  // live, still unassigned IDs in default after applying all group changes.
   async function recoverBookmarks (ids) {
     const groups = await dbAction('bookmarkGroups', 'find', {})
     const home = groups.find(group => group._id === 'default') || groups[0]
@@ -235,15 +235,36 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
       for (const id of group.bookmarkIds || []) ids.delete(id)
     }
     const live = []
-    for (const id of ids) {
-      if (await dbAction('bookmarks', 'findOne', { _id: id })) live.push(id)
+    if (ids.size > 100) {
+      const existing = new Set((await dbAction('bookmarks', 'find', {})).map(item => item._id))
+      for (const id of ids) if (existing.has(id)) live.push(id)
+    } else {
+      for (const id of ids) {
+        if (await dbAction('bookmarks', 'findOne', { _id: id })) live.push(id)
+      }
     }
     if (!live.length) return
     const bookmarkIds = [...(home.bookmarkIds || []), ...live]
     await dbAction('bookmarkGroups', 'update', { _id: home._id }, { ...home, bookmarkIds }, { upsert: false })
+    return true
   }
 
   async function changeRows (name, { added, removed, updates, order }) {
+    // Fail before removing old rows if any replacement cannot be addressed
+    // consistently by both the watcher and the database.
+    function checkId (item) {
+      const id = item?.id
+      if (!id || (typeof id !== 'string' && !Number.isFinite(id)) || (item._id != null && item._id !== id)) {
+        throw new Error('Invalid ' + name + ' ID')
+      }
+    }
+    added.forEach(checkId)
+    removed.forEach(checkId)
+    for (const [before, after] of updates) {
+      checkId(before)
+      checkId(after)
+      if (before.id !== after.id) throw new Error('Invalid ' + name + ' ID')
+    }
     const inserts = new Map()
     const retained = new Set()
     const unassigned = new Set()
@@ -290,6 +311,11 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
         continue
       }
       await dbAction(name, 'remove', { _id: item.id }, {})
+      if (name === 'bookmarkGroups') {
+        // A bulk deletion can remove a folder even when another window's
+        // edit prevented deletion of one of its bookmarks.
+        for (const id of item.bookmarkIds || []) unassigned.add(id)
+      }
     }
     for (const [before, after] of updates) {
       const { id } = before
@@ -311,7 +337,7 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
       else if (!equal(current, item)) conflict = true
     }
     if (inserts.size) await dbAction(name, 'insert', [...inserts.values()].map(toRow))
-    if (unassigned.size) await recoverBookmarks(unassigned)
+    if (unassigned.size && await recoverBookmarks(unassigned)) refresh = true
     if (order) {
       const query = { _id: name + ':order' }
       const saved = await dbAction('data', 'findOne', query)

@@ -80,6 +80,47 @@ test('two windows merge concurrent settings and bookmark edits without echoing s
   }
 })
 
+test('a peer can edit and delete an SSH bookmark after its authentication type is inferred', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const [first, second] = await twoWindows(app)
+    await first.evaluate(() => window.store.addSshConfigs([{
+      type: 'ssh', host: 'imported.example', privateKeyPath: '/fixture/key'
+    }]))
+    const bookmark = page => page.evaluate(() => window.store.bookmarks.find(b => b.host === 'imported.example'))
+    await expect.poll(() => bookmark(second)).toMatchObject({ authType: 'privateKey' })
+    const { id } = await bookmark(second)
+    await second.evaluate(id => window.store.editItem(id, { username: 'edited' }, 'bookmarks'), id)
+    await expect.poll(() => bookmark(first)).toMatchObject({ username: 'edited' })
+    await second.evaluate(id => window.store.delItem({ id }, 'bookmarks'), id)
+    await expect.poll(() => bookmark(first)).toBeUndefined()
+  } finally {
+    await app.close()
+  }
+})
+
+test('replacement imports keep generated and legacy IDs stable across windows', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const [first, second] = await twoWindows(app)
+    const saved = await first.evaluate(async () => {
+      const { store } = window
+      const quickCommands = [{ name: 'one' }, { name: 'two' }, { _id: 'legacy', name: 'three' }]
+      await store.importAll({ fileContent: JSON.stringify({ quickCommands }) })
+      return store.quickCommands
+    })
+    expect(saved.map(cmd => cmd.name)).toEqual(['one', 'two', 'three'])
+    expect(saved.every(cmd => cmd.id)).toBe(true)
+    expect(new Set(saved.map(cmd => cmd.id)).size).toBe(3)
+    expect(saved[2].id).toBe('legacy')
+    await expect.poll(() => second.evaluate(() => window.store.quickCommands)).toEqual(saved)
+    await second.evaluate(id => window.store.editItem(id, { name: 'edited' }, 'quickCommands'), saved[0].id)
+    await expect.poll(() => first.evaluate(() => window.store.quickCommands[0].name)).toBe('edited')
+  } finally {
+    await app.close()
+  }
+})
+
 test('restore keeps distinct bookmark sessions across app quit and forgets a closed window', async () => {
   let app = await electron.launch(appOptions)
   try {
