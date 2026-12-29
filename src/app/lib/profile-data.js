@@ -53,9 +53,14 @@ function mergeOrder (before, after, current) {
 // An endpoint and its authentication fields describe one connection. Never
 // combine credentials edited in one window with a host changed in another.
 const connectionKeys = new Set([
-  'type', 'host', 'port', 'username', 'password', 'passphrase', 'privateKey',
-  'privateKeyPath', 'authType', 'identityFiles', 'certificatePath', 'proxy',
-  'connectionHoppings', 'profileId', 'baseURLAI', 'apiPathAI', 'apiKeyAI', 'proxyAI'
+  'type', 'host', 'port', 'proxy', 'proxyCommand', 'hasHopping', 'connectionHoppings',
+  'username', 'user', 'domain', 'password', 'authType', 'profile', 'usePasswordManager',
+  'privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath',
+  'identityFiles', 'identitiesOnly', 'discoverSshKeysWithPassword',
+  'useSshAgent', 'sshAgent', 'agentIdentity', 'agentForward',
+  'isMFA', 'interactiveValues', 'ignoreKeyboardInteractive', 'loginPrompt', 'passwordPrompt',
+  'secure', 'nla', 'tls', 'ca', 'hostSubject',
+  'baseURLAI', 'apiPathAI', 'apiKeyAI', 'authHeaderNameAI', 'proxyAI'
 ])
 
 const record = value => value && typeof value === 'object' && !Array.isArray(value)
@@ -86,7 +91,10 @@ function mergeFields (before, after, current, name) {
       merged[key] = order.value
       conflict ||= order.conflict
     } else if (key !== 'syncSetting' && record(saved) && record(value) && (old === undefined || record(old))) {
-      const child = mergeFields(old || {}, value, saved)
+      // SSH credentials live at the top level. Each other protocol has
+      // its own account, independent of the rest of the profile.
+      const account = name === 'profiles' && ['ftp', 'rdp', 'telnet', 'vnc'].includes(key)
+      const child = mergeFields(old || {}, value, saved, account ? name : undefined)
       merged[key] = child.merged
       conflict ||= child.conflict
     } else {
@@ -94,6 +102,63 @@ function mergeFields (before, after, current, name) {
     }
   }
   return { merged, conflict }
+}
+
+// A move spans two rows. Check its source and destination against the same
+// snapshot, including parents the sender didn't edit and moves from the root.
+function groupMoveConflicts (groups, added, removed, updates, retained) {
+  const changes = [...updates, ...removed.map(item => [item, {}]), ...added.map(item => [{}, item])]
+  const moves = ['bookmarkIds', 'bookmarkGroupIds'].map(key => {
+    const from = new Map()
+    const to = new Map()
+    for (const [before, after] of changes) {
+      const old = new Set(before[key])
+      const next = new Set(after[key])
+      for (const id of old) if (!next.has(id)) from.set(id, before.id)
+      for (const id of next) if (!old.has(id)) to.set(id, after.id)
+    }
+    return { key, from, to }
+  })
+
+  const unavailable = new Set()
+  for (const [before] of updates) if (!groups.has(before.id)) unavailable.add(before.id)
+  for (const item of added) if (groups.has(item.id)) unavailable.add(item.id)
+  // Deleting a group transfers its contents to the parent. Keep the source
+  // and its children together if the parent is gone or the source changed.
+  for (const item of removed) {
+    if (!groups.has(item.id)) continue
+    const missing = moves.some(({ key, to }) => item[key]?.some(id => unavailable.has(to.get(id))))
+    if (missing || !equal(toItem(groups.get(item.id)), item)) retained.add(item.id)
+  }
+
+  const blocked = new Map()
+  for (const { key, from, to } of moves) {
+    if (!from.size && !to.size) continue
+    const parents = new Map()
+    for (const group of groups.values()) {
+      for (const id of group[key] || []) parents.set(id, group._id)
+    }
+    const conflicts = new Set()
+    for (const id of new Set([...from.keys(), ...to.keys()])) {
+      const parent = parents.get(id)
+      if (parent === to.get(id)) continue
+      if (parent !== from.get(id) || retained.has(parent) || unavailable.has(to.get(id)) ||
+        (key === 'bookmarkGroupIds' && retained.has(id))) conflicts.add(id)
+    }
+    if (conflicts.size) blocked.set(key, conflicts)
+  }
+  if (!blocked.size) return
+
+  // Omit conflicting moves from both sides of the diff so mergeOrder keeps
+  // the saved memberships while still applying unrelated additions.
+  return item => {
+    const result = { ...item }
+    for (const [key, ids] of blocked) {
+      if (item[key]) result[key] = item[key].filter(id => !ids.has(id))
+    }
+    if (blocked.get('bookmarkGroupIds')?.has(item.id)) delete result.level
+    return result
+  }
 }
 
 function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notify }) {
@@ -119,14 +184,22 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
     let refresh = false
     // Snapshot once for bulk imports instead of decrypting the same table
     // or paying an async NeDB round trip for each of thousands of rows.
-    const bulk = added.length + removed.length + updates.length > 100
+    const bulk = name === 'bookmarkGroups' || added.length + removed.length + updates.length > 100
       ? new Map((await dbAction(name, 'find', {})).map(row => [row._id, row]))
       : null
+    if (name === 'bookmarkGroups') {
+      const omitConflicts = groupMoveConflicts(bulk, added, removed, updates, retained)
+      if (omitConflicts) {
+        conflict = true
+        added = added.map(omitConflicts)
+        updates = updates.map(pair => pair.map(omitConflicts))
+      }
+    }
     const find = async id => toItem(bulk ? bulk.get(id) : await dbAction(name, 'findOne', { _id: id }))
     for (const item of removed) {
       const current = await find(item.id)
       if (!current) continue
-      if (!equal(current, item)) {
+      if (retained.has(item.id) || !equal(current, item)) {
         conflict = true
         retained.add(item.id)
         continue
@@ -180,6 +253,11 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
           if (Object.keys(patch).length) await saveUserConfig(patch)
           const refresh = Object.keys(change.after).some(key => !equal(change.after[key], merged[key]))
           result = { conflict, refresh }
+        } else if (name === 'addressBookmarksLocal' && change.migrate) {
+          // The order record is created on the first import and retained
+          // even after the last favorite is deleted. Check inside the queue.
+          const migrated = await dbAction('data', 'findOne', { _id: name + ':order' })
+          result = migrated ? { conflict: false } : await changeRows(name, change)
         } else {
           result = await changeRows(name, change)
         }

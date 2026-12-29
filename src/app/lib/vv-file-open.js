@@ -21,12 +21,9 @@ const { isVvFile } = require('../common/vv-file')
  * Hand a path to the renderer, or remember it until there is one that can
  * receive it.
  *
- * The stash is not just for the no-window case. `main.jsx` registers the
- * 'add-tab-from-command-line' listener in a useEffect, so a push that lands
- * while the page is still loading is dropped on the floor; `isLoading()` is
- * false only once the document has finished loading, and the renderer drains
- * the stash as it mounts. Without that gate a double-click during startup
- * would silently do nothing.
+ * Before window creation, stash the path for the first renderer. Once a
+ * window exists, the normal launch queue waits for its authorized document
+ * to install the 'add-tab-from-command-line' listener and load the profile.
  *
  * @param {string} filePath
  * @returns {boolean} whether the path looked like a .vv file
@@ -37,15 +34,8 @@ function openVvFileFromOs (filePath) {
     return false
   }
   const win = globalState.get('win')
-  const canReceive = win &&
-    !win.isDestroyed() &&
-    !win.webContents.isLoading()
-  if (canReceive) {
-    if (win.isMinimized()) {
-      win.restore()
-    }
-    win.focus()
-    win.webContents.send('add-tab-from-command-line', { vvFile: filePath })
+  if (win && !win.isDestroyed()) {
+    require('./single-instance').forwardSecondInstance({ vvFile: filePath })
   } else {
     globalState.set('pendingVvFile', filePath)
   }

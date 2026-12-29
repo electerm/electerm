@@ -451,12 +451,6 @@ function initIpc () {
       }
     },
     changeHotkey: changeHotkeyReg(globalShortcut, getFocusedWindow),
-    initCommandLine: win => {
-      const state = getWindowState(win)
-      const launch = state.launch
-      state.launch = null
-      return launch || (!state.secondary && initCommandLine())
-    },
     // No renderer-supplied options: the main process owns platform/execPath.
     // `packaged` is the guard against a dev run, where execPath is Electron.
     getElectermCommandStatus: () =>
@@ -513,7 +507,6 @@ function initIpc () {
     'openDevTools',
     'focusWindow',
     'setWindowSize',
-    'initCommandLine',
     'watchFile',
     'unwatchFile',
     'setTitle',
@@ -566,13 +559,20 @@ function initIpc () {
       if (!profile.collections.has(name)) throw new Error('Unknown profile collection')
       return loadInitData([name])
     })),
-    acceptInitialTab: authorizedOwner(owner => {
-      getWindowState(getWindowByWebContents(owner))?.finishTransfer?.(true)
+    initCommandLine: authorizedOwner(owner => {
+      const state = getWindowState(getWindowByWebContents(owner))
+      const launch = state.launch
+      state.launch = null
+      return launch || (!state.secondary && initCommandLine())
     }),
-    getInitialTab: authorizedOwner(owner => {
+    getInitialTab: authorizedOwner(owner => getWindowState(getWindowByWebContents(owner)).initialTab),
+    windowReady: authorizedOwner(owner => {
       const win = getWindowByWebContents(owner)
-      getWindowState(win).restore = true
-      return consumeInitialTab(win)
+      const state = getWindowState(win)
+      state.restore = true
+      state.readyDocument = globalState.get('desktopDocuments').current(owner)
+      if (consumeInitialTab(win)) state.finishTransfer(true)
+      return state.pendingLaunches.splice(0)
     }),
     remoteDesktop: (documents, id, ...args) => {
       if (!documents.isAuthorized(id)) throw new Error('auth required')

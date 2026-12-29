@@ -30,9 +30,8 @@ function windowKey (name, slot) {
   return slot ? name + ':' + slot : name
 }
 
-function registerWindow (win, { initialTab = null, secondary = false, slot, launch } = {}) {
+function registerWindow (win, { initialTab = null, secondary = false, slot, launch, restore = slot !== undefined || !secondary } = {}) {
   const used = new Set(Array.from(windowStates.values(), state => state.slot))
-  const restore = slot !== undefined || !secondary
   if (slot === undefined || used.has(slot)) {
     slot = 0
     while (used.has(slot)) slot++
@@ -50,6 +49,7 @@ function registerWindow (win, { initialTab = null, secondary = false, slot, laun
     slot,
     restore,
     launch,
+    pendingLaunches: [],
     closeAction: 'closeApp',
     oldRectangle: null
   })

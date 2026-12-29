@@ -283,7 +283,7 @@ export default (Store) => {
     }
     if (window.et.isWebApp) return run()
     return navigator.locks.request('electerm-auto-sync', async () => {
-      if (window.et.profileBusy()) return
+      if (window.et.profileBusy()) return false
       if (interval && !await window.pre.runGlobalAsync('claimAutoSync', interval)) return
       await run()
     })

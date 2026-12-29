@@ -68,7 +68,8 @@ test('windows share password changes and recover a damaged profile verifier', as
     await expect(first.locator('.login-wrap')).toBeVisible()
     const win = await apps[0].browserWindow(first)
     expect(await win.evaluate(w => w.getBackgroundColor().toLowerCase())).toBe('#ededed')
-    await login(first, 'old-password')
+    await first.evaluate(() => window.localStorage.setItem('local-addr-bookmark-keys',
+      JSON.stringify([{ id: 'old', host: '', addr: '/home/old' }])))
     // A second launch must hand off to the existing profile owner. It
     // cannot recover a password or bypass the new document's login.
     const opened = apps[0].waitForEvent('window')
@@ -80,8 +81,14 @@ test('windows share password changes and recover a damaged profile verifier', as
     await expect(second.locator('.login-wrap input')).toBeVisible()
     await expect(second.evaluate(() => window.pre.runGlobalAsync('readProfile', 'bookmarks'))).rejects.toThrow('auth required')
     await expect(second.evaluate(() => window.pre.runGlobalAsync('dbAction', 'bookmarks', 'find', {}))).rejects.toThrow('auth required')
+    await expect(second.evaluate(() => window.pre.runGlobalAsync('initCommandLine'))).rejects.toThrow('auth required')
+    await login(first, 'old-password')
+    expect(await first.evaluate(() => window.store.addressBookmarksLocal.map(item => item.id))).toEqual(['old'])
+    await first.evaluate(() => window.store.delAddressBookmark({ id: 'old' }))
+    await expect.poll(() => first.evaluate(() => window.pre.runGlobalAsync('dbAction', 'addressBookmarksLocal', 'find', {}))).toEqual([])
     await first.evaluate(() => window.store.setConfig({ scrollback: 4567 }))
     await login(second, 'old-password')
+    expect(await second.evaluate(() => window.store.addressBookmarksLocal)).toEqual([])
     expect(await second.evaluate(() => window.store.config.scrollback)).toBe(4567)
     await changePassword(first, 'new-password')
     await second.reload()

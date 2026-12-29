@@ -14,10 +14,11 @@
   "groups": [
     {
       "id": 1,
-      "estimatedMs": 796869,
+      "estimatedMs": 806252,
       "files": [
         "src/test/e2e/00183.restore-session.spec.js",
         "src/test/e2e/00184.layout-resize.spec.js",
+        "src/test/e2e/0021.multi-window.spec.js",
         "src/test/e2e/0021.tab-close-hit-area.spec.js",
         "src/test/e2e/005.4.telnet-bookmark.spec.js",
         "src/test/e2e/005.5.local-path-follow.spec.js",
@@ -44,10 +45,11 @@
     },
     {
       "id": 2,
-      "estimatedMs": 797075,
+      "estimatedMs": 843990,
       "files": [
         "src/test/e2e/000.launch-isolation.spec.js",
         "src/test/e2e/0020.tab-bar-width.spec.js",
+        "src/test/e2e/0021.window-data.spec.js",
         "src/test/e2e/005.3.web-bookmark.spec.js",
         "src/test/e2e/006.ai-chat.spec.js",
         "src/test/e2e/0066.sys-menu-close.spec.js",

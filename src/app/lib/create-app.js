@@ -90,8 +90,11 @@ exports.createApp = async function () {
     const slots = Array.isArray(saved)
       ? [...new Set(saved.filter(slot => Number.isSafeInteger(slot) && slot >= 0))]
       : []
-    if (!slots.length) slots.push(0)
-    for (const slot of slots) await createWindow(startup, { slot })
+    if (Array.isArray(saved) && !slots.length) {
+      await createWindow(startup, { slot: 0, restore: false })
+    } else {
+      for (const slot of slots.length ? slots : [0]) await createWindow(startup, { slot })
+    }
     started = true
     launches.splice(0).forEach(routeLaunch)
   })

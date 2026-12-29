@@ -18,8 +18,11 @@ let lastPlacementWrite
 // Store only the active slots. Session contents stay in encrypted renderer
 // storage. A window closed independently is absent from the next launch.
 exports.rememberOpenWindows = () => {
-  const slots = getWindows().map(win => getWindowState(win).slot)
-  if (slots.length) rememberPlacement('openWindowSlots', slots)
+  const windows = getWindows()
+  // A newly allocated slot can still contain a previously closed window's
+  // session until its new owner has logged in and installed the watcher.
+  const slots = windows.map(getWindowState).filter(state => state.restore).map(state => state.slot)
+  if (windows.length) rememberPlacement('openWindowSlots', slots)
 }
 
 function rememberPlacement (key, value) {

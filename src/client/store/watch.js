@@ -109,11 +109,10 @@ export default (store, profile) => {
         if (orderChanged) await update(`${name}:order`, newOrder)
       }
       await store.updateLastDataUpdateTime()
-      if (dbNamesForSync.includes(name)) {
+      if (!profile && dbNamesForSync.includes(name)) {
         const { autoSync, autoSyncInterval } = store.config.syncSetting || {}
         if (autoSync && autoSyncInterval === 0) {
-          if (profile) profile.scheduleSync()
-          else await store.runAutoSync(0)
+          await store.runAutoSync(0)
         }
       }
       return store[name]

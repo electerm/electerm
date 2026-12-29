@@ -88,7 +88,7 @@ export default () => {
     bookmarkSelectMode: false,
     checkedKeys: ls.getItemJSON(checkedKeysLsKey, []),
     addressBookmarks: [],
-    addressBookmarksLocal: ls.getItemJSON(localAddrBookmarkLsKey, []),
+    addressBookmarksLocal: window.et.isWebApp ? ls.getItemJSON(localAddrBookmarkLsKey, []) : [],
     openResolutionEdit: false,
     resolutions: ls.getItemJSON(resolutionsLsKey, []),
     // terminalCommandHistory: [{ id, cmd, count, lastUseTime }]

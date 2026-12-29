@@ -13,6 +13,7 @@ test('a second MCP launch only probes the socket, ordinary CLI launches still fo
   const original = Module._load
   Module._load = function (name, ...args) {
     if (name === 'electron') return { app }
+    if (name === '../common/app-props') return { appPath: dir }
     return original.call(this, name, ...args)
   }
   let single

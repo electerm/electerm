@@ -238,3 +238,29 @@ describe('v1.7.0 migration functional (tmp NeDB)', () => {
     assert.equal(version.value, '1.7.0')
   })
 })
+
+test('NeDB to SQLite migration preserves local SFTP favorites and their saved order', {
+  skip: Number(process.versions.node.split('.')[0]) < 22
+}, async t => {
+  const { dbAction } = require('../../app/migrate/nedb-instance')
+  const { migrate } = require('../../app/migrate/migrate-1-to-2')
+  const { appPath, defaultUserName, packInfo } = require('../../app/common/app-props')
+  const favorites = [
+    { _id: 'a', addr: '/downloads', host: '', isGlobal: false },
+    { _id: 'b', addr: '/projects', host: '', isGlobal: false }
+  ]
+  const order = { _id: 'addressBookmarksLocal:order', value: ['b', 'a'] }
+  await dbAction('data', 'insert', { _id: 'version', value: packInfo.version })
+  await dbAction('addressBookmarksLocal', 'insert', favorites)
+  await dbAction('data', 'insert', order)
+
+  await migrate()
+
+  const sqlite = require('../../app/lib/sqlite').createDb(appPath, defaultUserName)
+  t.after(() => sqlite.close())
+  for (const favorite of favorites) {
+    assert.deepEqual(await sqlite.dbAction('addressBookmarksLocal', 'findOne', { _id: favorite._id }), favorite)
+  }
+  assert.deepEqual(await sqlite.dbAction('data', 'findOne', { _id: order._id }), order)
+  assert.ok(fs.existsSync(path.join(tmpDataPath, 'users', defaultUserName, 'electerm.addressBookmarksLocal.nedb.bak')))
+})

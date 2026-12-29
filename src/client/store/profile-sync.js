@@ -1,5 +1,5 @@
 import { action, autoRun } from 'manate'
-import { modals } from '../common/constants'
+import { modals, settingMap } from '../common/constants'
 import { dbNamesForSync } from '../common/db'
 import copy from 'json-deep-copy'
 import equal from 'fast-deep-equal'
@@ -15,10 +15,18 @@ export function observeProfile (store) {
   const states = new Map()
   const shared = new Set([...dbNamesForSync, 'config'])
   let syncPending = false
+  let syncing = false
   function syncWhenReady () {
-    if (!syncPending || window.et.profileBusy()) return
+    if (!syncPending || syncing || window.et.profileBusy()) return
+    syncing = true
     syncPending = false
-    store.runAutoSync(0).catch(store.onError)
+    store.runAutoSync(0).then(started => {
+      // A snapshot may have become dirty while waiting for the Web Lock.
+      if (started === false) syncPending = true
+    }).catch(store.onError).finally(() => {
+      syncing = false
+      syncWhenReady()
+    })
   }
 
   let editing
@@ -92,6 +100,7 @@ export function observeProfile (store) {
 
   async function commit (name, change) {
     if (shared.has(name)) window.et.profileRevision++
+    const localChange = dbNamesForSync.includes(name) && !store.isSyncDownload
     const s = state(name)
     s.version++
     s.pending++
@@ -99,6 +108,12 @@ export function observeProfile (store) {
       const conflicted = await window.pre.runGlobalAsync('commitProfileChange', name, change)
       if (conflicted) {
         message.warning('Another window changed this data. Its saved changes were kept. Review before editing again.')
+      }
+      // Mark the request before releasing this save. The last related
+      // watcher to finish drains a single request for the whole edit.
+      if (localChange) {
+        const sync = store.config.syncSetting
+        if (sync?.autoSync && sync.autoSyncInterval === 0) syncPending = true
       }
       return !conflicted
     } catch (err) {
@@ -133,11 +148,6 @@ export function observeProfile (store) {
     commit,
     refresh,
     saveConfig,
-    scheduleSync () {
-      if (window.onSyncAll) return
-      syncPending = true
-      syncWhenReady()
-    },
     start () {
       settings = store.config
       window.et.flushConfig = saveConfig
@@ -145,6 +155,7 @@ export function observeProfile (store) {
         shared.has(name) && (s.dirty || s.reading || s.pending || s.paused))
       autoRun(() => {
         editing = store.showModal === modals.setting ? store.settingTab : null
+        if (editing === settingMap.setting) editing = 'config'
         for (const name of states.keys()) refresh(name)
       }).start()
     },

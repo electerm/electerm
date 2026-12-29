@@ -22,11 +22,13 @@ function load (t, paths, runtimeDir) {
   const app = Object.assign(new EventEmitter(), {
     getName: () => 'electerm-test',
     getPath: key => paths[key],
+    setPath: (key, value) => { paths[key] = value },
     requestSingleInstanceLock: () => true
   })
   const original = Module._load
   Module._load = function (name, ...args) {
     if (name === 'electron') return { app }
+    if (name === '../common/app-props') return { appPath: paths.appData }
     return original.call(this, name, ...args)
   }
   const previous = process.env.XDG_RUNTIME_DIR
@@ -56,11 +58,12 @@ function load (t, paths, runtimeDir) {
 
 function fixture (t) {
   // macOS TMPDIR can already consume most of the Unix socket path limit.
-  const base = fs.mkdtempSync(path.join(isWin ? os.tmpdir() : '/tmp', 'et-sock-'))
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(isWin ? os.tmpdir() : '/tmp', 'et-sock-')))
   t.after(() => fs.rmSync(base, { recursive: true, force: true }))
   const paths = {
     temp: path.join(base, 'shared-tmp'),
-    userData: path.join(base, 'user-data')
+    appData: base,
+    userData: path.join(base, 'electerm')
   }
   fs.mkdirSync(paths.temp, { recursive: true })
   fs.mkdirSync(paths.userData, { recursive: true, mode: 0o700 })
@@ -201,6 +204,53 @@ test('launches reach only the instance that uses the same DATA_PATH', async t =>
     work: [{ to: 'work' }],
     personal: [{ to: 'personal' }]
   })
+})
+
+test('the native lock follows the database even when Chromium uses a shared directory', async t => {
+  const { base, paths } = fixture(t)
+  const { app, single } = load(t, paths, undefined)
+  const original = paths.userData
+  const locked = []
+  app.requestSingleInstanceLock = () => {
+    locked.push(app.getPath('userData'))
+    return false
+  }
+  for (const name of ['one', 'two']) {
+    process.env.DATA_PATH = path.join(base, name)
+    assert.equal(await single.handleSingleInstance({}), false)
+    assert.equal(paths.userData, original)
+    assert.equal(locked.at(-1), fs.realpathSync.native(process.env.DATA_PATH))
+  }
+  assert.notEqual(locked[0], locked[1])
+})
+
+test('launches stay queued while the destination loads or awaits login', t => {
+  const { paths } = fixture(t)
+  const { single } = load(t, paths)
+  const globalState = require('../../app/lib/glob-state')
+  const { registerWindow, removeWindow, getWindowState } = require('../../app/lib/window-manager')
+  const sent = []
+  const win = registerWindow({
+    id: 1,
+    isMinimized: () => false,
+    focus: () => {},
+    webContents: { send: (_, data) => sent.push(data) }
+  })
+  const previous = globalState.get('desktopDocuments')
+  t.after(() => {
+    globalState.set('desktopDocuments', previous)
+    removeWindow(win)
+  })
+  const state = getWindowState(win)
+  globalState.set('desktopDocuments', { isAuthorized: id => id === 'authorized' })
+  single.forwardSecondInstance({ argv: ['first'] })
+  state.readyDocument = 'revoked'
+  single.forwardSecondInstance({ argv: ['second'] })
+  assert.deepEqual(sent, [])
+  assert.deepEqual(state.pendingLaunches, [{ argv: ['first'] }, { argv: ['second'] }])
+  state.readyDocument = 'authorized'
+  single.forwardSecondInstance({ argv: ['third'] })
+  assert.deepEqual(sent, [{ argv: ['third'] }])
 })
 
 test('a directory alias still hands off to the owner of the same profile', async t => {

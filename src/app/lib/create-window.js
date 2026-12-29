@@ -50,7 +50,7 @@ function safeSend (win, channel, data) {
   }
 }
 
-exports.createWindow = async function (userConfig, { initialTab = null, bounds: requestedBounds, slot, launch } = {}) {
+exports.createWindow = async function (userConfig, { initialTab = null, bounds: requestedBounds, slot, launch, restore } = {}) {
   const previousWindow = getFocusedWindow()
   const previous = previousWindow?.getNormalBounds()
   const [{ maximized, ...bounds }, startupTheme] = await Promise.all([
@@ -91,7 +91,7 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds: 
     },
     icon: iconPath
   })
-  registerWindow(win, { initialTab, secondary: !!previousWindow, slot, launch })
+  registerWindow(win, { initialTab, secondary: !!previousWindow, slot, launch, restore })
   win.on('close', e => onClose(e, win))
   win.on('closed', () => removeWindow(win))
   // Safety net: verify the window is actually visible on a connected

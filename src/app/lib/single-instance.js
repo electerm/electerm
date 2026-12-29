@@ -8,11 +8,15 @@ const fs = require('fs')
 const path = require('path')
 const { createHash } = require('crypto')
 const { app } = require('electron')
+const { appPath } = require('../common/app-props')
 const globalState = require('./glob-state')
+const { getWindowState } = require('./window-manager')
 
-// Instances with separate DATA_PATH folders share no data, so a launch must not
-// be handed to one that uses another folder. Without DATA_PATH the name stays
-// the same as in earlier versions.
+// Use the same root as the database adapters, including portable installs.
+function dataDirectory () {
+  return process.env.DATA_PATH || path.join(appPath, 'electerm')
+}
+
 function canonicalPath (dir) {
   try {
     return fs.realpathSync.native(dir)
@@ -21,10 +25,7 @@ function canonicalPath (dir) {
   }
 }
 
-function getInstanceName () {
-  const { DATA_PATH } = process.env
-  if (!DATA_PATH) return app.getName()
-  const root = canonicalPath(DATA_PATH)
+function getInstanceName (root) {
   const appData = app.getPath('appData')
   if (appData && root === canonicalPath(path.join(appData, 'electerm'))) return app.getName()
   const hash = createHash('sha256').update(root).digest('hex')
@@ -35,14 +36,14 @@ function getInstanceName () {
 // create-app.js sets the app name after this module is loaded, and the name is
 // part of the path.
 function getSocketPath () {
-  const instanceName = getInstanceName()
+  const profile = canonicalPath(dataDirectory())
+  const instanceName = getInstanceName(profile)
   if (process.platform === 'win32') {
     return `\\\\.\\pipe\\${instanceName}-instance-lock`
   }
   // Both launches must choose a private directory before sending CLI data.
   // A stale XDG_RUNTIME_DIR should not prevent the app from starting.
   const userData = app.getPath('userData')
-  const profile = process.env.DATA_PATH && canonicalPath(process.env.DATA_PATH)
   for (const base of [process.env.XDG_RUNTIME_DIR, profile, userData]) {
     if (!base || !path.isAbsolute(base)) continue
     const dir = path.join(base, 'run')
@@ -154,13 +155,20 @@ function sendToFirstInstance (data) {
  * @returns {Promise<boolean>} - True if this is the primary instance
  */
 async function handleSingleInstance (progs, onSecondInstance = forwardSecondInstance) {
+  fs.mkdirSync(dataDirectory(), { recursive: true, mode: 0o700 })
   // Try to send to existing instance first via socket
   const data = progs?.options?.mcp ? undefined : progs
   if (await sendToFirstInstance(data)) return false
-  // Claim the native lock before binding the socket. Two fresh launches
-  // racing to start must not remove each other's socket.
-  // When the socket is unavailable, Electron can also carry the parsed CLI.
-  if (!app.requestSingleInstanceLock(data ? { progs: data } : {})) return false
+  // Electron keys its native lock by userData, which can be shared by
+  // different DATA_PATHs. Scope just the synchronous lock acquisition to
+  // the database directory, preserving the existing Chromium storage path.
+  const userData = app.getPath('userData')
+  try {
+    app.setPath('userData', canonicalPath(dataDirectory()))
+    if (!app.requestSingleInstanceLock(data ? { progs: data } : {})) return false
+  } finally {
+    app.setPath('userData', userData)
+  }
 
   // We are the primary instance, start socket server
   startSocketServer(onSecondInstance)
@@ -174,7 +182,13 @@ function forwardSecondInstance (data) {
   if (!win) return
   if (win.isMinimized()) win.restore()
   win.focus()
-  if (data) win.webContents.send('add-tab-from-command-line', data)
+  if (!data) return
+  const state = getWindowState(win)
+  if (state && !globalState.get('desktopDocuments')?.isAuthorized(state.readyDocument)) {
+    state.pendingLaunches.push(data)
+    return
+  }
+  win.webContents.send('add-tab-from-command-line', data)
 }
 
 module.exports = {

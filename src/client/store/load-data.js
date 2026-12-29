@@ -8,7 +8,7 @@ import { resolveLaunchFile } from '../common/resolve.js'
 import deepCopy from 'json-deep-copy'
 import parseInt10 from '../common/parse-int10'
 import { infoTabs, statusMap, defaultEnvLang, startupWorkspaceLsKey, localAddrBookmarkLsKey } from '../common/constants'
-import { safeGetItemJSON } from '../common/safe-local-storage'
+import { getItemJSON, safeGetItemJSON } from '../common/safe-local-storage'
 import generate from '../common/id-with-stamp'
 import { refsStatic } from '../components/common/ref'
 import defaultSettings from '../common/default-setting'
@@ -241,7 +241,6 @@ export default (Store) => {
 
     if (initialTab) {
       store.addTab(initialTab)
-      await window.pre.runGlobalAsync('acceptInitialTab')
     } else if (window.et.restoreWindow === false) {
       if (initDefaultTabOnStart) store.initFirstTab()
     } else if (restoreSessionOnStart) {
@@ -327,12 +326,12 @@ export default (Store) => {
       ])
       await store.migrateAIConfigs(ext).catch(store.onError)
       // Local SFTP favorites belong to this profile, never to cloud sync.
-      // Migrate their former localStorage list once, using ordinary inserts
-      // so two windows opening an older profile cannot replace each other.
-      if (profile && store.addressBookmarksLocal.length) {
-        const added = deepCopy(store.addressBookmarksLocal)
+      // Read after login. Another window may have migrated the old list
+      // and deleted a favorite while this window was locked.
+      const added = profile && getItemJSON(localAddrBookmarkLsKey, [])
+      if (Array.isArray(added) && added.length) {
         const migrated = await profile.commit('addressBookmarksLocal', {
-          added, removed: [], updates: [], order: { before: [], after: added.map(d => d.id) }
+          migrate: true, added, removed: [], updates: [], order: { before: [], after: added.map(d => d.id) }
         }).catch(store.onError)
         if (migrated) window.localStorage.removeItem(localAddrBookmarkLsKey)
         Object.assign(ext, await fetchInitDataAll(['addressBookmarksLocal']))
@@ -355,6 +354,10 @@ export default (Store) => {
       const hasInitialTab = await store.openInitSessions()
       const commandLine = !hasInitialTab && store.initCommandLine().catch(store.onError)
       initWatch(store, profile)
+      if (profile) {
+        const launches = await window.pre.runGlobalAsync('windowReady')
+        for (const launch of launches) addTabFromCommandLine(store, launch).catch(store.onError)
+      }
       setTimeout(
         () => {
           store.fixProfiles()

@@ -110,9 +110,16 @@ test('restore keeps distinct bookmark sessions across app quit and forgets a clo
     const closed = restored[0].waitForEvent('close')
     await restored[0].evaluate(() => { window.pre.runGlobalAsync('closeApp') })
     await closed
+    // Reuse the closed slot but quit before the new window has a session.
+    await restored[1].evaluate(() => window.pre.runGlobalAsync('setPassword', 'restore-test'))
+    const opened = app.waitForEvent('window')
+    await restored[1].evaluate(() => window.pre.runGlobalAsync('newWindow'))
+    await expect((await opened).locator('.login-wrap input')).toBeVisible()
     await app.close()
     app = await electron.launch(appOptions)
     const page = await app.firstWindow()
+    await page.locator('.login-wrap input').fill('restore-test')
+    await page.locator('.login-wrap input').press('Enter')
     await ready(page)
     expect(await tabs(page)).toEqual(remaining)
     expect(app.windows()).toHaveLength(1)
@@ -121,7 +128,30 @@ test('restore keeps distinct bookmark sessions across app quit and forgets a clo
   }
 })
 
-test('one periodic auto-sync runs per profile across two windows', async () => {
+test('settings refresh preserves an open sync form and catches up after close', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const [first, second] = await twoWindows(app)
+    await second.evaluate(() => {
+      window.store.openSettingSync()
+      window.store.syncType = 'webdav'
+    })
+    const url = second.locator('#sync-input-webdav-server-url')
+    await url.fill('https://draft.example')
+    await first.evaluate(() => window.store.setConfig({
+      syncSetting: { webdavServerUrl: 'https://saved.example' }
+    }))
+    await second.waitForFunction(() => window.et.profileBusy())
+    await expect(url).toHaveValue('https://draft.example')
+    await second.evaluate(() => window.store.hideSettingModal())
+    await expect.poll(() => second.evaluate(() => window.store.config.syncSetting.webdavServerUrl))
+      .toBe('https://saved.example')
+  } finally {
+    await app.close()
+  }
+})
+
+test('auto-sync runs once per interval or bookmark save and queues edits during upload', async () => {
   const app = await electron.launch(appOptions)
   try {
     const pages = await twoWindows(app)
@@ -141,6 +171,31 @@ test('one periodic auto-sync runs per profile across two windows', async () => {
     await Promise.all(pages.map(page => page.evaluate(() => window.store.runAutoSync(5))))
     const counts = await Promise.all(pages.map(page => page.evaluate(() => window.syncCount)))
     expect(counts.sort()).toEqual([0, 1])
+
+    const first = pages[0]
+    await first.evaluate(() => window.store.setConfig({
+      syncSetting: { autoSync: true, autoSyncInterval: 0, autoSyncDirection: 'upload' }
+    }))
+    await first.waitForFunction(() => !window.et.profileBusy())
+    await first.evaluate(() => {
+      const { store } = window
+      window.uploads = []
+      store.uploadSettingAll = async () => {
+        window.onSyncAll = true
+        window.uploads.push(store.bookmarksMap.get('new').title)
+        if (window.uploads.length === 1) await new Promise(resolve => { window.finishUpload = resolve })
+        window.onSyncAll = false
+      }
+      store.addItem({ id: 'new', title: 'first', type: 'local' }, 'bookmarks')
+      store.bookmarkGroups[0].bookmarkIds.push('new')
+    })
+    await first.waitForFunction(() => window.finishUpload)
+    const waiting = await first.evaluate(async () => (await navigator.locks.query()).pending)
+    expect(waiting.filter(lock => lock.name === 'electerm-auto-sync')).toHaveLength(0)
+    await first.evaluate(() => window.store.editItem('new', { title: 'next' }, 'bookmarks'))
+    await first.waitForFunction(() => !window.et.profileBusy())
+    await first.evaluate(() => window.finishUpload())
+    await expect.poll(() => first.evaluate(() => window.uploads)).toEqual(['first', 'next'])
   } finally {
     await app.close()
   }
@@ -162,6 +217,19 @@ test('closing a locked destination leaves the original terminal open', async () 
     await target.close()
     expect(await move).toBe(false)
     expect(await first.evaluate(() => window.store.activeTabId)).toBe(id)
+
+    // A normal launch sent to a locked document waits for login instead
+    // of disappearing before the main view has installed its listener.
+    await first.reload()
+    const password = first.locator('.login-wrap input')
+    await expect(password).toBeVisible()
+    await app.evaluate(({ app }) => {
+      const progs = { argv: [], options: { tp: 'local', title: 'while-locked' } }
+      app.emit('second-instance', {}, ['electerm'], process.cwd(), { progs })
+    })
+    await password.fill('handoff-test')
+    await password.press('Enter')
+    await expect.poll(() => first.evaluate(() => window.store.tabs.filter(tab => tab.title === 'while-locked').length)).toBe(1)
   } finally {
     await app.close()
   }
