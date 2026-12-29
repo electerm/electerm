@@ -97,6 +97,12 @@ function generateKey ({ dir, name, type = 'ed25519', passphrase = '', bits }) {
   }
 }
 
+// ssh-config-loader 1.x embedded a single key without identityFiles or
+// identitiesOnly. Keep that saved format independent of the installed loader.
+function legacyInlineBookmark (privateKey) {
+  return { type: 'ssh', authType: 'privateKey', privateKey }
+}
+
 /**
  * Start ssh-agent on a unique socket and load the given key into it.
  * Returns { env, kill }.
@@ -745,6 +751,34 @@ describe('SSH agent auth', () => {
     assert.equal(bookmarks[2].identitiesOnly, false)
   })
 
+  test('import expands escaped host and agent socket tokens only once', async () => {
+    const configPath = path.join(tmpDir, 'escaped-tokens')
+    fs.writeFileSync(configPath, [
+      'Host app', '  HostName fe80::1%%host0', '  IdentityAgent /tmp/%n-%%p-%p'
+    ].join('\n'))
+    const [bookmark] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    assert.equal(bookmark.host, 'fe80::1%host0')
+    assert.equal(bookmark.sshAgent, '/tmp/app-%p-22')
+  })
+
+  test('import keeps agent authentication separate from forwarding on each hop', async () => {
+    const configPath = path.join(tmpDir, 'agent-forwarding')
+    fs.writeFileSync(configPath, [
+      'Host app', '  ProxyJump relay', '  IdentityAgent $SSH_AUTH_SOCK',
+      'Match exec "true" originalhost app', '  ForwardAgent no',
+      'Host relay', '  IdentityAgent /tmp/relay.sock', '  ForwardAgent /tmp/relay.sock',
+      'Host *', '  ForwardAgent yes'
+    ].join('\n'))
+    const [bookmark] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const [hop] = bookmark.connectionHoppings
+    assert.equal(bookmark.sshAgent, '$SSH_AUTH_SOCK')
+    assert.equal(hop.sshAgent, '/tmp/relay.sock')
+    for (const endpoint of [bookmark, hop]) {
+      assert.equal(endpoint.useSshAgent, true)
+      assert.notEqual(endpoint.agentForward, true)
+    }
+  })
+
   test('Match host and originalhost ignore case, while tagged matches the configured tag', async () => {
     const configPath = path.join(tmpDir, 'match-config')
     fs.writeFileSync(configPath, [
@@ -879,10 +913,7 @@ describe('SSH agent auth', () => {
     t.after(() => agent.kill())
     runCommand('ssh-add', [old.keyPath], { env: agent.env })
     runCommand('ssh-keygen', ['-p', '-P', '', '-N', 'legacy-secret', '-f', old.keyPath])
-    const configPath = path.join(tmpDir, 'legacy-inline-config')
-    fs.writeFileSync(configPath, ['Host target', '  IdentityFile ' + old.keyPath, '  IdentitiesOnly yes'].join('\n'))
-    const [legacy] = require('ssh-config-loader').loadAndConvert({ configPath, includeDefaultPaths: false })
-    assert.equal(legacy.privateKeyPath, undefined)
+    const legacy = legacyInlineBookmark(fs.readFileSync(old.keyPath, 'utf8'))
     fs.unlinkSync(old.keyPath)
     fs.unlinkSync(old.keyPath + '.pub')
     const offered = []
@@ -1050,11 +1081,7 @@ describe('SSH agent auth', () => {
   test('changing a legacy imported path replaces its embedded private key at login', async t => {
     const previous = generateKey({ dir: tmpDir, name: 'old' })
     const selected = generateKey({ dir: tmpDir, name: 'replacement' })
-    const configPath = path.join(tmpDir, 'legacy-config')
-    fs.writeFileSync(configPath, ['Host target', '  IdentityFile ' + previous.keyPath].join('\n'))
-    const [legacy] = require('ssh-config-loader').loadAndConvert({ configPath, includeDefaultPaths: false })
-    assert.equal(legacy.privateKey, previous.privateKey)
-    assert.equal(legacy.identityFiles, undefined)
+    const legacy = legacyInlineBookmark(previous.privateKey)
     const agent = startAgent(previous.keyPath)
     t.after(() => agent.kill())
     const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
