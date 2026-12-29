@@ -5,10 +5,11 @@ import {
   matchesSearchKeywords
 } from '../../common/search-keywords.js'
 
-// the row identity the list navigates by, kept here so the keyboard cursor and
-// the click handler below agree on it
+// Prefix the row kind so numeric IDs cannot collide with arbitrary text IDs
+// in keyboard navigation, click selection or React's virtual list keys.
 export function getRowKey (id, isGroup) {
-  return `${isGroup ? 'group' : 'bookmark'}:${id}`
+  const kind = isGroup ? 'group' : 'bookmark'
+  return typeof id === 'number' ? `numeric-${kind}:${id}` : `${kind}:${id}`
 }
 
 function bookmarkCompare (a, b, bookmarksMap, sortTitle, sortHost) {
