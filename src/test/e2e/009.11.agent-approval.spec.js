@@ -837,7 +837,7 @@ test.describe('Agent tool approvals', () => {
       window.pre.openExternal = url => urls.push(url)
       return urls
     })
-    const help = 'https://github.com/electerm/electerm/wiki/Terminal-bell-and-notifications#agent-通知'
+    const help = 'https://github.com/electerm/electerm/wiki/Terminal-bell-and-notifications'
     const link = client.getByRole('tooltip').locator(`a[href="${help}"]`)
     for (const control of [notify, sound]) {
       const row = client.locator('.preferences-row').filter({ has: control })

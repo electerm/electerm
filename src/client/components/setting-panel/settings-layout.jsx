@@ -4,28 +4,11 @@ import { SearchOutlined } from '@ant-design/icons'
 import HelpIcon from '../common/help-icon'
 import './settings-page.styl'
 
-const notificationGuide = 'https://github.com/electerm/electerm/wiki/Terminal-bell-and-notifications'
-const agentSection = { en: 'agent-notifications', zh: 'agent-通知' }
-const notificationSections = {
-  terminalBell: { en: 'terminal-bell', zh: '终端响铃' },
-  unseenTabOutput: { en: 'unseen-output-in-tabs', zh: '标签页未读输出提示' },
-  agentCompletionNotification: agentSection,
-  agentNotificationSound: agentSection
-}
-
-function notificationHelp (name) {
-  const section = notificationSections[name]
-  if (!section) return
-  const language = window.store._config.language || window.initLanguage || 'en_us'
-  return notificationGuide + '#' + (language.startsWith('zh') ? section.zh : section.en)
-}
-
-export function SettingsLabel ({ name, label, htmlFor = name, help }) {
-  const link = help || notificationHelp(name)
+export function SettingsLabel ({ htmlFor, label, help }) {
   return (
     <div className='preferences-label'>
       <label htmlFor={htmlFor}>{label}</label>
-      {link && <HelpIcon link={link} />}
+      {help && <HelpIcon link={help} />}
     </div>
   )
 }

@@ -227,7 +227,8 @@ test('desktop bell permission is requested from settings, never from a bell', as
     await expect(bell.locator('label')).toHaveText(labels.terminalBell)
     await expect(bell).toContainText(labels.terminalBellTabIcon)
     const guide = 'https://github.com/electerm/electerm/wiki/Terminal-bell-and-notifications'
-    async function openHelp (row, section, touch = false) {
+    const link = page.getByRole('tooltip').locator(`a[href="${guide}"]`)
+    async function openHelp (row, touch = false) {
       const icon = row.getByRole('img', { name: 'question-circle' })
       if (touch) {
         await icon.scrollIntoViewIfNeeded()
@@ -236,21 +237,27 @@ test('desktop bell permission is requested from settings, never from a bell', as
       } else {
         await icon.hover()
       }
-      await page.getByRole('tooltip').locator(`a[href="${guide}#${section}"]`).click()
+      await link.click()
+      await row.locator('label').hover()
+      await expect(link).toBeHidden()
     }
-    await openHelp(output, '标签页未读输出提示')
-    await openHelp(bell, '终端响铃')
-    expect(await page.evaluate(() => window.helpUrls)).toEqual([guide + '#标签页未读输出提示', guide + '#终端响铃'])
+    await openHelp(output)
+    await openHelp(bell)
+    expect(await page.evaluate(() => window.helpUrls)).toEqual([guide, guide])
     expect(await page.evaluate(() => window.requests)).toBe(0)
     await expect(bell).toContainText(labels.terminalBellTabIcon)
     await page.locator('#setting-terminalBell').click()
     await expect(options).toContainText(labels.turnOff)
     await options.getByText(labels.terminalBellTabIconAndDesktop, { exact: true }).click()
     expect(await page.evaluate(() => window.requests)).toBe(1)
-    await page.evaluate(() => window.store.setConfig({ language: 'en_us' }))
-    await openHelp(output, 'unseen-output-in-tabs', true)
-    await openHelp(bell, 'terminal-bell', true)
-    expect(await page.evaluate(() => window.helpUrls.slice(2))).toEqual([guide + '#unseen-output-in-tabs', guide + '#terminal-bell'])
+    const englishBell = await page.evaluate(() => {
+      window.store.setConfig({ language: 'en_us' })
+      return window.getLang().terminalBell
+    })
+    await expect(bell.locator('label')).toHaveText(englishBell)
+    await openHelp(output, true)
+    await openHelp(bell, true)
+    expect(await page.evaluate(() => window.helpUrls.slice(2))).toEqual([guide, guide])
     await page.evaluate(() => {
       document.hasFocus = () => false
       window.store.notifyTabBell(window.store.activeTabId)

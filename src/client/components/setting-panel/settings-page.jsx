@@ -156,7 +156,7 @@ function SettingsEditor ({ terminal, config, store, validationMessages }) {
                   return (
                     <div key={row.key} data-setting={row.key} className={'preferences-row' + (row.wide ? ' stacked' : '')}>
                       {!row.selfLabeled && (
-                        <SettingsLabel name={row.key} htmlFor={'setting-' + row.key} label={row.label} help={help} />
+                        <SettingsLabel htmlFor={'setting-' + row.key} label={row.label} help={help} />
                       )}
                       <div className='preferences-control'>
                         {controlFor(row, catalog[row.key], settingValue(config, row.key, catalog[row.key]), v => save({ [row.key]: v }))}
