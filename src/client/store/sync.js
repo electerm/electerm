@@ -93,6 +93,7 @@ function prepareImportedItems (store, name, rows) {
   rows = normalizeImportIds(rows, name)
   if (name === settingMap.terminalThemes) return store.fixThemes(rows)
   if (name === settingMap.bookmarks) return fixBookmarks(rows)
+  if (name === settingMap.bookmarkGroups) return store.prepareBookmarkGroups(rows)
   return rows
 }
 

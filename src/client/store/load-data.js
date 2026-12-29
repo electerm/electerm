@@ -350,6 +350,7 @@ export default (Store) => {
         refsStatic.add('oldState-' + name, deepCopy(ext[name]))
       }
       ext.bookmarks = ext.bookmarks.map(upgradeSshBookmark)
+      store.prepareBookmarkGroups(ext.bookmarkGroups)
       ext.bookmarksMap = new Map(
         ext.bookmarks.map(d => [d.id, d])
       )

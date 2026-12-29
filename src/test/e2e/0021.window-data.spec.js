@@ -358,7 +358,35 @@ test('saving history to a folder deleted by a peer keeps the bookmark visible', 
   }
 })
 
-test('saving history after a peer imports only quick commands restores the default folder', async () => {
+test('the bookmark editor can save after a peer imports a sparse backup', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const [first, second] = await twoWindows(app)
+    await second.waitForFunction(() => window.store.autoSyncReady)
+    await first.evaluate(() => window.store.importAll({
+      fileContent: JSON.stringify({ quickCommands: [{ name: 'replacement' }] })
+    }))
+    await second.waitForFunction(() =>
+      window.store.quickCommands[0]?.name === 'replacement' && !window.store.bookmarks.length && !window.et.profileBusy())
+    await second.evaluate(() => window.store.onNewSsh())
+    await second.locator('#ssh-form_host').fill('sparse.example')
+    await second.locator('#ssh-form_username').fill('tester')
+    await second.locator('#ssh-form .bf-actions button:has(.anticon-save)').click()
+    await second.waitForFunction(() => window.store.bookmarks.some(b => b.host === 'sparse.example'))
+    await second.evaluate(() => window.store.hideSettingModal())
+    for (const page of [second, first]) {
+      await expect.poll(() => page.evaluate(() => {
+        const { bookmarks, bookmarkGroups } = window.store
+        const id = bookmarks.find(b => b.host === 'sparse.example')?.id
+        return bookmarkGroups.filter(g => g.bookmarkIds.includes(id)).map(g => g.id)
+      })).toEqual(['default'])
+    }
+  } finally {
+    await app.close()
+  }
+})
+
+test('saving history after a peer clears every folder restores the default folder', async () => {
   const app = await electron.launch(appOptions)
   try {
     const [first, second] = await twoWindows(app)
@@ -372,11 +400,12 @@ test('saving history after a peer imports only quick commands restores the defau
     await second.locator('.sidebar-panel-history .item-list-unit .list-item-bookmark').first().dispatchEvent('click')
     const modal = second.locator('.bookmark-from-history-modal')
     await expect(modal).toBeVisible()
-    await first.evaluate(() => window.store.importAll({
-      fileContent: JSON.stringify({ quickCommands: [{ name: 'replacement' }] })
-    }))
-    await second.waitForFunction(() =>
-      window.store.quickCommands[0]?.name === 'replacement' && !window.store.bookmarkGroups.length)
+    // Reproduce a legacy sparse profile without passing through import repair.
+    await first.evaluate(() => {
+      window.store.setItems('bookmarks', [])
+      window.store.setItems('bookmarkGroups', [])
+    })
+    await second.waitForFunction(() => !window.store.bookmarkGroups.length)
     await second.locator('.custom-modal-footer-buttons .ant-btn-primary').click()
     await expect(modal).toBeHidden()
     const id = await second.evaluate(() => window.store.bookmarks.find(b => b.host === 'restored.example').id)

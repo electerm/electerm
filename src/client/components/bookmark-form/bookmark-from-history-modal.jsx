@@ -21,16 +21,6 @@ const AICategorySelect = lazy(() => import('./common/ai-category-select.jsx'))
 
 const e = window.translate
 
-function defaultGroup () {
-  return {
-    id: defaultBookmarkGroupId,
-    title: e(defaultBookmarkGroupId),
-    color: '#0088cc',
-    bookmarkIds: [],
-    bookmarkGroupIds: []
-  }
-}
-
 export default class BookmarkFromHistoryModal extends React.PureComponent {
   state = {
     visible: false,
@@ -81,7 +71,7 @@ export default class BookmarkFromHistoryModal extends React.PureComponent {
     // A peer can replace every folder while the dialog is open.
     const existing = store.bookmarkGroups.find(g => g.id === selectedCategory) ||
       store.bookmarkGroups.find(g => g.id === defaultBookmarkGroupId)
-    const group = existing || defaultGroup()
+    const group = existing || store.createDefaultBookmarkGroup()
     const bookmark = this.buildBookmark()
     bookmark.color = group.color
     store.addItem(bookmark, 'bookmarks')
@@ -103,7 +93,7 @@ export default class BookmarkFromHistoryModal extends React.PureComponent {
     const { bookmarkGroups } = window.store
     const categories = bookmarkGroups.some(g => g.id === defaultBookmarkGroupId)
       ? bookmarkGroups
-      : [defaultGroup(), ...bookmarkGroups]
+      : [window.store.createDefaultBookmarkGroup(), ...bookmarkGroups]
 
     const modalProps = {
       open: visible,
