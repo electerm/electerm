@@ -881,6 +881,28 @@ describe('SSH agent auth', () => {
     }
   })
 
+  test('imports a RemoteForward without a target as a SOCKS proxy on the server', async () => {
+    const configPath = path.join(tmpDir, 'reverse-socks')
+    fs.writeFileSync(configPath, [
+      'Host open', '  RemoteForward 9000', '  RemoteForward [::1]:9001', '  RemoteForward 9002 localhost:3000',
+      '  RemoteForward 0', '  RemoteForward /tmp/remote.sock',
+      'Host any', '  RemoteForward 9000 # comment', '  PermitRemoteOpen any',
+      'Host limited', '  RemoteForward 9000', '  PermitRemoteOpen intranet:80',
+      'Host cleared', '  RemoteForward 9000', '  ClearAllForwardings yes'
+    ].join('\n'))
+    const bookmarks = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const tunnels = bookmarks.map(b => [b.title, (b.sshTunnels || []).map(t => [t.sshTunnel, t.sshTunnelRemoteHost, t.sshTunnelRemotePort])])
+    assert.deepEqual(tunnels, [
+      ['open', [
+        ['forwardRemoteToLocal', '127.0.0.1', 9002],
+        ['remoteDynamicForward', '127.0.0.1', 9000], ['remoteDynamicForward', '::1', 9001]
+      ]],
+      ['any', [['remoteDynamicForward', '127.0.0.1', 9000]]],
+      ['limited', []],
+      ['cleared', []]
+    ])
+  })
+
   test('imports keepalive intervals with time units only within the Node.js timer range', async () => {
     const configPath = path.join(tmpDir, 'config')
     const intervals = {

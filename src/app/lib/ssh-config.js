@@ -54,6 +54,11 @@ module.exports = async function loadBookmarks (options = {}) {
     const rawFiles = values.identityfile || []
     const files = rawFiles.map(file => expandSshPath(file, tokens)).filter(file => file && file !== 'none')
     const restricted = /^(yes|true)$/i.test(values.identitiesonly)
+    // A RemoteForward with no target is a SOCKS proxy that listens on the
+    // server. ssh does not open it under ClearAllForwardings.
+    const reverseProxies = /^(yes|true)$/i.test(values.clearallforwardings)
+      ? []
+      : values.remoteforward?.filter(spec => !spec.includes(' '))
     const bookmark = sshConfigHostToBookmark({
       host: alias,
       // The loader expands HostName tokens. Every % in our resolved host is literal.
@@ -67,6 +72,10 @@ module.exports = async function loadBookmarks (options = {}) {
       localForward: parseForwards(values.localforward),
       remoteForward: parseForwards(values.remoteforward),
       dynamicForward: parseForwards(values.dynamicforward, true),
+      // Port 0 (chosen by the server) is not supported. The loader drops the
+      // proxy when PermitRemoteOpen limits where it may connect.
+      remoteDynamicForward: parseForwards(reverseProxies, true).filter(forward => forward.port),
+      permitRemoteOpen: values.permitremoteopen,
       extraOptions: Object.fromEntries(Object.entries(values).filter(([name]) => !knownOptions.has(name)))
     })
     // Imported certificates are snapshots. A missing optional certificate
