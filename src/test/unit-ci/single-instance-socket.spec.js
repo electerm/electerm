@@ -288,6 +288,41 @@ test('only the confirmed custom profile can reuse unclaimed legacy browser stora
   assert.notEqual(await session(paths.userData), paths.userData)
 })
 
+test('storage migration hands off pending launches once to the restarted profile', async t => {
+  const { base, paths } = fixture(t)
+  const { app, dialog, single } = load(t, paths)
+  const manager = require('../../app/lib/window-manager')
+  process.env.DATA_PATH = path.join(base, 'portable')
+  fs.mkdirSync(path.join(paths.userData, 'Local Storage'))
+  fs.mkdirSync(path.join(process.env.DATA_PATH, 'users'), { recursive: true })
+  const key = 'ELECTERM_PENDING_LAUNCHES'
+  t.after(() => {
+    delete process.env[key]
+    app.emit('will-quit')
+    manager.takeStartupLaunches()
+  })
+  const requested = { options: { newWindow: true }, argv: ['user@second.example'], cwd: base }
+  const commands = []
+  dialog.showMessageBox.mock.mockImplementation(async () => {
+    commands.push(requested)
+    manager.sendLaunch('open-tab', { host: 'link.example' })
+    return { response: 1 }
+  })
+  let inherited
+  app.relaunch.mock.mockImplementation(() => { inherited = process.env[key] })
+  assert.equal(await single.handleSingleInstance({}, undefined, commands), false)
+  assert.ok(inherited)
+  assert.equal(process.env[key], undefined)
+  assert.deepEqual(manager.takeStartupLaunches(), [])
+  process.env[key] = inherited
+  paths.sessionData = paths.userData
+  const pending = []
+  assert.equal(await single.handleSingleInstance({}, undefined, pending), true)
+  assert.equal(process.env[key], undefined)
+  assert.deepEqual(pending, [requested])
+  assert.deepEqual(manager.takeStartupLaunches(), [{ channel: 'open-tab', data: { host: 'link.example' } }])
+})
+
 test('an MCP launch leaves the legacy storage choice for the next interactive launch', async t => {
   const { base, paths } = fixture(t)
   const { app, dialog, single } = load(t, paths)

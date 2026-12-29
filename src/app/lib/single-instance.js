@@ -9,7 +9,43 @@ const path = require('path')
 const { createHash } = require('crypto')
 const { app } = require('electron')
 const { appPath } = require('../common/app-props')
-const { sendLaunch } = require('./window-manager')
+const { sendLaunch, takeStartupLaunches } = require('./window-manager')
+
+// A sessionData change requires a restart. Keep secondary requests and OS
+// events out of files and command lines. The relaunch helper inherits this
+// value only while it starts, and the next process consumes it before
+// opening windows or starting the backend.
+const handoffKey = 'ELECTERM_PENDING_LAUNCHES'
+
+function relaunchWithPending (profile, launches) {
+  const events = takeStartupLaunches()
+  if (!launches.length && !events.length) return app.relaunch()
+  try {
+    process.env[handoffKey] = JSON.stringify({ profile, launches, events })
+    app.relaunch()
+  } finally {
+    delete process.env[handoffKey]
+  }
+}
+
+function takePending (profile, launches) {
+  const raw = process.env[handoffKey]
+  if (!raw) return
+  delete process.env[handoffKey]
+  let saved
+  try {
+    saved = JSON.parse(raw)
+  } catch {
+    return
+  }
+  if (saved?.profile !== profile || !Array.isArray(saved.launches) || !Array.isArray(saved.events)) return
+  launches.push(...saved.launches)
+  for (const event of saved.events) {
+    if (event?.channel === 'open-tab' || event?.channel === 'add-tab-from-command-line') {
+      sendLaunch(event.channel, event.data)
+    }
+  }
+}
 
 // Use the same root as the database adapters, including portable installs.
 function dataDirectory () {
@@ -193,9 +229,10 @@ function sendToFirstInstance (data) {
  * @param {Object} progs - Parsed command line options
  * @returns {Promise<boolean>} - True if this is the primary instance
  */
-async function handleSingleInstance (progs, onSecondInstance = forwardSecondInstance) {
+async function handleSingleInstance (progs, onSecondInstance = forwardSecondInstance, launches = []) {
   fs.mkdirSync(dataDirectory(), { recursive: true, mode: 0o700 })
   const profile = canonicalPath(dataDirectory())
+  takePending(profile, launches)
   const userData = app.getPath('userData')
   // sessionData must be chosen before ready, independently of the port.
   const migration = selectSession(profile, userData)
@@ -224,7 +261,7 @@ async function handleSingleInstance (progs, onSecondInstance = forwardSecondInst
     })
     if (response === 0) migration.keepSeparate()
     if (response === 1 && migration.claim()) {
-      app.relaunch()
+      relaunchWithPending(profile, launches)
       return false
     }
   }
