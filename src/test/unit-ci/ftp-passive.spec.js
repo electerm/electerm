@@ -1,5 +1,8 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
+const net = require('node:net')
+const tls = require('node:tls')
+const { selfSignedCert, trustCertificate, startProxy, connected } = require('../common/connect-proxy')
 const { EventEmitter } = require('node:events')
 const { randomInt } = require('node:crypto')
 const { mkdtemp, rm } = require('node:fs/promises')
@@ -104,3 +107,49 @@ test('FTP session uses the control peer for listings, uploads and downloads desp
   assert.deepEqual((await session.list('/')).map(entry => entry.name), ['hello.txt'])
   assert.equal(await session.readFile('/hello.txt'), 'hello')
 })
+
+for (const secure of [false, true]) {
+  test(`${secure ? 'FTPS' : 'FTP'} tunnels listings and file transfers through HTTPS`, {
+    skip: !tls.setDefaultCACertificates, timeout: 20000
+  }, async t => {
+    const root = await mkdtemp(join(tmpdir(), 'ftp-proxy-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const credentials = selfSignedCert()
+    trustCertificate(t, credentials.cert)
+    const firstPort = randomInt(20000, 48000)
+    const server = new FtpSrv({
+      url: 'ftp://127.0.0.1:0',
+      endOnProcessSignal: false,
+      pasv_min: firstPort,
+      pasv_max: firstPort + 32,
+      pasv_url: '203.0.113.55',
+      blacklist: secure ? [] : ['EPSV'],
+      tls: secure ? credentials : undefined
+    })
+    server.on('login', (_, resolve) => resolve({ root }))
+    await server.listen()
+    const port = server.server.address().port
+    const requests = []
+    const proxy = await startProxy(t, (request, socket) => {
+      requests.push(request.url)
+      const target = Number(request.url.split(':')[1])
+      if (target !== port && !(target >= firstPort && target <= firstPort + 32)) return socket.destroy()
+      const peer = net.connect(target, '127.0.0.1', () => {
+        socket.write(connected)
+        socket.pipe(peer).pipe(socket)
+      })
+      peer.on('error', () => socket.destroy())
+      socket.on('close', () => peer.destroy())
+    }, credentials)
+    t.after(() => server.close())
+    const session = new Ftp({ proxy, host: 'localhost', port, secure, user: 'test', password: 'test' })
+    await session.writeFile('/sample.txt', 'sample')
+    assert.deepEqual((await session.list('/')).map(entry => entry.name), ['sample.txt'])
+    assert.equal(await session.readFile('/sample.txt'), 'sample')
+    assert.equal(requests.length, 6)
+    for (const [i, authority] of requests.entries()) {
+      if (i % 2 === 0) assert.equal(authority, `localhost:${port}`)
+      else assert.match(authority, /^localhost:\d+$/)
+    }
+  })
+}

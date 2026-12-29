@@ -1,5 +1,7 @@
 const loadWindowsIntermediates = require('../lib/windows-intermediates')
-const { isIPv4 } = require('net')
+const { isIPv4, isIPv6 } = require('net')
+const tls = require('tls')
+const proxySock = require('./socks')
 const ftp = require('basic-ftp')
 // basic-ftp exposes prepareTransfer, but keeps its strict PASV strategy and
 // FTPS-aware data socket helper in the transfer module.
@@ -28,6 +30,45 @@ function passiveStrategy (ignorePasvIp, disableEpsv) {
   }
 }
 
+// The control socket's peer is the proxy. For each transfer, tunnel to the
+// original FTP host and use only the port from the server's passive reply.
+function proxiedTransfer (endpoint, secure) {
+  return async context => {
+    async function open (command) {
+      const response = await context.request(command)
+      const port = command === 'EPSV'
+        ? transfer.parseEpsvResponse(response.message)
+        : transfer.parsePasvResponse(response.message).port
+      if (!(port > 0 && port <= 65535)) throw new Error('Invalid FTP data port')
+      const { socket } = await proxySock({ ...endpoint, port })
+      if (context.closed) {
+        socket.destroy()
+        throw new Error('FTP control socket is disconnected')
+      }
+      if (secure) {
+        // As in basic-ftp, reuse the FTPS session and let the transfer start
+        // before secureConnect. Some servers wait for the transfer command.
+        const data = tls.connect({
+          ...context.tlsOptions,
+          socket,
+          session: context.tlsSessionStore ?? context.socket.getSession()
+        })
+        data.on('session', session => { context.tlsSessionStore = session })
+        context.dataSocket = data
+      } else {
+        context.dataSocket = socket
+      }
+      return response
+    }
+    try {
+      return await open('EPSV')
+    } catch (err) {
+      if (context.closed || isIPv6(endpoint.host)) throw err
+      return open('PASV')
+    }
+  }
+}
+
 class FtpClientWrapper {
   constructor ({ ignorePasvIp, disableEpsv, proxy } = {}) {
     this.client = new ftp.Client()
@@ -35,6 +76,7 @@ class FtpClientWrapper {
     if (!proxy && (ignorePasvIp === true || disableEpsv === true)) {
       this.client.prepareTransfer = passiveStrategy(ignorePasvIp === true, disableEpsv === true)
     }
+    this.directTransfer = this.client.prepareTransfer
     this.queue = Promise.resolve()
     this.encoding = 'utf-8'
   }
@@ -115,23 +157,24 @@ class FtpClientWrapper {
       if (options.proxy) {
         return this._accessViaProxy(options)
       }
+      this.client.prepareTransfer = this.directTransfer
       const { proxy, readyTimeout, ...ftpOptions } = options
       return this.client.access(ftpOptions)
     })
   }
 
   async _accessViaProxy (options) {
-    const proxySock = require('./socks')
-    const { FTPError } = require('basic-ftp')
-    const proxyResult = await proxySock({
+    const endpoint = {
       readyTimeout: options.readyTimeout || 10000,
       host: options.host,
-      port: options.port || 21,
       proxy: options.proxy
-    })
+    }
+    const { socket } = await proxySock({ ...endpoint, port: options.port || 21 })
     const ftpClient = this.client
     ftpClient.ftp.reset()
-    ftpClient.ftp.socket = proxyResult.socket
+    ftpClient.ftp.socket = socket
+    const secure = options.secure === true
+    ftpClient.prepareTransfer = proxiedTransfer(endpoint, secure)
     // Wait for FTP welcome response (mirrors Client._handleConnectResponse)
     const welcome = await ftpClient.ftp.handle(undefined, (res, task) => {
       if (res instanceof Error) {
@@ -139,17 +182,28 @@ class FtpClientWrapper {
       } else if (res.code >= 200 && res.code < 300) {
         task.resolve(res)
       } else {
-        task.reject(new FTPError(res))
+        task.reject(new ftp.FTPError(res))
       }
     })
-    if (options.secure === true) {
+    if (secure) {
       const secureOptions = { ...(options.secureOptions || {}) }
       secureOptions.host = secureOptions.host || options.host
       await ftpClient.useTLS(secureOptions)
     }
     await ftpClient.sendIgnoringError('OPTS UTF8 ON')
     await ftpClient.login(options.user || 'anonymous', options.password || 'guest')
-    await ftpClient.useDefaultSettings()
+    // basic-ftp checks the outer socket's encrypted flag before sending
+    // PBSZ and PROT. Only an FTP-level TLS upgrade enables those commands.
+    if (!secure && socket.encrypted) {
+      Object.defineProperty(ftpClient.ftp, 'hasTLS', { value: false, configurable: true })
+      try {
+        await ftpClient.useDefaultSettings()
+      } finally {
+        delete ftpClient.ftp.hasTLS
+      }
+    } else {
+      await ftpClient.useDefaultSettings()
+    }
     return welcome
   }
 
