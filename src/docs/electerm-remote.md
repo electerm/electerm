@@ -24,6 +24,20 @@ Click inside the video to send keyboard input. Click **Stop sharing** on the hos
 
 With **Hide IP** enabled, Electerm masks addresses in session details and Quick Connect previews. Open the LAN address list to see the available addresses.
 
+## Video quality and keyboard shortcuts
+
+Choose **Video quality** in the viewer's bookmark. During a session, use the selector next to **Disconnect** to change quality until you reconnect. This also works with Quick Connect. Older hosts keep their own settings and have no live selector.
+
+| Preset | Maximum video size | Frame rate limit | Bitrate limit | When to use it |
+| --- | --- | --- | --- | --- |
+| 720p | 1280 × 720 | 15 fps | 2 Mbps | A slower connection |
+| 1080p (default) | 1920 × 1080 | 30 fps | 8 Mbps | Everyday use |
+| 4K | 3840 × 2160 | 30 fps | 30 Mbps | Reading small text on a fast LAN |
+
+The 4K preset favors detail over frame rate. Actual video size and bitrate depend on the host display, encoder and connection. If typing or scrolling feels delayed, try a lower preset.
+
+Click the video before using a shortcut. By default, Ctrl+C sends Ctrl+C. Enable **Ctrl ⇄ Cmd** in the bookmark to swap both left and right keys. For example, Cmd+C on a Mac viewer sends Ctrl+C to Windows or Linux, and Ctrl+C on a Windows or Linux viewer sends Cmd+C to a Mac. The Windows or Super key corresponds to Cmd. Copy and paste use the host's clipboard.
+
 ## Manage sessions
 
 The sidebar badge counts active connections. Click the icon or open **Settings → Electerm Remote → Sessions** to see each connected computer and when it connected. **Incoming** means someone is controlling this computer. **Outgoing** means you are viewing another computer.

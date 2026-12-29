@@ -3,6 +3,10 @@ function language () {
   return (window.store?.config?.language || window.initLanguage || 'en_us').split('_')[0]
 }
 
+export function videoQualityLabel () {
+  return language() === 'en' ? 'Video quality' : window.translate('resolutions')
+}
+
 export function passwordLabel (kind) {
   const lang = window.getLang()
   const type = window.translate(kind)

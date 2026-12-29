@@ -1,13 +1,22 @@
 import { containRect, eventToRemotePos } from '../common/remote-pointer.js'
+import { swapCtrlCmdCode } from '../common/swap-ctrl-cmd.js'
 import { isMac } from '../../common/platform.js'
 
-export function bindViewerInput (video, { send, setFocus }) {
+const modifiers = [
+  ['ctrlKey', 'ControlLeft', 'ControlRight'],
+  ['metaKey', 'MetaLeft', 'MetaRight'],
+  ['shiftKey', 'ShiftLeft', 'ShiftRight'],
+  ['altKey', 'AltLeft', 'AltRight']
+]
+
+export function bindViewerInput (video, { send, setFocus }, swapCtrlCmd = false) {
   const listeners = new window.AbortController()
   const { signal } = listeners
   let frame
   let pending
   const buttons = new Set()
   const commandKeys = new Set()
+  const heldModifiers = new Set()
   let focused = false
 
   function focus (active) {
@@ -19,6 +28,7 @@ export function bindViewerInput (video, { send, setFocus }) {
   function release () {
     buttons.clear()
     commandKeys.clear()
+    heldModifiers.clear()
     pending = null
     send({ type: 'release' })
   }
@@ -29,25 +39,57 @@ export function bindViewerInput (video, { send, setFocus }) {
     release()
   }
 
+  function sendKey (code, down) {
+    send({ type: 'key', code: swapCtrlCmd ? swapCtrlCmdCode(code) : code, down })
+  }
+
+  function setModifier (code, down) {
+    if (heldModifiers.has(code) === down) return
+    if (down) heldModifiers.add(code)
+    else heldModifiers.delete(code)
+    sendKey(code, down)
+    // macOS may omit keyup for keys pressed with Command. Keep unrelated
+    // modifiers and mouse buttons held until their own up events.
+    if (!down && code.startsWith('Meta') && !heldModifiers.has('MetaLeft') && !heldModifiers.has('MetaRight')) {
+      for (const key of commandKeys) sendKey(key, false)
+      commandKeys.clear()
+    }
+  }
+
+  // A modifier can already be held when the video gains focus, or its
+  // keyup can be lost. Reconcile the physical keys before mapping them.
+  function syncModifiers (event) {
+    for (const [flag, left, right] of modifiers) {
+      if (event[flag] === false) {
+        setModifier(left, false)
+        setModifier(right, false)
+      } else if (event[flag] && !heldModifiers.has(left) && !heldModifiers.has(right)) {
+        setModifier(left, true)
+      }
+    }
+  }
+
   // Handle keys before Electerm's document-level shortcut listener. Never
   // take keys from the local UI just because this tab is connected.
   function key (event) {
     if (event.target !== video) return
     event.preventDefault()
     event.stopPropagation()
-    send({ type: 'key', code: event.code, down: event.type === 'keydown' })
-    // macOS may omit keyup for keys pressed with Command. Keep unrelated
-    // modifiers and mouse buttons held until their own up events.
-    if (!isMac) return
-    if (event.type === 'keyup') {
-      commandKeys.delete(event.code)
-      if (event.key === 'Meta' && !event.metaKey) {
-        for (const code of commandKeys) send({ type: 'key', code, down: false })
-        commandKeys.clear()
-      }
-    } else if (event.metaKey && !['Meta', 'Alt', 'Control', 'Shift'].includes(event.key)) {
-      commandKeys.add(event.code)
+    const down = event.type === 'keydown'
+    const code = event.code.replace(/^OS(Left|Right)$/, 'Meta$1')
+    const modifier = modifiers.find(([, left, right]) => code === left || code === right)
+    if (modifier) {
+      const [flag, left, right] = modifier
+      setModifier(code, down)
+      // A missing keydown is inferred as left, even for a right-side keyup.
+      if (!down && event[flag] === false) setModifier(code === left ? right : left, false)
+      return
     }
+    if (down) syncModifiers(event)
+    sendKey(code, down)
+    if (!isMac) return
+    if (!down) commandKeys.delete(code)
+    else if (event.metaKey) commandKeys.add(code)
   }
 
   function pointer (event) {
@@ -81,6 +123,7 @@ export function bindViewerInput (video, { send, setFocus }) {
     const down = event.type === 'mousedown'
     if (down) {
       video.focus()
+      syncModifiers(event)
       buttons.add(event.button)
     } else if (!buttons.delete(event.button)) return
     send({ type: 'button', down, button: event.button, clicks: event.detail, x, y })
@@ -97,6 +140,9 @@ export function bindViewerInput (video, { send, setFocus }) {
     video.addEventListener(type, pointer, { signal, passive: false })
   }
   window.addEventListener('blur', blur, { signal })
+  window.addEventListener('focus', () => {
+    if (video.ownerDocument?.activeElement === video) focus(true)
+  }, { signal })
   window.addEventListener('keydown', key, { signal, capture: true })
   window.addEventListener('keyup', key, { signal, capture: true })
   return () => {

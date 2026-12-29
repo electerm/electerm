@@ -1,3 +1,5 @@
+import { swapCtrlCmdCode } from '../common/swap-ctrl-cmd.js'
+
 // from https://raw.githubusercontent.com/citronneur/mstsc.js/client/js/keyboard.js
 const KeyMap = {
   '': 0x0000,
@@ -154,28 +156,8 @@ const KeyMap = {
   MediaSelect: 0xE06D
 }
 
-// Swap the physical Control and Command keys, for a macOS client driving a
-// Windows host. Windows has no Command key: the Command key sits in the same
-// place as the Windows/Super key, so a true swap sends
-//   Cmd  -> Ctrl   (0x1D / 0xE01D)
-//   Ctrl -> Win    (0xE05B / 0xE05C)
-// Both sides go through this map, so a press and its release always resolve to
-// the same scancode and no modifier is left stuck on the remote.
-const swapCtrlCmdMap = {
-  MetaLeft: 'ControlLeft',
-  ControlLeft: 'MetaLeft',
-  MetaRight: 'ControlRight',
-  ControlRight: 'MetaRight',
-  // pre-2020 KeyboardEvent.code spellings
-  OSLeft: 'ControlLeft',
-  OSRight: 'ControlRight'
-}
-
 export function getScancode (code, swapCtrlCmd = false) {
-  const name = swapCtrlCmd
-    ? (swapCtrlCmdMap[code] || code)
-    : code
-  return KeyMap[name]
+  return KeyMap[swapCtrlCmd ? swapCtrlCmdCode(code) : code]
 }
 
 export default getScancode
