@@ -8,17 +8,29 @@
  */
 
 export const maxOscMessageLength = 200
+const maxFieldUnits = maxOscMessageLength * 10
 
 const controlChars = /[\p{Cc}\p{Zl}\p{Zp}]/gu
 // Format characters can hide or reorder text, and lone surrogates are not valid
 // text. Keep ZWNJ and ZWJ: Persian and emoji need them.
 const hiddenChars = /(?![\u200c\u200d])[\p{Cf}\p{Cs}]/gu
-const visibleText = /[^\s\p{Default_Ignorable_Code_Point}]/u
+// Braille pattern blank is a spacing symbol, outside Unicode's whitespace classes.
+const visibleText = /[^\s\u2800\p{Default_Ignorable_Code_Point}]/u
 let graphemes
 
+function wholeGraphemePrefix (text, limit) {
+  if (text.length <= limit) return text
+  if (typeof Intl.Segmenter !== 'function') return text.slice(0, limit)
+  graphemes ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  const { index } = graphemes.segment(text).containing(limit)
+  return text.slice(0, index)
+}
+
 function cleanPart (text, start = 0, end = text.length) {
-  // Limit each field before cleaning it, even if the sequence spans megabytes.
-  const line = text.slice(start, Math.min(end, start + maxOscMessageLength * 10))
+  // Two extra UTF-16 units let the segmenter see the code point after the cap.
+  // Whitespace folding can bring that boundary into the displayed message.
+  const sample = text.slice(start, Math.min(end, start + maxFieldUnits + 2))
+  const line = wholeGraphemePrefix(sample, maxFieldUnits)
     .replace(controlChars, ' ')
     .replace(hiddenChars, '')
     .replace(/\s+/g, ' ')
@@ -31,13 +43,9 @@ function limitMessage (line) {
   if (line.length <= maxOscMessageLength) return line
   const chars = Array.from(line)
   if (chars.length <= maxOscMessageLength) return line
-  let prefix = chars.slice(0, maxOscMessageLength - 1).join('')
-  // Keep the code point budget, but back up if it cuts a flag, accent or ZWJ sequence.
-  if (typeof Intl.Segmenter === 'function') {
-    graphemes ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-    const { index } = graphemes.segment(line).containing(prefix.length)
-    prefix = line.slice(0, index)
-  }
+  // Reserve one code point for the ellipsis and convert the cutoff to UTF-16.
+  const limit = chars.slice(0, maxOscMessageLength - 1).join('').length
+  const prefix = wholeGraphemePrefix(line, limit)
   return visibleText.test(prefix) ? prefix + '…' : ''
 }
 

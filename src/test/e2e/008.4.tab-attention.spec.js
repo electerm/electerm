@@ -138,7 +138,8 @@ test('a terminal message respects hideIP and is ignored when the bell is off', a
     const message = '\x1b]9;db1.example.com is down\x07'
     expect(await send({ terminalBell: 'off' }, message)).toEqual([])
     expect(await send({ terminalBell: 'tabIcon' }, message)).toEqual([])
-    expect(await send({ terminalBell: 'tabIconAndDesktop' }, '\x1b]9;\u200c\x07\x1b]777;notify;;\u200d\x07')).toEqual([])
+    const blanks = '\x1b]9;\u200c\x07\x1b]777;notify;;\u200d\x07\x1b]777;notify;;\u2800\x07'
+    expect(await send({ terminalBell: 'tabIconAndDesktop' }, blanks)).toEqual([])
     const hidden = await send({ terminalBell: 'tabIconAndDesktop', hideIP: true }, message)
     expect(hidden).toHaveLength(1)
     expect(hidden[0]).not.toContain('example')

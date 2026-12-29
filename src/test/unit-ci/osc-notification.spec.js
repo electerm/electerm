@@ -71,6 +71,14 @@ describe('OSC 9 and OSC 777 notifications', () => {
     assert.deepEqual(events, ['Build finished', 'Deploy'])
   })
 
+  test('Braille blanks alone are silent but spacing within Braille text is preserved', async () => {
+    const { events } = await run(
+      '\x1b]9;\u2800\x07\x1b]777;notify;\u2800; \u2800\u200c\x07',
+      '\x1b]9;Build finished\x07\x1b]777;notify;\u2800;⠁\u2800⠃\x07'
+    )
+    assert.deepEqual(events, ['Build finished', '⠁\u2800⠃'])
+  })
+
   test('OSC 777 needs notify and some text', async () => {
     const { parseOsc777 } = await load()
     assert.equal(parseOsc777('notify;Title'), 'Title')
@@ -110,6 +118,20 @@ describe('OSC 9 and OSC 777 notifications', () => {
     }
     const exact = 'a'.repeat(196) + '👩‍💻'
     assert.equal(cleanOscMessage(exact + '!!'), exact + '…')
+  })
+
+  test('the raw field limit drops incomplete graphemes before whitespace collapses', async () => {
+    const { parseOsc9, parseOsc777 } = await load()
+    for (const cluster of ['👩‍💻', '🇵🇹', 'e\u0301', '👍🏽']) {
+      for (let cut = 1; cut < cluster.length; cut++) {
+        const field = ' '.repeat(2000 - cut) + cluster
+        assert.equal(parseOsc9(field), '')
+        assert.equal(parseOsc777('notify;Build;' + field), 'Build')
+        assert.equal(parseOsc777('notify;' + field + ';Ready'), 'Ready')
+      }
+      const complete = ' '.repeat(2000 - cluster.length) + cluster
+      assert.equal(parseOsc9(complete + 'more'), cluster)
+    }
   })
 
   test('the length limit covers the OSC 777 title and body together', async () => {
