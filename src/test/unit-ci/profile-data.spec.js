@@ -69,6 +69,26 @@ test('sync timestamps merge independently while endpoints and credentials stay t
   })
 })
 
+test('sync schedules and distinct providers merge without mixing a provider’s credentials', () => {
+  const config = patch => ({
+    syncSetting: { autoSync: true, autoSyncInterval: 5, githubGistId: 'g1', githubAccessToken: 'old', ...patch }
+  })
+  const moved = { githubGistId: 'g2' }
+  const independent = { autoSyncInterval: 15, webdavServerUrl: 'https://sync.example' }
+  for (const [after, saved] of [[moved, independent], [independent, moved]]) {
+    assert.deepEqual(mergeFields(config(), config(after), config(saved), 'config'), {
+      merged: config({ ...independent, ...moved }), conflict: false
+    })
+  }
+  const stale = { ...independent, githubAccessToken: 'new' }
+  assert.deepEqual(mergeFields(config(), config(stale), config(moved), 'config'), {
+    merged: config({ ...independent, ...moved }), conflict: true
+  })
+  assert.deepEqual(mergeFields(config(), config(moved), config(stale), 'config'), {
+    merged: config(stale), conflict: true
+  })
+})
+
 test('a stale editor cannot bind new credentials to a different host', () => {
   const base = { host: 'original', password: 'old' }
   const saved = { ...base, host: 'other' }

@@ -65,10 +65,19 @@ const connectionKeys = new Set([
 
 const record = value => value && typeof value === 'object' && !Array.isArray(value)
 
-// Background sync writes timestamps while a preferences form is open.
-// Keep actual provider settings (including endpoints and credentials) together.
-function syncPreferences (settings) {
-  return Object.fromEntries(Object.entries(settings || {}).filter(([key]) => !key.endsWith('LastSyncTime')))
+// Each destination and its credentials travel together. A background
+// timestamp, a schedule change or another provider is independent.
+function syncProvider (key) {
+  if (!key.endsWith('LastSyncTime')) return key.match(/^(github|gitee|custom|cloud|webdav)[A-Z]/)?.[1]
+}
+
+function changedSyncProviders (before, after, current) {
+  const changed = new Set()
+  for (const key of new Set([...Object.keys(before), ...Object.keys(current)])) {
+    const provider = syncProvider(key)
+    if (provider && !equal(before[key], current[key]) && !equal(after[key], current[key])) changed.add(provider)
+  }
+  return changed
 }
 
 // Three-way merge. Only fields edited relative to the sender's own snapshot
@@ -83,6 +92,7 @@ function mergeFields (before, after, current, name) {
   // overwrite must not splice tabs from a different layout into the winner.
   const changedWorkspace = name === 'workspaces' &&
     (current.layout !== before.layout || !equal(current.tabsByBatch, before.tabsByBatch))
+  const providers = name === 'syncSetting' && changedSyncProviders(before, after, current)
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (['__proto__', 'constructor', 'prototype', '_id'].includes(key)) continue
     if (name && key === 'id') continue
@@ -90,7 +100,9 @@ function mergeFields (before, after, current, name) {
     const value = after[key]
     const saved = current[key]
     if (equal(old, value) || equal(saved, value)) continue
-    if (changedWorkspace && (key === 'layout' || key === 'tabsByBatch')) {
+    if (providers && providers.has(syncProvider(key))) {
+      conflict = true
+    } else if (changedWorkspace && (key === 'layout' || key === 'tabsByBatch')) {
       conflict = true
     } else if (changedConnection && connectionKeys.has(key)) {
       conflict = true
@@ -103,17 +115,11 @@ function mergeFields (before, after, current, name) {
       merged[key] = order.value
       conflict ||= order.conflict
     } else if (record(saved) && record(value) && (old === undefined || record(old))) {
-      if (key === 'syncSetting') {
-        const base = syncPreferences(old)
-        if (!equal(base, syncPreferences(saved)) && !equal(base, syncPreferences(value))) {
-          conflict = true
-          continue
-        }
-      }
       // SSH credentials live at the top level. Each other protocol has
       // its own account, independent of the rest of the profile.
       const account = name === 'profiles' && ['ftp', 'rdp', 'telnet', 'vnc'].includes(key)
-      const child = mergeFields(old || {}, value, saved, account ? name : undefined)
+      const scope = key === 'syncSetting' ? key : (account ? name : undefined)
+      const child = mergeFields(old || {}, value, saved, scope)
       merged[key] = child.merged
       conflict ||= child.conflict
     } else {
