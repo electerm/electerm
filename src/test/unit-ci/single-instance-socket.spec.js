@@ -38,9 +38,16 @@ function load (t, paths, runtimeDir) {
     }
   }
   setRuntime(runtimeDir)
+  const previousData = process.env.DATA_PATH
+  delete process.env.DATA_PATH
   t.after(() => {
     Module._load = original
     setRuntime(previous)
+    if (previousData === undefined) {
+      delete process.env.DATA_PATH
+    } else {
+      process.env.DATA_PATH = previousData
+    }
     delete require.cache[require.resolve('../../app/lib/single-instance')]
   })
   delete require.cache[require.resolve('../../app/lib/single-instance')]
@@ -160,4 +167,38 @@ test('a stale socket from a previous run does not stop the server', { skip: isWi
   t.after(() => app.emit('will-quit'))
   await once(server, 'listening')
   assert.equal(server.address(), path.join(dir, 'electerm-test-instance.sock'))
+})
+
+test('launches reach only the instance that uses the same DATA_PATH', async t => {
+  const { base, paths } = fixture(t)
+  const { app, single } = load(t, paths, undefined)
+  t.after(() => app.emit('will-quit'))
+  const work = path.join(base, 'work')
+  const personal = path.join(base, 'personal')
+  const received = { default: [], work: [], personal: [] }
+  const start = async (name, dataPath) => {
+    if (dataPath) process.env.DATA_PATH = dataPath
+    assert.equal(await single.sendToFirstInstance({ to: name }), false)
+    const server = single.startSocketServer(data => received[name].push(data))
+    await once(server, 'listening')
+    return server.address()
+  }
+  const addresses = [
+    await start('default'),
+    await start('work', work),
+    await start('personal', personal)
+  ]
+  assert.equal(new Set(addresses).size, 3)
+
+  process.env.DATA_PATH = work + path.sep
+  assert.equal(await single.sendToFirstInstance({ to: 'work' }), true)
+  process.env.DATA_PATH = path.relative(process.cwd(), personal)
+  assert.equal(await single.sendToFirstInstance({ to: 'personal' }), true)
+  delete process.env.DATA_PATH
+  assert.equal(await single.sendToFirstInstance({ to: 'default' }), true)
+  assert.deepEqual(received, {
+    default: [{ to: 'default' }],
+    work: [{ to: 'work' }],
+    personal: [{ to: 'personal' }]
+  })
 })
