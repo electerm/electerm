@@ -66,6 +66,7 @@ export function observeProfile (store) {
     refsStatic.add('oldState-' + name, copy(items))
     store[name] = items
     if (name === 'bookmarks') store.bookmarksMap = new Map(store.bookmarks.map(d => [d.id, d]))
+    if (name === 'autoRunWidgets') store.refreshWidgetInstances()
     store.lastDataUpdateTime = data.lastDataUpdateTime || store.lastDataUpdateTime
   })
 

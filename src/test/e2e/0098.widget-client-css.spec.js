@@ -47,7 +47,7 @@ function installProbeWidgets (dataPath) {
 }
 
 const { _electron: electron } = require('@playwright/test')
-const { test: it } = require('@playwright/test')
+const { test: it, expect } = require('@playwright/test')
 const assert = require('node:assert/strict')
 const delay = require('./common/wait')
 const log = require('./common/log')
@@ -57,6 +57,31 @@ const { describe } = it
 it.setTimeout(150000)
 
 const cssTag = (id) => `style[data-electerm-widget="${id}"]`
+
+it('a second window can turn off widget autorun enabled in the first', async () => {
+  installProbeWidgets(appOptions.env.DATA_PATH)
+  const app = await electron.launch(appOptions)
+  try {
+    const first = await app.firstWindow()
+    await first.waitForFunction(() => window.store?.configLoaded)
+    await first.evaluate(() => window.store.runWidget('probe', {}))
+    const opened = app.waitForEvent('window')
+    await first.evaluate(() => window.pre.runGlobalAsync('newWindow'))
+    const second = await opened
+    await second.waitForFunction(() => window.store?.widgetInstances.length)
+    const toggle = page => page.evaluate(() => window.store.toggleAutoRunWidget(window.store.widgetInstances[0]))
+    const status = page => page.evaluate(() => ({
+      enabled: window.store.widgetInstances[0].autoRun,
+      count: window.store.autoRunWidgets.length
+    }))
+    await toggle(first)
+    await expect.poll(() => status(second)).toEqual({ enabled: true, count: 1 })
+    await toggle(second)
+    await expect.poll(() => status(first)).toEqual({ enabled: false, count: 0 })
+  } finally {
+    await app.close()
+  }
+})
 
 describe('widget css', function () {
   it('is applied by the host, restored after a reload, and removed on stop', async function () {
