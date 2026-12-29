@@ -113,7 +113,7 @@ export default function terminalGroups ({ config, store, save }) {
         'restoreTerminalSessionOnReload', 'useTerminalControlledTitle',
         { key: 'unseenTabOutput', aliases: ['activity', 'unread', '#'] },
         { key: 'remoteMonitorBarEnabled', label: e('monitorBar') },
-        { key: 'terminalBell', tip: e('terminalBellTip'), aliases: ['bell', 'BEL', 'notification'] },
+        { key: 'terminalBell', aliases: ['bell', 'BEL', 'notification', 'OSC 9', 'OSC 777'] },
         { key: 'scrollback', label: e('scrollBackDesc'), step: 200 },
         'scrollOnEraseInDisplay', 'rendererType'
       ]

@@ -1,5 +1,5 @@
 import { PureComponent, createRef } from 'react'
-import { Button, Input } from 'antd'
+import { Button, Input, Select } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import { statusMap } from '../../common/constants'
 import { maskIPv4 } from '../../common/is-ip.js'
@@ -8,7 +8,8 @@ import RemoteFloatControl from '../common/remote-float-control'
 import { bindViewerInput } from './viewer-input'
 import { remotePeer } from './peer'
 import { remotePort } from './lan'
-import { hostStatusLabel } from './labels'
+import { hostStatusLabel, videoQualityLabel } from './labels'
+import { defaultQuality, isQuality, qualityOptions } from './video-quality'
 import './remote.styl'
 
 const e = window.translate
@@ -36,27 +37,41 @@ export default class RemoteSession extends PureComponent {
     this.peer.connect(host, port, password, this.props.tab.remoteRoom)
   }
 
+  handleQualityChange = value => this.peer.send({ type: 'quality', value })
+
   update = (step, value) => {
+    // Only hosts that understand quality requests reply. Older hosts keep
+    // their original capture and the viewer omits the live selector.
+    if (step === 'quality') return this.setState({ quality: value })
     let status = statusMap.processing
     if (step === 'connected') {
       status = statusMap.success
-      this.detach = bindViewerInput(this.video.current, this.peer)
+      const { videoQuality, swapCtrlCmd } = this.props.tab
+      this.handleQualityChange(isQuality(videoQuality) ? videoQuality : defaultQuality)
+      this.detach = bindViewerInput(this.video.current, this.peer, swapCtrlCmd === true)
     } else if (step === 'closed') {
       status = statusMap.error
       this.detach?.()
       this.detach = null
     }
     this.props.editTab(this.props.tab.id, { status })
-    this.setState({ step, value })
+    this.setState({ step, value, quality: null })
   }
 
   render () {
     const { tab, config, fullscreen, fullscreenIcon } = this.props
-    const { step, value } = this.state
+    const { step, value, quality } = this.state
     const connected = step === 'connected'
     const closed = step === 'closed'
     const controls = (
       <>
+        {connected && quality && (
+          <Select
+            size='small' aria-label={videoQualityLabel()} title={videoQualityLabel()}
+            value={quality} options={qualityOptions} onChange={this.handleQualityChange}
+            popupMatchSelectWidth={false}
+          />
+        )}
         {!closed && step !== 'password' && (
           <Button size='small' type='text' onClick={() => this.peer.close(e('disconnected'))}>
             {e('disconnect')}

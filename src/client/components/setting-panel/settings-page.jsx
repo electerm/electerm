@@ -13,8 +13,7 @@ import equal from 'fast-deep-equal'
 import defaultSettings from '../../common/default-setting'
 import { resetAgentPermissions } from '../ai/agent-permission-preferences'
 import message from '../common/message'
-import HelpIcon from '../common/help-icon'
-import { SettingsHeader, SettingsSection } from './settings-layout'
+import { SettingsHeader, SettingsLabel, SettingsSection } from './settings-layout'
 
 const e = window.translate
 
@@ -157,10 +156,7 @@ function SettingsEditor ({ terminal, config, store, validationMessages }) {
                   return (
                     <div key={row.key} data-setting={row.key} className={'preferences-row' + (row.wide ? ' stacked' : '')}>
                       {!row.selfLabeled && (
-                        <div className='preferences-label'>
-                          <label htmlFor={'setting-' + row.key}>{row.label}</label>
-                          {(help || row.tip) && <HelpIcon link={help} title={row.tip} />}
-                        </div>
+                        <SettingsLabel htmlFor={'setting-' + row.key} label={row.label} help={help} />
                       )}
                       <div className='preferences-control'>
                         {controlFor(row, catalog[row.key], settingValue(config, row.key, catalog[row.key]), v => save({ [row.key]: v }))}

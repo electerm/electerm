@@ -187,6 +187,9 @@ module.exports = async function remoteDesktop () {
     await expect(address).toHaveAttribute('aria-invalid', 'true')
     await address.fill('127.0.0.1')
     await page.locator('#electerm-remote-form_port').fill(String(port))
+    await page.locator('.ant-select:has(#electerm-remote-form_videoQuality)').click()
+    await page.locator('.ant-select-item-option').getByText(/720p/).click()
+    await page.getByRole('switch', { name: 'Ctrl ⇄ Cmd' }).click()
     await actions.locator('.ant-btn-primary').click()
     await expect.poll(() => page.evaluate(port => window.store.bookmarks.some(item =>
       item.type === 'electerm-remote' && item.host === '127.0.0.1' && item.port === port
@@ -213,6 +216,15 @@ module.exports = async function remoteDesktop () {
     await expect.poll(() => video.evaluate(el => el.videoWidth), { timeout: 10000 }).toBeGreaterThan(0)
     await expect(remote).toHaveAccessibleName('Electerm Remote · Sharing desktop (1)')
     await expect(sharing.locator('.remote-sharing')).toHaveCount(0)
+    const quality = page.locator('.remote-session-control-right .ant-select')
+    const constraints = () => sharing.evaluate(() => window.testTrack.getConstraints())
+    await expect(quality).toContainText('720p')
+    expect(await constraints()).toMatchObject({ height: { max: 720 }, frameRate: { max: 15 } })
+    await quality.click()
+    await page.locator('.ant-select-item-option').getByText(/4K/).click()
+    await expect(quality).toContainText('4K')
+    expect(await constraints()).toMatchObject({ height: { max: 2160 }, frameRate: { max: 30 } })
+    expect(await page.evaluate(() => window.store.currentTab.videoQuality)).toBe('low')
     await video.click()
     await page.keyboard.press('KeyA')
     await page.keyboard.press('KeyY')
@@ -224,6 +236,12 @@ module.exports = async function remoteDesktop () {
       ['key', 'a', 'down'], ['key', 'a', 'up'],
       ['key', 'z', 'down'], ['key', 'z', 'up']
     ]))
+    await page.keyboard.press('Meta+c')
+    await page.keyboard.press('Control+v')
+    await expect.poll(async () => (await inputs()).filter(([type]) => type === 'key').slice(-8)).toEqual([
+      ['key', 'control', 'down'], ['key', 'c', 'down'], ['key', 'c', 'up'], ['key', 'control', 'up'],
+      ['key', 'command', 'down'], ['key', 'v', 'down'], ['key', 'v', 'up'], ['key', 'command', 'up']
+    ])
     await page.mouse.down({ button: 'left' })
     await page.mouse.down({ button: 'right' })
     await page.mouse.up({ button: 'left' })
@@ -295,6 +313,17 @@ module.exports = async function remoteDesktop () {
     await page.locator('#electerm-remote-form_password').fill(password)
     await actions.locator('.ant-btn-primary').click()
     await expect(hostCount).toHaveAttribute('title', '1', { timeout: 20000 })
+    // The second bookmark keeps the default mapping. Ctrl was already
+    // pressed outside the video, so only C arrives with the modifier flag.
+    const activeVideo = page.locator('video.remote-video:visible')
+    await expect(activeVideo).toBeVisible()
+    await page.keyboard.down('Control')
+    await activeVideo.focus()
+    await page.keyboard.press('c')
+    await page.keyboard.up('Control')
+    await expect.poll(async () => (await inputs()).filter(([type]) => type === 'key').slice(-4)).toEqual([
+      ['key', 'control', 'down'], ['key', 'c', 'down'], ['key', 'c', 'up'], ['key', 'control', 'up']
+    ])
     // Simulate a slow host preparing the next listener as the connected tab reloads.
     await host.evaluate(({ app }) => {
       const signaling = process.mainModule.require(app.getAppPath() + '/lib/remote-signaling')

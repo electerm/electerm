@@ -57,13 +57,15 @@ export function getRootBookmarkGroups (bookmarkGroups = [], alwaysRootIds = []) 
   )
 
   const reachable = new Set()
-  const markReachable = group => {
-    if (!group || reachable.has(group.id)) {
-      return
-    }
-    reachable.add(group.id)
-    for (const id of group.bookmarkGroupIds || []) {
-      markReachable(byId.get(id))
+  const markReachable = root => {
+    const stack = [root]
+    while (stack.length) {
+      const group = stack.pop()
+      if (!group || reachable.has(group.id)) continue
+      reachable.add(group.id)
+      for (const id of group.bookmarkGroupIds || []) {
+        stack.push(byId.get(id))
+      }
     }
   }
   for (const group of roots) {
@@ -113,20 +115,60 @@ export function mapBookmarkGroupTree (
 ) {
   const byId = buildMap(bookmarkGroups)
   const placed = new Set()
-  const walk = group => {
-    if (!group || placed.has(group.id)) {
-      return null
+  const always = new Set(alwaysRootIds)
+  const result = []
+  // Even collapsed branches participate in placement. Use an explicit stack
+  // so a deep import cannot exhaust the call stack while opening the sidebar.
+  const stack = getRootBookmarkGroups(bookmarkGroups, alwaysRootIds)
+    .map(group => ({ group, output: result })).reverse()
+  while (stack.length) {
+    const { group, output, children } = stack.pop()
+    if (children) {
+      // Returning from the children: append bookmark leaves, then map the parent.
+      if (mapBookmark) {
+        for (const leaf of (group.bookmarkIds || []).map(mapBookmark)) {
+          if (leaf) children.push(leaf)
+        }
+      }
+      const node = mapGroup(group, children)
+      if (node) output.push(node)
+      continue
     }
+    if (!group || placed.has(group.id)) continue
     placed.add(group.id)
-    const children = [
-      ...(group.bookmarkGroupIds || []).map(id => walk(byId.get(id))),
-      ...(mapBookmark ? (group.bookmarkIds || []).map(mapBookmark) : [])
-    ].filter(Boolean)
-    return mapGroup(group, children) || null
+    const childNodes = []
+    stack.push({ group, output, children: childNodes })
+    const ids = group.bookmarkGroupIds || []
+    for (let i = ids.length - 1; i >= 0; i--) {
+      if (!always.has(ids[i])) stack.push({ group: byId.get(ids[i]), output: childNodes })
+    }
   }
-  return getRootBookmarkGroups(bookmarkGroups, alwaysRootIds)
-    .map(walk)
-    .filter(Boolean)
+  return result
+}
+
+/**
+ * Place groups from the roots in tree order. Starting at the selection would
+ * let a cycle lead back to an ancestor and open its other branches too.
+ * Collect only within the selection, keeping the first occurrence of each id.
+ */
+export function getGroupBookmarkIds (bookmarkGroups = [], selected, alwaysRootIds = []) {
+  let subtree
+  mapBookmarkGroupTree(bookmarkGroups, {
+    alwaysRootIds,
+    mapGroup (group, children) {
+      const node = { group, children }
+      if (group.id === selected?.id) subtree = node
+      return node
+    }
+  })
+  const ids = new Set()
+  const stack = subtree ? [subtree] : []
+  while (stack.length) {
+    const { group, children } = stack.pop()
+    for (const id of group.bookmarkIds || []) ids.add(id)
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i])
+  }
+  return [...ids]
 }
 
 /**

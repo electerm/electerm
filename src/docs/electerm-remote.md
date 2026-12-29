@@ -55,6 +55,20 @@ The sidebar badge counts active connections. Click the icon or open **Settings �
 
 Turn on **Start listening when Electerm opens** to listen automatically after login. This setting is off by default and uses the address and port saved on this computer. If the address is unavailable, select another one in Settings. Stopping the host leaves your startup preference unchanged.
 
+## Video quality and keyboard shortcuts
+
+During a LAN or Internet session, use the selector next to **Disconnect** to change video quality until you reconnect. For LAN connections, you can also set **Video quality** in the viewer's bookmark. Older hosts keep their own settings and have no live selector.
+
+| Preset | Maximum video size | Frame rate limit | Bitrate limit | When to use it |
+| --- | --- | --- | --- | --- |
+| 720p | 1280 × 720 | 15 fps | 2 Mbps | A slower connection |
+| 1080p (default) | 1920 × 1080 | 30 fps | 8 Mbps | Everyday use |
+| 4K | 3840 × 2160 | 30 fps | 30 Mbps | Reading small text on a fast LAN |
+
+The 4K preset favors detail over frame rate. Actual video size and bitrate depend on the host display, encoder and connection. If typing or scrolling feels delayed, try a lower preset.
+
+Click the video before using a shortcut. By default, Ctrl+C sends Ctrl+C. Enable **Ctrl ⇄ Cmd** in the bookmark to swap both left and right keys. For example, Cmd+C on a Mac viewer sends Ctrl+C to Windows or Linux, and Ctrl+C on a Windows or Linux viewer sends Cmd+C to a Mac. The Windows or Super key corresponds to Cmd. Copy and paste use the host's clipboard.
+
 ## Requirements
 
 - **LAN** requires private IPv4 connectivity. Electerm uses TCP port `7443` by default for TLS signaling and WebRTC for the display and input. The firewall must allow direct WebRTC traffic, including dynamic UDP ports. Guest Wi-Fi may isolate devices.

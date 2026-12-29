@@ -41,10 +41,6 @@ function TreeListRow (props) {
     isHidden
   } = props
   const { item, isGroup, parentId, depth } = row
-  const groupHasChildren = Boolean(
-    item?.bookmarkIds?.length ||
-    item?.bookmarkGroupIds?.length
-  )
   // `path` is the ancestor chain built by buildVisibleTreeRows; joined here so
   // TreeListItem's memo comparison stays a string comparison (the row objects
   // are rebuilt on every render, an array prop would never compare equal).
@@ -119,7 +115,7 @@ function TreeListRow (props) {
         <TreeExpander
           level={parentId}
           group={item}
-          hasChildren={groupHasChildren}
+          hasChildren={row.hasChildren}
           shouldOpen={expanded}
           onExpand={handleExpand}
           onUnExpand={handleUnExpand}

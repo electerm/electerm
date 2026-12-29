@@ -169,6 +169,37 @@ describe('upgrade resilience: one broken script must not brick startup', () => {
   })
 })
 
+test('v1.27.17 migrates legacy proxies and preserves existing URLs on retry', async () => {
+  const { dbAction } = require('../../app/migrate/nedb-instance')
+  const migrate = require('../../app/migrate/v1.27.17')
+  const { userConfigId } = require('../../app/common/constants')
+  const legacy = {
+    proxyType: 0,
+    proxyIp: 'localhost',
+    proxyPort: 8080,
+    proxyUsername: 'user%40',
+    proxyPassword: 'pass%41#'
+  }
+  const existing = 'socks5://u:p%40ss@localhost:1080'
+  await dbAction('data', 'insert', { _id: userConfigId, ...legacy })
+  await dbAction('bookmarks', 'insert', { _id: 'a', proxy: { ...legacy, proxyPassword: '\ud800' } })
+  await dbAction('bookmarks', 'insert', { _id: 'b', proxy: legacy })
+  await dbAction('bookmarks', 'insert', { _id: 'c', proxy: existing })
+
+  const expected = 'http://user%2540:pass%2541%23@localhost:8080'
+  for (let i = 0; i < 2; i++) {
+    await migrate()
+    const conf = await dbAction('data', 'findOne', { _id: userConfigId })
+    assert.deepEqual(conf, { _id: userConfigId, proxy: expected })
+    const rows = await dbAction('bookmarks', 'find', {})
+    assert.deepEqual(Object.fromEntries(rows.map(b => [b._id, b.proxy])), {
+      a: 'http://user%2540:%EF%BF%BD@localhost:8080',
+      b: expected,
+      c: existing
+    })
+  }
+})
+
 describe('v1.7.0 migration functional (tmp NeDB)', () => {
   test('updates uiThemeConfig and inserts defaultLight idempotently', async () => {
     const { dbAction } = require('../../app/migrate/nedb-instance')

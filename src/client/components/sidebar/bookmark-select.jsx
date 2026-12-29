@@ -59,7 +59,6 @@ export default auto(function BookmarkSelect (props) {
     bookmarkGroups: store.getBookmarkGroupsTotal(),
     expandedKeys,
     leftSidePanelWidth,
-    bookmarkGroupTree: store.bookmarkGroupTree,
     autoFocus,
     initLoadingData
   }

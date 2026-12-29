@@ -1,13 +1,12 @@
-// mode2permission.spec.js
-const { describe, test } = require('node:test')
+const { before, describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
 let mode2permission
 let permission2mode
 
 describe('mode2permission', () => {
-  test('setup: import ESM module', async () => {
-    const mod = await import('../../../src/client/common/mode2permission.js')
+  before(async () => {
+    const mod = await import('../../client/common/mode2permission.js')
     mode2permission = mod.mode2permission
     permission2mode = mod.permission2mode
   })
@@ -32,10 +31,11 @@ describe('mode2permission', () => {
     }
   })
 
-  test('mode round-trips through permission2mode', () => {
-    for (const str of ['000', '111', '222', '333', '641', '644', '755', '777']) {
-      const mode = parseInt(str, 8)
-      assert.strictEqual(permission2mode(mode2permission(mode)), str)
+  test('mode round-trips with and without file type bits', () => {
+    for (let mode = 0; mode <= 0o777; mode++) {
+      const expected = mode.toString(8).padStart(3, '0')
+      assert.strictEqual(permission2mode(mode2permission(mode)), expected)
+      assert.strictEqual(permission2mode(mode2permission(0o100000 | mode)), expected)
     }
   })
 })

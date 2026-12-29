@@ -1,4 +1,5 @@
 import { readNativeKeyLayout } from '../shortcuts/native-hotkey.js'
+import { captureConstraints, isQuality, videoQualityControl } from './video-quality.js'
 
 // Keep live peer handles outside the UI store. A reconnect in the same tab
 // has a new id, so a stale disconnect action cannot close its replacement.
@@ -140,9 +141,19 @@ export function remotePeer (update, video, tabId) {
     if (state !== 'disconnected') setupFailed(window.translate('connectionEnded'))
   }
 
-  function bind (data) {
+  function bind (data, setQuality) {
     channel = data
     channel.onclose = () => close('Control channel closed.')
+    channel.onmessage = ({ data }) => {
+      if (closed || typeof data !== 'string' || data.length > 512) return
+      let message
+      try { message = JSON.parse(data) } catch { return }
+      if (message?.type === 'quality') {
+        if (!isQuality(message.value)) return
+        if (video) update('quality', message.value)
+        else setQuality(message.value)
+      } else if (!video) call('input', message).catch(fail)
+    }
     channel.onopen = () => {
       if (closed || activePeers.has(id)) return
       // Hosts and viewers both open a control channel after authentication.
@@ -180,7 +191,7 @@ export function remotePeer (update, video, tabId) {
     try {
       if (internet) configure(iceServers)
       stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { max: 30 } },
+        video: captureConstraints(),
         audio: false
       })
       if (closed) return stream.getTracks().forEach(track => track.stop())
@@ -206,18 +217,13 @@ export function remotePeer (update, video, tabId) {
       }
       await refreshLayout()
       if (closed) return
+      await receiveDescription('offer', sdp)
+      const sender = pc.addTrack(track, stream)
+      const setQuality = videoQualityControl(track, sender, value => send({ type: 'quality', value }))
       pc.ondatachannel = ({ channel: data }) => {
         if (channel || data.label !== 'input') return data.close()
-        bind(data)
-        data.onmessage = ({ data }) => {
-          if (closed || typeof data !== 'string' || data.length > 512) return
-          try {
-            call('input', JSON.parse(data)).catch(fail)
-          } catch {}
-        }
+        bind(data, setQuality)
       }
-      await receiveDescription('offer', sdp)
-      pc.addTrack(track, stream)
       await sendDescription('answer')
     } catch (err) { fail(err) }
   }

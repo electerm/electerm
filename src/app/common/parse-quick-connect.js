@@ -42,8 +42,8 @@ function isRemoteLanAddress (host) {
  *
  * Deliberately a deny list rather than an allow list: a quick connect string
  * may legitimately carry any session option (encode, term, authType,
- * agentForward, sshTunnels, ...), so an allow list would silently break every
- * field it does not know about.
+ * sshTunnels, ...), so an allow list would silently break every field it does
+ * not know about.
  */
 const OPTS_DENY_LIST = ['type', 'host', ...DANGEROUS_SESSION_FIELDS]
 
@@ -59,6 +59,20 @@ function withoutDenied (obj, denyList = OPTS_DENY_LIST) {
     delete out[key]
   })
   return out
+}
+
+/**
+ * Tunnel types a quick connect string may carry. These listen on this computer
+ * and connect out through the server. The other types (forwardRemoteToLocal and
+ * remoteDynamicForward) listen on the server and connect out from this
+ * computer, so whoever runs the server reaches localhost and the local network.
+ */
+const OPTS_TUNNEL_TYPES = ['forwardLocalToRemote', 'dynamicForward']
+
+function withoutInboundTunnels (tunnels) {
+  return Array.isArray(tunnels)
+    ? tunnels.filter(t => t && OPTS_TUNNEL_TYPES.includes(t.sshTunnel))
+    : []
 }
 
 /**
@@ -571,6 +585,9 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
           !Array.isArray(extraOpts)
         ) {
           Object.assign(opts, withoutDenied(extraOpts))
+        }
+        if ('sshTunnels' in opts) {
+          opts.sshTunnels = withoutInboundTunnels(opts.sshTunnels)
         }
         // a hop entry is spread into a sub-session (server/session-hop.js),
         // so it is its own untrusted surface and needs the same filtering.

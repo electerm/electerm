@@ -159,7 +159,6 @@ describe('deep link surface: safe fields still get through', function () {
     'envLang',
     'term',
     'authType',
-    'agentForward',
     'useSshAgent',
     'enableSsh',
     'enableSftp',
@@ -200,6 +199,53 @@ describe('deep link surface: safe fields still get through', function () {
     assert.strictEqual(result.sshTunnels.length, 1)
     assert.strictEqual(result.connectionHoppings.length, 1)
     assert.strictEqual(result.connectionHoppings[0].host, 'jump.host')
+  })
+})
+
+describe('deep link surface: the server does not get access to this computer', function () {
+  test('does not turn on SSH agent forwarding', () => {
+    const result = parseQuickConnect(withOpts({ agentForward: true, term: 'xterm' }))
+    assert.notStrictEqual(result.agentForward, true)
+    assert.strictEqual(result.term, 'xterm')
+    assert.ok(DANGEROUS_SESSION_FIELDS.includes('agentForward'))
+  })
+
+  test('does not turn on SSH agent forwarding for a hop', () => {
+    const result = parseQuickConnect(withOpts({
+      connectionHoppings: [{ host: 'jump.host', agentForward: true }]
+    }))
+    assert.deepEqual(result.connectionHoppings, [{ host: 'jump.host' }])
+  })
+
+  test('drops tunnels that listen on the server and keeps the others', () => {
+    const local = { sshTunnel: 'forwardLocalToRemote', sshTunnelLocalPort: 8080, sshTunnelRemotePort: 80 }
+    const socks = { sshTunnel: 'dynamicForward', sshTunnelLocalPort: 1080 }
+    const result = parseQuickConnect(withOpts({
+      sshTunnels: [
+        { sshTunnel: 'forwardRemoteToLocal', sshTunnelRemotePort: 1081, sshTunnelLocalPort: 8088 },
+        local,
+        { sshTunnel: 'remoteDynamicForward', sshTunnelRemotePort: 1080 },
+        socks,
+        null,
+        { sshTunnel: ['remoteDynamicForward'] }
+      ]
+    }))
+    assert.deepEqual(result.sshTunnels, [local, socks])
+  })
+
+  test('filters forwarding options in browser-serialized and percent-encoded links', () => {
+    const base = 'ssh://user@192.168.1.100?opts='
+    const json = JSON.stringify({
+      term: 'xterm',
+      agentForward: true,
+      sshTunnels: [{ sshTunnel: 'remoteDynamicForward', sshTunnelRemotePort: 1080 }]
+    })
+    for (const link of [new URL(base + json).href, base + encodeURIComponent(json)]) {
+      const result = parseQuickConnect(link)
+      assert.strictEqual(result.term, 'xterm')
+      assert.strictEqual(result.agentForward, false)
+      assert.deepEqual(result.sshTunnels, [])
+    }
   })
 })
 

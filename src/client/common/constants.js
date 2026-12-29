@@ -338,8 +338,11 @@ export const installCommandHelpLink = 'https://github.com/electerm/electerm/wiki
 export const sshKeyContentOrPathHelpLink = 'https://github.com/electerm/electerm/wiki/SSH-Key-Content-vs-Key-Path'
 export const serialControlWikiLink = 'https://github.com/electerm/electerm/wiki/Serial-port-control-panel'
 export const electermRemoteWikiLink = 'https://github.com/electerm/electerm/wiki/Electerm-Remote'
+export const notificationWikiLink = 'https://github.com/electerm/electerm/wiki/Terminal-bell-and-notifications'
 
 export const terminalSettingWikiLinks = {
+  terminalBell: notificationWikiLink,
+  unseenTabOutput: notificationWikiLink,
   disableWrap: 'https://github.com/electerm/electerm/wiki/Disable-terminal-wrapping',
   disableKeywordHighlight: regexHelpLink,
   showCmdSuggestions: 'https://github.com/electerm/electerm/wiki/Terminal-command-suggestions',

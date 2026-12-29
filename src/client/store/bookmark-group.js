@@ -6,7 +6,7 @@ import {
   defaultBookmarkGroupId,
   settingMap
 } from '../common/constants'
-import { findBookmarkGroupParent } from '../common/bookmark-group-tree.js'
+import { findBookmarkGroupParent, getGroupBookmarkIds } from '../common/bookmark-group-tree.js'
 import { action } from 'manate'
 
 export default Store => {
@@ -28,18 +28,7 @@ export default Store => {
 
   Store.prototype.openAllBookmarkInCategory = function (item, panel) {
     const { store } = window
-    let ids = item.bookmarkIds
-    const gids = item.bookmarkGroupIds || []
-    const bookmarkGroups = store.bookmarkGroups
-    for (const gid of gids) {
-      const g = bookmarkGroups.find(g => g.id === gid)
-      if (g && g.bookmarkIds && g.bookmarkIds.length) {
-        ids = [
-          ...ids,
-          ...g.bookmarkIds
-        ]
-      }
-    }
+    const ids = getGroupBookmarkIds(store.bookmarkGroups, item, [defaultBookmarkGroupId])
     store.openBookmarks(ids, panel)
   }
 

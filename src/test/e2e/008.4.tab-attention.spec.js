@@ -54,8 +54,9 @@ test('unseen output and bells follow a background tab across panes until viewed'
       window.notices = []
       window.Notification = class {
         static permission = 'granted'
-        constructor (title, { tag }) {
+        constructor (title, { tag, body }) {
           this.tag = tag
+          this.body = body
           window.notices.push(this)
         }
       }
@@ -69,13 +70,24 @@ test('unseen output and bells follow a background tab across panes until viewed'
     expect(tag).toBeTruthy()
     expect(('n#http://127.0.0.1:65535#' + tag).length).toBeLessThanOrEqual(64)
 
+    // A message takes the place of the bell sent just before it. The bell after
+    // it, a second message and a progress report add nothing.
+    await page.evaluate(id => {
+      window.refs.get('term-' + id).attachAddon.writeToTerminal(
+        '\x1b]9;Build finished\x07\x07\x1b]777;notify;Deploy;Waiting\x1b\\\x1b]9;4;1;50\x07'
+      )
+    }, id)
+    await expect.poll(() => page.evaluate(() => window.notices.length)).toBe(2)
+    const [first, second] = await page.evaluate(() => window.notices.map(n => ({ tag: n.tag, body: n.body })))
+    expect(second).toEqual({ tag: first.tag, body: first.body + '\nBuild finished' })
+
     // Collapsing moves the hidden tab into pane zero and remounts its header.
     await page.evaluate(() => window.store.setLayout('c1'))
     await expect(page.locator('.tabs-inner')).toHaveCount(1)
     await expect(output).toBeVisible()
     await expect(bell).toBeVisible()
     await page.evaluate(id => window.store.notifyTabBell(id), id)
-    expect(await page.evaluate(() => window.notices.length)).toBe(1)
+    expect(await page.evaluate(() => window.notices.length)).toBe(2)
     await page.evaluate(() => window.notices[0].onclick())
     await expect(tab).toHaveClass(/\bactive\b/)
     await expect(output).toHaveCount(0)
@@ -100,6 +112,52 @@ test('unseen output and bells follow a background tab across panes until viewed'
       return store.unseenTabIds.has(id) || store.ringingTabIds.has(id) || store.tabActivity.has(id)
     }, id)
     expect(retained).toBe(false)
+  } finally {
+    await app.close()
+  }
+})
+
+test('a terminal message respects hideIP and is ignored when the bell is off', async () => {
+  const app = await electron.launch(isolatedAppOptions(test.info().outputPath('app')))
+  try {
+    const page = await app.firstWindow()
+    await ready(page)
+    const send = (config, text) => page.evaluate(async ([config, text]) => {
+      const { store } = window
+      window.notices = []
+      window.Notification = class {
+        static permission = 'granted'
+        constructor (title, { body }) { window.notices.push(body) }
+      }
+      document.hasFocus = () => false
+      store.setConfig(config)
+      const { term } = window.refs.get('term-' + store.activeTabId)
+      await new Promise(resolve => term.write(text, resolve))
+      return window.notices
+    }, [config, text])
+    const message = '\x1b]9;db1.example.com is down\x07'
+    expect(await send({ terminalBell: 'off' }, message)).toEqual([])
+    expect(await send({ terminalBell: 'tabIcon' }, message)).toEqual([])
+    const blanks = '\x1b]9;\u200c\x07\x1b]777;notify;;\u200d\x07\x1b]777;notify;;\u2800\x07'
+    expect(await send({ terminalBell: 'tabIconAndDesktop' }, blanks)).toEqual([])
+    const hidden = await send({ terminalBell: 'tabIconAndDesktop', hideIP: true }, message)
+    expect(hidden).toHaveLength(1)
+    expect(hidden[0]).not.toContain('example')
+    // The masked notification counts as a plain bell: a message may follow it.
+    const shown = await send({ hideIP: false }, message)
+    expect(shown).toEqual([hidden[0] + '\ndb1.example.com is down'])
+    // A message with no bell marks its tab once another tab covers it.
+    const marks = await page.evaluate(async message => {
+      const { store } = window
+      const id = store.activeTabId
+      const { term } = window.refs.get('term-' + id)
+      store.setConfig({ terminalBell: 'tabIcon' })
+      const before = store.ringingTabIds.has(id)
+      store.addTab()
+      await new Promise(resolve => term.write(message, resolve))
+      return [before, store.ringingTabIds.has(id)]
+    }, message)
+    expect(marks).toEqual([false, true])
   } finally {
     await app.close()
   }
@@ -147,6 +205,8 @@ test('desktop bell permission is requested from settings, never from a bell', as
     await ready(page)
     const labels = await page.evaluate(() => {
       window.requests = 0
+      window.helpUrls = []
+      window.pre.openExternal = url => window.helpUrls.push(url)
       window.Notification = class {
         static permission = 'default'
         static async requestPermission () { window.requests++ }
@@ -166,12 +226,38 @@ test('desktop bell permission is requested from settings, never from a bell', as
     await options.getByText(labels.unseenTabOutputUntilViewed, { exact: true }).click()
     await expect(bell.locator('label')).toHaveText(labels.terminalBell)
     await expect(bell).toContainText(labels.terminalBellTabIcon)
-    await bell.locator('.anticon-question-circle').hover()
-    await expect(page.getByRole('tooltip')).toHaveText(labels.terminalBellTip)
+    const guide = 'https://github.com/electerm/electerm/wiki/Terminal-bell-and-notifications'
+    const link = page.getByRole('tooltip').locator(`a[href="${guide}"]`)
+    async function openHelp (row, touch = false) {
+      const icon = row.getByRole('img', { name: 'question-circle' })
+      if (touch) {
+        await icon.scrollIntoViewIfNeeded()
+        await icon.dispatchEvent('touchstart')
+        await icon.dispatchEvent('touchend')
+      } else {
+        await icon.hover()
+      }
+      await link.click()
+      await row.locator('label').hover()
+      await expect(link).toBeHidden()
+    }
+    await openHelp(output)
+    await openHelp(bell)
+    expect(await page.evaluate(() => window.helpUrls)).toEqual([guide, guide])
+    expect(await page.evaluate(() => window.requests)).toBe(0)
+    await expect(bell).toContainText(labels.terminalBellTabIcon)
     await page.locator('#setting-terminalBell').click()
     await expect(options).toContainText(labels.turnOff)
     await options.getByText(labels.terminalBellTabIconAndDesktop, { exact: true }).click()
     expect(await page.evaluate(() => window.requests)).toBe(1)
+    const englishBell = await page.evaluate(() => {
+      window.store.setConfig({ language: 'en_us' })
+      return window.getLang().terminalBell
+    })
+    await expect(bell.locator('label')).toHaveText(englishBell)
+    await openHelp(output, true)
+    await openHelp(bell, true)
+    expect(await page.evaluate(() => window.helpUrls.slice(2))).toEqual([guide, guide])
     await page.evaluate(() => {
       document.hasFocus = () => false
       window.store.notifyTabBell(window.store.activeTabId)
