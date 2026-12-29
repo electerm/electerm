@@ -266,9 +266,12 @@ function initIpc () {
     getWindows().forEach(win => win.webContents.send('power-resume', null))
   })
   async function init (documents, documentId) {
-    const config = globalState.get('config')
     const { required: locked, recoveryFile } = getPasswordState()
     if (!locked && !documents.authorize(documentId)) throw new Error('Desktop document unavailable')
+    // A reload reuses the sender's WebContents and misses notifications
+    // for its previous document's writes. Read after those saves drain.
+    // Authorize first so the parallel startup reads can proceed.
+    const config = await profile.enqueue(() => globalState.get('config'))
     const { language, lang } = loadLocale(config.language)
     const win = getWindowByWebContents(documents.owner(documentId))
     const globs = {

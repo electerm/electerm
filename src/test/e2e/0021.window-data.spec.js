@@ -75,6 +75,14 @@ test('two windows merge concurrent settings and bookmark edits without echoing s
     const config = await first.evaluate(() => window.pre.runGlobalAsync('dbAction', 'data', 'findOne', { _id: 'userConfig' }))
     expect(config).toMatchObject({ fontSize: 21, scrollback: 4567 })
     expect(config).not.toHaveProperty('tokenElecterm')
+    // Reload the same WebContents without waiting for its last save.
+    await first.evaluate(() => {
+      window.store.setConfig({ scrollback: 5678 })
+      window.et.flushConfig()
+    })
+    await first.reload()
+    await ready(first)
+    expect(await first.evaluate(() => window.store.config.scrollback)).toBe(5678)
   } finally {
     await app.close()
   }
