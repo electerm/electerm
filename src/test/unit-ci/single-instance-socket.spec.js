@@ -8,6 +8,7 @@
 
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
+const { createHash } = require('node:crypto')
 const { once, EventEmitter } = require('node:events')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -73,16 +74,21 @@ function fixture (t) {
   return { base, paths }
 }
 
+function instanceName (profile) {
+  const root = fs.realpathSync.native(profile)
+  return 'electerm-test-' + createHash('sha256').update(root).digest('hex').slice(0, 12)
+}
+
 test('the instance socket is never placed in the shared temp directory', { skip: isWin }, async t => {
   const { paths } = fixture(t)
   const { app, single } = load(t, paths, undefined)
   const server = single.startSocketServer(() => {})
   t.after(() => app.emit('will-quit'))
   await once(server, 'listening')
-  const sock = path.join(paths.userData, 'run', 'electerm-test-instance.sock')
+  const sock = path.join(paths.userData, 'run', instanceName(paths.userData) + '-instance.sock')
   assert.equal(server.address(), sock)
   assert.equal(sock.startsWith(paths.temp + path.sep), false)
-  assert.equal(fs.existsSync(path.join(paths.temp, 'electerm-test-instance.sock')), false)
+  assert.equal(fs.existsSync(path.join(paths.temp, path.basename(sock))), false)
 })
 
 test('XDG_RUNTIME_DIR is preferred over userData when present', { skip: isWin }, async t => {
@@ -95,7 +101,7 @@ test('XDG_RUNTIME_DIR is preferred over userData when present', { skip: isWin },
   await once(server, 'listening')
   assert.equal(
     server.address(),
-    path.join(runtime, 'run', 'electerm-test-instance.sock')
+    path.join(runtime, 'run', instanceName(paths.userData) + '-instance.sock')
   )
 })
 
@@ -109,7 +115,7 @@ test('an unusable runtime directory falls back to userData for both launches', {
   const server = single.startSocketServer(data => messages.push(data))
   t.after(() => app.emit('will-quit'))
   await once(server, 'listening')
-  assert.equal(server.address(), path.join(paths.userData, 'run', 'electerm-test-instance.sock'))
+  assert.equal(server.address(), path.join(paths.userData, 'run', instanceName(paths.userData) + '-instance.sock'))
   assert.equal(await single.sendToFirstInstance({ hello: true }), true)
   assert.deepEqual(messages, [{ hello: true }])
 })
@@ -160,7 +166,7 @@ test('win32 keeps using a named pipe, not a filesystem socket', { skip: !isWin }
   const server = single.startSocketServer(() => {})
   t.after(() => app.emit('will-quit'))
   await once(server, 'listening')
-  assert.equal(server.address(), '\\\\.\\pipe\\electerm-test-instance-lock')
+  assert.equal(server.address(), '\\\\.\\pipe\\' + instanceName(paths.userData) + '-instance-lock')
 })
 
 test('a stale socket from a previous run does not stop the server', { skip: isWin }, async t => {
@@ -168,11 +174,36 @@ test('a stale socket from a previous run does not stop the server', { skip: isWi
   const { app, single } = load(t, paths, undefined)
   const dir = path.join(paths.userData, 'run')
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-  fs.writeFileSync(path.join(dir, 'electerm-test-instance.sock'), '')
+  const sock = path.join(dir, instanceName(paths.userData) + '-instance.sock')
+  fs.writeFileSync(sock, '')
   const server = single.startSocketServer(() => {})
   t.after(() => app.emit('will-quit'))
   await once(server, 'listening')
-  assert.equal(server.address(), path.join(dir, 'electerm-test-instance.sock'))
+  assert.equal(server.address(), sock)
+})
+
+test('distinct default profiles route separately in a shared runtime directory', async t => {
+  const { base, paths } = fixture(t)
+  const { app, single } = load(t, paths, base)
+  t.after(() => app.emit('will-quit'))
+  const first = paths.userData
+  const received = [[], []]
+  const start = async index => {
+    process.env.DATA_PATH = paths.userData
+    assert.equal(await single.sendToFirstInstance({ to: index }), false)
+    const server = single.startSocketServer(data => received[index].push(data))
+    await once(server, 'listening')
+  }
+  await start(0)
+  paths.appData = path.join(base, 'other-config')
+  paths.userData = path.join(paths.appData, 'electerm')
+  fs.mkdirSync(paths.userData, { recursive: true, mode: 0o700 })
+  await start(1)
+  assert.equal(await single.sendToFirstInstance({ to: 1 }), true)
+  // An explicit path from the other configuration still names the first root.
+  process.env.DATA_PATH = first
+  assert.equal(await single.sendToFirstInstance({ to: 0 }), true)
+  assert.deepEqual(received, [[{ to: 0 }], [{ to: 1 }]])
 })
 
 test('launches reach only the instance that uses the same DATA_PATH', async t => {

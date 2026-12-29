@@ -25,8 +25,6 @@ function canonicalPath (dir) {
 }
 
 function profileId (root) {
-  const appData = app.getPath('appData')
-  if (appData && root === canonicalPath(path.join(appData, 'electerm'))) return ''
   return createHash('sha256').update(root).digest('hex').slice(0, 12)
 }
 
@@ -34,7 +32,9 @@ function profileId (root) {
 // DATA_PATH installations. Its plaintext local favorites have no profile
 // identifier. Assign it to at most one profile, without copying its data.
 function selectSession (profile, userData) {
-  const id = profileId(profile) || 'default'
+  const appData = app.getPath('appData')
+  const isDefault = appData && profile === canonicalPath(path.join(appData, 'electerm'))
+  const id = isDefault ? 'default' : profileId(profile)
   const marker = path.join(userData, 'session-owner')
   const isolated = path.join(userData, 'profiles', id)
   const legacy = fs.existsSync(path.join(userData, 'Local Storage'))
@@ -75,8 +75,8 @@ function selectSession (profile, userData) {
 // part of the path.
 function getSocketPath () {
   const profile = canonicalPath(dataDirectory())
-  const id = profileId(profile)
-  const instanceName = id ? app.getName() + '-' + id : app.getName()
+  // Different appData roots can share a runtime directory or pipe namespace.
+  const instanceName = app.getName() + '-' + profileId(profile)
   if (process.platform === 'win32') {
     return `\\\\.\\pipe\\${instanceName}-instance-lock`
   }
