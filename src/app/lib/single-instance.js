@@ -56,12 +56,18 @@ function selectSession (profile, userData) {
     if (claim()) return
   }
 
-  const offerMigration = id !== 'default' && legacy && existing &&
-    !fs.existsSync(marker) && !fs.existsSync(isolated) &&
-    !fs.existsSync(path.join(userData, 'users'))
   fs.mkdirSync(isolated, { recursive: true, mode: 0o700 })
   app.setPath('sessionData', isolated)
-  if (offerMigration) return claim
+  // A secondary or MCP launch also creates this directory. Its existence
+  // says nothing about whether the user chose to keep storage separate.
+  const decision = path.join(isolated, 'keep-separate')
+  if (id === 'default' || fs.existsSync(marker) || fs.existsSync(decision) ||
+    fs.existsSync(path.join(userData, 'users'))) return
+  const keepSeparate = () => fs.writeFileSync(decision, '', { mode: 0o600 })
+  // A new profile has no old storage to recover. Record that before
+  // creating its users directory makes it look like an existing install.
+  if (!existing || !legacy) return keepSeparate()
+  return { claim, keepSeparate }
 }
 
 // Get socket path based on platform. Resolved on use, not at require time:
@@ -192,7 +198,7 @@ async function handleSingleInstance (progs, onSecondInstance = forwardSecondInst
   const profile = canonicalPath(dataDirectory())
   const userData = app.getPath('userData')
   // sessionData must be chosen before ready, independently of the port.
-  const claimLegacy = selectSession(profile, userData)
+  const migration = selectSession(profile, userData)
   // Try to send to existing instance first via socket
   const data = progs?.options?.mcp ? undefined : progs
   if (await sendToFirstInstance(data)) return false
@@ -206,7 +212,7 @@ async function handleSingleInstance (progs, onSecondInstance = forwardSecondInst
     app.setPath('userData', userData)
   }
 
-  if (claimLegacy && !progs?.options?.mcp) {
+  if (migration && !progs?.options?.mcp) {
     await app.whenReady()
     const { response } = await require('electron').dialog.showMessageBox({
       type: 'question',
@@ -216,7 +222,8 @@ async function handleSingleInstance (progs, onSecondInstance = forwardSecondInst
       defaultId: 0,
       cancelId: 0
     })
-    if (response === 1 && claimLegacy()) {
+    if (response === 0) migration.keepSeparate()
+    if (response === 1 && migration.claim()) {
       app.relaunch()
       return false
     }

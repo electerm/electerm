@@ -257,6 +257,44 @@ test('only the confirmed custom profile can reuse unclaimed legacy browser stora
   assert.notEqual(await session(paths.userData), paths.userData)
 })
 
+test('an MCP launch leaves the legacy storage choice for the next interactive launch', async t => {
+  const { base, paths } = fixture(t)
+  const { app, dialog, single } = load(t, paths)
+  process.env.DATA_PATH = path.join(base, 'portable')
+  fs.mkdirSync(path.join(paths.userData, 'Local Storage'))
+  fs.mkdirSync(path.join(process.env.DATA_PATH, 'users'), { recursive: true })
+  t.after(() => app.emit('will-quit'))
+  assert.equal(await single.handleSingleInstance({ options: { mcp: true } }), true)
+  assert.equal(dialog.showMessageBox.mock.callCount(), 0)
+  assert.notEqual(paths.sessionData, paths.userData)
+  app.emit('will-quit')
+  paths.sessionData = paths.userData
+  assert.equal(await single.handleSingleInstance({}), false)
+  assert.equal(dialog.showMessageBox.mock.callCount(), 1)
+  assert.equal(app.relaunch.mock.callCount(), 1)
+})
+
+test('only a primary launch can decline migration and the choice persists', async t => {
+  const { base, paths } = fixture(t)
+  const { app, dialog, single } = load(t, paths)
+  process.env.DATA_PATH = path.join(base, 'portable')
+  fs.mkdirSync(path.join(paths.userData, 'Local Storage'))
+  fs.mkdirSync(path.join(process.env.DATA_PATH, 'users'), { recursive: true })
+  t.after(() => app.emit('will-quit'))
+  app.requestSingleInstanceLock = () => false
+  assert.equal(await single.handleSingleInstance({}), false)
+  assert.equal(dialog.showMessageBox.mock.callCount(), 0)
+  app.requestSingleInstanceLock = () => true
+  dialog.showMessageBox.mock.mockImplementation(async () => ({ response: 0 }))
+  assert.equal(await single.handleSingleInstance({}), true)
+  assert.equal(dialog.showMessageBox.mock.callCount(), 1)
+  app.emit('will-quit')
+  paths.sessionData = paths.userData
+  assert.equal(await single.handleSingleInstance({}), true)
+  assert.equal(dialog.showMessageBox.mock.callCount(), 1)
+  assert.notEqual(paths.sessionData, paths.userData)
+})
+
 test('an existing default installation keeps its storage when a custom profile launches first', async t => {
   const { base, paths } = fixture(t)
   const { app, single, dialog } = load(t, paths)
