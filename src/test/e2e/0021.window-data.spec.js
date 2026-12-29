@@ -358,6 +358,43 @@ test('saving history to a folder deleted by a peer keeps the bookmark visible', 
   }
 })
 
+test('saving history after a peer imports only quick commands restores the default folder', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const [first, second] = await twoWindows(app)
+    await second.waitForFunction(() => window.store.autoSyncReady)
+    await second.evaluate(() => {
+      const { store } = window
+      store.history = [{ id: 'recent', tab: { host: 'restored.example', type: 'ssh' } }]
+      store.setOpenedSideBar('bookmarks')
+      store.handleSidebarPanelTab('history')
+    })
+    await second.locator('.sidebar-panel-history .item-list-unit .list-item-bookmark').first().dispatchEvent('click')
+    const modal = second.locator('.bookmark-from-history-modal')
+    await expect(modal).toBeVisible()
+    await first.evaluate(() => window.store.importAll({
+      fileContent: JSON.stringify({ quickCommands: [{ name: 'replacement' }] })
+    }))
+    await second.waitForFunction(() =>
+      window.store.quickCommands[0]?.name === 'replacement' && !window.store.bookmarkGroups.length)
+    await second.locator('.custom-modal-footer-buttons .ant-btn-primary').click()
+    await expect(modal).toBeHidden()
+    const id = await second.evaluate(() => window.store.bookmarks.find(b => b.host === 'restored.example').id)
+    for (const page of [first, second]) {
+      await page.evaluate(() => {
+        const { store } = window
+        store.pinned = true
+        store.setOpenedSideBar('bookmarks')
+        store.handleSidebarPanelTab('bookmarks')
+      })
+      await expect(page.locator(`.sidebar-panel-bookmarks .tree-item[data-item-id="${id}"]`)).toBeVisible()
+      expect(await page.evaluate(() => window.store.bookmarkGroups.find(g => g.id === 'default').bookmarkIds)).toEqual([id])
+    }
+  } finally {
+    await app.close()
+  }
+})
+
 test('the overwrite workspace dialog keeps its original baseline until it closes', async () => {
   const app = await electron.launch(appOptions)
   try {

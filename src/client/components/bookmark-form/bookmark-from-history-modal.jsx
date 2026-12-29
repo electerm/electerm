@@ -9,6 +9,7 @@ import message from '../common/message'
 import { PlusOutlined } from '@ant-design/icons'
 import Modal from '../common/modal'
 import { refsStatic } from '../common/ref'
+import { defaultBookmarkGroupId } from '../../common/constants'
 import generate from '../../common/uid'
 import copy from 'json-deep-copy'
 
@@ -20,11 +21,21 @@ const AICategorySelect = lazy(() => import('./common/ai-category-select.jsx'))
 
 const e = window.translate
 
+function defaultGroup () {
+  return {
+    id: defaultBookmarkGroupId,
+    title: e(defaultBookmarkGroupId),
+    color: '#0088cc',
+    bookmarkIds: [],
+    bookmarkGroupIds: []
+  }
+}
+
 export default class BookmarkFromHistoryModal extends React.PureComponent {
   state = {
     visible: false,
     tab: null,
-    selectedCategory: 'default'
+    selectedCategory: defaultBookmarkGroupId
   }
 
   componentDidMount () {
@@ -35,7 +46,7 @@ export default class BookmarkFromHistoryModal extends React.PureComponent {
     this.setState({
       visible: true,
       tab: upgradeSshBookmark(copy(tab)),
-      selectedCategory: 'default'
+      selectedCategory: defaultBookmarkGroupId
     })
   }
 
@@ -43,7 +54,7 @@ export default class BookmarkFromHistoryModal extends React.PureComponent {
     this.setState({
       visible: false,
       tab: null,
-      selectedCategory: 'default'
+      selectedCategory: defaultBookmarkGroupId
     })
   }
 
@@ -67,13 +78,15 @@ export default class BookmarkFromHistoryModal extends React.PureComponent {
     }
 
     const { store } = window
-    const group = store.bookmarkGroups.find(g => g.id === selectedCategory) ||
-      store.bookmarkGroups.find(g => g.id === 'default')
-    if (!group) return
+    // A peer can replace every folder while the dialog is open.
+    const existing = store.bookmarkGroups.find(g => g.id === selectedCategory) ||
+      store.bookmarkGroups.find(g => g.id === defaultBookmarkGroupId)
+    const group = existing || defaultGroup()
     const bookmark = this.buildBookmark()
     bookmark.color = group.color
     store.addItem(bookmark, 'bookmarks')
     group.bookmarkIds = [...(group.bookmarkIds || []), bookmark.id]
+    if (!existing) store.addBookmarkGroup(group)
     message.success(e('Done'))
     this.handleClose()
   }
@@ -87,6 +100,10 @@ export default class BookmarkFromHistoryModal extends React.PureComponent {
 
     const bookmark = this.buildBookmark()
     const bookmarkJson = JSON.stringify(bookmark, null, 2)
+    const { bookmarkGroups } = window.store
+    const categories = bookmarkGroups.some(g => g.id === defaultBookmarkGroupId)
+      ? bookmarkGroups
+      : [defaultGroup(), ...bookmarkGroups]
 
     const modalProps = {
       open: visible,
@@ -116,7 +133,7 @@ export default class BookmarkFromHistoryModal extends React.PureComponent {
           <div className='pd1b'>
             <Suspense fallback={null}>
               <AICategorySelect
-                bookmarkGroups={window.store.bookmarkGroups}
+                bookmarkGroups={categories}
                 value={selectedCategory}
                 onChange={(val) => this.setState({ selectedCategory: val })}
               />
