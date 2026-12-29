@@ -58,6 +58,7 @@ export function observeProfile (store) {
       }
       settings = { ...settings, ...copy(patch) }
       store.setConfig(patch)
+      store.restoreSessionOverride = undefined
       return
     }
     const rows = buildInitData(data, [name])[name]
@@ -73,15 +74,27 @@ export function observeProfile (store) {
 
   async function refresh (name) {
     const s = state(name)
-    if (!s.dirty || s.reading || !ready(name, s)) return
+    if (!s.dirty || s.reading) return
+    // The workspace must follow the committed restore preference even if
+    // an open editor needs to keep its original settings until it closes.
+    const readRestore = name === 'config' && settings && !s.pending && !s.paused &&
+      !window.migrating && s.restoreVersion !== s.version
+    if (!ready(name, s) && !readRestore) return
     const version = s.version
     let failed = false
     s.reading = true
     s.dirty = false
     try {
       const data = await window.pre.runGlobalAsync('readProfile', name)
-      if (version === s.version && ready(name, s)) apply(name, data)
-      else s.dirty = true
+      if (version === s.version && ready(name, s)) {
+        apply(name, data)
+      } else {
+        s.dirty = true
+        if (version === s.version && name === 'config') {
+          s.restoreVersion = version
+          store.restoreSessionOverride = data.restoreSessionOnStart
+        }
+      }
     } catch (err) {
       failed = true
       store.onError(err)
@@ -116,17 +129,18 @@ export function observeProfile (store) {
     try {
       write = window.pre.runGlobalAsync('commitProfileChange', name, change)
       if (shared.has(name)) writes.add(write)
-      const conflicted = await write
-      if (conflicted) {
+      const { conflict, changed, refresh: needsRefresh } = await write
+      if (conflict || needsRefresh) s.dirty = true
+      if (conflict) {
         message.warning('Another window changed this data. Its saved changes were kept. Review before editing again.')
       }
       // Mark the request before releasing this save. The last related
       // watcher to finish drains a single request for the whole edit.
-      if (localChange) {
+      if (localChange && changed) {
         const sync = store.config.syncSetting
         if (sync?.autoSync && sync.autoSyncInterval === 0) syncPending = true
       }
-      return !conflicted
+      return name === 'config' || change.migrate ? !conflict : changed
     } catch (err) {
       s.dirty = true
       throw err

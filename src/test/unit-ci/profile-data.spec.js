@@ -6,6 +6,10 @@ const os = require('node:os')
 const { createProfileData, mergeFields, mergeOrder } = require('../../app/lib/profile-data')
 const { enc, dec } = require('../../app/common/pass-enc')
 
+async function commitConflict (profile, ...args) {
+  return (await profile.commit(...args)).conflict
+}
+
 test('config saves merge edits from the same snapshot and keep the first conflicting value', async () => {
   const config = { font: 12, theme: { fg: 'white', bg: 'black' } }
   const notified = []
@@ -18,13 +22,13 @@ test('config saves merge edits from the same snapshot and keep the first conflic
     },
     notify: (...args) => notified.push(args)
   })
-  const save = (owner, after) => profile.commit(owner, 'config', { before: structuredClone(config), after })
+  const save = (owner, after) => commitConflict(profile, owner, 'config', { before: structuredClone(config), after })
   const first = save(1, { font: 14, theme: { fg: 'red', bg: 'black' } })
   const second = save(2, { font: 16, theme: { fg: 'white', bg: 'blue' } })
   await profile.pending()
   assert.deepEqual(await Promise.all([first, second]), [false, true])
   assert.deepEqual(config, { font: 14, theme: { fg: 'red', bg: 'blue' } })
-  assert.deepEqual(notified, [['config', 1], ['config', null]])
+  assert.deepEqual(notified, [['config', 1], ['config', 2]])
   await assert.rejects(profile.commit(1, 'data', {}), /Unknown profile collection/)
   assert.equal(await save(1, { ...config, font: 22 }), false)
   assert.equal(config.font, 22)
@@ -150,7 +154,7 @@ for (const adapter of ['sqlite', 'nedb']) {
 
   test(adapter + ' imports old favorites even after a normal save on another port', async t => {
     const { dbAction, profile } = openDb(t)
-    const save = (ids, migrate) => profile.commit(1, 'addressBookmarksLocal', {
+    const save = (ids, migrate) => commitConflict(profile, 1, 'addressBookmarksLocal', {
       migrate,
       added: ids.map(id => ({ id, host: '', addr: '/' + id })),
       removed: [],
@@ -169,7 +173,7 @@ for (const adapter of ['sqlite', 'nedb']) {
   test(adapter + ' ignores a delayed local favorites migration after deletion', async t => {
     const { dbAction, profile } = openDb(t)
     const favorite = { id: 'folder', host: '', addr: '/home' }
-    const migrate = owner => profile.commit(owner, 'addressBookmarksLocal', {
+    const migrate = owner => commitConflict(profile, owner, 'addressBookmarksLocal', {
       migrate: true, added: [favorite], removed: [], updates: [], order: { before: [], after: ['folder'] }
     })
     await migrate(1)
@@ -186,7 +190,7 @@ for (const adapter of ['sqlite', 'nedb']) {
     const old = { id: 'old', isDefault: true }
     const a = { id: 'a' }
     const b = { id: 'b' }
-    const commit = change => profile.commit(1, 'profiles', { added: [], removed: [], updates: [], ...change })
+    const commit = change => commitConflict(profile, 1, 'profiles', { added: [], removed: [], updates: [], ...change })
     await commit({ added: [old, a, b] })
     const clear = [old, { id: 'old' }]
     const select = item => commit({ updates: [clear, [item, { ...item, name: 'changed', isDefault: true }]] })
@@ -200,7 +204,7 @@ for (const adapter of ['sqlite', 'nedb']) {
 
   function openGroups (t) {
     const { dbAction, profile } = openDb(t)
-    const commit = (owner, change) => profile.commit(owner, 'bookmarkGroups', { added: [], removed: [], updates: [], ...change })
+    const commit = (owner, change) => commitConflict(profile, owner, 'bookmarkGroups', { added: [], removed: [], updates: [], ...change })
     const read = id => dbAction('bookmarkGroups', 'findOne', { _id: id })
     return { commit, read }
   }
@@ -208,7 +212,7 @@ for (const adapter of ['sqlite', 'nedb']) {
   test(adapter + ' rejects a missing or inconsistent row ID before deleting anything', async t => {
     const { dbAction, profile } = openDb(t)
     const item = { id: 'keep', name: 'original' }
-    const save = (added, removed) => profile.commit(1, 'quickCommands', { added, removed, updates: [] })
+    const save = (added, removed) => commitConflict(profile, 1, 'quickCommands', { added, removed, updates: [] })
     await save([item], [])
     for (const invalid of [{}, { id: '' }, { id: {} }, { id: 'a', _id: 'b' }]) {
       await assert.rejects(save([invalid], [item]), /Invalid quickCommands ID/)
@@ -218,7 +222,7 @@ for (const adapter of ['sqlite', 'nedb']) {
 
   test(adapter + ' preserves numeric bookmark IDs and references from older backups across edits', async t => {
     const { dbAction, profile } = openDb(t)
-    const save = changes => profile.commit(1, 'bookmarks', { added: [], removed: [], updates: [], ...changes })
+    const save = changes => commitConflict(profile, 1, 'bookmarks', { added: [], removed: [], updates: [], ...changes })
     const bookmark = { id: 42, title: 'legacy' }
     await save({ added: [bookmark] })
     await profile.commit(1, 'bookmarkGroups', {
@@ -256,7 +260,7 @@ for (const adapter of ['sqlite', 'nedb']) {
 
   test(adapter + ' keeps a concurrently edited bookmark visible after a bulk folder deletion', async t => {
     const { dbAction, profile } = openDb(t)
-    const save = (owner, name, changes) => profile.commit(owner, name, {
+    const save = (owner, name, changes) => commitConflict(profile, owner, name, {
       added: [], removed: [], updates: [], ...changes
     })
     const home = { id: 'default', bookmarkIds: [] }
@@ -273,7 +277,7 @@ for (const adapter of ['sqlite', 'nedb']) {
 
   test(adapter + ' recovers a peer edit when a replacement removes the last folder', async t => {
     const { dbAction, profile } = openDb(t)
-    const save = (owner, name, changes) => profile.commit(owner, name, {
+    const save = (owner, name, changes) => commitConflict(profile, owner, name, {
       added: [], removed: [], updates: [], ...changes
     })
     const home = { id: 'default', title: 'Home', bookmarkIds: ['a', 'b'], bookmarkGroupIds: [] }
@@ -293,7 +297,7 @@ for (const adapter of ['sqlite', 'nedb']) {
 
   test(adapter + ' retains a peer edit omitted from the imported contents of an existing folder', async t => {
     const { dbAction, profile } = openDb(t)
-    const save = (owner, name, change) => profile.commit(owner, name, {
+    const save = (owner, name, change) => commitConflict(profile, owner, name, {
       added: [], removed: [], updates: [], ...change
     })
     const home = { id: 'default', bookmarkIds: ['a', 'b', 'c'] }
@@ -310,7 +314,7 @@ for (const adapter of ['sqlite', 'nedb']) {
 
   test(adapter + ' files new bookmarks in default when another window deleted their destination', async t => {
     const { dbAction, profile } = openDb(t)
-    const save = (owner, name, change) => profile.commit(owner, name, { added: [], removed: [], updates: [], ...change })
+    const save = (owner, name, change) => commitConflict(profile, owner, name, { added: [], removed: [], updates: [], ...change })
     const home = { id: 'default', title: 'Home', bookmarkIds: ['old'] }
     const target = { id: 'deleted-group', bookmarkIds: [] }
     const other = { id: 'other', bookmarkIds: ['moved'] }
@@ -466,9 +470,27 @@ for (const adapter of ['sqlite', 'nedb']) {
     assert.deepEqual((await read('child')).bookmarkIds, ['b', 'new'])
   })
 
+  test(adapter + ' distinguishes rejected edits from partially applied changes and order-only saves', async t => {
+    const { profile } = openDb(t)
+    const a = { id: 'a', title: 'initial' }
+    const b = { id: 'b' }
+    const commit = changes => profile.commit(1, 'bookmarks', { added: [], removed: [], updates: [], ...changes })
+    assert.equal((await commit({ added: [a, b], order: { before: [], after: ['a', 'b'] } })).changed, true)
+    const edit = patch => commit({ updates: [[a, { ...a, ...patch }]] })
+    assert.equal((await edit({ title: 'first' })).changed, true)
+    assert.equal((await edit({ title: 'stale' })).changed, false)
+    assert.equal((await edit({ title: 'first' })).changed, false)
+    const partial = await edit({ title: 'stale', color: 'blue' })
+    assert.equal(partial.conflict, true)
+    assert.equal(partial.changed, true)
+    const reorder = () => commit({ order: { before: ['a', 'b'], after: ['b', 'a'] } })
+    assert.equal((await reorder()).changed, true)
+    assert.equal((await reorder()).changed, false)
+  })
+
   test(adapter + ' merges simultaneous edits and rejects stale deletes, updates and duplicate inserts', async t => {
     const { dbAction, profile } = openDb(t)
-    const commit = change => profile.commit(1, 'bookmarks', { added: [], removed: [], updates: [], ...change })
+    const commit = change => commitConflict(profile, 1, 'bookmarks', { added: [], removed: [], updates: [], ...change })
     const original = { id: 'a', title: 'before', password: 'old' }
     await dbAction('bookmarks', 'insert', { _id: 'a', title: 'before', password: enc('old'), passwordEncrypted: true })
     const edit = patch => commit({ updates: [[original, { ...original, ...patch }]] })

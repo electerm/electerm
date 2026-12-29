@@ -9,8 +9,8 @@ async function setup (t, interval = 0) {
   const stubs = {
     '../common/constants': `export const packInfo = {}, settingMap = { setting: 'setting' }, modals = { setting: 'setting' }, settingPasswordsId = '',
       syncDataMaps = { bookmarks: ['bookmarks'], settings: [] }, syncTypes = { cloud: 'cloud' }`,
-    '../components/common/message': 'export default {}',
-    '../components/common/ref': 'export const refsStatic = {}',
+    '../components/common/message': 'export default { warning () {} }',
+    '../components/common/ref': 'export const refsStatic = { get: () => [{ id: "saved" }], add () {} }',
     '../common/fetch-from-server': 'export default request => window.upload(request)',
     '../common/db': 'export const update = null, dbNamesForSync = [\'bookmarks\'], getData = key => window.getData(key)',
     '../common/download': 'export default null',
@@ -30,6 +30,7 @@ async function setup (t, interval = 0) {
   let notify
   const ipc = t.mock.fn(async name => {
     if (name === 'readProfile') return snapshot.promise
+    if (name === 'commitProfileChange') return { conflict: false, changed: true }
     if (name === 'autoSyncDue') return true
   })
   global.window = {
@@ -82,6 +83,17 @@ test('a peer edit during upload requeues the saved bookmark after the profile re
   assert.equal(JSON.parse(files['userConfig.json'].content).fontSize, 18)
 })
 
+test('only conflicts that saved independent changes trigger another automatic upload', async t => {
+  const { profile, ipc, snapshot } = await setup(t)
+  snapshot.resolve({ tables: { bookmarks: { rows: [{ _id: 'saved' }] } } })
+  for (const changed of [false, true]) {
+    ipc.mock.mockImplementationOnce(async () => ({ conflict: true, changed }))
+    await profile.commit('bookmarks', {})
+    await settle()
+    assert.equal(window.upload.mock.callCount(), changed ? 1 : 0)
+  }
+})
+
 test('a failed upload does not continuously retry on-change sync', async t => {
   const { store, profile, locks } = await setup(t)
   window.upload.mock.mockImplementation(async () => { throw new Error('offline') })
@@ -101,7 +113,7 @@ test('manual transfers wait for local writes and refuse a deferred peer snapshot
   await settle()
   assert.equal(window.upload.mock.callCount(), 0)
   changeConfig()
-  write.resolve(false)
+  write.resolve({ conflict: false, changed: true })
   await saving
   await assert.rejects(downloading, /Close open editors/)
   await assert.rejects(store.uploadSettingAction('cloud'), /Close open editors/)

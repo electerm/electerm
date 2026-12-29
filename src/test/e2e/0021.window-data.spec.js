@@ -84,9 +84,11 @@ test('a peer can edit and delete an SSH bookmark after its authentication type i
   const app = await electron.launch(appOptions)
   try {
     const [first, second] = await twoWindows(app)
+    // Exclude the startup folder repair from this import's upload count.
+    await Promise.all([first, second].map(page => page.waitForFunction(() =>
+      window.store.autoSyncReady && !window.et.profileBusy())))
     for (const page of [first, second]) {
       await page.evaluate(() => {
-        window.store.autoSyncReady = true
         window.uploadCount = 0
         window.store.uploadSettingAll = async () => { window.uploadCount++ }
       })
@@ -190,9 +192,8 @@ test('restore keeps distinct bookmark sessions across app quit and forgets a clo
     await pages[0].evaluate(() => {
       const { store } = window
       store.addItems(['one', 'two'].map(id => ({ id, type: 'local', title: id })), 'bookmarks')
-      store.setConfig({ restoreSessionOnStart: true })
     })
-    await pages[1].waitForFunction(() => window.store.config.restoreSessionOnStart && window.store.bookmarksMap.has('two'))
+    await pages[1].waitForFunction(() => window.store.bookmarksMap.has('two'))
     for (const [i, page] of pages.entries()) {
       await page.evaluate(id => {
         window.store.removeTabs(() => true)
@@ -200,6 +201,15 @@ test('restore keeps distinct bookmark sessions across app quit and forgets a clo
         window.store.expandedKeys = [id]
       }, i ? 'two' : 'one')
     }
+    // Preferences must keep its draft baseline while session persistence
+    // follows the committed setting, even if we quit with the editor open.
+    await pages[1].evaluate(() => window.store.openSetting())
+    await pages[0].evaluate(() => window.store.setConfig({ restoreSessionOnStart: true }))
+    await expect.poll(() => pages[1].evaluate(async () => {
+      const saved = await window.pre.runGlobalAsync('windowStorage')
+      return !!saved?.['startup-workspace:1']
+    })).toBe(true)
+    expect(await pages[1].evaluate(() => window.store.config.restoreSessionOnStart)).toBe(false)
     // Another profile may take the previous backend port on restart.
     const port = Number(new URL(pages[0].url()).port)
     await app.close()

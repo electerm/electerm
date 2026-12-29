@@ -49,7 +49,7 @@ export default (store, profile) => {
   }).start()
 
   autoRun(() => {
-    if (store._config.restoreSessionOnStart) {
+    if (store.restoreSessionOverride ?? store._config.restoreSessionOnStart) {
       ls.safeSetItemJSON(startupWorkspaceLsKey, store.getCurrentWorkspaceState())
     } else {
       ls.removeItem(startupWorkspaceLsKey)

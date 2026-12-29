@@ -300,6 +300,7 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
     const unassigned = new Set()
     let conflict = false
     let refresh = false
+    let changed = false
     // Snapshot once for bulk imports instead of decrypting the same table
     // or paying an async NeDB round trip for each of thousands of rows.
     const selecting = name === 'profiles' && (added.find(item => item.isDefault) ||
@@ -341,6 +342,7 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
         continue
       }
       await dbAction(name, 'remove', { _id: item.id }, {})
+      changed = true
     }
     for (const [before, after] of updates) {
       const { id } = before
@@ -354,6 +356,7 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
       refresh ||= !equal(result.merged, after)
       if (!equal(current, result.merged)) {
         await dbAction(name, 'update', { _id: id }, toRow(result.merged), { upsert: false })
+        changed = true
       }
     }
     for (const item of added) {
@@ -361,9 +364,15 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
       if (!current) inserts.set(item.id, item)
       else if (!equal(current, item)) conflict = true
     }
-    if (inserts.size) await dbAction(name, 'insert', [...inserts.values()].map(toRow))
+    if (inserts.size) {
+      await dbAction(name, 'insert', [...inserts.values()].map(toRow))
+      changed = true
+    }
     const recovery = unassigned.size && await recoverBookmarks(unassigned, bulk.get('default'))
-    if (recovery) refresh = true
+    if (recovery) {
+      refresh = true
+      changed = true
+    }
     if (order) {
       const query = { _id: name + ':order' }
       const saved = await dbAction('data', 'findOne', query)
@@ -372,9 +381,12 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
       if (recovery?.created && !value.includes('default')) value.unshift('default')
       conflict ||= orderConflict
       refresh ||= !equal(value, order.after)
-      await dbAction('data', 'update', query, { $set: { value } }, { upsert: true })
+      if (!equal(value, saved?.value)) {
+        await dbAction('data', 'update', query, { $set: { value } }, { upsert: true })
+        changed ||= !equal(value, saved?.value || order.before)
+      }
     }
-    return { conflict, refresh }
+    return { conflict, refresh, changed }
   }
 
   function commit (owner, name, change) {
@@ -389,9 +401,10 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
           for (const key of Object.keys(change.after)) {
             if (!equal(current[key], merged[key])) patch[key] = merged[key]
           }
-          if (Object.keys(patch).length) await saveUserConfig(patch)
+          const changed = Object.keys(patch).length > 0
+          if (changed) await saveUserConfig(patch)
           const refresh = Object.keys(change.after).some(key => !equal(change.after[key], merged[key]))
-          result = { conflict, refresh }
+          result = { conflict, refresh, changed }
         } else if (name === 'addressBookmarksLocal' && change.migrate) {
           // Legacy lists are origin-local. A different port may have saved
           // new favorites first, or may still hold a copy of a deleted one.
@@ -400,7 +413,7 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
           const record = await dbAction('data', 'findOne', key)
           const imported = new Set(record?.value || [])
           const added = change.added.filter(item => !imported.has(item.id))
-          result = { conflict: false }
+          result = { conflict: false, changed: false }
           if (added.length) {
             const order = { before: [], after: added.map(item => item.id) }
             result = await changeRows(name, { added, order, removed: [], updates: [] })
@@ -412,11 +425,11 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
         } else {
           result = await changeRows(name, change)
         }
-        return result.conflict
+        return result
       } finally {
-        // An interrupted batch may have committed some rows. Let every
-        // affected renderer reconcile with disk, including the sender.
-        notify(name, !result || result.refresh || result.conflict ? null : owner)
+        // The sender reconciles from the result. A rejected edit leaves
+        // peers untouched. A failed batch may have committed some rows.
+        if (!result || result.changed) notify(name, result ? owner : null)
       }
     })
   }
