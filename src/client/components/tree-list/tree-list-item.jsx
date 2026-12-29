@@ -34,10 +34,6 @@ function areEqual (prevProps, nextProps) {
 }
 
 function TreeListItem (props) {
-  const onSelect = (e) => {
-    props.onSelect(e)
-  }
-
   // Keep imported IDs typed and intact. The DOM path is only a display
   // attribute and can contain '#' within an ID.
   const dragItem = { id: props.item.id, ownerId: props.ownerId, isGroup: props.isGroup }
@@ -129,6 +125,7 @@ function TreeListItem (props) {
     'data-item-id': item.id,
     'data-parent-id': props.parentId,
     'data-is-group': isGroup ? 'true' : 'false',
+    onDoubleClick: isGroup ? undefined : () => props.handleDoubleClick(item.id),
     onDragOver,
     onDragStart,
     onDragEnter,
@@ -137,7 +134,7 @@ function TreeListItem (props) {
   }
   const titleProps = {
     className: 'tree-item-title',
-    onClick: onSelect,
+    onClick: () => props.onSelect(item.id, isGroup),
     'data-item-id': item.id,
     'data-is-group': isGroup ? 'true' : 'false',
     'data-parent-id': props.parentId

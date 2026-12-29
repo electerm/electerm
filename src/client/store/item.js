@@ -10,6 +10,7 @@ import {
 import settingList from '../common/setting-list'
 import getInitItem from '../common/init-setting-item'
 import { normalizeIcon } from '../common/icon-value'
+import { upgradeSshBookmark } from '../common/ssh-auth-fields.js'
 
 // Bookmarks and bookmark groups can arrive from the form, a synced file or an
 // MCP/AI caller. Only the three shapes renderer/icon-value.js understands are
@@ -29,7 +30,10 @@ export default Store => {
   Store.prototype.addItems = function (objs, type) {
     const { store } = window
     const items = store.getItems(type)
-    items.push(...objs.map(normalizeItemIcon))
+    // Infer SSH authentication on the originating write. Otherwise each
+    // receiving window can save the same upgrade and start another sync.
+    const rows = type === settingMap.bookmarks ? objs.map(upgradeSshBookmark) : objs
+    items.push(...rows.map(normalizeItemIcon))
   }
 
   Store.prototype.editItem = function (id, updates, type) {

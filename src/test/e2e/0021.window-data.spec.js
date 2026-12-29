@@ -84,11 +84,27 @@ test('a peer can edit and delete an SSH bookmark after its authentication type i
   const app = await electron.launch(appOptions)
   try {
     const [first, second] = await twoWindows(app)
+    for (const page of [first, second]) {
+      await page.evaluate(() => {
+        window.store.autoSyncReady = true
+        window.uploadCount = 0
+        window.store.uploadSettingAll = async () => { window.uploadCount++ }
+      })
+    }
+    await first.evaluate(() => window.store.setConfig({
+      syncSetting: { autoSync: true, autoSyncInterval: 0, autoSyncDirection: 'upload' }
+    }))
+    await second.waitForFunction(() => window.store.config.syncSetting.autoSync && !window.et.profileBusy())
     await first.evaluate(() => window.store.addSshConfigs([{
       type: 'ssh', host: 'imported.example', privateKeyPath: '/fixture/key'
     }]))
     const bookmark = page => page.evaluate(() => window.store.bookmarks.find(b => b.host === 'imported.example'))
     await expect.poll(() => bookmark(second)).toMatchObject({ authType: 'privateKey' })
+    await first.waitForFunction(() => window.uploadCount && !window.et.profileBusy())
+    await second.waitForFunction(() => !window.et.profileBusy())
+    // Wait behind both windows' outstanding uploads before counting.
+    await first.evaluate(() => navigator.locks.request('electerm-auto-sync', () => {}))
+    expect(await Promise.all([first, second].map(page => page.evaluate(() => window.uploadCount)))).toEqual([1, 0])
     const { id } = await bookmark(second)
     await second.evaluate(id => window.store.editItem(id, { username: 'edited' }, 'bookmarks'), id)
     await expect.poll(() => bookmark(first)).toMatchObject({ username: 'edited' })
@@ -106,19 +122,40 @@ test('a peer can edit an imported numeric bookmark ID in the SSH form', async ()
     await first.evaluate(async () => {
       const fileContent = JSON.stringify({
         bookmarks: [{ _id: 42, type: 'ssh', host: 'legacy.example', username: 'tester' }],
-        bookmarkGroups: [{ id: 'default', title: 'Home', bookmarkIds: [42], bookmarkGroupIds: [] }]
+        bookmarkGroups: [
+          { id: 'default', title: 'Home', bookmarkIds: [], bookmarkGroupIds: [] },
+          { id: 17, title: 'Imported', bookmarkIds: [42], bookmarkGroupIds: [] }
+        ]
       })
       await window.store.importAll({ fileContent })
     })
     const bookmark = page => page.evaluate(() => window.store.bookmarksMap.get(42))
     await expect.poll(() => bookmark(second)).toMatchObject({ host: 'legacy.example' })
-    await second.evaluate(() => window.store.openBookmarkEdit(window.store.bookmarksMap.get(42)))
+    await second.evaluate(() => {
+      window.store.expandedKeys = []
+      window.store.onNewSsh()
+    })
+    const row = id => second.locator(`.setting-wrap .tree-item[data-item-id="${id}"] .tree-item-title`)
+    await row(17).click()
+    await expect(row(42)).toBeVisible()
+    await row(42).click()
     const host = second.locator('#ssh-form_host')
     await expect(host).toHaveValue('legacy.example')
     await host.fill('edited.example')
     await second.locator('#ssh-form .bf-actions button:has(.anticon-save)').click()
     await expect.poll(() => bookmark(first)).toMatchObject({ id: 42, host: 'edited.example' })
-    expect(await first.evaluate(() => window.store.bookmarkGroups[0].bookmarkIds)).toEqual([42])
+    expect(await first.evaluate(() => window.store.bookmarkGroups.find(g => g.id === 17).bookmarkIds)).toEqual([42])
+    await second.evaluate(() => {
+      const { store } = window
+      store.hideSettingModal()
+      store.setConfig({ doubleClickToOpenBookmark: true })
+      store.pinned = true
+      store.setOpenedSideBar('bookmarks')
+      window.opened = []
+      store.openBookmarks = ids => window.opened.push(...ids)
+    })
+    await second.locator('.sidebar-panel-bookmarks .tree-item[data-item-id="42"] .tree-item-title').dblclick()
+    expect(await second.evaluate(() => window.opened)).toEqual([42])
   } finally {
     await app.close()
   }
