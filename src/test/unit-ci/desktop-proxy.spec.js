@@ -59,3 +59,15 @@ test('a proxy refusal fails both RDP and VNC connection checks', { timeout: 5000
     assert.equal(await transport.test({ proxy, host: 'desktop.invalid', port: 3389 }), false)
   }
 })
+
+test('a desktop SSH jump inherits the CONNECT deadline', { timeout: 5000 }, async t => {
+  const { createHopProxy } = require('../../app/server/session-hop')
+  const proxy = await startProxy(t, (request, socket) => {
+    const fallback = setTimeout(() => socket.destroy(), 1000)
+    socket.on('close', () => clearTimeout(fallback))
+  })
+  const hop = { host: 'jump.invalid', port: 22, username: 'test', useSshAgent: false }
+  await assert.rejects(createHopProxy({
+    proxy, readyTimeout: 100, connectionHoppings: [hop]
+  }), /Proxy CONNECT timed out/)
+})

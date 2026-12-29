@@ -153,3 +153,41 @@ for (const secure of [false, true]) {
     }
   })
 }
+
+test('a SOCKS download keeps bytes that arrive before the FTP transfer reply', { timeout: 5000 }, async t => {
+  const { createServer, auth } = require('socksv5-server')
+  const { once } = require('node:events')
+  const { createInterface } = require('node:readline')
+  let data
+  const server = createServer(({ dstPort }, accept) => {
+    const socket = accept(true)
+    socket.on('error', () => {})
+    if (dstPort === 40001) {
+      data = socket
+      return
+    }
+    socket.write('220 Ready\r\n')
+    createInterface({ input: socket }).on('line', line => {
+      const command = line.split(' ')[0]
+      if (command === 'RETR') {
+        // Independent control and data channels can deliver these in either order.
+        data.write('prefix')
+        setTimeout(() => {
+          socket.write('150 Opening data channel\r\n')
+          data.end('suffix')
+          socket.write('226 Complete\r\n')
+        }, 50)
+        return
+      }
+      const replies = { USER: '230 Logged in', EPSV: '229 Entering Extended Passive Mode (|||40001|)' }
+      socket.write((replies[command] || '200 OK') + '\r\n')
+    })
+  })
+  server.useAuth(auth.NoneAuth())
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const proxy = `socks5://127.0.0.1:${server.address().port}`
+  const session = new Ftp({ proxy, host: 'ftp.invalid', user: 'test' })
+  assert.equal(await session.readFile('/sample.txt'), 'prefixsuffix')
+})

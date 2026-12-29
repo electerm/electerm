@@ -57,6 +57,13 @@ function proxiedTransfer (endpoint, secure) {
         context.dataSocket = data
       } else {
         context.dataSocket = socket
+        // socks resumes a newly connected socket in setImmediate. Pause it
+        // again before sending the transfer command. basic-ftp only starts
+        // reading after the 125/150 reply on the separate control channel.
+        if (socket.isPaused()) {
+          await new Promise(resolve => setImmediate(resolve))
+          socket.pause()
+        }
       }
       return response
     }
