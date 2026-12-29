@@ -80,6 +80,7 @@ test('windows share password changes and recover a damaged profile verifier', as
     expect(exitCode).toBe(0)
     await expect(second.locator('.login-wrap input')).toBeVisible()
     await expect(second.evaluate(() => window.pre.runGlobalAsync('readProfile', 'bookmarks'))).rejects.toThrow('auth required')
+    await expect(second.evaluate(() => window.pre.runGlobalAsync('windowStorage'))).rejects.toThrow('auth required')
     await expect(second.evaluate(() => window.pre.runGlobalAsync('dbAction', 'bookmarks', 'find', {}))).rejects.toThrow('auth required')
     await expect(second.evaluate(() => window.pre.runGlobalAsync('initCommandLine'))).rejects.toThrow('auth required')
     await login(first, 'old-password')

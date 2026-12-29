@@ -34,7 +34,7 @@ test('desktop adds Remote once to default and customized sidebars on upgrade', a
     if (name === './get-port') return async () => 5570
     return load.call(this, name, ...args)
   })
-  const { getConfig } = require('../../app/lib/get-config')
+  const { getConfig, getDbConfig } = require('../../app/lib/get-config')
   const { default: defaults } = await import('../../client/common/default-setting.js')
   const { config } = await getConfig()
   assert.deepEqual(config.leftSideBarIcons, ['bookmarks', 'quickConnect', 'remoteHost', 'setting', 'settingSync', 'widgets'])
@@ -47,7 +47,7 @@ test('desktop adds Remote once to default and customized sidebars on upgrade', a
     saved = { leftSideBarIcons: custom, leftSideBarIconsVersion: version }
     const upgraded = (await getConfig()).config
     assert.deepEqual(upgraded.leftSideBarIcons, [...custom, 'remoteHost'])
-    saved = { ...upgraded, leftSideBarIcons: custom }
+    saved = { ...await getDbConfig(), leftSideBarIcons: custom }
     assert.deepEqual((await getConfig()).config.leftSideBarIcons, custom)
   }
 

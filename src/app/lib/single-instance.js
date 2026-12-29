@@ -25,11 +25,44 @@ function canonicalPath (dir) {
   }
 }
 
-function getInstanceName (root) {
+function profileId (root) {
   const appData = app.getPath('appData')
-  if (appData && root === canonicalPath(path.join(appData, 'electerm'))) return app.getName()
-  const hash = createHash('sha256').update(root).digest('hex')
-  return app.getName() + '-' + hash.slice(0, 12)
+  if (appData && root === canonicalPath(path.join(appData, 'electerm'))) return ''
+  return createHash('sha256').update(root).digest('hex').slice(0, 12)
+}
+
+// Older releases used a single Chromium directory even for portable and
+// DATA_PATH installations. Its plaintext local favorites have no profile
+// identifier. Assign it to at most one profile, without copying its data.
+function selectSession (profile, userData) {
+  const id = profileId(profile) || 'default'
+  const marker = path.join(userData, 'session-owner')
+  const isolated = path.join(userData, 'profiles', id)
+  const legacy = fs.existsSync(path.join(userData, 'Local Storage'))
+  const existing = fs.existsSync(path.join(profile, 'users'))
+  function claim () {
+    try {
+      fs.writeFileSync(marker, id, { flag: 'wx', mode: 0o600 })
+      return true
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err
+      return fs.readFileSync(marker, 'utf8') === id
+    }
+  }
+
+  if (fs.existsSync(marker)) {
+    if (fs.readFileSync(marker, 'utf8') === id) return
+  } else if (id === 'default' && (!legacy || existing) && !fs.existsSync(isolated)) {
+    fs.mkdirSync(userData, { recursive: true, mode: 0o700 })
+    if (claim()) return
+  }
+
+  const offerMigration = id !== 'default' && legacy && existing &&
+    !fs.existsSync(marker) && !fs.existsSync(isolated) &&
+    !fs.existsSync(path.join(userData, 'users'))
+  fs.mkdirSync(isolated, { recursive: true, mode: 0o700 })
+  app.setPath('sessionData', isolated)
+  if (offerMigration) return claim
 }
 
 // Get socket path based on platform. Resolved on use, not at require time:
@@ -37,7 +70,8 @@ function getInstanceName (root) {
 // part of the path.
 function getSocketPath () {
   const profile = canonicalPath(dataDirectory())
-  const instanceName = getInstanceName(profile)
+  const id = profileId(profile)
+  const instanceName = id ? app.getName() + '-' + id : app.getName()
   if (process.platform === 'win32') {
     return `\\\\.\\pipe\\${instanceName}-instance-lock`
   }
@@ -158,16 +192,8 @@ async function handleSingleInstance (progs, onSecondInstance = forwardSecondInst
   fs.mkdirSync(dataDirectory(), { recursive: true, mode: 0o700 })
   const profile = canonicalPath(dataDirectory())
   const userData = app.getPath('userData')
-  // Chromium localStorage is keyed by the backend origin. Different
-  // profiles routinely reuse the same port. Reserve the legacy session
-  // directory for the default profile and isolate custom/portable ones
-  // before app.ready, leaving userData and the OS storage keys unchanged.
-  const name = getInstanceName(profile)
-  if (name !== app.getName()) {
-    const session = path.join(userData, 'profiles', name)
-    fs.mkdirSync(session, { recursive: true, mode: 0o700 })
-    app.setPath('sessionData', session)
-  }
+  // sessionData must be chosen before ready, independently of the port.
+  const claimLegacy = selectSession(profile, userData)
   // Try to send to existing instance first via socket
   const data = progs?.options?.mcp ? undefined : progs
   if (await sendToFirstInstance(data)) return false
@@ -181,6 +207,21 @@ async function handleSingleInstance (progs, onSecondInstance = forwardSecondInst
     app.setPath('userData', userData)
   }
 
+  if (claimLegacy && !progs?.options?.mcp) {
+    await app.whenReady()
+    const { response } = await require('electron').dialog.showMessageBox({
+      type: 'question',
+      message: 'Does your previous Electerm browser storage belong to this profile?',
+      detail: profile + '\n\nOnly use the previous storage if its local SFTP favorites, workspace and browsing data belong to this profile. Electerm will restart to use it.',
+      buttons: ['Keep separate', 'Use previous storage'],
+      defaultId: 0,
+      cancelId: 0
+    })
+    if (response === 1 && claimLegacy()) {
+      app.relaunch()
+      return false
+    }
+  }
   // We are the primary instance, start socket server
   startSocketServer(onSecondInstance)
   return true

@@ -21,7 +21,8 @@ export function observeProfile (store) {
     syncing = true
     syncPending = false
     store.runAutoSync(0).then(started => {
-      // A snapshot may have become dirty while waiting for the Web Lock.
+      // A peer edit can invalidate the snapshot while waiting for the Web
+      // Lock or preparing an upload. Retry once the refresh has finished.
       if (started === false) syncPending = true
     }).catch(store.onError).finally(() => {
       syncing = false
@@ -72,6 +73,7 @@ export function observeProfile (store) {
     const s = state(name)
     if (!s.dirty || s.reading || !ready(name, s)) return
     const version = s.version
+    let failed = false
     s.reading = true
     s.dirty = false
     try {
@@ -79,10 +81,14 @@ export function observeProfile (store) {
       if (version === s.version && ready(name, s)) apply(name, data)
       else s.dirty = true
     } catch (err) {
+      failed = true
       store.onError(err)
     } finally {
       s.reading = false
+      // A newer notification can start a fresh read now. Otherwise leave a
+      // failed snapshot dirty until the next refresh trigger, without spinning.
       if (s.dirty) refresh(name)
+      else if (failed) s.dirty = true
       syncWhenReady()
     }
   }

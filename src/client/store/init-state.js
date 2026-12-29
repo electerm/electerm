@@ -51,13 +51,48 @@ function getDefaultBookmarkGroups (bookmarks) {
   ]
 }
 
-export default () => {
+export function initWindowState () {
   const layout = ls.getItem(layoutLsKey) || splitMap.c1
   // far-left icon bar is open by default; once the user toggles it, honor the
   // saved preference ('true'/'false') from localStorage.
   const storedSideBarOpen = ls.getItem(leftSideBarOpenKey)
   const leftSideBarOpen = storedSideBarOpen === '' ? true : storedSideBarOpen === 'true'
   return {
+    expandedKeys: ls.getItemJSON(expandedKeysLsKey, [
+      defaultBookmarkGroupId
+    ]),
+    checkedKeys: ls.getItemJSON(checkedKeysLsKey, []),
+    currentChatSessionId: window.localStorage.getItem(lastAiChatSessionIdKey) || '',
+    sftpSortSetting: ls.getItemJSON(sftpDefaultSortSettingKey, {
+      local: {
+        prop: 'modifyTime',
+        direction: 'desc'
+      },
+      remote: {
+        prop: 'modifyTime',
+        direction: 'desc'
+      }
+    }),
+    layout,
+    layoutSplits: loadLayoutSplits(),
+    prevLayout: layout,
+    rightPanelPinned: ls.getItem(rightPanelPinnedKey) === 'true',
+    cmdHistoryInRightPanel: ls.getItem(cmdHistoryInRightPanelKey) === 'true',
+    quickCommandsInRightPanel: ls.getItem(quickCommandsInRightPanelKey) === 'true',
+    _rightPanelWidth: parseInt(ls.getItem(rightSidebarWidthKey), 10) || 500,
+    pinnedQuickCommandBar: ls.getItem(pinnedQuickCommandBarKey) === 'y',
+    openedSideBar: ls.getItem(openedSidebarKey) || '',
+    _leftSidePanelWidth: parseInt(ls.getItem(leftSidePanelWidthKey), 10) || 300,
+    // whether the far-left icon bar is open (hide/show works on every platform)
+    _leftSideBarOpen: leftSideBarOpen,
+    addPanelWidth: parseInt(ls.getItem(addPanelWidthLsKey), 10) || 300,
+    pinned: ls.getItem(sidebarPinnedKey) === 'true'
+  }
+}
+
+export default () => {
+  return {
+    ...initWindowState(),
     // common
     wsInited: false,
     configLoaded: false,
@@ -82,11 +117,7 @@ export default () => {
     themePreview: null,
     itermThemes: exclude([]),
     currentBookmarkGroupId: defaultBookmarkGroupId,
-    expandedKeys: ls.getItemJSON(expandedKeysLsKey, [
-      defaultBookmarkGroupId
-    ]),
     bookmarkSelectMode: false,
-    checkedKeys: ls.getItemJSON(checkedKeysLsKey, []),
     addressBookmarks: [],
     addressBookmarksLocal: window.et.isWebApp ? ls.getItemJSON(localAddrBookmarkLsKey, []) : [],
     openResolutionEdit: false,
@@ -116,7 +147,6 @@ export default () => {
     // carries tool schemas and tool results that the session history does
     // not, so it publishes its own figure here (see components/ai/agent.js)
     aiContextInfo: null,
-    currentChatSessionId: window.localStorage.getItem(lastAiChatSessionIdKey) || '',
     showChatSessions: false,
 
     // sftp
@@ -126,19 +156,6 @@ export default () => {
     transferHistory: [],
     fileTransfers: [],
     transferToConfirm: {},
-    sftpSortSetting: ls.getItemJSON(sftpDefaultSortSettingKey, {
-      local: {
-        prop: 'modifyTime',
-        direction: 'desc'
-      },
-      remote: {
-        prop: 'modifyTime',
-        direction: 'desc'
-      }
-    }),
-    layout,
-    layoutSplits: loadLayoutSplits(),
-    prevLayout: layout,
     resizeTrigger: 0,
     currentLayoutBatch: 0,
     activeTabId0: '',
@@ -148,10 +165,6 @@ export default () => {
     terminalInfoProps: {},
     rightPanelVisible: false,
     rightPanelTab: 'info',
-    rightPanelPinned: ls.getItem(rightPanelPinnedKey) === 'true',
-    cmdHistoryInRightPanel: ls.getItem(cmdHistoryInRightPanelKey) === 'true',
-    quickCommandsInRightPanel: ls.getItem(quickCommandsInRightPanelKey) === 'true',
-    _rightPanelWidth: parseInt(ls.getItem(rightSidebarWidthKey), 10) || 500,
 
     // for settings related
     settingItem: initSettingItem([], settingMap.bookmarks),
@@ -201,7 +214,6 @@ export default () => {
     qmPrompts: [],
     quickCommandId: '',
     openQuickCommandBar: false,
-    pinnedQuickCommandBar: ls.getItem(pinnedQuickCommandBarKey) === 'y',
     qmSortByFrequency: ls.getItem(qmSortByFrequencyKey) === 'yes',
     // label headings are opt-in: they make the panel taller, so off by default
     qmGroupByLabel: ls.getItem(qmGroupByLabelKey) === 'yes',
@@ -219,13 +231,7 @@ export default () => {
     shortcutBarKbOffset: 0,
 
     // sidebar
-    openedSideBar: ls.getItem(openedSidebarKey) || '',
-    _leftSidePanelWidth: parseInt(ls.getItem(leftSidePanelWidthKey), 10) || 300,
-    // whether the far-left icon bar is open (hide/show works on every platform)
-    _leftSideBarOpen: leftSideBarOpen,
-    addPanelWidth: parseInt(ls.getItem(addPanelWidthLsKey), 10) || 300,
     menuOpened: false,
-    pinned: ls.getItem(sidebarPinnedKey) === 'true',
 
     // info/help modal
     showInfoModal: false,

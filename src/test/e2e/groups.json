@@ -45,7 +45,7 @@
     },
     {
       "id": 2,
-      "estimatedMs": 872139,
+      "estimatedMs": 881522,
       "files": [
         "src/test/e2e/000.launch-isolation.spec.js",
         "src/test/e2e/0020.tab-bar-width.spec.js",

@@ -15,8 +15,8 @@ const log = require('../common/log')
 
 let lastPlacementWrite
 
-// Store only the active slots. Session contents stay in encrypted renderer
-// storage. A window closed independently is absent from the next launch.
+// Store only the active slots. A window closed independently is absent
+// from the next launch, even if the slot has a saved workspace.
 exports.rememberOpenWindows = () => {
   const windows = getWindows()
   // A newly allocated slot can still contain a previously closed window's

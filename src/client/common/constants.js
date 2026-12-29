@@ -159,7 +159,12 @@ export const terminalFtpType = 'ftp'
 export const terminalSpiceType = 'spice'
 export const remoteDesktopTypes = new Set([terminalRdpType, terminalVncType, terminalSpiceType, terminalRemoteType])
 // Keep the original keys for existing single-window profiles and web.
-const windowKey = key => window.pre?.windowSlot ? key + ':' + window.pre.windowSlot : key
+export const windowStorageKeys = new Set()
+function windowKey (key) {
+  const id = window.pre?.windowSlot ? key + ':' + window.pre.windowSlot : key
+  windowStorageKeys.add(id)
+  return id
+}
 export const layoutLsKey = windowKey('layout')
 export const openedSidebarKey = windowKey('opened-sidebar')
 export const sidebarPinnedKey = windowKey('sidebar-pinned')

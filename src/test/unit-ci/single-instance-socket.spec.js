@@ -19,7 +19,10 @@ const isWin = process.platform === 'win32'
 // The socket path is resolved when it is used, not at require time, so the
 // mocked app and XDG_RUNTIME_DIR must stay in place for the whole test.
 function load (t, paths, runtimeDir) {
+  const dialog = { showMessageBox: t.mock.fn(async () => ({ response: 1 })) }
   const app = Object.assign(new EventEmitter(), {
+    whenReady: async () => {},
+    relaunch: t.mock.fn(),
     getName: () => 'electerm-test',
     getPath: key => paths[key],
     setPath: (key, value) => { paths[key] = value },
@@ -27,7 +30,7 @@ function load (t, paths, runtimeDir) {
   })
   const original = Module._load
   Module._load = function (name, ...args) {
-    if (name === 'electron') return { app }
+    if (name === 'electron') return { app, dialog }
     if (name === '../common/app-props') return { appPath: paths.appData }
     return original.call(this, name, ...args)
   }
@@ -53,7 +56,7 @@ function load (t, paths, runtimeDir) {
     delete require.cache[require.resolve('../../app/lib/single-instance')]
   })
   delete require.cache[require.resolve('../../app/lib/single-instance')]
-  return { app, single: require('../../app/lib/single-instance') }
+  return { app, dialog, single: require('../../app/lib/single-instance') }
 }
 
 function fixture (t) {
@@ -225,6 +228,50 @@ test('the native lock follows the database even when Chromium uses a shared dire
   }
   assert.notEqual(locked[0], locked[1])
   assert.notEqual(sessions[0], sessions[1])
+  app.getName = () => 'different-display-name'
+  await single.handleSingleInstance({})
+  assert.equal(paths.sessionData, sessions[1])
+})
+
+test('only the confirmed custom profile can reuse unclaimed legacy browser storage', async t => {
+  const { base, paths } = fixture(t)
+  const { app, dialog, single } = load(t, paths)
+  fs.mkdirSync(path.join(paths.userData, 'Local Storage'))
+  const profile = path.join(base, 'portable')
+  const other = path.join(base, 'other')
+  for (const root of [profile, other]) fs.mkdirSync(path.join(root, 'users'), { recursive: true })
+  process.env.DATA_PATH = profile
+  assert.equal(await single.handleSingleInstance({}), false)
+  assert.equal(app.relaunch.mock.callCount(), 1)
+  assert.equal(dialog.showMessageBox.mock.callCount(), 1)
+  assert.equal(dialog.showMessageBox.mock.calls[0].arguments[0].defaultId, 0)
+  app.requestSingleInstanceLock = () => false
+  const session = async root => {
+    paths.sessionData = paths.userData
+    process.env.DATA_PATH = root
+    await single.handleSingleInstance({})
+    return paths.sessionData
+  }
+  assert.equal(await session(profile), paths.userData)
+  assert.notEqual(await session(other), paths.userData)
+  assert.notEqual(await session(paths.userData), paths.userData)
+})
+
+test('an existing default installation keeps its storage when a custom profile launches first', async t => {
+  const { base, paths } = fixture(t)
+  const { app, single, dialog } = load(t, paths)
+  process.env.DATA_PATH = path.join(base, 'portable')
+  for (const dir of [path.join(paths.userData, 'Local Storage'), path.join(paths.userData, 'users'),
+    path.join(process.env.DATA_PATH, 'users')]) fs.mkdirSync(dir, { recursive: true })
+  t.after(() => app.emit('will-quit'))
+  assert.equal(await single.handleSingleInstance({}), true)
+  assert.equal(dialog.showMessageBox.mock.callCount(), 0)
+  assert.notEqual(paths.sessionData, paths.userData)
+  paths.sessionData = paths.userData
+  delete process.env.DATA_PATH
+  app.requestSingleInstanceLock = () => false
+  await single.handleSingleInstance({})
+  assert.equal(paths.sessionData, paths.userData)
 })
 
 test('launches stay queued while the destination loads or awaits login', t => {

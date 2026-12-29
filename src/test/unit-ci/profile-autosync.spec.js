@@ -1,0 +1,123 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { registerHooks } = require('node:module')
+const { setImmediate: settle } = require('node:timers/promises')
+
+// Run the real profile observer, upload preparation and auto-sync scheduler.
+// The other window's settings snapshot can arrive after the upload is cancelled.
+async function setup (t, interval = 0) {
+  const stubs = {
+    '../common/constants': `export const packInfo = {}, settingMap = { setting: 'setting' }, modals = { setting: 'setting' }, settingPasswordsId = '',
+      syncDataMaps = { bookmarks: ['bookmarks'], settings: [] }, syncTypes = { cloud: 'cloud' }`,
+    '../components/common/message': 'export default {}',
+    '../components/common/ref': 'export const refsStatic = {}',
+    '../common/fetch-from-server': 'export default request => window.upload(request)',
+    '../common/db': 'export const update = null, dbNamesForSync = [\'bookmarks\'], getData = key => window.getData(key)',
+    '../common/download': 'export default null',
+    '../common/import-task': 'export const runImportTask = null',
+    '../components/setting-sync/transfer-confirmation': 'export const confirmUnencryptedTransfer = null'
+  }
+  const hook = registerHooks({
+    resolve (name, context, next) {
+      if (/\/client\/store\/(profile-)?sync\.js$/.test(context.parentURL)) {
+        if (stubs[name]) return { url: 'data:text/javascript,' + encodeURIComponent(stubs[name]), shortCircuit: true }
+        if (name.startsWith('../common/') && !name.endsWith('.js')) return next(name + '.js', context)
+      }
+      return next(name, context)
+    }
+  })
+  const snapshot = Promise.withResolvers()
+  let notify
+  const ipc = t.mock.fn(async name => {
+    if (name === 'readProfile') return snapshot.promise
+    if (name === 'autoSyncDue') return true
+  })
+  global.window = {
+    et: {},
+    pre: { osInfo: () => [], ipcOnEvent: (_, fn) => { notify = fn }, runGlobalAsync: ipc },
+    upload: t.mock.fn(async () => 'ok'),
+    getData: t.mock.fn()
+  }
+  const locks = t.mock.fn((name, options, run) => {
+    if (locks.mock.callCount() > 3) throw new Error('unexpected auto-sync retry loop')
+    return run({})
+  })
+  Object.defineProperty(navigator, 'locks', { value: { request: locks }, configurable: true })
+  t.after(() => {
+    hook.deregister()
+    delete navigator.locks
+    delete global.window
+  })
+  const { default: install } = await import('../../client/store/sync.js')
+  const { observeProfile } = await import('../../client/store/profile-sync.js')
+  class Store {}
+  install(Store)
+  const store = window.store = new Store()
+  store.config = { fontSize: 12, syncSetting: { autoSync: true, autoSyncInterval: interval, cloudGistId: 'id' } }
+  store.setConfig = patch => { store.config = { ...store.config, ...patch } }
+  store.syncServerStatus = {}
+  store.getItems = () => [{ id: 'saved' }]
+  store.onError = t.mock.fn()
+  const profile = observeProfile(store)
+  profile.start()
+  return { store, profile, locks, ipc, snapshot, changeConfig: () => notify(null, 'config') }
+}
+
+test('a peer edit during upload requeues the saved bookmark after the profile refresh', async t => {
+  const { store, profile, locks, snapshot, changeConfig } = await setup(t)
+  window.getData.mock.mockImplementationOnce(changeConfig)
+  await profile.commit('bookmarks', {})
+  await settle()
+  assert.equal(locks.mock.callCount(), 1)
+  assert.equal(window.upload.mock.callCount(), 0)
+  assert.equal(window.et.profileBusy(), true)
+
+  snapshot.resolve({ fontSize: 18 })
+  await settle()
+  assert.equal(store.onError.mock.callCount(), 0)
+  assert.equal(locks.mock.callCount(), 2)
+  assert.equal(window.upload.mock.callCount(), 1)
+  const { files } = window.upload.mock.calls[0].arguments[0].args[1]
+  assert.deepEqual(JSON.parse(files['bookmarks.json'].content), [{ id: 'saved' }])
+  assert.equal(JSON.parse(files['userConfig.json'].content).fontSize, 18)
+})
+
+test('a failed upload does not continuously retry on-change sync', async t => {
+  const { store, profile, locks } = await setup(t)
+  window.upload.mock.mockImplementation(async () => { throw new Error('offline') })
+  await profile.commit('bookmarks', {})
+  await settle()
+  assert.equal(store.onError.mock.callCount(), 1)
+  assert.equal(locks.mock.callCount(), 1)
+  assert.equal(window.upload.mock.callCount(), 1)
+})
+
+test('a cancelled upload does not consume the shared sync interval', async t => {
+  const { store, snapshot, changeConfig, ipc } = await setup(t, 5)
+  window.getData.mock.mockImplementationOnce(changeConfig)
+  assert.equal(await store.runAutoSync(5), false)
+  const recorded = () => ipc.mock.calls.filter(call => call.arguments[0] === 'recordAutoSync').length
+  assert.equal(recorded(), 0)
+  snapshot.resolve({ fontSize: 18 })
+  await settle()
+  assert.equal(await store.runAutoSync(5), true)
+  assert.equal(recorded(), 1)
+})
+
+test('a failed profile refresh waits for another notification before retrying the upload', async t => {
+  const { profile, store, snapshot, changeConfig, ipc } = await setup(t)
+  window.getData.mock.mockImplementationOnce(changeConfig)
+  await profile.commit('bookmarks', {})
+  await settle()
+  snapshot.reject(new Error('read failed'))
+  await settle()
+  assert.equal(store.onError.mock.callCount(), 1)
+  assert.equal(window.upload.mock.callCount(), 0)
+  assert.equal(ipc.mock.calls.filter(call => call.arguments[0] === 'readProfile').length, 1)
+
+  ipc.mock.mockImplementationOnce(async () => ({ fontSize: 18 }))
+  changeConfig()
+  await settle()
+  assert.equal(store.config.fontSize, 18)
+  assert.equal(window.upload.mock.callCount(), 1)
+})

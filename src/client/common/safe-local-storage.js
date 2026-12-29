@@ -2,6 +2,36 @@ import parseJsonSafe from './parse-json-safe.js'
 
 export const termLSPrefix = 'term:sess:'
 
+let windowKeys
+let scheduled = false
+
+// Mirror only the window's keys. The workspace is already encrypted here.
+// Coalesce changes from the same action, e.g. closing a group of tabs.
+function changed (id) {
+  if (!windowKeys?.has(id) || scheduled) return
+  scheduled = true
+  queueMicrotask(() => {
+    scheduled = false
+    const snapshot = {}
+    for (const key of windowKeys) snapshot[key] = window.localStorage.getItem(key)
+    window.pre.runGlobalAsync('windowStorage', snapshot).catch(window.store.onError)
+  })
+}
+
+export function restoreWindowStorage (keys, snapshot) {
+  windowKeys = keys
+  if (!snapshot) return
+  for (const key of keys) {
+    if (snapshot[key] === null) window.localStorage.removeItem(key)
+    else if (typeof snapshot[key] === 'string') window.localStorage.setItem(key, snapshot[key])
+  }
+}
+
+export function removeItem (id) {
+  window.localStorage.removeItem(id)
+  changed(id)
+}
+
 // ─── Encryption helpers ───────────────────────────────────────────────────────
 
 // Prefix that marks a value encrypted by this module.
@@ -77,6 +107,7 @@ export function setItem (id, str) {
     clear()
     window.localStorage.setItem(id, str)
   }
+  changed(id)
 }
 
 export function getItem (id) {
@@ -103,6 +134,7 @@ export function setItemJSON (id, obj) {
 // policy can recover by discarding only their own entries.
 export function safeSetItemOnce (id, str) {
   window.localStorage.setItem(id, window.et.isWebApp ? str : encrypt(str))
+  changed(id)
 }
 
 export function safeSetItem (id, str) {

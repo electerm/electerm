@@ -66,8 +66,8 @@ const {
 } = require('./auth')
 const initServer = require('./init-server')
 const { getOsLocale, resolveLanguage, loadLocale, langs } = require('./locales')
-const { saveUserConfig, sharedSettings } = require('./user-config-controller')
-const { changeHotkeyReg, initShortCut } = require('./shortcut')
+const { saveUserConfig: persistUserConfig, sharedSettings } = require('./user-config-controller')
+const { withHotkeyRegistration, initShortCut } = require('./shortcut')
 const lastStateManager = require('./last-state')
 const { createDialogLastDir } = require('./dialog-last-dir')
 const {
@@ -244,6 +244,7 @@ function notifyProfileChange (name, except) {
   }
 }
 
+const { checkHotkey, saveUserConfig } = withHotkeyRegistration(globalShortcut, getFocusedWindow, persistUserConfig)
 const profile = require('./profile-data').createProfileData({
   dbAction,
   tables,
@@ -450,7 +451,7 @@ function initIpc () {
         win.setTitleBarOverlay(getOverlayColors({ 'main-dark': opts.color, text: opts.symbolColor }))
       }
     },
-    changeHotkey: changeHotkeyReg(globalShortcut, getFocusedWindow),
+    changeHotkey: hotkey => profile.enqueue(() => checkHotkey(hotkey)),
     // No renderer-supplied options: the main process owns platform/execPath.
     // `packaged` is the guard against a dev run, where execPath is Electron.
     getElectermCommandStatus: () =>
@@ -564,6 +565,14 @@ function initIpc () {
       return launch || (!state.secondary && initCommandLine())
     }),
     getInitialTab: authorizedOwner(owner => getWindowState(getWindowByWebContents(owner)).initialTab),
+    // The backend port (hence the localStorage origin) can change on
+    // restart. Keep each slot's encrypted workspace and UI state together.
+    windowStorage: authorizedOwner((owner, snapshot) => {
+      const key = windowKey('windowStorage', getWindowState(getWindowByWebContents(owner)).slot)
+      return profile.enqueue(() => snapshot === undefined
+        ? lastStateManager.read(key)
+        : lastStateManager.set(key, snapshot))
+    }),
     windowReady: authorizedOwner(owner => {
       const win = getWindowByWebContents(owner)
       const state = getWindowState(win)

@@ -7,8 +7,9 @@ import { dismissLoading } from '../common/dismiss-loading'
 import { resolveLaunchFile } from '../common/resolve.js'
 import deepCopy from 'json-deep-copy'
 import parseInt10 from '../common/parse-int10'
-import { infoTabs, statusMap, defaultEnvLang, startupWorkspaceLsKey, localAddrBookmarkLsKey } from '../common/constants'
-import { getItemJSON, safeGetItemJSON } from '../common/safe-local-storage'
+import { infoTabs, statusMap, defaultEnvLang, startupWorkspaceLsKey, localAddrBookmarkLsKey, windowStorageKeys } from '../common/constants'
+import { getItemJSON, safeGetItemJSON, restoreWindowStorage } from '../common/safe-local-storage'
+import { initWindowState } from './init-state'
 import generate from '../common/id-with-stamp'
 import { refsStatic } from '../components/common/ref'
 import defaultSettings from '../common/default-setting'
@@ -320,10 +321,15 @@ export default (Store) => {
       const names = profile ? [...dbNames, 'addressBookmarksLocal'] : dbNames
       // Dispatch init first to authorize this document. The DB read still
       // overlaps the common websocket handshake inside initApp.
-      const [, ext] = await Promise.all([
+      const [, ext, snapshot] = await Promise.all([
         store.initApp(),
-        fetchInitDataAll(names)
+        fetchInitDataAll(names),
+        profile && window.pre.runGlobalAsync('windowStorage')
       ])
+      if (profile) {
+        restoreWindowStorage(windowStorageKeys, snapshot)
+        if (snapshot) Object.assign(store, initWindowState())
+      }
       await store.migrateAIConfigs(ext).catch(store.onError)
       // Local SFTP favorites belong to this profile, never to cloud sync.
       // Read after login. Another window may have migrated the old list

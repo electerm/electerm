@@ -97,11 +97,17 @@ test('restore keeps distinct bookmark sessions across app quit and forgets a clo
         window.store.expandedKeys = [id]
       }, i ? 'two' : 'one')
     }
+    // Another profile may take the previous backend port on restart.
+    const port = Number(new URL(pages[0].url()).port)
     await app.close()
-    app = await electron.launch(appOptions)
+    app = await electron.launch({
+      args: appOptions.args,
+      env: { ...appOptions.env, E2E_SERVER_PORT: String(port + 1) }
+    })
     await expect.poll(() => app.windows().length).toBe(2)
     const restored = app.windows()
     await Promise.all(restored.map(ready))
+    expect(Number(new URL(restored[0].url()).port)).not.toBe(port)
     const tabs = page => page.evaluate(() => window.store.tabs.map(tab => tab.srcId))
     expect((await Promise.all(restored.map(tabs))).sort()).toEqual([['one'], ['two']])
     for (const page of restored) {
@@ -137,7 +143,7 @@ test('different data profiles reusing a Chromium directory keep sessions and loc
     await first.evaluate(() => {
       const { store } = window
       store.addItem({ id: 'one', type: 'local', title: 'first' }, 'bookmarks')
-      store.setConfig({ restoreSessionOnStart: true })
+      store.setConfig({ restoreSessionOnStart: true, leftSideBarIcons: ['bookmarks'] })
       store.removeTabs(() => true)
       store.onSelectBookmark('one')
       window.localStorage.setItem('local-addr-bookmark-keys', JSON.stringify([{ id: 'old', host: '', addr: '/old' }]))
@@ -157,6 +163,33 @@ test('different data profiles reusing a Chromium directory keep sessions and loc
     await ready(restored)
     expect(await restored.evaluate(() => window.store.tabs.map(tab => tab.srcId))).toEqual(['one'])
     expect(await restored.evaluate(() => window.store.addressBookmarksLocal.map(f => f.id))).toEqual(['old'])
+    expect(await restored.evaluate(() => window.store.config.leftSideBarIcons)).toEqual(['bookmarks'])
+  } finally {
+    await app.close()
+  }
+})
+
+test('two profile forms can save independent new profiles from the same list', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const pages = await twoWindows(app)
+    const names = ['Personal', 'Work']
+    for (const [index, page] of pages.entries()) {
+      const heading = await page.evaluate(() => {
+        window.store.openSetting()
+        return window.translate('profiles')
+      })
+      await page.getByRole('tab', { name: heading, exact: true }).click()
+      await page.locator('.setting-tabs-profile input#name').fill(names[index])
+    }
+    for (const [index, page] of pages.entries()) {
+      await page.locator('.setting-tabs-profile button[type=submit]').click()
+      await page.waitForFunction(name => window.store.profiles.some(p => p.name === name), names[index])
+    }
+    for (const page of pages) await page.evaluate(() => window.store.hideSettingModal())
+    for (const page of pages) {
+      await expect.poll(() => page.evaluate(() => window.store.profiles.map(p => p.name).sort())).toEqual(names)
+    }
   } finally {
     await app.close()
   }

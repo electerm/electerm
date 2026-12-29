@@ -52,7 +52,7 @@ export default (store, profile) => {
     if (store._config.restoreSessionOnStart) {
       ls.safeSetItemJSON(startupWorkspaceLsKey, store.getCurrentWorkspaceState())
     } else {
-      window.localStorage.removeItem(startupWorkspaceLsKey)
+      ls.removeItem(startupWorkspaceLsKey)
     }
   }).start()
 

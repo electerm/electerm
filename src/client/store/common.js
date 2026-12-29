@@ -480,14 +480,14 @@ export default Store => {
     const { store } = window
     store.currentChatSessionId = uid()
     store.showChatSessions = false
-    window.localStorage.setItem(lastAiChatSessionIdKey, store.currentChatSessionId)
+    ls.setItem(lastAiChatSessionIdKey, store.currentChatSessionId)
   })
 
   Store.prototype.loadChatSession = action(function (sessionId) {
     const { store } = window
     store.currentChatSessionId = sessionId
     store.showChatSessions = false
-    window.localStorage.setItem(lastAiChatSessionIdKey, sessionId)
+    ls.setItem(lastAiChatSessionIdKey, sessionId)
   })
 
   Store.prototype.deleteChatSession = action(function (sessionId) {

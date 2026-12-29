@@ -12,6 +12,7 @@ import {
   settingMap
 } from '../../common/constants'
 import { action } from 'manate'
+import uid from '../../common/uid'
 import ProfileTabs from './profile-tabs'
 import { mergeSshIdentity, syncSavedSshIdentity } from '../../common/ssh-auth-fields.js'
 
@@ -21,36 +22,23 @@ const e = window.translate
 export default function ProfileFormElem (props) {
   const [form] = Form.useForm()
   const [activeTab, setActiveTab] = useState('ssh')
-  const { profiles } = props.store
-  function genId () {
-    let count = profiles.length ? profiles.length : ''
-    let id = 'PROFILE' + count
-    while (profiles.find(d => d.id === id)) {
-      count = count + 1
-      id = 'PROFILE' + count
-    }
-    return id
-  }
+  const [newId, setNewId] = useState(() => 'PROFILE' + uid())
   const handleSubmit = action(async function (res) {
     const { formData } = props
-    const update1 = {
-      ...res,
-      id: genId()
-    }
-    let defaultId = update1.id
+    const id = formData.id || newId
     if (formData.id) {
-      defaultId = formData.id
       const updated = mergeSshIdentity(formData, res)
       syncSavedSshIdentity(form, updated)
       props.store.editItem(formData.id, updated, settingMap.profiles)
     } else {
-      props.store.addItem(update1, settingMap.profiles)
+      props.store.addItem({ ...res, id }, settingMap.profiles)
+      setNewId('PROFILE' + uid())
       props.store.setSettingItem({
         id: '',
         name: e('profile')
       })
     }
-    window.store.makeSureProfileDefault(defaultId)
+    if (res.isDefault) window.store.makeSureProfileDefault(id)
     message.success(e('saved'))
   })
   const tabsProps = {
@@ -73,7 +61,7 @@ export default function ProfileFormElem (props) {
       layout='vertical'
       initialValues={props.formData}
     >
-      <p>ID: {props.formData.id || genId()}</p>
+      <p>ID: {props.formData.id || newId}</p>
       <FormItem
         label={e('profileName')}
         {...formItemLayout}

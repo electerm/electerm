@@ -28,6 +28,10 @@ import { encodeSyncData, decryptSyncData, isJSONArray } from '../common/sync-dat
 
 const e = window.translate
 
+// Only an outdated profile snapshot warrants an automatic retry. An ordinary
+// failed transfer also returns false and must wait for the next sync trigger.
+const staleProfile = Symbol('stale profile')
+
 const {
   version: packVer
 } = packInfo
@@ -280,7 +284,7 @@ export default (Store) => {
       if (!autoSync || autoSyncInterval !== interval || window.onSyncAll) return
       if (window.et.profileBusy?.()) return false
       if (autoSyncDirection === 'download') await store.downloadSettingAll()
-      else await store.uploadSettingAll()
+      else if (await store.uploadSettingAll() === staleProfile) return false
       return true
     }
     if (window.et.isWebApp) return run()
@@ -310,7 +314,7 @@ export default (Store) => {
         const destination = type === syncTypes.webdav
           ? store.config.syncSetting.webdavServerUrl
           : store.getSyncGistId(type)
-        if (destination) await store.uploadSetting(type, true)
+        if (destination && await store.uploadSetting(type, true) === staleProfile) return staleProfile
       }
     } finally {
       window.onSyncAll = false
@@ -541,7 +545,7 @@ export default (Store) => {
     }
     // Reading and encrypting the selected tables is asynchronous. A change to
     // the destination, encryption password, or selection cancels this snapshot.
-    if (revision !== window.et?.profileRevision) return false
+    if (revision !== window.et?.profileRevision) return automatic ? staleProfile : false
     if (!equal(options, getUploadOptions(store, type)) || (automatic && !autoUploadEnabled(store))) {
       return false
     }
