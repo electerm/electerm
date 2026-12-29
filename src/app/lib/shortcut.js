@@ -39,12 +39,22 @@ exports.initShortCut = (globalShortcut, getFocusedWindow, config) => {
 
 exports.withHotkeyRegistration = (globalShortcut, getFocusedWindow, save) => {
   const active = key => key === shortcut && (!key || globalShortcut.isRegistered(key))
+  const register = key => {
+    try {
+      return globalShortcut.register(key, () => {
+        if (shortcut === key) getFocusedWindow()?.show()
+      })
+    } catch {
+      // A shortcut imported from another platform may not parse here.
+      return false
+    }
+  }
 
   // Settings checks availability before submitting an edit. A different
   // window may win the merge, so leave the saved shortcut in place.
   function checkHotkey (key) {
     if (!key || active(key)) return true
-    if (!globalShortcut.register(key, () => {})) return false
+    if (!register(key)) return false
     globalShortcut.unregister(key)
     return true
   }
@@ -54,9 +64,10 @@ exports.withHotkeyRegistration = (globalShortcut, getFocusedWindow, save) => {
   async function saveUserConfig (patch) {
     const key = patch.hotkey
     if (!Object.hasOwn(patch, 'hotkey') || active(key)) return save(patch)
-    if (key && !globalShortcut.register(key, () => {
-      if (shortcut === key) getFocusedWindow()?.show()
-    })) {
+    if (key && !register(key)) {
+      // An unavailable accelerator must not discard the rest of an import.
+      const { hotkey, ...rest } = patch
+      if (Object.keys(rest).length) await save(rest)
       throw new Error('Hotkey registration failed')
     }
     let result

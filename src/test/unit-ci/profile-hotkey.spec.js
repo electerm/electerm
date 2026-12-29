@@ -30,7 +30,7 @@ function setup (t) {
   const { checkHotkey, saveUserConfig } = withHotkeyRegistration(globalShortcut, () => win, save)
   const profile = createProfileData({ tables: [], getConfig: () => config, saveUserConfig, notify: () => {} })
   const check = key => profile.enqueue(() => checkHotkey(key))
-  const commit = (owner, hotkey) => profile.commit(owner, 'config', { before: { hotkey: 'F8' }, after: { hotkey } })
+  const commit = (owner, hotkey, rest) => profile.commit(owner, 'config', { before: { hotkey: 'F8' }, after: { hotkey, ...rest } })
   return { check, commit, config, bindings, unavailable, save, win }
 }
 
@@ -55,6 +55,8 @@ test('a rejected registration or failed save preserves the old hotkey, and clear
   assert.equal(await check('F9'), false)
   await assert.rejects(commit(1, 'F9'), /registration failed/)
   assert.equal(save.mock.callCount(), 0)
+  await assert.rejects(commit(1, 'F9', { fontSize: 18 }), /registration failed/)
+  assert.deepEqual(config, { hotkey: 'F8', fontSize: 18 })
   assert.deepEqual([...bindings.keys()], ['F8'])
 
   save.mock.mockImplementationOnce(async () => { throw new Error('save failed') })

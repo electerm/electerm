@@ -65,6 +65,12 @@ const connectionKeys = new Set([
 
 const record = value => value && typeof value === 'object' && !Array.isArray(value)
 
+// Background sync writes timestamps while a preferences form is open.
+// Keep actual provider settings (including endpoints and credentials) together.
+function syncPreferences (settings) {
+  return Object.fromEntries(Object.entries(settings || {}).filter(([key]) => !key.endsWith('LastSyncTime')))
+}
+
 // Three-way merge. Only fields edited relative to the sender's own snapshot
 // are eligible for a write. Two edits of the same field keep the committed
 // value and report the collision to the second editor.
@@ -90,7 +96,14 @@ function mergeFields (before, after, current, name) {
       const order = mergeOrder(old || [], value, saved)
       merged[key] = order.value
       conflict ||= order.conflict
-    } else if (key !== 'syncSetting' && record(saved) && record(value) && (old === undefined || record(old))) {
+    } else if (record(saved) && record(value) && (old === undefined || record(old))) {
+      if (key === 'syncSetting') {
+        const base = syncPreferences(old)
+        if (!equal(base, syncPreferences(saved)) && !equal(base, syncPreferences(value))) {
+          conflict = true
+          continue
+        }
+      }
       // SSH credentials live at the top level. Each other protocol has
       // its own account, independent of the rest of the profile.
       const account = name === 'profiles' && ['ftp', 'rdp', 'telnet', 'vnc'].includes(key)

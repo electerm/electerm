@@ -41,6 +41,21 @@ test('order merges preserve unrelated inserts and deletions, including group mem
     { merged: group('c', 'b', 'a'), conflict: false })
 })
 
+test('sync timestamps merge independently while endpoints and credentials stay together', () => {
+  const config = patch => ({ syncSetting: { autoSync: true, webdavLastSyncTime: 1, ...patch } })
+  const edit = config({ autoSync: false })
+  const synced = config({ webdavLastSyncTime: 2 })
+  for (const [after, saved] of [[edit, synced], [synced, edit]]) {
+    assert.deepEqual(mergeFields(config(), after, saved, 'config'), {
+      merged: config({ autoSync: false, webdavLastSyncTime: 2 }), conflict: false
+    })
+  }
+  const moved = config({ webdavServerUrl: 'https://other.example' })
+  assert.deepEqual(mergeFields(config(), config({ webdavPassword: 'new' }), moved, 'config'), {
+    merged: moved, conflict: true
+  })
+})
+
 test('a stale editor cannot bind new credentials to a different host', () => {
   const base = { host: 'original', password: 'old' }
   const saved = { ...base, host: 'other' }
