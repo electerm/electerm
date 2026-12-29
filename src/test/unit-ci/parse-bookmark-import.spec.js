@@ -83,6 +83,15 @@ describe('parseBookmarkImport', () => {
     assert.deepEqual(bookmarkGroups, [{ id: 'group', bookmarkIds: ['old'] }])
   })
 
+  test('rejects duplicate normalized IDs unless the importer merges by ID', async () => {
+    const { normalizeImportIds } = await import('../../client/common/validate-import-ids.js')
+    const rows = [{ _id: 'same' }, { id: 'same' }]
+    for (const name of ['quickCommands', 'triggers', 'bookmarks']) {
+      assert.throws(() => normalizeImportIds(rows, name), /Duplicate/)
+    }
+    assert.deepEqual(parseBookmarkImport(rows).bookmarks, [{ id: 'same' }, { id: 'same' }])
+  })
+
   test('an object that is not bookmarks is reported instead of importing nothing', () => {
     assert.throws(() => parseBookmarkImport({}), /Unsupported bookmarks file/)
     assert.throws(() => parseBookmarkImport({ config: {} }), /Unsupported bookmarks file/)

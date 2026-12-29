@@ -180,14 +180,25 @@ function groupMoveConflicts (groups, { added, removed, updates }, retained, unas
   }
 
   const blocked = new Map()
+  const newGroups = new Set(added.map(item => item.id))
   for (const { key, from, to, parents } of moves) {
     if (!from.size && !to.size) continue
     const conflicts = new Set()
     for (const id of new Set([...from.keys(), ...to.keys()])) {
       const parent = parents.get(id)
       if (parent === to.get(id)) continue
-      if (key === 'bookmarkIds' && !parents.has(id) && !from.has(id) && unavailable.has(to.get(id))) {
-        unassigned.add(id)
+      // A deleted top-level folder and a live root both lack a parent.
+      // Check the child itself before accepting a new link to it.
+      if (key === 'bookmarkGroupIds' && to.has(id) && !groups.has(id) && !newGroups.has(id)) {
+        conflicts.add(id)
+        continue
+      }
+      if (key === 'bookmarkIds') {
+        // A replacement import or bulk deletion may drop a bookmark's
+        // membership even though a peer edit kept the bookmark itself.
+        const dropped = from.has(id) && !to.has(id)
+        const missingTarget = !parents.has(id) && !from.has(id) && unavailable.has(to.get(id))
+        if (dropped || missingTarget) unassigned.add(id)
       }
       if (parent !== from.get(id) || retained.has(parent) || unavailable.has(to.get(id)) ||
         (key === 'bookmarkGroupIds' && retained.has(id))) conflicts.add(id)
@@ -311,11 +322,6 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
         continue
       }
       await dbAction(name, 'remove', { _id: item.id }, {})
-      if (name === 'bookmarkGroups') {
-        // A bulk deletion can remove a folder even when another window's
-        // edit prevented deletion of one of its bookmarks.
-        for (const id of item.bookmarkIds || []) unassigned.add(id)
-      }
     }
     for (const [before, after] of updates) {
       const { id } = before

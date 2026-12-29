@@ -55,7 +55,7 @@ export default function parseBookmarkImport (content) {
     throw unsupported()
   }
   return {
-    bookmarks: normalizeImportIds(bookmarks, 'bookmarks'),
-    bookmarkGroups: normalizeImportIds(bookmarkGroups, 'bookmarkGroups')
+    bookmarks: normalizeImportIds(bookmarks, 'bookmarks', { mergeDuplicates: true }),
+    bookmarkGroups: normalizeImportIds(bookmarkGroups, 'bookmarkGroups', { mergeDuplicates: true })
   }
 }

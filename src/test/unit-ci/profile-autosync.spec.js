@@ -92,6 +92,25 @@ test('a failed upload does not continuously retry on-change sync', async t => {
   assert.equal(window.upload.mock.callCount(), 1)
 })
 
+test('manual transfers wait for local writes and refuse a deferred peer snapshot', async t => {
+  const { profile, store, ipc, changeConfig, snapshot } = await setup(t)
+  const write = Promise.withResolvers()
+  ipc.mock.mockImplementationOnce(() => write.promise)
+  const saving = profile.commit('config', {})
+  const downloading = store.downloadSettingAction('cloud')
+  await settle()
+  assert.equal(window.upload.mock.callCount(), 0)
+  changeConfig()
+  write.resolve(false)
+  await saving
+  await assert.rejects(downloading, /Close open editors/)
+  await assert.rejects(store.uploadSettingAction('cloud'), /Close open editors/)
+  assert.equal(window.upload.mock.callCount(), 0)
+  snapshot.resolve({ fontSize: 30 })
+  await settle()
+  assert.equal(store.config.fontSize, 30)
+})
+
 test('pausing an import invalidates an in-flight upload and retries after the watcher restarts', async t => {
   const { profile, store } = await setup(t)
   const watcher = { start () {}, stop () {} }
@@ -100,9 +119,7 @@ test('pausing an import invalidates an in-flight upload and retries after the wa
   await profile.commit('bookmarks', {})
   await settle()
   assert.equal(window.upload.mock.callCount(), 0)
-  store.config.syncSetting.cloudSyncPassword = 'test'
-  store.config.dataSyncSelected = 'settings'
-  assert.equal(await store.uploadSettingAction('cloud'), false)
+  await assert.rejects(store.uploadSettingAction('cloud'), /finish importing/)
   assert.equal(window.upload.mock.callCount(), 0)
   watcher.start()
   await settle()
@@ -120,13 +137,11 @@ test('a download cannot replace rows during an import, even if it finishes after
   store.setItems = t.mock.fn()
   const download = store.downloadSettingAction('cloud')
   watcher.stop()
-  const startedWhilePaused = store.downloadSettingAction('cloud')
-  window.upload.mock.mockImplementationOnce(async () => ({ files }))
-  await assert.rejects(store.downloadSettingAction('cloud'), /Local data changed/)
+  await assert.rejects(store.downloadSettingAction('cloud'), /finish importing/)
+  assert.equal(window.upload.mock.callCount(), 1)
   watcher.start()
   response.resolve({ files })
   await assert.rejects(download, /Local data changed/)
-  await assert.rejects(startedWhilePaused, /Local data changed/)
   assert.equal(store.setItems.mock.callCount(), 0)
 })
 

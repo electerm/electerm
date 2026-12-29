@@ -19,10 +19,13 @@ export function validateImportIds (rows, name) {
 
 // Assign IDs before diffing or building category memberships. Both the
 // watcher and the database must see the same ID, including on later edits.
-export function normalizeImportIds (rows, name) {
+export function normalizeImportIds (rows, name, { mergeDuplicates = false } = {}) {
   validateImportIds(rows, name)
+  const seen = new Set()
   return rows.map(({ _id, ...item }) => {
     item.id = item.id || _id || uid()
+    if (!mergeDuplicates && seen.has(item.id)) throw new Error('Duplicate ' + name + ' ID')
+    seen.add(item.id)
     return item
   })
 }

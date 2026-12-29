@@ -31,6 +31,7 @@ const e = window.translate
 // Only an outdated profile snapshot warrants an automatic retry. An ordinary
 // failed transfer also returns false and must wait for the next sync trigger.
 const staleProfile = Symbol('stale profile')
+const pendingProfileMessage = 'Profile changes are pending. Close open editors or finish importing, then try syncing again.'
 
 const {
   version: packVer
@@ -90,7 +91,6 @@ function applyImportedConfig (store, config, { fromBackup = false } = {}) {
 
 function prepareImportedItems (store, name, rows) {
   rows = normalizeImportIds(rows, name)
-  if (new Set(rows.map(row => row.id)).size !== rows.length) throw new Error('Duplicate ' + name + ' ID')
   if (name === settingMap.terminalThemes) return store.fixThemes(rows)
   if (name === settingMap.bookmarks) return fixBookmarks(rows)
   return rows
@@ -511,6 +511,13 @@ export default (Store) => {
 
   Store.prototype.uploadSettingAction = async function (type, automatic = false) {
     const { store } = window
+    if (window.et?.profileBusy?.()) {
+      await window.et.waitForProfileSaves()
+      if (window.et.profileBusy()) {
+        if (automatic) return staleProfile
+        throw new Error(pendingProfileMessage)
+      }
+    }
     const revision = window.et?.profileRevision
     const options = getUploadOptions(store, type)
     const { token, gistId, proxy, pass, names, syncConfig } = options
@@ -546,7 +553,7 @@ export default (Store) => {
     }
     // Reading and encrypting the selected tables is asynchronous. A change to
     // the destination, encryption password, or selection cancels this snapshot.
-    if (revision !== window.et?.profileRevision || window.et?.profileImporting?.()) return automatic ? staleProfile : false
+    if (revision !== window.et?.profileRevision) return automatic ? staleProfile : false
     if (!equal(options, getUploadOptions(store, type)) || (automatic && !autoUploadEnabled(store))) {
       return false
     }
@@ -626,6 +633,10 @@ export default (Store) => {
 
   Store.prototype.downloadSettingAction = async function (type) {
     const { store } = window
+    if (window.et?.profileBusy?.()) {
+      await window.et.waitForProfileSaves()
+      if (window.et.profileBusy()) throw new Error(pendingProfileMessage)
+    }
     const revision = window.et?.profileRevision
     const token = store.getSyncToken(type)
     const gistId = store.getSyncGistId(type)
@@ -679,7 +690,7 @@ export default (Store) => {
       }
       staged.set(n, arr)
     }
-    if (revision !== window.et?.profileRevision || window.et?.profileImporting?.()) {
+    if (revision !== window.et?.profileRevision) {
       throw new Error('Local data changed during download. Review the changes and try again.')
     }
     action(() => {

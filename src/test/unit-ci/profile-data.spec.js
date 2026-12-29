@@ -217,6 +217,23 @@ for (const adapter of ['sqlite', 'nedb']) {
     assert.deepEqual(await dbAction('bookmarkGroups', 'find', {}), [{ _id: 'default', bookmarkIds: ['a'] }])
   })
 
+  test(adapter + ' retains a peer edit omitted from the imported contents of an existing folder', async t => {
+    const { dbAction, profile } = openDb(t)
+    const save = (owner, name, change) => profile.commit(owner, name, {
+      added: [], removed: [], updates: [], ...change
+    })
+    const home = { id: 'default', bookmarkIds: ['a', 'b', 'c'] }
+    const a = { id: 'a' }
+    const c = { id: 'c' }
+    await save(1, 'bookmarks', { added: [a, { id: 'b' }, c] })
+    await save(1, 'bookmarkGroups', { added: [home] })
+    await save(1, 'bookmarks', { updates: [[a, { ...a, title: 'winner' }]] })
+    assert.equal(await save(2, 'bookmarks', { removed: [a, c] }), true)
+    await save(2, 'bookmarkGroups', { updates: [[home, { ...home, bookmarkIds: ['b'] }]] })
+    const saved = await dbAction('bookmarkGroups', 'findOne', { _id: home.id })
+    assert.deepEqual(saved.bookmarkIds, ['b', 'a'])
+  })
+
   test(adapter + ' files new bookmarks in default when another window deleted their destination', async t => {
     const { dbAction, profile } = openDb(t)
     const save = (owner, name, change) => profile.commit(owner, name, { added: [], removed: [], updates: [], ...change })
@@ -316,6 +333,26 @@ for (const adapter of ['sqlite', 'nedb']) {
     assert.deepEqual((await read('source')).bookmarkIds, ['b'])
     assert.equal(await commit(2, { removed: [current], updates: [destination] }), true)
     assert.deepEqual((await read('source')).bookmarkIds, ['b'])
+  })
+
+  test(adapter + ' rejects stale moves attaching deleted root folders to a live parent', async t => {
+    const { commit, read } = openGroups(t)
+    const target = { id: 'target', bookmarkGroupIds: [] }
+    const gone = { id: 'gone', level: 1 }
+    const other = { id: 'other' }
+    await commit(1, { added: [target, gone, other] })
+    await commit(1, { removed: [gone, other] })
+    // An imported folder may lack a level field, leaving just its parent
+    // link in the diff. A newly created sibling must still be linked.
+    assert.equal(await commit(2, {
+      added: [{ id: 'new', level: 2 }],
+      updates: [
+        [target, { ...target, bookmarkGroupIds: ['gone', 'other', 'new'] }],
+        [gone, { ...gone, level: 2 }]
+      ]
+    }), true)
+    assert.equal(await read('gone'), null)
+    assert.deepEqual((await read('target')).bookmarkGroupIds, ['new'])
   })
 
   test(adapter + ' rejects a stale deletion after a group changed parents at the same depth', async t => {

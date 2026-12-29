@@ -14,6 +14,7 @@ export function observeProfile (store) {
   if (window.et.isWebApp) return
   const states = new Map()
   const shared = new Set([...dbNamesForSync, 'config'])
+  const writes = new Set()
   let syncPending = false
   let syncing = false
   function syncWhenReady () {
@@ -111,8 +112,11 @@ export function observeProfile (store) {
     const s = state(name)
     s.version++
     s.pending++
+    let write
     try {
-      const conflicted = await window.pre.runGlobalAsync('commitProfileChange', name, change)
+      write = window.pre.runGlobalAsync('commitProfileChange', name, change)
+      if (shared.has(name)) writes.add(write)
+      const conflicted = await write
       if (conflicted) {
         message.warning('Another window changed this data. Its saved changes were kept. Review before editing again.')
       }
@@ -127,6 +131,7 @@ export function observeProfile (store) {
       s.dirty = true
       throw err
     } finally {
+      writes.delete(write)
       s.pending--
       refresh(name)
       syncWhenReady()
@@ -169,7 +174,9 @@ export function observeProfile (store) {
       }
       window.et.profileBusy = () => [...states].some(([name, s]) =>
         shared.has(name) && (s.dirty || s.reading || s.pending || s.paused))
-      window.et.profileImporting = () => [...states].some(([name, s]) => shared.has(name) && s.paused)
+      // A transfer immediately after Save can wait for the write. An open
+      // editor may defer a peer refresh indefinitely, so never wait on it.
+      window.et.waitForProfileSaves = () => Promise.all(writes)
       autoRun(() => {
         editing = store.showModal === modals.setting ? store.settingTab : null
         if (editing === settingMap.setting) {
