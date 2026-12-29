@@ -42,7 +42,16 @@ export function remotePeer (update, video, tabId) {
   const remoteCandidates = []
   const unsubscribe = window.api.onRemoteDesktop(({ id: target, type, value, stopped }) => {
     if (target !== id || closed) return
+    // A broker can report a rejected TURN candidate from either endpoint.
+    // Like local ICE errors, it only matters if no working route opens.
+    if (type === 'notice' && (value.limit === 'allocations' || value.limit === 'relayCapacity')) {
+      if (!activePeers.has(id)) relayLimit = value.limit
+      return
+    }
     if (type === 'closed') {
+      if (!stopped && value?.limit === 'setup' && relayLimit && !activePeers.has(id)) {
+        return close({ limit: relayLimit })
+      }
       // Localize common session events and preserve diagnostic text from the OS.
       return close(value?.messageKey ? window.translate(value.messageKey) : value, stopped)
     }

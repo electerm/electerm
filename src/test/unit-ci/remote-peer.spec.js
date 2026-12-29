@@ -140,6 +140,56 @@ test('Remote allows ICE to recover during setup but stops immediately once input
   assert.match(closed[2], /ICE failed/)
 })
 
+test('TURN allocation notices only explain failed setup, while speed notices reach a working session', async t => {
+  let notify, pc
+  const events = []
+  global.window = {
+    store: { remoteSessions: [] },
+    crypto: { randomUUID: () => 'viewer' },
+    api: { onRemoteDesktop: callback => { notify = callback; return () => {} } },
+    pre: { runGlobalAsync: async () => {} },
+    translate: key => key,
+    RTCPeerConnection: class {
+      constructor () { pc = this }
+      addTransceiver () {}
+      createDataChannel () { return (this.channel = {}) }
+      close () {}
+    }
+  }
+  t.after(() => { delete global.window })
+  const { remotePeer } = await import('../../client/components/electerm-remote/peer.js')
+  const event = (type, limit) => notify({ id: 'viewer', type, value: { limit } })
+  async function start () {
+    const peer = remotePeer((step, value) => events.push([step, value?.limit]), {})
+    await peer.connect('relay.test', 443, 'test password', 'ab'.repeat(16))
+    return peer
+  }
+
+  const connected = await start()
+  event('notice', 'allocations')
+  pc.channel.onopen()
+  event('notice', 'relayCapacity')
+  event('notice', 'bandwidth')
+  assert.deepEqual(events.splice(0), [['connected', undefined], ['notice', 'bandwidth']])
+  connected.close()
+
+  await start()
+  event('notice', 'relayCapacity')
+  pc.connectionState = 'failed'
+  pc.onconnectionstatechange()
+  assert.deepEqual(events.splice(0), [['closed', 'relayCapacity']])
+
+  await start()
+  event('notice', 'allocations')
+  event('closed', 'setup')
+  assert.deepEqual(events.splice(0), [['closed', 'allocations']])
+
+  await start()
+  event('notice', 'allocations')
+  event('closed', 'daily')
+  assert.deepEqual(events, [['closed', 'daily']])
+})
+
 test('the Remote list counts open channels once and disconnects only the selected session', async t => {
   const store = { remoteSessions: [] }
   const channels = []

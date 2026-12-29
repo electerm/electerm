@@ -32,9 +32,9 @@ export function limitNotice ({ limit, amount }) {
     buffer: ['Signaling buffer limit' + n(' KiB') + ' reached.', '信令缓冲区已达上限' + n(' KiB') + '。'],
     size: ['Signaling message too large.', '单条信令消息超出大小限制。'],
     limit: ['Signaling limit reached.', '信令已达上限。'],
-    bandwidth: ['TURN relay speed limit' + n(' Mbps') + ' reached. Try lower video quality.', 'TURN 中继速率已达上限' + n(' Mbps') + '，请尝试降低画质。'],
-    allocations: ['TURN allocation limit reached.', 'TURN 中继分配数已达上限。'],
-    relayCapacity: ['TURN relay capacity exhausted.', 'TURN 中继容量已用尽。'],
+    bandwidth: ['The TURN relay limited traffic on this connection' + n(' Mbps') + '. If video stutters, lower the quality.', '本次连接的 TURN 中继速率已达上限' + n(' Mbps') + '。如果画面卡顿，请降低画质。'],
+    allocations: ['Connection failed. TURN rejected a relay request because its allocation quota was reached.', '连接失败。TURN 中继分配数已达上限，无法分配中继地址。'],
+    relayCapacity: ['Connection failed. TURN had no capacity for the requested relay route.', '连接失败。TURN 中继资源不足，无法建立所需的中继连接。'],
     meter: ['Daily traffic metering is unavailable. Try again later.', '暂时无法核实每日流量用量，请稍后重试。']
   }
   const zh = chinese()
