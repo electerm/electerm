@@ -6,7 +6,7 @@ import { useEffect } from 'react'
 import { TreeSelect, Form } from 'antd'
 import formatBookmarkGroups from './bookmark-group-tree-format'
 import { formItemLayout as defaultFormItemLayout } from '../../../common/form-layout'
-import { newBookmarkIdPrefix } from '../../../common/constants'
+import { isNewBookmarkId } from '../../../common/constants'
 
 const FormItem = Form.Item
 const e = window.translate
@@ -41,7 +41,7 @@ export default function BookmarkCategorySelect ({
   // Watch for category field changes and update color accordingly
   // Only update color for NEW bookmarks (like the old forms)
   useEffect(() => {
-    if (categoryId && formData.id && formData.id.startsWith(newBookmarkIdPrefix)) {
+    if (categoryId && isNewBookmarkId(formData.id)) {
       const category = findCategory(bookmarkGroups, categoryId)
       if (category && category.color) {
         form.setFieldsValue({

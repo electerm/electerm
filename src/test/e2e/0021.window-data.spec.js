@@ -99,6 +99,31 @@ test('a peer can edit and delete an SSH bookmark after its authentication type i
   }
 })
 
+test('a peer can edit an imported numeric bookmark ID in the SSH form', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const [first, second] = await twoWindows(app)
+    await first.evaluate(async () => {
+      const fileContent = JSON.stringify({
+        bookmarks: [{ _id: 42, type: 'ssh', host: 'legacy.example', username: 'tester' }],
+        bookmarkGroups: [{ id: 'default', title: 'Home', bookmarkIds: [42], bookmarkGroupIds: [] }]
+      })
+      await window.store.importAll({ fileContent })
+    })
+    const bookmark = page => page.evaluate(() => window.store.bookmarksMap.get(42))
+    await expect.poll(() => bookmark(second)).toMatchObject({ host: 'legacy.example' })
+    await second.evaluate(() => window.store.openBookmarkEdit(window.store.bookmarksMap.get(42)))
+    const host = second.locator('#ssh-form_host')
+    await expect(host).toHaveValue('legacy.example')
+    await host.fill('edited.example')
+    await second.locator('#ssh-form .bf-actions button:has(.anticon-save)').click()
+    await expect.poll(() => bookmark(first)).toMatchObject({ id: 42, host: 'edited.example' })
+    expect(await first.evaluate(() => window.store.bookmarkGroups[0].bookmarkIds)).toEqual([42])
+  } finally {
+    await app.close()
+  }
+})
+
 test('replacement imports keep generated and legacy IDs stable across windows', async () => {
   const app = await electron.launch(appOptions)
   try {

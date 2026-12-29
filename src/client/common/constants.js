@@ -22,6 +22,8 @@ export const logoPath3 = logoPath3Ref.replace(/^\//, '') + '?ver=' + packInfo.ve
 export const maxEditFileSize = 1024 * 3000
 export const defaultBookmarkGroupId = 'default'
 export const newBookmarkIdPrefix = 'new-bookmark'
+// Legacy backups may use numeric IDs. Only draft IDs carry the prefix.
+export const isNewBookmarkId = id => typeof id === 'string' && id.startsWith(newBookmarkIdPrefix)
 export const unexpectedPacketErrorDesc = 'Unexpected packet'
 export const noTerminalBgValue = '[🚫]'
 export const textTerminalBgValue = '[📝]'

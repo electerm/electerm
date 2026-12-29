@@ -6,7 +6,7 @@ import { Radio, Button } from 'antd'
 import {
   settingMap,
   connectionMap,
-  newBookmarkIdPrefix
+  isNewBookmarkId
 } from '../../common/constants'
 import createTitle, { createTitleWithTag } from '../../common/create-title'
 import { LoadingOutlined, BookOutlined, RobotOutlined } from '@ant-design/icons'
@@ -167,7 +167,7 @@ export default class BookmarkIndex2 extends PureComponent {
         </div>
       )
     }
-    const isNew = id.startsWith(newBookmarkIdPrefix)
+    const isNew = isNewBookmarkId(id)
     const keys = Object.keys(sessionConfig)
     return (
       <div className='form-wrap bookmark-form-wrap pd1x'>

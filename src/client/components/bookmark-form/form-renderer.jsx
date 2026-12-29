@@ -11,7 +11,7 @@ import { uniq } from 'lodash-es'
 import {
   authTypeMap,
   settingMap,
-  newBookmarkIdPrefix,
+  isNewBookmarkId,
   defaultBookmarkGroupId
 } from '../../common/constants'
 import copy from 'json-deep-copy'
@@ -101,7 +101,7 @@ export default function FormRenderer ({ config, props, onForm }) {
     const { addItem, editItem } = props.store
     const categoryId = obj.category
     delete obj.category
-    if (!obj.id.startsWith(newBookmarkIdPrefix)) {
+    if (!isNewBookmarkId(obj.id)) {
       const tar = copy(obj)
       delete tar.id
       editItem(obj.id, tar, settingMap.bookmarks)
@@ -188,7 +188,7 @@ export default function FormRenderer ({ config, props, onForm }) {
         // remember which bookmark this session came from: the tab is a copy of
         // it, so anything bookmark-owned (watchers, credentials) has to be able
         // to write back to the original
-        ...(obj.id && !obj.id.startsWith(newBookmarkIdPrefix) && { from: settingMap.bookmarks }),
+        ...(obj.id && !isNewBookmarkId(obj.id) && { from: settingMap.bookmarks }),
         srcId: obj.id,
         ...newTerm(true, true),
         batch: window.openTabBatch ?? window.store.currentLayoutBatch
