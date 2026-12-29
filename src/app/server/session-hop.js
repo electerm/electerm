@@ -66,6 +66,8 @@ async function createHopProxy (initOptions) {
   const initOpts = {
     connectionHoppings,
     ...withoutDangerousFields(hop),
+    // The first SSH connection is the one that negotiates with the proxy.
+    readyTimeout: (connectionHoppings[0] || hop).readyTimeout ?? initOptions.readyTimeout,
     hasHopping: true,
     cols: 80,
     rows: 24,
