@@ -1,7 +1,17 @@
 import { useLayoutEffect, useRef } from 'react'
 import { Input } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
+import HelpIcon from '../common/help-icon'
 import './settings-page.styl'
+
+export function SettingsLabel ({ htmlFor, label, help }) {
+  return (
+    <div className='preferences-label'>
+      <label htmlFor={htmlFor}>{label}</label>
+      {help && <HelpIcon link={help} />}
+    </div>
+  )
+}
 
 export function SettingsHeader ({ title, action, query, onSearch, searchLabel, headerRef, children }) {
   const localRef = useRef(null)

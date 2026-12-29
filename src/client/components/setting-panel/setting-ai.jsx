@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { Button, Switch } from 'antd'
 import { getAIConfigsLabel } from '../../common/ai-feature'
+import { notificationWikiLink } from '../../common/constants'
 import { requestNotificationPermission } from '../../common/desktop-notification'
 import AiCache from '../ai/ai-cache'
 import AgentApprovalModeSelect from '../ai/agent-approval-mode-select'
@@ -13,7 +14,7 @@ import {
   subscribeAgentPermissions
 } from '../ai/agent-permission-preferences'
 import message from '../common/message'
-import { SettingsHeader, SettingsSection } from './settings-layout'
+import { SettingsHeader, SettingsLabel, SettingsSection } from './settings-layout'
 import TextareaConfirm from '../common/textarea-confirm'
 
 const e = window.translate
@@ -22,10 +23,10 @@ function readCommandLines () {
   return readAgentCommandAllowlist().join('\n')
 }
 
-function SwitchRow ({ id, label, ...props }) {
+function SwitchRow ({ id, label, help, ...props }) {
   return (
     <div className='preferences-row'>
-      <label className='preferences-label' htmlFor={id}>{label}</label>
+      <SettingsLabel htmlFor={id} label={label} help={help} />
       <div className='preferences-control'>
         <Switch id={id} aria-label={label} {...props} />
       </div>
@@ -57,6 +58,7 @@ export default function SettingAI ({ autoCompress, config }) {
         <SwitchRow
           id='agentCompletionNotification'
           label={e('agentCompletionNotification')}
+          help={notificationWikiLink}
           checked={notify}
           onChange={checked => {
             if (checked) requestNotificationPermission(window.Notification)
@@ -66,6 +68,7 @@ export default function SettingAI ({ autoCompress, config }) {
         <SwitchRow
           id='agentNotificationSound'
           label={e('agentNotificationSound')}
+          help={notificationWikiLink}
           checked={config.agentNotificationSound !== false}
           disabled={!notify}
           onChange={checked => window.store.setConfig({ agentNotificationSound: checked })}

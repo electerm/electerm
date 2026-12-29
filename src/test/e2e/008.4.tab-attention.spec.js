@@ -138,6 +138,8 @@ test('a terminal message respects hideIP and is ignored when the bell is off', a
     const message = '\x1b]9;db1.example.com is down\x07'
     expect(await send({ terminalBell: 'off' }, message)).toEqual([])
     expect(await send({ terminalBell: 'tabIcon' }, message)).toEqual([])
+    const blanks = '\x1b]9;\u200c\x07\x1b]777;notify;;\u200d\x07\x1b]777;notify;;\u2800\x07'
+    expect(await send({ terminalBell: 'tabIconAndDesktop' }, blanks)).toEqual([])
     const hidden = await send({ terminalBell: 'tabIconAndDesktop', hideIP: true }, message)
     expect(hidden).toHaveLength(1)
     expect(hidden[0]).not.toContain('example')
@@ -203,6 +205,8 @@ test('desktop bell permission is requested from settings, never from a bell', as
     await ready(page)
     const labels = await page.evaluate(() => {
       window.requests = 0
+      window.helpUrls = []
+      window.pre.openExternal = url => window.helpUrls.push(url)
       window.Notification = class {
         static permission = 'default'
         static async requestPermission () { window.requests++ }
@@ -222,12 +226,38 @@ test('desktop bell permission is requested from settings, never from a bell', as
     await options.getByText(labels.unseenTabOutputUntilViewed, { exact: true }).click()
     await expect(bell.locator('label')).toHaveText(labels.terminalBell)
     await expect(bell).toContainText(labels.terminalBellTabIcon)
-    await bell.locator('.anticon-question-circle').hover()
-    await expect(page.getByRole('tooltip')).toHaveText(labels.terminalBellTip)
+    const guide = 'https://github.com/electerm/electerm/wiki/Terminal-bell-and-notifications'
+    const link = page.getByRole('tooltip').locator(`a[href="${guide}"]`)
+    async function openHelp (row, touch = false) {
+      const icon = row.getByRole('img', { name: 'question-circle' })
+      if (touch) {
+        await icon.scrollIntoViewIfNeeded()
+        await icon.dispatchEvent('touchstart')
+        await icon.dispatchEvent('touchend')
+      } else {
+        await icon.hover()
+      }
+      await link.click()
+      await row.locator('label').hover()
+      await expect(link).toBeHidden()
+    }
+    await openHelp(output)
+    await openHelp(bell)
+    expect(await page.evaluate(() => window.helpUrls)).toEqual([guide, guide])
+    expect(await page.evaluate(() => window.requests)).toBe(0)
+    await expect(bell).toContainText(labels.terminalBellTabIcon)
     await page.locator('#setting-terminalBell').click()
     await expect(options).toContainText(labels.turnOff)
     await options.getByText(labels.terminalBellTabIconAndDesktop, { exact: true }).click()
     expect(await page.evaluate(() => window.requests)).toBe(1)
+    const englishBell = await page.evaluate(() => {
+      window.store.setConfig({ language: 'en_us' })
+      return window.getLang().terminalBell
+    })
+    await expect(bell.locator('label')).toHaveText(englishBell)
+    await openHelp(output, true)
+    await openHelp(bell, true)
+    expect(await page.evaluate(() => window.helpUrls.slice(2))).toEqual([guide, guide])
     await page.evaluate(() => {
       document.hasFocus = () => false
       window.store.notifyTabBell(window.store.activeTabId)
