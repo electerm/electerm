@@ -18,6 +18,7 @@ const { once } = require('events')
 const { createServer, auth } = require('socksv5-server')
 
 const socks = require('../../app/server/socks')
+const { buildProxyString } = require('../../app/lib/build-proxy')
 const { parseQuickConnect } = require('../../app/common/parse-quick-connect')
 const { proxyAddress } = socks
 
@@ -156,8 +157,27 @@ test('an http proxy given by ipv4 address still works', async () => {
   }
 })
 
+test('legacy proxy fields are encoded once on migration and bookmark import', async () => {
+  const { fixBookmarks } = await import('../../client/common/db-fix.js')
+  const legacy = {
+    proxyType: 5,
+    proxyIp: '127.0.0.1',
+    proxyPort: 1080,
+    proxyUsername: 'team%40user',
+    proxyPassword: 'pass%41#/?'
+  }
+  const expected = 'socks5://team%2540user:pass%2541%23%2F%3F@127.0.0.1:1080'
+  assert.equal(buildProxyString(legacy), expected)
+  const malformed = { ...legacy, proxyUsername: '\ud800🔑' }
+  const bookmarks = fixBookmarks([{ proxy: malformed }, { proxy: legacy }, { proxy: expected }])
+  assert.equal(decodeURIComponent(new URL(bookmarks[0].proxy).username), '\uFFFD🔑')
+  assert.equal(bookmarks[1].proxy, expected)
+  assert.equal(bookmarks[2].proxy, expected)
+})
+
 // typed as is, percent-encoded, and with a % that is not an escape
 const credentials = [
+  ['team%2540user:pass%2541%23%2F%3F', 'team%40user', 'pass%41#/?'],
   ['user:p@ss=word', 'user', 'p@ss=word'],
   ['corp%5Cuser:p%40ss%23w%2Ford', 'corp\\user', 'p@ss#w/ord'],
   ['user:50%off@', 'user', '50%off@']

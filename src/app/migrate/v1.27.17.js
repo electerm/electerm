@@ -17,9 +17,9 @@ async function fixConf () {
   if (!conf) {
     return
   }
-  const proxy = buildProxyString(conf)
-  if (proxy) {
-    conf.proxy = proxy
+  if (typeof conf.proxy !== 'string' || !conf.proxy) {
+    const proxy = buildProxyString(conf)
+    if (proxy) conf.proxy = proxy
   }
   const props = [
     'proxyPort', 'proxyType', 'proxyIp', 'proxyUsername', 'proxyPassword'
@@ -36,19 +36,16 @@ async function fixConf () {
 async function fixBookmarks () {
   log.info('Start update bookmark proxy config')
   const arr = await dbAction('bookmarks', 'find', {})
-  const len = arr.length
-  let i = 0
-  log.info('bookmarks count:', len)
+  log.info('bookmarks count:', arr.length)
   for (const b of arr) {
+    if (typeof b.proxy === 'string') continue
     const proxy = buildProxyString(b.proxy || {})
-    console.log(i + 1, b._id, proxy)
     await dbAction('bookmarks', 'update', {
       _id: b._id
     }, {
       ...b,
       proxy
     })
-    i = i + 1
   }
 }
 
