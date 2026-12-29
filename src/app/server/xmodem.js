@@ -91,6 +91,7 @@ class XmodemSession {
     this.sendBlock = 1
     this.sendSize = 0
     this.sentBytes = 0
+    this.lastBlockBytes = 0 // file bytes in the last sent block
     this.currentTransfer = null
     this.transferSize = 0
     this.transferredBytes = 0
@@ -633,6 +634,7 @@ class XmodemSession {
     this.writeToTerminal(packet)
     this.state = XMODEM_STATE.SENDING
     this.sentBytes += readSize
+    this.lastBlockBytes = readSize
     this.transferredBytes = this.sentBytes
 
     // Progress update
@@ -644,6 +646,16 @@ class XmodemSession {
 
     // Timeout waiting for ACK
     this.resetSendTimeout()
+  }
+
+  /**
+   * Send the last block again, with the same block number and the same data.
+   * The last block of a file can hold less than a full packet, so go back by
+   * the bytes it really had
+   */
+  resendLastBlock () {
+    this.sentBytes -= this.lastBlockBytes
+    this.sendNextPacket()
   }
 
   /**
@@ -670,10 +682,7 @@ class XmodemSession {
           this.endSession()
           return
         }
-        // Re-read and resend the same block (keep sendBlock unchanged – same block#)
-        this.sentBytes -= (this.use1K ? PACKET_SIZE_1K : PACKET_SIZE_128)
-        if (this.sentBytes < 0) this.sentBytes = 0
-        this.sendNextPacket()
+        this.resendLastBlock()
         return
       } else if (byte === CAN) {
         // Remote cancelled
@@ -741,16 +750,7 @@ class XmodemSession {
           this.endSession()
           return
         }
-        // Resend EOT if we already sent it, otherwise resend packet
-        if (this.sentBytes >= this.sendSize) {
-          this.writeToTerminal(Buffer.from([EOT]))
-        } else {
-          // Resend current block (keep sendBlock unchanged – same block# must be retransmitted)
-          this.sentBytes -= (this.use1K ? PACKET_SIZE_1K : PACKET_SIZE_128)
-          if (this.sentBytes < 0) this.sentBytes = 0
-          this.sendNextPacket()
-        }
-        this.resetSendTimeout()
+        this.resendLastBlock()
       }
     }, SEND_ACK_TIMEOUT_MS)
   }
@@ -840,6 +840,7 @@ class XmodemSession {
     this.sendBlock = 1
     this.sendSize = 0
     this.sentBytes = 0
+    this.lastBlockBytes = 0
     this.currentTransfer = null
     this.transferSize = 0
     this.transferredBytes = 0
