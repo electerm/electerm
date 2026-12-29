@@ -42,6 +42,7 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     'bookmarks',
     'bookmarkGroups',
     'addressBookmarks',
+    'addressBookmarksLocal',
     'terminalThemes',
     'lastStates',
     'data',

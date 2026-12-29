@@ -7,7 +7,7 @@ import { dismissLoading } from '../common/dismiss-loading'
 import { resolveLaunchFile } from '../common/resolve.js'
 import deepCopy from 'json-deep-copy'
 import parseInt10 from '../common/parse-int10'
-import { infoTabs, statusMap, defaultEnvLang, startupWorkspaceLsKey } from '../common/constants'
+import { infoTabs, statusMap, defaultEnvLang, startupWorkspaceLsKey, localAddrBookmarkLsKey } from '../common/constants'
 import { safeGetItemJSON } from '../common/safe-local-storage'
 import generate from '../common/id-with-stamp'
 import { refsStatic } from '../components/common/ref'
@@ -16,6 +16,7 @@ import encodes from '../components/bookmark-form/common/encodes'
 import { initWsCommon } from '../common/fetch-from-server'
 import safeParse from '../common/parse-json-safe'
 import initWatch from './watch'
+import { observeProfile } from './profile-sync'
 import { scheduleStartupTasks } from './startup-tasks.js'
 import { initWidgetAssets } from '../common/widget-assets.js'
 import { parseQuickConnect } from '../common/parse-quick-connect'
@@ -240,6 +241,9 @@ export default (Store) => {
 
     if (initialTab) {
       store.addTab(initialTab)
+      await window.pre.runGlobalAsync('acceptInitialTab')
+    } else if (window.et.restoreWindow === false) {
+      if (initDefaultTabOnStart) store.initFirstTab()
     } else if (restoreSessionOnStart) {
       store.loadWorkspaceState(safeGetItemJSON(startupWorkspaceLsKey))
     } else if (typeof onStartSessions === 'string' && onStartSessions) {
@@ -297,7 +301,13 @@ export default (Store) => {
     store.exePath = globs.exePath
     store.isPortable = globs.isPortable
     store.widgetLogPath = globs.widgetLogPath || ''
+    window.et.restoreWindow = globs.restoreWindow
     store._config = globs.config
+    // A locked window may have been sitting at the password prompt while
+    // another window edited the profile.
+    if (window.et.globs && !window.et.isWebApp) {
+      Object.assign(store._config, await window.pre.runGlobalAsync('readProfile', 'config'))
+    }
     window.et.menuAccelerators = globs.menuAccelerators || []
     window.et.langs = globs.langs
     store.zoom(store.config.zoom, false, true)
@@ -307,16 +317,27 @@ export default (Store) => {
     const { store } = window
     store.initLoadingData = true
     try {
-      // initApp() loads locales/config and waits for the common websocket
-      // handshake; the DB read needs neither. Measured cold start: awaiting
-      // initApp first queued the whole DB read behind it. Keep the DB read
-      // first in the array so its IPC is dispatched before init's.
-      const [ext] = await Promise.all([
-        fetchInitDataAll(),
-        store.initApp()
+      const profile = observeProfile(store)
+      const names = profile ? [...dbNames, 'addressBookmarksLocal'] : dbNames
+      // Dispatch init first to authorize this document. The DB read still
+      // overlaps the common websocket handshake inside initApp.
+      const [, ext] = await Promise.all([
+        store.initApp(),
+        fetchInitDataAll(names)
       ])
       await store.migrateAIConfigs(ext).catch(store.onError)
-      for (const name of dbNames) {
+      // Local SFTP favorites belong to this profile, never to cloud sync.
+      // Migrate their former localStorage list once, using ordinary inserts
+      // so two windows opening an older profile cannot replace each other.
+      if (profile && store.addressBookmarksLocal.length) {
+        const added = deepCopy(store.addressBookmarksLocal)
+        const migrated = await profile.commit('addressBookmarksLocal', {
+          added, removed: [], updates: [], order: { before: [], after: added.map(d => d.id) }
+        }).catch(store.onError)
+        if (migrated) window.localStorage.removeItem(localAddrBookmarkLsKey)
+        Object.assign(ext, await fetchInitDataAll(['addressBookmarksLocal']))
+      }
+      for (const name of names) {
         // seed the watcher snapshot with a *copy* - manate wraps the exact
         // array assigned into the store, so seeding with `ext[name]` itself
         // would alias snapshot and store to one backing array; the watcher's
@@ -333,7 +354,7 @@ export default (Store) => {
       initWidgetAssets()
       const hasInitialTab = await store.openInitSessions()
       const commandLine = !hasInitialTab && store.initCommandLine().catch(store.onError)
-      initWatch(store)
+      initWatch(store, profile)
       setTimeout(
         () => {
           store.fixProfiles()

@@ -15,6 +15,7 @@ const {
 const path = require('path')
 const globalState = require('./glob-state')
 const {
+  windowKey,
   consumeInitialTab,
   getFocusedWindow,
   getWindowByWebContents,
@@ -65,7 +66,7 @@ const {
 } = require('./auth')
 const initServer = require('./init-server')
 const { getOsLocale, resolveLanguage, loadLocale, langs } = require('./locales')
-const { saveUserConfig } = require('./user-config-controller')
+const { saveUserConfig, sharedSettings } = require('./user-config-controller')
 const { changeHotkeyReg, initShortCut } = require('./shortcut')
 const lastStateManager = require('./last-state')
 const { createDialogLastDir } = require('./dialog-last-dir')
@@ -164,7 +165,21 @@ const dialogLastDir = createDialogLastDir({
   log: console
 })
 
-async function initAppServer () {
+let serverStart
+
+function initAppServer () {
+  // Two windows can open during the same launch. Keep one server and one
+  // current settings object, even if the first window is still starting.
+  if (!serverStart) {
+    serverStart = startServer().catch(err => {
+      serverStart = null
+      throw err
+    })
+  }
+  return serverStart
+}
+
+async function startServer () {
   const {
     credentials, config
   } = await getConfig(globalState.get('serverInited'))
@@ -216,6 +231,27 @@ function broadcastWidgetEvent (event, payload) {
   }
 }
 
+// Only send the collection name. Each document reads the new snapshot
+// after authorization, so a locked or reloading window receives no data.
+function notifyProfileChange (name, except) {
+  for (const wc of appWindows()) {
+    if (wc === except || !isSameOrigin(wc.getURL(), globalState.get('appOrigin'))) continue
+    try {
+      wc.send('profile-change', name)
+    } catch {
+      // A renderer reloading during a write will take a fresh snapshot.
+    }
+  }
+}
+
+const profile = require('./profile-data').createProfileData({
+  dbAction,
+  tables,
+  saveUserConfig,
+  getConfig: sharedSettings,
+  notify: notifyProfileChange
+})
+
 function initIpc () {
   if (ipcInitialized) {
     return
@@ -235,7 +271,9 @@ function initIpc () {
     const { required: locked, recoveryFile } = getPasswordState()
     if (!locked && !documents.authorize(documentId)) throw new Error('Desktop document unavailable')
     const { language, lang } = loadLocale(config.language)
+    const win = getWindowByWebContents(documents.owner(documentId))
     const globs = {
+      restoreWindow: getWindowState(win).restore,
       passwordRecoveryFile: recoveryFile,
       config: { ...config, language, requireAuth: locked, tokenElecterm: documentId },
       langs,
@@ -283,6 +321,8 @@ function initIpc () {
       ? [getWindowByWebContents(event.sender), ...args]
       : args
     const result = ipcSyncFuncs[name](...funcArgs)
+    // Storage keys are computed when the renderer modules load, before init.
+    if (name === 'getConstants') result.windowSlot = getWindowState(getWindowByWebContents(event.sender)).slot
     // Electron 44 made the clipboard module async: clipboard.readText() now
     // returns a Promise. A Promise cannot be structured-cloned into a sync IPC
     // reply, so assigning one to event.returnValue throws "An object could not
@@ -337,7 +377,6 @@ function initIpc () {
     decryptAsync,
     safeEncrypt: (str) => safeEncrypt(str),
     safeDecrypt: (str) => safeDecrypt(str),
-    dbAction,
     newWindow: async () => {
       return !!(await createNewWindow())
     },
@@ -349,9 +388,9 @@ function initIpc () {
         x: hasPosition ? Math.round(position.x - sourceBounds.width / 2) : sourceBounds.x + 24,
         y: hasPosition ? Math.round(position.y - 24) : sourceBounds.y + 24
       }
-      return !!(await createNewWindow({ initialTab: tab, bounds }))
+      const target = await createNewWindow({ initialTab: { ...tab, batch: 0 }, bounds })
+      return getWindowState(target)?.transfer || false
     },
-    loadInitData,
     getScreenSize,
     closeApp: (win, closeAction = '') => {
       setCloseAction(win, closeAction)
@@ -389,12 +428,10 @@ function initIpc () {
     openDevTools: win => {
       win.webContents.openDevTools()
     },
-    setWindowSize: (update) => {
+    setWindowSize: (win, update) => {
       // Windows saves native placement directly from BrowserWindow events.
-      if (!isWin) lastStateManager.set('windowSize', update)
+      if (!isWin) lastStateManager.set(windowKey('windowSize', getWindowState(win).slot), update)
     },
-    saveUserConfig,
-    saveAIChatImageTurn,
     AIchat: (...args) => require('./ai').AIchat(...args),
     AIchatWithTools: (...args) => require('./ai').AIchatWithTools(...args),
     AIlistModels: (...args) => require('./ai').AIlistModels(...args),
@@ -414,7 +451,12 @@ function initIpc () {
       }
     },
     changeHotkey: changeHotkeyReg(globalShortcut, getFocusedWindow),
-    initCommandLine: win => !getWindowState(win).secondary && initCommandLine(),
+    initCommandLine: win => {
+      const state = getWindowState(win)
+      const launch = state.launch
+      state.launch = null
+      return launch || (!state.secondary && initCommandLine())
+    },
     // No renderer-supplied options: the main process owns platform/execPath.
     // `packaged` is the guard against a dev run, where execPath is Electron.
     getElectermCommandStatus: () =>
@@ -470,6 +512,7 @@ function initIpc () {
     'unmaximize',
     'openDevTools',
     'focusWindow',
+    'setWindowSize',
     'initCommandLine',
     'watchFile',
     'unwatchFile',
@@ -483,12 +526,54 @@ function initIpc () {
     if (!documents.isAuthorized(id)) throw new Error('auth required')
     return action(...args)
   }
+  const authorizedOwner = action => (documents, id, ...args) => {
+    if (!documents.isAuthorized(id)) throw new Error('auth required')
+    return action(documents.owner(id), ...args)
+  }
+  function writeProfile (owner, name, write) {
+    return profile.enqueue(async () => {
+      const result = await write()
+      notifyProfileChange(name, owner)
+      return result
+    })
+  }
+  let lastAutoSync = 0
   const documentGlobals = {
+    claimAutoSync: authorizedAction(interval => {
+      const now = Date.now()
+      const sync = globalState.get('config').syncSetting
+      if (!sync?.autoSync || sync.autoSyncInterval !== interval || now - lastAutoSync < interval * 60000) return false
+      lastAutoSync = now
+      return true
+    }),
     init,
-    getInitialTab: (documents, id) => {
-      if (!documents.isAuthorized(id)) throw new Error('auth required')
-      return consumeInitialTab(getWindowByWebContents(documents.owner(id)))
-    },
+    // The few direct writers (startup migrations and attachment storage)
+    // participate in the same queue as ordinary watched changes.
+    loadInitData: authorizedAction(names => profile.enqueue(() => loadInitData(names))),
+    dbAction: authorizedOwner((owner, name, op, ...args) => {
+      const run = () => dbAction(name, op, ...args)
+      if (!profile.collections.has(name)) return run()
+      if (['insert', 'update', 'remove'].includes(op)) return writeProfile(owner, name, run)
+      return profile.enqueue(run)
+    }),
+    saveUserConfig: authorizedOwner((owner, patch) =>
+      writeProfile(owner, 'config', () => saveUserConfig(patch))),
+    saveAIChatImageTurn: authorizedOwner((owner, row) =>
+      writeProfile(owner, 'aiChatHistory', () => saveAIChatImageTurn(row))),
+    commitProfileChange: authorizedOwner(profile.commit),
+    readProfile: authorizedAction(name => profile.enqueue(() => {
+      if (name === 'config') return sharedSettings()
+      if (!profile.collections.has(name)) throw new Error('Unknown profile collection')
+      return loadInitData([name])
+    })),
+    acceptInitialTab: authorizedOwner(owner => {
+      getWindowState(getWindowByWebContents(owner))?.finishTransfer?.(true)
+    }),
+    getInitialTab: authorizedOwner(owner => {
+      const win = getWindowByWebContents(owner)
+      getWindowState(win).restore = true
+      return consumeInitialTab(win)
+    }),
     remoteDesktop: (documents, id, ...args) => {
       if (!documents.isAuthorized(id)) throw new Error('auth required')
       return require('./remote-desktop').dispatch(documents, id, ...args)
@@ -522,7 +607,7 @@ function initIpc () {
     checkPassword: (documents, id, password) => checkPassword(password) && documents.authorize(id),
     setPassword: (documents, id, password) => {
       if (!documents.isAuthorized(id)) return false
-      return setPassword(password)
+      return profile.enqueue(() => setPassword(password))
     }
   }
   ipcMain.handle('async', (event, { name, args }) => {
@@ -572,3 +657,4 @@ function initIpc () {
 
 exports.initIpc = initIpc
 exports.initAppServer = initAppServer
+exports.pendingProfileWrites = profile.pending

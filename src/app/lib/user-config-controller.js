@@ -29,16 +29,20 @@ function hasNoEncryptFields (userConfig) {
   return false
 }
 
+function sharedSettings (values = globalState.get('config')) {
+  const config = { ...values }
+  for (const key of ['_id', 'host', 'terminalTypes', 'tokenElecterm', 'port', 'server',
+    'requireAuth', 'salt', 'hashedPassword']) delete config[key]
+  return config
+}
+
+exports.sharedSettings = sharedSettings
+
 async function saveUserConfig (userConfig) {
   const q = {
     _id: userConfigId
   }
-  delete userConfig.host
-  delete userConfig.terminalTypes
-  delete userConfig.tokenElecterm
-  delete userConfig.server
-  delete userConfig.port
-  globalState.set('config', cleanMigratedConfig({ ...globalState.get('config'), ...userConfig }))
+  userConfig = sharedSettings(userConfig)
   // `debug` is the one setting that changes the log level itself, and the app
   // is already running when it is flipped -- apply it here so the trace shows
   // up without a restart (the server child picks it up per session, see
@@ -61,13 +65,15 @@ async function saveUserConfig (userConfig) {
       upsert: true
     })
   }
-  return dbAction('data', 'update', q, cleanMigratedConfig({
+  const result = await dbAction('data', 'update', q, cleanMigratedConfig({
     ...q,
     ...conf,
     ...userConfig
   }), {
     upsert: true
   })
+  globalState.set('config', cleanMigratedConfig({ ...globalState.get('config'), ...userConfig }))
+  return result
 }
 
 // Each save reads and merges the last persisted settings. Serialize that

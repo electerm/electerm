@@ -8,10 +8,10 @@ import { autoRun } from 'manate'
 import { update, remove, insert, chatHistoryBaseline, dbNamesForWatch, dbNamesForSync } from '../common/db'
 import {
   sftpDefaultSortSettingKey,
+  startupWorkspaceLsKey,
   checkedKeysLsKey,
   expandedKeysLsKey,
   resolutionsLsKey,
-  startupWorkspaceLsKey,
   localAddrBookmarkLsKey,
   syncServerDataKey
 } from '../common/constants'
@@ -23,7 +23,8 @@ import dataCompare from '../common/data-compare'
 import { widgetThemeHost } from '../common/widget-theme.js'
 import equal from 'fast-deep-equal'
 
-export default store => {
+export default (store, profile) => {
+  profile?.start()
   // Follow the live sessions, including bulk closes, reloads and layout
   // changes. Viewing a tab clears its marks but keeps its notification limit.
   let previousIds = new Set()
@@ -55,7 +56,8 @@ export default store => {
     }
   }).start()
 
-  for (const name of dbNamesForWatch) {
+  const names = profile ? [...dbNamesForWatch, 'addressBookmarksLocal'] : dbNamesForWatch
+  for (const name of names) {
     // ai chat history changes on every streaming tick (200ms polls,
     // per-chunk agent updates); debounce to coalesce them into one
     // db write after the stream pauses
@@ -68,10 +70,8 @@ export default store => {
         return
       }
       const old = refsStatic.get('oldState-' + name)
-      const { updated, added, removed } = dataCompare(
-        name === 'aiChatHistory' ? chatHistoryBaseline(old) : old,
-        n
-      )
+      const baseline = name === 'aiChatHistory' ? chatHistoryBaseline(old) : old
+      const { updated, added, removed } = dataCompare(baseline, n)
       const newOrder = (n || []).map(d => d.id)
       // with large collections (thousands of bookmarks) this autoRun fires
       // often; when neither content nor order changed, skip the deep-copy
@@ -80,6 +80,7 @@ export default store => {
         old.length !== (n || []).length ||
         old.some((d, i) => d.id !== newOrder[i])
       if (!updated.length && !added.length && !removed.length && !orderChanged) {
+        profile?.refresh(name)
         return store[name]
       }
       // Update snapshot immediately before async DB writes to prevent
@@ -87,32 +88,32 @@ export default store => {
       // completes would see stale oldState and re-insert the same items,
       // causing NeDB unique constraint errors.
       refsStatic.add('oldState-' + name, deepCopy(n) || [])
-      await Promise.all([
-        ...removed.map(item => remove(name, item.id)),
-        ...updated.map(item => update(item.id, item, name, false)),
-        added.length ? insert(name, added) : Promise.resolve()
-      ])
-      if (orderChanged) {
-        await update(
-          `${name}:order`,
-          newOrder
-        )
-      }
       if (name === 'bookmarks') {
-        store.bookmarksMap = new Map(
-          n.map(d => [d.id, d])
-        )
+        store.bookmarksMap = new Map(n.map(d => [d.id, d]))
+      }
+      if (profile) {
+        const previous = new Map(baseline.map(item => [item.id, item]))
+        const saved = await profile.commit(name, {
+          added,
+          removed,
+          updates: updated.map(item => [previous.get(item.id), item]),
+          order: orderChanged ? { before: old.map(d => d.id), after: newOrder } : null
+        }).catch(store.onError)
+        if (!saved) return
+      } else {
+        await Promise.all([
+          ...removed.map(item => remove(name, item.id)),
+          ...updated.map(item => update(item.id, item, name, false)),
+          added.length ? insert(name, added) : Promise.resolve()
+        ])
+        if (orderChanged) await update(`${name}:order`, newOrder)
       }
       await store.updateLastDataUpdateTime()
       if (dbNamesForSync.includes(name)) {
-        const syncSetting = store.config.syncSetting || {}
-        const { autoSync, autoSyncInterval, autoSyncDirection } = syncSetting
+        const { autoSync, autoSyncInterval } = store.config.syncSetting || {}
         if (autoSync && autoSyncInterval === 0) {
-          if (autoSyncDirection === 'download') {
-            await store.downloadSettingAll()
-          } else {
-            await store.uploadSettingAll()
-          }
+          if (profile) profile.scheduleSync()
+          else await store.runAutoSync(0)
         }
       }
       return store[name]
@@ -125,6 +126,7 @@ export default store => {
     window[`watch${name}`].reseed = () => {
       refsStatic.add('oldState-' + name, deepCopy(store.getItems(name)) || [])
     }
+    profile?.track(name, window[`watch${name}`])
     window[`watch${name}`].start()
   }
 
@@ -143,11 +145,13 @@ export default store => {
   }).start()
 
   autoRun(() => {
-    if (!isEmpty(store.config)) {
+    if (profile) {
+      profile.saveConfig()?.catch(store.onError)
+    } else if (!isEmpty(store.config)) {
       window.pre.runGlobalAsync('saveUserConfig', store.config)
     }
     return store.config
-  }, func => debounce(func, 100)).start()
+  }, profile ? undefined : func => debounce(func, 100)).start()
 
   // Observe edits, switches and previews. The base theme excludes widget
   // results, so committing a widget result cannot trigger another run.
@@ -180,10 +184,12 @@ export default store => {
     return store.expandedKeys
   }).start()
 
-  autoRun(() => {
-    ls.setItemJSON(localAddrBookmarkLsKey, store.addressBookmarksLocal)
-    return store.addressBookmarksLocal
-  }).start()
+  if (!profile) {
+    autoRun(() => {
+      ls.setItemJSON(localAddrBookmarkLsKey, store.addressBookmarksLocal)
+      return store.addressBookmarksLocal
+    }).start()
+  }
 
   autoRun(() => {
     ls.setItemJSON(checkedKeysLsKey, store.checkedKeys)

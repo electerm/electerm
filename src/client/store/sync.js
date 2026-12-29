@@ -270,6 +270,25 @@ export default (Store) => {
     })
   }
 
+  // A Web Lock is shared by the desktop windows on the app origin and
+  // released automatically when its document closes, even during a sync.
+  Store.prototype.runAutoSync = async function (interval) {
+    const { store } = window
+    if (store.autoSyncReady === false || window.onSyncAll) return
+    const run = async () => {
+      const { autoSync, autoSyncInterval, autoSyncDirection } = store.config.syncSetting || {}
+      if (!autoSync || autoSyncInterval !== interval || window.et.profileBusy?.()) return
+      if (autoSyncDirection === 'download') await store.downloadSettingAll()
+      else await store.uploadSettingAll()
+    }
+    if (window.et.isWebApp) return run()
+    return navigator.locks.request('electerm-auto-sync', async () => {
+      if (window.et.profileBusy()) return
+      if (interval && !await window.pre.runGlobalAsync('claimAutoSync', interval)) return
+      await run()
+    })
+  }
+
   Store.prototype.uploadSettingAll = async function () {
     const { store, onSyncAll } = window
     if (store.autoSyncReady === false) {
@@ -301,19 +320,22 @@ export default (Store) => {
       return
     }
     window.onSyncAll = true
-    const types = Object.keys(syncTypes)
-    for (const type of types) {
-      const gistId = store.getSyncGistId(type)
-      if (type === syncTypes.webdav) {
-        const serverUrl = get(window.store.config, 'syncSetting.webdavServerUrl')
-        if (serverUrl) {
+    try {
+      const types = Object.keys(syncTypes)
+      for (const type of types) {
+        const gistId = store.getSyncGistId(type)
+        if (type === syncTypes.webdav) {
+          const serverUrl = get(window.store.config, 'syncSetting.webdavServerUrl')
+          if (serverUrl) {
+            await store.downloadSetting(type)
+          }
+        } else if (gistId) {
           await store.downloadSetting(type)
         }
-      } else if (gistId) {
-        await store.downloadSetting(type)
       }
+    } finally {
+      window.onSyncAll = false
     }
-    window.onSyncAll = false
   }
 
   Store.prototype.uploadSetting = async function (type, automatic = false) {
@@ -478,6 +500,7 @@ export default (Store) => {
 
   Store.prototype.uploadSettingAction = async function (type, automatic = false) {
     const { store } = window
+    const revision = window.et?.profileRevision
     const options = getUploadOptions(store, type)
     const { token, gistId, proxy, pass, names, syncConfig } = options
     if (!gistId && type !== syncTypes.custom && type !== syncTypes.cloud && type !== syncTypes.webdav) {
@@ -512,6 +535,7 @@ export default (Store) => {
     }
     // Reading and encrypting the selected tables is asynchronous. A change to
     // the destination, encryption password, or selection cancels this snapshot.
+    if (revision !== window.et?.profileRevision) return false
     if (!equal(options, getUploadOptions(store, type)) || (automatic && !autoUploadEnabled(store))) {
       return false
     }
@@ -591,6 +615,7 @@ export default (Store) => {
 
   Store.prototype.downloadSettingAction = async function (type) {
     const { store } = window
+    const revision = window.et?.profileRevision
     const token = store.getSyncToken(type)
     const gistId = store.getSyncGistId(type)
     // if (!gistId && type !== syncTypes.cloud && type !== syncTypes.custom) {
@@ -642,6 +667,9 @@ export default (Store) => {
         })
       }
       staged.set(n, arr)
+    }
+    if (revision !== window.et?.profileRevision) {
+      throw new Error('Local data changed during download. Review the changes and try again.')
     }
     action(() => {
       for (const [name, rows] of staged) store.setItems(name, rows)

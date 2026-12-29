@@ -88,6 +88,7 @@ PROXY_SERVER="socks5://127.0.0.1:1080" electerm
     .option('-l, --user <user>', 'specify a login name')
     .option('-P, --port <port>', 'specify ssh port')
     .option('-bo, --batch-op <batchOpFile>', 'load and run batch operation from json file')
+    .option('--new-window', 'open a new window in the running Electerm instance')
     .option('--mcp', 'start the MCP Server widget for this launch')
     .option('--mcp-config-file <path>', 'read MCP widget options from a JSON file (requires --mcp)')
     .option('--reset-app-password', 'reset an unreadable local app password on startup')

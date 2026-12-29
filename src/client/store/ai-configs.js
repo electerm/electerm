@@ -116,7 +116,7 @@ export default Store => {
       // Replace the snapshot: setConfig merges fields and would keep the legacy key.
       // Startup installs the normal config watcher after this save completes.
       store._config = clean
-      await window.pre.runGlobalAsync('saveUserConfig', store.config)
+      await window.pre.runGlobalAsync('saveUserConfig', window.et.isWebApp ? store.config : { activeAIConfigId: clean.activeAIConfigId })
       if (Array.isArray(history)) window.localStorage.removeItem(historyKey)
     }
 

@@ -13,10 +13,21 @@ const globalState = require('./glob-state')
 // Instances with separate DATA_PATH folders share no data, so a launch must not
 // be handed to one that uses another folder. Without DATA_PATH the name stays
 // the same as in earlier versions.
+function canonicalPath (dir) {
+  try {
+    return fs.realpathSync.native(dir)
+  } catch {
+    return path.resolve(dir)
+  }
+}
+
 function getInstanceName () {
   const { DATA_PATH } = process.env
   if (!DATA_PATH) return app.getName()
-  const hash = createHash('sha256').update(path.resolve(DATA_PATH)).digest('hex')
+  const root = canonicalPath(DATA_PATH)
+  const appData = app.getPath('appData')
+  if (appData && root === canonicalPath(path.join(appData, 'electerm'))) return app.getName()
+  const hash = createHash('sha256').update(root).digest('hex')
   return app.getName() + '-' + hash.slice(0, 12)
 }
 
@@ -31,14 +42,15 @@ function getSocketPath () {
   // Both launches must choose a private directory before sending CLI data.
   // A stale XDG_RUNTIME_DIR should not prevent the app from starting.
   const userData = app.getPath('userData')
-  for (const base of [process.env.XDG_RUNTIME_DIR, userData]) {
+  const profile = process.env.DATA_PATH && canonicalPath(process.env.DATA_PATH)
+  for (const base of [process.env.XDG_RUNTIME_DIR, profile, userData]) {
     if (!base || !path.isAbsolute(base)) continue
     const dir = path.join(base, 'run')
     const socketPath = path.join(dir, instanceName + '-instance.sock')
     // Leave room for the terminator in sockaddr_un, including on macOS.
     if (Buffer.byteLength(socketPath) > 103) continue
     try {
-      if (base === userData) fs.mkdirSync(base, { recursive: true, mode: 0o700 })
+      if (base === userData || base === profile) fs.mkdirSync(base, { recursive: true, mode: 0o700 })
       const parent = fs.statSync(base)
       if (parent.uid !== process.getuid() || (parent.mode & 0o022)) continue
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -141,7 +153,7 @@ function sendToFirstInstance (data) {
  * @param {Object} progs - Parsed command line options
  * @returns {Promise<boolean>} - True if this is the primary instance
  */
-async function handleSingleInstance (progs) {
+async function handleSingleInstance (progs, onSecondInstance = forwardSecondInstance) {
   // Try to send to existing instance first via socket
   const data = progs?.options?.mcp ? undefined : progs
   if (await sendToFirstInstance(data)) return false
@@ -151,7 +163,7 @@ async function handleSingleInstance (progs) {
   if (!app.requestSingleInstanceLock(data ? { progs: data } : {})) return false
 
   // We are the primary instance, start socket server
-  startSocketServer(forwardSecondInstance)
+  startSocketServer(onSecondInstance)
   return true
 }
 

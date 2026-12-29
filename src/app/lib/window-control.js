@@ -9,17 +9,32 @@ const {
   minWindowWidth,
   minWindowHeight
 } = require('../common/runtime-constants')
-const { getFocusedWindow, getWindowState } = require('./window-manager')
+const { getFocusedWindow, getWindowState, getWindows, windowKey } = require('./window-manager')
 const { restoreWindowBounds, getWindowsWindowState } = require('./window-restore')
 const log = require('../common/log')
 
 let lastPlacementWrite
 
-exports.waitForWindowPlacement = async (event) => {
-  if (!lastPlacementWrite) return
+// Store only the active slots. Session contents stay in encrypted renderer
+// storage. A window closed independently is absent from the next launch.
+exports.rememberOpenWindows = () => {
+  const slots = getWindows().map(win => getWindowState(win).slot)
+  if (slots.length) rememberPlacement('openWindowSlots', slots)
+}
+
+function rememberPlacement (key, value) {
+  const write = lastStateManager.set(key, value).catch(log.error)
+  lastPlacementWrite = write
+  write.then(() => {
+    if (lastPlacementWrite === write) lastPlacementWrite = null
+  })
+}
+
+exports.waitForWindowWrites = async (event, pending) => {
+  if (!lastPlacementWrite && !pending) return
   event.preventDefault()
   // Legacy Windows builds use NeDB, which queues writes to the same datastore.
-  await lastPlacementWrite
+  await Promise.all([lastPlacementWrite, pending])
   require('electron').app.quit()
 }
 
@@ -90,13 +105,13 @@ exports.repairFullScreenGeometry = (win = getFocusedWindow()) => {
   return true
 }
 
-exports.getWindowSize = async () => {
-  return exports.getWindowSizeDep()
+exports.getWindowSize = async slot => {
+  return exports.getWindowSizeDep(slot)
 }
 
-exports.getWindowSizeDep = async () => {
-  const windowSizeLastState = await lastStateManager.get('windowSize')
-  const windowPosLastState = windowSizeLastState?.normalBounds || await lastStateManager.get('windowPos')
+exports.getWindowSizeDep = async slot => {
+  const windowSizeLastState = await lastStateManager.get(windowKey('windowSize', slot))
+  const windowPosLastState = windowSizeLastState?.normalBounds || await lastStateManager.get(windowKey('windowPos', slot))
   const { screen } = require('electron')
   const bounds = restoreWindowBounds({
     screen,
@@ -118,11 +133,7 @@ exports.trackWindowsWindowState = (win, screen) => {
   const flush = () => {
     clearTimeout(timer)
     if (pending) {
-      const write = lastStateManager.set('windowSize', pending).catch(log.error)
-      lastPlacementWrite = write
-      write.then(() => {
-        if (lastPlacementWrite === write) lastPlacementWrite = null
-      })
+      rememberPlacement(windowKey('windowSize', getWindowState(win).slot), pending)
       pending = null
     }
   }
@@ -143,6 +154,6 @@ exports.trackWindowsWindowState = (win, screen) => {
   })
 }
 
-exports.setWindowPos = (pos) => {
-  lastStateManager.set('windowPos', pos)
+exports.setWindowPos = (win, pos) => {
+  rememberPlacement(windowKey('windowPos', getWindowState(win).slot), pos)
 }

@@ -50,13 +50,13 @@ function safeSend (win, channel, data) {
   }
 }
 
-exports.createWindow = async function (userConfig, { initialTab = null, bounds: requestedBounds } = {}) {
+exports.createWindow = async function (userConfig, { initialTab = null, bounds: requestedBounds, slot, launch } = {}) {
   const previousWindow = getFocusedWindow()
   const previous = previousWindow?.getNormalBounds()
   const [{ maximized, ...bounds }, startupTheme] = await Promise.all([
-    requestedBounds || (previous
+    requestedBounds || (previous && slot === undefined
       ? { ...previous, x: previous.x + 24, y: previous.y + 24 }
-      : getWindowSize()),
+      : getWindowSize(slot)),
     getStartupTheme(userConfig.theme)
   ])
   const { useSystemTitleBar = defaults.useSystemTitleBar } = userConfig
@@ -91,7 +91,7 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds: 
     },
     icon: iconPath
   })
-  registerWindow(win, { initialTab, secondary: !!previousWindow })
+  registerWindow(win, { initialTab, secondary: !!previousWindow, slot, launch })
   win.on('close', e => onClose(e, win))
   win.on('closed', () => removeWindow(win))
   // Safety net: verify the window is actually visible on a connected
@@ -198,7 +198,7 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds: 
       win.on('move', _.debounce(() => {
         if (win.isDestroyed()) return
         const { x, y } = win.getBounds()
-        setWindowPos({ x, y })
+        setWindowPos(win, { x, y })
       }, 100))
     }
 

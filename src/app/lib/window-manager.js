@@ -26,11 +26,30 @@ function getFocusedWindow () {
   return all[all.length - 1] || null
 }
 
-function registerWindow (win, { initialTab = null, secondary = false } = {}) {
+function windowKey (name, slot) {
+  return slot ? name + ':' + slot : name
+}
+
+function registerWindow (win, { initialTab = null, secondary = false, slot, launch } = {}) {
+  const used = new Set(Array.from(windowStates.values(), state => state.slot))
+  const restore = slot !== undefined || !secondary
+  if (slot === undefined || used.has(slot)) {
+    slot = 0
+    while (used.has(slot)) slot++
+  }
+  // Do not remove a source tab while the destination is still loading or
+  // waiting for login. Closing the destination cancels the handoff.
+  let finishTransfer
+  const transfer = initialTab && new Promise(resolve => { finishTransfer = resolve })
   windows.set(win.id, win)
   windowStates.set(win.id, {
     initialTab,
+    transfer,
+    finishTransfer,
     secondary,
+    slot,
+    restore,
+    launch,
     closeAction: 'closeApp',
     oldRectangle: null
   })
@@ -39,6 +58,7 @@ function registerWindow (win, { initialTab = null, secondary = false } = {}) {
 }
 
 function removeWindow (win) {
+  getWindowState(win)?.finishTransfer?.(false)
   windows.delete(win.id)
   windowStates.delete(win.id)
   if (globalState.get('win') === win) {
@@ -79,6 +99,7 @@ function setCloseAction (win, closeAction) {
 }
 
 module.exports = {
+  windowKey,
   consumeInitialTab,
   getFocusedWindow,
   getWindowByWebContents,

@@ -1,6 +1,8 @@
 const { _electron: electron, test, expect } = require('@playwright/test')
 const { pbkdf2Sync, randomBytes } = require('node:crypto')
 const fs = require('node:fs')
+const { spawn } = require('node:child_process')
+const { once } = require('node:events')
 const os = require('node:os')
 const path = require('node:path')
 const { DatabaseSync } = require('node:sqlite')
@@ -8,7 +10,7 @@ const { userConfigId } = require('../../app/common/constants')
 const defaultUserName = require('../../app/common/default-user-name')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
 
-test('running instances share password changes and recover a damaged profile verifier', async () => {
+test('windows share password changes and recover a damaged profile verifier', async () => {
   test.setTimeout(120000)
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-shared-password-'))
   const options = isolatedAppOptions(root)
@@ -67,8 +69,20 @@ test('running instances share password changes and recover a damaged profile ver
     const win = await apps[0].browserWindow(first)
     expect(await win.evaluate(w => w.getBackgroundColor().toLowerCase())).toBe('#ededed')
     await login(first, 'old-password')
-    const second = await launch('--reset-app-password')
+    // A second launch must hand off to the existing profile owner. It
+    // cannot recover a password or bypass the new document's login.
+    const opened = apps[0].waitForEvent('window')
+    const child = spawn(require('electron'), [...options.args, '--reset-app-password'], {
+      env: options.env, stdio: 'ignore', windowsHide: true
+    })
+    const [second, [exitCode]] = await Promise.all([opened, once(child, 'exit')])
+    expect(exitCode).toBe(0)
+    await expect(second.locator('.login-wrap input')).toBeVisible()
+    await expect(second.evaluate(() => window.pre.runGlobalAsync('readProfile', 'bookmarks'))).rejects.toThrow('auth required')
+    await expect(second.evaluate(() => window.pre.runGlobalAsync('dbAction', 'bookmarks', 'find', {}))).rejects.toThrow('auth required')
+    await first.evaluate(() => window.store.setConfig({ scrollback: 4567 }))
     await login(second, 'old-password')
+    expect(await second.evaluate(() => window.store.config.scrollback)).toBe(4567)
     await changePassword(first, 'new-password')
     await second.reload()
     await expect(second.locator('.login-wrap input')).toBeVisible()
@@ -107,6 +121,6 @@ test('running instances share password changes and recover a damaged profile ver
     await login(await launch('--reset-app-password'), 'recovered-password')
   } finally {
     await closeApps()
-    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 })
   }
 })

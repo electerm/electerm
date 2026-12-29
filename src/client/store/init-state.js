@@ -28,6 +28,7 @@ import {
   resolutionsLsKey,
   syncServerDataKey,
   splitMap,
+  layoutLsKey,
   lastAiChatSessionIdKey,
   aiAutoCompressLsKey,
   mobileBreakpoint
@@ -51,7 +52,7 @@ function getDefaultBookmarkGroups (bookmarks) {
 }
 
 export default () => {
-  const layout = ls.getItem('layout') || splitMap.c1
+  const layout = ls.getItem(layoutLsKey) || splitMap.c1
   // far-left icon bar is open by default; once the user toggles it, honor the
   // saved preference ('true'/'false') from localStorage.
   const storedSideBarOpen = ls.getItem(leftSideBarOpenKey)

@@ -202,3 +202,21 @@ test('launches reach only the instance that uses the same DATA_PATH', async t =>
     personal: [{ to: 'personal' }]
   })
 })
+
+test('a directory alias still hands off to the owner of the same profile', async t => {
+  const { base, paths } = fixture(t)
+  const { app, single } = load(t, paths, undefined)
+  t.after(() => app.emit('will-quit'))
+  const work = path.join(base, 'work')
+  const alias = path.join(base, 'alias')
+  fs.mkdirSync(work, { mode: 0o700 })
+  fs.symlinkSync(work, alias, isWin ? 'junction' : 'dir')
+  process.env.DATA_PATH = work
+  const received = []
+  const server = single.startSocketServer(data => received.push(data))
+  await once(server, 'listening')
+  process.env.DATA_PATH = alias
+  const launch = { options: { newWindow: true } }
+  assert.equal(await single.handleSingleInstance(launch), false)
+  assert.deepEqual(received, [launch])
+})

@@ -1,0 +1,166 @@
+import { action, autoRun } from 'manate'
+import { modals } from '../common/constants'
+import { dbNamesForSync } from '../common/db'
+import copy from 'json-deep-copy'
+import equal from 'fast-deep-equal'
+import { buildInitData } from '../common/init-data'
+import { upgradeSshBookmark } from '../common/ssh-auth-fields.js'
+import { refsStatic } from '../components/common/ref'
+import message from '../components/common/message'
+
+// A refresh may race a local edit, a save already on the wire or a paused
+// import. Never install that snapshot over the editor's pending changes.
+export function observeProfile (store) {
+  if (window.et.isWebApp) return
+  const states = new Map()
+  const shared = new Set([...dbNamesForSync, 'config'])
+  let syncPending = false
+  function syncWhenReady () {
+    if (!syncPending || window.et.profileBusy()) return
+    syncPending = false
+    store.runAutoSync(0).catch(store.onError)
+  }
+
+  let editing
+  let settings
+  let saving
+  function state (name) {
+    if (!states.has(name)) states.set(name, { pending: 0, version: 0 })
+    return states.get(name)
+  }
+
+  function ready (name, s) {
+    // Editors submit full forms. Keep their original comparison baseline
+    // until the form closes, so a stale submission cannot undo a peer edit.
+    if (editing === name || (editing === 'bookmarks' && name === 'bookmarkGroups')) return false
+    if (!settings || s.pending || s.paused || window.migrating) return false
+    if (name === 'config') return equal(settings, store.config)
+    // Compare the same JSON representation the watcher persists. Manate
+    // proxies and omitted undefined properties differ from a DB snapshot.
+    return equal(refsStatic.get('oldState-' + name), copy(store.getItems(name)))
+  }
+
+  const apply = action((name, data) => {
+    if (name === 'config') {
+      const patch = {}
+      for (const [key, value] of Object.entries(data)) {
+        if (!equal(settings[key], value)) patch[key] = value
+      }
+      settings = { ...settings, ...copy(patch) }
+      store.setConfig(patch)
+      return
+    }
+    const rows = buildInitData(data, [name])[name]
+    const items = name === 'bookmarks' ? rows.map(upgradeSshBookmark) : rows
+    // Seed before publishing. The store watcher must see this as already
+    // persisted, including when an import is restarted after cancellation.
+    refsStatic.add('oldState-' + name, copy(items))
+    store[name] = items
+    if (name === 'bookmarks') store.bookmarksMap = new Map(store.bookmarks.map(d => [d.id, d]))
+    store.lastDataUpdateTime = data.lastDataUpdateTime || store.lastDataUpdateTime
+  })
+
+  async function refresh (name) {
+    const s = state(name)
+    if (!s.dirty || s.reading || !ready(name, s)) return
+    const version = s.version
+    s.reading = true
+    s.dirty = false
+    try {
+      const data = await window.pre.runGlobalAsync('readProfile', name)
+      if (version === s.version && ready(name, s)) apply(name, data)
+      else s.dirty = true
+    } catch (err) {
+      store.onError(err)
+    } finally {
+      s.reading = false
+      if (s.dirty) refresh(name)
+      syncWhenReady()
+    }
+  }
+
+  // Listen before the first startup table is read. Changes arriving while
+  // the app is loading are collected until the watchers have their baselines.
+  window.et.profileRevision = 0
+  window.pre.ipcOnEvent('profile-change', (event, name) => {
+    if (shared.has(name)) window.et.profileRevision++
+    const s = state(name)
+    s.version++
+    s.dirty = true
+    refresh(name)
+  })
+
+  async function commit (name, change) {
+    if (shared.has(name)) window.et.profileRevision++
+    const s = state(name)
+    s.version++
+    s.pending++
+    try {
+      const conflicted = await window.pre.runGlobalAsync('commitProfileChange', name, change)
+      if (conflicted) {
+        message.warning('Another window changed this data. Its saved changes were kept. Review before editing again.')
+      }
+      return !conflicted
+    } catch (err) {
+      s.dirty = true
+      throw err
+    } finally {
+      s.pending--
+      refresh(name)
+      syncWhenReady()
+    }
+  }
+
+  function saveConfig () {
+    const config = store.config
+    const before = {}
+    const after = {}
+    for (const key of Object.keys(config)) {
+      if (equal(config[key], settings[key])) continue
+      before[key] = settings[key]
+      after[key] = config[key]
+    }
+    settings = config
+    if (Object.keys(after).length) {
+      saving = commit('config', { before, after })
+    } else {
+      refresh('config')
+    }
+    return saving
+  }
+
+  return {
+    commit,
+    refresh,
+    saveConfig,
+    scheduleSync () {
+      if (window.onSyncAll) return
+      syncPending = true
+      syncWhenReady()
+    },
+    start () {
+      settings = store.config
+      window.et.flushConfig = saveConfig
+      window.et.profileBusy = () => [...states].some(([name, s]) =>
+        shared.has(name) && (s.dirty || s.reading || s.pending || s.paused))
+      autoRun(() => {
+        editing = store.showModal === modals.setting ? store.settingTab : null
+        for (const name of states.keys()) refresh(name)
+      }).start()
+    },
+    track (name, watcher) {
+      const s = state(name)
+      const { stop, start } = watcher
+      watcher.stop = () => {
+        s.paused = true
+        stop()
+      }
+      watcher.start = () => {
+        s.paused = false
+        start()
+        refresh(name)
+        syncWhenReady()
+      }
+    }
+  }
+}

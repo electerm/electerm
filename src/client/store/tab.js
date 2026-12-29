@@ -5,6 +5,7 @@
 import { isEqual } from 'lodash-es'
 import {
   splitConfig,
+  layoutLsKey,
   statusMap,
   paneMap,
   terminalRemoteType,
@@ -217,10 +218,11 @@ export default Store => {
     publishTabEvent('tabOpen', duplicatedTab)
   }
 
+  const movingTabs = new Set()
   Store.prototype.moveTabToNewWindow = async function (tabId, position) {
     const { store } = window
     const sourceTab = store.tabs.find(tab => tab.id === tabId)
-    if (!sourceTab) {
+    if (!sourceTab || movingTabs.has(tabId)) {
       return false
     }
     const sessionState = captureSshSessionState(sourceTab, store.config)
@@ -236,18 +238,21 @@ export default Store => {
       movedTab._reloadState = sessionState
     }
     try {
+      movingTabs.add(tabId)
       const moved = await window.pre.runGlobalAsync(
         'moveTabToNewWindow',
         movedTab,
         position
       )
-      if (moved) {
+      if (moved && store.tabs.some(tab => tab.id === tabId)) {
         store.delTab(tabId)
       }
       return !!moved
     } catch (err) {
       store.onError(err)
       return false
+    } finally {
+      movingTabs.delete(tabId)
     }
   }
 
@@ -619,7 +624,7 @@ export default Store => {
 
     // Update layout related properties
     store.prevLayout = prevLayout
-    ls.setItem('layout', layout)
+    ls.setItem(layoutLsKey, layout)
     store.layout = layout
 
     // Get the number of batches in new and previous layouts

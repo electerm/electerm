@@ -7,8 +7,7 @@
  * running one. Which mechanism carries it depends on which single-instance
  * path won:
  *
- *   - socket based (src/app/lib/single-instance.js) -- used when
- *     allowMultiInstance is false, the default
+ *   - socket based (src/app/lib/single-instance.js)
  *   - Electron's own 'second-instance' event (src/app/lib/create-app.js)
  *
  * Both must forward the file. The second one used to only restore/focus the
@@ -51,30 +50,36 @@ describe('second instance .vv dispatch', () => {
     const noop = () => {}
     const app = Object.assign(new EventEmitter(), {
       setName: noop,
-      whenReady: () => new Promise(() => {})
+      whenReady: () => Promise.resolve()
     })
     const opened = []
     const forwarded = []
+    const windows = []
     const mocks = {
       electron: { app },
       '../common/runtime-constants': { packInfo: { name: 'electerm' } },
       '../common/app-props': { isTest: true, packInfo: { version: '1' } },
-      './create-window': { createWindow: noop },
-      './window-control': {},
-      './get-config': { getUserConfigNoEnc: () => ({}) },
+      './create-window': { createWindow: async (_, opts) => windows.push(opts) },
+      './window-control': { waitForWindowWrites: noop },
+      './get-config': { getUserConfigNoEnc: () => ({}), getDbConfig: () => ({}) },
       './deep-link': { setupDeepLinkHandlers: noop },
       './vv-file-open': { setupVvFileHandlers: noop, openVvFileFromOs: file => opened.push(file) },
       './single-instance': { handleSingleInstance: () => true, forwardSecondInstance: data => forwarded.push(data) },
       './crash-reporter': { setupCrashReporter: noop, setupCommandLineSwitches: noop },
-      '../widgets/protocol': { registerWidgetScheme: noop }
+      '../widgets/protocol': { registerWidgetScheme: noop, initWidgetProtocol: noop }
     }
     const load = Module._load
     t.mock.method(Module, '_load', function (id, ...args) {
       return mocks[id] || load.call(this, id, ...args)
     })
     await require('../../app/lib/create-app').createApp()
+    await new Promise(resolve => setImmediate(resolve))
     const cwd = path.resolve('second-launch')
     const emit = (argv, data) => app.emit('second-instance', {}, ['electerm', ...argv], cwd, data)
+    emit(['--new-window', 'user@new.example'])
+    assert.deepEqual(windows, [{ slot: 0 }, {
+      launch: { cwd, options: { newWindow: true }, argv: ['user@new.example'], vvFile: null }
+    }])
     const progs = { argv: ['user@example.org'], options: { title: 'label.vv' }, vvFile: null }
     emit(['--title', 'label.vv', 'user@example.org'], { progs })
     emit(['console.vv'], { progs: { vvFile: path.join(cwd, 'parsed.vv') } })

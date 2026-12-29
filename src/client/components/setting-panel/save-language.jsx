@@ -5,7 +5,8 @@ import message from '../common/message'
 async function saveAndReload () {
   // The debounced config watcher may still be pending when Restart is clicked.
   try {
-    await window.pre.runGlobalAsync('saveUserConfig', window.store.config)
+    if (window.et.flushConfig) await window.et.flushConfig()
+    else await window.pre.runGlobalAsync('saveUserConfig', window.store.config)
     window.location.reload()
   } catch (err) {
     message.error(err.message)
