@@ -213,6 +213,69 @@ test('a new bookmark saved to a deleted group remains visible in the default gro
     await app.close()
   }
 })
+  } finally {
+    await app.close()
+  }
+})
+
+test('saving history to a folder deleted by a peer keeps the bookmark visible', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const [first, second] = await twoWindows(app)
+    await first.evaluate(() => window.store.addBookmarkGroup({
+      id: 'target', title: 'Temporary', bookmarkIds: [], bookmarkGroupIds: []
+    }))
+    await second.waitForFunction(() => window.store.bookmarkGroups.some(g => g.id === 'target'))
+    await second.evaluate(() => {
+      const { store } = window
+      store.history = [{ id: 'recent', tab: { host: 'history.example', type: 'ssh' } }]
+      store.setOpenedSideBar('bookmarks')
+      store.handleSidebarPanelTab('history')
+    })
+    const row = second.locator('.sidebar-panel-history .item-list-unit').first()
+    await row.locator('.list-item-bookmark').dispatchEvent('click')
+    await second.locator('.bookmark-from-history-modal .ant-select').click()
+    await second.locator('.ant-select-dropdown').getByText('Temporary', { exact: true }).click()
+    await first.evaluate(() => window.store.delBookmarkGroup({ id: 'target' }))
+    await second.waitForFunction(() => !window.store.bookmarkGroups.some(g => g.id === 'target'))
+    await second.locator('.custom-modal-footer-buttons .ant-btn-primary').click()
+    await expect.poll(() => second.evaluate(() => {
+      const { bookmarks, bookmarkGroups } = window.store
+      const id = bookmarks.find(b => b.host === 'history.example')?.id
+      return bookmarkGroups.find(g => g.bookmarkIds.includes(id))?.id
+    })).toBe('default')
+  } finally {
+    await app.close()
+  }
+})
+
+test('the overwrite workspace dialog keeps its original baseline until it closes', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const [first, second] = await twoWindows(app)
+    const id = await first.evaluate(() => window.store.saveWorkspace('Shared').id)
+    await second.waitForFunction(id => window.store.workspaces.some(w => w.id === id), id)
+    await second.evaluate(() => {
+      window.store.setLayout('r2')
+      window.store.workspaceSaveModalVisible = true
+    })
+    const modal = second.locator('.custom-modal-content')
+    await modal.locator('input[value=overwrite]').check()
+    await modal.locator('.ant-select').click()
+    await second.locator('.ant-select-dropdown').getByText('Shared', { exact: true }).click()
+    await first.evaluate(id => {
+      window.store.setLayout('c2')
+      window.store.saveWorkspace('Shared', id)
+    }, id)
+    await second.waitForFunction(() => window.et.profileBusy(), null, { timeout: 5000 })
+    await modal.locator('.ant-btn-primary').click()
+    for (const page of [second, first]) {
+      await expect.poll(() => page.evaluate(id => window.store.workspaces.find(w => w.id === id)?.layout, id)).toBe('c2')
+    }
+  } finally {
+    await app.close()
+  }
+})
 
 test('two profile forms can save independent new profiles from the same list', async () => {
   const app = await electron.launch(appOptions)

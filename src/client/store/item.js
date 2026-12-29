@@ -3,6 +3,7 @@
  */
 
 import deepCopy from 'json-deep-copy'
+import { action } from 'manate'
 import {
   settingMap
 } from '../common/constants'
@@ -51,15 +52,20 @@ export default Store => {
     items.splice(index, 1)
   }
 
-  Store.prototype.delItems = function (ids, type) {
+  Store.prototype.delItems = action(function (ids, type) {
     const { store } = window
     const items = store.getItems(type)
+    const deleted = new Set(ids)
     for (let i = items.length - 1; i >= 0; i--) {
-      if (ids.includes(items[i].id)) {
+      const item = items[i]
+      if (deleted.has(item.id)) {
         items.splice(i, 1)
+      } else if (type === settingMap.bookmarkGroups && item.bookmarkGroupIds?.some(id => deleted.has(id))) {
+        // Include every original parent in the same diff, even for empty groups.
+        item.bookmarkGroupIds = item.bookmarkGroupIds.filter(id => !deleted.has(id))
       }
     }
-  }
+  })
 
   Store.prototype.onDelItem = function (item, type) {
     const { store } = window

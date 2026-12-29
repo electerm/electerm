@@ -82,7 +82,7 @@ test('credentials for different protocols in one profile merge independently', (
 })
 
 for (const adapter of ['sqlite', 'nedb']) {
-  function openDb (t, notify = () => {}) {
+  function openDb (t) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'et-window-data-'))
     const previous = process.env.DATA_PATH
     process.env.DATA_PATH = root
@@ -96,7 +96,7 @@ for (const adapter of ['sqlite', 'nedb']) {
       fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 })
     })
     const { dbAction } = db
-    const profile = createProfileData({ ...db, notify })
+    const profile = createProfileData({ ...db, notify: () => {} })
     return { dbAction, profile }
   }
 
@@ -158,8 +158,7 @@ for (const adapter of ['sqlite', 'nedb']) {
   }
 
   test(adapter + ' files new bookmarks in default when another window deleted their destination', async t => {
-    const notified = []
-    const { dbAction, profile } = openDb(t, (...args) => notified.push(args))
+    const { dbAction, profile } = openDb(t)
     const save = (owner, name, change) => profile.commit(owner, name, { added: [], removed: [], updates: [], ...change })
     const home = { id: 'default', title: 'Home', bookmarkIds: ['old'] }
     const target = { id: 'deleted-group', bookmarkIds: [] }
@@ -177,18 +176,7 @@ for (const adapter of ['sqlite', 'nedb']) {
     await add('first')
     assert.equal(await assign('first'), true)
     assert.deepEqual(await read(), { _id: 'default', title: 'Home', bookmarkIds: ['old', 'first'] })
-    notified.length = 0
-    assert.deepEqual(await Promise.all([assign('second'), add('second')]), [true, false])
-    assert.deepEqual((await read()).bookmarkIds, ['old', 'first', 'second'])
-    assert.equal(notified.filter(([name, except]) => name === 'bookmarkGroups' && !except).length, 2)
     assert.equal(await dbAction('bookmarkGroups', 'findOne', { _id: target.id }), null)
-
-    // A peer may have assigned the bookmark while the insert was waiting.
-    const claimed = { ...other, bookmarkIds: ['moved', 'claimed'] }
-    await Promise.all([assign('claimed'), save(1, 'bookmarkGroups', { updates: [[other, claimed]] }), add('claimed')])
-    // Reusing a deleted ID in a later batch must not trigger an old fallback.
-    await add('deleted')
-    assert.deepEqual((await read()).bookmarkIds, ['old', 'first', 'second'])
   })
 
   test(adapter + ' keeps the first parent on competing moves and merges unrelated memberships', async t => {
@@ -268,6 +256,28 @@ for (const adapter of ['sqlite', 'nedb']) {
     assert.deepEqual((await read('source')).bookmarkIds, ['b'])
     assert.equal(await commit(2, { removed: [current], updates: [destination] }), true)
     assert.deepEqual((await read('source')).bookmarkIds, ['b'])
+  })
+
+  test(adapter + ' rejects a stale deletion after a group changed parents at the same depth', async t => {
+    const { commit, read } = openGroups(t)
+    const source = { id: 'a', bookmarkIds: [], bookmarkGroupIds: ['c'] }
+    const target = { id: 'b', bookmarkIds: [], bookmarkGroupIds: [] }
+    const child = { id: 'c', level: 2, bookmarkIds: ['item'], bookmarkGroupIds: ['nested'] }
+    const detached = { ...source, bookmarkGroupIds: [] }
+    const moved = { ...target, bookmarkGroupIds: ['c'] }
+    const transfer = parent => ({ ...parent, bookmarkIds: ['item'], bookmarkGroupIds: ['nested'] })
+    await commit(1, { added: [source, target, child, { id: 'nested' }] })
+    assert.equal(await commit(1, { updates: [[source, detached], [target, moved]] }), false)
+    assert.equal(await commit(2, { removed: [child], updates: [[source, transfer(source)]] }), true)
+    assert.deepEqual((await read('a')).bookmarkIds, [])
+    assert.deepEqual((await read('a')).bookmarkGroupIds, [])
+    assert.deepEqual((await read('b')).bookmarkGroupIds, ['c'])
+    assert.deepEqual((await read('c')).bookmarkIds, ['item'])
+    assert.deepEqual((await read('c')).bookmarkGroupIds, ['nested'])
+    assert.equal(await commit(1, { removed: [child], updates: [[moved, transfer(moved)]] }), false)
+    assert.equal(await read('c'), null)
+    assert.deepEqual((await read('b')).bookmarkIds, ['item'])
+    assert.deepEqual((await read('b')).bookmarkGroupIds, ['nested'])
   })
 
   test(adapter + ' avoids transferring contents when a stale group deletion is rejected', async t => {

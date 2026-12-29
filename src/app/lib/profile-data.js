@@ -145,7 +145,11 @@ function groupMoveConflicts (groups, { added, removed, updates }, retained, unas
       for (const id of old) if (!next.has(id)) from.set(id, before.id)
       for (const id of next) if (!old.has(id)) to.set(id, after.id)
     }
-    return { key, from, to }
+    const parents = new Map()
+    for (const group of groups.values()) {
+      for (const id of group[key] || []) parents.set(id, group._id)
+    }
+    return { key, from, to, parents }
   })
 
   const unavailable = new Set()
@@ -153,19 +157,18 @@ function groupMoveConflicts (groups, { added, removed, updates }, retained, unas
   for (const item of added) if (groups.has(item.id)) unavailable.add(item.id)
   // Deleting a group transfers its contents to the parent. Keep the source
   // and its children together if the parent is gone or the source changed.
+  const folders = moves.find(move => move.key === 'bookmarkGroupIds')
   for (const item of removed) {
     if (!groups.has(item.id)) continue
     const missing = moves.some(({ key, to }) => item[key]?.some(id => unavailable.has(to.get(id))))
-    if (missing || !equal(toItem(groups.get(item.id)), item)) retained.add(item.id)
+    // A move between parents at the same level leaves the row unchanged.
+    const moved = folders.from.get(item.id) !== folders.parents.get(item.id)
+    if (missing || moved || !equal(toItem(groups.get(item.id)), item)) retained.add(item.id)
   }
 
   const blocked = new Map()
-  for (const { key, from, to } of moves) {
+  for (const { key, from, to, parents } of moves) {
     if (!from.size && !to.size) continue
-    const parents = new Map()
-    for (const group of groups.values()) {
-      for (const id of group[key] || []) parents.set(id, group._id)
-    }
     const conflicts = new Set()
     for (const id of new Set([...from.keys(), ...to.keys()])) {
       const parent = parents.get(id)
@@ -195,7 +198,6 @@ function groupMoveConflicts (groups, { added, removed, updates }, retained, unas
 
 function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notify }) {
   const collections = new Set(tables.filter(name => !['data', 'lastStates', 'dbUpgradeLog', 'log'].includes(name)))
-  const awaitingInsert = new Map()
   let pending
 
   // Both adapters share one queue, including NeDB's asynchronous read/write
@@ -203,10 +205,7 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
   function enqueue (task) {
     const result = (pending || Promise.resolve()).then(task)
     const done = () => {
-      if (pending === barrier) {
-        pending = null
-        awaitingInsert.clear()
-      }
+      if (pending === barrier) pending = null
     }
     const barrier = result.then(done, done)
     pending = barrier
@@ -215,7 +214,7 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
 
   // The form saves a new bookmark and its membership separately. If its
   // destination vanished, file only live, still unassigned IDs in default.
-  async function recoverBookmarks (name, owner, ids) {
+  async function recoverBookmarks (ids) {
     const groups = await dbAction('bookmarkGroups', 'find', {})
     const home = groups.find(group => group._id === 'default') || groups[0]
     if (!home) return
@@ -224,21 +223,14 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
     }
     const live = []
     for (const id of ids) {
-      if (name === 'bookmarks' || await dbAction('bookmarks', 'findOne', { _id: id })) live.push(id)
-      else {
-        // The membership watcher can run first. Retry only matching inserts
-        // already queued by this window, never a later reuse of a deleted ID.
-        if (!awaitingInsert.has(owner)) awaitingInsert.set(owner, new Set())
-        awaitingInsert.get(owner).add(id)
-      }
+      if (await dbAction('bookmarks', 'findOne', { _id: id })) live.push(id)
     }
     if (!live.length) return
     const bookmarkIds = [...(home.bookmarkIds || []), ...live]
     await dbAction('bookmarkGroups', 'update', { _id: home._id }, { ...home, bookmarkIds }, { upsert: false })
-    if (name === 'bookmarks') notify('bookmarkGroups', null)
   }
 
-  async function changeRows (name, { added, removed, updates, order }, owner) {
+  async function changeRows (name, { added, removed, updates, order }) {
     const inserts = new Map()
     const retained = new Set()
     const unassigned = new Set()
@@ -306,11 +298,7 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
       else if (!equal(current, item)) conflict = true
     }
     if (inserts.size) await dbAction(name, 'insert', [...inserts.values()].map(toRow))
-    if (name === 'bookmarks' && awaitingInsert.has(owner)) {
-      const waiting = awaitingInsert.get(owner)
-      for (const id of inserts.keys()) if (waiting.delete(id)) unassigned.add(id)
-    }
-    if (unassigned.size) await recoverBookmarks(name, owner, unassigned)
+    if (unassigned.size) await recoverBookmarks(unassigned)
     if (order) {
       const query = { _id: name + ':order' }
       const saved = await dbAction('data', 'findOne', query)
@@ -356,7 +344,7 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
             }
           }
         } else {
-          result = await changeRows(name, change, owner)
+          result = await changeRows(name, change)
         }
         return result.conflict
       } finally {

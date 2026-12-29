@@ -2,7 +2,7 @@
  * Workspace save modal component - standalone modal
  */
 
-import React, { useState } from 'react'
+import React, { useLayoutEffect, useState } from 'react'
 import { auto } from 'manate/react'
 import Modal from '../common/modal'
 import { Input, Select, Button, Space, Radio } from 'antd'
@@ -12,6 +12,7 @@ import { SaveOutlined, EditOutlined } from '@ant-design/icons'
 const e = window.translate
 
 export default auto(function WorkspaceSaveModal ({ store }) {
+  useLayoutEffect(() => window.et.deferProfileRefresh?.('workspaces'), [])
   const { workspaceSaveModalVisible, workspaces } = store
   const [name, setName] = useState('')
   const [selectedId, setSelectedId] = useState(null)

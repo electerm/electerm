@@ -67,28 +67,13 @@ export default class BookmarkFromHistoryModal extends React.PureComponent {
     }
 
     const { store } = window
-    const { addItem } = store
-
-    // Create bookmark from tab data
+    const group = store.bookmarkGroups.find(g => g.id === selectedCategory) ||
+      store.bookmarkGroups.find(g => g.id === 'default')
+    if (!group) return
     const bookmark = this.buildBookmark()
-
-    // Add bookmark
-    addItem(bookmark, 'bookmarks')
-
-    // Ensure the bookmark id is registered in its group
-    try {
-      const groupId = selectedCategory || 'default'
-      const group = window.store.bookmarkGroups.find(g => g.id === groupId)
-      if (group) {
-        group.bookmarkIds = [
-          ...new Set([...(group.bookmarkIds || []), bookmark.id])
-        ]
-        bookmark.color = group.color
-      }
-    } catch (err) {
-      console.error('Failed to update bookmark group:', err)
-    }
-
+    bookmark.color = group.color
+    store.addItem(bookmark, 'bookmarks')
+    group.bookmarkIds = [...(group.bookmarkIds || []), bookmark.id]
     message.success(e('Done'))
     this.handleClose()
   }

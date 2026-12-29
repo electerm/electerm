@@ -163,7 +163,7 @@ exports.trackWindowPlacement = (win, screen) => {
   for (const event of events) win.on(event, remember)
   win.on('close', capture)
   win.on('closed', flush)
-  // macOS and Linux get sizes from the renderer. A drop or cascade can
-  // set the final position before any move listener has been attached.
-  if (!isWin) capture()
+  // A drop or cascade can set the final bounds before listeners attach.
+  // A minimized window has no usable rectangle at quit.
+  capture()
 }

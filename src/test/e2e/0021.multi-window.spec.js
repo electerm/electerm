@@ -91,6 +91,16 @@ test('windows own their tabs and bounds, and dragging a tab outside opens a new 
     await expect(detached.locator('.v1 .tab')).toHaveCount(1)
     await expect(detached.locator('.v1 .tab').first()).toContainText(movedTitle)
     expect(await detached.evaluate(() => window.store.tabs.length)).toBe(1)
+    if (process.platform === 'win32') {
+      const [, initial] = await bounds()
+      await app.evaluate(({ BrowserWindow }, id) => {
+        BrowserWindow.getAllWindows().find(win => win.id !== id).minimize()
+      }, firstWindowId)
+      await expect.poll(() => first.evaluate(async () => {
+        const record = await window.pre.runGlobalAsync('dbAction', 'lastStates', 'findOne', { _id: 'windowSize:1' })
+        return record?.value?.normalBounds
+      })).toEqual(initial)
+    }
   } finally {
     if (app) {
       await app.close()

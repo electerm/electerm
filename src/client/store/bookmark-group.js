@@ -78,8 +78,8 @@ export default Store => {
       ]
     }
 
-    // Remove the group from bookmarkGroups
-    bookmarkGroups.splice(index, 1)
+    // Unlink the group in the same action as the transfer and deletion.
+    store.delItems([id], settingMap.bookmarkGroups)
 
     // Reset current group if it was deleted
     if (id === store.currentBookmarkGroupId) {
