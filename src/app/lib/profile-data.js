@@ -134,7 +134,7 @@ function rejectGroupCycles (parents, from, to, conflicts) {
 
 // A move spans two rows. Check its source and destination against the same
 // snapshot, including parents the sender didn't edit and moves from the root.
-function groupMoveConflicts (groups, added, removed, updates, retained) {
+function groupMoveConflicts (groups, { added, removed, updates }, retained, unassigned) {
   const changes = [...updates, ...removed.map(item => [item, {}]), ...added.map(item => [{}, item])]
   const moves = ['bookmarkIds', 'bookmarkGroupIds'].map(key => {
     const from = new Map()
@@ -170,6 +170,9 @@ function groupMoveConflicts (groups, added, removed, updates, retained) {
     for (const id of new Set([...from.keys(), ...to.keys()])) {
       const parent = parents.get(id)
       if (parent === to.get(id)) continue
+      if (key === 'bookmarkIds' && !parents.has(id) && !from.has(id) && unavailable.has(to.get(id))) {
+        unassigned.add(id)
+      }
       if (parent !== from.get(id) || retained.has(parent) || unavailable.has(to.get(id)) ||
         (key === 'bookmarkGroupIds' && retained.has(id))) conflicts.add(id)
     }
@@ -192,6 +195,7 @@ function groupMoveConflicts (groups, added, removed, updates, retained) {
 
 function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notify }) {
   const collections = new Set(tables.filter(name => !['data', 'lastStates', 'dbUpgradeLog', 'log'].includes(name)))
+  const awaitingInsert = new Map()
   let pending
 
   // Both adapters share one queue, including NeDB's asynchronous read/write
@@ -199,16 +203,45 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
   function enqueue (task) {
     const result = (pending || Promise.resolve()).then(task)
     const done = () => {
-      if (pending === barrier) pending = null
+      if (pending === barrier) {
+        pending = null
+        awaitingInsert.clear()
+      }
     }
     const barrier = result.then(done, done)
     pending = barrier
     return result
   }
 
-  async function changeRows (name, { added, removed, updates, order }) {
+  // The form saves a new bookmark and its membership separately. If its
+  // destination vanished, file only live, still unassigned IDs in default.
+  async function recoverBookmarks (name, owner, ids) {
+    const groups = await dbAction('bookmarkGroups', 'find', {})
+    const home = groups.find(group => group._id === 'default') || groups[0]
+    if (!home) return
+    for (const group of groups) {
+      for (const id of group.bookmarkIds || []) ids.delete(id)
+    }
+    const live = []
+    for (const id of ids) {
+      if (name === 'bookmarks' || await dbAction('bookmarks', 'findOne', { _id: id })) live.push(id)
+      else {
+        // The membership watcher can run first. Retry only matching inserts
+        // already queued by this window, never a later reuse of a deleted ID.
+        if (!awaitingInsert.has(owner)) awaitingInsert.set(owner, new Set())
+        awaitingInsert.get(owner).add(id)
+      }
+    }
+    if (!live.length) return
+    const bookmarkIds = [...(home.bookmarkIds || []), ...live]
+    await dbAction('bookmarkGroups', 'update', { _id: home._id }, { ...home, bookmarkIds }, { upsert: false })
+    if (name === 'bookmarks') notify('bookmarkGroups', null)
+  }
+
+  async function changeRows (name, { added, removed, updates, order }, owner) {
     const inserts = new Map()
     const retained = new Set()
+    const unassigned = new Set()
     let conflict = false
     let refresh = false
     // Snapshot once for bulk imports instead of decrypting the same table
@@ -235,7 +268,7 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
       }
     }
     if (name === 'bookmarkGroups') {
-      const omitConflicts = groupMoveConflicts(bulk, added, removed, updates, retained)
+      const omitConflicts = groupMoveConflicts(bulk, { added, removed, updates }, retained, unassigned)
       if (omitConflicts) {
         conflict = true
         added = added.map(omitConflicts)
@@ -273,6 +306,11 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
       else if (!equal(current, item)) conflict = true
     }
     if (inserts.size) await dbAction(name, 'insert', [...inserts.values()].map(toRow))
+    if (name === 'bookmarks' && awaitingInsert.has(owner)) {
+      const waiting = awaitingInsert.get(owner)
+      for (const id of inserts.keys()) if (waiting.delete(id)) unassigned.add(id)
+    }
+    if (unassigned.size) await recoverBookmarks(name, owner, unassigned)
     if (order) {
       const query = { _id: name + ':order' }
       const saved = await dbAction('data', 'findOne', query)
@@ -301,12 +339,24 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
           const refresh = Object.keys(change.after).some(key => !equal(change.after[key], merged[key]))
           result = { conflict, refresh }
         } else if (name === 'addressBookmarksLocal' && change.migrate) {
-          // The order record is created on the first import and retained
-          // even after the last favorite is deleted. Check inside the queue.
-          const migrated = await dbAction('data', 'findOne', { _id: name + ':order' })
-          result = migrated ? { conflict: false } : await changeRows(name, change)
+          // Legacy lists are origin-local. A different port may have saved
+          // new favorites first, or may still hold a copy of a deleted one.
+          // Remember imported IDs independently of the current order.
+          const key = { _id: name + ':imported' }
+          const record = await dbAction('data', 'findOne', key)
+          const imported = new Set(record?.value || [])
+          const added = change.added.filter(item => !imported.has(item.id))
+          result = { conflict: false }
+          if (added.length) {
+            const order = { before: [], after: added.map(item => item.id) }
+            result = await changeRows(name, { added, order, removed: [], updates: [] })
+            if (!result.conflict) {
+              const value = [...imported, ...order.after]
+              await dbAction('data', 'update', key, { $set: { value } }, { upsert: true })
+            }
+          }
         } else {
-          result = await changeRows(name, change)
+          result = await changeRows(name, change, owner)
         }
         return result.conflict
       } finally {

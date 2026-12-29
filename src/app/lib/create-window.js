@@ -9,8 +9,7 @@ const {
 const defaults = require('../common/default-setting')
 const {
   getWindowSize,
-  trackWindowsWindowState,
-  setWindowPos,
+  trackWindowPlacement,
   repairFullScreenGeometry
 } = require('./window-control')
 const {
@@ -92,8 +91,6 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds: 
     icon: iconPath
   })
   registerWindow(win, { initialTab, secondary: !!previousWindow, slot, launch, restore })
-  win.on('close', e => onClose(e, win))
-  win.on('closed', () => removeWindow(win))
   // Safety net: verify the window is actually visible on a connected
   // display and move it to the primary display if not.
   if (isWin) applyWindowsWindowBounds(win, bounds)
@@ -102,8 +99,10 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds: 
     // maximize() also shows a hidden window. Don't show the normal size first.
     if (maximized) win.maximize()
     else win.show()
-    trackWindowsWindowState(win, screen)
   }
+  trackWindowPlacement(win, screen)
+  win.on('close', e => onClose(e, win))
+  win.on('closed', () => removeWindow(win))
   // hides the traffic lights
   if (isMac) {
     win.setWindowButtonVisibility(true)
@@ -195,11 +194,6 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds: 
           getWindowState(win).oldRectangle = win.getBounds()
         }
       }, 200))
-      win.on('move', _.debounce(() => {
-        if (win.isDestroyed()) return
-        const { x, y } = win.getBounds()
-        setWindowPos(win, { x, y })
-      }, 100))
     }
 
     win.on('focus', () => {

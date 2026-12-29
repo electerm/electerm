@@ -82,7 +82,7 @@ test('credentials for different protocols in one profile merge independently', (
 })
 
 for (const adapter of ['sqlite', 'nedb']) {
-  function openDb (t) {
+  function openDb (t, notify = () => {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'et-window-data-'))
     const previous = process.env.DATA_PATH
     process.env.DATA_PATH = root
@@ -96,9 +96,27 @@ for (const adapter of ['sqlite', 'nedb']) {
       fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 })
     })
     const { dbAction } = db
-    const profile = createProfileData({ ...db, notify: () => {} })
+    const profile = createProfileData({ ...db, notify })
     return { dbAction, profile }
   }
+
+  test(adapter + ' imports old favorites even after a normal save on another port', async t => {
+    const { dbAction, profile } = openDb(t)
+    const save = (ids, migrate) => profile.commit(1, 'addressBookmarksLocal', {
+      migrate,
+      added: ids.map(id => ({ id, host: '', addr: '/' + id })),
+      removed: [],
+      updates: [],
+      order: { before: [], after: ids }
+    })
+    await save(['new'], false)
+    await save(['old'], true)
+    await save(['old', 'other'], true)
+    const rows = await dbAction('addressBookmarksLocal', 'find', {})
+    assert.deepEqual(rows.map(row => row._id).sort(), ['new', 'old', 'other'])
+    const order = await dbAction('data', 'findOne', { _id: 'addressBookmarksLocal:order' })
+    assert.deepEqual(order.value, ['new', 'old', 'other'])
+  })
 
   test(adapter + ' ignores a delayed local favorites migration after deletion', async t => {
     const { dbAction, profile } = openDb(t)
@@ -138,6 +156,40 @@ for (const adapter of ['sqlite', 'nedb']) {
     const read = id => dbAction('bookmarkGroups', 'findOne', { _id: id })
     return { commit, read }
   }
+
+  test(adapter + ' files new bookmarks in default when another window deleted their destination', async t => {
+    const notified = []
+    const { dbAction, profile } = openDb(t, (...args) => notified.push(args))
+    const save = (owner, name, change) => profile.commit(owner, name, { added: [], removed: [], updates: [], ...change })
+    const home = { id: 'default', title: 'Home', bookmarkIds: ['old'] }
+    const target = { id: 'deleted-group', bookmarkIds: [] }
+    const other = { id: 'other', bookmarkIds: ['moved'] }
+    const deleted = { id: 'deleted' }
+    await save(1, 'bookmarks', { added: [{ id: 'old' }, { id: 'moved' }, deleted] })
+    await save(1, 'bookmarkGroups', { added: [home, target, other] })
+    await save(1, 'bookmarkGroups', { removed: [target] })
+    await save(1, 'bookmarks', { removed: [deleted] })
+    const add = id => save(2, 'bookmarks', { added: [{ id }] })
+    const assign = id => save(2, 'bookmarkGroups', {
+      updates: [[target, { ...target, bookmarkIds: [id, 'moved', 'deleted'] }]]
+    })
+    const read = () => dbAction('bookmarkGroups', 'findOne', { _id: 'default' })
+    await add('first')
+    assert.equal(await assign('first'), true)
+    assert.deepEqual(await read(), { _id: 'default', title: 'Home', bookmarkIds: ['old', 'first'] })
+    notified.length = 0
+    assert.deepEqual(await Promise.all([assign('second'), add('second')]), [true, false])
+    assert.deepEqual((await read()).bookmarkIds, ['old', 'first', 'second'])
+    assert.equal(notified.filter(([name, except]) => name === 'bookmarkGroups' && !except).length, 2)
+    assert.equal(await dbAction('bookmarkGroups', 'findOne', { _id: target.id }), null)
+
+    // A peer may have assigned the bookmark while the insert was waiting.
+    const claimed = { ...other, bookmarkIds: ['moved', 'claimed'] }
+    await Promise.all([assign('claimed'), save(1, 'bookmarkGroups', { updates: [[other, claimed]] }), add('claimed')])
+    // Reusing a deleted ID in a later batch must not trigger an old fallback.
+    await add('deleted')
+    assert.deepEqual((await read()).bookmarkIds, ['old', 'first', 'second'])
+  })
 
   test(adapter + ' keeps the first parent on competing moves and merges unrelated memberships', async t => {
     const { commit, read } = openGroups(t)

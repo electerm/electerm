@@ -149,6 +149,7 @@ test('different data profiles reusing a Chromium directory keep sessions and loc
       window.localStorage.setItem('local-addr-bookmark-keys', JSON.stringify([{ id: 'old', host: '', addr: '/old' }]))
     })
     await first.waitForFunction(() => !window.et.profileBusy())
+    const port = Number(new URL(first.url()).port)
     await app.close()
     app = await electron.launch({
       args: appOptions.args,
@@ -158,12 +159,56 @@ test('different data profiles reusing a Chromium directory keep sessions and loc
     await ready(other)
     expect(await other.evaluate(() => window.store.addressBookmarksLocal)).toEqual([])
     await app.close()
+    // A normal edit on a new port must not count as importing the old list.
+    app = await electron.launch({
+      args: appOptions.args,
+      env: { ...appOptions.env, E2E_SERVER_PORT: String(port + 1) }
+    })
+    const alternate = await app.firstWindow()
+    await ready(alternate)
+    expect(await alternate.evaluate(() => window.store.addressBookmarksLocal)).toEqual([])
+    await alternate.evaluate(() => window.store.addAddressBookmark({ id: 'new', host: '', addr: '/new' }))
+    await app.close()
     app = await electron.launch(appOptions)
     const restored = await app.firstWindow()
     await ready(restored)
     expect(await restored.evaluate(() => window.store.tabs.map(tab => tab.srcId))).toEqual(['one'])
-    expect(await restored.evaluate(() => window.store.addressBookmarksLocal.map(f => f.id))).toEqual(['old'])
+    expect(await restored.evaluate(() => window.store.addressBookmarksLocal.map(f => f.id))).toEqual(['new', 'old'])
+    expect(await restored.evaluate(() => window.localStorage.getItem('local-addr-bookmark-keys'))).toBeNull()
     expect(await restored.evaluate(() => window.store.config.leftSideBarIcons)).toEqual(['bookmarks'])
+  } finally {
+    await app.close()
+  }
+})
+
+test('a new bookmark saved to a deleted group remains visible in the default group', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const [first, second] = await twoWindows(app)
+    await first.evaluate(() => window.store.addBookmarkGroup({
+      id: 'gone', title: 'Temporary', bookmarkIds: [], bookmarkGroupIds: []
+    }))
+    await second.waitForFunction(() => window.store.bookmarkGroups.some(g => g.id === 'gone'))
+    // Let the one-time startup group repair finish before opening the form.
+    await second.waitForFunction(() => window.store.autoSyncReady)
+    await second.evaluate(() => {
+      window.store.currentBookmarkGroupId = 'gone'
+      window.store.onNewSsh()
+    })
+    await second.locator('#ssh-form_host').fill('saved.example')
+    await second.locator('#ssh-form_username').fill('account')
+    await first.evaluate(() => window.store.delBookmarkGroup({ id: 'gone' }))
+    await second.waitForFunction(() => window.et.profileBusy())
+    await second.locator('#ssh-form .bf-actions button:has(.anticon-save)').click()
+    await second.waitForFunction(() => window.store.bookmarkGroups.find(g => g.id === 'gone')?.bookmarkIds.length)
+    await second.evaluate(() => window.store.hideSettingModal())
+    for (const page of [first, second]) {
+      await expect.poll(() => page.evaluate(() => {
+        const { bookmarks, bookmarkGroups } = window.store
+        const id = bookmarks.find(b => b.host === 'saved.example')?.id
+        return bookmarkGroups.filter(g => g.bookmarkIds.includes(id)).map(g => g.id)
+      })).toEqual(['default'])
+    }
   } finally {
     await app.close()
   }
