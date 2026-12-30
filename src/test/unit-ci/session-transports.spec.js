@@ -349,6 +349,38 @@ describe('session-serial transport flows', () => {
     assert.equal(globalState.getSession('serial-session-ci'), undefined)
   })
 
+  test('XMODEM sends raw binary blocks on a serial port with CRLF conversion enabled', async t => {
+    const { Xmodem } = require('xmodem2')
+    const { XmodemSession } = require('../../app/server/xmodem')
+    const root = makeTmpDir('serial-xmodem-')
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const file = path.join(root, 'binary')
+    const original = Buffer.from(Array.from({ length: 256 }, (_, i) => i))
+    fs.writeFileSync(file, original)
+    term = await sessionSerial.session({
+      uid: 'serial-xmodem-ci',
+      path: SERIAL_PATH,
+      txLineEnding: '\r\n'
+    })
+    const events = []
+    const session = new XmodemSession(term, { s: msg => events.push(msg.event) })
+    const peer = new Xmodem({
+      write: data => session.handleData(data),
+      timeoutMs: 2000,
+      maxRetries: 0
+    })
+    t.after(() => {
+      session.destroy()
+      peer.cancel()
+    })
+    // The binding echoes the bytes written by Electerm to the receiving peer.
+    term.port.on('data', data => peer.feed(data))
+    session.startSend()
+    const [, result] = await Promise.all([session.setSendFiles([{ path: file }]), peer.receive()])
+    assert.deepEqual(Buffer.from(result), original)
+    assert.deepEqual(events.slice(-2), ['file-complete', 'session-end'])
+  })
+
   test('serial text uses the bookmark encoding and switches on the open port', async () => {
     term = await sessionSerial.session({
       uid: 'serial-encoding-ci',

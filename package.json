@@ -138,6 +138,7 @@
     "tar": "8.1.9",
     "tinyglobby": "0.2.17",
     "trzsz2": "2.0.1",
+    "xmodem2": "0.1.0",
     "zmodem2": "2.1.0"
   },
   "overrides": {

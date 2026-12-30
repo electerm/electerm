@@ -1,227 +1,175 @@
-// xmodem.spec.js
-// Unit tests for XmodemSession – verifies that the session resets properly
-// after a successful send so that normal serial-port I/O resumes.
-process.env.NODE_ENV = 'development'
-
-const { describe, it } = require('node:test')
+const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { XmodemSession, XMODEM_STATE } = require('../../../src/app/server/xmodem')
+const { Xmodem } = require('xmodem2')
+const { XmodemSession, XmodemManager, XMODEM_STATE } = require('../../app/server/xmodem')
 
-// XMODEM control bytes
-const SOH = 0x01
-const EOT = 0x04
+const CRC = 0x43
 const ACK = 0x06
-const CRC = 0x43 // 'C'
+const NAK = 0x15
+const CAN = 0x18
+const EOT = 0x04
+const bytes = (...values) => Buffer.from(values)
 
-/**
- * Helper: create a minimal XmodemSession with mock terminal and websocket.
- * The mock terminal records all writes; the mock websocket records all
- * JSON messages sent to the client.
- */
-function createMockSession () {
+function setup (t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xmodem-'))
+  const source = path.join(dir, 'input.bin')
+  const data = Buffer.from(Array.from({ length: 130 }, (_, index) => index))
+  fs.writeFileSync(source, data)
   const written = []
-  const clientMessages = []
-
+  const messages = []
   const term = {
-    writeRaw: (data) => written.push(Buffer.from(data)),
-    write: (data) => written.push(Buffer.from(data))
+    writeRaw: data => written.push(data),
+    write: () => assert.fail('Must bypass text line ending conversion')
   }
-
-  const ws = {
-    s: (msg) => clientMessages.push(msg)
-  }
-
+  const ws = { s: msg => messages.push(msg) }
   const session = new XmodemSession(term, ws)
-  return { session, written, clientMessages, term, ws }
+  const events = () => messages.map(m => m.event)
+  t.after(() => {
+    session.destroy()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  return { session, written, messages, events, term, ws, dir, data, source }
 }
 
-/**
- * CRC-16/XMODEM calculation (mirrors the one in xmodem.js)
- */
-function crc16Xmodem (data) {
-  let crc = 0
-  for (let i = 0; i < data.length; i++) {
-    crc = crc ^ (data[i] << 8)
-    for (let j = 0; j < 8; j++) {
-      if (crc & 0x8000) {
-        crc = (crc << 1) ^ 0x1021
-      } else {
-        crc = crc << 1
-      }
+test('early CRC request, final block retry and EOT ACK restore terminal I/O exactly once', async t => {
+  const { session, written, messages, events, source, data } = setup(t)
+  assert.equal(session.handleData(Buffer.from('hello')), false)
+  session.startSend()
+  assert.equal(session.isActive(), true)
+  session.handleData(bytes(CRC))
+  const done = session.setSendFiles([{ path: source }])
+  assert.equal(session.state, XMODEM_STATE.SENDING)
+  assert.deepEqual(written[0].subarray(3, 131), data.subarray(0, 128))
+  session.handleData(bytes(ACK))
+  session.handleData(bytes(NAK))
+  assert.deepEqual(written[1].subarray(3, 6), bytes(128, 129, 26))
+  assert.deepEqual(written[2], written[1])
+  session.handleData(bytes(ACK))
+  assert.deepEqual(written[3], bytes(EOT))
+  assert.equal(session.isActive(), true)
+  assert.ok(!events().includes('file-complete'))
+  assert.ok(!events().includes('session-end'))
+  session.handleData(bytes(ACK))
+  await done
+  assert.equal(session.state, XMODEM_STATE.IDLE)
+  assert.equal(session.isActive(), false)
+  assert.deepEqual(events().slice(-3), ['progress', 'file-complete', 'session-end'])
+  assert.equal(messages.at(-3).transferred, data.length)
+  assert.equal(messages.at(-2).path, source)
+  assert.ok(messages.every(msg => msg.action === 'xmodem-event'))
+  assert.equal(session.handleData(bytes(ACK)), false)
+  assert.equal(session.handleData(Buffer.from('hello\n')), false)
+  assert.equal(session.handleData(bytes(13)), false)
+  assert.equal(written.length, 4)
+})
+
+test('a lost EOT ACK retries EOT, then reports timeout without success', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { session, written, events, source } = setup(t)
+  fs.truncateSync(source)
+  session.startSend()
+  const done = session.setSendFiles([{ path: source }])
+  session.handleData(bytes(NAK))
+  for (let i = 0; i < 11; i++) t.mock.timers.tick(10000)
+  await done
+  assert.equal(written.filter(b => b[0] === EOT).length, 11)
+  assert.equal(written.at(-1)[0], CAN)
+  assert.deepEqual(events().slice(-2), ['session-error', 'session-end'])
+  assert.ok(!events().includes('file-complete'))
+  assert.equal(session.isActive(), false)
+})
+
+test('receive requests CRC, preserves binary padding and avoids filename collisions', async t => {
+  const { session, written, messages, events, dir, source, data, term } = setup(t)
+  const sender = new Xmodem({
+    blockSize: 1024,
+    write (bytes) {
+      session.handleData(bytes.subarray(0, 17))
+      session.handleData(bytes.subarray(17))
     }
-    crc = crc & 0xFFFF
+  })
+  term.writeRaw = bytes => {
+    written.push(bytes)
+    sender.feed(bytes)
   }
-  return crc
-}
+  const sent = sender.send(data)
+  session.startReceive()
+  assert.equal(written.length, 0)
+  await Promise.all([sent, session.setSavePath(dir, 'input.bin')])
+  assert.deepEqual(written, [bytes(CRC), bytes(ACK), bytes(ACK)])
+  assert.deepEqual(events().slice(-2), ['file-complete', 'session-end'])
+  const file = messages.at(-2)
+  assert.equal(path.dirname(file.path), dir)
+  assert.match(file.name, /^input\.bin\./)
+  assert.deepEqual(fs.readFileSync(source), data)
+  assert.deepEqual(fs.readFileSync(file.path), Buffer.concat([data, Buffer.alloc(1024 - data.length, 26)]))
+  assert.equal(session.isActive(), false)
+})
 
-describe('XmodemSession send lifecycle', () => {
-  it('isActive returns false after send completes (session-end)', async () => {
-    const { session, clientMessages } = createMockSession()
+test('receive buffers early bytes, sanitizes the filename and accepts an empty file', async t => {
+  const { session, messages, dir } = setup(t)
+  session.startReceive()
+  session.handleData(bytes(EOT))
+  await session.setSavePath(dir, '../firmware.bin')
+  assert.equal(messages.at(-2).path, path.join(dir, '.._firmware.bin'))
+  assert.equal(fs.statSync(messages.at(-2).path).size, 0)
+})
 
-    // Start send
+test('selection and filesystem errors release the terminal without reporting success', async t => {
+  const { session, source, events } = setup(t)
+  for (const files of [[], [{ path: source + '.missing' }], [{ path: source }, { path: source }]]) {
     session.startSend()
-    assert.equal(session.isActive(), true)
-
-    // Set up a temp file to send (one 128-byte packet)
-    const tmpFile = path.join(os.tmpdir(), `xmodem-test-${Date.now()}.bin`)
-    const fileData = Buffer.alloc(128, 0xAA)
-    fs.writeFileSync(tmpFile, fileData)
-
-    session.setSendFiles([{
-      name: 'test.bin',
-      path: tmpFile,
-      size: 128
-    }])
-
-    // Simulate remote requesting CRC mode
-    session.handleData(Buffer.from([CRC]))
-    assert.equal(session.state, XMODEM_STATE.SENDING)
-
-    // Simulate remote ACKing the data packet
-    session.handleData(Buffer.from([ACK]))
-
-    // After ACK, sendNextPacket sees file is done → sendEot fires.
-    // sendEot sends EOT, fires session-end, and calls resetState.
-    // The state should now be IDLE.
-    assert.equal(session.state, XMODEM_STATE.IDLE)
+    await session.setSendFiles(files)
+    assert.deepEqual(events().slice(-2), ['session-error', 'session-end'])
     assert.equal(session.isActive(), false)
+  }
+  session.startReceive()
+  await session.setSavePath(source)
+  assert.deepEqual(events().slice(-2), ['session-error', 'session-end'])
+  assert.equal(session.isActive(), false)
+  assert.ok(!events().includes('file-complete'))
+})
 
-    // Verify session-end was sent to client
-    const sessionEndMsg = clientMessages.find(m => m.event === 'session-end')
-    assert.ok(sessionEndMsg, 'session-end message should be sent')
+test('a local cancel can be followed immediately by another transfer', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { session, written, source, events } = setup(t)
+  session.startSend()
+  const cancelled = session.setSendFiles([{ path: source }])
+  session.cancel()
+  assert.equal(written.at(-1)[0], CAN)
+  session.startSend()
+  const next = session.setSendFiles([{ path: source }])
+  await cancelled
+  assert.equal(session.isActive(), true)
+  session.handleData(bytes(CAN))
+  await next
+  t.mock.timers.tick(120000)
+  assert.equal(events().filter(e => e === 'session-end').length, 2)
+  assert.equal(events().filter(e => e === 'session-error').length, 1)
+  assert.ok(!events().includes('file-complete'))
+  assert.equal(session.isActive(), false)
+})
 
-    // Verify file-complete was sent to client
-    const fileCompleteMsg = clientMessages.find(m => m.event === 'file-complete')
-    assert.ok(fileCompleteMsg, 'file-complete message should be sent')
-
-    // Cleanup
-    try { fs.unlinkSync(tmpFile) } catch (e) {}
-  })
-
-  it('sendEot does not loop when called multiple times (stale ACK)', async () => {
-    const { session, written } = createMockSession()
-
-    session.startSend()
-
-    const tmpFile = path.join(os.tmpdir(), `xmodem-test-loop-${Date.now()}.bin`)
-    fs.writeFileSync(tmpFile, Buffer.alloc(128, 0xBB))
-
-    session.setSendFiles([{
-      name: 'test.bin',
-      path: tmpFile,
-      size: 128
-    }])
-
-    // Remote requests CRC mode
-    session.handleData(Buffer.from([CRC]))
-
-    // Remote ACKs the data packet → triggers sendEot internally
-    session.handleData(Buffer.from([ACK]))
-    assert.equal(session.state, XMODEM_STATE.IDLE)
-
-    // Now simulate a stale ACK arriving after the session is already IDLE.
-    // Before the fix this would cause sendEot → sendNextPacket → sendEot loop.
-    const eotCountBefore = written.filter(b => b.length === 1 && b[0] === EOT).length
-    session.handleData(Buffer.from([ACK]))
-    const eotCountAfter = written.filter(b => b.length === 1 && b[0] === EOT).length
-
-    // No additional EOT should have been sent
-    assert.equal(eotCountAfter, eotCountBefore, 'no extra EOT on stale ACK')
-
-    // State should still be IDLE
-    assert.equal(session.state, XMODEM_STATE.IDLE)
-
-    try { fs.unlinkSync(tmpFile) } catch (e) {}
-  })
-
-  it('resetState clears timeouts', async () => {
-    const { session } = createMockSession()
-
-    session.startSend()
-    // startSend sets a receive timeout
-    assert.ok(session.receiveTimeout, 'receiveTimeout should be set after startSend')
-
-    session.resetState()
-
-    // After reset, timeouts should be nulled and state should be IDLE
-    assert.equal(session.receiveTimeout, null)
-    assert.equal(session.sendTimeout, null)
-    assert.equal(session.state, XMODEM_STATE.IDLE)
-  })
-
-  it('handleData returns false when session is IDLE (data passes through)', async () => {
-    const { session } = createMockSession()
-
-    // Session starts as IDLE
-    assert.equal(session.state, XMODEM_STATE.IDLE)
-
-    // Regular terminal data should NOT be consumed by xmodem
-    const consumed = session.handleData(Buffer.from('hello'))
-    assert.equal(consumed, false)
-  })
-
-  it('handleData returns false for non-protocol data when session is IDLE after send', async () => {
-    const { session } = createMockSession()
-
-    // Full send cycle: start → send files → remote ACKs → EOT → reset
-    session.startSend()
-    const fs = require('fs')
-    const tmpFile = path.join(os.tmpdir(), `xmodem-test-idle-${Date.now()}.bin`)
-    fs.writeFileSync(tmpFile, Buffer.alloc(128, 0xDD))
-
-    session.setSendFiles([{ name: 'test.bin', path: tmpFile, size: 128 }])
-    session.handleData(Buffer.from([CRC])) // remote requests CRC
-    session.handleData(Buffer.from([ACK])) // remote ACKs packet → sendEot → resetState
-
-    // Session should be IDLE
-    assert.equal(session.state, XMODEM_STATE.IDLE)
-
-    // Normal terminal text should NOT be consumed (falls through to ws.send)
-    assert.equal(session.handleData(Buffer.from('hello\n')), false)
-    assert.equal(session.handleData(Buffer.from([0x0D])), false) // Enter key
-
-    try { fs.unlinkSync(tmpFile) } catch (e) {}
-  })
-
-  it('receive path resets state after EOT completion', async () => {
-    const { session, written, clientMessages } = createMockSession()
-
-    // Set up save path
-    session.setSavePath(os.tmpdir())
-
-    // Build a valid XMODEM-128 CRC packet: SOH + block 1 + ~block1 + 128 data + CRC16
-    const blockNum = 1
-    const data = Buffer.alloc(128, 0xCC)
-    const crc = crc16Xmodem(data)
-
-    const packet = Buffer.alloc(3 + 128 + 2)
-    packet[0] = SOH
-    packet[1] = blockNum
-    packet[2] = blockNum ^ 0xFF
-    data.copy(packet, 3)
-    packet[3 + 128] = (crc >> 8) & 0xFF
-    packet[3 + 128 + 1] = crc & 0xFF
-
-    // Send the data packet
-    session.handleData(packet)
-    assert.equal(session.state, XMODEM_STATE.RECEIVING)
-
-    // Send EOT (end of transmission)
-    session.handleData(Buffer.from([EOT]))
-
-    // After EOT, receive path should have reset state to IDLE
-    assert.equal(session.state, XMODEM_STATE.IDLE)
-    assert.equal(session.isActive(), false)
-
-    // Verify ACK was sent for EOT
-    const ackWritten = written.find(b => b.length === 1 && b[0] === ACK)
-    assert.ok(ackWritten, 'ACK should be sent for EOT')
-
-    // Verify session-end was sent to client
-    const sessionEndMsg = clientMessages.find(m => m.event === 'session-end')
-    assert.ok(sessionEndMsg, 'session-end should be sent after receive complete')
-  })
+test('manager isolates terminals and clears selection and transmission timers on destroy', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { term, ws, written, source, events } = setup(t)
+  const manager = new XmodemManager()
+  manager.handleMessage(1, { event: 'start-send' }, term, ws)
+  manager.handleMessage(2, { event: 'start-receive' }, term, ws)
+  manager.handleMessage(1, { event: 'send-files', files: [{ path: source }] }, term, ws)
+  assert.equal(manager.handleData(1, bytes(CRC)), true)
+  assert.equal(manager.handleData(3, bytes(CRC)), false)
+  manager.destroySession(1)
+  assert.equal(manager.isActive(1), false)
+  assert.equal(manager.isActive(2), true)
+  manager.destroySession(2)
+  const count = written.length
+  t.mock.timers.tick(120000)
+  await Promise.resolve()
+  assert.equal(written.length, count)
+  assert.equal(events().filter(e => e === 'session-end').length, 2)
+  assert.ok(!events().includes('session-error'))
 })

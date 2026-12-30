@@ -199,6 +199,7 @@ export class TransferClientBase {
   openFileSelect = async (options = {}) => {
     const {
       directory = false,
+      multiple = true,
       title = 'Choose some files to send',
       message = 'Choose some files to send'
     } = options
@@ -213,7 +214,7 @@ export class TransferClientBase {
     } else if (!files) {
       const properties = [
         directory ? 'openDirectory' : 'openFile',
-        'multiSelections',
+        ...(multiple ? ['multiSelections'] : []),
         'showHiddenFiles',
         'noResolveAliases',
         'treatPackageAsDirectory',

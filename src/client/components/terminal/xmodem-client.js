@@ -112,6 +112,7 @@ export class XmodemClient extends TransferClientBase {
     this.writeBanner('SEND', null)
 
     const files = await this.openFileSelect({
+      multiple: false,
       title: 'Choose file to send via XMODEM',
       message: 'Choose file to send via XMODEM'
     })
@@ -173,10 +174,10 @@ export class XmodemClient extends TransferClientBase {
     this.isActive = true
     this.writeBanner('SEND', null)
 
-    // Ask user to select files
     const files = await this.openFileSelect({
-      title: 'Choose file(s) to send via XMODEM',
-      message: 'Choose file(s) to send via XMODEM'
+      multiple: false,
+      title: 'Choose file to send via XMODEM',
+      message: 'Choose file to send via XMODEM'
     })
     if (files && files.length > 0) {
       this.sendToServer({
