@@ -82,6 +82,28 @@ test('a lost EOT ACK retries EOT, then reports timeout without success', async t
   assert.equal(session.isActive(), false)
 })
 
+test('a stalled final ACK can time out or be cancelled without blocking a new download', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { session, term, events, dir, messages } = setup(t)
+  term.writeRaw = data => data[0] === ACK ? new Promise(() => {}) : Promise.resolve()
+  for (const cancel of [true, false]) {
+    session.startReceive()
+    const done = session.setSavePath(dir, 'firmware.bin')
+    session.handleData(bytes(EOT))
+    await Promise.resolve()
+    assert.ok(session.isActive())
+    if (cancel) session.cancel()
+    else t.mock.timers.tick(10000)
+    await done
+    assert.equal(session.isActive(), false)
+    assert.equal(fs.existsSync(path.join(dir, 'firmware.bin')), false)
+  }
+  assert.equal(events().filter(event => event === 'session-end').length, 2)
+  assert.equal(events().filter(event => event === 'session-error').length, 1)
+  assert.match(messages.at(-2).error, /write timed out/)
+  assert.ok(!events().includes('file-complete'))
+})
+
 test('a prompt following the final ACK in the same read reaches the terminal after session-end', async t => {
   const { session, events, source } = setup(t)
   const output = []

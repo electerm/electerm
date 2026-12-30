@@ -388,6 +388,48 @@ describe('session-serial transport flows', () => {
     output.stop()
   })
 
+  for (const failure of ['immediate', 'queued']) {
+    test(`XMODEM reports a failed final ACK without completing the download (${failure} error)`, async t => {
+      const { XmodemManager } = require('../../app/server/xmodem')
+      const root = makeTmpDir('serial-xmodem-')
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+      term = await sessionSerial.session({ uid: 'serial-ack-ci', path: SERIAL_PATH })
+      const messages = []
+      const manager = new XmodemManager()
+      const { pid } = term
+      const session = manager.getSession(pid, term, { s: msg => messages.push(msg) })
+      term.on('close', error => manager.destroySession(pid, error))
+      t.after(() => manager.destroySession(pid))
+      session.startReceive()
+      const done = session.setSavePath(root, 'received.bin')
+      await once(term.port, 'data') // CRC request reached the mock binding
+      const error = new Error('Failed final ACK')
+      let rejectWrite
+      if (failure === 'immediate') {
+        t.mock.method(term.port, 'write', () => { throw error })
+      } else {
+        const pending = new Promise((resolve, reject) => { rejectWrite = reject })
+        t.mock.method(term.port.port, 'write', () => pending)
+      }
+      session.handleData(Buffer.from([0x04]))
+      if (rejectWrite) {
+        await new Promise(resolve => setImmediate(resolve))
+        assert.ok(session.isActive())
+        rejectWrite(error)
+      }
+      await done
+      assert.equal(messages.at(-2).error, error.message)
+      assert.equal(messages.at(-1).event, 'session-end')
+      assert.equal(messages.filter(msg => msg.event === 'session-end').length, 1)
+      assert.ok(!messages.some(m => m.event === 'file-complete'))
+      assert.ok(!fs.existsSync(path.join(root, 'received.bin')))
+      if (!term.port.isOpen) {
+        term.kill()
+        term = null
+      }
+    })
+  }
+
   test('serial text uses the bookmark encoding and switches on the open port', async () => {
     term = await sessionSerial.session({
       uid: 'serial-encoding-ci',

@@ -72,6 +72,8 @@ class TerminalSerial extends TerminalBase {
     }
     // first listener: the view has the bytes before they are shown
     this.port.on('data', data => this.view.record(data))
+    // The stream also emits write callback failures as error events.
+    this.port.on('error', err => log.error('serial port', err))
     // with rtscts the driver owns rts and may refuse, the session still works
     await this.setSignals().catch(e => log.error('serial set lines', e))
     globalState.setSession(this.pid, this)
@@ -243,7 +245,13 @@ class TerminalSerial extends TerminalBase {
    * Write raw bytes directly to the serial port, bypassing txLineEnding transformation.
    * Used by binary protocols (XMODEM) to avoid corruption of protocol bytes.
    */
-  writeRaw (data) {
+  writeRaw (data, { wait = false } = {}) {
+    if (wait) {
+      if (!this.port?.isOpen || !this.port.writable) throw new Error('Serial port is closed')
+      return new Promise((resolve, reject) => {
+        this.port.write(data, err => err ? reject(err) : resolve())
+      })
+    }
     try {
       this.port.write(data)
     } catch (e) {

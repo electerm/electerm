@@ -425,7 +425,7 @@ if (type === 'rdp') {
       } catch (_) {}
     }
 
-    function onClose () {
+    function onClose (reason) {
       if (onCloseCalled) return
       // ssh2 closes stdout and stderr separately. The idle side may close
       // first while the other still holds paused data. Its own close follows
@@ -476,7 +476,8 @@ if (type === 'rdp') {
       // Clean up trzsz session
       trzszManager.destroySession(pid)
       // Clean up xmodem session
-      xmodemManager.destroySession(pid)
+      // SerialPort can announce a disconnect before rejecting a queued write.
+      xmodemManager.destroySession(pid, reason instanceof Error ? reason : undefined)
       // Transfer teardown can send control frames. The exit status belongs
       // after all output and control frames and immediately before close.
       if (typeof ws.s === 'function' && ws.readyState === 1) {

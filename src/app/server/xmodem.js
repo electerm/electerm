@@ -56,7 +56,7 @@ class XmodemSession {
   waitForSelection (state, event) {
     if (this.isActive()) return
     this.state = state
-    this.selectionTimer = setTimeout(() => this.finish(new Error('File selection timed out')), 30000)
+    this.timer = setTimeout(() => this.finish(new Error('File selection timed out')), 30000)
     this.sendToClient({ event })
   }
 
@@ -99,10 +99,10 @@ class XmodemSession {
     }
   }
 
-  writeRaw (data) {
+  writeRaw (data, wait = false) {
     const raw = Buffer.from(data)
-    if (this.term.writeRaw) this.term.writeRaw(raw)
-    else this.term.write(raw)
+    if (this.term.writeRaw) return this.term.writeRaw(raw, { wait })
+    this.term.write(raw)
   }
 
   setSendFiles (files) {
@@ -151,7 +151,7 @@ class XmodemSession {
   }
 
   async transfer (file, size, start) {
-    clearTimeout(this.selectionTimer)
+    clearTimeout(this.timer)
     const name = path.basename(file)
     const type = this.state === XMODEM_STATE.RECEIVING ? 'download' : 'upload'
     let lastUpdate = 0
@@ -171,8 +171,17 @@ class XmodemSession {
         speed: elapsed ? Math.round(transferred / elapsed) : 0
       })
     }
+    let lastWrite
+    let writeError
     const modem = new Xmodem({
-      write: data => this.writeRaw(data),
+      write: data => {
+        if (writeError) return
+        const written = this.writeRaw(data, true)
+        lastWrite = written?.catch?.(err => {
+          writeError ??= err
+          modem.cancel()
+        })
+      },
       onProgress: bytes => {
         transferred = bytes
         if (Date.now() - lastUpdate >= 500) progress()
@@ -186,14 +195,26 @@ class XmodemSession {
       const done = start(modem)
       if (early.length) this.feed(early)
       await done
+      // Serial writes complete in order. The library resolves as soon as
+      // it queues the final ACK, before the port can report a write error.
+      if (lastWrite && this.modem === modem) {
+        // The protocol timer has stopped. Flow control can still stall a
+        // serial write, so keep this wait cancellable and bounded too.
+        await new Promise((resolve, reject) => {
+          this.endWriteWait = resolve
+          this.timer = setTimeout(() => reject(new Error('Serial write timed out')), 10000)
+          lastWrite.then(resolve)
+        })
+      }
       if (this.modem !== modem) return
+      if (writeError) throw writeError
       this.closeFile()
       size ??= transferred
       progress()
       this.sendToClient({ event: 'file-complete', name, path: file })
       this.finish()
     } catch (err) {
-      if (this.modem === modem) this.finish(err)
+      if (this.modem === modem) this.finish(writeError || err)
     }
   }
 
@@ -216,7 +237,9 @@ class XmodemSession {
   }
 
   finish (err) {
-    clearTimeout(this.selectionTimer)
+    clearTimeout(this.timer)
+    this.endWriteWait?.()
+    this.endWriteWait = null
     const onOutput = this.onOutput
     const output = this.modem && this.pending
     // Once a modem is running it owns the wire cancellation. A selection
@@ -242,18 +265,18 @@ class XmodemSession {
     }
   }
 
-  cancel () {
+  cancel (err) {
     if (!this.isActive()) return
     this.modem?.cancel()
-    this.finish()
+    this.finish(err)
   }
 
   isActive () {
     return this.state !== XMODEM_STATE.IDLE
   }
 
-  destroy () {
-    this.cancel()
+  destroy (err) {
+    this.cancel(err)
     this.term = null
     this.ws = null
   }
@@ -307,10 +330,10 @@ class XmodemManager {
     }
   }
 
-  destroySession (pid) {
+  destroySession (pid, err) {
     const session = this.sessions.get(pid)
     if (session) {
-      session.destroy()
+      session.destroy(err)
       this.sessions.delete(pid)
     }
   }
