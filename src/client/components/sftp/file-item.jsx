@@ -19,7 +19,8 @@ import { sftpPathForTerminal } from '../../common/normalize-remote-path'
 import { addClass, removeClass } from '../../common/class'
 import {
   mode2permission,
-  permission2mode
+  permission2mode,
+  keepFolderSpecialBits
 } from '../../common/mode2permission'
 import wait from '../../common/wait'
 import {
@@ -479,7 +480,8 @@ export default class FileSection extends React.Component {
       ? window.fs.chmod
       : this.props.sftp.chmod
     const p = fileEntryPath(file)
-    await func(p, permission).catch(window.store.onError)
+    // the edited copy lost the special bits, this.file still has the listed mode
+    await func(p, keepFolderSpecialBits(permission, this.file)).catch(window.store.onError)
     this.props[type + 'List']()
   }
 
