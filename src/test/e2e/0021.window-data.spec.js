@@ -216,6 +216,29 @@ test('a peer can edit an imported numeric bookmark ID in the SSH form', async ()
   }
 })
 
+test('a backup restores explicit preferences even when the importing window still shows them', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const [first, second] = await twoWindows(app)
+    const fontSize = await first.evaluate(() => {
+      window.store.openSettingSync()
+      return window.store.config.fontSize
+    })
+    await second.evaluate(async value => {
+      window.store.setConfig({ fontSize: value + 1 })
+      await window.et.waitForProfileSaves()
+    }, fontSize)
+    await first.waitForFunction(() => window.et.profileBusy())
+    expect(await first.evaluate(() => window.store.config.fontSize)).toBe(fontSize)
+    await first.evaluate(value => window.store.importAll({
+      fileContent: JSON.stringify({ config: { fontSize: value } })
+    }), fontSize)
+    await expect.poll(() => second.evaluate(() => window.store.config.fontSize)).toBe(fontSize)
+  } finally {
+    await app.close()
+  }
+})
+
 test('replacement imports keep generated and legacy IDs stable across windows', async () => {
   const app = await electron.launch(appOptions)
   try {

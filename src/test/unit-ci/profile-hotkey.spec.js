@@ -30,7 +30,7 @@ function setup (t) {
   const { checkHotkey, saveUserConfig } = withHotkeyRegistration(globalShortcut, () => win, save)
   const profile = createProfileData({ tables: [], getConfig: () => config, saveUserConfig, notify: () => {} })
   const check = key => profile.enqueue(() => checkHotkey(key))
-  const commit = (owner, hotkey, rest) => profile.commit(owner, 'config', { hotkey, ...rest })
+  const commit = (owner, hotkey, rest) => profile.commit(owner, 'config', { patch: { hotkey, ...rest } })
   return { check, commit, config, bindings, unavailable, save, win }
 }
 

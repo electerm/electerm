@@ -91,7 +91,10 @@ test('replacement imports exclude manual and interval transfers through the fina
     setConfig(patch)
     window.et.flushConfig()
   }
-  const task = store.importAll({ fileContent: JSON.stringify({ config: { fontSize: 18 } }) })
+  // The importing window still shows 12. A peer may have saved a different
+  // size, so restore every supplied preference, excluding machine-local keys.
+  const config = { fontSize: 12, scrollback: 3000, host: 'other-machine' }
+  const task = store.importAll({ fileContent: JSON.stringify({ config }) })
   await settle()
   assert.equal(window.et.profileBusy(), false)
   assert.equal(importing, true)
@@ -102,7 +105,11 @@ test('replacement imports exclude manual and interval transfers through the fina
   ipc.mock.mockImplementationOnce(() => write.promise)
   nextFrame.resolve({})
   await settle()
-  assert.equal(store.config.fontSize, 18)
+  assert.equal(store.config.scrollback, 3000)
+  const commits = ipc.mock.calls.filter(c => c.arguments[0] === 'commitProfileChange')
+  assert.deepEqual(commits.map(c => c.arguments.slice(1)), [
+    ['config', { replace: { fontSize: 12, scrollback: 3000 } }]
+  ])
   assert.equal(importing, true)
   write.resolve({ changed: true })
   await task

@@ -93,7 +93,7 @@ function stripLocalConfigKeys (conf) {
   return safe
 }
 
-function applyImportedConfig (store, config, { fromBackup = false } = {}) {
+async function applyImportedConfig (store, config, { fromBackup = false } = {}) {
   if (!config || typeof config !== 'object') return
   const clean = store.importLegacyAIConfig(stripLocalConfigKeys(config))
   // Settings can be synced independently of the AI configuration records.
@@ -105,7 +105,8 @@ function applyImportedConfig (store, config, { fromBackup = false } = {}) {
   if (!fromBackup) delete clean.syncSetting
   const enableAutoSync = clean.syncSetting?.autoSync && !store.config.syncSetting?.autoSync
   if (enableAutoSync) clean.syncSetting = { ...clean.syncSetting, autoSync: false }
-  store.setConfig(clean)
+  if (fromBackup && window.et.restoreConfig) await window.et.restoreConfig(clean)
+  else store.setConfig(clean)
   if (config.theme) {
     store.setTheme(config.theme)
   }
@@ -723,7 +724,7 @@ export default (Store) => {
       const userConfig = parseJsonSafe(
         get(gist, 'files["userConfig.json"].content')
       )
-      applyImportedConfig(store, userConfig)
+      await applyImportedConfig(store, userConfig)
     }
 
     const up = {

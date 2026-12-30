@@ -195,9 +195,10 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
       try {
         if (name === 'config') {
           const current = getConfig()
-          if (change.syncSetting) change.syncSetting = { ...current.syncSetting, ...change.syncSetting }
-          const changed = Object.keys(change).some(key => !equal(change[key], current[key]))
-          if (changed) await saveUserConfig(change)
+          const patch = change.replace || change.patch
+          if (change.patch?.syncSetting) patch.syncSetting = { ...current.syncSetting, ...patch.syncSetting }
+          const changed = Object.keys(patch).some(key => !equal(patch[key], current[key]))
+          if (changed) await saveUserConfig(patch)
           result = { changed }
         } else if (name === 'addressBookmarksLocal' && change.migrate) {
           result = await migrateFavorites(change.added)

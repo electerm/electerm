@@ -48,14 +48,18 @@ export function observeProfile (store) {
     return equal(refsStatic.get('oldState-' + name), copy(store.getItems(name)))
   }
 
+  const applyConfig = action(patch => {
+    settings = { ...settings, ...copy(patch) }
+    store.setConfig(patch)
+  })
+
   const apply = action((name, data) => {
     if (name === 'config') {
       const patch = {}
       for (const [key, value] of Object.entries(data)) {
         if (!equal(settings[key], value)) patch[key] = value
       }
-      settings = { ...settings, ...copy(patch) }
-      store.setConfig(patch)
+      applyConfig(patch)
       store.restoreSessionOverride = undefined
       return
     }
@@ -168,7 +172,7 @@ export function observeProfile (store) {
     }
     settings = config
     if (Object.keys(patch).length) {
-      saving = commit('config', patch)
+      saving = commit('config', { patch })
     } else {
       refresh('config')
     }
@@ -182,6 +186,13 @@ export function observeProfile (store) {
     start () {
       settings = store.config
       window.et.flushConfig = saveConfig
+      window.et.restoreConfig = patch => {
+        // A backup can intentionally restore a value already shown here.
+        // Seed the watcher so it won't also submit an incremental edit.
+        applyConfig(patch)
+        saving = commit('config', { replace: patch })
+        return saving
+      }
       // Embedded editors can open on top of an unrelated settings page.
       window.et.deferProfileRefresh = name => {
         const s = state(name)
