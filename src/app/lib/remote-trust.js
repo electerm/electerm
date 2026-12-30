@@ -16,7 +16,7 @@ function validIdentity (server, fingerprint) {
 }
 
 async function list () {
-  const entries = await require('./last-state').read(key) ?? []
+  const entries = await require('./last-state').read(key, [])
   if (!Array.isArray(entries) || entries.some(entry => !validIdentity(entry?.server, entry?.fingerprint)) ||
     new Set(entries.map(entry => entry.server)).size !== entries.length) {
     throw new Error('Cannot read the trusted Electerm Remote servers.')
@@ -50,6 +50,12 @@ function fingerprint (cert) {
   return createHash('sha256').update(spki).digest('base64url')
 }
 
+// BoringSSL in Electron can report a self-signed CA:FALSE leaf as
+// UNABLE_TO_VERIFY_LEAF_SIGNATURE. Always verify the self-signature too.
+function untrustedLeaf (code) {
+  return code === 'DEPTH_ZERO_SELF_SIGNED_CERT' || code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'
+}
+
 // Probe the certificate without sending an HTTP upgrade, room or static key.
 // The real WebSocket always uses certificate validation, including a fresh
 // check of the pin on its own TLS connection.
@@ -61,9 +67,7 @@ async function inspect (host, port, signal) {
     await once(socket, 'secureConnect')
     const cert = socket.getPeerX509Certificate()
     if (!socket.authorized) {
-      // BoringSSL in Electron can report a self-signed CA:FALSE leaf as
-      // UNABLE_TO_VERIFY_LEAF_SIGNATURE. Check the actual self-signature too.
-      if (!['DEPTH_ZERO_SELF_SIGNED_CERT', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'].includes(socket.authorizationError) ||
+      if (!untrustedLeaf(socket.authorizationError) ||
         cert.subject !== cert.issuer || !cert.verify(cert.publicKey) ||
         Date.parse(cert.validFrom) > Date.now() || Date.parse(cert.validTo) < Date.now()) {
         throw new Error('Remote server certificate verification failed: ' + socket.authorizationError)
@@ -96,4 +100,4 @@ function verifiedOptions (peer, expected) {
   }
 }
 
-module.exports = { list, lookup, change, inspect, verifiedOptions }
+module.exports = { list, lookup, change, inspect, verifiedOptions, untrustedLeaf }

@@ -68,6 +68,7 @@ module.exports = async function remoteTrust () {
     await start.click()
     await expect(verify).toContainText(address)
     expect(registrations).toBe(0)
+    server.setSecureContext(brokerCertificate(keys, '02'))
     await verify.getByText('Trust and remember').click()
     const invitation = 'electerm-remote://' + address + '/join/' + 'ab'.repeat(16)
     const pinned = invitation + '#sha256=' + pin
@@ -76,7 +77,7 @@ module.exports = async function remoteTrust () {
       { server: address, fingerprint: pin })).rejects.toThrow(/Disconnect/)
     await stop.click()
     await expect(panel.getByText('Trusted servers')).toBeVisible()
-    server.setSecureContext(brokerCertificate(keys, '02'))
+    server.setSecureContext(brokerCertificate(keys, '03'))
     await page.reload()
     await open()
     await start.click()
@@ -94,9 +95,6 @@ module.exports = async function remoteTrust () {
     await expect(verify).toBeVisible()
     await verify.getByText('Cancel').click()
     expect(registrations).toBe(2)
-    // A link authenticates just its own connection. An older link still
-    // needs an explicit check in the viewer, even for the same address.
-    server.setSecureContext(keys)
     await page.reload()
     async function join (link) {
       await page.locator('.sidebar-bar .anticon-thunderbolt').click()
@@ -107,8 +105,26 @@ module.exports = async function remoteTrust () {
       await password.fill('test password')
       await password.press('Enter')
     }
+    // Keep warnings and actions reachable in a short split pane.
+    async function checkShortPane (button) {
+      await page.addStyleTag({ content: '.remote-session-viewport { flex: 0 0 140px; width: 320px; margin-inline: auto; }' })
+      const viewport = page.locator('.remote-session-viewport:visible')
+      await expect(viewport).toHaveCSS('overflow-y', 'auto')
+      await button.scrollIntoViewIfNeeded()
+      await expect(button).toBeInViewport()
+    }
     await join(pinned)
-    await expect(page.locator('.remote-wait:visible')).toContainText('Invitation unavailable')
+    const wait = page.locator('.remote-wait:visible')
+    await expect(wait.getByRole('alert')).toContainText('Server fingerprint changed')
+    await checkShortPane(wait.getByRole('button', { name: /Retry/i }))
+    expect(joins).toBe(0)
+    expect(await list()).toEqual([])
+    // A link authenticates just its own connection. An older link still
+    // needs an explicit check in the viewer, even for the same address.
+    server.setSecureContext(keys)
+    await page.reload()
+    await join(pinned)
+    await expect(wait).toContainText('Invitation unavailable')
     expect(joins).toBe(1)
     expect(await list()).toEqual([])
     await page.reload()
@@ -116,7 +132,9 @@ module.exports = async function remoteTrust () {
     const viewer = page.getByRole('group', { name: 'Verify server fingerprint' })
     await expect(viewer).toContainText('SHA256:' + pin)
     expect(joins).toBe(1)
-    await viewer.getByText('Trust and remember').click()
+    const approve = viewer.getByText('Trust and remember')
+    await checkShortPane(approve)
+    await approve.click()
     await expect.poll(() => joins).toBe(2)
     expect(await list()).toEqual([{ server: address, fingerprint: pin }])
   } finally {

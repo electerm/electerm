@@ -111,7 +111,7 @@ export default class RemoteSession extends PureComponent {
     )
     return (
       <RemoteSessionShell
-        fit
+        fit={connected}
         controlLeft={<span>{config.hideIP ? maskIPv4(tab.host) : tab.host}:{tab.port || remotePort}</span>}
         controlRight={controls}
         floatControl={<RemoteFloatControl isFullScreen={fullscreen} />}

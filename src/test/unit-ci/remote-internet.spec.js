@@ -219,7 +219,7 @@ function mockProfile (t) {
   const profile = new Map()
   const state = {
     get: key => profile.get(key),
-    read: key => profile.get(key),
+    read: (key, missing = null) => profile.has(key) ? profile.get(key) : missing,
     set: (key, value) => profile.set(key, value),
     clear: key => profile.delete(key)
   }
@@ -258,6 +258,28 @@ test('pinned invitations and bookmarks preserve only valid custom WSS fingerprin
   assert.equal(bookmark.remoteFingerprint, pin)
   for (const host of [plain, '192.168.1.2']) {
     assert.equal(remoteFormValues({ ...bookmark, host }).remoteFingerprint, '')
+  }
+})
+
+test('only an absent trust record starts with no remembered servers', async t => {
+  const trust = require('../../app/lib/remote-trust')
+  let row = null
+  const dbAction = t.mock.fn(async (table, action) => {
+    assert.equal(table, 'lastStates')
+    assert.equal(action, 'findOne')
+    return row
+  })
+  const load = Module._load
+  t.mock.method(Module, '_load', function (name, ...args) {
+    if (name === './db') return { dbAction }
+    if (name === '../common/log') return {}
+    return load.call(this, name, ...args)
+  })
+  assert.deepEqual(await trust.list(), [])
+  // A malformed JSON document can be returned with just its row ID.
+  for (row of [{ _id: 'remoteServerKeys' }, { _id: 'remoteServerKeys', value: null }]) {
+    await assert.rejects(trust.list(), /Cannot read/)
+    await assert.rejects(trust.change('example.org:8443', 'A'.repeat(43)), /Cannot read/)
   }
 })
 
@@ -367,8 +389,59 @@ test('only a matching invitation can join without remembering a self-signed key'
   assert.equal(connections.mock.callCount(), 1)
 })
 
-test('the WebSocket checks the identity again after the user accepts the fingerprint', { timeout: 15000 }, async t => {
-  const { server, client, connections } = await selfSignedServer(t)
+function renewCertificate (server, keys, serial = '02') {
+  const { md, pki } = require('node-forge')
+  const renewed = pki.certificateFromPem(keys.cert)
+  renewed.serialNumber = serial
+  renewed.sign(pki.privateKeyFromPem(keys.key), md.sha256.create())
+  server.setSecureContext({ key: keys.key, cert: pki.certificateToPem(renewed) })
+}
+
+test('a certificate renewal during approval preserves trust in the same public key', { timeout: 15000 }, async t => {
+  const { server, keys, client, wss, trust, address } = await selfSignedServer(t)
+  const viewer = client()
+  const prompt = viewer.wait('verifyServer')
+  await viewer.connect(room, 'test password')
+  const { fingerprint } = await prompt
+  renewCertificate(server, keys)
+  const joined = Promise.race([once(wss, 'connection'), viewer.wait('closed').then(reason => assert.fail(reason))])
+  await viewer.approve(fingerprint)
+  await joined
+  assert.equal(await trust.lookup(address), fingerprint)
+})
+
+test('renewal between the probe and WebSocket retries once with the original pin', { timeout: 15000 }, async t => {
+  const { address, server, keys, client, wss, connections, trust } = await selfSignedServer(t)
+  const { fingerprint } = await trust.inspect('localhost', server.address().port)
+  await trust.change(address, fingerprint)
+  const inspect = trust.inspect
+  let probes = 0
+  let continuous = false
+  t.mock.method(trust, 'inspect', async (...args) => {
+    const peer = await inspect(...args)
+    if (++probes === 1 || continuous) renewCertificate(server, keys, '0' + (probes + 1))
+    return peer
+  })
+  const first = client({ unattended: true })
+  const result = Promise.race([once(wss, 'connection'), first.wait('closed')])
+  await first.connect(room, 'test password')
+  const joined = await result
+  assert.ok(Array.isArray(joined), String(joined))
+  assert.equal(probes, 2)
+  first.close()
+
+  continuous = true
+  const second = client({ expected: fingerprint })
+  const failure = second.wait('closed')
+  await second.connect(room, 'test password')
+  assert.match(await failure, /connection failed/i)
+  assert.equal(probes, 4)
+  assert.equal(connections.mock.callCount(), 1)
+  assert.equal(await trust.lookup(address), fingerprint)
+})
+
+test('a different key during approval is blocked and never remembered', { timeout: 15000 }, async t => {
+  const { server, client, connections, trust } = await selfSignedServer(t)
   const viewer = client()
   const prompt = viewer.wait('verifyServer')
   await viewer.connect(room, 'test password')
@@ -376,7 +449,27 @@ test('the WebSocket checks the identity again after the user accepts the fingerp
   server.setSecureContext(await require('../../app/lib/remote-signaling').certificate())
   const failure = viewer.wait('closed')
   await viewer.approve(fingerprint)
-  assert.match(await failure, /connection failed/i)
+  assert.match(await failure, /fingerprint changed/i)
+  assert.deepEqual(await trust.list(), [])
+  assert.equal(connections.mock.callCount(), 0)
+})
+
+test('a replacement key after the final probe cannot open a WebSocket', { timeout: 15000 }, async t => {
+  const { server, client, connections, trust } = await selfSignedServer(t)
+  const viewer = client()
+  const prompt = viewer.wait('verifyServer')
+  await viewer.connect(room, 'test password')
+  const { fingerprint } = await prompt
+  const replacement = await require('../../app/lib/remote-signaling').certificate()
+  const inspect = trust.inspect
+  t.mock.method(trust, 'inspect', async (...args) => {
+    const peer = await inspect(...args)
+    server.setSecureContext(replacement)
+    return peer
+  })
+  const failure = viewer.wait('closed')
+  await viewer.approve(fingerprint)
+  assert.match(await failure, /fingerprint changed/i)
   assert.equal(connections.mock.callCount(), 0)
 })
 

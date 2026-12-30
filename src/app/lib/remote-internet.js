@@ -206,7 +206,7 @@ function createInternet (address, notify, { unattended = false, expected } = {})
     pin = saved || expected
     if (!peer.authorized && !pin) {
       if (unattended) throw new Error('Start sharing manually to verify the server fingerprint.')
-      pending = { peer, hello }
+      pending = { fingerprint: peer.fingerprint, hello }
       deadline(120000)
       notify('verifyServer', { server, fingerprint: peer.fingerprint })
       return
@@ -215,49 +215,71 @@ function createInternet (address, notify, { unattended = false, expected } = {})
   }
 
   async function approve (fingerprint) {
-    if (!pending || pending.peer.fingerprint !== fingerprint || closed) return
-    const { peer, hello } = pending
+    if (!pending || pending.fingerprint !== fingerprint || closed) return
+    const { hello } = pending
     pending = null
     try {
+      // The broker can renew its certificate while the prompt is open.
+      // Verify the current leaf against the key the user actually saw.
+      deadline(15000)
+      const peer = await trust.inspect(host, port, controller.signal)
+      if (closed) return
+      const verification = trust.verifiedOptions(peer, fingerprint)
       await trust.change(server, fingerprint)
       pin = fingerprint
-      if (!closed) upgrade(hello, trust.verifiedOptions(peer, pin))
+      if (!closed) upgrade(hello, verification)
     } catch (err) { close(err.message) }
   }
 
-  function upgrade (hello, verification) {
+  function upgrade (hello, verification, refreshed = false) {
     if (closed) return
     deadline(15000)
-    ws = new WebSocket(scheme + '://' + server + '/v1', {
+    let opened = false
+    const socket = new WebSocket(scheme + '://' + server + '/v1', {
       ...verification, perMessageDeflate: false, maxPayload: 128 * 1024, handshakeTimeout: 10000
     })
-    ws.on('open', async () => {
+    ws = socket
+    socket.on('open', async () => {
+      opened = true
       try {
         // A different window may have confirmed a key during the handshake.
         const current = canPinRemoteServer(host) && await trust.lookup(server)
         if (current && current !== pin) return close('The trusted server fingerprint changed. Reconnect to verify it.')
         if (closed) return
         heartbeat()
-        ws.send(JSON.stringify({ ...hello, notices: true }))
+        socket.send(JSON.stringify({ ...hello, notices: true }))
       } catch (err) { close(err.message) }
     })
-    ws.on('ping', heartbeat)
-    ws.on('close', (code, reason) => {
+    socket.on('ping', heartbeat)
+    socket.on('close', (code, reason) => {
+      if (ws !== socket) return
       if (code === 4409) return close('This host is already connected. Try again later.')
       if (code === 4404 && staticRoom.test(hello.room)) return close('Host offline. Ask the host to start sharing on this server.')
       if (code === 4400 && reusable && !waiting) return close('This server does not support static links. Update the server or use a temporary password.')
       if (code === 4404) return close('Invitation unavailable. Ask the host for a new invitation.')
       close(limitReason(code, reason, seconds) || (tunnel && !authenticated ? failed : disconnected))
     })
-    ws.on('unexpected-response', (req, res) => {
+    socket.on('unexpected-response', (req, res) => {
       res.destroy()
       if (res.statusCode !== 429) return close('Remote server connection failed. HTTP ' + res.statusCode)
       const [kind, number] = String(res.headers['x-electerm-limit']).split(':')
       const amount = /^[1-9]\d{0,6}$/.test(number) ? Number(number) : undefined
       close({ limit: kind === 'connections' ? 'ipConnections' : 'rate', amount })
     })
-    ws.on('error', err => close('Remote server connection failed. ' + err.message))
-    ws.on('message', data => {
+    socket.on('error', async err => {
+      if (closed || ws !== socket) return
+      if (opened || refreshed || !verification?.ca || !trust.untrustedLeaf(err.code)) {
+        return close('Remote server connection failed. ' + err.message)
+      }
+      // The leaf used as the trust anchor may have been renewed since the
+      // probe. Retry once with a fresh leaf, still requiring the original key.
+      ws = null
+      try {
+        const current = await trust.inspect(host, port, controller.signal)
+        upgrade(hello, trust.verifiedOptions(current, pin), true)
+      } catch (err) { close(err.message) }
+    })
+    socket.on('message', data => {
       try {
         if (closed) return
         if (Buffer.isBuffer(data) && tunnel) return tunnel.push(data)
