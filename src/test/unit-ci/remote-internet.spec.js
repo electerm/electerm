@@ -28,6 +28,21 @@ test('Internet URLs cannot carry credentials or options', async () => {
   for (const name of ['user@server', 'test:0', 'test:99999', 'ws://test', 'test/path']) assert.throws(() => endpoint(name))
 })
 
+test('custom servers and Internet links keep the same host in the WebSocket URL', async () => {
+  const client = await import('../../client/common/parse-quick-connect.js')
+  for (const parser of [require('../../app/common/parse-quick-connect'), client]) {
+    for (const host of ['256.1.1.1', '192.168.010.1', '127.1', '0x7f000001']) {
+      assert.equal(parser.parseRemoteServer(host), null)
+      const prefix = 'electerm-remote://' + host + ':443/'
+      assert.equal(parser.parseQuickConnect(prefix + 'host/' + room.repeat(2)), null)
+      assert.equal(parser.parseQuickConnect(prefix + 'join/' + room), null)
+    }
+    for (const host of ['192.168.10.1', 'Remote.Example.org', '127.0.0.1']) {
+      assert.deepEqual(parser.parseRemoteServer(host + ':8443'), { host: host.toLowerCase(), port: 8443 })
+    }
+  }
+})
+
 // Exercise the actual WSS payload protocol with an untrusted loopback forwarder.
 // The fixture does not import the separate server repository or touch Electron storage.
 async function setup (t, approve, auth) {

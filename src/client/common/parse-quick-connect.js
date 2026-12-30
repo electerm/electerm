@@ -33,7 +33,14 @@ function parseRemoteServer (address) {
   const [, host, raw = '443'] = match
   const port = Number(raw)
   if (!port || port > 65535 || host.split('.').some(s => !s || s.length > 63 || /^-|-$/.test(s))) return null
-  return { host: host.toLowerCase(), port }
+  // WebSocket URLs interpret shortened or zero-padded IPv4 addresses
+  // differently from the address shown in the invitation.
+  try {
+    const hostname = new URL('wss://' + host).hostname
+    return hostname === host.toLowerCase() ? { host: hostname, port } : null
+  } catch {
+    return null
+  }
 }
 
 function isRemoteLanAddress (host) {
