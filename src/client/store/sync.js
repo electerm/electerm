@@ -3,7 +3,7 @@
  */
 
 import { bindWebdavCredentials, webdavOrigin } from '../common/webdav-origin'
-import { get, pick, debounce } from 'lodash-es'
+import { get, pick, debounce, isPlainObject } from 'lodash-es'
 import equal from 'fast-deep-equal'
 import copy from 'json-deep-copy'
 import { action } from 'manate'
@@ -21,10 +21,12 @@ import { confirmUnencryptedTransfer } from '../components/setting-sync/transfer-
 import { fixBookmarks } from '../common/db-fix'
 import { collectUncategorizedBookmarks } from '../common/bookmark-uncategorized'
 import dayjs from 'dayjs'
+import defaultSettings from '../common/default-setting.js'
 import parseJsonSafe from '../common/parse-json-safe'
 import { runImportTask } from '../common/import-task'
 import { normalizeImportIds } from '../common/validate-import-ids.js'
 import { encodeSyncData, decryptSyncData, isJSONArray } from '../common/sync-data-codec'
+import { hasLegacyConfig } from './ai-configs.js'
 
 const e = window.translate
 
@@ -114,6 +116,32 @@ async function applyImportedConfig (store, config, { fromBackup = false, names }
     store.setTheme(config.theme)
   }
   if (enableAutoSync) return store.updateSyncSetting({ autoSync: true })
+}
+
+// A settings-only import clears the collections. Require a setting we can
+// restore, without running the legacy migration (which can add an account).
+function hasBackupSettings (store, config) {
+  const { activeAIConfigId, ...settings } = stripLocalConfigKeys(config)
+  if (activeAIConfigId === '') return true
+  if (activeAIConfigId && store.aiConfigs.some(item => item.id === activeAIConfigId)) return true
+  if (!activeAIConfigId && hasLegacyConfig(settings)) return true
+  if (Object.keys(store.getSyncConfig(settings)).length) return true
+  // The running profile also contains installation-specific state. Recognize
+  // preferences outside the renderer defaults and sync selection explicitly.
+  const extraKeys = [
+    'debug', 'zoom', 'favoriteThemeIds', 'syncSetting', 'proxy', 'shortcuts',
+    'keywords', 'disableKeywordHighlight', 'skipVersion', 'pasteWhenContextMenu'
+  ]
+  return Object.keys(settings).some(key => Object.hasOwn(defaultSettings, key) || extraKeys.includes(key))
+}
+
+function isBackupFile (store, data, names) {
+  if (!isPlainObject(data)) return false
+  const hasConfig = Object.hasOwn(data, 'config')
+  if (hasConfig && !isPlainObject(data.config)) return false
+  const supplied = names.filter(name => Object.hasOwn(data, name))
+  if (!supplied.length) return hasConfig && hasBackupSettings(store, data.config)
+  return supplied.every(name => Array.isArray(data[name]))
 }
 
 function prepareImportedItems (store, name, rows) {
@@ -808,9 +836,7 @@ export default (Store) => {
     const { store } = window
     const objs = parseJsonSafe(txt, {})
     const { names: allNames } = store.getDataSyncNames(true)
-    // Data sets a file leaves out are emptied, so refuse a file that holds no
-    // data set and no settings, such as a quick command export (a bare array).
-    if (![...allNames, 'config'].some(n => objs?.[n])) {
+    if (!isBackupFile(store, objs, allNames)) {
       store.onError(new Error('Unsupported backup file: no electerm data or settings could be read from it, nothing was imported'))
       return
     }
@@ -820,7 +846,7 @@ export default (Store) => {
     const fixed = {}
     try {
       for (const n of names) {
-        fixed[n] = prepareImportedItems(store, n, objs[n] || [])
+        fixed[n] = prepareImportedItems(store, n, objs[n] ?? [])
       }
     } catch (err) {
       store.onError(err)
@@ -954,8 +980,7 @@ export default (Store) => {
       syncConfig
     }
   }
-  Store.prototype.getSyncConfig = function () {
-    const { store } = window
+  Store.prototype.getSyncConfig = function (config = window.store.config) {
     const configSyncKeys = [
       'keepaliveInterval',
       'rightClickSelectsWord',
@@ -1008,6 +1033,6 @@ export default (Store) => {
       'terminalBackgroundTextColor',
       'terminalBackgroundTextFontFamily'
     ]
-    return pick(store.config, configSyncKeys)
+    return pick(config, configSyncKeys)
   }
 }

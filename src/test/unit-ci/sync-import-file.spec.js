@@ -34,14 +34,16 @@ async function setup (t) {
     delete global.window
   })
   const { default: install } = await import('../../client/store/sync.js')
+  const { default: installAI } = await import('../../client/store/ai-configs.js')
   class Store {}
   install(Store)
+  installAI(Store)
   const store = window.store = new Store()
-  store.config = {}
+  store.config = store._config = { ...require('../../app/common/config-default'), requireAuth: true }
   store.aiConfigs = []
   store.getItems = () => []
   store.setConfig = t.mock.fn()
-  store.importLegacyAIConfig = config => config
+  store.getLangName = () => 'English'
   store.prepareBookmarkGroups = groups => groups
   store.onError = t.mock.fn()
   return store
@@ -65,17 +67,70 @@ test('import from file refuses a file that holds no data set and no settings', a
   }
 })
 
+test('malformed settings or collections cannot start a replacement import', async t => {
+  const store = await setup(t)
+  const backups = [
+    { config: './settings.json' },
+    { config: true },
+    { config: 1 },
+    { config: [] },
+    { config: {} },
+    { config: { host: '127.0.0.1', port: 3000 } },
+    { config: { requireAuth: false } },
+    { config: { activeAIConfigId: 'missing' } },
+    { config: { apiKeyAI: '' } },
+    { config: { unrelatedOption: true } },
+    { bookmarks: [], config: null },
+    { bookmarks: [], config: ['invalid'] },
+    { config: { fontSize: 16 }, bookmarks: false },
+    { quickCommands: [], bookmarkGroups: null },
+    { bookmarks: {} }
+  ]
+  for (const backup of backups) {
+    const fileContent = JSON.stringify(backup)
+    store.onError.mock.resetCalls()
+    await store.importAll({ fileContent })
+    assert.equal(window.importTask.mock.callCount(), 0, fileContent)
+    assert.equal(store.setConfig.mock.callCount(), 0, fileContent)
+    assert.equal(store.onError.mock.callCount(), 1, fileContent)
+    assert.deepEqual(store.aiConfigs, [], fileContent)
+  }
+})
+
 test('import from file still takes a partial backup', async t => {
   const store = await setup(t)
   const backups = [
     { bookmarks: [] },
     { quickCommands: [{ id: 'q' }] },
-    { config: { fontSize: 16 } }
+    { config: { fontSize: 16, host: 'other-machine' } },
+    { config: { useTerminalControlledTitle: true } },
+    { config: { autoReconnectTerminal: true } },
+    { config: { disableTabIndex: true } },
+    { config: { copyWhenSelect: false } },
+    { config: { shortcuts: {} } },
+    { config: {}, bookmarks: [], quickCommands: [{ id: 'q' }] }
   ]
   for (const backup of backups) {
-    await store.importAll({ fileContent: JSON.stringify(backup) })
+    const fileContent = JSON.stringify(backup)
+    window.importTask.mock.resetCalls()
+    await store.importAll({ fileContent })
+    assert.equal(window.importTask.mock.callCount(), 1, fileContent)
+    assert.equal(store.onError.mock.callCount(), 0, fileContent)
   }
-  assert.equal(window.importTask.mock.callCount(), backups.length)
-  assert.equal(store.onError.mock.callCount(), 0)
   assert.deepEqual(store.setConfig.mock.calls[0].arguments[0], { fontSize: 16 })
+})
+
+test('settings-only backups can select a saved AI account or migrate a legacy one', async t => {
+  const store = await setup(t)
+  store.aiConfigs = [{ id: 'saved' }]
+  const saved = { activeAIConfigId: 'saved' }
+  await store.importAll({ fileContent: JSON.stringify({ config: saved }) })
+  assert.deepEqual(store.setConfig.mock.calls[0].arguments[0], saved)
+
+  const config = { baseURLAI: 'https://ai.example', modelAI: 'example' }
+  await store.importAll({ fileContent: JSON.stringify({ config }) })
+  assert.equal(store.onError.mock.callCount(), 0)
+  assert.equal(store.aiConfigs.length, 2)
+  assert.equal(store.aiConfigs[1].modelAI, config.modelAI)
+  assert.deepEqual(store.setConfig.mock.calls[1].arguments[0], { activeAIConfigId: store.aiConfigs[1].id })
 })

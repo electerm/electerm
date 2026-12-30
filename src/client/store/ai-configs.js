@@ -9,7 +9,7 @@ const legacyTurn = entry => 'apiKeyAI' in entry || 'proxyAI' in entry
 
 // Older versions also wrote the shipped defaults to general settings on a
 // fresh install. Only an actual configuration should skip first-time setup.
-function hasLegacyConfig (values) {
+export function hasLegacyConfig (values) {
   return fields.some(key => values[key] != null && values[key] !== defaults[key])
 }
 
