@@ -24,15 +24,14 @@ const { getStorageKey } = require('./storage-key')
 const { openInBrowser } = require('./nav-guard')
 const widgetLoader = require('../widgets/load-widget')
 
-const isMaximized = () => {
-  const win = globalState.get('win')
+const isMaximized = (win) => {
   if (constants.isWin) return win.isMaximized()
   const {
     width: widthMax,
     height: heightMax,
     x: sx,
     y: sy
-  } = getScreenSize()
+  } = getScreenSize(win)
   const { width, height, x, y } = win.getBounds()
   return widthMax === width &&
     heightMax === height &&
@@ -128,6 +127,7 @@ module.exports = {
       ...constants,
       versions: JSON.stringify(process.versions),
       transferKeys,
+      profileConnectionKeys: require('../common/profile-connection-keys.json'),
       fsFunctions: [
         'run',
         'runWinCmd',

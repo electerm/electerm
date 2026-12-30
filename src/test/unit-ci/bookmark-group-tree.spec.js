@@ -6,6 +6,7 @@ let mapBookmarkGroupTree
 let findBookmarkGroupParent
 let getGroupBookmarkIds
 let buildVisibleTreeRows
+let getRowKey
 
 before(async () => {
   const mod = await import('../../client/common/bookmark-group-tree.js')
@@ -15,6 +16,7 @@ before(async () => {
   getGroupBookmarkIds = mod.getGroupBookmarkIds
   const rows = await import('../../client/components/tree-list/tree-list-rows.js')
   buildVisibleTreeRows = rows.buildVisibleTreeRows
+  getRowKey = rows.getRowKey
 })
 
 // a group as it arrives from an import: `level` is simply absent
@@ -295,6 +297,24 @@ describe('sidebar group placement and Open all', () => {
     const { rows, matchedRowKeys } = visible([], 'z')
     assert.deepStrictEqual(rows.map(r => r.item.id), ['A', 'X', 'Y', 'Z', 'z'])
     assert.deepStrictEqual(matchedRowKeys, ['bookmark:z'])
+  })
+
+  test('keyboard navigation and virtual rows distinguish numeric IDs from matching text', () => {
+    const hosts = ['numeric.example', 'text.example']
+    const ids = [42, '42']
+    const { rows, matchedRowKeys } = buildVisibleTreeRows({
+      bookmarkGroups: ids.map(id => group(id, { bookmarkIds: [id] })),
+      bookmarksMap: new Map(ids.map((id, i) => [id, { id, host: hosts[i] }])),
+      getBookmarkTitle: item => item.host,
+      keyword: 'example'
+    })
+    const selected = key => rows.find(row => row.key === key).item
+    assert.deepStrictEqual(matchedRowKeys.map(key => selected(key).host), hosts)
+    assert.deepStrictEqual(ids.map(id => selected(getRowKey(id, true)).id), ids)
+    assert.deepStrictEqual(matchedRowKeys, ids.map(id => getRowKey(id, false)))
+    assert.equal(new Set(rows.map(row => row.key)).size, 4)
+    assert.equal(getRowKey('42', true), 'group:42')
+    assert.equal(getRowKey('42', false), 'bookmark:42')
   })
 
   test('only a parent with placed children or bookmarks has an expander', () => {

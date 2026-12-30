@@ -13,7 +13,6 @@ import {
   treeSortLsKey
 } from '../../common/constants'
 import { getItemJSON, setItemJSON } from '../../common/safe-local-storage'
-import findParentBySel from '../../common/find-parent'
 import createName from '../../common/create-title'
 import { groupDropRules, resolveTreeDrop, applyTreeDrop } from './tree-list-drop.js'
 import copy from 'json-deep-copy'
@@ -471,11 +470,7 @@ export default class ItemListTree extends Component {
     this.closeNewGroupForm()
   }
 
-  onSelect = (
-    e
-  ) => {
-    const id = e.currentTarget.getAttribute('data-item-id')
-    const isGroup = e.currentTarget.getAttribute('data-is-group') === 'true'
+  onSelect = (id, isGroup) => {
     // let the arrow keys carry on from the row that was just clicked
     this.setState({
       selectedRowKey: getRowKey(id, isGroup)
@@ -510,25 +505,9 @@ export default class ItemListTree extends Component {
     }
   }
 
-  handleDoubleClick = (e) => {
-    // only the static list (the sidebar) passes this, so the bookmark edit page
-    // keeps its single click to select behaviour
-    const { onDoubleClickItem, bookmarks } = this.props
-    if (!onDoubleClickItem) {
-      return
-    }
-    const item = findParentBySel(e.target, '.tree-item')
-    // a group toggles on a single click, so a double click would just toggle it
-    // twice and land back where it started
-    if (!item || item.getAttribute('data-is-group') === 'true') {
-      return
-    }
-    const bookmark = bookmarks.find(
-      d => d.id === item.getAttribute('data-item-id')
-    )
-    if (bookmark) {
-      onDoubleClickItem(bookmark)
-    }
+  handleDoubleClick = (id) => {
+    // Read the latest bookmark by its original typed ID, even for a memoized row.
+    if (this.props.onDoubleClickItem) this.selectBookmarkById(id, this.props.onDoubleClickItem)
   }
 
   renderSearch = () => {
@@ -728,6 +707,7 @@ export default class ItemListTree extends Component {
             'editItem',
             'addSubCat',
             'onSelect',
+            'handleDoubleClick',
             'duplicateItem',
             'onDragStart',
             'onDrop',
@@ -897,7 +877,6 @@ export default class ItemListTree extends Component {
           tabIndex={0}
           onKeyDown={this.handleListKeyDown}
           onDragEnd={this.handleDragEnd}
-          onDoubleClick={this.handleDoubleClick}
         >
           {this.renderVirtualTreeContent(rows, editor)}
           {this.renderEditorOverlay(editor)}

@@ -23,10 +23,38 @@ import { collectUncategorizedBookmarks } from '../common/bookmark-uncategorized'
 import dayjs from 'dayjs'
 import parseJsonSafe from '../common/parse-json-safe'
 import { runImportTask } from '../common/import-task'
-import { validateImportIds } from '../common/validate-import-ids.js'
+import { normalizeImportIds } from '../common/validate-import-ids.js'
 import { encodeSyncData, decryptSyncData, isJSONArray } from '../common/sync-data-codec'
 
 const e = window.translate
+
+// Only an outdated profile snapshot warrants an automatic retry. An ordinary
+// failed transfer also returns false and must wait for the next sync trigger.
+const staleProfile = Symbol('stale profile')
+const syncLock = 'electerm-auto-sync'
+const pendingProfileMessage = 'Profile changes are pending. Close open editors or finish importing, then try syncing again.'
+
+function guardTransfer (transfer) {
+  return async (type, automatic = false) => {
+    const run = async () => {
+      if (window.et?.profileBusy?.()) {
+        await window.et.waitForProfileSaves()
+        if (window.et.profileBusy()) {
+          if (automatic) return staleProfile
+          throw new Error(pendingProfileMessage)
+        }
+      }
+      return transfer(type, automatic)
+    }
+    // Automatic jobs already hold the exclusive lock. Manual transfers can
+    // run together, but must not use another window's half-imported profile.
+    if (automatic || window.et.isWebApp) return run()
+    return navigator.locks.request(syncLock, { mode: 'shared', ifAvailable: true }, lock => {
+      if (!lock) throw new Error(pendingProfileMessage)
+      return run()
+    })
+  }
+}
 
 const {
   version: packVer
@@ -65,8 +93,11 @@ function stripLocalConfigKeys (conf) {
   return safe
 }
 
-function applyImportedConfig (store, config, { fromBackup = false } = {}) {
-  if (!config || typeof config !== 'object') return
+async function applyImportedConfig (store, config, { fromBackup = false, names } = {}) {
+  if (!config || typeof config !== 'object') {
+    if (names) return window.et.restoreProfile(names, {})
+    return
+  }
   const clean = store.importLegacyAIConfig(stripLocalConfigKeys(config))
   // Settings can be synced independently of the AI configuration records.
   if (clean.activeAIConfigId && !store.aiConfigs.some(item => item.id === clean.activeAIConfigId)) {
@@ -77,7 +108,8 @@ function applyImportedConfig (store, config, { fromBackup = false } = {}) {
   if (!fromBackup) delete clean.syncSetting
   const enableAutoSync = clean.syncSetting?.autoSync && !store.config.syncSetting?.autoSync
   if (enableAutoSync) clean.syncSetting = { ...clean.syncSetting, autoSync: false }
-  store.setConfig(clean)
+  if (names) await window.et.restoreProfile(names, clean)
+  else store.setConfig(clean)
   if (config.theme) {
     store.setTheme(config.theme)
   }
@@ -85,9 +117,10 @@ function applyImportedConfig (store, config, { fromBackup = false } = {}) {
 }
 
 function prepareImportedItems (store, name, rows) {
-  validateImportIds(rows, name)
+  rows = normalizeImportIds(rows, name)
   if (name === settingMap.terminalThemes) return store.fixThemes(rows)
   if (name === settingMap.bookmarks) return fixBookmarks(rows)
+  if (name === settingMap.bookmarkGroups) return store.prepareBookmarkGroups(rows)
   return rows
 }
 
@@ -140,6 +173,19 @@ function autoUploadEnabled (store) {
 
 export default (Store) => {
   let pendingAutoSyncEnable
+  const pendingTransfers = new Set()
+
+  async function trackTransfer (transfer) {
+    const { store } = window
+    pendingTransfers.add(transfer)
+    store.isSyncingSetting = true
+    try {
+      return await transfer
+    } finally {
+      pendingTransfers.delete(transfer)
+      store.isSyncingSetting = pendingTransfers.size > 0
+    }
+  }
 
   Store.prototype.updateSyncSetting = async function (data, enteredWebdavOrigin) {
     const { store } = window
@@ -270,6 +316,35 @@ export default (Store) => {
     })
   }
 
+  // A Web Lock is shared by the desktop windows on the app origin and
+  // released automatically when its document closes, even during a sync.
+  Store.prototype.runAutoSync = async function (interval) {
+    const { store } = window
+    if (store.autoSyncReady === false || window.onSyncAll) return
+    // A local edit may have invalidated an in-flight manual transfer.
+    // Wait for it to release the provider before uploading the latest rows.
+    while (pendingTransfers.size) await Promise.allSettled(pendingTransfers)
+    const run = async () => {
+      const { autoSync, autoSyncInterval, autoSyncDirection } = store.config.syncSetting || {}
+      if (!autoSync || autoSyncInterval !== interval || window.onSyncAll) return
+      if (window.et.profileBusy?.()) return false
+      const result = autoSyncDirection === 'download'
+        ? await store.downloadSettingAll()
+        : await store.uploadSettingAll()
+      return result !== staleProfile
+    }
+    if (window.et.isWebApp) return run()
+    return navigator.locks.request(syncLock, { ifAvailable: !!interval }, async lock => {
+      if (!lock) return
+      if (window.et.profileBusy()) return false
+      if (interval && !await window.pre.runGlobalAsync('autoSyncDue', interval)) return
+      const started = await run()
+      // A busy or closed renderer must not consume an entire interval.
+      if (interval && started) await window.pre.runGlobalAsync('recordAutoSync')
+      return started
+    })
+  }
+
   Store.prototype.uploadSettingAll = async function () {
     const { store, onSyncAll } = window
     if (store.autoSyncReady === false) {
@@ -285,7 +360,7 @@ export default (Store) => {
         const destination = type === syncTypes.webdav
           ? store.config.syncSetting.webdavServerUrl
           : store.getSyncGistId(type)
-        if (destination) await store.uploadSetting(type, true)
+        if (destination && await store.uploadSetting(type, true) === staleProfile) return staleProfile
       }
     } finally {
       window.onSyncAll = false
@@ -301,19 +376,16 @@ export default (Store) => {
       return
     }
     window.onSyncAll = true
-    const types = Object.keys(syncTypes)
-    for (const type of types) {
-      const gistId = store.getSyncGistId(type)
-      if (type === syncTypes.webdav) {
-        const serverUrl = get(window.store.config, 'syncSetting.webdavServerUrl')
-        if (serverUrl) {
-          await store.downloadSetting(type)
-        }
-      } else if (gistId) {
-        await store.downloadSetting(type)
+    try {
+      for (const type of Object.keys(syncTypes)) {
+        const destination = type === syncTypes.webdav
+          ? store.config.syncSetting.webdavServerUrl
+          : store.getSyncGistId(type)
+        if (destination && await store.downloadSetting(type, true) === staleProfile) return staleProfile
       }
+    } finally {
+      window.onSyncAll = false
     }
-    window.onSyncAll = false
   }
 
   Store.prototype.uploadSetting = async function (type, automatic = false) {
@@ -322,17 +394,15 @@ export default (Store) => {
     }
     window[type + 'IsSyncing'] = true
     const { store } = window
-    store.isSyncingSetting = true
     store.isSyncUpload = true
     try {
-      return await store.uploadSettingAction(type, automatic)
+      return await trackTransfer(store.uploadSettingAction(type, automatic))
     } catch (err) {
       store.onError(err)
       return false
     } finally {
       window[type + 'IsSyncing'] = false
       store.isSyncUpload = false
-      store.isSyncingSetting = false
     }
   }
 
@@ -476,8 +546,9 @@ export default (Store) => {
     }
   }
 
-  Store.prototype.uploadSettingAction = async function (type, automatic = false) {
+  Store.prototype.uploadSettingAction = guardTransfer(async (type, automatic) => {
     const { store } = window
+    const revision = window.et?.profileRevision
     const options = getUploadOptions(store, type)
     const { token, gistId, proxy, pass, names, syncConfig } = options
     if (!gistId && type !== syncTypes.custom && type !== syncTypes.cloud && type !== syncTypes.webdav) {
@@ -512,6 +583,7 @@ export default (Store) => {
     }
     // Reading and encrypting the selected tables is asynchronous. A change to
     // the destination, encryption password, or selection cancels this snapshot.
+    if (revision !== window.et?.profileRevision) return automatic ? staleProfile : false
     if (!equal(options, getUploadOptions(store, type)) || (automatic && !autoUploadEnabled(store))) {
       return false
     }
@@ -578,19 +650,16 @@ export default (Store) => {
       }
     }
     return !!res
+  })
+
+  Store.prototype.downloadSetting = async function (type, automatic = false) {
+    const { store } = window
+    return trackTransfer(store.downloadSettingAction(type, automatic)).catch(store.onError)
   }
 
-  Store.prototype.downloadSetting = async function (type) {
+  Store.prototype.downloadSettingAction = guardTransfer(async (type, automatic) => {
     const { store } = window
-    store.isSyncingSetting = true
-    store.isSyncDownload = true
-    await store.downloadSettingAction(type).catch(store.onError)
-    store.isSyncingSetting = false
-    store.isSyncDownload = false
-  }
-
-  Store.prototype.downloadSettingAction = async function (type) {
-    const { store } = window
+    const revision = window.et?.profileRevision
     const token = store.getSyncToken(type)
     const gistId = store.getSyncGistId(type)
     // if (!gistId && type !== syncTypes.cloud && type !== syncTypes.custom) {
@@ -610,11 +679,7 @@ export default (Store) => {
       token,
       store.getSyncProxy(type)
     )
-    if (webdav && !gist?.files) {
-      store.isSyncingSetting = false
-      store.isSyncDownload = false
-      return
-    }
+    if (webdav && !gist?.files) return
     // Validate the whole selection before replacing any local collection.
     // For example, groups can fail validation after bookmarks have decoded.
     const { names, syncConfig } = store.getDataSyncNames()
@@ -643,15 +708,26 @@ export default (Store) => {
       }
       staged.set(n, arr)
     }
-    action(() => {
-      for (const [name, rows] of staged) store.setItems(name, rows)
-      if (gist) updateSyncServerStatusFromGist(store, gist, type)
-    })()
+    if (revision !== window.et?.profileRevision) {
+      if (automatic) return staleProfile
+      throw new Error('Local data changed during download. Review the changes and try again.')
+    }
+    // Suppress the echo only while the watchers apply the downloaded rows.
+    // Edits made while waiting for the provider are still local saves.
+    store.isSyncDownload = true
+    try {
+      action(() => {
+        for (const [name, rows] of staged) store.setItems(name, rows)
+        if (gist) updateSyncServerStatusFromGist(store, gist, type)
+      })()
+    } finally {
+      store.isSyncDownload = false
+    }
     if (syncConfig) {
       const userConfig = parseJsonSafe(
         get(gist, 'files["userConfig.json"].content')
       )
-      applyImportedConfig(store, userConfig)
+      await applyImportedConfig(store, userConfig)
     }
 
     const up = {
@@ -667,9 +743,7 @@ export default (Store) => {
       up[type + 'SyncPassword'] = pass
     }
     store.updateSyncSetting(up)
-    store.isSyncingSetting = false
-    store.isSyncDownload = false
-  }
+  })
 
   // store.syncSetting = async (syncSetting = store.config.syncSetting || {}) => {
   //   let gist = await store.getGist(syncSetting)
@@ -746,6 +820,18 @@ export default (Store) => {
       store.onError(err)
       return
     }
+    if (window.et.isWebApp) return replaceData(store, names, fixed, objs.config)
+    // Keep automatic transfers out while the backup is being prepared.
+    return navigator.locks.request(syncLock, {}, async () => {
+      try {
+        await replaceData(store, names, fixed, objs.config)
+      } finally {
+        await window.et.waitForProfileSaves()
+      }
+    })
+  }
+
+  async function replaceData (store, names, fixed, config) {
     // Import replaces data sets, so the store has to end up holding exactly
     // `fixed`. Keep a copy of what it holds now: if the import is cancelled or
     // throws, this goes back, so the store and the watcher snapshots agree
@@ -757,6 +843,9 @@ export default (Store) => {
       title: e('import'),
       batch: 200,
       stopWatchers: names,
+      onCommit: window.et.isWebApp
+        ? undefined
+        : () => applyImportedConfig(store, config, { fromBackup: true, names }),
       // Clearing happens *inside* the task, i.e. while the watchers are
       // stopped, rather than before it. Doing it earlier meant the empty store
       // was already in place while the snapshots still described the full
@@ -807,11 +896,13 @@ export default (Store) => {
           for (const [n, arr] of backup) {
             store.setItems(n, copy(arr))
           }
+          store.bookmarksMap = new Map(store.bookmarks.map(d => [d.id, d]))
         })()
       }
     })
-    if (!cancelled && !error) {
-      await applyImportedConfig(store, objs.config, { fromBackup: true })
+    if (error) store.onError(error)
+    if (window.et.isWebApp && !cancelled && !error) {
+      await applyImportedConfig(store, config, { fromBackup: true })
     }
   }
 

@@ -13,7 +13,7 @@ export default function AutoSync ({ config }) {
     }
     const checkAndSync = async () => {
       const syncSetting = config.syncSetting || {}
-      const { autoSync, autoSyncInterval = 0, autoSyncDirection = 'upload' } = syncSetting
+      const { autoSync, autoSyncInterval = 0 } = syncSetting
 
       if (!autoSync) {
         return
@@ -27,12 +27,7 @@ export default function AutoSync ({ config }) {
       const intervalMs = autoSyncInterval * 60 * 1000
       if (now - lastSyncTimeRef.current >= intervalMs) {
         const { store } = window
-        if (autoSyncDirection === 'download') {
-          await store.downloadSettingAll()
-        } else {
-          await store.uploadSettingAll()
-        }
-        lastSyncTimeRef.current = now
+        if (await store.runAutoSync(autoSyncInterval)) lastSyncTimeRef.current = now
       }
     }
 

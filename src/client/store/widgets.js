@@ -11,7 +11,6 @@ import {
 } from '../common/constants'
 import getInitItem from '../common/init-setting-item'
 import deepCopy from 'json-deep-copy'
-import generate from '../common/uid'
 import { noteWidgets } from '../common/credential-provider.jsx'
 import { safeGetItemJSON, safeSetItemJSON } from '../common/safe-local-storage'
 import { currentLang, localizeWidgetInfo } from '../common/widget-i18n'
@@ -232,27 +231,27 @@ export default Store => {
     if (!store.autoRunWidgets) {
       store.autoRunWidgets = []
     }
-    const list = store.autoRunWidgets
-    const index = list.findIndex(w => w.widgetId === widgetId)
-    if (enabled && index < 0) {
-      list.push({ id: generate(), widgetId, config: deepCopy(config || {}) })
-    } else if (enabled && config && (widgetId === 'ssh-server' || widgetId === 'local-ftp-server')) {
+    let item = store.autoRunWidgets.find(w => w.widgetId === widgetId)
+    if (!enabled) {
+      // Older windows could save duplicate rows under different random IDs.
+      if (item) store.forgetWidgetAutoRun(widgetId)
+      item = undefined
+    } else if (!item) {
+      // Profile commits merge by row ID. Two windows enabling the same
+      // widget must agree on its ID even before either receives the edit.
+      item = { id: `widget:${widgetId}`, widgetId, config: deepCopy(config || {}) }
+      store.autoRunWidgets.push(item)
+    } else if (config && (widgetId === 'ssh-server' || widgetId === 'local-ftp-server')) {
       // A successful Run replaces the old launch password. Form memory
       // deliberately omits it, so the previous snapshot would keep winning.
-      list[index].config = deepCopy(config)
-    } else if (!enabled && index > -1) {
-      list.splice(index, 1)
+      item.config = deepCopy(config)
     }
-    const item = list.find(w => w.widgetId === widgetId)
-    const instance = store.widgetInstances.find(w => w.widgetId === widgetId)
-    if (instance) {
+    for (const instance of store.widgetInstances) {
+      if (instance.widgetId !== widgetId) continue
       instance.autoRun = !!item
-      instance.autoRunId = item ? item.id : undefined
+      instance.autoRunId = item?.id
     }
-    const key = `widget-config-${widgetId}`
-    const saved = safeGetItemJSON(key, {})
-    const conf = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}
-    safeSetItemJSON(key, { ...conf, autoRun: !!enabled })
+    safeSetItemJSON(`widget-config-${widgetId}`, { ...savedWidgetConfig(widgetId), autoRun: !!enabled })
   }
 
   // Uninstall: the launch list is the renderer's, so the entry has to go here
@@ -266,34 +265,7 @@ export default Store => {
   }
 
   Store.prototype.toggleAutoRunWidget = (instance) => {
-    const { store } = window
-    const { widgetId, config } = instance
-    if (instance.autoRun) {
-      const index = store.autoRunWidgets.findIndex(
-        w => w.id === instance.autoRunId
-      )
-      if (index > -1) {
-        store.autoRunWidgets.splice(index, 1)
-      }
-      instance.autoRun = false
-      instance.autoRunId = undefined
-    } else {
-      const id = generate()
-      const item = {
-        id,
-        widgetId,
-        config
-      }
-      store.autoRunWidgets.push(item)
-      instance.autoRun = true
-      instance.autoRunId = id
-    }
-    // A UI widget reads this value through getConfig, so the sidebar toggle
-    // and the widget's own switch never disagree.
-    const key = `widget-config-${widgetId}`
-    const saved = safeGetItemJSON(key, {})
-    const conf = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}
-    safeSetItemJSON(key, { ...conf, autoRun: !!instance.autoRun })
+    window.store.setWidgetAutoRun(instance.widgetId, !instance.autoRun, instance.config)
   }
 
   Store.prototype.startInstalledAssetWidget = async function (widget) {
@@ -317,10 +289,18 @@ export default Store => {
 
   Store.prototype.startAutoRunWidgets = async function (mcpLaunch) {
     const { store } = window
+    // Restored windows can start together. Read the live instances inside
+    // the lock so a slow startup cannot leave another window a stale list.
+    const start = async () => {
+      await store.refreshWidgetInstances()
+      await autoRunWidgets(store, mcpLaunch)
+    }
+    if (window.et.isWebApp) return start()
+    return navigator.locks.request('electerm-widget-autorun', start)
+  }
+
+  async function autoRunWidgets (store, mcpLaunch) {
     const items = store.autoRunWidgets || []
-    // A renderer that just loaded finds the instances still running in the main
-    // process (refreshWidgetInstances runs first, see load-data.js): starting
-    // them again would only raise "already has a running instance"
     const running = new Set(store.widgetInstances.map(i => i.widgetId))
     if (running.has('mcp-server')) store.initMcpHandler()
     if (mcpLaunch) {
@@ -358,6 +338,7 @@ export default Store => {
         }
         // runWidget refreshes the instance list from the main process
         await store.runWidget(item.widgetId, runConfig)
+        running.add(item.widgetId)
       } catch (err) {
         console.error(`Failed to autorun widget ${item.widgetId}:`, err)
       }

@@ -1,10 +1,17 @@
 /**
- * on close app
+ * on close window
  */
 
 const { dbAction } = require('./db')
+const { app } = require('electron')
 const log = require('../common/log')
 const globalState = require('./glob-state')
+const {
+  getFocusedWindow,
+  getWindowState,
+  getWindows,
+  setCloseAction
+} = require('./window-manager')
 
 exports.getExitStatus = async () => {
   const res = await dbAction('data', 'findOne', {
@@ -13,46 +20,47 @@ exports.getExitStatus = async () => {
   return res && res.value ? res.value : ''
 }
 
-exports.onClose = async function (e) {
+// Confirm once, before Electron starts closing individual windows.
+exports.beforeQuit = function (event) {
+  if (globalState.get('quitting')) return
+  const win = getFocusedWindow()
+  if (globalState.get('config').confirmBeforeExit && getWindowState(win)?.closeAction) {
+    event.preventDefault()
+    win.webContents.send('confirm-exit', 'quit')
+    return
+  }
+  globalState.set('quitting', true)
+}
+
+exports.onClose = async function (e, win) {
   const config = globalState.get('config')
-  if (config.confirmBeforeExit && globalState.get('closeAction')) {
-    const win = globalState.get('win')
-    win?.webContents.send(
-      'confirm-exit',
-      globalState.get('closeAction')
-    )
-    globalState.set('closeAction', '')
+  const quitting = globalState.get('quitting')
+  const state = getWindowState(win)
+  const closeAction = state?.closeAction
+  // Until the destination accepts the tab, closing it just cancels the
+  // handoff. Its login screen has no exit confirmation listener.
+  if (!quitting && config.confirmBeforeExit && closeAction && !state.initialTab) {
+    win.webContents.send('confirm-exit', closeAction)
+    setCloseAction(win, '')
     return e.preventDefault()
   }
-  log.debug('Closing app')
-  const childPid = globalState.get('childPid')
-  childPid && process.kill(childPid)
-  globalState.set('serverInited', false)
-  process.on('uncaughtException', function () {
+  if (getWindows().length > 1 && !quitting) {
+    log.debug('Closing window')
+    return
+  }
+  if (globalState.get('serverInited')) {
+    log.debug('Closing app')
     const childPid = globalState.get('childPid')
     childPid && process.kill(childPid)
-    process.exit(0)
-  })
-  log.debug('Child process killed')
-  // await dbAction('data', 'update', {
-  //   _id: 'exitStatus'
-  // }, {
-  //   value: 'ok',
-  //   _id: 'exitStatus'
-  // }, {
-  //   upsert: true
-  // })
-  // await dbAction('data', 'update', {
-  //   _id: 'sessions'
-  // }, {
-  //   value: null,
-  //   _id: 'sessions'
-  // }, {
-  //   upsert: true
-  // })
-  // log.debug('session saved')
-  clearTimeout(globalState.get('timer'))
-  globalState.set('win', null)
-  const app = globalState.get('app')
-  app.quit && app.quit()
+    globalState.set('serverInited', false)
+    process.on('uncaughtException', function () {
+      const childPid = globalState.get('childPid')
+      childPid && process.kill(childPid)
+      process.exit(0)
+    })
+    log.debug('Child process killed')
+  }
+  if (!quitting) {
+    app.quit()
+  }
 }

@@ -68,8 +68,41 @@ describe('parseBookmarkImport', () => {
     assert.throws(() => parseBookmarkImport({
       bookmarks: [valid], bookmarkGroups: [{ id: ['bad'] }]
     }), /bookmarkGroups\[0\]\.id/)
-    const compatible = [{ host: 'new.example' }, { host: 'legacy.example', id: 42 }]
-    assert.deepEqual(parseBookmarkImport(compatible).bookmarks, compatible)
+    assert.throws(() => parseBookmarkImport({ ...valid, _id: 'other' }), /Inconsistent bookmarks/)
+  })
+
+  test('rejects numeric zero before generating IDs can break folder references', () => {
+    for (const id of [{ id: 0 }, { _id: 0 }, { id: 'saved', _id: 0 }, { id: 0, _id: 'saved' }]) {
+      assert.throws(() => parseBookmarkImport({
+        bookmarks: [{ host: 'a', ...id }],
+        bookmarkGroups: [{ id: 'home', bookmarkIds: [0] }]
+      }), /Invalid bookmarks/)
+    }
+    assert.throws(() => parseBookmarkImport({
+      bookmarks: [], bookmarkGroups: [{ id: 0 }]
+    }), /Invalid bookmarkGroups/)
+    assert.equal(parseBookmarkImport([{ _id: '0' }]).bookmarks[0].id, '0')
+  })
+
+  test('assigns distinct IDs and uses legacy storage IDs before building group memberships', () => {
+    const { bookmarks, bookmarkGroups } = parseBookmarkImport({
+      bookmarks: [{ host: 'one' }, { host: 'two' }, { host: 'old', _id: 'old' }, { id: 42 }],
+      bookmarkGroups: [{ _id: 'group', bookmarkIds: ['old'] }]
+    })
+    assert.ok(bookmarks[0].id && bookmarks[1].id)
+    assert.notEqual(bookmarks[0].id, bookmarks[1].id)
+    assert.deepEqual(bookmarks[2], { host: 'old', id: 'old' })
+    assert.equal(bookmarks[3].id, 42)
+    assert.deepEqual(bookmarkGroups, [{ id: 'group', bookmarkIds: ['old'] }])
+  })
+
+  test('rejects duplicate normalized IDs unless the importer merges by ID', async () => {
+    const { normalizeImportIds } = await import('../../client/common/validate-import-ids.js')
+    const rows = [{ _id: 'same' }, { id: 'same' }]
+    for (const name of ['quickCommands', 'triggers', 'bookmarks']) {
+      assert.throws(() => normalizeImportIds(rows, name), /Duplicate/)
+    }
+    assert.deepEqual(parseBookmarkImport(rows).bookmarks, [{ id: 'same' }, { id: 'same' }])
   })
 
   test('an object that is not bookmarks is reported instead of importing nothing', () => {

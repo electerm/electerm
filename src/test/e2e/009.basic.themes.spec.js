@@ -3,16 +3,12 @@ const {
   test: it, expect: playwrightExpect
 } = require('@playwright/test')
 const { describe } = it
-const { join } = require('node:path')
-const { DatabaseSync } = require('node:sqlite')
-const { userConfigId } = require('../../app/common/constants')
-const defaultUserName = require('../../app/common/default-user-name')
+const { seedStartupConfig } = require('./common/isolated-data')
 it.setTimeout(100000)
 const delay = require('./common/wait')
 const log = require('./common/log')
 const { expect } = require('./common/expect')
 const appOptions = require('./common/app-options')
-const { seedIsolatedData } = require('./common/isolated-data')
 const e = require('./common/lang')
 const extendClient = require('./common/client-extend')
 
@@ -29,27 +25,13 @@ describe('terminal themes', function () {
     const { defaultThemeLight } = await import('../../client/common/theme-defaults.js')
     const theme = defaultThemeLight()
     theme.uiThemeConfig.main = theme.themeConfig.background = 'rgb(237, 237, 237)'
-    const db = new DatabaseSync(join(appOptions.env.DATA_PATH, 'users', defaultUserName, 'electerm.db'))
-    try {
-      db.exec('CREATE TABLE terminalThemes (_id TEXT PRIMARY KEY, data TEXT)')
-      db.prepare('INSERT INTO terminalThemes VALUES (?, ?)').run('imported', JSON.stringify({
-        name: 'Imported', uiThemeConfig: theme.uiThemeConfig, themeConfig: theme.themeConfig
-      }))
-    } finally {
-      db.close()
-    }
-    await checkLightStartup('imported')
+    await checkLightStartup('imported', {
+      name: 'Imported', uiThemeConfig: theme.uiThemeConfig, themeConfig: theme.themeConfig
+    })
   })
 
-  async function checkLightStartup (theme) {
-    const db = new DatabaseSync(join(appOptions.env.DATA_PATH, 'users', defaultUserName, 'electerm_data.db'))
-    try {
-      db.prepare('INSERT INTO data (_id, data) VALUES (?, ?)').run(userConfigId, JSON.stringify({
-        theme, allowMultiInstance: true, initDefaultTabOnStart: false
-      }))
-    } finally {
-      db.close()
-    }
+  async function checkLightStartup (theme, importedTheme) {
+    seedStartupConfig(appOptions.env.DATA_PATH, { theme, initDefaultTabOnStart: false }, importedTheme)
 
     const app = await electron.launch(appOptions)
     try {
@@ -207,7 +189,6 @@ describe('terminal themes', function () {
         return config?.theme === window.store.config.theme
       })).toBe(true)
       await app.close()
-      seedIsolatedData(appOptions.env.DATA_PATH)
       app = await electron.launch(appOptions)
       const reopened = await app.firstWindow()
       await openThemeSettings(reopened)
@@ -374,8 +355,6 @@ describe('terminal themes', function () {
       await expect(rows.locator('.elli')).toHaveText(['IR_Black'])
       await app.close()
       app = null
-      // Restore the test profile's multi-instance flag before relaunching.
-      seedIsolatedData(appOptions.env.DATA_PATH)
 
       const reopened = await openThemes()
       await reopened.panel.getByRole('tab', { name: e('favorites') }).click()

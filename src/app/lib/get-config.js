@@ -2,7 +2,7 @@ const { isDeepStrictEqual } = require('node:util')
 const { dbAction } = require('./db')
 const defaultSetting = require('../common/config-default')
 const getPort = require('./get-port')
-const { userConfigId, userNoEncryptConfigId } = require('../common/constants')
+const { userConfigId } = require('../common/constants')
 const generate = require('../common/uid')
 const globalState = require('./glob-state')
 
@@ -37,10 +37,21 @@ function migrateLeftSideBarIcons (userConfig) {
   }
 }
 
-exports.getConfig = async (inited) => {
+// Apply upgrades to the base of partial preference saves as well as reads.
+async function getDbConfig () {
   const userConfig = await dbAction('data', 'findOne', {
     _id: userConfigId
   }) || {}
+  delete userConfig.allowMultiInstance
+  migrateRightClickBehavior(userConfig)
+  migrateLeftSideBarIcons(userConfig)
+  return userConfig
+}
+
+exports.getDbConfig = getDbConfig
+
+exports.getConfig = async (inited) => {
+  const userConfig = await getDbConfig()
   const credentials = { salt: userConfig.salt, hashedPassword: userConfig.hashedPassword }
   delete userConfig._id
   delete userConfig.host
@@ -48,8 +59,6 @@ exports.getConfig = async (inited) => {
   delete userConfig.tokenElecterm
   delete userConfig.hashedPassword
   delete userConfig.salt
-  migrateRightClickBehavior(userConfig)
-  migrateLeftSideBarIcons(userConfig)
   const port = inited
     ? globalState.get('config').port
     : await getPort()
@@ -64,18 +73,4 @@ exports.getConfig = async (inited) => {
     credentials,
     config
   }
-}
-
-exports.getDbConfig = async () => {
-  const userConfig = await dbAction('data', 'findOne', {
-    _id: userConfigId
-  }) || {}
-  return userConfig
-}
-
-exports.getUserConfigNoEnc = async () => {
-  const userConfig = await dbAction('data', 'findOne', {
-    _id: userNoEncryptConfigId
-  }) || {}
-  return userConfig
 }

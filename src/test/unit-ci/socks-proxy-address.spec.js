@@ -14,6 +14,8 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const net = require('net')
+const tls = require('tls')
+const { selfSignedCert, trustCertificate, startProxy, connected } = require('../common/connect-proxy')
 const { once } = require('events')
 const { createServer, auth } = require('socksv5-server')
 
@@ -100,7 +102,7 @@ test('a socks5 proxy given by ipv6 address is reachable', async () => {
   }
 })
 
-test('an http proxy given by ipv6 address is reachable, with a bracketed Host header', async () => {
+test('an IPv6 HTTP proxy receives the destination authority in Host', async () => {
   const proxy = await startHttpProxy()
   try {
     const { socket } = await socks({
@@ -111,12 +113,7 @@ test('an http proxy given by ipv6 address is reachable, with a bracketed Host he
     })
     socket.destroy()
     assert.match(proxy.seen[0], /^CONNECT example\.com:80 HTTP\/1\.1\r\n/)
-    // `host` is what goes in the Host header, and an ipv6 literal needs the
-    // brackets there even though the connection address must not have them
-    assert.ok(
-      proxy.seen[0].includes(`Host: [${V6}]:${proxy.port}`),
-      `Host header was ${JSON.stringify(proxy.seen[0])}`
-    )
+    assert.match(proxy.seen[0], /^Host: example\.com:80$/im)
   } finally {
     await close(proxy.server)
   }
@@ -134,7 +131,9 @@ test('HTTP CONNECT brackets the IPv6 destination exactly once', async () => {
         readyTimeout: 5000
       })
       socket.destroy()
-      assert.equal(proxy.seen.shift().split('\r\n')[0], 'CONNECT [2001:db8::1]:2121 HTTP/1.1')
+      const request = proxy.seen.shift()
+      assert.equal(request.split('\r\n')[0], 'CONNECT [2001:db8::1]:2121 HTTP/1.1')
+      assert.ok(request.includes('Host: [2001:db8::1]:2121'))
     }
   } finally {
     await close(proxy.server)
@@ -151,7 +150,7 @@ test('an http proxy given by ipv4 address still works', async () => {
       readyTimeout: 5000
     })
     socket.destroy()
-    assert.ok(proxy.seen[0].includes(`Host: 127.0.0.1:${proxy.port}`))
+    assert.match(proxy.seen[0], /^Host: example\.com:80$/im)
   } finally {
     await close(proxy.server)
   }
@@ -225,4 +224,50 @@ test('an http proxy gets the plain user name and password', async () => {
   } finally {
     await close(proxy.server)
   }
+})
+
+test('HTTPS verifies the proxy identity and preserves a greeting sent with CONNECT', {
+  skip: !tls.setDefaultCACertificates, timeout: 10000
+}, async t => {
+  const credentials = selfSignedCert()
+  const seen = []
+  const greeting = 'SSH-2.0-test\r\n'
+  const proxy = await startProxy(t, (request, socket) => {
+    seen.push([socket.servername, request.url, request.headers.host])
+    socket.write(connected + greeting)
+    socket.once('data', data => socket.end(data))
+  }, credentials)
+  const options = { host: 'example.com', port: 22, proxy, readyTimeout: 5000 }
+  await assert.rejects(socks(options), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' })
+  trustCertificate(t, credentials.cert)
+  for (const hostname of ['127.0.0.1', 'localhost']) {
+    const { socket } = await socks({ ...options, proxy: proxy.replace('127.0.0.1', hostname) })
+    try {
+      assert.equal(socket.authorized, true)
+      assert.deepEqual(seen.shift(), [hostname === 'localhost' ? 'localhost' : false, 'example.com:22', 'example.com:22'])
+      const [banner] = await once(socket, 'data')
+      assert.equal(banner.toString(), greeting)
+      socket.write('ping')
+      const [data] = await once(socket, 'data')
+      assert.equal(data.toString(), 'ping')
+    } finally {
+      socket.destroy()
+    }
+  }
+})
+
+test('a rejected CONNECT closes the socket and reports the proxy status', { timeout: 5000 }, async t => {
+  const closed = []
+  const proxy = await startProxy(t, (request, socket) => {
+    closed.push(once(socket, 'end'))
+    socket.resume()
+    socket.write('HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n')
+  })
+  await assert.rejects(socks({ proxy, host: 'example.com', port: 22 }), /Proxy CONNECT failed .*407/)
+  await Promise.all(closed)
+})
+
+test('a proxy that never answers CONNECT cannot hold a session open', { timeout: 5000 }, async t => {
+  const proxy = await startProxy(t, () => {})
+  await assert.rejects(socks({ proxy, host: 'example.com', port: 22, readyTimeout: 100 }), /CONNECT timed out/)
 })

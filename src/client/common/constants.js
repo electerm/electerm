@@ -22,6 +22,8 @@ export const logoPath3 = logoPath3Ref.replace(/^\//, '') + '?ver=' + packInfo.ve
 export const maxEditFileSize = 1024 * 3000
 export const defaultBookmarkGroupId = 'default'
 export const newBookmarkIdPrefix = 'new-bookmark'
+// Legacy backups may use numeric IDs. Only draft IDs carry the prefix.
+export const isNewBookmarkId = id => typeof id === 'string' && id.startsWith(newBookmarkIdPrefix)
 export const unexpectedPacketErrorDesc = 'Unexpected packet'
 export const noTerminalBgValue = '[🚫]'
 export const textTerminalBgValue = '[📝]'
@@ -158,18 +160,26 @@ export const terminalLocalType = 'local'
 export const terminalFtpType = 'ftp'
 export const terminalSpiceType = 'spice'
 export const remoteDesktopTypes = new Set([terminalRdpType, terminalVncType, terminalSpiceType, terminalRemoteType])
-export const openedSidebarKey = 'opened-sidebar'
-export const sidebarPinnedKey = 'sidebar-pinned'
-export const leftSideBarOpenKey = 'left-side-bar-open'
-export const pinnedQuickCommandBarKey = 'pinned-quick-command-bar'
-export const leftSidePanelWidthKey = 'left-sidebar-width'
-export const rightSidebarWidthKey = 'right-sidebar-width'
-export const rightPanelPinnedKey = 'right-panel-pinned'
-export const cmdHistoryInRightPanelKey = 'cmd-history-in-right-panel'
-export const quickCommandsInRightPanelKey = 'quick-commands-in-right-panel'
-export const addPanelWidthLsKey = 'addPanelWidth'
-export const layoutSplitsLsKey = 'layout-splits'
-export const sftpDefaultSortSettingKey = 'sftp-default-sort'
+// Keep the original keys for existing single-window profiles and web.
+export const windowStorageKeys = new Set()
+function windowKey (key) {
+  const id = window.pre?.windowSlot ? key + ':' + window.pre.windowSlot : key
+  windowStorageKeys.add(id)
+  return id
+}
+export const layoutLsKey = windowKey('layout')
+export const openedSidebarKey = windowKey('opened-sidebar')
+export const sidebarPinnedKey = windowKey('sidebar-pinned')
+export const leftSideBarOpenKey = windowKey('left-side-bar-open')
+export const pinnedQuickCommandBarKey = windowKey('pinned-quick-command-bar')
+export const leftSidePanelWidthKey = windowKey('left-sidebar-width')
+export const rightSidebarWidthKey = windowKey('right-sidebar-width')
+export const rightPanelPinnedKey = windowKey('right-panel-pinned')
+export const cmdHistoryInRightPanelKey = windowKey('cmd-history-in-right-panel')
+export const quickCommandsInRightPanelKey = windowKey('quick-commands-in-right-panel')
+export const addPanelWidthLsKey = windowKey('addPanelWidth')
+export const layoutSplitsLsKey = windowKey('layout-splits')
+export const sftpDefaultSortSettingKey = windowKey('sftp-default-sort')
 export const qmSortByFrequencyKey = 'qm-sort-by-frequency'
 export const qmGroupByLabelKey = 'qm-group-by-label'
 export const qmCollapsedLabelsKey = 'qm-collapsed-labels'
@@ -297,7 +307,6 @@ export const webAppHiddenSettings = [
   'opacity',
   'useSystemTitleBar',
   'checkUpdateOnStart',
-  'allowMultiInstance',
   'disableDeveloperTool'
 ]
 export const defaultEnvLang = 'en_US.UTF-8'
@@ -322,10 +331,10 @@ export const rendererTypes = {
   dom: 'dom',
   webGL: 'webGL'
 }
-export const expandedKeysLsKey = 'expanded-keys'
-export const startupWorkspaceLsKey = 'startup-workspace'
+export const expandedKeysLsKey = windowKey('expanded-keys')
+export const startupWorkspaceLsKey = windowKey('startup-workspace')
 export const resolutionsLsKey = 'custom-resolution-key'
-export const checkedKeysLsKey = 'checked-keys'
+export const checkedKeysLsKey = windowKey('checked-keys')
 export const quickCommandLabelsLsKey = 'quick-command-label'
 export const localAddrBookmarkLsKey = 'local-addr-bookmark-keys'
 export const treeSortLsKey = 'tree-sort'
@@ -355,7 +364,7 @@ export const terminalSettingWikiLinks = {
 }
 export const aiChatModeLsKey = 'ai-chat-mode'
 export const aiAutoCompressLsKey = 'ai-auto-compress'
-export const lastAiChatSessionIdKey = 'last-ai-chat-session-id'
+export const lastAiChatSessionIdKey = windowKey('last-ai-chat-session-id')
 export const aiTermOfUseConfirmedLsKey = 'ai-term-of-use-confirmed'
 export const syncTermOfUseConfirmedLsKey = 'sync-term-of-use-confirmed'
 export const modals = {

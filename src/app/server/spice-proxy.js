@@ -149,7 +149,7 @@ function createRawSocket (host, port, options = {}) {
   const { proxy, readyTimeout = 15000 } = options
 
   if (proxy) {
-    log.debug(`${LOG_PREFIX} Connecting through proxy: ${proxy}`)
+    log.debug(`${LOG_PREFIX} Connecting through proxy`)
     return proxySock({
       readyTimeout,
       host,

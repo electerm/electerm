@@ -16,6 +16,7 @@ const tables = [
   'bookmarks',
   'bookmarkGroups',
   'addressBookmarks',
+  'addressBookmarksLocal',
   'terminalThemes',
   'lastStates',
   'data',

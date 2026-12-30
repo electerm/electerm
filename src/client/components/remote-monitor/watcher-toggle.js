@@ -5,8 +5,7 @@
  * when the session started, so both have to be written: the bookmark for the
  * next connection (and the bookmark form), the tab for what is on screen now.
  */
-import { settingMap } from '../../common/constants'
-import { toggleWatcher } from '../../common/custom-watcher'
+import { normalizeWatcher, toggleWatcher } from '../../common/custom-watcher.js'
 
 export function setWatcherEnabled (tab, id) {
   if (!tab) {
@@ -18,5 +17,11 @@ export function setWatcherEnabled (tab, id) {
   if (!tab.srcId) {
     return
   }
-  window.store.editItem(tab.srcId, { watchers }, settingMap.bookmarks)
+  // Another window may have edited or removed watchers since this tab
+  // connected. Apply just the selected flag to the current bookmark.
+  const toggled = watchers.find(watcher => watcher.id === id)
+  const bookmark = window.store.bookmarks.find(item => item.id === tab.srcId)
+  if (!toggled || !Array.isArray(bookmark?.watchers)) return
+  const current = bookmark.watchers.find(watcher => normalizeWatcher(watcher)?.id === id)
+  if (current) current.enabled = toggled.enabled
 }

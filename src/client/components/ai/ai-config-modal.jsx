@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { Modal } from 'antd'
 import { auto } from 'manate/react'
 import { getAIConfigsLabel, isAIDisabled } from '../../common/ai-feature'
@@ -28,6 +28,7 @@ export function useAIConfig (onMissing) {
 // Keep the caller mounted. Only the saved profiles and active provider are
 // shared with Settings, not the selection or the narrow-screen navigation.
 const AIConfigModal = auto(function AIConfigModal ({ store, afterClose }) {
+  useLayoutEffect(() => window.et.deferProfileRefresh?.(settingMap.aiConfigs), [])
   const [open, setOpen] = useState(true)
   const [selected, setSelected] = useState(() => store.activeAIConfig || store.newAIConfig())
   const [mobileView, setMobileView] = useState('content')

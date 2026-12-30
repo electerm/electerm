@@ -2,7 +2,8 @@
  * socks proxy wrapper
  */
 
-const { request } = require('http')
+const http = require('http')
+const https = require('https')
 const { isIP } = require('net')
 const { unescape } = require('querystring')
 const formatHostPort = require('../common/format-host-port')
@@ -58,37 +59,49 @@ module.exports = (initOptions) => {
   const username = unescape(proxyURL.username)
   const password = unescape(proxyURL.password)
   const proxyPort = Number(proxyURL.port)
-  const proxyHost = proxyURL.host
   if (protocol === 'http:' || protocol === 'https:') {
+    const secure = protocol === 'https:'
+    const transport = secure ? https : http
+    const proxyHost = plainHostname(hostname)
+    const destination = formatHostPort(host, port)
     return new Promise((resolve, reject) => {
       const opts = {
         agent: false,
         protocol,
-        // same bracket problem as the socks branch below: http.request
-        // connects to hostname, so '[::1]' goes to dns.lookup and fails.
-        // `host` stays as proxyURL.host, where the brackets belong, since it
-        // is what ends up in the Host header
-        hostname: plainHostname(hostname),
+        hostname: proxyHost,
         port: proxyPort,
-        host: proxyHost,
-        path: formatHostPort(host, port),
+        path: destination,
         method: 'CONNECT',
-        timeout: readyTimeout,
-        headers: {}
+        headers: { Host: destination }
+      }
+      if (secure) {
+        // CONNECT's Host names the destination. Keep Node from deriving the
+        // proxy's TLS identity from it. IP literals use the socket host, no SNI.
+        opts.servername = isIP(proxyHost) ? '' : proxyHost
       }
       if (username) {
         const auth = Buffer.from(`${username}:${password}`).toString('base64')
         opts.headers['Proxy-Authorization'] = `Basic ${auth}`
       }
-      request(opts)
-        .on('error', (e) => {
-          console.error(`fail to connect proxy: ${e.message}`)
-          reject(e)
-        })
-        .on('connect', (res, socket) => {
-          resolve({ socket })
-        })
-        .end()
+      const req = transport.request(opts)
+      const timer = readyTimeout > 0 && setTimeout(() => {
+        req.destroy(new Error('Proxy CONNECT timed out'))
+      }, readyTimeout)
+      req.once('error', err => {
+        clearTimeout(timer)
+        reject(err)
+      })
+      req.once('connect', (res, socket, head) => {
+        clearTimeout(timer)
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          socket.destroy()
+          return reject(new Error(`Proxy CONNECT failed (HTTP ${res.statusCode})`))
+        }
+        // A server greeting can arrive with the final CONNECT headers.
+        if (head.length) socket.unshift(head)
+        resolve({ socket })
+      })
+      req.end()
     })
   }
   const type = protocol.includes('5') ? 5 : 4

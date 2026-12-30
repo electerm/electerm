@@ -2,6 +2,66 @@ import parseJsonSafe from './parse-json-safe.js'
 
 export const termLSPrefix = 'term:sess:'
 
+let windowKeys
+let scheduled = false
+
+// A reused origin can have less free space than the previous one. The main
+// process still persists these mirrored values, including encrypted sessions.
+const overflow = new Map()
+
+function readRaw (id) {
+  return overflow.get(id) ?? window.localStorage.getItem(id)
+}
+
+function writeRaw (id, value) {
+  try {
+    window.localStorage.setItem(id, value)
+    overflow.delete(id)
+  } catch (err) {
+    if (!windowKeys?.has(id) || err.name !== 'QuotaExceededError') throw err
+    window.localStorage.removeItem(id)
+    overflow.set(id, String(value))
+  }
+}
+
+// Mirror only the window's keys. The workspace is already encrypted here.
+// Coalesce changes from the same action, e.g. closing a group of tabs.
+function changed (id) {
+  if (!windowKeys?.has(id) || scheduled) return
+  scheduled = true
+  queueMicrotask(() => {
+    scheduled = false
+    const snapshot = {}
+    for (const key of windowKeys) snapshot[key] = readRaw(key)
+    window.pre.runGlobalAsync('windowStorage', snapshot).catch(window.store.onError)
+  })
+}
+
+export function restoreWindowStorage (keys, snapshot) {
+  windowKeys = keys
+  overflow.clear()
+  if (!snapshot) return
+  // Reclaim space from removed or shrinking entries before growing any.
+  const growing = []
+  for (const key of keys) {
+    const value = snapshot[key]
+    if (value === null) window.localStorage.removeItem(key)
+    else if (typeof value === 'string') {
+      const old = window.localStorage.getItem(key)
+      if (old === value) continue
+      if (old === null || value.length > old.length) growing.push(key)
+      else writeRaw(key, value)
+    }
+  }
+  for (const key of growing) writeRaw(key, snapshot[key])
+}
+
+export function removeItem (id) {
+  window.localStorage.removeItem(id)
+  overflow.delete(id)
+  changed(id)
+}
+
 // ─── Encryption helpers ───────────────────────────────────────────────────────
 
 // Prefix that marks a value encrypted by this module.
@@ -70,21 +130,22 @@ function clear () {
 
 export function setItem (id, str) {
   try {
-    window.localStorage.setItem(id, str)
+    writeRaw(id, str)
   } catch (e) {
     console.log(e)
     console.log('maybe local storage full, lets reset')
     clear()
-    window.localStorage.setItem(id, str)
+    writeRaw(id, str)
   }
+  changed(id)
 }
 
 export function getItem (id) {
-  return window.localStorage.getItem(id) || ''
+  return readRaw(id) || ''
 }
 
 export function getItemJSON (id, defaultValue) {
-  const str = window.localStorage.getItem(id) || ''
+  const str = getItem(id)
   const r = parseJsonSafe(str)
   if (typeof r === 'string') {
     return defaultValue
@@ -102,7 +163,8 @@ export function setItemJSON (id, obj) {
 // Write without evicting terminal sessions. Callers with their own quota
 // policy can recover by discarding only their own entries.
 export function safeSetItemOnce (id, str) {
-  window.localStorage.setItem(id, window.et.isWebApp ? str : encrypt(str))
+  writeRaw(id, window.et.isWebApp ? str : encrypt(str))
+  changed(id)
 }
 
 export function safeSetItem (id, str) {
@@ -120,14 +182,14 @@ export function safeGetItem (id) {
   if (window.et.isWebApp) {
     return getItem(id)
   }
-  return decrypt(window.localStorage.getItem(id) || '')
+  return decrypt(getItem(id))
 }
 
 export function safeGetItemJSON (id, defaultValue) {
   if (window.et.isWebApp) {
     return getItemJSON(id, defaultValue)
   }
-  const str = decrypt(window.localStorage.getItem(id) || '')
+  const str = decrypt(getItem(id))
   const r = parseJsonSafe(str)
   if (typeof r === 'string') {
     return defaultValue

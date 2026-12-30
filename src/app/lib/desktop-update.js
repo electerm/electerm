@@ -126,7 +126,7 @@ async function startDesktopUpdate ({ tag: requestedTag, mirror, proxy, language 
     if (response !== 0 || job.cancelled) return false
     await launch(plan, process.pid)
     handedOff = true
-    globalState.set('closeAction', '')
+    globalState.set('quitting', true)
     app.quit()
     return true
   } finally {

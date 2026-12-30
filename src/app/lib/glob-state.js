@@ -5,20 +5,15 @@ class GlobalState {
     this._state = {
       win: null,
       config: {},
-      closeAction: '',
       serverInited: false,
-      timer: null,
+      quitting: false,
       childPid: null,
       app: null,
       rawArgs: null,
       loadTime: null,
       initTime: null,
-      watchFilePath: '',
-      oldRectangle: null,
       serverPort: null,
-      isSecondInstance: false,
-      pendingDeepLink: null,
-      pendingVvFile: null
+      isSecondInstance: false
     }
   }
 

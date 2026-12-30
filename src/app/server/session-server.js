@@ -49,6 +49,7 @@ function markConnected () {
 
 let bindTerminalPort
 let terminalSocket
+let localPtyExit
 // Interactive SSH tabs have independent shell/port lifetimes in one worker.
 const sshShells = new Map()
 
@@ -239,14 +240,7 @@ if (type === 'rdp') {
         detectXmodemMarker(combinedData.toString('utf8'))
       }
 
-      // Check for xmodem protocol before sending to client
-      const xmodemConsumed = xmodemManager.handleData(pid, combinedData, term, ws)
-      if (xmodemConsumed) {
-        sendTimeout = null
-        return
-      }
-
-      // Not zmodem, trzsz, or xmodem data, send to WebSocket
+      // XMODEM has already seen the raw input before batching.
       sendOutput(combinedData)
       sendTimeout = null
     }
@@ -286,11 +280,6 @@ if (type === 'rdp') {
         term.off('data', term._wsDataHandler)
       } catch (_) {}
     }
-    if (term._wsPortDataHandler && term.port) {
-      try {
-        term.port.removeListener('data', term._wsPortDataHandler)
-      } catch (_) {}
-    }
     if (term._wsCloseHandler && typeof term.off === 'function') {
       try {
         term.off('close', term._wsCloseHandler)
@@ -323,15 +312,8 @@ if (type === 'rdp') {
         detectXmodemMarker(text)
       }
 
-      // Check if xmodem session is active and handle data.
-      // For serial terminals (term.port exists) a raw port listener (registered below)
-      // bypasses rxLineEnding transformation and feeds raw bytes to xmodem.
-      if (xmodemManager.isActive(pid)) {
-        if (!term.port) {
-          // Non-serial fallback (should not normally happen)
-          term.writeLog(data)
-          xmodemManager.handleData(pid, data, term, ws)
-        }
+      // Serial and telnet streams have already offered their raw bytes below.
+      if (!term.port && xmodemManager.handleData(pid, data, onTermData)) {
         return
       }
 
@@ -353,10 +335,6 @@ if (type === 'rdp') {
         }
         const trzszConsumed = trzszManager.handleData(pid, chunk, term, ws)
         if (trzszConsumed) {
-          return
-        }
-        const xmodemConsumed = xmodemManager.handleData(pid, chunk, term, ws)
-        if (xmodemConsumed) {
           return
         }
         sendOutput(chunk)
@@ -407,7 +385,12 @@ if (type === 'rdp') {
       }
     }
     term._wsDataHandler = onTermData
-    term.on('data', onTermData)
+    // Offer raw bytes to XMODEM before line-ending or view conversion. Any
+    // prompt sharing the final packet returns through the same display path.
+    const onPortData = (rawData, display) => {
+      if (!xmodemManager.handleData(pid, rawData, display)) display(rawData)
+    }
+    term.on('data', onTermData, onPortData)
 
     // Serial UI output (hex view lines, a view redraw, the byte cursor) is
     // the received bytes drawn another way, not new output: it goes out in
@@ -429,19 +412,6 @@ if (type === 'rdp') {
     }
     term._wsUiHandler = onUiData
 
-    // For serial terminals, register a raw data listener directly on the port to
-    // feed binary XMODEM data to xmodemManager without rxLineEnding transformation.
-    if (term.port) {
-      const onPortData = function (rawData) {
-        if (xmodemManager.isActive(pid)) {
-          term.writeLog(rawData)
-          xmodemManager.handleData(pid, rawData, term, ws)
-        }
-      }
-      term._wsPortDataHandler = onPortData
-      term.port.on('data', onPortData)
-    }
-
     let onCloseCalled = false
     // How the pty / ssh channel ended. `null` until the backend reports it, and
     // it stays null when the connection dies without an exit status, which is
@@ -456,7 +426,7 @@ if (type === 'rdp') {
       } catch (_) {}
     }
 
-    function onClose () {
+    function onClose (reason) {
       if (onCloseCalled) return
       // ssh2 closes stdout and stderr separately. The idle side may close
       // first while the other still holds paused data. Its own close follows
@@ -487,12 +457,6 @@ if (type === 'rdp') {
       if (term._wsUiHandler === onUiData) {
         term._wsUiHandler = null
       }
-      if (term._wsPortDataHandler && term.port) {
-        try {
-          term.port.removeListener('data', term._wsPortDataHandler)
-        } catch (_) {}
-        term._wsPortDataHandler = null
-      }
       if (typeof term.off === 'function') {
         try {
           term.off('close', onClose)
@@ -513,7 +477,8 @@ if (type === 'rdp') {
       // Clean up trzsz session
       trzszManager.destroySession(pid)
       // Clean up xmodem session
-      xmodemManager.destroySession(pid)
+      // SerialPort can announce a disconnect before rejecting a queued write.
+      xmodemManager.destroySession(pid, reason instanceof Error ? reason : undefined)
       // Transfer teardown can send control frames. The exit status belongs
       // after all output and control frames and immediately before close.
       if (typeof ws.s === 'function' && ws.readyState === 1) {
@@ -642,6 +607,12 @@ if (type === 'rdp') {
   if (process.parentPort) {
     bindTerminalPort = pid => {
       const term = terminals(pid)
+      if (term.isLocal && process.platform === 'darwin') {
+        // On macOS node-pty delivers the shell's exit from a native thread.
+        // Keep the worker alive for that callback even after cleanup drops
+        // the session from the registry (Electron 22 can otherwise abort).
+        localPtyExit = new Promise(resolve => term.on('exit', resolve))
+      }
       if (term.initOptions.enableSsh !== false) {
         const socket = new TerminalPortSocket(markConnected)
         if (sshShells.has(pid)) {
@@ -980,6 +951,8 @@ main()
 let cleanupCalled = false
 async function exitWorker () {
   await waitForFileLaunches()
+  // A shell ignoring SIGHUP must not hold up application quit.
+  if (localPtyExit) await Promise.race([localPtyExit, new Promise(resolve => setTimeout(resolve, 500))])
   process.exit(0)
 }
 

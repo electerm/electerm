@@ -21,36 +21,28 @@ const e = window.translate
 export default function ProfileFormElem (props) {
   const [form] = Form.useForm()
   const [activeTab, setActiveTab] = useState('ssh')
-  const { profiles } = props.store
   function genId () {
-    let count = profiles.length ? profiles.length : ''
-    let id = 'PROFILE' + count
-    while (profiles.find(d => d.id === id)) {
-      count = count + 1
-      id = 'PROFILE' + count
-    }
+    const { profiles } = props.store
+    let count = profiles.length
+    let id = 'PROFILE' + (count || '')
+    while (profiles.some(p => p.id === id)) id = 'PROFILE' + ++count
     return id
   }
   const handleSubmit = action(async function (res) {
     const { formData } = props
-    const update1 = {
-      ...res,
-      id: genId()
-    }
-    let defaultId = update1.id
+    const id = formData.id || genId()
     if (formData.id) {
-      defaultId = formData.id
       const updated = mergeSshIdentity(formData, res)
       syncSavedSshIdentity(form, updated)
       props.store.editItem(formData.id, updated, settingMap.profiles)
     } else {
-      props.store.addItem(update1, settingMap.profiles)
+      props.store.addItem({ ...res, id }, settingMap.profiles)
       props.store.setSettingItem({
         id: '',
         name: e('profile')
       })
     }
-    window.store.makeSureProfileDefault(defaultId)
+    if (res.isDefault) window.store.makeSureProfileDefault(id)
     message.success(e('saved'))
   })
   const tabsProps = {
