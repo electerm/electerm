@@ -49,7 +49,7 @@ export default function SessionList ({ tabs, config, batch, isMobile }) {
         >
           <span aria-hidden='true' style={{ color: tab.color }}>● </span>{label}
         </button>
-        <button type='button' className='session-list-close' title={e('close')} aria-label={`${e('close')} ${label}`} onClick={() => window.store.delTab(tab.id)}>
+        <button type='button' className='session-list-close' title={e('close')} aria-label={`${e('close')} ${label}`} onClick={() => window.store.closeTab(tab.id)}>
           <CloseOutlined />
         </button>
       </div>

@@ -46,6 +46,7 @@ export default function Modal (props) {
     children,
     footer,
     nativeDialog = false,
+    focusCancel = false,
     maskClosable = true,
     onCancel
   } = props
@@ -61,9 +62,9 @@ export default function Modal (props) {
     if (!open || !nativeDialog) return
     const node = dialog.current
     node.showModal()
-    node.querySelector('.custom-modal-ok-btn')?.focus()
+    node.querySelector(focusCancel ? '.custom-modal-cancel-btn' : '.custom-modal-ok-btn')?.focus()
     return () => node.close()
-  }, [open, nativeDialog])
+  }, [open, nativeDialog, focusCancel])
 
   function handleMaskClick (e) {
     if (e.target === e.currentTarget && maskClosable && onCancel) {

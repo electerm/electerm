@@ -545,7 +545,7 @@ export const socketMixin = {
    * The two buttons on session-status-overlay. The shortcut versions in
    * shortcut-control.jsx act on the *active* tab; these act on this pane's own
    * tab, so a click can never hit a neighbour, and they go through the same
-   * store calls (reloadTab captures the buffer for replay, delTab removes the
+   * store calls (reloadTab captures the buffer for replay, closeTab removes the
    * tab) as the shortcuts.
    */
   handleReloadStoppedSession () {
@@ -554,7 +554,7 @@ export const socketMixin = {
   },
 
   handleCloseStoppedSession () {
-    this.props.delTab(this.props.tab.id)
+    window.store.closeTab(this.props.tab.id)
   },
 
   /**

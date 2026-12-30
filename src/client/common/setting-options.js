@@ -10,6 +10,7 @@ export const commonSettingToggles = [
   'checkUpdateOnStart',
   'useSystemTitleBar',
   'confirmBeforeExit',
+  'confirmBeforeCloseTab',
   'hideIP',
   'disableDeveloperTool',
   'switchTabOnHover',
