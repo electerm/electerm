@@ -92,9 +92,11 @@ Click the video before using a shortcut. By default, Ctrl+C sends Ctrl+C. Enable
 - On Linux, hosting requires an X11 session and the XTest library (`libxtst6` on Ubuntu). On x64 and ARM64, standard packages require glibc 2.29 or newer for RobotJS. Legacy packages use [RobotJS builds for Ubuntu 18.04](https://github.com/electerm/robotjs-prebuild) that work with glibc 2.27. ARMv7, RISC-V, PowerPC and LoongArch support viewing only.
 - On Windows, control is limited to applications the running user can control.
 
-Sessions require an unlocked desktop. If the desktop is locked at startup, unlock it and start listening manually. There is no audio, clipboard sync or file transfer. Changes to the display configuration can end the session.
+Start a session with both desktops unlocked. If the host desktop is locked at startup, unlock it and start listening manually.
 
-On Linux, Electerm checks for screen lock every half second. Some X11 screen lockers do not report their state to Electron. Stop sharing before locking or leaving the computer.
+**Locking the host keeps an established session running.** The operating system may restrict video or input, or end screen capture. Choose **Stop sharing** to end access. Locking the viewer or suspending either computer ends the session. Locking an idle host stops it from listening.
+
+On Linux, Electerm checks for screen lock every half second. Some X11 screen lockers do not report their state to Electron. Changes to the display configuration can end the session. There is no audio, clipboard sync or file transfer.
 
 Remote sends key positions using the host's keyboard layout. RobotJS can only map printable keys with a single ASCII character. Electerm skips unsupported keys such as `ß` on a German keyboard. If the host's keyboard layout is unavailable, Electerm assumes a US layout.
 

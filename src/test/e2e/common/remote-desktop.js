@@ -218,6 +218,12 @@ module.exports = async function remoteDesktop () {
     await expect.poll(() => video.evaluate(el => el.videoWidth), { timeout: 10000 }).toBeGreaterThan(0)
     await expect(remote).toHaveAccessibleName('Electerm Remote · Sharing desktop (1)')
     await expect(sharing.locator('.remote-sharing')).toHaveCount(0)
+    // A simulated host lock leaves the same session running. The test
+    // capture and input adapters below continue to supply video and input.
+    const sessionId = await sharing.evaluate(() => window.store.remoteSessions[0].id)
+    await host.evaluate(({ powerMonitor }) => { powerMonitor.emit('lock-screen') })
+    expect(await sharing.evaluate(() => window.store.remoteSessions[0]?.id)).toBe(sessionId)
+    expect(await sharing.evaluate(() => window.testTrack.enabled && window.testTrack.readyState === 'live')).toBe(true)
     const quality = page.locator('.remote-session-control-right .ant-select')
     const constraints = () => sharing.evaluate(() => window.testTrack.getConstraints())
     await expect(quality).toContainText('720p')

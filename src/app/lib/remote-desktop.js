@@ -102,6 +102,11 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
     entry.stopped = true
     link.close('Sharing stopped.')
   }
+  function onLock () {
+    // For an established host session, the OS decides whether screen
+    // capture and input remain available while the desktop is locked.
+    if (sharing !== entry || entry.step !== 'connected') stop()
+  }
   function revoke (revoked) {
     if (revoked === documentId) stop()
   }
@@ -141,7 +146,7 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
     }
   }
   documents.on('revoke', revoke)
-  const unwatch = platform.watchSession(powerMonitor, stop)
+  const unwatch = platform.watchSession(powerMonitor, stop, onLock)
   const starting = hosting
     ? passwords.credentials(internet ? passwords.createTemporaryPassword() : temporaryPassword(owner, documentId)).then(link.listen)
     : link.connect(internet ? room : sdp, password)

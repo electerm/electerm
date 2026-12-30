@@ -99,18 +99,30 @@ test('only the hosting document handles a remote invitation and control across w
   assert.equal(control.handle.mock.callCount(), 0)
   assert.equal(host.close.mock.callCount(), 0)
 
+  // One desktop can host an incoming session and view a different one.
+  // Locking it only closes the outgoing viewer.
+  second.call('connect', 'outgoing', options)
+  const outgoing = links.at(-1)
+  powerMonitor.emit('lock-screen')
+  assert.equal(outgoing.close.mock.callCount(), 1)
+  assert.equal(host.close.mock.callCount(), 0)
+  assert.equal(control.release.mock.callCount(), 0)
+  assert.equal((await second.call('hostState')).otherHostStep, 'connected')
+  assert.deepEqual(second.messages.pop()[1], { id: 'outgoing', type: 'closed', value: undefined, stopped: true })
+
   second.call('connect', 'viewer', options)
+  const viewer = links.at(-1)
   first.win.webContents.emit('did-navigate')
   await expectOther(null)
   assert.equal(control.release.mock.callCount(), 1)
-  assert.equal(links[1].close.mock.callCount(), 0)
+  assert.equal(viewer.close.mock.callCount(), 0)
   first.login()
   first.messages.length = 0
   second.call('listen', 'other', options)
   assert.deepEqual(first.messages, [changed])
   assert.equal((await first.call('hostState')).otherHostStep, 'starting')
   second.win.webContents.emit('destroyed')
-  assert.equal(links[1].close.mock.callCount(), 1)
+  assert.equal(viewer.close.mock.callCount(), 1)
   assert.equal((await first.call('hostState')).otherHostStep, null)
 
   // The desktop can lock during login before Electron emits lock-screen.
