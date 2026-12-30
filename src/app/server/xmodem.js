@@ -4,6 +4,10 @@ const { Xmodem } = require('xmodem2')
 const generate = require('../common/uid')
 const sanitizeFilename = require('../common/sanitize-filename')
 
+const EOT = 0x04
+const ACK = 0x06
+const CAN = 0x18
+
 const XMODEM_STATE = {
   IDLE: 'idle',
   RECEIVING: 'receiving',
@@ -41,10 +45,14 @@ class XmodemSession {
     this.sendToClient({ event })
   }
 
-  handleData (data) {
+  handleData (data, onOutput) {
     if (!this.isActive()) return false
     const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data)
-    if (this.modem) return this.modem.feed(bytes)
+    if (onOutput) this.onOutput = onOutput
+    if (this.modem) {
+      this.feed(bytes)
+      return true
+    }
     // A handshake can arrive between the two messages from the renderer.
     if (this.pending.length + bytes.length > 4096) {
       this.finish(new Error('Too much data before file selection'))
@@ -54,12 +62,43 @@ class XmodemSession {
     return true
   }
 
+  feed (bytes) {
+    const modem = this.modem
+    // A device may append its shell prompt to the final ACK or EOT. feed()
+    // returns no offset. Split receives at possible EOTs and let the library
+    // distinguish a real terminator from a byte inside a binary block.
+    let offset = 0
+    if (this.state === XMODEM_STATE.SENDING && modem.active) {
+      modem.feed(bytes)
+      const ack = modem.active ? -1 : bytes.indexOf(ACK)
+      offset = ack < 0 ? bytes.length : ack + 1
+    } else {
+      while (modem.active && offset < bytes.length) {
+        const eot = bytes.indexOf(EOT, offset)
+        const end = eot < 0 ? bytes.length : eot + 1
+        modem.feed(bytes.subarray(offset, end))
+        offset = end
+      }
+    }
+    this.term.writeLog?.(bytes.subarray(0, offset))
+    if (offset < bytes.length) {
+      this.pending = Buffer.concat([this.pending, bytes.subarray(offset)])
+    }
+  }
+
+  writeRaw (data) {
+    const raw = Buffer.from(data)
+    if (this.term.writeRaw) this.term.writeRaw(raw)
+    else this.term.write(raw)
+  }
+
   setSendFiles (files) {
     if (this.state !== XMODEM_STATE.WAITING_FILES) return
     try {
       if (files?.length !== 1) throw new Error('XMODEM sends one file at a time')
       const file = files[0]
-      this.fd = fs.openSync(file.path, 'r')
+      // Opening a FIFO for reading must not stall the session before fstat.
+      this.fd = fs.openSync(file.path, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK)
       const stat = fs.fstatSync(this.fd)
       if (!stat.isFile()) throw new Error('Select a regular file')
       this.state = XMODEM_STATE.SENDING
@@ -87,8 +126,9 @@ class XmodemSession {
         file = path.join(dir, safeName + '.' + generate())
         this.fd = fs.openSync(file, 'wx')
       }
+      this.downloadPath = file
       this.state = XMODEM_STATE.RECEIVING
-      return this.transfer(file, 0, modem => modem.receive(block => {
+      return this.transfer(file, null, modem => modem.receive(block => {
         // A block must reach the file before we acknowledge it.
         if (fs.writeSync(this.fd, block) !== block.length) throw new Error('Incomplete file write')
       }))
@@ -119,12 +159,7 @@ class XmodemSession {
       })
     }
     const modem = new Xmodem({
-      write: data => {
-        // Bypass txLineEnding conversion for binary serial traffic.
-        const raw = Buffer.from(data)
-        if (this.term.writeRaw) this.term.writeRaw(raw)
-        else this.term.write(raw)
-      },
+      write: data => this.writeRaw(data),
       onProgress: bytes => {
         transferred = bytes
         if (Date.now() - lastUpdate >= 500) progress()
@@ -133,34 +168,56 @@ class XmodemSession {
     this.modem = modem
     try {
       this.sendToClient({ event: 'file-start', name, size })
-      const done = start(modem)
-      if (this.pending.length) modem.feed(this.pending)
+      const early = this.pending
       this.pending = Buffer.alloc(0)
+      const done = start(modem)
+      if (early.length) this.feed(early)
       await done
       if (this.modem !== modem) return
       this.closeFile()
+      size ??= transferred
       progress()
       this.sendToClient({ event: 'file-complete', name, path: file })
+      const output = this.pending
+      const onOutput = this.onOutput
       this.finish()
+      if (output.length) onOutput?.(output)
     } catch (err) {
       if (this.modem === modem) this.finish(err)
     }
   }
 
-  closeFile () {
+  closeFile (discard = false) {
     if (this.fd === undefined) return
     const fd = this.fd
     this.fd = undefined
-    fs.closeSync(fd)
+    const file = this.downloadPath
+    this.downloadPath = null
+    try {
+      if (discard && file) {
+        // Never remove a replacement if the user moved the file mid-transfer.
+        const opened = fs.fstatSync(fd, { bigint: true })
+        const current = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false })
+        if (current?.ino === opened.ino && current.dev === opened.dev) fs.unlinkSync(file)
+      }
+    } finally {
+      fs.closeSync(fd)
+    }
   }
 
   finish (err) {
     clearTimeout(this.selectionTimer)
+    // Once a modem is running it owns the wire cancellation. A selection
+    // failure or cancellation before start still needs to release the peer.
+    if (!this.modem) {
+      try { this.writeRaw([CAN, CAN]) } catch {}
+    }
     this.modem = null
     this.pending = Buffer.alloc(0)
+    this.onOutput = null
     this.state = XMODEM_STATE.IDLE
     try {
-      this.closeFile()
+      this.closeFile(true)
     } catch (closeError) {
       err = err || closeError
     }
@@ -204,8 +261,8 @@ class XmodemManager {
    * Handle data for a terminal
    * @returns {boolean} true if data was consumed
    */
-  handleData (pid, data, term, ws) {
-    return this.sessions.get(pid)?.handleData(data) ?? false
+  handleData (pid, data, onOutput) {
+    return this.sessions.get(pid)?.handleData(data, onOutput) ?? false
   }
 
   /**

@@ -135,9 +135,9 @@ class TerminalSerial extends TerminalBase {
     return [this.port]
   }
 
-  on (event, cb) {
+  on (event, cb, onRawData) {
     if (event === 'data') {
-      const wrapper = (data) => {
+      const display = (data) => {
         const view = this.view.format(data)
         if (view !== null) {
           return cb(Buffer.from(view))
@@ -155,6 +155,7 @@ class TerminalSerial extends TerminalBase {
         }
         cb(isBuffer ? Buffer.from(str, 'latin1') : str)
       }
+      const wrapper = onRawData ? data => onRawData(data, display) : display
       if (!this._onWrappers) {
         this._onWrappers = new Map()
       }

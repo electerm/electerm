@@ -121,6 +121,21 @@ test('XMODEM requests a single file while other protocols still allow multiple s
   assert.deepEqual(dialog.mock.calls.map(call => call.arguments[0].properties.includes('multiSelections')), [false, false, true])
 })
 
+test('XMODEM displays received bytes without a percentage until the final size is known', t => {
+  const lines = []
+  const client = new XmodemClient({ term: { write: line => lines.push(line) } })
+  t.after(() => client.destroy())
+  client.savePath = '/tmp'
+  client.onFileStart('firmware.bin', null)
+  assert.doesNotMatch(lines.at(-1), /100%/)
+  client.onProgress({ transferred: 128, speed: 0 })
+  client._doWriteProgress()
+  assert.match(lines.at(-1), /128 B/)
+  assert.doesNotMatch(lines.at(-1), /%|\/0 B/)
+  client.onFileComplete('firmware.bin', '/tmp/firmware.bin')
+  assert.match(lines.at(-2), /100%.*128 B\/128 B.*\[DONE\]/)
+})
+
 test('a missing file cancels the whole batch and releases the client for the next drag', async t => {
   const term = terminal(t)
   const client = new XmodemClient(term)

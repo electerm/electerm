@@ -82,6 +82,23 @@ test('a lost EOT ACK retries EOT, then reports timeout without success', async t
   assert.equal(session.isActive(), false)
 })
 
+test('a prompt following the final ACK in the same read reaches the terminal after session-end', async t => {
+  const { session, events, source } = setup(t)
+  const output = []
+  session.startSend()
+  const done = session.setSendFiles([{ path: source }])
+  session.handleData(bytes(CRC))
+  session.handleData(bytes(ACK))
+  session.handleData(bytes(ACK))
+  const prompt = Buffer.from('\r\nFlashed\r> ')
+  session.handleData(Buffer.concat([bytes(0, ACK), prompt]), data => {
+    assert.equal(events().at(-1), 'session-end')
+    output.push(data)
+  })
+  await done
+  assert.deepEqual(output, [prompt])
+})
+
 test('receive requests CRC, preserves binary padding and avoids filename collisions', async t => {
   const { session, written, messages, events, dir, source, data, term } = setup(t)
   const sender = new Xmodem({
@@ -111,11 +128,66 @@ test('receive requests CRC, preserves binary padding and avoids filename collisi
 
 test('receive buffers early bytes, sanitizes the filename and accepts an empty file', async t => {
   const { session, messages, dir } = setup(t)
+  const output = []
   session.startReceive()
-  session.handleData(bytes(EOT))
+  session.handleData(bytes(EOT, 62, 32), data => output.push(data))
   await session.setSavePath(dir, '../firmware.bin')
+  assert.deepEqual(output, [Buffer.from('> ')])
   assert.equal(messages.at(-2).path, path.join(dir, '.._firmware.bin'))
   assert.equal(fs.statSync(messages.at(-2).path).size, 0)
+})
+
+test('receive abort removes incomplete output and allows a retry under the same name', async t => {
+  const { session, dir, events } = setup(t)
+  const file = path.join(dir, 'firmware.bin')
+  session.startReceive()
+  const failed = session.setSavePath(dir, 'firmware.bin')
+  session.handleData(bytes(CAN))
+  await failed
+  assert.equal(fs.existsSync(file), false)
+
+  const sender = new Xmodem({ write: data => session.handleData(data) })
+  const sent = sender.send(Buffer.alloc(128, EOT))
+  session.startReceive()
+  const interrupted = session.setSavePath(dir, 'firmware.bin')
+  sender.feed(bytes(CRC))
+  assert.equal(fs.statSync(file).size, 128)
+  session.cancel()
+  sender.cancel()
+  await assert.rejects(sent)
+  await interrupted
+  assert.equal(fs.existsSync(file), false)
+  assert.ok(!events().includes('file-complete'))
+
+  session.startReceive()
+  const retry = session.setSavePath(dir, 'firmware.bin')
+  session.handleData(bytes(EOT))
+  await retry
+  assert.equal(fs.statSync(file).size, 0)
+})
+
+test('cancel never removes a file that replaced the download', async t => {
+  const { session, dir } = setup(t)
+  const file = path.join(dir, 'firmware.bin')
+  session.startReceive()
+  const done = session.setSavePath(dir, 'firmware.bin')
+  fs.renameSync(file, file + '.moved')
+  fs.writeFileSync(file, 'replacement')
+  session.cancel()
+  await done
+  assert.equal(fs.readFileSync(file, 'utf8'), 'replacement')
+})
+
+test('setup failure and selection cancellation release a waiting peer exactly once', async t => {
+  const { session, written, source, events } = setup(t)
+  session.startSend()
+  session.handleData(bytes(CRC))
+  await session.setSendFiles([{ path: source + '.missing' }])
+  assert.deepEqual(events().slice(-2), ['session-error', 'session-end'])
+  session.startSend()
+  session.handleData(bytes(NAK))
+  session.cancel()
+  assert.deepEqual(written, [bytes(CAN, CAN), bytes(CAN, CAN)])
 })
 
 test('selection and filesystem errors release the terminal without reporting success', async t => {

@@ -213,7 +213,7 @@ export class XmodemClient extends TransferClientBase {
   /**
    * Handle file start event
    * @param {string} name - File name
-   * @param {number} size - File size
+   * @param {number|null} size - File size, unknown for a receive
    */
   onFileStart (name, size) {
     this.currentTransfer = {
@@ -256,7 +256,8 @@ export class XmodemClient extends TransferClientBase {
    */
   onFileComplete (name, path) {
     if (this.currentTransfer) {
-      this.currentTransfer.transferred = this.currentTransfer.size || this.currentTransfer.transferred
+      this.currentTransfer.size ??= this.currentTransfer.transferred
+      this.currentTransfer.transferred = this.currentTransfer.size
       this.currentTransfer.path = path
       this._doWriteProgress(true)
       this.writeToTerminal('\r\n')

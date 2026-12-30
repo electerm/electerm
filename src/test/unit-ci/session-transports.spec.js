@@ -197,10 +197,10 @@ function waitForText (emitter, matcher, timeout = 5000) {
 // Collects output through the session's own on('data') hook - the same layer
 // the websocket forwarder uses - so rx line-ending conversion is in the path.
 // Reading term.port directly would bypass it.
-function sessionOutput (term) {
+function sessionOutput (term, onRawData) {
   const chunks = []
   const onData = (data) => chunks.push(data.toString())
-  term.on('data', onData)
+  term.on('data', onData, onRawData)
   const text = () => chunks.join('')
   return {
     text,
@@ -360,7 +360,8 @@ describe('session-serial transport flows', () => {
     term = await sessionSerial.session({
       uid: 'serial-xmodem-ci',
       path: SERIAL_PATH,
-      txLineEnding: '\r\n'
+      txLineEnding: '\r\n',
+      rxLineEnding: 'cr_to_crlf'
     })
     const events = []
     const session = new XmodemSession(term, { s: msg => events.push(msg.event) })
@@ -374,11 +375,17 @@ describe('session-serial transport flows', () => {
       peer.cancel()
     })
     // The binding echoes the bytes written by Electerm to the receiving peer.
-    term.port.on('data', data => peer.feed(data))
+    const output = sessionOutput(term, (data, display) => {
+      if (!peer.feed(data)) display(data)
+    })
     session.startSend()
     const [, result] = await Promise.all([session.setSendFiles([{ path: file }]), peer.receive()])
     assert.deepEqual(Buffer.from(result), original)
     assert.deepEqual(events.slice(-2), ['file-complete', 'session-end'])
+    assert.equal(output.text(), '')
+    term.writeRaw(Buffer.from('ready\r'))
+    await output.waitFor(text => text === 'ready\r\n')
+    output.stop()
   })
 
   test('serial text uses the bookmark encoding and switches on the open port', async () => {
@@ -487,11 +494,16 @@ describe('session-telnet transport flows', () => {
     term.channel.on('error', () => {})
     term.channel.socket.on('error', () => {})
 
-    const output = sessionOutput(term)
+    const raw = []
+    const output = sessionOutput(term, (data, display) => {
+      raw.push(data.toString())
+      display(data)
+    })
 
     // The device ends every line with a bare CR. Without the conversion the
     // next line is printed on top of this one - the #4649 symptom
     await output.waitFor(t => t.includes('Welcome to electerm\r\n'))
+    assert.match(raw.join(''), /Welcome to electerm\r(?!\n)/)
 
     // Enter arrives from the renderer as a CR; the device wants CRLF
     term.write('status\r')
