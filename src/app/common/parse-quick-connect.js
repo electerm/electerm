@@ -43,6 +43,16 @@ function parseRemoteServer (address) {
   }
 }
 
+// The official service always uses normal PKI. The local test broker uses ws.
+function canPinRemoteServer (host) {
+  return host !== 'remote.electerm.org' && host !== '127.0.0.1'
+}
+
+// Unpadded base64url SHA-256 digest, including canonical trailing bits.
+function isRemoteFingerprint (value) {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value)
+}
+
 function isRemoteLanAddress (host) {
   return typeof host === 'string' &&
     /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.)/.test(host) &&
@@ -265,12 +275,17 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     const input = trimmed.replace(/\/+$/, '')
 
     // Internet links carry no password or arbitrary session options.
-    const invite = input.match(/^electerm-remote:\/\/([a-z\d.-]{1,253}:\d{1,5})\/(?:join\/([a-f\d]{32})|host\/([a-f\d]{64}))$/i)
+    const invite = input.match(/^electerm-remote:\/\/([a-z\d.-]{1,253}:\d{1,5})\/(?:join\/([a-f\d]{32})|host\/([a-f\d]{64}))(?:#sha256=([\w-]+))?$/i)
     if (invite) {
-      const [, address, invitation, permanent] = invite
+      const [, address, invitation, permanent, remoteFingerprint] = invite
       const server = parseRemoteServer(address)
-      if (!server) return null
-      return { type: 'electerm-remote', ...server, remoteRoom: (invitation || permanent).toLowerCase() }
+      if (!server || (remoteFingerprint && (!isRemoteFingerprint(remoteFingerprint) || !canPinRemoteServer(server.host)))) return null
+      return {
+        type: 'electerm-remote',
+        ...server,
+        remoteRoom: (invitation || permanent).toLowerCase(),
+        ...(remoteFingerprint && { remoteFingerprint })
+      }
     }
 
     // Detect protocol
@@ -640,6 +655,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
 
     if (finalProtocol === 'electerm-remote') {
       delete opts.remoteRoom
+      delete opts.remoteFingerprint
       if (!isRemoteLanAddress(opts.host) || opts.username || (port && !/^\d+$/.test(port)) ||
         connectionString.endsWith(':') || !Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535) return null
       // Selecting the masked preview instead of using Copy still opens a password prompt.
@@ -675,6 +691,8 @@ module.exports = {
   getSupportedProtocols,
   isRemoteLanAddress,
   parseRemoteServer,
+  canPinRemoteServer,
+  isRemoteFingerprint,
   REMOTE_PASSWORD_MASK,
   hasSshIdentity,
   inferSshAuthType,

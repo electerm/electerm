@@ -14,7 +14,7 @@
  * `encodedUserInfo=1` marks percent-encoded usernames and passwords.
  */
 import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields.js'
-import { DEFAULT_PORTS, TYPE_DEFAULT_VALUES, hasSshIdentity } from './parse-quick-connect.js'
+import { DEFAULT_PORTS, TYPE_DEFAULT_VALUES, hasSshIdentity, isRemoteFingerprint } from './parse-quick-connect.js'
 
 // the protocols a bookmark type can actually be expressed as
 const STRINGIFY_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', 'ftp', 'electerm-remote']
@@ -123,7 +123,9 @@ export function stringifyQuickConnect (bookmark = {}) {
 
   if (type === 'electerm-remote' && bookmark.remoteRoom) {
     const path = bookmark.remoteRoom.length === 64 ? 'host' : 'join'
-    return `electerm-remote://${host}:${port}/${path}/${bookmark.remoteRoom}`
+    const pin = bookmark.remoteFingerprint
+    if (pin && !isRemoteFingerprint(pin)) return ''
+    return `electerm-remote://${host}:${port}/${path}/${bookmark.remoteRoom}` + (pin ? '#sha256=' + pin : '')
   }
   const name = type === 'electerm-remote' ? '' : username || user
   // SPICE has no user name and VNC often none, so a password can stand alone

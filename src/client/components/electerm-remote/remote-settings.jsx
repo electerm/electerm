@@ -8,9 +8,10 @@ import { maskIPv4 } from '../../common/is-ip.js'
 import { electermRemoteWikiLink, terminalRemoteLabel } from '../../common/constants'
 import HelpIcon from '../common/help-icon'
 import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layout'
+import { TrustedServers, VerifyServer } from './server-trust'
 import ActiveSessions from './active-sessions'
 import RemoteQuickConnect, { CopyField } from './remote-quick-connect'
-import { internetServer, savePreferences, setPassword, startHost, stopHost } from './host'
+import { internetServer, savePreferences, setPassword, startHost, stopHost, trustHostServer } from './host'
 import { characterRange, hostActionLabel, hostStatusLabel, passwordLabel } from './labels'
 import './remote.styl'
 
@@ -129,7 +130,7 @@ export default auto(function RemoteSettings () {
 })
 
 const HostSettings = auto(function HostSettings () {
-  const { preferences: saved, listeningPreferences, step, error, passwordMode, savingPassword, invitation } = window.store.remoteHost
+  const { preferences: saved, listeningPreferences, step, error, passwordMode, savingPassword, invitation, verification, trustRevision } = window.store.remoteHost
   const preferences = listeningPreferences || saved
   const { network = 'lan', customServer = '' } = preferences || {}
   const internet = network !== 'lan'
@@ -196,7 +197,7 @@ const HostSettings = auto(function HostSettings () {
   }
 
   const missing = !internet && host && addresses && !addresses.includes(host)
-  const serverError = invalidServer ? 'Enter a server hostname and optional port.' : error
+  const serverError = invalidServer ? 'Enter an IPv4 address or hostname and an optional port.' : error
   const diagnostic = internet ? serverError : addressError || (missing ? e('remoteLanUnavailable') : error)
   return (
     <div className='preferences remote-settings'>
@@ -217,7 +218,7 @@ const HostSettings = auto(function HostSettings () {
           </Radio.Group>
           {network === 'custom' && (
             <Input
-              aria-label={e('remoteCustomServer')} placeholder='remote.example.org:443'
+              aria-label={e('remoteCustomServer')} placeholder='203.0.113.10:8443'
               value={customServer} disabled={!idle} maxLength={259} autoComplete='off'
               status={invalidServer ? 'error' : undefined}
               onChange={ev => save({ customServer: ev.target.value })}
@@ -239,6 +240,9 @@ const HostSettings = auto(function HostSettings () {
             ? <Button type='primary' icon={<PlayCircleOutlined />} disabled={!preferences || !valid || savingPassword || !!password} onClick={start}>{hostActionLabel('start', 'sharing')}</Button>
             : <Button danger icon={<StopOutlined />} onClick={stopHost}>{hostActionLabel('stop', connected ? 'sharing' : 'listening')}</Button>}
         </div>
+        {verification && (
+          <VerifyServer identity={verification} hideIP={hideIP} onTrust={trustHostServer} onCancel={stopHost} />
+        )}
         {!idle && !internet && (
           <div className='preferences-row'>
             <strong className='remote-code'>{displayHost}:{port}</strong>
@@ -267,8 +271,9 @@ const HostSettings = auto(function HostSettings () {
       </SettingsSection>
       <ActiveSessions />
       {internet && !hidden && (invitation || (idle && hasPassword && valid && !savingPassword)) && (
-        <InternetInvitation invitation={invitation} server={server} hideIP={hideIP} />
+        <InternetInvitation key={trustRevision} invitation={invitation} server={server} hideIP={hideIP} />
       )}
+      {network === 'custom' && idle && <TrustedServers revision={trustRevision} hideIP={hideIP} />}
       {preferences && !hidden && (
         <SettingsSection title={e('password')}>
           <div className='preferences-row stacked'>

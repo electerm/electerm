@@ -236,6 +236,8 @@ export default () => {
     // info/help modal
     showInfoModal: false,
     remoteHost: {
+      verification: null,
+      trustRevision: 0,
       step: 'idle',
       otherWindow: false,
       error: '',

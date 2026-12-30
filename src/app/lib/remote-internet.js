@@ -5,7 +5,8 @@ const { createHash } = require('node:crypto')
 const { Duplex } = require('node:stream')
 const { once } = require('node:events')
 const WebSocket = require('ws')
-const { parseRemoteServer } = require('../common/parse-quick-connect')
+const trust = require('./remote-trust')
+const { parseRemoteServer, canPinRemoteServer, isRemoteFingerprint } = require('../common/parse-quick-connect')
 const { certificate, checkSdp } = require('./remote-signaling')
 const { hostLogin, viewerLogin, hostKey, createTemporaryPassword } = require('./remote-password')
 
@@ -40,19 +41,25 @@ function limitReason (code, reason, seconds) {
 function endpoint (address) {
   if (address === 'official') return { host: official, port: 443 }
   const server = parseRemoteServer(address)
-  if (!server) throw new Error('Enter a server hostname and optional port.')
+  if (!server) throw new Error('Enter an IPv4 address or hostname and an optional port.')
   return server
 }
 
-async function staticAddress (server) {
+function pinSuffix (pin) {
+  return pin ? '#sha256=' + pin : ''
+}
+
+async function staticAddress (server, pin) {
   const key = await hostKey(server)
   const room = createHash('sha256').update(key).digest('hex')
-  return { key, room, link: 'electerm-remote://' + server + '/host/' + room }
+  return { key, room, link: 'electerm-remote://' + server + '/host/' + room + pinSuffix(pin) }
 }
 
 async function staticLink (address) {
   const { host, port } = endpoint(address)
-  return (await staticAddress(host + ':' + port)).link
+  const server = host + ':' + port
+  const pin = canPinRemoteServer(host) && await trust.lookup(server)
+  return (await staticAddress(server, pin)).link
 }
 
 function iceConfiguration (list) {
@@ -69,10 +76,15 @@ function iceConfiguration (list) {
   })
 }
 
-function createInternet (address, notify) {
+function createInternet (address, notify, { unattended = false, expected } = {}) {
   const { host, port } = endpoint(address)
   const server = host + ':' + port
   const scheme = host === '127.0.0.1' ? 'ws' : 'wss'
+  if (expected != null && expected !== '' && (!canPinRemoteServer(host) || !isRemoteFingerprint(expected))) {
+    throw new Error('Invalid remote server fingerprint.')
+  }
+  const controller = new AbortController()
+  let pending, pin
   let ws, tunnel, peer, timer, watchdog, limit, seconds, login, keys, credentials, reusable
   let closed = false
   let authenticated = false
@@ -86,6 +98,8 @@ function createInternet (address, notify) {
   function close (reason, stopped = false) {
     if (closed) return
     closed = true
+    controller.abort()
+    pending = null
     clearTimeout(timer)
     clearTimeout(watchdog)
     clearTimeout(limit)
@@ -181,33 +195,91 @@ function createInternet (address, notify) {
     close(disconnected)
   }
 
-  function open (hello) {
+  async function open (hello) {
+    if (closed) return
+    if (!canPinRemoteServer(host)) return upgrade(hello)
+    deadline(15000)
+    const peer = await trust.inspect(host, port, controller.signal)
+    const saved = await trust.lookup(server)
+    if (closed) return
+    if (saved && expected && saved !== expected) throw new Error('Invitation fingerprint conflicts with the trusted server. Ask the host for a verified link.')
+    pin = saved || expected
+    if (!peer.authorized && !pin) {
+      if (unattended) throw new Error('Start sharing manually to verify the server fingerprint.')
+      pending = { fingerprint: peer.fingerprint, hello }
+      deadline(120000)
+      notify('verifyServer', { server, fingerprint: peer.fingerprint })
+      return
+    }
+    upgrade(hello, trust.verifiedOptions(peer, pin))
+  }
+
+  async function approve (fingerprint) {
+    if (!pending || pending.fingerprint !== fingerprint || closed) return
+    const { hello } = pending
+    pending = null
+    try {
+      // The broker can renew its certificate while the prompt is open.
+      // Verify the current leaf against the key the user actually saw.
+      deadline(15000)
+      const peer = await trust.inspect(host, port, controller.signal)
+      if (closed) return
+      const verification = trust.verifiedOptions(peer, fingerprint)
+      await trust.change(server, fingerprint)
+      pin = fingerprint
+      if (!closed) upgrade(hello, verification)
+    } catch (err) { close(err.message) }
+  }
+
+  function upgrade (hello, verification, refreshed = false) {
     if (closed) return
     deadline(15000)
-    ws = new WebSocket(scheme + '://' + server + '/v1', {
-      perMessageDeflate: false, maxPayload: 128 * 1024, handshakeTimeout: 10000
+    let opened = false
+    const socket = new WebSocket(scheme + '://' + server + '/v1', {
+      ...verification, perMessageDeflate: false, maxPayload: 128 * 1024, handshakeTimeout: 10000
     })
-    ws.on('open', () => {
-      heartbeat()
-      ws.send(JSON.stringify({ ...hello, notices: true }))
+    ws = socket
+    socket.on('open', async () => {
+      opened = true
+      try {
+        // A different window may have confirmed a key during the handshake.
+        const current = canPinRemoteServer(host) && await trust.lookup(server)
+        if (current && current !== pin) return close('The trusted server fingerprint changed. Reconnect to verify it.')
+        if (closed) return
+        heartbeat()
+        socket.send(JSON.stringify({ ...hello, notices: true }))
+      } catch (err) { close(err.message) }
     })
-    ws.on('ping', heartbeat)
-    ws.on('close', (code, reason) => {
+    socket.on('ping', heartbeat)
+    socket.on('close', (code, reason) => {
+      if (ws !== socket) return
       if (code === 4409) return close('This host is already connected. Try again later.')
       if (code === 4404 && staticRoom.test(hello.room)) return close('Host offline. Ask the host to start sharing on this server.')
       if (code === 4400 && reusable && !waiting) return close('This server does not support static links. Update the server or use a temporary password.')
       if (code === 4404) return close('Invitation unavailable. Ask the host for a new invitation.')
       close(limitReason(code, reason, seconds) || (tunnel && !authenticated ? failed : disconnected))
     })
-    ws.on('unexpected-response', (req, res) => {
+    socket.on('unexpected-response', (req, res) => {
       res.destroy()
       if (res.statusCode !== 429) return close('Remote server connection failed. HTTP ' + res.statusCode)
       const [kind, number] = String(res.headers['x-electerm-limit']).split(':')
       const amount = /^[1-9]\d{0,6}$/.test(number) ? Number(number) : undefined
       close({ limit: kind === 'connections' ? 'ipConnections' : 'rate', amount })
     })
-    ws.on('error', err => close('Remote server connection failed. ' + err.message))
-    ws.on('message', data => {
+    socket.on('error', async err => {
+      if (closed || ws !== socket) return
+      if (opened || refreshed || !verification?.ca || !trust.untrustedLeaf(err.code)) {
+        return close('Remote server connection failed. ' + err.message)
+      }
+      // The leaf used as the trust anchor may have been renewed since the
+      // probe. Retry once with a fresh leaf, still requiring the original key.
+      ws = null
+      try {
+        const current = await trust.inspect(host, port, controller.signal)
+        upgrade(hello, trust.verifiedOptions(current, pin), true)
+      } catch (err) { close(err.message) }
+    })
+    socket.on('message', data => {
       try {
         if (closed) return
         if (Buffer.isBuffer(data) && tunnel) return tunnel.push(data)
@@ -233,7 +305,7 @@ function createInternet (address, notify) {
           if (reusable ? msg.room !== reusable.room : !roomId.test(msg.room)) return close(disconnected)
           waiting = true
           deadline(30 * 60 * 1000, { limit: 'invitation', amount: 1800 })
-          const link = reusable?.link || 'electerm-remote://' + server + '/join/' + msg.room
+          const link = (reusable?.link || 'electerm-remote://' + server + '/join/' + msg.room) + pinSuffix(pin)
           const mode = !reusable ? 'temporary' : credentials.temporary ? 'both' : 'static'
           notify('invitation', { link, seconds, mode, password: credentials.temporary?.display().password })
         } else if (msg.type === 'paired' && (!hosting || waiting)) {
@@ -251,13 +323,13 @@ function createInternet (address, notify) {
     if (auth.record) reusable = await staticAddress(server)
     keys = await certificate()
     await require('@serenity-kit/opaque').ready
-    open(reusable ? { type: 'host-static', key: reusable.key } : { type: 'host' })
+    await open(reusable ? { type: 'host-static', key: reusable.key } : { type: 'host' })
   }
 
   async function connect (room, password) {
     if (typeof room !== 'string' || (!roomId.test(room) && !staticRoom.test(room))) throw new Error('Invalid invitation.')
     login = await viewerLogin(password)
-    open({ type: 'join', room })
+    await open({ type: 'join', room })
   }
 
   function description (sdp) {
@@ -268,6 +340,8 @@ function createInternet (address, notify) {
   }
 
   return {
+    server,
+    approve,
     listen,
     connect,
     close,

@@ -1,6 +1,7 @@
 const { powerMonitor } = require('electron')
 const { DEFAULT_PORTS, parseRemoteServer } = require('../common/parse-quick-connect')
 const signaling = require('./remote-signaling')
+const trust = require('./remote-trust')
 const passwords = require('./remote-password')
 const platform = require('./remote-platform')
 const { setRemoteFocus } = require('./key-bind')
@@ -16,11 +17,11 @@ let pendingRetry
 
 // Other windows only need to know when to refresh. Invitations, passwords,
 // WebRTC messages and control stay with the hosting document.
-function hostChanged (documents, owner) {
+function hostChanged (documents, owner, type = 'hostChanged') {
   for (const other of documents.authorizedOwners()) {
     if (other === owner || other.isDestroyed()) continue
     try {
-      other.send('remote-desktop', { type: 'hostChanged' })
+      other.send('remote-desktop', { type })
     } catch {
       // A reloading document will read the current state after login.
     }
@@ -65,7 +66,7 @@ function temporaryPassword (owner, documentId) {
   return entry.password
 }
 
-function start (documents, documentId, id, hosting, { host, port, sdp, password, autoStart, server, room, retryOf }) {
+function start (documents, documentId, id, hosting, { host, port, sdp, password, autoStart, server, room, retryOf, remoteFingerprint }) {
   if (sessions.has(id) || (hosting && sharing)) throw new Error('Electerm Remote is already running.')
   if (hosting && savingPassword) throw new Error('Wait for the password change to finish.')
   if (hosting && retryOf) {
@@ -85,7 +86,9 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
   const robot = hosting && platform.hostInput()
   const internet = server !== undefined
   const link = internet
-    ? require('./remote-internet').createInternet(server, notify)
+    ? require('./remote-internet').createInternet(server, notify, {
+      unattended: !!(autoStart || retryOf), expected: hosting ? undefined : remoteFingerprint
+    })
     : signaling.createSignaling(host, port, notify)
   const entry = { documentId, link, hosting, robot }
   sessions.set(id, entry)
@@ -166,6 +169,13 @@ function dispatch (documents, documentId, action, id, data) {
     owner.send('remote-desktop', { type: 'showHost' })
     return
   }
+  if (action === 'trustedServers') return trust.list()
+  if (action === 'forgetServer') {
+    if ([...sessions.values()].some(session => session.link.server === data.server)) {
+      throw new Error('Disconnect from this server before forgetting its key.')
+    }
+    return trust.change(data.server, data.fingerprint, true).then(() => hostChanged(documents, null, 'serverKeysChanged'))
+  }
   if (action === 'staticLink') {
     return passwords.passwordMode().then(mode => mode === 'temporary' ? null : require('./remote-internet').staticLink(data))
   }
@@ -205,6 +215,9 @@ function dispatch (documents, documentId, action, id, data) {
   const entry = sessions.get(id)
   if (!entry || entry.documentId !== documentId) return
   const { link } = entry
+  if (action === 'trustServer' && link.approve) {
+    return link.approve(data).then(() => hostChanged(documents, null, 'serverKeysChanged'))
+  }
   if (action === 'stop') {
     if (!data?.retry) entry.stopped = true
     return link.close()

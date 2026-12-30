@@ -9,6 +9,7 @@ export function staticEndpoint (value) {
 // Both the header's Copy menu and Save must see the normalized address.
 // Explicitly clear the old room when editing an Internet bookmark into LAN.
 export function remoteFormValues (values) {
+  if (values.remoteFingerprint) values = { ...values, remoteFingerprint: '' }
   const endpoint = staticEndpoint(values.host)
   if (endpoint) return { ...values, ...endpoint }
   if (!isRemoteLanAddress(values.host)) return { ...values, host: '', remoteRoom: '' }

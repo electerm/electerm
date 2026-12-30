@@ -20,6 +20,7 @@ const { ensureFreshRemoteHome } = require('./common/remote-home')
 
 describe('bookmarks', function () {
   it('connects two desktop apps through an Electerm Remote bookmark', require('./common/remote-desktop'))
+  it('verifies, remembers and forgets an Electerm Remote server fingerprint', require('./common/remote-trust'))
   it('remembers the Electerm Remote server and starts only the selected mode', require('./common/remote-startup'))
 
   it('uses localized Electerm Remote labels and copy actions', async () => {
@@ -46,7 +47,7 @@ describe('bookmarks', function () {
       await panel.getByText('自定义服务器', { exact: true }).click()
       const address = panel.getByRole('textbox', { name: '自定义服务器' })
       await address.fill('example.org:99999')
-      await expect(panel.getByRole('alert')).toHaveText('Enter a server hostname and optional port.')
+      await expect(panel.getByRole('alert')).toHaveText('Enter an IPv4 address or hostname and an optional port.')
       await panel.getByText('remote.electerm.org', { exact: true }).click()
       await expect(panel.getByRole('link', { name: '部署自建服务器' })).toBeVisible()
       await panel.getByText('5 min', { exact: true }).getByRole('img').hover()

@@ -18,9 +18,10 @@ const set = (key, value) => {
 }
 
 // Callers that must distinguish a missing setting from a failed read use read().
-const read = async (key) => {
+// Apply a fallback only for an absent row. A damaged row may lack a value.
+const read = async (key, missing = null) => {
   const res = await dbAction('lastStates', 'findOne', { _id: key })
-  return res ? res.value : null
+  return res ? res.value : missing
 }
 
 const get = key => read(key).catch(e => {
