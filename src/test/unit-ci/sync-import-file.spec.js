@@ -79,7 +79,15 @@ test('malformed settings or collections cannot start a replacement import', asyn
     { config: { requireAuth: false } },
     { config: { activeAIConfigId: 'missing' } },
     { config: { apiKeyAI: '' } },
+    { config: { baseURLAI: [] } },
     { config: { unrelatedOption: true } },
+    { config: { syncSetting: null } },
+    { config: { dataSyncSelected: [] } },
+    { config: { fontSize: {} } },
+    { config: { shortcuts: [] } },
+    { config: { rightClickBehavior: 'invalid' } },
+    { bookmarks: [], config: { dataSyncSelected: [] } },
+    { config: { fontSize: 16, syncSetting: null } },
     { bookmarks: [], config: null },
     { bookmarks: [], config: ['invalid'] },
     { config: { fontSize: 16 }, bookmarks: false },
@@ -108,6 +116,9 @@ test('import from file still takes a partial backup', async t => {
     { config: { disableTabIndex: true } },
     { config: { copyWhenSelect: false } },
     { config: { shortcuts: {} } },
+    { config: { onStartSessions: 'workspace-id' } },
+    { config: { dataSyncSelected: 'bookmarks' } },
+    { config: { syncSetting: { autoSync: false } } },
     { config: {}, bookmarks: [], quickCommands: [{ id: 'q' }] }
   ]
   for (const backup of backups) {
@@ -118,6 +129,18 @@ test('import from file still takes a partial backup', async t => {
     assert.equal(store.onError.mock.callCount(), 0, fileContent)
   }
   assert.deepEqual(store.setConfig.mock.calls[0].arguments[0], { fontSize: 16 })
+})
+
+test('file import migrates the old right-click preference unless a modern value is supplied', async t => {
+  const store = await setup(t)
+  for (const [config, expected] of [
+    [{ pasteWhenContextMenu: true }, 'paste'],
+    [{ pasteWhenContextMenu: false }, 'context'],
+    [{ pasteWhenContextMenu: true, rightClickBehavior: 'passthrough' }, 'passthrough']
+  ]) {
+    await store.importAll({ fileContent: JSON.stringify({ config }) })
+    assert.deepEqual(store.setConfig.mock.calls.at(-1).arguments[0], { rightClickBehavior: expected })
+  }
 })
 
 test('settings-only backups can select a saved AI account or migrate a legacy one', async t => {

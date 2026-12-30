@@ -22,11 +22,12 @@ import { fixBookmarks } from '../common/db-fix'
 import { collectUncategorizedBookmarks } from '../common/bookmark-uncategorized'
 import dayjs from 'dayjs'
 import defaultSettings from '../common/default-setting.js'
+import { getRightClickBehavior, rightClickBehaviorList } from '../common/right-click-behavior.js'
+import { aiConfigDefaults } from '../components/ai/ai-config-props.js'
 import parseJsonSafe from '../common/parse-json-safe'
 import { runImportTask } from '../common/import-task'
 import { normalizeImportIds } from '../common/validate-import-ids.js'
 import { encodeSyncData, decryptSyncData, isJSONArray } from '../common/sync-data-codec'
-import { hasLegacyConfig } from './ai-configs.js'
 
 const e = window.translate
 
@@ -101,6 +102,10 @@ async function applyImportedConfig (store, config, { fromBackup = false, names }
     return
   }
   const clean = store.importLegacyAIConfig(stripLocalConfigKeys(config))
+  if (fromBackup && typeof clean.pasteWhenContextMenu === 'boolean') {
+    clean.rightClickBehavior = getRightClickBehavior(clean)
+    delete clean.pasteWhenContextMenu
+  }
   // Settings can be synced independently of the AI configuration records.
   if (clean.activeAIConfigId && !store.aiConfigs.some(item => item.id === clean.activeAIConfigId)) {
     delete clean.activeAIConfigId
@@ -118,29 +123,46 @@ async function applyImportedConfig (store, config, { fromBackup = false, names }
   if (enableAutoSync) return store.updateSyncSetting({ autoSync: true })
 }
 
-// A settings-only import clears the collections. Require a setting we can
+// Preferences outside the renderer defaults, plus the workspace form of
+// onStartSessions. The running profile also contains machine-only state.
+const extraSettings = {
+  boolean: [
+    'debug', 'disableKeywordHighlight', 'copyWhenSelect', 'pasteWhenContextMenu',
+    'rightClickSelectsWord', 'mouseEventsRequireAlt', 'ctrlOrMetaOpenTerminalLink'
+  ],
+  string: ['theme', 'language', 'proxy', 'customCss', 'skipVersion', 'onStartSessions'],
+  number: ['zoom', 'terminalTimeout']
+}
+
+// A settings-only import clears the collections. Require a preference we can
 // restore, without running the legacy migration (which can add an account).
 function hasBackupSettings (store, config) {
-  const { activeAIConfigId, ...settings } = stripLocalConfigKeys(config)
-  if (activeAIConfigId === '') return true
-  if (activeAIConfigId && store.aiConfigs.some(item => item.id === activeAIConfigId)) return true
-  if (!activeAIConfigId && hasLegacyConfig(settings)) return true
-  if (Object.keys(store.getSyncConfig(settings)).length) return true
-  // The running profile also contains installation-specific state. Recognize
-  // preferences outside the renderer defaults and sync selection explicitly.
-  const extraKeys = [
-    'debug', 'zoom', 'favoriteThemeIds', 'syncSetting', 'proxy', 'shortcuts',
-    'keywords', 'disableKeywordHighlight', 'skipVersion', 'pasteWhenContextMenu'
-  ]
-  return Object.keys(settings).some(key => Object.hasOwn(defaultSettings, key) || extraKeys.includes(key))
+  return Object.entries(stripLocalConfigKeys(config)).some(([key, value]) => {
+    if (key === 'activeAIConfigId') return value === '' || store.aiConfigs.some(item => item.id === value)
+    if (Object.hasOwn(aiConfigDefaults, key)) {
+      if (config.activeAIConfigId || value === aiConfigDefaults[key]) return false
+      return key === 'contextLengthAI' ? Number.isFinite(value) : typeof value === 'string'
+    }
+    if (key === 'rightClickBehavior') return rightClickBehaviorList.includes(value)
+    if (key === 'syncSetting' || key === 'shortcuts') return isPlainObject(value)
+    if (Array.isArray(value)) {
+      return Array.isArray(defaultSettings[key]) || key === 'favoriteThemeIds' || key === 'keywords'
+    }
+    if (value === null || typeof value === 'object') return false
+    return typeof defaultSettings[key] === typeof value || extraSettings[typeof value]?.includes(key)
+  })
 }
 
 function isBackupFile (store, data, names) {
   if (!isPlainObject(data)) return false
-  const hasConfig = Object.hasOwn(data, 'config')
-  if (hasConfig && !isPlainObject(data.config)) return false
+  const { config } = data
+  if (Object.hasOwn(data, 'config')) {
+    if (!isPlainObject(config)) return false
+    if (Object.hasOwn(config, 'syncSetting') && !isPlainObject(config.syncSetting)) return false
+    if (Object.hasOwn(config, 'dataSyncSelected') && typeof config.dataSyncSelected !== 'string') return false
+  }
   const supplied = names.filter(name => Object.hasOwn(data, name))
-  if (!supplied.length) return hasConfig && hasBackupSettings(store, data.config)
+  if (!supplied.length) return !!config && hasBackupSettings(store, config)
   return supplied.every(name => Array.isArray(data[name]))
 }
 
@@ -980,7 +1002,8 @@ export default (Store) => {
       syncConfig
     }
   }
-  Store.prototype.getSyncConfig = function (config = window.store.config) {
+  Store.prototype.getSyncConfig = function () {
+    const { store } = window
     const configSyncKeys = [
       'keepaliveInterval',
       'rightClickSelectsWord',
@@ -1033,6 +1056,6 @@ export default (Store) => {
       'terminalBackgroundTextColor',
       'terminalBackgroundTextFontFamily'
     ]
-    return pick(config, configSyncKeys)
+    return pick(store.config, configSyncKeys)
   }
 }
