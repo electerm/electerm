@@ -106,13 +106,39 @@ module.exports = async function remoteStartup () {
     await expect(otherPanel.getByRole('textbox', { name: 'Custom server' })).toHaveValue(server)
     await startup.click()
     await expect(otherPanel.locator('#remote-startup')).toBeChecked()
+    // Let the first window start its displayed server before it receives
+    // the second window's newly saved mode.
+    await app.evaluate(({ app }) => {
+      const state = process.mainModule.require(app.getAppPath() + '/lib/last-state')
+      const get = state.get
+      state.get = key => {
+        if (key !== 'remoteHost') return get(key)
+        state.get = get
+        return new Promise(resolve => { global.releaseHostRead = () => resolve(get(key)) })
+      }
+    })
     await otherPanel.getByText('Official · 5 min').click()
+    await expect.poll(() => app.evaluate(() => !!global.releaseHostRead)).toBe(true)
+    await panel.getByRole('button', { name: 'Start sharing' }).click()
+    await expect(status).toHaveText('Waiting for connection')
+    await app.evaluate(() => { global.releaseHostRead() })
+    await expect(panel.getByRole('note')).toContainText('startup address')
+    await expect(custom).toBeChecked()
+    await expect(address).toHaveValue(server)
+    // Turning startup off is always possible. Enabling it again requires
+    // seeing the saved connection that will actually start.
+    await startup.click()
+    await expect(startup).toBeDisabled()
+    await expect.poll(saved).toMatchObject({ network: 'official', autoStart: false })
+    await stop.click()
     await expect(official).toBeChecked()
+    await expect(startup).toBeEnabled()
+    await startup.click()
     await expect.poll(saved).toMatchObject({ network: 'official', customServer: server, autoStart: true })
     await otherPanel.getByRole('button', { name: 'Start sharing' }).click()
     await expect(otherPanel.getByRole('status')).toHaveText('Waiting for connection')
     await expectOtherHost(page, 'official', server)
-    expect(await registrations()).toEqual([server, 'official'])
+    expect(await registrations()).toEqual([server, server, 'official'])
     const closed = second.waitForEvent('close')
     await second.evaluate(() => { window.pre.runGlobalAsync('closeApp') })
     await closed
@@ -123,7 +149,7 @@ module.exports = async function remoteStartup () {
     await open()
     await expect(official).toBeChecked()
     await expect(status).toHaveText('Waiting for connection')
-    expect(await registrations()).toEqual([server, 'official', 'official'])
+    expect(await registrations()).toEqual([server, server, 'official', 'official'])
     await startup.click()
     await expect.poll(saved).toMatchObject({ network: 'official', autoStart: false })
     await page.reload()
@@ -141,7 +167,7 @@ module.exports = async function remoteStartup () {
     await open()
     await expect(custom).toBeChecked()
     await expect(status).toHaveText('Ready')
-    expect(await registrations()).toEqual([server, 'official', 'official'])
+    expect(await registrations()).toEqual([server, server, 'official', 'official'])
     await startup.click()
     await panel.getByText('LAN', { exact: true }).click()
     await expect.poll(saved).toMatchObject({ network: 'lan', host: '127.0.0.1', autoStart: false })

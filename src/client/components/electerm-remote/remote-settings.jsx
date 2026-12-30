@@ -146,6 +146,10 @@ const HostSettings = auto(function HostSettings () {
   const validPort = Number.isInteger(port) && port > 0 && port <= 65535
   const server = internetServer(network, customServer)
   const valid = internet ? !!server : addresses?.includes(host) && validPort
+  const startupChanged = listeningPreferences && (
+    network !== saved?.network ||
+    (internet ? server !== internetServer(saved.network, saved.customServer) : host !== saved.host || port !== saved.port)
+  )
   const invalidServer = network === 'custom' && customServer && !server
   const hidden = connected || step === 'connecting'
   const endpoint = valid && !savingPassword && { host, port, displayHost }
@@ -248,11 +252,16 @@ const HostSettings = auto(function HostSettings () {
           <div className='preferences-control'>
             <Switch
               id='remote-startup' aria-label={autoLabel} checked={!!saved?.autoStart}
-              disabled={!saved || (!valid && !saved.autoStart)}
+              disabled={!saved || (!saved.autoStart && (!valid || startupChanged))}
               onChange={autoStart => save({ autoStart })}
             />
           </div>
         </div>
+        {startupChanged && (
+          <div className='preferences-row' role='note'>
+            Another window changed the saved connection. Stop sharing to review the startup address.
+          </div>
+        )}
       </SettingsSection>
       <ActiveSessions />
       {internet && !hidden && (invitation || (idle && hasPassword && valid && !savingPassword)) && (
