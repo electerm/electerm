@@ -30,7 +30,7 @@ async function setup (t, interval = 0) {
   let notify
   const ipc = t.mock.fn(async name => {
     if (name === 'readProfile') return snapshot.promise
-    if (name === 'commitProfileChange') return { conflict: false, changed: true }
+    if (name === 'commitProfileChange') return { changed: true }
     if (name === 'autoSyncDue') return true
   })
   global.window = {
@@ -147,15 +147,15 @@ test('a peer edit during upload requeues the saved bookmark after the profile re
   assert.equal(JSON.parse(files['userConfig.json'].content).fontSize, 18)
 })
 
-test('only conflicts that saved independent changes trigger another automatic upload', async t => {
-  const { profile, ipc, snapshot } = await setup(t)
-  snapshot.resolve({ tables: { bookmarks: { rows: [{ _id: 'saved' }] } } })
-  for (const changed of [false, true]) {
-    ipc.mock.mockImplementationOnce(async () => ({ conflict: true, changed }))
-    await profile.commit('bookmarks', {})
-    await settle()
-    assert.equal(window.upload.mock.callCount(), changed ? 1 : 0)
-  }
+test('only persisted changes trigger an automatic upload', async t => {
+  const { profile, ipc } = await setup(t)
+  ipc.mock.mockImplementationOnce(async () => ({ changed: false }))
+  await profile.commit('bookmarks', {})
+  await settle()
+  assert.equal(window.upload.mock.callCount(), 0)
+  await profile.commit('bookmarks', {})
+  await settle()
+  assert.equal(window.upload.mock.callCount(), 1)
 })
 
 test('a failed upload does not continuously retry on-change sync', async t => {
@@ -177,7 +177,7 @@ test('manual transfers wait for local writes and refuse a deferred peer snapshot
   await settle()
   assert.equal(window.upload.mock.callCount(), 0)
   changeConfig()
-  write.resolve({ conflict: false, changed: true })
+  write.resolve({ changed: true })
   await saving
   await assert.rejects(downloading, /Close open editors/)
   await assert.rejects(store.uploadSettingAction('cloud'), /Close open editors/)

@@ -64,14 +64,18 @@ export default (store, profile) => {
     const schedule = name === 'aiChatHistory'
       ? func => debounce(func, 1000)
       : undefined
-    window[`watch${name}`] = autoRun(async () => {
+    const watcher = autoRun(async () => {
       const n = store.getItems(name)
       if (window.migrating) {
         return
       }
       const old = refsStatic.get('oldState-' + name)
       const baseline = name === 'aiChatHistory' ? chatHistoryBaseline(old) : old
-      const { updated, added, removed } = dataCompare(baseline, n)
+      // A complete backup replaces even an empty or locally unchanged list.
+      // The importing window may not have seen every row on disk.
+      const replace = profile && watcher.replaceOnStart
+      if (replace) watcher.replaceOnStart = false
+      const { updated, added, removed } = replace ? {} : dataCompare(baseline, n)
       const newOrder = (n || []).map(d => d.id)
       // with large collections (thousands of bookmarks) this autoRun fires
       // often; when neither content nor order changed, skip the deep-copy
@@ -79,7 +83,7 @@ export default (store, profile) => {
       const orderChanged = !old ||
         old.length !== (n || []).length ||
         old.some((d, i) => d.id !== newOrder[i])
-      if (!updated.length && !added.length && !removed.length && !orderChanged) {
+      if (!replace && !updated.length && !added.length && !removed.length && !orderChanged) {
         profile?.refresh(name)
         return store[name]
       }
@@ -87,18 +91,21 @@ export default (store, profile) => {
       // race conditions: a second autoRun firing before the first
       // completes would see stale oldState and re-insert the same items,
       // causing NeDB unique constraint errors.
-      refsStatic.add('oldState-' + name, deepCopy(n) || [])
+      const rows = deepCopy(n) || []
+      refsStatic.add('oldState-' + name, rows)
       if (name === 'bookmarks') {
         store.bookmarksMap = new Map(n.map(d => [d.id, d]))
       }
       if (profile) {
-        const previous = new Map(baseline.map(item => [item.id, item]))
-        const saved = await profile.commit(name, {
-          added,
-          removed,
-          updates: updated.map(item => [previous.get(item.id), item]),
-          order: orderChanged ? { before: old.map(d => d.id), after: newOrder } : null
-        }).catch(store.onError)
+        const previous = !replace && new Map(baseline.map(item => [item.id, item]))
+        const saved = await profile.commit(name, replace
+          ? { replace: rows }
+          : {
+              added,
+              removed,
+              updates: updated.map(item => [previous.get(item.id), item]),
+              order: orderChanged ? { before: old.map(d => d.id), after: newOrder } : null
+            }).catch(store.onError)
         if (!saved) return
       } else {
         await Promise.all([
@@ -122,11 +129,12 @@ export default (store, profile) => {
     // describes it. Needed after a rolled-back import: the store has just been
     // restored to its pre-import state, and diffing that against the snapshot
     // taken before the import would be read as "every record was removed".
-    window[`watch${name}`].reseed = () => {
+    watcher.reseed = () => {
       refsStatic.add('oldState-' + name, deepCopy(store.getItems(name)) || [])
     }
-    profile?.track(name, window[`watch${name}`])
-    window[`watch${name}`].start()
+    window[`watch${name}`] = watcher
+    profile?.track(name, watcher)
+    watcher.start()
   }
 
   autoRun(async () => {

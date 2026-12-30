@@ -59,6 +59,7 @@ export function cancelImportTask () {
  * @param {string[]} options.stopWatchers db watcher names (window.watchXxx)
  *   to pause during the task, so chunked writes do not trigger a db diff
  *   per batch; watchers restart one per frame after the steps finish
+ * @param {boolean} options.replace replace whole collections on success
  * @param {Function} options.onAbort called as ({cancelled, error}) when the
  *   task did NOT run to completion, BEFORE the watchers restart. A stopped
  *   watcher cannot observe store changes, so its snapshot only describes the
@@ -80,6 +81,7 @@ export async function runImportTask (options) {
     useModal = true,
     modalMinTotal = 200,
     stopWatchers = [],
+    replace = false,
     onAbort,
     onProgress
   } = options
@@ -178,10 +180,10 @@ export async function runImportTask (options) {
       // after an abort the store was just put back to its pre-task state;
       // make that the watcher's baseline so the restart is a no-op instead of
       // a mass deletion. reseed() is a no-op for watchers that do not have it.
-      if (aborted) {
-        window[`watch${name}`]?.reseed?.()
-      }
-      window[`watch${name}`]?.start()
+      const watcher = window[`watch${name}`]
+      if (aborted) watcher?.reseed?.()
+      else if (replace && watcher) watcher.replaceOnStart = true
+      watcher?.start()
       restarted.add(name)
       done += 1
       update({ label: name, cancelable: false })

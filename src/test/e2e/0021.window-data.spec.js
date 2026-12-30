@@ -18,7 +18,7 @@ async function twoWindows (app) {
   return [first, second]
 }
 
-test('two windows merge concurrent settings and bookmark edits without echoing stale records', async () => {
+test('two windows keep independent edits and apply later saves without reviving deleted bookmarks', async () => {
   const app = await electron.launch(appOptions)
   try {
     const pages = await twoWindows(app)
@@ -38,31 +38,20 @@ test('two windows merge concurrent settings and bookmark edits without echoing s
           store.addressBookmarksLocal.map(item => item.id).sort()]
       })).toEqual([21, 4567, tokens[i], true, true, ['folder-0', 'folder-1']])
     }
-    // Hold a watcher just as a chunked import does. A peer edit must wait
-    // for the local commit, then rebase without reverting the other field.
+    // Both windows edit the same title. Only the first also edits the color.
     await second.evaluate(() => window.watchbookmarks.stop())
-    await first.evaluate(() => window.store.editItem('probe-0', { title: 'first' }, 'bookmarks'))
+    await first.evaluate(() => window.store.editItem('probe-0', { title: 'first', color: 'blue' }, 'bookmarks'))
     const saved = () => first.evaluate(() => window.pre.runGlobalAsync('dbAction', 'bookmarks', 'findOne', { _id: 'probe-0' }))
     await expect.poll(saved).toMatchObject({ title: 'first' })
     await second.evaluate(() => {
-      window.store.editItem('probe-0', { color: 'blue' }, 'bookmarks')
+      window.store.editItem('probe-0', { title: 'last' }, 'bookmarks')
       window.watchbookmarks.start()
     })
-    await expect.poll(saved).toMatchObject({ title: 'first', color: 'blue' })
+    await expect.poll(saved).toMatchObject({ title: 'last', color: 'blue' })
     for (const page of pages) {
       await expect.poll(() => page.evaluate(() => window.store.bookmarksMap.get('probe-0')))
-        .toMatchObject({ title: 'first', color: 'blue' })
+        .toMatchObject({ title: 'last', color: 'blue' })
     }
-    // Both editors change the same field. The losing editor must see the
-    // committed value, even if its own watcher has already published a diff.
-    await second.evaluate(() => window.watchbookmarks.stop())
-    await first.evaluate(() => window.store.editItem('probe-0', { title: 'winner' }, 'bookmarks'))
-    await expect.poll(saved).toMatchObject({ title: 'winner' })
-    await second.evaluate(() => {
-      window.store.editItem('probe-0', { title: 'late' }, 'bookmarks')
-      window.watchbookmarks.start()
-    })
-    await expect.poll(() => second.evaluate(() => window.store.bookmarksMap.get('probe-0').title)).toBe('winner')
     await second.evaluate(() => window.watchbookmarks.stop())
     await first.evaluate(() => window.store.delItem({ id: 'probe-0' }, 'bookmarks'))
     await expect.poll(saved).toBeNull()
@@ -522,7 +511,7 @@ test('saving history after a peer clears every folder restores the default folde
   }
 })
 
-test('the overwrite workspace dialog keeps its original baseline until it closes', async () => {
+test('the last workspace overwrite updates the layout in both windows', async () => {
   const app = await electron.launch(appOptions)
   try {
     const [first, second] = await twoWindows(app)
@@ -536,14 +525,14 @@ test('the overwrite workspace dialog keeps its original baseline until it closes
     await modal.locator('input[value=overwrite]').check()
     await modal.locator('.ant-select').click()
     await second.locator('.ant-select-dropdown').getByText('Shared', { exact: true }).click()
-    await first.evaluate(id => {
+    await first.evaluate(async id => {
       window.store.setLayout('c2')
       window.store.saveWorkspace('Shared', id)
+      await window.et.waitForProfileSaves()
     }, id)
-    await second.waitForFunction(() => window.et.profileBusy(), null, { timeout: 5000 })
     await modal.locator('.ant-btn-primary').click()
     for (const page of [second, first]) {
-      await expect.poll(() => page.evaluate(id => window.store.workspaces.find(w => w.id === id)?.layout, id)).toBe('c2')
+      await expect.poll(() => page.evaluate(id => window.store.workspaces.find(w => w.id === id)?.layout, id)).toBe('r2')
     }
   } finally {
     await app.close()
@@ -626,7 +615,7 @@ test('an AI editor opened inside the bookmark form retains its draft until it cl
   }
 })
 
-test('bulk password changes cannot follow a bookmark to a different host', async () => {
+test('a later password save keeps the host displayed in the editor', async () => {
   const app = await electron.launch(appOptions)
   try {
     const [first, second] = await twoWindows(app)
@@ -647,8 +636,10 @@ test('bulk password changes cannot follow a bookmark to a different host', async
     await second.waitForFunction(() => window.et.profileBusy(), null, { timeout: 5000 })
     await editor.getByRole('button', { name: labels.save, exact: true }).click()
     await second.evaluate(() => window.store.hideSettingModal())
-    await expect.poll(() => second.evaluate(() => window.store.bookmarksMap.get('account')))
-      .toMatchObject({ host: 'second.example', password: 'old' })
+    for (const page of [first, second]) {
+      await expect.poll(() => page.evaluate(() => window.store.bookmarksMap.get('account')))
+        .toMatchObject({ host: 'first.example', password: 'draft' })
+    }
   } finally {
     await app.close()
   }

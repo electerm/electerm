@@ -6,7 +6,6 @@ import equal from 'fast-deep-equal'
 import { buildInitData } from '../common/init-data'
 import { upgradeSshBookmark } from '../common/ssh-auth-fields.js'
 import { refsStatic } from '../components/common/ref'
-import message from '../components/common/message'
 
 // A refresh may race a local edit, a save already on the wire or a paused
 // import. Never install that snapshot over the editor's pending changes.
@@ -40,8 +39,7 @@ export function observeProfile (store) {
   }
 
   function ready (name, s) {
-    // Editors submit full forms. Keep their original comparison baseline
-    // until the form closes, so a stale submission cannot undo a peer edit.
+    // Keep drafts intact until the editor closes.
     if (editing === name || (editing === 'bookmarks' && name === 'bookmarkGroups')) return false
     if (!settings || s.pending || s.paused || s.editors || window.migrating) return false
     if (name === 'config') return equal(settings, store.config)
@@ -129,18 +127,15 @@ export function observeProfile (store) {
     try {
       write = window.pre.runGlobalAsync('commitProfileChange', name, change)
       if (shared.has(name)) writes.add(write)
-      const { conflict, changed, refresh: needsRefresh } = await write
-      if (conflict || needsRefresh) s.dirty = true
-      if (conflict) {
-        message.warning('Another window changed this data. Its saved changes were kept. Review before editing again.')
-      }
+      const { changed, refresh: needsRefresh } = await write
+      if (needsRefresh) s.dirty = true
       // Mark the request before releasing this save. The last related
       // watcher to finish drains a single request for the whole edit.
       if (localChange && changed) {
         const sync = store.config.syncSetting
         if (sync?.autoSync && sync.autoSyncInterval === 0) syncPending = true
       }
-      return name === 'config' || change.migrate ? !conflict : changed
+      return change.migrate || changed
     } catch (err) {
       s.dirty = true
       throw err
@@ -154,16 +149,26 @@ export function observeProfile (store) {
 
   function saveConfig () {
     const config = store.config
-    const before = {}
-    const after = {}
+    const patch = {}
     for (const key of Object.keys(config)) {
-      if (equal(config[key], settings[key])) continue
-      before[key] = settings[key]
-      after[key] = config[key]
+      if (!equal(config[key], settings[key])) patch[key] = config[key]
+    }
+    // A background timestamp must not upload a stale copy of the other
+    // settings. Keep a provider's endpoint and credentials in one edit.
+    if (patch.syncSetting) {
+      const before = settings.syncSetting || {}
+      const after = patch.syncSetting
+      const keys = Object.keys({ ...before, ...after })
+      const changes = keys.filter(key => !equal(before[key], after[key]))
+      const provider = key => !key.endsWith('LastSyncTime') && key.match(/^(github|gitee|custom|cloud|webdav)[A-Z]/)?.[1]
+      const providers = new Set(changes.map(provider).filter(Boolean))
+      patch.syncSetting = Object.fromEntries(keys
+        .filter(key => changes.includes(key) || providers.has(provider(key)))
+        .map(key => [key, after[key]]))
     }
     settings = config
-    if (Object.keys(after).length) {
-      saving = commit('config', { before, after })
+    if (Object.keys(patch).length) {
+      saving = commit('config', patch)
     } else {
       refresh('config')
     }

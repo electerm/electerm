@@ -840,6 +840,7 @@ export default (Store) => {
       title: e('import'),
       batch: 200,
       stopWatchers: names,
+      replace: !window.et.isWebApp,
       // Clearing happens *inside* the task, i.e. while the watchers are
       // stopped, rather than before it. Doing it earlier meant the empty store
       // was already in place while the snapshots still described the full
