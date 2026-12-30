@@ -44,7 +44,7 @@ export function savePreferences (preferences) {
   return request
 }
 
-export function startHost (autoStart = false) {
+export function startHost (autoStart = false, retryOf) {
   const state = window.store.remoteHost
   if (peer || state.savingPassword || state.otherWindow) return
   clearTimeout(retry)
@@ -70,19 +70,20 @@ export function startHost (autoStart = false) {
     if (type === 'listening') state.passwordMode = value
     if (internet && type === 'connecting') state.invitation = null
     if (type === 'closed') {
+      const previous = peer.id
       peer = null
       state.invitation = null
       // A consumed invitation cannot be reused. Keep listening with a new
       // one unless startup failed or the host stopped (including lock).
       if (!internet && !stopped && state.step !== 'starting') {
         if (state.step === 'connecting') message.error(window.store.config.hideIP ? maskIPv4(value) : value)
-        return startHost()
+        return startHost(false, previous)
       }
       // Wait for the broker to release the previous pair. Never retry an
       // idle timeout, quota, explicit stop, lock or failed registration.
       if (reusablePaired && !stopped && !value?.limit) {
         state.step = 'starting'
-        retry = setTimeout(() => startHost(), 1000)
+        retry = setTimeout(() => startHost(false, previous), 1000)
         return
       }
       if (value?.limit) message.warning(limitNotice(value), 12)
@@ -92,8 +93,9 @@ export function startHost (autoStart = false) {
     }
     state.step = type
   })
-  if (internet) peer.invite(server, autoStart)
-  else peer.listen(host, port, autoStart)
+  const options = internet ? { server, autoStart } : { host, port, autoStart }
+  if (retryOf) options.retryOf = retryOf
+  peer.listen(options)
 }
 
 export function stopHost () {

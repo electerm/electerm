@@ -48,7 +48,9 @@ export default function FormRenderer ({ config, props, onForm }) {
 
   useEffect(() => {
     const init = config.initValues(props)
-    lastSaved.current = normalizeBookmark(copy(init))
+    // Compare the same shape we submit, even when the displayed host is
+    // a full Remote URL and the saved address has separate room and port.
+    lastSaved.current = normalizeBookmark(copy(config.formValues ? config.formValues(init) : init))
     action.current = 'submit'
     form.resetFields()
     form.setFieldsValue(init)

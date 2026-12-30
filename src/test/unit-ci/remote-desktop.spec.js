@@ -150,3 +150,29 @@ test('editing a custom server preserves other windows’ changes to the startup 
   assert.deepEqual(writes, [{ customServer: 'example.org:8443' }])
   dispose()
 })
+
+test('a reusable link retries only as a continuation of the previous host', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const remoteHost = { preferences: { network: 'official' } }
+  const attempts = []
+  const { startHost } = await loadHost(t, remoteHost, {
+    async runGlobalAsync (_, action, id, data) {
+      if (action === 'listen') attempts.push(data)
+    }
+  })
+  let notify
+  window.api.onRemoteDesktop = cb => { notify = cb; return () => {} }
+  startHost()
+  notify({ id: 'host', type: 'paired' })
+  notify({ id: 'host', type: 'closed', value: 'Disconnected' })
+  t.mock.timers.tick(1000)
+  assert.deepEqual(attempts, [
+    { server: 'official', autoStart: false },
+    { server: 'official', autoStart: false, retryOf: 'host' }
+  ])
+  notify({ id: 'host', type: 'paired' })
+  notify({ id: 'host', type: 'closed', value: 'Sharing stopped.', stopped: true })
+  t.mock.timers.tick(1000)
+  assert.equal(attempts.length, 2)
+  assert.equal(remoteHost.step, 'idle')
+})

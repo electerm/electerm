@@ -12,6 +12,7 @@ const sessions = new Map()
 let temporaryPasswords = new WeakMap()
 let sharing
 let savingPassword = false
+let pendingRetry
 
 // Other windows only need to know when to refresh. Invitations, passwords,
 // WebRTC messages and approval requests stay with the hosting document.
@@ -64,9 +65,12 @@ function temporaryPassword (owner, documentId) {
   return entry.password
 }
 
-function start (documents, documentId, id, hosting, { host, port, sdp, password, autoStart, server, room }) {
+function start (documents, documentId, id, hosting, { host, port, sdp, password, autoStart, server, room, retryOf }) {
   if (sessions.has(id) || (hosting && sharing)) throw new Error('Electerm Remote is already running.')
   if (hosting && savingPassword) throw new Error('Wait for the password change to finish.')
+  if (hosting && retryOf && (pendingRetry?.id !== retryOf || pendingRetry.documentId !== documentId)) {
+    throw new Error('Sharing stopped. Start sharing manually.')
+  }
   // Auto-start can finish loading preferences after the lock event.
   if (powerMonitor.getSystemIdleState(1) === 'locked') throw new Error('Unlock the desktop before starting Electerm Remote.')
   if (hosting && autoStart && require('./glob-state').get('remoteLockedAtStartup')) {
@@ -81,6 +85,7 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
   const entry = { documentId, link, hosting, robot }
   sessions.set(id, entry)
   if (hosting) {
+    pendingRetry?.cancel()
     sharing = entry
     entry.step = 'starting'
     hostChanged(documents, owner)
@@ -106,7 +111,14 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
     return response === 1 && entry === sharing && powerMonitor.getSystemIdleState(1) !== 'locked'
   }
 
+  function cleanup () {
+    if (pendingRetry?.cancel === cleanup) pendingRetry = null
+    clearTimeout(entry.retryTimer)
+    documents.removeListener('revoke', revoke)
+    unwatch()
+  }
   function stop () {
+    if (pendingRetry?.cancel === cleanup) return cleanup()
     entry.stopped = true
     link.close('Sharing stopped.')
   }
@@ -114,6 +126,7 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
     if (revoked === documentId) stop()
   }
   function notify (type, value, stopped) {
+    if (hosting && (type === 'paired' || type === 'listening')) entry.canRetry = true
     if (type === 'authenticated') {
       if (!hosting || sharing !== entry || documents.owner(documentId) !== owner || owner.isDestroyed()) return stop()
       const changed = () => {
@@ -129,8 +142,13 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
         sharing = null
         hostChanged(documents, owner)
       }
-      documents.removeListener('revoke', revoke)
-      unwatch()
+      // A renderer can be suspended between disconnect and re-registration.
+      // Release control immediately, but keep observing lock, suspend and
+      // navigation until the retry arrives or its short grace period ends.
+      if (entry.canRetry && !entry.stopped && !stopped && !value?.limit) {
+        pendingRetry = { id, documentId, cancel: cleanup }
+        entry.retryTimer = setTimeout(cleanup, 10000)
+      } else cleanup()
       entry.control?.release()
       if (!hosting) setRemoteFocus(owner, id, false)
     }
@@ -176,6 +194,7 @@ function dispatch (documents, documentId, action, id, data) {
   if (action === 'setPassword') {
     if (sharing) throw new Error('Stop listening before changing the password.')
     if (savingPassword) throw new Error('Wait for the password change to finish.')
+    pendingRetry?.cancel()
     savingPassword = true
     const owner = documents.owner(documentId)
     return passwords.setPassword(data).then(mode => {
@@ -188,6 +207,7 @@ function dispatch (documents, documentId, action, id, data) {
   if (action === 'preferences') return require('./last-state').get('remoteHost')
   if (action === 'savePreferences') {
     if (sharing && sharing.documentId !== documentId) throw new Error('Electerm Remote is running in another window.')
+    if (pendingRetry && pendingRetry.documentId !== documentId) pendingRetry.cancel()
     return savePreferences(documents, documentId, data)
   }
   if (typeof id !== 'string' || !id || id.length > 64) throw new Error('Invalid remote session.')
@@ -197,7 +217,10 @@ function dispatch (documents, documentId, action, id, data) {
   const entry = sessions.get(id)
   if (!entry || entry.documentId !== documentId) return
   const { link } = entry
-  if (action === 'stop') return link.close()
+  if (action === 'stop') {
+    if (!data?.retry) entry.stopped = true
+    return link.close()
+  }
   if (action === 'offer' && !entry.hosting) return link.offer?.(data)
   if (action === 'candidate') return link.candidate?.(data)
   if (action === 'active') {

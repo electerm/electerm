@@ -4,9 +4,11 @@ const { EventEmitter } = require('node:events')
 const Module = require('node:module')
 const { createDesktopDocuments } = require('../../app/lib/desktop-documents')
 const { registerWindow, removeWindow } = require('../../app/lib/window-manager')
+const { watchSession } = require('../../app/lib/remote-platform')
 
 test('only the hosting document handles a remote invitation and control across windows', async t => {
   const documents = createDesktopDocuments({ connected: true, send () {} })
+  const powerMonitor = Object.assign(new EventEmitter(), { getSystemIdleState: () => 'active' })
   const preferences = { network: 'official', autoStart: true }
   const control = { handle: t.mock.fn(), release: t.mock.fn() }
   const links = []
@@ -23,13 +25,13 @@ test('only the hosting document handles a remote invitation and control across w
   }
   const load = Module._load
   t.mock.method(Module, '_load', function (name, ...args) {
-    if (name === 'electron') return { powerMonitor: { getSystemIdleState: () => 'active' } }
+    if (name === 'electron') return { powerMonitor }
     if (name === './last-state') return { get: async () => preferences }
     if (name === './remote-internet') return { createInternet }
     if (name === './remote-signaling') return {}
     if (name === './key-bind') return { setRemoteFocus () {} }
     if (name === './remote-platform') {
-      return { hostInput () {}, prepareControl: () => control, watchSession: () => () => {} }
+      return { hostInput () {}, prepareControl: () => control, watchSession }
     }
     if (name === './remote-password') {
       return { createTemporaryPassword () {}, async credentials () {}, passwordMode: async () => 'temporary' }
@@ -110,4 +112,23 @@ test('only the hosting document handles a remote invitation and control across w
   second.win.webContents.emit('destroyed')
   assert.equal(links[1].close.mock.callCount(), 1)
   assert.equal((await first.call('hostState')).otherHostStep, null)
+
+  // A delayed renderer can wake up after the desktop is already unlocked.
+  // Only a retry with uninterrupted ownership may register again.
+  for (const event of ['suspend', 'lock-screen']) {
+    first.call('listen', event, options)
+    links.at(-1).notify('paired')
+    links.at(-1).close()
+    const count = links.length
+    powerMonitor.emit(event)
+    assert.throws(() => first.call('listen', 'retry', { ...options, retryOf: event }), /manually/)
+    assert.equal(links.length, count)
+  }
+  first.call('listen', 'manual', options)
+  links.at(-1).notify('paired')
+  links.at(-1).close()
+  first.call('listen', 'retry', { ...options, retryOf: 'manual' })
+  assert.equal(powerMonitor.listenerCount('suspend'), 1)
+  first.call('stop', 'retry')
+  assert.deepEqual(powerMonitor.eventNames(), [])
 })
