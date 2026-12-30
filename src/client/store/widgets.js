@@ -289,10 +289,18 @@ export default Store => {
 
   Store.prototype.startAutoRunWidgets = async function (mcpLaunch) {
     const { store } = window
+    // Restored windows can start together. Read the live instances inside
+    // the lock so a slow startup cannot leave another window a stale list.
+    const start = async () => {
+      await store.refreshWidgetInstances()
+      await autoRunWidgets(store, mcpLaunch)
+    }
+    if (window.et.isWebApp) return start()
+    return navigator.locks.request('electerm-widget-autorun', start)
+  }
+
+  async function autoRunWidgets (store, mcpLaunch) {
     const items = store.autoRunWidgets || []
-    // A renderer that just loaded finds the instances still running in the main
-    // process (refreshWidgetInstances runs first, see load-data.js): starting
-    // them again would only raise "already has a running instance"
     const running = new Set(store.widgetInstances.map(i => i.widgetId))
     if (running.has('mcp-server')) store.initMcpHandler()
     if (mcpLaunch) {
@@ -330,6 +338,7 @@ export default Store => {
         }
         // runWidget refreshes the instance list from the main process
         await store.runWidget(item.widgetId, runConfig)
+        running.add(item.widgetId)
       } catch (err) {
         console.error(`Failed to autorun widget ${item.widgetId}:`, err)
       }

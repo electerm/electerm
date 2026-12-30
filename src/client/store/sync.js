@@ -93,8 +93,11 @@ function stripLocalConfigKeys (conf) {
   return safe
 }
 
-async function applyImportedConfig (store, config, { fromBackup = false } = {}) {
-  if (!config || typeof config !== 'object') return
+async function applyImportedConfig (store, config, { fromBackup = false, names } = {}) {
+  if (!config || typeof config !== 'object') {
+    if (names) return window.et.restoreProfile(names, {})
+    return
+  }
   const clean = store.importLegacyAIConfig(stripLocalConfigKeys(config))
   // Settings can be synced independently of the AI configuration records.
   if (clean.activeAIConfigId && !store.aiConfigs.some(item => item.id === clean.activeAIConfigId)) {
@@ -105,7 +108,7 @@ async function applyImportedConfig (store, config, { fromBackup = false } = {}) 
   if (!fromBackup) delete clean.syncSetting
   const enableAutoSync = clean.syncSetting?.autoSync && !store.config.syncSetting?.autoSync
   if (enableAutoSync) clean.syncSetting = { ...clean.syncSetting, autoSync: false }
-  if (fromBackup && window.et.restoreConfig) await window.et.restoreConfig(clean)
+  if (names) await window.et.restoreProfile(names, clean)
   else store.setConfig(clean)
   if (config.theme) {
     store.setTheme(config.theme)
@@ -818,8 +821,7 @@ export default (Store) => {
       return
     }
     if (window.et.isWebApp) return replaceData(store, names, fixed, objs.config)
-    // Watchers restart one per frame. Hold the same lock as automatic
-    // transfers until the last collection and settings have reached disk.
+    // Keep automatic transfers out while the backup is being prepared.
     return navigator.locks.request(syncLock, {}, async () => {
       try {
         await replaceData(store, names, fixed, objs.config)
@@ -841,7 +843,9 @@ export default (Store) => {
       title: e('import'),
       batch: 200,
       stopWatchers: names,
-      replace: !window.et.isWebApp,
+      onCommit: window.et.isWebApp
+        ? undefined
+        : () => applyImportedConfig(store, config, { fromBackup: true, names }),
       // Clearing happens *inside* the task, i.e. while the watchers are
       // stopped, rather than before it. Doing it earlier meant the empty store
       // was already in place while the snapshots still described the full
@@ -892,10 +896,12 @@ export default (Store) => {
           for (const [n, arr] of backup) {
             store.setItems(n, copy(arr))
           }
+          store.bookmarksMap = new Map(store.bookmarks.map(d => [d.id, d]))
         })()
       }
     })
-    if (!cancelled && !error) {
+    if (error) store.onError(error)
+    if (window.et.isWebApp && !cancelled && !error) {
       await applyImportedConfig(store, config, { fromBackup: true })
     }
   }

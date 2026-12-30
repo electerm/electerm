@@ -390,14 +390,7 @@ export default (Store) => {
         },
         2000
       )
-      // What the main process is already running, then autorun: a reloaded
-      // window has to adopt the live instances before deciding what to start,
-      // or it would start duplicates of them (refreshWidgetInstances).
-      store.refreshWidgetInstances()
-        .catch(err => {
-          console.error('Failed to list widget instances:', err)
-        })
-        .then(() => store.startAutoRunWidgets(mcp))
+      store.startAutoRunWidgets(mcp)
         .catch(err => {
           console.error('Failed to start autorun widgets:', err)
         })

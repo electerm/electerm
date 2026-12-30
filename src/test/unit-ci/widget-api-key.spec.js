@@ -46,6 +46,7 @@ async function mockWidgetStore (t) {
   }
   t.after(() => { delete global.window })
   store.widgetInstances = []
+  store.refreshWidgetInstances = async () => {}
   store.autoRunWidgets = []
   return { store, values }
 }
@@ -82,6 +83,48 @@ test('disabling autorun clears old duplicate rows and leaves other widgets alone
   store.toggleAutoRunWidget(store.widgetInstances[1])
   assert.deepEqual(store.autoRunWidgets, [unrelated])
   assert.deepEqual(store.widgetInstances.map(i => i.autoRun), [false, false])
+})
+
+test('two restored windows start each autorun widget once even when the first start is slow', async t => {
+  const { store: first } = await mockWidgetStore(t)
+  const { store: second } = await mockWidgetStore(t)
+  window.et.isWebApp = false
+  const started = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  const instances = []
+  let queue = Promise.resolve()
+  const locks = {
+    request (name, run) {
+      assert.equal(name, 'electerm-widget-autorun')
+      queue = queue.then(run)
+      return queue
+    }
+  }
+  Object.defineProperty(navigator, 'locks', { value: locks, configurable: true })
+  t.after(() => { delete navigator.locks })
+  for (const store of [first, second]) {
+    store.autoRunWidgets = [{ widgetId: 'slow' }, { widgetId: 'second' }]
+    store.refreshWidgetInstances = async () => { store.widgetInstances = [...instances] }
+    store.runWidget = async widgetId => {
+      instances.push({ widgetId })
+      if (widgetId === 'slow') {
+        started.resolve()
+        await release.promise
+      }
+      await store.refreshWidgetInstances()
+    }
+  }
+  window.store = first
+  const a = first.startAutoRunWidgets()
+  await started.promise
+  window.store = second
+  await second.refreshWidgetInstances()
+  const b = second.startAutoRunWidgets()
+  await new Promise(resolve => setImmediate(resolve))
+  release.resolve()
+  await Promise.all([a, b])
+  assert.deepEqual(instances.map(item => item.widgetId), ['slow', 'second'])
+  assert.deepEqual(second.widgetInstances, instances)
 })
 
 test('MCP autorun uses the remembered key across launches', async t => {

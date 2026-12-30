@@ -14,6 +14,8 @@ export default class QmTransport extends BookmarkTransport {
     const txt = file.fileContent !== undefined
       ? file.fileContent
       : await window.fs.readFile(file.filePath)
+    const watcher = window[`watch${this.name}`]
+    let importing = false
     try {
       const arr = normalizeImportIds(JSON.parse(txt), this.name)
       const state = store[this.name]
@@ -26,6 +28,11 @@ export default class QmTransport extends BookmarkTransport {
         title: e('import'),
         batch: 200,
         stopWatchers: [this.name],
+        onCommit: () => {
+          // Profiles reuse this importer. An ID collision here is a skip,
+          // while two new profile forms need distinct generated IDs.
+          if (watcher) importing = watcher.skipExisting = true
+        },
         steps: [
           {
             label: e('quickCommands'),
@@ -38,6 +45,8 @@ export default class QmTransport extends BookmarkTransport {
       })
     } catch (err) {
       store.onError(err)
+    } finally {
+      if (importing) delete watcher.skipExisting
     }
     return false
   }

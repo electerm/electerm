@@ -1,6 +1,7 @@
 import SettingCol from './col'
 import BookmarkForm from '../bookmark-form'
 import TreeList from './bookmark-tree-list'
+import { getRowKey } from '../tree-list/tree-list-rows.js'
 import {
   settingMap
 } from '../../common/constants'
@@ -28,7 +29,7 @@ export default function TabBookmarks (props) {
           />
         </div>
         <BookmarkForm
-          key={settingItem.id}
+          key={getRowKey(settingItem.id, false)}
           {...formProps}
         />
       </SettingCol>

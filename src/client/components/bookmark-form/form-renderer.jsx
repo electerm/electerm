@@ -6,6 +6,7 @@ import { useEffect, useState, useRef } from 'react'
 import { Form, Tabs } from 'antd'
 import message from '../common/message'
 import { renderFormItem } from './common/fields'
+import { bookmarkEditFields, normalizeBookmark } from './common/edit-fields.js'
 import SubmitButtons from './common/submit-buttons'
 import { uniq } from 'lodash-es'
 import {
@@ -30,6 +31,7 @@ export default function FormRenderer ({ config, props, onForm }) {
   const [authType, setAuthType] = useState(initialValues.authType || authTypeMap.password)
   const [testing, setTesting] = useState(false)
   const action = useRef('submit')
+  const lastSaved = useRef()
 
   // hand the form instance up so the header can read the current values
   useEffect(() => {
@@ -45,6 +47,7 @@ export default function FormRenderer ({ config, props, onForm }) {
 
   useEffect(() => {
     const init = config.initValues(props)
+    lastSaved.current = normalizeBookmark(copy(init))
     action.current = 'submit'
     form.resetFields()
     form.setFieldsValue(init)
@@ -90,21 +93,16 @@ export default function FormRenderer ({ config, props, onForm }) {
     store.setSettingItem(settingItem)
   }
 
-  const submit = (evt, item, type = props.type) => {
-    if (item.host) {
-      item.host = item.host.trim()
-    }
-    const obj = item
-    if (obj.connectionHoppings?.length) {
-      obj.hasHopping = true
-    }
+  const submit = (evt, item) => {
+    const obj = normalizeBookmark(item)
     const { addItem, editItem } = props.store
     const categoryId = obj.category
     delete obj.category
     if (!isNewBookmarkId(obj.id)) {
-      const tar = copy(obj)
-      delete tar.id
-      editItem(obj.id, tar, settingMap.bookmarks)
+      const current = copy(obj)
+      const changes = bookmarkEditFields(lastSaved.current, current, window.pre.profileConnectionKeys || [])
+      editItem(obj.id, changes, settingMap.bookmarks)
+      lastSaved.current = current
       updateBookmarkGroups(
         obj,
         categoryId

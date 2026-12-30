@@ -6,6 +6,7 @@ import equal from 'fast-deep-equal'
 import { buildInitData } from '../common/init-data'
 import { upgradeSshBookmark } from '../common/ssh-auth-fields.js'
 import { refsStatic } from '../components/common/ref'
+import { shortcutChecks } from '../components/shortcuts/shortcut-utils.js'
 
 // A refresh may race a local edit, a save already on the wire or a paused
 // import. Never install that snapshot over the editor's pending changes.
@@ -121,18 +122,25 @@ export function observeProfile (store) {
     refresh(name)
   })
 
-  async function commit (name, change) {
+  async function commit (name, change, tables) {
     if (shared.has(name)) window.et.profileRevision++
-    const localChange = dbNamesForSync.includes(name) && !store.isSyncDownload
+    const submittedShortcuts = settings?.shortcuts
+    const localChange = (tables || dbNamesForSync.includes(name)) && !store.isSyncDownload
     const s = state(name)
     s.version++
     s.pending++
     let write
     try {
-      write = window.pre.runGlobalAsync('commitProfileChange', name, change)
+      write = tables
+        ? window.pre.runGlobalAsync('restoreProfile', tables, change.replace)
+        : window.pre.runGlobalAsync('commitProfileChange', name, change)
       if (shared.has(name)) writes.add(write)
-      const { changed, refresh: needsRefresh } = await write
+      const { changed, refresh: needsRefresh, shortcutConflict } = await write
       if (needsRefresh) s.dirty = true
+      if (shortcutConflict) {
+        if (equal(submittedShortcuts, store.config.shortcuts)) applyConfig({ shortcuts: shortcutConflict })
+        store.onError(new Error(window.translate('shortcutAlreadyExists')))
+      }
       // Mark the request before releasing this save. The last related
       // watcher to finish drains a single request for the whole edit.
       if (localChange && changed) {
@@ -154,8 +162,16 @@ export function observeProfile (store) {
   function saveConfig () {
     const config = store.config
     const patch = {}
+    const change = { patch }
     for (const key of Object.keys(config)) {
       if (!equal(config[key], settings[key])) patch[key] = config[key]
+    }
+    // Shortcut edits affect one binding. An empty map is Reset All.
+    if (patch.shortcuts) {
+      patch.shortcuts = Object.fromEntries(Object.entries(patch.shortcuts)
+        .filter(([name, value]) => value !== settings.shortcuts?.[name]))
+      const checks = shortcutChecks(patch.shortcuts)
+      if (checks.length) change.shortcutChecks = checks
     }
     // A background timestamp must not upload a stale copy of the other
     // settings. Keep a provider's endpoint and credentials in one edit.
@@ -166,13 +182,16 @@ export function observeProfile (store) {
       const changes = keys.filter(key => !equal(before[key], after[key]))
       const provider = key => !key.endsWith('LastSyncTime') && key.match(/^(github|gitee|custom|cloud|webdav)[A-Z]/)?.[1]
       const providers = new Set(changes.map(provider).filter(Boolean))
+      // A blank optional field may never have existed in this window.
+      // Replace that provider's complete account, including absent fields.
+      if (providers.size) change.syncProviders = [...providers]
       patch.syncSetting = Object.fromEntries(keys
         .filter(key => changes.includes(key) || providers.has(provider(key)))
         .map(key => [key, after[key]]))
     }
     settings = config
     if (Object.keys(patch).length) {
-      saving = commit('config', { patch })
+      saving = commit('config', change)
     } else {
       refresh('config')
     }
@@ -186,11 +205,22 @@ export function observeProfile (store) {
     start () {
       settings = store.config
       window.et.flushConfig = saveConfig
-      window.et.restoreConfig = patch => {
-        // A backup can intentionally restore a value already shown here.
-        // Seed the watcher so it won't also submit an incremental edit.
+      window.et.restoreProfile = (names, patch) => {
+        // Commit the complete backup before restarting the paused watchers.
+        // Their next diff should include only edits made after this snapshot.
+        const tables = {}
+        for (const name of names) {
+          tables[name] = copy(store.getItems(name))
+          refsStatic.add('oldState-' + name, tables[name])
+        }
+        store.bookmarksMap = new Map(store.bookmarks.map(d => [d.id, d]))
         applyConfig(patch)
-        saving = commit('config', { replace: patch })
+        saving = commit('config', { replace: patch }, tables)
+        saving.then(changed => {
+          if (changed) store.updateLastDataUpdateTime()
+        }, () => {
+          for (const name of names) state(name).dirty = true
+        })
         return saving
       }
       // Embedded editors can open on top of an unrelated settings page.

@@ -114,7 +114,7 @@ test('a peer can edit and delete an SSH bookmark after its authentication type i
   }
 })
 
-test('a peer cannot auto-upload a partially committed backup import', async () => {
+test('closing the importing window between watcher restarts cannot leave a partial backup for sync', async () => {
   const app = await electron.launch(appOptions)
   try {
     const [first, second] = await twoWindows(app)
@@ -123,7 +123,7 @@ test('a peer cannot auto-upload a partially committed backup import', async () =
     await second.evaluate(() => {
       window.uploads = []
       window.store.uploadSettingAll = async () => {
-        window.uploads.push(window.store.bookmarkGroups.some(g => g.id === 'imported-group'))
+        window.uploads.push([window.store.bookmarkGroups.some(g => g.id === 'imported-group'), window.store.config.fontSize])
       }
       window.store.setConfig({
         syncSetting: { autoSync: true, autoSyncInterval: 5, autoSyncDirection: 'upload' }
@@ -137,34 +137,28 @@ test('a peer cannot auto-upload a partially committed backup import', async () =
       watcher.start = () => {
         watcher.start = start
         start()
-        const nextFrame = window.requestAnimationFrame
-        const frames = []
-        window.requestAnimationFrame = fn => frames.push(fn)
-        window.resumeImport = () => {
-          window.requestAnimationFrame = nextFrame
-          frames.forEach(fn => window.requestAnimationFrame(fn))
-        }
+        window.requestAnimationFrame = () => {}
+        window.pausedImport = true
       }
       window.importDone = window.store.importAll({
         fileContent: JSON.stringify({
           bookmarks: [{ id: 'imported', host: 'imported.example' }],
-          bookmarkGroups: [{ id: 'imported-group', bookmarkIds: ['imported'] }]
+          bookmarkGroups: [{ id: 'imported-group', bookmarkIds: ['imported'] }],
+          config: { fontSize: 23 }
         })
       })
     })
+    await first.waitForFunction(() => window.pausedImport, null, { polling: 50 })
     await second.waitForFunction(() => window.store.bookmarksMap.has('imported') && !window.et.profileBusy())
     const upload = () => second.evaluate(async () => {
       await window.store.runAutoSync(5)
       return window.uploads
     })
     expect(await upload()).toEqual([])
-    await first.evaluate(() => {
-      window.resumeImport()
-      return window.importDone
-    })
-    await second.waitForFunction(() =>
-      window.store.bookmarkGroups.some(g => g.id === 'imported-group') && !window.et.profileBusy())
-    expect(await upload()).toEqual([true])
+    const closed = first.waitForEvent('close')
+    await first.evaluate(() => { window.pre.runGlobalAsync('closeApp', 'exit') })
+    await closed
+    expect(await upload()).toEqual([[true, 23]])
   } finally {
     await app.close()
   }
@@ -176,10 +170,13 @@ test('a peer can edit an imported numeric bookmark ID in the SSH form', async ()
     const [first, second] = await twoWindows(app)
     await first.evaluate(async () => {
       const fileContent = JSON.stringify({
-        bookmarks: [{ _id: 42, type: 'ssh', host: 'legacy.example', username: 'tester' }],
+        bookmarks: [
+          { _id: 42, title: 'Numeric', type: 'ssh', host: 'legacy.example', username: 'tester' },
+          { _id: '42', title: 'Text ID', type: 'ftp', host: 'ftp.example' }
+        ],
         bookmarkGroups: [
           { id: 'default', title: 'Home', bookmarkIds: [], bookmarkGroupIds: [] },
-          { id: 17, title: 'Imported', bookmarkIds: [42], bookmarkGroupIds: [] }
+          { id: 17, title: 'Imported', bookmarkIds: [42, '42'], bookmarkGroupIds: [] }
         ]
       })
       await window.store.importAll({ fileContent })
@@ -192,14 +189,29 @@ test('a peer can edit an imported numeric bookmark ID in the SSH form', async ()
     })
     const row = id => second.locator(`.setting-wrap .tree-item[data-item-id="${id}"] .tree-item-title`)
     await row(17).click()
-    await expect(row(42)).toBeVisible()
-    await row(42).click()
+    const numeric = row(42).filter({ hasText: 'Numeric' })
+    await numeric.click()
     const host = second.locator('#ssh-form_host')
     await expect(host).toHaveValue('legacy.example')
+    await row('42').filter({ hasText: 'Text ID' }).click()
+    await expect(second.locator('#ftp-form_host')).toHaveValue('ftp.example')
+    await numeric.click()
+    await expect(host).toHaveValue('legacy.example')
+    // The port and color shown by the form are defaults absent from the
+    // imported row. A title-only save must leave the peer's edits intact.
+    await first.evaluate(async () => {
+      window.store.editItem(42, { host: 'peer.example', port: 2222, color: '#123456' }, 'bookmarks')
+      await window.et.waitForProfileSaves()
+    })
+    await second.locator('#ssh-form_title').fill('Renamed')
+    await second.locator('#ssh-form .bf-actions button:has(.anticon-save)').click()
+    await expect.poll(() => bookmark(first)).toMatchObject({
+      title: 'Renamed', host: 'peer.example', port: 2222, color: '#123456'
+    })
     await host.fill('edited.example')
     await second.locator('#ssh-form .bf-actions button:has(.anticon-save)').click()
     await expect.poll(() => bookmark(first)).toMatchObject({ id: 42, host: 'edited.example' })
-    expect(await first.evaluate(() => window.store.bookmarkGroups.find(g => g.id === 17).bookmarkIds)).toEqual([42])
+    expect(await first.evaluate(() => window.store.bookmarkGroups.find(g => g.id === 17).bookmarkIds)).toEqual([42, '42'])
     await second.evaluate(() => {
       const { store } = window
       store.hideSettingModal()
@@ -209,8 +221,43 @@ test('a peer can edit an imported numeric bookmark ID in the SSH form', async ()
       window.opened = []
       store.openBookmarks = ids => window.opened.push(...ids)
     })
-    await second.locator('.sidebar-panel-bookmarks .tree-item[data-item-id="42"] .tree-item-title').dblclick()
+    await second.locator('.sidebar-panel-bookmarks .tree-item[data-item-id="42"] .tree-item-title')
+      .filter({ hasText: 'Renamed' }).dblclick()
     expect(await second.evaluate(() => window.opened)).toEqual([42])
+  } finally {
+    await app.close()
+  }
+})
+
+test('explicit bookmark replacement includes unchanged matches and ignores unlisted rows', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const [first, second] = await twoWindows(app)
+    const rows = ['same', 'renamed', 'other'].map(id => ({ id, type: 'ssh', host: 'original.example', proxy: '' }))
+    await first.evaluate(rows => window.store.addItems(rows, 'bookmarks'), rows)
+    await second.waitForFunction(() => window.store.bookmarksMap.has('other'))
+    await second.evaluate(() => window.store.onNewSsh())
+    const toolbar = second.locator('.setting-tabs-bookmarks .upload-bookmark-icon').first()
+    await expect(toolbar).toBeVisible()
+    await first.evaluate(async rows => {
+      for (const { id } of rows) window.store.editItem(id, { host: 'peer.example', description: 'peer' }, 'bookmarks')
+      await window.et.waitForProfileSaves()
+    }, rows)
+    await second.waitForFunction(() => window.et.profileBusy())
+    await app.evaluate(({ ipcMain }, bookmarks) => {
+      ipcMain.removeHandler('show-open-dialog-sync')
+      ipcMain.handle('show-open-dialog-sync', () => ({ fileContent: JSON.stringify(bookmarks) }))
+    }, [rows[0], { ...rows[1], title: 'Imported' }])
+    await toolbar.locator('xpath=../../..').locator('.ant-dropdown-trigger').first().hover()
+    await second.getByText('Import and replace bookmarks with matching IDs', { exact: true }).click()
+    await expect.poll(() => first.evaluate(() => ['same', 'renamed', 'other'].map(id => {
+      const { host, title, description } = window.store.bookmarksMap.get(id)
+      return [host, title, description]
+    }))).toEqual([
+      ['original.example', undefined, undefined],
+      ['original.example', 'Imported', undefined],
+      ['peer.example', undefined, 'peer']
+    ])
   } finally {
     await app.close()
   }
@@ -534,28 +581,34 @@ test('saving history after a peer clears every folder restores the default folde
   }
 })
 
-test('the last workspace overwrite updates the layout in both windows', async () => {
+test('a stale workspace rename preserves the latest tabs and layout until an explicit overwrite', async () => {
   const app = await electron.launch(appOptions)
   try {
     const [first, second] = await twoWindows(app)
     const id = await first.evaluate(() => window.store.saveWorkspace('Shared').id)
     await second.waitForFunction(id => window.store.workspaces.some(w => w.id === id), id)
-    await second.evaluate(() => {
-      window.store.setLayout('r2')
-      window.store.workspaceSaveModalVisible = true
-    })
+    const workspace = page => page.evaluate(id => {
+      const { name, layout, tabsByBatch } = window.store.workspaces.find(w => w.id === id)
+      return [name, layout, Object.values(tabsByBatch).flat().map(tab => tab.srcId)]
+    }, id)
+    await second.evaluate(() => { window.store.workspaceSaveModalVisible = true })
     const modal = second.locator('.custom-modal-content')
     await modal.locator('input[value=overwrite]').check()
     await modal.locator('.ant-select').click()
     await second.locator('.ant-select-dropdown').getByText('Shared', { exact: true }).click()
     await first.evaluate(async id => {
       window.store.setLayout('c2')
+      window.store.addTab({ type: 'local', srcId: 'peer' }, undefined, 1)
       window.store.saveWorkspace('Shared', id)
       await window.et.waitForProfileSaves()
     }, id)
+    await second.evaluate(id => window.store.editItem(id, { name: 'Renamed' }, 'workspaces'), id)
+    await expect.poll(() => workspace(first)).toEqual(['Renamed', 'c2', ['peer']])
+    // The second window still has the original layout and tabs. Overwrite
+    // must save them even though neither differs from its local snapshot.
     await modal.locator('.ant-btn-primary').click()
-    for (const page of [second, first]) {
-      await expect.poll(() => page.evaluate(id => window.store.workspaces.find(w => w.id === id)?.layout, id)).toBe('r2')
+    for (const page of [first, second]) {
+      await expect.poll(() => workspace(page)).toEqual(['Renamed', 'c1', []])
     }
   } finally {
     await app.close()
@@ -603,13 +656,18 @@ test('settings refresh preserves an open sync form and catches up after close', 
     const url = second.locator('#sync-input-webdav-server-url')
     await url.fill('https://draft.example')
     await first.evaluate(() => window.store.setConfig({
-      syncSetting: { webdavServerUrl: 'https://saved.example' }
+      syncSetting: { webdavServerUrl: 'https://saved.example', githubGistId: 'first', githubSyncPassword: 'first-only' }
     }))
     await second.waitForFunction(() => window.et.profileBusy())
     await expect(url).toHaveValue('https://draft.example')
+    await second.evaluate(() => window.store.updateSyncSetting({ githubGistId: 'second', githubSyncPassword: '' }))
     await second.evaluate(() => window.store.hideSettingModal())
-    await expect.poll(() => second.evaluate(() => window.store.config.syncSetting.webdavServerUrl))
-      .toBe('https://saved.example')
+    for (const page of [first, second]) {
+      await expect.poll(() => page.evaluate(() => {
+        const { webdavServerUrl, githubGistId, githubSyncPassword } = window.store.config.syncSetting
+        return [webdavServerUrl, githubGistId, githubSyncPassword]
+      })).toEqual(['https://saved.example', 'second', undefined])
+    }
   } finally {
     await app.close()
   }
@@ -733,13 +791,28 @@ test('closing a locked destination leaves the original terminal open', async () 
     await ready(first)
     const id = await first.evaluate(() => window.store.activeTabId)
     expect(id).toBeTruthy()
+    await first.evaluate(async () => {
+      window.store.setConfig({ confirmBeforeExit: true })
+      await window.et.flushConfig()
+    })
     await first.evaluate(() => window.pre.runGlobalAsync('setPassword', 'handoff-test'))
     const opened = app.waitForEvent('window')
     const move = first.evaluate(id => window.store.moveTabToNewWindow(id), id)
     const target = await opened
     await expect(target.locator('.login-wrap input')).toBeVisible()
     expect(await first.evaluate(() => window.store.activeTabId)).toBe(id)
-    await target.close()
+    // A login screen cannot display the main view's exit confirmation.
+    // Exercise Electron's native close event instead of destroying the page.
+    try {
+      const win = await app.browserWindow(target)
+      await win.evaluate(win => win.close())
+      await expect.poll(() => target.isClosed()).toBe(true)
+    } finally {
+      await first.evaluate(async () => {
+        window.store.setConfig({ confirmBeforeExit: false })
+        await window.et.flushConfig()
+      })
+    }
     expect(await move).toBe(false)
     expect(await first.evaluate(() => window.store.activeTabId)).toBe(id)
 

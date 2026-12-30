@@ -84,7 +84,13 @@ test('replacement imports exclude manual and interval transfers through the fina
   // A peer sees the first table before the other watchers restart.
   const nextFrame = Promise.withResolvers()
   const write = Promise.withResolvers()
-  window.importTask = () => nextFrame.promise
+  window.importTask = async ({ onCommit }) => {
+    await nextFrame.promise
+    await onCommit()
+    return {}
+  }
+  store.bookmarks = store.getItems('bookmarks')
+  store.updateLastDataUpdateTime = t.mock.fn()
   store.importLegacyAIConfig = data => data
   const setConfig = store.setConfig
   store.setConfig = patch => {
@@ -106,9 +112,9 @@ test('replacement imports exclude manual and interval transfers through the fina
   nextFrame.resolve({})
   await settle()
   assert.equal(store.config.scrollback, 3000)
-  const commits = ipc.mock.calls.filter(c => c.arguments[0] === 'commitProfileChange')
-  assert.deepEqual(commits.map(c => c.arguments.slice(1)), [
-    ['config', { replace: { fontSize: 12, scrollback: 3000 } }]
+  const commits = ipc.mock.calls.filter(c => ['commitProfileChange', 'restoreProfile'].includes(c.arguments[0]))
+  assert.deepEqual(commits.map(c => c.arguments), [
+    ['restoreProfile', { bookmarks: [{ id: 'saved' }] }, { fontSize: 12, scrollback: 3000 }]
   ])
   assert.equal(importing, true)
   write.resolve({ changed: true })
@@ -152,6 +158,81 @@ test('a peer edit during upload requeues the saved bookmark after the profile re
   const { files } = window.upload.mock.calls[0].arguments[0].args[1]
   assert.deepEqual(JSON.parse(files['bookmarks.json'].content), [{ id: 'saved' }])
   assert.equal(JSON.parse(files['userConfig.json'].content).fontSize, 18)
+})
+
+test('editing a shortcut sends only the binding changed in this window', async t => {
+  const { store, profile, ipc } = await setup(t)
+  store.setConfig({ shortcuts: { find: 'F2', copy: 'F3' } })
+  await profile.saveConfig()
+  store.setConfig({ shortcuts: { find: 'F2', copy: '' } })
+  await profile.saveConfig()
+  assert.deepEqual(ipc.mock.calls.at(-1).arguments[2], { patch: { shortcuts: { copy: '' } } })
+  store.setConfig({ shortcuts: {} })
+  await profile.saveConfig()
+  assert.deepEqual(ipc.mock.calls.at(-1).arguments[2], { patch: { shortcuts: {} } })
+})
+
+test('a second shortcut editor cannot bind a key already saved for a different action', async t => {
+  const { createProfileData } = require('../../app/lib/profile-data')
+  const { shortcutPlatform } = await import('../../client/components/shortcuts/shortcut-utils.js')
+  const { store, profile, ipc } = await setup(t)
+  const close = 'app_closeCurrentTab_' + shortcutPlatform
+  const open = 'app_newTab_' + shortcutPlatform
+  const key = 'ctrl+shift+alt+k'
+  const config = { shortcuts: { [close]: key } }
+  const main = createProfileData({
+    tables: [],
+    getConfig: () => config,
+    saveUserConfig: patch => Object.assign(config, patch),
+    notify () {}
+  })
+  ipc.mock.mockImplementation((method, name, change) => method === 'readProfile'
+    ? structuredClone(config)
+    : main.commit(2, name, structuredClone(change)))
+  store.setConfig({ shortcuts: { [open]: key }, fontSize: 16 })
+  await profile.saveConfig()
+  await settle()
+  assert.deepEqual(config, { shortcuts: { [close]: key }, fontSize: 16 })
+  assert.deepEqual(store.config.shortcuts, config.shortcuts)
+  assert.equal(store.onError.mock.callCount(), 1)
+  store.setConfig({ shortcuts: { [close]: key, [open]: 'ctrl+shift+alt+j' } })
+  await profile.saveConfig()
+  assert.deepEqual(config.shortcuts, { [close]: key, [open]: 'ctrl+shift+alt+j' })
+})
+
+test('a stale first sync account replaces only its own provider, including blank fields', async t => {
+  const { createProfileData } = require('../../app/lib/profile-data')
+  const { store, profile, ipc } = await setup(t)
+  const config = structuredClone(store.config)
+  const main = createProfileData({
+    tables: [],
+    getConfig: () => config,
+    saveUserConfig: patch => Object.assign(config, patch),
+    notify () {}
+  })
+  ipc.mock.mockImplementation((_, name, change) => main.commit(2, name, structuredClone(change)))
+  // The form opened while GitHub was unset. A peer configured two providers
+  // before the first window submitted a different gist without a password.
+  Object.assign(config.syncSetting, {
+    githubGistId: 'peer',
+    githubSyncPassword: 'peer-password',
+    githubLastSyncTime: 12,
+    giteeAccessToken: 'other-provider'
+  })
+  await store.updateSyncSetting({ githubGistId: 'mine', githubAccessToken: 'mine', githubSyncPassword: '' })
+  await profile.saveConfig()
+  assert.deepEqual(config.syncSetting, {
+    ...store.config.syncSetting, githubLastSyncTime: 12, giteeAccessToken: 'other-provider'
+  })
+  config.syncSetting.githubAccessToken = 'rotated'
+  await store.updateSyncSetting({ githubLastSyncTime: 13 })
+  await profile.saveConfig()
+  assert.equal(config.syncSetting.githubAccessToken, 'rotated')
+  assert.equal(config.syncSetting.githubLastSyncTime, 13)
+  store.syncType = 'github'
+  await store.handleClearSyncSetting()
+  await profile.saveConfig()
+  assert.deepEqual(config.syncSetting, { ...store.config.syncSetting, giteeAccessToken: 'other-provider' })
 })
 
 test('only persisted changes trigger an automatic upload', async t => {

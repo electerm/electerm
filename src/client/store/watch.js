@@ -71,11 +71,12 @@ export default (store, profile) => {
       }
       const old = refsStatic.get('oldState-' + name)
       const baseline = name === 'aiChatHistory' ? chatHistoryBaseline(old) : old
-      // A complete backup replaces even an empty or locally unchanged list.
-      // The importing window may not have seen every row on disk.
-      const replace = profile && watcher.replaceOnStart
-      if (replace) watcher.replaceOnStart = false
-      const { updated, added, removed } = replace ? {} : dataCompare(baseline, n)
+      // Explicit replacements are complete rows, even for an identical
+      // local copy. Keep diffing unlisted bookmarks normally.
+      const overwriteIds = profile && watcher.overwriteIds
+      const { updated, added, removed } = dataCompare(overwriteIds
+        ? baseline.filter(item => !overwriteIds.has(item.id))
+        : baseline, n)
       const newOrder = (n || []).map(d => d.id)
       // with large collections (thousands of bookmarks) this autoRun fires
       // often; when neither content nor order changed, skip the deep-copy
@@ -83,7 +84,7 @@ export default (store, profile) => {
       const orderChanged = !old ||
         old.length !== (n || []).length ||
         old.some((d, i) => d.id !== newOrder[i])
-      if (!replace && !updated.length && !added.length && !removed.length && !orderChanged) {
+      if (!updated.length && !added.length && !removed.length && !orderChanged) {
         profile?.refresh(name)
         return store[name]
       }
@@ -97,15 +98,15 @@ export default (store, profile) => {
         store.bookmarksMap = new Map(n.map(d => [d.id, d]))
       }
       if (profile) {
-        const previous = !replace && new Map(baseline.map(item => [item.id, item]))
-        const saved = await profile.commit(name, replace
-          ? { replace: rows }
-          : {
-              added,
-              removed,
-              updates: updated.map(item => [previous.get(item.id), item]),
-              order: orderChanged ? { before: old.map(d => d.id), after: newOrder } : null
-            }).catch(store.onError)
+        const previous = new Map(baseline.map(item => [item.id, item]))
+        const saved = await profile.commit(name, {
+          added,
+          removed,
+          skipExisting: watcher.skipExisting,
+          overwrite: !!overwriteIds || store.isSyncDownload,
+          updates: updated.map(item => [previous.get(item.id), item]),
+          order: orderChanged ? { before: old.map(d => d.id), after: newOrder } : null
+        }).catch(store.onError)
         if (!saved) return
       } else {
         await Promise.all([

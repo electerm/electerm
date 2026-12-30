@@ -30,6 +30,23 @@ test('settings patches run in order, keeping unrelated preferences and the last 
   assert.equal(profile.pending(), null)
 })
 
+test('shortcut edits merge by binding, while reset and backup replace all bindings', async () => {
+  const config = {}
+  const profile = createProfileData({
+    tables: [],
+    getConfig: () => config,
+    saveUserConfig: patch => Object.assign(config, patch),
+    notify: () => {}
+  })
+  const save = (id, shortcuts) => profile.commit(id, 'config', { patch: { shortcuts } })
+  await Promise.all([save(1, { find: 'F2' }), save(2, { copy: 'F3' })])
+  assert.deepEqual(config.shortcuts, { find: 'F2', copy: 'F3' })
+  await profile.commit(1, 'config', { replace: { shortcuts: { find: 'F4' } } })
+  assert.deepEqual(config.shortcuts, { find: 'F4' })
+  await save(2, {})
+  assert.deepEqual(config.shortcuts, {})
+})
+
 for (const adapter of ['sqlite', 'nedb']) {
   function openDb (t) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'et-window-data-'))
@@ -127,6 +144,21 @@ for (const adapter of ['sqlite', 'nedb']) {
     assert.deepEqual(await order(), ['PROFILE'])
   })
 
+  test(adapter + ' additive profile imports skip live IDs before allocation and default selection', async t => {
+    const { dbAction, profile } = openDb(t)
+    const current = [{ id: 'work', name: 'peer' }, { id: 'PROFILE', name: 'peer-generated' }]
+    await profile.commit(1, 'profiles', { added: [...current, { id: 'home', isDefault: true }] })
+    const result = await profile.commit(2, 'profiles', {
+      skipExisting: true,
+      added: current.map(({ id }) => ({ id, name: 'from file', isDefault: true }))
+    })
+    assert.deepEqual(result, { changed: false, refresh: true })
+    const rows = await dbAction('profiles', 'find', {})
+    assert.equal(rows.length, 3)
+    assert.equal(rows.find(row => row._id === 'home').isDefault, true)
+    for (const item of current) assert.equal(rows.find(row => row._id === item.id).name, item.name)
+  })
+
   test(adapter + ' rejects a missing or inconsistent row ID before deleting anything', async t => {
     const { dbAction, profile } = openDb(t)
     const item = { id: 'keep', name: 'original' }
@@ -220,6 +252,85 @@ for (const adapter of ['sqlite', 'nedb']) {
     assert.deepEqual(await order(), [])
   })
 
+  test(adapter + ' a non-overwriting import respects items first saved by a peer', async t => {
+    const { dbAction, profile } = openDb(t)
+    for (const name of ['bookmarks', 'quickCommands', 'triggers']) {
+      const add = (title, overwrite) => profile.commit(title, name, { added: [{ id: 'shared', title }], overwrite })
+      const read = () => dbAction(name, 'findOne', { _id: 'shared' })
+      await add('original')
+      assert.deepEqual(await add('ignored'), { changed: false, refresh: true })
+      assert.equal((await read()).title, 'original')
+      await add('updated', true)
+      assert.equal((await read()).title, 'updated')
+    }
+  })
+
+  test(adapter + ' two valid SSH and SFTP selections cannot disable both panes', async t => {
+    const { dbAction, profile } = openDb(t)
+    for (const [first, last] of [['enableSsh', 'enableSftp'], ['enableSftp', 'enableSsh']]) {
+      const item = { id: first, type: 'ssh', host: 'original', enableSsh: true, enableSftp: true }
+      await profile.commit(1, 'bookmarks', { added: [item] })
+      await profile.commit(1, 'bookmarks', { updates: [[item, { ...item, [first]: false, host: 'changed' }]] })
+      await profile.commit(2, 'bookmarks', { updates: [[item, { ...item, [last]: false }]] })
+      const row = await dbAction('bookmarks', 'findOne', { _id: first })
+      assert.deepEqual([row[first], row[last], row.host], [true, false, 'changed'])
+    }
+  })
+
+  test(adapter + ' a watcher toggle keeps peer edits, additions and deletions', async t => {
+    const { dbAction, profile } = openDb(t)
+    const cpu = { id: 'cpu', command: 'one', enabled: true }
+    const disk = { id: 'disk', command: 'df', enabled: false }
+    const added = { id: 'memory', command: 'free' }
+    const item = { id: 'server', watchers: [cpu, disk] }
+    await profile.commit(1, 'bookmarks', { added: [item] })
+    const save = (id, watchers) => profile.commit(id, 'bookmarks', { updates: [[item, { ...item, watchers }]] })
+    await save(1, [{ ...cpu, command: 'two' }, added])
+    assert.equal((await save(2, [{ ...cpu, enabled: false }, disk])).refresh, true)
+    const row = await dbAction('bookmarks', 'findOne', { _id: item.id })
+    assert.deepEqual(row.watchers, [{ ...cpu, command: 'two', enabled: false }, added])
+  })
+
+  test(adapter + ' adding or deleting items preserves a peer reorder until another explicit reorder', async t => {
+    const { dbAction, profile } = openDb(t)
+    const before = ['a', 'b', 'c']
+    const home = { id: 'default', bookmarkIds: before }
+    await profile.commit(1, 'bookmarkGroups', { added: [home] })
+    const save = async (owner, ids) => {
+      await profile.commit(owner, 'bookmarkGroups', { updates: [[home, { ...home, bookmarkIds: ids }]] })
+      return (await dbAction('bookmarkGroups', 'findOne', { _id: home.id })).bookmarkIds
+    }
+    await save(1, ['b', 'a', 'c'])
+    assert.deepEqual(await save(2, ['new', ...before]), ['new', 'b', 'a', 'c'])
+    assert.deepEqual(await save(3, ['a', 'b']), ['new', 'b', 'a'])
+    assert.deepEqual(await save(4, ['b', 'a', 'c']), ['b', 'a', 'new'])
+  })
+
+  test(adapter + ' a restore queues every table and preference before a peer can read', async t => {
+    const { dbAction } = openDb(t)
+    const config = {}
+    let firstRead
+    const profile = createProfileData({
+      dbAction,
+      tables: ['bookmarks', 'bookmarkGroups'],
+      getConfig: () => config,
+      saveUserConfig: patch => Object.assign(config, patch),
+      notify () {
+        firstRead ||= profile.enqueue(async () => {
+          const folder = await dbAction('bookmarkGroups', 'findOne', { _id: 'default' })
+          return [folder?.bookmarkIds, config.fontSize]
+        })
+      }
+    })
+    await profile.restore(1, {
+      bookmarks: [{ id: 'new' }],
+      bookmarkGroups: [{ id: 'default', bookmarkIds: ['new'] }]
+    }, { fontSize: 18 })
+    assert.deepEqual(await firstRead, [['new'], 18])
+    await assert.rejects(profile.restore(1, { bookmarks: [], bookmarkGroups: [{}] }, {}))
+    assert.ok(await dbAction('bookmarks', 'findOne', { _id: 'new' }))
+  })
+
   test(adapter + ' keeps bookmarks added independently to the same folder', async t => {
     const { dbAction, profile } = openDb(t)
     const group = { id: 'default', bookmarkIds: [] }
@@ -230,5 +341,139 @@ for (const adapter of ['sqlite', 'nedb']) {
     await Promise.all([add('a'), add('b')])
     const saved = await dbAction('bookmarkGroups', 'findOne', { _id: 'default' })
     assert.deepEqual(saved.bookmarkIds.sort(), ['a', 'b'])
+  })
+
+  test(adapter + ' deleting a stale folder transfers its live contents to its parent', async t => {
+    const { dbAction, profile } = openDb(t)
+    const parent = { id: 'parent', bookmarkGroupIds: ['folder'], bookmarkIds: [] }
+    const folder = { id: 'folder', bookmarkIds: ['moved'], bookmarkGroupIds: [] }
+    const home = { id: 'default', bookmarkIds: [] }
+    const save = changes => profile.commit(1, 'bookmarkGroups', changes)
+    await save({ added: [home, parent, folder] })
+    await save({
+      added: [{ id: 'child' }],
+      updates: [
+        [folder, { ...folder, bookmarkIds: ['new'], bookmarkGroupIds: ['child'] }],
+        [home, { ...home, bookmarkIds: ['moved'] }]
+      ]
+    })
+    const result = await profile.commit(2, 'bookmarkGroups', {
+      removed: [folder],
+      updates: [[parent, { ...parent, bookmarkGroupIds: [], bookmarkIds: ['moved'] }]]
+    })
+    assert.equal(result.refresh, true)
+    const read = _id => dbAction('bookmarkGroups', 'findOne', { _id })
+    assert.equal(await read('folder'), null)
+    assert.deepEqual((await read('parent')).bookmarkIds, ['new'])
+    assert.deepEqual((await read('parent')).bookmarkGroupIds, ['child'])
+    assert.deepEqual((await read('default')).bookmarkIds, ['moved'])
+  })
+
+  test(adapter + ' the last move wins even when the source has already changed', async t => {
+    const { dbAction, profile } = openDb(t)
+    const source = { id: 'default', bookmarkIds: [42], bookmarkGroupIds: ['child'] }
+    const a = { id: 'a', bookmarkIds: ['42'], bookmarkGroupIds: [] }
+    const b = { id: 'b', bookmarkIds: [], bookmarkGroupIds: [] }
+    await profile.commit(1, 'bookmarkGroups', { added: [source, a, b, { id: 'child' }] })
+    const move = to => profile.commit(to.id, 'bookmarkGroups', {
+      updates: [
+        [source, { ...source, bookmarkIds: [], bookmarkGroupIds: [] }],
+        [to, { ...to, bookmarkIds: [...to.bookmarkIds, 42], bookmarkGroupIds: ['child'] }]
+      ]
+    })
+    await move(a)
+    assert.equal((await move(b)).refresh, true)
+    const read = _id => dbAction('bookmarkGroups', 'findOne', { _id })
+    assert.deepEqual((await read('a')).bookmarkIds, ['42'])
+    assert.deepEqual((await read('a')).bookmarkGroupIds, [])
+    assert.deepEqual((await read('b')).bookmarkIds, [42])
+    assert.deepEqual((await read('b')).bookmarkGroupIds, ['child'])
+  })
+
+  test(adapter + ' deleting a moved folder keeps old and new members together under its live parent', async t => {
+    const { dbAction, profile } = openDb(t)
+    const a = { id: 'a', bookmarkGroupIds: ['folder'], bookmarkIds: [] }
+    const b = { id: 'b', bookmarkGroupIds: [], bookmarkIds: [] }
+    const folder = { id: 'folder', bookmarkIds: ['one'] }
+    await profile.commit(1, 'bookmarkGroups', { added: [a, b, folder, { id: 'default' }] })
+    await profile.commit(1, 'bookmarkGroups', {
+      updates: [
+        [a, { ...a, bookmarkGroupIds: [] }],
+        [b, { ...b, bookmarkGroupIds: ['folder'] }],
+        [folder, { ...folder, bookmarkIds: ['one', 'two'] }]
+      ]
+    })
+    await profile.commit(2, 'bookmarkGroups', {
+      removed: [folder],
+      updates: [[a, { ...a, bookmarkGroupIds: [], bookmarkIds: ['one'] }]]
+    })
+    const read = _id => dbAction('bookmarkGroups', 'findOne', { _id })
+    assert.deepEqual((await read('a')).bookmarkIds, [])
+    assert.deepEqual((await read('b')).bookmarkIds, ['one', 'two'])
+    assert.deepEqual((await read('b')).bookmarkGroupIds, [])
+  })
+
+  test(adapter + ' moving a folder without a saved level to the root wins over a peer move', async t => {
+    const { dbAction, profile } = openDb(t)
+    const a = { id: 'a', bookmarkGroupIds: ['folder'] }
+    const b = { id: 'b', bookmarkGroupIds: [] }
+    const folder = { id: 'folder' }
+    await profile.commit(1, 'bookmarkGroups', { added: [a, b, folder] })
+    const detach = [a, { ...a, bookmarkGroupIds: [] }]
+    await profile.commit(1, 'bookmarkGroups', {
+      updates: [detach, [b, { ...b, bookmarkGroupIds: ['folder'] }], [folder, { ...folder, level: 2 }]]
+    })
+    // Move To removes level for a root, which is already absent in the
+    // second editor. Only the former parent's membership changed there.
+    const result = await profile.commit(2, 'bookmarkGroups', { updates: [detach] })
+    assert.deepEqual(result, { changed: true, refresh: true })
+    const read = _id => dbAction('bookmarkGroups', 'findOne', { _id })
+    assert.deepEqual((await read('a')).bookmarkGroupIds, [])
+    assert.deepEqual((await read('b')).bookmarkGroupIds, [])
+    assert.notEqual((await read('folder')).level, 2)
+  })
+
+  test(adapter + ' opposite moves cannot put both folders inside each other', async t => {
+    const { dbAction, profile } = openDb(t)
+    const a = { id: 'a', level: 1, bookmarkGroupIds: [] }
+    const b = { id: 'b', level: 1, bookmarkGroupIds: [] }
+    await profile.commit(1, 'bookmarkGroups', { added: [a, b] })
+    const move = (child, parent) => profile.commit(child.id, 'bookmarkGroups', {
+      updates: [
+        [child, { ...child, level: 2 }],
+        [parent, { ...parent, bookmarkGroupIds: [child.id] }]
+      ]
+    })
+    await move(a, b)
+    assert.deepEqual(await move(b, a), { changed: false, refresh: true })
+    const read = _id => dbAction('bookmarkGroups', 'findOne', { _id })
+    assert.deepEqual(await read('a'), { _id: 'a', level: 2, bookmarkGroupIds: [] })
+    assert.deepEqual(await read('b'), { _id: 'b', level: 1, bookmarkGroupIds: ['a'] })
+  })
+
+  test(adapter + ' simultaneous first SSH imports keep both sets of bookmarks visible', async t => {
+    const { dbAction, profile } = openDb(t)
+    const add = id => profile.commit(id, 'bookmarkGroups', {
+      added: [{ id: 'sshConfig', title: id, bookmarkIds: [id] }]
+    })
+    await Promise.all([add('one'), add('two')])
+    const group = await dbAction('bookmarkGroups', 'findOne', { _id: 'sshConfig' })
+    assert.equal(group.title, 'one')
+    assert.deepEqual(group.bookmarkIds.sort(), ['one', 'two'])
+  })
+
+  test(adapter + ' sync download can reassign children when removing a folder', async t => {
+    const { dbAction, profile } = openDb(t)
+    const folder = { id: 'old', bookmarkIds: ['one'] }
+    const target = { id: 'new', bookmarkIds: [] }
+    await profile.commit(1, 'bookmarkGroups', { added: [folder, target, { id: 'default', bookmarkIds: [] }] })
+    await profile.commit(2, 'bookmarkGroups', {
+      overwrite: true,
+      removed: [folder],
+      updates: [[target, { ...target, bookmarkIds: ['one'] }]]
+    })
+    const read = _id => dbAction('bookmarkGroups', 'findOne', { _id })
+    assert.deepEqual((await read('new')).bookmarkIds, ['one'])
+    assert.deepEqual((await read('default')).bookmarkIds, [])
   })
 }

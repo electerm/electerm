@@ -67,7 +67,7 @@ export const bookmarkUpload = action(async (file, { overwrite = false } = {}) =>
       },
       {
         label: e('bookmarks'),
-        run: action(() => {
+        run: () => {
           // Other windows and MCP can edit bookmarks between batches. Apply
           // the prepared import to the current collections in one action.
           const bookmarks = importBookmarksById(store.bookmarks, imported, overwrite)
@@ -76,9 +76,17 @@ export const bookmarkUpload = action(async (file, { overwrite = false } = {}) =>
           const bookmarkGroups = [...byId.values()]
           collectUncategorizedBookmarks(bookmarks, bookmarkGroups)
           store.fixBookmarkGroups({ bookmarks, bookmarkGroups })
-          store.setItems('bookmarks', bookmarks)
-          store.setItems('bookmarkGroups', bookmarkGroups)
-        })
+          const watcher = window.watchbookmarks
+          if (watcher && overwrite) watcher.overwriteIds = new Set(imported.map(item => item.id))
+          try {
+            action(() => {
+              store.setItems('bookmarks', bookmarks)
+              store.setItems('bookmarkGroups', bookmarkGroups)
+            })()
+          } finally {
+            if (watcher) delete watcher.overwriteIds
+          }
+        }
       }
     ]
   })

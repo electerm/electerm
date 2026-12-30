@@ -552,6 +552,7 @@ function initIpc () {
     saveAIChatImageTurn: authorizedOwner((owner, row) =>
       writeProfile(owner, 'aiChatHistory', () => saveAIChatImageTurn(row))),
     commitProfileChange: authorizedOwner(profile.commit),
+    restoreProfile: authorizedOwner(profile.restore),
     readProfile: authorizedAction(name => profile.enqueue(() => {
       if (name === 'config') return sharedSettings()
       if (!profile.collections.has(name)) throw new Error('Unknown profile collection')

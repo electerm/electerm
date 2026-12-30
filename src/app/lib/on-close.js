@@ -35,8 +35,11 @@ exports.beforeQuit = function (event) {
 exports.onClose = async function (e, win) {
   const config = globalState.get('config')
   const quitting = globalState.get('quitting')
-  const closeAction = getWindowState(win)?.closeAction
-  if (!quitting && config.confirmBeforeExit && closeAction) {
+  const state = getWindowState(win)
+  const closeAction = state?.closeAction
+  // Until the destination accepts the tab, closing it just cancels the
+  // handoff. Its login screen has no exit confirmation listener.
+  if (!quitting && config.confirmBeforeExit && closeAction && !state.initialTab) {
     win.webContents.send('confirm-exit', closeAction)
     setCloseAction(win, '')
     return e.preventDefault()

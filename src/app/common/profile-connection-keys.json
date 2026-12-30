@@ -1,0 +1,10 @@
+[
+  "type", "host", "port", "proxy", "proxyCommand", "hasHopping", "connectionHoppings",
+  "username", "user", "domain", "password", "authType", "profile", "usePasswordManager",
+  "privateKey", "privateKeyPath", "passphrase", "certificate", "certificatePath",
+  "identityFiles", "identitiesOnly", "discoverSshKeysWithPassword",
+  "useSshAgent", "sshAgent", "agentIdentity", "agentForward",
+  "isMFA", "interactiveValues", "ignoreKeyboardInteractive", "loginPrompt", "passwordPrompt",
+  "secure", "nla", "tls", "ca", "hostSubject",
+  "baseURLAI", "apiPathAI", "apiKeyAI", "authHeaderNameAI", "proxyAI"
+]

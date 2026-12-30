@@ -59,7 +59,7 @@ export function cancelImportTask () {
  * @param {string[]} options.stopWatchers db watcher names (window.watchXxx)
  *   to pause during the task, so chunked writes do not trigger a db diff
  *   per batch; watchers restart one per frame after the steps finish
- * @param {boolean} options.replace replace whole collections on success
+ * @param {Function} options.onCommit persist the complete import before restarting watchers
  * @param {Function} options.onAbort called as ({cancelled, error}) when the
  *   task did NOT run to completion, BEFORE the watchers restart. A stopped
  *   watcher cannot observe store changes, so its snapshot only describes the
@@ -81,7 +81,7 @@ export async function runImportTask (options) {
     useModal = true,
     modalMinTotal = 200,
     stopWatchers = [],
-    replace = false,
+    onCommit,
     onAbort,
     onProgress
   } = options
@@ -157,9 +157,16 @@ export async function runImportTask (options) {
   // snapshot still describes the pre-task table; the restart below would then
   // diff "snapshot \ store" and delete every record the task never touched.
   // Let the caller reconcile the store with the snapshot first.
-  // Restarting the watchers commits the completed batches. Cancellation can
-  // only roll back while all watched collections are still paused.
+  // Once the main process accepts the snapshot, cancellation is too late.
   controller.cancelable = false
+  if (!controller.cancelled && !error && onCommit) {
+    try {
+      update({ cancelable: false })
+      await onCommit()
+    } catch (err) {
+      error = err
+    }
+  }
   const aborted = controller.cancelled || !!error
   if (aborted && typeof onAbort === 'function') {
     try {
@@ -182,7 +189,6 @@ export async function runImportTask (options) {
       // a mass deletion. reseed() is a no-op for watchers that do not have it.
       const watcher = window[`watch${name}`]
       if (aborted) watcher?.reseed?.()
-      else if (replace && watcher) watcher.replaceOnStart = true
       watcher?.start()
       restarted.add(name)
       done += 1
