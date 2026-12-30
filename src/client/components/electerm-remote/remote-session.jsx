@@ -10,6 +10,7 @@ import { maskIPv4 } from '../../common/is-ip.js'
 import RemoteSessionShell from '../common/remote-session-shell'
 import RemoteFloatControl from '../common/remote-float-control'
 import { bindViewerInput } from './viewer-input'
+import { VerifyServer } from './server-trust'
 import { remotePeer } from './peer'
 import { remotePort } from './lan'
 import { hostStatusLabel, videoQualityLabel } from './labels'
@@ -40,17 +41,18 @@ export default class RemoteSession extends PureComponent {
     this.update('connecting')
     this.peer = remotePeer(this.update, this.video.current, this.props.tab.id)
     refs.add('remote-viewer-' + this.props.tab.id, this)
-    this.peer.connect(host, port, password, this.props.tab.remoteRoom)
+    this.peer.connect(host, port, password, this.props.tab.remoteRoom, this.props.tab.remoteFingerprint)
   }
 
   handleSaveBookmark = () => {
-    const { host, port, remoteRoom, videoQuality, swapCtrlCmd } = this.props.tab
+    const { host, port, remoteRoom, remoteFingerprint, videoQuality, swapCtrlCmd } = this.props.tab
     window.store.openBookmarkEdit({
       ...getInitItem([], settingMap.bookmarks),
       type: terminalRemoteType,
       host,
       port,
       remoteRoom,
+      remoteFingerprint,
       videoQuality: videoQuality || defaultQuality,
       swapCtrlCmd: swapCtrlCmd === true
     })
@@ -119,7 +121,14 @@ export default class RemoteSession extends PureComponent {
           autoPlay muted playsInline tabIndex={0} disablePictureInPicture
           aria-label='Electerm Remote'
         />
-        {!connected && (
+        {step === 'verifyServer' && (
+          <VerifyServer
+            identity={value} hideIP={config.hideIP}
+            onTrust={pin => { this.update('connecting'); this.peer.trust(pin) }}
+            onCancel={() => this.peer.close(e('disconnected'))}
+          />
+        )}
+        {!connected && step !== 'verifyServer' && (
           <div className='remote-wait' role='status'>
             {closed && <span role='alert'>{value?.limit ? limitNotice(value) : config.hideIP ? maskIPv4(value) : value}</span>}
             {step === 'password' || closed

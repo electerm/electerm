@@ -16,10 +16,20 @@ You can drag a viewer tab to a new window before connecting or after disconnecti
 
 Both computers need a version with Internet support. The official preview runs at `remote.electerm.org:443`. It allows ten simultaneous pairs and shares 100 GB of server egress per UTC day across all users. Direct WebRTC media does not use this allowance. At the daily limit, invitations and sessions end. Try again after 00:00 UTC or [deploy your own server](https://github.com/electerm/electerm-remote-server) and create a fresh invitation in **Custom server**.
 
-1. On the host, open **Settings → Electerm Remote**. Select **remote.electerm.org** for a free session of up to five minutes, or **Custom server** and enter a trusted server address such as `remote.example.org:443`.
+1. On the host, open **Settings → Electerm Remote**. For your own server, select **Custom server** and enter its IPv4 address and port, for example `203.0.113.10:8443`. The default [self-hosted setup](https://github.com/electerm/electerm-remote-server) handles certificates automatically. No domain is required. You can also select **remote.electerm.org** for a free session of up to five minutes.
 2. For a one-time invitation, leave the default temporary password mode enabled. For a reusable link, save a **Static password** (12–256 characters). All three modes share the same password settings. With **Static password + Temporary password**, either password works with the reusable link. Each new Internet invitation generates a fresh temporary password.
-3. Select **Start sharing**. Send the link and password separately. On the viewer, paste the link into **Quick Connect**, check the server address and enter the password. The session starts automatically once Electerm verifies the password.
+3. Select **Start sharing**. If prompted, [verify the server fingerprint](#verify-a-custom-server) before continuing. Send the complete link over a trusted channel and share the password separately. On the viewer, paste the link into **Quick Connect**, check the server address and enter the password. The session starts automatically once Electerm verifies the password.
 4. On the host, use **Sessions** to see when the session ends or to disconnect the viewer. Choose **Stop sharing** to end the session and stop listening.
+
+### Verify a custom server
+
+On the first connection to a self-signed server, compare the full `SHA256` fingerprint in Electerm with the **Server public key fingerprint** in the broker's startup log. Use the server console or a trusted SSH session. Choose **Trust and remember** only if they match. Otherwise, cancel. Start sharing manually once before enabling automatic startup.
+
+Electerm saves the public key fingerprint for that address and port in the local desktop profile. Renewing the certificate with the same key preserves trust. The official service and custom servers with publicly trusted certificates, such as `remote.example.org:443`, continue to use normal certificate checks. Omitting the port selects `443`.
+
+Invitations from a verified self-signed server include `#sha256=…`. Keep that part when copying the link. The viewer checks the fingerprint automatically for this connection. Opening a link never adds or replaces a trusted server. With an older link that has no fingerprint, the viewer may also have to compare the fingerprint with the server operator.
+
+**If a key changes, Electerm blocks the connection.** Check with the server operator first. After confirming an intentional replacement through a trusted channel, disconnect from that server and open **Settings → Electerm Remote → Custom server → Trusted servers**. Choose **Forget** for the old key, then reconnect manually and verify the new fingerprint. Ask for a fresh link and update any bookmarks that contain the old fingerprint.
 
 ### Save an Internet bookmark
 
@@ -31,7 +41,7 @@ One-time links use `/join/<32 hex digits>` and cannot be bookmarked. Create a ne
 
 The server reserves one slot per pair and starts the session clock when both control channels open. If the pool is full, try later or [deploy your own server](https://github.com/electerm/electerm-remote-server). For a local test on one computer, run the broker and enter `127.0.0.1:8787` as the custom server.
 
-The broker sees connection timing and IP addresses. The apps authenticate each other over an inner TLS connection before exchanging WebRTC session details. Direct WebRTC connections reveal network addresses to the other peer. **Hide IP** only masks the display. A server can configure STUN to discover addresses and TURN for networks that block direct connections. Only loopback testing uses plain WebSocket transport to the broker. Other addresses require WSS with a trusted certificate.
+The broker sees connection timing and IP addresses. The apps authenticate each other over an inner TLS connection before exchanging WebRTC session details. Direct WebRTC connections reveal network addresses to the other peer. **Hide IP** only masks the display. A server can configure STUN to discover addresses and TURN for networks that block direct connections. Only `127.0.0.1` uses plain WebSocket transport to the broker. Other addresses require WSS.
 
 ## Share on a LAN
 

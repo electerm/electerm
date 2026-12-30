@@ -183,7 +183,7 @@ export function remotePeer (update, video, tabId) {
     }
   }
 
-  async function connect (host, port, password, room) {
+  async function connect (host, port, password, room, remoteFingerprint) {
     address = `${host}:${port}`
     try {
       pc.addTransceiver('video', { direction: 'recvonly' })
@@ -191,7 +191,7 @@ export function remotePeer (update, video, tabId) {
       bind(pc.createDataChannel('input'))
       if (room) {
         internet = true
-        await call('connect', { server: address, room, password })
+        await call('connect', { server: address, room, password, remoteFingerprint })
         return
       }
       const sdp = await description(pc)
@@ -254,6 +254,7 @@ export function remotePeer (update, video, tabId) {
       return call('listen', options).catch(fail)
     },
     connect,
+    trust: fingerprint => call('trustServer', fingerprint).catch(fail),
     send,
     close
   }

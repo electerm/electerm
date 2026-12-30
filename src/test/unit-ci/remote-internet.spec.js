@@ -229,7 +229,156 @@ function mockProfile (t) {
     if (name === './safe-storage') return { safeEncrypt: s => 'mock:' + s, safeDecrypt: s => s.slice(5) }
     return load.call(this, name, ...args)
   })
+  return profile
 }
+
+test('pinned invitations and bookmarks preserve only valid custom WSS fingerprints', async () => {
+  const client = await import('../../client/common/parse-quick-connect.js')
+  const { stringifyQuickConnect } = await import('../../client/common/quick-connect-string.js')
+  const { remoteFormValues } = await import('../../client/components/electerm-remote/bookmark.js')
+  const pin = createHash('sha256').update('test key').digest('base64url')
+  const base = 'electerm-remote://203.0.113.10:8443/'
+  for (const path of ['join/' + room, 'host/' + room.repeat(2)]) {
+    const link = base + path + '#sha256=' + pin
+    for (const parse of [parseQuickConnect, client.parseQuickConnect]) {
+      const parsed = parse(link)
+      assert.equal(parsed.remoteFingerprint, pin)
+      assert.equal(stringifyQuickConnect(parsed), link)
+      for (const invalid of ['', pin.slice(1), pin + '=', pin.slice(0, -1) + 'B', pin + '?opts={}', pin + '#sha256=' + pin]) {
+        assert.equal(parse(base + path + '#sha256=' + invalid), null)
+      }
+      for (const reserved of ['127.0.0.1', 'remote.electerm.org']) {
+        assert.equal(parse(link.replace('203.0.113.10', reserved)), null)
+        assert.throws(() => createInternet(reserved, () => {}, { expected: pin }))
+      }
+    }
+  }
+  const plain = base + 'host/' + room.repeat(2)
+  const bookmark = remoteFormValues({ host: plain + '#sha256=' + pin })
+  assert.equal(bookmark.remoteFingerprint, pin)
+  for (const host of [plain, '192.168.1.2']) {
+    assert.equal(remoteFormValues({ ...bookmark, host }).remoteFingerprint, '')
+  }
+})
+
+test('concurrent approvals and stale forget requests cannot replace a remembered key', async t => {
+  const profile = mockProfile(t)
+  const trust = require('../../app/lib/remote-trust')
+  const server = 'remote.example.org:8443'
+  const pin = 'A'.repeat(43)
+  const other = 'B'.repeat(42) + 'A'
+  const first = trust.change(server, pin)
+  await assert.rejects(trust.change(server, other), /changed/)
+  await first
+  await assert.rejects(trust.change(server, other, true), /changed/)
+  await trust.change(server, pin)
+  assert.deepEqual(await trust.list(), [{ server, fingerprint: pin }])
+  await passwords.setPassword({ password: 'test static password' })
+  assert.equal(parseQuickConnect(await staticLink(server)).remoteFingerprint, pin)
+  await trust.change(server, pin, true)
+  assert.equal(parseQuickConnect(await staticLink(server)).remoteFingerprint, undefined)
+  profile.set('remoteServerKeys', [{ server, fingerprint: pin }, { server, fingerprint: other }])
+  await assert.rejects(trust.lookup(server), /Cannot read/)
+})
+
+async function selfSignedServer (t) {
+  mockProfile(t)
+  const { certificate } = require('../../app/lib/remote-signaling')
+  const keys = await certificate()
+  const server = require('node:https').createServer(keys)
+  const wss = new Server({ server, path: '/v1' })
+  const clients = []
+  const connections = t.mock.fn()
+  wss.on('connection', connections)
+  server.listen(0, 'localhost')
+  await once(server, 'listening')
+  const address = 'localhost:' + server.address().port
+  t.after(() => {
+    clients.forEach(client => client.close())
+    for (const ws of wss.clients) ws.terminate()
+    wss.close()
+    server.close()
+  })
+  function client (options) {
+    const events = new EventEmitter()
+    const link = createInternet(address, (name, value) => events.emit(name, value), options)
+    clients.push(link)
+    return { ...link, wait: name => once(events, name).then(([value]) => value) }
+  }
+  return { address, keys, server, client, wss, connections, trust: require('../../app/lib/remote-trust') }
+}
+
+test('only valid self-signed identities can prompt and trusted servers still require a matching name', { timeout: 15000 }, async t => {
+  const { keys, server, client, connections, wss, trust } = await selfSignedServer(t)
+  const { md, pki } = require('node-forge')
+  const cert = pki.certificateFromPem(keys.cert)
+  function replace () {
+    cert.sign(pki.privateKeyFromPem(keys.key), md.sha256.create())
+    const pem = pki.certificateToPem(cert)
+    server.setSecureContext({ key: keys.key, cert: pem })
+    return pem
+  }
+  cert.setIssuer([{ name: 'commonName', value: 'Other issuer' }])
+  replace()
+  await assert.rejects(client().connect(room, 'test password'), /certificate verification failed/)
+  cert.setIssuer(cert.subject.attributes)
+  cert.validity.notBefore = new Date(Date.now() - 120000)
+  cert.validity.notAfter = new Date(Date.now() - 60000)
+  replace()
+  await assert.rejects(client().connect(room, 'test password'), /certificate verification failed/)
+  // Trust this test root for this test only. Its name does not match localhost.
+  const tls = require('node:tls')
+  const connect = tls.connect
+  let ca = keys.cert
+  t.mock.method(tls, 'connect', options => connect({ ...options, ca }))
+  server.setSecureContext(keys)
+  await assert.rejects(client().connect(room, 'test password'), /ERR_TLS_CERT_ALTNAME_INVALID/)
+  assert.equal(connections.mock.callCount(), 0)
+  cert.validity.notAfter = new Date(Date.now() + 60000)
+  cert.setExtensions([{ name: 'subjectAltName', altNames: [{ type: 2, value: 'localhost' }] }])
+  ca = replace()
+  const joined = once(wss, 'connection')
+  await client({ unattended: true }).connect(room, 'test password')
+  await joined
+  assert.deepEqual(await trust.list(), [])
+})
+
+test('only a matching invitation can join without remembering a self-signed key', { timeout: 15000 }, async t => {
+  const { address, client, wss, connections, trust } = await selfSignedServer(t)
+  const viewer = client()
+  const prompt = viewer.wait('verifyServer')
+  await viewer.connect(room, 'test password')
+  const { server, fingerprint } = await prompt
+  assert.equal(server, address)
+  await viewer.approve('A'.repeat(43))
+  viewer.close()
+  await viewer.approve(fingerprint)
+  await assert.rejects(client({ unattended: true }).listen(), /manually/)
+  const wrong = 'A'.repeat(43)
+  await assert.rejects(client({ expected: wrong }).connect(room, 'test password'), /changed/)
+  assert.equal(connections.mock.callCount(), 0)
+  const join = once(wss, 'connection').then(([ws]) => once(ws, 'message'))
+  await client({ expected: fingerprint }).connect(room, 'test password')
+  const [data] = await join
+  assert.deepEqual(JSON.parse(data), { type: 'join', room, notices: true })
+  assert.deepEqual(await trust.list(), [])
+  await trust.change(server, wrong)
+  await assert.rejects(client({ expected: fingerprint }).connect(room, 'test password'), /conflicts/)
+  assert.equal(connections.mock.callCount(), 1)
+})
+
+test('the WebSocket checks the identity again after the user accepts the fingerprint', { timeout: 15000 }, async t => {
+  const { server, client, connections } = await selfSignedServer(t)
+  const viewer = client()
+  const prompt = viewer.wait('verifyServer')
+  await viewer.connect(room, 'test password')
+  const { fingerprint } = await prompt
+  server.setSecureContext(await require('../../app/lib/remote-signaling').certificate())
+  const failure = viewer.wait('closed')
+  await viewer.approve(fingerprint)
+  assert.match(await failure, /connection failed/i)
+  assert.equal(connections.mock.callCount(), 0)
+})
 
 test('static links are scoped to the normalized server and retired on deletion', async t => {
   mockProfile(t)

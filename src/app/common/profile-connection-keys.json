@@ -1,5 +1,5 @@
 [
-  "type", "host", "port", "remoteRoom", "proxy", "proxyCommand", "hasHopping", "connectionHoppings",
+  "type", "host", "port", "remoteRoom", "remoteFingerprint", "proxy", "proxyCommand", "hasHopping", "connectionHoppings",
   "username", "user", "domain", "password", "authType", "profile", "usePasswordManager",
   "privateKey", "privateKeyPath", "passphrase", "certificate", "certificatePath",
   "identityFiles", "identitiesOnly", "discoverSshKeysWithPassword",

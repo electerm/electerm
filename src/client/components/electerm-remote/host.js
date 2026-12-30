@@ -58,8 +58,12 @@ export function startHost (autoStart = false, retryOf) {
   const server = internetServer(network, customServer)
   if (internet ? !server : !host) return
   state.listeningPreferences = { host, port, network, customServer }
-  Object.assign(state, { step: 'starting', error: '', invitation: null })
+  Object.assign(state, { step: 'starting', error: '', invitation: null, verification: null })
   peer = remotePeer((type, value, stopped) => {
+    if (type === 'verifyServer') {
+      state.verification = value
+      return
+    }
     if (type === 'notice') return message.warning(limitNotice(value), 12)
     if (type === 'paired') {
       reusablePaired = true
@@ -67,6 +71,7 @@ export function startHost (autoStart = false, retryOf) {
     }
     if (type === 'invitation') {
       state.passwordMode = value.mode
+      state.verification = null
       state.invitation = value
       state.step = 'listening'
       return
@@ -74,6 +79,7 @@ export function startHost (autoStart = false, retryOf) {
     if (type === 'listening') state.passwordMode = value
     if (internet && type === 'connecting') state.invitation = null
     if (type === 'closed') {
+      state.verification = null
       const previous = peer.id
       peer = null
       state.invitation = null
@@ -103,6 +109,11 @@ export function startHost (autoStart = false, retryOf) {
   peer.listen(options)
 }
 
+export function trustHostServer (fingerprint) {
+  window.store.remoteHost.verification = null
+  peer?.trust(fingerprint)
+}
+
 export function stopHost () {
   if (retry) {
     clearTimeout(retry.timer)
@@ -111,7 +122,7 @@ export function stopHost () {
   }
   peer?.close()
   peer = null
-  Object.assign(window.store.remoteHost, { step: 'idle', error: '', invitation: null, listeningPreferences: null })
+  Object.assign(window.store.remoteHost, { step: 'idle', error: '', invitation: null, verification: null, listeningPreferences: null })
 }
 
 export async function setPassword (password, allowTemporary) {
@@ -169,6 +180,7 @@ export function initHost () {
     }
   }
   const unsubscribe = window.api.onRemoteDesktop(({ type }) => {
+    if (type === 'serverKeysChanged') state.trustRevision++
     if (type === 'hostChanged') refresh()
     if (type === 'showHost') window.store.openRemoteHost(false)
   })
