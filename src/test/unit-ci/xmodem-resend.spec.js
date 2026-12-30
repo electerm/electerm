@@ -41,7 +41,7 @@ function send (t, size, request = CRC) {
   session.startSend()
   session.setSendFiles([{ name: 'a.bin', path: file, size }])
   answer(request)
-  return { session, written, events, answer, data }
+  return { session, written, events, answer, data, file }
 }
 
 function assertLastBlock (packet, data, blockNumber) {
@@ -76,6 +76,41 @@ test('a refused full block is sent again unchanged', t => {
   assert.deepEqual(written[3], written[2])
   answer(ACK)
   assertLastBlock(written[4], data, 3)
+})
+
+test('line noise leaves the original ACK deadline in place', t => {
+  const { session, written, answer, data } = send(t, 200)
+  t.mock.timers.tick(5000)
+  answer(0x00)
+  t.mock.timers.tick(4999)
+  session.handleData(Buffer.from([0xff, 0x0d]))
+  assert.equal(written.length, 1)
+  t.mock.timers.tick(1)
+  assert.deepEqual(written.slice(1), [written[0]])
+
+  // A real ACK in the same chunk as noise still advances the transfer.
+  session.handleData(Buffer.from([0x00, ACK]))
+  assertLastBlock(written[2], data, 2)
+  answer(ACK)
+  t.mock.timers.tick(10000)
+  assert.deepEqual(written.slice(3), [Buffer.from([EOT])])
+})
+
+test('NAK and timeout replay the original packet even if the source changes', t => {
+  const { session, written, answer, data, file } = send(t, 200)
+  answer(ACK)
+  assertLastBlock(written[1], data, 2)
+  fs.writeFileSync(file, Buffer.alloc(data.length, 0x42))
+  t.mock.timers.tick(3000)
+  answer(NAK)
+  fs.truncateSync(file, 0)
+  t.mock.timers.tick(9999)
+  assert.deepEqual(written.slice(2), [written[1]])
+  t.mock.timers.tick(1)
+  assert.deepEqual(written[3], written[1])
+  assert.equal(session.transferredBytes, data.length)
+  answer(ACK)
+  assert.deepEqual(written.slice(4), [Buffer.from([EOT])])
 })
 
 for (const size of [200, 256]) {

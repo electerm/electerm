@@ -91,7 +91,7 @@ class XmodemSession {
     this.sendBlock = 1
     this.sendSize = 0
     this.sentBytes = 0
-    this.lastBlockBytes = 0 // file bytes in the last sent block
+    this.pendingPacket = null
     this.currentTransfer = null
     this.transferSize = 0
     this.transferredBytes = 0
@@ -631,11 +631,12 @@ class XmodemSession {
       packet[HEADER_SIZE + packetSize] = checksum
     }
 
-    this.writeToTerminal(packet)
+    // Keep the encoded block until ACK so retries never reread a changed file.
+    this.pendingPacket = packet
     this.state = XMODEM_STATE.SENDING
     this.sentBytes += readSize
-    this.lastBlockBytes = readSize
     this.transferredBytes = this.sentBytes
+    this.sendPendingPacket()
 
     // Progress update
     const now = Date.now()
@@ -643,32 +644,24 @@ class XmodemSession {
       this.lastProgressUpdate = now
       this.sendProgress()
     }
-
-    // Timeout waiting for ACK
-    this.resetSendTimeout()
   }
 
-  /**
-   * Send the last block again, with the same block number and the same data.
-   * The last block of a file can hold less than a full packet, so go back by
-   * the bytes it really had
-   */
-  resendLastBlock () {
-    this.sentBytes -= this.lastBlockBytes
-    this.sendNextPacket()
+  sendPendingPacket () {
+    this.writeToTerminal(this.pendingPacket)
+    this.resetSendTimeout()
   }
 
   /**
    * Handle response during send (ACK/NAK/CAN)
    */
   handleSendResponse (data) {
-    this.clearSendTimeout()
-
+    // Only sending a packet or ending the session should change the ACK deadline.
     for (let i = 0; i < data.length; i++) {
       const byte = data[i]
 
       if (byte === ACK) {
         // Block acknowledged
+        this.pendingPacket = null
         this.sendBlock++
         this.retries = 0
         this.sendNextPacket()
@@ -682,7 +675,7 @@ class XmodemSession {
           this.endSession()
           return
         }
-        this.resendLastBlock()
+        this.sendPendingPacket()
         return
       } else if (byte === CAN) {
         // Remote cancelled
@@ -708,9 +701,6 @@ class XmodemSession {
     }
 
     this.writeToTerminal(Buffer.from([EOT]))
-
-    // Wait for ACK of EOT
-    this.resetSendTimeout()
 
     // Send final progress
     if (this.currentTransfer) {
@@ -750,7 +740,7 @@ class XmodemSession {
           this.endSession()
           return
         }
-        this.resendLastBlock()
+        this.sendPendingPacket()
       }
     }, SEND_ACK_TIMEOUT_MS)
   }
@@ -840,7 +830,7 @@ class XmodemSession {
     this.sendBlock = 1
     this.sendSize = 0
     this.sentBytes = 0
-    this.lastBlockBytes = 0
+    this.pendingPacket = null
     this.currentTransfer = null
     this.transferSize = 0
     this.transferredBytes = 0
