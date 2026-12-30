@@ -101,6 +101,26 @@ test('closing a connected tab asks first when the setting is on', async () => {
       expect(await activeId()).toBe(first)
     })
 
+    await test.step('a pinned tab asks like any other', async () => {
+      const id = await addTab()
+      await page.evaluate(id => window.store.pinTab(id), id)
+      await expect(tab(id).locator('.tab-pin')).toHaveCount(1)
+      await clickClose(id)
+      await expect(dialog.locator('li')).toHaveCount(1)
+      await cancel.click()
+      await expect(tab(id)).toHaveCount(1)
+
+      await menu(first, 'close other tabs')
+      await expect(dialog.locator('li')).toHaveCount(1)
+      await cancel.click()
+      await expect(tab(id).locator('.tab-pin')).toHaveCount(1)
+
+      await clickClose(id)
+      await ok.click()
+      await expect(tab(id)).toHaveCount(0)
+      expect(await activeId()).toBe(first)
+    })
+
     await test.step('a disconnected tab closes at once', async () => {
       const id = await addTab()
       await page.evaluate(id => window.store.updateTab(id, { status: 'error' }), id)
@@ -119,17 +139,40 @@ test('closing a connected tab asks first when the setting is on', async () => {
 
     await test.step('a running transfer asks, also in a disconnected tab', async () => {
       const id = await addTab()
-      // In one step: the app drops a transfer whose file does not exist.
+      await page.locator('.session-current .fileManager.type-tab').click()
+      await page.waitForFunction(id => window.refs.get('sftp-' + id), id)
+      // Hold a download open without a server, driving the real transfer queue.
       await page.evaluate(id => {
-        window.store.updateTab(id, { status: 'error' })
+        window.sftpClosed = false
+        window.refs.get('sftp-' + id).sftp = {
+          download ({ onData }) {
+            onData(500000)
+            return { destroy () {}, pause () {}, resume () {} }
+          },
+          // Closing the tab closes this connection, which ends the transfer.
+          destroy () { window.sftpClosed = true }
+        }
         window.store.addTransferList([{
-          id: 'paused', tabId: id, typeFrom: 'local', typeTo: 'remote', fromPath: '/a', toPath: '/b', inited: true, pausing: true
+          id: 'held', tabId: id, typeFrom: 'remote', typeTo: 'local', fromPath: '/source', toPath: id + '-target', fromFile: { size: 1000000 }
         }])
-        window.store.closeTab(id)
       }, id)
+      const transfers = () => page.evaluate(() => window.store.fileTransfers.map(t => [t.id, t.percent]))
+      await expect.poll(transfers).toEqual([['held', 50]])
+      await page.evaluate(id => window.store.updateTab(id, { status: 'error' }), id)
+
+      await clickClose(id)
       await expect(dialog.locator('li')).toHaveCount(1)
+      await cancel.click()
+      await expect(dialog).toHaveCount(0)
+      await expect(tab(id)).toHaveCount(1)
+      expect(await transfers()).toEqual([['held', 50]])
+      expect(await page.evaluate(() => window.sftpClosed)).toBe(false)
+
+      await clickClose(id)
       await ok.click()
       await expect(tab(id)).toHaveCount(0)
+      await expect.poll(() => page.evaluate(() => window.sftpClosed)).toBe(true)
+      await page.evaluate(() => { window.store.fileTransfers = [] })
     })
 
     await test.step('a tab closed through MCP never asks', async () => {
@@ -176,6 +219,92 @@ test('closing a connected tab asks first when the setting is on', async () => {
     })
   } finally {
     await app.close()
+  }
+})
+
+test('loading a workspace asks from the menu, not at startup', async () => {
+  test.setTimeout(100000)
+  let app
+  const launch = async () => {
+    app = await electron.launch(appOptions)
+    const page = await app.firstWindow()
+    page.setDefaultTimeout(8000)
+    await page.waitForFunction(() => window.store?.configLoaded && window.store.activeTabId, null, { timeout: 60000 })
+    return page
+  }
+  const connected = page => page.waitForFunction(() => {
+    const { tabs } = window.store
+    return tabs.length && tabs.every(t => t.status === 'success')
+  }, null, { timeout: 60000 })
+  const state = page => page.evaluate(() => ({
+    layout: window.store.layout,
+    tabs: window.store.tabs.map(t => [t.srcId || '', t.batch])
+  }))
+  try {
+    let page = await launch()
+    const dialog = page.locator('dialog.custom-modal-wrap')
+    const load = async () => {
+      const item = page.locator('.workspace-item', { hasText: 'two columns' })
+      if (!await item.isVisible()) {
+        await page.locator('.tabs .layout-dd-icon').first().click()
+        await page.locator('.layout-workspace-dropdown .ant-tabs-tab', { hasText: 'Workspaces' }).click()
+      }
+      await item.click()
+    }
+    await connected(page)
+    await page.evaluate(() => {
+      const { store } = window
+      store.addItems([{ id: 'saved', title: 'saved', type: 'local' }], 'bookmarks')
+      store.addItem({ id: 'ws', name: 'two columns', layout: 'c2', tabsByBatch: { 1: [{ srcId: 'saved' }] } }, 'workspaces')
+      store.setConfig({ confirmBeforeCloseTab: true, onStartSessions: 'ws' })
+      store.addTab()
+    })
+    await connected(page)
+    const before = await state(page)
+    expect(before.tabs).toHaveLength(2)
+    const ids = () => page.evaluate(() => window.store.tabs.map(t => t.id))
+    const idsBefore = await ids()
+
+    await test.step('cancel keeps the tabs and the layout', async () => {
+      await load()
+      await expect(dialog).toHaveCount(1)
+      await expect(dialog.locator('li')).toHaveCount(2)
+      await dialog.locator('.custom-modal-cancel-btn').click()
+      await expect(dialog).toHaveCount(0)
+      expect(await state(page)).toEqual(before)
+      expect(await ids()).toEqual(idsBefore)
+    })
+
+    const loaded = { layout: 'c2', tabs: [['saved', 1]] }
+    await test.step('confirming loads it', async () => {
+      await load()
+      await dialog.locator('.custom-modal-ok-btn').click()
+      await expect(dialog).toHaveCount(0)
+      await expect.poll(() => state(page)).toEqual(loaded)
+    })
+
+    await test.step('with no connected tab it loads at once', async () => {
+      await connected(page)
+      const [old] = await ids()
+      await page.evaluate(id => window.store.updateTab(id, { status: 'error' }), old)
+      await load()
+      await expect.poll(async () => (await ids()).includes(old)).toBe(false)
+      expect(await state(page)).toEqual(loaded)
+      await expect(dialog).toHaveCount(0)
+    })
+
+    await test.step('at startup it never asks', async () => {
+      await expect.poll(() => page.evaluate(() =>
+        window.pre.runGlobalAsync('dbAction', 'data', 'findOne', { _id: 'userConfig' })
+      )).toMatchObject({ confirmBeforeCloseTab: true, onStartSessions: 'ws' })
+      await app.close()
+      page = await launch()
+      await connected(page)
+      expect(await state(page)).toEqual(loaded)
+      await expect(page.locator('dialog.custom-modal-wrap')).toHaveCount(0)
+    })
+  } finally {
+    await app?.close()
   }
 })
 

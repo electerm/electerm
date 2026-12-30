@@ -77,6 +77,15 @@ export default Store => {
     return window.store.removeTabs({ id })
   }
 
+  // Run `onOk`, asking first when the setting is on and any of `closing` is in use.
+  Store.prototype.confirmClosing = function (closing, onOk) {
+    const inUse = window.store.config.confirmBeforeCloseTab ? closing.filter(isTabInUse) : []
+    if (inUse.length) {
+      return confirmCloseTabs(inUse, onOk)
+    }
+    onOk()
+  }
+
   // The tab bar, session list, shortcuts and stopped-session overlay close tabs
   // through here. Tabs that end by themselves or are closed by a program (shell
   // exit, "exit gracefully", move to another window, MCP, widgets) use delTab,
@@ -85,7 +94,7 @@ export default Store => {
   Store.prototype.closeTabs = function (closing, nextId) {
     const { store } = window
     const ids = new Set(closing.map(t => t.id))
-    const close = () => {
+    store.confirmClosing(closing, () => {
       const next = store.tabs.find(t => t.id === nextId)
       if (next) {
         for (const key of ['activeTabId', `activeTabId${next.batch}`]) {
@@ -93,12 +102,7 @@ export default Store => {
         }
       }
       store.removeTabs(t => ids.has(t.id))
-    }
-    const inUse = store.config.confirmBeforeCloseTab ? closing.filter(isTabInUse) : []
-    if (inUse.length) {
-      return confirmCloseTabs(inUse, close)
-    }
-    close()
+    })
   }
 
   Store.prototype.closeTab = function (id) {
