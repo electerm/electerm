@@ -15,7 +15,7 @@ let savingPassword = false
 let pendingRetry
 
 // Other windows only need to know when to refresh. Invitations, passwords,
-// WebRTC messages and approval requests stay with the hosting document.
+// WebRTC messages and control stay with the hosting document.
 function hostChanged (documents, owner) {
   for (const other of documents.authorizedOwners()) {
     if (other === owner || other.isDestroyed()) continue
@@ -80,7 +80,7 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
   const robot = hosting && platform.hostInput()
   const internet = server !== undefined
   const link = internet
-    ? require('./remote-internet').createInternet(server, notify, approve)
+    ? require('./remote-internet').createInternet(server, notify)
     : signaling.createSignaling(host, port, notify)
   const entry = { documentId, link, hosting, robot }
   sessions.set(id, entry)
@@ -89,26 +89,6 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
     sharing = entry
     entry.step = 'starting'
     hostChanged(documents, owner)
-  }
-
-  async function approve (address, seconds) {
-    if (entry !== sharing || owner.isDestroyed() || documents.owner(documentId) !== owner) return false
-    const { BrowserWindow, dialog } = require('electron')
-    const win = BrowserWindow.fromWebContents(owner)
-    if (!win) return false
-    entry.prompt = new AbortController()
-    const { response } = await dialog.showMessageBox(win, {
-      type: 'warning',
-      title: 'Electerm Remote',
-      message: 'Allow this viewer to see and control your desktop?',
-      detail: 'A viewer with your remote password is requesting keyboard and mouse access through ' +
-        address + ' for up to ' + seconds + ' seconds. Only allow someone you trust.',
-      buttons: ['Decline', 'Allow control'],
-      defaultId: 0,
-      cancelId: 0,
-      signal: entry.prompt.signal
-    })
-    return response === 1 && entry === sharing && powerMonitor.getSystemIdleState(1) !== 'locked'
   }
 
   function cleanup () {
@@ -129,6 +109,7 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
     if (hosting && (type === 'paired' || type === 'listening')) entry.canRetry = true
     if (type === 'authenticated') {
       if (!hosting || sharing !== entry || documents.owner(documentId) !== owner || owner.isDestroyed()) return stop()
+      if (powerMonitor.getSystemIdleState(1) === 'locked') return stop()
       const changed = () => {
         entry.stopped = true
         link.close('The display configuration changed.')
@@ -136,7 +117,6 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
       entry.control = platform.prepareControl(owner, robot, changed)
     }
     if (type === 'closed') {
-      entry.prompt?.abort()
       sessions.delete(id)
       if (sharing === entry) {
         sharing = null

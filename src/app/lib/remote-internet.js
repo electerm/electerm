@@ -69,7 +69,7 @@ function iceConfiguration (list) {
   })
 }
 
-function createInternet (address, notify, approve) {
+function createInternet (address, notify) {
   const { host, port } = endpoint(address)
   const server = host + ':' + port
   const scheme = host === '127.0.0.1' ? 'ws' : 'wss'
@@ -160,8 +160,7 @@ function createInternet (address, notify, approve) {
             const proof = login.finish(message)
             const current = credentials.isCurrent
             if (current && !await current()) return close('Remote password settings changed.', true)
-            if (closed || !await approve(server, seconds) || closed) return close('Sharing declined.')
-            if (current && !await current()) return close('Remote password settings changed.', true)
+            if (closed) return
             send(proof)
           } else {
             login.check(message)

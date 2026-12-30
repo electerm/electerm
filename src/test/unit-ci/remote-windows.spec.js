@@ -113,6 +113,16 @@ test('only the hosting document handles a remote invitation and control across w
   assert.equal(links[1].close.mock.callCount(), 1)
   assert.equal((await first.call('hostState')).otherHostStep, null)
 
+  // The desktop can lock during login before Electron emits lock-screen.
+  first.call('listen', 'locking', options)
+  const locking = links.at(-1)
+  powerMonitor.getSystemIdleState = () => 'locked'
+  locking.notify('authenticated', { viewer: 'server', sdp: 'offer' })
+  assert.equal(locking.close.mock.callCount(), 1)
+  assert.equal(first.messages.at(-1)[1].type, 'closed')
+  assert.equal(first.messages.at(-1)[1].stopped, true)
+  powerMonitor.getSystemIdleState = () => 'active'
+
   // A delayed renderer can wake up after the desktop is already unlocked.
   // Only a retry with uninterrupted ownership may register again.
   for (const event of ['suspend', 'lock-screen']) {

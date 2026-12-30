@@ -46,8 +46,8 @@ function InternetInvitation ({ invitation, server, hideIP }) {
         <CopyField label={reusable ? 'Static link' : e('quickConnect')} value={link} display={hideIP ? maskIPv4(link) : link} />
         {invitation?.password && <CopyField label={passwordLabel('temporary')} value={invitation.password} />}
         <span>
-          {reusable && 'Viewers can bookmark this link. Start sharing to accept requests. '}
-          Share the password separately. Each connection requires your approval.
+          {reusable && 'Viewers can bookmark this link. '}
+          Share the password separately and only with people you trust.
         </span>
       </div>
     </SettingsSection>
@@ -225,6 +225,11 @@ const HostSettings = auto(function HostSettings () {
             <span>
               {network === 'official' ? 'Five minutes per session. ' : 'Use a trusted WSS server. '}
               {serverLink()}
+            </span>
+          )}
+          {internet && (
+            <span>
+              Anyone with the link and a valid password can see your screen and control your keyboard and mouse as soon as sharing starts, including at startup.
             </span>
           )}
         </div>

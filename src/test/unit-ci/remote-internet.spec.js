@@ -45,7 +45,7 @@ test('custom servers and Internet links keep the same host in the WebSocket URL'
 
 // Exercise the actual WSS payload protocol with an untrusted loopback forwarder.
 // The fixture does not import the separate server repository or touch Electron storage.
-async function setup (t, approve, auth) {
+async function setup (t, auth) {
   let assigned = room
   const wss = new Server({ host: '127.0.0.1', port: 0, path: '/v1' })
   await once(wss, 'listening')
@@ -76,9 +76,9 @@ async function setup (t, approve, auth) {
   })
   function client () {
     const events = new EventEmitter()
-    const link = createInternet(server, (name, value) => events.emit(name, value), approve)
+    const link = createInternet(server, (name, value) => events.emit(name, value))
     clients.push(link)
-    return { ...link, wait: name => once(events, name).then(([value]) => value) }
+    return { ...link, events, wait: name => once(events, name).then(([value]) => value) }
   }
   t.after(() => {
     clients.forEach(c => c.close())
@@ -93,13 +93,11 @@ async function setup (t, approve, auth) {
   return { host, viewer: client(), password, messages, peers, iceServers, link, mode, assigned, server }
 }
 
-test('authentication, approval, SDP, ICE, lease and expiry span two WebSockets', { timeout: 15000 }, async t => {
-  const approve = t.mock.fn(async () => true)
-  const { host, viewer, password, messages, peers, iceServers } = await setup(t, approve)
+test('a one-time password starts SDP and ICE automatically and the session expires', { timeout: 15000 }, async t => {
+  const { host, viewer, password, messages, peers, iceServers } = await setup(t)
   const ready = viewer.wait('offerNeeded')
   await viewer.connect(room, password)
   assert.deepEqual(await ready, iceServers)
-  assert.equal(approve.mock.callCount(), 1)
   const incoming = host.wait('authenticated')
   const ice = host.wait('candidate')
   viewer.offer(offer)
@@ -121,24 +119,21 @@ test('authentication, approval, SDP, ICE, lease and expiry span two WebSockets',
   assert.deepEqual(await closed, { limit: 'expired', amount: 300 })
 })
 
-test('wrong password cannot trigger approval', { timeout: 15000 }, async t => {
-  const approve = t.mock.fn(async () => true)
-  const { host, viewer } = await setup(t, approve)
+test('a wrong password stops before WebRTC negotiation or capture', { timeout: 15000 }, async t => {
+  const { host, viewer } = await setup(t)
+  const negotiate = t.mock.fn()
+  viewer.events.on('offerNeeded', negotiate)
+  host.events.on('authenticated', negotiate)
   const closed = host.wait('closed')
+  const viewerClosed = viewer.wait('closed')
   await viewer.connect(room, 'incorrect test password')
   assert.equal((await closed).messageKey, 'remoteAuthenticationFailed')
-  assert.equal(approve.mock.callCount(), 0)
-})
-
-test('declining a verified viewer stops before negotiation', { timeout: 15000 }, async t => {
-  const { host, viewer, password } = await setup(t, async () => false)
-  const closed = host.wait('closed')
-  await viewer.connect(room, password)
-  assert.match(await closed, /declined/)
+  await viewerClosed
+  assert.equal(negotiate.mock.callCount(), 0)
 })
 
 test('legacy full pool selects the concurrent session notice', { timeout: 15000 }, async t => {
-  const { host, peers } = await setup(t, async () => false)
+  const { host, peers } = await setup(t)
   const closed = host.wait('closed')
   peers[0].close(4429)
   assert.equal((await closed).limit, 'sessions')
@@ -159,7 +154,7 @@ test('broker limits use known notices and bounded values, never an arbitrary rea
 })
 
 test('a daily quota reached during an invitation reaches the host', async t => {
-  const { host, peers } = await setup(t, async () => false)
+  const { host, peers } = await setup(t)
   const closed = host.wait('closed')
   peers[0].close(4420, 'daily:20')
   assert.deepEqual(await closed, { limit: 'daily', amount: 20 })
@@ -186,7 +181,7 @@ test('each limit explains the cause and links to self-hosting in both languages'
 })
 
 test('relay bandwidth warning does not interrupt encrypted signaling', { timeout: 15000 }, async t => {
-  const { viewer, password, peers, host } = await setup(t, async () => true)
+  const { viewer, password, peers, host } = await setup(t)
   const ready = viewer.wait('offerNeeded')
   await viewer.connect(room, password)
   await ready
@@ -259,13 +254,12 @@ test('static bookmarks round trip and reject temporary or malformed links', asyn
 })
 
 for (const mode of ['static', 'both', 'both temporary']) {
-  test('reusable address requires approval with ' + mode + ' password', { timeout: 15000 }, async t => {
+  test('a reusable link connects automatically with ' + mode + ' password', { timeout: 15000 }, async t => {
     mockProfile(t)
     const secret = 'example static password'
-    const approve = t.mock.fn(async () => true)
     await passwords.setPassword({ password: secret, allowTemporary: mode !== 'static' })
     const auth = await passwords.credentials(passwords.createTemporaryPassword())
-    const { viewer, assigned, password, messages, link, server, mode: actual } = await setup(t, approve, auth)
+    const { host, viewer, assigned, password, messages, link, server, mode: actual } = await setup(t, auth)
     assert.equal(link, await staticLink(server))
     assert.equal(actual, mode.split(' ')[0])
     assert.equal(!!password, mode !== 'static')
@@ -273,20 +267,26 @@ for (const mode of ['static', 'both', 'both temporary']) {
     const ready = viewer.wait('offerNeeded')
     await viewer.connect(assigned, mode === 'both temporary' ? password : secret)
     await ready
-    assert.equal(approve.mock.callCount(), 1)
+    const incoming = host.wait('authenticated')
+    viewer.offer(offer)
+    assert.equal((await incoming).sdp, offer)
     assert.ok(!messages.join('').includes(secret))
   })
 }
 
-test('replacing the static password while approving cancels login', { timeout: 15000 }, async t => {
+test('replacing the static password during authentication cancels login', { timeout: 15000 }, async t => {
   mockProfile(t)
   const password = 'example static password'
   await passwords.setPassword({ password })
   const auth = await passwords.credentials(passwords.createTemporaryPassword())
-  const { host, viewer, assigned } = await setup(t, async () => {
-    await passwords.setPassword({ password: 'changed static password' })
-    return true
-  }, auth)
+  // Simulate another instance changing the password after the initial read.
+  const isCurrent = auth.isCurrent
+  auth.isCurrent = async () => {
+    const valid = await isCurrent()
+    if (valid) await passwords.setPassword({ password: 'changed static password' })
+    return valid
+  }
+  const { host, viewer, assigned } = await setup(t, auth)
   const closed = host.wait('closed')
   await viewer.connect(assigned, password)
   assert.match(await closed, /settings changed/)

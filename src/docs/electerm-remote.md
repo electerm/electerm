@@ -1,14 +1,14 @@
 # Electerm Remote
 
-Use two Electerm desktop apps. **LAN** is the default and needs no account or server. **Official** and **Custom server** support one-time invitations and reusable links. Every Internet connection requires a password and confirmation on the host.
+Use two Electerm desktop apps. **LAN** is the default and needs no account or server. **Official** and **Custom server** support one-time invitations and reusable links. **Once you start sharing over the Internet, anyone with the link and a valid password can immediately see your primary display and control your keyboard and mouse.** Share access only with people you trust.
 
 ## Start listening when Electerm opens
 
 Electerm remembers the last mode you selected in **Settings → Electerm Remote** on this computer. It keeps your LAN address and port and your custom server address when you switch modes.
 
-Turn on **Start listening when Electerm opens** to start the selected mode automatically after login. The switch is off by default and applies to all three modes. Stopping the host leaves the switch unchanged. If the saved address is unavailable, choose another address in Settings. Internet viewers still need your approval.
+Turn on **Start listening when Electerm opens** to start the selected mode automatically after login. The switch is off by default and applies to all three modes. In either Internet mode, viewers with the link and a valid password can connect as soon as Electerm starts listening. Stopping the host leaves the switch unchanged. If the saved address is unavailable, choose another address in Settings.
 
-All windows share the host settings. Only the first window starts listening automatically. You can start sharing manually in any window when the host is idle. Other windows show the host status. Choose **Show host window** to copy an invitation, approve a viewer or stop sharing. Closing the host window stops sharing. Viewer tabs and their session lists belong to the window where you opened them.
+All windows share the host settings. Only the first window starts listening automatically. You can start sharing manually in any window when the host is idle. Other windows show the host status. Choose **Show host window** to copy an invitation or stop sharing. Closing the host window stops sharing. Viewer tabs and their session lists belong to the window where you opened them.
 
 You can drag a viewer tab to a new window before connecting or after disconnecting. A connecting or connected tab stays in its original window. To reconnect with a one-time link, ask the host for a new invitation.
 
@@ -18,8 +18,8 @@ Both computers need a version with Internet support. The official preview runs a
 
 1. On the host, open **Settings → Electerm Remote**. Select **Official** for a free session of up to five minutes, or **Custom server** and enter a trusted server address such as `remote.example.org:443`.
 2. For a one-time invitation, leave the default temporary password mode enabled. For a reusable link, save a **Static password** (12–256 characters). LAN, Official and Custom share the same password settings. With **Static password + Temporary password**, either password works with the reusable link. Each new Internet invitation generates a fresh temporary password.
-3. Select **Start sharing**. Send the link and password separately. The viewer can paste the link into **Quick Connect** and enter the password. Check the server address before connecting.
-4. Approve the request on the host before capture begins. Only approve a viewer you trust with your keyboard and mouse. Use **Sessions** to see when the session ends or to disconnect.
+3. Select **Start sharing**. Send the link and password separately. On the viewer, paste the link into **Quick Connect**, check the server address and enter the password. The session starts automatically once Electerm verifies the password.
+4. On the host, use **Sessions** to see when the session ends or to disconnect the viewer. Choose **Stop sharing** to end the session and stop listening.
 
 ### Save an Internet bookmark
 
@@ -27,7 +27,7 @@ On the viewer, choose **New bookmark** in the session toolbar or paste the full 
 
 The link uses `electerm-remote://server:port/host/<64 hex digits>`. It contains no password. The same desktop profile generates a different address for each server. Updating the password preserves these addresses. Deleting it retires all of them, even if you later set the same password. Both desktops and the custom broker must support static links.
 
-One-time links use `/join/<32 hex digits>` and cannot be bookmarked. Create a new invitation after each attempt. For a static link, the host resumes listening after a failed login, decline or ordinary viewer disconnect. Stop sharing to go offline. Waiting expires after ten minutes by default, and authentication, approval and setup have a 60-second deadline. After a timeout or session limit, start sharing again using the same static link.
+One-time links use `/join/<32 hex digits>` and cannot be bookmarked. Create a new invitation after each attempt. For a static link, the host resumes listening after a failed login or when the viewer disconnects. Stop sharing to go offline. Waiting expires after ten minutes by default. Authentication and setup have a 60-second deadline. After a timeout or session limit, start sharing again using the same static link.
 
 The server reserves one slot per pair and starts the session clock when both control channels open. If the pool is full, try later or [deploy your own server](https://github.com/electerm/electerm-remote-server). For a local test on one computer, run the broker and enter `127.0.0.1:8787` as the custom server.
 
@@ -35,7 +35,7 @@ The broker sees connection timing and IP addresses. The apps authenticate each o
 
 ## Share on a LAN
 
-Both computers need a version that supports password authentication. **On a LAN, anyone with the password can see the host’s primary display and control its keyboard and mouse without a confirmation prompt.** Share it only with someone you trust.
+Both computers need a version that supports password authentication. **On a LAN, anyone with the password can immediately see the host’s primary display and control its keyboard and mouse.** Share it only with someone you trust.
 
 ### Choose a password on the host
 
