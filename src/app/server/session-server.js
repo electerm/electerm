@@ -49,6 +49,7 @@ function markConnected () {
 
 let bindTerminalPort
 let terminalSocket
+let localPtyExit
 // Interactive SSH tabs have independent shell/port lifetimes in one worker.
 const sshShells = new Map()
 
@@ -606,6 +607,12 @@ if (type === 'rdp') {
   if (process.parentPort) {
     bindTerminalPort = pid => {
       const term = terminals(pid)
+      if (term.isLocal && process.platform === 'darwin') {
+        // On macOS node-pty delivers the shell's exit from a native thread.
+        // Keep the worker alive for that callback even after cleanup drops
+        // the session from the registry (Electron 22 can otherwise abort).
+        localPtyExit = new Promise(resolve => term.on('exit', resolve))
+      }
       if (term.initOptions.enableSsh !== false) {
         const socket = new TerminalPortSocket(markConnected)
         if (sshShells.has(pid)) {
@@ -944,6 +951,8 @@ main()
 let cleanupCalled = false
 async function exitWorker () {
   await waitForFileLaunches()
+  // A shell ignoring SIGHUP must not hold up application quit.
+  if (localPtyExit) await Promise.race([localPtyExit, new Promise(resolve => setTimeout(resolve, 500))])
   process.exit(0)
 }
 

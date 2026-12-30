@@ -895,4 +895,17 @@ it('restores a detached window on Linux without a drag and flushes each final mo
   assert.deepEqual(states.get('openWindowSlots'), [0, 1])
   assert.deepEqual(states.get('windowPos'), { x: 360, y: 110 })
   assert.deepEqual(states.get('windowPos:1'), { x: 334, y: 240 })
+
+  const argv = process.argv
+  process.argv = [...argv, '--autohide']
+  t.after(() => { process.argv = argv })
+  const restored = [await createWindow({}, { slot: 0 }), await createWindow({}, { slot: 1 })]
+  const manual = await createWindow({})
+  for (const win of [...restored, manual]) {
+    win.minimize = t.mock.fn()
+    win.emit('ready-to-show')
+    win.emit('ready-to-show')
+    assert.equal(win.minimize.mock.callCount(), win === manual ? 0 : 1)
+    win.close()
+  }
 })

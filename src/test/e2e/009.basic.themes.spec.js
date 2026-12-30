@@ -3,10 +3,7 @@ const {
   test: it, expect: playwrightExpect
 } = require('@playwright/test')
 const { describe } = it
-const { join } = require('node:path')
-const { DatabaseSync } = require('node:sqlite')
-const { userConfigId } = require('../../app/common/constants')
-const defaultUserName = require('../../app/common/default-user-name')
+const { seedStartupConfig } = require('./common/isolated-data')
 it.setTimeout(100000)
 const delay = require('./common/wait')
 const log = require('./common/log')
@@ -28,27 +25,13 @@ describe('terminal themes', function () {
     const { defaultThemeLight } = await import('../../client/common/theme-defaults.js')
     const theme = defaultThemeLight()
     theme.uiThemeConfig.main = theme.themeConfig.background = 'rgb(237, 237, 237)'
-    const db = new DatabaseSync(join(appOptions.env.DATA_PATH, 'users', defaultUserName, 'electerm.db'))
-    try {
-      db.exec('CREATE TABLE terminalThemes (_id TEXT PRIMARY KEY, data TEXT)')
-      db.prepare('INSERT INTO terminalThemes VALUES (?, ?)').run('imported', JSON.stringify({
-        name: 'Imported', uiThemeConfig: theme.uiThemeConfig, themeConfig: theme.themeConfig
-      }))
-    } finally {
-      db.close()
-    }
-    await checkLightStartup('imported')
+    await checkLightStartup('imported', {
+      name: 'Imported', uiThemeConfig: theme.uiThemeConfig, themeConfig: theme.themeConfig
+    })
   })
 
-  async function checkLightStartup (theme) {
-    const db = new DatabaseSync(join(appOptions.env.DATA_PATH, 'users', defaultUserName, 'electerm_data.db'))
-    try {
-      db.prepare('INSERT INTO data (_id, data) VALUES (?, ?)').run(userConfigId, JSON.stringify({
-        theme, initDefaultTabOnStart: false
-      }))
-    } finally {
-      db.close()
-    }
+  async function checkLightStartup (theme, importedTheme) {
+    seedStartupConfig(appOptions.env.DATA_PATH, { theme, initDefaultTabOnStart: false }, importedTheme)
 
     const app = await electron.launch(appOptions)
     try {

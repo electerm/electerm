@@ -1,20 +1,11 @@
 const { _electron: electron, test, expect } = require('@playwright/test')
 const { resolve } = require('node:path')
-const { DatabaseSync } = require('node:sqlite')
-const { userConfigId } = require('../../app/common/constants')
-const defaultUserName = require('../../app/common/default-user-name')
+const { seedStartupConfig } = require('./common/isolated-data')
 const appOptions = require('./common/app-options')
 
 test('the loading page and configured layout use the same saved zoom', async () => {
   const { env, args } = appOptions
-  const db = new DatabaseSync(resolve(env.DATA_PATH, 'users', defaultUserName, 'electerm_data.db'))
-  try {
-    db.prepare('INSERT INTO data (_id, data) VALUES (?, ?)').run(userConfigId, JSON.stringify({
-      zoom: 1.25, initDefaultTabOnStart: false
-    }))
-  } finally {
-    db.close()
-  }
+  seedStartupConfig(env.DATA_PATH, { zoom: 1.25, initDefaultTabOnStart: false })
   const app = await electron.launch({
     env,
     args: [resolve(__dirname, 'common/titlebar-app.js'), ...args.slice(1)]
@@ -24,6 +15,41 @@ test('the loading page and configured layout use the same saved zoom', async () 
     await page.waitForFunction(() => window.store?.configLoaded)
     expect(await page.evaluate(() => window.pre.getZoomFactor())).toBeCloseTo(1.25)
     expect(await app.evaluate(({ app }) => app.loadingZoom)).toBeCloseTo(1.25)
+  } finally {
+    await app.close()
+  }
+})
+
+test('macOS restores both windows at their native widths with a zoomed renderer', async () => {
+  test.skip(process.platform !== 'darwin', 'macOS window placement')
+  test.setTimeout(60000)
+  seedStartupConfig(appOptions.env.DATA_PATH, { zoom: 1.25, restoreSessionOnStart: true })
+  let app = await electron.launch(appOptions)
+  try {
+    const first = await app.firstWindow()
+    await first.waitForFunction(() => window.watchbookmarks && window.store.configLoaded)
+    const opened = app.waitForEvent('window')
+    await first.evaluate(() => window.pre.runGlobalAsync('newWindow'))
+    const second = await opened
+    await second.waitForFunction(() => window.watchbookmarks && window.store.configLoaded)
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows().forEach((win, i) => win.setBounds({
+        x: 60, y: 70, width: 900 + i * 100, height: 600
+      }))
+    })
+    await expect.poll(() => first.evaluate(async () => {
+      const sizes = await Promise.all(['windowSize', 'windowSize:1'].map(_id =>
+        window.pre.runGlobalAsync('dbAction', 'lastStates', 'findOne', { _id })))
+      return sizes.map(size => size?.value.innerWidth).sort((a, b) => a - b)
+    })).toEqual([900, 1000])
+    const child = app.process()
+    await app.close()
+    expect(child.exitCode).toBe(0)
+
+    app = await electron.launch(appOptions)
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().map(win => win.getNormalBounds().width).sort((a, b) => a - b)
+    )).toEqual([900, 1000])
   } finally {
     await app.close()
   }

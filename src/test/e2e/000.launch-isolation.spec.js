@@ -21,6 +21,9 @@ function checkRoot () {
   const { env, args } = appOptions
   const profileFlags = args.filter(a => a.startsWith('--user-data-dir='))
   expect(profileFlags.length).toBe(1)
+  if (process.platform === 'darwin') {
+    expect(args).toEqual(expect.arrayContaining(['--use-mock-keychain', '--password-store=basic']))
+  }
   const profile = profileFlags[0].slice('--user-data-dir='.length)
   const root = dirname(profile)
 

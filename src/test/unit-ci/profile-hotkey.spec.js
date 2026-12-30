@@ -6,7 +6,7 @@ const { createProfileData } = require('../../app/lib/profile-data')
 function setup (t) {
   const load = Module._load
   const stub = t.mock.method(Module, '_load', function (name, ...args) {
-    if (name === '../common/log') return {}
+    if (name === '../common/log') return { warn: () => {} }
     return load.call(this, name, ...args)
   })
   const { initShortCut, withHotkeyRegistration } = require('../../app/lib/shortcut')
@@ -24,23 +24,46 @@ function setup (t) {
     isRegistered: key => bindings.has(key)
   }
   const config = { hotkey: 'F8' }
-  const win = { show: t.mock.fn() }
+  const win = { show: t.mock.fn(), minimize: t.mock.fn(), isFocused: () => false }
   const save = t.mock.fn(async patch => Object.assign(config, patch))
-  initShortCut(globalShortcut, () => win, config)
+  const init = () => initShortCut(globalShortcut, () => win, config)
+  init()
   const { checkHotkey, saveUserConfig } = withHotkeyRegistration(globalShortcut, () => win, save)
   const profile = createProfileData({ tables: [], getConfig: () => config, saveUserConfig, notify: () => {} })
   const check = key => profile.enqueue(() => checkHotkey(key))
   const commit = (owner, hotkey, rest) => profile.commit(owner, 'config', { patch: { hotkey, ...rest } })
-  return { check, commit, config, bindings, unavailable, save, win }
+  return { check, commit, config, bindings, unavailable, save, win, init, globalShortcut }
 }
 
+test('an invalid imported shortcut allows another window to open and a valid shortcut to be saved', async t => {
+  const { init, config, globalShortcut, commit, bindings } = setup(t)
+  for (const method of ['register', 'unregister', 'isRegistered']) {
+    const original = globalShortcut[method]
+    globalShortcut[method] = (key, ...args) => {
+      if (key === 'invalid') throw new TypeError('Invalid accelerator')
+      return original(key, ...args)
+    }
+  }
+  config.hotkey = 'invalid'
+  init()
+  init()
+  await commit(1, 'F9')
+  assert.deepEqual([...bindings.keys()], ['F9'])
+})
+
 test('the last hotkey save determines the active native shortcut', async t => {
-  const { commit, config, bindings, win } = setup(t)
+  const { commit, config, bindings, win, init } = setup(t)
   await Promise.all([commit(1, 'F9'), commit(2, 'F10')])
   assert.equal(config.hotkey, 'F10')
   assert.deepEqual([...bindings.keys()], ['F10'])
-  bindings.get('F10')()
+  const toggle = bindings.get('F10')
+  toggle()
   assert.equal(win.show.mock.callCount(), 1)
+  win.isFocused = () => true
+  init()
+  assert.equal(bindings.get('F10'), toggle)
+  toggle()
+  assert.equal(win.minimize.mock.callCount(), 1)
 })
 
 test('a rejected registration or failed save preserves the old hotkey, and clearing it still works', async t => {

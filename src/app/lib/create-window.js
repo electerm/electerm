@@ -103,6 +103,11 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds: 
   trackWindowPlacement(win, screen)
   win.on('close', e => onClose(e, win))
   win.on('closed', () => removeWindow(win))
+  // Only windows opened at startup receive an explicit slot. Minimize each
+  // of those once, even if a later window has already taken focus.
+  if (slot !== undefined && process.argv.includes('--autohide')) {
+    win.once('ready-to-show', () => win.minimize())
+  }
   // hides the traffic lights
   if (isMac) {
     win.setWindowButtonVisibility(true)

@@ -117,6 +117,8 @@ function buildLaunchOptions ({ root, gpu = false } = {}) {
     // the WebGL lifecycle spec needs a real GPU context, everything else does not
     ...(gpu ? [] : ['--disable-gpu']),
     '--disable-dev-shm-usage',
+    // Secondary launches use spawn() directly, bypassing Playwright's loader.
+    ...(process.platform === 'darwin' ? ['--use-mock-keychain', '--password-store=basic'] : []),
     `--user-data-dir=${entry.profile}`,
     ...(isLinux ? ['--no-sandbox', '--disable-setuid-sandbox'] : []),
     // macOS can also fail sandbox init from a restricted context; that is a

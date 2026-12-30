@@ -7,7 +7,6 @@ class GlobalState {
       config: {},
       serverInited: false,
       quitting: false,
-      timer: null,
       childPid: null,
       app: null,
       rawArgs: null,

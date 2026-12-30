@@ -5,8 +5,7 @@ const { spawn } = require('node:child_process')
 const { once } = require('node:events')
 const os = require('node:os')
 const path = require('node:path')
-const { DatabaseSync } = require('node:sqlite')
-const { userConfigId } = require('../../app/common/constants')
+const { seedStartupConfig } = require('./common/isolated-data')
 const defaultUserName = require('../../app/common/default-user-name')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
 
@@ -14,17 +13,10 @@ test('windows share password changes and recover a damaged profile verifier', as
   test.setTimeout(120000)
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-shared-password-'))
   const options = isolatedAppOptions(root)
-  const db = new DatabaseSync(path.join(options.env.DATA_PATH, 'users', defaultUserName, 'electerm_data.db'))
-  try {
-    // Existing installations start with the verifier in the userConfig row.
-    const salt = randomBytes(16).toString('hex')
-    const hashedPassword = pbkdf2Sync('old-password', salt, 1000, 64, 'sha512').toString('hex')
-    db.prepare('INSERT INTO data (_id, data) VALUES (?, ?)').run(userConfigId, JSON.stringify({
-      salt, hashedPassword, theme: 'defaultLight'
-    }))
-  } finally {
-    db.close()
-  }
+  // Existing installations start with the verifier in the userConfig row.
+  const salt = randomBytes(16).toString('hex')
+  const hashedPassword = pbkdf2Sync('old-password', salt, 1000, 64, 'sha512').toString('hex')
+  seedStartupConfig(options.env.DATA_PATH, { salt, hashedPassword, theme: 'defaultLight' })
   const apps = []
   const verifierFile = path.join(options.env.DATA_PATH, 'users', defaultUserName, 'desktop-password.enc')
   async function launch (...args) {

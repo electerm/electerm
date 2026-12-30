@@ -64,10 +64,10 @@ exports.createApp = async function () {
   if (!await handleSingleInstance(progs, routeLaunch)) {
     if (opts?.mcp) {
       console.error('--mcp requires a fresh launch. Quit the running Electerm instance first.')
-      app.exit(1)
-    } else {
-      app.quit()
     }
+    // This process owns no windows or data. After forwarding to the owner,
+    // a normal quit can leave Electron 22 running in the macOS event loop.
+    app.exit(opts?.mcp ? 1 : 0)
     return app
   }
 

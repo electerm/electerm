@@ -65,6 +65,40 @@ function electronWindow () {
   return { sender, senderFrame, replies }
 }
 
+test('macOS desktop worker waits for the local PTY exit callback on shutdown', () => {
+  const { spawnSync } = require('node:child_process')
+  const { join } = require('node:path')
+  const child = spawnSync(process.execPath, ['-e', `
+    const { EventEmitter } = require('node:events')
+    const port = process.parentPort = new EventEmitter()
+    const term = Object.assign(new EventEmitter(), { isLocal: true, pid: 'tab', initOptions: {} })
+    term.kill = () => {
+      require('./global-state').removeSession(term.pid)
+      setImmediate(() => {
+        console.log('PTY exited')
+        term.emit('exit', 0)
+      })
+    }
+    require('./session-api').createTerm = async () => {
+      require('./global-state').setSession(term.pid, term)
+      return term.pid
+    }
+    port.postMessage = message => {
+      if (message.data === term.pid) port.emit('message', { data: { type: 'stop-session' } })
+    }
+    require('./session-server')
+    Object.defineProperty(process, 'platform', { value: 'darwin' })
+    port.emit('message', { data: { type: 'common', data: { action: 'create-terminal', body: {} } } })
+  `], {
+    cwd: join(__dirname, '../../app/server'),
+    env: { ...process.env, NODE_ENV: 'development', type: 'local' },
+    encoding: 'utf8',
+    timeout: 10000
+  })
+  assert.equal(child.status, 0, child.stderr)
+  assert.match(child.stdout, /PTY exited/)
+})
+
 test('backend control messages, including an SSH prompt and reply, go only to the right worker', async t => {
   const { spawn, workers } = fixture(t)
   const first = spawn('one', 'ssh')

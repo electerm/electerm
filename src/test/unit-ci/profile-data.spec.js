@@ -35,18 +35,30 @@ for (const adapter of ['sqlite', 'nedb']) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'et-window-data-'))
     const previous = process.env.DATA_PATH
     process.env.DATA_PATH = root
-    const db = require('../../app/lib/' + adapter).createDb(root, 'test', { enc, dec })
-    t.after(async () => {
-      if (previous === undefined) delete process.env.DATA_PATH
-      else process.env.DATA_PATH = previous
+    const open = () => require('../../app/lib/' + adapter).createDb(root, 'test', { enc, dec })
+    let db = open()
+    const drain = async () => {
       // NeDB autoloads every table, even the ones this test never touches.
       if (adapter === 'nedb') await Promise.all(db.tables.map(name => db.dbAction(name, 'find', {})))
       db.close?.()
+    }
+    t.after(async () => {
+      if (previous === undefined) delete process.env.DATA_PATH
+      else process.env.DATA_PATH = previous
+      await drain()
       fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 })
     })
     const { dbAction } = db
     const profile = createProfileData({ ...db, notify: () => {} })
-    return { dbAction, profile }
+    return {
+      dbAction,
+      profile,
+      async reopen () {
+        await drain()
+        db = open()
+        return db.dbAction
+      }
+    }
   }
 
   test(adapter + ' imports old favorites even after a normal save on another port', async t => {
@@ -91,6 +103,28 @@ for (const adapter of ['sqlite', 'nedb']) {
     await Promise.all([profile.commit(1, 'profiles', select(a)), profile.commit(2, 'profiles', select(b))])
     const rows = await dbAction('profiles', 'find', {})
     assert.deepEqual(rows.filter(row => row.isDefault).map(row => row._id), ['b'])
+  })
+
+  test(adapter + ' keeps profiles created before either window sees the other save', async t => {
+    const { dbAction, profile } = openDb(t)
+    const create = name => profile.commit(name, 'profiles', {
+      added: [{ id: 'PROFILE', name, isDefault: true }],
+      order: { before: [], after: ['PROFILE'] }
+    })
+    const order = async () => (await dbAction('data', 'findOne', { _id: 'profiles:order' })).value
+    const rows = () => dbAction('profiles', 'find', {})
+    const [first, second] = await Promise.all([create('Personal'), create('Work')])
+    assert.deepEqual(first, { changed: true, refresh: false })
+    assert.deepEqual(second, { changed: true, refresh: true })
+    assert.deepEqual(await order(), ['PROFILE', 'PROFILE1'])
+    assert.deepEqual((await rows()).sort((a, b) => a._id.localeCompare(b._id)), [
+      { _id: 'PROFILE', name: 'Personal' },
+      { _id: 'PROFILE1', name: 'Work', isDefault: true }
+    ])
+
+    await profile.commit(1, 'profiles', { replace: [{ id: 'PROFILE', name: 'Restored' }] })
+    assert.deepEqual(await rows(), [{ _id: 'PROFILE', name: 'Restored' }])
+    assert.deepEqual(await order(), ['PROFILE'])
   })
 
   test(adapter + ' rejects a missing or inconsistent row ID before deleting anything', async t => {
@@ -141,6 +175,19 @@ for (const adapter of ['sqlite', 'nedb']) {
     await dbAction('bookmarks', 'update', { _id: 42 }, numeric, { upsert: true })
     await dbAction('bookmarks', 'remove', { _id: '42.0' }, {})
     assert.deepEqual(await dbAction('bookmarks', 'find', {}), [numeric])
+  })
+
+  test(adapter + ' keeps numeric and matching text IDs distinct after a restart and deletion', async t => {
+    const { dbAction, reopen } = openDb(t)
+    const numeric = { _id: 42, title: 'number' }
+    const text = { _id: '42', title: 'text' }
+    await dbAction('bookmarks', 'insert', [numeric, text])
+    const restarted = await reopen()
+    assert.deepEqual(await restarted('bookmarks', 'findOne', { _id: 42 }), numeric)
+    assert.deepEqual(await restarted('bookmarks', 'findOne', { _id: '42' }), text)
+    await restarted('bookmarks', 'remove', { _id: 42 }, {})
+    const afterDelete = await reopen()
+    assert.deepEqual(await afterDelete('bookmarks', 'find', {}), [text])
   })
 
   test(adapter + ' applies edits in order, preserves unrelated fields and never upserts a deleted row', async t => {

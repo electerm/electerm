@@ -4,13 +4,9 @@
 
 const { dbAction } = require('./db')
 const log = require('../common/log')
-let count = 0
+
+// NeDB compacts each table on its own write queue.
 const set = (key, value) => {
-  count = count + 1
-  if (count > 100) {
-    count = 0
-    dbAction('compactDatafile').catch(log.error)
-  }
   return dbAction('lastStates', 'update', {
     _id: key
   }, {

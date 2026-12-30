@@ -128,6 +128,23 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
         changed = true
       }
     }
+    // Two forms can choose the same short ID before either sees the other
+    // save. Allocate against the live list inside the queue, before either
+    // adapter can replace the first profile with the second.
+    const extraProfileIds = []
+    if (name === 'profiles' && !replace && added.length) {
+      const requested = new Set(added.map(item => item.id))
+      let next = bulk.size
+      added = added.map(item => {
+        const saved = bulk.get(item.id)
+        if (!saved || !/^PROFILE\d*$/.test(item.id) || equal(toItem(saved), item)) return item
+        let id
+        do { id = 'PROFILE' + next++ } while (bulk.has(id) || requested.has(id))
+        extraProfileIds.push(id)
+        refresh = true
+        return { ...item, id }
+      })
+    }
     const inserts = []
     for (const item of added) {
       if (!equal(await find(item.id), item)) inserts.push(toRow(item))
@@ -163,6 +180,8 @@ function createProfileData ({ dbAction, tables, saveUserConfig, getConfig, notif
       const query = { _id: name + ':order' }
       const saved = await dbAction('data', 'findOne', query)
       const value = replace ? order.after : applyOrder(order.before, order.after, saved?.value)
+      // The requested ID still belongs to the first profile.
+      for (const id of extraProfileIds) if (!value.includes(id)) value.push(id)
       refresh ||= !equal(value, order.after)
       if (!equal(value, saved?.value)) {
         await dbAction('data', 'update', query, { $set: { value } }, { upsert: true })

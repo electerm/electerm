@@ -110,6 +110,8 @@ export default Store => {
     }
     window.pre.runGlobalAsync('setWindowSize', {
       ...update,
+      // Restore native dimensions even when the page is zoomed.
+      innerWidth: window.outerWidth,
       height: window.outerHeight
     })
   }, 100, {

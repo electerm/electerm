@@ -2,6 +2,7 @@ const { mkdirSync, writeFileSync, copyFileSync, appendFileSync, existsSync } = r
 const { join } = require('node:path')
 const { DatabaseSync } = require('node:sqlite')
 const defaultUserName = require('../../../app/common/default-user-name')
+const { userConfigId } = require('../../../app/common/constants')
 
 // Some specs insert a saved config before the first launch. Provide only the
 // empty table they need. The single-instance lock is scoped to DATA_PATH.
@@ -14,6 +15,28 @@ function seedIsolatedData (dataPath) {
   } finally {
     db.close()
   }
+}
+
+// Playwright runs on modern Node even when the staged Electron 22 app
+// reads NeDB. Seed the database the app will open on its first launch.
+function seedStartupConfig (dataPath, config, theme) {
+  const folder = join(dataPath, 'users', defaultUserName)
+  const { devDependencies } = require(join(process.cwd(), 'work/app/package.json'))
+  function insert (table, id, values) {
+    if (parseInt(devDependencies.electron, 10) === 22) {
+      appendFileSync(join(folder, `electerm.${table}.nedb`), JSON.stringify({ ...values, _id: id }) + '\n')
+      return
+    }
+    const db = new DatabaseSync(join(folder, table === 'data' ? 'electerm_data.db' : 'electerm.db'))
+    try {
+      if (table === 'terminalThemes') db.exec('CREATE TABLE terminalThemes (_id TEXT PRIMARY KEY, data TEXT)')
+      db.prepare(`INSERT INTO ${table} (_id, data) VALUES (?, ?)`).run(id, JSON.stringify(values))
+    } finally {
+      db.close()
+    }
+  }
+  insert('data', userConfigId, config)
+  if (theme) insert('terminalThemes', config.theme, theme)
 }
 
 // The entries every fresh home starts with, local and remote alike. They are
@@ -53,4 +76,4 @@ function seedHome (home) {
   }
 }
 
-module.exports = { seedIsolatedData, seedHome, HOME_SEED_FILES }
+module.exports = { seedIsolatedData, seedStartupConfig, seedHome, HOME_SEED_FILES }

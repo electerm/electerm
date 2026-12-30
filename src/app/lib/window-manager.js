@@ -1,6 +1,7 @@
 const globalState = require('./glob-state')
 
-const windows = new Map()
+// Electron 22 can invalidate native properties (including id) before
+// 'closed' fires. The JS object still identifies the window during cleanup.
 const windowStates = new Map()
 const startupLaunches = []
 
@@ -9,7 +10,7 @@ function isAlive (win) {
 }
 
 function getWindows () {
-  return Array.from(windows.values()).filter(isAlive)
+  return Array.from(windowStates.keys()).filter(isAlive)
 }
 
 function getFocusedWindow () {
@@ -20,7 +21,7 @@ function getFocusedWindow () {
     return focused
   }
   const current = globalState.get('win')
-  if (isAlive(current) && windows.has(current.id)) {
+  if (isAlive(current) && windowStates.has(current)) {
     return current
   }
   const all = getWindows()
@@ -61,8 +62,7 @@ function registerWindow (win, { initialTab = null, secondary = false, slot, laun
   // waiting for login. Closing the destination cancels the handoff.
   let finishTransfer
   const transfer = initialTab && new Promise(resolve => { finishTransfer = resolve })
-  windows.set(win.id, win)
-  windowStates.set(win.id, {
+  windowStates.set(win, {
     initialTab,
     transfer,
     finishTransfer,
@@ -80,8 +80,7 @@ function registerWindow (win, { initialTab = null, secondary = false, slot, laun
 
 function removeWindow (win) {
   getWindowState(win)?.finishTransfer?.(false)
-  windows.delete(win.id)
-  windowStates.delete(win.id)
+  windowStates.delete(win)
   if (globalState.get('win') === win) {
     globalState.set('win', null)
     globalState.set('win', getFocusedWindow())
@@ -89,7 +88,7 @@ function removeWindow (win) {
 }
 
 function setFocusedWindow (win) {
-  if (isAlive(win) && windows.has(win.id)) {
+  if (isAlive(win) && windowStates.has(win)) {
     globalState.set('win', win)
   }
 }
@@ -99,7 +98,7 @@ function getWindowByWebContents (webContents) {
 }
 
 function getWindowState (win) {
-  return win ? windowStates.get(win.id) : undefined
+  return windowStates.get(win)
 }
 
 function consumeInitialTab (win) {

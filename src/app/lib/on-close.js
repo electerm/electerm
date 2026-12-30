@@ -57,7 +57,6 @@ exports.onClose = async function (e, win) {
     })
     log.debug('Child process killed')
   }
-  clearTimeout(globalState.get('timer'))
   if (!quitting) {
     app.quit()
   }

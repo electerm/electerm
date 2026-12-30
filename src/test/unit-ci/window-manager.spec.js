@@ -59,8 +59,14 @@ describe('application window registry', () => {
     assert.equal(getWindowState(first).slot, 0)
     assert.equal(state.slot, 1)
     assert.equal(state.restore, false)
+    target.destroyed = true
+    Object.defineProperty(target, 'id', {
+      get () { throw new TypeError('Object has been destroyed') }
+    })
     removeWindow(target)
     assert.equal(await state.transfer, false)
+    assert.equal(getWindowState(target), undefined)
+    assert.equal(getFocusedWindow(), first)
     const replacement = createWindow({ secondary: true })
     assert.equal(getWindowState(replacement).slot, 1)
   })
