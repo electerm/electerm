@@ -97,6 +97,8 @@ test('malformed settings or collections cannot start a replacement import', asyn
     { config: { terminalBell: 'invalid' } },
     { config: { unseenTabOutput: 'invalid' } },
     { config: { cursorStyle: 'invalid' } },
+    { config: { onStartSessions: [0] } },
+    { config: { onStartSessions: [{}] } },
     { config: { shortcuts: [] } },
     { config: { rightClickBehavior: 'invalid' } },
     { bookmarks: [], config: { dataSyncSelected: [] } },
@@ -148,6 +150,38 @@ test('import from file still takes a partial backup', async t => {
     assert.equal(store.onError.mock.callCount(), 0, fileContent)
   }
   assert.deepEqual(store.setConfig.mock.calls[0].arguments[0], { fontSize: 16 })
+})
+
+test('startup bookmarks keep numeric and string IDs distinct', async t => {
+  const store = await setup(t)
+  const config = { onStartSessions: [42, '42'] }
+  const bookmarks = config.onStartSessions.map(id => ({ id }))
+  await store.importAll({ fileContent: JSON.stringify({ bookmarks, config }) })
+  assert.equal(store.onError.mock.callCount(), 0)
+  assert.deepEqual(store.setConfig.mock.calls[0].arguments[0], config)
+})
+
+test('legacy renderer and sidebar choices are upgraded before validation', async t => {
+  const store = await setup(t)
+  const bookmarks = [{ id: 'saved', host: 'example.org' }]
+  const config = { ...store.config, rendererType: 'canvas', leftSideBarIcons: ['bookmarks', 'transferList', 'setting'] }
+  await store.importAll({ fileContent: JSON.stringify({ bookmarks, config }) })
+  assert.equal(store.onError.mock.callCount(), 0)
+  const { steps } = window.importTask.mock.calls[0].arguments[0]
+  assert.deepEqual(steps.find(step => step.label === 'bookmarks').items, bookmarks)
+  assert.equal(store.setConfig.mock.calls[0].arguments[0].rendererType, 'dom')
+  assert.deepEqual(store.setConfig.mock.calls[0].arguments[0].leftSideBarIcons, ['bookmarks', 'setting'])
+})
+
+test('legacy empty keyword rows do not block restoring bookmarks and completed rules', async t => {
+  const store = await setup(t)
+  const rule = { color: 'green', keyword: 'ok' }
+  const config = { keywords: [{ color: 'red' }, rule] }
+  const bookmarks = [{ id: 'saved' }]
+  await store.importAll({ fileContent: JSON.stringify({ bookmarks, config }) })
+  assert.equal(store.onError.mock.callCount(), 0)
+  assert.equal(window.importTask.mock.callCount(), 1)
+  assert.deepEqual(store.setConfig.mock.calls[0].arguments[0].keywords, [{ color: 'red', keyword: '' }, rule])
 })
 
 test('file import migrates the old right-click preference unless a modern value is supplied', async t => {

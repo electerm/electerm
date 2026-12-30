@@ -1,7 +1,31 @@
 import { isPlainObject } from 'lodash-es'
 import defaultSettings from '../common/default-setting.js'
+import { getRightClickBehavior } from '../common/right-click-behavior.js'
 import { aiConfigDefaults } from '../components/ai/ai-config-props.js'
-import { pageSettings, validateValue, bool, string, strings } from '../components/setting-panel/page-settings.js'
+import { pageSettings, validateValue, bool, string } from '../components/setting-panel/page-settings.js'
+
+// Upgrade the parsed file before checking it against today's settings UI.
+export function upgradeBackupSettings (config) {
+  if (config.rendererType === 'canvas') config.rendererType = 'dom'
+  if (Array.isArray(config.leftSideBarIcons)) {
+    config.leftSideBarIcons = config.leftSideBarIcons.filter(id => id !== 'transferList')
+  }
+  if (typeof config.pasteWhenContextMenu === 'boolean') {
+    config.rightClickBehavior = getRightClickBehavior(config)
+    delete config.pasteWhenContextMenu
+  }
+  // The old keyword editor saved a color before the user entered a pattern.
+  if (Array.isArray(config.keywords)) {
+    for (const rule of config.keywords) {
+      if (isPlainObject(rule) && Object.hasOwn(rule, 'color') && !Object.hasOwn(rule, 'keyword')) rule.keyword = ''
+    }
+  }
+}
+
+// Older backups can refer to distinct rows by e.g. 42 and "42".
+function isRowId (id) {
+  return typeof id === 'string' || (Number.isFinite(id) && id !== 0)
+}
 
 function validSyncSettings (settings) {
   if (!isPlainObject(settings)) return false
@@ -19,12 +43,10 @@ function validSyncSettings (settings) {
 export function validBackupSettings (config, aiConfigs, hasCollections) {
   const fields = {
     ...pageSettings(),
-    pasteWhenContextMenu: bool,
     disableKeywordHighlight: bool,
     zoom: { type: 'number' },
     terminalTimeout: { type: 'number' },
-    skipVersion: string,
-    favoriteThemeIds: strings
+    skipVersion: string
   }
   // A desktop layout can be opened on the web, where this icon is hidden.
   fields.leftSideBarIcons.options.push('remoteHost')
@@ -42,6 +64,10 @@ export function validBackupSettings (config, aiConfigs, hasCollections) {
       if (!validSyncSettings(value)) return false
     } else if (key === 'shortcuts') {
       if (!isPlainObject(value) || !Object.values(value).every(binding => typeof binding === 'string')) return false
+    } else if (key === 'favoriteThemeIds' || (key === 'onStartSessions' && Array.isArray(value))) {
+      if (!Array.isArray(value) || !value.every(isRowId)) return false
+    } else if (key === 'theme') {
+      if (!isRowId(value)) return false
     } else if (Object.hasOwn(fields, key)) {
       const field = fields[key]
       // Themes and languages may come from a different installation.

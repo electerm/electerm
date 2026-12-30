@@ -21,8 +21,7 @@ import { confirmUnencryptedTransfer } from '../components/setting-sync/transfer-
 import { fixBookmarks } from '../common/db-fix'
 import { collectUncategorizedBookmarks } from '../common/bookmark-uncategorized'
 import dayjs from 'dayjs'
-import { getRightClickBehavior } from '../common/right-click-behavior.js'
-import { validBackupSettings } from './backup-settings.js'
+import { upgradeBackupSettings, validBackupSettings } from './backup-settings.js'
 import parseJsonSafe from '../common/parse-json-safe'
 import { runImportTask } from '../common/import-task'
 import { normalizeImportIds } from '../common/validate-import-ids.js'
@@ -101,10 +100,6 @@ async function applyImportedConfig (store, config, { fromBackup = false, names }
     return
   }
   const clean = store.importLegacyAIConfig(stripLocalConfigKeys(config))
-  if (fromBackup && typeof clean.pasteWhenContextMenu === 'boolean') {
-    clean.rightClickBehavior = getRightClickBehavior(clean)
-    delete clean.pasteWhenContextMenu
-  }
   // Settings can be synced independently of the AI configuration records.
   if (clean.activeAIConfigId && !store.aiConfigs.some(item => item.id === clean.activeAIConfigId)) {
     delete clean.activeAIConfigId
@@ -122,13 +117,15 @@ async function applyImportedConfig (store, config, { fromBackup = false, names }
   if (enableAutoSync) return store.updateSyncSetting({ autoSync: true })
 }
 
-function isBackupFile (store, data, names) {
+function prepareBackupFile (store, data, names) {
   if (!isPlainObject(data)) return false
   const supplied = names.filter(name => Object.hasOwn(data, name))
   if (!supplied.every(name => Array.isArray(data[name]))) return false
   if (!Object.hasOwn(data, 'config')) return supplied.length > 0
-  if (!isPlainObject(data.config)) return false
-  return validBackupSettings(stripLocalConfigKeys(data.config), store.aiConfigs, supplied.length > 0)
+  const { config } = data
+  if (!isPlainObject(config)) return false
+  upgradeBackupSettings(config)
+  return validBackupSettings(stripLocalConfigKeys(config), store.aiConfigs, supplied.length > 0)
 }
 
 function prepareImportedItems (store, name, rows) {
@@ -823,7 +820,7 @@ export default (Store) => {
     const { store } = window
     const objs = parseJsonSafe(txt, {})
     const { names: allNames } = store.getDataSyncNames(true)
-    if (!isBackupFile(store, objs, allNames)) {
+    if (!prepareBackupFile(store, objs, allNames)) {
       store.onError(new Error('Unsupported backup file: no electerm data or settings could be read from it, nothing was imported'))
       return
     }
