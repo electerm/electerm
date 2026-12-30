@@ -61,7 +61,7 @@ exports.createApp = async function () {
     if (withoutMcpLaunchArgs(commandLine).length !== commandLine.length) return
     routeLaunch(secondInstanceCommandLine(commandLine, cwd, additionalData))
   })
-  if (!await handleSingleInstance(progs, routeLaunch, launches)) {
+  if (!await handleSingleInstance(progs, routeLaunch)) {
     if (opts?.mcp) {
       console.error('--mcp requires a fresh launch. Quit the running Electerm instance first.')
       app.exit(1)

@@ -199,6 +199,9 @@ export function observeProfile (store) {
       }
       autoRun(() => {
         editing = store.showModal === modals.setting ? store.settingTab : null
+        // A new profile has no saved row to protect. Keep the list current
+        // so the form can choose the next short ID without reserving one.
+        if (editing === settingMap.profiles && !store.settingItem?.id) editing = null
         if (editing === settingMap.setting) {
           // The bulk password editor writes bookmarks from the account
           // list it displayed, even though it lives under Preferences.

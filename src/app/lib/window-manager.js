@@ -4,10 +4,6 @@ const windows = new Map()
 const windowStates = new Map()
 const startupLaunches = []
 
-function takeStartupLaunches () {
-  return startupLaunches.splice(0)
-}
-
 function isAlive (win) {
   return !!win && (typeof win.isDestroyed !== 'function' || !win.isDestroyed())
 }
@@ -74,7 +70,7 @@ function registerWindow (win, { initialTab = null, secondary = false, slot, laun
     slot,
     restore,
     launch,
-    pendingLaunches: takeStartupLaunches(),
+    pendingLaunches: startupLaunches.splice(0),
     closeAction: 'closeApp',
     oldRectangle: null
   })
@@ -125,7 +121,6 @@ function setCloseAction (win, closeAction) {
 
 module.exports = {
   sendLaunch,
-  takeStartupLaunches,
   windowKey,
   consumeInitialTab,
   getFocusedWindow,

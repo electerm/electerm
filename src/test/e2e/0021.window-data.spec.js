@@ -562,9 +562,10 @@ test('two profile forms can save independent new profiles from the same list', a
       })
       await page.getByRole('tab', { name: heading, exact: true }).click()
       await page.locator('.setting-tabs-profile input#name').fill(names[index])
-      await expect(page.locator('.setting-tabs-profile .form-wrap > p')).toHaveText('ID: PROFILE' + (index || ''))
     }
     for (const [index, page] of pages.entries()) {
+      await expect(page.locator('.setting-tabs-profile .form-wrap > p')).toHaveText('ID: PROFILE' + (index || ''))
+      await expect(page.locator('.setting-tabs-profile input#name')).toHaveValue(names[index])
       await page.locator('.setting-tabs-profile button[type=submit]').click()
       await page.waitForFunction(name => window.store.profiles.some(p => p.name === name), names[index])
     }
