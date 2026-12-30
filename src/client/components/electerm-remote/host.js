@@ -141,9 +141,9 @@ export function initHost () {
       if (pending !== saving) return refresh()
       const startup = initial && secondary === false
       initial = false
-      // A different window can take over during a reusable link's retry
-      // delay. Never reopen it with another window's new settings.
-      if (retry || (peer && otherHostStep)) stopHost()
+      // A refresh can predate the current listener. Only a takeover should
+      // interrupt it here. The desktop also checks ownership on every retry.
+      if (otherHostStep && (peer || retry)) stopHost()
       state.passwordMode = passwordMode
       const preferences = { network: 'lan', customServer: '', host: '', port: remotePort, autoStart: false, ...saved }
       // An incomplete server address only exists in this editor. A change
@@ -153,7 +153,7 @@ export function initHost () {
         draft && !customAddress(draft) && preferences.customServer === lastSaved.customServer
       lastSaved = preferences
       state.preferences = keepDraft ? { ...preferences, customServer: draft } : preferences
-      if (peer) return
+      if (peer || retry) return
       state.otherWindow = !!otherHostStep
       state.step = otherHostStep || 'idle'
       state.error = ''

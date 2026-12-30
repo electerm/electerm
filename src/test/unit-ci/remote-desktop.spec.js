@@ -151,7 +151,11 @@ test('editing a custom server preserves other windows’ changes to the startup 
   dispose()
 })
 
-test('a late settings refresh updates startup without changing the running listener', async t => {
+test('a late settings refresh updates startup without changing the running listener', t => lateRefresh(t, 'listening'))
+test('a refresh begun before Start does not cancel a pending reconnect', t => lateRefresh(t, 'retry'))
+test('a takeover cancels a pending reconnect', t => lateRefresh(t, 'takeover'))
+
+async function lateRefresh (t, scenario) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const remoteHost = {}
   const initial = { network: 'custom', customServer: 'first.example:443', autoStart: false }
@@ -168,6 +172,10 @@ test('a late settings refresh updates startup without changing the running liste
   })
   let notify
   window.api.onRemoteDesktop = cb => { notify = cb; return () => {} }
+  const disconnect = () => {
+    notify({ id: 'host', type: 'paired' })
+    notify({ id: 'host', type: 'closed', value: 'Disconnected' })
+  }
   const dispose = initHost()
   try {
     await new Promise(resolve => setImmediate(resolve))
@@ -175,16 +183,29 @@ test('a late settings refresh updates startup without changing the running liste
     await new Promise(resolve => setImmediate(resolve))
     startHost()
     notify({ id: 'host', type: 'invitation', value: { mode: 'static', link: 'first' } })
-    delayed.resolve({ preferences: { ...initial, customServer: 'second.example:443', autoStart: true }, passwordMode: 'static' })
+    const duringRetry = scenario !== 'listening'
+    if (duringRetry) disconnect()
+    delayed.resolve({
+      preferences: { ...initial, customServer: 'second.example:443', autoStart: true },
+      passwordMode: 'static',
+      otherHostStep: scenario === 'takeover' ? 'listening' : null
+    })
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(remoteHost.preferences.autoStart, true)
-    assert.equal(remoteHost.step, 'listening')
-    assert.equal(remoteHost.invitation.link, 'first')
+    if (scenario === 'takeover') {
+      t.mock.timers.tick(1000)
+      assert.deepEqual(servers, [initial.customServer])
+      assert.equal(remoteHost.otherWindow, true)
+      assert.equal(remoteHost.step, 'listening')
+      assert.equal(remoteHost.listeningPreferences, null)
+      return
+    }
+    assert.equal(remoteHost.step, duringRetry ? 'starting' : 'listening')
+    if (!duringRetry) assert.equal(remoteHost.invitation.link, 'first')
     assert.equal(remoteHost.listeningPreferences.customServer, initial.customServer)
     await savePreferences({ ...remoteHost.preferences, autoStart: false })
     assert.deepEqual(writes, [{ autoStart: false }])
-    notify({ id: 'host', type: 'paired' })
-    notify({ id: 'host', type: 'closed', value: 'Disconnected' })
+    if (!duringRetry) disconnect()
     t.mock.timers.tick(1000)
     assert.deepEqual(servers, [initial.customServer, initial.customServer])
     stopHost()
@@ -194,7 +215,7 @@ test('a late settings refresh updates startup without changing the running liste
   } finally {
     dispose()
   }
-})
+}
 
 test('a reusable link retries only as a continuation of the previous host', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
