@@ -71,6 +71,19 @@ describe('parseBookmarkImport', () => {
     assert.throws(() => parseBookmarkImport({ ...valid, _id: 'other' }), /Inconsistent bookmarks/)
   })
 
+  test('rejects numeric zero before generating IDs can break folder references', () => {
+    for (const id of [{ id: 0 }, { _id: 0 }, { id: 'saved', _id: 0 }, { id: 0, _id: 'saved' }]) {
+      assert.throws(() => parseBookmarkImport({
+        bookmarks: [{ host: 'a', ...id }],
+        bookmarkGroups: [{ id: 'home', bookmarkIds: [0] }]
+      }), /Invalid bookmarks/)
+    }
+    assert.throws(() => parseBookmarkImport({
+      bookmarks: [], bookmarkGroups: [{ id: 0 }]
+    }), /Invalid bookmarkGroups/)
+    assert.equal(parseBookmarkImport([{ _id: '0' }]).bookmarks[0].id, '0')
+  })
+
   test('assigns distinct IDs and uses legacy storage IDs before building group memberships', () => {
     const { bookmarks, bookmarkGroups } = parseBookmarkImport({
       bookmarks: [{ host: 'one' }, { host: 'two' }, { host: 'old', _id: 'old' }, { id: 42 }],

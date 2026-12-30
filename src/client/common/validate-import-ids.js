@@ -8,9 +8,10 @@ export function validateImportIds (rows, name) {
     if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error(`Invalid ${name}[${i}]`)
     for (const key of ['id', '_id']) {
       const id = row[key]
-      // Missing IDs can be generated on import. Older exports can use numbers.
-      if (id != null && typeof id !== 'string' && !Number.isFinite(id)) {
-        throw new Error(`Invalid ${name}[${i}].${key}: expected a string or number`)
+      // The profile writer rejects numeric zero. Generating an ID for it
+      // would leave every existing group reference pointing at zero.
+      if (id != null && typeof id !== 'string' && (!Number.isFinite(id) || id === 0)) {
+        throw new Error(`Invalid ${name}[${i}].${key}: expected a string or nonzero number`)
       }
     }
     if (row.id && row._id && row.id !== row._id) throw new Error(`Inconsistent ${name}[${i}] ID`)
