@@ -149,7 +149,7 @@ test('closing a connected tab asks first when the setting is on', async () => {
             onData(500000)
             return { destroy () {}, pause () {}, resume () {} }
           },
-          // Closing the tab closes this connection, which ends the transfer.
+          // Closing the tab closes this connection.
           destroy () { window.sftpClosed = true }
         }
         window.store.addTransferList([{
@@ -293,7 +293,21 @@ test('loading a workspace asks from the menu, not at startup', async () => {
       await expect(dialog).toHaveCount(0)
     })
 
-    await test.step('at startup it never asks', async () => {
+    await test.step('the calls used at startup never ask, even with connected tabs', async () => {
+      for (const call of ['loadWorkspace', 'loadWorkspaceState']) {
+        await connected(page)
+        const [old] = await ids()
+        await page.evaluate(call => {
+          const { store } = window
+          store[call](call === 'loadWorkspace' ? 'ws' : store.getCurrentWorkspaceState())
+        }, call)
+        await expect(dialog).toHaveCount(0)
+        expect(await ids()).not.toContain(old)
+        expect(await state(page)).toEqual(loaded)
+      }
+    })
+
+    await test.step('a workspace set to open at startup loads', async () => {
       await expect.poll(() => page.evaluate(() =>
         window.pre.runGlobalAsync('dbAction', 'data', 'findOne', { _id: 'userConfig' })
       )).toMatchObject({ confirmBeforeCloseTab: true, onStartSessions: 'ws' })
