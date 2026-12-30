@@ -1,5 +1,19 @@
-import { isWslDistroRoot, joinPosixEntry } from '../../common/resolve.js'
+import { fileSeparator, isWslDistroRoot, joinPosixEntry } from '../../common/resolve.js'
 import safeJoin from '../../common/safe-join.js'
+import sanitizeFilename from '../../common/sanitize-filename.js'
+
+// One entry of its folder, also on a system that splits names at "\".
+const isEntryName = name => !name.includes('/') && !name.includes('\0') && !name.split('\\').some(part => part === '..' || part === '.')
+
+// A copy or move on one side finds the name on that file system already, so
+// cleaning it would only rename the file. Uploads, downloads and anything that
+// goes to Windows are still cleaned.
+export function getTargetName (name, typeFrom, typeTo, folder) {
+  const windows = typeTo === 'local' ? fileSeparator(typeTo) === '\\' : /^\/[a-z]:($|\/)/i.test(folder)
+  return typeFrom === typeTo && !windows && name && isEntryName(name)
+    ? name
+    : sanitizeFilename(name)
+}
 
 export function getDropTargetPath ({ path, name, isDirectory, isParent }, currentPath, isWindowsLocal) {
   // The root parent row has an empty name. The virtual
@@ -23,6 +37,6 @@ export function getDropTargetPath ({ path, name, isDirectory, isParent }, curren
   if (isWindowsLocal) return safeJoin(base, name)
   // This is an existing directory, not the name of the incoming file.
   // Never redirect a drop into a different folder by sanitizing its name.
-  if (name.includes('/') || name.includes('\0') || name.split('\\').some(part => part === '..' || part === '.')) return null
+  if (!isEntryName(name)) return null
   return joinPosixEntry(base, name)
 }

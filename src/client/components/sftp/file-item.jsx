@@ -12,7 +12,7 @@ import {
 import classnames from 'classnames'
 import { rangeSelection } from './directory-view'
 import { dropRoute } from './drop-route.js'
-import { getDropTargetPath } from './drop-target-path'
+import { getDropTargetPath, getTargetName } from './drop-target-path'
 import Input from '../common/input-auto-focus'
 import { fileEntryPath, fileInputPath, fileSeparator } from '../../common/resolve'
 import { sftpPathForTerminal } from '../../common/normalize-remote-path'
@@ -145,9 +145,10 @@ export default class FileSection extends React.Component {
         ? item.replace(/^remote:/, '')
         : item
       const { name } = getFolderFromFilePath(fromPath, isRemote)
-      const toPath = fileEntryPath({ type, path, name: sanitizeFilename(name) })
+      const typeFrom = isRemote ? typeMap.remote : typeMap.local
+      const toPath = fileEntryPath({ type, path, name: getTargetName(name, typeFrom, type, path) })
       res.push({
-        typeFrom: isRemote ? typeMap.remote : typeMap.local,
+        typeFrom,
         typeTo: type,
         fromPath,
         toPath,
@@ -773,7 +774,7 @@ export default class FileSection extends React.Component {
     if (toPathBase) {
       toPath = toPathBase
     }
-    toPath = fileEntryPath({ type: typeTo, path: toPath, name: sanitizeFilename(name) })
+    toPath = fileEntryPath({ type: typeTo, path: toPath, name: getTargetName(name, type, typeTo, toPath) })
     const obj = {
       host: tab.host,
       tabType: tab.type,
