@@ -125,32 +125,44 @@ test('only the hosting document handles a remote invitation and control across w
   assert.equal(viewer.close.mock.callCount(), 1)
   assert.equal((await first.call('hostState')).otherHostStep, null)
 
-  // The desktop can lock during login before Electron emits lock-screen.
+  // A listener started before lock still accepts an authenticated viewer.
   first.call('listen', 'locking', options)
   const locking = links.at(-1)
+  locking.notify('invitation', invitation)
   powerMonitor.getSystemIdleState = () => 'locked'
+  powerMonitor.emit('lock-screen')
+  assert.equal(locking.close.mock.callCount(), 0)
+  locking.notify('paired')
   locking.notify('authenticated', { viewer: 'server', sdp: 'offer' })
-  assert.equal(locking.close.mock.callCount(), 1)
-  assert.equal(first.messages.at(-1)[1].type, 'closed')
-  assert.equal(first.messages.at(-1)[1].stopped, true)
-  powerMonitor.getSystemIdleState = () => 'active'
+  assert.equal(first.messages.at(-1)[1].type, 'authenticated')
+  first.call('answer', 'locking', 'answer')
+  first.call('active', 'locking')
+  assert.equal(locking.answer.mock.callCount(), 1)
+  locking.close()
 
-  // A delayed renderer can wake up after the desktop is already unlocked.
-  // Only a retry with uninterrupted ownership may register again.
-  for (const event of ['suspend', 'lock-screen']) {
-    first.call('listen', event, options)
-    links.at(-1).notify('paired')
-    links.at(-1).close()
-    const count = links.length
-    powerMonitor.emit(event)
-    assert.throws(() => first.call('listen', 'retry', { ...options, retryOf: event }), /manually/)
-    assert.equal(links.length, count)
-  }
+  // Only the same document can resume the same listener while locked.
+  const resume = { ...options, retryOf: 'locking' }
+  const other = open(2, true)
+  other.login()
+  powerMonitor.emit('lock-screen')
+  first.call('stop', 'locking', { retry: true })
+  other.call('stop', 'locking')
+  assert.throws(() => first.call('listen', 'new', options), /unlock/i)
+  assert.throws(() => first.call('connect', 'viewer', resume), /unlock/i)
+  assert.throws(() => other.call('listen', 'other', resume), /manually/)
+  assert.throws(() => first.call('listen', 'other', { ...resume, server: 'other.example' }), /manually/)
+  assert.throws(() => first.call('listen', 'other', { ...resume, retryOf: 'different' }), /manually/)
+  first.call('listen', 'resumed', resume)
+  links.at(-1).notify('paired')
+  links.at(-1).close()
+  powerMonitor.emit('suspend')
+  powerMonitor.getSystemIdleState = () => 'active'
+  assert.throws(() => first.call('listen', 'retry', { ...options, retryOf: 'resumed' }), /manually/)
   first.call('listen', 'manual', options)
   links.at(-1).notify('paired')
   links.at(-1).close()
-  first.call('listen', 'retry', { ...options, retryOf: 'manual' })
   assert.equal(powerMonitor.listenerCount('suspend'), 1)
-  first.call('stop', 'retry')
+  first.call('stop', 'manual')
+  assert.throws(() => first.call('listen', 'retry', { ...options, retryOf: 'manual' }), /manually/)
   assert.deepEqual(powerMonitor.eventNames(), [])
 })

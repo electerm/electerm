@@ -437,13 +437,26 @@ module.exports = async function remoteDesktop () {
     await copyPassword.click()
     expect(await clipboard()).toBe(await visiblePassword.inputValue())
     await expect(tempLink).toHaveValue('electerm-remote://:' + await clipboard() + suffix)
+    // A lock after Start keeps this LAN listener available, including
+    // across a rejected password and a viewer disconnect.
+    await host.evaluate(({ powerMonitor }) => {
+      powerMonitor.getSystemIdleState = () => 'locked'
+      powerMonitor.emit('lock-screen')
+    })
     await retry.getByLabel(e('loginPassword')).fill(reusable)
     await retry.getByText(e('retry'), { exact: true }).click()
     await expect(retry).toContainText('Authentication failed', { timeout: 15000 })
     await expect(remote).toHaveAccessibleName('Electerm Remote · Waiting for connection')
-    await host.evaluate(({ powerMonitor }) => { powerMonitor.emit('lock-screen') })
+    await retry.getByLabel(e('loginPassword')).fill(await visiblePassword.inputValue())
+    await retry.getByText(e('retry'), { exact: true }).click()
+    await expect(hostCount).toHaveAttribute('title', '1', { timeout: 20000 })
+    await expect(activeVideo).toBeVisible()
+    await hostSessions.getByRole('button', { name: e('disconnect') }).click()
+    await expect(remote).toHaveAccessibleName('Electerm Remote · Waiting for connection')
+    await sharing.getByRole('button', { name: 'Stop listening' }).click()
     await expect(remote).toHaveAccessibleName('Electerm Remote · Ready (0)')
     expect(await tryBind(port)).toBe(port)
+    await host.evaluate(({ powerMonitor }) => { powerMonitor.getSystemIdleState = () => 'active' })
     await onlyStatic.click()
     await expect(onlyStatic).toBeChecked()
     await sharing.getByText('Start sharing', { exact: true }).click()

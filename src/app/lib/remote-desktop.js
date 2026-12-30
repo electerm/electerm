@@ -68,11 +68,16 @@ function temporaryPassword (owner, documentId) {
 function start (documents, documentId, id, hosting, { host, port, sdp, password, autoStart, server, room, retryOf }) {
   if (sessions.has(id) || (hosting && sharing)) throw new Error('Electerm Remote is already running.')
   if (hosting && savingPassword) throw new Error('Wait for the password change to finish.')
-  if (hosting && retryOf && (pendingRetry?.id !== retryOf || pendingRetry.documentId !== documentId)) {
-    throw new Error('Sharing stopped. Start sharing manually.')
+  if (hosting && retryOf) {
+    // LAN and reusable Internet links re-register after a viewer leaves.
+    // Only the original document and endpoint can continue that listener.
+    if (pendingRetry?.id !== retryOf || pendingRetry.documentId !== documentId ||
+      pendingRetry.server !== server || pendingRetry.host !== host || pendingRetry.port !== port) {
+      throw new Error('Sharing stopped. Start sharing manually.')
+    }
+  } else if (powerMonitor.getSystemIdleState(1) === 'locked') {
+    throw new Error('Unlock the desktop before starting Electerm Remote.')
   }
-  // Auto-start can finish loading preferences after the lock event.
-  if (powerMonitor.getSystemIdleState(1) === 'locked') throw new Error('Unlock the desktop before starting Electerm Remote.')
   if (hosting && autoStart && require('./glob-state').get('remoteLockedAtStartup')) {
     throw new Error('The desktop was locked at startup. Start sharing manually.')
   }
@@ -102,11 +107,6 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
     entry.stopped = true
     link.close('Sharing stopped.')
   }
-  function onLock () {
-    // For an established host session, the OS decides whether screen
-    // capture and input remain available while the desktop is locked.
-    if (sharing !== entry || entry.step !== 'connected') stop()
-  }
   function revoke (revoked) {
     if (revoked === documentId) stop()
   }
@@ -114,7 +114,6 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
     if (hosting && (type === 'paired' || type === 'listening')) entry.canRetry = true
     if (type === 'authenticated') {
       if (!hosting || sharing !== entry || documents.owner(documentId) !== owner || owner.isDestroyed()) return stop()
-      if (powerMonitor.getSystemIdleState(1) === 'locked') return stop()
       const changed = () => {
         entry.stopped = true
         link.close('The display configuration changed.')
@@ -128,10 +127,10 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
         hostChanged(documents, owner)
       }
       // A renderer can be suspended between disconnect and re-registration.
-      // Release control immediately, but keep observing lock, suspend and
-      // navigation until the retry arrives or its short grace period ends.
+      // Release control immediately, but keep observing suspend and navigation
+      // until the retry arrives or its short grace period ends.
       if (entry.canRetry && !entry.stopped && !stopped && !value?.limit) {
-        pendingRetry = { id, documentId, cancel: cleanup }
+        pendingRetry = { id, documentId, server, host, port, cancel: cleanup }
         entry.retryTimer = setTimeout(cleanup, 10000)
       } else cleanup()
       entry.control?.release()
@@ -146,7 +145,7 @@ function start (documents, documentId, id, hosting, { host, port, sdp, password,
     }
   }
   documents.on('revoke', revoke)
-  const unwatch = platform.watchSession(powerMonitor, stop, onLock)
+  const unwatch = platform.watchSession(powerMonitor, stop, { hosting })
   const starting = hosting
     ? passwords.credentials(internet ? passwords.createTemporaryPassword() : temporaryPassword(owner, documentId)).then(link.listen)
     : link.connect(internet ? room : sdp, password)
@@ -198,6 +197,10 @@ function dispatch (documents, documentId, action, id, data) {
   if (typeof id !== 'string' || !id || id.length > 64) throw new Error('Invalid remote session.')
   if (action === 'listen' || action === 'connect') {
     return start(documents, documentId, id, action === 'listen', data)
+  }
+  // The viewer can be gone while the host still shows Stop listening.
+  if (action === 'stop' && !data?.retry && pendingRetry?.id === id && pendingRetry.documentId === documentId) {
+    return pendingRetry.cancel()
   }
   const entry = sessions.get(id)
   if (!entry || entry.documentId !== documentId) return

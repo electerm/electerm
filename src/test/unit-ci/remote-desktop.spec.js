@@ -242,3 +242,27 @@ test('a reusable link retries only as a continuation of the previous host', asyn
   assert.equal(attempts.length, 2)
   assert.equal(remoteHost.step, 'idle')
 })
+
+test('Stop listening cancels the scheduled retry in the renderer and desktop', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const remoteHost = { preferences: { network: 'official' } }
+  const calls = []
+  const { startHost, stopHost } = await loadHost(t, remoteHost, {
+    async runGlobalAsync (_, action, id, data) {
+      calls.push([action, id, data?.retry])
+    }
+  })
+  let notify
+  window.api.onRemoteDesktop = cb => { notify = cb; return () => {} }
+  startHost()
+  notify({ id: 'host', type: 'paired' })
+  notify({ id: 'host', type: 'closed', value: 'Disconnected' })
+  stopHost()
+  t.mock.timers.tick(1000)
+  assert.deepEqual(calls, [
+    ['listen', 'host', undefined],
+    ['stop', 'host', true],
+    ['stop', 'host', undefined]
+  ])
+  assert.equal(remoteHost.step, 'idle')
+})

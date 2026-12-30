@@ -47,7 +47,7 @@ export function savePreferences (preferences) {
 export function startHost (autoStart = false, retryOf) {
   const state = window.store.remoteHost
   if (peer || state.savingPassword || state.otherWindow) return
-  clearTimeout(retry)
+  clearTimeout(retry?.timer)
   retry = null
   let reusablePaired = false
   // A save from another window may arrive just after Start. Keep the
@@ -78,16 +78,16 @@ export function startHost (autoStart = false, retryOf) {
       peer = null
       state.invitation = null
       // A consumed invitation cannot be reused. Keep listening with a new
-      // one unless startup failed or the host stopped (including lock).
+      // one unless startup failed or the host stopped.
       if (!internet && !stopped && state.step !== 'starting') {
         if (state.step === 'connecting') message.error(window.store.config.hideIP ? maskIPv4(value) : value)
         return startHost(false, previous)
       }
       // Wait for the broker to release the previous pair. Never retry an
-      // idle timeout, quota, explicit stop, lock or failed registration.
+      // idle timeout, quota, explicit stop, suspend or failed registration.
       if (reusablePaired && !stopped && !value?.limit) {
         state.step = 'starting'
-        retry = setTimeout(() => startHost(false, previous), 1000)
+        retry = { id: previous, timer: setTimeout(() => startHost(false, previous), 1000) }
         return
       }
       if (value?.limit) message.warning(limitNotice(value), 12)
@@ -104,8 +104,11 @@ export function startHost (autoStart = false, retryOf) {
 }
 
 export function stopHost () {
-  clearTimeout(retry)
-  retry = null
+  if (retry) {
+    clearTimeout(retry.timer)
+    window.pre.runGlobalAsync('remoteDesktop', 'stop', retry.id).catch(() => {})
+    retry = null
+  }
   peer?.close()
   peer = null
   Object.assign(window.store.remoteHost, { step: 'idle', error: '', invitation: null, listeningPreferences: null })

@@ -232,6 +232,7 @@ const HostSettings = auto(function HostSettings () {
               Anyone with the link and a valid password can see your screen and control your keyboard and mouse as soon as sharing starts, including at startup.
             </span>
           )}
+          <span>Viewers with a valid password can still connect after you lock this computer.</span>
         </div>
         <div className='preferences-row'>
           <div role='status'>
