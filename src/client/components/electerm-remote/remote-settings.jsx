@@ -15,6 +15,7 @@ import { characterRange, hostActionLabel, hostStatusLabel, passwordLabel } from 
 import './remote.styl'
 
 const e = window.translate
+const officialServer = 'remote.electerm.org'
 const minPasswordLength = 12
 const maxPasswordLength = 256
 
@@ -40,14 +41,15 @@ function InternetInvitation ({ invitation, server, hideIP }) {
   const link = invitation?.link || current?.link
   if (!link) return current?.error ? <span role='alert' className='settings-error'>{current.error}</span> : null
   const reusable = invitation?.mode !== 'temporary'
+  const address = server === 'official' ? officialServer : hideIP ? maskIPv4(server) : server
   return (
-    <SettingsSection title={invitation ? `Internet · ${invitation.seconds} s` : 'Internet'}>
+    <SettingsSection title={invitation ? `${address} · ${invitation.seconds}s` : address}>
       <div className='preferences-row stacked'>
-        <CopyField label={reusable ? 'Static link' : e('quickConnect')} value={link} display={hideIP ? maskIPv4(link) : link} />
+        <CopyField label={reusable ? e('remoteStaticLink') : e('quickConnect')} value={link} display={hideIP ? maskIPv4(link) : link} />
         {invitation?.password && <CopyField label={passwordLabel('temporary')} value={invitation.password} />}
         <span>
-          {reusable && 'Viewers can bookmark this link. '}
-          Share the password separately and only with people you trust.
+          {reusable && <>{e('remoteBookmarkLinkHint')} </>}
+          {e('remoteSharePasswordHint')}
         </span>
       </div>
     </SettingsSection>
@@ -202,7 +204,7 @@ const HostSettings = auto(function HostSettings () {
       <SettingsSection>
         <div className='preferences-row stacked'>
           <Radio.Group
-            aria-label='Connection mode' value={network} disabled={!idle || !preferences || savingPassword}
+            aria-label={e('mode')} value={network} disabled={!idle || !preferences || savingPassword}
             onChange={ev => {
               setDraft('')
               Object.assign(window.store.remoteHost, { error: '', step: 'idle' })
@@ -210,29 +212,23 @@ const HostSettings = auto(function HostSettings () {
             }}
           >
             <Radio.Button value='lan'>LAN</Radio.Button>
-            <Radio.Button value='official'>Official · 5 min</Radio.Button>
-            <Radio.Button value='custom'>Custom server</Radio.Button>
+            <Radio.Button value='official'>{officialServer}</Radio.Button>
+            <Radio.Button value='custom'>{e('remoteCustomServer')}</Radio.Button>
           </Radio.Group>
           {network === 'custom' && (
             <Input
-              aria-label='Custom server' placeholder='remote.example.org:443'
+              aria-label={e('remoteCustomServer')} placeholder='remote.example.org:443'
               value={customServer} disabled={!idle} maxLength={259} autoComplete='off'
               status={invalidServer ? 'error' : undefined}
               onChange={ev => save({ customServer: ev.target.value })}
             />
           )}
           {internet && !diagnostic?.limit && (
-            <span>
-              {network === 'official' ? 'Five minutes per session. ' : 'Use a trusted WSS server. '}
+            <Space>
+              {network === 'official' && <span>5 min<HelpIcon link={electermRemoteWikiLink} /></span>}
               {serverLink()}
-            </span>
+            </Space>
           )}
-          {internet && (
-            <span>
-              Anyone with the link and a valid password can see your screen and control your keyboard and mouse as soon as sharing starts, including at startup.
-            </span>
-          )}
-          <span>Viewers with a valid password can still connect after you lock this computer.</span>
         </div>
         <div className='preferences-row'>
           <div role='status'>
@@ -276,7 +272,6 @@ const HostSettings = auto(function HostSettings () {
       {preferences && !hidden && (
         <SettingsSection title={e('password')}>
           <div className='preferences-row stacked'>
-            {internet && <span>LAN, Official and Custom share the same static password and password mode. Delete the static password to retire all static links.</span>}
             {hasPassword && (
               <Radio.Group
                 aria-label={e('auth')} value={passwordMode}

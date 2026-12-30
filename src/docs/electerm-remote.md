@@ -1,6 +1,6 @@
 # Electerm Remote
 
-Use two Electerm desktop apps. **LAN** is the default and needs no account or server. **Official** and **Custom server** support one-time invitations and reusable links. **Once you start sharing over the Internet, anyone with the link and a valid password can immediately see your primary display and control your keyboard and mouse.** Share access only with people you trust.
+Use two Electerm desktop apps. **LAN** is the default and needs no account or server. **remote.electerm.org** and **Custom server** support one-time invitations and reusable links. **Once you start sharing over the Internet, anyone with the link and a valid password can immediately see your primary display and control your keyboard and mouse.** Share access only with people you trust.
 
 ## Start listening when Electerm opens
 
@@ -16,8 +16,8 @@ You can drag a viewer tab to a new window before connecting or after disconnecti
 
 Both computers need a version with Internet support. The official preview runs at `remote.electerm.org:443`. It allows ten simultaneous pairs and shares 100 GB of server egress per UTC day across all users. Direct WebRTC media does not use this allowance. At the daily limit, invitations and sessions end. Try again after 00:00 UTC or [deploy your own server](https://github.com/electerm/electerm-remote-server) and create a fresh invitation in **Custom server**.
 
-1. On the host, open **Settings → Electerm Remote**. Select **Official** for a free session of up to five minutes, or **Custom server** and enter a trusted server address such as `remote.example.org:443`.
-2. For a one-time invitation, leave the default temporary password mode enabled. For a reusable link, save a **Static password** (12–256 characters). LAN, Official and Custom share the same password settings. With **Static password + Temporary password**, either password works with the reusable link. Each new Internet invitation generates a fresh temporary password.
+1. On the host, open **Settings → Electerm Remote**. Select **remote.electerm.org** for a free session of up to five minutes, or **Custom server** and enter a trusted server address such as `remote.example.org:443`.
+2. For a one-time invitation, leave the default temporary password mode enabled. For a reusable link, save a **Static password** (12–256 characters). All three modes share the same password settings. With **Static password + Temporary password**, either password works with the reusable link. Each new Internet invitation generates a fresh temporary password.
 3. Select **Start sharing**. Send the link and password separately. On the viewer, paste the link into **Quick Connect**, check the server address and enter the password. The session starts automatically once Electerm verifies the password.
 4. On the host, use **Sessions** to see when the session ends or to disconnect the viewer. Choose **Stop sharing** to end the session and stop listening.
 
