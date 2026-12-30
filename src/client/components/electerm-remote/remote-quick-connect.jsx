@@ -9,16 +9,20 @@ const e = window.translate
 
 export default function RemoteQuickConnect ({ host, displayHost, port, temporary }) {
   const label = `${e('quickConnect')} · ${passwordLabel('temporary')}`
-  const copyLabel = `${e('copy')} · ${label}`
   const format = host => stringifyQuickConnect({ type: terminalRemoteType, host, port, password: temporary })
-  const copyLink = () => copy(format(host))
+  return <CopyField label={label} value={format(host)} display={format(displayHost)} />
+}
+
+export function CopyField ({ label, value, display = value }) {
+  const copyLabel = `${e('copy')} · ${label}`
+  const copyLink = () => copy(value)
 
   return (
     <>
       <span>{label}</span>
       <Space.Compact block className='remote-quick-connect'>
         <Input
-          readOnly aria-label={label} autoComplete='off' value={format(displayHost)}
+          readOnly aria-label={label} autoComplete='off' value={display}
           onFocus={ev => ev.target.select()}
           onCopy={event => copyFullSelection(event, copyLink)}
         />

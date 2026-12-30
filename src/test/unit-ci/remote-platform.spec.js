@@ -84,7 +84,8 @@ test('an unidentified screen on a multi-display host is never selected', async (
   control.release()
 })
 
-test('Linux lock stops the session and removes polling and power listeners', t => {
+test('Linux lock polling stops viewers and suspend stops the host', t => {
+  t.mock.property(process, 'platform', 'linux')
   t.mock.timers.enable({ apis: ['setInterval'] })
   const monitor = new EventEmitter()
   let state = 'idle'
@@ -93,11 +94,20 @@ test('Linux lock stops the session and removes polling and power listeners', t =
     checks++
     return state
   }
-  const unwatch = watchSession(monitor, () => unwatch(), 'linux')
+  const stopViewer = t.mock.fn(() => unwatchViewer())
+  const stopHost = t.mock.fn(() => unwatchHost())
+  const unwatchViewer = watchSession(monitor, stopViewer)
+  const unwatchHost = watchSession(monitor, stopHost, { hosting: true })
   t.mock.timers.tick(500)
-  assert.equal(monitor.listenerCount('suspend'), 1)
+  assert.equal(monitor.listenerCount('suspend'), 2)
+  assert.equal(stopViewer.mock.callCount(), 0)
   state = 'locked'
   t.mock.timers.tick(500)
+  assert.equal(stopViewer.mock.callCount(), 1)
+  assert.equal(stopHost.mock.callCount(), 0)
+  assert.equal(monitor.listenerCount('lock-screen'), 0)
+  monitor.emit('suspend')
+  assert.equal(stopHost.mock.callCount(), 1)
   assert.deepEqual(monitor.eventNames(), [])
   t.mock.timers.tick(1000)
   assert.equal(checks, 2)

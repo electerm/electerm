@@ -47,6 +47,7 @@ test('a protected desktop requires a new login when its document reloads on the 
       await expect(page.evaluate(() => window.pre.runGlobalAsync('listWidgetInstances'))).rejects.toThrow(/auth required/)
       await expect(page.evaluate(() => window.pre.runGlobalAsync('remoteDesktop', 'addresses'))).rejects.toThrow(/auth required/)
       await expect(page.evaluate(() => window.pre.runGlobalAsync('remoteDesktop', 'preferences'))).rejects.toThrow(/auth required/)
+      await expect(page.evaluate(() => window.pre.runGlobalAsync('remoteDesktop', 'hostState'))).rejects.toThrow(/auth required/)
       expect(result.requireAuth).toBe(true)
       const probe = new WebSocket(`ws://127.0.0.1:${result.port}/common/s?token=${result.tokenElecterm}`)
       const [code, reason] = await once(probe, 'close')
@@ -58,7 +59,9 @@ test('a protected desktop requires a new login when its document reloads on the 
       await password.fill('fixture-password')
       await password.press('Enter')
       await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
-      await expect.poll(() => page.evaluate(() => window.store.remoteHost.preferences)).toEqual(remote)
+      await expect.poll(() => page.evaluate(() => window.store.remoteHost.preferences)).toEqual({
+        ...remote, network: 'lan', customServer: ''
+      })
       const stat = await page.evaluate(dir => window.wsFetch({ action: 'fs', func: 'statCustom', args: [dir] }), home)
       expect(stat.isD).toBe(true)
       expect(await page.evaluate(() => window.pre.runGlobalAsync('listWidgetInstances'))).toBeInstanceOf(Array)
@@ -113,6 +116,7 @@ test('a protected desktop requires a new login when its document reloads on the 
     native?.terminate()
     files?.terminate()
     await app?.close()
-    fs.rmSync(dir, { recursive: true, force: true })
+    // Windows may keep a profile handle open briefly after Electron exits.
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 })

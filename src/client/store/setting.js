@@ -130,11 +130,12 @@ export default Store => {
     store.openSettingModal()
   }
 
-  Store.prototype.openRemoteHost = function () {
+  Store.prototype.openRemoteHost = function (toggle = true) {
     const { store } = window
     if (window.et.isWebApp) return
     if (store.showModal === modals.setting && store.settingItem.id === settingRemoteId) {
-      return store.hideSettingModal()
+      if (toggle) store.hideSettingModal()
+      return
     }
     store.settingTab = settingMap.setting
     store.setSettingItem(settingList().find(item => item.id === settingRemoteId))

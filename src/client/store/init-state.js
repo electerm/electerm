@@ -235,7 +235,16 @@ export default () => {
 
     // info/help modal
     showInfoModal: false,
-    remoteHost: { step: 'idle', error: '', preferences: null, passwordMode: 'temporary', savingPassword: false },
+    remoteHost: {
+      step: 'idle',
+      otherWindow: false,
+      error: '',
+      preferences: null,
+      listeningPreferences: null,
+      passwordMode: 'temporary',
+      savingPassword: false,
+      invitation: null
+    },
     remoteSessions: [],
     infoModalTab: infoTabs.info,
     commandLineHelp: '',

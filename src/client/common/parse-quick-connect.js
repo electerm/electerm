@@ -25,6 +25,24 @@ const SUPPORTED_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', '
 
 const REMOTE_PASSWORD_MASK = '********'
 
+function parseRemoteServer (address) {
+  // The desktop API reserves "official" for the built-in server.
+  if (typeof address !== 'string' || address === 'official') return null
+  const match = /^([a-z\d.-]{1,253})(?::(\d{1,5}))?$/i.exec(address)
+  if (!match) return null
+  const [, host, raw = '443'] = match
+  const port = Number(raw)
+  if (!port || port > 65535 || host.split('.').some(s => !s || s.length > 63 || /^-|-$/.test(s))) return null
+  // WebSocket URLs interpret shortened or zero-padded IPv4 addresses
+  // differently from the address shown in the invitation.
+  try {
+    const hostname = new URL('wss://' + host).hostname
+    return hostname === host.toLowerCase() ? { host: hostname, port } : null
+  } catch {
+    return null
+  }
+}
+
 function isRemoteLanAddress (host) {
   return typeof host === 'string' &&
     /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.)/.test(host) &&
@@ -245,6 +263,15 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
   try {
     // Strip trailing slashes (supports pasted URLs like host/ or ssh://host/)
     const input = trimmed.replace(/\/+$/, '')
+
+    // Internet links carry no password or arbitrary session options.
+    const invite = input.match(/^electerm-remote:\/\/([a-z\d.-]{1,253}:\d{1,5})\/(?:join\/([a-f\d]{32})|host\/([a-f\d]{64}))$/i)
+    if (invite) {
+      const [, address, invitation, permanent] = invite
+      const server = parseRemoteServer(address)
+      if (!server) return null
+      return { type: 'electerm-remote', ...server, remoteRoom: (invitation || permanent).toLowerCase() }
+    }
 
     // Detect protocol
     const protocolMatch = input.match(/^(ssh|telnet|vnc|rdp|spice|serial|ftp|https?|electerm|electerm-remote):\/\//i)
@@ -612,6 +639,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     }
 
     if (finalProtocol === 'electerm-remote') {
+      delete opts.remoteRoom
       if (!isRemoteLanAddress(opts.host) || opts.username || (port && !/^\d+$/.test(port)) ||
         connectionString.endsWith(':') || !Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535) return null
       // Selecting the masked preview instead of using Copy still opens a password prompt.
@@ -646,6 +674,7 @@ export {
   getDefaultPort,
   getSupportedProtocols,
   isRemoteLanAddress,
+  parseRemoteServer,
   REMOTE_PASSWORD_MASK,
   hasSshIdentity,
   inferSshAuthType,

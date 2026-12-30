@@ -61,6 +61,7 @@ async function setPassword ({ password, allowTemporary }) {
   const state = require('./last-state')
   if (password === null) {
     await state.clear('remotePassword')
+    await state.clear('remoteLinkSeed')
     return 'temporary'
   }
   let staticRecord
@@ -99,6 +100,28 @@ async function credentials (temporary) {
   // while this window is waiting. Compare the stored value without decrypting it.
   const isCurrent = async () => isDeepStrictEqual(saved, await require('./last-state').read('remotePassword'))
   return { record, temporary: allowTemporary ? temporary : undefined, isCurrent }
+}
+
+// The address stays stable across password updates. Removing the static
+// password retires this identity. Only the derived per-server key leaves
+// the main process, never the seed or password registration.
+let initializing
+async function hostKey (server) {
+  const state = require('./last-state')
+  const { safeEncrypt, safeDecrypt } = require('./safe-storage')
+  async function load () {
+    const saved = await state.read('remoteLinkSeed')
+    if (saved) {
+      const seed = safeDecrypt(saved)
+      if (!/^[a-f0-9]{64}$/.test(seed)) throw new Error('Could not read the remote host identity.')
+      return seed
+    }
+    const seed = randomBytes(32).toString('hex')
+    await state.set('remoteLinkSeed', safeEncrypt(seed))
+    return seed
+  }
+  initializing ??= load().finally(() => { initializing = undefined })
+  return createHmac('sha256', await initializing).update(server).digest('hex')
 }
 
 // Bind both proofs to this TLS connection before exchanging WebRTC
@@ -170,4 +193,4 @@ async function viewerLogin (password) {
   }
 }
 
-module.exports = { register, createTemporaryPassword, passwordMode, setPassword, credentials, hostLogin, viewerLogin }
+module.exports = { register, hostKey, createTemporaryPassword, passwordMode, setPassword, credentials, hostLogin, viewerLogin }

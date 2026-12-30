@@ -1,11 +1,14 @@
 const { createRemoteInput } = require('./remote-input')
 
-function watchSession (monitor, stop, platform = process.platform) {
+function watchSession (monitor, stop, { hosting = false } = {}) {
   monitor.on('suspend', stop)
+  // A host that started sharing while unlocked stays available. The OS
+  // controls capture and input on the lock screen.
+  if (hosting) return () => monitor.removeListener('suspend', stop)
   monitor.on('lock-screen', stop)
   // Electron only emits lock-screen on Windows and macOS. Chromium can
   // also report a locked Linux desktop through its idle-state API.
-  const timer = platform === 'linux' && setInterval(() => {
+  const timer = process.platform === 'linux' && setInterval(() => {
     if (monitor.getSystemIdleState(1) === 'locked') stop()
   }, 500)
   return () => {

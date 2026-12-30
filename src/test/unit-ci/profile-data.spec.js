@@ -222,6 +222,24 @@ for (const adapter of ['sqlite', 'nedb']) {
     assert.deepEqual(await afterDelete('bookmarks', 'find', {}), [text])
   })
 
+  test(adapter + ' keeps the Remote room with the endpoint and password from the same window', async t => {
+    const { dbAction, profile } = openDb(t)
+    const original = { id: 'remote', type: 'electerm-remote', host: 'a.example', port: 443, remoteRoom: 'a'.repeat(64), password: 'first' }
+    await profile.commit(1, 'bookmarks', { added: [original] })
+    const edit = (owner, patch) => profile.commit(owner, 'bookmarks', { updates: [[original, { ...original, ...patch }]] })
+    const read = () => dbAction('bookmarks', 'findOne', { _id: original.id })
+    await edit(1, { host: 'b.example', remoteRoom: 'b'.repeat(64), title: 'Updated' })
+    await edit(2, { password: 'second' })
+    assert.deepEqual(await read(), {
+      _id: 'remote', type: original.type, host: original.host, port: 443, remoteRoom: original.remoteRoom, password: 'second', title: 'Updated'
+    })
+    await edit(1, { host: '127.0.0.1', port: 7443, remoteRoom: '' })
+    await edit(2, { remoteRoom: 'c'.repeat(64) })
+    assert.deepEqual(await read(), {
+      _id: 'remote', type: original.type, host: original.host, port: 443, remoteRoom: 'c'.repeat(64), password: 'first', title: 'Updated'
+    })
+  })
+
   test(adapter + ' applies edits in order, preserves unrelated fields and never upserts a deleted row', async t => {
     const { dbAction, profile } = openDb(t)
     const original = { id: 'a', title: 'original', password: 'old' }

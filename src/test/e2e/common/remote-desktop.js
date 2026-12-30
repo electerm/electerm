@@ -145,9 +145,7 @@ module.exports = async function remoteDesktop () {
     const copyTempLink = sharing.getByRole('button', { name: e('copy') + ' · ' + tempLabel })
     // After a network change, the saved address may be unavailable. Edit
     // the port first, then choose a new interface without starting yet.
-    await sharing.evaluate(() => {
-      window.store.remoteHost.preferences = { host: '192.168.1.91', port: 7443, autoStart: false }
-    })
+    await sharing.evaluate(() => { window.store.remoteHost.preferences.host = '192.168.1.91' })
     await expect(tempLink).toHaveCount(0)
     await sharing.getByLabel(e('port'), { exact: true }).fill(String(port))
     await sharing.locator('.remote-address .ant-select').click()
@@ -155,7 +153,8 @@ module.exports = async function remoteDesktop () {
     const suffix = '@127.0.0.1:' + port
     await expect(tempLink).toHaveValue('electerm-remote://:' + temporary + suffix)
     const saved = () => sharing.evaluate(() => window.pre.runGlobalAsync('remoteDesktop', 'preferences'))
-    await expect.poll(saved).toEqual({ host: '127.0.0.1', port, autoStart: false })
+    const lan = { network: 'lan', customServer: '', host: '127.0.0.1', port, autoStart: false }
+    await expect.poll(saved).toEqual(lan)
     await sharing.getByText('Start sharing', { exact: true }).click()
     await expect(sharing.locator('.remote-code')).toHaveText('127.0.0.1:' + port)
     await expect(sharing.locator('.remote-settings [role=status]')).toHaveText('Waiting for connection')
@@ -208,6 +207,9 @@ module.exports = async function remoteDesktop () {
     await page.locator('.remote-wait').getByText(e('retry'), { exact: true }).click()
     const video = page.locator('video.remote-video')
     await expect(video).toBeVisible({ timeout: 20000 })
+    expect(await page.evaluate(() => window.store.moveTabToNewWindow(window.store.activeTabId))).toBe(false)
+    expect(viewer.windows()).toHaveLength(1)
+    await expect(video).toBeVisible()
     await expect(hostCount).toHaveAttribute('title', '1')
     await expect(waitingDot).toHaveCount(0)
     await expect(viewerCount).toHaveAttribute('title', '1')
@@ -216,6 +218,12 @@ module.exports = async function remoteDesktop () {
     await expect.poll(() => video.evaluate(el => el.videoWidth), { timeout: 10000 }).toBeGreaterThan(0)
     await expect(remote).toHaveAccessibleName('Electerm Remote · Sharing desktop (1)')
     await expect(sharing.locator('.remote-sharing')).toHaveCount(0)
+    // A simulated host lock leaves the same session running. The test
+    // capture and input adapters below continue to supply video and input.
+    const sessionId = await sharing.evaluate(() => window.store.remoteSessions[0].id)
+    await host.evaluate(({ powerMonitor }) => { powerMonitor.emit('lock-screen') })
+    expect(await sharing.evaluate(() => window.store.remoteSessions[0]?.id)).toBe(sessionId)
+    expect(await sharing.evaluate(() => window.testTrack.enabled && window.testTrack.readyState === 'live')).toBe(true)
     const quality = page.locator('.remote-session-control-right .ant-select')
     const constraints = () => sharing.evaluate(() => window.testTrack.getConstraints())
     await expect(quality).toContainText('720p')
@@ -277,7 +285,7 @@ module.exports = async function remoteDesktop () {
     await expect(tempLink).toBeVisible()
     await expect(invitations).toHaveCount(1)
     await startup.click()
-    await expect.poll(saved).toEqual({ host: '127.0.0.1', port, autoStart: true })
+    await expect.poll(saved).toEqual({ ...lan, autoStart: true })
     // Auto-start may run after the lock-screen event has already fired.
     await host.evaluate(({ powerMonitor }) => { powerMonitor.getSystemIdleState = () => 'locked' })
     await sharing.reload()
@@ -429,13 +437,26 @@ module.exports = async function remoteDesktop () {
     await copyPassword.click()
     expect(await clipboard()).toBe(await visiblePassword.inputValue())
     await expect(tempLink).toHaveValue('electerm-remote://:' + await clipboard() + suffix)
+    // A lock after Start keeps this LAN listener available, including
+    // across a rejected password and a viewer disconnect.
+    await host.evaluate(({ powerMonitor }) => {
+      powerMonitor.getSystemIdleState = () => 'locked'
+      powerMonitor.emit('lock-screen')
+    })
     await retry.getByLabel(e('loginPassword')).fill(reusable)
     await retry.getByText(e('retry'), { exact: true }).click()
     await expect(retry).toContainText('Authentication failed', { timeout: 15000 })
     await expect(remote).toHaveAccessibleName('Electerm Remote · Waiting for connection')
-    await host.evaluate(({ powerMonitor }) => { powerMonitor.emit('lock-screen') })
+    await retry.getByLabel(e('loginPassword')).fill(await visiblePassword.inputValue())
+    await retry.getByText(e('retry'), { exact: true }).click()
+    await expect(hostCount).toHaveAttribute('title', '1', { timeout: 20000 })
+    await expect(activeVideo).toBeVisible()
+    await hostSessions.getByRole('button', { name: e('disconnect') }).click()
+    await expect(remote).toHaveAccessibleName('Electerm Remote · Waiting for connection')
+    await sharing.getByRole('button', { name: 'Stop listening' }).click()
     await expect(remote).toHaveAccessibleName('Electerm Remote · Ready (0)')
     expect(await tryBind(port)).toBe(port)
+    await host.evaluate(({ powerMonitor }) => { powerMonitor.getSystemIdleState = () => 'active' })
     await onlyStatic.click()
     await expect(onlyStatic).toBeChecked()
     await sharing.getByText('Start sharing', { exact: true }).click()
@@ -473,7 +494,7 @@ module.exports = async function remoteDesktop () {
     await hostSessions.getByRole('button', { name: e('disconnect') }).click()
     await expect(remote).toHaveAccessibleName('Electerm Remote · Waiting for connection')
     await startup.click()
-    await expect.poll(saved).toEqual({ host: '127.0.0.1', port, autoStart: false })
+    await expect.poll(saved).toEqual(lan)
     await sharing.getByRole('button', { name: 'Stop listening' }).click()
     await sharing.reload()
     await sharing.waitForFunction(() => window.store?.remoteHost.preferences)
@@ -489,6 +510,10 @@ module.exports = async function remoteDesktop () {
     await page.keyboard.insertText(preview)
     await input.press('Enter')
     await expect(page.locator('.remote-wait:visible').getByText(e('connect'), { exact: true })).toBeVisible()
+    const movedWindow = viewer.waitForEvent('window')
+    expect(await page.evaluate(() => window.store.moveTabToNewWindow(window.store.activeTabId))).toBe(true)
+    const moved = await movedWindow
+    await expect(moved.locator('.remote-wait').getByText(e('connect'), { exact: true })).toBeVisible()
   } finally {
     await viewer?.close()
     await host.close()

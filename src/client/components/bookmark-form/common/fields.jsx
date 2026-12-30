@@ -74,6 +74,16 @@ const wideFieldTypes = new Set([
 export function renderFormItem (item, formItemLayout, form, ctxProps, index) {
   const { type, name, label, rules, valuePropName, hidden, normalize } = item
 
+  if (item.showWhen) {
+    return (
+      <FormItem key={name} noStyle shouldUpdate>
+        {() => item.showWhen(form.getFieldsValue())
+          ? renderFormItem({ ...item, showWhen: null }, formItemLayout, form, ctxProps, index)
+          : null}
+      </FormItem>
+    )
+  }
+
   // Render simple AntD controls directly inside Form.Item
   if (commonRenderTypes.has(type)) {
     const cls = hidden ? 'hide' : undefined
