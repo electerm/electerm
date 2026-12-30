@@ -15,6 +15,26 @@ const nativeFiles = [
   'node_modules/@serialport/bindings-cpp/build/Release/bindings.node'
 ]
 
+// Rebuilding on the Ubuntu runner links against a newer glibc than Kylin
+// V10 provides. Stage the N-API binaries in the paths used by the loaders.
+function prepareArm64 () {
+  const prebuilds = [
+    ['node_modules/node-pty/prebuilds/linux-arm64/pty.node', nativeFiles[0]],
+    ['node_modules/@serialport/bindings-cpp/prebuilds/linux-arm64/@serialport+bindings-cpp.armv8.glibc.node', nativeFiles[1]],
+    ['../robotjs-linux-arm64.node', 'node_modules/robotjs/prebuilds/linux-arm64/node.napi.glibc.node']
+  ]
+  for (const [source, target] of prebuilds) {
+    const dest = path.join(app, target)
+    fs.mkdirSync(path.dirname(dest), { recursive: true })
+    fs.copyFileSync(path.resolve(app, source), dest)
+  }
+  replaceJSON(data => {
+    data.npmRebuild = false
+    // Same static ARM64 runtime as prepareArmAppImage, with native host tools.
+    data.toolsets = { ...data.toolsets, appimage: '1.0.3' }
+  })
+}
+
 function assertArm32 (file) {
   const fd = fs.openSync(file, 'r')
   try {
@@ -116,4 +136,4 @@ function assertArmv7Rpm (src) {
   assert.strictEqual(arch, 'armv7hl', `wrong RPM architecture: ${file}`)
 }
 
-module.exports = { prepareArmv7l, prepareArmAppImage, assertArmv7Rpm, assertArm32, nativeFiles }
+module.exports = { prepareArm64, prepareArmv7l, prepareArmAppImage, assertArmv7Rpm, assertArm32, nativeFiles }
