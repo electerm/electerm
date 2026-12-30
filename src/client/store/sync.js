@@ -806,8 +806,14 @@ export default (Store) => {
       ? file.fileContent
       : await window.fs.readFile(file.filePath)
     const { store } = window
-    const objs = JSON.parse(txt)
+    const objs = parseJsonSafe(txt, {})
     const { names: allNames } = store.getDataSyncNames(true)
+    // Data sets a file leaves out are emptied, so refuse a file that holds no
+    // data set and no settings, such as a quick command export (a bare array).
+    if (![...allNames, 'config'].some(n => objs?.[n])) {
+      store.onError(new Error('Unsupported backup file: no electerm data or settings could be read from it, nothing was imported'))
+      return
+    }
     // Backups made before AI configurations had their own table only carry
     // the active configuration in settings. Keep other local configurations.
     const names = allNames.filter(n => n !== settingMap.aiConfigs || n in objs)
