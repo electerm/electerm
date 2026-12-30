@@ -73,3 +73,15 @@ export function permission2mode (arr) {
     return prev + permission2digit(permission)
   }, '')
 }
+
+/**
+ * The permission editor only switches rwx, so a folder keeps its setuid,
+ * setgid and sticky bits. Files are saved with the three digits alone.
+ * @param {string} permission eg, '775'
+ * @param {object} file the listed entry, { mode, isDirectory }
+ * @return {string} eg, '2775'
+ */
+export function keepFolderSpecialBits (permission, { mode, isDirectory }) {
+  const special = isDirectory ? (mode >> 9) & 7 : 0
+  return special ? special + permission : permission
+}
