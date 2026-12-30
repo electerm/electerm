@@ -779,6 +779,30 @@ describe('SSH agent auth', () => {
     }
   })
 
+  test('imports certificate snapshots without restoring disabled identities or forwarding the agent', async () => {
+    const configPath = path.join(tmpDir, 'certificate-snapshots')
+    for (const alias of ['target', 'relay']) {
+      fs.writeFileSync(path.join(os.homedir(), alias + '.pub'), alias + ' first\n')
+      fs.writeFileSync(path.join(os.homedir(), alias + '-2.pub'), alias + ' second\n')
+    }
+    fs.writeFileSync(configPath, [
+      'Host target', '  ProxyJump relay', 'Host relay', '  IdentityAgent none',
+      'Host *', '  IdentityFile none', '  ForwardAgent yes',
+      '  CertificateFile ~/%n.pub', '  CertificateFile ~\\%n-2.pub'
+    ].join('\n'))
+    const [target] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const [relay] = target.connectionHoppings
+    assert.equal(target.useSshAgent, true)
+    assert.equal(relay.useSshAgent, false)
+    for (const endpoint of [target, relay]) {
+      assert.deepEqual(endpoint.identityFiles, [])
+      assert.equal(endpoint.agentForward, undefined)
+      assert.equal(endpoint.certificate, endpoint.host + ' first\n' + endpoint.host + ' second')
+      assert.equal(endpoint.certificateFiles, undefined)
+      assert.equal(endpoint.certificatePath, undefined)
+    }
+  })
+
   test('Match host and originalhost ignore case, while tagged matches the configured tag', async () => {
     const configPath = path.join(tmpDir, 'match-config')
     fs.writeFileSync(configPath, [
@@ -879,6 +903,28 @@ describe('SSH agent auth', () => {
         ['dynamicForward', '127.0.0.1', 1080, undefined, undefined]
       ])
     }
+  })
+
+  test('imports a RemoteForward without a target as a SOCKS proxy on the server', async () => {
+    const configPath = path.join(tmpDir, 'reverse-socks')
+    fs.writeFileSync(configPath, [
+      'Host open', '  RemoteForward 9000', '  RemoteForward [::1]:9001', '  RemoteForward 9002 localhost:3000',
+      '  RemoteForward 0', '  RemoteForward /tmp/remote.sock',
+      'Host any', '  RemoteForward 9000 # comment', '  PermitRemoteOpen any',
+      'Host limited', '  RemoteForward 9000', '  PermitRemoteOpen intranet:80',
+      'Host cleared', '  RemoteForward 9000', '  ClearAllForwardings yes'
+    ].join('\n'))
+    const bookmarks = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
+    const tunnels = bookmarks.map(b => [b.title, (b.sshTunnels || []).map(t => [t.sshTunnel, t.sshTunnelRemoteHost, t.sshTunnelRemotePort])])
+    assert.deepEqual(tunnels, [
+      ['open', [
+        ['forwardRemoteToLocal', '127.0.0.1', 9002],
+        ['remoteDynamicForward', '127.0.0.1', 9000], ['remoteDynamicForward', '::1', 9001]
+      ]],
+      ['any', [['remoteDynamicForward', '127.0.0.1', 9000]]],
+      ['limited', []],
+      ['cleared', []]
+    ])
   })
 
   test('imports keepalive intervals with time units only within the Node.js timer range', async () => {

@@ -197,10 +197,10 @@ function waitForText (emitter, matcher, timeout = 5000) {
 // Collects output through the session's own on('data') hook - the same layer
 // the websocket forwarder uses - so rx line-ending conversion is in the path.
 // Reading term.port directly would bypass it.
-function sessionOutput (term) {
+function sessionOutput (term, onRawData) {
   const chunks = []
   const onData = (data) => chunks.push(data.toString())
-  term.on('data', onData)
+  term.on('data', onData, onRawData)
   const text = () => chunks.join('')
   return {
     text,
@@ -349,6 +349,87 @@ describe('session-serial transport flows', () => {
     assert.equal(globalState.getSession('serial-session-ci'), undefined)
   })
 
+  test('XMODEM sends raw binary blocks on a serial port with CRLF conversion enabled', async t => {
+    const { Xmodem } = require('xmodem2')
+    const { XmodemSession } = require('../../app/server/xmodem')
+    const root = makeTmpDir('serial-xmodem-')
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const file = path.join(root, 'binary')
+    const original = Buffer.from(Array.from({ length: 256 }, (_, i) => i))
+    fs.writeFileSync(file, original)
+    term = await sessionSerial.session({
+      uid: 'serial-xmodem-ci',
+      path: SERIAL_PATH,
+      txLineEnding: '\r\n',
+      rxLineEnding: 'cr_to_crlf'
+    })
+    const events = []
+    const session = new XmodemSession(term, { s: msg => events.push(msg.event) })
+    const peer = new Xmodem({
+      write: data => session.handleData(data),
+      timeoutMs: 2000,
+      maxRetries: 0
+    })
+    t.after(() => {
+      session.destroy()
+      peer.cancel()
+    })
+    // The binding echoes the bytes written by Electerm to the receiving peer.
+    const output = sessionOutput(term, (data, display) => {
+      if (!peer.feed(data)) display(data)
+    })
+    session.startSend()
+    const [, result] = await Promise.all([session.setSendFiles([{ path: file }]), peer.receive()])
+    assert.deepEqual(Buffer.from(result), original)
+    assert.deepEqual(events.slice(-2), ['file-complete', 'session-end'])
+    assert.equal(output.text(), '')
+    term.writeRaw(Buffer.from('ready\r'))
+    await output.waitFor(text => text === 'ready\r\n')
+    output.stop()
+  })
+
+  for (const failure of ['immediate', 'queued']) {
+    test(`XMODEM reports a failed final ACK without completing the download (${failure} error)`, async t => {
+      const { XmodemManager } = require('../../app/server/xmodem')
+      const root = makeTmpDir('serial-xmodem-')
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+      term = await sessionSerial.session({ uid: 'serial-ack-ci', path: SERIAL_PATH })
+      const messages = []
+      const manager = new XmodemManager()
+      const { pid } = term
+      const session = manager.getSession(pid, term, { s: msg => messages.push(msg) })
+      term.on('close', error => manager.destroySession(pid, error))
+      t.after(() => manager.destroySession(pid))
+      session.startReceive()
+      const done = session.setSavePath(root, 'received.bin')
+      await once(term.port, 'data') // CRC request reached the mock binding
+      const error = new Error('Failed final ACK')
+      let rejectWrite
+      if (failure === 'immediate') {
+        t.mock.method(term.port, 'write', () => { throw error })
+      } else {
+        const pending = new Promise((resolve, reject) => { rejectWrite = reject })
+        t.mock.method(term.port.port, 'write', () => pending)
+      }
+      session.handleData(Buffer.from([0x04]))
+      if (rejectWrite) {
+        await new Promise(resolve => setImmediate(resolve))
+        assert.ok(session.isActive())
+        rejectWrite(error)
+      }
+      await done
+      assert.equal(messages.at(-2).error, error.message)
+      assert.equal(messages.at(-1).event, 'session-end')
+      assert.equal(messages.filter(msg => msg.event === 'session-end').length, 1)
+      assert.ok(!messages.some(m => m.event === 'file-complete'))
+      assert.ok(!fs.existsSync(path.join(root, 'received.bin')))
+      if (!term.port.isOpen) {
+        term.kill()
+        term = null
+      }
+    })
+  }
+
   test('serial text uses the bookmark encoding and switches on the open port', async () => {
     term = await sessionSerial.session({
       uid: 'serial-encoding-ci',
@@ -455,11 +536,16 @@ describe('session-telnet transport flows', () => {
     term.channel.on('error', () => {})
     term.channel.socket.on('error', () => {})
 
-    const output = sessionOutput(term)
+    const raw = []
+    const output = sessionOutput(term, (data, display) => {
+      raw.push(data.toString())
+      display(data)
+    })
 
     // The device ends every line with a bare CR. Without the conversion the
     // next line is printed on top of this one - the #4649 symptom
     await output.waitFor(t => t.includes('Welcome to electerm\r\n'))
+    assert.match(raw.join(''), /Welcome to electerm\r(?!\n)/)
 
     // Enter arrives from the renderer as a CR; the device wants CRLF
     term.write('status\r')

@@ -29,17 +29,13 @@ class TerminalVnc extends TerminalBase {
       port
     } = this.initOptions
     const ws = this.ws
-    const info = await this.hop()
-    if (ws.readyState !== 1) {
-      info?.destroy?.()
+    const tunnel = await this.hop()
+    if (ws.readyState !== 1 || this.ws !== ws) {
+      tunnel?.destroy()
       this.kill()
       return
     }
-    const target = net.createConnection({
-      port,
-      host,
-      ...info
-    })
+    const target = tunnel || net.createConnection({ port, host })
     this.channel = target
     ws.setReadStream?.(target)
     target.on('data', this.onData)
@@ -65,9 +61,10 @@ class TerminalVnc extends TerminalBase {
     if (ssh) {
       this.ssh = ssh
     }
-    return proxyUrl
-      ? proxySock({ readyTimeout, host, port, proxy: proxyUrl })
-      : undefined
+    if (proxyUrl) {
+      const { socket } = await proxySock({ readyTimeout, host, port, proxy: proxyUrl })
+      return socket
+    }
   }
 
   onMsg = (msg) => {
@@ -114,13 +111,13 @@ class TerminalVnc extends TerminalBase {
       host,
       port
     } = this.initOptions
-    const info = await this.hop()
+    const tunnel = await this.hop()
+    if (tunnel) {
+      tunnel.destroy()
+      return true
+    }
     return new Promise((resolve, reject) => {
-      const sock = net.createConnection({
-        port,
-        host,
-        ...info
-      }, () => {
+      const sock = net.createConnection({ port, host }, () => {
         sock.destroy()
         resolve(true)
       })

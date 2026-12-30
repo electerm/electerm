@@ -1,5 +1,6 @@
 import { PureComponent, createRef } from 'react'
 import { createTerm } from '../terminal/terminal-apis'
+import getProxy from '../../common/get-proxy.js'
 import { graphicsTarget } from '../terminal/terminal-transport.js'
 import deepCopy from 'json-deep-copy'
 import clone from '../../common/to-simple-obj'
@@ -242,7 +243,9 @@ export default class VncSession extends PureComponent {
       uid: tab.id,
       srcTabId: tab.id,
       termType: type,
-      ...tab
+      ...tab,
+      proxy: getProxy(tab, config),
+      readyTimeout: tab.readyTimeout ?? config.sshReadyTimeout
     })
     if (lifetime.signal.aborted) return
     const r = await createTerm(opts, lifetime.signal)

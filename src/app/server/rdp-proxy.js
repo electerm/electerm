@@ -398,7 +398,7 @@ const DRAIN_POLL_INTERVAL = 50
  */
 async function createTcpConnection (host, port, options, x224Request, logPrefix) {
   if (options.proxy) {
-    log.debug(`${logPrefix} Connecting through proxy: ${options.proxy}`)
+    log.debug(`${logPrefix} Connecting through proxy`)
     const proxyResult = await proxySock({
       readyTimeout: options.readyTimeout || HANDSHAKE_TIMEOUT,
       host,

@@ -2,6 +2,7 @@ const { _electron: electron, test, expect } = require('@playwright/test')
 const { Server, utils } = require('@electerm/ssh2')
 const { once } = require('node:events')
 const fs = require('node:fs')
+const http = require('node:http')
 const os = require('node:os')
 const path = require('node:path')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
@@ -165,6 +166,39 @@ test('desktop control, shells, SFTP and downloads work with network WebSockets b
     await app?.close()
     for (const client of clients) client.end()
     await new Promise(resolve => server.close(resolve))
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('VNC exchanges the RFB greeting through the global proxy', async () => {
+  const proxy = http.createServer()
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-vnc-proxy-'))
+  let reply = ''
+  const sockets = new Set()
+  proxy.on('connect', (request, socket) => {
+    sockets.add(socket)
+    socket.on('error', () => {})
+    // Other app traffic can use the global proxy during startup.
+    if (request.url !== 'display.invalid:5901') return socket.end('HTTP/1.1 403 Forbidden\r\n\r\n')
+    socket.on('data', data => { reply += data })
+    socket.write('HTTP/1.1 200 OK\r\n\r\nRFB 003.008\n')
+  })
+  proxy.listen(0, '127.0.0.1')
+  await once(proxy, 'listening')
+  let app
+  try {
+    app = await electron.launch(isolatedAppOptions(root))
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
+    await page.evaluate(proxy => {
+      window.store.updateConfig({ enableGlobalProxy: true, proxy })
+      window.store.addTab({ type: 'vnc', host: 'display.invalid', port: 5901 })
+    }, `http://127.0.0.1:${proxy.address().port}`)
+    await expect.poll(() => reply, { timeout: 15000 }).toBe('RFB 003.008\n')
+  } finally {
+    await app?.close()
+    for (const socket of sockets) socket.destroy()
+    proxy.close()
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
