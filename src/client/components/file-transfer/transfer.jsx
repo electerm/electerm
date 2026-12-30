@@ -474,8 +474,10 @@ export default class TransportAction extends Component {
   }
 
   handleRename = (fromPath, isRemote) => {
-    const { path, base, ext } = getFolderFromFilePath(fromPath, isRemote)
-    const newName = `${base}(rename-${generate()})${ext ? '.' + ext : ''}`
+    const { path, name, base, ext } = getFolderFromFilePath(fromPath, isRemote)
+    const tag = `(rename-${generate()})`
+    // no base means a dot name like .bashrc, which has no extension to keep last
+    const newName = base ? `${base}${tag}${ext ? '.' + ext : ''}` : name + tag
     const newPath = isRemote
       ? fromPath.slice(0, fromPath.lastIndexOf('/') + 1) + newName
       : fileEntryPath({ type: typeMap.local, path, name: newName })
