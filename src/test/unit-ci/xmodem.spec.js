@@ -99,6 +99,32 @@ test('a prompt following the final ACK in the same read reaches the terminal aft
   assert.deepEqual(output, [prompt])
 })
 
+for (const direction of ['upload', 'download']) {
+  test(`remote cancellation preserves the device diagnostic and prompt during ${direction}`, async t => {
+    const { session, events, source, dir } = setup(t)
+    const output = []
+    let done
+    if (direction === 'upload') {
+      session.startSend()
+      done = session.setSendFiles([{ path: source }])
+      session.handleData(bytes(CRC))
+      session.handleData(bytes(ACK))
+      session.handleData(bytes(ACK))
+    } else {
+      session.startReceive()
+      done = session.setSavePath(dir, 'output.bin')
+    }
+    session.handleData(Buffer.from('\x18\x18\r\nImage rejected\r\n'), data => {
+      assert.deepEqual(events().slice(-2), ['session-error', 'session-end'])
+      output.push(data)
+    })
+    session.handleData(Buffer.from('boot> '))
+    await done
+    assert.deepEqual(output, [Buffer.from('\r\nImage rejected\r\nboot> ')])
+    assert.ok(!events().includes('file-complete'))
+  })
+}
+
 test('receive requests CRC, preserves binary padding and avoids filename collisions', async t => {
   const { session, written, messages, events, dir, source, data, term } = setup(t)
   const sender = new Xmodem({

@@ -64,20 +64,20 @@ class XmodemSession {
 
   feed (bytes) {
     const modem = this.modem
-    // A device may append its shell prompt to the final ACK or EOT. feed()
-    // returns no offset. Split receives at possible EOTs and let the library
-    // distinguish a real terminator from a byte inside a binary block.
+    // A device may append a diagnostic or prompt to ACK, EOT or CAN.
+    // feed() returns no offset. For downloads, only the library knows
+    // whether an EOT or CAN is a terminator or part of a binary block.
     let offset = 0
     if (this.state === XMODEM_STATE.SENDING && modem.active) {
       modem.feed(bytes)
-      const ack = modem.active ? -1 : bytes.indexOf(ACK)
-      offset = ack < 0 ? bytes.length : ack + 1
+      const end = modem.active ? -1 : bytes.findIndex(b => b === ACK || b === CAN)
+      offset = end < 0 ? bytes.length : end + 1
     } else {
-      while (modem.active && offset < bytes.length) {
-        const eot = bytes.indexOf(EOT, offset)
-        const end = eot < 0 ? bytes.length : eot + 1
-        modem.feed(bytes.subarray(offset, end))
-        offset = end
+      for (let i = 0; modem.active && i < bytes.length; i++) {
+        if (bytes[i] === EOT || bytes[i] === CAN || i === bytes.length - 1) {
+          modem.feed(bytes.subarray(offset, i + 1))
+          offset = i + 1
+        }
       }
     }
     this.term.writeLog?.(bytes.subarray(0, offset))
@@ -178,10 +178,7 @@ class XmodemSession {
       size ??= transferred
       progress()
       this.sendToClient({ event: 'file-complete', name, path: file })
-      const output = this.pending
-      const onOutput = this.onOutput
       this.finish()
-      if (output.length) onOutput?.(output)
     } catch (err) {
       if (this.modem === modem) this.finish(err)
     }
@@ -207,6 +204,8 @@ class XmodemSession {
 
   finish (err) {
     clearTimeout(this.selectionTimer)
+    const onOutput = this.onOutput
+    const output = this.modem && this.pending
     // Once a modem is running it owns the wire cancellation. A selection
     // failure or cancellation before start still needs to release the peer.
     if (!this.modem) {
@@ -223,6 +222,11 @@ class XmodemSession {
     }
     if (err) this.sendToClient({ event: 'session-error', error: err.message })
     this.sendToClient({ event: 'session-end' })
+    if (output?.length) {
+      // A peer usually sends several CANs to make cancellation reliable.
+      const start = err ? output.findIndex(b => b !== CAN) : 0
+      if (start >= 0) onOutput?.(output.subarray(start))
+    }
   }
 
   cancel () {
