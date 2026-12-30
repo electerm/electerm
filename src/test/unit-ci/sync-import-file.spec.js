@@ -1,6 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { registerHooks } = require('node:module')
+const resolvePageSettings = require('../common/resolve-page-settings')
 
 // Load the renderer store in Node, replacing the UI, database and IPC boundary.
 // A web app import runs without the desktop's Web Lock.
@@ -21,7 +22,7 @@ async function setup (t) {
         if (stubs[name]) return { url: 'data:text/javascript,' + encodeURIComponent(stubs[name]), shortCircuit: true }
         if (name.startsWith('../common/') && !name.endsWith('.js')) return next(name + '.js', context)
       }
-      return next(name, context)
+      return resolvePageSettings(name, context, next)
     }
   })
   global.window = {
@@ -43,6 +44,7 @@ async function setup (t) {
   store.aiConfigs = []
   store.getItems = () => []
   store.setConfig = t.mock.fn()
+  store.setTheme = t.mock.fn()
   store.getLangName = () => 'English'
   store.prepareBookmarkGroups = groups => groups
   store.onError = t.mock.fn()
@@ -55,6 +57,7 @@ test('import from file refuses a file that holds no data set and no settings', a
     'quick command export': '[{"id":"q","name":"uptime","command":"uptime"}]',
     'empty object': '{}',
     'settings from a sync folder': '{"theme":"default","fontSize":16}',
+    'non-finite font size': '{"config":{"fontSize":1e999}}',
     null: 'null',
     'empty file': '',
     'not JSON': 'themeName=Foo'
@@ -82,8 +85,18 @@ test('malformed settings or collections cannot start a replacement import', asyn
     { config: { baseURLAI: [] } },
     { config: { unrelatedOption: true } },
     { config: { syncSetting: null } },
+    { config: { syncSetting: { autoSyncInterval: 'abc' } } },
+    { config: { syncSetting: { autoSync: 'false' } } },
+    { config: { syncSetting: { autoSyncDirection: 'invalid' } } },
+    { config: { shortcuts: { terminal_copy_shortcut: [] } } },
+    { config: { fontSize: 16, filePropsEnabled: 'name' } },
+    { bookmarks: [], config: { filePropsEnabled: 'name' } },
     { config: { dataSyncSelected: [] } },
     { config: { fontSize: {} } },
+    { config: { fontSize: -1 } },
+    { config: { terminalBell: 'invalid' } },
+    { config: { unseenTabOutput: 'invalid' } },
+    { config: { cursorStyle: 'invalid' } },
     { config: { shortcuts: [] } },
     { config: { rightClickBehavior: 'invalid' } },
     { bookmarks: [], config: { dataSyncSelected: [] } },
@@ -115,10 +128,16 @@ test('import from file still takes a partial backup', async t => {
     { config: { autoReconnectTerminal: true } },
     { config: { disableTabIndex: true } },
     { config: { copyWhenSelect: false } },
+    { config: { terminalBell: 'tabIcon' } },
+    { config: { unseenTabOutput: 'untilViewed' } },
     { config: { shortcuts: {} } },
+    { config: { shortcuts: { terminal_copy_shortcut: 'ctrl+c', app_newTab_shortcutMac: '' } } },
+    { config: { leftSideBarIcons: ['bookmarks', 'remoteHost', 'settingSync'] } },
     { config: { onStartSessions: 'workspace-id' } },
     { config: { dataSyncSelected: 'bookmarks' } },
     { config: { syncSetting: { autoSync: false } } },
+    { config: { syncSetting: { autoSyncInterval: 15, autoSyncDirection: 'upload', webdavServerUrl: 'https://dav.example' } } },
+    { bookmarks: [], config: store.config },
     { config: {}, bookmarks: [], quickCommands: [{ id: 'q' }] }
   ]
   for (const backup of backups) {
