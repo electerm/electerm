@@ -271,3 +271,26 @@ test('a proxy that never answers CONNECT cannot hold a session open', { timeout:
   const proxy = await startProxy(t, () => {})
   await assert.rejects(socks({ proxy, host: 'example.com', port: 22, readyTimeout: 100 }), /CONNECT timed out/)
 })
+
+test('socks:// without a version number is SOCKS5', async () => {
+  const versions = []
+  const proxy = await listen(socket => {
+    socket.once('data', chunk => {
+      versions.push(chunk[0])
+      socket.destroy()
+    })
+  }, '127.0.0.1')
+  try {
+    for (const scheme of ['socks', 'socks5', 'socks5h', 'socks4', 'socks4a']) {
+      await assert.rejects(socks({
+        host: 'example.com',
+        port: 22,
+        proxy: `${scheme}://127.0.0.1:${proxy.port}`,
+        readyTimeout: 5000
+      }))
+    }
+    assert.deepEqual(versions, [5, 5, 5, 4, 4])
+  } finally {
+    await close(proxy.server)
+  }
+})

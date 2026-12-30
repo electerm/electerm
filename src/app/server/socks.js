@@ -104,7 +104,9 @@ module.exports = (initOptions) => {
       req.end()
     })
   }
-  const type = protocol.includes('5') ? 5 : 4
+  // socks:// without a version number is SOCKS5, as the proxy-format wiki page
+  // says and socks-proxy-agent reads it
+  const type = protocol === 'socks:' || protocol.includes('5') ? 5 : 4
   const options = {
     proxy: {
       ...proxyAddress(hostname),
