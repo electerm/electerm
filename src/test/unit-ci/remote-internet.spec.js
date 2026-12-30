@@ -160,20 +160,25 @@ test('a daily quota reached during an invitation reaches the host', async t => {
   assert.deepEqual(await closed, { limit: 'daily', amount: 20 })
 })
 
-test('each limit explains the cause and links to self-hosting in both languages', async t => {
+test('limit notices stay in English and use the localized deployment link', async t => {
   const { renderToStaticMarkup } = require('react-dom/server')
   const { limitNotice } = await import('../../client/components/electerm-remote/limits.js')
   t.after(() => { delete global.window })
-  for (const language of ['zh_cn', 'en_us']) {
-    global.window = { initLanguage: language }
+  const messages = new Map()
+  for (const language of ['en_us', 'zh_cn', 'de_de']) {
+    const { lang } = require('@electerm/electerm-locales/cjs/' + language)
+    global.window = { translate: key => lang[key] }
     const seen = new Set()
     for (const limit of ['expired', 'sessions', 'daily', 'connections', 'waiting', 'setup', 'invitation',
       'hello', 'timeout', 'bytes', 'buffer', 'frames', 'limit', 'size', 'ipConnections', 'rate',
       'allocations', 'relayCapacity', 'bandwidth', 'meter']) {
       const html = renderToStaticMarkup(limitNotice({ limit, amount: 20 }))
       assert.ok(html.includes('href="https://github.com/electerm/electerm-remote-server"'))
-      assert.ok(html.includes(language === 'zh_cn' ? '自建服务' : 'deploy a custom server'))
-      if (limit === 'daily') assert.match(html, /20 GB.*UTC/)
+      assert.ok(html.includes('>' + lang.remoteDeployServer + '</a>'))
+      const text = html.split('<a ')[0]
+      if (language === 'en_us') messages.set(limit, text)
+      assert.equal(text, messages.get(limit))
+      if (limit === 'daily') assert.match(text, /Daily server traffic limit \(20 GB\) reached. Resets at 00:00 UTC./)
       assert.ok(!seen.has(html))
       seen.add(html)
     }

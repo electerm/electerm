@@ -36,7 +36,6 @@ export default {
     commonFields.colorTitle,
     {
       ...commonFields.host,
-      props: { placeholder: 'LAN IPv4 or static link' },
       label: () => createElement('span', null,
         e('host'),
         createElement(HelpIcon, { link: electermRemoteWikiLink })
