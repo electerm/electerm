@@ -8,6 +8,14 @@ on:
 
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            node: 24.x
+          - arch: armv7l
+            node: 16.x
     runs-on: ubuntu-24.04-arm
     environment: build
     if: ${{ !contains(github.event.head_commit.message, '[skip build]') && !contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, '[skip arm-linux]') && !contains(github.event.head_commit.message, '[skip linux3]') }}
@@ -18,10 +26,10 @@ jobs:
     steps:
     - uses: actions/checkout@v4
 
-    - name: Set up Node.js 16.x
+    - name: Set up Node.js ${{ matrix.node }}
       uses: actions/setup-node@v4
       with:
-        node-version: 16.x
+        node-version: ${{ matrix.node }}
 
     - name: Set up Python
       uses: actions/setup-python@v5
@@ -70,7 +78,8 @@ jobs:
     - name: Clear electron-builder cache
       run: rm -rf ~/.cache/electron-builder
 
-    - name: Update electron version and remove package-lock
+    - name: Use Electron 22 for 32-bit ARM only
+      if: matrix.arch == 'armv7l'
       run: |
         node -e "
         const fs = require('fs');
@@ -92,8 +101,13 @@ jobs:
         "
         rm -f package-lock.json
 
-    - name: Install npm dependencies
+    - name: Install ARMv7 dependencies
+      if: matrix.arch == 'armv7l'
       run: npm i && npm i -S @electron/rebuild@3.7.2
+
+    - name: Install ARM64 dependencies
+      if: matrix.arch == 'arm64'
+      run: npm ci
 
     - name: Install R2 dependencies if needed
       if: ${{ contains(github.event.head_commit.message, '[r2]') }}
@@ -105,7 +119,15 @@ jobs:
     - name: Run pb
       run: npm run pb
 
-    - name: Build ARM64 packages
+    - name: Fetch ARM64 RobotJS built for glibc 2.28
+      if: matrix.arch == 'arm64'
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        gh release download v0.9.1-legacy.1 -R electerm/robotjs-prebuild -p robotjs-linux-arm64.node -D work
+        echo "a9d783bdc20e139abd2bb8dba33142c0320fb13331a28aefa899e70bd17eb721  work/robotjs-linux-arm64.node" | sha256sum -c -
+
+    - name: Build ${{ matrix.arch }} packages
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         CF_R2_ACCOUNT_ID: ${{ secrets.CF_R2_ACCOUNT_ID }}
@@ -114,4 +136,4 @@ jobs:
         CF_R2_SECRET_ACCESS_KEY: ${{ secrets.CF_R2_SECRET_ACCESS_KEY }}
         BUILD_NUMBER: ${{ secrets.BUILD_NUMBER }}
         WORKFLOW_NAME: ${{ github.workflow }}
-      run: node src/build/bin/build-linux-arm
+      run: node src/build/bin/build-linux-arm ${{ matrix.arch }}
