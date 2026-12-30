@@ -1,6 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { registerHooks } = require('node:module')
+const resolvePageSettings = require('../common/resolve-page-settings')
 
 // Load the renderer store in Node, replacing the UI, database and IPC boundary.
 async function loadSyncStore () {
@@ -20,7 +21,7 @@ async function loadSyncStore () {
         if (stubs[name]) return { url: 'data:text/javascript,' + encodeURIComponent(stubs[name]), shortCircuit: true }
         if (name.startsWith('../common/') && !name.endsWith('.js')) return next(name + '.js', context)
       }
-      return next(name, context)
+      return resolvePageSettings(name, context, next)
     }
   })
   try {
@@ -36,6 +37,7 @@ async function loadSyncStore () {
 test('automatic uploads reuse one warning per provider and prioritize storage', async t => {
   const warnings = []
   global.window = {
+    et: {},
     pre: { osInfo: () => [] },
     message: { warning: warning => warnings.push(warning) },
     reply: 'ok'

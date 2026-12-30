@@ -3,7 +3,7 @@
  */
 
 import { bindWebdavCredentials, webdavOrigin } from '../common/webdav-origin'
-import { get, pick, debounce } from 'lodash-es'
+import { get, pick, debounce, isPlainObject } from 'lodash-es'
 import equal from 'fast-deep-equal'
 import copy from 'json-deep-copy'
 import { action } from 'manate'
@@ -21,6 +21,7 @@ import { confirmUnencryptedTransfer } from '../components/setting-sync/transfer-
 import { fixBookmarks } from '../common/db-fix'
 import { collectUncategorizedBookmarks } from '../common/bookmark-uncategorized'
 import dayjs from 'dayjs'
+import { upgradeBackupSettings, validBackupSettings } from './backup-settings.js'
 import parseJsonSafe from '../common/parse-json-safe'
 import { runImportTask } from '../common/import-task'
 import { normalizeImportIds } from '../common/validate-import-ids.js'
@@ -114,6 +115,17 @@ async function applyImportedConfig (store, config, { fromBackup = false, names }
     store.setTheme(config.theme)
   }
   if (enableAutoSync) return store.updateSyncSetting({ autoSync: true })
+}
+
+function prepareBackupFile (store, data, names) {
+  if (!isPlainObject(data)) return false
+  const supplied = names.filter(name => Object.hasOwn(data, name))
+  if (!supplied.every(name => Array.isArray(data[name]))) return false
+  if (!Object.hasOwn(data, 'config')) return supplied.length > 0
+  const { config } = data
+  if (!isPlainObject(config)) return false
+  upgradeBackupSettings(config)
+  return validBackupSettings(stripLocalConfigKeys(config), store.aiConfigs, supplied.length > 0)
 }
 
 function prepareImportedItems (store, name, rows) {
@@ -808,9 +820,7 @@ export default (Store) => {
     const { store } = window
     const objs = parseJsonSafe(txt, {})
     const { names: allNames } = store.getDataSyncNames(true)
-    // Data sets a file leaves out are emptied, so refuse a file that holds no
-    // data set and no settings, such as a quick command export (a bare array).
-    if (![...allNames, 'config'].some(n => objs?.[n])) {
+    if (!prepareBackupFile(store, objs, allNames)) {
       store.onError(new Error('Unsupported backup file: no electerm data or settings could be read from it, nothing was imported'))
       return
     }
@@ -820,7 +830,7 @@ export default (Store) => {
     const fixed = {}
     try {
       for (const n of names) {
-        fixed[n] = prepareImportedItems(store, n, objs[n] || [])
+        fixed[n] = prepareImportedItems(store, n, objs[n] ?? [])
       }
     } catch (err) {
       store.onError(err)

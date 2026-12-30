@@ -1,6 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { registerHooks } = require('node:module')
+const resolvePageSettings = require('../common/resolve-page-settings')
 const { setImmediate: settle } = require('node:timers/promises')
 
 // Run the real profile observer, upload preparation and auto-sync scheduler.
@@ -23,7 +24,7 @@ async function setup (t, interval = 0) {
         if (stubs[name]) return { url: 'data:text/javascript,' + encodeURIComponent(stubs[name]), shortCircuit: true }
         if (name.startsWith('../common/') && !name.endsWith('.js')) return next(name + '.js', context)
       }
-      return next(name, context)
+      return resolvePageSettings(name, context, next)
     }
   })
   const snapshot = Promise.withResolvers()
