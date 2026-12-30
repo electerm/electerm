@@ -29,9 +29,15 @@ function send (t, size, request = CRC) {
   fs.writeFileSync(file, data)
   const written = []
   const events = []
+  const progress = []
   const session = new XmodemSession(
     { writeRaw: buf => written.push(Buffer.from(buf)) },
-    { s: msg => events.push(msg.event) }
+    {
+      s (msg) {
+        events.push(msg.event)
+        if (msg.event === 'progress') progress.push(msg.transferred)
+      }
+    }
   )
   t.after(() => {
     session.destroy()
@@ -39,9 +45,9 @@ function send (t, size, request = CRC) {
   })
   const answer = byte => session.handleData(Buffer.from([byte]))
   session.startSend()
-  session.setSendFiles([{ name: 'a.bin', path: file, size }])
+  const done = session.setSendFiles([{ name: 'a.bin', path: file, size }])
   answer(request)
-  return { session, written, events, answer, data, file }
+  return { session, written, events, progress, answer, data, file, done }
 }
 
 function assertLastBlock (packet, data, blockNumber) {
@@ -53,8 +59,8 @@ function assertLastBlock (packet, data, blockNumber) {
 }
 
 for (const [mode, request] of [['CRC', CRC], ['checksum', NAK]]) {
-  test(`a refused short last block is sent again unchanged, ${mode}`, t => {
-    const { session, written, answer, data } = send(t, 200, request)
+  test(`a refused short last block is sent again unchanged, ${mode}`, async t => {
+    const { session, written, answer, data, done, events } = send(t, 200, request)
     answer(ACK)
     assertLastBlock(written[1], data, 2)
     answer(NAK)
@@ -63,6 +69,11 @@ for (const [mode, request] of [['CRC', CRC], ['checksum', NAK]]) {
     assert.deepEqual(written[3], written[1])
     answer(ACK)
     assert.deepEqual(written.slice(4), [Buffer.from([EOT])])
+    assert.equal(session.state, XMODEM_STATE.SENDING)
+    assert.ok(!events.includes('file-complete'))
+    answer(ACK)
+    await done
+    assert.deepEqual(events.slice(-2), ['file-complete', 'session-end'])
     assert.equal(session.state, XMODEM_STATE.IDLE)
   })
 }
@@ -78,8 +89,8 @@ test('a refused full block is sent again unchanged', t => {
   assertLastBlock(written[4], data, 3)
 })
 
-test('line noise leaves the original ACK deadline in place', t => {
-  const { session, written, answer, data } = send(t, 200)
+test('line noise leaves the original ACK deadline in place', async t => {
+  const { session, written, answer, data, done } = send(t, 200)
   t.mock.timers.tick(5000)
   answer(0x00)
   t.mock.timers.tick(4999)
@@ -92,12 +103,14 @@ test('line noise leaves the original ACK deadline in place', t => {
   session.handleData(Buffer.from([0x00, ACK]))
   assertLastBlock(written[2], data, 2)
   answer(ACK)
+  answer(ACK) // acknowledge EOT
+  await done
   t.mock.timers.tick(10000)
   assert.deepEqual(written.slice(3), [Buffer.from([EOT])])
 })
 
-test('NAK and timeout replay the original packet even if the source changes', t => {
-  const { session, written, answer, data, file } = send(t, 200)
+test('NAK and timeout replay the original packet even if the source changes', async t => {
+  const { progress, written, answer, data, file, done } = send(t, 200)
   answer(ACK)
   assertLastBlock(written[1], data, 2)
   fs.writeFileSync(file, Buffer.alloc(data.length, 0x42))
@@ -108,9 +121,12 @@ test('NAK and timeout replay the original packet even if the source changes', t 
   assert.deepEqual(written.slice(2), [written[1]])
   t.mock.timers.tick(1)
   assert.deepEqual(written[3], written[1])
-  assert.equal(session.transferredBytes, data.length)
+  assert.deepEqual(progress, [128])
   answer(ACK)
   assert.deepEqual(written.slice(4), [Buffer.from([EOT])])
+  answer(ACK)
+  await done
+  assert.equal(progress.at(-1), data.length)
 })
 
 for (const size of [200, 256]) {
@@ -126,14 +142,16 @@ for (const size of [200, 256]) {
   })
 }
 
-test('sending stops when the last block never gets an answer', t => {
-  const { session, written, events, answer } = send(t, 200)
+test('sending stops when the last block never gets an answer', async t => {
+  const { session, written, events, answer, done } = send(t, 200)
   answer(ACK)
   for (let i = 0; i < 20; i++) {
     t.mock.timers.tick(10000)
   }
-  // the block and its 10 retries
-  assert.equal(written.length, 1 + 11)
+  await done
+  // Initial block, final block and its 10 retries, then cancellation.
+  assert.deepEqual(written.slice(1, -1), Array(11).fill(written[1]))
+  assert.deepEqual(written.at(-1), Buffer.from([0x18, 0x18]))
   assert.ok(events.includes('session-error'))
   assert.ok(!events.includes('file-complete'))
   assert.equal(session.state, XMODEM_STATE.IDLE)

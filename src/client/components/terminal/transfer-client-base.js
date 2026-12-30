@@ -114,7 +114,7 @@ export class TransferClientBase {
    * Write progress bar to terminal
    * @param {Object} options - Progress options
    * @param {string} options.name - File name
-   * @param {number} options.size - Total size in bytes
+   * @param {number|null} options.size - Total size in bytes, or null if unknown
    * @param {number} options.transferred - Transferred bytes
    * @param {number} options.speed - Transfer speed in bytes/s
    * @param {boolean} options.isComplete - Whether transfer is complete
@@ -129,14 +129,18 @@ export class TransferClientBase {
 
     const bar = '\x1b[32m' + '\u2588'.repeat(filledWidth) + '\x1b[90m' + '\u2591'.repeat(emptyWidth) + '\x1b[0m'
 
-    const sizeStr = `${formatSize(transferred)}/${formatSize(size)}`
+    const sizeStr = size === null
+      ? formatSize(transferred)
+      : `${formatSize(transferred)}/${formatSize(size)}`
+    const meter = size === null ? '' : `${percent}% ${bar} `
     const speedStr = speed > 0 ? `, ${formatSize(speed)}/s` : ''
     const doneStr = isComplete ? ' \x1b[32m\x1b[1m[DONE]\x1b[0m' : ''
 
-    const str = `\x1b[32m${name}\x1b[0m: ${percent}% ${bar} ${sizeStr}${speedStr}${doneStr}`
+    const str = `\x1b[32m${name}\x1b[0m: ${meter}${sizeStr}${speedStr}${doneStr}`
 
     // Calculate visible length (no ANSI codes) to detect line wrapping
-    const visibleLen = name.length + 2 + String(percent).length + 2 + barWidth + 1 + sizeStr.length + speedStr.length + (isComplete ? 7 : 0)
+    const meterWidth = meter ? String(percent).length + barWidth + 3 : 0
+    const visibleLen = name.length + 2 + meterWidth + sizeStr.length + speedStr.length + (isComplete ? 7 : 0)
     const cols = this.terminal?.term?.cols || 80
     const currentRows = Math.max(1, Math.ceil(visibleLen / cols))
 
@@ -199,6 +203,7 @@ export class TransferClientBase {
   openFileSelect = async (options = {}) => {
     const {
       directory = false,
+      multiple = true,
       title = 'Choose some files to send',
       message = 'Choose some files to send'
     } = options
@@ -213,7 +218,7 @@ export class TransferClientBase {
     } else if (!files) {
       const properties = [
         directory ? 'openDirectory' : 'openFile',
-        'multiSelections',
+        ...(multiple ? ['multiSelections'] : []),
         'showHiddenFiles',
         'noResolveAliases',
         'treatPackageAsDirectory',

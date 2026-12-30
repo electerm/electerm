@@ -100,14 +100,16 @@ class TerminalTelnet extends TerminalBase {
     return [this.port, this.channel?.socket]
   }
 
-  on = (event, cb) => {
-    if (event === 'data' && this.rxConverter) {
-      const wrapper = (data) => {
+  on = (event, cb, onRawData) => {
+    if (event === 'data' && (this.rxConverter || onRawData)) {
+      const display = (data) => {
+        if (!this.rxConverter) return cb(data)
         const isBuffer = Buffer.isBuffer(data)
         const str = isBuffer ? data.toString('latin1') : String(data)
         const converted = this.rxConverter(str)
         cb(isBuffer ? Buffer.from(converted, 'latin1') : converted)
       }
+      const wrapper = onRawData ? data => onRawData(data, display) : display
       // off() is always called with the original callback, never the wrapper,
       // so the wrapper has to be remembered to detach it on close
       if (!this._onWrappers) {
