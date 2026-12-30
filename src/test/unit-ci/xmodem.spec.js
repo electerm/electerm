@@ -99,6 +99,25 @@ test('a prompt following the final ACK in the same read reaches the terminal aft
   assert.deepEqual(output, [prompt])
 })
 
+for (const response of [ACK, NAK]) {
+  test(`an upload response (${response}) and cancellation can share a serial read`, async t => {
+    const { session, events, source, written } = setup(t)
+    const output = []
+    session.startSend()
+    const done = session.setSendFiles([{ path: source }])
+    session.handleData(bytes(CRC))
+    session.handleData(bytes(ACK, ACK))
+    assert.equal(written.length, 2, 'a duplicate ACK must not acknowledge the next packet')
+    const diagnostic = Buffer.from('Image rejected\r\nboot> ')
+    session.handleData(Buffer.concat([bytes(response, CAN, CAN), diagnostic]), data => output.push(data))
+    await Promise.resolve()
+    assert.equal(session.isActive(), false)
+    await done
+    assert.deepEqual(events().slice(-2), ['session-error', 'session-end'])
+    assert.deepEqual(output, [diagnostic])
+  })
+}
+
 for (const direction of ['upload', 'download']) {
   test(`remote cancellation preserves the device diagnostic and prompt during ${direction}`, async t => {
     const { session, events, source, dir } = setup(t)

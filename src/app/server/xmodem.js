@@ -16,6 +16,21 @@ const XMODEM_STATE = {
   WAITING_FILES: 'waiting_files'
 }
 
+// The sender accepts one response per read, so duplicate ACKs cannot
+// advance another block. A cancellation after that response still applies.
+function feedResponse (modem, bytes) {
+  const cancel = bytes.indexOf(CAN)
+  const response = cancel < 0 ? bytes : bytes.subarray(0, cancel)
+  if (response.length) modem.feed(response)
+  if (!modem.active) {
+    const ack = response.indexOf(ACK)
+    return ack < 0 ? response.length : ack + 1
+  }
+  if (cancel < 0) return bytes.length
+  modem.feed(bytes.subarray(cancel, cancel + 1))
+  return cancel + 1
+}
+
 // Electerm owns files, terminal I/O and UI events. The library handles all
 // wire-level state, including retransmissions and the final EOT handshake.
 class XmodemSession {
@@ -69,9 +84,7 @@ class XmodemSession {
     // whether an EOT or CAN is a terminator or part of a binary block.
     let offset = 0
     if (this.state === XMODEM_STATE.SENDING && modem.active) {
-      modem.feed(bytes)
-      const end = modem.active ? -1 : bytes.findIndex(b => b === ACK || b === CAN)
-      offset = end < 0 ? bytes.length : end + 1
+      offset = feedResponse(modem, bytes)
     } else {
       for (let i = 0; modem.active && i < bytes.length; i++) {
         if (bytes[i] === EOT || bytes[i] === CAN || i === bytes.length - 1) {
