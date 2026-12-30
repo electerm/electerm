@@ -583,7 +583,10 @@ function initIpc () {
     }),
     remoteDesktop: (documents, id, ...args) => {
       if (!documents.isAuthorized(id)) throw new Error('auth required')
-      return require('./remote-desktop').dispatch(documents, id, ...args)
+      const run = () => require('./remote-desktop').dispatch(documents, id, ...args)
+      // Serialize local preference patches and reads across windows without
+      // delaying signaling or live input behind storage operations.
+      return ['savePreferences', 'preferences', 'hostState'].includes(args[0]) ? profile.enqueue(run) : run()
     },
     listAgentIdentities: authorizedAction(setting => require('./ssh-smart-card').listAgentIdentities(setting)),
     changeSshProvider: authorizedAction((action, pin) => require('./ssh-smart-card').changeProvider(async () => {

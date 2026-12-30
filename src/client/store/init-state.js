@@ -237,6 +237,7 @@ export default () => {
     showInfoModal: false,
     remoteHost: {
       step: 'idle',
+      otherWindow: false,
       error: '',
       preferences: null,
       passwordMode: 'temporary',

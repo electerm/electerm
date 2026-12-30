@@ -3,6 +3,18 @@ const { once } = require('node:events')
 const { Server } = require('ws')
 const { buildLaunchOptions } = require('./launch-options')
 
+async function expectOtherHost (page, network, customServer) {
+  const panel = page.locator('.remote-settings')
+  await expect(panel.getByRole('button', { name: 'Show host window' })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.store.remoteHost)).toMatchObject({
+    step: 'listening',
+    otherWindow: true,
+    invitation: null,
+    preferences: { network, customServer, autoStart: true }
+  })
+  await expect(panel.locator('.remote-quick-connect, #remote-static-password, #remote-startup')).toHaveCount(0)
+}
+
 module.exports = async function remoteStartup () {
   const broker = new Server({ host: '127.0.0.1', port: 0, path: '/v1' })
   await once(broker, 'listening')
@@ -58,14 +70,60 @@ module.exports = async function remoteStartup () {
     await open()
     await expect(status).toHaveText('Waiting for connection')
     expect(await registrations()).toEqual([server])
+    const opened = app.waitForEvent('window')
+    await page.evaluate(() => window.pre.runGlobalAsync('newWindow'))
+    const second = await opened
+    const otherPanel = second.locator('.remote-settings')
+    await second.locator('.remote-host-button').click()
+    await expectOtherHost(second, 'custom', server)
+    await expect(panel.locator('.remote-quick-connect')).toHaveCount(2)
+    expect(await registrations()).toEqual([server])
+    await page.evaluate(() => window.store.hideSettingModal())
+    await expect(panel).toBeHidden()
+    await otherPanel.getByRole('button', { name: 'Show host window' }).click()
     await stop.click()
-    await panel.getByText('Official · 5 min').click()
+    await expect(status).toHaveText('Ready')
+    await expect(otherPanel.getByRole('status')).toHaveText('Ready')
+
+    // Concurrent edits to different fields must both survive.
+    await Promise.all([
+      page.evaluate(() => window.pre.runGlobalAsync('remoteDesktop', 'savePreferences', null, { port: 7445 })),
+      second.evaluate(() => window.pre.runGlobalAsync('remoteDesktop', 'savePreferences', null, { host: '127.0.0.1' }))
+    ])
+    await expect.poll(saved).toMatchObject({ port: 7445, host: '127.0.0.1', customServer: server, autoStart: true })
+
+    // With the listener free, a secondary window still needs a manual start.
+    await second.reload()
+    await second.locator('.remote-host-button').click()
+    await expect(otherPanel.locator('#remote-startup')).toBeChecked()
+    await expect(otherPanel.getByRole('status')).toHaveText('Ready')
+    await address.fill('example.org:')
+    await expect(otherPanel.getByRole('textbox', { name: 'Custom server' })).toHaveValue('')
+    await otherPanel.locator('#remote-startup').click()
+    await expect(startup).not.toBeChecked()
+    await expect(address).toHaveValue('example.org:')
+    await address.fill(server)
+    await expect(otherPanel.getByRole('textbox', { name: 'Custom server' })).toHaveValue(server)
+    await startup.click()
+    await expect(otherPanel.locator('#remote-startup')).toBeChecked()
+    await otherPanel.getByText('Official · 5 min').click()
+    await expect(official).toBeChecked()
     await expect.poll(saved).toMatchObject({ network: 'official', customServer: server, autoStart: true })
+    await otherPanel.getByRole('button', { name: 'Start sharing' }).click()
+    await expect(otherPanel.getByRole('status')).toHaveText('Waiting for connection')
+    await expectOtherHost(page, 'official', server)
+    expect(await registrations()).toEqual([server, 'official'])
+    const closed = second.waitForEvent('close')
+    await second.evaluate(() => { window.pre.runGlobalAsync('closeApp') })
+    await closed
+    await expect(status).toHaveText('Ready')
+    await expect(panel.getByRole('button', { name: 'Start sharing' })).toBeEnabled()
+
     await page.reload()
     await open()
     await expect(official).toBeChecked()
     await expect(status).toHaveText('Waiting for connection')
-    expect(await registrations()).toEqual([server, 'official'])
+    expect(await registrations()).toEqual([server, 'official', 'official'])
     await startup.click()
     await expect.poll(saved).toMatchObject({ network: 'official', autoStart: false })
     await page.reload()
@@ -83,13 +141,14 @@ module.exports = async function remoteStartup () {
     await open()
     await expect(custom).toBeChecked()
     await expect(status).toHaveText('Ready')
-    expect(await registrations()).toEqual([server, 'official'])
+    expect(await registrations()).toEqual([server, 'official', 'official'])
     await startup.click()
     await panel.getByText('LAN', { exact: true }).click()
     await expect.poll(saved).toMatchObject({ network: 'lan', host: '127.0.0.1', autoStart: false })
     await page.reload()
     await open()
     await expect(panel.getByRole('radio', { name: 'LAN' })).toBeChecked()
+    await expect(panel.locator('#remote-port')).toHaveValue('7445')
   } finally {
     await app?.close()
     for (const ws of broker.clients) ws.terminate()

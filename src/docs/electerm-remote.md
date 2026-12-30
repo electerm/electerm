@@ -8,6 +8,10 @@ Electerm remembers the last mode you selected in **Settings → Electerm Remote*
 
 Turn on **Start listening when Electerm opens** to start the selected mode automatically after login. The switch is off by default and applies to all three modes. Stopping the host leaves the switch unchanged. If the saved address is unavailable, choose another address in Settings. Internet viewers still need your approval.
 
+All windows share the host settings. Only the first window starts listening automatically. You can start sharing manually in any window when the host is idle. Other windows show the host status. Choose **Show host window** to copy an invitation, approve a viewer or stop sharing. Closing the host window stops sharing. Viewer tabs and their session lists belong to the window where you opened them.
+
+You can drag a viewer tab to a new window before connecting or after disconnecting. A connecting or connected tab stays in its original window. To reconnect with a one-time link, ask the host for a new invitation.
+
 ## Share over the Internet
 
 Both computers need a version with Internet support. The official preview runs at `remote.electerm.org:443`. It allows ten simultaneous pairs and shares 100 GB of server egress per UTC day across all users. Direct WebRTC media does not use this allowance. At the daily limit, invitations and sessions end. Try again after 00:00 UTC or [deploy your own server](https://github.com/electerm/electerm-remote-server) and create a fresh invitation in **Custom server**.

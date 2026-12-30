@@ -12,6 +12,7 @@ import {
   maxHistory
 } from '../common/constants'
 import { refs, sharedSshRequests } from '../components/common/ref'
+import message from '../components/common/message'
 import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
 import * as ls from '../common/safe-local-storage'
 import deepCopy from 'json-deep-copy'
@@ -225,6 +226,13 @@ export default Store => {
     if (!sourceTab || movingTabs.has(tabId)) {
       return false
     }
+    // A WebRTC peer belongs to its renderer. Reopening the URL in a new
+    // window would drop the peer and cannot reuse a one-time invitation.
+    const viewing = () => refs.get('remote-viewer-' + tabId)
+    if (viewing()) {
+      message.warning('Disconnect Electerm Remote before moving this tab to another window.')
+      return false
+    }
     const sessionState = captureSshSessionState(sourceTab, store.config)
     const movedTab = {
       ...deepCopy(sourceTab),
@@ -244,7 +252,8 @@ export default Store => {
         movedTab,
         position
       )
-      if (moved && store.tabs.some(tab => tab.id === tabId)) {
+      // The source can connect while the destination is waiting for login.
+      if (moved && !viewing() && store.tabs.some(tab => tab.id === tabId)) {
         store.delTab(tabId)
       }
       return !!moved

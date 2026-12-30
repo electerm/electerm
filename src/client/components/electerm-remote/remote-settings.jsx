@@ -110,6 +110,23 @@ function TemporaryPassword ({ endpoint }) {
 }
 
 export default auto(function RemoteSettings () {
+  const { otherWindow, step } = window.store.remoteHost
+  if (!otherWindow) return <HostSettings />
+  return (
+    <div className='preferences remote-settings'>
+      <SettingsHeader title={terminalRemoteLabel} action={<HelpIcon link={electermRemoteWikiLink} />} />
+      <SettingsSection>
+        <div className='preferences-row'>
+          <strong role='status'>{hostStatusLabel(step)} · in another window</strong>
+          <Button onClick={() => window.pre.runGlobalAsync('remoteDesktop', 'showHost')}>Show host window</Button>
+        </div>
+      </SettingsSection>
+      <ActiveSessions />
+    </div>
+  )
+})
+
+const HostSettings = auto(function HostSettings () {
   const { preferences, step, error, passwordMode, savingPassword, invitation } = window.store.remoteHost
   const { network = 'lan', customServer = '' } = preferences || {}
   const internet = network !== 'lan'
@@ -134,6 +151,8 @@ export default auto(function RemoteSettings () {
   const autoLabel = e('remoteListenOnStart')
   const staticLabel = passwordLabel('static')
   const hostLabel = `${e('host')} (IPv4)`
+
+  useEffect(() => { setDraftPort(undefined) }, [preferences?.port, network])
 
   useEffect(() => {
     let disposed = false

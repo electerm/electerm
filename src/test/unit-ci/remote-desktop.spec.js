@@ -92,8 +92,7 @@ test('startup restores legacy LAN and Internet preferences and passes the startu
   let saved
   const { initHost } = await loadHost(t, remoteHost, {
     async runGlobalAsync (_, action, id, data) {
-      if (action === 'preferences') return saved
-      if (action === 'passwordMode') return 'temporary'
+      if (action === 'hostState') return { preferences: saved, passwordMode: 'temporary', secondary: false }
       if (action === 'listen') calls.push(data)
     }
   })
@@ -133,4 +132,21 @@ test('a failed preference write cannot roll back a newer startup switch save', a
   assert.deepEqual(remoteHost.preferences, saved)
   await savePreferences({ ...preferences, autoStart: false })
   assert.equal(remoteHost.preferences.autoStart, true)
+})
+
+test('editing a custom server preserves other windows’ changes to the startup switch', async t => {
+  const remoteHost = {}
+  const preferences = { network: 'custom', customServer: 'example.org', autoStart: false }
+  const writes = []
+  const { initHost, savePreferences } = await loadHost(t, remoteHost, {
+    async runGlobalAsync (_, action, id, data) {
+      if (action === 'hostState') return { preferences, passwordMode: 'temporary', secondary: true }
+      if (action === 'savePreferences') writes.push(data)
+    }
+  })
+  const dispose = initHost()
+  await new Promise(resolve => setImmediate(resolve))
+  await savePreferences({ ...remoteHost.preferences, customServer: 'example.org:8443' })
+  assert.deepEqual(writes, [{ customServer: 'example.org:8443' }])
+  dispose()
 })

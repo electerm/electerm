@@ -178,7 +178,7 @@ export function remotePeer (update, video, tabId) {
       activePeers.set(id, close)
       window.store.remoteSessions.push({ id, incoming: !video, address, tabId, connectedAt: Date.now() })
       clearTimeout(timer)
-      if (internet) call('active').catch(fail)
+      if (internet || !video) call('active').catch(fail)
       update('connected')
     }
   }

@@ -1,4 +1,5 @@
 import message from '../common/message'
+import { refs } from '../common/ref'
 import { limitNotice } from './limits.js'
 import { PureComponent, createRef } from 'react'
 import { Button, Input, Select } from 'antd'
@@ -28,6 +29,7 @@ export default class RemoteSession extends PureComponent {
   }
 
   componentWillUnmount () {
+    refs.remove('remote-viewer-' + this.props.tab.id)
     this.detach?.()
     this.peer?.close()
   }
@@ -37,6 +39,7 @@ export default class RemoteSession extends PureComponent {
     const { host, port = remotePort } = this.props.tab
     this.update('connecting')
     this.peer = remotePeer(this.update, this.video.current, this.props.tab.id)
+    refs.add('remote-viewer-' + this.props.tab.id, this)
     this.peer.connect(host, port, password, this.props.tab.remoteRoom)
   }
 
@@ -67,6 +70,7 @@ export default class RemoteSession extends PureComponent {
       this.handleQualityChange(isQuality(videoQuality) ? videoQuality : defaultQuality)
       this.detach = bindViewerInput(this.video.current, this.peer, swapCtrlCmd === true)
     } else if (step === 'closed') {
+      refs.remove('remote-viewer-' + this.props.tab.id)
       if (value?.limit) message.warning(limitNotice(value), 12)
       status = statusMap.error
       this.detach?.()

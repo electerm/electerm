@@ -19,6 +19,7 @@ function createDesktopDocuments (backend) {
     }
   }
   documents.isAuthorized = id => authorized.has(id)
+  documents.authorizedOwners = () => Array.from(authorized, id => byId.get(id))
   documents.authorize = id => {
     if (!byId.has(id) || !send('authorize', id)) return false
     authorized.add(id)

@@ -9,7 +9,7 @@ import message from '../common/message'
 // settings must not stop the listener or an active session.
 let peer, retry
 let saving = Promise.resolve()
-let savedAutoStart = false
+let lastSaved = {}
 
 function customAddress (value) {
   const address = typeof value === 'string' ? value.trim() : ''
@@ -29,11 +29,14 @@ export function savePreferences (preferences) {
   const saved = { ...preferences, customServer: customAddress(preferences.customServer) }
   const request = saving.then(async () => {
     try {
-      await window.pre.runGlobalAsync('remoteDesktop', 'savePreferences', null, saved)
-      savedAutoStart = saved.autoStart
+      // An edit in another window may still be on its way here. Only write
+      // the fields the user changed, including any previously failed save.
+      const patch = Object.fromEntries(Object.entries(saved).filter(([key, value]) => value !== lastSaved[key]))
+      if (Object.keys(patch).length) await window.pre.runGlobalAsync('remoteDesktop', 'savePreferences', null, patch)
+      lastSaved = saved
     } catch (err) {
       // A newer queued write may carry the same switch value.
-      if (saving === request) state.preferences.autoStart = savedAutoStart
+      if (saving === request) state.preferences.autoStart = lastSaved.autoStart === true
       message.error(err.message)
     }
   })
@@ -42,9 +45,10 @@ export function savePreferences (preferences) {
 }
 
 export function startHost (autoStart = false) {
-  if (peer || window.store.remoteHost.savingPassword) return
   const state = window.store.remoteHost
+  if (peer || state.savingPassword || state.otherWindow) return
   clearTimeout(retry)
+  retry = null
   let reusablePaired = false
   const { host, port, network = 'lan', customServer } = state.preferences
   const internet = network !== 'lan'
@@ -94,6 +98,7 @@ export function startHost (autoStart = false) {
 
 export function stopHost () {
   clearTimeout(retry)
+  retry = null
   peer?.close()
   peer = null
   Object.assign(window.store.remoteHost, { step: 'idle', error: '', invitation: null })
@@ -101,7 +106,7 @@ export function stopHost () {
 
 export async function setPassword (password, allowTemporary) {
   const state = window.store.remoteHost
-  if (peer || state.savingPassword) return
+  if (peer || state.savingPassword || state.otherWindow) return
   state.savingPassword = true
   try {
     state.passwordMode = await window.pre.runGlobalAsync('remoteDesktop', 'setPassword', null, { password, allowTemporary })
@@ -116,22 +121,52 @@ export async function setPassword (password, allowTemporary) {
 export function initHost () {
   const state = window.store.remoteHost
   let disposed = false
-  Promise.all([
-    window.pre.runGlobalAsync('remoteDesktop', 'preferences'),
-    window.pre.runGlobalAsync('remoteDesktop', 'passwordMode')
-  ]).then(([saved, passwordMode]) => {
-    if (disposed) return
-    state.passwordMode = passwordMode
-    state.preferences = { network: 'lan', customServer: '', host: '', port: remotePort, autoStart: false, ...saved }
-    savedAutoStart = saved?.autoStart === true
-    if (savedAutoStart) startHost(true)
-  }).catch(err => {
-    if (disposed) return
-    state.error = err.message
-    state.step = 'error'
+  let initial = true
+  let revision = 0
+  async function refresh () {
+    const request = ++revision
+    const pending = saving
+    try {
+      await pending
+      const { preferences: saved, passwordMode, secondary, otherHostStep } =
+        await window.pre.runGlobalAsync('remoteDesktop', 'hostState')
+      if (disposed || request !== revision) return
+      if (pending !== saving) return refresh()
+      const startup = initial && secondary === false
+      initial = false
+      // A different window can take over during a reusable link's retry
+      // delay. Never reopen it with another window's new settings.
+      if (retry || (peer && otherHostStep)) stopHost()
+      if (peer) return
+      state.passwordMode = passwordMode
+      const preferences = { network: 'lan', customServer: '', host: '', port: remotePort, autoStart: false, ...saved }
+      // An incomplete server address only exists in this editor. A change
+      // to an unrelated preference must not clear it while the user types.
+      const draft = state.preferences?.customServer
+      const keepDraft = !otherHostStep && preferences.network === 'custom' && lastSaved.network === 'custom' &&
+        draft && !customAddress(draft) && preferences.customServer === lastSaved.customServer
+      lastSaved = preferences
+      state.preferences = keepDraft ? { ...preferences, customServer: draft } : preferences
+      state.otherWindow = !!otherHostStep
+      state.step = otherHostStep || 'idle'
+      state.error = ''
+      if (startup && saved?.autoStart === true && !otherHostStep) startHost(true)
+    } catch (err) {
+      if (disposed || request !== revision) return
+      initial = false
+      state.error = err.message
+      state.step = 'error'
+    }
+  }
+  const unsubscribe = window.api.onRemoteDesktop(({ type }) => {
+    if (type === 'hostChanged') refresh()
+    if (type === 'showHost') window.store.openRemoteHost(false)
   })
+  refresh()
   return () => {
     disposed = true
+    unsubscribe()
     stopHost()
+    lastSaved = {}
   }
 }

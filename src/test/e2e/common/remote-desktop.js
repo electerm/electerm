@@ -207,6 +207,9 @@ module.exports = async function remoteDesktop () {
     await page.locator('.remote-wait').getByText(e('retry'), { exact: true }).click()
     const video = page.locator('video.remote-video')
     await expect(video).toBeVisible({ timeout: 20000 })
+    expect(await page.evaluate(() => window.store.moveTabToNewWindow(window.store.activeTabId))).toBe(false)
+    expect(viewer.windows()).toHaveLength(1)
+    await expect(video).toBeVisible()
     await expect(hostCount).toHaveAttribute('title', '1')
     await expect(waitingDot).toHaveCount(0)
     await expect(viewerCount).toHaveAttribute('title', '1')
@@ -488,6 +491,10 @@ module.exports = async function remoteDesktop () {
     await page.keyboard.insertText(preview)
     await input.press('Enter')
     await expect(page.locator('.remote-wait:visible').getByText(e('connect'), { exact: true })).toBeVisible()
+    const movedWindow = viewer.waitForEvent('window')
+    expect(await page.evaluate(() => window.store.moveTabToNewWindow(window.store.activeTabId))).toBe(true)
+    const moved = await movedWindow
+    await expect(moved.locator('.remote-wait').getByText(e('connect'), { exact: true })).toBeVisible()
   } finally {
     await viewer?.close()
     await host.close()
