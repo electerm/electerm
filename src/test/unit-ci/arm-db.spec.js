@@ -1,34 +1,30 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { readFileSync } = require('node:fs')
-const vm = require('node:vm')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { stageArm64Nedb } = require('../../build/bin/prepare-linux-arm')
 
-const policy = readFileSync(require.resolve('../../app/lib/use-nedb'), 'utf8')
-
-function useNedb (installSrc, node = '24.22.3') {
-  const context = {
-    module: {},
-    process: { versions: { node } },
-    require (name) {
-      assert.equal(name, './install-src')
-      return installSrc
-    }
-  }
-  vm.runInNewContext(policy, context)
-  return context.module.exports
+function stage (t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-arm-db-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  for (const subdir of ['common', 'lib', 'migrate']) fs.mkdirSync(path.join(dir, subdir))
+  stageArm64Nedb(dir)
+  return dir
 }
 
-test('all official Linux ARM64 formats keep NeDB on modern Electron', () => {
-  for (const src of [
-    'linux-arm64.tar.gz', 'linux-arm64.deb', 'linux-aarch64.rpm', 'linux-arm64.AppImage',
-    'linux-arm64-legacy.tar.gz', 'linux-aarch64-legacy.rpm'
-  ]) assert.equal(useNedb(src), true, src)
+test('ARM64 staging passes the profile and safeStorage functions to NeDB', t => {
+  const dir = stage(t)
+  fs.writeFileSync(path.join(dir, 'common/app-props.js'), "module.exports = { appPath: '/profile', defaultUserName: 'user' }")
+  fs.writeFileSync(path.join(dir, 'lib/safe-storage.js'), 'exports.safeEncrypt = () => {}; exports.safeDecrypt = () => {}')
+  fs.writeFileSync(path.join(dir, 'lib/nedb.js'), 'exports.createDb = (...args) => args')
+  const { safeEncrypt, safeDecrypt } = require(path.join(dir, 'lib/safe-storage'))
+  assert.deepEqual(require(path.join(dir, 'lib/db')), ['/profile', 'user', { enc: safeEncrypt, dec: safeDecrypt }])
 })
 
-test('other packages keep their existing Node-based DB selection', () => {
-  for (const src of ['linux-x86_64.rpm', 'linux-amd64.deb', 'mac-arm64.dmg', 'win-arm64-installer.exe']) {
-    assert.equal(useNedb(src), false, src)
-    assert.equal(useNedb(src, '16.17.1'), true, src)
-  }
-  assert.equal(useNedb('linux-armv7l.tar.gz', '16.17.1'), true)
+test('ARM64 staging disables both SQLite migration IPC calls', async t => {
+  const dir = stage(t)
+  const { checkMigrate, migrate } = require(path.join(dir, 'migrate/migrate-1-to-2'))
+  assert.equal(checkMigrate(), false)
+  assert.equal(await migrate(), false)
 })

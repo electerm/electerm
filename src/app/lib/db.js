@@ -3,13 +3,12 @@
  * Provides electron-related environment to nedb/sqlite modules
  */
 
-const useNedb = require('./use-nedb')
 const { appPath, defaultUserName } = require('../common/app-props')
 const { safeEncrypt, safeDecrypt } = require('./safe-storage')
 
 const encOpts = { enc: safeEncrypt, dec: safeDecrypt }
 
-if (useNedb) {
+if (process.versions.node < '22.0.0') {
   const { createDb } = require('./nedb')
   module.exports = createDb(appPath, defaultUserName, encOpts)
 } else {

@@ -4,7 +4,6 @@
 
 const { resolve } = require('path')
 const { existsSync, renameSync } = require('fs')
-const useNedb = require('../lib/use-nedb')
 const { appPath, defaultUserName } = require('../common/app-props')
 const log = require('../common/log')
 
@@ -33,7 +32,7 @@ const tables = [
  * @returns {boolean} true if migration is needed
  */
 function checkMigrate () {
-  if (useNedb) {
+  if (process.versions.node < '22.0.0') {
     return false
   }
   // Check if any NeDB files exist
@@ -50,8 +49,6 @@ function checkMigrate () {
  * Migrate all data from NeDB to SQLite and backup NeDB files
  */
 async function migrate () {
-  // IPC can invoke migrate directly without a preceding check.
-  if (useNedb) return false
   log.info('Starting migration from NeDB (v1) to SQLite (v2)...')
   // Read raw NeDB rows so already-encrypted payloads can be copied intact.
   const { dbAction: nedbDbAction } = require('./nedb-instance')
