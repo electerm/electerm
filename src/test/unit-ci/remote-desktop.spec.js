@@ -151,6 +151,51 @@ test('editing a custom server preserves other windows’ changes to the startup 
   dispose()
 })
 
+test('a late settings refresh updates startup without changing the running listener', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const remoteHost = {}
+  const initial = { network: 'custom', customServer: 'first.example:443', autoStart: false }
+  const delayed = Promise.withResolvers()
+  let reads = 0
+  const writes = []
+  const servers = []
+  const { initHost, startHost, stopHost, savePreferences } = await loadHost(t, remoteHost, {
+    async runGlobalAsync (_, action, id, data) {
+      if (action === 'hostState') return reads++ ? delayed.promise : { preferences: initial, secondary: false }
+      if (action === 'savePreferences') writes.push(data)
+      if (action === 'listen') servers.push(data.server)
+    }
+  })
+  let notify
+  window.api.onRemoteDesktop = cb => { notify = cb; return () => {} }
+  const dispose = initHost()
+  try {
+    await new Promise(resolve => setImmediate(resolve))
+    notify({ type: 'hostChanged' })
+    await new Promise(resolve => setImmediate(resolve))
+    startHost()
+    notify({ id: 'host', type: 'invitation', value: { mode: 'static', link: 'first' } })
+    delayed.resolve({ preferences: { ...initial, customServer: 'second.example:443', autoStart: true }, passwordMode: 'static' })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(remoteHost.preferences.autoStart, true)
+    assert.equal(remoteHost.step, 'listening')
+    assert.equal(remoteHost.invitation.link, 'first')
+    assert.equal(remoteHost.listeningPreferences.customServer, initial.customServer)
+    await savePreferences({ ...remoteHost.preferences, autoStart: false })
+    assert.deepEqual(writes, [{ autoStart: false }])
+    notify({ id: 'host', type: 'paired' })
+    notify({ id: 'host', type: 'closed', value: 'Disconnected' })
+    t.mock.timers.tick(1000)
+    assert.deepEqual(servers, [initial.customServer, initial.customServer])
+    stopHost()
+    assert.equal(remoteHost.listeningPreferences, null)
+    assert.equal(remoteHost.preferences.customServer, 'second.example:443')
+    assert.equal(remoteHost.preferences.autoStart, false)
+  } finally {
+    dispose()
+  }
+})
+
 test('a reusable link retries only as a continuation of the previous host', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const remoteHost = { preferences: { network: 'official' } }

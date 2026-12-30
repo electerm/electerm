@@ -50,10 +50,14 @@ export function startHost (autoStart = false, retryOf) {
   clearTimeout(retry)
   retry = null
   let reusablePaired = false
-  const { host, port, network = 'lan', customServer } = state.preferences
+  // A save from another window may arrive just after Start. Keep the
+  // listener and its retries on the endpoint the user actually started.
+  const preferences = retryOf ? state.listeningPreferences : state.preferences
+  const { host, port, network = 'lan', customServer } = preferences
   const internet = network !== 'lan'
   const server = internetServer(network, customServer)
   if (internet ? !server : !host) return
+  state.listeningPreferences = { host, port, network, customServer }
   Object.assign(state, { step: 'starting', error: '', invitation: null })
   peer = remotePeer((type, value, stopped) => {
     if (type === 'notice') return message.warning(limitNotice(value), 12)
@@ -87,6 +91,7 @@ export function startHost (autoStart = false, retryOf) {
         return
       }
       if (value?.limit) message.warning(limitNotice(value), 12)
+      state.listeningPreferences = null
       state.error = value
       state.step = stopped || (internet && state.step === 'connected' && !value?.limit) ? 'idle' : 'error'
       return
@@ -103,7 +108,7 @@ export function stopHost () {
   retry = null
   peer?.close()
   peer = null
-  Object.assign(window.store.remoteHost, { step: 'idle', error: '', invitation: null })
+  Object.assign(window.store.remoteHost, { step: 'idle', error: '', invitation: null, listeningPreferences: null })
 }
 
 export async function setPassword (password, allowTemporary) {
@@ -139,7 +144,6 @@ export function initHost () {
       // A different window can take over during a reusable link's retry
       // delay. Never reopen it with another window's new settings.
       if (retry || (peer && otherHostStep)) stopHost()
-      if (peer) return
       state.passwordMode = passwordMode
       const preferences = { network: 'lan', customServer: '', host: '', port: remotePort, autoStart: false, ...saved }
       // An incomplete server address only exists in this editor. A change
@@ -149,6 +153,7 @@ export function initHost () {
         draft && !customAddress(draft) && preferences.customServer === lastSaved.customServer
       lastSaved = preferences
       state.preferences = keepDraft ? { ...preferences, customServer: draft } : preferences
+      if (peer) return
       state.otherWindow = !!otherHostStep
       state.step = otherHostStep || 'idle'
       state.error = ''

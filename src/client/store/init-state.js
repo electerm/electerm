@@ -240,6 +240,7 @@ export default () => {
       otherWindow: false,
       error: '',
       preferences: null,
+      listeningPreferences: null,
       passwordMode: 'temporary',
       savingPassword: false,
       invitation: null

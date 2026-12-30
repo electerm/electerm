@@ -127,7 +127,8 @@ export default auto(function RemoteSettings () {
 })
 
 const HostSettings = auto(function HostSettings () {
-  const { preferences, step, error, passwordMode, savingPassword, invitation } = window.store.remoteHost
+  const { preferences: saved, listeningPreferences, step, error, passwordMode, savingPassword, invitation } = window.store.remoteHost
+  const preferences = listeningPreferences || saved
   const { network = 'lan', customServer = '' } = preferences || {}
   const internet = network !== 'lan'
   const hasPassword = passwordMode !== 'temporary'
@@ -167,6 +168,7 @@ const HostSettings = auto(function HostSettings () {
   }, [refresh])
 
   function save (change = {}) {
+    if (listeningPreferences) return savePreferences({ ...saved, ...change })
     // The port may have been edited while the old interface was unavailable.
     const next = { ...preferences, ...change }
     if (next.network === 'lan') {
@@ -245,8 +247,8 @@ const HostSettings = auto(function HostSettings () {
           <label className='preferences-label' htmlFor='remote-startup'>{autoLabel}</label>
           <div className='preferences-control'>
             <Switch
-              id='remote-startup' aria-label={autoLabel} checked={!!preferences?.autoStart}
-              disabled={!preferences || (!valid && !preferences.autoStart)}
+              id='remote-startup' aria-label={autoLabel} checked={!!saved?.autoStart}
+              disabled={!saved || (!valid && !saved.autoStart)}
               onChange={autoStart => save({ autoStart })}
             />
           </div>
