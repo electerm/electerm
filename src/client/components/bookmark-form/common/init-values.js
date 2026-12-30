@@ -1,7 +1,7 @@
 /**
  * Common utilities for config initValues
  */
-import { newBookmarkIdPrefix, authTypeMap } from '../../../common/constants.js'
+import { isNewBookmarkId, authTypeMap } from '../../../common/constants.js'
 import { getColorFromCategory, getIconFromCategory } from '../../../common/get-category-color.js'
 import findBookmarkGroupId from '../../../common/find-bookmark-group-id.js'
 import deepCopy from 'json-deep-copy'
@@ -18,7 +18,7 @@ export function createBaseInitValues (props, sessionType, defaults = {}) {
   const id = formData.id || ''
 
   // Determine bookmark group ID
-  const initBookmarkGroupId = !id.startsWith(newBookmarkIdPrefix)
+  const initBookmarkGroupId = !isNewBookmarkId(id)
     ? findBookmarkGroupId(bookmarkGroups, id)
     : currentBookmarkGroupId
 

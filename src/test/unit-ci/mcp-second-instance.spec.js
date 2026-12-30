@@ -9,10 +9,13 @@ const Module = require('node:module')
 test('a second MCP launch only probes the socket, ordinary CLI launches still forward', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'et-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const app = Object.assign(new EventEmitter(), { getName: () => 'et-' + process.pid, getPath: () => dir })
+  const app = Object.assign(new EventEmitter(), {
+    getName: () => 'et-' + process.pid, getPath: () => dir, setPath () {}
+  })
   const original = Module._load
   Module._load = function (name, ...args) {
     if (name === 'electron') return { app }
+    if (name === '../common/app-props') return { appPath: dir }
     return original.call(this, name, ...args)
   }
   let single

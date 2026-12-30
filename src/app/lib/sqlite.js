@@ -18,6 +18,12 @@ const DATA_ENC_ID = 'userConfig'
 // Prefix added to stored strings to mark them as encrypted
 const ENC_PREFIX = 'enc:'
 
+// A TEXT key coerces the number 42 to "42.0". Store legacy numbers as BLOBs
+// so they remain distinct from every string ID already in the database.
+function bindId (id) {
+  return Number.isFinite(id) ? Buffer.from(String(id)) : id
+}
+
 function createDb (appPath, defaultUserName, { enc, dec } = {}) {
   const appDataPath = process.env.DATA_PATH || resolve(appPath, 'electerm')
 
@@ -42,6 +48,7 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     'bookmarks',
     'bookmarkGroups',
     'addressBookmarks',
+    'addressBookmarksLocal',
     'terminalThemes',
     'lastStates',
     'data',
@@ -99,17 +106,18 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
 
   function toDoc (row, dbName) {
     if (!row) return null
-    const shouldDec = dec && shouldEncForRow(dbName, row._id)
+    const id = row._id instanceof Uint8Array ? Number(Buffer.from(row._id).toString()) : row._id
+    const shouldDec = dec && shouldEncForRow(dbName, id)
     const raw = shouldDec ? decryptData(row.data) : row.data
     let r = {}
     try {
       r = JSON.parse(raw || '{}')
     } catch (e) {
-      console.error(`Error parsing JSON for row ${row._id}:`, e.message)
+      console.error(`Error parsing JSON for row ${id}:`, e.message)
     }
     return {
       ...r,
-      _id: row._id
+      _id: id
     }
   }
 
@@ -136,7 +144,7 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     // when upgrading an encrypted NeDB row, including AI keys and userConfig.
     const encrypted = shouldEncForRow(dbName, id) && typeof doc._encdata === 'string' && doc._encdata.startsWith(ENC_PREFIX)
     const row = encrypted ? { _id: id, data: doc._encdata } : toRow(doc, dbName)
-    prepareInsert(dbName).run(row._id, row.data)
+    prepareInsert(dbName).run(bindId(row._id), row.data)
   }
 
   async function dbAction (dbName, op, ...args) {
@@ -158,9 +166,8 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     } else if (op === 'findOne') {
       const query = args[0] || {}
       const sql = `SELECT * FROM \`${dbName}\` WHERE _id = ? LIMIT 1`
-      const params = [query._id]
       const stmt = db.prepare(sql)
-      const row = stmt.get(...params)
+      const row = stmt.get(bindId(query._id))
       return toDoc(row, dbName)
     } else if (op === 'insert') {
       const inserts = Array.isArray(args[0]) ? args[0] : [args[0]]
@@ -173,7 +180,7 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
       try {
         for (const doc of inserts) {
           const { _id, data } = toRow(doc, dbName)
-          stmt.run(_id, data)
+          stmt.run(bindId(_id), data)
           inserted.push({ ...doc, _id })
         }
         if (batch) db.exec('COMMIT')
@@ -185,9 +192,8 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     } else if (op === 'remove') {
       const query = args[0] || {}
       const sql = `DELETE FROM \`${dbName}\` WHERE _id = ?`
-      const params = [query._id]
       const stmt = db.prepare(sql)
-      const res = stmt.run(...params)
+      const res = stmt.run(bindId(query._id))
       return res.changes
     } else if (op === 'update') {
       const query = args[0]
@@ -204,10 +210,10 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
       let res
       if (upsert) {
         stmt = db.prepare(`REPLACE INTO \`${dbName}\` (_id, data) VALUES (?, ?)`)
-        res = stmt.run(_id, data)
+        res = stmt.run(bindId(_id), data)
       } else {
         stmt = db.prepare(`UPDATE \`${dbName}\` SET data = ? WHERE _id = ?`)
-        res = stmt.run(data, qid)
+        res = stmt.run(data, bindId(qid))
       }
       return res.changes
     }

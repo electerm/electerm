@@ -6,12 +6,13 @@ import { useEffect, useState, useRef } from 'react'
 import { Form, Tabs } from 'antd'
 import message from '../common/message'
 import { renderFormItem } from './common/fields'
+import { bookmarkEditFields, normalizeBookmark } from './common/edit-fields.js'
 import SubmitButtons from './common/submit-buttons'
 import { uniq } from 'lodash-es'
 import {
   authTypeMap,
   settingMap,
-  newBookmarkIdPrefix,
+  isNewBookmarkId,
   defaultBookmarkGroupId
 } from '../../common/constants'
 import copy from 'json-deep-copy'
@@ -30,6 +31,7 @@ export default function FormRenderer ({ config, props, onForm }) {
   const [authType, setAuthType] = useState(initialValues.authType || authTypeMap.password)
   const [testing, setTesting] = useState(false)
   const action = useRef('submit')
+  const lastSaved = useRef()
 
   // hand the form instance up so the header can read the current values
   useEffect(() => {
@@ -45,6 +47,7 @@ export default function FormRenderer ({ config, props, onForm }) {
 
   useEffect(() => {
     const init = config.initValues(props)
+    lastSaved.current = normalizeBookmark(copy(init))
     action.current = 'submit'
     form.resetFields()
     form.setFieldsValue(init)
@@ -90,21 +93,16 @@ export default function FormRenderer ({ config, props, onForm }) {
     store.setSettingItem(settingItem)
   }
 
-  const submit = (evt, item, type = props.type) => {
-    if (item.host) {
-      item.host = item.host.trim()
-    }
-    const obj = item
-    if (obj.connectionHoppings?.length) {
-      obj.hasHopping = true
-    }
+  const submit = (evt, item) => {
+    const obj = normalizeBookmark(item)
     const { addItem, editItem } = props.store
     const categoryId = obj.category
     delete obj.category
-    if (!obj.id.startsWith(newBookmarkIdPrefix)) {
-      const tar = copy(obj)
-      delete tar.id
-      editItem(obj.id, tar, settingMap.bookmarks)
+    if (!isNewBookmarkId(obj.id)) {
+      const current = copy(obj)
+      const changes = bookmarkEditFields(lastSaved.current, current, window.pre.profileConnectionKeys || [])
+      editItem(obj.id, changes, settingMap.bookmarks)
+      lastSaved.current = current
       updateBookmarkGroups(
         obj,
         categoryId
@@ -188,7 +186,7 @@ export default function FormRenderer ({ config, props, onForm }) {
         // remember which bookmark this session came from: the tab is a copy of
         // it, so anything bookmark-owned (watchers, credentials) has to be able
         // to write back to the original
-        ...(obj.id && !obj.id.startsWith(newBookmarkIdPrefix) && { from: settingMap.bookmarks }),
+        ...(obj.id && !isNewBookmarkId(obj.id) && { from: settingMap.bookmarks }),
         srcId: obj.id,
         ...newTerm(true, true),
         batch: window.openTabBatch ?? window.store.currentLayoutBatch

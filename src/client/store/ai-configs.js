@@ -1,9 +1,11 @@
-import { aiConfigDefaults as defaults, isAIConfigMissing } from '../components/ai/ai-config-props'
-import uid from '../common/uid'
-import { safeGetItemJSON } from '../common/safe-local-storage'
+import { aiConfigDefaults as defaults, isAIConfigMissing } from '../components/ai/ai-config-props.js'
+import uid from '../common/uid.js'
+import { safeGetItemJSON } from '../common/safe-local-storage.js'
+import { buildInitData } from '../common/init-data.js'
 
 const fields = Object.keys(defaults)
 const historyKey = 'ai_config_history'
+const legacyTurn = entry => 'apiKeyAI' in entry || 'proxyAI' in entry
 
 // Older versions also wrote the shipped defaults to general settings on a
 // fresh install. Only an actual configuration should skip first-time setup.
@@ -93,6 +95,31 @@ export default Store => {
   Store.prototype.migrateAIConfigs = async function (ext) {
     const { store } = window
     const history = safeGetItemJSON(historyKey)
+    if (window.et.isWebApp) return migrate(store, ext, history)
+    if (!fields.some(key => key in store._config) && !Array.isArray(history) && !ext.aiChatHistory.some(legacyTurn)) return
+
+    // Two windows may both have read the pre-migration snapshot. Serialize
+    // the entire migration and check all its sources again inside the lock.
+    return navigator.locks.request('electerm-migrate-ai-configs', async () => {
+      const names = ['aiConfigs', 'aiChatHistory']
+      const [settings, payload] = await Promise.all([
+        window.pre.runGlobalAsync('readProfile', 'config'),
+        window.pre.runGlobalAsync('loadInitData', names)
+      ])
+      const latest = buildInitData(payload, names)
+      if (!latest) throw new Error('Could not read saved AI configurations')
+      Object.assign(ext, latest)
+      // A peer may already have removed the old fields. Keep this window's
+      // local connection settings while replacing the shared preferences.
+      const config = store.config
+      for (const key of fields) delete config[key]
+      delete config.activeAIConfigId
+      store._config = { ...config, ...settings }
+      return migrate(store, ext, safeGetItemJSON(historyKey))
+    })
+  }
+
+  async function migrate (store, ext, history) {
     const settings = store.config
     const language = store.getLangName()
     const configs = [...ext.aiConfigs]
@@ -116,7 +143,7 @@ export default Store => {
       // Replace the snapshot: setConfig merges fields and would keep the legacy key.
       // Startup installs the normal config watcher after this save completes.
       store._config = clean
-      await window.pre.runGlobalAsync('saveUserConfig', store.config)
+      await window.pre.runGlobalAsync('saveUserConfig', window.et.isWebApp ? store.config : { activeAIConfigId: clean.activeAIConfigId })
       if (Array.isArray(history)) window.localStorage.removeItem(historyKey)
     }
 
@@ -124,7 +151,7 @@ export default Store => {
     // Replace the whole row so both database adapters drop the old fields.
     let changed = false
     for (const entry of ext.aiChatHistory) {
-      if (!('apiKeyAI' in entry || 'proxyAI' in entry)) continue
+      if (!legacyTurn(entry)) continue
       const { id, apiKeyAI, proxyAI, ...turn } = entry
       const config = configs.find(conf =>
         conf.baseURLAI === turn.baseURLAI && conf.apiPathAI === turn.apiPathAI &&

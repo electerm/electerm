@@ -11,7 +11,6 @@ export const commonSettingToggles = [
   'useSystemTitleBar',
   'confirmBeforeExit',
   'hideIP',
-  'allowMultiInstance',
   'disableDeveloperTool',
   'switchTabOnHover',
   'doubleClickToOpenBookmark',

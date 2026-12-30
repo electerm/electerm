@@ -110,6 +110,8 @@ export default Store => {
     }
     window.pre.runGlobalAsync('setWindowSize', {
       ...update,
+      // Restore native dimensions even when the page is zoomed.
+      innerWidth: window.outerWidth,
       height: window.outerHeight
     })
   }, 100, {
@@ -480,14 +482,14 @@ export default Store => {
     const { store } = window
     store.currentChatSessionId = uid()
     store.showChatSessions = false
-    window.localStorage.setItem(lastAiChatSessionIdKey, store.currentChatSessionId)
+    ls.setItem(lastAiChatSessionIdKey, store.currentChatSessionId)
   })
 
   Store.prototype.loadChatSession = action(function (sessionId) {
     const { store } = window
     store.currentChatSessionId = sessionId
     store.showChatSessions = false
-    window.localStorage.setItem(lastAiChatSessionIdKey, sessionId)
+    ls.setItem(lastAiChatSessionIdKey, sessionId)
   })
 
   Store.prototype.deleteChatSession = action(function (sessionId) {

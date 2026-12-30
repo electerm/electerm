@@ -9,8 +9,7 @@ const {
 const defaults = require('../common/default-setting')
 const {
   getWindowSize,
-  trackWindowsWindowState,
-  setWindowPos,
+  trackWindowPlacement,
   repairFullScreenGeometry
 } = require('./window-control')
 const {
@@ -50,13 +49,13 @@ function safeSend (win, channel, data) {
   }
 }
 
-exports.createWindow = async function (userConfig, { initialTab = null, bounds: requestedBounds } = {}) {
+exports.createWindow = async function (userConfig, { initialTab = null, bounds: requestedBounds, slot, launch, restore } = {}) {
   const previousWindow = getFocusedWindow()
   const previous = previousWindow?.getNormalBounds()
   const [{ maximized, ...bounds }, startupTheme] = await Promise.all([
-    requestedBounds || (previous
+    requestedBounds || (previous && slot === undefined
       ? { ...previous, x: previous.x + 24, y: previous.y + 24 }
-      : getWindowSize()),
+      : getWindowSize(slot)),
     getStartupTheme(userConfig.theme)
   ])
   const { useSystemTitleBar = defaults.useSystemTitleBar } = userConfig
@@ -91,9 +90,7 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds: 
     },
     icon: iconPath
   })
-  registerWindow(win, { initialTab, secondary: !!previousWindow })
-  win.on('close', e => onClose(e, win))
-  win.on('closed', () => removeWindow(win))
+  registerWindow(win, { initialTab, secondary: !!previousWindow, slot, launch, restore })
   // Safety net: verify the window is actually visible on a connected
   // display and move it to the primary display if not.
   if (isWin) applyWindowsWindowBounds(win, bounds)
@@ -102,7 +99,14 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds: 
     // maximize() also shows a hidden window. Don't show the normal size first.
     if (maximized) win.maximize()
     else win.show()
-    trackWindowsWindowState(win, screen)
+  }
+  trackWindowPlacement(win, screen)
+  win.on('close', e => onClose(e, win))
+  win.on('closed', () => removeWindow(win))
+  // Only windows opened at startup receive an explicit slot. Minimize each
+  // of those once, even if a later window has already taken focus.
+  if (slot !== undefined && process.argv.includes('--autohide')) {
+    win.once('ready-to-show', () => win.minimize())
   }
   // hides the traffic lights
   if (isMac) {
@@ -195,11 +199,6 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds: 
           getWindowState(win).oldRectangle = win.getBounds()
         }
       }, 200))
-      win.on('move', _.debounce(() => {
-        if (win.isDestroyed()) return
-        const { x, y } = win.getBounds()
-        setWindowPos({ x, y })
-      }, 100))
     }
 
     win.on('focus', () => {

@@ -61,7 +61,9 @@ function selectFiles () {
 }
 
 function makeRoot () {
-  const root = mkdtempSync(join(tmpdir(), 'electerm-unit-ci-'))
+  // macOS's default TMPDIR leaves too little space for nested Unix socket
+  // paths in the single-instance and ssh-agent tests.
+  const root = mkdtempSync(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'electerm-unit-ci-'))
   const home = join(root, 'home')
   const data = join(root, 'data')
   const tmp = join(root, 'tmp')

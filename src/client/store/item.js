@@ -3,12 +3,14 @@
  */
 
 import deepCopy from 'json-deep-copy'
+import { action } from 'manate'
 import {
   settingMap
 } from '../common/constants'
 import settingList from '../common/setting-list'
 import getInitItem from '../common/init-setting-item'
 import { normalizeIcon } from '../common/icon-value'
+import { upgradeSshBookmark } from '../common/ssh-auth-fields.js'
 
 // Bookmarks and bookmark groups can arrive from the form, a synced file or an
 // MCP/AI caller. Only the three shapes renderer/icon-value.js understands are
@@ -28,7 +30,10 @@ export default Store => {
   Store.prototype.addItems = function (objs, type) {
     const { store } = window
     const items = store.getItems(type)
-    items.push(...objs.map(normalizeItemIcon))
+    // Infer SSH authentication on the originating write. Otherwise each
+    // receiving window can save the same upgrade and start another sync.
+    const rows = type === settingMap.bookmarks ? objs.map(upgradeSshBookmark) : objs
+    items.push(...rows.map(normalizeItemIcon))
   }
 
   Store.prototype.editItem = function (id, updates, type) {
@@ -51,15 +56,20 @@ export default Store => {
     items.splice(index, 1)
   }
 
-  Store.prototype.delItems = function (ids, type) {
+  Store.prototype.delItems = action(function (ids, type) {
     const { store } = window
     const items = store.getItems(type)
+    const deleted = new Set(ids)
     for (let i = items.length - 1; i >= 0; i--) {
-      if (ids.includes(items[i].id)) {
+      const item = items[i]
+      if (deleted.has(item.id)) {
         items.splice(i, 1)
+      } else if (type === settingMap.bookmarkGroups && item.bookmarkGroupIds?.some(id => deleted.has(id))) {
+        // Include every original parent in the same diff, even for empty groups.
+        item.bookmarkGroupIds = item.bookmarkGroupIds.filter(id => !deleted.has(id))
       }
     }
-  }
+  })
 
   Store.prototype.onDelItem = function (item, type) {
     const { store } = window

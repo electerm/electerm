@@ -16,7 +16,6 @@ const { basename, join, resolve } = require('node:path')
 
 const iso = require('../e2e/common/webgl-test-isolation')
 const base = require('../e2e/common/app-options-webgl')
-const { userNoEncryptConfigId } = require('../../app/common/constants')
 const defaultUserName = require('../../app/common/default-user-name')
 
 const created = []
@@ -72,7 +71,7 @@ describe('createWebglLaunchOptions', () => {
     )
   })
 
-  it('seeds the isolated data root so a developer-run app cannot swallow the launch', () => {
+  it('starts with an empty, isolated data table', () => {
     const options = launchOptions()
     const dbPath = join(
       options.env.DATA_PATH,
@@ -84,11 +83,7 @@ describe('createWebglLaunchOptions', () => {
 
     const db = new DatabaseSync(dbPath)
     try {
-      const row = db
-        .prepare('SELECT data FROM data WHERE _id = ?')
-        .get(userNoEncryptConfigId)
-      assert.ok(row, 'the no-encrypt config row must exist')
-      assert.equal(JSON.parse(row.data).allowMultiInstance, true)
+      assert.equal(db.prepare('SELECT * FROM data').all().length, 0)
     } finally {
       db.close()
     }

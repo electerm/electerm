@@ -813,3 +813,99 @@ describe('refitting a window after it is dragged onto another display', () => {
     assert.deepEqual(win.calls.setBounds, [])
   })
 })
+
+it('restores a detached window on Linux without a drag and flushes each final move on quit', async t => {
+  const { EventEmitter } = require('node:events')
+  const Module = require('node:module')
+  const primary = display({ x: 0, y: 0, width: 1920, height: 1080 })
+  const screen = createScreen([primary])
+  const noop = () => {}
+  let id = 0
+  class BrowserWindow extends EventEmitter {
+    constructor ({ x, y, width, height }) {
+      super()
+      this.id = ++id
+      // Simulate the native window manager adjusting a drop near its top bar.
+      this.normal = { x, y: Math.max(24, y), width, height }
+      this.webContents = Object.assign(new EventEmitter(), {
+        session: { setSpellCheckerDictionaryDownloadURL: noop }
+      })
+    }
+
+    getNormalBounds () { return { ...this.normal } }
+    getBounds () { return this.maximized || this.fullscreen ? primary.bounds : this.getNormalBounds() }
+    isDestroyed () { return false }
+    isMaximized () { return !!this.maximized }
+    isMinimized () { return false }
+    isFullScreen () { return !!this.fullscreen }
+    loadURL () {}
+    close () {
+      this.emit('close')
+      this.emit('closed')
+    }
+  }
+
+  const size = savedSize({ screenWidth: 1920, screenHeight: 1080 })
+  const states = new Map([['windowSize:1', size], ['windowPos:1', { x: 200, y: 320 }]])
+  const mocks = {
+    electron: { BrowserWindow, screen },
+    '../common/runtime-constants': { isWin: false, isDev: false, packInfo: {}, minWindowWidth, minWindowHeight },
+    '../common/default-setting': {},
+    '../common/log': { error: noop },
+    './last-state': { get: key => states.get(key), set: async (key, value) => states.set(key, value) },
+    './on-close': { onClose: noop },
+    './ipc': { initIpc: noop, initAppServer: noop },
+    './key-bind': {},
+    './get-port': () => 5570,
+    './webview-handler': { init: noop },
+    './nav-guard': { installNavGuard: noop },
+    './title-bar': { getTitleBarOptions: noop },
+    './startup-theme': { getStartupTheme: () => ({}) }
+  }
+  const load = Module._load
+  t.mock.method(Module, '_load', function (name, ...args) {
+    return mocks[name] || load.call(this, name, ...args)
+  })
+  const { createWindow } = require('../../app/lib/create-window')
+  const { getWindowSize, rememberOpenWindows } = require('../../app/lib/window-control')
+  const bounds = { x: 310, y: 110, width: 1000, height: 700 }
+  const first = await createWindow({}, { bounds })
+  const detached = await createWindow({}, { initialTab: { id: 'tab' }, bounds: { ...bounds, x: 530, y: 5 } })
+  assert.deepEqual(states.get('windowPos:1'), { x: 530, y: 24 })
+  detached.close()
+  assert.deepEqual(await getWindowSize(1), { ...bounds, x: 530, y: 24, maximized: false })
+
+  const next = await createWindow({})
+  assert.deepEqual(states.get('windowPos:1'), { x: 334, y: 134 })
+  first.normal.x = 360
+  first.emit('move')
+  next.normal.y = 220
+  next.emit('move')
+  first.fullscreen = true
+  // The final native position can settle without another move event.
+  next.normal.y = 240
+  next.maximized = true
+  require('../../app/lib/window-manager').getWindowState(next).restore = true
+  rememberOpenWindows()
+  assert.deepEqual(states.get('openWindowSlots'), [0, 1])
+  first.close()
+  next.close()
+  // A quit retry after pending writes drain has no live windows left.
+  rememberOpenWindows()
+  assert.deepEqual(states.get('openWindowSlots'), [0, 1])
+  assert.deepEqual(states.get('windowPos'), { x: 360, y: 110 })
+  assert.deepEqual(states.get('windowPos:1'), { x: 334, y: 240 })
+
+  const argv = process.argv
+  process.argv = [...argv, '--autohide']
+  t.after(() => { process.argv = argv })
+  const restored = [await createWindow({}, { slot: 0 }), await createWindow({}, { slot: 1 })]
+  const manual = await createWindow({})
+  for (const win of [...restored, manual]) {
+    win.minimize = t.mock.fn()
+    win.emit('ready-to-show')
+    win.emit('ready-to-show')
+    assert.equal(win.minimize.mock.callCount(), win === manual ? 0 : 1)
+    win.close()
+  }
+})

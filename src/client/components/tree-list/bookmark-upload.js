@@ -4,27 +4,14 @@
 
 import { importBookmarksById } from '../../common/import-bookmarks-by-id.js'
 import copy from 'json-deep-copy'
-import { uniq, isPlainObject } from 'lodash-es'
+import { uniq } from 'lodash-es'
 import { action } from 'manate'
-import uid from '../../common/uid'
 import { fixBookmarks } from '../../common/db-fix'
 import { runImportTask } from '../../common/import-task'
 import { collectUncategorizedBookmarks } from '../../common/bookmark-uncategorized'
 import parseBookmarkImport from '../../common/parse-bookmark-import'
 
 const e = window.translate
-
-function fixBookmarksId (bookmarks) {
-  return bookmarks.map(item => {
-    if (!isPlainObject(item)) {
-      return null
-    }
-    if (!item.id) {
-      item.id = uid()
-    }
-    return item
-  }).filter(Boolean)
-}
 
 // Merge category memberships while retaining titles the user already assigned.
 function mergeGroups (byId, groups) {
@@ -71,7 +58,7 @@ export const bookmarkUpload = action(async (file, { overwrite = false } = {}) =>
       {
         label: e('bookmarks'),
         items: parsed.bookmarks,
-        process: chunk => imported.push(...fixBookmarks(fixBookmarksId(chunk)))
+        process: chunk => imported.push(...fixBookmarks(chunk))
       },
       {
         label: e('bookmarkCategory'),
@@ -80,7 +67,7 @@ export const bookmarkUpload = action(async (file, { overwrite = false } = {}) =>
       },
       {
         label: e('bookmarks'),
-        run: action(() => {
+        run: () => {
           // Other windows and MCP can edit bookmarks between batches. Apply
           // the prepared import to the current collections in one action.
           const bookmarks = importBookmarksById(store.bookmarks, imported, overwrite)
@@ -89,9 +76,17 @@ export const bookmarkUpload = action(async (file, { overwrite = false } = {}) =>
           const bookmarkGroups = [...byId.values()]
           collectUncategorizedBookmarks(bookmarks, bookmarkGroups)
           store.fixBookmarkGroups({ bookmarks, bookmarkGroups })
-          store.setItems('bookmarks', bookmarks)
-          store.setItems('bookmarkGroups', bookmarkGroups)
-        })
+          const watcher = window.watchbookmarks
+          if (watcher && overwrite) watcher.overwriteIds = new Set(imported.map(item => item.id))
+          try {
+            action(() => {
+              store.setItems('bookmarks', bookmarks)
+              store.setItems('bookmarkGroups', bookmarkGroups)
+            })()
+          } finally {
+            if (watcher) delete watcher.overwriteIds
+          }
+        }
       }
     ]
   })

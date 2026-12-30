@@ -114,7 +114,7 @@ export default function commonGroups ({ config, store, save }) {
           )
         },
         { key: 'initDefaultTabOnStart', hidden: config.restoreSessionOnStart },
-        'checkUpdateOnStart', 'allowMultiInstance', 'confirmBeforeExit'
+        'checkUpdateOnStart', 'confirmBeforeExit'
       ]
     },
     {

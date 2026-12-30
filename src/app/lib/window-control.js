@@ -9,17 +9,35 @@ const {
   minWindowWidth,
   minWindowHeight
 } = require('../common/runtime-constants')
-const { getFocusedWindow, getWindowState } = require('./window-manager')
+const { getFocusedWindow, getWindowState, getWindows, windowKey } = require('./window-manager')
 const { restoreWindowBounds, getWindowsWindowState } = require('./window-restore')
 const log = require('../common/log')
 
 let lastPlacementWrite
 
-exports.waitForWindowPlacement = async (event) => {
-  if (!lastPlacementWrite) return
+// Store only the active slots. A window closed independently is absent
+// from the next launch, even if the slot has a saved workspace.
+exports.rememberOpenWindows = () => {
+  const windows = getWindows()
+  // A newly allocated slot can still contain a previously closed window's
+  // session until its new owner has logged in and installed the watcher.
+  const slots = windows.map(getWindowState).filter(state => state.restore).map(state => state.slot)
+  if (windows.length) rememberPlacement('openWindowSlots', slots)
+}
+
+function rememberPlacement (key, value) {
+  const write = lastStateManager.set(key, value).catch(log.error)
+  lastPlacementWrite = write
+  write.then(() => {
+    if (lastPlacementWrite === write) lastPlacementWrite = null
+  })
+}
+
+exports.waitForWindowWrites = async (event, pending) => {
+  if (!lastPlacementWrite && !pending) return
   event.preventDefault()
   // Legacy Windows builds use NeDB, which queues writes to the same datastore.
-  await lastPlacementWrite
+  await Promise.all([lastPlacementWrite, pending])
   require('electron').app.quit()
 }
 
@@ -90,13 +108,13 @@ exports.repairFullScreenGeometry = (win = getFocusedWindow()) => {
   return true
 }
 
-exports.getWindowSize = async () => {
-  return exports.getWindowSizeDep()
+exports.getWindowSize = async slot => {
+  return exports.getWindowSizeDep(slot)
 }
 
-exports.getWindowSizeDep = async () => {
-  const windowSizeLastState = await lastStateManager.get('windowSize')
-  const windowPosLastState = windowSizeLastState?.normalBounds || await lastStateManager.get('windowPos')
+exports.getWindowSizeDep = async slot => {
+  const windowSizeLastState = await lastStateManager.get(windowKey('windowSize', slot))
+  const windowPosLastState = windowSizeLastState?.normalBounds || await lastStateManager.get(windowKey('windowPos', slot))
   const { screen } = require('electron')
   const bounds = restoreWindowBounds({
     screen,
@@ -112,37 +130,40 @@ exports.getWindowSizeDep = async () => {
   return { ...bounds, maximized }
 }
 
-exports.trackWindowsWindowState = (win, screen) => {
+function getWindowPos (win) {
+  if (win.isMinimized() || win.isFullScreen()) return null
+  const { x, y } = win.getNormalBounds()
+  return { x, y }
+}
+
+exports.trackWindowPlacement = (win, screen) => {
+  const key = windowKey(isWin ? 'windowSize' : 'windowPos', getWindowState(win).slot)
   let pending
   let timer
   const flush = () => {
     clearTimeout(timer)
     if (pending) {
-      const write = lastStateManager.set('windowSize', pending).catch(log.error)
-      lastPlacementWrite = write
-      write.then(() => {
-        if (lastPlacementWrite === write) lastPlacementWrite = null
-      })
+      rememberPlacement(key, pending)
       pending = null
     }
   }
   const remember = () => {
-    const state = getWindowsWindowState(win, screen)
+    const state = isWin ? getWindowsWindowState(win, screen) : getWindowPos(win)
     if (!state) return
     // Capture before a minimize/fullscreen transition, but coalesce writes during a drag.
     pending = state
     clearTimeout(timer)
     timer = setTimeout(flush, 100)
   }
-  for (const event of ['maximize', 'unmaximize', 'move', 'resize']) {
-    win.on(event, remember)
-  }
-  win.on('close', () => {
+  const capture = () => {
     remember()
     flush()
-  })
-}
-
-exports.setWindowPos = (pos) => {
-  lastStateManager.set('windowPos', pos)
+  }
+  const events = isWin ? ['maximize', 'unmaximize', 'move', 'resize'] : ['move']
+  for (const event of events) win.on(event, remember)
+  win.on('close', capture)
+  win.on('closed', flush)
+  // A drop or cascade can set the final bounds before listeners attach.
+  // A minimized window has no usable rectangle at quit.
+  capture()
 }

@@ -21,6 +21,28 @@ const ENC_PREFIX = 'enc:'
 // after this many write ops to reclaim the space.
 const COMPACT_EVERY_N_WRITES = 10
 
+// @electerm/nedb 2.0.0 replays its append log into a plain object keyed by
+// _id. Numeric 42 and string "42" would overwrite each other on restart.
+// Give replay (including deletion markers) typed keys, then restore the
+// original IDs before NeDB builds its indexes or compacts the file.
+function preserveNumericIds (persistence) {
+  const replay = persistence.treatRawData
+  persistence.treatRawData = raw => {
+    if (!/"_id"\s*:\s*-?\d/.test(raw)) return replay.call(persistence, raw)
+    const result = replay.call({
+      ...persistence,
+      beforeDeserialization (line) {
+        const doc = JSON.parse(line)
+        if (!doc._id) return line
+        doc._id = JSON.stringify(doc._id)
+        return JSON.stringify(doc)
+      }
+    }, raw)
+    for (const doc of result.data) doc._id = JSON.parse(doc._id)
+    return result
+  }
+}
+
 function createDb (appPath, defaultUserName, { enc, dec } = {}) {
   const db = {}
   const writeCounts = {}
@@ -54,6 +76,7 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     'bookmarks',
     'bookmarkGroups',
     'addressBookmarks',
+    'addressBookmarksLocal',
     'terminalThemes',
     'lastStates',
     'data',
@@ -71,11 +94,12 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
   ]
 
   tables.forEach(table => {
-    const conf = {
-      filename: reso(table),
-      autoload: true
-    }
-    db[table] = new Datastore(conf)
+    const store = new Datastore({ filename: reso(table) })
+    preserveNumericIds(store.persistence)
+    db[table] = store
+    store.loadDatabase(err => {
+      if (err) throw err
+    })
   })
 
   /**

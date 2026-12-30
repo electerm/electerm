@@ -43,12 +43,15 @@ export default Store => {
   Store.prototype.saveWorkspace = function (name, id = null) {
     const { store } = window
     const state = store.getCurrentWorkspaceState()
+    const previous = id && store.workspaces.find(w => w.id === id)
+    const now = Date.now()
     const workspace = {
       id: id || generate(),
       name,
       ...state,
-      createdAt: Date.now(),
-      updatedAt: Date.now()
+      createdAt: previous?.createdAt ?? now,
+      // Advance the snapshot timestamp even for two saves in the same millisecond.
+      updatedAt: previous?.updatedAt === now ? now + 1 : now
     }
     if (id) {
       // Update existing

@@ -10,6 +10,7 @@ import {
   CodeOutlined,
   DesktopOutlined,
   PlusSquareOutlined,
+  SwitcherOutlined,
   BookOutlined,
   ClockCircleOutlined,
   BarsOutlined,
@@ -57,6 +58,14 @@ class MenuBtn extends PureComponent {
         subText: this.getShortcut('app_newBookmark')
       }
     ]
+    if (!window.et.isWebApp) {
+      items.push({
+        key: 'remoteHost',
+        action: () => window.store.openRemoteHost(),
+        icon: DesktopOutlined,
+        text: terminalRemoteLabel
+      })
+    }
     if (window.store.hasNodePty) {
       items.push({
         key: 'addTab',
@@ -66,13 +75,21 @@ class MenuBtn extends PureComponent {
         subText: this.getShortcut('app_newTab')
       })
     }
-    items.push({
-      key: 'bookmarks',
-      icon: BookOutlined,
-      text: e('bookmarks'),
-      submenu: 'Bookmark'
-    })
+    if (!window.et.isWebApp) {
+      items.push({
+        key: 'newWindow',
+        action: () => window.pre.runGlobalAsync('newWindow'),
+        icon: SwitcherOutlined,
+        text: e('newWindow')
+      })
+    }
     items.push(
+      {
+        key: 'bookmarks',
+        icon: BookOutlined,
+        text: e('bookmarks'),
+        submenu: 'Bookmark'
+      },
       {
         key: 'history',
         icon: ClockCircleOutlined,
@@ -150,20 +167,12 @@ class MenuBtn extends PureComponent {
         text: e('close')
       }
     )
-    if (!window.et.isWebApp) {
-      items.splice(1, 0, {
-        key: 'remoteHost',
-        action: () => window.store.openRemoteHost(),
-        icon: DesktopOutlined,
-        text: terminalRemoteLabel
-      })
-    }
     return this.filterMenus(items)
   }
 
   // Only show menus listed in window.et.sysMenus, when it is defined,
   // eg: window.et.sysMenus = ['onNewSsh', 'bookmarks', 'openSetting', 'close']
-  // available keys: onNewSsh, remoteHost, addTab, bookmarks, history, sessions, layout,
+  // available keys: onNewSsh, remoteHost, addTab, newWindow, bookmarks, history, sessions, layout,
   // openAbout, openSetting, openDevTools, zoom, minimize, maximize, reload,
   // onCheckUpdate, restart, close
   filterMenus = (items) => {

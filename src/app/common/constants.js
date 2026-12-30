@@ -3,7 +3,6 @@
  */
 
 exports.userConfigId = 'userConfig'
-exports.userNoEncryptConfigId = 'userConfigNoEncrypt'
 // Server-managed config keys that must never be persisted to (or read
 // from) the user-config database, because they are specific to the
 // running server instance and are injected at runtime from process.env

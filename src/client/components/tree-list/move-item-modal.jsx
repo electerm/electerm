@@ -7,6 +7,7 @@ import {
 import buildGroupData from '../bookmark-form/common/bookmark-group-tree-format'
 import { Tree, Button, Input } from 'antd'
 import Modal from '../common/modal'
+import { action } from 'manate'
 import { auto } from 'manate/react'
 const e = window.translate
 
@@ -132,7 +133,8 @@ export default auto(function MoveItemModal (props) {
     }
   }
 
-  function onSelect () {
+  // Persist both ends together so a deleted destination cannot orphan the item.
+  const onSelect = action(() => {
     const {
       bookmarkGroups
     } = window.store
@@ -180,7 +182,7 @@ export default auto(function MoveItemModal (props) {
       ]
     }
     onCancelMoveItem()
-  }
+  })
 
   const footer = (
     <>

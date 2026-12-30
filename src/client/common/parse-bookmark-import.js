@@ -12,7 +12,7 @@
  * unrecognized object now raises instead of silently importing nothing.
  */
 
-import { validateImportIds } from './validate-import-ids.js'
+import { normalizeImportIds } from './validate-import-ids.js'
 
 function isPlainObject (value) {
   return Object.prototype.toString.call(value) === '[object Object]'
@@ -54,7 +54,8 @@ export default function parseBookmarkImport (content) {
   } else {
     throw unsupported()
   }
-  validateImportIds(bookmarks, 'bookmarks')
-  validateImportIds(bookmarkGroups, 'bookmarkGroups')
-  return { bookmarks, bookmarkGroups }
+  return {
+    bookmarks: normalizeImportIds(bookmarks, 'bookmarks', { mergeDuplicates: true }),
+    bookmarkGroups: normalizeImportIds(bookmarkGroups, 'bookmarkGroups', { mergeDuplicates: true })
+  }
 }

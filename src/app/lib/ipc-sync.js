@@ -127,6 +127,7 @@ module.exports = {
       ...constants,
       versions: JSON.stringify(process.versions),
       transferKeys,
+      profileConnectionKeys: require('../common/profile-connection-keys.json'),
       fsFunctions: [
         'run',
         'runWinCmd',

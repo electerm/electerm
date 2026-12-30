@@ -16,7 +16,9 @@ describe('bookmark groups', function () {
     const app = await electron.launch(appOptions)
     try {
       const page = await app.firstWindow()
-      await page.waitForFunction(() => window.watchbookmarks && !window.store.initLoadingData)
+      // The one-time startup repair rewrites group memberships and rebuilds
+      // both trees. Finish it before measuring a tab-only change.
+      await page.waitForFunction(() => window.watchbookmarks && window.store.autoSyncReady)
       // Keep the Add button in the tab row when more tabs open. Moving it
       // into the overflow toolbar would unmount the dropdown under test.
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1500, 950))

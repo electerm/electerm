@@ -6,7 +6,6 @@ const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
-const { seedIsolatedData } = require('./common/isolated-data')
 
 test('a protected desktop requires a new login when its document reloads on the same backend', async () => {
   test.setTimeout(90000)
@@ -27,9 +26,6 @@ test('a protected desktop requires a new login when its document reloads on the 
     await page.reload()
     await expect(page.locator('.login-wrap input')).toBeVisible()
     await app.close()
-    // The first config save can restore the single-instance default. Keep
-    // the relaunch isolated even when another desktop is already running.
-    seedIsolatedData(options.env.DATA_PATH)
     app = await launch()
     page = await app.firstWindow()
     const password = page.locator('.login-wrap input')

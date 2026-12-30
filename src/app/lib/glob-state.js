@@ -7,16 +7,13 @@ class GlobalState {
       config: {},
       serverInited: false,
       quitting: false,
-      timer: null,
       childPid: null,
       app: null,
       rawArgs: null,
       loadTime: null,
       initTime: null,
       serverPort: null,
-      isSecondInstance: false,
-      pendingDeepLink: null,
-      pendingVvFile: null
+      isSecondInstance: false
     }
   }
 

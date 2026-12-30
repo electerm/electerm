@@ -7,9 +7,8 @@
  * looks like an app bug. So this is one root per *launch*, where ./app-options.js
  * gives one root per *test*.
  *
- * The isolation itself (DATA_PATH, HOME, the seeded allowMultiInstance row, the
- * stripped instance env) comes from ./launch-options.js, which every e2e launch
- * shares. Only the root's ownership and lifetime are specific to this helper.
+ * Every e2e launch gets its DATA_PATH, HOME and clean environment from
+ * ./launch-options.js. Only the root's ownership and lifetime differ here.
  */
 const { mkdtempSync, rmSync, existsSync } = require('fs')
 const { dirname, join, resolve } = require('path')

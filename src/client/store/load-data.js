@@ -7,8 +7,9 @@ import { dismissLoading } from '../common/dismiss-loading'
 import { resolveLaunchFile } from '../common/resolve.js'
 import deepCopy from 'json-deep-copy'
 import parseInt10 from '../common/parse-int10'
-import { infoTabs, statusMap, defaultEnvLang, startupWorkspaceLsKey } from '../common/constants'
-import { safeGetItemJSON } from '../common/safe-local-storage'
+import { infoTabs, statusMap, defaultEnvLang, startupWorkspaceLsKey, localAddrBookmarkLsKey, windowStorageKeys } from '../common/constants'
+import { getItemJSON, safeGetItemJSON, restoreWindowStorage } from '../common/safe-local-storage'
+import { initWindowState } from './init-state'
 import generate from '../common/id-with-stamp'
 import { refsStatic } from '../components/common/ref'
 import defaultSettings from '../common/default-setting'
@@ -16,6 +17,7 @@ import encodes from '../components/bookmark-form/common/encodes'
 import { initWsCommon } from '../common/fetch-from-server'
 import safeParse from '../common/parse-json-safe'
 import initWatch from './watch'
+import { observeProfile } from './profile-sync'
 import { scheduleStartupTasks } from './startup-tasks.js'
 import { initWidgetAssets } from '../common/widget-assets.js'
 import { parseQuickConnect } from '../common/parse-quick-connect'
@@ -220,9 +222,9 @@ export async function addTabFromCommandLine (store, opts) {
       store.ipcOpenTab(applyCliAuth(merged))
     } else if (
       options.initFolder &&
-      !store.config.restoreSessionOnStart &&
-      !(store.config.onStartSessions || []).length &&
-      store.config.initDefaultTabOnStart
+      store.config.initDefaultTabOnStart &&
+      (window.et.restoreWindow === false ||
+        (!store.config.restoreSessionOnStart && !store.config.onStartSessions?.length))
     ) {
       window.initFolder = options.initFolder
     }
@@ -240,6 +242,8 @@ export default (Store) => {
 
     if (initialTab) {
       store.addTab(initialTab)
+    } else if (window.et.restoreWindow === false) {
+      if (initDefaultTabOnStart) store.initFirstTab()
     } else if (restoreSessionOnStart) {
       store.loadWorkspaceState(safeGetItemJSON(startupWorkspaceLsKey))
     } else if (typeof onStartSessions === 'string' && onStartSessions) {
@@ -254,7 +258,6 @@ export default (Store) => {
       }
     }
 
-    store.confirmLoad()
     if (!store.hasNodePty) notifyNodePtyUnavailable()
     const { initTime, loadTime } = window.pre.runSync('getLoadTime')
     if (loadTime) {
@@ -297,7 +300,13 @@ export default (Store) => {
     store.exePath = globs.exePath
     store.isPortable = globs.isPortable
     store.widgetLogPath = globs.widgetLogPath || ''
+    window.et.restoreWindow = globs.restoreWindow
     store._config = globs.config
+    // A locked window may have been sitting at the password prompt while
+    // another window edited the profile.
+    if (window.et.globs && !window.et.isWebApp) {
+      Object.assign(store._config, await window.pre.runGlobalAsync('readProfile', 'config'))
+    }
     window.et.menuAccelerators = globs.menuAccelerators || []
     window.et.langs = globs.langs
     store.zoom(store.config.zoom, false, true)
@@ -307,16 +316,40 @@ export default (Store) => {
     const { store } = window
     store.initLoadingData = true
     try {
-      // initApp() loads locales/config and waits for the common websocket
-      // handshake; the DB read needs neither. Measured cold start: awaiting
-      // initApp first queued the whole DB read behind it. Keep the DB read
-      // first in the array so its IPC is dispatched before init's.
-      const [ext] = await Promise.all([
-        fetchInitDataAll(),
-        store.initApp()
+      const profile = observeProfile(store)
+      const names = profile ? [...dbNames, 'addressBookmarksLocal'] : dbNames
+      // Dispatch init first to authorize this document. The DB read still
+      // overlaps the common websocket handshake inside initApp.
+      const [, ext, snapshot] = await Promise.all([
+        store.initApp(),
+        fetchInitDataAll(names),
+        profile && window.pre.runGlobalAsync('windowStorage')
       ])
+      if (profile) {
+        // A fresh window can reuse a closed window's slot. Reset both the
+        // origin's local keys and the saved mirror before the first tab
+        // uses its layout, so reloading cannot bring the old slot back.
+        const fresh = window.et.restoreWindow === false
+        const state = fresh
+          ? Object.fromEntries(Array.from(windowStorageKeys, key => [key, null]))
+          : snapshot
+        restoreWindowStorage(windowStorageKeys, state)
+        if (state) Object.assign(store, initWindowState())
+        if (fresh) await window.pre.runGlobalAsync('windowStorage', state)
+      }
       await store.migrateAIConfigs(ext).catch(store.onError)
-      for (const name of dbNames) {
+      // Local SFTP favorites belong to this profile, never to cloud sync.
+      // Read after login. Another window may have migrated the old list
+      // and deleted a favorite while this window was locked.
+      const added = profile && getItemJSON(localAddrBookmarkLsKey, [])
+      if (Array.isArray(added) && added.length) {
+        const migrated = await profile.commit('addressBookmarksLocal', {
+          migrate: true, added, removed: [], updates: [], order: { before: [], after: added.map(d => d.id) }
+        }).catch(store.onError)
+        if (migrated) window.localStorage.removeItem(localAddrBookmarkLsKey)
+        Object.assign(ext, await fetchInitDataAll(['addressBookmarksLocal']))
+      }
+      for (const name of names) {
         // seed the watcher snapshot with a *copy* - manate wraps the exact
         // array assigned into the store, so seeding with `ext[name]` itself
         // would alias snapshot and store to one backing array; the watcher's
@@ -324,6 +357,7 @@ export default (Store) => {
         refsStatic.add('oldState-' + name, deepCopy(ext[name]))
       }
       ext.bookmarks = ext.bookmarks.map(upgradeSshBookmark)
+      store.prepareBookmarkGroups(ext.bookmarkGroups)
       ext.bookmarksMap = new Map(
         ext.bookmarks.map(d => [d.id, d])
       )
@@ -332,8 +366,17 @@ export default (Store) => {
       await store.loadActiveItermTheme().catch(store.onError)
       initWidgetAssets()
       const hasInitialTab = await store.openInitSessions()
-      const commandLine = !hasInitialTab && store.initCommandLine().catch(store.onError)
-      initWatch(store)
+      // A default terminal reads --init-folder as it mounts.
+      const mcp = !hasInitialTab && await store.initCommandLine().catch(store.onError)
+      store.confirmLoad()
+      initWatch(store, profile)
+      if (profile) {
+        const launches = await window.pre.runGlobalAsync('windowReady')
+        for (const { channel, data } of launches) {
+          if (channel === 'open-tab') store.ipcOpenTab(data)
+          else addTabFromCommandLine(store, data).catch(store.onError)
+        }
+      }
       setTimeout(
         () => {
           store.fixProfiles()
@@ -347,15 +390,7 @@ export default (Store) => {
         },
         2000
       )
-      // What the main process is already running, then autorun: a reloaded
-      // window has to adopt the live instances before deciding what to start,
-      // or it would start duplicates of them (refreshWidgetInstances).
-      store.refreshWidgetInstances()
-        .catch(err => {
-          console.error('Failed to list widget instances:', err)
-        })
-        .then(() => commandLine)
-        .then(mcp => store.startAutoRunWidgets(mcp))
+      store.startAutoRunWidgets(mcp)
         .catch(err => {
           console.error('Failed to start autorun widgets:', err)
         })
@@ -380,12 +415,6 @@ export default (Store) => {
       window.store.ipcOpenTab(pending)
     }
   }
-  /**
-   * A .vv file that arrived before the window existed -- macOS delivers
-   * 'open-file' during launch, so a cold double-click always lands here. The
-   * payload is the same shape initCommandLine() returns, so it goes through the
-   * same entry point as `electerm /path/to/console.vv`.
-   */
   Store.prototype.checkPendingVvFile = async function () {
     const pending = await window.pre.runGlobalAsync('getPendingVvFile')
     if (pending) {
