@@ -329,7 +329,12 @@ export default Store => {
       const editing = editors?.hasEdits()
       editors?.setMoving(true)
       const confirm = reconnect || editing || source.type === terminalWebType
-      if (confirm && (!await confirmTabMove(source, reconnect, editing) || !canMove())) return cancel()
+      if (confirm) {
+        if (ticket && !await pre.runGlobalAsync('setTabMoveConfirming', ticket, true)) return cancel()
+        if (!await confirmTabMove(source, reconnect, editing)) return cancel()
+        if (ticket && !await pre.runGlobalAsync('setTabMoveConfirming', ticket, false)) return cancel()
+        if (!canMove()) return cancel()
+      }
       if (!ticket) {
         ticket = await pre.runGlobalAsync('moveTabToNewWindow', position)
         // Login can take arbitrarily long. Keep typing and receiving output

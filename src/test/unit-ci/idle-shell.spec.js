@@ -444,6 +444,8 @@ test('requires a clean connected terminal and no text beyond the cursor', async 
     t => { t.attachAddon._pendingInputUnknown = true },
     t => { t.attachAddon._lastInputTime = 11 },
     t => { t.attachAddon.socket.readyState = 3 },
+    t => { t.attachAddon.socket.moving = true },
+    t => { t.attachAddon.socket.attached = false },
     t => { t.attachAddon.outputSuppressed = true },
     t => { t.startupQueue.running = true },
     t => { t.term.buffer.active.type = 'alternate' },
@@ -484,6 +486,7 @@ test('shares a successful SSH probe and checks the target again when it returns'
 
   for (const mutate of [
     t => { t.attachAddon._lineHasUnsubmittedInput = () => true },
+    t => { t.attachAddon.socket.moving = true },
     t => { t.attachAddon = { ...t.attachAddon } },
     t => { t.pid = 'reconnected' },
     () => { attach('', '$ ', true) }

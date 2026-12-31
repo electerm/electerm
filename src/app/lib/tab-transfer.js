@@ -5,6 +5,7 @@ const { randomUUID } = require('node:crypto')
 // carries the endpoint is bound to one pair of authorized documents.
 function createTabTransfers (getSessions) {
   const pending = new Map()
+  const deadline = finish => setTimeout(finish, 15000, false).unref()
 
   function request (documents, from, to, notify) {
     if (from === to || !documents.isAuthorized(from) || !documents.isAuthorized(to)) return false
@@ -14,7 +15,7 @@ function createTabTransfers (getSessions) {
         if (id === from || id === to) finish(false)
       }
       function finish (accepted) {
-        clearTimeout(timer)
+        clearTimeout(move.timer)
         documents.removeListener('revoke', revoke)
         pending.delete(ticket)
         resolve(false)
@@ -23,8 +24,7 @@ function createTabTransfers (getSessions) {
       const move = { from, to, resolve, finish }
       // Start this deadline only after login. A closed renderer, failed
       // import or stale drag must never leave the original terminal paused.
-      const timer = setTimeout(finish, 15000, false)
-      timer.unref()
+      move.timer = deadline(finish)
       documents.on('revoke', revoke)
       pending.set(ticket, move)
       try {
@@ -35,11 +35,29 @@ function createTabTransfers (getSessions) {
     })
   }
 
+  // An existing-window drop can ask the user to save work before moving.
+  // The source is still live. Keep revoke listeners but exclude dialog time
+  // from the deadline, and never let a dialog suspend a pending claim.
+  function setTabMoveConfirming (documents, from, ticket, waiting) {
+    const move = pending.get(ticket)
+    if (!move || move.from !== from || move.confirm ||
+        !documents.isAuthorized(from) || !documents.isAuthorized(move.to)) return false
+    if (waiting) {
+      if (!move.timer) return false
+      clearTimeout(move.timer)
+      move.timer = null
+    } else {
+      if (move.timer) return false
+      move.timer = deadline(move.finish)
+    }
+    return true
+  }
+
   function offerTab (documents, from, ticket, payload) {
     const move = pending.get(ticket)
     if (!move || move.from !== from || move.confirm) return false
     const { tab, snapshot, endpoint } = payload || {}
-    if (!tab?.id || !documents.isAuthorized(from) || !documents.isAuthorized(move.to) ||
+    if (!move.timer || !tab?.id || !documents.isAuthorized(from) || !documents.isAuthorized(move.to) ||
         (snapshot && (!endpoint?.attachToken || endpoint.pid !== tab.id))) {
       move.finish(false)
       return false
@@ -61,7 +79,7 @@ function createTabTransfers (getSessions) {
     return ok && (endpoint || true)
   }
 
-  return { request, offerTab, claimTab }
+  return { request, setTabMoveConfirming, offerTab, claimTab }
 }
 
 module.exports = { createTabTransfers }

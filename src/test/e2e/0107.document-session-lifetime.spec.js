@@ -165,6 +165,21 @@ test('moving one shared SSH tab keeps its shell and connection after the source 
     }, id)
     const cancelled = await cancelledWindow
     await source.waitForFunction(() => window.releaseOffer, null, { timeout: 15000 })
+    // A suspended socket drops input. MCP must reject before attempting a
+    // write, reporting success or waiting for a command that never started.
+    const mcpWrite = method => source.evaluate(async ({ method, id }) => {
+      const addon = window.refs.get('term-' + id)?.attachAddon
+      const send = addon?._sendData
+      if (addon) addon._sendData = () => { throw new Error('Unexpected terminal input') }
+      try {
+        return await window.store[method]({ tabId: id, command: 'true', timeoutMs: 0 })
+      } finally {
+        if (addon) addon._sendData = send
+      }
+    }, { method, id })
+    for (const method of ['mcpSendTerminalCommand', 'mcpCancelTerminalCommand', 'mcpRunBackgroundCommand', 'mcpExecuteCommandPty']) {
+      await expect(mcpWrite(method)).rejects.toThrow(/tab is moving/)
+    }
     // A late file operation can originate on either side of a copy. The
     // original window must not accept a new job for a departing file pane.
     expect(await source.evaluate(({ id, sibling }) => {
@@ -190,6 +205,7 @@ test('moving one shared SSH tab keeps its shell and connection after the source 
     await expect.poll(() => source.evaluate(tabId => window.store.mcpGetTerminalOutput({ tabId }).output, id)).toContain('cross-')
     const opened = app.waitForEvent('window')
     expect(await source.evaluate(id => window.store.moveTabToNewWindow(id), id)).toBe(true)
+    await expect(mcpWrite('mcpSendTerminalCommand')).rejects.toThrow(/Tab not found/)
     const target = await opened
     shells[0].write('boundary send-once')
     await expect.poll(() => received[0]).toContain('split-reply')

@@ -84,7 +84,8 @@ export async function startZmodem (direction, args, policy) {
   // partially edited line or a different shell after the dialog closes.
   const shell = await getIdleShellType(tabId)
   if (Date.now() >= policy.expiresAt) throw new Error('Zmodem request timed out')
-  if (!shell || refs.get('term-' + tabId) !== term || client.socket !== term.socket ||
+  if (!shell || !store.tabs.includes(tab) || refs.get('term-' + tabId) !== term ||
+      client.socket !== term.socket || term.socket?.moving || term.socket?.attached === false ||
       zmodemCommand(direction, args, shell) !== policy.approvedCommand) {
     throw new Error(retry)
   }

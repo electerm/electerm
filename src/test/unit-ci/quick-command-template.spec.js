@@ -94,7 +94,8 @@ test('a moving tab rejects new commands and recordings without a partial batch',
   const tab = { id: 'moving' }
   const socket = {}
   const sent = []
-  refs.set('term-moving', { props: { tab }, socket, runQuickCommand: cmd => sent.push(cmd) })
+  const attachAddon = { socket: {} }
+  refs.set('term-moving', { props: { tab }, socket, attachAddon, runQuickCommand: cmd => sent.push(cmd) })
   refs.set('term-other', { runQuickCommand: cmd => sent.push(cmd) })
   window.store = Object.assign(store, {
     activeTabId: tab.id,
@@ -104,6 +105,9 @@ test('a moving tab rejects new commands and recordings without a partial batch',
   socket.moving = true
   assert.equal(store.runQuickCommandItem('qm'), undefined)
   socket.moving = false
+  attachAddon.socket.moving = true
+  store.runQuickCommand('suspended')
+  attachAddon.socket.moving = false
   offeredTabs.add(tab.id)
   assert.equal(store.runQuickCommandItem('qm', ['other', tab.id]), undefined)
   store.runQuickCommand('blocked')

@@ -38,6 +38,18 @@ test('a moved full-screen program keeps its mouse and keyboard input modes', asy
   }
 })
 
+test('the current rendition does not restyle the start of the alternate screen', async t => {
+  const target = await moveScreen(t, '\x1b[?1049hABC\x1b[31;8msecret')
+  await write(target, '!')
+  const line = target.buffer.active.getLine(0)
+  assert.ok(!line.getCell(0).isInvisible())
+  assert.ok(line.getCell(0).isFgDefault())
+  for (const col of [3, 9]) {
+    assert.ok(line.getCell(col).isInvisible())
+    assert.equal(line.getCell(col).getFgColor(), 1)
+  }
+})
+
 test('a moved terminal preserves the current and saved cursor across scroll margins and origin mode', async t => {
   for (const [setup, restore] of [
     ['\x1b[?1049h\x1b[2;8r\x1b[4;4Habc', ''],
@@ -128,6 +140,31 @@ test('revocation or a timeout cancels either stage and rejects a late claim', as
       assert.equal(claim(), false)
       assert.equal(transfer.mock.callCount(), 0)
     }
+  }
+})
+
+test('only the source can wait for confirmation and the claim still expires', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const outcome of ['claim', 'timeout', 'revoke', 'cancel']) {
+    const { documents, moves, ticket, result, send, claim } = fixture(t)
+    const waiting = (value, id = 'source') => moves.setTabMoveConfirming(documents, id, ticket, value)
+    assert.equal(waiting(true, 'target'), false)
+    assert.equal(waiting(true), true)
+    t.mock.timers.tick(60000)
+    if (outcome === 'revoke' || outcome === 'cancel') {
+      if (outcome === 'revoke') documents.emit('revoke', 'target')
+      else assert.equal(send(null), false)
+      assert.equal(await result, false)
+      assert.equal(waiting(false), false)
+      continue
+    }
+    assert.equal(waiting(false), true)
+    const confirmed = send(offer)
+    assert.equal((await result).ticket, ticket)
+    assert.equal(waiting(true), false)
+    if (outcome === 'timeout') t.mock.timers.tick(15000)
+    assert.equal(claim(), outcome === 'claim' ? endpoint : false)
+    assert.equal(await confirmed, outcome === 'claim')
   }
 })
 

@@ -40,6 +40,11 @@ function restoreBuffer (buffer, state) {
 
 export function serializeForMove (term, addon) {
   let screen = addon.serialize()
+  // SerializeAddon ends the normal buffer with the current rendition, but
+  // emits the first alternate cells relative to default attributes.
+  if (term.buffer.active.type === 'alternate') {
+    screen = screen.replace('\x1b[?1049h', '\x1b[0m\x1b[?1049h')
+  }
   // Tracking and encoding are independent. The application still expects
   // the mouse and keyboard reports it selected in the source window.
   const encoding = term._core?.mouseStateService?.activeEncoding

@@ -583,6 +583,7 @@ function initIpc () {
         source.webContents.send('tab-drop', { dragId, ticket })
       })
     },
+    setTabMoveConfirming: transfers.setTabMoveConfirming,
     offerTab: transfers.offerTab,
     claimTab: transfers.claimTab,
     // The backend port (hence the localStorage origin) can change on

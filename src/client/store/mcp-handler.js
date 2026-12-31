@@ -37,6 +37,7 @@ import {
 } from '../common/mcp-transfer-guard.js'
 import confirmMcpTransfer from '../components/common/mcp-transfer-approval.jsx'
 import { prepareZmodem, startZmodem } from './mcp-zmodem.js'
+import { isTerminalMoving } from './quick-command'
 
 // Dangerous props that must not be accepted from MCP/AI tool calls.
 // Shared with src/client/store/tab.js and the quick connect parser so the
@@ -709,6 +710,22 @@ export default Store => {
 
   // ==================== Terminal APIs ====================
 
+  // A departing tab can still have a renderer ref. Reject before reporting
+  // success, tracking a background task or polling for a PTY sentinel.
+  function writableTerminal (tabId) {
+    const tab = findMcpTab(tabId)
+    if (!tab) throw new Error(`Tab not found: ${tabId}`)
+    const term = refs.get('term-' + tabId)
+    if (isTerminalMoving(tabId, term)) {
+      throw new Error('The terminal tab is moving. Retry in its current window.')
+    }
+    const addon = term?.attachAddon
+    if (!term?.term || !addon || addon.disposed || addon.socket?.readyState !== 1 || addon.socket.attached === false) {
+      throw new Error('Terminal not connected')
+    }
+    return { tab, term }
+  }
+
   Store.prototype.mcpSendTerminalCommand = function (args) {
     const { store } = window
     const tabId = args.tabId || store.activeTabId
@@ -722,7 +739,8 @@ export default Store => {
       throw new Error('No command provided')
     }
 
-    store.runQuickCommand(command, args.inputOnly || false, tabId)
+    const { term } = writableTerminal(tabId)
+    term.runQuickCommand(command, args.inputOnly || false)
     // Show [running] on the tab; auto-clears if the caller never waits.
     setTabMcpStatusAuto(tabId, 'running', 15000)
 
@@ -974,11 +992,7 @@ export default Store => {
       throw new Error('No active terminal')
     }
 
-    const term = refs.get('term-' + tabId)
-    if (!term || !term.attachAddon) {
-      throw new Error('Terminal not found')
-    }
-
+    const { term } = writableTerminal(tabId)
     term.attachAddon._sendData('\x03')
     return {
       success: true,
@@ -1026,18 +1040,10 @@ export default Store => {
   // the exit code. stderr cannot be separated in a PTY — it is merged into
   // stdout and flagged via stderrMerged.
   Store.prototype.mcpExecuteCommandPty = async function (args) {
-    const { store } = window
     const { command, tabId, timeoutMs } = args
+    const { tab, term } = writableTerminal(tabId)
     const marker = `__ET_EXEC_${uid()}__`
     const startLine = `${marker}S`
-    const term = refs.get('term-' + tabId)
-    if (!term) {
-      // Without the terminal there is nothing to type into: fail like the
-      // other terminal tools instead of polling for the whole timeout.
-      throw new Error('Terminal not found')
-    }
-    const tab = store.tabs.find(t => t.id === tabId)
-    if (!tab) throw new Error(`Tab not found: ${tabId}`)
     const { shell, platform } = terminalContext(tab, term)
     const wrapped = createPtyExecLine({
       command,
@@ -1045,7 +1051,7 @@ export default Store => {
       shell: shell === 'unknown' ? '' : shell,
       isWindows: platform === 'win32'
     })
-    store.runQuickCommand(wrapped, false, tabId)
+    term.runQuickCommand(wrapped)
 
     const start = Date.now()
     const pollInterval = 300

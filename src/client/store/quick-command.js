@@ -83,11 +83,13 @@ function publishRuns (tabId) {
 // Kept out of the reactive store, the store only gets the step count.
 let recording = null
 
+export function isTerminalMoving (tabId, term) {
+  return offeredTabs.has(tabId) || term?.socket?.moving || term?.attachAddon?.socket?.moving ||
+    pendingTabMoves.has(term?.props?.tab)
+}
+
 function blockedByMove (tabId) {
-  const term = refs.get('term-' + tabId)
-  if (!offeredTabs.has(tabId) && !term?.socket?.moving && !pendingTabMoves.has(term?.props?.tab)) {
-    return false
-  }
+  if (!isTerminalMoving(tabId, refs.get('term-' + tabId))) return false
   message.warning('Wait for the tab to finish moving before starting or recording a quick command.')
   return true
 }

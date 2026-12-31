@@ -130,6 +130,23 @@ test('rechecks the line, prompt and connection after approval', async t => {
   assert.ok(!term.zmodemClient.pendingMcpSelection)
 })
 
+test('an approval completed during or after a tab move cannot arm the source client', async t => {
+  const { term, sent } = setup(t)
+  const args = { files: ['notes'], tabId: 'one' }
+  const policy = { approvedCommand: 'rz', expiresAt: Date.now() + 30000 }
+  const select = t.mock.method(term.zmodemClient, 'setMcpSelection')
+  // The last shell probe still returns bash. Recheck ownership and the
+  // socket before acting on that answer, even if the old ref still exists.
+  window.store.mcpApproveTransfer = async () => { term.socket.moving = true }
+  await assert.rejects(startZmodem('upload', args, policy), /idle/)
+  term.socket.moving = false
+  window.store.mcpApproveTransfer = async () => { window.store.tabs = [] }
+  await assert.rejects(startZmodem('upload', args, policy), /idle/)
+  assert.equal(select.mock.callCount(), 0)
+  assert.deepEqual(sent, [])
+  assert.ok(!term.zmodemClient.pendingMcpSelection)
+})
+
 test('late approvals and failed writes do not leave an automatic selection', async t => {
   const { term, sent } = setup(t)
   const args = { files: ['notes'], tabId: 'one' }
