@@ -5,9 +5,9 @@
 import { auto } from 'manate/react'
 import { pick } from 'lodash-es'
 import { Spin } from 'antd'
-import { lazy, Suspense } from 'react'
+import { lazy } from 'react'
 import SettingModal from './setting-wrap'
-import LazyBoundary from '../common/lazy-boundary'
+import LazyBoundary, { PanelSuspense } from '../common/lazy-boundary'
 import ResponsiveTabs from '../common/responsive-tabs'
 import { getAIConfigsLabel, isAIDisabled } from '../../common/ai-feature'
 import {
@@ -15,14 +15,16 @@ import {
   modals,
   settingPanelMobileBreakpoint
 } from '../../common/constants'
-const TabBookmarks = lazy(() => import('./tab-bookmarks'))
-const TabQuickCommands = lazy(() => import('./tab-quick-commands'))
-const TabSettings = lazy(() => import('./tab-settings'))
-const TabThemes = lazy(() => import('./tab-themes'))
-const TabProfiles = lazy(() => import('./tab-profiles'))
-const TabWidgets = lazy(() => import('./tab-widgets'))
-const TabAIConfigs = lazy(() => import('./tab-ai-configs'))
-const TabTriggers = lazy(() => import('./tab-triggers'))
+const panels = {
+  [settingMap.quickCommands]: lazy(() => import('./tab-quick-commands')),
+  [settingMap.triggers]: lazy(() => import('./tab-triggers')),
+  [settingMap.bookmarks]: lazy(() => import('./tab-bookmarks')),
+  [settingMap.setting]: lazy(() => import('./tab-settings')),
+  [settingMap.terminalThemes]: lazy(() => import('./tab-themes')),
+  [settingMap.profiles]: lazy(() => import('./tab-profiles')),
+  [settingMap.widgets]: lazy(() => import('./tab-widgets')),
+  [settingMap.aiConfigs]: lazy(() => import('./tab-ai-configs'))
+}
 
 const Loading = () => <div style={{ padding: 20, textAlign: 'center' }}><Spin /></div>
 
@@ -45,7 +47,9 @@ export default auto(function SettingModalWrap (props) {
       settingMap.terminalThemes,
       settingMap.aiConfigs
     ]
-    const { settingTab, settingItem, bookmarkSelectMode } = store
+    const { settingTab, settingItem } = store
+    // Even a lazy component that renders null would request its chunk.
+    const Panel = panels[settingTab]
     // settingSidebarList deep-copies the whole collection; the bookmarks tab
     // ignores `list` (it renders from treeProps), so skip it there — with
     // thousands of bookmarks that copy is the most expensive part of the render
@@ -76,15 +80,15 @@ export default auto(function SettingModalWrap (props) {
       serials: store.serials,
       loaddingSerials: store.loaddingSerials
     }
-    const treeProps = {
+    const treeProps = settingTab === settingMap.bookmarks && {
       ...props0,
-      bookmarkSelectMode,
+      bookmarkSelectMode: store.bookmarkSelectMode,
       bookmarkGroups,
       bookmarksMap: store.bookmarksMap,
       bookmarks,
+      currentBookmarkGroupId: formProps.currentBookmarkGroupId,
+      config: formProps.config,
       ...pick(store, [
-        'currentBookmarkGroupId',
-        'config',
         'checkedKeys',
         'expandedKeys',
         'leftSidePanelWidth',
@@ -149,63 +153,20 @@ export default auto(function SettingModalWrap (props) {
         <ResponsiveTabs
           {...tabsProps}
         />
-        <LazyBoundary>
-          <Suspense fallback={<Loading />}>
-            <TabQuickCommands
-              listProps={props0}
-              settingItem={settingItem}
-              formProps={formProps}
-              store={store}
-              settingTab={settingTab}
-            />
-            <TabTriggers
-              listProps={props0}
-              settingItem={settingItem}
-              store={store}
-              settingTab={settingTab}
-            />
-            <TabBookmarks
-              treeProps={treeProps}
-              settingItem={settingItem}
-              formProps={formProps}
-              settingTab={settingTab}
-            />
-            <TabSettings
-              listProps={props0}
-              settingItem={settingItem}
-              settingTab={settingTab}
-              store={store}
-            />
-            <TabThemes
-              listProps={props0}
-              settingItem={settingItem}
-              formProps={formProps}
-              store={store}
-              settingTab={settingTab}
-            />
-            <TabProfiles
-              listProps={props0}
-              settingItem={settingItem}
-              formProps={formProps}
-              store={store}
-              settingTab={settingTab}
-            />
-            <TabWidgets
-              listProps={props0}
-              settingItem={settingItem}
-              formProps={formProps}
-              store={store}
-              settingTab={settingTab}
-            />
-            {settingTab === settingMap.aiConfigs && !isAIDisabled() && (
-              <TabAIConfigs
+        {Panel && (settingTab !== settingMap.aiConfigs || !isAIDisabled()) && (
+          <LazyBoundary key={settingTab}>
+            <PanelSuspense fallback={<Loading />}>
+              <Panel
                 listProps={props0}
+                treeProps={treeProps}
                 settingItem={settingItem}
+                formProps={formProps}
                 store={store}
+                settingTab={settingTab}
               />
-            )}
-          </Suspense>
-        </LazyBoundary>
+            </PanelSuspense>
+          </LazyBoundary>
+        )}
       </>
     )
   }

@@ -1,6 +1,33 @@
 import equal from 'fast-deep-equal'
 import copy from 'json-deep-copy'
 
+// Composite controls register these fields instead of their layout key.
+const controlNames = {
+  sshAgent: ['useSshAgent', 'sshAgent', 'agentForward', 'agentIdentity'],
+  sshAlgorithms: ['kex', 'serverHostKey', 'cipher', 'hmac', 'compress'],
+  profileItem: ['profile'],
+  sshTunnels: ['sshTunnels'],
+  connectionHopping: ['connectionHoppings'],
+  quickCommands: ['quickCommands'],
+  watchers: ['watchers'],
+  execSettings: ['execLinux', 'execLinuxArgs', 'execMac', 'execMacArgs', 'execWindows', 'execWindowsArgs']
+}
+
+// Ant only submits mounted fields. Fill in defaults from unvisited controls
+// without adding unrelated defaults (e.g. SSH options on a Telnet bookmark).
+export function includeDeferredFields (tabs, all, submitted) {
+  const values = { ...submitted }
+  for (const { fields } of tabs) {
+    for (const field of fields) {
+      if (field.showWhen) continue
+      for (const name of controlNames[field.type] || [field.name]) {
+        if (Object.hasOwn(all, name) && !Object.hasOwn(values, name)) values[name] = all[name]
+      }
+    }
+  }
+  return values
+}
+
 export function normalizeBookmark (item) {
   if (typeof item.host === 'string') item.host = item.host.trim()
   if (item.connectionHoppings?.length) item.hasHopping = true

@@ -9,7 +9,7 @@ import {
   isNewBookmarkId
 } from '../../common/constants'
 import createTitle, { createTitleWithTag } from '../../common/create-title'
-import { LoadingOutlined, BookOutlined, RobotOutlined } from '@ant-design/icons'
+import { BookOutlined, RobotOutlined } from '@ant-design/icons'
 import sessionConfig from './config/session-config'
 import renderForm from './render-form'
 import AIBookmarkForm from './ai-bookmark-form'
@@ -27,22 +27,13 @@ export default class BookmarkIndex2 extends PureComponent {
     if (typeof initType !== 'string' || !Object.hasOwn(sessionConfig, initType)) {
       initType = connectionMap.ssh
     }
-    const v = this.getInitAiModeState()
     this.state = {
-      ready: v,
       bookmarkType: initType,
-      aiMode: v
+      aiMode: this.getInitAiModeState()
     }
   }
 
-  componentDidMount () {
-    this.timer = setTimeout(() => {
-      this.setState({ ready: true })
-    }, 75)
-  }
-
   componentWillUnmount () {
-    clearTimeout(this.timer)
     clearTimeout(this.timer1)
   }
 
@@ -157,14 +148,7 @@ export default class BookmarkIndex2 extends PureComponent {
     const { id = '' } = formData
     const { type } = this.props
     if (type !== settingMap.bookmarks) return null
-    const { ready, bookmarkType } = this.state
-    if (!ready) {
-      return (
-        <div className='pd3 aligncenter'>
-          <LoadingOutlined />
-        </div>
-      )
-    }
+    const { bookmarkType } = this.state
     const isNew = isNewBookmarkId(id)
     const keys = Object.keys(sessionConfig)
     return (

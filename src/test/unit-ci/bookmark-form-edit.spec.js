@@ -16,6 +16,44 @@ const displayed = {
   watchers: []
 }
 
+test('unvisited controls supply only their own values and never override edits', async () => {
+  const { includeDeferredFields } = await import('../../client/components/bookmark-form/common/edit-fields.js')
+  const tabs = [
+    {
+      fields: [
+        { type: 'input', name: 'host' },
+        { type: 'profileItem', name: '__profile__' },
+        { type: 'sshAgent', name: 'useSshAgent' }
+      ]
+    },
+    {
+      fields: [
+        { type: 'sshAlgorithms', name: '__sshAlgorithms__' },
+        { type: 'sshTunnels', name: '__tunnels__' },
+        { type: 'connectionHopping', name: '__hopping__' },
+        { type: 'switch', name: 'enableSftp' }
+      ]
+    }
+  ]
+  const defaults = {
+    host: 'old.example',
+    profile: 'previous',
+    useSshAgent: true,
+    agentForward: false,
+    cipher: ['custom'],
+    sshTunnels: [],
+    connectionHoppings: [],
+    enableSftp: false
+  }
+  const edits = { host: 'new.example', profile: undefined }
+  assert.deepEqual(includeDeferredFields(tabs, defaults, edits), { ...defaults, ...edits })
+
+  const serial = [{ fields: [{ name: 'baudRate' }] }, { fields: [{ name: 'terminalBackground' }] }]
+  const background = { terminalBackgroundImagePath: 'wallpaper' }
+  const initial = { baudRate: 9600, terminalBackground: background, term: 'xterm', displayRaw: false, ignoreKeyboardInteractive: false }
+  assert.deepEqual(includeDeferredFields(serial, initial, {}), { baudRate: 9600, terminalBackground: background })
+})
+
 test('renaming an imported SSH bookmark preserves the host and appearance saved by a peer', async () => {
   const { bookmarkEditFields } = await import('../../client/components/bookmark-form/common/edit-fields.js')
   const { sshFormValues } = await import('../../client/common/ssh-auth-fields.js')

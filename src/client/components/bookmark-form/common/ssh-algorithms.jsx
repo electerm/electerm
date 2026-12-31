@@ -77,6 +77,7 @@ function AlgorithmTextEditor ({ selected, supported, label, onChange }) {
 }
 
 function AlgorithmList ({ value, onChange, choices, name, id }) {
+  const [renderEditor, setRenderEditor] = useState(false)
   const dragged = useRef(null)
   // An invalid imported list is still a custom setting until the user resets it.
   const custom = Array.isArray(value) ? value.length > 0 : value != null
@@ -84,7 +85,7 @@ function AlgorithmList ({ value, onChange, choices, name, id }) {
   const selected = custom ? [...new Set(names)] : choices.defaults[name]
   const customSummary = selected.length ? `${selected[0]} (${selected.length})` : 'Invalid algorithm list'
   const supported = choices.supported[name]
-  const rows = [...new Set([...selected, ...supported])]
+  const rows = renderEditor ? [...new Set([...selected, ...supported])] : []
 
   function move (from, to) {
     if (from === null || from === to) return
@@ -95,9 +96,12 @@ function AlgorithmList ({ value, onChange, choices, name, id }) {
   }
 
   return (
-    <details className='ssh-algorithms' id={id}>
+    <details
+      className='ssh-algorithms' id={id}
+      onToggle={renderEditor ? undefined : event => { if (event.currentTarget.open) setRenderEditor(true) }}
+    >
       <summary>{custom ? customSummary : window.translate('default')}</summary>
-      <AlgorithmTextEditor selected={selected} supported={supported} label={labels[name]} onChange={onChange} />
+      {renderEditor && <AlgorithmTextEditor selected={selected} supported={supported} label={labels[name]} onChange={onChange} />}
       <div className='ssh-algorithm-list'>
         {rows.map((item, index) => {
           const enabled = index < selected.length

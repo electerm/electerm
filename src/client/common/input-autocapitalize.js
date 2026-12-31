@@ -18,16 +18,14 @@ function disableFor (el) {
 }
 
 function scan (node) {
-  if (node.nodeType !== 1) {
+  if (node.nodeType !== 1 || !node.isConnected) {
     return
   }
   if (node.matches && node.matches(selector)) {
     disableFor(node)
   }
-  const children = node.querySelectorAll && node.querySelectorAll(selector)
-  if (children) {
-    children.forEach(disableFor)
-  }
+  // Avoid walking leaf nodes (including terminal spans) on every update.
+  if (node.childElementCount) node.querySelectorAll(selector).forEach(disableFor)
 }
 
 export default function installAutoCapitalizeOff () {

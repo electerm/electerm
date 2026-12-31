@@ -313,6 +313,7 @@ export default Store => {
     }
     store.setSettingItem(qm)
     store.openSettingModal()
+    store.settingMobileView = 'content'
   }
 
   // value is null when the user cancels

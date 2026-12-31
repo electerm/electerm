@@ -1,6 +1,6 @@
-import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, useLayoutEffect, useRef, useState } from 'react'
 import { filesRef, refsStatic } from '../common/ref'
-import LazyBoundary from '../common/lazy-boundary'
+import LazyBoundary, { PanelSuspense } from '../common/lazy-boundary'
 
 export default function FileInfoModalEntry () {
   const [Modal, setModal] = useState(null)
@@ -43,9 +43,9 @@ export default function FileInfoModalEntry () {
   if (!Modal) return null
   return (
     <LazyBoundary onError={reset}>
-      <Suspense fallback={null}>
+      <PanelSuspense>
         <Modal ref={attach} />
-      </Suspense>
+      </PanelSuspense>
     </LazyBoundary>
   )
 }

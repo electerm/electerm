@@ -311,9 +311,9 @@ export default class TerminalCmdSuggestions extends Component {
   _suggestionsCacheKey = ''
 
   getSuggestions = () => {
-    // Memoize: only recompute when cmd, reverse, aiSuggestions, or props change
     const { cmd, reverse, aiSuggestions } = this.state
-    const { suggestions } = this.props
+    // Subscribe to the histories only while the list is visible.
+    const suggestions = window.store.terminalCommandSuggestions
     const cacheKey = cmd + '|' + reverse + '|' + (aiSuggestions?.length || 0) + '|' + (suggestions?.history?.length || 0) + '|' + (suggestions?.batch?.length || 0) + '|' + (suggestions?.quick?.length || 0)
     if (this._suggestionsCache && this._suggestionsCacheKey === cacheKey) {
       return this._suggestionsCache

@@ -55,7 +55,6 @@ export default auto(function CmdHistory (props) {
   // repurposed (open the right panel instead, when the history lives there) and
   // so that "move back to footer" can open it again from the store.
   const [open, setOpen] = useState(false)
-  const { terminalCommandHistory } = store
 
   useEffect(() => {
     setItemJSON(SORT_BY_FREQ_KEY, sortByFrequency)
@@ -219,7 +218,11 @@ export default auto(function CmdHistory (props) {
     window.store.moveCmdHistoryToRightPanel()
   }
 
-  const historyArray = (terminalCommandHistory || []).slice().reverse()
+  if (inline && store.rightPanelTab !== 'cmdHistory') return null
+  // A closed popover needs only its trigger. Keep the sibling
+  // command modals alive even when opened from a now dismissed list.
+  const showList = inline || open
+  const historyArray = showList ? (store.terminalCommandHistory || []).slice().reverse() : []
 
   let filtered = filterArray(historyArray, keyword)
 
@@ -385,7 +388,7 @@ export default auto(function CmdHistory (props) {
       </div>
       {renderHeader()}
       <div className='cmd-history-list' onScroll={handleListScroll}>
-        {renderList()}
+        {showList && renderList()}
       </div>
       {renderItemMenu()}
     </div>
@@ -425,9 +428,6 @@ export default auto(function CmdHistory (props) {
   // docked in the right side panel: no trigger, no popover — the right panel
   // decides when this is on screen, via store.rightPanelTab
   if (inline) {
-    if (store.rightPanelTab !== 'cmdHistory') {
-      return null
-    }
     return (
       <>
         {content}

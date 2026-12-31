@@ -73,9 +73,13 @@ export default Store => {
 
   Store.prototype.openInfoPanelAction = function () {
     const { store } = window
+    // Only a tab that's still starting or switching panes needs a retry.
+    const term = refs.get('term-' + store.activeTabId)
+    if (term?.isActiveTerminal()) return term.handleShowInfo()
     setTimeout(() => {
-      const term = refs.get('term-' + store.activeTabId)
-      term && term.handleShowInfo()
+      if (store.rightPanelVisible && store.rightPanelTab === 'info') {
+        refs.get('term-' + store.activeTabId)?.handleShowInfo()
+      }
     }, 300)
   }
 

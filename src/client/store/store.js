@@ -276,17 +276,8 @@ class Store {
     const { store } = window
     const historyCommands = store.terminalCommandHistory.map(item => item.cmd)
     const batchInputCommands = store.batchInputs || []
-    const quickCommands = (store.quickCommands || []).reduce(
-      (p, q) => {
-        return [
-          ...p,
-          ...(q.commands || [])
-            .filter(c => c.type !== 'key' && c.command)
-            .map(c => c.command)
-        ]
-      },
-      []
-    )
+    const quickCommands = (store.quickCommands || []).flatMap(q =>
+      (q.commands || []).filter(c => c.type !== 'key' && c.command).map(c => c.command))
 
     // Return raw commands
     return {

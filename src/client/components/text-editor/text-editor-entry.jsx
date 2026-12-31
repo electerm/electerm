@@ -1,5 +1,5 @@
-import { lazy, Suspense, useMemo } from 'react'
-import LazyBoundary from '../common/lazy-boundary'
+import { lazy, useMemo } from 'react'
+import LazyBoundary, { PanelSuspense } from '../common/lazy-boundary'
 
 export default function TextEditorEntry (props) {
   // one lazy component per mount: the entry is remounted (the mount latch is
@@ -14,9 +14,9 @@ export default function TextEditorEntry (props) {
   }
   return (
     <LazyBoundary onError={onError}>
-      <Suspense fallback={null}>
+      <PanelSuspense>
         <TextEditor {...props} />
-      </Suspense>
+      </PanelSuspense>
     </LazyBoundary>
   )
 }

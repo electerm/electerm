@@ -2,6 +2,7 @@ import { auto } from 'manate/react'
 import SettingsPage from './settings-page'
 import SettingAI from './setting-ai'
 import SettingCol from './col'
+import { PanelSuspense } from '../common/lazy-boundary'
 import SyncSetting from '../setting-sync/setting-sync'
 import Shortcuts from '../shortcuts/shortcuts'
 import SettingPasswords from './setting-passwords'
@@ -65,10 +66,18 @@ export default auto(function TabSettings (props) {
   } else if (sid === settingShortcutsId) {
     elem = <Shortcuts shortcuts={store.config.shortcuts} />
   } else if (sid === settingPasswordsId) {
-    elem = <SettingPasswords bookmarks={store.bookmarks} editItem={store.editItem} />
-  } else {
     elem = (
-      <SettingsPage key={sid} terminal={sid === settingTerminalId} config={store.config} store={store} />
+      <PanelSuspense>
+        <SettingPasswords bookmarks={store.bookmarks} editItem={store.editItem} />
+      </PanelSuspense>
+    )
+  } else {
+    // Non-English editors also load a component locale on first use.
+    // Keep the navigation responsive while that module resolves.
+    elem = (
+      <PanelSuspense>
+        <SettingsPage key={sid} terminal={sid === settingTerminalId} config={store.config} store={store} />
+      </PanelSuspense>
     )
   }
 
