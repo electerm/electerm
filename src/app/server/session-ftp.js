@@ -1,3 +1,4 @@
+const { FTPError } = require('basic-ftp')
 const FtpClientWrapper = require('./ftp-client')
 const { RemoteFileCopies } = require('./open-remote-file')
 const { TerminalBase } = require('./session-base')
@@ -179,7 +180,20 @@ class Ftp extends TerminalBase {
     await Promise.all([downloadPromise, uploadPromise])
   }
 
+  // Servers can list a link to a folder as a folder. DELE removes the link and
+  // is refused for a real folder.
+  async removeLink (remotePath, client) {
+    try {
+      await client.remove(remotePath)
+      return true
+    } catch (err) {
+      if (err instanceof FTPError) return false
+      throw err
+    }
+  }
+
   async removeDirectoryRecursively (remotePath, client) {
+    if (await this.removeLink(remotePath, client)) return
     const contents = await this.list(remotePath, client)
     for (const item of contents) {
       const itemPath = `${remotePath}/${item.name}`
