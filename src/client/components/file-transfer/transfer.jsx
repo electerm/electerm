@@ -19,6 +19,14 @@ import './transfer.styl'
 
 const { assign } = Object
 
+// The folder is the only queue entry that prevents a tab move. Keep it
+// there until every operation already started in this batch has settled.
+async function finishFolderBatch (tasks) {
+  const results = await Promise.allSettled(tasks)
+  const failure = results.find(result => result.status === 'rejected')
+  if (failure) throw failure.reason
+}
+
 export default class TransportAction extends Component {
   constructor (props) {
     super(props)
@@ -587,7 +595,7 @@ export default class TransportAction extends Component {
         return this.transferFileAsSubTransfer(itemTransfer)
       })
 
-      await Promise.all(promises)
+      await finishFolderBatch(promises)
     }
   }
 
@@ -618,7 +626,7 @@ export default class TransportAction extends Component {
       })
 
       // Create all folders in this batch concurrently
-      await Promise.all(createFolderPromises)
+      await finishFolderBatch(createFolderPromises)
     }
 
     // Step 2: Process contents of each folder sequentially

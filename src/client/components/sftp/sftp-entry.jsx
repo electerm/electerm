@@ -520,7 +520,7 @@ export default class Sftp extends Component {
     // A refresh already in flight may have captured the old name. Replace
     // that read immediately, but do not interrupt a move to another folder.
     if (request && request.path !== path) request.refreshOnFailure = true
-    else this.remoteList()
+    else return this.remoteList()
   }
 
   confirmDelete = (files) => {

@@ -392,11 +392,32 @@ test('FTP keeps its worker, account and folders on detach and drop into an exist
     const rename = localList.locator('.sftp-item input')
     await localList.locator('.real-file-item').first().evaluate(el => window.filesRef.get(el.id).doRename())
     await rename.fill('renaming.txt')
-    await localList.evaluate(el => { el.scrollTop = el.scrollHeight })
-    await expect(rename).toHaveCount(0)
-    await localList.evaluate(el => { el.scrollTop = 0 })
-    await expect(rename).toHaveValue('renaming.txt')
+    const scrollBack = async () => {
+      await localList.evaluate(el => { el.scrollTop = el.scrollHeight })
+      await expect(rename).toHaveCount(0)
+      await localList.evaluate(el => { el.scrollTop = 0 })
+      await expect(rename).toHaveValue('renaming.txt')
+    }
+    await scrollBack()
+    // Recreating the row during a pending save must not submit it twice.
+    await first.evaluate(() => {
+      const original = window.fs.rename
+      const waiting = new Promise(resolve => { window.finishSave = resolve })
+      window.saveCount = 0
+      window.fs.rename = async (...args) => {
+        window.saveCount++
+        await waiting
+        window.fs.rename = original
+        return original(...args)
+      }
+    })
     await rename.blur()
+    await scrollBack()
+    await rename.blur()
+    expect(await first.evaluate(() => {
+      window.finishSave()
+      return window.saveCount
+    })).toBe(1)
     await expect.poll(() => fs.existsSync(path.join(local, 'renaming.txt'))).toBe(true)
     await checkEditorBlocksMove(first, id, 'sample.txt', 'sample')
     // Only the worker still has the original credentials.

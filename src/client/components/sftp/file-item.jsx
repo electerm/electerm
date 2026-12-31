@@ -55,6 +55,8 @@ const fileItemCls = 'sftp-item'
 const onDragCls = 'sftp-ondrag'
 const onDragOverCls = 'sftp-dragover'
 const onMultiDragCls = 'sftp-dragover-multi'
+// The same draft can move to a new virtual row while its save is pending.
+const savingDrafts = new WeakSet()
 
 export default class FileSection extends React.Component {
   constructor (props) {
@@ -407,7 +409,7 @@ export default class FileSection extends React.Component {
       .then(() => true)
       .catch(window.store.onError)
     if (res) {
-      this.props.localList()
+      await this.props.localList()
     }
   }
 
@@ -507,8 +509,8 @@ export default class FileSection extends React.Component {
   }
 
   handleBlur = async () => {
-    if (this.saving) return
     const { file } = this
+    if (savingDrafts.has(file)) return
     const { nameTemp, name, type, id } = file
     if (name === nameTemp) {
       // Edit ended without a change, so nothing will refresh the list and
@@ -518,11 +520,11 @@ export default class FileSection extends React.Component {
       return
     }
     if (!this.canStartFileAction()) return
-    this.saving = true
+    savingDrafts.add(file)
     try {
       await this.props.trackFileAction(id ? this.rename(name, nameTemp) : this.createNew(file))
     } finally {
-      this.saving = false
+      savingDrafts.delete(file)
     }
   }
 
@@ -536,7 +538,7 @@ export default class FileSection extends React.Component {
     const p1 = fileEntryPath({ type: typeMap.local, path: localPath, name: oldname })
     const p2 = fileInputPath(typeMap.local, localPath, newname)
     await window.fs.rename(p1, p2).catch(window.store.onError)
-    this.props.localList()
+    await this.props.localList()
   }
 
   remoteRename = async (oldname, newname) => {
@@ -545,14 +547,15 @@ export default class FileSection extends React.Component {
     const p2 = fileInputPath(typeMap.remote, remotePath, newname)
     try {
       await sftp.rename(p1, p2)
-      this.props.refreshAfterRemoval([{ path: remotePath, name: oldname }])
+      await this.props.refreshAfterRemoval([{ path: remotePath, name: oldname }])
     } catch (error) {
       window.store.onError(error)
-      this.props.remoteList()
+      await this.props.remoteList()
     }
   }
 
   handleChange = e => {
+    if (savingDrafts.has(this.file)) return
     const nameTemp = e.target.value
     this.props.modifier({ [this.file.type + 'Draft']: { ...this.file, nameTemp } })
   }
