@@ -22,9 +22,12 @@ export function watchShortcutKeyboard (onKeyboard) {
 
   function onFocusIn (ev) {
     if (!ev.target.closest?.('.term-wrap')) return
-    // Switching from a form to xterm can leave the keyboard open, with no
-    // second resize. Consume the previous signal before rebasing the height.
-    if (pending && window.store.inActiveTerminal) show()
+    // A form can hand focus to xterm with no further resize. Rotation
+    // invalidates the old baseline, but an overlay keyboard still covers
+    // part of the new layout. Exclude a zoomed visual viewport.
+    const overlay = isMobileClient() && (vv.scale ?? 1) === 1 &&
+      Math.abs(window.innerWidth - vv.width) < 20 && window.innerHeight - vv.height > KEYBOARD_MIN
+    if ((pending || overlay) && window.store.inActiveTerminal) show()
     baseline = { height: vv.height, width: vv.width }
   }
 
@@ -35,13 +38,24 @@ export function watchShortcutKeyboard (onKeyboard) {
   }
 
   function onResize () {
-    pending = false
-    // Rotation and split view also change the width.
-    if (Math.abs(vv.width - baseline.width) >= 20 || baseline.height - vv.height <= KEYBOARD_MIN) return
-    // Android shrinks the layout viewport too. Require a recent touch to
-    // distinguish its keyboard from a desktop window being resized.
+    if (Math.abs(vv.width - baseline.width) >= 20) {
+      // On Android there is no overlay gap to sample after rotation.
+      // If the new width matches the old full height (allow for browser
+      // chrome), use the old width to check whether the keyboard stayed up.
+      if (!pending || (vv.scale ?? 1) !== 1 || Math.abs(vv.width - baseline.height) >= KEYBOARD_MIN) {
+        pending = false
+        return
+      }
+      baseline = { height: baseline.width, width: vv.width }
+    }
+    if (baseline.height - vv.height <= KEYBOARD_MIN) {
+      pending = false
+      return
+    }
+    // Android resizes the layout like a desktop window. Require a touch
+    // when the keyboard opens, but it may change height much later.
     const layoutShrunk = window.innerHeight < baseline.height - KEYBOARD_MIN
-    if (layoutShrunk && Date.now() - lastTouchAt >= TOUCH_GRACE_MS) return
+    if (!pending && layoutShrunk && Date.now() - lastTouchAt >= TOUCH_GRACE_MS) return
     // A modal or search field can have focus over an active terminal.
     // Avoid importing and mounting the bar during those keyboard animations.
     if (isMobileClient() && (!window.store.inActiveTerminal || !document.activeElement?.closest('.term-wrap'))) {
@@ -70,6 +84,12 @@ export function watchShortcutOffset (setOffset) {
   let width = 0
 
   function sync () {
+    // A pinch can shrink and pan the viewport while the bar is hidden.
+    // Wait for normal scale before sampling the keyboard offset again.
+    if ((vv.scale ?? 1) !== 1 && isMobileClient()) {
+      setOffset(0)
+      return
+    }
     if (vv.offsetTop <= 1 || (!width && isMobileClient())) {
       height = window.innerHeight
       width = vv.width

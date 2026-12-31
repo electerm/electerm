@@ -3,7 +3,7 @@
  */
 import { bookmarkFormValues } from './common/init-values.js'
 import { syncSavedSshIdentity } from '../../common/ssh-auth-fields.js'
-import { startTransition, useEffect, useState, useRef } from 'react'
+import { startTransition, useEffect, useLayoutEffect, useState, useRef } from 'react'
 import { Form, Tabs } from 'antd'
 import message from '../common/message'
 import { renderFormItem } from './common/fields'
@@ -39,6 +39,20 @@ function FieldRules ({ fields }) {
   ))
 }
 
+// Ant preserves values across unmounts, but errors belong to the Form.Item.
+// Read them while FieldRules is still mounted and give them to the real inputs.
+function RestoreFieldErrors ({ fields, children }) {
+  const form = Form.useFormInstance()
+  const [errors] = useState(() => {
+    const names = fields.filter(field => field.rules).map(field => field.name)
+    return names.length ? form.getFieldsError(names).filter(field => field.errors.length) : []
+  })
+  useLayoutEffect(() => {
+    if (errors.length) form.setFields(errors)
+  }, [form, errors])
+  return children
+}
+
 // Mount the connection fields through the SSH port first. Give input
 // priority while the remaining rows mount.
 const initialRows = 7
@@ -48,7 +62,9 @@ function RemainingRows ({ fields, children }) {
   useEffect(() => {
     startTransition(() => setReady(true))
   }, [])
-  return ready ? children : <FieldRules fields={fields} />
+  return ready
+    ? <RestoreFieldErrors fields={fields}>{children}</RestoreFieldErrors>
+    : <FieldRules fields={fields} />
 }
 
 function BookmarkTabs ({ tabs, renderTabBody }) {
@@ -56,21 +72,20 @@ function BookmarkTabs ({ tabs, renderTabBody }) {
   const items = tabs.map(tab => ({
     key: tab.key,
     label: tab.label,
-    children: visited.includes(tab.key) ? renderTabBody(tab) : null
+    // Keep the lightweight rules inside their pane until its inputs mount.
+    forceRender: tab.fields.some(field => field.rules),
+    children: visited.includes(tab.key) ? renderTabBody(tab) : <FieldRules fields={tab.fields} />
   }))
   return (
-    <>
-      {tabs.map(tab => visited.includes(tab.key) ? null : <FieldRules key={tab.key} fields={tab.fields} />)}
-      <Tabs
-        className='bf-tabs'
-        items={items}
-        animated={false}
-        tabBarGutter={0}
-        onChange={key => {
-          if (!visited.includes(key)) setVisited([...visited, key])
-        }}
-      />
-    </>
+    <Tabs
+      className='bf-tabs'
+      items={items}
+      animated={false}
+      tabBarGutter={0}
+      onChange={key => {
+        if (!visited.includes(key)) setVisited([...visited, key])
+      }}
+    />
   )
 }
 
@@ -368,9 +383,11 @@ export default function FormRenderer ({ config, props, onForm }) {
   )
 
   // Settings-panel look: each tab is one card of labelled rows
-  // Existing login scripts have nested prompt/response validators in the
-  // editor itself. Register those before even an immediate Save or Connect.
-  const deferRows = tabs.length > 1 && !props.formData.runScripts?.length
+  // Only SSH Expect steps need nested prompt/response validators before
+  // an immediate Save or Connect. New bookmarks save an empty command row.
+  const hasExpect = config.key === 'ssh' && Array.isArray(initialValues.runScripts) &&
+    initialValues.runScripts.some(step => step?.type === 'expect')
+  const deferRows = tabs.length > 1 && !hasExpect
   const renderTabBody = tab => {
     const rows = renderFields(tab.fields)
     if (deferRows && tab === tabs[0] && rows.length > initialRows) {
@@ -381,7 +398,12 @@ export default function FormRenderer ({ config, props, onForm }) {
         </div>
       )
     }
-    return <div className='bf-card'>{rows}</div>
+    const deferred = tabs.length > 1 && tab !== tabs[0] && tab.fields.some(field => field.rules)
+    return (
+      <div className='bf-card'>
+        {deferred ? <RestoreFieldErrors fields={tab.fields}>{rows}</RestoreFieldErrors> : rows}
+      </div>
+    )
   }
 
   const content = tabs.length > 1

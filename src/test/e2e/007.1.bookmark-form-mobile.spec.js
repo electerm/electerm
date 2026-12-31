@@ -149,9 +149,29 @@ test('mobile panels mount on demand and preserve unvisited fields and drafts', a
     await expect(page.locator('#ssh-form_description')).toBeAttached()
     await expect(host).toHaveValue('127.0.0.4')
     await save.click()
-    await expect.poll(() => page.evaluate(() =>
-      window.store.bookmarks.find(item => item.host === '127.0.0.4'))
-    ).toMatchObject({ enableSsh: true, enableSftp: true, sshTunnels: [] })
+    const created = () => page.evaluate(() => window.store.bookmarks.find(item => item.host === '127.0.0.4'))
+    await expect.poll(created).toMatchObject({
+      enableSsh: true, enableSftp: true, sshTunnels: [], runScripts: [{ delay: 500, script: '' }]
+    })
+    await page.evaluate(() => window.store.hideSettingModal())
+    await expect(host).toHaveCount(0)
+
+    // Inspect the first render that makes Save available, before later rows mount.
+    const openAndCheckField = (id, selector) => page.evaluate(({ id, selector }) => {
+      const record = window.store.bookmarks.find(item => item.id === id)
+      return new Promise(resolve => {
+        const observer = new window.MutationObserver(() => {
+          if (!document.querySelector('.bf-actions')) return
+          observer.disconnect()
+          resolve(!!document.querySelector(selector))
+        })
+        observer.observe(document.body, { childList: true, subtree: true })
+        window.store.openBookmarkEdit(record)
+      })
+    }, { id, selector })
+    // Saving the default empty command shouldn't slow down the next open.
+    expect(await openAndCheckField((await created()).id, '#ssh-form_description')).toBe(false)
+    await expect(page.locator('#ssh-form_description')).toBeAttached()
     await page.evaluate(() => window.store.hideSettingModal())
     await expect(host).toHaveCount(0)
 
@@ -206,7 +226,7 @@ test('mobile panels mount on demand and preserve unvisited fields and drafts', a
     // Imported settings still need validation before their tab ever opens.
     await page.evaluate(() => window.store.hideSettingModal())
     await expect(host).toHaveCount(0)
-    const scriptsReady = await page.evaluate(() => {
+    await page.evaluate(() => {
       const record = {
         id: 'mobile-invalid',
         type: 'ssh',
@@ -214,21 +234,13 @@ test('mobile panels mount on demand and preserve unvisited fields and drafts', a
         username: 'sample',
         port: 22,
         runScripts: [{ type: 'expect', prompt: 'Ready?', response: 'yes' }],
-        proxy: 'a'.repeat(1025)
+        proxy: 'a'.repeat(1025),
+        fontFamily: 'a'.repeat(131)
       }
       window.store.addItem(record, 'bookmarks')
-      // Nested script validation must be present as soon as Save is available.
-      return new Promise(resolve => {
-        const observer = new window.MutationObserver(() => {
-          if (!document.querySelector('.bf-actions')) return
-          observer.disconnect()
-          resolve(!!document.querySelector('.bf-card input[aria-label="Prompt"]'))
-        })
-        observer.observe(document.body, { childList: true, subtree: true })
-        window.store.openBookmarkEdit(record)
-      })
     })
-    expect(scriptsReady).toBe(true)
+    // Nested prompt and response validators must be present immediately.
+    expect(await openAndCheckField('mobile-invalid', '.bf-card input[aria-label="Prompt"]')).toBe(true)
     await host.fill('127.0.0.3')
     await save.click()
     await expect(page.locator('.message-item.warning .message-content')).toContainText('1024')
@@ -236,7 +248,11 @@ test('mobile panels mount on demand and preserve unvisited fields and drafts', a
       window.store.bookmarks.find(item => item.id === 'mobile-invalid').host)
     expect(await invalidHost()).toBe('127.0.0.1')
     await tabs.nth(1).click()
+    const errors = page.locator('.bf-card .ant-form-item-explain-error')
+    await expect(errors).toHaveText(['1024 chars max', '130 chars max'])
     await page.locator('#ssh-form_proxy').fill('socks5://127.0.0.1:9092')
+    await page.locator('#ssh-form_fontFamily').fill('monospace')
+    await expect(errors).toHaveCount(0)
     await save.click()
     await expect.poll(invalidHost).toBe('127.0.0.3')
   } finally {
