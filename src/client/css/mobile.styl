@@ -1,3 +1,9 @@
+// Let taps activate controls without waiting for double-tap zoom. Keep
+// scrolling, pinch zoom and the terminal/drag surfaces' own gesture rules.
+.mobile-client
+  :where(button, a, input, textarea, select, label, [role="button"], [role="tab"], .ant-select, .control-icon, .item-list-unit, .pointer)
+    touch-action manipulation
+
 // ---------------------------------------------------------------------------
 // Mobile UI driven by store.isMobile (is-mobile class on root)
 // Breakpoint: 600px (see mobileBreakpoint in constants.js)

@@ -1,6 +1,7 @@
 import { Button, Empty, Tabs } from 'antd'
 import { CloseOutlined, HistoryOutlined, SwapOutlined } from '@ant-design/icons'
-import { createContext, lazy, Suspense, useContext } from 'react'
+import { createContext, lazy, useContext } from 'react'
+import { PanelSuspense } from '../common/lazy-boundary'
 import { auto } from 'manate/react'
 import Transports from './transfer-list-control'
 
@@ -29,7 +30,7 @@ export default auto(function TransferModal ({ onClose, showEmpty = false }) {
       icon: <HistoryOutlined />,
       label: e('transferHistory'),
       children: transferHistory.length
-        ? <Suspense fallback={null}><TransportHistory /></Suspense>
+        ? <PanelSuspense><TransportHistory /></PanelSuspense>
         : empty
     })
   }

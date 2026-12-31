@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { startTransition, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, ConfigProvider, Empty, Input, InputNumber, Segmented, Select, Switch } from 'antd'
 import { CodeOutlined, SlidersOutlined } from '@ant-design/icons'
 import { isSettingAvailable } from '../../common/setting-options'
@@ -76,6 +76,12 @@ function SettingsEditor ({ terminal, config, store, validationMessages }) {
   }
   const [query, setQuery] = useState('')
   const [mode, setMode] = useState('form')
+  // Show the top sections first. Build the rest at lower priority, but
+  // always make every section available to search, jump and JSON editing.
+  const [allSections, setAllSections] = useState(false)
+  useEffect(() => {
+    startTransition(() => setAllSections(true))
+  }, [])
   const catalog = useMemo(pageSettings, [config.language, config.theme])
   const fields = {}
   const values = {}
@@ -112,6 +118,7 @@ function SettingsEditor ({ terminal, config, store, validationMessages }) {
   const searchLabel = `${e('search')} · ${e('common')} / ${e('terminal')}`
   const resetLabel = e('resetAllToDefault')
   const showReset = !query.trim() || terms.every(term => resetLabel.toLowerCase().includes(term))
+  const visibleSections = allSections || searching ? sections : sections.slice(0, 2)
 
   function jumpToSection (section) {
     const scroller = header.current.closest('.setting-col-content')
@@ -141,6 +148,7 @@ function SettingsEditor ({ terminal, config, store, validationMessages }) {
           <Select
             aria-label={e('settingsJumpToSection')} placeholder={e('settingsJumpToSection')} value={null}
             onChange={jumpToSection} popupMatchSelectWidth={false}
+            onOpenChange={allSections ? undefined : () => setAllSections(true)}
             options={sections.map(({ title }, i) => ({ value: i, label: title }))}
           />
         )}
@@ -149,7 +157,7 @@ function SettingsEditor ({ terminal, config, store, validationMessages }) {
         ? <SettingsJson fields={fields} values={values} store={store} validationMessages={validationMessages} />
         : (
           <>
-            {sections.map((group, i) => (
+            {visibleSections.map((group, i) => (
               <SettingsSection key={group.title} id={'preferences-section-' + i} title={group.title}>
                 {group.rows.map(row => {
                   const help = row.help || terminalSettingWikiLinks[row.key]
@@ -167,7 +175,7 @@ function SettingsEditor ({ terminal, config, store, validationMessages }) {
               </SettingsSection>
             ))}
             {!sections.length && !showReset && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />}
-            {showReset && <Button className='preferences-reset' onClick={reset}>{resetLabel}</Button>}
+            {showReset && visibleSections.length === sections.length && <Button className='preferences-reset' onClick={reset}>{resetLabel}</Button>}
           </>
           )}
     </div>

@@ -11,6 +11,12 @@ export default function InputAutoFocus (props) {
 
   useEffect(() => {
     if (inputRef.current && !(skipOnMobile && window.store?.isMobile)) {
+      // Widening Settings can mount the editor while a list search is
+      // active. Keep further keystrokes in that search.
+      const list = document.activeElement?.closest('.setting-row-left')
+      const input = inputRef.current.input || inputRef.current
+      if (list && document.activeElement.matches('input, textarea') &&
+        input.closest?.('.setting-row-right')?.parentElement === list.parentElement) return
       const { value } = props
       if (value && selectall && isFirstRender.current) {
         inputRef.current.focus()

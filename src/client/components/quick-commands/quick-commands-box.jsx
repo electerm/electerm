@@ -71,6 +71,15 @@ export default auto(function QuickCommandsFooterBox (props) {
     'rightPanelWidth',
     'isMobile'
   ])
+  // Dormant while the panel is docked: the box would otherwise float over the
+  // terminal with nothing to show for it, and a pin left on would keep
+  // reserving the strip of height it occupies (see layout.jsx).
+  // Check before collecting tags, filtering, sorting and building rows.
+  const visible = inline
+    ? store.rightPanelTab === 'quickCommands'
+    : !quickCommandsInRightPanel && (openQuickCommandBar || pinnedQuickCommandBar) && inActiveTerminal
+  if (!visible) return null
+
   const all = store.currentQuickCommands
   const quickCommandTags = getQuickCommandTags(all)
 
@@ -383,25 +392,11 @@ export default auto(function QuickCommandsFooterBox (props) {
   // docked in the right side panel: no floating box, no pin/close of its own —
   // the right panel decides when this is on screen, via store.rightPanelTab
   if (inline) {
-    if (store.rightPanelTab !== 'quickCommands') {
-      return null
-    }
     return (
       <div className='qm-panel-in-right-panel'>
         {content}
       </div>
     )
-  }
-
-  // Dormant while the panel is docked: the box would otherwise float over the
-  // terminal with nothing to show for it, and a pin left on would keep
-  // reserving the strip of height it occupies (see layout.jsx).
-  if (
-    quickCommandsInRightPanel ||
-    (!openQuickCommandBar && !pinnedQuickCommandBar) ||
-    !inActiveTerminal
-  ) {
-    return null
   }
 
   return (

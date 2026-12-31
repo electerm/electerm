@@ -193,7 +193,7 @@ function renderCustomItem (item, form, ctxProps) {
         />
       )
     case 'proxy':
-      return <ProxyField key={name} bookmarks={ctxProps.bookmarks} />
+      return <ProxyField key={name} rules={item.rules} bookmarks={ctxProps.bookmarks} />
     case 'vvFile':
       return <VvFileField key={name} form={form} />
     case 'hostCheck':

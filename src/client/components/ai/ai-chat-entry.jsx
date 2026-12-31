@@ -1,5 +1,5 @@
-import { lazy, Suspense, useState } from 'react'
-import LazyBoundary from '../common/lazy-boundary'
+import { lazy, useState } from 'react'
+import LazyBoundary, { PanelSuspense } from '../common/lazy-boundary'
 
 const AIChat = lazy(() => import('./ai-chat'))
 
@@ -12,9 +12,9 @@ export default function AIChatEntry (props) {
 
   return (
     <LazyBoundary>
-      <Suspense fallback={null}>
+      <PanelSuspense>
         <AIChat {...props} />
-      </Suspense>
+      </PanelSuspense>
     </LazyBoundary>
   )
 }

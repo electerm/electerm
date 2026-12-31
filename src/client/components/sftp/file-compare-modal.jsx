@@ -3,7 +3,7 @@
  * and an optional code/content diff tab for text files
  */
 
-import React, { lazy, Suspense } from 'react'
+import React, { lazy } from 'react'
 import { Spin, Tabs } from 'antd'
 import Modal from '../common/modal'
 import { fileEntryPath } from '../../common/resolve'
@@ -12,7 +12,7 @@ import { mode2permission, permission2mode } from '../../common/mode2permission'
 import FileIcon from './file-icon'
 import { formatFileSize } from './file-size'
 import { refsStatic } from '../common/ref'
-import LazyBoundary from '../common/lazy-boundary'
+import LazyBoundary, { PanelSuspense } from '../common/lazy-boundary'
 import './file-compare-modal.styl'
 
 const e = window.translate
@@ -170,9 +170,9 @@ export default class FileCompareModal extends React.PureComponent {
         label: e('code'),
         children: (
           <LazyBoundary>
-            <Suspense fallback={<Loading />}>
+            <PanelSuspense fallback={<Loading />}>
               <CodeCompare file1={file1} file2={file2} tab={tab} />
-            </Suspense>
+            </PanelSuspense>
           </LazyBoundary>
         )
       }

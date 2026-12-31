@@ -8,12 +8,12 @@
  * here as well.
  */
 
-import { lazy, Suspense } from 'react'
+import { lazy } from 'react'
 import {
   Modal,
   Spin
 } from 'antd'
-import LazyBoundary from '../common/lazy-boundary'
+import LazyBoundary, { PanelSuspense } from '../common/lazy-boundary'
 import generate from '../../common/uid'
 
 const QuickCommandForm = lazy(() => import('./quick-commands-form'))
@@ -44,7 +44,7 @@ export default function QuickCommandCreateModal (props) {
       width={560}
     >
       <LazyBoundary>
-        <Suspense
+        <PanelSuspense
           fallback={(
             <div className='pd3 aligncenter'>
               <Spin />
@@ -57,7 +57,7 @@ export default function QuickCommandCreateModal (props) {
             onSaved={onClose}
             onMissingAIConfig={() => store.toggleAIConfig()}
           />
-        </Suspense>
+        </PanelSuspense>
       </LazyBoundary>
     </Modal>
   )

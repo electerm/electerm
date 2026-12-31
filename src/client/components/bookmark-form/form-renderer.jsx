@@ -3,7 +3,7 @@
  */
 import { bookmarkFormValues } from './common/init-values.js'
 import { syncSavedSshIdentity } from '../../common/ssh-auth-fields.js'
-import { useEffect, useState, useRef } from 'react'
+import { startTransition, useEffect, useLayoutEffect, useState, useRef } from 'react'
 import { Form, Tabs } from 'antd'
 import message from '../common/message'
 import { renderFormItem } from './common/fields'
@@ -24,6 +24,70 @@ import getProxy from '../../common/get-proxy'
 import newTerm from '../../common/new-terminal'
 import { isValidIP } from '../../common/is-ip'
 import { action as manateAction } from 'manate'
+
+// Ant Form validates only registered fields. Keep the rules for unvisited
+// advanced settings (including imported values) without mounting controls.
+function DeferredField () {
+  return null
+}
+
+function FieldRules ({ fields }) {
+  return fields.filter(field => field.rules).map(({ name, rules }) => (
+    <Form.Item key={name} name={name} rules={rules} noStyle>
+      <DeferredField />
+    </Form.Item>
+  ))
+}
+
+// Ant preserves values across unmounts, but errors belong to the Form.Item.
+// Read them while FieldRules is still mounted and give them to the real inputs.
+function RestoreFieldErrors ({ fields, children }) {
+  const form = Form.useFormInstance()
+  const [errors] = useState(() => {
+    const names = fields.filter(field => field.rules).map(field => field.name)
+    return names.length ? form.getFieldsError(names).filter(field => field.errors.length) : []
+  })
+  useLayoutEffect(() => {
+    if (errors.length) form.setFields(errors)
+  }, [form, errors])
+  return children
+}
+
+// Mount the connection fields through the SSH port first. Give input
+// priority while the remaining rows mount.
+const initialRows = 7
+
+function RemainingRows ({ fields, children }) {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    startTransition(() => setReady(true))
+  }, [])
+  return ready
+    ? <RestoreFieldErrors fields={fields}>{children}</RestoreFieldErrors>
+    : <FieldRules fields={fields} />
+}
+
+function BookmarkTabs ({ tabs, renderTabBody }) {
+  const [visited, setVisited] = useState([tabs[0].key])
+  const items = tabs.map(tab => ({
+    key: tab.key,
+    label: tab.label,
+    // Keep the lightweight rules inside their pane until its inputs mount.
+    forceRender: tab.fields.some(field => field.rules),
+    children: visited.includes(tab.key) ? renderTabBody(tab) : <FieldRules fields={tab.fields} />
+  }))
+  return (
+    <Tabs
+      className='bf-tabs'
+      items={items}
+      animated={false}
+      tabBarGutter={0}
+      onChange={key => {
+        if (!visited.includes(key)) setVisited([...visited, key])
+      }}
+    />
+  )
+}
 
 export default function FormRenderer ({ config, props, onForm }) {
   const initialValues = config.initValues(props)
@@ -47,10 +111,14 @@ export default function FormRenderer ({ config, props, onForm }) {
   }, [onForm, form])
 
   useEffect(() => {
-    const init = config.initValues(props)
+    const init = initialValues
     // Compare the same shape we submit, even when the displayed host is
     // a full Remote URL and the saved address has separate room and port.
+    const firstMount = !lastSaved.current
     lastSaved.current = normalizeBookmark(copy(config.formValues ? config.formValues(init) : init))
+    // Form already installed these initialValues. resetFields would remount
+    // every input, start effects twice and steal focus from the first tap.
+    if (firstMount) return
     action.current = 'submit'
     form.resetFields()
     form.setFieldsValue(init)
@@ -168,10 +236,10 @@ export default function FormRenderer ({ config, props, onForm }) {
   }
 
   const handleSubmit = async (evt, res, isTest = false) => {
-    if (res.enableSsh === false && res.enableSftp === false) {
+    const obj = bookmarkFormValues(config, form, res, props.formData)
+    if (config.key === 'ssh' && obj.enableSsh === false && obj.enableSftp === false) {
       return message.warning('SSH and SFTP all disabled')
     }
-    const obj = bookmarkFormValues(config, form, res, props.formData)
     if (!obj.terminalBackground?.terminalBackgroundImagePath) {
       delete obj.terminalBackground
     }
@@ -315,36 +383,45 @@ export default function FormRenderer ({ config, props, onForm }) {
   )
 
   // Settings-panel look: each tab is one card of labelled rows
-  const renderTabBody = tab => (
-    <div className='bf-card'>{renderFields(tab.fields)}</div>
-  )
-
-  let content = null
-  if (tabs.length <= 1) {
-    content = renderTabBody(tabs.length === 1 ? tabs[0] : { fields: config.fields })
-  } else {
-    const items = tabs.map(tab => ({
-      key: tab.key,
-      label: tab.label,
-      forceRender: true,
-      children: renderTabBody(tab)
-    }))
-    content = (
-      <Tabs
-        className='bf-tabs'
-        items={items}
-        animated={false}
-        tabBarGutter={0}
-      />
+  // Only SSH Expect steps need nested prompt/response validators before
+  // an immediate Save or Connect. New bookmarks save an empty command row.
+  const hasExpect = config.key === 'ssh' && Array.isArray(initialValues.runScripts) &&
+    initialValues.runScripts.some(step => step?.type === 'expect')
+  const deferRows = tabs.length > 1 && !hasExpect
+  const renderTabBody = tab => {
+    const rows = renderFields(tab.fields)
+    if (deferRows && tab === tabs[0] && rows.length > initialRows) {
+      return (
+        <div className='bf-card'>
+          {rows.slice(0, initialRows)}
+          <RemainingRows fields={tab.fields.slice(initialRows)}>{rows.slice(initialRows)}</RemainingRows>
+        </div>
+      )
+    }
+    const deferred = tabs.length > 1 && tab !== tabs[0] && tab.fields.some(field => field.rules)
+    return (
+      <div className='bf-card'>
+        {deferred ? <RestoreFieldErrors fields={tab.fields}>{rows}</RestoreFieldErrors> : rows}
+      </div>
     )
   }
+
+  const content = tabs.length > 1
+    ? <BookmarkTabs tabs={tabs} renderTabBody={renderTabBody} />
+    : renderTabBody(tabs[0] || { fields: config.fields })
   const formName = `${config.key}-form`
   return (
     <Form
       form={form}
       onFinish={handleFinish}
-      onFinishFailed={({ outOfDate }) => {
-        if (!outOfDate) action.current = 'submit'
+      onFinishFailed={({ outOfDate, errorFields }) => {
+        if (outOfDate) return
+        action.current = 'submit'
+        const error = errorFields?.[0]
+        // An unvisited tab has no visible field to display its error.
+        if (error && !form.getFieldInstance(error.name)) {
+          message.warning(window.translate(error.name[0]) + ': ' + error.errors[0])
+        }
       }}
       initialValues={initialValues}
       name={formName}

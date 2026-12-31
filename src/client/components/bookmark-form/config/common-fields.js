@@ -212,7 +212,8 @@ export const commonFields = {
 
   proxy: {
     type: 'proxy',
-    name: '__proxy__',
+    name: 'proxy',
+    rules: [{ max: 1024, message: '1024 chars max' }],
     label: () => e('proxy')
   },
 

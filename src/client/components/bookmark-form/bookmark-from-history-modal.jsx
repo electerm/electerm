@@ -3,7 +3,8 @@
  */
 
 import { upgradeSshBookmark } from '../../common/ssh-auth-fields.js'
-import React, { lazy, Suspense } from 'react'
+import React, { lazy } from 'react'
+import { PanelSuspense } from '../common/lazy-boundary'
 import { Button } from 'antd'
 import message from '../common/message'
 import { PlusOutlined } from '@ant-design/icons'
@@ -121,13 +122,13 @@ export default class BookmarkFromHistoryModal extends React.PureComponent {
       <Modal {...modalProps}>
         <div className='bookmark-from-history-modal pd2'>
           <div className='pd1b'>
-            <Suspense fallback={null}>
+            <PanelSuspense>
               <AICategorySelect
                 bookmarkGroups={categories}
                 value={selectedCategory}
                 onChange={(val) => this.setState({ selectedCategory: val })}
               />
-            </Suspense>
+            </PanelSuspense>
           </div>
           <div className='pd1b'>
             <pre className='bookmark-json-preview'>

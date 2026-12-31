@@ -40,17 +40,10 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
   const [tab, setTab] = useState('widgets') // widgets, online or instances
   const [widgets, setWidgets] = useState([])
   const [keyword, setKeyword] = useState('')
-  const [ready, setReady] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setReady(true)
-    }, 200)
     loadWidgets()
-    return () => {
-      clearTimeout(timer)
-    }
   }, [])
 
   const loadWidgets = async () => {
@@ -329,10 +322,6 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
         onClickItem={onClickWidgetInstance}
       />
     )
-  }
-
-  if (!ready) {
-    return null
   }
 
   return (

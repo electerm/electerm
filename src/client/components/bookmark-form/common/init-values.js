@@ -5,6 +5,7 @@ import { isNewBookmarkId, authTypeMap } from '../../../common/constants.js'
 import { getColorFromCategory, getIconFromCategory } from '../../../common/get-category-color.js'
 import findBookmarkGroupId from '../../../common/find-bookmark-group-id.js'
 import { sshFormValues } from '../../../common/ssh-auth-fields.js'
+import { includeDeferredFields } from './edit-fields.js'
 import deepCopy from 'json-deep-copy'
 
 /**
@@ -99,6 +100,8 @@ export function getAuthTypeDefault (props) {
 }
 
 export function bookmarkFormValues (config, form, values, formData) {
+  const tabs = typeof config.tabs === 'function' ? config.tabs() : config.tabs
+  if (tabs?.length > 1) values = includeDeferredFields(tabs, form.getFieldsValue(true), values)
   if (config.key === 'ssh') return sshFormValues(form, values, formData)
   const merged = { ...formData, ...values }
   return config.formValues ? config.formValues(merged) : merged

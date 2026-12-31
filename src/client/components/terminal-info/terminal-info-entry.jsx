@@ -1,7 +1,7 @@
-import { lazy, Suspense } from 'react'
+import { lazy } from 'react'
 import { auto } from 'manate/react'
 import { getRemoteMonitorTab } from '../remote-monitor/visibility'
-import LazyBoundary from '../common/lazy-boundary'
+import LazyBoundary, { PanelSuspense } from '../common/lazy-boundary'
 
 const TerminalInfo = lazy(() => import('./terminal-info'))
 
@@ -11,9 +11,9 @@ export default auto(function TerminalInfoEntry (props) {
 
   return (
     <LazyBoundary>
-      <Suspense fallback={null}>
+      <PanelSuspense>
         <TerminalInfo {...props} />
-      </Suspense>
+      </PanelSuspense>
     </LazyBoundary>
   )
 })

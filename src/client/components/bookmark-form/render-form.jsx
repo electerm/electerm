@@ -7,5 +7,6 @@ import FormRenderer from './form-renderer'
 
 export default function renderForm (type, props, onForm) {
   const conf = sessionConfig[type] || sessionConfig[connectionMap.ssh]
-  return <FormRenderer config={conf} props={props} onForm={onForm} />
+  // Each protocol owns a separate form store, including unvisited fields.
+  return <FormRenderer key={conf.key} config={conf} props={props} onForm={onForm} />
 }

@@ -55,9 +55,10 @@ import './touch-drag.styl'
 import './wrapper.styl'
 import TerminalInfo from '../terminal-info/terminal-info-entry'
 import ShortcutBarEntry from '../terminal/shortcut-bar-entry'
-import LazyBoundary from '../common/lazy-boundary'
+import LazyBoundary, { PanelSuspense } from '../common/lazy-boundary'
 import { isRemoteMonitorBarVisible } from '../remote-monitor/visibility'
 import '../../common/fs.js'
+import { isMobileClient } from '../../common/mobile-client.js'
 import installAutoCapitalizeOff from '../../common/input-autocapitalize.js'
 import { initWidgetStyleHost } from '../../common/widget-style-host'
 import './term-fullscreen.styl'
@@ -68,9 +69,9 @@ function lazyModal (load) {
     const Modal = useMemo(() => lazy(load), [])
     return (
       <LazyBoundary onError={onLoadError}>
-        <Suspense fallback={null}>
+        <PanelSuspense>
           <Modal {...props} />
-        </Suspense>
+        </PanelSuspense>
       </LazyBoundary>
     )
   }
@@ -151,14 +152,16 @@ export default auto(function Index (props) {
   useEffect(() => {
     const { store } = window
     const handlePointer = (e) => {
-      if (e.pointerType === 'mouse') {
-        store.isTouchDevice = false
-      } else if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      const touch = e.pointerType === 'touch' || e.pointerType === 'pen'
+      if (!touch && e.pointerType !== 'mouse') return
+      // Scrolling and dragging can produce several pointermoves per frame.
+      if (store.isTouchDevice === touch) return
+      if (touch) {
         // same modality switch that sets store.isTouchDevice: install here,
         // before a tap on an input focuses it and iOS picks its keyboard mode
         installAutoCapitalizeOff()
-        store.isTouchDevice = true
       }
+      store.isTouchDevice = touch
     }
     document.addEventListener('pointerdown', handlePointer)
     document.addEventListener('pointermove', handlePointer)
@@ -183,7 +186,6 @@ export default auto(function Index (props) {
     uiThemeConfig,
     transferToConfirm,
     openResolutionEdit,
-    rightPanelTitle,
     rightPanelTab,
     widgetInstances
   } = store
@@ -222,6 +224,7 @@ export default auto(function Index (props) {
       ? store.transferCount > 0 || store.transferHistory.length > 0
       : store.inActiveTerminal),
     'is-main': !isSecondInstance,
+    'mobile-client': isMobileClient(),
     'is-mobile': store.isMobile,
     'is-desktop': !store.isMobile,
     'is-touch-device': store.isTouchDevice,
@@ -313,12 +316,15 @@ export default auto(function Index (props) {
     openResolutionEdit
   }
 
+  // Hidden panels don't need snapshots of the terminal or chat history on
+  // each unrelated render. Keep the chat mounted across panel tab changes.
+  const { rightPanelVisible } = store
   const rightPanelProps = {
-    rightPanelVisible: store.rightPanelVisible,
+    rightPanelVisible,
     rightPanelPinned: store.rightPanelPinned,
     rightPanelWidth: store.rightPanelWidth,
     maxRightPanelWidth: store.maxRightPanelWidth,
-    title: rightPanelTitle,
+    title: rightPanelVisible ? store.rightPanelTitle : '',
     rightPanelTab,
     isMobile: store.isMobile
   }
@@ -333,7 +339,7 @@ export default auto(function Index (props) {
     hasOldConnectionHoppingBookmark: store.hasOldConnectionHoppingBookmark,
     configLoaded
   }
-  const aiChatProps = {
+  const aiChatProps = rightPanelVisible && !isAIDisabled() && {
     aiChatHistory: store.aiChatHistory,
     activeAIConfig: store.activeAIConfig,
     selectedTabIds: store.batchInputSelectedTabIds,
@@ -345,10 +351,6 @@ export default auto(function Index (props) {
     aiAutoCompress: store.aiAutoCompress,
     currentChatSessionId: store.currentChatSessionId,
     showChatSessions: store.showChatSessions
-  }
-  const cmdSuggestionsProps = {
-    activeTabId: store.activeTabId,
-    suggestions: store.terminalCommandSuggestions
   }
   return (
     <ConfigProvider
@@ -411,21 +413,23 @@ export default auto(function Index (props) {
         <Remote2RemoteHandlers />
         {openResolutionEdit && (
           <LazyBoundary>
-            <Suspense fallback={null}>
+            <PanelSuspense>
               <Resolutions {...resProps} />
-            </Suspense>
+            </PanelSuspense>
           </LazyBoundary>
         )}
         {store.showInfoModal && (
           <LazyBoundary>
-            <Suspense fallback={null}>
+            <PanelSuspense>
               <InfoModal {...infoModalProps} />
-            </Suspense>
+            </PanelSuspense>
           </LazyBoundary>
         )}
         <RightSidePanel {...rightPanelProps}>
-          {!isAIDisabled() && <AIChat {...aiChatProps} />}
-          <TerminalInfo key={store.activeTabId} store={store} {...deepCopy(store.terminalInfoProps)} />
+          {aiChatProps && <AIChat {...aiChatProps} />}
+          {rightPanelVisible && rightPanelTab === 'info' && (
+            <TerminalInfo key={store.activeTabId} store={store} {...deepCopy(store.terminalInfoProps)} />
+          )}
           {/* the cmd history panel has two homes; the footer popover is the
               other one, and both are the same component (see cmd-history.jsx) */}
           <CmdHistory store={store} inline />
@@ -445,7 +449,7 @@ export default auto(function Index (props) {
           />
         )}
         <ConnectionHoppingWarning {...warningProps} />
-        <TerminalCmdSuggestions {...cmdSuggestionsProps} />
+        <TerminalCmdSuggestions activeTabId={store.activeTabId} />
         <TransferQueue />
         <TransferConfirmation />
         {!isAIDisabled() && <AgentApproval />}

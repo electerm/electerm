@@ -30,9 +30,7 @@ export default function renderProxy (props) {
       label={e('proxy')}
       hasFeedback
       name='proxy'
-      rules={[{
-        max: 1024, message: '1024 chars max'
-      }]}
+      rules={props.rules}
     >
       <AutoComplete options={options}>
         <Input allowClear placeholder='socks5://127.0.0.1:1080' />

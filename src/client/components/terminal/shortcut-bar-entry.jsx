@@ -36,29 +36,19 @@
  * desktops never do.
  */
 
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, useEffect, useState } from 'react'
 import { auto } from 'manate/react'
-import LazyBoundary from '../common/lazy-boundary'
+import LazyBoundary, { PanelSuspense } from '../common/lazy-boundary'
+import { isMobileClient } from '../../common/mobile-client.js'
+import { watchShortcutKeyboard } from './shortcut-bar-keyboard.js'
 
 const ShortcutBar = lazy(() => import('./shortcut-bar'))
-
-// minimum height (px) the visual viewport must lose for us to treat it as
-// "the soft keyboard is now covering part of the screen". A soft keyboard is
-// typically ≥150px; a browser address-bar show/hide is well under this.
-// Shared with shortcut-bar.jsx, which uses it to decide how far to lift the
-// bar above a keyboard that overlays the page (iOS / HarmonyOS).
-export const KEYBOARD_MIN = 120
-
-// how long (ms) after an in-page touch an Android-style (layout-resizing)
-// keyboard is expected to be up. Bounds the touch signal used to tell that
-// keyboard from a mouse-driven window resize on touch-capable desktops.
-const TOUCH_GRACE_MS = 3000
 
 function ShortcutBarEntry (props) {
   const { store } = props
   // opt out entirely when the user has disabled the shortcut bar in common
   // settings — bail before any listener is attached or component imported.
-  const disabled = store.config.disableShortcutBar
+  const disabled = store._config.disableShortcutBar
   // follow the store's live touch state (flipped by main.jsx from real
   // pointer input — mouse → false, touch/pen → true) instead of probing screen
   // capability, which only says the screen *can* be touched, not whether the
@@ -85,92 +75,21 @@ function ShortcutBarEntry (props) {
     }
   }, [disabled, isTouch, noVisualViewport])
 
+  // Once mounted, the bar has its own terminal focus and viewport listeners.
+  const skipDetection = (disabled || keyboardSeen) && isMobileClient()
   useEffect(() => {
-    const vv = window.visualViewport
-    if (!vv) {
-      return
-    }
-    // baseline = the visual viewport captured the last time focus moved into a
-    // terminal. The keyboard opens *after* that focus, so this baseline holds
-    // the pre-keyboard (full) size, and the subsequent resize lets us measure
-    // exactly how much the keyboard took — on both iOS and Android.
-    let baseline = { height: vv.height, width: vv.width }
-    // when the last in-page touch happened (0 = never). An Android-style
-    // keyboard resizes the layout viewport exactly like a window resize does,
-    // so size alone can't separate them there — but a keyboard only ever
-    // opens right after a *touch*, while a window drag doesn't fire in-page
-    // pointer events at all, so an old touch must not count forever.
-    let lastTouchAt = 0
-
-    function onFocusIn (ev) {
-      const el = ev.target
-      if (el && el.closest && el.closest('.term-wrap')) {
-        baseline = { height: vv.height, width: vv.width }
-      }
-    }
-
-    function onPointerDown (ev) {
-      // touch or stylus — both tap like a finger and can raise the keyboard
-      if (ev.pointerType === 'touch' || ev.pointerType === 'pen') {
-        lastTouchAt = Date.now()
-      }
-    }
-
-    function onResize () {
-      // ignore viewport changes that also changed width (rotation / split) —
-      // a keyboard changes height only.
-      const sameWidth = Math.abs(vv.width - baseline.width) < 20
-      if (!sameWidth || baseline.height - vv.height <= KEYBOARD_MIN) {
-        return
-      }
-      // overlay keyboard (iOS / HarmonyOS): the layout viewport stays full
-      // while the visual one shrinks. A window resize shrinks both — this is
-      // what rules out mouse window-dragging on those platforms.
-      const layoutShrunk = window.innerHeight < baseline.height - KEYBOARD_MIN
-      if (!layoutShrunk) {
-        setKeyboardSeen(true)
-        // The user is focused in a terminal with the keyboard up — they need
-        // the bar right now. Set visibility here rather than waiting for the
-        // focus/pointer listener inside the (just-mounted) ShortcutBar, which
-        // would otherwise miss the focusin that already fired before it
-        // mounted — leaving the bar's reserved space empty until a 2nd tap.
-        const { store } = window
-        if (store && store.inActiveTerminal) {
-          store.shortcutBarVisible = true
-        }
-        return
-      }
-      // Android-style resize keyboard: both viewports shrink, so require a
-      // recent touch — a keyboard opens within moments of the tap, while a
-      // window drag fires no in-page pointerdown at all, so any touch old
-      // enough to have expired can't have been the cause.
-      if (Date.now() - lastTouchAt < TOUCH_GRACE_MS) {
-        setKeyboardSeen(true)
-        const { store } = window
-        if (store && store.inActiveTerminal) {
-          store.shortcutBarVisible = true
-        }
-      }
-    }
-
-    document.addEventListener('focusin', onFocusIn)
-    document.addEventListener('pointerdown', onPointerDown)
-    vv.addEventListener('resize', onResize)
-    return () => {
-      document.removeEventListener('focusin', onFocusIn)
-      document.removeEventListener('pointerdown', onPointerDown)
-      vv.removeEventListener('resize', onResize)
-    }
-  }, [])
+    if (skipDetection) return
+    return watchShortcutKeyboard(() => setKeyboardSeen(true))
+  }, [skipDetection])
 
   if (disabled || !keyboardSeen) {
     return null
   }
   return (
     <LazyBoundary>
-      <Suspense fallback={null}>
+      <PanelSuspense>
         <ShortcutBar {...props} />
-      </Suspense>
+      </PanelSuspense>
     </LazyBoundary>
   )
 }

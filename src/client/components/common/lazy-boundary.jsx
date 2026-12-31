@@ -1,4 +1,17 @@
-import { Component } from 'react'
+import { Component, Suspense, useDeferredValue } from 'react'
+
+// A newly suspended tree can hold its fallback for ~300ms even if the
+// module is already bundled locally. Commit a lightweight shell first,
+// then let React render the content in the background as soon as
+// it's available. Only the initial mount is deferred, never input updates.
+export function PanelSuspense ({ children, fallback = null }) {
+  const ready = useDeferredValue(true, false)
+  return (
+    <Suspense fallback={fallback}>
+      {ready ? children : fallback}
+    </Suspense>
+  )
+}
 
 /**
  * Error boundary for locally lazy-loaded components.

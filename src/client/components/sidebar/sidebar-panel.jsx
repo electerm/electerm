@@ -2,11 +2,11 @@
  * bookmark select
  */
 
-import { memo, useState, lazy, Suspense } from 'react'
+import { memo, useState, lazy } from 'react'
 import BookmarkWrap from './bookmark'
 import History from './history'
 import { Dropdown, Tabs, Tooltip } from 'antd'
-import LazyBoundary from '../common/lazy-boundary'
+import LazyBoundary, { PanelSuspense } from '../common/lazy-boundary'
 import {
   ArrowsAltOutlined,
   CloseOutlined,
@@ -140,12 +140,12 @@ export default memo(function SidebarPanel (props) {
       }
       {openSelectModal && (
         <LazyBoundary>
-          <Suspense fallback={null}>
+          <PanelSuspense>
             <MultiSelectModal
               open
               onClose={() => setOpenSelectModal(false)}
             />
-          </Suspense>
+          </PanelSuspense>
         </LazyBoundary>
       )}
     </div>
