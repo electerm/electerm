@@ -118,6 +118,17 @@ test('moving one shared SSH tab keeps its shell and connection after the source 
     }
 
     await probe(source, id, 0, 'original')
+    // Before a remote handshake, the source still owns the selected files.
+    expect(await source.evaluate(async id => {
+      const client = window.refs.get('term-' + id).zmodemClient
+      client.setMcpSelection({ files: ['pending-upload'] })
+      try {
+        return await window.store.moveTabToNewWindow(id)
+      } finally {
+        client.clearMcpSelection()
+      }
+    }, id)).toBe(false)
+    expect(app.windows()).toHaveLength(1)
     const sibling = await share(source)
     await probe(source, sibling, 1, 'sibling')
     // Close the destination while the worker is buffering output. Delay

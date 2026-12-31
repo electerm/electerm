@@ -8,6 +8,34 @@ const snapshot = { screen: 'output' }
 const endpoint = { pid: tab.id, attachToken: 'private' }
 const offer = { tab, snapshot, endpoint }
 
+test('a moved full-screen program keeps its mouse and keyboard input modes', async () => {
+  const { Terminal } = require('@xterm/headless')
+  const { SerializeAddon } = require('@xterm/addon-serialize')
+  const { serializeForMove } = await import('../../client/components/terminal/ssh-reload-state.js')
+  const write = (term, text) => new Promise(resolve => term.write(text, resolve))
+  for (const mode of [1006, 1016]) {
+    const options = { allowProposedApi: true, vtExtensions: { win32InputMode: true } }
+    const source = new Terminal(options)
+    const target = new Terminal(options)
+    try {
+      const addon = new SerializeAddon()
+      source.loadAddon(addon)
+      await write(source, '\x1b[?1049h\x1b[?1002h\x1b[?' + mode + 'h\x1b[?9001h')
+      await write(target, serializeForMove(source, addon))
+      assert.equal(target.buffer.active.type, 'alternate')
+      assert.equal(target.modes.mouseTrackingMode, 'drag')
+      assert.equal(target.modes.win32InputMode, true)
+      let reply = ''
+      target.onData(data => { reply += data })
+      await write(target, '\x1b[?' + mode + '$p')
+      assert.equal(reply, '\x1b[?' + mode + ';1$y')
+    } finally {
+      source.dispose()
+      target.dispose()
+    }
+  }
+})
+
 function fixture (t, accepted = true) {
   const documents = new EventEmitter()
   documents.isAuthorized = id => ['source', 'target', 'other'].includes(id)

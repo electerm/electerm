@@ -25,6 +25,7 @@ import { KeywordHighlighterAddon } from '../highlight-addon.js'
 import {
   createTerminalReloadState,
   getAlternateBufferSnapshot,
+  serializeForMove,
   shouldCaptureTerminalReloadState
 } from '../ssh-reload-state.js'
 import { getStartupDirectory } from '../startup-directory.js'
@@ -106,7 +107,7 @@ export const socketMixin = {
     // The same shell (including a full-screen application) will continue
     // writing, so preserve both buffers and modes, irrespective of reload prefs.
     return {
-      screen: this.serializeAddon.serialize(),
+      screen: serializeForMove(this.term, this.serializeAddon),
       cols: this.term.cols,
       rows: this.term.rows,
       files: pick(refs.get('sftp-' + this.props.tab.id)?.state, ['localPath', 'remotePath']),

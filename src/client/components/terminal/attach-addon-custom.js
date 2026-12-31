@@ -27,6 +27,19 @@ const MAX_RAW_PROMPT_CHARS = 4096
 const WRITE_WINDOW = 32 * 1024
 const INTERRUPT_TAIL = 4096
 const INTERRUPT_BURST_MS = 250
+
+// A streaming TextDecoder does not expose its pending bytes. Track only
+// how many continuation bytes the trailing UTF-8 character still needs.
+function missingUtf8Bytes (bytes, previous) {
+  let i = bytes.length - 1
+  while (i >= 0 && bytes.length - i <= 3 && (bytes[i] & 0xc0) === 0x80) i--
+  if (i < 0) return Math.max(0, previous - bytes.length)
+  const lead = bytes[i]
+  if (lead < 0xc2 || lead > 0xf4) return 0
+  const size = lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4
+  return Math.max(0, size - (bytes.length - i))
+}
+
 const CSI = `(?:${ESC}\\[|\x9b)`
 const SCREEN_SWITCH = new RegExp(`${CSI}\\?(?:[0-9]+;)*0*(?:47|1047|1049)(?:;[0-9]+)*[hl]`)
 // DECSC/DECRC and their aliases save more than the cursor. They also
@@ -430,6 +443,7 @@ export default class AttachAddonCustom {
     const AttachAddon = await loadAttachAddon()
     const base = new AttachAddon(this._socket, { bidirectional: this._bidirectional })
     this._sendData = (data, startupWrite = false, fromTerminal = false) => {
+      if (this._socket.moving) return false
       // Upstream sends query replies while parsing output; never hold them behind the input gate.
       const report = this._pendingWrite ? isTerminalReport(data) : data === ESC + '[I' || data === ESC + '[O'
       if (this._captureStartupInput(data, { startupWrite, fromTerminal, report })) return
@@ -929,10 +943,13 @@ export default class AttachAddonCustom {
         // the first segment immediately. Without { stream: true } the decoder
         // would turn each partial fragment into U+FFFD instead of carrying the
         // trailing bytes over to the next chunk and reassembling the char.
-        str = this.decoder.decode(
-          data instanceof ArrayBuffer ? data : new Uint8Array(data),
-          { stream: true }
-        )
+        const bytes = new Uint8Array(data)
+        str = this.decoder.decode(bytes, { stream: true })
+        if (this._socket.route === 'terminals' && this.decoder.encoding === 'utf-8') {
+          const previous = this._utf8Decoder === this.decoder ? this._missingUtf8 : 0
+          this._missingUtf8 = missingUtf8Bytes(bytes, previous)
+          this._utf8Decoder = this.decoder
+        }
       } catch (e) {
         str = ''
       }
@@ -1200,6 +1217,8 @@ export default class AttachAddonCustom {
   }
 
   sendToServer = (data) => {
+    // A rejected Ctrl+C or Enter must not clear the guard on hidden input.
+    if (this._socket.moving) return false
     // Keep upstream recognition of xterm reports so ConPTY is not blocked by the input gate.
     if (isTerminalReport(data)) {
       this._sendData(data, false, true)
@@ -1288,11 +1307,19 @@ export default class AttachAddonCustom {
     return info.row !== base.row || info.text.length > base.length
   }
 
+  // A flushed screen still excludes an incomplete character or escape
+  // sequence. Only move at a boundary where a new parser can take over.
+  hasPartialOutput () {
+    const parser = this.term?._core?._inputHandler?._parser
+    return (this._utf8Decoder === this.decoder && this._missingUtf8 > 0) ||
+      parser?.currentState !== parser?.initialState
+  }
+
   // A redraw at another window size invalidates the old prompt baseline.
   // Carry only the guard flags, never hidden keystrokes or a pending reply.
   getMoveInputState () {
     return {
-      pending: this._lineHasUnsubmittedInput() || this._isAuthPrompt(),
+      pending: this._pendingInputUnknown || this._lineHasUnsubmittedInput() || this._isAuthPrompt(),
       password: this._passwordPromptDetected
     }
   }
@@ -1303,7 +1330,7 @@ export default class AttachAddonCustom {
   }
 
   _checkKeepalive = () => {
-    if (this.suppressTimeout || this.outputSuppressed || this.term?.parent?.startupQueue?.expect?.addon === this) {
+    if (this._socket.moving || this.suppressTimeout || this.outputSuppressed || this.term?.parent?.startupQueue?.expect?.addon === this) {
       return
     }
     // A keepalive writes a newline, including between login challenges.

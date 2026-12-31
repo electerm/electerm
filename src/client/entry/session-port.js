@@ -134,8 +134,10 @@ class SessionPortSocket extends EventTarget {
   }
 
   suspendForMove () {
-    if (this.route !== 'terminals' || !this.attached || this.suspend) return false
+    if (this.route !== 'terminals' || !this.attached || this.suspend || this.moving) return false
     const port = this.port
+    this.moving = true
+    this.dispatchEvent(new Event('reattaching'))
     return new Promise(resolve => {
       const timeout = setTimeout(() => this.suspend?.(false), attachTimeout)
       this.suspend = ok => {
@@ -161,6 +163,7 @@ class SessionPortSocket extends EventTarget {
     if (message.type === 'open' && !this.attached) {
       clearTimeout(this.timer)
       this.attached = true
+      this.moving = false
       this.protocol = message.protocol || ''
       const first = this.readyState === WebSocket.CONNECTING
       this.readyState = WebSocket.OPEN
@@ -208,7 +211,7 @@ class SessionPortSocket extends EventTarget {
     }
     // Input typed while detached must never run later against a different
     // prompt. Returning false also keeps it out of the terminal broadcast.
-    if (!this.attached || this.readyState !== WebSocket.OPEN) return false
+    if (!this.attached || this.moving || this.readyState !== WebSocket.OPEN) return false
     if (ArrayBuffer.isView(data)) {
       const { buffer, byteOffset, byteLength } = data
       data = byteLength === buffer.byteLength ? buffer : buffer.slice(byteOffset, byteOffset + byteLength)

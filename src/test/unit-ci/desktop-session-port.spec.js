@@ -199,6 +199,7 @@ test('a move waits for xterm to drain and resumes the same port on cancellation'
   const request = once(peer, 'message')
   const suspended = socket.suspendForMove().then(ok => order.push(ok))
   assert.equal(socket.suspendForMove(), false)
+  assert.equal(socket.send('before suspend acknowledgement'), false)
   assert.deepEqual(await request, [{ type: 'suspend' }])
   peer.postMessage({ type: 'data', data: 'last output' })
   peer.postMessage({ type: 'suspended' })
@@ -213,6 +214,7 @@ test('a move waits for xterm to drain and resumes the same port on cancellation'
   const resume = once(peer, 'message')
   socket.finishMove(false)
   assert.deepEqual(await resume, [{ type: 'open' }])
+  assert.equal(socket.send('before resume acknowledgement'), false)
   const restored = once(socket, 'reattached')
   peer.postMessage({ type: 'open' })
   await restored

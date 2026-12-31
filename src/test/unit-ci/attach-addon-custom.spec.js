@@ -59,6 +59,27 @@ test('terminal query replies bypass the startup gate while ordinary commands sta
   assert.deepEqual(sent, ['\x1b[1;1R', 'pwd\r'])
 })
 
+test('a move waits for a complete UTF-8 character and a complete ANSI sequence', async t => {
+  const { Terminal } = require('@xterm/headless')
+  const term = new Terminal({ allowProposedApi: true })
+  t.after(() => term.dispose())
+  const { addon } = await expectTerminal(t, {}, term)
+  addon._socket.route = 'terminals'
+  const check = async (data, partial) => {
+    addon.writeToTerminal(data)
+    await new Promise(resolve => addon._drainOutput(resolve))
+    assert.equal(addon.hasPartialOutput(), partial)
+  }
+  await check(Uint8Array.of(0xe4), true)
+  await check(Uint8Array.of(0xb8), true)
+  await check(Uint8Array.of(0xad), false)
+  await check('\x1b[3', true)
+  await check('1mred', false)
+  const line = term.buffer.active.getLine(0)
+  assert.equal(line.translateToString(true), '中red')
+  assert.equal(line.getCell(2).getFgColor(), 1)
+})
+
 test('Expect finds literal text anywhere in a split, colored prompt', async t => {
   const { queue, addon, sent } = await expectTerminal(t)
   const result = queue.runExpectSteps({ prompt: '[Continue?]', response: 'yes' }, addon, () => {
@@ -1361,6 +1382,36 @@ describe('session keepalive', () => {
         addon.dispose()
       }
     }
+  })
+
+  test('delayed echo of history recall after moving is not mistaken for an idle prompt', async () => {
+    const { addon: source } = await makeKeepaliveAddon({ line: '$ ' })
+    const { addon, sent, state } = await makeKeepaliveAddon()
+    try {
+      source.writeToTerminal('$ ')
+      source.sendToServer('\x1b[A')
+      addon.restoreMoveInputState(source.getMoveInputState())
+      state.text = '$ echo recalled'
+      addon.writeToTerminal('echo recalled')
+      goIdle(addon)
+      addon._checkKeepalive()
+      assert.deepEqual(sent, [])
+    } finally {
+      source.dispose()
+      addon.dispose()
+    }
+  })
+
+  test('rejected input during a cancelled move does not clear the hidden line', async t => {
+    const { addon, sent } = await expectTerminal(t)
+    addon.sendToServer('hidden')
+    addon._socket.moving = true
+    addon.sendToServer('\x03')
+    addon._sendData('\r')
+    addon._socket.moving = false
+    goIdle(addon)
+    addon._checkKeepalive()
+    assert.deepEqual(sent, ['hidden'])
   })
 
   test('an idle session sends a keepalive frame over the socket', async () => {

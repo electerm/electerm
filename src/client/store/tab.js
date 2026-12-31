@@ -8,11 +8,14 @@ import {
   layoutLsKey,
   statusMap,
   paneMap,
+  remoteDesktopTypes,
+  terminalFtpType,
   terminalRemoteType,
   maxHistory
 } from '../common/constants'
 import { refs, sharedSshRequests, pendingTabMoves } from '../components/common/ref'
 import message from '../components/common/message'
+import Modal from '../components/common/modal'
 import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
 import * as ls from '../common/safe-local-storage'
 import deepCopy from 'json-deep-copy'
@@ -37,6 +40,21 @@ function captureSshSessionState (tab, config) {
   return shouldCaptureTerminalReloadState(tab, config)
     ? refs.get(`term-${tab.id}`)?.getReloadState?.()
     : undefined
+}
+
+function confirmMoveReconnect (tab) {
+  return new Promise(resolve => {
+    Modal.confirm({
+      title: createTitle(tab),
+      nativeDialog: true,
+      focusCancel: true,
+      content: 'Moving this tab will disconnect the current session and reconnect in the other window.',
+      okText: 'Reconnect',
+      cancelText: window.translate('cancel'),
+      onOk: () => resolve(true),
+      onCancel: () => resolve(false)
+    })
+  })
 }
 
 export default Store => {
@@ -257,8 +275,11 @@ export default Store => {
         return false
       }
       const term = refs.get('term-' + tabId)
+      // The selected files already belong to this renderer while it waits
+      // for the remote command to start the transfer handshake.
+      const clients = [term?.zmodemClient, term?.trzszClient, term?.xmodemClient]
       if (store.fileTransfers.some(t => t.tabId === tabId || t.localTabId === tabId) ||
-          [term?.zmodemClient, term?.trzszClient, term?.xmodemClient].some(c => c?.isActive)) {
+          clients.some(c => c?.isActive || c?.pendingMcpSelection)) {
         message.warning('Wait for file transfers to finish before moving this tab.')
         return false
       }
@@ -281,19 +302,35 @@ export default Store => {
         return cancel()
       }
       if (!canMove()) return cancel()
+      // These viewers cannot detach from their renderer. Ask before ending
+      // a live connection, including one that finishes login during the drag.
+      const needsReconnect = () => (remoteDesktopTypes.has(source.type) || source.type === terminalFtpType) &&
+        isTabInUse(source)
+      const reconnect = needsReconnect()
+      if (reconnect && (!await confirmMoveReconnect(source) || !canMove())) return cancel()
       if (!ticket) {
         ticket = await pre.runGlobalAsync('moveTabToNewWindow', position)
         // Login can take arbitrarily long. Keep typing and receiving output
         // in the original window until the destination actually asks for it.
-        if (!ticket || !canMove() || starting()) return cancel()
+        if (!ticket || !canMove() || starting() || (!reconnect && needsReconnect())) return cancel()
       }
       const term = refs.get('term-' + tabId)
       const endpoint = term?.sessionEndpoint
       const live = endpoint?.attachToken && (source.enableSsh === false || term.socket?.readyState === WebSocket.OPEN)
       if (live && source.enableSsh !== false) {
         if (!term.attachAddon) return cancel()
+        // Finish the current character or ANSI command in its original
+        // parser. Recheck after the drain for data already in flight.
+        for (let i = 0; i < 40 && term.attachAddon?.hasPartialOutput(); i++) await wait(50)
+        const ready = () => {
+          if (!canMove() || !term.attachAddon || term.sessionEndpoint !== endpoint) return false
+          if (!term.attachAddon.hasPartialOutput()) return true
+          message.warning('The terminal is still receiving a sequence. Try moving the tab again.')
+          return false
+        }
+        if (!ready()) return cancel()
         socket = term.socket
-        if (!await socket.suspendForMove() || !canMove()) return cancel()
+        if (!await socket.suspendForMove() || !ready()) return cancel()
       }
       const tab = deepCopy(source)
       delete tab._reloadState
@@ -310,6 +347,7 @@ export default Store => {
         if (state) tab._reloadState = state
       }
       moved = await pre.runGlobalAsync('offerTab', ticket, offer)
+      if (!moved && reconnect) message.warning('The tab could not be moved. The original session is still open.')
       if (moved) socket?.finishMove(true)
       if (moved && store.tabs.includes(source) && !refs.get('remote-viewer-' + tabId)) {
         // An SFTP-only tab's lifetime now belongs to the receiving window.

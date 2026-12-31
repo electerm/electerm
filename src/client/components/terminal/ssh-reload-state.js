@@ -1,5 +1,17 @@
 const maxCwdLength = 4096
 
+// The running program still expects its original input protocol. SerializeAddon
+// restores mouse tracking but omits the encoding, which xterm does not yet
+// expose in its public modes object.
+export function serializeForMove (term, addon) {
+  let screen = addon.serialize()
+  const encoding = term._core?.mouseStateService?.activeEncoding
+  if (encoding === 'SGR') screen += '\x1b[?1006h'
+  if (encoding === 'SGR_PIXELS') screen += '\x1b[?1016h'
+  if (term.modes.win32InputMode) screen += '\x1b[?9001h'
+  return screen
+}
+
 // Shell-backed terminal types whose cwd + screen can be restored on reload.
 // Graphical / file-transfer tabs (rdp, vnc, web, ftp, spice, sftp, ...) are
 // intentionally excluded: they have no shell cwd to `cd` back to.
