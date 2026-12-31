@@ -72,11 +72,32 @@ async function checkEditorBlocksMove (page, id, name, text) {
       await local.focus()
       await local.blur()
       await expect(local).toHaveCount(0)
+    } else {
+      // A failed create keeps its editable name. A second inline action
+      // on this side must not replace it or clear the guard.
+      await page.evaluate(id => {
+        const client = window.refs.get('sftp-' + id).sftp
+        const touch = client.touch
+        client.touch = async () => {
+          client.touch = touch
+          throw new Error('Cannot create file')
+        }
+      }, id)
+      await input.fill('draft.txt')
+      await input.blur()
+      await page.evaluate(({ id, name }) => {
+        const file = window.refs.get('sftp-' + id).state.remote.find(f => f.name === name)
+        window.filesRef.get('file-' + file.id).doRename()
+      }, { id, name })
+      await expect(input).toHaveValue('draft.txt')
     }
     expect(await page.evaluate(id => window.store.moveTabToWindow(id, 'expired-ticket'), id)).toBe(false)
     await expect(editWarning(page)).toBeVisible()
     if (action === 'doRename') await page.evaluate(() => window.finishRename())
-    else await input.blur()
+    else {
+      await input.fill('')
+      await input.blur()
+    }
     await expect(input).toHaveCount(0)
     await editWarning(page).locator('.message-close').click()
   }
@@ -511,6 +532,16 @@ test('FTP keeps its worker, account and folders on detach and drop into an exist
     fs.writeFileSync(path.join(remote, 'folder', 'new.txt'), 'new')
     await first.evaluate(id => window.refs.get('sftp-' + id).remoteList(), id)
     await expect(listing(first).locator('.real-file-item[title="new.txt"]')).toBeVisible()
+
+    // Reload clears the draft even if the cleared password prevents a new listing.
+    await first.evaluate(id => window.refs.get('sftp-' + id).remoteDom.newItem(false), id)
+    await expect(listing(first).locator('.sftp-item input')).toBeVisible()
+    await first.evaluate(id => window.refs.get('sftp-' + id).handleReloadRemoteSftp(), id)
+    await first.waitForFunction(id => {
+      const pane = window.refs.get('sftp-' + id)
+      return !pane.ftpBusy && !pane.props.tab.sftpCreated
+    }, id, { timeout: 10000 })
+    expect(await first.evaluate(id => window.refs.get('sftp-' + id).editingFile, id)).toBe(false)
   } finally {
     await app?.close()
     await server.close()

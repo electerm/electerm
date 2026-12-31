@@ -301,7 +301,7 @@ export default class FileSection extends React.Component {
   }
 
   doRename = () => {
-    if (this.props.renameDisabled || !this.canStartFileAction()) return
+    if (this.props.inlineEditDisabled || !this.canStartFileAction()) return
     this.props.modifier({ [this.file.type + 'Editing']: true })
     this.setState({ draft: { ...this.file, nameTemp: this.file.name, isEditing: true } })
   }
@@ -898,7 +898,7 @@ export default class FileSection extends React.Component {
   }
 
   newItem = (isDirectory) => {
-    if (!this.canStartFileAction()) return
+    if (this.props.inlineEditDisabled || !this.canStartFileAction()) return
     const { type } = this.file
     const draft = {
       name: '',
@@ -1147,7 +1147,7 @@ export default class FileSection extends React.Component {
     if (isRealFile) {
       res.push({
         func: 'doRename',
-        disabled: this.props.renameDisabled,
+        disabled: this.props.inlineEditDisabled,
         icon: 'EditOutlined',
         text: e('rename')
       })
@@ -1160,11 +1160,13 @@ export default class FileSection extends React.Component {
     if (enableSsh !== false || isLocal) {
       res.push({
         func: 'newFile',
+        disabled: this.props.inlineEditDisabled,
         icon: 'FileAddOutlined',
         text: e('newFile')
       })
       res.push({
         func: 'newDirectory',
+        disabled: this.props.inlineEditDisabled,
         icon: 'FolderAddOutlined',
         text: e('newFolder')
       })

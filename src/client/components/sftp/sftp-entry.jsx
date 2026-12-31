@@ -633,6 +633,7 @@ export default class Sftp extends Component {
       this.closeRemote()
       this.setState(state => ({
         remote: [],
+        remoteEditing: false,
         remoteCursor: null,
         remoteServerOrder: false,
         remoteFileTree: new Map(),
@@ -1337,6 +1338,7 @@ export default class Sftp extends Component {
       remoteCursor: null,
       remoteServerOrder: false,
       remote: [],
+      remoteEditing: false,
       remoteFileTree: new Map()
     }, () => {
       this.initRemoteAll()
@@ -1419,8 +1421,9 @@ export default class Sftp extends Component {
       ...this.props,
       file,
       type,
-      // A pending reorder can unmount the row and discard its rename draft.
-      renameDisabled: type === typeMap.remote && this.state.remoteReading && this.needsFullListing(this.reading),
+      // One draft per side. A pending reorder could also unmount the row.
+      inlineEditDisabled: this.state[type + 'Editing'] ||
+        (type === typeMap.remote && this.state.remoteReading && this.needsFullListing(this.reading)),
       ...pick(this, [
         'sftp',
         'remoteEditors',
