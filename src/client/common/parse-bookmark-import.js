@@ -18,10 +18,9 @@ function isPlainObject (value) {
   return Object.prototype.toString.call(value) === '[object Object]'
 }
 
-// a bookmark points at something to connect to (ssh/telnet host, serial path,
-// web url); a container object does not
+// A local terminal has no remote host, serial path or web URL.
 function isBookmark (obj) {
-  return 'host' in obj || 'path' in obj || 'url' in obj
+  return obj.type === 'local' || 'host' in obj || 'path' in obj || 'url' in obj
 }
 
 function unsupported () {

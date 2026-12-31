@@ -60,6 +60,11 @@ describe('parseBookmarkImport', () => {
     assert.deepStrictEqual(parseBookmarkImport(web).bookmarks, [web])
   })
 
+  test('a single local terminal needs no host, serial path or URL', () => {
+    const local = { id: 'l1', title: 'Terminal', type: 'local', startDirectoryLocal: '/tmp' }
+    assert.deepStrictEqual(parseBookmarkImport(local).bookmarks, [local])
+  })
+
   test('rejects a malformed row ID before applying any part of a batch', () => {
     const valid = bookmark('first')
     const bad = { host: 'bad.example', id: { bad: 1 } }
