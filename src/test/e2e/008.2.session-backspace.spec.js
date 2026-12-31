@@ -84,12 +84,19 @@ test('detaching preserves keyboard and wrap settings without enabling broadcast'
     await source.getByRole('radio', { name: /^BS / }).click()
     await more.click()
     await source.getByRole('checkbox', { name: /disable wrap/i }).click()
+    await source.locator('.terminal-footer-info .ant-select').click()
+    await source.locator('.ant-select-item-option[title="GBK"]').click()
     await source.evaluate(() => window.refs.get('term-' + window.store.activeTabId).term.input('pending'))
     const opened = app.waitForEvent('window')
     const moved = await source.evaluate(() => window.store.moveTabToNewWindow(window.store.activeTabId))
     expect(moved).toBe(true)
     const target = await opened
     await target.waitForFunction(() => window.refs?.get('term-' + window.store?.activeTabId)?.socket?.attached)
+    await expect(target.locator('.terminal-footer-info .ant-select')).toContainText('GBK')
+    expect(await target.evaluate(() => {
+      const term = window.refs.get('term-' + window.store.activeTabId)
+      return term.attachAddon.decoder.encoding
+    })).toBe('gbk')
     await readKeys(target, 'Control+d')
     expect(await target.evaluate(() => window.refs.get('term-' + window.store.activeTabId).isUserTypeExit())).toBe(false)
     await readKeys(target, 'Control+c', 'Control+d')

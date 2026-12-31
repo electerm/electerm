@@ -11,7 +11,7 @@ import BatchInput from './batch-input'
 import TransferFooter from './transfer-footer'
 import TerminalViewButton from './terminal-view-button'
 import encodes, { serialEncoding, serialEncodingOptions } from '../bookmark-form/common/encodes'
-import { refs } from '../common/ref'
+import { refs, pendingTabMoves } from '../common/ref'
 import Qm from '../quick-commands/quick-commands-select'
 import TriggerSessionModal from '../triggers/trigger-session-modal'
 import AIIcon from '../icons/ai-icon'
@@ -29,14 +29,6 @@ const encodingOptions = encodes.map(value => ({ value, label: value.toUpperCase(
 export default auto(function FooterEntry (props) {
   function handleInfoPanel () {
     window.store.toggleInfoPanel()
-  }
-
-  function batchInput (cmd, selectedTabIds) {
-    selectedTabIds.map(id => {
-      return refs.get('term-' + id)
-    }).forEach(term => {
-      term?.batchInput(cmd)
-    })
   }
 
   function handleSwitchEncoding (encode) {
@@ -60,7 +52,7 @@ export default auto(function FooterEntry (props) {
   function renderBatchInputs () {
     const { store } = props
     const batchProps = {
-      input: batchInput,
+      input: store.runBatchInput,
       tabs: store.tabs,
       batchInputSelectedTabIds: store.batchInputSelectedTabIds,
       activeTabId: store.activeTabId,
@@ -139,7 +131,9 @@ export default auto(function FooterEntry (props) {
     const serial = tab?.type === terminalSerialType
     const options = serial ? serialEncodingOptions : encodingOptions
     // Other terminals keep live decoder overrides on the pane, not the tab.
-    const current = serial ? serialEncoding(tab.encode) : refs.get('term-' + tab?.id)?.encode || tab?.encode
+    const current = serial
+      ? serialEncoding(tab.encode)
+      : refs.get('term-' + tab?.id)?.encode || pendingTabMoves.get(tab)?.snapshot.encode || tab?.encode
     const selectProps = {
       style: {
         minWidth: 30,

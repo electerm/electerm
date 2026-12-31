@@ -82,13 +82,14 @@ export default class BatchInput extends Component {
     if (!cmd.trim()) {
       return
     }
+    ev?.preventDefault()
+    ev?.stopPropagation()
+    if (!this.props.input(cmd, Array.from(batchInputSelectedTabIds))) return
     window.store.addBatchInput(cmd)
-    this.props.input(cmd, Array.from(batchInputSelectedTabIds))
     this.setState({
       cmd: '',
       open: false
     })
-    ev?.stopPropagation()
   }
 
   handleChange = (ev) => {

@@ -3,6 +3,7 @@
  */
 
 import { resolveSshAuth } from '../common/ssh-auth-fields.js'
+import { getBatchTerminals } from './quick-command'
 import { requestAgentNotificationPermission } from '../common/ai-feature'
 import handleError from '../common/error-handler'
 import Modal from '../components/common/modal'
@@ -443,10 +444,15 @@ export default Store => {
     }, 1200)
   }
 
+  Store.prototype.runBatchInput = function (cmd, ids) {
+    const targets = getBatchTerminals(ids)
+    if (!targets) return false
+    targets.forEach(term => term.batchInput(cmd))
+    return true
+  }
+
   Store.prototype.runCommandInTerminal = function (cmd) {
-    window.store.batchInputSelectedTabIds.forEach(id => {
-      refs.get('term-' + id)?.runQuickCommand(cmd)
-    })
+    getBatchTerminals(window.store.batchInputSelectedTabIds)?.forEach(term => term.runQuickCommand(cmd))
   }
 
   // Update one entry immutably. Both halves matter:
@@ -748,7 +754,7 @@ export default Store => {
   }
 
   Store.prototype.runCmdFromHistory = function (cmd) {
-    window.store.runQuickCommand(cmd)
+    if (window.store.runQuickCommand(cmd) === false) return
     window.store.addCmdHistory(cmd)
   }
 }

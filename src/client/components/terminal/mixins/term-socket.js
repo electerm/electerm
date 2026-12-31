@@ -152,7 +152,6 @@ export const socketMixin = {
     }
     this.localShell = snapshot.localShell
     this.initialCwd = snapshot.initialCwd
-    this.encode = snapshot.encode
     Object.assign(this.cmdAddon, snapshot.tracker)
     Object.assign(this.startupQueue, snapshot.startup)
     this.setState(snapshot.logging)

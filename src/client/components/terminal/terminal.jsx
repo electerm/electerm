@@ -14,7 +14,7 @@ import {
 import {
   AimOutlined
 } from '@ant-design/icons'
-import { refs } from '../common/ref.js'
+import { refs, pendingTabMoves } from '../common/ref.js'
 import message from '../common/message'
 import NormalBuffer from './normal-buffer.jsx'
 import createDefaultLogPath from '../../common/default-log-path.js'
@@ -105,6 +105,8 @@ class Term extends Component {
       selectTextContent: ''
     }
     this.id = `term-${this.props.tab.id}`
+    // A user can change this override while the moved screen is restoring.
+    this.encode = pendingTabMoves.get(props.tab)?.snapshot.encode
     refs.add(this.id, this)
     this.currentInput = ''
     // Owns the shell integration injection + cd + runScripts sequence.

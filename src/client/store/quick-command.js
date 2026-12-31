@@ -3,6 +3,9 @@
  */
 
 import {
+  terminalWebType,
+  terminalFtpType,
+  remoteDesktopTypes,
   settingMap,
   qmSortByFrequencyKey,
   qmGroupByLabelKey,
@@ -85,13 +88,34 @@ let recording = null
 
 export function isTerminalMoving (tabId, term) {
   return offeredTabs.has(tabId) || term?.socket?.moving || term?.attachAddon?.socket?.moving ||
-    pendingTabMoves.has(term?.props?.tab)
+    pendingTabMoves.has(term?.props?.tab ?? window.store.tabs?.find(tab => tab.id === tabId))
 }
 
-function blockedByMove (tabId) {
-  if (!isTerminalMoving(tabId, refs.get('term-' + tabId))) return false
-  message.warning('Wait for the tab to finish moving before starting or recording a quick command.')
+function blockedByMove (tabId, term = refs.get('term-' + tabId)) {
+  if (!isTerminalMoving(tabId, term)) return false
+  message.warning('Wait for the tab to finish moving before running or recording a command.')
   return true
+}
+
+// Check every destination before the first write. Moving tabs can remain
+// selected while their transport is suspended or not yet attached.
+export function getBatchTerminals (ids) {
+  const targets = new Map()
+  for (const id of ids) {
+    const term = refs.get('term-' + id)
+    if (blockedByMove(id, term)) return
+    const addon = term?.attachAddon
+    if (!addon || addon.disposed || addon.socket?.attached === false) {
+      // Select all includes non-terminal tabs and can outlive a closed tab.
+      const tab = window.store.tabs.find(t => t.id === id)
+      if (!tab || tab.type === terminalWebType || remoteDesktopTypes.has(tab.type) ||
+          tab.type === terminalFtpType || tab.enableSsh === false) continue
+      message.warning('Wait for all selected terminals to connect before running this command.')
+      return
+    }
+    targets.set(id, term)
+  }
+  if (targets.size) return targets
 }
 
 // prompt steps waiting for the user, oldest first. The store only gets what
@@ -224,7 +248,7 @@ export default Store => {
 
   Store.prototype.runQuickCommand = function (cmd, inputOnly = false, tabId) {
     const tid = tabId || window.store.activeTabId
-    if (blockedByMove(tid)) return
+    if (blockedByMove(tid)) return false
     refs.get('term-' + tid)?.runQuickCommand(cmd, inputOnly)
   }
 
@@ -241,8 +265,12 @@ export default Store => {
     if (!qm) {
       return
     }
-    const ids = Array.isArray(tabIds) ? tabIds : [store.activeTabId]
-    if (!ids.length || ids.some(blockedByMove)) {
+    let ids = [store.activeTabId]
+    if (Array.isArray(tabIds)) {
+      const targets = getBatchTerminals(tabIds)
+      if (!targets) return
+      ids = Array.from(targets.keys())
+    } else if (blockedByMove(store.activeTabId)) {
       return
     }
     if (ids.includes(store.activeTabId)) {

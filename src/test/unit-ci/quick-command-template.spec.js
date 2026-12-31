@@ -5,7 +5,10 @@ const { registerHooks } = require('node:module')
 // Load the renderer store in Node with its UI-only dependencies stubbed.
 async function loadQuickCommandStore () {
   const stubs = new Map([
-    ['../common/constants', 'export const settingMap = {}, qmSortByFrequencyKey = "", qmGroupByLabelKey = "", qmCollapsedLabelsKey = "", isWin = false'],
+    ['../common/constants', `
+      export const settingMap = {}, qmSortByFrequencyKey = "", qmGroupByLabelKey = "", qmCollapsedLabelsKey = "", isWin = false,
+        terminalWebType = "web", terminalFtpType = "ftp", remoteDesktopTypes = new Set(["rdp"])
+    `],
     ['../components/common/message', 'export default { warning () {} }'],
     ['../components/common/ref', 'export const refs = new Map(), pendingTabMoves = new WeakMap()'],
     ['./transfer-list', 'export const offeredTabs = new Set()'],
@@ -96,7 +99,7 @@ test('a moving tab rejects new commands and recordings without a partial batch',
   const sent = []
   const attachAddon = { socket: {} }
   refs.set('term-moving', { props: { tab }, socket, attachAddon, runQuickCommand: cmd => sent.push(cmd) })
-  refs.set('term-other', { runQuickCommand: cmd => sent.push(cmd) })
+  refs.set('term-other', { attachAddon: {}, runQuickCommand: cmd => sent.push(cmd) })
   window.store = Object.assign(store, {
     activeTabId: tab.id,
     editQuickCommand: () => assert.fail('blocked command was counted'),
@@ -120,4 +123,41 @@ test('a moving tab rejects new commands and recordings without a partial batch',
   pendingTabMoves.delete(tab)
   store.runQuickCommand('resumed')
   assert.deepEqual(sent, ['allowed', 'resumed'])
+})
+
+test('batch commands wait for every incoming terminal to attach, then retry once', async t => {
+  global.window = { translate: s => s }
+  t.after(() => { delete global.window })
+  const { store, refs, pendingTabMoves } = await loadQuickCommandStore()
+  const tab = { id: 'incoming' }
+  const sent = []
+  const addon = id => ({ _sendData: data => sent.push([id, data]) })
+  refs.set('term-ready', { attachAddon: addon('ready') })
+  let count = 0
+  window.store = Object.assign(store, {
+    activeTabId: 'ready',
+    tabs: [{ id: 'ready' }, tab, { id: 'site', type: 'web' }],
+    editQuickCommand: () => { count++ },
+    currentQuickCommands: [{ id: 'qm', commands: [{ command: 'echo hi', delay: 0 }] }]
+  })
+  const run = () => store.runQuickCommandItem('qm', ['ready', 'site', 'closed', tab.id])
+  pendingTabMoves.set(tab, {})
+  assert.equal(run(), undefined)
+  const incoming = { props: { tab } }
+  refs.set('term-incoming', incoming)
+  assert.equal(run(), undefined)
+  pendingTabMoves.delete(tab)
+  assert.equal(run(), undefined)
+  incoming.attachAddon = { ...addon(tab.id), socket: { attached: false } }
+  assert.equal(run(), undefined)
+  incoming.attachAddon.socket.attached = true
+  incoming.attachAddon.disposed = true
+  assert.equal(run(), undefined)
+  assert.equal(count, 0)
+  assert.deepEqual(sent, [])
+
+  incoming.attachAddon = addon(tab.id)
+  await run()
+  assert.equal(count, 1)
+  assert.deepEqual(sent, [['ready', 'echo hi\r'], [tab.id, 'echo hi\r']])
 })

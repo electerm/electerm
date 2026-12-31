@@ -16,7 +16,6 @@ import {
   Modal
 } from 'antd'
 import { TabSelectList } from './tab-select'
-import { refs } from '../common/ref'
 import {
   terminalWebType,
   remoteDesktopTypes
@@ -45,18 +44,15 @@ export default auto(function MultiTabRunModal (props) {
     onSelectNone: store.selectNoneBatchInputTabs
   }
   function handleRun () {
+    // Only the terminals listed here, never a web or remote desktop tab.
+    const ids = selectedTabIds.filter(id => tabs.some(t => t.id === id))
     if (onRun) {
-      // only the terminals listed here, never a web or remote desktop tab
-      onRun(selectedTabIds.filter(id => tabs.some(t => t.id === id)))
-      onClose()
-      return
+      // Quick commands return a promise only when the run has started.
+      if (!onRun(ids)) return
+    } else {
+      if (!store.runBatchInput(cmd, ids)) return
+      store.addCmdHistory(cmd)
     }
-    selectedTabIds.map(id => {
-      return refs.get('term-' + id)
-    }).forEach(term => {
-      term?.batchInput(cmd)
-    })
-    store.addCmdHistory(cmd)
     onClose()
   }
   return (
