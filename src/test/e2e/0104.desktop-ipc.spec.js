@@ -341,6 +341,9 @@ test('FTP keeps its worker, account and folders on detach and drop into an exist
       }
     }, id)
     await first.waitForFunction(() => window.refsStatic.get('text-editor')?.state.text === 'sample')
+    // A queued listing refresh can replace the row while the editor is open.
+    await first.evaluate(id => window.refs.get('sftp-' + id).remoteList(), id)
+    await first.waitForFunction(() => !window.filesRef.has(window.refsStatic.get('text-editor').state.id))
     await first.evaluate(() => window.finishDetach())
     expect(await editorMove).toBe(false)
     await first.evaluate(() => window.refsStatic.get('text-editor').cancel())

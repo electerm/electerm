@@ -730,6 +730,7 @@ export default class FileSection extends React.Component {
     // editor is lazy loaded, this will mount it on demand
     openTextEditor({
       id: this.id,
+      tabId: this.props.tab.id,
       file: this.file
     })
   }
