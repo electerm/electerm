@@ -157,7 +157,7 @@ test('timer fallback leaves iTerm themes unloaded and respects disabled updates'
   assert.deepEqual(calls, ['fonts', 'widgets'])
 })
 
-test('desktop starts authorized reads once and hands pending profile changes to the store', async () => {
+test('desktop starts authorized reads once and invalidates snapshots changed before handoff', async () => {
   const { preloadDesktopProfile } = await import('../../client/entry/desktop-startup.js')
   const calls = []
   let notify
@@ -192,6 +192,8 @@ test('desktop starts authorized reads once and hands pending profile changes to 
   await assert.rejects(tables, /read failure/)
   const changed = []
   subscribe(name => changed.push(name))
+  assert.equal(et.desktopStartup.refreshConfig, true)
+  assert.equal(et.desktopStartup.tables, null)
   notify('history')
-  assert.deepEqual(changed, ['bookmarks', 'config', 'history'])
+  assert.deepEqual(changed, ['history'])
 })

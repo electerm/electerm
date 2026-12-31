@@ -8,14 +8,13 @@ function bufferChanges (pre) {
   pre.ipcOnEvent('profile-change', (event, name) => receive(name))
   return handler => {
     receive = handler
-    for (const name of pending) handler(name)
-    pending.clear()
+    return pending
   }
 }
 
 export function preloadDesktopProfile ({ et, pre }) {
   if (et.isWebApp || !et.openCommonChannel || pre.requireAuth) return
-  const subscribe = bufferChanges(pre)
+  const handoff = bufferChanges(pre)
   // Main authorizes the document in init before dispatching the other reads.
   // Keep the promises for one initData call, including its normal error and
   // per-table fallback paths, even if they settle before React mounts.
@@ -24,10 +23,18 @@ export function preloadDesktopProfile ({ et, pre }) {
     request.catch(() => {})
     return request
   }
-  et.desktopStartup = {
-    subscribe,
+  const startup = {
+    subscribe (handler) {
+      const changed = handoff(handler)
+      // Watchers start after sessions open. Discard any stale snapshot now
+      // so a peer's edit takes effect before we choose the startup tabs.
+      startup.refreshConfig = changed.has('config')
+      if (desktopDbNames.some(name => changed.has(name))) startup.tables = null
+      changed.clear()
+    },
     init: read('init'),
     tables: read('loadInitData', desktopDbNames),
     storage: read('windowStorage')
   }
+  et.desktopStartup = startup
 }

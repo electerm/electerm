@@ -304,9 +304,8 @@ export default (Store) => {
     store.widgetLogPath = globs.widgetLogPath || ''
     window.et.restoreWindow = globs.restoreWindow
     store._config = globs.config
-    // A locked window may have been sitting at the password prompt while
-    // another window edited the profile.
-    if (window.et.globs && !window.et.isWebApp) {
+    // Preferences can change while loading the UI or waiting for login.
+    if ((window.et.globs || startup?.refreshConfig) && !window.et.isWebApp) {
       Object.assign(store._config, await window.pre.runGlobalAsync('readProfile', 'config'))
     }
     preloadDefaultTerminal(store)
