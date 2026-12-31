@@ -75,7 +75,7 @@ export default async function moveTabToWindow (tabId, ticket, position) {
   const canMove = () => {
     if (!canMoveDuringCommands(tabId)) return false
     const pane = files()
-    if (hasTabEditor(tabId) || pane?.state.onEditFile) {
+    if (hasTabEditor(tabId) || pane?.editingFile) {
       message.warning('Finish editing files before moving this tab.')
       return false
     }

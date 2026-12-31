@@ -302,7 +302,7 @@ export default class FileSection extends React.Component {
 
   doRename = () => {
     if (this.props.renameDisabled || !this.canStartEdit()) return
-    this.props.modifier({ onEditFile: this.file.type })
+    this.props.modifier({ [this.file.type + 'Editing']: true })
     this.setState({ draft: { ...this.file, nameTemp: this.file.name, isEditing: true } })
   }
 
@@ -507,27 +507,25 @@ export default class FileSection extends React.Component {
     )
   }
 
-  handleBlur = () => {
+  handleBlur = async () => {
+    const { pendingEdits } = this.props
+    if (pendingEdits.has(this)) return
     const { file } = this
     const { nameTemp, name, type, id } = file
     if (name === nameTemp) {
       // Edit ended without a change, so nothing will refresh the list and
       // clear the flag that turns off type-to-filter/Enter while editing.
-      if (!id) {
-        this.props.modifier({
-          onEditFile: false
-        })
-        return this.cancelNew(type)
-      }
-      this.props.modifier({
-        onEditFile: false
-      })
+      this.props.modifier({ [type + 'Editing']: false })
+      if (!id) return this.cancelNew(type)
       return this.setState({ draft: null })
     }
-    if (!id) {
-      return this.createNew(file)
+    pendingEdits.add(this)
+    try {
+      if (id) await this.rename(name, nameTemp)
+      else await this.createNew(file)
+    } finally {
+      pendingEdits.delete(this)
     }
-    this.rename(name, nameTemp)
   }
 
   rename = (oldname, newname) => {
@@ -918,7 +916,7 @@ export default class FileSection extends React.Component {
     }
     this.props.modifier({
       [type]: [draft, ...this.props[type]],
-      onEditFile: type
+      [type + 'Editing']: true
     })
   }
 

@@ -55,10 +55,28 @@ async function checkEditorBlocksMove (page, id, name, text) {
     }, { id, name, action })
     await expect(input).toBeVisible()
     await page.evaluate(id => window.refs.get('sftp-' + id).localList(), id)
+    if (action === 'doRename') {
+      // Cancel a local draft while the remote rename is still saving.
+      await page.evaluate(id => {
+        const pane = window.refs.get('sftp-' + id)
+        const rename = pane.sftp.rename
+        pane.sftp.rename = () => new Promise(resolve => {
+          pane.sftp.rename = rename
+          window.finishRename = resolve
+        })
+      }, id)
+      await input.fill('renamed.txt')
+      await input.blur()
+      await page.evaluate(id => window.refs.get('sftp-' + id).localDom.newItem(false), id)
+      const local = page.locator('.session-current .file-list.local .sftp-item input')
+      await local.focus()
+      await local.blur()
+      await expect(local).toHaveCount(0)
+    }
     expect(await page.evaluate(id => window.store.moveTabToWindow(id, 'expired-ticket'), id)).toBe(false)
     await expect(editWarning(page)).toBeVisible()
-    await input.focus()
-    await input.blur()
+    if (action === 'doRename') await page.evaluate(() => window.finishRename())
+    else await input.blur()
     await expect(input).toHaveCount(0)
     await editWarning(page).locator('.message-close').click()
   }

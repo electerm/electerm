@@ -57,7 +57,6 @@ export default class Sftp extends Component {
       selectedType: '',
       searchType: null,
       lastClickedFile: null,
-      onEditFile: false,
       ...this.defaultState(),
       ...restored,
       // Listing a restored path is a refresh, so the address fields need
@@ -229,6 +228,7 @@ export default class Sftp extends Component {
         [k]: [],
         [`${k}FileTree`]: new Map(),
         [`${k}Loading`]: false,
+        [`${k}Editing`]: false,
         [`${k}ShowHiddenFile`]: def,
         [`${k}Path`]: '',
         [`${k}PathTemp`]: '',
@@ -250,8 +250,15 @@ export default class Sftp extends Component {
 
   filterInputs = { local: createRef(), remote: createRef() }
 
+  // A refresh can replace an editing row before its save finishes.
+  pendingEdits = new Set()
+
+  get editingFile () {
+    return this.state.localEditing || this.state.remoteEditing || this.pendingEdits.size > 0
+  }
+
   focusFilter = () => {
-    if (this.state.onEditFile || this.onDelete) return
+    if (this.editingFile || this.onDelete) return
     const type = this.getShortcutTarget(this.focusedType || this.hoverType)
     this.setState({ searchType: type }, () => {
       const input = this.filterInputs[type].current
@@ -296,7 +303,7 @@ export default class Sftp extends Component {
     if (
       e.type !== 'keydown' ||
       e.ctrlKey || e.metaKey || e.altKey || e.isComposing ||
-      this.state.onEditFile
+      this.editingFile
     ) {
       return false
     }
@@ -569,8 +576,8 @@ export default class Sftp extends Component {
   }
 
   enter = (type, e) => {
-    const { selectedFiles, onEditFile } = this.state
-    if (onEditFile || selectedFiles.size !== 1) {
+    const { selectedFiles } = this.state
+    if (this.editingFile || selectedFiles.size !== 1) {
       return
     }
     const fileId = Array.from(selectedFiles)[0]
@@ -1221,11 +1228,10 @@ export default class Sftp extends Component {
     const update = {
       [type]: files,
       [type + 'FileTree']: this.buildTree(files, type, path),
+      [type + 'Editing']: false,
       [pathKey]: path,
       inited: true
     }
-    // Refreshing one side must not clear a draft on the other side.
-    if (this.state.onEditFile === type) update.onEditFile = false
     if (type === typeMap.remote) {
       // Preserve a user-requested global sort on refresh or retry. A new
       // directory starts in server order so it can be browsed immediately.
@@ -1408,6 +1414,7 @@ export default class Sftp extends Component {
       ...pick(this, [
         'sftp',
         'remoteEditors',
+        'pendingEdits',
         'modifier',
         'localList',
         'remoteList',
