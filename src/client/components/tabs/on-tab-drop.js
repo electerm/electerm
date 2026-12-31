@@ -1,5 +1,6 @@
 import { action } from 'manate'
 import { isDropAfterHalf } from '../../common/drop-position.js'
+import { isTouchDrag } from '../../common/touch-drag.js'
 import isDragOutsideWindow from './detach-tab.js'
 
 let drag
@@ -23,7 +24,7 @@ export function endTabDrag (e, tab) {
   const ended = drag
   if (ended) setTimeout(() => { if (drag === ended) drag = null }, 1000)
 
-  const shouldDetach = e && !window.et?.isWebApp && isDragOutsideWindow(e, {
+  const shouldDetach = e && !window.et?.isWebApp && !isTouchDrag(e.dataTransfer) && isDragOutsideWindow(e, {
     x: window.screenX,
     y: window.screenY,
     width: window.outerWidth,

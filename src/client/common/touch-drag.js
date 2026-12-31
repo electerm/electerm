@@ -3,6 +3,10 @@
 // also accepts drops, with data-touch-drop for separate targets/handles.
 const holdMs = 400
 const slop = 10
+// In-document gestures also emit dragend on cancellation, without screen
+// coordinates. They cannot represent a native drop outside the window.
+const touchDrags = new WeakSet()
+export const isTouchDrag = data => touchDrags.has(data)
 const controls = 'input,textarea,select,button,a,[contenteditable],[role="button"],.drag-handle,.list-item-actions,[data-touch-ignore]'
 
 // Scroll the nearest list with room in the requested direction. This also
@@ -103,6 +107,7 @@ export function installTouchDrag () {
   function beginDrag () {
     const { source, first } = press
     press.data = new window.DataTransfer()
+    touchDrags.add(press.data)
     if (!send('dragstart', source, first)) return false
     const preview = document.createElement('div')
     preview.className = 'touch-drag-preview'

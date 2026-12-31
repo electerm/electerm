@@ -50,6 +50,24 @@ test('the current rendition does not restyle the start of the alternate screen',
   }
 })
 
+test('labeled OSC 8 links survive a move in both buffers and across the handoff', async t => {
+  const link = '\x1b]8;id=docs;https://example.com/docs\x07'
+  const end = '\x1b]8;;\x07'
+  const target = await moveScreen(t, link + 'Docs' + end + ' normal\x1b[?1049h\x1b[H' + link + 'Read')
+  const url = col => {
+    const cell = target.buffer.active.getLine(0).getCell(col)
+    return target._core._oscLinkService.getLinkData(cell.extended.urlId)?.uri
+  }
+  await write(target, ' more' + end + ' plain')
+  assert.equal(url(0), 'https://example.com/docs')
+  assert.equal(url(7), 'https://example.com/docs')
+  assert.equal(url(11), undefined)
+  assert.ok(!target.buffer.active.getLine(0).getCell(11).isUnderline())
+  await write(target, '\x1b[?1049l')
+  assert.equal(url(2), 'https://example.com/docs')
+  assert.equal(url(6), undefined)
+})
+
 test('a moved terminal preserves the current and saved cursor across scroll margins and origin mode', async t => {
   for (const [setup, restore] of [
     ['\x1b[?1049h\x1b[2;8r\x1b[4;4Habc', ''],

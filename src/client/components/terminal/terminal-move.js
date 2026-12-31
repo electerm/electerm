@@ -2,9 +2,80 @@
 // or origin mode homes the cursor. It also omits DECSC (the cursor a shell
 // or full-screen application can restore later). Keep the xterm internals
 // needed for those fields here, away from persisted reload state.
-function bufferState (buffer) {
+// SerializeAddon retains the underline of an OSC 8 link, but not its
+// destination. Keep runs of linked cells, never interpolate a URI into VT.
+function linkState (term, buffer) {
+  const service = term._core._oscLinkService
+  if (!service?._dataByLinkId?.size) return []
+  const links = new Map()
+  const cell = term.buffer.active.getNullCell()
+  const link = id => {
+    if (!links.has(id)) {
+      const data = service.getLinkData(id)
+      if (data) links.set(id, { data, runs: [] })
+    }
+    return links.get(id)
+  }
+  for (let y = 0; y < buffer.lines.length; y++) {
+    const line = buffer.lines.get(y)
+    // loadCell checks the live flags, ignoring stale links after an erase.
+    for (const key in line._extendedAttrs) {
+      const x = Number(key)
+      const id = line.loadCell(x, cell).extended.urlId
+      const runs = id && link(id)?.runs
+      if (!runs) continue
+      const row = y - buffer.ybase
+      const last = runs.at(-1)
+      if (last && last[0] === row && last[2] === x) last[2]++
+      else runs.push([row, x, x + 1])
+    }
+  }
+  if (term._core.buffers.active === buffer) {
+    const { fg, bg, extended } = term._core._inputHandler._curAttrData
+    const active = link(extended.urlId)
+    // The serializer makes a link's implicit underline explicit. Preserve
+    // the underlying style so closing the link also ends its underline.
+    if (active) active.style = { fg, bg, ext: extended._ext }
+  }
+  return [...links.values()]
+}
+
+function restoreLinks (term, links) {
+  if (!links?.length) return
+  const { _oscLinkService: service, buffers, _inputHandler: handler } = term._core
+  const buffer = buffers.active
+  const cell = term.buffer.active.getNullCell()
+  for (const { data, runs, style } of links) {
+    const id = service.registerLink(data)
+    const apply = attrs => {
+      attrs.extended = attrs.extended.clone()
+      attrs.extended.urlId = id
+      attrs.updateExtended()
+    }
+    if (style) {
+      const current = handler._curAttrData
+      apply(current)
+      current.fg = style.fg
+      current.bg = style.bg
+      current.extended.ext = style.ext
+    }
+    for (const [row, start, end] of runs) {
+      const y = row + buffer.ybase
+      if (y < 0) continue
+      const line = buffer.lines.get(y)
+      service.addLineToLink(id, y)
+      for (let x = start; x < end; x++) {
+        apply(line.loadCell(x, cell))
+        line.setCell(x, cell)
+      }
+    }
+  }
+}
+
+function bufferState (term, buffer) {
   if (!buffer?.savedCurAttrData) return
   return {
+    links: linkState(term, buffer),
     x: buffer.x,
     y: buffer.y,
     tabs: buffer.tabs,
@@ -60,14 +131,24 @@ export function serializeForMove (term, addon) {
     rows: term.rows,
     charsets: charset?.charsets,
     glevel: charset?.glevel,
-    normal: bufferState(buffers?.normal),
-    alternate: term.buffer.active.type === 'alternate' ? bufferState(buffers?.alt) : undefined
+    normal: bufferState(term, buffers?.normal),
+    alternate: term.buffer.active.type === 'alternate' ? bufferState(term, buffers?.alt) : undefined
   }
 }
 
 export async function restoreMovedScreen (term, snapshot) {
   term.resize(snapshot.cols, snapshot.rows)
-  if (snapshot.screen) await new Promise(resolve => term.write(snapshot.screen, resolve))
+  // xterm registers each link's line markers in the active buffer.
+  const write = data => new Promise(resolve => term.write(data, resolve))
+  let { screen } = snapshot
+  if (snapshot.alternate && snapshot.normal?.links?.length) {
+    const start = screen.indexOf('\x1b[?1049h')
+    await write(screen.slice(0, start))
+    restoreLinks(term, snapshot.normal.links)
+    screen = screen.slice(start)
+  }
+  if (screen) await write(screen)
+  restoreLinks(term, (snapshot.alternate || snapshot.normal)?.links)
   const buffers = term._core?.buffers
   restoreBuffer(buffers?.normal, snapshot.normal)
   restoreBuffer(buffers?.alt, snapshot.alternate)
