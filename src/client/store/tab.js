@@ -69,10 +69,10 @@ export default Store => {
   }
 
   Store.prototype.confirmClosing = function (getClosing, onOk) {
-    if (!window.store.config.confirmBeforeCloseTab) return onOk()
     // Connections, transfers and IPC can change the list behind the dialog.
     // Only ask again if the action would now end an unlisted session.
     function check (confirmed = new Set()) {
+      if (!window.store.config.confirmBeforeCloseTab) return onOk()
       const inUse = getClosing().filter(isTabInUse)
       if (inUse.every(tab => confirmed.has(tab.id))) return onOk()
       const listed = new Set(inUse.map(tab => tab.id))
@@ -89,7 +89,12 @@ export default Store => {
   Store.prototype.closeTabs = function (closing, nextId) {
     const { store } = window
     const ids = new Set(closing.map(t => t.id))
-    store.confirmClosing(() => closing, () => {
+    // Keep the original display order, but skip tabs that ended while asking.
+    const getClosing = () => {
+      const live = new Map(store.tabs.map(tab => [tab.id, tab]))
+      return Array.from(ids, id => live.get(id)).filter(Boolean)
+    }
+    store.confirmClosing(getClosing, () => {
       const next = store.tabs.find(t => t.id === nextId)
       if (next) {
         for (const key of ['activeTabId', `activeTabId${next.batch}`]) {

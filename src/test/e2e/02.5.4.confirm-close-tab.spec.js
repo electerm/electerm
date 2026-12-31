@@ -107,6 +107,45 @@ test('closing a connected tab asks first when the setting is on', async () => {
       expect(await activeId()).toBe(first)
     })
 
+    await test.step('rechecking a bulk close only lists surviving targets', async () => {
+      const ended = await addTab()
+      const pending = await addTab()
+      await page.evaluate(id => window.store.updateTab(id, { status: 'processing', title: 'Connecting' }), pending)
+      await menu(first, 'close tabs on the right')
+      await expect(dialog.locator('li')).toHaveCount(1)
+
+      const added = await page.evaluate(({ ended, pending }) => {
+        const { store } = window
+        store.mcpCloseTab({ tabId: ended })
+        store.updateTab(pending, { status: 'success' })
+        return store.mcpOpenLocalTerminal().tabId
+      }, { ended, pending })
+      await connected(added)
+      await ok.click()
+      await expect(dialog.locator('li')).toHaveText([/Connecting/])
+      await ok.click()
+      await expect(tab(pending)).toHaveCount(0)
+      await expect(tab(added)).toHaveCount(1)
+      await page.evaluate(tabId => window.store.mcpCloseTab({ tabId }), added)
+    })
+
+    await test.step('disabling confirmation while a dialog is open prevents a second prompt', async () => {
+      const pending = await addTab()
+      await addTab()
+      await page.evaluate(id => window.store.updateTab(id, { status: 'processing' }), pending)
+      await menu(first, 'close tabs on the right')
+      await expect(dialog.locator('li')).toHaveCount(1)
+      // Another window can update the shared preference during confirmation.
+      await page.evaluate(id => {
+        window.store.setConfig({ confirmBeforeCloseTab: false })
+        window.store.updateTab(id, { status: 'success' })
+      }, pending)
+      await ok.click()
+      await expect(dialog).toHaveCount(0)
+      await expect(page.locator('.tabs .tab')).toHaveCount(1)
+      await page.evaluate(() => window.store.setConfig({ confirmBeforeCloseTab: true }))
+    })
+
     await test.step('a pinned tab asks like any other', async () => {
       const id = await addTab()
       await page.evaluate(id => window.store.pinTab(id), id)
