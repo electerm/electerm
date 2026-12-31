@@ -219,9 +219,19 @@ test('closing a connected tab asks first when the setting is on', async () => {
       await expect(dialog).toHaveCount(0)
     })
 
-    await test.step('the switch in the settings changes it', async () => {
+    await test.step('the dialog and the setting use the selected language', async () => {
+      const labels = await page.evaluate(() => {
+        window.store.setConfig({ language: 'zh_cn' })
+        const { sessions, confirmBeforeCloseTab } = window.getLang()
+        return { sessions, confirmBeforeCloseTab }
+      })
+      await clickClose(first)
+      await expect(dialog.getByText(labels.sessions, { exact: true })).toBeVisible()
+      await cancel.click()
+
       await page.evaluate(() => window.store.openSetting())
       const toggle = page.locator('#setting-confirmBeforeCloseTab')
+      await expect(toggle).toHaveAccessibleName(labels.confirmBeforeCloseTab)
       await expect(toggle).toBeChecked()
       await toggle.click()
       await expect.poll(() => page.evaluate(() => window.store.config.confirmBeforeCloseTab)).toBe(false)
