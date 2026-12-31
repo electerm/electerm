@@ -42,12 +42,24 @@ import './ai.styl'
 const { TextArea } = Input
 const MAX_HISTORY = 500
 
+// A tag can be removed before the temporary file finishes writing.
+function discardPastedImages (images, ids = images.keys()) {
+  for (const id of ids) {
+    const pending = images.get(id)
+    images.delete(id)
+    pending?.then(tempImage => {
+      if (tempImage) window.pre.runGlobalAsync('discardChatImage', tempImage).catch(window.store.onError)
+    })
+  }
+}
+
 export default function AIChat (props) {
   const [prompt, setPrompt] = useState('')
   const [compressing, setCompressing] = useState(false)
   const [savingImages, setSavingImages] = useState(false)
   const savingRef = useRef(false)
   const [attachments, setAttachments] = useState([])
+  const pastedImages = useRef(new Map())
   const [dragOver, setDragOver] = useState(false)
   const fileInputRef = useRef(null)
   const [mode, setMode] = useState(() => getItem(aiChatModeLsKey) || 'ask')
@@ -56,6 +68,11 @@ export default function AIChat (props) {
   const submitDisabled = savingImages || attachments.some(a => a.loading) || (isAgent && props.agentRunning)
 
   const currentChatSessionId = props.currentChatSessionId || ''
+
+  useEffect(() => {
+    const images = pastedImages.current
+    return () => discardPastedImages(images)
+  }, [])
 
   useEffect(() => {
     if (!window.store.currentChatSessionId && props.rightPanelTab === 'ai') {
@@ -130,11 +147,18 @@ export default function AIChat (props) {
 
   const e = window.translate
 
-  function handleFiles (files) {
+  function handlePaste (evt) {
+    const images = Array.from(evt.clipboardData.files).filter(attachmentImageType)
+    if (!images.length) return
+    evt.preventDefault()
+    handleFiles(images, true)
+  }
+
+  function handleFiles (files, pasted = false) {
     if (savingRef.current) return
     const next = [...attachments]
     for (const file of Array.from(files)) {
-      if (next.some(a => a.name === file.name && a.size === file.size)) continue
+      if (!pasted && next.some(a => a.name === file.name && a.size === file.size)) continue
       const imageType = attachmentImageType(file)
       const limit = imageType ? MAX_IMAGE_TOTAL_SIZE : MAX_ATTACHMENT_TOTAL_SIZE
       const sameKind = next.filter(a => Boolean(a.imageType) === Boolean(imageType))
@@ -143,14 +167,19 @@ export default function AIChat (props) {
         message.error(`${imageType ? 'Image' : 'Text'} attachments can total up to ${formatSize(limit)} per message.`)
         continue
       }
-      const item = { id: uid(), name: file.name, size: file.size, imageType, loading: true }
+      const id = uid()
+      const name = pasted ? `pasted-${id}.${imageType.slice(6)}` : file.name
+      const item = { id, name, size: file.size, imageType, loading: true }
       next.push(item)
-      readAttachment(file, imageType).then(data => {
-        setAttachments(arr => arr.map(a => a.id === item.id ? { ...a, ...data, loading: false } : a))
+      const pending = readAttachment(file, imageType, pasted).then(data => {
+        setAttachments(arr => arr.map(a => a.id === id ? { ...a, ...data, loading: false } : a))
+        return data.tempImage
       }).catch(error => {
-        setAttachments(arr => arr.filter(a => a.id !== item.id))
+        pastedImages.current.delete(id)
+        setAttachments(arr => arr.filter(a => a.id !== id))
         message.error(`${file.name}: ${error.message}`)
       })
+      if (pasted) pastedImages.current.set(id, pending)
     }
     const added = next.slice(attachments.length)
     if (added.length) setAttachments(arr => arr.concat(added))
@@ -178,8 +207,8 @@ export default function AIChat (props) {
     let chatEntry = {
       prompt,
       promptWithAttachments,
-      attachments: attachments.map(({ name, size, truncated, dataUrl }) => ({
-        name, size, truncated, dataUrl
+      attachments: attachments.map(({ name, size, truncated, dataUrl, tempImage }) => ({
+        name, size, truncated, dataUrl, tempImage
       })),
       response: '',
       isStreaming: false,
@@ -192,7 +221,7 @@ export default function AIChat (props) {
       id: chatId
     }
 
-    if (attachments.some(a => a.dataUrl)) {
+    if (attachments.some(a => a.dataUrl || a.tempImage)) {
       savingRef.current = true
       setSavingImages(true)
       try {
@@ -213,6 +242,7 @@ export default function AIChat (props) {
     // and the transcript is keyed off the array identity.
     store.aiChatHistory = [...store.aiChatHistory, chatEntry].slice(-MAX_HISTORY)
     setPrompt('')
+    discardPastedImages(pastedImages.current)
     setAttachments([])
     startChatRequest(chatEntry, requestConfig)
   }, [prompt, attachments, mode, submitDisabled])
@@ -359,7 +389,10 @@ export default function AIChat (props) {
                 <Tag
                   key={a.id}
                   closable={!savingImages}
-                  onClose={() => setAttachments(arr => arr.filter(x => x.id !== a.id))}
+                  onClose={() => {
+                    discardPastedImages(pastedImages.current, [a.id])
+                    setAttachments(arr => arr.filter(x => x.id !== a.id))
+                  }}
                   title={`${a.name} (${formatSize(a.size)})`}
                 >
                   <PaperClipOutlined />
@@ -372,6 +405,7 @@ export default function AIChat (props) {
             readOnly={savingImages}
             value={prompt}
             onChange={handlePromptChange}
+            onPaste={handlePaste}
             onPressEnter={handleKeyPress}
             aria-label='Chat message'
             placeholder={isAgent ? 'Describe a task for the agent…' : 'Ask about your terminal…'}

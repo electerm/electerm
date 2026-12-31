@@ -3,11 +3,12 @@ const { test: it, expect } = require('@playwright/test')
 const { describe } = it
 const delay = require('./common/wait')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
-const { mkdir, mkdtemp, rm, writeFile, truncate } = require('node:fs/promises')
+const { mkdir, mkdtemp, readdir, readFile, rm, writeFile, truncate } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const extendClient = require('./common/client-extend')
 const useMockAI = require('./common/ai-api')
 const path = require('path')
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jL1sAAAAASUVORK5CYII='
 
 describe('AI Config and Suggestions', function () {
   const ai = useMockAI(it)
@@ -35,6 +36,55 @@ describe('AI Config and Suggestions', function () {
     }
   })
 
+  it('pastes clipboard images as temporary attachments and leaves text paste alone', async () => {
+    await ai.configure(client, { apiPathAI: '/images/chat/completions' })
+    await client.click('.terminal-footer-ai .ai-icon')
+    const chat = client.locator('.ai-chat-container')
+    await chat.locator('.new-chat-btn').click()
+    const composer = chat.getByRole('textbox', { name: 'Chat message' })
+    await composer.fill('Explain this')
+    // Dispatch paste events without changing the system clipboard.
+    const paste = image => composer.evaluate((input, image) => {
+      const clipboardData = new window.DataTransfer()
+      clipboardData.setData('text/plain', 'clipboard text')
+      if (image) {
+        const bytes = Uint8Array.from(atob(image), c => c.charCodeAt(0))
+        clipboardData.items.add(new File([bytes], 'image.png', { type: 'image/png' }))
+      }
+      const event = new window.ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
+      input.dispatchEvent(event)
+      return event.defaultPrevented
+    }, image)
+    expect(await paste(null)).toBe(false)
+    expect(await paste(png)).toBe(true)
+    expect(await paste(png)).toBe(true)
+    await expect(composer).toHaveValue('Explain this')
+    const tags = chat.locator('.ai-chat-attachments .ant-tag')
+    await expect(tags).toHaveCount(2)
+    const send = chat.getByRole('button', { name: 'Send message' })
+    await expect(send).toBeEnabled()
+    const tmp = path.join(testRoot, 'tmp')
+    const drafts = async () => (await readdir(tmp)).filter(name => name.startsWith('electerm-paste-'))
+    expect(await drafts()).toHaveLength(2)
+    await tags.first().locator('.ant-tag-close-icon').click()
+    await expect.poll(drafts).toHaveLength(1)
+    expect(await readFile(path.join(tmp, (await drafts())[0]), 'base64')).toBe(png)
+    await send.click()
+    await expect(chat.locator('.ai-answer-text')).toContainText(png)
+    await expect.poll(drafts).toHaveLength(0)
+    const saved = await client.evaluate(() => window.store.aiChatHistory.at(-1))
+    expect(saved.attachments[0].imageFile).toBeTruthy()
+    expect(saved.attachments[0]).not.toHaveProperty('tempImage')
+    await expect.poll(() => client.evaluate(async id => {
+      const row = await window.pre.runGlobalAsync('dbAction', 'aiChatHistory', 'findOne', { _id: id })
+      return row?.response
+    }, saved.id)).toBe(saved.response)
+    expect(JSON.parse(saved.response)).toEqual([[
+      { type: 'text', text: 'Explain this' },
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,' + png } }
+    ]])
+  })
+
   for (const mode of ['Ask', 'Agent']) {
     it(`retries a rejected ${mode} image message with the selected model`, async () => {
       const apiPathAI = '/images/chat/completions'
@@ -44,7 +94,6 @@ describe('AI Config and Suggestions', function () {
       const chat = client.locator('.ai-chat-container')
       await chat.locator('.new-chat-btn').click()
       await chat.locator('.ant-segmented').getByText(mode, { exact: true }).click()
-      const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jL1sAAAAASUVORK5CYII='
       await chat.locator('input[type=file]').setInputFiles([
         { name: 'terminal.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
         { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('exit 1') }

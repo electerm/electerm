@@ -61,7 +61,9 @@ export async function saveChatImageTurn (entry) {
   const saved = await window.pre.runGlobalAsync('saveAIChatImageTurn', { _id: id, ...row })
   if (!saved) throw new Error('Could not save chat images')
   const turn = { ...entry, attachments: saved.attachments }
-  savedChatImageTurns.set(id, turn)
+  // Keep the baseline separate from the turn Manate wraps in the store.
+  // The next history update sends both versions through Electron IPC.
+  savedChatImageTurns.set(id, safeParse(turn))
   return turn
 }
 
