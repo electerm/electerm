@@ -36,7 +36,7 @@ export default function SessionList ({ tabs, config, batch, isMobile }) {
           draggable
           data-touch-drag='tab'
           onDragStart={event => startTabDrag(event, tab)}
-          onDragEnd={endTabDrag}
+          onDragEnd={event => endTabDrag(event, tab)}
           onDragOver={event => {
             if (!event.dataTransfer.types.includes('fromtab')) return
             event.preventDefault()

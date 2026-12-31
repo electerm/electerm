@@ -46,6 +46,7 @@ export function serializeForMove (term, addon) {
   if (encoding === 'SGR') screen += '\x1b[?1006h'
   if (encoding === 'SGR_PIXELS') screen += '\x1b[?1016h'
   if (term.modes.win32InputMode) screen += '\x1b[?9001h'
+  if (term.options.convertEol) screen += '\x1b[20h'
   const buffers = term._core?.buffers
   const charset = term._core?._charsetService
   return {

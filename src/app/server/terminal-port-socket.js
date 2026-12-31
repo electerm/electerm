@@ -112,6 +112,8 @@ class TerminalPortSocket extends EventEmitter {
   }
 
   shouldDrain (bufferedBytes) {
+    // Keep the coalescing buffer smaller than the remaining replay space.
+    if (this.suspended && this.moveStreams) return bufferedBytes >= drainIntervalBytes
     return this.opened && this.outputStreams && this.outputBytes + bufferedBytes >= drainIntervalBytes
   }
 
@@ -161,9 +163,9 @@ class TerminalPortSocket extends EventEmitter {
     this.pauseOutput()
   }
 
-  pauseOutput () {
+  pauseOutput (streams = this.outputStreams) {
     if (this.pausedStreams.length) return
-    for (const stream of this.outputStreams || []) {
+    for (const stream of streams || []) {
       if (!stream?.pause || !stream.resume || stream.destroyed || stream.isPaused?.()) continue
       stream.pause()
       this.pausedStreams.push(stream)
@@ -174,7 +176,7 @@ class TerminalPortSocket extends EventEmitter {
     this.outputBytes = 0
     this.pendingDrains = 0
     // A deliberate handoff can replace or lose its port before reopening.
-    // Keep SSH backpressure across that gap so replay cannot overflow.
+    // Hold backpressure across that gap so replay cannot overflow.
     if (!this.suspended) this.resumeOutput()
   }
 
@@ -234,6 +236,12 @@ class TerminalPortSocket extends EventEmitter {
     }
     this.replay.push({ data, size })
     this.replayBytes += size
+    // Let a short-lived PTY flush on exit. For sustained local, Telnet or
+    // serial output, stop reading with room for data already in flight.
+    if (this.suspended && this.moveStreams &&
+        (this.replayBytes >= maxReplayBytes / 2 || this.replay.length >= maxReplayFrames / 2)) {
+      this.pauseOutput(this.moveStreams)
+    }
   }
 
   // The shell has exited. Give an absent renderer the rest of its grace

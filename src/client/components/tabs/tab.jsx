@@ -33,7 +33,6 @@ import { startTabDrag, endTabDrag, dropTab } from './on-tab-drop.js'
 import iconsMap from '../sys-menu/icons-map.jsx'
 import { shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
 import { isDropAfterHalf } from '../../common/drop-position'
-import isDragOutsideWindow from './detach-tab'
 import getSourceBookmark from '../../common/get-source-bookmark'
 import { terminalBellMode, terminalBellModes } from '../../common/tab-bell'
 import { showOutputIcon } from '../../common/tab-attention'
@@ -173,25 +172,11 @@ class Tab extends Component {
     window.store.reloadAllTabs()
   }
 
-  onDragEnd = async e => {
-    endTabDrag()
-    const shouldDetach = e && !window.et.isWebApp && isDragOutsideWindow(e, {
-      x: window.screenX,
-      y: window.screenY,
-      width: window.outerWidth,
-      height: window.outerHeight
-    })
-    const position = e && {
-      x: e.screenX,
-      y: e.screenY
-    }
+  onDragEnd = e => {
     removeClass(this.tabRef.current, onDragCls)
     removeClass(this.tabRef.current, onDragOverAfterCls)
     this.clearCls()
-    e && e.dataTransfer && e.dataTransfer.clearData()
-    if (shouldDetach) {
-      await window.store.moveTabToNewWindow(this.props.tab.id, position)
-    }
+    return endTabDrag(e, this.props.tab)
   }
 
   handleClose = () => {

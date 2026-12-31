@@ -176,6 +176,42 @@ test('a move keeps SSH backpressure until the original or replacement port is re
   }
 })
 
+test('non-SSH streams pause only for a busy handoff and resume without truncation', async t => {
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  for (const moved of [true, false]) {
+    const channel = new Readable({ read () {} })
+    const socket = new TerminalPortSocket(() => {})
+    t.after(() => { socket.close(); channel.destroy() })
+    socket.moveStreams = [channel]
+    const source = new Port()
+    socket.attach(source)
+    source.receive({ type: 'open' })
+    channel.on('data', chunk => socket.sendOutput(chunk))
+    await tick()
+    assert.equal(!!socket.shouldDrain(65536), false)
+    source.receive({ type: 'suspend' })
+    channel.push(Buffer.from('head'))
+    assert.equal(channel.isPaused(), false, 'allow a short-lived PTY to exit')
+    const burst = Buffer.alloc(32768, 65)
+    for (let i = 0; i < 45; i++) channel.push(burst)
+    channel.push(Buffer.from('tail'))
+    await tick()
+    assert.equal(channel.isPaused(), true)
+    const target = moved ? new Port() : source
+    if (moved) {
+      source.close()
+      socket.attach(target)
+      assert.equal(channel.isPaused(), true)
+    }
+    target.receive({ type: 'open' })
+    await tick()
+    assert.equal(channel.isPaused(), false)
+    assert.equal(socket.pendingDrains, 0)
+    const data = target.sent.filter(f => f.type === 'data').map(f => Buffer.from(f.data))
+    assert.equal(Buffer.concat(data).toString(), 'head' + 'A'.repeat(45 * 32768) + 'tail')
+  }
+})
+
 test('suspending a tab separates its snapshot from output replayed on move or cancellation', () => {
   for (const moved of [true, false]) {
     const socket = new TerminalPortSocket(() => {})

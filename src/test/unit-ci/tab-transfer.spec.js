@@ -51,8 +51,9 @@ test('a moved terminal preserves the current and saved cursor across scroll marg
   }
 })
 
-test('line drawing, custom tabs and inactive scroll margins survive a move', async t => {
+test('newline mode, line drawing, custom tabs and inactive scroll margins survive a move', async t => {
   for (const [before, after, row, expected] of [
+    ['\x1b[20hTEST', '\nFOO', 1, 'FOO'],
     ['\x1b)0\x0eq', 'qqq', 0, '────'],
     ['\x1b[3g\x1b[3G\x1bH\r', '\tX', 0, '  X'],
     ['\x1b[4;8r\x1b[?1049htext', '\x1b[?1049l\x1b[8;1H\nZ', 7, 'Z']

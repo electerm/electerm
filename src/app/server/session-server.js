@@ -620,7 +620,9 @@ if (type === 'rdp') {
           socket.waitForRenderer()
         } else {
           // node-pty may destroy a paused socket shortly after process exit,
-          // before the renderer has acknowledged the last batch.
+          // before the renderer has acknowledged the last batch. Only apply
+          // backpressure to these streams during a high-volume handoff.
+          socket.moveStreams = term.outputStreams
           terminalSocket = socket
         }
         attachTerminal(socket, term)

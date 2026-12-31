@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 async function fixture (t) {
-  const { startTabDrag, dropTab } = await import('../../client/components/tabs/on-tab-drop.js')
+  const { startTabDrag, endTabDrag, dropTab } = await import('../../client/components/tabs/on-tab-drop.js')
   const tabs = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, batch: i === 3 ? 1 : 0 }))
   const store = {
     tabs,
@@ -20,15 +20,36 @@ async function fixture (t) {
   t.after(() => { delete global.window })
   const data = new Map()
   const event = {
-    dataTransfer: { setData: data.set.bind(data), getData: data.get.bind(data) },
+    dataTransfer: { setData: data.set.bind(data), getData: data.get.bind(data), clearData: data.clear.bind(data) },
     preventDefault () {},
     currentTarget: { getBoundingClientRect: () => ({ top: 0, left: 0, width: 100, height: 100 }) },
     clientX: 10,
     clientY: 90
   }
   startTabDrag(event, tabs[0])
-  return { store, event, dropTab, ids: () => tabs.map(tab => tab.id).join('') }
+  return { store, event, endTabDrag, dropTab, ids: () => tabs.map(tab => tab.id).join('') }
 }
+
+test('session list and tab strip drags detach at the pointer only for unaccepted desktop drops outside', async t => {
+  const { store, event, endTabDrag } = await fixture(t)
+  Object.assign(window, { screenX: 0, screenY: 0, outerWidth: 800, outerHeight: 600, et: { isWebApp: false } })
+  store.moveTabToNewWindow = t.mock.fn()
+  Object.assign(event, { screenX: -10, screenY: 250 })
+  event.dataTransfer.dropEffect = 'none'
+  await endTabDrag(event, store.tabs[0])
+  assert.equal(event.dataTransfer.getData('fromTab'), undefined)
+  assert.deepEqual(store.moveTabToNewWindow.mock.calls[0].arguments, ['a', { x: -10, y: 250 }])
+
+  event.screenX = 100
+  await endTabDrag(event, store.tabs[0])
+  event.screenX = -10
+  event.dataTransfer.dropEffect = 'move'
+  await endTabDrag(event, store.tabs[0])
+  window.et.isWebApp = true
+  event.dataTransfer.dropEffect = 'none'
+  await endTabDrag(event, store.tabs[0])
+  assert.equal(store.moveTabToNewWindow.mock.callCount(), 1)
+})
 
 test('phone session titles reorder vertically without selecting or focusing a tab', async t => {
   const { store, event, dropTab, ids } = await fixture(t)
@@ -79,7 +100,7 @@ test('moving the last tab onto the focused pane keeps commands on a visible sess
 
 test('cross-window drops request one transfer at the chosen anchor and reject replay', async t => {
   const { startTabDrag, onTabDropRequest } = await import('../../client/components/tabs/on-tab-drop.js')
-  const { store, event, dropTab, ids } = await fixture(t)
+  const { store, event, endTabDrag, dropTab, ids } = await fixture(t)
   const offer = { tab: { id: 'moved' } }
   const pre = { windowSlot: 0, runGlobalAsync: t.mock.fn(async () => offer) }
   Object.assign(window, { pre, crypto: globalThis.crypto })
@@ -98,6 +119,8 @@ test('cross-window drops request one transfer at the chosen anchor and reject re
   assert.equal(ids(), 'abcd')
 
   pre.windowSlot = 0
+  event.dataTransfer.dropEffect = 'move'
+  endTabDrag(event, store.tabs[0])
   for (const dragId of ['wrong', payload.dragId, payload.dragId]) {
     await onTabDropRequest(null, { dragId, ticket: 'ticket' })
   }

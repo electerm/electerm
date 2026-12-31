@@ -1,5 +1,6 @@
 import { action } from 'manate'
 import { isDropAfterHalf } from '../../common/drop-position.js'
+import isDragOutsideWindow from './detach-tab.js'
 
 let drag
 const received = new WeakSet()
@@ -17,10 +18,21 @@ export function startTabDrag (e, { id, batch }) {
   e.dataTransfer.setData('fromTab', JSON.stringify(source))
 }
 
-export function endTabDrag () {
+export function endTabDrag (e, tab) {
   // The other renderer's drop IPC can arrive just after dragend.
   const ended = drag
   if (ended) setTimeout(() => { if (drag === ended) drag = null }, 1000)
+
+  const shouldDetach = e && !window.et?.isWebApp && isDragOutsideWindow(e, {
+    x: window.screenX,
+    y: window.screenY,
+    width: window.outerWidth,
+    height: window.outerHeight
+  })
+  e?.dataTransfer?.clearData()
+  if (shouldDetach) {
+    return window.store.moveTabToNewWindow(tab.id, { x: e.screenX, y: e.screenY })
+  }
 }
 
 export function onTabDropRequest (event, { dragId, ticket }) {
