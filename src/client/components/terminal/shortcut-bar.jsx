@@ -29,6 +29,7 @@ import { DownOutlined, EditOutlined } from '@ant-design/icons'
 import { refs } from '../common/ref'
 import { backspaceSequence } from '../../common/terminal-key-sequences.js'
 import { shortcutBarHeight } from '../../common/constants'
+import { pinchStartEvent } from '../../common/pinch-zoom.js'
 import ShortcutBarEdit from './shortcut-bar-edit'
 import { KEYBOARD_MIN } from './shortcut-bar-entry'
 import { candidates, loadActive, saveActive, ESC } from './shortcut-bar-defs'
@@ -264,9 +265,9 @@ function ShortcutBar (props) {
       // user needs to "not double", so no click has to be swallowed
       repeatRef.current.cancel(ev)
     }
-    function onMultiTouch (ev) {
-      // The finger on the key can stay still throughout a pinch.
-      if (ev.touches.length > 1 && Array.from(ev.touches).some(t => t.target.closest?.('.shortcut-bar-btn'))) {
+    function onPinch (ev) {
+      // A second key takes over the repeat until movement confirms a pinch.
+      if (Array.from(ev.detail).some(t => t.target.closest?.('.shortcut-bar-btn'))) {
         repeatRef.current.cancel()
         swallowClickRef.current = true
       }
@@ -297,12 +298,12 @@ function ShortcutBar (props) {
     }
     window.addEventListener('pointerup', onGlobalRelease)
     window.addEventListener('pointercancel', onGlobalCancel)
-    window.addEventListener('touchstart', onMultiTouch, { capture: true, passive: true })
+    window.addEventListener(pinchStartEvent, onPinch)
     window.addEventListener('focusin', onFocusIn)
     return () => {
       window.removeEventListener('pointerup', onGlobalRelease)
       window.removeEventListener('pointercancel', onGlobalCancel)
-      window.removeEventListener('touchstart', onMultiTouch, true)
+      window.removeEventListener(pinchStartEvent, onPinch)
       window.removeEventListener('focusin', onFocusIn)
       // unmount (or the bar going away) must not leave a timer running
       repeatRef.current.dispose()

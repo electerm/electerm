@@ -45,19 +45,26 @@ test('trackpad and touchscreen pinches zoom the whole page (#5186)', async () =>
     expect(await fontSize()).toBe(original)
 
     // A second finger can turn an in-progress divider drag into a pinch.
-    await page.evaluate(() => window.store.setLayout('c2'))
+    // The saved split was valid in a wider window. Reapplying the current
+    // minimum pane width on cancellation would lose the original ratio.
+    await page.setViewportSize({ width: 960, height: 720 })
+    await page.waitForFunction(() => window.store.width === 960)
+    await page.evaluate(() => {
+      window.store.setLayout('c2')
+      window.store.setLayoutSplit(0, 0.7, 1300)
+    })
     const divider = page.locator('.layout-handle').first()
     await divider.waitFor()
     const split = () => page.evaluate(() => window.store.layoutSplits.c2[0])
     const initial = await split()
     const { x, y, width, height } = await divider.boundingBox()
     const finger = { id: 1, x: x + width / 2, y: y + height / 2 }
-    const moved = { ...finger, x: finger.x + 35 }
+    const moved = { ...finger, x: finger.x - 90 }
     const other = { id: 2, x: finger.x - 200, y: finger.y }
     const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
     await touch('touchStart', finger)
     await touch('touchMove', moved)
-    await expect.poll(split).toBeGreaterThan(initial)
+    await expect.poll(split).toBeLessThan(initial)
     await touch('touchStart', moved, other)
     await touch('touchMove', { ...moved, x: moved.x + 50 }, other)
     await touch('touchEnd')

@@ -14,6 +14,7 @@ export default function DragHandle ({
   reverse = false,
   focusOnDrag = true,
   onResize,
+  onResizeCancel,
   onReset,
   className,
   ...props
@@ -86,7 +87,8 @@ export default function DragHandle ({
         // Drop the drag and undo any preview before page zoom starts.
         if (event.type === 'pointerdown' && pointerType === 'touch' && event.pointerType === 'touch') {
           cleanup.current()
-          if (lastValue !== value) onResize(value, false, total)
+          if (onResizeCancel) onResizeCancel()
+          else if (lastValue !== value) onResize(value, false, total)
           return
         }
         if (event.pointerType === 'pen') {

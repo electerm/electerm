@@ -1,5 +1,6 @@
 const pinchThreshold = 8
 const wheelIdleMs = 200
+export const pinchStartEvent = 'electerm-pinch-start'
 
 // Page zoom changes client coordinates under stationary fingers.
 function distance ([a, b]) {
@@ -54,8 +55,11 @@ export function installPinchZoom () {
     if (e.touches.length === 2) {
       const span = distance(e.touches)
       // Let parallel two-finger scrolling pass through to the target.
-      if (!pinch.active && Math.abs(span - pinch.span) < pinchThreshold) return
-      pinch.active = true
+      if (!pinch.active) {
+        if (Math.abs(span - pinch.span) < pinchThreshold) return
+        pinch.active = true
+        window.dispatchEvent(new CustomEvent(pinchStartEvent, { detail: e.touches }))
+      }
       store.zoom(pinch.zoom * span / pinch.span, false, true)
     }
     // Keep xterm from scrolling by the full distance when one finger lifts.

@@ -57,6 +57,11 @@ export default function LayoutWrap (props) {
               store.setLayoutSplit(i, value / 100, total)
               if (finished) store.saveLayoutSplits()
             }}
+            onResizeCancel={() => {
+              // The original split can predate a window resize. Restore it
+              // without clamping it to the current minimum pane width.
+              store.layoutSplits = { ...store.layoutSplits, [layout]: splits }
+            }}
             onReset={total => {
               store.resetLayoutSplit(i, total)
               store.saveLayoutSplits()
