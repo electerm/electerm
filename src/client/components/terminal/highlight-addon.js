@@ -123,16 +123,16 @@ function repeatAfterRestore (content, params, color, unicode) {
 }
 
 export class KeywordHighlighterAddon {
-  constructor (keywords, isHighlightDisabled = () => false, flowControlled = false) {
+  constructor (keywords, isHighlightDisabled = () => false, flowControlled = false, stream) {
     this.flowControlled = flowControlled
     this.isHighlightDisabled = isHighlightDisabled
     this.setKeywords(keywords)
     // Text color the program itself has set, put back after each keyword
-    this.color = defaultColor
-    this.buffer = 0
-    this.savedColors = [defaultColor, defaultColor]
-    this.controlPrefix = ''
-    this.trailingMatch = ''
+    this.color = stream?.color ?? defaultColor
+    this.buffer = stream?.buffer ?? 0
+    this.savedColors = stream?.savedColors ?? [defaultColor, defaultColor]
+    this.controlPrefix = stream?.controlPrefix ?? ''
+    this.trailingMatch = stream?.trailingMatch ?? ''
     // Lines longer than this are written without highlighting. Write coalescing
     // in the attach addon merges ordinary command output (e.g. `show running-config`)
     // into chunks well over this size, so large writes are highlighted line by
@@ -142,6 +142,13 @@ export class KeywordHighlighterAddon {
     // flood or download progress, where scanning every byte (and rebuilding the
     // result string) is pure overhead.
     this.maxHighlightChunkLength = 256 * 1024
+  }
+
+  // The screen contains our injected SGRs. Only the stream parser knows
+  // the program's own colors and which character a following REP needs.
+  getMoveState () {
+    const { color, buffer, savedColors, controlPrefix, trailingMatch } = this
+    return { color, buffer, savedColors: [...savedColors], controlPrefix, trailingMatch }
   }
 
   // Config snapshots are deep copies. Compare only fields that affect matching,

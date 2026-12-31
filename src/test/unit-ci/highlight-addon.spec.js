@@ -17,6 +17,36 @@ function fakeTerminal () {
 }
 
 describe('keyword highlight addon', () => {
+  test('a move retains the program colors and a trailing match but uses the new window rules', async t => {
+    const { KeywordHighlighterAddon } = await loadAddon()
+    const { Terminal } = require('@xterm/headless')
+    const { SerializeAddon } = require('@xterm/addon-serialize')
+    const { serializeForMove, restoreMovedScreen } = await import('../../client/components/terminal/terminal-move.js')
+    const write = (term, data) => new Promise(resolve => term.write(data, resolve))
+    for (const flow of [false, true]) {
+      const source = new Terminal({ allowProposedApi: true })
+      const target = new Terminal({ allowProposedApi: true })
+      t.after(() => { source.dispose(); target.dispose() })
+      const serializer = new SerializeAddon()
+      const addon = new KeywordHighlighterAddon([{ keyword: 'error' }], undefined, flow)
+      source.loadAddon(serializer)
+      source.loadAddon(addon)
+      await write(source, GREEN + '\x1b[?1049h\x1b[33merror')
+      await write(source, new Uint8Array())
+      await restoreMovedScreen(target, structuredClone(serializeForMove(source, serializer)))
+      const state = structuredClone(addon.getMoveState())
+      target.loadAddon(new KeywordHighlighterAddon([{ keyword: 'OK', color: 'blue' }], undefined, flow, state))
+      await write(target, '\x1b[5bOK!')
+      const line = () => target.buffer.active.getLine(0)
+      assert.equal(line().translateToString(true), 'errorrrrrrOK!')
+      assert.equal(line().getCell(5).getFgColor(), 3)
+      assert.equal(line().getCell(10).getFgColor(), 4)
+      assert.equal(line().getCell(12).getFgColor(), 3)
+      await write(target, '\x1b[?1049lOK!')
+      assert.equal(line().getCell(2).getFgColor(), 2)
+    }
+  })
+
   test('applies Networking, edits and removal to an open writer without reattaching', async t => {
     const { KeywordHighlighterAddon } = await loadAddon()
     const { keywordPresets } = await import('../../client/common/keyword-presets.js')

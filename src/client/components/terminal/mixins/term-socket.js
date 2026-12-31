@@ -119,6 +119,7 @@ export const socketMixin = {
         exitAt: this.isUserTypeExit() ? this.userTypeExitAt : 0
       },
       triggers: this.triggerManager?.engine.getMoveState(),
+      highlights: this.keywordAddon?.getMoveState(),
       tracker: pick(this.cmdAddon, ['cwd', 'shellIntegrationActive', 'powerShellVersion']),
       startup: pick(this.startupQueue, ['shellInjected', 'shellType']),
       logging: pick(this.state, ['saveTerminalLogToFile', 'addTimeStampToTermLog', 'logPath', 'logFileName', 'recording', 'recordingFilePath'])
@@ -162,7 +163,8 @@ export const socketMixin = {
     Object.assign(this.startupQueue, snapshot.startup)
     this.setState(snapshot.logging)
     if (snapshot.tracker.cwd) this.setCwd(snapshot.tracker.cwd)
-    return this.attachSession(term, endpoint, tab, { moved: true, input: snapshot.input, triggers: snapshot.triggers })
+    const { input, triggers, highlights } = snapshot
+    return this.attachSession(term, endpoint, tab, { moved: true, input, triggers, highlights })
   },
 
   async remoteInit (term = this.term) {
@@ -329,7 +331,7 @@ export const socketMixin = {
     return this.attachSession(term, r, tab, { executable: opts[execPropName] })
   },
 
-  async attachSession (term, r, tab, { moved, input, triggers, executable }) {
+  async attachSession (term, r, tab, { moved, input, triggers, highlights, executable }) {
     const { id, displayRaw } = tab
     const desktop = !!window.et.openSessionSocket
     this.supportsLocalCwd = r.supportsLocalCwd === true
@@ -363,7 +365,7 @@ export const socketMixin = {
     term.displayRaw = displayRaw
     // The user may have edited the rules while the connection was opening.
     this.keywordAddon = new KeywordHighlighterAddon(
-      this.props.config.keywords, () => this.props.config.disableKeywordHighlight, flowControlled
+      this.props.config.keywords, () => this.props.config.disableKeywordHighlight, flowControlled, highlights
     )
     term.loadAddon(this.keywordAddon)
     const socket = openTerminalSocket(r, window.et, port => this.buildWsUrl(port))
