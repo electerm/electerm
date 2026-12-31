@@ -43,6 +43,27 @@ test('trackpad and touchscreen pinches zoom the whole page (#5186)', async () =>
     await page.locator('.zoom-reset-icon').click()
     await expect.poll(zoom).toBeCloseTo(1)
     expect(await fontSize()).toBe(original)
+
+    // A second finger can turn an in-progress divider drag into a pinch.
+    await page.evaluate(() => window.store.setLayout('c2'))
+    const divider = page.locator('.layout-handle').first()
+    await divider.waitFor()
+    const split = () => page.evaluate(() => window.store.layoutSplits.c2[0])
+    const initial = await split()
+    const { x, y, width, height } = await divider.boundingBox()
+    const finger = { id: 1, x: x + width / 2, y: y + height / 2 }
+    const moved = { ...finger, x: finger.x + 35 }
+    const other = { id: 2, x: finger.x - 200, y: finger.y }
+    const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+    await touch('touchStart', finger)
+    await touch('touchMove', moved)
+    await expect.poll(split).toBeGreaterThan(initial)
+    await touch('touchStart', moved, other)
+    await touch('touchMove', { ...moved, x: moved.x + 50 }, other)
+    await touch('touchEnd')
+    await expect.poll(saved).toBeGreaterThan(1)
+    expect(await split()).toBe(initial)
+    await page.evaluate(() => window.store.onZoomReset())
   } finally {
     await app.close()
   }

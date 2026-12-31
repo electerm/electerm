@@ -439,6 +439,23 @@ test('shortcut bar repeats a key while it is held', async () => {
       ['\x1b'],
       'a tap after a slide-off must not be swallowed'
     )
+
+    // While one finger is stationary on a key, move just the other one.
+    await clearSent(page)
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 })
+    const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+    const key = { id: 1, ...await boxOnScreen(BTN, 'Esc') }
+    const other = { id: 2, x: key.x, y: key.y - 250 }
+    const before = await page.evaluate(() => window.pre.getZoomFactor())
+    await touch('touchStart', key)
+    await touch('touchStart', key, other)
+    await touch('touchMove', key, { ...other, y: other.y - 50 })
+    await delay(HOLD + REPEAT * 3)
+    await touch('touchEnd')
+    assert.ok(await page.evaluate(() => window.pre.getZoomFactor()) > before)
+    assert.deepEqual(await sentKeys(page), [], 'a pinch must cancel the key repeat')
+    await page.evaluate(() => window.store.onZoomReset())
   } finally {
     await app.close()
   }

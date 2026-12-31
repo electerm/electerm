@@ -41,6 +41,9 @@ export function installPinchZoom () {
   function start (e) {
     finish()
     if (!store.isTouchDevice || e.touches.length !== 2) return
+    // noVNC needs the whole touch sequence. Hiding only movement turns
+    // a pinch into a two-finger tap and sends a remote right-click.
+    if (Array.from(e.touches).some(t => t.target?.closest?.('.vnc-session-mount'))) return
     const span = distance(e.touches)
     if (span < pinchThreshold) return
     pinch = { span, zoom: pre.getZoomFactor(), active: false }

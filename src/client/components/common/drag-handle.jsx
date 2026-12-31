@@ -82,6 +82,13 @@ export default function DragHandle ({
 
     function finish (event) {
       if (event.type !== 'blur' && event.pointerId !== pointerId) {
+        // A pinch changes client coordinates even for a stationary finger.
+        // Drop the drag and undo any preview before page zoom starts.
+        if (event.type === 'pointerdown' && pointerType === 'touch' && event.pointerType === 'touch') {
+          cleanup.current()
+          if (lastValue !== value) onResize(value, false, total)
+          return
+        }
         if (event.pointerType === 'pen') {
           if (event.type === 'pointerdown') pressedPens.add(event.pointerId)
           else pressedPens.delete(event.pointerId)

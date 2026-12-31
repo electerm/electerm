@@ -264,6 +264,13 @@ function ShortcutBar (props) {
       // user needs to "not double", so no click has to be swallowed
       repeatRef.current.cancel(ev)
     }
+    function onMultiTouch (ev) {
+      // The finger on the key can stay still throughout a pinch.
+      if (ev.touches.length > 1 && Array.from(ev.touches).some(t => t.target.closest?.('.shortcut-bar-btn'))) {
+        repeatRef.current.cancel()
+        swallowClickRef.current = true
+      }
+    }
     // Catch-all for focus theft, and the reliable half of the fix.
     //
     // Reclaiming focus at pointerdown is too early to be trustworthy: Chromium
@@ -290,10 +297,12 @@ function ShortcutBar (props) {
     }
     window.addEventListener('pointerup', onGlobalRelease)
     window.addEventListener('pointercancel', onGlobalCancel)
+    window.addEventListener('touchstart', onMultiTouch, { capture: true, passive: true })
     window.addEventListener('focusin', onFocusIn)
     return () => {
       window.removeEventListener('pointerup', onGlobalRelease)
       window.removeEventListener('pointercancel', onGlobalCancel)
+      window.removeEventListener('touchstart', onMultiTouch, true)
       window.removeEventListener('focusin', onFocusIn)
       // unmount (or the bar going away) must not leave a timer running
       repeatRef.current.dispose()

@@ -1,5 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
+const { dirname, join } = require('node:path')
+const { pathToFileURL } = require('node:url')
 
 async function fixture (t) {
   const { installPinchZoom } = await import('../../client/common/pinch-zoom.js')
@@ -103,4 +105,30 @@ test('touch pinches use screen distance and leave taps and parallel swipes alone
   touch('touchcancel')
   assert.equal(touch('touchmove', 10, 210), false)
   assert.equal(zoom(), 0.8)
+})
+
+test('noVNC receives the complete pinch instead of a two-finger tap', async t => {
+  const { fire, store, zoom } = await fixture(t)
+  store.isTouchDevice = true
+  const core = dirname(require.resolve('@novnc/novnc'))
+  const { default: GestureHandler } = await import(pathToFileURL(join(core, 'input/gesturehandler.js')))
+  const canvas = new EventTarget()
+  canvas.closest = selector => selector === '.vnc-session-mount' ? canvas : null
+  const handler = new GestureHandler()
+  handler.attach(canvas)
+  t.after(() => handler.detach())
+  const gestures = []
+  canvas.addEventListener('gesturestart', e => gestures.push(e.detail.type))
+  const point = (identifier, x) => ({ identifier, target: canvas, clientX: x, screenX: x, clientY: 10, screenY: 10 })
+  function send (type, touches, changedTouches = touches) {
+    const props = { touches, changedTouches }
+    if (!fire(type, props)) canvas.dispatchEvent(Object.assign(new Event(type), props))
+  }
+  const start = [point(1, 150), point(2, 350)]
+  const end = [point(1, 90), point(2, 410)]
+  send('touchstart', start)
+  send('touchmove', end)
+  send('touchend', [], end)
+  assert.deepEqual(gestures, ['pinch'])
+  assert.equal(zoom(), 1)
 })
