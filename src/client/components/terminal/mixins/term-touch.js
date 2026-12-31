@@ -24,7 +24,7 @@
  *                      auto-scrolling while the finger is past an edge
  *   release, dragged → copy (copyWhenSelect on) or open the menu
  *   release, no drag → open the menu, exactly as before
- *   two fingers      → left alone: xterm's own pinch/scroll handling
+ *   two fingers      → page pinch zoom or xterm scrolling
  *
  * Dragging out a selection is only ever an approximation of what a phone user
  * expects, so the menu also offers "select text" (see onSelectTextMode): it
@@ -86,8 +86,7 @@ export const touchMixin = {
     if (this.isInsideSelectText(e)) {
       return
     }
-    // two or more fingers mean zoom/scroll for xterm; abort whatever we were
-    // doing and stay out of the way
+    // Leave multi-touch to the page zoom handler and xterm scrolling.
     if (e.touches.length !== 1) {
       this.cancelTouchGesture()
       return

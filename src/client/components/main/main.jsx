@@ -49,6 +49,7 @@ import ImportProgress from '../common/import-progress.jsx'
 import { pick } from 'lodash-es'
 import deepCopy from 'json-deep-copy'
 import { installTouchDrag } from '../../common/touch-drag.js'
+import { installPinchZoom } from '../../common/pinch-zoom.js'
 import './touch-drag.styl'
 import './wrapper.styl'
 import TerminalInfo from '../terminal-info/terminal-info-entry'
@@ -86,6 +87,7 @@ const Opacity = lazy(() => import('../common/opacity'))
 
 export default auto(function Index (props) {
   useEffect(installTouchDrag, [])
+  useEffect(installPinchZoom, [])
 
   useEffect(() => {
     const { store } = props

@@ -501,6 +501,9 @@ test('wheel shortcuts respect a remote surface that handles scrolling', async ()
   try {
     const page = await app.firstWindow()
     await activeTerminal(page)
+    // Ctrl+wheel without a physical key press is a Chromium trackpad pinch.
+    const modifier = process.platform === 'darwin' ? 'Meta' : 'Control'
+    await page.keyboard.down(modifier)
     const events = await page.evaluate(mac => {
       const seen = []
       const canvas = document.createElement('canvas')
@@ -516,6 +519,7 @@ test('wheel shortcuts respect a remote surface that handles scrolling', async ()
       }))
       return seen
     }, process.platform === 'darwin')
+    await page.keyboard.up(modifier)
     expect(events).toEqual(['remote scroll'])
   } finally {
     await app.close()

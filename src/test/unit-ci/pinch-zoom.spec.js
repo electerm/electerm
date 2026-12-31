@@ -1,0 +1,92 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+
+async function fixture (t) {
+  const { installPinchZoom } = await import('../../client/common/pinch-zoom.js')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let zoom = 1
+  const saved = []
+  const store = {
+    isTouchDevice: false,
+    zoom (level, relative, preview) {
+      zoom = level
+      if (!preview) saved.push(level)
+    }
+  }
+  global.window = Object.assign(new EventTarget(), {
+    store,
+    pre: { getZoomFactor: () => zoom }
+  })
+  const dispose = installPinchZoom()
+  t.after(() => {
+    dispose()
+    delete global.window
+  })
+  function fire (type, props) {
+    const event = Object.assign(new Event(type, { cancelable: true }), props)
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  return { store, saved, fire, dispose, zoom: () => zoom }
+}
+
+test('trackpad deltas accumulate at the current page zoom and commit once per burst', async t => {
+  const { fire, saved, zoom } = await fixture(t)
+  window.addEventListener('wheel', () => assert.fail('pinch reached the shortcut recorder'), true)
+  const pinch = scale => fire('wheel', { ctrlKey: true, deltaMode: 0, deltaY: -100 * Math.log(scale) / zoom() })
+  assert.ok(pinch(1.25))
+  pinch(1.2)
+  assert.deepEqual(saved, [])
+  t.mock.timers.tick(300)
+  assert.deepEqual(saved, [1.5])
+  pinch(1 / 1.5)
+  t.mock.timers.tick(300)
+  assert.deepEqual(saved, [1.5, 1])
+})
+
+test('plain scrolling, physical Ctrl and other modified wheels remain available to shortcuts', async t => {
+  const { fire, saved, zoom, dispose } = await fixture(t)
+  const wheel = props => fire('wheel', { ctrlKey: true, deltaMode: 0, deltaY: -10, ...props })
+  for (const props of [{ ctrlKey: false }, { shiftKey: true }, { altKey: true }, { metaKey: true }, { deltaMode: 1 }, { deltaY: 0 }]) {
+    assert.equal(wheel(props), false)
+  }
+  fire('keydown', { ctrlKey: true })
+  assert.equal(wheel(), false)
+  assert.equal(zoom(), 1)
+  fire('keyup', { ctrlKey: false })
+  assert.ok(wheel())
+  fire('keydown', { ctrlKey: true })
+  fire('blur')
+  assert.ok(wheel())
+  dispose()
+  assert.equal(wheel(), false)
+  t.mock.timers.tick(500)
+  assert.equal(saved.length, 2)
+})
+
+test('touch pinches use screen distance and leave taps and parallel swipes alone', async t => {
+  const { fire, store, saved, zoom } = await fixture(t)
+  const touch = (type, ...positions) => fire(type, {
+    touches: positions.map(screenX => ({ screenX, screenY: 20 }))
+  })
+  touch('touchstart', 10, 110)
+  assert.equal(touch('touchmove', 10, 160), false)
+  store.isTouchDevice = true
+  touch('touchstart', 10)
+  assert.equal(touch('touchmove', 40), false)
+  touch('touchstart', 40, 140)
+  assert.equal(touch('touchmove', 80, 181), false)
+  assert.equal(zoom(), 1)
+  assert.ok(touch('touchmove', 40, 190))
+  assert.equal(zoom(), 1.5)
+  assert.ok(touch('touchmove', 40, 120))
+  assert.deepEqual(saved, [])
+  touch('touchend', 40)
+  assert.ok(touch('touchmove', 60))
+  touch('touchend')
+  assert.deepEqual(saved, [0.8])
+  touch('touchstart', 10, 110)
+  touch('touchcancel')
+  assert.equal(touch('touchmove', 10, 210), false)
+  assert.equal(zoom(), 0.8)
+})
