@@ -28,6 +28,10 @@ class MapCache {
       for (const item of arr) {
         this.cache.set(item.key, item.value)
       }
+      if (this.cache.size > this.limit) {
+        this.trim()
+        this.save()
+      }
     }
   }
 
@@ -43,15 +47,16 @@ class MapCache {
     for (const listener of this.listeners) listener()
   }
 
+  trim () {
+    // Evict the oldest 20 entries, or more for a previously oversized cache.
+    const count = Math.max(20, this.cache.size - this.limit)
+    const keys = this.cache.keys()
+    for (let i = 0; i < count; i++) this.cache.delete(keys.next().value)
+  }
+
   set (key, value) {
     this.cache.set(key, value)
-    if (this.cache.size > this.limit) {
-      // Delete oldest 20 items when cache exceeds limit
-      const values = Array.from(this.cache.values())
-      for (let i = 0; i < 20 && i < values.length; i++) {
-        this.cache.delete(values[i])
-      }
-    }
+    if (this.cache.size > this.limit) this.trim()
     this.save()
   }
 
