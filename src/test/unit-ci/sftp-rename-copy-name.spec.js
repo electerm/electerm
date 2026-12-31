@@ -7,7 +7,7 @@ let code
 before(async () => {
   const input = require.resolve('../../client/components/file-transfer/transfer.jsx')
   // keep the real path helpers that build the name of the copy
-  const real = /file-read|resolve|uid/
+  const real = /file-read|resolve|uid|sanitize-filename/
   const { output } = await build({ input, external: id => id !== input && !real.test(id), write: false, output: { format: 'cjs' } })
   code = output[0].code
 })
@@ -27,7 +27,7 @@ function createJob (transfer, sep = '/') {
       fileActions: { rename: 'rename' }
     }
   }
-  runInNewContext(code, { module, window: { fs: { cp }, pre: { sep } }, require: name => stubs[name] || {} })
+  runInNewContext(code, { module, TextEncoder, window: { fs: { cp }, pre: { sep } }, require: name => stubs[name] || {} })
   const Transfer = module.exports
   const job = new Transfer({ transfer: { tabId: 'tab', ...transfer } })
   job.update = job.onEnd = job.startTransfer = () => {}
@@ -73,4 +73,44 @@ test('other names are tagged as before', async () => {
   ]) {
     assert.equal(await pasteCopy('remote', '/srv/v1.2/' + name), '/srv/v1.2/' + expected)
   }
+})
+
+test('trailing dots belong to the name when there is no extension', async () => {
+  for (const type of ['local', 'remote']) {
+    for (const name of ['notes.', 'notes...', '.env.']) {
+      const path = '/srv/' + name
+      assert.equal(await pasteCopy(type, path), path + '(rename-ID)')
+      assert.equal(renameOnConflict(type, path), path + '(rename-ID)')
+    }
+  }
+})
+
+test('the tag and extension fit within 255 bytes on paste and conflict rename', async () => {
+  const suffix = '(rename-ID).txt'
+  const budget = 255 - Buffer.byteLength(suffix)
+  const stem = 'what?' + 'a'.repeat(budget - 5)
+  for (const type of ['local', 'remote']) {
+    for (const extra of ['', 'x']) {
+      const path = '/srv/' + stem + extra + '.txt'
+      assert.equal(await pasteCopy(type, path), '/srv/' + stem + suffix)
+      assert.equal(renameOnConflict(type, path), '/srv/' + stem + suffix)
+    }
+  }
+})
+
+test('shortening keeps whole UTF-8 characters and the full tag', async () => {
+  const suffix = '(rename-ID).txt'
+  const stem = '中'.repeat(Math.floor((255 - Buffer.byteLength(suffix)) / 3))
+  const path = '/srv/' + stem + '😀.txt'
+  assert.equal(await pasteCopy('remote', path), '/srv/' + stem + suffix)
+  const hidden = '.' + '😀'.repeat(63)
+  const copy = await pasteCopy('local', '/srv/' + hidden)
+  const count = Math.floor((255 - Buffer.byteLength('.(rename-ID)')) / 4)
+  assert.equal(copy, '/srv/.' + '😀'.repeat(count) + '(rename-ID)')
+})
+
+test('an extension too long to keep with the stem cannot displace the tag', async () => {
+  const name = 'a.' + 'x'.repeat(253)
+  const copy = await pasteCopy('remote', '/srv/' + name)
+  assert.equal(copy, '/srv/' + name.slice(0, 255 - '(rename-ID)'.length) + '(rename-ID)')
 })
