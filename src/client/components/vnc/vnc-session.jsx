@@ -213,6 +213,7 @@ export default class VncSession extends PureComponent {
   remoteInit = async (term = this.term) => {
     this.channelLifetime?.abort()
     const lifetime = this.channelLifetime = new AbortController()
+    this.setStatus(statusMap.processing)
     this.vncFailureReason = ''
     this.setState({
       loading: true,
@@ -261,7 +262,6 @@ export default class VncSession extends PureComponent {
       this.setStatus(statusMap.error)
       return
     }
-    this.setStatus(statusMap.success)
     const { pid, port } = r
     this.pid = pid
     this.port = port

@@ -82,9 +82,15 @@ test('closing a connected tab asks first when the setting is on', async () => {
 
     await test.step('closing several lists only the connected ones', async () => {
       const [a, b, c] = [await addTab(), await addTab(), await addTab()]
-      await page.evaluate(id => window.store.updateTab(id, { status: 'error' }), b)
+      await page.evaluate(id => window.store.updateTab(id, { status: 'processing' }), b)
       await menu(a, 'close tabs on the right')
       await expect(dialog.locator('li')).toHaveCount(1)
+      // A connection completed behind the dialog. The first click must
+      // leave both tabs open until the updated list has been confirmed.
+      await page.evaluate(id => window.store.updateTab(id, { status: 'success' }), b)
+      await ok.click()
+      await expect(dialog.locator('li')).toHaveCount(2)
+      await expect(cancel).toBeFocused()
       await cancel.click()
       await expect(page.locator('.tabs .tab')).toHaveCount(4)
 
@@ -99,6 +105,45 @@ test('closing a connected tab asks first when the setting is on', async () => {
       await ok.click()
       await expect(page.locator('.tabs .tab')).toHaveCount(1)
       expect(await activeId()).toBe(first)
+    })
+
+    await test.step('rechecking a bulk close only lists surviving targets', async () => {
+      const ended = await addTab()
+      const pending = await addTab()
+      await page.evaluate(id => window.store.updateTab(id, { status: 'processing', title: 'Connecting' }), pending)
+      await menu(first, 'close tabs on the right')
+      await expect(dialog.locator('li')).toHaveCount(1)
+
+      const added = await page.evaluate(({ ended, pending }) => {
+        const { store } = window
+        store.mcpCloseTab({ tabId: ended })
+        store.updateTab(pending, { status: 'success' })
+        return store.mcpOpenLocalTerminal().tabId
+      }, { ended, pending })
+      await connected(added)
+      await ok.click()
+      await expect(dialog.locator('li')).toHaveText([/Connecting/])
+      await ok.click()
+      await expect(tab(pending)).toHaveCount(0)
+      await expect(tab(added)).toHaveCount(1)
+      await page.evaluate(tabId => window.store.mcpCloseTab({ tabId }), added)
+    })
+
+    await test.step('disabling confirmation while a dialog is open prevents a second prompt', async () => {
+      const pending = await addTab()
+      await addTab()
+      await page.evaluate(id => window.store.updateTab(id, { status: 'processing' }), pending)
+      await menu(first, 'close tabs on the right')
+      await expect(dialog.locator('li')).toHaveCount(1)
+      // Another window can update the shared preference during confirmation.
+      await page.evaluate(id => {
+        window.store.setConfig({ confirmBeforeCloseTab: false })
+        window.store.updateTab(id, { status: 'success' })
+      }, pending)
+      await ok.click()
+      await expect(dialog).toHaveCount(0)
+      await expect(page.locator('.tabs .tab')).toHaveCount(1)
+      await page.evaluate(() => window.store.setConfig({ confirmBeforeCloseTab: true }))
     })
 
     await test.step('a pinned tab asks like any other', async () => {
@@ -183,7 +228,10 @@ test('closing a connected tab asks first when the setting is on', async () => {
     })
 
     await test.step('the session list asks', async () => {
-      // The list only shows when the tabs do not fit.
+      // Force overflow even when the display is wide.
+      await app.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows()[0].setBounds({ width: 1200, height: 800 })
+      })
       const count = 12
       await page.evaluate(count => {
         for (let i = 0; i < count; i++) window.store.addTab()
@@ -205,18 +253,79 @@ test('closing a connected tab asks first when the setting is on', async () => {
 
     await test.step('leaving the shell closes its tab at once', async () => {
       const id = await addTab()
-      await page.evaluate(id => window.refs.get('term-' + id).attachAddon._sendData('exit\r'), id)
+      await page.evaluate(id => window.refs.get('term-' + id).attachAddon._sendData('exit 0\r'), id)
       await expect(tab(id)).toHaveCount(0, { timeout: 15000 })
       await expect(dialog).toHaveCount(0)
     })
 
-    await test.step('the switch in the settings changes it', async () => {
+    await test.step('the dialog and the setting use the selected language', async () => {
+      const labels = await page.evaluate(() => {
+        window.store.setConfig({ language: 'zh_cn' })
+        const { sessions, confirmBeforeCloseTab } = window.getLang()
+        return { sessions, confirmBeforeCloseTab }
+      })
+      await clickClose(first)
+      await expect(dialog.getByText(labels.sessions, { exact: true })).toBeVisible()
+      await cancel.click()
+
       await page.evaluate(() => window.store.openSetting())
       const toggle = page.locator('#setting-confirmBeforeCloseTab')
+      await expect(toggle).toHaveAccessibleName(labels.confirmBeforeCloseTab)
       await expect(toggle).toBeChecked()
       await toggle.click()
       await expect.poll(() => page.evaluate(() => window.store.config.confirmBeforeCloseTab)).toBe(false)
     })
+  } finally {
+    await app.close()
+  }
+})
+
+test('close tabs on the right follows the displayed order in one pane', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.store.activeTabId)
+    const { a, b, c, other } = await page.evaluate(() => {
+      const { store } = window
+      store.setConfig({ confirmBeforeCloseTab: true })
+      store.setLayout('c2', false)
+      const a = store.activeTabId
+      const other = store.addTab(undefined, undefined, 1)
+      const b = store.addTab(undefined, undefined, 0)
+      const c = store.addTab(undefined, undefined, 0)
+      store.updateTab(a, { title: 'Alpha' })
+      store.updateTab(b, { title: 'Bravo' })
+      store.pinTab(c)
+      store.clickTab(a, 0)
+      return { a, b, c, other }
+    })
+    await page.waitForFunction(() => window.store.tabs.every(t => t.status === 'success'))
+    const tab = id => page.locator(`.v1 .tabs .tab[data-id="${id}"]`)
+    const order = () => page.locator('.v1 .tabs .tab').evaluateAll(nodes => nodes.map(node => node.dataset.id))
+    const closeRight = async id => {
+      await tab(id).click({ button: 'right' })
+      await page.locator('.ant-dropdown:visible .ant-dropdown-menu-item', { hasText: 'close tabs on the right' }).click()
+    }
+    const dialog = page.locator('dialog.custom-modal-wrap')
+    await expect.poll(order).toEqual([c, a, b])
+    await closeRight(a)
+    await expect(dialog.locator('li')).toHaveText([/Bravo/])
+    await dialog.locator('.custom-modal-cancel-btn').click()
+    await tab(b).dragTo(tab(a), { targetPosition: { x: 10, y: 15 } })
+    await expect.poll(order).toEqual([c, b, a])
+    await closeRight(b)
+    await expect(dialog.locator('li')).toHaveText([/Alpha/])
+    await dialog.locator('.custom-modal-ok-btn').click()
+    await expect.poll(order).toEqual([c, b])
+    expect(await page.evaluate(() => window.store.activeTabId0)).toBe(b)
+
+    // The pinned tab was created last but everything else is to its right.
+    await closeRight(c)
+    await expect(dialog.locator('li')).toHaveText([/Bravo/])
+    await dialog.locator('.custom-modal-ok-btn').click()
+    await expect.poll(order).toEqual([c])
+    expect(await page.evaluate(() => window.store.activeTabId1)).toBe(other)
+    await expect(page.locator(`.v2 .tabs .tab[data-id="${other}"]`)).toHaveCount(1)
   } finally {
     await app.close()
   }
@@ -275,6 +384,19 @@ test('loading a workspace asks from the menu, not at startup', async () => {
       expect(await ids()).toEqual(idsBefore)
     })
 
+    await test.step('a terminal opened during confirmation needs approval too', async () => {
+      await load()
+      await expect(dialog.locator('li')).toHaveCount(2)
+      const added = await page.evaluate(() => window.store.mcpOpenLocalTerminal().tabId)
+      await connected(page)
+      await dialog.locator('.custom-modal-ok-btn').click()
+      await expect(dialog.locator('li')).toHaveCount(3)
+      await expect(dialog.locator('li').last()).toContainText('[mcp]')
+      await dialog.locator('.custom-modal-cancel-btn').click()
+      expect(await ids()).toEqual([...idsBefore, added])
+      expect((await state(page)).layout).toBe(before.layout)
+    })
+
     const loaded = { layout: 'c2', tabs: [['saved', 1]] }
     await test.step('confirming loads it', async () => {
       await load()
@@ -319,6 +441,69 @@ test('loading a workspace asks from the menu, not at startup', async () => {
     })
   } finally {
     await app?.close()
+  }
+})
+
+test('close confirmation follows the protocol connection through network changes', async () => {
+  const app = await electron.launch(appOptions)
+  // Accept TCP connections without completing any desktop handshake.
+  const peers = []
+  const server = createServer(socket => {
+    peers.push(socket)
+    socket.on('error', () => {}) // a client can reset a pending handshake
+  })
+  try {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const { port } = server.address()
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.store.activeTabId)
+    await page.evaluate(() => window.store.setConfig({ confirmBeforeCloseTab: true }))
+    const dialog = page.locator('dialog.custom-modal-wrap')
+    const open = async type => {
+      const count = peers.length
+      const id = await page.evaluate(({ type, port }) => window.store.addTab({
+        type, host: '127.0.0.1', port, username: 'test', nativeRdp: false, nla: false
+      }), { type, port })
+      await expect.poll(() => peers.length, { timeout: 20000 }).toBe(count + 1)
+      return id
+    }
+    const close = id => page.evaluate(id => window.store.closeTab(id), id)
+    const status = id => page.evaluate(id => window.store.tabs.find(t => t.id === id)?.status, id)
+    for (const type of ['vnc', 'rdp', 'spice']) {
+      await test.step(`${type} closes during the handshake`, async () => {
+        const id = await open(type)
+        expect(await status(id)).toBe('processing')
+        await close(id)
+        expect(await status(id)).toBeUndefined()
+        await expect(dialog).toHaveCount(0)
+      })
+    }
+
+    const id = await open('telnet')
+    const peer = peers.at(-1)
+    let received = ''
+    peer.on('data', data => { received += data })
+    peer.write('ready\r\n')
+    await expect.poll(() => status(id)).toBe('success')
+    await page.evaluate(id => {
+      window.dispatchEvent(new Event('offline'))
+      window.dispatchEvent(new Event('online'))
+      window.refs.get('term-' + id).attachAddon._sendData('still-live\r')
+    }, id)
+    await expect.poll(() => received).toContain('still-live')
+    await close(id)
+    await expect(dialog.locator('li')).toHaveCount(1)
+    await dialog.locator('.custom-modal-cancel-btn').click()
+    peer.end()
+    await expect.poll(() => status(id)).toBe('error')
+    await close(id)
+    expect(await status(id)).toBeUndefined()
+    await expect(dialog).toHaveCount(0)
+  } finally {
+    for (const peer of peers) peer.destroy()
+    server.close()
+    await app.close()
   }
 })
 

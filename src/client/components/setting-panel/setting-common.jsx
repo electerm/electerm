@@ -114,8 +114,7 @@ export default function commonGroups ({ config, store, save }) {
           )
         },
         { key: 'initDefaultTabOnStart', hidden: config.restoreSessionOnStart },
-        'checkUpdateOnStart', 'confirmBeforeExit',
-        { key: 'confirmBeforeCloseTab', label: 'Confirm before closing a connected tab' }
+        'checkUpdateOnStart', 'confirmBeforeExit', 'confirmBeforeCloseTab'
       ]
     },
     {

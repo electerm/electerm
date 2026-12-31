@@ -5,6 +5,7 @@
 import { Component } from 'manate/react/class-components'
 import React from 'react'
 import runIdle from '../../common/run-idle'
+import { tabsInDisplayOrder } from '../../common/tab-order'
 import { throttle } from 'lodash-es'
 import SessionList from './session-list'
 import { refs } from '../common/ref'
@@ -115,17 +116,7 @@ export default class Tabs extends Component {
     )
   }
 
-  // desktop tabs bar renders pinned tabs first: stable partition that keeps
-  // the original relative order inside the pinned and unpinned groups.
-  // store.tabs order itself is untouched by pinning.
-  getSortedTabs = () => {
-    const { tabs = [] } = this.props
-    if (this.props.isMobile) return tabs
-    return [
-      ...tabs.filter(t => t.isPinned),
-      ...tabs.filter(t => !t.isPinned)
-    ]
-  }
+  getSortedTabs = () => tabsInDisplayOrder(this.props.tabs || [], this.props.isMobile)
 
   adjustScroll = () => {
     if (this.props.isMobile || !this.domRef.current) {
@@ -397,13 +388,14 @@ export default class Tabs extends Component {
 
   renderMobileTabs () {
     const { tabs = [], currentBatchTabId } = this.props
-    const currentTab = tabs.find(t => t.id === currentBatchTabId)
+    const tabIndex = tabs.findIndex(t => t.id === currentBatchTabId)
+    const currentTab = tabs[tabIndex]
     const tabProps = {
       ...this.props,
       tab: currentTab,
       isLast: true,
       addTab: this.handleTabAdd,
-      tabIndex: 0
+      tabIndex
     }
     const currentTabEl = currentTab
       ? <Tab {...tabProps} key={currentTab.id} />

@@ -17,7 +17,7 @@ export default function confirmCloseTabs (tabs, onOk) {
     focusCancel: true,
     content: (
       <>
-        <div>Still connected:</div>
+        <div>{e('sessions')}</div>
         <ul className='confirm-close-tabs'>
           {tabs.map(tab => (
             <li key={tab.id}>{disableTabIndex ? '' : `${tab.tabCount}. `}{createTitle(tab)}</li>
