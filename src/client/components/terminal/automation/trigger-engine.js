@@ -124,7 +124,26 @@ export default class TriggerEngine {
     return this.reCache.get(key)
   }
 
-  push (raw) {
+  // Move bounded output and match offsets with the shell, without putting
+  // renderer callbacks, compiled expressions or trigger state in tab history.
+  getMoveState () {
+    return { buf: this.buf, base: this.base, carry: this.decoder.carry, rules: [...this.ruleState] }
+  }
+
+  resumeMove (state) {
+    if (state) {
+      this.base = state.base
+      this.buf = state.buf
+      this.decoder.push(state.carry)
+      this.ruleState = new Map(state.rules)
+      // Preserve consumption and cooldown only for unchanged rules.
+      this.setTriggers(this.rules)
+    }
+    // Include output parsed by the old window after its input was paused.
+    this._scan()
+  }
+
+  push (raw, moving = false) {
     if (!raw) {
       return
     }
@@ -138,7 +157,7 @@ export default class TriggerEngine {
       this.buf = this.buf.slice(over)
       this.base += over
     }
-    this._scan()
+    if (!moving) this._scan()
   }
 
   _scan () {

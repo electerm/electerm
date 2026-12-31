@@ -6,8 +6,9 @@ const { registerHooks } = require('node:module')
 async function loadQuickCommandStore () {
   const stubs = new Map([
     ['../common/constants', 'export const settingMap = {}, qmSortByFrequencyKey = "", qmGroupByLabelKey = "", qmCollapsedLabelsKey = "", isWin = false'],
-    ['../components/common/message', 'export default {}'],
-    ['../components/common/ref', 'export const refs = new Map()'],
+    ['../components/common/message', 'export default { warning () {} }'],
+    ['../components/common/ref', 'export const refs = new Map(), pendingTabMoves = new WeakMap()'],
+    ['./transfer-list', 'export const offeredTabs = new Set()'],
     ['../common/clipboard', 'export const readClipboardAsync = async () => window.clipboardText']
   ])
   const hook = registerHooks({
@@ -25,10 +26,11 @@ async function loadQuickCommandStore () {
   })
   try {
     const { default: install } = await import('../../client/store/quick-command.js')
-    const { refs } = await import('data:text/javascript,' + stubs.get('../components/common/ref'))
+    const { refs, pendingTabMoves } = await import('data:text/javascript,' + stubs.get('../components/common/ref'))
+    const { offeredTabs } = await import('data:text/javascript,' + stubs.get('./transfer-list'))
     class Store {}
     install(Store)
-    return { store: new Store(), refs }
+    return { store: new Store(), refs, pendingTabMoves, offeredTabs }
   } finally {
     hook.deregister()
   }
@@ -55,4 +57,63 @@ test('{{clipboard}} sends the clipboard text unchanged', async t => {
     await store.runQuickCommandItem('qm1')
     assert.equal(sent.join(''), `run ${text} end`)
   }
+})
+
+test('tab moves see runs before they appear in the UI and protect recordings', async t => {
+  global.window = { translate: s => s }
+  t.after(() => { delete global.window })
+  const { store, refs } = await loadQuickCommandStore()
+  refs.set('term-A', { attachAddon: {} })
+  window.store = Object.assign(store, {
+    activeTabId: 'A',
+    editQuickCommand () {},
+    currentQuickCommands: [{
+      id: 'qm',
+      commands: [{ command: 'first', delay: 1000 }, { command: 'second' }]
+    }]
+  })
+  const done = store.runQuickCommandItem('qm')
+  assert.equal(store.runningQuickCommands, undefined)
+  assert.equal(store.hasQuickCommandActivity('A'), true)
+  assert.equal(store.hasQuickCommandActivity('B'), false)
+  store.stopQuickCommand()
+  await done
+  assert.equal(store.hasQuickCommandActivity('A'), false)
+
+  store.startQuickCommandRecording()
+  assert.equal(store.hasQuickCommandActivity('A'), true)
+  assert.equal(store.hasQuickCommandActivity('B'), false)
+  store.stopQuickCommandRecording(false)
+  assert.equal(store.hasQuickCommandActivity('A'), false)
+})
+
+test('a moving tab rejects new commands and recordings without a partial batch', async t => {
+  global.window = { translate: s => s }
+  t.after(() => { delete global.window })
+  const { store, refs, pendingTabMoves, offeredTabs } = await loadQuickCommandStore()
+  const tab = { id: 'moving' }
+  const socket = {}
+  const sent = []
+  refs.set('term-moving', { props: { tab }, socket, runQuickCommand: cmd => sent.push(cmd) })
+  refs.set('term-other', { runQuickCommand: cmd => sent.push(cmd) })
+  window.store = Object.assign(store, {
+    activeTabId: tab.id,
+    editQuickCommand: () => assert.fail('blocked command was counted'),
+    currentQuickCommands: [{ id: 'qm', command: 'first' }]
+  })
+  socket.moving = true
+  assert.equal(store.runQuickCommandItem('qm'), undefined)
+  socket.moving = false
+  offeredTabs.add(tab.id)
+  assert.equal(store.runQuickCommandItem('qm', ['other', tab.id]), undefined)
+  store.runQuickCommand('blocked')
+  store.startQuickCommandRecording()
+  assert.equal(store.hasQuickCommandActivity(tab.id), false)
+  store.runQuickCommand('allowed', false, 'other')
+  offeredTabs.delete(tab.id)
+  pendingTabMoves.set(tab, {})
+  store.runQuickCommand('pending')
+  pendingTabMoves.delete(tab)
+  store.runQuickCommand('resumed')
+  assert.deepEqual(sent, ['allowed', 'resumed'])
 })

@@ -282,6 +282,10 @@ export default Store => {
 
     const remoteEditors = () => refs.get('sftp-' + tabId)?.remoteEditors
     const canMove = () => {
+      if (store.hasQuickCommandActivity(tabId)) {
+        message.warning('Finish or stop the quick command or recording before moving this tab.')
+        return false
+      }
       // WebRTC peers and active file transfers have renderer-local state.
       if (refs.get('remote-viewer-' + tabId)) {
         message.warning('Disconnect Electerm Remote before moving this tab to another window.')

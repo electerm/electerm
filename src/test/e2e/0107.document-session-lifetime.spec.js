@@ -96,7 +96,25 @@ test('moving one shared SSH tab keeps its shell and connection after the source 
     const source = await app.firstWindow()
     await source.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
     const id = await source.evaluate(opts => window.store.addTab(opts), {
-      type: 'ssh', host: '127.0.0.1', port, username: TEST_USERNAME, password: TEST_PASSWORD, enableSftp: false
+      type: 'ssh',
+      host: '127.0.0.1',
+      port,
+      username: TEST_USERNAME,
+      password: TEST_PASSWORD,
+      enableSftp: false,
+      triggers: [{
+        id: 'once',
+        mode: 'once',
+        match: { value: 'send-once' },
+        action: { value: 'one-reply' },
+        sendEnter: false
+      }, {
+        id: 'split',
+        mode: 'repeat',
+        match: { value: 'cross-boundary' },
+        action: { value: 'split-reply' },
+        sendEnter: false
+      }]
     })
     const share = page => page.evaluate(id => {
       window.store.duplicateTab(id, true)
@@ -166,11 +184,18 @@ test('moving one shared SSH tab keeps its shell and connection after the source 
     await probe(source, id, 0, 'resumed')
     await expect.poll(() => source.evaluate(tabId => window.store.mcpGetTerminalOutput({ tabId }).output, id)).toContain('during-move')
 
+    shells[0].write('send-once')
+    await expect.poll(() => received[0]).toContain('one-reply')
+    shells[0].write('cross-')
+    await expect.poll(() => source.evaluate(tabId => window.store.mcpGetTerminalOutput({ tabId }).output, id)).toContain('cross-')
     const opened = app.waitForEvent('window')
     expect(await source.evaluate(id => window.store.moveTabToNewWindow(id), id)).toBe(true)
     const target = await opened
+    shells[0].write('boundary send-once')
+    await expect.poll(() => received[0]).toContain('split-reply')
     await probe(source, sibling, 1, 'still-here')
     await probe(target, id, 0, 'moved')
+    expect(received[0].match(/one-reply/g)).toHaveLength(1)
     expect(received).toHaveLength(2)
 
     const closed = source.waitForEvent('close')

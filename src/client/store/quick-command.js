@@ -17,7 +17,8 @@ import { createAskGroup } from '../components/terminal/automation/ask-group'
 import generate from '../common/uid'
 import message from '../components/common/message'
 import * as ls from '../common/safe-local-storage'
-import { refs } from '../components/common/ref'
+import { refs, pendingTabMoves } from '../components/common/ref'
+import { offeredTabs } from './transfer-list'
 import templates from '../components/quick-commands/templates'
 import { readClipboardAsync } from '../common/clipboard'
 
@@ -81,6 +82,15 @@ function publishRuns (tabId) {
 // the tab being recorded and what was typed in it, one chunk per onData call.
 // Kept out of the reactive store, the store only gets the step count.
 let recording = null
+
+function blockedByMove (tabId) {
+  const term = refs.get('term-' + tabId)
+  if (!offeredTabs.has(tabId) && !term?.socket?.moving && !pendingTabMoves.has(term?.props?.tab)) {
+    return false
+  }
+  message.warning('Wait for the tab to finish moving before starting or recording a quick command.')
+  return true
+}
 
 // prompt steps waiting for the user, oldest first. The store only gets what
 // the dialog shows, the resolve functions stay here.
@@ -205,8 +215,14 @@ export default Store => {
     window.store.delItem({ id }, settingMap.quickCommands)
   }
 
+  // The UI summary omits runs during their first 500 ms.
+  Store.prototype.hasQuickCommandActivity = function (tabId) {
+    return runs.has(tabId) || recording?.tabId === tabId
+  }
+
   Store.prototype.runQuickCommand = function (cmd, inputOnly = false, tabId) {
     const tid = tabId || window.store.activeTabId
+    if (blockedByMove(tid)) return
     refs.get('term-' + tid)?.runQuickCommand(cmd, inputOnly)
   }
 
@@ -224,7 +240,7 @@ export default Store => {
       return
     }
     const ids = Array.isArray(tabIds) ? tabIds : [store.activeTabId]
-    if (!ids.length) {
+    if (!ids.length || ids.some(blockedByMove)) {
       return
     }
     if (ids.includes(store.activeTabId)) {
@@ -291,7 +307,7 @@ export default Store => {
     const { store } = window
     const tid = tabId || store.activeTabId
     const term = refs.get('term-' + tid)
-    if (!term) {
+    if (!term || blockedByMove(tid)) {
       return
     }
     // steps are built as input arrives, so a long recording is not parsed

@@ -100,6 +100,7 @@ describe('quick commands execution', function () {
     await client.evaluate(id => {
       window.store.runQuickCommandItem(id)
     }, qmId)
+    expect(await client.evaluate(id => window.store.moveTabToNewWindow(id), tabA)).toBe(false)
     await delay(1000)
     await client.evaluate((id) => window.store.clickTab(id), tabB)
     await delay(6000)

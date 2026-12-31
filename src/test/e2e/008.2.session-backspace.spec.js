@@ -72,6 +72,38 @@ test('the session menu changes Backspace locally and restores the global default
   }
 })
 
+test('detaching preserves keyboard and wrap settings without enabling broadcast', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'electerm-move-settings-'))
+  let app
+  try {
+    app = await electron.launch(isolatedAppOptions(root))
+    const source = await app.firstWindow()
+    await source.waitForFunction(() => window.refs?.get('term-' + window.store?.activeTabId)?.attachAddon?.hasReceivedInitialData)
+    const more = source.locator('.session-current .session-more-toggle')
+    await more.click()
+    await source.getByRole('radio', { name: /^BS / }).click()
+    await more.click()
+    await source.getByRole('checkbox', { name: /disable wrap/i }).click()
+    const opened = app.waitForEvent('window')
+    const moved = await source.evaluate(() => window.store.moveTabToNewWindow(window.store.activeTabId))
+    expect(moved).toBe(true)
+    const target = await opened
+    await target.waitForFunction(() => window.refs?.get('term-' + window.store?.activeTabId)?.socket?.attached)
+    expect(await readKeys(target, 'Backspace', 'Shift+Backspace')).toEqual(['\x08', '\x7f'])
+    expect(await target.evaluate(() => window.refs.get('term-' + window.store.activeTabId).props.broadcastInput)).toBe(false)
+    await target.locator('.session-current .session-more-toggle').click()
+    const wrap = target.getByRole('checkbox', { name: /disable wrap/i })
+    await expect(wrap).toBeChecked()
+    await wrap.click()
+    await expect.poll(() => target.evaluate(() =>
+      window.refs.get('term-' + window.store.activeTabId).term.modes.wraparoundMode
+    )).toBe(true)
+  } finally {
+    await app?.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('mouse, suggestions and Shift+Enter follow each session’s choices', async () => {
   const root = mkdtempSync(join(tmpdir(), 'electerm-session-settings-'))
   let app

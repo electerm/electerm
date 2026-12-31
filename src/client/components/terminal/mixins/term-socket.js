@@ -108,11 +108,14 @@ export const socketMixin = {
     // writing, so preserve both buffers and modes, irrespective of reload prefs.
     return {
       ...serializeForMove(this.term, this.serializeAddon),
+      preferences: this.props.getMovePreferences(),
+      zoom: this.state.fontSizeChanged ? this.term.options.fontSize : null,
       files: pick(refs.get('sftp-' + this.props.tab.id)?.state, ['localPath', 'remotePath']),
       initialCwd: this.initialCwd,
       localShell: this.localShell,
       encode: this.encode,
       input: this.attachAddon?.getMoveInputState(),
+      triggers: this.triggerManager?.engine.getMoveState(),
       tracker: pick(this.cmdAddon, ['cwd', 'shellIntegrationActive', 'powerShellVersion']),
       startup: pick(this.startupQueue, ['shellInjected', 'shellType']),
       logging: pick(this.state, ['saveTerminalLogToFile', 'addTimeStampToTermLog', 'logPath', 'logFileName', 'recording', 'recordingFilePath'])
@@ -131,6 +134,7 @@ export const socketMixin = {
     const { tab } = this.props
     if (tab.enableSsh !== false) await loadAttachAddon()
     if (this.onClose) return
+    if (snapshot.zoom) this.zoom(snapshot.zoom - term.options.fontSize)
     // Restore at the original dimensions before fitting the new pane.
     await restoreMovedScreen(term, snapshot)
     if (this.onClose) return
@@ -152,7 +156,7 @@ export const socketMixin = {
     Object.assign(this.startupQueue, snapshot.startup)
     this.setState(snapshot.logging)
     if (snapshot.tracker.cwd) this.setCwd(snapshot.tracker.cwd)
-    return this.attachSession(term, endpoint, tab, { moved: true, input: snapshot.input })
+    return this.attachSession(term, endpoint, tab, { moved: true, input: snapshot.input, triggers: snapshot.triggers })
   },
 
   async remoteInit (term = this.term) {
@@ -319,7 +323,7 @@ export const socketMixin = {
     return this.attachSession(term, r, tab, { executable: opts[execPropName] })
   },
 
-  async attachSession (term, r, tab, { moved, input, executable }) {
+  async attachSession (term, r, tab, { moved, input, triggers, executable }) {
     const { id, displayRaw } = tab
     const desktop = !!window.et.openSessionSocket
     this.supportsLocalCwd = r.supportsLocalCwd === true
@@ -362,6 +366,7 @@ export const socketMixin = {
       socket.addEventListener('reattached', () => {
         this.setState({ reattaching: false })
         this.attachAddon?.flushMoveReports()
+        this.triggerManager?.engine.resumeMove()
         if (this.supportsLocalCwd) this.setLocalCwdFollow(this.props.sftpPathFollowSsh)
       })
     }
@@ -374,6 +379,7 @@ export const socketMixin = {
         if (this.supportsLocalCwd && this.props.sftpPathFollowSsh) this.setLocalCwdFollow(true)
         if (moved) {
           this.attachAddon.restoreMoveInputState(input)
+          this.triggerManager?.engine.resumeMove(triggers)
           if (tab.keepaliveEnabled) this.setKeepalive(true)
         } else {
           this.startupQueue.runInitScript(executable)
