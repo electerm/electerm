@@ -228,7 +228,7 @@ export default class Sftp extends Component {
         [k]: [],
         [`${k}FileTree`]: new Map(),
         [`${k}Loading`]: false,
-        [`${k}Editing`]: false,
+        [`${k}Draft`]: null,
         [`${k}ShowHiddenFile`]: def,
         [`${k}Path`]: '',
         [`${k}PathTemp`]: '',
@@ -251,7 +251,7 @@ export default class Sftp extends Component {
   filterInputs = { local: createRef(), remote: createRef() }
 
   get editingFile () {
-    return this.state.localEditing || this.state.remoteEditing
+    return !!(this.state.localDraft || this.state.remoteDraft)
   }
 
   // Direct saves and downloads bypass the transfer queue and may outlive
@@ -633,7 +633,7 @@ export default class Sftp extends Component {
       this.closeRemote()
       this.setState(state => ({
         remote: [],
-        remoteEditing: false,
+        remoteDraft: null,
         remoteCursor: null,
         remoteServerOrder: false,
         remoteFileTree: new Map(),
@@ -1239,7 +1239,7 @@ export default class Sftp extends Component {
     const update = {
       [type]: files,
       [type + 'FileTree']: this.buildTree(files, type, path),
-      [type + 'Editing']: false,
+      [type + 'Draft']: null,
       [pathKey]: path,
       inited: true
     }
@@ -1338,7 +1338,7 @@ export default class Sftp extends Component {
       remoteCursor: null,
       remoteServerOrder: false,
       remote: [],
-      remoteEditing: false,
+      remoteDraft: null,
       remoteFileTree: new Map()
     }, () => {
       this.initRemoteAll()
@@ -1417,12 +1417,15 @@ export default class Sftp extends Component {
   goParent = type => this.browseDirectory(type)
 
   getFileProps = (file, type) => {
+    // Virtual scrolling can unmount the row before the input blurs.
+    const draft = this.state[type + 'Draft']
     return {
       ...this.props,
       file,
       type,
+      draft: draft && draft.id === file.id ? draft : null,
       // One draft per side. A pending reorder could also unmount the row.
-      inlineEditDisabled: this.state[type + 'Editing'] ||
+      inlineEditDisabled: !!draft ||
         (type === typeMap.remote && this.state.remoteReading && this.needsFullListing(this.reading)),
       ...pick(this, [
         'sftp',

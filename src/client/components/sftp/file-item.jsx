@@ -59,7 +59,6 @@ const onMultiDragCls = 'sftp-dragover-multi'
 export default class FileSection extends React.Component {
   constructor (props) {
     super(props)
-    this.state = { draft: null }
     this.domRef = React.createRef()
     this.id = 'file-' + this.props.file.id
   }
@@ -69,7 +68,7 @@ export default class FileSection extends React.Component {
   }
 
   get file () {
-    return this.state.draft || this.props.file
+    return this.props.draft || this.props.file
   }
 
   componentWillUnmount () {
@@ -302,8 +301,8 @@ export default class FileSection extends React.Component {
 
   doRename = () => {
     if (this.props.inlineEditDisabled || !this.canStartFileAction()) return
-    this.props.modifier({ [this.file.type + 'Editing']: true })
-    this.setState({ draft: { ...this.file, nameTemp: this.file.name, isEditing: true } })
+    const { file } = this
+    this.props.modifier({ [file.type + 'Draft']: { ...file, nameTemp: file.name, isEditing: true } })
   }
 
   cancelClickRename = () => {
@@ -514,9 +513,9 @@ export default class FileSection extends React.Component {
     if (name === nameTemp) {
       // Edit ended without a change, so nothing will refresh the list and
       // clear the flag that turns off type-to-filter/Enter while editing.
-      this.props.modifier({ [type + 'Editing']: false })
-      if (!id) return this.cancelNew(type)
-      return this.setState({ draft: null })
+      this.props.modifier({ [type + 'Draft']: null })
+      if (!id) this.cancelNew(type)
+      return
     }
     if (!this.canStartFileAction()) return
     this.saving = true
@@ -555,7 +554,7 @@ export default class FileSection extends React.Component {
 
   handleChange = e => {
     const nameTemp = e.target.value
-    this.setState({ draft: { ...this.file, nameTemp } })
+    this.props.modifier({ [this.file.type + 'Draft']: { ...this.file, nameTemp } })
   }
 
   enterDirectory = (e, file = this.file) => {
@@ -909,7 +908,7 @@ export default class FileSection extends React.Component {
     }
     this.props.modifier({
       [type]: [draft, ...this.props[type]],
-      [type + 'Editing']: true
+      [type + 'Draft']: draft
     })
   }
 

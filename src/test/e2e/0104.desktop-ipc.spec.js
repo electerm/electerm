@@ -334,6 +334,7 @@ test('FTP keeps its worker, account and folders on detach and drop into an exist
   const local = path.join(appOptions.env.TEMP, 'local')
   const remote = path.join(appOptions.env.TEMP, 'remote')
   fs.mkdirSync(local)
+  for (let i = 0; i < 80; i++) fs.writeFileSync(path.join(local, `item-${i}.txt`), '')
   fs.mkdirSync(path.join(remote, 'folder'), { recursive: true })
   fs.writeFileSync(path.join(remote, 'folder', 'sample.txt'), 'sample')
   fs.writeFileSync(path.join(remote, 'folder', 'other.txt'), 'other')
@@ -385,6 +386,18 @@ test('FTP keeps its worker, account and folders on detach and drop into an exist
       }, id)).toEqual([id, true, token])
     }
     await check(first)
+    // Virtual scrolling unmounts the editing row. Its draft belongs to
+    // the pane, so scrolling back should let the user finish the rename.
+    const localList = first.locator('.session-current .file-list.local .sftp-table-content')
+    const rename = localList.locator('.sftp-item input')
+    await localList.locator('.real-file-item').first().evaluate(el => window.filesRef.get(el.id).doRename())
+    await rename.fill('renaming.txt')
+    await localList.evaluate(el => { el.scrollTop = el.scrollHeight })
+    await expect(rename).toHaveCount(0)
+    await localList.evaluate(el => { el.scrollTop = 0 })
+    await expect(rename).toHaveValue('renaming.txt')
+    await rename.blur()
+    await expect.poll(() => fs.existsSync(path.join(local, 'renaming.txt'))).toBe(true)
     await checkEditorBlocksMove(first, id, 'sample.txt', 'sample')
     // Only the worker still has the original credentials.
     await first.evaluate(id => window.store.updateTab(id, { password: '' }), id)
