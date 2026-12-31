@@ -41,6 +41,61 @@ function interposeSessionPort ({ BrowserWindow, MessageChannelMain }, stage) {
   }
 }
 
+const editWarning = page => page.locator('.message-item.warning').filter({ hasText: 'Finish editing files before moving this tab.' })
+
+async function checkEditorBlocksMove (page, id, name, text) {
+  // Even a refresh of the other pane must leave an inline draft protected
+  // when an existing window asks for the tab.
+  const input = page.locator('.session-current .file-list.remote .sftp-item input')
+  for (const action of ['doRename', 'newItem']) {
+    await page.evaluate(({ id, name, action }) => {
+      const pane = window.refs.get('sftp-' + id)
+      const file = pane.state.remote.find(file => file.name === name)
+      window.filesRef.get('file-' + file.id)[action](false)
+    }, { id, name, action })
+    await expect(input).toBeVisible()
+    await page.evaluate(id => window.refs.get('sftp-' + id).localList(), id)
+    expect(await page.evaluate(id => window.store.moveTabToWindow(id, 'expired-ticket'), id)).toBe(false)
+    await expect(editWarning(page)).toBeVisible()
+    await input.focus()
+    await input.blur()
+    await expect(input).toHaveCount(0)
+    await editWarning(page).locator('.message-close').click()
+  }
+
+  // Stub only the external program. Keep the managed copy and its watcher
+  // in the original window without asking to move it.
+  const copy = await page.evaluate(async ({ id, name }) => {
+    const run = window.pre.runGlobalAsync
+    let local
+    window.pre.runGlobalAsync = async (action, ...args) => {
+      if (action === 'openFileWithEditor') local = args[0]
+      else return run(action, ...args)
+    }
+    try {
+      const pane = window.refs.get('sftp-' + id)
+      await pane.remoteEditors.open(pane.state.remote.find(file => file.name === name), 'test-editor')
+      return local
+    } finally {
+      window.pre.runGlobalAsync = run
+    }
+  }, { id, name })
+  const move = page.evaluate(id => window.store.moveTabToNewWindow(id), id)
+  await expect(page.getByText(/reload the remote pane before moving this tab/)).toBeVisible()
+  await expect(page.locator('dialog.custom-modal-wrap')).toHaveCount(0)
+  expect(await move).toBe(false)
+  expect(fs.readFileSync(copy, 'utf8')).toBe(text)
+
+  // Reordering within the same window still works while syncing.
+  const tabs = page.locator('.v1 .tabs-inner .tab')
+  await page.locator(`.v1 .tab[data-id="${id}"]`).dragTo(tabs.first(), { targetPosition: { x: 5, y: 15 } })
+  await expect(tabs.first()).toHaveAttribute('data-id', id)
+  expect(await page.evaluate(id => window.refs.get('sftp-' + id).remoteEditors.hasEdits(), id)).toBe(true)
+  await page.locator('.session-current .sftp-remote-section .sftp-panel-title .anticon-reload').click()
+  await expect.poll(() => fs.existsSync(copy)).toBe(false)
+  await expect(page.locator(`.session-current .file-list.remote [title="${name}"]`).first()).toBeVisible()
+}
+
 test('desktop control, shells, SFTP and downloads work with network WebSockets blocked', async () => {
   test.setTimeout(90000)
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-ssh-port-'))
@@ -77,7 +132,7 @@ test('desktop control, shells, SFTP and downloads work with network WebSockets b
     const page = await app.firstWindow()
     const open = (username, fileOnly = false) => page.evaluate(({ username, port, fileOnly }) => {
       window.store.addTab({
-        type: 'ssh', host: '127.0.0.1', username, port, password: 'test', startDirectory: '/', enableSftp: fileOnly, enableSsh: !fileOnly
+        type: 'ssh', host: '127.0.0.1', username, port, password: 'test', startDirectory: '/', enableSftp: true, enableSsh: !fileOnly
       })
       return window.store.activeTabId
     }, { username, fileOnly, port: server.address().port })
@@ -145,6 +200,18 @@ test('desktop control, shells, SFTP and downloads work with network WebSockets b
     await page.evaluate(id => window.store.delTab(id), duplicate)
     await expect.poll(() => clients.size).toBe(1)
 
+    // The SFTP pane of a running SSH tab has the same editor guard.
+    fs.writeFileSync(path.join(remote, 'draft.txt'), 'draft')
+    await page.locator(`.tab[data-id="${shared}"]`).click()
+    await page.evaluate(id => window.store.updateTab(id, { pane: 'fileManager' }), shared)
+    await page.locator('.session-current .file-list.remote .real-file-item[title="draft.txt"]').dblclick({ timeout: 10000 })
+    await expect(page.locator('.file-edit-form textarea')).toHaveValue('draft')
+    expect(await page.evaluate(id => window.store.moveTabToNewWindow(id), shared)).toBe(false)
+    await expect(page.locator('.file-edit-form textarea')).toHaveValue('draft')
+    await page.evaluate(() => window.refsStatic.get('text-editor').cancel())
+    await editWarning(page).locator('.message-close').click()
+    await page.evaluate(id => window.store.updateTab(id, { pane: 'terminal' }), shared)
+
     const files = await open('files', true)
     await expect(page.locator('.session-current .file-list.remote [title="sample.bin"]').first()).toBeVisible({ timeout: 15000 })
     const localPath = path.join(root, 'download.bin')
@@ -173,35 +240,10 @@ test('desktop control, shells, SFTP and downloads work with network WebSockets b
     const localAddress = '.session-current .sftp-local-section .sftp-title input'
     const localFolder = await page.locator(localAddress).inputValue()
     expect(localFolder).toBeTruthy()
-    // Only stub launching the external program. Cancelling the move must
-    // leave its managed copy and the associated watcher in the source.
-    const copy = await page.evaluate(async id => {
-      const run = window.pre.runGlobalAsync
-      let local
-      window.pre.runGlobalAsync = async (name, ...args) => {
-        if (name === 'openFileWithEditor') local = args[0]
-        else return run(name, ...args)
-      }
-      try {
-        const editors = window.refs.get('sftp-' + id).remoteEditors
-        await editors.open({ path: '/folder', name: 'inside.txt', mode: 0o644 }, 'test-editor')
-        return local
-      } finally {
-        window.pre.runGlobalAsync = run
-      }
-    }, files)
-    const dialog = page.locator('dialog.custom-modal-wrap')
-    const move = () => page.evaluate(id => window.store.moveTabToNewWindow(id), files)
-    const cancelled = move()
-    await expect(dialog).toContainText('external editors')
-    await dialog.locator('.custom-modal-cancel-btn').click()
-    expect(await cancelled).toBe(false)
-    expect(fs.readFileSync(copy, 'utf8')).toBe('moved')
+    await checkEditorBlocksMove(page, files, 'inside.txt', 'moved')
     const previous = [...clients]
     const opened = app.waitForEvent('window')
-    const accepted = move()
-    await dialog.locator('.custom-modal-ok-btn').click()
-    expect(await accepted).toBe(true)
+    expect(await page.evaluate(id => window.store.moveTabToNewWindow(id), files)).toBe(true)
     const moved = await opened
     await expect(moved.locator('.session-current .file-list.remote [title="inside.txt"]').first()).toBeVisible()
     await expect(moved.locator('.session-current .sftp-remote-section .sftp-title input')).toHaveValue('/folder')
@@ -262,8 +304,6 @@ test('FTP keeps its worker, account and folders on detach and drop into an exist
     const token = await first.evaluate(async ({ id, local }) => {
       const pane = window.refs.get('sftp-' + id)
       await Promise.all([pane.localList(false, local), pane.remoteList(false, '/folder')])
-      // Only the worker still has the original credentials.
-      window.store.updateTab(id, { password: '' })
       return pane.sessionEndpoint.attachToken
     }, { id, local })
     expect(token).toBeTruthy()
@@ -277,6 +317,9 @@ test('FTP keeps its worker, account and folders on detach and drop into an exist
       }, id)).toEqual([id, true, token])
     }
     await check(first)
+    await checkEditorBlocksMove(first, id, 'sample.txt', 'sample')
+    // Only the worker still has the original credentials.
+    await first.evaluate(id => window.store.updateTab(id, { password: '' }), id)
     // A completed upload can still have a debounced refresh queued when
     // its transfer leaves the queue. The snapshot must include that result.
     fs.writeFileSync(path.join(remote, 'folder', 'uploaded.txt'), 'uploaded')

@@ -46,6 +46,7 @@ import { getAutoOpenCustomEditorCommand, openWatchedEditor } from '../text-edito
 import { refsStatic, refs, filesRef } from '../common/ref'
 import iconsMap from '../sys-menu/icons-map'
 import message from '../common/message'
+import { offeredTabs } from '../../store/transfer-list'
 import { chooseSaveDirectory } from '../../common/choose-save-folder'
 
 const e = window.translate
@@ -293,9 +294,15 @@ export default class FileSection extends React.Component {
     return this.props.selectedFiles.has(fileId)
   }
 
+  canStartEdit = () => {
+    if (!offeredTabs.has(this.props.tab.id)) return true
+    message.warning('Wait for the tab to finish moving before editing files.')
+    return false
+  }
+
   doRename = () => {
-    if (this.props.renameDisabled) return
-    this.props.modifier({ onEditFile: true })
+    if (this.props.renameDisabled || !this.canStartEdit()) return
+    this.props.modifier({ onEditFile: this.file.type })
     this.setState({ draft: { ...this.file, nameTemp: this.file.name, isEditing: true } })
   }
 
@@ -707,6 +714,7 @@ export default class FileSection extends React.Component {
   editFile = async () => {
     const command = getAutoOpenCustomEditorCommand()
     if (!command) return this.editWithElecterm()
+    if (!this.canStartEdit()) return
     const { file } = this
     try {
       if (file.type === typeMap.local) {
@@ -722,10 +730,7 @@ export default class FileSection extends React.Component {
   }
 
   editWithElecterm = () => {
-    if (this.props.sftp?.moving) {
-      message.warning('Wait for the FTP tab to finish moving before opening the editor.')
-      return
-    }
+    if (!this.canStartEdit()) return
     refs.add(this.id, this)
     // editor is lazy loaded, this will mount it on demand
     openTextEditor({
@@ -902,6 +907,7 @@ export default class FileSection extends React.Component {
   }
 
   newItem = (isDirectory) => {
+    if (!this.canStartEdit()) return
     const { type } = this.file
     const draft = {
       name: '',
@@ -912,7 +918,7 @@ export default class FileSection extends React.Component {
     }
     this.props.modifier({
       [type]: [draft, ...this.props[type]],
-      onEditFile: true
+      onEditFile: type
     })
   }
 

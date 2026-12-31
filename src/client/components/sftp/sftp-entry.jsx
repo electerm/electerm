@@ -1011,10 +1011,8 @@ export default class Sftp extends Component {
   }, 1000)
 
   get ftpBusy () {
-    // Creates and deletes briefly wait for the server before relisting.
-    // During this gap the pane can still contain a draft or a deleted row.
-    return this.ftpStarting || this.connection || this.onDelete || this.state.onEditFile ||
-      this.state.remote[0]?.isEditing || this.remoteRefreshPending ||
+    // A deleted row stays visible until the delayed refresh starts.
+    return this.ftpStarting || this.connection || this.onDelete || this.remoteRefreshPending ||
       this.state.remoteLoading || this.sftp?.ws.pending?.size
   }
 
@@ -1224,9 +1222,10 @@ export default class Sftp extends Component {
       [type]: files,
       [type + 'FileTree']: this.buildTree(files, type, path),
       [pathKey]: path,
-      inited: true,
-      onEditFile: false
+      inited: true
     }
+    // Refreshing one side must not clear a draft on the other side.
+    if (this.state.onEditFile === type) update.onEditFile = false
     if (type === typeMap.remote) {
       // Preserve a user-requested global sort on refresh or retry. A new
       // directory starts in server order so it can be browsed immediately.
