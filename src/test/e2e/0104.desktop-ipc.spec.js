@@ -159,7 +159,20 @@ test('desktop control, shells, SFTP and downloads work with network WebSockets b
       await expect.poll(() => page.evaluate(() => window.store.fileTransfers.length)).toBe(0)
     }
     expect(pageErrors).toEqual([])
-    await page.evaluate(id => window.store.delTab(id), files)
+    // SFTP-only tabs reopen their file channel on the same authenticated
+    // SSH connection. Closing the new tab must still release that connection.
+    fs.mkdirSync(path.join(remote, 'folder'))
+    fs.writeFileSync(path.join(remote, 'folder', 'inside.txt'), 'moved')
+    await page.evaluate(id => window.refs.get('sftp-' + id).remoteList(false, '/folder'), files)
+    await expect(page.locator('.session-current .file-list.remote [title="inside.txt"]').first()).toBeVisible()
+    const previous = [...clients]
+    const opened = app.waitForEvent('window')
+    expect(await page.evaluate(id => window.store.moveTabToNewWindow(id), files)).toBe(true)
+    const moved = await opened
+    await expect(moved.locator('.session-current .file-list.remote [title="inside.txt"]').first()).toBeVisible()
+    expect([...clients].every(client => previous.includes(client))).toBe(true)
+    expect(clients.size).toBe(2)
+    await moved.evaluate(id => window.store.delTab(id), files)
     await expect.poll(() => clients.size).toBe(1)
     expect(await app.evaluate(() => global.sessionWebSockets)).toEqual([])
   } finally {

@@ -241,7 +241,7 @@ export default (Store) => {
     const { restoreSessionOnStart, onStartSessions, initDefaultTabOnStart } = store.config
 
     if (initialTab) {
-      store.addTab(initialTab)
+      await store.receiveTab(initialTab, 0)
     } else if (window.et.restoreWindow === false) {
       if (initDefaultTabOnStart) store.initFirstTab()
     } else if (restoreSessionOnStart) {

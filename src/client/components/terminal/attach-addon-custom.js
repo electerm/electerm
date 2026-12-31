@@ -1288,6 +1288,20 @@ export default class AttachAddonCustom {
     return info.row !== base.row || info.text.length > base.length
   }
 
+  // A redraw at another window size invalidates the old prompt baseline.
+  // Carry only the guard flags, never hidden keystrokes or a pending reply.
+  getMoveInputState () {
+    return {
+      pending: this._lineHasUnsubmittedInput() || this._isAuthPrompt(),
+      password: this._passwordPromptDetected
+    }
+  }
+
+  restoreMoveInputState ({ pending, password }) {
+    this._pendingInputUnknown = pending
+    this._passwordPromptDetected = password
+  }
+
   _checkKeepalive = () => {
     if (this.suppressTimeout || this.outputSuppressed || this.term?.parent?.startupQueue?.expect?.addon === this) {
       return

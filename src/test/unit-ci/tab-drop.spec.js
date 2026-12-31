@@ -76,3 +76,43 @@ test('moving the last tab onto the focused pane keeps commands on a visible sess
   assert.equal(store.activeTabId, 'a')
   assert.equal(store.currentLayoutBatch, 1)
 })
+
+test('cross-window drops request one transfer at the chosen anchor and reject replay', async t => {
+  const { startTabDrag, onTabDropRequest } = await import('../../client/components/tabs/on-tab-drop.js')
+  const { store, event, dropTab, ids } = await fixture(t)
+  const offer = { tab: { id: 'moved' } }
+  const pre = { windowSlot: 0, runGlobalAsync: t.mock.fn(async () => offer) }
+  Object.assign(window, { pre, crypto: globalThis.crypto })
+  store.moveTabToWindow = t.mock.fn()
+  store.receiveTab = t.mock.fn()
+  startTabDrag(event, { ...store.tabs[0], password: 'private' })
+  const payload = JSON.parse(event.dataTransfer.getData('fromTab'))
+  assert.ok(payload.dragId)
+  assert.deepEqual(Object.keys(payload).sort(), ['batch', 'dragId', 'id', 'slot'])
+  pre.windowSlot = 1
+  event.clientX = 80
+  await dropTab(event, 1, store.tabs[3], true)
+  await dropTab(event, 1)
+  assert.deepEqual(pre.runGlobalAsync.mock.calls.map(c => c.arguments), [['requestTabDrop', 0, payload.dragId]])
+  assert.deepEqual(store.receiveTab.mock.calls[0].arguments, [offer, 1, 'd', true])
+  assert.equal(ids(), 'abcd')
+
+  pre.windowSlot = 0
+  for (const dragId of ['wrong', payload.dragId, payload.dragId]) {
+    await onTabDropRequest(null, { dragId, ticket: 'ticket' })
+  }
+  assert.deepEqual(store.moveTabToWindow.mock.calls.map(c => c.arguments), [['a', 'ticket']])
+  assert.equal(pre.runGlobalAsync.mock.callCount(), 3)
+})
+
+test('document-wide drops only accept tabs from other windows', async t => {
+  const { store, event, dropTab } = await fixture(t)
+  store.currentLayoutBatch = 1
+  dropTab(event)
+  assert.equal(store.tabs[0].batch, 0)
+  window.pre = { windowSlot: 0, runGlobalAsync: async () => 'offer' }
+  store.receiveTab = t.mock.fn()
+  event.dataTransfer.setData('fromTab', JSON.stringify({ id: 'other', slot: 2, dragId: 'drag' }))
+  await dropTab(event)
+  assert.deepEqual(store.receiveTab.mock.calls[0].arguments, ['offer', 1, undefined, false])
+})

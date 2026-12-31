@@ -49,6 +49,119 @@ test('the Electerm menu opens a window and Ctrl/Cmd+N still creates a bookmark',
   }
 })
 
+test('dragging a tab between windows and then detaching keeps the running shell', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const first = await app.firstWindow()
+    await first.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
+    const id = await first.evaluate(() => window.store.addTab({
+      title: 'Moving shell',
+      type: 'local',
+      execMac: '/bin/bash',
+      execLinux: '/bin/sh',
+      execWindows: 'System32\\cmd.exe',
+      execWindowsArgs: ['/d']
+    }))
+    const tab = `.v1 .tab[data-id="${id}"]`
+    const output = page => page.evaluate(tabId => window.store.mcpGetTerminalOutput({ tabId }).output, id)
+    const send = (page, command) => page.evaluate(({ id, command }) => {
+      window.refs.get('term-' + id).attachAddon.sendToServer(command + '\r')
+    }, { id, command })
+    const windows = process.platform === 'win32'
+    const checkShell = async (page, stage) => {
+      await page.waitForFunction(id => {
+        const pane = window.refs?.get('term-' + id)
+        return window.store?.activeTabId === id && pane?.attachAddon && pane.socket?.attached
+      }, id)
+      // The expanded value only exists in the original shell. Each new
+      // command distinguishes live output from the restored screen.
+      await send(page, `echo ${stage}-${windows ? '%MOVE_TEST%' : '$MOVE_TEST'}`)
+      await expect.poll(() => output(page)).toContain(stage + '-retained')
+    }
+    const dragStart = page => page.locator(tab).evaluateHandle(el => {
+      const dataTransfer = new window.DataTransfer()
+      el.dispatchEvent(new window.DragEvent('dragstart', { bubbles: true, dataTransfer }))
+      return { el, dataTransfer }
+    })
+    const dragEnd = (drag, effect) => drag.evaluate(({ el, dataTransfer }, effect) => {
+      dataTransfer.dropEffect = effect
+      el.dispatchEvent(new window.DragEvent('dragend', {
+        bubbles: true,
+        dataTransfer,
+        screenX: window.screenX + window.outerWidth + 100,
+        screenY: window.screenY + 100
+      }))
+    }, effect)
+    const closeSource = async page => {
+      await expect(page.locator(tab)).toHaveCount(0, { timeout: 15000 })
+      const closed = page.waitForEvent('close')
+      await page.evaluate(() => { window.pre.runGlobalAsync('closeApp', 'exit') })
+      await closed
+    }
+
+    await first.waitForFunction(id => {
+      const pane = window.refs?.get('term-' + id)
+      return pane?.attachAddon?.hasReceivedInitialData && !pane.startupQueue.running
+    }, id)
+    await send(first, (windows ? 'set ' : '') + 'MOVE_TEST=retained')
+    await checkShell(first, 'before')
+    const remaining = await first.evaluate(id => {
+      const { store } = window
+      store.setLayout('c2', false)
+      const other = store.tabs.find(t => t.id !== id)
+      other.batch = 1
+      store.fixActiveTabIds(2)
+      store.updateTab(id, { password: 'private-drag-value', keepaliveEnabled: true })
+      window.refs.get('term-' + id).setKeepalive(true)
+      return other.id
+    }, id)
+    const opened = app.waitForEvent('window')
+    await first.evaluate(() => window.pre.runGlobalAsync('newWindow'))
+    const second = await opened
+    await second.waitForFunction(() => window.store?.configLoaded && window.store.activeTabId)
+    const anchor = await second.evaluate(() => window.store.activeTabId)
+    const drag = await dragStart(first)
+    const payload = await drag.evaluate(({ dataTransfer }, id) => {
+      const entries = dataTransfer.types.map(type => [type, dataTransfer.getData(type)])
+      const { attachToken } = window.refs.get('term-' + id).sessionEndpoint
+      if (JSON.stringify(entries).includes(attachToken)) throw new Error('Drag exposed session token')
+      return entries
+    }, id)
+    expect(JSON.stringify(payload)).not.toMatch(/private-drag-value|attachToken|before-retained/)
+    await second.locator(`.v1 .tab[data-id="${anchor}"]`).evaluate((el, payload) => {
+      const dataTransfer = new window.DataTransfer()
+      for (const [type, value] of payload) dataTransfer.setData(type, value)
+      const clientX = el.getBoundingClientRect().left + 2
+      for (const type of ['dragover', 'drop']) {
+        el.dispatchEvent(new window.DragEvent(type, { bubbles: true, cancelable: true, clientX, dataTransfer }))
+      }
+    }, payload)
+    await dragEnd(drag, 'move')
+    await expect(first.locator(tab)).toHaveCount(0)
+    expect(await first.evaluate(() => {
+      const { activeTabId0, activeTabId1, activeTabId, currentLayoutBatch } = window.store
+      return [activeTabId0, activeTabId1, activeTabId, currentLayoutBatch]
+    })).toEqual(['', remaining, remaining, 1])
+    await closeSource(first)
+    expect(app.windows()).toHaveLength(1)
+    expect(await second.evaluate(() => window.store.tabs.map(t => t.id))).toEqual([id, anchor])
+    await checkShell(second, 'moved')
+    expect(await output(second)).toContain('before-retained')
+    expect(await second.evaluate(id => window.refs.get('term-' + id).getKeepalive(), id)).toBe(true)
+
+    const detachedWindow = app.waitForEvent('window')
+    await dragEnd(await dragStart(second), 'none')
+    const detached = await detachedWindow
+    await closeSource(second)
+    expect(app.windows()).toHaveLength(1)
+    await checkShell(detached, 'detached')
+    expect(await output(detached)).toContain('moved-retained')
+    await expect(detached.locator('.v1 .tab')).toHaveCount(1)
+  } finally {
+    await app.close()
+  }
+})
+
 test('windows own their tabs and bounds, and dragging a tab outside opens a new window', async () => {
   let app
   try {

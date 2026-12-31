@@ -1,0 +1,86 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { EventEmitter } = require('node:events')
+const { createTabTransfers } = require('../../app/lib/tab-transfer')
+
+const tab = { id: 'shell' }
+const snapshot = { screen: 'output' }
+const endpoint = { pid: tab.id, attachToken: 'private' }
+const offer = { tab, snapshot, endpoint }
+
+function fixture (t, accepted = true) {
+  const documents = new EventEmitter()
+  documents.isAuthorized = id => ['source', 'target', 'other'].includes(id)
+  const transfer = t.mock.fn(() => accepted)
+  const moves = createTabTransfers(() => ({ transfer }))
+  let ticket
+  const result = moves.request(documents, 'source', 'target', id => { ticket = id })
+  const send = (payload, owner = 'source') => moves.offerTab(documents, owner, ticket, payload)
+  const claim = (owner = 'target', accept = true) => moves.claimTab(documents, owner, ticket, accept)
+  t.after(() => assert.equal(documents.listenerCount('revoke'), 0))
+  return { documents, moves, transfer, ticket, result, send, claim }
+}
+
+test('a tab offer hides the endpoint until the authorized destination claims it exactly once', async t => {
+  const { documents, moves, transfer, ticket, result, send, claim } = fixture(t)
+  for (const [from, to] of [['source', 'source'], ['locked', 'target'], ['source', 'locked']]) {
+    assert.equal(moves.request(documents, from, to, assert.fail), false)
+  }
+  assert.equal(claim(), false)
+  assert.equal(send(offer, 'other'), false)
+  const confirmed = send(offer)
+  assert.deepEqual(await result, { ticket, tab, snapshot })
+  assert.equal(send(offer), false)
+  assert.equal(claim('other'), false)
+  assert.equal(transfer.mock.callCount(), 0)
+  documents.emit('revoke', 'other')
+  assert.deepEqual(claim(), endpoint)
+  assert.equal(await confirmed, true)
+  assert.equal(claim(), false)
+  assert.equal(send(offer), false)
+  assert.deepEqual(transfer.mock.calls.map(call => call.arguments), [['source', 'target', endpoint]])
+})
+
+test('a malformed offer cancels the request without transferring a different session', async t => {
+  for (const payload of [null, { tab, snapshot }, { ...offer, tab: { id: 'other' } }, { ...offer, endpoint: { pid: tab.id } }]) {
+    const { transfer, result, send, claim } = fixture(t)
+    assert.equal(send(payload), false)
+    assert.equal(await result, false)
+    assert.equal(claim(), false)
+    assert.equal(transfer.mock.callCount(), 0)
+  }
+})
+
+test('a tab without a live snapshot reopens without passing an endpoint', async t => {
+  const { send, claim, transfer } = fixture(t)
+  const confirmed = send({ tab })
+  assert.equal(claim(), true)
+  assert.equal(await confirmed, true)
+  assert.equal(transfer.mock.callCount(), 0)
+})
+
+test('revocation or a timeout cancels either stage and rejects a late claim', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const id of ['source', 'target', null]) {
+    for (const offered of [false, true]) {
+      const { documents, result, send, claim, transfer } = fixture(t)
+      const waiting = offered ? send(offer) : result
+      if (id) documents.emit('revoke', id)
+      else t.mock.timers.tick(15000)
+      assert.equal(await waiting, false)
+      assert.equal(send(offer), false)
+      assert.equal(claim(), false)
+      assert.equal(transfer.mock.callCount(), 0)
+    }
+  }
+})
+
+test('declining the tab or losing its session tells the source to resume', async t => {
+  for (const accept of [false, true]) {
+    const { send, claim, transfer } = fixture(t, false)
+    const confirmed = send(offer)
+    assert.equal(claim('target', accept), false)
+    assert.equal(await confirmed, false)
+    assert.equal(transfer.mock.callCount(), accept ? 1 : 0)
+  }
+})

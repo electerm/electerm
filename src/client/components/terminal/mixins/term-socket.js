@@ -12,14 +12,14 @@ import {
 import getProxy from '../../../common/get-proxy.js'
 import { credentialsFromProvider, connectedToProvider } from '../../../common/credential-provider.jsx'
 import { credentialOptions } from '../../../common/credential-provider-utils.js'
-import { refs, sharedSshRequests } from '../../common/ref.js'
+import { refs, sharedSshRequests, pendingTabMoves } from '../../common/ref.js'
 import { createTerm, resizeTerm } from '../terminal-apis.js'
 import { ZmodemClient } from '../zmodem-client.js'
 import { TrzszClient } from '../trzsz-client.js'
 import { XmodemClient } from '../xmodem-client.js'
 import { loadAttachAddon, loadWebLinksAddon } from '../xterm-loader.js'
 import { isTerminalReport } from '../attach-addon-custom.js'
-import { openTerminalSocket, releaseSession } from '../terminal-transport.js'
+import { openTerminalSocket, ownSession, releaseSession } from '../terminal-transport.js'
 import { focusTerminalUnlessSearching } from '../terminal-render-recovery.mjs'
 import { KeywordHighlighterAddon } from '../highlight-addon.js'
 import {
@@ -102,13 +102,71 @@ export const socketMixin = {
     return `ws://${host}:${port}/terminals/${id}?token=${tokenElecterm}`
   },
 
+  getMoveSnapshot () {
+    // The same shell (including a full-screen application) will continue
+    // writing, so preserve both buffers and modes, irrespective of reload prefs.
+    return {
+      screen: this.serializeAddon.serialize(),
+      cols: this.term.cols,
+      rows: this.term.rows,
+      files: pick(refs.get('sftp-' + this.props.tab.id)?.state, ['localPath', 'remotePath']),
+      initialCwd: this.initialCwd,
+      localShell: this.localShell,
+      encode: this.encode,
+      input: this.attachAddon?.getMoveInputState(),
+      tracker: pick(this.cmdAddon, ['cwd', 'shellIntegrationActive', 'powerShellVersion']),
+      startup: pick(this.startupQueue, ['shellInjected', 'shellType']),
+      logging: pick(this.state, ['saveTerminalLogToFile', 'addTimeStampToTermLog', 'logPath', 'logFileName', 'recording', 'recordingFilePath'])
+    }
+  },
+
+  cancelTabMove () {
+    const move = pendingTabMoves.get(this.props.tab)
+    if (!move) return
+    pendingTabMoves.delete(this.props.tab)
+    window.pre.runGlobalAsync('claimTab', move.ticket, false).catch(window.store.onError)
+    return true
+  },
+
+  async resumeTabMove (term, { ticket, snapshot }) {
+    const { tab } = this.props
+    if (tab.enableSsh !== false) await loadAttachAddon()
+    if (this.onClose) return
+    // Restore at the original dimensions before fitting the new pane.
+    term.resize(snapshot.cols, snapshot.rows)
+    if (snapshot.screen) await new Promise(resolve => term.write(snapshot.screen, resolve))
+    if (this.onClose) return
+    const endpoint = await window.pre.runGlobalAsync('claimTab', ticket, true)
+    pendingTabMoves.delete(tab)
+    if (!endpoint) {
+      if (!this.onClose) window.store.delTab(tab.id)
+      return
+    }
+    if (this.onClose) return releaseSession(endpoint)
+    if (tab.enableSsh === false) {
+      this.fileSessionLifetime = new AbortController()
+      ownSession(endpoint, window.et, this.fileSessionLifetime.signal)
+    }
+    this.localShell = snapshot.localShell
+    this.initialCwd = snapshot.initialCwd
+    this.encode = snapshot.encode
+    Object.assign(this.cmdAddon, snapshot.tracker)
+    Object.assign(this.startupQueue, snapshot.startup)
+    this.setState(snapshot.logging)
+    if (snapshot.tracker.cwd) this.setCwd(snapshot.tracker.cwd)
+    return this.attachSession(term, endpoint, tab, { moved: true, input: snapshot.input })
+  },
+
   async remoteInit (term = this.term) {
+    if (this.onClose) return
     this.oscTitleStopped = false
     this.setState({
       loading: true,
       terminalError: null,
       sessionStopped: false
     })
+    const move = pendingTabMoves.get(this.props.tab)
+    if (move) return this.resumeTabMove(term, move)
     const { cols, rows } = term
     const { config } = this.props
     const { logName } = this.props
@@ -117,7 +175,6 @@ export const socketMixin = {
       srcId, from = 'bookmarks',
       type,
       term: terminalType,
-      displayRaw,
       id
     } = tab
     const termType = type
@@ -222,7 +279,6 @@ export const socketMixin = {
     // xterm's lazy attach dependency ready before starting the session.
     if (desktop && opts.enableSsh !== false) await loadAttachAddon()
     if (this.onClose) return
-    const openSocket = session => openTerminalSocket(session, window.et, port => this.buildWsUrl(port))
     if (desktop && opts.enableSsh === false) this.fileSessionLifetime = new AbortController()
     const r = await openBookmarkSession(opts, window.store, () => createTerm(opts, this.fileSessionLifetime?.signal))
       .catch(err => {
@@ -239,7 +295,7 @@ export const socketMixin = {
         releaseSession(r)
       } else if (r?.port) {
         try {
-          const tmpSock = openSocket(r)
+          const tmpSock = openTerminalSocket(r, window.et, port => this.buildWsUrl(port))
           tmpSock.onopen = () => tmpSock.close()
         } catch (_e) {}
       }
@@ -261,6 +317,13 @@ export const socketMixin = {
       this.setState({ sessionStopped: true })
       return
     }
+    if (!source) connectedToProvider(tab, this.credentials)
+    return this.attachSession(term, r, tab, { executable: opts[execPropName] })
+  },
+
+  async attachSession (term, r, tab, { moved, input, executable }) {
+    const { id, displayRaw } = tab
+    const desktop = !!window.et.openSessionSocket
     this.supportsLocalCwd = r.supportsLocalCwd === true
     // Older servers support background cwd following but not the one-shot
     // startup query. Never send an unknown control frame into their PTY.
@@ -268,11 +331,10 @@ export const socketMixin = {
     this.port = r.port
     this.sessionEndpoint = r
     this.sshShareToken = r.shareToken
-    if (!source) connectedToProvider(tab, this.credentials)
     refs.get('sftp-' + id)?.initData(id, r.port, r)
     term.pid = id
     this.pid = id
-    if (opts.enableSsh === false) {
+    if (tab.enableSsh === false) {
       this.setState({ loading: false })
       this.setStatus(statusMap.success)
       if (desktop) return
@@ -290,7 +352,7 @@ export const socketMixin = {
       this.props.config.keywords, () => this.props.config.disableKeywordHighlight, flowControlled
     )
     term.loadAddon(this.keywordAddon)
-    const socket = openSocket(r)
+    const socket = openTerminalSocket(r, window.et, port => this.buildWsUrl(port))
     socket.onclose = this.oncloseSocket
     socket.onerror = this.onerrorSocket
     this.socket = socket
@@ -311,8 +373,13 @@ export const socketMixin = {
         await this.initAttachAddon()
         if (this.onClose || this.socket !== socket || socket.readyState !== WebSocket.OPEN) return
         if (this.supportsLocalCwd && this.props.sftpPathFollowSsh) this.setLocalCwdFollow(true)
-        this.startupQueue.runInitScript(opts[execPropName])
-        if (opts.enableSsh !== false) {
+        if (moved) {
+          this.attachAddon.restoreMoveInputState(input)
+          if (tab.keepaliveEnabled) this.setKeepalive(true)
+        } else {
+          this.startupQueue.runInitScript(executable)
+        }
+        if (tab.enableSsh !== false) {
           this.setStatus(statusMap.success)
           // First focus follows the React commit that enables xterm input.
           this.setState({ loading: false }, () => {

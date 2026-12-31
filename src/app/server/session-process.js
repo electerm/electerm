@@ -243,7 +243,9 @@ function forwardInteractive (child, ws, connection) {
     if (type !== 'common') {
       return
     }
-    const peer = ws.currentSessionPeer ? ws.currentSessionPeer() : (connection?.peer || ws)
+    const peer = ws.currentSessionPeer
+      ? ws.currentSessionPeer(child.sessionOwners?.get(data?.tabId))
+      : (connection?.peer || ws)
     if (data?.action === 'session-interactive-close') {
       const prompt = prompts.get(data.id)
       // A prompt belongs to the port that displayed it, including when
@@ -273,8 +275,12 @@ function forwardInteractive (child, ws, connection) {
   }
 }
 
-function ownsSshConnection (connection, ws, pageOwner) {
+function ownsSshConnection (terminal, pid, ws, pageOwner) {
+  const connection = terminal?.connection
   if (!ws || !connection?.peer) return false
+  if (terminal.child.sessionOwners) {
+    return !!ws.documentId && ws.documentId === terminal.child.sessionOwners.get(pid)
+  }
   if (ws === connection.peer) return true
   if (ws.documentId || connection.peer.documentId) return ws.documentId === connection.peer.documentId
   return !!pageOwner && pageOwner === connection.pageOwner
@@ -289,7 +295,7 @@ exports.terminal = async function (initOptions, ws, uid, sshPageOwner) {
   if (shareFrom !== undefined) {
     const source = activeTerminals.get(shareFrom?.pid)
     const connection = source?.connection
-    if (!ownsSshConnection(connection, ws, sshPageOwner) || !shareToken || shareFrom.token !== source.shareToken ||
+    if (!ownsSshConnection(source, shareFrom?.pid, ws, sshPageOwner) || !shareToken || shareFrom.token !== source.shareToken ||
         desktop !== !!source.child.attachToken || activeTerminals.has(pid)) {
       throw new Error('Source SSH connection unavailable')
     }
@@ -299,7 +305,7 @@ exports.terminal = async function (initOptions, ws, uid, sshPageOwner) {
     await sendMsgToChildProcess(child, {
       id: uid,
       action: 'share-ssh-terminal',
-      body: { sourcePid: shareFrom.pid, options, shareToken }
+      body: { sourcePid: shareFrom.pid, options, shareToken, documentId: ws.documentId }
     })
     if (activeTerminals.has(pid) || (ws.documentId && !authorization.isAuthorized(ws.documentId))) {
       if (child.connected) child.send({ type: 'release-ssh-shell', pid })
@@ -426,7 +432,7 @@ exports.terminals = function (pid) {
       }, parentTimeout)
     },
     manageTunnel: (request, id, ws, pageOwner) => {
-      if (ownsSshConnection(terminal.connection, ws, pageOwner)) terminal.connection.peer = ws
+      if (ownsSshConnection(terminal, pid, ws, pageOwner)) terminal.connection.peer = ws
       return sendMsgToChildProcess(pid, {
         id,
         action: 'manage-ssh-tunnel',

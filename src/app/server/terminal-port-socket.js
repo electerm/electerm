@@ -45,6 +45,13 @@ class TerminalPortSocket extends EventEmitter {
       if (this.port !== port || !frame) return
       if (frame.type === 'close') {
         this.close()
+      } else if (frame.type === 'suspend' && this.opened) {
+        // Everything before this marker belongs in the source's screen.
+        // Buffer subsequent output for either a new port or a cancelled move.
+        this.opened = false
+        this.resetOutput()
+        this.waitForRenderer()
+        this.post({ type: 'suspended' })
       } else if (frame.type === 'open' && !this.opened) {
         // The renderer has installed its listeners. Queue the acknowledgement
         // ahead of every terminal byte, including output produced before open.

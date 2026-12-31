@@ -139,6 +139,35 @@ test('an SSH interrupt reads only the paused backlog and leaves both drain credi
   assert.equal(socket.pendingDrains, 1)
 })
 
+test('suspending a tab separates its snapshot from output replayed on move or cancellation', () => {
+  for (const moved of [true, false]) {
+    const socket = new TerminalPortSocket(() => {})
+    const source = new Port()
+    const input = []
+    socket.on('message', data => input.push(data))
+    socket.attach(source)
+    source.receive({ type: 'open' })
+    socket.send('before')
+    source.receive({ type: 'suspend' })
+    socket.send('during')
+    source.receive({ type: 'data', data: 'ignored' })
+    assert.deepEqual(source.sent, [
+      { type: 'open' }, { type: 'data', data: 'before' }, { type: 'suspended' }
+    ])
+    const target = moved ? new Port() : source
+    if (moved) socket.attach(target)
+    target.receive({ type: 'open' })
+    target.receive({ type: 'open' })
+    target.receive({ type: 'data', data: 'live' })
+    socket.send('after')
+    assert.deepEqual(target.sent.slice(moved ? 0 : 3), [
+      { type: 'open' }, { type: 'data', data: 'during' }, { type: 'data', data: 'after' }
+    ])
+    assert.deepEqual(input, ['live'])
+    socket.close()
+  }
+})
+
 test('endpoint loss allows reattachment with bounded replay and stale-port events have no effect', () => {
   const socket = new TerminalPortSocket(() => {})
   const first = new Port()

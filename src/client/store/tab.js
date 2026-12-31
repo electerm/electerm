@@ -11,13 +11,14 @@ import {
   terminalRemoteType,
   maxHistory
 } from '../common/constants'
-import { refs, sharedSshRequests } from '../components/common/ref'
+import { refs, sharedSshRequests, pendingTabMoves } from '../components/common/ref'
 import message from '../components/common/message'
 import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
 import * as ls from '../common/safe-local-storage'
 import deepCopy from 'json-deep-copy'
 import generate from '../common/id-with-stamp'
 import uid from '../common/uid'
+import wait from '../common/wait'
 import newTerm, { updateCount } from '../common/new-terminal.js'
 import { action } from 'manate'
 import { shouldCaptureTerminalReloadState } from '../components/terminal/ssh-reload-state.js'
@@ -239,49 +240,102 @@ export default Store => {
   }
 
   const movingTabs = new Set()
-  Store.prototype.moveTabToNewWindow = async function (tabId, position) {
-    const { store } = window
-    const sourceTab = store.tabs.find(tab => tab.id === tabId)
-    if (!sourceTab || movingTabs.has(tabId)) {
-      return false
+  Store.prototype.moveTabToNewWindow = function (tabId, position) {
+    return window.store.moveTabToWindow(tabId, null, position)
+  }
+
+  Store.prototype.moveTabToWindow = async function (tabId, ticket, position) {
+    const { store, pre } = window
+    const source = store.tabs.find(tab => tab.id === tabId)
+    const cancel = () => ticket ? pre.runGlobalAsync('offerTab', ticket, null) : false
+    if (!source || movingTabs.has(tabId) || pendingTabMoves.has(source)) return cancel()
+
+    const canMove = () => {
+      // WebRTC peers and active file transfers have renderer-local state.
+      if (refs.get('remote-viewer-' + tabId)) {
+        message.warning('Disconnect Electerm Remote before moving this tab to another window.')
+        return false
+      }
+      const term = refs.get('term-' + tabId)
+      if (store.fileTransfers.some(t => t.tabId === tabId || t.localTabId === tabId) ||
+          [term?.zmodemClient, term?.trzszClient, term?.xmodemClient].some(c => c?.isActive)) {
+        message.warning('Wait for file transfers to finish before moving this tab.')
+        return false
+      }
+      return store.tabs.includes(source)
     }
-    // A WebRTC peer belongs to its renderer. Reopening the URL in a new
-    // window would drop the peer and cannot reuse a one-time invitation.
-    const viewing = () => refs.get('remote-viewer-' + tabId)
-    if (viewing()) {
-      message.warning('Disconnect Electerm Remote before moving this tab to another window.')
-      return false
-    }
-    const sessionState = captureSshSessionState(sourceTab, store.config)
-    const movedTab = {
-      ...deepCopy(sourceTab),
-      id: generate(),
-      status: statusMap.processing
-    }
-    delete movedTab._reloadState
-    delete movedTab.keepaliveEnabled
-    delete movedTab.isTransporting
-    if (sessionState) {
-      movedTab._reloadState = sessionState
-    }
+    let socket
+    let moved = false
+    movingTabs.add(tabId)
     try {
-      movingTabs.add(tabId)
-      const moved = await window.pre.runGlobalAsync(
-        'moveTabToNewWindow',
-        movedTab,
-        position
-      )
-      // The source can connect while the destination is waiting for login.
-      if (moved && !viewing() && store.tabs.some(tab => tab.id === tabId)) {
+      // A fresh tab can still be negotiating login or running a startup
+      // script. Never open a second connection or discard its queued input.
+      const starting = () => {
+        const term = refs.get('term-' + tabId)
+        return term && !term.state.sessionStopped && !term.state.terminalError &&
+          (term.state.loading || term.startupQueue.running || term.startupQueue.queue.length)
+      }
+      for (let i = 0; i < 40 && starting(); i++) await wait(50)
+      if (starting()) {
+        message.warning('Wait for terminal startup to finish before moving this tab.')
+        return cancel()
+      }
+      if (!canMove()) return cancel()
+      if (!ticket) {
+        ticket = await pre.runGlobalAsync('moveTabToNewWindow', position)
+        // Login can take arbitrarily long. Keep typing and receiving output
+        // in the original window until the destination actually asks for it.
+        if (!ticket || !canMove() || starting()) return cancel()
+      }
+      const term = refs.get('term-' + tabId)
+      const endpoint = term?.sessionEndpoint
+      const live = endpoint?.attachToken && (source.enableSsh === false || term.socket?.readyState === WebSocket.OPEN)
+      if (live && source.enableSsh !== false) {
+        if (!term.attachAddon) return cancel()
+        socket = term.socket
+        if (!await socket.suspendForMove() || !canMove()) return cancel()
+      }
+      const tab = deepCopy(source)
+      delete tab._reloadState
+      delete tab.isTransporting
+      tab.status = statusMap.processing
+      const offer = { tab }
+      if (live) {
+        offer.endpoint = endpoint
+        offer.snapshot = term.getMoveSnapshot()
+      } else {
+        // A stopped terminal or a renderer-owned viewer has no live port.
+        tab.id = generate()
+        const state = captureSshSessionState(source, store.config)
+        if (state) tab._reloadState = state
+      }
+      moved = await pre.runGlobalAsync('offerTab', ticket, offer)
+      if (moved) socket?.finishMove(true)
+      if (moved && store.tabs.includes(source) && !refs.get('remote-viewer-' + tabId)) {
+        // An SFTP-only tab's lifetime now belongs to the receiving window.
+        if (live) term.fileSessionLifetime = null
         store.delTab(tabId)
       }
       return !!moved
     } catch (err) {
       store.onError(err)
-      return false
+      return cancel()
     } finally {
+      if (!moved) socket?.finishMove(false)
       movingTabs.delete(tabId)
     }
+  }
+
+  Store.prototype.receiveTab = async function ({ ticket, tab, snapshot }, batch, targetId, after) {
+    const { store, pre } = window
+    if (store.tabs.some(t => t.id === tab.id)) return pre.runGlobalAsync('claimTab', ticket, false)
+    if (!snapshot && !await pre.runGlobalAsync('claimTab', ticket, true)) return false
+    const anchor = store.tabs.findIndex(t => t.id === targetId && t.batch === batch)
+    const index = anchor < 0 ? undefined : anchor + Number(!!after)
+    const id = store.addTab(tab, index, batch, snapshot && { ticket, snapshot })
+    if (!id && snapshot) return pre.runGlobalAsync('claimTab', ticket, false)
+    store.focus()
+    return !!id
   }
 
   // only toggles the flag: the tabs bar renders pinned tabs first,
@@ -378,32 +432,19 @@ export default Store => {
       }
     }
 
-    // If current tab was removed, we need to set a new one
-    if (currentIdNeedFix) {
-      // Try to find current batch's first tab
-      const currentTab = remainingTabs.find(t => t.id === store.activeTabId)
-      const currentBatch = currentTab ? currentTab.batch : store.currentLayoutBatch
-      const newCurrentId = batchFirstTabs[currentBatch] || batchFirstTabs[0] || ''
-
-      if (newCurrentId) {
-        store.activeTabId = newCurrentId
-        // Also update the batch-specific current tab id
-        store[`activeTabId${currentBatch}`] = newCurrentId
-      } else {
-        // No tabs left in any batch
-        store.activeTabId = ''
-      }
+    // Moving the only tab in a pane leaves that pane empty. Never point
+    // it at a tab in a different pane, or route keys to the departed tab.
+    const count = splitConfig[store.layout].children
+    for (let batch = 0; batch < count; batch++) {
+      const key = 'activeTabId' + batch
+      if (!store[key] || removedSet.has(store[key])) store[key] = batchFirstTabs[batch] || ''
     }
-
-    // Fix batch-specific current tab IDs
-    for (const batch in batchFirstTabs) {
-      const batchTabId = `activeTabId${batch}`
-      const currentBatchId = store[batchTabId]
-
-      // If the batch's current tab was removed or doesn't exist
-      if (removedSet.has(currentBatchId) || !currentBatchId) {
-        store[batchTabId] = batchFirstTabs[batch]
-      }
+    if (currentIdNeedFix) {
+      const batch = batchFirstTabs[store.currentLayoutBatch]
+        ? store.currentLayoutBatch
+        : remainingTabs[0]?.batch
+      if (batch === undefined) store.activeTabId = ''
+      else store.clickTab(store['activeTabId' + batch], batch)
     }
     store.focus()
   }
@@ -452,7 +493,7 @@ export default Store => {
     store[`activeTabId${batch}`] = id
   }
 
-  Store.prototype.addTab = function (newTab, index, batch) {
+  Store.prototype.addTab = function (newTab, index, batch, move) {
     const isFreshTab = newTab === undefined
     if (isFreshTab) {
       newTab = newTerm()
@@ -488,13 +529,12 @@ export default Store => {
     // open_tab, clone-to-layout) funnels through here, so strip it once:
     // a brand-new tab must not render as keepalive-on while its terminal
     // is not actually sending keepalives.
-    delete newTab.keepaliveEnabled
-    delete newTab.sshTunnelResults
-    // oscTitle/autoTitle are internal title state, not creation input: strip
-    // them so external callers can't bypass the OSC gate (autoTitle: fresh only)
-    delete newTab.oscTitle
-    if (!isFreshTab) {
-      delete newTab.autoTitle
+    if (!move) {
+      delete newTab.keepaliveEnabled
+      delete newTab.sshTunnelResults
+      // Only a live session may carry its internal OSC title between windows.
+      delete newTab.oscTitle
+      if (!isFreshTab) delete newTab.autoTitle
     }
     if (!newTab.id) {
       newTab.id = generate()
@@ -513,7 +553,12 @@ export default Store => {
     store[`activeTabId${batchNum}`] = newTab.id
     store.activeTabId = newTab.id
     store.currentLayoutBatch = batchNum
-    store.updateHistory(newTab)
+    if (move) {
+      // Never persist a transfer ticket or terminal contents in tab data.
+      pendingTabMoves.set(tabs.find(t => t.id === newTab.id), move)
+    } else {
+      store.updateHistory(newTab)
+    }
     publishTabEvent('tabOpen', newTab)
     return newTab.id
   }

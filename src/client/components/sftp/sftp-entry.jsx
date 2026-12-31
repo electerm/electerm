@@ -1,5 +1,5 @@
 import { Component, createRef } from 'react'
-import { filesRef, refs } from '../common/ref'
+import { filesRef, refs, pendingTabMoves } from '../common/ref'
 import generate from '../../common/uid'
 import { ftpListTimeSortKey } from '../../common/file-modify-time-sort'
 import { createDirectoryView, adjacentFile } from './directory-view'
@@ -57,6 +57,7 @@ export default class Sftp extends Component {
       lastClickedFile: null,
       onEditFile: false,
       ...this.defaultState(),
+      ...pendingTabMoves.get(props.tab)?.snapshot.files,
       loadingSftp: false,
       synchronizedBrowsing: false,
       inited: false,

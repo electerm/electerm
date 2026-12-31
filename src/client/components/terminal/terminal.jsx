@@ -211,6 +211,7 @@ class Term extends Component {
     // terminal pane
     this.initTerminal().catch(e => {
       console.error(e)
+      if (this.cancelTabMove()) return window.store.delTab(this.props.tab.id)
       this.handleError({ message: e.message })
     })
   }
@@ -271,6 +272,7 @@ class Term extends Component {
   }
 
   componentWillUnmount () {
+    this.cancelTabMove()
     this.fileSessionLifetime?.abort()
     this._openSuggestionsDebounced?.cancel()
     this.onOscTitleChange?.cancel()

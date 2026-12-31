@@ -809,7 +809,7 @@ async function openTerminal (options, ws, share) {
   const shell = reserveShell(pid)
   try {
     if (share) {
-      parent.send({ type: 'ssh-shell-added', pid, token: share.shareToken })
+      parent.send({ type: 'ssh-shell-added', pid, token: share.shareToken, documentId: share.documentId })
       await source.openSharedShell(options, ws)
     } else {
       await createTerm(options, ws)

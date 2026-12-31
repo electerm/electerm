@@ -29,7 +29,7 @@ import createName, { createTitleTag } from '../../common/create-title'
 import { getOscTitle } from '../../common/osc-title.js'
 import { addClass, removeClass } from '../../common/class'
 import isDark from '../../common/is-color-dark'
-import { startTabDrag, dropTab } from './on-tab-drop.js'
+import { startTabDrag, endTabDrag, dropTab } from './on-tab-drop.js'
 import iconsMap from '../sys-menu/icons-map.jsx'
 import { shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
 import { isDropAfterHalf } from '../../common/drop-position'
@@ -153,7 +153,10 @@ class Tab extends Component {
 
   onDragStart = e => startTabDrag(e, this.props.tab)
 
-  onDrop = e => dropTab(e, this.props.tab.batch, this.props.tab, true)
+  onDrop = e => {
+    this.clearCls()
+    dropTab(e, this.props.tab.batch, this.props.tab, true)
+  }
 
   handleReloadTab = async (e) => {
     // stop propagation so the parent tab-title click doesn't re-activate
@@ -171,6 +174,7 @@ class Tab extends Component {
   }
 
   onDragEnd = async e => {
+    endTabDrag()
     const shouldDetach = e && !window.et.isWebApp && isDragOutsideWindow(e, {
       x: window.screenX,
       y: window.screenY,

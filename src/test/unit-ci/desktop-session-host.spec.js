@@ -42,7 +42,7 @@ function fixture (t) {
   const documents = createDesktopDocuments(main)
   const owner = electronWindow()
   t.after(() => documents.close())
-  const { attach, release } = createDesktopSessionHost(main, { tokenElecterm: 'desktop', unset: undefined }, {
+  const host = createDesktopSessionHost(main, { tokenElecterm: 'desktop', unset: undefined }, {
     app, utilityProcess, MessageChannelMain, documents
   })
   const spawnForDocument = createDesktopSessionProxy(backend)
@@ -54,7 +54,7 @@ function fixture (t) {
     }
   }
   t.after(disconnect)
-  return { attach, release, spawn, spawnForDocument, documents, owner, workers, backend, app, disconnect, utilityProcess }
+  return { ...host, spawn, spawnForDocument, documents, owner, workers, backend, app, disconnect, utilityProcess }
 }
 
 function electronWindow () {
@@ -146,12 +146,52 @@ test('a capability belongs to the creating document and supports replacement por
   assert.deepEqual(await exited, [0])
 })
 
+test('only authorized documents can transfer a live terminal attachment', async t => {
+  const { spawn, workers, attach, release, transfer, owner, documents } = fixture(t)
+  const other = electronWindow()
+  const from = documents.current(owner.sender)
+  const to = documents.current(other.sender)
+  const proxy = spawn('one', 'local')
+  const graphics = spawn('desktop', 'vnc')
+  const files = spawn('files', 'ssh')
+  const request = { pid: 'one', attachToken: proxy.attachToken, requestId: 'req', channel: { route: 'terminals', id: 'one' } }
+  await setImmediate()
+  attach(owner, request)
+  documents.authorize(to)
+  assert.equal(transfer(from, to, request), false)
+  documents.authorize(from)
+  assert.equal(transfer(from, 'missing', request), false)
+  assert.equal(transfer(from, from, request), false)
+  assert.equal(transfer(to, from, request), false)
+  assert.equal(transfer(from, to, { ...request, pid: 'forged' }), false)
+  assert.equal(transfer(from, to, { ...request, attachToken: 'unknown' }), false)
+  assert.equal(transfer(from, to, { pid: 'desktop', attachToken: graphics.attachToken }), false)
+  assert.throws(() => attach(other, request), /unavailable/)
+  assert.equal(transfer(from, to, request), true)
+  assert.equal(transfer(from, to, request), false)
+  assert.throws(() => attach(owner, request), /unavailable/)
+  assert.throws(() => release(owner, request), /unavailable/)
+  // SFTP-only SSH sessions can still be waiting for the first file channel.
+  assert.equal(transfer(from, to, { pid: 'files', attachToken: files.attachToken }), true)
+  owner.sender.emit('destroyed')
+  await setImmediate()
+  assert.deepEqual(workers.map(w => !!w.killed), [false, true, false])
+  assert.equal(proxy.sessionOwners.get('one'), to)
+  attach(other, request)
+  attach(other, { pid: 'files', attachToken: files.attachToken, requestId: 'file', channel: { route: 'sftp', id: 'files' } })
+  release(other, request)
+  const third = documents.current(electronWindow().sender)
+  documents.authorize(third)
+  assert.equal(transfer(to, third, request), false)
+  assert.ok(workers[0].killed)
+})
+
 test('SSH tabs share a worker with separate document-owned attachment tokens', async t => {
-  const { spawn, workers, attach, release, owner } = fixture(t)
+  const { spawn, workers, attach, release, owner, documents } = fixture(t)
   const original = spawn('first', 'ssh')
   await setImmediate()
   const [worker] = workers
-  worker.emit('message', { type: 'ssh-shell-added', pid: 'next', token: 'second-token' })
+  worker.emit('message', { type: 'ssh-shell-added', pid: 'next', token: 'second-token', documentId: documents.current(owner.sender) })
   const request = { pid: 'next', attachToken: 'second-token', requestId: 'req', channel: { route: 'terminals', id: 'next' } }
   assert.throws(() => attach(owner, { ...request, attachToken: original.attachToken }), /unavailable/)
   assert.throws(() => attach(electronWindow(), request), /unavailable/)
@@ -162,6 +202,45 @@ test('SSH tabs share a worker with separate document-owned attachment tokens', a
   assert.equal(worker.messages.at(-1).msg.pid, 'next')
   worker.emit('message', { type: 'ssh-shell-closed', pid: 'next' })
   assert.throws(() => attach(owner, request), /unavailable/)
+})
+
+test('revoking a document releases only its own shared SSH shells after a move', async t => {
+  const { spawn, workers, attach, transfer, owner, documents } = fixture(t)
+  const other = electronWindow()
+  const from = documents.current(owner.sender)
+  const to = documents.current(other.sender)
+  documents.authorize(from)
+  documents.authorize(to)
+  const proxy = spawn('first', 'ssh')
+  await setImmediate()
+  const [worker] = workers
+  const shell = (pid, documentId) => {
+    const attachToken = pid + '-token'
+    worker.emit('message', { type: 'ssh-shell-added', pid, token: attachToken, documentId })
+    return { pid, attachToken, requestId: pid, channel: { route: 'terminals', id: pid } }
+  }
+  const second = shell('second', from)
+  const third = shell('third', from)
+  attach(owner, second)
+  assert.equal(transfer(from, to, second), true)
+  const fourth = shell('fourth', to)
+  assert.throws(() => attach(other, third), /unavailable/)
+  owner.sender.emit('did-navigate')
+  await setImmediate()
+  assert.deepEqual(worker.messages.slice(1).map(({ msg }) => msg), [
+    { type: 'release-ssh-shell', pid: 'first' },
+    { type: 'release-ssh-shell', pid: 'third' }
+  ])
+  assert.ok(!worker.killed)
+  assert.equal(proxy.sessionOwners.get('second'), to)
+  assert.equal(proxy.sessionOwners.get('fourth'), to)
+  attach(other, second)
+  attach(other, fourth)
+  const late = shell('late', from)
+  assert.equal(worker.messages.at(-1).msg.type, 'release-ssh-shell')
+  assert.throws(() => attach(other, late), /unavailable/)
+  other.sender.emit('destroyed')
+  assert.ok(worker.killed)
 })
 
 test('document replacement releases attached and pending workers and rejects stale spawn requests', async t => {

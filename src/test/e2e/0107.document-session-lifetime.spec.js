@@ -2,9 +2,10 @@ const { _electron: electron, test, expect } = require('@playwright/test')
 const fs = require('node:fs/promises')
 const os = require('node:os')
 const path = require('node:path')
+const appOptions = require('./common/app-options')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
 const {
-  startTestSshServer, stopTestSshServer, HOST_KEY_PUBLIC, TEST_USERNAME, TEST_PASSWORD
+  startTestSshServer, stopTestSshServer, ensureKnownHostsEntry, HOST_KEY_PUBLIC, TEST_USERNAME, TEST_PASSWORD
 } = require('../integration/lib/ssh-test-server')
 
 test('a main-frame reload releases SSH sessions even before their first port attachment', async () => {
@@ -70,5 +71,101 @@ test('a main-frame reload releases SSH sessions even before their first port att
     await app?.close()
     await stopTestSshServer(server)
     await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  }
+})
+
+test('moving one shared SSH tab keeps its shell and connection after the source window closes', async () => {
+  const received = []
+  const shells = []
+  const server = await startTestSshServer({
+    port: 0,
+    rootDir: appOptions.env.TEMP,
+    onShell (channel) {
+      shells.push(channel)
+      const index = received.push('') - 1
+      channel.on('data', bytes => { received[index] += bytes.toString() })
+    }
+  })
+  let connections = 0
+  server.on('connection', () => { connections++ })
+  let app
+  try {
+    const { port } = server.address()
+    ensureKnownHostsEntry(port, () => {}, appOptions.env.HOME)
+    app = await electron.launch(appOptions)
+    const source = await app.firstWindow()
+    await source.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened)
+    const id = await source.evaluate(opts => window.store.addTab(opts), {
+      type: 'ssh', host: '127.0.0.1', port, username: TEST_USERNAME, password: TEST_PASSWORD, enableSftp: false
+    })
+    const share = page => page.evaluate(id => {
+      window.store.duplicateTab(id, true)
+      return window.store.activeTabId
+    }, id)
+    const probe = async (page, tabId, index, marker) => {
+      await page.waitForFunction(id => {
+        const pane = window.refs?.get('term-' + id)
+        return pane?.socket?.attached && pane.attachAddon && !pane.startupQueue.running
+      }, tabId)
+      // The fixture echoes every character. Ctrl+C clears the line so
+      // nothing is executed, even when probing the same shell twice.
+      await page.evaluate(({ tabId, marker }) => {
+        window.refs.get('term-' + tabId).socket.send(marker + '\x03')
+      }, { tabId, marker })
+      await expect.poll(() => received[index]).toContain(marker)
+      await expect.poll(() => page.evaluate(tabId => window.store.mcpGetTerminalOutput({ tabId }).output, tabId)).toContain(marker)
+      expect(connections).toBe(1)
+    }
+
+    await probe(source, id, 0, 'original')
+    const sibling = await share(source)
+    await probe(source, sibling, 1, 'sibling')
+    // Close the destination while the worker is buffering output. Delay
+    // the snapshot in the source so the cancellation cannot race the claim.
+    const cancelledWindow = app.waitForEvent('window')
+    await source.evaluate(id => {
+      const run = window.pre.runGlobalAsync
+      window.pre.runGlobalAsync = async (name, ...args) => {
+        if (name === 'offerTab') {
+          window.pre.runGlobalAsync = run
+          await new Promise(resolve => { window.releaseOffer = resolve })
+        }
+        return run(name, ...args)
+      }
+      window.cancelledMove = window.store.moveTabToNewWindow(id)
+    }, id)
+    const cancelled = await cancelledWindow
+    await source.waitForFunction(() => window.releaseOffer, null, { timeout: 15000 })
+    shells[0].write('during-move')
+    const closing = cancelled.waitForEvent('close')
+    await (await app.browserWindow(cancelled)).evaluate(win => win.close())
+    await closing
+    expect(await source.evaluate(() => {
+      window.releaseOffer()
+      return window.cancelledMove
+    })).toBe(false)
+    await probe(source, id, 0, 'resumed')
+    await expect.poll(() => source.evaluate(tabId => window.store.mcpGetTerminalOutput({ tabId }).output, id)).toContain('during-move')
+
+    const opened = app.waitForEvent('window')
+    expect(await source.evaluate(id => window.store.moveTabToNewWindow(id), id)).toBe(true)
+    const target = await opened
+    await probe(source, sibling, 1, 'still-here')
+    await probe(target, id, 0, 'moved')
+    expect(received).toHaveLength(2)
+
+    const closed = source.waitForEvent('close')
+    await source.evaluate(() => { window.pre.runGlobalAsync('closeApp', 'exit') })
+    await closed
+    await probe(target, id, 0, 'survived')
+    const next = await share(target)
+    await probe(target, next, 2, 'new-sibling')
+    await target.evaluate(id => window.store.delTab(id), id)
+    await probe(target, next, 2, 'last-shell')
+    await target.evaluate(id => window.store.delTab(id), next)
+    await expect.poll(() => server._clients.size).toBe(0)
+  } finally {
+    await app?.close()
+    await stopTestSshServer(server)
   }
 })

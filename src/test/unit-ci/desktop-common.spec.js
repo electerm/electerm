@@ -223,7 +223,8 @@ test('an existing SSH worker follows the document across common ports while RPC 
   worker({ serverInited: true })
   assert.equal((await next()).data.data.action, 'create-terminal')
   worker({ id: 'create', data: 'shell' })
-  assert.equal((await next()).data.data.pid, 'shell')
+  const endpoint = (await next()).data.data
+  assert.equal(endpoint.pid, 'shell')
 
   // Hold an RPC response across the handoff. Another open document must
   // never receive either the session's notifications or the old RPC reply.
@@ -258,4 +259,28 @@ test('an existing SSH worker follows the document across common ports while RPC 
   await open('restored', doc)
   worker({ type: 'common', data: warning })
   assert.deepEqual(await next(), { type: 'desktop-common', id: 'restored', action: 'message', data: warning })
+
+  // Moving the tab reassigns notifications and the ability to open another
+  // shell, even while the original document and its port are still alive.
+  backend.send({ type: 'desktop-session', token: spawn.token, action: 'transfer', pid: 'shell', documentId: other })
+  worker({ type: 'common', data: warning })
+  assert.deepEqual(await next(), { type: 'desktop-common', id: 'other-window', action: 'message', data: warning })
+  const shareFrom = { pid: endpoint.pid, token: endpoint.shareToken }
+  const share = { action: 'create-terminal', id: 'duplicate', body: { type: 'ssh', uid: 'copy', shareFrom } }
+  common('restored', 'message', share)
+  assert.match((await next()).data.error.message, /Source SSH connection unavailable/)
+  common('other-window', 'message', share)
+  const request = await next()
+  assert.equal(request.token, spawn.token)
+  assert.equal(request.data.data.action, 'share-ssh-terminal')
+  const { shareToken, documentId } = request.data.data.body
+  assert.equal(documentId, other)
+  worker({ type: 'ssh-shell-added', pid: 'copy', token: shareToken, documentId })
+  worker({ id: 'duplicate', data: 'copy' })
+  assert.equal((await next()).data.data.pid, 'copy')
+  backend.send({ type: 'desktop-session', token: spawn.token, action: 'transfer', pid: 'shell', documentId: doc })
+  worker({ type: 'common', data: { ...warning, tabId: 'copy' } })
+  worker({ type: 'common', data: warning })
+  assert.equal((await next()).id, 'other-window')
+  assert.equal((await next()).id, 'restored')
 })

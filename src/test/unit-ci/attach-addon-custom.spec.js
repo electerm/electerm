@@ -1341,6 +1341,28 @@ describe('session keepalive', () => {
     }
   })
 
+  test('a moved session never submits pending input or an authentication prompt on keepalive', async () => {
+    for (const prepare of [
+      addon => addon.sendToServer('not submitted'),
+      addon => { addon._passwordPromptDetected = true },
+      addon => { addon._lastOutputLine = 'Verification code: ' }
+    ]) {
+      const { addon: source } = await makeKeepaliveAddon()
+      const { addon, sent } = await makeKeepaliveAddon()
+      try {
+        prepare(source)
+        addon.restoreMoveInputState(source.getMoveInputState())
+        addon._recordLineBaseline()
+        goIdle(addon)
+        addon._checkKeepalive()
+        assert.deepEqual(sent, [])
+      } finally {
+        source.dispose()
+        addon.dispose()
+      }
+    }
+  })
+
   test('an idle session sends a keepalive frame over the socket', async () => {
     const { addon, sent } = await makeKeepaliveAddon()
     try {
