@@ -169,6 +169,16 @@ export default Store => {
     try {
       let result
 
+      // The task registry follows the terminal on claim. Tell the widget
+      // to defer a poll while either renderer is handing over the shell.
+      if (args.taskId && args.tabId) {
+        const term = refs.get('term-' + args.tabId)
+        // A successful claim can also overtake a request to the old owner.
+        if (!term || isTerminalMoving(args.tabId, term) || term.state?.loading) {
+          return window.api.sendMcpResponse({ requestId, result: { tabMoving: true } })
+        }
+      }
+
       switch (toolName) {
         // Bookmark operations
         case 'list_bookmarks':

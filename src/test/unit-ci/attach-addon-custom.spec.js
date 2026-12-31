@@ -1708,6 +1708,32 @@ describe('session keepalive', () => {
     }
   })
 
+  test('keepalive resumes after a moved full-screen app exits unless input is pending', async t => {
+    const { Terminal } = require('@xterm/headless')
+    const fullScreen = async () => {
+      const term = new Terminal({ allowProposedApi: true })
+      t.after(() => term.dispose())
+      const result = await expectTerminal(t, {}, term)
+      result.addon.writeToTerminal('\x1b[?1049hRunning')
+      await new Promise(resolve => result.addon._drainOutput(resolve))
+      return result
+    }
+    for (const input of ['', 'hidden', '\x1b[A']) {
+      const { addon: source } = await fullScreen()
+      if (input) source.sendToServer(input)
+      const { addon, sent } = await fullScreen()
+      addon.restoreMoveInputState(source.getMoveInputState())
+      goIdle(addon)
+      addon._checkKeepalive()
+      assert.deepEqual(sent, [])
+      addon.writeToTerminal('\x1b[?1049l\r\n$ ')
+      await new Promise(resolve => addon._drainOutput(resolve))
+      goIdle(addon)
+      addon._checkKeepalive()
+      assert.deepEqual(sent.map(frame => JSON.parse(frame)), input ? [] : [{ action: 'keepalive' }])
+    }
+  })
+
   test('no keepalive while a password prompt is waiting', async () => {
     const { addon, sent } = await makeKeepaliveAddon({ line: 'Password: ' })
     try {

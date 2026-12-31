@@ -388,12 +388,11 @@ class ElectermMCPServer {
   }
 
   // Send request to renderer process via IPC
-  sendToRenderer (action, data, timeoutMs = 30000) {
+  sendToRenderer (action, data, timeoutMs = 30000, renderer = globalState.get('win')?.webContents) {
     return new Promise((resolve, reject) => {
       const requestId = uid()
-      const win = globalState.get('win')
 
-      if (!win) {
+      if (!renderer) {
         reject(new Error('No active window'))
         return
       }
@@ -407,7 +406,7 @@ class ElectermMCPServer {
       this.pendingRequests.set(requestId, { resolve, reject, timeout })
 
       // Send to renderer
-      win.webContents.send('mcp-request', {
+      renderer.send('mcp-request', {
         requestId,
         action,
         data
@@ -420,6 +419,23 @@ class ElectermMCPServer {
   // log files). These methods map renderer background states onto the MCP
   // task state machine.
 
+  async taskRequest (task, toolName, args = {}, timeoutMs = 30000) {
+    const { bgTaskId: taskId, tabId } = task.meta
+    const data = { toolName, args: { taskId, tabId, ...args } }
+    const deadline = Date.now() + timeoutMs
+    while (true) {
+      const sessions = globalState.get('desktopSessions')
+      const renderer = sessions?.terminalOwner(tabId)
+      if (sessions && !renderer) throw new Error('The terminal session is no longer available')
+      const result = await this.sendToRenderer('tool-call', data, timeoutMs, renderer)
+      if (!result.tabMoving || toolName.startsWith('get_')) return result
+      // Cancel and cleanup are one-shot requests. Retry only if the
+      // renderer explicitly deferred the operation before doing any work.
+      if (Date.now() >= deadline) throw new Error('Timed out waiting for the terminal to move')
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+  }
+
   // onGet hook: refresh a working task from the renderer before tasks/get
   // returns it. Terminal renderer states move the task to a terminal status.
   async refreshTask (task) {
@@ -428,15 +444,11 @@ class ElectermMCPServer {
       return
     }
     try {
-      const status = await this.sendToRenderer('tool-call', {
-        toolName: 'get_background_task_status',
-        args: { taskId: bgTaskId }
-      })
+      const status = await this.taskRequest(task, 'get_background_task_status')
+      if (status.tabMoving) return
       if (status.status === 'completed') {
-        const log = await this.sendToRenderer('tool-call', {
-          toolName: 'get_background_task_log',
-          args: { taskId: bgTaskId, lines: 200 }
-        })
+        const log = await this.taskRequest(task, 'get_background_task_log', { lines: 200 })
+        if (log.tabMoving) return
         const maxOut = this.config.execMaxOutputBytes || 204800
         let stdout = log.output || ''
         let truncated = false
@@ -475,10 +487,7 @@ class ElectermMCPServer {
       return
     }
     try {
-      await this.sendToRenderer('tool-call', {
-        toolName: 'cancel_background_task',
-        args: { taskId: bgTaskId }
-      })
+      await this.taskRequest(task, 'cancel_background_task')
     } catch (_) {
       // best-effort kill — the task is marked cancelled regardless
     }
@@ -491,10 +500,7 @@ class ElectermMCPServer {
       return
     }
     try {
-      await this.sendToRenderer('tool-call', {
-        toolName: 'cleanup_background_task',
-        args: { taskId: bgTaskId }
-      }, 10000)
+      await this.taskRequest(task, 'cleanup_background_task', {}, 10000)
     } catch (_) {
       // best-effort cleanup
     }

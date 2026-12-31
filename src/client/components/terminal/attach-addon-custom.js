@@ -1331,18 +1331,19 @@ export default class AttachAddonCustom {
     if (this._passwordPromptDetected) {
       return true
     }
-    // Typed characters with no echo back (read -s, a hidden prompt in a nested
-    // program): the screen can not show them, only the byte count knows.
-    if (this._pendingInputLength > 0) {
-      return true
-    }
     const buf = this.term?.buffer?.active
     if (buf && buf.type === 'alternate') {
       // vim/less/top own the screen; a newline there inserts a line or pages
       // forward instead of hitting an empty shell line.
       return true
     }
-    const info = this._readInputLine()
+    return this._hasPendingLineInput(this._readInputLine())
+  }
+
+  // The alternate buffer itself inhibits keepalive only until it closes.
+  // Carry actual pending input through the move, including hidden typing.
+  _hasPendingLineInput = (info) => {
+    if (this._pendingInputLength > 0) return true
     const base = this._lineBaseline
     if (!info || !base) {
       // No readable line yet: fall back to the keystroke tracking alone.
@@ -1370,8 +1371,10 @@ export default class AttachAddonCustom {
   // Never copy hidden keystrokes or pending authentication replies.
   getMoveInputState () {
     const tracker = this.term?.parent?.cmdAddon
-    const line = this._readInputLine()?.text.trimEnd()
-    const pending = this._pendingInputUnknown || this._lineHasUnsubmittedInput() || this._isAuthPrompt()
+    const input = this._readInputLine()
+    const line = input?.text.trimEnd()
+    const pending = this._pendingInputUnknown || this._hasPendingLineInput(input) ||
+      this._passwordPromptDetected || this._isAuthPrompt()
     const awaiting = this._awaitingOutput || this._lastInputTime > this._lastDataTime
     return {
       pending,

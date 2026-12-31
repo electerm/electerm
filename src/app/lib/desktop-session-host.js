@@ -240,6 +240,17 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     return entry
   }
 
+  // An MCP background job belongs to one shell, even on shared SSH.
+  // Its owner changes on claim, independently of window focus.
+  function terminalOwner (pid) {
+    for (const entry of attachments.values()) {
+      if (entry.pid === pid && !entry.session.stopTimer && documents.isAuthorized(entry.documentId) &&
+          sessionRoutes.get(entry.session.sessionType).includes('terminals')) {
+        return documents.owner(entry.documentId)
+      }
+    }
+  }
+
   function releaseShell (session, token, pid) {
     attachments.delete(token)
     try {
@@ -281,7 +292,7 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     entry.attached = true
   }
 
-  return { attach, release, transfer }
+  return { attach, release, transfer, terminalOwner }
 }
 
 module.exports = { createDesktopSessionHost }

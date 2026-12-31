@@ -147,7 +147,7 @@ test('a capability belongs to the creating document and supports replacement por
 })
 
 test('only authorized documents can transfer a live terminal attachment', async t => {
-  const { spawn, workers, attach, release, transfer, owner, documents } = fixture(t)
+  const { spawn, workers, attach, release, transfer, terminalOwner, owner, documents } = fixture(t)
   const other = electronWindow()
   const from = documents.current(owner.sender)
   const to = documents.current(other.sender)
@@ -158,8 +158,11 @@ test('only authorized documents can transfer a live terminal attachment', async 
   await setImmediate()
   attach(owner, request)
   documents.authorize(to)
+  assert.equal(terminalOwner('one'), undefined)
   assert.equal(transfer(from, to, request), false)
   documents.authorize(from)
+  assert.equal(terminalOwner('one'), owner.sender)
+  assert.equal(terminalOwner('desktop'), undefined)
   assert.equal(transfer(from, 'missing', request), false)
   assert.equal(transfer(from, from, request), false)
   assert.equal(transfer(to, from, request), false)
@@ -168,6 +171,7 @@ test('only authorized documents can transfer a live terminal attachment', async 
   assert.equal(transfer(from, to, { pid: 'desktop', attachToken: graphics.attachToken }), false)
   assert.throws(() => attach(other, request), /unavailable/)
   assert.equal(transfer(from, to, request), true)
+  assert.equal(terminalOwner('one'), other.sender)
   assert.equal(transfer(from, to, request), false)
   assert.throws(() => attach(owner, request), /unavailable/)
   assert.throws(() => release(owner, request), /unavailable/)
@@ -183,6 +187,7 @@ test('only authorized documents can transfer a live terminal attachment', async 
   const third = documents.current(electronWindow().sender)
   documents.authorize(third)
   assert.equal(transfer(to, third, request), false)
+  assert.equal(terminalOwner('one'), undefined)
   assert.ok(workers[0].killed)
 })
 
