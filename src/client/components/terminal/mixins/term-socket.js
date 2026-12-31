@@ -341,6 +341,8 @@ export const socketMixin = {
       this.setStatus(statusMap.success)
       if (desktop) return
     }
+    // The ticket has been consumed, but this pane cannot yet accept input.
+    this.resumingMove = !!moved
     // A reused component (reload / auto reconnect) must not decide on the
     // previous session's exit status or the previous session's input line.
     this.clearUserTypeExit()
@@ -384,6 +386,7 @@ export const socketMixin = {
           this.attachAddon.restoreMoveInputState(input)
           this.triggerManager?.engine.resumeMove(triggers)
           if (tab.keepaliveEnabled) this.setKeepalive(true)
+          this.resumingMove = false
         } else {
           this.startupQueue.runInitScript(executable)
         }
@@ -435,6 +438,7 @@ export const socketMixin = {
   },
 
   handleError ({ message: errorMessage, from, srcId }) {
+    this.resumingMove = false
     this.setState({
       loading: false,
       terminalError: {
@@ -548,6 +552,7 @@ export const socketMixin = {
   },
 
   oncloseSocket () {
+    this.resumingMove = false
     if (this.onClose || this.props.tab.enableSsh === false) {
       return
     }

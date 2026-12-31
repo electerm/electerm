@@ -87,7 +87,7 @@ function publishRuns (tabId) {
 let recording = null
 
 export function isTerminalMoving (tabId, term) {
-  return offeredTabs.has(tabId) || term?.socket?.moving || term?.attachAddon?.socket?.moving ||
+  return offeredTabs.has(tabId) || term?.resumingMove || term?.socket?.moving || term?.attachAddon?.socket?.moving ||
     pendingTabMoves.has(term?.props?.tab ?? window.store.tabs?.find(tab => tab.id === tabId))
 }
 

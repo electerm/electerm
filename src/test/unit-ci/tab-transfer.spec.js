@@ -88,6 +88,21 @@ test('the current rendition does not restyle the start of the alternate screen',
   }
 })
 
+test('selective erase keeps protected fields and the active DECSCA setting after a move', async t => {
+  const protect = '\x1b[1"q'
+  const plain = '\x1b[0"q'
+  const fields = protect + 'LABEL' + plain + 'VALUE'
+  const normal = await moveScreen(t, fields)
+  await write(normal, '\x1b[?2J')
+  assert.equal(normal.buffer.active.getLine(0).translateToString(true), 'LABEL')
+
+  const target = await moveScreen(t, fields + protect + '\x1b[?1049h\x1b[H' + plain + 'one' + protect + 'ALT')
+  await write(target, '!' + plain + 'x\x1b[?2K')
+  assert.equal(target.buffer.active.getLine(0).translateToString(true), '   ALT!')
+  await write(target, '\x1b[?1049l?\x1b[?2J')
+  assert.equal(target.buffer.active.getLine(0).translateToString(true), 'LABEL     ?')
+})
+
 test('labeled OSC 8 links survive a move in both buffers and across the handoff', async t => {
   const link = '\x1b]8;id=docs;https://example.com/docs\x07'
   const end = '\x1b]8;;\x07'

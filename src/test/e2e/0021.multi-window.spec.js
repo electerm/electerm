@@ -150,6 +150,24 @@ test('dragging a tab between windows and then detaching keeps the running shell'
       return entries
     }, id)
     expect(JSON.stringify(payload)).not.toMatch(/private-drag-value|attachToken|before-retained/)
+    // Hold the new port's open message after claim. At this point the
+    // terminal is in the destination's list but cannot accept commands.
+    await second.evaluate(id => {
+      const open = window.et.openSessionSocket
+      window.et.openSessionSocket = (session, ...args) => {
+        const socket = open(session, ...args)
+        if (session.pid !== id || socket.route !== 'terminals') return socket
+        window.et.openSessionSocket = open
+        const messages = []
+        const receive = socket.receive
+        socket.receive = data => messages.push(data)
+        window.openMovedPort = () => {
+          socket.receive = receive
+          for (const message of messages) socket.receive(message)
+        }
+        return socket
+      }
+    }, id)
     await second.locator(`.v1 .tab[data-id="${anchor}"]`).evaluate((el, payload) => {
       const dataTransfer = new window.DataTransfer()
       for (const [type, value] of payload) dataTransfer.setData(type, value)
@@ -160,6 +178,17 @@ test('dragging a tab between windows and then detaching keeps the running shell'
     }, payload)
     await dragEnd(drag, 'move')
     await expect(first.locator(tab)).toHaveCount(0)
+    await second.waitForFunction(() => window.openMovedPort)
+    expect(await second.evaluate(() => {
+      const { store } = window
+      const cmd = 'echo before-attach'
+      store.addQuickCommand({ id: 'waiting', name: 'waiting', command: cmd })
+      store.runCmdFromHistory(cmd)
+      store.runQuickCommandItem('waiting')
+      const counted = store.currentQuickCommands.find(q => q.id === 'waiting').clickCount
+      window.openMovedPort()
+      return [store.terminalCommandHistory.some(entry => entry.cmd === cmd), !!counted]
+    })).toEqual([false, false])
     expect(await first.evaluate(() => {
       const { activeTabId0, activeTabId1, activeTabId, currentLayoutBatch } = window.store
       return [activeTabId0, activeTabId1, activeTabId, currentLayoutBatch]

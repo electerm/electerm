@@ -40,6 +40,37 @@ function linkState (term, buffer) {
   return [...links.values()]
 }
 
+// DECSCA is independent of SGR. xterm's isProtected returns the actual
+// background flag, so we can restore it without hardcoding xterm's bit layout.
+function protectedRuns (buffer) {
+  const runs = []
+  for (let y = 0; y < buffer.lines.length; y++) {
+    const line = buffer.lines.get(y)
+    let x = 0
+    while (x < line.length) {
+      const start = x
+      const flag = line.isProtected(x++)
+      if (!flag) continue
+      while (x < line.length && line.isProtected(x)) x++
+      runs.push([y - buffer.ybase, start, x, flag])
+    }
+  }
+  return runs
+}
+
+function restoreRuns (buffer, cell, runs, apply, onLine) {
+  for (const [row, start, end, flag] of runs) {
+    const y = row + buffer.ybase
+    if (y < 0) continue
+    const line = buffer.lines.get(y)
+    onLine?.(y)
+    for (let x = start; x < end; x++) {
+      apply(line.loadCell(x, cell), flag)
+      line.setCell(x, cell)
+    }
+  }
+}
+
 function restoreLinks (term, links) {
   if (!links?.length) return
   const { _oscLinkService: service, buffers, _inputHandler: handler } = term._core
@@ -59,16 +90,7 @@ function restoreLinks (term, links) {
       current.bg = style.bg
       current.extended.ext = style.ext
     }
-    for (const [row, start, end] of runs) {
-      const y = row + buffer.ybase
-      if (y < 0) continue
-      const line = buffer.lines.get(y)
-      service.addLineToLink(id, y)
-      for (let x = start; x < end; x++) {
-        apply(line.loadCell(x, cell))
-        line.setCell(x, cell)
-      }
-    }
+    restoreRuns(buffer, cell, runs, apply, y => service.addLineToLink(id, y))
   }
 }
 
@@ -76,6 +98,7 @@ function bufferState (term, buffer) {
   if (!buffer?.savedCurAttrData) return
   return {
     links: linkState(term, buffer),
+    protectedRuns: protectedRuns(buffer),
     x: buffer.x,
     y: buffer.y,
     tabs: buffer.tabs,
@@ -92,8 +115,11 @@ function bufferState (term, buffer) {
   }
 }
 
-function restoreBuffer (buffer, state) {
+function restoreBuffer (term, buffer, state) {
   if (!buffer || !state) return
+  if (state.protectedRuns?.length) {
+    restoreRuns(buffer, term.buffer.active.getNullCell(), state.protectedRuns, (cell, flag) => { cell.bg |= flag })
+  }
   buffer.x = state.x
   buffer.y = state.y
   buffer.tabs = state.tabs
@@ -123,6 +149,7 @@ export function serializeForMove (term, addon) {
   if (encoding === 'SGR_PIXELS') screen += '\x1b[?1016h'
   if (term.modes.win32InputMode) screen += '\x1b[?9001h'
   if (term.options.convertEol) screen += '\x1b[20h'
+  if (term._core?._inputHandler?._curAttrData?.isProtected()) screen += '\x1b[1"q'
   const modes = term._core?.coreService?.decPrivateModes
   if (modes?.colorSchemeUpdates) screen += '\x1b[?2031h'
   // DECSCUSR uses odd numbers for blinking, even for steady cursors.
@@ -157,8 +184,8 @@ export async function restoreMovedScreen (term, snapshot) {
   if (screen) await write(screen)
   restoreLinks(term, (snapshot.alternate || snapshot.normal)?.links)
   const buffers = term._core?.buffers
-  restoreBuffer(buffers?.normal, snapshot.normal)
-  restoreBuffer(buffers?.alt, snapshot.alternate)
+  restoreBuffer(term, buffers?.normal, snapshot.normal)
+  restoreBuffer(term, buffers?.alt, snapshot.alternate)
   if (snapshot.scrolledBack) {
     // Use xterm's scroll API so new output won't snap back to the live tail.
     term.scrollToLine(Math.max(0, term.buffer.active.baseY - snapshot.scrolledBack))
