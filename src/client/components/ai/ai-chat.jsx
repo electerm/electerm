@@ -65,6 +65,7 @@ export default function AIChat (props) {
   const [mode, setMode] = useState(() => getItem(aiChatModeLsKey) || 'ask')
   const isAgent = mode === 'agent'
   const autoCompress = !!props.aiAutoCompress
+  const emptyDraft = !prompt && !attachments.length
   const submitDisabled = savingImages || attachments.some(a => a.loading) || (isAgent && props.agentRunning)
 
   const currentChatSessionId = props.currentChatSessionId || ''
@@ -187,11 +188,14 @@ export default function AIChat (props) {
 
   const submitMessage = useCallback(async function ({ prompt, attachments = [], event, fromComposer }) {
     const { store } = window
-    if (store.aiConfigMissing()) {
-      store.toggleAIConfig()
+    const missingConfig = store.aiConfigMissing()
+    if (missingConfig || savingRef.current || (fromComposer && submitDisabled) || (isAgent && store.agentRunning)) {
+      if (fromComposer && missingConfig) store.toggleAIConfig()
+      // Explain with AI already opened setup if needed. Keep the selection
+      // for a later send only when it won't overwrite or join another draft.
+      if (!fromComposer && emptyDraft) setPrompt(prompt)
       return
     }
-    if (savingRef.current || (fromComposer && submitDisabled) || (isAgent && store.agentRunning)) return
     if (!prompt.trim() && !attachments.length) return
 
     // Browsers need a user gesture, before any attachment saves or AI calls.
@@ -247,7 +251,7 @@ export default function AIChat (props) {
       setAttachments([])
     }
     startChatRequest(chatEntry, requestConfig)
-  }, [mode, submitDisabled])
+  }, [mode, submitDisabled, emptyDraft])
 
   function handleSubmit (event) {
     return submitMessage({ prompt, attachments, event, fromComposer: true })

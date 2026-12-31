@@ -120,6 +120,23 @@ describe('AI Config and Suggestions', function () {
     expect(await drafts()).toHaveLength(1)
   })
 
+  it('keeps the terminal explanation in an empty composer during AI setup', async () => {
+    await client.evaluate(() => window.store.explainWithAi('before setup'))
+    await expect(client.locator('.ai-config-form')).toBeVisible()
+    await expect(client.locator('.ai-chat-textarea')).toHaveValue('explain terminal output: before setup')
+  })
+
+  it('keeps the terminal explanation in an empty composer while the Agent is busy', async () => {
+    const { chat, composer } = await openChat()
+    await chat.locator('.ant-segmented').getByText('Agent', { exact: true }).click()
+    await client.evaluate(() => {
+      window.store.agentRunning = true
+      window.store.explainWithAi('busy')
+    })
+    await expect(composer).toHaveValue('explain terminal output: busy')
+    await expect(chat.locator('.chat-history-item')).toHaveCount(0)
+  })
+
   it('finishes sending a pasted image when the panel closes during the save', async () => {
     const { chat, composer, send } = await openChat()
     await composer.evaluate(paste, png)
