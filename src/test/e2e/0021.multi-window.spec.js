@@ -142,6 +142,7 @@ test('dragging a tab between windows and then detaching keeps the running shell'
     const second = await opened
     await second.waitForFunction(() => window.store?.configLoaded && window.store.activeTabId)
     const anchor = await second.evaluate(() => window.store.activeTabId)
+    await second.waitForFunction(id => window.refs?.get('term-' + id)?.term, anchor)
     const drag = await dragStart(first)
     const payload = await drag.evaluate(({ dataTransfer }, id) => {
       const entries = dataTransfer.types.map(type => [type, dataTransfer.getData(type)])
@@ -153,6 +154,27 @@ test('dragging a tab between windows and then detaching keeps the running shell'
     // Hold the new port's open message after claim. At this point the
     // terminal is in the destination's list but cannot accept commands.
     await second.evaluate(id => {
+      // Focus and renderer activation can request a fit while xterm is
+      // still writing the original screen. Only fit after replay finishes.
+      const proto = Object.getPrototypeOf(window.refs.get('term-' + window.store.activeTabId).term)
+      const write = proto.write
+      proto.write = function (data, done) {
+        if (this.parent?.props.tab.id !== id) return write.call(this, data, done)
+        proto.write = write
+        const pane = this.parent
+        const fit = pane.fitAddon.fit.bind(pane.fitAddon)
+        let replaying = true
+        window.moveFits = []
+        pane.fitAddon.fit = () => {
+          window.moveFits.push(replaying ? 'during' : 'after')
+          return fit()
+        }
+        write.call(this, data, () => {
+          replaying = false
+          done?.()
+        })
+        pane.fitAndRefresh()
+      }
       const open = window.et.openSessionSocket
       window.et.openSessionSocket = (session, ...args) => {
         const socket = open(session, ...args)
@@ -203,6 +225,8 @@ test('dragging a tab between windows and then detaching keeps the running shell'
     expect(await second.evaluate(() => window.store.tabs.map(t => t.id))).toEqual([id, anchor])
     expect(await second.evaluate(() => window.store.tabs[0].mcpStatus)).toBeFalsy()
     await checkShell(second, 'moved')
+    await expect.poll(() => second.evaluate(() => window.moveFits)).toContain('after')
+    expect(await second.evaluate(() => window.moveFits)).not.toContain('during')
     expect(await output(second)).toContain('before-retained')
     expect(await second.evaluate(id => window.refs.get('term-' + id).getKeepalive(), id)).toBe(true)
     await heartbeat.click()
