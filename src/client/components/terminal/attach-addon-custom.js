@@ -44,15 +44,23 @@ const multibyteEncodings = new Set([
   'utf-16le', 'utf-16be', 'gbk', 'gb18030', 'big5', 'euc-jp', 'euc-kr', 'shift_jis'
 ])
 
-// ISO-2022-JP can stay shifted for many complete characters. Only an
-// explicit ESC ( B returns to the initial ASCII state, even across packets.
+// ISO-2022-JP stays shifted until ESC ( B. Keep the current shift while
+// waiting for a designation, since an unrelated ANSI escape leaves it intact.
+const ISO2022_SHIFTS = new Set(['\x1b(J', '\x1b(I', '\x1b$@', '\x1b$B'])
 function iso2022State (bytes, previous) {
-  const esc = bytes.lastIndexOf(0x1b)
-  let state = esc < 0 ? previous : 'escape'
-  let i = esc + 1
-  if (state === 'escape' && i < bytes.length) state = bytes[i++] === 0x28 ? 'parenthesis' : 'shifted'
-  if (state === 'parenthesis' && i < bytes.length) state = bytes[i] === 0x42 ? 0 : 'shifted'
-  return state
+  let { shifted = false, prefix = '' } = previous
+  for (let i = 0; i < bytes.length; i++) {
+    if (!prefix) {
+      i = bytes.indexOf(0x1b, i)
+      if (i < 0) break
+    }
+    prefix = bytes[i] === 0x1b ? ESC : prefix + String.fromCharCode(bytes[i])
+    if (prefix === ESC || prefix === '\x1b(' || prefix === '\x1b$') continue
+    if (prefix === '\x1b(B') shifted = false
+    else if (ISO2022_SHIFTS.has(prefix)) shifted = true
+    prefix = ''
+  }
+  return shifted || prefix ? { shifted, prefix } : 0
 }
 
 const CSI = `(?:${ESC}\\[|\x9b)`
@@ -974,9 +982,11 @@ export default class AttachAddonCustom {
           this._decoderPending = !last || last.includes('\ufffd')
           str = prefix + last
         } else {
+          // A split ANSI escape can make the ISO decoder throw even in
+          // nonfatal mode. Consume its prefix in the tracker either way.
+          if (desktop && decoder.encoding === 'iso-2022-jp') this._decoderPending = iso2022State(bytes, this._decoderPending)
           str = decoder.decode(bytes, { stream: true })
           if (desktop && decoder.encoding === 'utf-8') this._decoderPending = missingUtf8Bytes(bytes, this._decoderPending)
-          if (desktop && decoder.encoding === 'iso-2022-jp') this._decoderPending = iso2022State(bytes, this._decoderPending)
         }
       } catch (e) {
         str = ''

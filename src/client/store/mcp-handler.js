@@ -730,7 +730,7 @@ export default Store => {
     }
   }
 
-  // These operations need the originating window's refs and task registry.
+  // These operations need the originating window's refs.
   // Track each call separately: execute can nest PTY polling on the same tab.
   const activeOperations = new Set()
   const backgroundTasks = new Map()
@@ -738,9 +738,6 @@ export default Store => {
   Store.prototype.hasMcpTerminalActivity = function (tabId) {
     for (const { tab } of activeOperations) {
       if (tab.id === tabId) return true
-    }
-    for (const task of backgroundTasks.values()) {
-      if (task.tabId === tabId && ['started', 'running'].includes(task.status)) return true
     }
     return false
   }
@@ -1226,7 +1223,34 @@ export default Store => {
 
   // ==================== Background Task Management ====================
 
-  let bgTaskCounter = 0
+  function taskFiles (id) {
+    return {
+      logFile: `/tmp/electerm-${id}.log`,
+      pidFile: `/tmp/electerm-${id}.pid`,
+      exitFile: `/tmp/electerm-${id}.exit`
+    }
+  }
+
+  // A detached job can finish without being polled. Its last known status
+  // must never block a move or cause a monitor command to be typed on drag.
+  Store.prototype.getMcpBackgroundTasks = function (tabId) {
+    return Array.from(backgroundTasks.values()).filter(task => task.tabId === tabId)
+  }
+
+  Store.prototype.releaseMcpBackgroundTasks = function (tabId) {
+    for (const task of backgroundTasks.values()) {
+      if (task.tabId === tabId) backgroundTasks.delete(task.id)
+    }
+    setTabMcpStatus(tabId, '')
+  }
+
+  Store.prototype.restoreMcpBackgroundTasks = function (tabId, tasks = []) {
+    for (const task of tasks) {
+      // Monitor commands interpolate these paths. Only derive them locally.
+      if (typeof task.id !== 'string' || !/^bg-\d+-[\w-]+$/.test(task.id)) continue
+      backgroundTasks.set(task.id, { ...task, tabId, ...taskFiles(task.id) })
+    }
+  }
 
   const monitor = withTerminalActivity(async ({ tabId, cmd }, { term }) => {
     if (term?.isSsh()) return runCmd(tabId, cmd)
@@ -1255,10 +1279,9 @@ export default Store => {
       throw new Error('No command provided')
     }
 
-    const taskId = `bg-${Date.now()}-${++bgTaskCounter}`
-    const logFile = `/tmp/electerm-${taskId}.log`
-    const pidFile = `/tmp/electerm-${taskId}.pid`
-    const exitFile = `/tmp/electerm-${taskId}.exit`
+    // Jobs started at the same time in different windows can end up together.
+    const taskId = `bg-${Date.now()}-${uid()}`
+    const { logFile, pidFile, exitFile } = taskFiles(taskId)
 
     // Encode command as base64 to avoid all quote-escaping issues.
     // The subshell runs the user's command, captures its exit code, then cleans up the PID file.
@@ -1398,6 +1421,9 @@ export default Store => {
     const task = backgroundTasks.get(args.taskId)
     if (!task) {
       return { success: true, message: 'Task not tracked (already cleaned)' }
+    }
+    if (isTerminalMoving(task.tabId, refs.get('term-' + task.tabId))) {
+      throw new Error('The terminal tab is moving. Retry in its current window.')
     }
     try {
       await runMonitorCmd(task.tabId,

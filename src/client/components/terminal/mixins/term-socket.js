@@ -145,6 +145,7 @@ export const socketMixin = {
       return
     }
     if (this.onClose) return releaseSession(endpoint)
+    window.store.restoreMcpBackgroundTasks(tab.id, snapshot.backgroundTasks)
     if (tab.enableSsh === false) {
       this.fileSessionLifetime = new AbortController()
       ownSession(endpoint, window.et, this.fileSessionLifetime.signal)

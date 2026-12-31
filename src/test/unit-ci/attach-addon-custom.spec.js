@@ -1060,6 +1060,44 @@ test('moving waits for the last byte of a multibyte character without flushing t
   }
 })
 
+test('an ANSI prompt in ISO-2022-JP leaves a drained terminal ready to move', async t => {
+  const { Terminal } = require('@xterm/headless')
+  const term = new Terminal({ allowProposedApi: true })
+  t.after(() => term.dispose())
+  const { addon } = await expectTerminal(t, {}, term)
+  addon._socket.route = 'terminals'
+  addon.decoder = new TextDecoder('iso-2022-jp')
+  addon.onMsg({ data: Buffer.from('\x1b[31mred\x1b[0m $ ') })
+  addon.onMsg({ data: Buffer.from('plain ASCII') })
+  await new Promise(resolve => addon._drainOutput(resolve))
+  assert.equal(addon.canSuspendForMove(), true)
+})
+
+test('only valid ISO-2022-JP designations change the shift state across packets', async t => {
+  const { addon } = await makeAddon()
+  t.after(() => addon.dispose())
+  addon._socket.route = 'terminals'
+  addon.decoder = new TextDecoder('iso-2022-jp')
+  const check = (part, ready) => {
+    addon.onMsg({ data: Buffer.from(part) })
+    assert.equal(addon.canSuspendForMove(), ready, JSON.stringify(part))
+  }
+  check('\x1b', false)
+  check('[0m', true)
+  check('\x1b(', false)
+  check('0', true)
+  check('\x1b$', false)
+  check('A', true)
+  for (const shift of ['(I', '(J', '$@', '$B']) {
+    check('\x1b', false)
+    check(shift[0], false)
+    check(shift[1] + '\x1b[0m', false)
+    check('\x1b', false)
+    check('[31m', false)
+    check('\x1b(B\x1b[0m', true)
+  }
+})
+
 test('an ISO-2022-JP shift blocks moves until an ASCII reset or a decoder change', async t => {
   const { addon, written } = await makeAddon()
   t.after(() => addon.dispose())

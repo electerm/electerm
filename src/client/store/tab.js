@@ -283,7 +283,7 @@ export default Store => {
     const remoteEditors = () => refs.get('sftp-' + tabId)?.remoteEditors
     const canMove = () => {
       if (store.hasMcpTerminalActivity(tabId)) {
-        message.warning('Wait for the MCP command or background task to finish before moving this tab.')
+        message.warning('Wait for the current MCP command to finish before moving this tab.')
         return false
       }
       if (store.hasQuickCommandActivity(tabId)) {
@@ -390,6 +390,7 @@ export default Store => {
       if (live) {
         offer.endpoint = endpoint
         offer.snapshot = term.getMoveSnapshot()
+        offer.snapshot.backgroundTasks = store.getMcpBackgroundTasks(tabId)
       } else {
         // A stopped terminal or a renderer-owned viewer has no live port.
         tab.id = generate()
@@ -400,6 +401,7 @@ export default Store => {
       moved = await pre.runGlobalAsync('offerTab', ticket, offer)
       if (!moved && confirm) message.warning('The tab could not be moved. The original session is still open.')
       if (moved) socket?.finishMove(true)
+      if (moved && live) store.releaseMcpBackgroundTasks(tabId)
       if (moved && store.tabs.includes(source) && !refs.get('remote-viewer-' + tabId)) {
         // An SFTP-only tab's lifetime now belongs to the receiving window.
         if (live) term.fileSessionLifetime = null

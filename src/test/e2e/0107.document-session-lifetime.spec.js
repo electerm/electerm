@@ -149,31 +149,28 @@ test('moving one shared SSH tab keeps its shell and connection after the source 
     expect(app.windows()).toHaveLength(1)
     const sibling = await share(source)
     await probe(source, sibling, 1, 'sibling')
-    // The source owns both the PTY poller and the background task registry.
-    // Exercise their lifetimes without running a command in the fixture.
-    expect(await source.evaluate(async id => {
+    // A running PTY poll must finish here. An unpolled background job
+    // follows the session. No command needs to run in the fixture.
+    const activity = await source.evaluate(async id => {
       const { store } = window
       const pane = window.refs.get('term-' + id)
       const send = pane.attachAddon._sendData
-      const isSsh = pane.isSsh
       pane.attachAddon._sendData = () => {}
       try {
         const args = { tabId: id, command: 'true' }
         const poll = store.mcpExecuteCommandPty({ ...args, timeoutMs: 20 })
         const movedDuringPoll = await store.moveTabToNewWindow(id)
         await poll
-        const polling = store.hasMcpTerminalActivity(id)
-        const task = store.mcpRunBackgroundCommand(args)
-        const movedDuringTask = await store.moveTabToNewWindow(id)
-        // No files were created. Skip the cleanup exec channel as well.
-        pane.isSsh = () => false
-        await store.mcpCleanupBackgroundTask(task)
-        return { movedDuringPoll, polling, movedDuringTask, active: store.hasMcpTerminalActivity(id) }
+        const { taskId } = store.mcpRunBackgroundCommand(args)
+        return { movedDuringPoll, taskId, active: store.hasMcpTerminalActivity(id) }
       } finally {
-        pane.isSsh = isSsh
         pane.attachAddon._sendData = send
       }
-    }, id)).toEqual({ movedDuringPoll: false, polling: false, movedDuringTask: false, active: false })
+    }, id)
+    expect(activity).toMatchObject({ movedDuringPoll: false, active: false })
+    const tasks = page => page.evaluate(id => window.store.getMcpBackgroundTasks(id), id)
+    const pending = await tasks(source)
+    expect(pending).toMatchObject([{ id: activity.taskId, tabId: id, status: 'started' }])
     // Close the destination while the worker is buffering output. Delay
     // the snapshot in the source so the cancellation cannot race the claim.
     const cancelledWindow = app.waitForEvent('window')
@@ -190,6 +187,8 @@ test('moving one shared SSH tab keeps its shell and connection after the source 
     }, id)
     const cancelled = await cancelledWindow
     await source.waitForFunction(() => window.releaseOffer, null, { timeout: 15000 })
+    await expect(source.evaluate(taskId => window.store.mcpCleanupBackgroundTask({ taskId }),
+      activity.taskId)).rejects.toThrow(/tab is moving/)
     // A suspended socket drops input. MCP must reject before attempting a
     // write, reporting success or waiting for a command that never started.
     const mcpWrite = method => source.evaluate(async ({ method, id }) => {
@@ -225,6 +224,7 @@ test('moving one shared SSH tab keeps its shell and connection after the source 
       return window.cancelledMove
     })).toBe(false)
     await probe(source, id, 0, 'resumed')
+    expect(await tasks(source)).toEqual(pending)
     await expect.poll(() => source.evaluate(tabId => window.store.mcpGetTerminalOutput({ tabId }).output, id)).toContain('during-move')
 
     shells[0].write('send-once')
@@ -239,6 +239,8 @@ test('moving one shared SSH tab keeps its shell and connection after the source 
     await expect.poll(() => received[0]).toContain('split-reply')
     await probe(source, sibling, 1, 'still-here')
     await probe(target, id, 0, 'moved')
+    expect(await tasks(source)).toEqual([])
+    expect(await tasks(target)).toEqual(pending)
     expect(received[0].match(/one-reply/g)).toHaveLength(1)
     expect(received).toHaveLength(2)
 
