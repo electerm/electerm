@@ -43,11 +43,13 @@ function linkState (term, buffer) {
 // SerializeAddon omits DECSCA and trailing blank rows with a background.
 // SGR 22 can also drop bold or dim when it clears both. Read the attribute
 // words directly to avoid allocating cells across scrollback.
-function attributeRuns (term, buffer) {
+function lineState (term, buffer) {
+  const wrappedRows = []
   const runs = []
   const cell = term.buffer.active.getNullCell()
   for (let y = 0; y < buffer.lines.length; y++) {
     const line = buffer.lines.get(y)
+    if (line.isWrapped) wrappedRows.push(y - buffer.ybase)
     let run
     for (let x = 0; x < line.length; x++) {
       cell.fg = line.getFg(x)
@@ -63,7 +65,7 @@ function attributeRuns (term, buffer) {
       }
     }
   }
-  return runs
+  return { wrappedRows, attributeRuns: runs }
 }
 
 function restoreRuns (buffer, cell, runs, apply, onLine) {
@@ -106,7 +108,7 @@ function bufferState (term, buffer) {
   if (!buffer?.savedCurAttrData) return
   return {
     links: linkState(term, buffer),
-    attributeRuns: attributeRuns(term, buffer),
+    ...lineState(term, buffer),
     x: buffer.x,
     y: buffer.y,
     tabs: buffer.tabs,
@@ -125,6 +127,10 @@ function bufferState (term, buffer) {
 
 function restoreBuffer (term, buffer, state) {
   if (!buffer || !state) return
+  for (const row of state.wrappedRows) {
+    const y = row + buffer.ybase
+    if (y >= 0) buffer.lines.get(y).isWrapped = true
+  }
   if (state.attributeRuns?.length) {
     restoreRuns(buffer, term.buffer.active.getNullCell(), state.attributeRuns, (cell, fg, bg) => {
       cell.fg |= fg
@@ -146,9 +152,9 @@ function restoreBuffer (term, buffer, state) {
   buffer.savedWraparoundMode = state.savedWraparoundMode
 }
 
-// With wrapping off, xterm can write into the second half of a wide
-// character at the right margin. SerializeAddon prints both cells and
-// wraps an extra line. Use a copy for the synchronous serialization only.
+// Replay each physical row separately. SerializeAddon relies on printing
+// the first character of a continuation to force wrapping, but that cell
+// may have been erased. Restore the original wrap flags after replay.
 function serializeScreen (term, addon) {
   const originals = []
   const { normal, alt } = term._core.buffers
@@ -156,13 +162,16 @@ function serializeScreen (term, addon) {
     for (const { lines } of [normal, alt]) {
       for (let y = 0; y < lines.length; y++) {
         const line = lines.get(y)
-        let copy
+        let copy = line.isWrapped ? line.clone() : null
+        // With wrapping off, xterm can write into the second half of a
+        // wide character. Printing that hidden cell adds an extra line.
         for (let x = 0; x < line.length - 1; x++) {
           if (line.getWidth(x) !== 2 || !line.getWidth(x + 1)) continue
           copy ??= line.clone()
           copy.setCellFromCodepoint(x + 1, 0, 0, line.loadCell(x, term.buffer.active.getNullCell()))
         }
         if (copy) {
+          copy.isWrapped = false
           originals.push([lines, y, line])
           lines.set(y, copy)
         }
@@ -176,12 +185,6 @@ function serializeScreen (term, addon) {
 
 export function serializeForMove (term, addon) {
   let screen = serializeScreen(term, addon)
-  // SerializeAddon forces a wrap with temporary dashes, then erases them.
-  // On a fully blank row its CSI 0C/0D move one column, leaving a dash.
-  screen = screen.replaceAll(
-    `\x1b[A\x1b[0C\x1b[${term.cols}X\x1b[0D\x1b[B`,
-    `\x1b[A\x1b[${term.cols}X\x1b[B`
-  )
   // SerializeAddon ends the normal buffer with the current rendition, but
   // emits the first alternate cells relative to default attributes.
   if (term.buffer.active.type === 'alternate') {

@@ -39,6 +39,20 @@ test('a fully erased row before a wrapped continuation stays empty', async t => 
   assert.equal(buffer.getLine(1).isWrapped, true)
 })
 
+test('erasing the start of a wrapped continuation keeps the preceding row and prompt aligned', async t => {
+  for (const suffix of ['', '\x1b[3Gabc']) {
+    const setup = 'x'.repeat(21) + '\r\x1b[X' + suffix + '\r\n$ '
+    const target = await moveScreen(t, setup)
+    await write(target, 'echo test')
+    const buffer = target.buffer.active
+    assert.equal(buffer.getLine(0).translateToString(true), 'x'.repeat(20))
+    assert.equal(buffer.getLine(1).translateToString(true), suffix ? '  abc' : '')
+    assert.equal(buffer.getLine(1).getCell(0).getChars(), '')
+    assert.equal(buffer.getLine(1).isWrapped, true)
+    assert.equal(buffer.getLine(2).translateToString(true), '$ echo test')
+  }
+})
+
 test('writing over a wide right margin with wrap disabled does not shift the prompt', async t => {
   const edge = 'a'.repeat(18) + '中'
   for (const prefix of ['', '\x1b[?1049h']) {
