@@ -402,6 +402,7 @@ export default function AIChat (props) {
             </Flex>
           )}
           <TextArea
+            data-native-paste
             readOnly={savingImages}
             value={prompt}
             onChange={handlePromptChange}

@@ -30,12 +30,15 @@ function getInputState (element) {
   const hasSelection = element.selectionStart !== element.selectionEnd
   const isReadOnly = element.readOnly || element.disabled
 
-  let hasClipboard = false
-  try {
-    const content = readClipboard()
-    hasClipboard = content && content.length > 0
-  } catch (error) {
-    hasClipboard = false
+  // Native paste also understands images and files with no text representation.
+  let hasClipboard = element.hasAttribute('data-native-paste')
+  if (!hasClipboard) {
+    try {
+      const content = readClipboard()
+      hasClipboard = content && content.length > 0
+    } catch (error) {
+      hasClipboard = false
+    }
   }
 
   return {
@@ -67,6 +70,10 @@ function handleCopy (element) {
 async function handlePaste (element) {
   if (!isInputElement(element) || element.readOnly || element.disabled) return
   element.focus()
+  if (element.hasAttribute('data-native-paste')) {
+    if (document.activeElement === element) await window.pre.runGlobalAsync('pasteClipboard')
+    return
+  }
   const clipboardText = await readClipboardAsync()
 
   if (clipboardText) {
@@ -240,7 +247,9 @@ const InputContextMenu = () => {
       const target = event.target
       // A body-level dropdown would be inert behind a native modal and
       // could outlive the editor when Escape closes the dialog.
-      if (isInputElement(target) && !target.closest('dialog.custom-modal-wrap')) {
+      // In the browser only its built-in menu can dispatch a native paste.
+      const nativeMenu = window.et.isWebApp && target.hasAttribute('data-native-paste')
+      if (isInputElement(target) && !nativeMenu && !target.closest('dialog.custom-modal-wrap')) {
         event.preventDefault()
         event.stopPropagation()
         setPosition({ x: event.clientX, y: event.clientY })

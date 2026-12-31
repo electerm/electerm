@@ -2,7 +2,7 @@
 const { promises: fs, rmSync } = require('fs')
 const { tmpdir } = require('os')
 const path = require('path')
-const { randomUUID, randomBytes, createCipheriv, createDecipheriv } = require('crypto')
+const { randomUUID, randomBytes, createCipheriv, createDecipheriv, createHash } = require('crypto')
 const { getDataDir } = require('../widgets/paths')
 
 const MAX_BYTES = 5 * 1024 * 1024
@@ -16,6 +16,10 @@ const FILE_ID = /^[a-f0-9-]{36}\.image$/
 // Clipboard images have no source file. Keep their temporary paths in the
 // main process and only accept references issued to the current document.
 const drafts = new Map()
+
+function imageDigest (data) {
+  return createHash('sha256').update(data).digest('hex')
+}
 
 function discardChatImage (id, name) {
   const files = drafts.get(id)
@@ -53,15 +57,16 @@ async function stageChatImage (documents, id, type, data) {
   if (data.byteLength > MAX_BYTES) throw new Error('Image attachments exceed 5 MiB')
   const name = `electerm-paste-${randomUUID()}.${type.slice(6)}`
   const filename = path.join(tmpdir(), name)
+  const bytes = Buffer.from(data)
   const file = await fs.open(filename, 'wx', 0o600)
   try {
     try {
-      await file.writeFile(Buffer.from(data))
+      await file.writeFile(bytes)
     } finally {
       await file.close()
     }
     if (!documents.isAuthorized(id)) throw new Error('Desktop document closed')
-    documentDrafts(documents, id).set(name, { path: filename, type, size: data.byteLength })
+    documentDrafts(documents, id).set(name, { path: filename, type, size: bytes.length, digest: imageDigest(bytes) })
     return name
   } catch (error) {
     await fs.rm(filename, { force: true })
@@ -76,7 +81,9 @@ async function readChatImage (documentId, tempImage, dataUrl, remaining) {
     if (draft.size > remaining) throw new Error('Image attachments exceed 5 MiB')
     const stat = await fs.lstat(draft.path)
     if (!stat.isFile() || stat.size !== draft.size) throw new Error('Pasted image has changed')
-    return { imageType: draft.type, data: await fs.readFile(draft.path) }
+    const data = await fs.readFile(draft.path)
+    if (imageDigest(data) !== draft.digest) throw new Error('Pasted image has changed')
+    return { imageType: draft.type, data }
   }
   const prefix = IMAGE_PREFIX.exec(dataUrl)
   if (!prefix) throw new Error('Invalid chat image')

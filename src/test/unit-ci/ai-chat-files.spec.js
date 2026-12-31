@@ -62,6 +62,18 @@ test('pasted and picked images share the 5 MiB limit', async t => {
   await assert.rejects(fs.stat(path.join(os.tmpdir(), tempImage)), { code: 'ENOENT' })
 })
 
+test('a pasted image cannot silently change before send, even at the same size', async t => {
+  await tempDataFolder(t)
+  const documents = createDesktopDocuments({ connected: true, send () {} })
+  t.after(() => documents.close())
+  const id = documents.current(new EventEmitter())
+  documents.authorize(id)
+  const tempImage = await stageChatImage(documents, id, 'image/png', Uint8Array.of(1, 2, 3).buffer)
+  await fs.writeFile(path.join(os.tmpdir(), tempImage), Uint8Array.of(4, 5, 6))
+  const row = { chatSessionId: 'changed', attachments: [{ tempImage }] }
+  await assert.rejects(saveChatImageTurn(row, () => {}, id), /Pasted image has changed/)
+})
+
 test('chat image files survive a history round trip and belong to one turn', async t => {
   const root = await tempDataFolder(t)
   const url = 'data:image/png;base64,' + Buffer.alloc(1024 * 1024, 9).toString('base64')
