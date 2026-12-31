@@ -712,18 +712,49 @@ export default Store => {
 
   // A departing tab can still have a renderer ref. Reject before reporting
   // success, tracking a background task or polling for a PTY sentinel.
-  function writableTerminal (tabId) {
+  function currentTerminal (tabId) {
+    if (!tabId) throw new Error('No active terminal')
     const tab = findMcpTab(tabId)
     if (!tab) throw new Error(`Tab not found: ${tabId}`)
     const term = refs.get('term-' + tabId)
     if (isTerminalMoving(tabId, term)) {
       throw new Error('The terminal tab is moving. Retry in its current window.')
     }
+    return { tab, term }
+  }
+
+  function requireWritable (term) {
     const addon = term?.attachAddon
     if (!term?.term || !addon || addon.disposed || addon.socket?.readyState !== 1 || addon.socket.attached === false) {
       throw new Error('Terminal not connected')
     }
-    return { tab, term }
+  }
+
+  // These operations need the originating window's refs and task registry.
+  // Track each call separately: execute can nest PTY polling on the same tab.
+  const activeOperations = new Set()
+  const backgroundTasks = new Map()
+
+  Store.prototype.hasMcpTerminalActivity = function (tabId) {
+    for (const { tab } of activeOperations) {
+      if (tab.id === tabId) return true
+    }
+    for (const task of backgroundTasks.values()) {
+      if (task.tabId === tabId && ['started', 'running'].includes(task.status)) return true
+    }
+    return false
+  }
+
+  function withTerminalActivity (run) {
+    return async args => {
+      const target = currentTerminal(args.tabId || window.store.activeTabId)
+      activeOperations.add(target)
+      try {
+        return await run(args, target)
+      } finally {
+        activeOperations.delete(target)
+      }
+    }
   }
 
   Store.prototype.mcpSendTerminalCommand = function (args) {
@@ -739,7 +770,8 @@ export default Store => {
       throw new Error('No command provided')
     }
 
-    const { term } = writableTerminal(tabId)
+    const { term } = currentTerminal(tabId)
+    requireWritable(term)
     term.runQuickCommand(command, args.inputOnly || false)
     // Show [running] on the tab; auto-clears if the caller never waits.
     setTabMcpStatusAuto(tabId, 'running', 15000)
@@ -818,17 +850,13 @@ export default Store => {
     }
   }
 
-  Store.prototype.mcpWaitForTerminalIdle = async function (args) {
+  Store.prototype.mcpWaitForTerminalIdle = withTerminalActivity(async (args, { tab }) => {
     const { store } = window
-    const tabId = args.tabId || store.activeTabId
+    const tabId = tab.id
     const timeout = Math.min(args.timeout || 30000, 120000)
     const pollInterval = 500
     const minWait = args.minWait !== undefined ? args.minWait : 1000
     const lineCountToFetch = args.lines || 50
-
-    if (!tabId) {
-      throw new Error('No active terminal')
-    }
 
     setTabMcpStatus(tabId, 'waiting')
     const start = Date.now()
@@ -885,7 +913,7 @@ export default Store => {
       output,
       lineCount
     }
-  }
+  })
 
   // ==================== Terminal Status & Cancel ====================
 
@@ -992,7 +1020,8 @@ export default Store => {
       throw new Error('No active terminal')
     }
 
-    const { term } = writableTerminal(tabId)
+    const { term } = currentTerminal(tabId)
+    requireWritable(term)
     term.attachAddon._sendData('\x03')
     return {
       success: true,
@@ -1039,9 +1068,10 @@ export default Store => {
   // sentinels, then poll the terminal buffer for the end sentinel carrying
   // the exit code. stderr cannot be separated in a PTY — it is merged into
   // stdout and flagged via stderrMerged.
-  Store.prototype.mcpExecuteCommandPty = async function (args) {
-    const { command, tabId, timeoutMs } = args
-    const { tab, term } = writableTerminal(tabId)
+  Store.prototype.mcpExecuteCommandPty = withTerminalActivity(async (args, { tab, term }) => {
+    const { command, timeoutMs } = args
+    const tabId = tab.id
+    requireWritable(term)
     const marker = `__ET_EXEC_${uid()}__`
     const startLine = `${marker}S`
     const { shell, platform } = terminalContext(tab, term)
@@ -1120,12 +1150,12 @@ export default Store => {
       durationMs: Date.now() - start,
       timedOut: true
     }
-  }
+  })
 
-  Store.prototype.mcpExecuteCommand = async function (args) {
+  Store.prototype.mcpExecuteCommand = withTerminalActivity(async (args, { tab }) => {
     const { store } = window
     const { command } = args
-    const tabId = args.tabId || store.activeTabId
+    const tabId = tab.id
     const timeoutMs = Math.min(Math.max(args.timeoutMs || 120000, 1000), 600000)
     const maxOutputBytes = args.maxOutputBytes || 204800
     // 'exec' (default): SSH exec channel with sentinel-PTY fallback.
@@ -1133,16 +1163,8 @@ export default Store => {
     // that need a TTY (color output, sudo prompts, TTY-dependent tools).
     const requestedMode = args.mode === 'pty' ? 'pty' : 'exec'
 
-    if (!tabId) {
-      throw new Error('No active terminal')
-    }
     if (!command) {
       throw new Error('No command provided')
-    }
-
-    const tab = store.tabs.find(t => t.id === tabId)
-    if (!tab) {
-      throw new Error(`Tab not found: ${tabId}`)
     }
 
     const isSsh = tab.type === 'ssh' || (!tab.type && !!tab.host)
@@ -1200,15 +1222,14 @@ export default Store => {
       mode,
       tabId
     }
-  }
+  })
 
   // ==================== Background Task Management ====================
 
-  const backgroundTasks = new Map()
   let bgTaskCounter = 0
 
-  async function runMonitorCmd (tabId, cmd) {
-    if (refs.get('term-' + tabId)?.isSsh()) return runCmd(tabId, cmd)
+  const monitor = withTerminalActivity(async ({ tabId, cmd }, { term }) => {
+    if (term?.isSsh()) return runCmd(tabId, cmd)
     // Local monitoring shares the user's PTY. Use the POSIX sentinel capture
     // only at an empty shell prompt so output excludes the prompt and history.
     const shell = await getIdleShellType(tabId)
@@ -1218,6 +1239,10 @@ export default Store => {
     const result = await window.store.mcpExecuteCommandPty({ command: cmd, tabId, timeoutMs: 10000 })
     if (result.timedOut) throw new Error('Background monitor command timed out')
     return result.stdout
+  })
+
+  function runMonitorCmd (tabId, cmd) {
+    return monitor({ tabId, cmd })
   }
 
   Store.prototype.mcpRunBackgroundCommand = function (args) {

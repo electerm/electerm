@@ -282,6 +282,10 @@ export default Store => {
 
     const remoteEditors = () => refs.get('sftp-' + tabId)?.remoteEditors
     const canMove = () => {
+      if (store.hasMcpTerminalActivity(tabId)) {
+        message.warning('Wait for the MCP command or background task to finish before moving this tab.')
+        return false
+      }
       if (store.hasQuickCommandActivity(tabId)) {
         message.warning('Finish or stop the quick command or recording before moving this tab.')
         return false
@@ -373,6 +377,8 @@ export default Store => {
       const tab = deepCopy(source)
       delete tab._reloadState
       delete tab.isTransporting
+      // The source window owns the timer for transient command badges.
+      delete tab.mcpStatus
       tab.status = reopenedStatus(source)
       const offer = { tab }
       if (live) {

@@ -123,6 +123,11 @@ export function serializeForMove (term, addon) {
   if (encoding === 'SGR_PIXELS') screen += '\x1b[?1016h'
   if (term.modes.win32InputMode) screen += '\x1b[?9001h'
   if (term.options.convertEol) screen += '\x1b[20h'
+  const modes = term._core?.coreService?.decPrivateModes
+  if (modes?.colorSchemeUpdates) screen += '\x1b[?2031h'
+  // DECSCUSR uses odd numbers for blinking, even for steady cursors.
+  const cursor = { block: 2, underline: 4, bar: 6 }[modes?.cursorStyle]
+  if (cursor) screen += '\x1b[' + (cursor - Number(modes.cursorBlink)) + ' q'
   const buffers = term._core?.buffers
   const charset = term._core?._charsetService
   return {

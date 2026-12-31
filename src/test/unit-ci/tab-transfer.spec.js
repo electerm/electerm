@@ -38,6 +38,16 @@ test('a moved full-screen program keeps its mouse and keyboard input modes', asy
   }
 })
 
+test('a moved editor keeps its cursor style, blink and theme notifications', async t => {
+  for (const [code, style, blink] of [[1, 'block', true], [4, 'underline', false], [6, 'bar', false]]) {
+    const target = await moveScreen(t, '\x1b[?1049h\x1b[' + code + ' q\x1b[?2031h')
+    const modes = target._core.coreService.decPrivateModes
+    assert.equal(modes.cursorStyle, style)
+    assert.equal(modes.cursorBlink, blink)
+    assert.equal(modes.colorSchemeUpdates, true)
+  }
+})
+
 test('the current rendition does not restyle the start of the alternate screen', async t => {
   const target = await moveScreen(t, '\x1b[?1049hABC\x1b[31;8msecret')
   await write(target, '!')

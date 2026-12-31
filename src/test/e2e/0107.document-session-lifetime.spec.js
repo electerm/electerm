@@ -149,6 +149,31 @@ test('moving one shared SSH tab keeps its shell and connection after the source 
     expect(app.windows()).toHaveLength(1)
     const sibling = await share(source)
     await probe(source, sibling, 1, 'sibling')
+    // The source owns both the PTY poller and the background task registry.
+    // Exercise their lifetimes without running a command in the fixture.
+    expect(await source.evaluate(async id => {
+      const { store } = window
+      const pane = window.refs.get('term-' + id)
+      const send = pane.attachAddon._sendData
+      const isSsh = pane.isSsh
+      pane.attachAddon._sendData = () => {}
+      try {
+        const args = { tabId: id, command: 'true' }
+        const poll = store.mcpExecuteCommandPty({ ...args, timeoutMs: 20 })
+        const movedDuringPoll = await store.moveTabToNewWindow(id)
+        await poll
+        const polling = store.hasMcpTerminalActivity(id)
+        const task = store.mcpRunBackgroundCommand(args)
+        const movedDuringTask = await store.moveTabToNewWindow(id)
+        // No files were created. Skip the cleanup exec channel as well.
+        pane.isSsh = () => false
+        await store.mcpCleanupBackgroundTask(task)
+        return { movedDuringPoll, polling, movedDuringTask, active: store.hasMcpTerminalActivity(id) }
+      } finally {
+        pane.isSsh = isSsh
+        pane.attachAddon._sendData = send
+      }
+    }, id)).toEqual({ movedDuringPoll: false, polling: false, movedDuringTask: false, active: false })
     // Close the destination while the worker is buffering output. Delay
     // the snapshot in the source so the cancellation cannot race the claim.
     const cancelledWindow = app.waitForEvent('window')
@@ -172,12 +197,15 @@ test('moving one shared SSH tab keeps its shell and connection after the source 
       const send = addon?._sendData
       if (addon) addon._sendData = () => { throw new Error('Unexpected terminal input') }
       try {
-        return await window.store[method]({ tabId: id, command: 'true', timeoutMs: 0 })
+        return await window.store[method]({ tabId: id, command: 'true', timeoutMs: 0, minWait: 0 })
       } finally {
         if (addon) addon._sendData = send
       }
     }, { method, id })
-    for (const method of ['mcpSendTerminalCommand', 'mcpCancelTerminalCommand', 'mcpRunBackgroundCommand', 'mcpExecuteCommandPty']) {
+    for (const method of [
+      'mcpSendTerminalCommand', 'mcpCancelTerminalCommand', 'mcpRunBackgroundCommand',
+      'mcpExecuteCommandPty', 'mcpExecuteCommand', 'mcpWaitForTerminalIdle'
+    ]) {
       await expect(mcpWrite(method)).rejects.toThrow(/tab is moving/)
     }
     // A late file operation can originate on either side of a copy. The

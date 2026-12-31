@@ -133,7 +133,7 @@ test('dragging a tab between windows and then detaching keeps the running shell'
       const other = store.tabs.find(t => t.id !== id)
       other.batch = 1
       store.fixActiveTabIds(2)
-      store.updateTab(id, { password: 'private-drag-value', keepaliveEnabled: true })
+      store.updateTab(id, { password: 'private-drag-value', keepaliveEnabled: true, mcpStatus: 'done' })
       window.refs.get('term-' + id).setKeepalive(true)
       return other.id
     }, id)
@@ -167,6 +167,7 @@ test('dragging a tab between windows and then detaching keeps the running shell'
     await closeSource(first)
     expect(app.windows()).toHaveLength(1)
     expect(await second.evaluate(() => window.store.tabs.map(t => t.id))).toEqual([id, anchor])
+    expect(await second.evaluate(() => window.store.tabs[0].mcpStatus)).toBeFalsy()
     await checkShell(second, 'moved')
     expect(await output(second)).toContain('before-retained')
     expect(await second.evaluate(id => window.refs.get('term-' + id).getKeepalive(), id)).toBe(true)
