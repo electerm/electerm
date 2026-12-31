@@ -211,6 +211,50 @@ describe('AI Config and Suggestions', function () {
     }
   })
 
+  it('reports the native JSON backup location only after a successful save', async () => {
+    await client.evaluate(() => {
+      window.et.isWebApp = true
+      window.et.saveTextNative = async () => 'unexpected text save'
+      window.et.saveBlobNative = async (filename, blob) => {
+        window.nativeBackup = { filename, type: blob.type, data: JSON.parse(await blob.text()) }
+        return '/private/container/Documents/' + filename
+      }
+    })
+    const startExport = () => window.store.handleExportAllData()
+    const notice = client.locator('.notification.success').filter({ hasText: e('saved') })
+    await answerTransfer(client, startExport, 'cancel')
+    expect(await client.evaluate(() => window.nativeBackup)).toBeUndefined()
+    await expect(notice).toHaveCount(0)
+
+    await answerTransfer(client, startExport, 'export')
+    const backup = await client.evaluate(() => window.nativeBackup)
+    expect(backup.filename).toMatch(/-electerm-all-data\.json$/)
+    expect(backup.type).toBe('application/json')
+    expect(backup.data.bookmarks).toEqual(expect.any(Array))
+    await expect(notice.locator('.notification-description')).toHaveText('Documents/' + backup.filename)
+  })
+
+  it('keeps the folder fallback and supports text-only mobile bridges', async () => {
+    await electronApp.evaluate(({ dialog }, directory) => {
+      dialog.showOpenDialogSync = () => [directory]
+    }, dataDir)
+    await client.evaluate(() => {
+      window.et.isWebApp = true
+      window.et.saveTextNative = async () => { throw new Error('save unavailable') }
+    })
+    const startExport = () => window.store.handleExportAllData()
+    const notice = client.locator('.notification.success').filter({ hasText: e('saved') })
+    await answerTransfer(client, startExport, 'export')
+    expect(readdirSync(dataDir).filter(name => name.endsWith('-electerm-all-data.json'))).toHaveLength(1)
+    await expect(notice).toHaveCount(0)
+
+    await client.evaluate(() => {
+      window.et.saveTextNative = async filename => 'Download/' + filename
+    })
+    await answerTransfer(client, startExport, 'export')
+    await expect(notice.locator('.notification-description')).toHaveText(/^Download\/.*-electerm-all-data\.json$/)
+  })
+
   it('cancels a plaintext backup or exports and restores complete credentials after confirmation', async function () {
     const expected = await client.evaluate(() => {
       const { store } = window

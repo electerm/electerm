@@ -9,25 +9,41 @@ import { DownloadOutlined } from '@ant-design/icons'
 const e = window.translate
 
 /**
- * Save `text` to a file the user picks.
+ * Save `text` through the mobile bridge or a folder the user picks.
  *
  * @returns {Promise<boolean>} true when the file was written, false when the
  * user cancelled the picker or the write failed -- callers that hold a panel
  * open across the save (the bookmark export) need to tell those apart.
  */
 export default async function download (filename, text) {
-  // iOS WKWebView: sandbox targets are invisible to the Files app and
-  // blob-anchor downloads are a no-op — save to Documents (visible in
-  // Files) via the native bridge instead (see
-  // web-components/native-file-save.js).
-  if (window.et && window.et.isWebApp && window.et.saveTextNative) {
+  // Mobile WebViews save outside the app sandbox. Android's MediaStore
+  // appends .txt if a JSON backup is sent through the plain-text bridge.
+  const { et } = window
+  if (et.isWebApp && et.saveTextNative) {
+    let location
     try {
-      await window.et.saveTextNative(filename, text)
-      return true
+      location = /\.json$/i.test(filename) && et.saveBlobNative
+        ? await et.saveBlobNative(filename, new Blob([text], { type: 'application/json' }))
+        : await et.saveTextNative(filename, text)
     } catch (err) {
       console.log('native save failed, falling back to sandbox save:', err)
+      return saveToFolder(filename, text)
     }
+    // Show the folders visible in Files, without the iOS or HarmonyOS
+    // sandbox prefix. Older bridges may only acknowledge the save.
+    const savedPath = typeof location === 'string' && location
+      ? location.replace(/^.*\/(Documents|Download)\//, '$1/')
+      : filename
+    notification.success({
+      message: e('saved'),
+      description: savedPath
+    })
+    return true
   }
+  return saveToFolder(filename, text)
+}
+
+async function saveToFolder (filename, text) {
   const opts = window.et.isWebApp
     ? { filename, content: text }
     : undefined
