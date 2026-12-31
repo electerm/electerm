@@ -31,6 +31,14 @@ async function moveScreen (t, setup, beforeMove) {
   return target
 }
 
+test('a fully erased row before a wrapped continuation stays empty', async t => {
+  const term = await moveScreen(t, 'x'.repeat(20) + 'b\x1b[1A\x1b[2K')
+  const buffer = term.buffer.active
+  assert.equal(buffer.getLine(0).translateToString(true), '')
+  assert.equal(buffer.getLine(1).translateToString(true), 'b')
+  assert.equal(buffer.getLine(1).isWrapped, true)
+})
+
 test('a moved full-screen program keeps its mouse and keyboard input modes', async t => {
   for (const mode of [1006, 1016]) {
     const target = await moveScreen(t, '\x1b[?1049h\x1b[?1002h\x1b[?' + mode + 'h\x1b[?9001h')
@@ -85,6 +93,28 @@ test('the current rendition does not restyle the start of the alternate screen',
   for (const col of [3, 9]) {
     assert.ok(line.getCell(col).isInvisible())
     assert.equal(line.getCell(col).getFgColor(), 1)
+  }
+})
+
+test('bold and dim transitions survive a move in both buffers and on new output', async t => {
+  const normal = '\x1b[2ma\x1b[22;1mb'
+  const alternate = '\x1b[?1049h\x1b[H\x1b[1;2mc\x1b[22;2md'
+  for (const setup of [normal, normal + alternate]) {
+    const target = await moveScreen(t, setup)
+    const intensity = () => {
+      const line = target.buffer.active.getLine(0)
+      return [0, 1, 2].map(col => {
+        const cell = line.getCell(col)
+        return [cell.getChars(), !!cell.isBold(), !!cell.isDim()]
+      })
+    }
+    if (setup !== normal) {
+      await write(target, 'X')
+      assert.deepEqual(intensity(), [['c', true, true], ['d', false, true], ['X', false, true]])
+      await write(target, '\x1b[?1049l')
+    }
+    await write(target, 'Z')
+    assert.deepEqual(intensity(), [['a', false, true], ['b', true, false], ['Z', true, false]])
   }
 })
 

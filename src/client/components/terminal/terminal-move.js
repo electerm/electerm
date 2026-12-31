@@ -40,32 +40,40 @@ function linkState (term, buffer) {
   return [...links.values()]
 }
 
-// DECSCA is independent of SGR. xterm's isProtected returns the actual
-// background flag, so we can restore it without hardcoding xterm's bit layout.
-function protectedRuns (buffer) {
+// SerializeAddon omits DECSCA and can drop bold or dim when SGR 22 clears
+// both. xterm's attribute getters return the actual foreground/background
+// bits. Read just those words to avoid allocating cells across scrollback.
+function attributeRuns (term, buffer) {
   const runs = []
+  const cell = term.buffer.active.getNullCell()
   for (let y = 0; y < buffer.lines.length; y++) {
     const line = buffer.lines.get(y)
-    let x = 0
-    while (x < line.length) {
-      const start = x
-      const flag = line.isProtected(x++)
-      if (!flag) continue
-      while (x < line.length && line.isProtected(x)) x++
-      runs.push([y - buffer.ybase, start, x, flag])
+    let run
+    for (let x = 0; x < line.length; x++) {
+      cell.fg = line.getFg(x)
+      cell.bg = line.getBg(x)
+      const fg = cell.isBold()
+      const bg = cell.isDim() | cell.isProtected()
+      if (!fg && !bg) continue
+      if (run && run[2] === x && run[3] === fg && run[4] === bg) {
+        run[2]++
+      } else {
+        run = [y - buffer.ybase, x, x + 1, fg, bg]
+        runs.push(run)
+      }
     }
   }
   return runs
 }
 
 function restoreRuns (buffer, cell, runs, apply, onLine) {
-  for (const [row, start, end, flag] of runs) {
+  for (const [row, start, end, fg, bg] of runs) {
     const y = row + buffer.ybase
     if (y < 0) continue
     const line = buffer.lines.get(y)
     onLine?.(y)
     for (let x = start; x < end; x++) {
-      apply(line.loadCell(x, cell), flag)
+      apply(line.loadCell(x, cell), fg, bg)
       line.setCell(x, cell)
     }
   }
@@ -98,7 +106,7 @@ function bufferState (term, buffer) {
   if (!buffer?.savedCurAttrData) return
   return {
     links: linkState(term, buffer),
-    protectedRuns: protectedRuns(buffer),
+    attributeRuns: attributeRuns(term, buffer),
     x: buffer.x,
     y: buffer.y,
     tabs: buffer.tabs,
@@ -117,8 +125,11 @@ function bufferState (term, buffer) {
 
 function restoreBuffer (term, buffer, state) {
   if (!buffer || !state) return
-  if (state.protectedRuns?.length) {
-    restoreRuns(buffer, term.buffer.active.getNullCell(), state.protectedRuns, (cell, flag) => { cell.bg |= flag })
+  if (state.attributeRuns?.length) {
+    restoreRuns(buffer, term.buffer.active.getNullCell(), state.attributeRuns, (cell, fg, bg) => {
+      cell.fg |= fg
+      cell.bg |= bg
+    })
   }
   buffer.x = state.x
   buffer.y = state.y
@@ -137,6 +148,12 @@ function restoreBuffer (term, buffer, state) {
 
 export function serializeForMove (term, addon) {
   let screen = addon.serialize()
+  // SerializeAddon forces a wrap with temporary dashes, then erases them.
+  // On a fully blank row its CSI 0C/0D move one column, leaving a dash.
+  screen = screen.replaceAll(
+    `\x1b[A\x1b[0C\x1b[${term.cols}X\x1b[0D\x1b[B`,
+    `\x1b[A\x1b[${term.cols}X\x1b[B`
+  )
   // SerializeAddon ends the normal buffer with the current rendition, but
   // emits the first alternate cells relative to default attributes.
   if (term.buffer.active.type === 'alternate') {
@@ -149,7 +166,10 @@ export function serializeForMove (term, addon) {
   if (encoding === 'SGR_PIXELS') screen += '\x1b[?1016h'
   if (term.modes.win32InputMode) screen += '\x1b[?9001h'
   if (term.options.convertEol) screen += '\x1b[20h'
-  if (term._core?._inputHandler?._curAttrData?.isProtected()) screen += '\x1b[1"q'
+  const current = term._core?._inputHandler?._curAttrData
+  if (current?.isBold()) screen += '\x1b[1m'
+  if (current?.isDim()) screen += '\x1b[2m'
+  if (current?.isProtected()) screen += '\x1b[1"q'
   const modes = term._core?.coreService?.decPrivateModes
   if (modes?.colorSchemeUpdates) screen += '\x1b[?2031h'
   // DECSCUSR uses odd numbers for blinking, even for steady cursors.

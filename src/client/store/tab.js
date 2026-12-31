@@ -14,7 +14,7 @@ import {
   terminalWebType,
   maxHistory
 } from '../common/constants'
-import { refs, sharedSshRequests, pendingTabMoves } from '../components/common/ref'
+import { refs, refsStatic, sharedSshRequests, pendingTabMoves } from '../components/common/ref'
 import message from '../components/common/message'
 import Modal from '../components/common/modal'
 import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
@@ -282,6 +282,13 @@ export default Store => {
 
     const remoteEditors = () => refs.get('sftp-' + tabId)?.remoteEditors
     const canMove = () => {
+      // Batch Operations keeps its target in this window between steps,
+      // including delays when neither a command nor a transfer is active.
+      const runner = refsStatic.get('batch-op-runner')
+      if (runner?.status === 'running' && runner.currentTabId === tabId) {
+        message.warning('Wait for the batch operation to finish before moving this tab.')
+        return false
+      }
       if (store.hasMcpTerminalActivity(tabId)) {
         message.warning('Wait for the current MCP command to finish before moving this tab.')
         return false

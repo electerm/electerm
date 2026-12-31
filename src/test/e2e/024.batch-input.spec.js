@@ -24,6 +24,36 @@ async function openSecondTerminal (page) {
 }
 
 describe('batch input', function () {
+  it('keeps the workflow target in its window during a delayed batch step', async () => {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      const id = await openSecondTerminal(page)
+      const result = await page.evaluate(async id => {
+        const runner = window.refsStatic.get('batch-op-runner')
+        // Reuse the open terminal as the result of a previous connect step.
+        runner.currentTabId = id
+        const writes = []
+        const addon = window.refs.get('term-' + id).attachAddon
+        const send = addon._sendData
+        addon._sendData = data => writes.push(data)
+        try {
+          const run = runner.executeWorkflow([{ action: 'command', command: 'echo step', prevDelay: 100 }])
+          const moved = await window.store.moveTabToNewWindow(id)
+          await run
+          return { moved, writes, status: runner.status }
+        } finally {
+          addon._sendData = send
+        }
+      }, id)
+      expect(result).toEqual({ moved: false, writes: ['echo step\r'], status: 'completed' })
+      expect(app.windows()).toHaveLength(1)
+      expect(await page.evaluate(id => window.store.moveTabToNewWindow(id), id)).toBe(true)
+    } finally {
+      await app.close()
+    }
+  })
+
   it('pastes once per target using its own paste mode, even with broadcast enabled', async () => {
     const app = await electron.launch(appOptions)
     try {
