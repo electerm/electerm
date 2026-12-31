@@ -64,6 +64,7 @@ export default class TriggerEngine {
     this.rules = []
     this.reCache = new Map()
     this.ruleState = new Map()
+    this.deferred = []
   }
 
   setTriggers (rules) {
@@ -85,6 +86,8 @@ export default class TriggerEngine {
             firedOnce: false
           })
     })
+    // A late edit or removal must invalidate any pending action as well.
+    this.deferred = this.deferred.filter(([key]) => nextState.has(key) && nextState.get(key) === this.ruleState.get(key))
     this.rules = nextRules
     this.ruleState = nextState
     this.reCache.clear()
@@ -127,7 +130,7 @@ export default class TriggerEngine {
   // Move bounded output and match offsets with the shell, without putting
   // renderer callbacks, compiled expressions or trigger state in tab history.
   getMoveState () {
-    return { buf: this.buf, base: this.base, carry: this.decoder.carry, rules: [...this.ruleState] }
+    return { buf: this.buf, base: this.base, carry: this.decoder.carry, rules: [...this.ruleState], deferred: this.deferred }
   }
 
   resumeMove (state) {
@@ -136,11 +139,15 @@ export default class TriggerEngine {
       this.buf = state.buf
       this.decoder.push(state.carry)
       this.ruleState = new Map(state.rules)
+      this.deferred = state.deferred
       // Preserve consumption and cooldown only for unchanged rules.
       this.setTriggers(this.rules)
     }
-    // Include output parsed by the old window after its input was paused.
-    this._scan()
+    if (!this.deferred.length) return
+    const rules = new Map(this.rules.map((rule, index) => [this._getRuleKey(rule, index), rule]))
+    const pending = this.deferred
+    this.deferred = []
+    for (const [key, matched] of pending) this._fire(rules.get(key), matched)
   }
 
   push (raw, moving = false) {
@@ -157,17 +164,20 @@ export default class TriggerEngine {
       this.buf = this.buf.slice(over)
       this.base += over
     }
-    if (!moving) this._scan()
+    // Even during suspension, scan each chunk before the next one can
+    // evict a match. Only sending the reply needs an attached terminal.
+    this._scan(moving)
   }
 
-  _scan () {
+  _scan (moving) {
     const now = this.now()
     const streamEnd = this.base + this.buf.length
     this.rules.forEach((rule, index) => {
       if (!rule || rule.enabled === false) {
         return
       }
-      const state = this.ruleState.get(this._getRuleKey(rule, index))
+      const key = this._getRuleKey(rule, index)
+      const state = this.ruleState.get(key)
       if (!state) {
         return
       }
@@ -205,10 +215,11 @@ export default class TriggerEngine {
           // into later chunks and being mistaken for a fresh match.
           state.consumedEnd = Math.max(state.consumedEnd, matchEnd)
           if (canFire) {
-            this._fire(rule, m[0], state, now)
-            if (mode === 'once') {
-              break
-            }
+            state.lastFire = now
+            if (mode === 'once') state.firedOnce = true
+            if (moving) this.deferred.push([key, m[0]])
+            else this._fire(rule, m[0])
+            if (mode === 'once') break
           }
         }
         if (m[0].length === 0) {
@@ -222,11 +233,7 @@ export default class TriggerEngine {
     })
   }
 
-  _fire (rule, matched, state, now) {
-    state.lastFire = now
-    if ((rule.mode || 'cooldown') === 'once') {
-      state.firedOnce = true
-    }
+  _fire (rule, matched) {
     try {
       const action = rule.action || { type: 'send', value: '' }
       if (action.type === 'send') {
@@ -250,5 +257,6 @@ export default class TriggerEngine {
     this.rules = []
     this.reCache.clear()
     this.ruleState.clear()
+    this.deferred = []
   }
 }
