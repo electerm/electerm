@@ -927,10 +927,12 @@ test('PowerShell type-ahead after a flood waits for its own prompt and can be ca
     addon.sendToServer('ho ok\r')
   }
   interrupt()
+  assert.equal(addon.canSuspendForMove(), false)
   addon.sendToServer('\x1b[1;1R')
   assert.deepEqual(sent.splice(0), ['\x03', '\x1b[1;1R'])
   tracker._handleOsc633('A')
   assert.deepEqual(sent.splice(0), ['ec', 'ho ok\r'])
+  assert.equal(addon.canSuspendForMove(), true)
 
   // The first prompt may have rendered between two rapid interrupts.
   await nextTurn()
@@ -954,8 +956,10 @@ test('PowerShell type-ahead after a flood waits for its own prompt and can be ca
   assert.deepEqual(sent.splice(0), ['next\r'])
 
   interrupt()
+  assert.equal(addon.canSuspendForMove(), false)
   t.mock.timers.tick(300)
   assert.deepEqual(sent.splice(0), ['\x03', 'ec', 'ho ok\r'])
+  assert.equal(addon.canSuspendForMove(), true)
 
   interrupt()
   addon.socket.port = {}

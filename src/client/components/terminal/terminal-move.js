@@ -135,6 +135,7 @@ export function serializeForMove (term, addon) {
     cols: term.cols,
     rows: term.rows,
     scrolledBack: term.buffer.active.baseY - term.buffer.active.viewportY,
+    precedingJoinState: term._core?._inputHandler?._parser?.precedingJoinState,
     charsets: charset?.charsets,
     glevel: charset?.glevel,
     normal: bufferState(term, buffers?.normal),
@@ -168,5 +169,9 @@ export async function restoreMovedScreen (term, snapshot) {
     snapshot.charsets.forEach((value, index) => charset.setgCharset(index, value))
     charset.setgLevel(snapshot.glevel)
   }
+  // Stream continuity for REP and combining characters depends on the
+  // last input character, not the final byte emitted by SerializeAddon.
+  const parser = term._core?._inputHandler?._parser
+  if (parser && snapshot.precedingJoinState !== undefined) parser.precedingJoinState = snapshot.precedingJoinState
   term.refresh?.(0, term.rows - 1)
 }

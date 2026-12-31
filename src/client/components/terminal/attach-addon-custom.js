@@ -1351,6 +1351,11 @@ export default class AttachAddonCustom {
       parser?.currentState !== parser?.initialState
   }
 
+  canSuspendForMove () {
+    // PowerShell still needs this exact port to release held type-ahead.
+    return !this.holdInterruptInput && !this.hasPartialOutput()
+  }
+
   // A redraw at another window size invalidates the old prompt baseline.
   // Never copy hidden keystrokes or pending authentication replies.
   getMoveInputState () {

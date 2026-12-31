@@ -356,13 +356,13 @@ export default Store => {
       const live = endpoint?.attachToken && (source.enableSsh === false || term.socket?.readyState === WebSocket.OPEN)
       if (live && source.enableSsh !== false) {
         if (!term.attachAddon) return cancel()
-        // Finish the current character or ANSI command in its original
-        // parser. Recheck after the drain for data already in flight.
-        for (let i = 0; i < 40 && term.attachAddon?.hasPartialOutput(); i++) await wait(50)
+        // Flush held input and finish the current character or ANSI command
+        // before suspending. Recheck after draining data already in flight.
+        for (let i = 0; i < 40 && term.attachAddon && !term.attachAddon.canSuspendForMove(); i++) await wait(50)
         const ready = () => {
           if (!canMove() || !term.attachAddon || term.sessionEndpoint !== endpoint) return false
-          if (!term.attachAddon.hasPartialOutput()) return true
-          message.warning('The terminal is still receiving a sequence. Try moving the tab again.')
+          if (term.attachAddon.canSuspendForMove()) return true
+          message.warning('The terminal is still processing input or output. Try moving the tab again.')
           return false
         }
         if (!ready()) return cancel()

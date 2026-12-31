@@ -12,12 +12,17 @@ const write = (term, text) => new Promise(resolve => term.write(text, resolve))
 
 async function moveScreen (t, setup, beforeMove) {
   const { Terminal } = require('@xterm/headless')
+  const { Unicode11Addon } = require('@xterm/addon-unicode11')
   const { SerializeAddon } = require('@xterm/addon-serialize')
   const { serializeForMove, restoreMovedScreen } = await import('../../client/components/terminal/terminal-move.js')
   const options = { allowProposedApi: true, vtExtensions: { win32InputMode: true } }
   const source = new Terminal({ ...options, cols: 20, rows: 10 })
   const target = new Terminal(options)
   t.after(() => { source.dispose(); target.dispose() })
+  for (const term of [source, target]) {
+    term.loadAddon(new Unicode11Addon())
+    term.unicode.activeVersion = '11'
+  }
   const addon = new SerializeAddon()
   source.loadAddon(addon)
   await write(source, setup)
@@ -46,6 +51,19 @@ test('a scrolled view stays on the same lines after moving and receiving output'
   assert.equal(view.viewportY, 18)
   await write(target, '\r\nnext line')
   assert.equal(view.getLine(view.viewportY).translateToString(true), 'line 18')
+})
+
+test('repeats and combining marks use the preceding character from the original stream', async t => {
+  for (const [before, after, text, col] of [
+    ['\x1b[?2004hA', '\x1b[5b', 'AAAAAA', 6],
+    ['\x1b[?2004hA', '\u0301', 'A\u0301', 1],
+    ['a\x1b[0m', '\x1b[5b', 'a', 1]
+  ]) {
+    const target = await moveScreen(t, before)
+    await write(target, after)
+    assert.equal(target.buffer.active.getLine(0).translateToString(true), text)
+    assert.equal(target.buffer.active.cursorX, col)
+  }
 })
 
 test('a moved editor keeps its cursor style, blink and theme notifications', async t => {
