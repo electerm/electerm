@@ -276,7 +276,23 @@ test('moving one shared SSH tab keeps its shell and connection after the source 
     await probe(target, next, 2, 'new-sibling')
     await target.evaluate(id => window.store.delTab(id), id)
     await probe(target, next, 2, 'last-shell')
-    await target.evaluate(id => window.store.delTab(id), next)
+    // The server only finishes logging out after the move. Keep the
+    // original Ctrl+D deadline so its clean exit still closes this tab.
+    const exitAt = await target.evaluate(id => {
+      const pane = window.refs.get('term-' + id)
+      pane.term.input('\x04')
+      return pane.userTypeExitAt
+    }, next)
+    expect(exitAt).toBeGreaterThan(0)
+    await expect.poll(() => received[2]).toContain('\x04')
+    const loggingOut = app.waitForEvent('window')
+    expect(await target.evaluate(id => window.store.moveTabToNewWindow(id), next)).toBe(true)
+    const last = await loggingOut
+    await last.waitForFunction(id => window.refs.get('term-' + id)?.socket?.attached, next)
+    expect(await last.evaluate(id => window.refs.get('term-' + id).userTypeExitAt, next)).toBe(exitAt)
+    shells[2].exit(0)
+    shells[2].end()
+    await expect.poll(() => last.evaluate(id => window.store.tabs.some(t => t.id === id), next)).toBe(false)
     await expect.poll(() => server._clients.size).toBe(0)
   } finally {
     await app?.close()

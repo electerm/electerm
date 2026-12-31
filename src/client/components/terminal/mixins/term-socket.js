@@ -114,7 +114,10 @@ export const socketMixin = {
       initialCwd: this.initialCwd,
       localShell: this.localShell,
       encode: this.encode,
-      input: this.attachAddon?.getMoveInputState(),
+      input: this.attachAddon && {
+        ...this.attachAddon.getMoveInputState(),
+        exitAt: this.isUserTypeExit() ? this.userTypeExitAt : 0
+      },
       triggers: this.triggerManager?.engine.getMoveState(),
       tracker: pick(this.cmdAddon, ['cwd', 'shellIntegrationActive', 'powerShellVersion']),
       startup: pick(this.startupQueue, ['shellInjected', 'shellType']),
@@ -346,9 +349,10 @@ export const socketMixin = {
     }
     // The ticket has been consumed, but this pane cannot yet accept input.
     this.resumingMove = !!moved
-    // A reused component (reload / auto reconnect) must not decide on the
-    // previous session's exit status or the previous session's input line.
-    this.clearUserTypeExit()
+    // Only a live move can carry a submitted logout. Keep its original
+    // deadline even if the remote shell is still running its exit hooks.
+    this.userTypeExitAt = input?.exitAt || 0
+    this.userTypeExit = !!this.userTypeExitAt
     this.resetTypedLine()
     // The PTY still owns this input. Do not copy keystrokes or interpret
     // Ctrl+D as an empty-line EOF until the user clears or submits the line.
