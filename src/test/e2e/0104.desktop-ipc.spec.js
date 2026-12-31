@@ -13,8 +13,10 @@ const { attachSftp } = require('../integration/lib/ssh-test-server')
 
 // Proxy one attachment so the test can interrupt the port independently of
 // an explicit close from the terminal or transfer UI.
-function interposeSessionPort ({ BrowserWindow, MessageChannelMain }, dropAt) {
-  const frame = BrowserWindow.getAllWindows()[0].webContents.mainFrame
+function interposeSessionPort ({ BrowserWindow, MessageChannelMain }, stage) {
+  const target = stage?.windowId ? BrowserWindow.fromId(stage.windowId) : BrowserWindow.getAllWindows()[0]
+  const dropAt = stage?.dropAt || stage
+  const frame = target.webContents.mainFrame
   const postMessage = frame.postMessage
   frame.postMessage = function (name, message, ports) {
     if (name !== 'session-port') return postMessage.call(this, name, message, ports)
@@ -289,6 +291,8 @@ test('FTP keeps its worker, account and folders on detach and drop into an exist
       window.pre.runGlobalAsync = async (name, ...args) => {
         if (name === 'offerTab' && args[1]) {
           listed.push(args[1].snapshot.remoteFiles.some(file => file.name === 'uploaded.txt'))
+          const file = pane.state.remote.find(f => f.name === 'sample.txt')
+          window.filesRef.get('file-' + file.id).editWithElecterm()
           await pane.sftp.writeFile('/late.txt', 'late')
             .catch(err => { error = err.message })
         }
@@ -310,8 +314,36 @@ test('FTP keeps its worker, account and folders on detach and drop into an exist
     }, id)
     expect(rejected).toEqual({ moved: false, listed: [true, false], error: 'The FTP tab is moving. Try again after the move.' })
     expect(fs.existsSync(path.join(remote, 'late.txt'))).toBe(false)
+    expect(await first.evaluate(() => window.store.textEditorRequested)).toBe(false)
     const read = page => page.evaluate(id => window.refs.get('sftp-' + id).sftp.readFile('/folder/sample.txt'), id)
     expect(await read(first)).toBe('sample')
+
+    // The user can open the built-in editor while another window is
+    // starting. Its Save button still needs the original file row.
+    const editorMove = first.evaluate(async id => {
+      const run = window.pre.runGlobalAsync
+      let offered = false
+      window.pre.runGlobalAsync = async (name, ...args) => {
+        if (name === 'moveTabToNewWindow') {
+          const file = window.refs.get('sftp-' + id).state.remote.find(f => f.name === 'sample.txt')
+          window.filesRef.get('file-' + file.id).editWithElecterm()
+          return new Promise(resolve => { window.finishDetach = () => resolve('expired-ticket') })
+        }
+        if (name === 'offerTab') offered = !!args[1]
+        return run(name, ...args)
+      }
+      try {
+        await window.store.moveTabToNewWindow(id)
+        return offered
+      } finally {
+        window.pre.runGlobalAsync = run
+        delete window.finishDetach
+      }
+    }, id)
+    await first.waitForFunction(() => window.refsStatic.get('text-editor')?.state.text === 'sample')
+    await first.evaluate(() => window.finishDetach())
+    expect(await editorMove).toBe(false)
+    await first.evaluate(() => window.refsStatic.get('text-editor').cancel())
     const hidden = await first.evaluate(id => {
       const pane = window.refs.get('sftp-' + id)
       const hidden = !pane.state.remoteShowHiddenFile
@@ -357,6 +389,10 @@ test('FTP keeps its worker, account and folders on detach and drop into an exist
     expect(fs.readFileSync(toPath, 'utf8')).toBe('sample')
 
     const beforeDrop = logins
+    // Lose the first control port after claiming. The destination must
+    // recover the same account and listing without using tab credentials.
+    const target = await app.browserWindow(first)
+    await app.evaluate(interposeSessionPort, { windowId: await target.evaluate(win => win.id), dropAt: 'open' })
     const payload = await detached.locator(tab).evaluate(el => {
       const dataTransfer = new window.DataTransfer()
       el.dispatchEvent(new window.DragEvent('dragstart', { bubbles: true, dataTransfer }))
@@ -370,6 +406,7 @@ test('FTP keeps its worker, account and folders on detach and drop into an exist
     }, payload)
     await expect(detached.locator(tab)).toHaveCount(0, { timeout: 15000 })
     await check(first)
+    expect(await app.evaluate(() => !!global.dropTestAttachment)).toBe(true)
     await checkFilter(first)
     expect(logins).toBe(beforeDrop)
     await first.locator('.session-current .sftp-remote-section .sftp-keyword-bar-text').press('Escape')

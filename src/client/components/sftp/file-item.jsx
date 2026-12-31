@@ -722,6 +722,10 @@ export default class FileSection extends React.Component {
   }
 
   editWithElecterm = () => {
+    if (this.props.sftp?.moving) {
+      message.warning('Wait for the FTP tab to finish moving before opening the editor.')
+      return
+    }
     refs.add(this.id, this)
     // editor is lazy loaded, this will mount it on demand
     openTextEditor({

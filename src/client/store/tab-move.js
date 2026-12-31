@@ -11,6 +11,7 @@ import message from '../components/common/message'
 import Modal from '../components/common/modal'
 import { refs, pendingTabMoves } from '../components/common/ref'
 import { serializeForMove } from '../components/terminal/terminal-move.js'
+import { hasTabEditor } from '../components/text-editor/open-text-editor'
 import { canMoveDuringCommands, captureSshSessionState, reopenedStatus } from './tab'
 import { offeredTabs, transferTabs } from './transfer-list'
 
@@ -75,6 +76,10 @@ export default async function moveTabToWindow (tabId, ticket, position) {
   }
   const canMove = () => {
     if (!canMoveDuringCommands(tabId)) return false
+    if (isFtp && hasTabEditor(tabId)) {
+      message.warning('Close the file editor before moving this FTP tab.')
+      return false
+    }
     // WebRTC peers and active file transfers have renderer-local state.
     if (refs.get('remote-viewer-' + tabId)) {
       message.warning('Disconnect Electerm Remote before moving this tab to another window.')

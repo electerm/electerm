@@ -158,16 +158,10 @@ export default class Sftp extends Component {
       }
       const { ftpId, ...session } = endpoint
       if (!ownSession(session, window.et, this.ftpLifetime.signal)) return
-      this.resumeFtpId = ftpId
+      this.ftpResume = { ftpId, files: move.snapshot.remoteFiles }
       this.sessionEndpoint = session
       this.initLocalAll()
-      // Rebuild the file index only after the worker has attached. The
-      // first user operation or refresh will open its own FTP connection.
-      const client = await this.connectRemote().catch(window.store.onError)
-      if (client && !this.disposed && this.state.remotePath) {
-        this.showDirectory(typeMap.remote, this.state.remotePath, move.snapshot.remoteFiles, {})
-      }
-      return
+      return this.resumeFtp()
     }
     const opts = clone({
       tabId: id,
@@ -192,6 +186,22 @@ export default class Sftp extends Component {
       port
     } = r
     this.initData(undefined, port, r)
+  }
+
+  resumeFtp = async () => {
+    // The claim already retired the source window's port. Retry a lost
+    // attachment once, keeping the original account and listing for Reload.
+    const { files } = this.ftpResume
+    const client = await this.connectRemote()
+      .catch(() => !this.disposed && this.connectRemote())
+      .catch(err => {
+        if (this.disposed) return
+        this.props.editTab(this.props.tab.id, { sftpCreated: false })
+        window.store.onError(err)
+      })
+    if (client && !this.disposed && this.state.remotePath) {
+      this.showDirectory(typeMap.remote, this.state.remotePath, files, {})
+    }
   }
 
   getFileItemById = (id, type) => {
@@ -858,7 +868,7 @@ export default class Sftp extends Component {
     const { tab, config, sessionOptions } = this.props
     this.setState({ loadingSftp: true })
     // A reloaded or duplicated tab starts with the flag of its source.
-    const resumeId = this.resumeFtpId
+    const resumeId = this.ftpResume?.ftpId
     if (tab.sftpCreated && !resumeId) this.props.editTab(tab.id, { sftpCreated: false })
     const connection = (async () => {
       const client = await Client(this.terminalId, this.type, this.port, this.sessionEndpoint, resumeId)
@@ -874,7 +884,7 @@ export default class Sftp extends Component {
         }), { returnAccount: true })
         if (this.connection !== connection) return
         if (connected) {
-          this.resumeFtpId = null
+          this.ftpResume = null
           this.canPage = connected.listPage
           client.canDiscardDirectory = connected.discardDirectory
           client.canOpenFile = connected.canOpenFile
@@ -1302,7 +1312,10 @@ export default class Sftp extends Component {
 
   handleReloadRemoteSftp = async () => {
     if (this.ftpStarting || this.sftp?.moving) return
-    this.resumeFtpId = null
+    if (this.ftpResume) {
+      if (!this.connection) return this.resumeFtp()
+      return
+    }
     this.closeRemote()
     this.setState({
       remoteLoading: true,
