@@ -20,6 +20,70 @@ function rule (over = {}) {
 }
 
 describe('trigger-engine', () => {
+  test('moves preserve once, cooldown and split matches, including a cancelled move', async () => {
+    const { default: TriggerEngine } = await loadEngine()
+    for (const cancel of [false, true]) {
+      const sent = []
+      const create = () => {
+        const engine = new TriggerEngine({ send: data => sent.push(data), now: () => 2500 })
+        engine.setTriggers(['once', 'cooldown', 'repeat'].map(mode => rule({
+          id: mode, mode, match: { value: mode }, action: { type: 'send', value: mode }
+        })))
+        return engine
+      }
+      const source = create()
+      source.push('once cooldown ')
+      source.push('repeat rep\x1b[3', true)
+      assert.deepEqual(sent, ['once', 'cooldown'])
+      const resumed = cancel ? source : create()
+      resumed.resumeMove(cancel ? undefined : structuredClone(source.getMoveState()))
+      assert.deepEqual(sent, ['once', 'cooldown', 'repeat'])
+      resumed.push('1meat once cooldown')
+      assert.deepEqual(sent, ['once', 'cooldown', 'repeat', 'repeat'])
+    }
+  })
+
+  test('a busy move defers actions in order even after the output buffer rolls over', async () => {
+    const { default: TriggerEngine } = await loadEngine()
+    for (const cancel of [false, true]) {
+      let now = 1000
+      const sent = []
+      const create = () => {
+        const engine = new TriggerEngine({ send: data => sent.push(data), now: () => now })
+        engine.setTriggers(['once', 'cooldown'].map(mode => rule({
+          id: mode, mode, match: { value: mode }, action: { type: 'send', value: mode }
+        })))
+        return engine
+      }
+      const source = create()
+      source.push('cooldown ', true)
+      source.push('once cooldown ', true)
+      now += 1000
+      source.push('once cooldown ', true)
+      source.push('x'.repeat(32768), true)
+      source.push('x'.repeat(32768), true)
+      assert.deepEqual(sent, [])
+      const resumed = cancel ? source : create()
+      resumed.resumeMove(cancel ? undefined : structuredClone(source.getMoveState()))
+      resumed.resumeMove()
+      resumed.push('once cooldown ')
+      assert.deepEqual(sent, ['cooldown', 'once', 'cooldown'])
+    }
+  })
+
+  test('new or edited rules cannot match output from before the move', async () => {
+    const { default: TriggerEngine } = await loadEngine()
+    const source = new TriggerEngine()
+    source.setTriggers([rule()])
+    source.push('--More-- --Mo', true)
+    const sent = []
+    const target = new TriggerEngine({ send: data => sent.push(data) })
+    target.setTriggers([rule({ action: { value: 'changed' } }), rule({ id: 'new' })])
+    target.resumeMove(source.getMoveState())
+    target.push('re--')
+    assert.deepEqual(sent, [])
+  })
+
   test('fires send action on text match with cooldown', async () => {
     const { default: TriggerEngine } = await loadEngine()
     const sent = []

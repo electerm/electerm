@@ -79,6 +79,30 @@ async function fixture (t) {
 }
 
 describe('touch drag', () => {
+  test('cancelling an in-document drag never detaches a desktop tab', async t => {
+    const { endTabDrag } = await import('../../client/components/tabs/on-tab-drop.js')
+    const { hold, move, fire, events } = await fixture(t)
+    const detach = t.mock.fn()
+    Object.assign(window, {
+      screenX: 80,
+      screenY: 100,
+      outerWidth: 800,
+      outerHeight: 600,
+      et: { isWebApp: false },
+      store: { moveTabToNewWindow: detach }
+    })
+    hold()
+    move(65)
+    fire('touchcancel')
+    const { dataTransfer } = events.at(-1)
+    Object.assign(dataTransfer, { clearData () {}, dropEffect: 'none' })
+    const end = { dataTransfer, screenX: 0, screenY: 0 }
+    endTabDrag(end, { id: 'tab' })
+    assert.equal(detach.mock.callCount(), 0)
+    endTabDrag({ ...end, dataTransfer: { ...dataTransfer } }, { id: 'tab' })
+    assert.deepEqual(detach.mock.calls[0].arguments, ['tab', { x: 0, y: 0 }])
+  })
+
   test('a tap, scrolling and a nested input retain their native behavior', async t => {
     const { fire, move, events, source } = await fixture(t)
     fire('touchstart')

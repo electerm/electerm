@@ -37,6 +37,7 @@ import {
 } from '../common/mcp-transfer-guard.js'
 import confirmMcpTransfer from '../components/common/mcp-transfer-approval.jsx'
 import { prepareZmodem, startZmodem } from './mcp-zmodem.js'
+import { isTerminalMoving } from './quick-command'
 
 // Dangerous props that must not be accepted from MCP/AI tool calls.
 // Shared with src/client/store/tab.js and the quick connect parser so the
@@ -167,6 +168,16 @@ export default Store => {
 
     try {
       let result
+
+      // The task registry follows the terminal on claim. Tell the widget
+      // to defer a poll while either renderer is handing over the shell.
+      if (args.taskId && args.tabId) {
+        const term = refs.get('term-' + args.tabId)
+        // A successful claim can also overtake a request to the old owner.
+        if (!term || isTerminalMoving(args.tabId, term) || term.state?.loading) {
+          return window.api.sendMcpResponse({ requestId, result: { tabMoving: true } })
+        }
+      }
 
       switch (toolName) {
         // Bookmark operations
@@ -709,6 +720,50 @@ export default Store => {
 
   // ==================== Terminal APIs ====================
 
+  // A departing tab can still have a renderer ref. Reject before reporting
+  // success, tracking a background task or polling for a PTY sentinel.
+  function currentTerminal (tabId) {
+    if (!tabId) throw new Error('No active terminal')
+    const tab = findMcpTab(tabId)
+    if (!tab) throw new Error(`Tab not found: ${tabId}`)
+    const term = refs.get('term-' + tabId)
+    if (isTerminalMoving(tabId, term)) {
+      throw new Error('The terminal tab is moving. Retry in its current window.')
+    }
+    return { tab, term }
+  }
+
+  function requireWritable (term) {
+    const addon = term?.attachAddon
+    if (!term?.term || !addon || addon.disposed || addon.socket?.readyState !== 1 || addon.socket.attached === false) {
+      throw new Error('Terminal not connected')
+    }
+  }
+
+  // These operations need the originating window's refs.
+  // Track each call separately: execute can nest PTY polling on the same tab.
+  const activeOperations = new Set()
+  const backgroundTasks = new Map()
+
+  Store.prototype.hasMcpTerminalActivity = function (tabId) {
+    for (const { tab } of activeOperations) {
+      if (tab.id === tabId) return true
+    }
+    return false
+  }
+
+  function withTerminalActivity (run) {
+    return async args => {
+      const target = currentTerminal(args.tabId || window.store.activeTabId)
+      activeOperations.add(target)
+      try {
+        return await run(args, target)
+      } finally {
+        activeOperations.delete(target)
+      }
+    }
+  }
+
   Store.prototype.mcpSendTerminalCommand = function (args) {
     const { store } = window
     const tabId = args.tabId || store.activeTabId
@@ -722,7 +777,9 @@ export default Store => {
       throw new Error('No command provided')
     }
 
-    store.runQuickCommand(command, args.inputOnly || false, tabId)
+    const { term } = currentTerminal(tabId)
+    requireWritable(term)
+    term.runQuickCommand(command, args.inputOnly || false)
     // Show [running] on the tab; auto-clears if the caller never waits.
     setTabMcpStatusAuto(tabId, 'running', 15000)
 
@@ -800,17 +857,13 @@ export default Store => {
     }
   }
 
-  Store.prototype.mcpWaitForTerminalIdle = async function (args) {
+  Store.prototype.mcpWaitForTerminalIdle = withTerminalActivity(async (args, { tab }) => {
     const { store } = window
-    const tabId = args.tabId || store.activeTabId
+    const tabId = tab.id
     const timeout = Math.min(args.timeout || 30000, 120000)
     const pollInterval = 500
     const minWait = args.minWait !== undefined ? args.minWait : 1000
     const lineCountToFetch = args.lines || 50
-
-    if (!tabId) {
-      throw new Error('No active terminal')
-    }
 
     setTabMcpStatus(tabId, 'waiting')
     const start = Date.now()
@@ -867,7 +920,7 @@ export default Store => {
       output,
       lineCount
     }
-  }
+  })
 
   // ==================== Terminal Status & Cancel ====================
 
@@ -942,13 +995,8 @@ export default Store => {
       throw new Error('enabled (boolean) is required')
     }
 
-    const tab = store.tabs.find(t => t.id === tabId)
-    if (!tab) {
-      throw new Error(`Tab not found: ${tabId}`)
-    }
-
-    const term = refs.get('term-' + tabId)
-    if (!term || typeof term.setKeepalive !== 'function') {
+    const { tab, term } = currentTerminal(tabId)
+    if (!term?.attachAddon || typeof term.setKeepalive !== 'function') {
       throw new Error(`Terminal not ready for tab "${tabId}"`)
     }
 
@@ -974,11 +1022,8 @@ export default Store => {
       throw new Error('No active terminal')
     }
 
-    const term = refs.get('term-' + tabId)
-    if (!term || !term.attachAddon) {
-      throw new Error('Terminal not found')
-    }
-
+    const { term } = currentTerminal(tabId)
+    requireWritable(term)
     term.attachAddon._sendData('\x03')
     return {
       success: true,
@@ -1025,19 +1070,12 @@ export default Store => {
   // sentinels, then poll the terminal buffer for the end sentinel carrying
   // the exit code. stderr cannot be separated in a PTY — it is merged into
   // stdout and flagged via stderrMerged.
-  Store.prototype.mcpExecuteCommandPty = async function (args) {
-    const { store } = window
-    const { command, tabId, timeoutMs } = args
+  Store.prototype.mcpExecuteCommandPty = withTerminalActivity(async (args, { tab, term }) => {
+    const { command, timeoutMs } = args
+    const tabId = tab.id
+    requireWritable(term)
     const marker = `__ET_EXEC_${uid()}__`
     const startLine = `${marker}S`
-    const term = refs.get('term-' + tabId)
-    if (!term) {
-      // Without the terminal there is nothing to type into: fail like the
-      // other terminal tools instead of polling for the whole timeout.
-      throw new Error('Terminal not found')
-    }
-    const tab = store.tabs.find(t => t.id === tabId)
-    if (!tab) throw new Error(`Tab not found: ${tabId}`)
     const { shell, platform } = terminalContext(tab, term)
     const wrapped = createPtyExecLine({
       command,
@@ -1045,7 +1083,7 @@ export default Store => {
       shell: shell === 'unknown' ? '' : shell,
       isWindows: platform === 'win32'
     })
-    store.runQuickCommand(wrapped, false, tabId)
+    term.runQuickCommand(wrapped)
 
     const start = Date.now()
     const pollInterval = 300
@@ -1114,12 +1152,12 @@ export default Store => {
       durationMs: Date.now() - start,
       timedOut: true
     }
-  }
+  })
 
-  Store.prototype.mcpExecuteCommand = async function (args) {
+  Store.prototype.mcpExecuteCommand = withTerminalActivity(async (args, { tab }) => {
     const { store } = window
     const { command } = args
-    const tabId = args.tabId || store.activeTabId
+    const tabId = tab.id
     const timeoutMs = Math.min(Math.max(args.timeoutMs || 120000, 1000), 600000)
     const maxOutputBytes = args.maxOutputBytes || 204800
     // 'exec' (default): SSH exec channel with sentinel-PTY fallback.
@@ -1127,16 +1165,8 @@ export default Store => {
     // that need a TTY (color output, sudo prompts, TTY-dependent tools).
     const requestedMode = args.mode === 'pty' ? 'pty' : 'exec'
 
-    if (!tabId) {
-      throw new Error('No active terminal')
-    }
     if (!command) {
       throw new Error('No command provided')
-    }
-
-    const tab = store.tabs.find(t => t.id === tabId)
-    if (!tab) {
-      throw new Error(`Tab not found: ${tabId}`)
     }
 
     const isSsh = tab.type === 'ssh' || (!tab.type && !!tab.host)
@@ -1194,15 +1224,41 @@ export default Store => {
       mode,
       tabId
     }
-  }
+  })
 
   // ==================== Background Task Management ====================
 
-  const backgroundTasks = new Map()
-  let bgTaskCounter = 0
+  function taskFiles (id) {
+    return {
+      logFile: `/tmp/electerm-${id}.log`,
+      pidFile: `/tmp/electerm-${id}.pid`,
+      exitFile: `/tmp/electerm-${id}.exit`
+    }
+  }
 
-  async function runMonitorCmd (tabId, cmd) {
-    if (refs.get('term-' + tabId)?.isSsh()) return runCmd(tabId, cmd)
+  // A detached job can finish without being polled. Its last known status
+  // must never block a move or cause a monitor command to be typed on drag.
+  Store.prototype.getMcpBackgroundTasks = function (tabId) {
+    return Array.from(backgroundTasks.values()).filter(task => task.tabId === tabId)
+  }
+
+  Store.prototype.releaseMcpBackgroundTasks = function (tabId) {
+    for (const task of backgroundTasks.values()) {
+      if (task.tabId === tabId) backgroundTasks.delete(task.id)
+    }
+    setTabMcpStatus(tabId, '')
+  }
+
+  Store.prototype.restoreMcpBackgroundTasks = function (tabId, tasks = []) {
+    for (const task of tasks) {
+      // Monitor commands interpolate these paths. Only derive them locally.
+      if (typeof task.id !== 'string' || !/^bg-\d+-[\w-]+$/.test(task.id)) continue
+      backgroundTasks.set(task.id, { ...task, tabId, ...taskFiles(task.id) })
+    }
+  }
+
+  const monitor = withTerminalActivity(async ({ tabId, cmd }, { term }) => {
+    if (term?.isSsh()) return runCmd(tabId, cmd)
     // Local monitoring shares the user's PTY. Use the POSIX sentinel capture
     // only at an empty shell prompt so output excludes the prompt and history.
     const shell = await getIdleShellType(tabId)
@@ -1212,6 +1268,10 @@ export default Store => {
     const result = await window.store.mcpExecuteCommandPty({ command: cmd, tabId, timeoutMs: 10000 })
     if (result.timedOut) throw new Error('Background monitor command timed out')
     return result.stdout
+  })
+
+  function runMonitorCmd (tabId, cmd) {
+    return monitor({ tabId, cmd })
   }
 
   Store.prototype.mcpRunBackgroundCommand = function (args) {
@@ -1224,10 +1284,9 @@ export default Store => {
       throw new Error('No command provided')
     }
 
-    const taskId = `bg-${Date.now()}-${++bgTaskCounter}`
-    const logFile = `/tmp/electerm-${taskId}.log`
-    const pidFile = `/tmp/electerm-${taskId}.pid`
-    const exitFile = `/tmp/electerm-${taskId}.exit`
+    // Jobs started at the same time in different windows can end up together.
+    const taskId = `bg-${Date.now()}-${uid()}`
+    const { logFile, pidFile, exitFile } = taskFiles(taskId)
 
     // Encode command as base64 to avoid all quote-escaping issues.
     // The subshell runs the user's command, captures its exit code, then cleans up the PID file.
@@ -1367,6 +1426,9 @@ export default Store => {
     const task = backgroundTasks.get(args.taskId)
     if (!task) {
       return { success: true, message: 'Task not tracked (already cleaned)' }
+    }
+    if (isTerminalMoving(task.tabId, refs.get('term-' + task.tabId))) {
+      throw new Error('The terminal tab is moving. Retry in its current window.')
     }
     try {
       await runMonitorCmd(task.tabId,
@@ -1562,7 +1624,7 @@ export default Store => {
       transferItem.resolvePolicy = resolvePolicy
     }
 
-    store.addTransferList([transferItem])
+    if (!store.addTransferList([transferItem])) throw new Error('File transfer tab unavailable')
 
     return {
       success: true,
@@ -1613,7 +1675,7 @@ export default Store => {
       transferItem.resolvePolicy = resolvePolicy
     }
 
-    store.addTransferList([transferItem])
+    if (!store.addTransferList([transferItem])) throw new Error('File transfer tab unavailable')
 
     return {
       success: true,

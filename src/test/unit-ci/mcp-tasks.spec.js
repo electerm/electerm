@@ -179,7 +179,9 @@ const mockWin = {
       if (channel !== 'mcp-request' || !capturedIpcHandler) return
       const { toolName } = payload.data || {}
       let result = { mocked: true }
-      if (toolName === 'run_background_command') {
+      if (this.movingTool && this.movingTool === toolName) {
+        result = { tabMoving: true }
+      } else if (toolName === 'run_background_command') {
         result = {
           taskId: 'bg-mock-1',
           tabId: 'tab-1',
@@ -197,7 +199,7 @@ const mockWin = {
         result = { success: true }
       }
       setImmediate(() => {
-        capturedIpcHandler({}, { requestId: payload.requestId, result })
+        capturedIpcHandler({ sender: this }, { requestId: payload.requestId, result })
       })
     }
   }
@@ -387,6 +389,44 @@ describe('MCP Tasks extension – protocol', () => {
     assert.equal(task.result.mode, 'background')
     assert.equal(typeof task.result.durationMs, 'number')
   })
+
+  for (const [poll, move] of [['status', 'claimed'], ['log', 'cancelled']]) {
+    test(`tasks/get defers the ${poll} poll until the tab move is ${move}`, async t => {
+      const source = { send: mockWin.webContents.send }
+      let owner = source
+      const focused = { webContents: source }
+      const desktopSessions = { terminalOwner: id => id === 'tab-1' ? owner : null }
+      t.mock.method(mockGlobState, 'get', key => {
+        if (key === 'desktopSessions') return desktopSessions
+        return key === 'win' ? focused : null
+      })
+      const { sid } = await initSession(PORT)
+      const created = await callToolWithCaps(PORT, sid, 'execute_electerm_command', {
+        command: 'npm test',
+        wait: false
+      })
+      const taskId = created.data.result.task.taskId
+      const get = async id => (await mcpPost(PORT, {
+        jsonrpc: '2.0', id, method: 'tasks/get', params: { taskId }
+      }, sid)).data.result
+
+      // Focus leaves the terminal's window while its tab is in transit.
+      focused.webContents = { send: t.mock.fn(source.send) }
+      mockBehavior.bgStatus = { status: 'completed', exitCode: 0 }
+      mockBehavior.bgLog = { output: 'tests passed' }
+      source.movingTool = `get_background_task_${poll}`
+      const pending = await get(1)
+      assert.equal(pending.status, 'working')
+      assert.ok(!('result' in pending))
+
+      if (move === 'claimed') owner = { send: source.send }
+      else delete source.movingTool
+      const done = await get(2)
+      assert.equal(done.status, 'completed')
+      assert.equal(done.result.stdout, 'tests passed')
+      assert.equal(focused.webContents.send.mock.callCount(), 0)
+    })
+  }
 
   test('tasks/get maps renderer cancelled state to cancelled', async () => {
     const { sid } = await initSession(PORT)

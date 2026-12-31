@@ -14,7 +14,7 @@ import {
 import {
   AimOutlined
 } from '@ant-design/icons'
-import { refs } from '../common/ref.js'
+import { refs, pendingTabMoves } from '../common/ref.js'
 import message from '../common/message'
 import NormalBuffer from './normal-buffer.jsx'
 import createDefaultLogPath from '../../common/default-log-path.js'
@@ -73,6 +73,7 @@ class Term extends Component {
   constructor (props) {
     super(props)
     applyMixins(this, mixins)
+    const snapshot = pendingTabMoves.get(props.tab)?.snapshot
     this.state = {
       loading: true,
       reattaching: false,
@@ -84,6 +85,8 @@ class Term extends Component {
       logFileName: '',
       recording: false,
       recordingFilePath: '',
+      // The Info panel can mount before a large screen finishes replaying.
+      ...snapshot?.logging,
       passType: 'password',
       lines: [],
       searchResults: [],
@@ -105,6 +108,8 @@ class Term extends Component {
       selectTextContent: ''
     }
     this.id = `term-${this.props.tab.id}`
+    // A user can change this override while the moved screen is restoring.
+    this.encode = snapshot?.encode
     refs.add(this.id, this)
     this.currentInput = ''
     // Owns the shell integration injection + cd + runScripts sequence.
@@ -211,6 +216,7 @@ class Term extends Component {
     // terminal pane
     this.initTerminal().catch(e => {
       console.error(e)
+      if (this.cancelTabMove()) return window.store.delTab(this.props.tab.id)
       this.handleError({ message: e.message })
     })
   }
@@ -271,6 +277,7 @@ class Term extends Component {
   }
 
   componentWillUnmount () {
+    this.cancelTabMove()
     this.fileSessionLifetime?.abort()
     this._openSuggestionsDebounced?.cancel()
     this.onOscTitleChange?.cancel()

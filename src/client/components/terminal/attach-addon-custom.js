@@ -27,6 +27,42 @@ const MAX_RAW_PROMPT_CHARS = 4096
 const WRITE_WINDOW = 32 * 1024
 const INTERRUPT_TAIL = 4096
 const INTERRUPT_BURST_MS = 250
+
+// A streaming TextDecoder does not expose its pending bytes. Track only
+// how many continuation bytes the trailing UTF-8 character still needs.
+function missingUtf8Bytes (bytes, previous) {
+  let i = bytes.length - 1
+  while (i >= 0 && bytes.length - i <= 3 && (bytes[i] & 0xc0) === 0x80) i--
+  if (i < 0) return Math.max(0, previous - bytes.length)
+  const lead = bytes[i]
+  if (lead < 0xc2 || lead > 0xf4) return 0
+  const size = lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4
+  return Math.max(0, size - (bytes.length - i))
+}
+
+const multibyteEncodings = new Set([
+  'utf-16le', 'utf-16be', 'gbk', 'gb18030', 'big5', 'euc-jp', 'euc-kr', 'shift_jis'
+])
+
+// ISO-2022-JP stays shifted until ESC ( B. Keep the current shift while
+// waiting for a designation, since an unrelated ANSI escape leaves it intact.
+const ISO2022_SHIFTS = new Set(['\x1b(J', '\x1b(I', '\x1b$@', '\x1b$B'])
+function iso2022State (bytes, previous) {
+  let { shifted = false, prefix = '' } = previous
+  for (let i = 0; i < bytes.length; i++) {
+    if (!prefix) {
+      i = bytes.indexOf(0x1b, i)
+      if (i < 0) break
+    }
+    prefix = bytes[i] === 0x1b ? ESC : prefix + String.fromCharCode(bytes[i])
+    if (prefix === ESC || prefix === '\x1b(' || prefix === '\x1b$') continue
+    if (prefix === '\x1b(B') shifted = false
+    else if (ISO2022_SHIFTS.has(prefix)) shifted = true
+    prefix = ''
+  }
+  return shifted || prefix ? { shifted, prefix } : 0
+}
+
 const CSI = `(?:${ESC}\\[|\x9b)`
 const SCREEN_SWITCH = new RegExp(`${CSI}\\?(?:[0-9]+;)*0*(?:47|1047|1049)(?:;[0-9]+)*[hl]`)
 // DECSC/DECRC and their aliases save more than the cursor. They also
@@ -430,6 +466,7 @@ export default class AttachAddonCustom {
     const AttachAddon = await loadAttachAddon()
     const base = new AttachAddon(this._socket, { bidirectional: this._bidirectional })
     this._sendData = (data, startupWrite = false, fromTerminal = false) => {
+      if (this._socket.moving) return false
       // Upstream sends query replies while parsing output; never hold them behind the input gate.
       const report = this._pendingWrite ? isTerminalReport(data) : data === ESC + '[I' || data === ESC + '[O'
       if (this._captureStartupInput(data, { startupWrite, fromTerminal, report })) return
@@ -929,10 +966,28 @@ export default class AttachAddonCustom {
         // the first segment immediately. Without { stream: true } the decoder
         // would turn each partial fragment into U+FFFD instead of carrying the
         // trailing bytes over to the next chunk and reassembling the char.
-        str = this.decoder.decode(
-          data instanceof ArrayBuffer ? data : new Uint8Array(data),
-          { stream: true }
-        )
+        const bytes = new Uint8Array(data)
+        const { decoder } = this
+        const desktop = this._socket.route === 'terminals'
+        if (this._trackedDecoder !== decoder) {
+          this._decoderPending = 0
+          this._trackedDecoder = decoder
+        }
+        if (desktop && bytes.length && multibyteEncodings.has(decoder.encoding)) {
+          // Let the actual decoder decide if the last byte completes a
+          // character. Never flush it to check, which would lose its carry
+          // on cancellation. An invalid sequence is ambiguous, so wait.
+          const prefix = bytes.length > 1 ? decoder.decode(bytes.subarray(0, -1), { stream: true }) : ''
+          const last = decoder.decode(bytes.subarray(-1), { stream: true })
+          this._decoderPending = !last || last.includes('\ufffd')
+          str = prefix + last
+        } else {
+          // A split ANSI escape can make the ISO decoder throw even in
+          // nonfatal mode. Consume its prefix in the tracker either way.
+          if (desktop && decoder.encoding === 'iso-2022-jp') this._decoderPending = iso2022State(bytes, this._decoderPending)
+          str = decoder.decode(bytes, { stream: true })
+          if (desktop && decoder.encoding === 'utf-8') this._decoderPending = missingUtf8Bytes(bytes, this._decoderPending)
+        }
       } catch (e) {
         str = ''
       }
@@ -1200,6 +1255,16 @@ export default class AttachAddonCustom {
   }
 
   sendToServer = (data) => {
+    // A rejected Ctrl+C or Enter must not clear the guard on hidden input.
+    if (this._socket.moving) {
+      // xterm can still answer a terminal query while draining the last
+      // write. Its response belongs to the same shell, whoever resumes it.
+      if (this._pendingWrite && isTerminalReport(data)) {
+        this.moveReports ??= []
+        this.moveReports.push(data)
+      }
+      return false
+    }
     // Keep upstream recognition of xterm reports so ConPTY is not blocked by the input gate.
     if (isTerminalReport(data)) {
       this._sendData(data, false, true)
@@ -1266,18 +1331,19 @@ export default class AttachAddonCustom {
     if (this._passwordPromptDetected) {
       return true
     }
-    // Typed characters with no echo back (read -s, a hidden prompt in a nested
-    // program): the screen can not show them, only the byte count knows.
-    if (this._pendingInputLength > 0) {
-      return true
-    }
     const buf = this.term?.buffer?.active
     if (buf && buf.type === 'alternate') {
       // vim/less/top own the screen; a newline there inserts a line or pages
       // forward instead of hitting an empty shell line.
       return true
     }
-    const info = this._readInputLine()
+    return this._hasPendingLineInput(this._readInputLine())
+  }
+
+  // The alternate buffer itself inhibits keepalive only until it closes.
+  // Carry actual pending input through the move, including hidden typing.
+  _hasPendingLineInput = (info) => {
+    if (this._pendingInputLength > 0) return true
     const base = this._lineBaseline
     if (!info || !base) {
       // No readable line yet: fall back to the keystroke tracking alone.
@@ -1288,8 +1354,79 @@ export default class AttachAddonCustom {
     return info.row !== base.row || info.text.length > base.length
   }
 
+  // A flushed screen still excludes an incomplete character or escape
+  // sequence. Only move at a boundary where a new parser can take over.
+  hasPartialOutput () {
+    const parser = this.term?._core?._inputHandler?._parser
+    return (this._trackedDecoder === this.decoder && !!this._decoderPending) ||
+      parser?.currentState !== parser?.initialState
+  }
+
+  canSuspendForMove () {
+    // PowerShell still needs this exact port to release held type-ahead.
+    return !this.holdInterruptInput && !this.hasPartialOutput()
+  }
+
+  // A redraw at another window size invalidates the old prompt baseline.
+  // Never copy hidden keystrokes or pending authentication replies.
+  getMoveInputState () {
+    const tracker = this.term?.parent?.cmdAddon
+    const input = this._readInputLine()
+    const line = input?.text.trimEnd()
+    const pending = this._pendingInputUnknown || this._hasPendingLineInput(input) ||
+      this._passwordPromptDetected || this._isAuthPrompt()
+    const awaiting = this._awaitingOutput || this._lastInputTime > this._lastDataTime
+    return {
+      pending,
+      awaiting,
+      received: this.hasReceivedInitialData,
+      prompt: !pending && !awaiting && !tracker?.currentCommand && tracker?.isAtTrackedPrompt(line) ? line : null,
+      password: this._passwordPromptDetected,
+      // A challenge can start before suspension and finish after attachment.
+      outputLine: this._lastOutputLine,
+      truncated: this._outputLineTruncated,
+      authAbove: this._authPromptAbove,
+      // Shell integration can still be requested after startup. Preserve
+      // its foreground program and network device checks across the move.
+      pendingUserInput: this.term?.parent?.startupQueue?.pendingUserInput,
+      startupOutput: this._startupOutput,
+      reports: this.moveReports
+    }
+  }
+
+  flushMoveReports (reports = this.moveReports) {
+    this.moveReports = null
+    // Bypass input broadcast and command history for these terminal replies.
+    if (reports) for (const data of reports) this.term.parent.sendControl(data)
+  }
+
+  restoreMoveInputState ({
+    pending, awaiting, received, prompt, password, outputLine, truncated,
+    authAbove, pendingUserInput, startupOutput, reports
+  }) {
+    this._pendingInputUnknown = pending
+    this._awaitingOutput = awaiting
+    this.hasReceivedInitialData = received
+    this._passwordPromptDetected = password
+    this._lastOutputLine = outputLine
+    this._outputLineTruncated = truncated
+    this._authPromptAbove = authAbove
+    this._startupOutput = startupOutput
+    const queue = this.term?.parent?.startupQueue
+    if (queue) queue.pendingUserInput = pendingUserInput
+    // The serialized screen omits OSC 633. Only recreate a marker for the
+    // same idle, tracked prompt. Never infer readiness from a prompt shape.
+    if (prompt && this._readInputLine()?.text.trimEnd() === prompt) {
+      this.term.parent.cmdAddon.trackPrompt(true)
+    }
+    this._recordLineBaseline()
+    // The destination has its own tab activity map and password picker.
+    if (password) this.term?.parent?.onPasswordPromptDetected?.()
+    this.flushMoveReports(reports)
+  }
+
   _checkKeepalive = () => {
-    if (this.suppressTimeout || this.outputSuppressed || this.term?.parent?.startupQueue?.expect?.addon === this) {
+    if (this._socket.moving || this.suppressTimeout || this.outputSuppressed || this.term?.parent?.startupQueue?.expect?.addon === this) {
       return
     }
     // A keepalive writes a newline, including between login challenges.

@@ -36,8 +36,9 @@ function isShellPrompt (session, line, shell, afterExpect = false) {
 function promptLine (session, afterExpect = false, duringStartup = false) {
   const addon = session?.attachAddon
   if (!addon || session.onClose || session.onZmodem || session.state?.sessionStopped ||
-      addon.disposed || addon.socket?.readyState !== 1 || !addon.hasReceivedInitialData ||
-      addon.outputSuppressed || (!afterExpect && !duringStartup && session.startupQueue?.running) ||
+      addon.disposed || addon.socket?.readyState !== 1 || addon.socket.moving || addon.socket.attached === false ||
+      !addon.hasReceivedInitialData || addon.outputSuppressed ||
+      (!afterExpect && !duringStartup && session.startupQueue?.running) ||
       addon._bufferChars || addon._pendingWrite || addon._pendingInputUnknown || addon._awaitingOutput ||
       addon._lastInputTime > addon.getLastOutputTime() ||
       addon._lineHasUnsubmittedInput() || (!afterExpect && session.cmdAddon?.currentCommand)) return ''

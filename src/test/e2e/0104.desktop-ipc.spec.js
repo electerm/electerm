@@ -159,7 +159,51 @@ test('desktop control, shells, SFTP and downloads work with network WebSockets b
       await expect.poll(() => page.evaluate(() => window.store.fileTransfers.length)).toBe(0)
     }
     expect(pageErrors).toEqual([])
-    await page.evaluate(id => window.store.delTab(id), files)
+    // SFTP-only tabs reopen their file channel on the same authenticated
+    // SSH connection. Closing the new tab must still release that connection.
+    fs.mkdirSync(path.join(remote, 'folder'))
+    fs.writeFileSync(path.join(remote, 'folder', 'inside.txt'), 'moved')
+    await page.evaluate(id => window.refs.get('sftp-' + id).remoteList(false, '/folder'), files)
+    await expect(page.locator('.session-current .file-list.remote [title="inside.txt"]').first()).toBeVisible()
+    const localAddress = '.session-current .sftp-local-section .sftp-title input'
+    const localFolder = await page.locator(localAddress).inputValue()
+    expect(localFolder).toBeTruthy()
+    // Only stub launching the external program. Cancelling the move must
+    // leave its managed copy and the associated watcher in the source.
+    const copy = await page.evaluate(async id => {
+      const run = window.pre.runGlobalAsync
+      let local
+      window.pre.runGlobalAsync = async (name, ...args) => {
+        if (name === 'openFileWithEditor') local = args[0]
+        else return run(name, ...args)
+      }
+      try {
+        const editors = window.refs.get('sftp-' + id).remoteEditors
+        await editors.open({ path: '/folder', name: 'inside.txt', mode: 0o644 }, 'test-editor')
+        return local
+      } finally {
+        window.pre.runGlobalAsync = run
+      }
+    }, files)
+    const dialog = page.locator('dialog.custom-modal-wrap')
+    const move = () => page.evaluate(id => window.store.moveTabToNewWindow(id), files)
+    const cancelled = move()
+    await expect(dialog).toContainText('external editors')
+    await dialog.locator('.custom-modal-cancel-btn').click()
+    expect(await cancelled).toBe(false)
+    expect(fs.readFileSync(copy, 'utf8')).toBe('moved')
+    const previous = [...clients]
+    const opened = app.waitForEvent('window')
+    const accepted = move()
+    await dialog.locator('.custom-modal-ok-btn').click()
+    expect(await accepted).toBe(true)
+    const moved = await opened
+    await expect(moved.locator('.session-current .file-list.remote [title="inside.txt"]').first()).toBeVisible()
+    await expect(moved.locator('.session-current .sftp-remote-section .sftp-title input')).toHaveValue('/folder')
+    await expect(moved.locator(localAddress)).toHaveValue(localFolder)
+    expect([...clients].every(client => previous.includes(client))).toBe(true)
+    expect(clients.size).toBe(2)
+    await moved.evaluate(id => window.store.delTab(id), files)
     await expect.poll(() => clients.size).toBe(1)
     expect(await app.evaluate(() => global.sessionWebSockets)).toEqual([])
   } finally {

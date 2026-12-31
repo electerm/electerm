@@ -9,6 +9,7 @@ let listening = false
 export function createRemoteEditors (sftp) {
   const edits = new Map()
   let closed = false
+  let moving = false
 
   function release (edit) {
     const { local } = edit
@@ -86,6 +87,10 @@ export function createRemoteEditors (sftp) {
 
   function open (file, command) {
     if (closed) return
+    if (moving) {
+      window.store.onError(new Error('Wait for the tab to finish moving before opening an external editor.'))
+      return
+    }
     const path = fileEntryPath(file)
     const edit = edits.get(path) || { path, pending: Promise.resolve() }
     if (edit.opening) return edit.opening
@@ -106,5 +111,10 @@ export function createRemoteEditors (sftp) {
     edits.clear()
   }
 
-  return { open, close }
+  return {
+    open,
+    close,
+    hasEdits: () => edits.size > 0,
+    setMoving: value => { moving = value }
+  }
 }

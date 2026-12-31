@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Input, Popover } from 'antd'
 import { CloseOutlined, UnorderedListOutlined } from '@ant-design/icons'
-import { startTabDrag, dropTab } from './on-tab-drop.js'
+import { startTabDrag, endTabDrag, dropTab, isTabDrag } from './on-tab-drop.js'
 import { isDropAfterHalf, setDropIndicator, clearDropIndicator } from '../../common/drop-position'
 import createTitle from '../../common/create-title'
 
@@ -36,8 +36,9 @@ export default function SessionList ({ tabs, config, batch, isMobile }) {
           draggable
           data-touch-drag='tab'
           onDragStart={event => startTabDrag(event, tab)}
+          onDragEnd={event => endTabDrag(event, tab)}
           onDragOver={event => {
-            if (!event.dataTransfer.types.includes('fromtab')) return
+            if (!isTabDrag(event.dataTransfer)) return
             event.preventDefault()
             setDropIndicator(event.currentTarget, isDropAfterHalf(event, event.currentTarget))
           }}

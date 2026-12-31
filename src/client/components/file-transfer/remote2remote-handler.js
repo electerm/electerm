@@ -11,15 +11,17 @@ export default class Remote2RemoteHandler {
   }
 
   start () {
-    const { fromFile, sourceTabId, sourceHost, title, tabType } = this.props
+    const { fromFile, sourceTabId, targetTabId, sourceHost, title, tabType } = this.props
     this.downloadId = uid()
-    window.store.addTransferList([{
+    const added = window.store.addTransferList([{
       id: this.downloadId,
       typeFrom: 'remote',
       typeTo: 'local',
       fromPath: fileEntryPath(fromFile),
       toPath: this.tempPath,
       tabId: sourceTabId,
+      // The second stage still needs this tab in the current window.
+      targetTabId,
       host: sourceHost,
       title,
       tabType,
@@ -27,6 +29,7 @@ export default class Remote2RemoteHandler {
       remote2remoteStep: 1,
       remote2remoteId: this.id
     }])
+    if (added === false) return this.stop()
   }
 
   onStepEnd (id, success) {
@@ -35,7 +38,7 @@ export default class Remote2RemoteHandler {
     // The regular upload queue stats the downloaded file before sending it.
     const { targetTabId, targetHost, targetTitle, targetTabType, toPath } = this.props
     this.uploadId = uid()
-    window.store.addTransferList([{
+    const added = window.store.addTransferList([{
       id: this.uploadId,
       typeFrom: 'local',
       typeTo: 'remote',
@@ -50,6 +53,7 @@ export default class Remote2RemoteHandler {
       remote2remoteId: this.id,
       originalId: this.downloadId
     }])
+    if (added === false) return this.stop()
   }
 
   async stop () {

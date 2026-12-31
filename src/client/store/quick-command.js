@@ -3,6 +3,9 @@
  */
 
 import {
+  terminalWebType,
+  terminalFtpType,
+  remoteDesktopTypes,
   settingMap,
   qmSortByFrequencyKey,
   qmGroupByLabelKey,
@@ -17,7 +20,8 @@ import { createAskGroup } from '../components/terminal/automation/ask-group'
 import generate from '../common/uid'
 import message from '../components/common/message'
 import * as ls from '../common/safe-local-storage'
-import { refs } from '../components/common/ref'
+import { refs, pendingTabMoves } from '../components/common/ref'
+import { offeredTabs } from './transfer-list'
 import templates from '../components/quick-commands/templates'
 import { readClipboardAsync } from '../common/clipboard'
 
@@ -81,6 +85,38 @@ function publishRuns (tabId) {
 // the tab being recorded and what was typed in it, one chunk per onData call.
 // Kept out of the reactive store, the store only gets the step count.
 let recording = null
+
+export function isTerminalMoving (tabId, term) {
+  return offeredTabs.has(tabId) || term?.resumingMove || term?.socket?.moving || term?.attachAddon?.socket?.moving ||
+    pendingTabMoves.has(term?.props?.tab ?? window.store.tabs?.find(tab => tab.id === tabId))
+}
+
+function blockedByMove (tabId, term = refs.get('term-' + tabId)) {
+  if (!isTerminalMoving(tabId, term)) return false
+  message.warning('Wait for the tab to finish moving before running or recording a command.')
+  return true
+}
+
+// Check every destination before the first write. Moving tabs can remain
+// selected while their transport is suspended or not yet attached.
+export function getBatchTerminals (ids) {
+  const targets = new Map()
+  for (const id of ids) {
+    const term = refs.get('term-' + id)
+    if (blockedByMove(id, term)) return
+    const addon = term?.attachAddon
+    if (!addon || addon.disposed || addon.socket?.attached === false) {
+      // Select all includes non-terminal tabs and can outlive a closed tab.
+      const tab = window.store.tabs.find(t => t.id === id)
+      if (!tab || tab.type === terminalWebType || remoteDesktopTypes.has(tab.type) ||
+          tab.type === terminalFtpType || tab.enableSsh === false) continue
+      message.warning('Wait for all selected terminals to connect before running this command.')
+      return
+    }
+    targets.set(id, term)
+  }
+  if (targets.size) return targets
+}
 
 // prompt steps waiting for the user, oldest first. The store only gets what
 // the dialog shows, the resolve functions stay here.
@@ -205,8 +241,14 @@ export default Store => {
     window.store.delItem({ id }, settingMap.quickCommands)
   }
 
+  // The UI summary omits runs during their first 500 ms.
+  Store.prototype.hasQuickCommandActivity = function (tabId) {
+    return runs.has(tabId) || recording?.tabId === tabId
+  }
+
   Store.prototype.runQuickCommand = function (cmd, inputOnly = false, tabId) {
     const tid = tabId || window.store.activeTabId
+    if (blockedByMove(tid)) return false
     refs.get('term-' + tid)?.runQuickCommand(cmd, inputOnly)
   }
 
@@ -223,8 +265,12 @@ export default Store => {
     if (!qm) {
       return
     }
-    const ids = Array.isArray(tabIds) ? tabIds : [store.activeTabId]
-    if (!ids.length) {
+    let ids = [store.activeTabId]
+    if (Array.isArray(tabIds)) {
+      const targets = getBatchTerminals(tabIds)
+      if (!targets) return
+      ids = Array.from(targets.keys())
+    } else if (blockedByMove(store.activeTabId)) {
       return
     }
     if (ids.includes(store.activeTabId)) {
@@ -291,7 +337,7 @@ export default Store => {
     const { store } = window
     const tid = tabId || store.activeTabId
     const term = refs.get('term-' + tid)
-    if (!term) {
+    if (!term || blockedByMove(tid)) {
       return
     }
     // steps are built as input arrives, so a long recording is not parsed

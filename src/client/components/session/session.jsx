@@ -26,7 +26,9 @@ import {
   terminalFtpType,
   terminalSpiceType
 } from '../../common/constants'
-import { refs } from '../common/ref'
+import { pendingTabMoves, refs } from '../common/ref'
+import { isTerminalMoving } from '../../store/quick-command'
+import message from '../common/message'
 import DragHandle from '../common/drag-handle'
 import sanitizeFilename from '../../common/sanitize-filename.js'
 import { getRightClickBehavior } from '../../common/right-click-behavior.js'
@@ -68,7 +70,8 @@ export default class SessionWrapper extends Component {
       sessionOptions: null,
       broadcastInput: false,
       wrapDisabled: false,
-      terminalOverrides: {}
+      terminalOverrides: {},
+      ...pendingTabMoves.get(props.tab)?.snapshot.preferences
     }
     // File-only sessions have no terminal attachment to trigger a later render.
     // Select the pane before passing it to the file manager for the first time.
@@ -248,6 +251,11 @@ export default class SessionWrapper extends Component {
     return pane === paneMap.terminal || (sshSftpSplitView && this.canSplitView())
   }
 
+  // Broadcast destinations belong to a window, so exclude broadcastInput.
+  getMovePreferences = () => pick(this.state, [
+    'sftpPathFollowSsh', 'wrapDisabled', 'terminalOverrides', 'split'
+  ])
+
   renderTerminals = percent => {
     const {
       sessionOptions,
@@ -350,6 +358,7 @@ export default class SessionWrapper extends Component {
       ...pick(
         this,
         [
+          'getMovePreferences',
           'onChangePane',
           'setCwd'
         ]),
@@ -443,9 +452,10 @@ export default class SessionWrapper extends Component {
 
   toggleKeepalive = () => {
     const term = refs.get('term-' + this.props.tab.id)
-    if (!term) {
-      return
+    if (isTerminalMoving(this.props.tab.id, term)) {
+      return message.warning('Wait for the tab to finish moving before changing keepalive.')
     }
+    if (!term?.attachAddon) return
     // The flag lives on the tab (not in this component's state) so the
     // toolbar icon and the MCP set_electerm_terminal_keepalive tool share
     // one source of truth — an MCP-driven change must light the icon up.

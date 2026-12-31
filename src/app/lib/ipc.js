@@ -383,17 +383,6 @@ function initIpc () {
     newWindow: async () => {
       return !!(await createNewWindow())
     },
-    moveTabToNewWindow: async (win, tab, position = {}) => {
-      const sourceBounds = win.getNormalBounds()
-      const hasPosition = Number.isFinite(position.x) && Number.isFinite(position.y)
-      const bounds = {
-        ...sourceBounds,
-        x: hasPosition ? Math.round(position.x - sourceBounds.width / 2) : sourceBounds.x + 24,
-        y: hasPosition ? Math.round(position.y - 24) : sourceBounds.y + 24
-      }
-      const target = await createNewWindow({ initialTab: { ...tab, batch: 0 }, bounds })
-      return getWindowState(target)?.transfer || false
-    },
     getScreenSize,
     closeApp: (win, closeAction = '') => {
       setCloseAction(win, closeAction)
@@ -513,8 +502,7 @@ function initIpc () {
     'setTitle',
     'setBackgroundColor',
     'setTitleBarOverlay',
-    'setRdpSwapCtrlCmd',
-    'moveTabToNewWindow'
+    'setRdpSwapCtrlCmd'
   ])
   const authorizedAction = action => (documents, id, ...args) => {
     if (!documents.isAuthorized(id)) throw new Error('auth required')
@@ -532,6 +520,11 @@ function initIpc () {
     })
   }
   let lastAutoSync = 0
+  let tabTransfers
+  function transfers () {
+    tabTransfers ??= require('./tab-transfer').createTabTransfers(() => globalState.get('desktopSessions'))
+    return tabTransfers
+  }
   const documentGlobals = {
     autoSyncDue: authorizedAction(interval => {
       const sync = globalState.get('config').syncSetting
@@ -573,7 +566,44 @@ function initIpc () {
       state.launch = null
       return launch || (!state.secondary && initCommandLine())
     }),
-    getInitialTab: authorizedOwner(owner => getWindowState(getWindowByWebContents(owner)).initialTab),
+    moveTabToNewWindow: async (documents, from, position = {}) => {
+      if (!documents.isAuthorized(from)) return false
+      const win = getWindowByWebContents(documents.owner(from))
+      const sourceBounds = win.getNormalBounds()
+      const hasPosition = Number.isFinite(position.x) && Number.isFinite(position.y)
+      const bounds = {
+        ...sourceBounds,
+        x: hasPosition ? Math.round(position.x - sourceBounds.width / 2) : sourceBounds.x + 24,
+        y: hasPosition ? Math.round(position.y - 24) : sourceBounds.y + 24
+      }
+      const target = await createNewWindow({ initialTab: { from }, bounds })
+      return getWindowState(target)?.transfer || false
+    },
+    getInitialTab: (documents, to) => {
+      if (!documents.isAuthorized(to)) throw new Error('auth required')
+      const win = getWindowByWebContents(documents.owner(to))
+      const initial = consumeInitialTab(win)
+      if (!initial) return null
+      const { finishTransfer } = getWindowState(win)
+      if (!documents.isAuthorized(initial.from)) return finishTransfer(false)
+      return transfers().request(documents, initial.from, to, finishTransfer)
+    },
+    requestTabDrop: async (documents, to, slot, dragId) => {
+      const source = getWindows().find(win => getWindowState(win).slot === slot)
+      if (!source || typeof dragId !== 'string') return false
+      const offer = await transfers().request(documents, getWindowState(source).readyDocument, to, ticket => {
+        source.webContents.send('tab-drop', { dragId, ticket })
+      })
+      // DOM focus alone would leave keystrokes going to the source shell.
+      // Don't steal focus if the user switched away during a confirmation.
+      if (offer && BrowserWindow.getFocusedWindow() === source) {
+        getWindowByWebContents(documents.owner(to))?.focus()
+      }
+      return offer
+    },
+    setTabMoveConfirming: (...args) => transfers().setTabMoveConfirming(...args),
+    offerTab: (...args) => transfers().offerTab(...args),
+    claimTab: (...args) => transfers().claimTab(...args),
     // The backend port (hence the localStorage origin) can change on
     // restart. Keep each slot's encrypted workspace and UI state together.
     windowStorage: authorizedOwner((owner, snapshot) => {
@@ -587,7 +617,6 @@ function initIpc () {
       const state = getWindowState(win)
       state.restore = true
       state.readyDocument = globalState.get('desktopDocuments').current(owner)
-      if (consumeInitialTab(win)) state.finishTransfer(true)
       return state.pendingLaunches.splice(0)
     }),
     remoteDesktop: (documents, id, ...args) => {

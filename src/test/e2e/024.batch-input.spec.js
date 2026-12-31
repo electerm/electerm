@@ -10,20 +10,55 @@ const appOptions = require('./common/app-options')
 const extendClient = require('./common/client-extend')
 const { getTerminalContent } = require('./common/basic-terminal-test')
 
+async function openSecondTerminal (page) {
+  const waitForTerminal = previous => page.waitForFunction(id => {
+    const { store, refs } = window
+    return store?.configLoaded && store.activeTabId !== id &&
+      refs.get('term-' + store.activeTabId)?.attachAddon?.hasReceivedInitialData
+  }, previous)
+  await waitForTerminal()
+  const first = await page.evaluate(() => window.store.activeTabId)
+  await page.evaluate(() => window.store.addTab())
+  await waitForTerminal(first)
+  return first
+}
+
 describe('batch input', function () {
+  it('keeps the workflow target in its window during a delayed batch step', async () => {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      const id = await openSecondTerminal(page)
+      const result = await page.evaluate(async id => {
+        const runner = window.refsStatic.get('batch-op-runner')
+        // Reuse the open terminal as the result of a previous connect step.
+        runner.currentTabId = id
+        const writes = []
+        const addon = window.refs.get('term-' + id).attachAddon
+        const send = addon._sendData
+        addon._sendData = data => writes.push(data)
+        try {
+          const run = runner.executeWorkflow([{ action: 'command', command: 'echo step', prevDelay: 100 }])
+          const moved = await window.store.moveTabToNewWindow(id)
+          await run
+          return { moved, writes, status: runner.status }
+        } finally {
+          addon._sendData = send
+        }
+      }, id)
+      expect(result).toEqual({ moved: false, writes: ['echo step\r'], status: 'completed' })
+      expect(app.windows()).toHaveLength(1)
+      expect(await page.evaluate(id => window.store.moveTabToNewWindow(id), id)).toBe(true)
+    } finally {
+      await app.close()
+    }
+  })
+
   it('pastes once per target using its own paste mode, even with broadcast enabled', async () => {
     const app = await electron.launch(appOptions)
     try {
       const page = await app.firstWindow()
-      const waitForTerminal = previous => page.waitForFunction(id => {
-        const { store, refs } = window
-        return store?.configLoaded && store.activeTabId !== id &&
-          refs.get('term-' + store.activeTabId)?.attachAddon?.hasReceivedInitialData
-      }, previous)
-      await waitForTerminal()
-      const first = await page.evaluate(() => window.store.activeTabId)
-      await page.evaluate(() => window.store.addTab())
-      await waitForTerminal(first)
+      const first = await openSecondTerminal(page)
       await page.locator('.session-current .broadcast-icon').click()
       await expect(page.locator('.session-current .broadcast-icon')).toHaveClass(/active/)
       const result = await page.evaluate(async first => {
@@ -66,6 +101,78 @@ describe('batch input', function () {
       expect(result.batch.history).toEqual([])
       expect(result.typed).toBe('exit\rx')
       expect(result.exit).toBe(true)
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('keeps the draft and both run dialogs open while a selected tab is moving', async () => {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await openSecondTerminal(page)
+      const setMoving = moving => page.evaluate(value => {
+        window.refs.get('term-' + window.store.activeTabId).socket.moving = value
+      }, moving)
+      const writes = () => page.evaluate(() => window.batchWrites)
+      const historyCount = () => page.evaluate(() =>
+        window.store.terminalCommandHistory.find(entry => entry.cmd === 'echo history').count)
+      const runLabel = await page.evaluate(() => {
+        const { store, refs } = window
+        store.setCmdHistoryInRightPanel(false)
+        store.selectAllBatchInputTabs()
+        // Suspend the second destination, and capture writes before the
+        // transport can drop them. Nothing reaches the host shell.
+        window.batchWrites = []
+        for (const id of store.batchInputSelectedTabIds) {
+          refs.get('term-' + id).attachAddon._sendData = data => window.batchWrites.push(data)
+        }
+        store.addCmdHistory('echo history')
+        store.addQuickCommand({ id: 'move-test', name: 'Move test', command: 'echo quick' })
+        return window.translate('runInAllTerminals')
+      })
+      await setMoving(true)
+      await page.locator('.batch-input-holder').click()
+      const draft = page.locator('.bi-full textarea.ant-input')
+      await draft.fill('echo draft')
+      await draft.press('Enter')
+      await expect(page.locator('.message-item.warning').filter({ hasText: 'finish moving' })).toBeVisible()
+      await expect(draft).toBeVisible()
+      await expect(draft).toHaveValue('echo draft')
+      expect(await writes()).toEqual([])
+      expect(await page.evaluate(() => window.store.batchInputs)).not.toContain('echo draft')
+      await setMoving(false)
+      await draft.press('Enter')
+      await expect(draft).toBeHidden()
+      expect(await writes()).toEqual(['echo draft\r', 'echo draft\r'])
+      expect(await page.evaluate(() => window.store.batchInputs)).toContain('echo draft')
+
+      await setMoving(true)
+      await page.locator('.cmd-history-trigger').click()
+      const row = page.locator('.cmd-history-item').filter({ hasText: 'echo history' })
+      await row.hover()
+      await row.locator('.cmd-history-item-more').click()
+      await page.locator('.cmd-history-menu-item').filter({ hasText: runLabel }).click()
+      const run = page.locator('.ant-modal-footer .ant-btn-primary')
+      await run.click()
+      await expect(run).toBeVisible()
+      expect(await historyCount()).toBe(1)
+      expect(await writes()).toHaveLength(2)
+      await setMoving(false)
+      await run.click()
+      await expect(run).toBeHidden()
+      expect(await historyCount()).toBe(2)
+      expect((await writes()).slice(2)).toEqual(['echo history\r', 'echo history\r'])
+
+      await setMoving(true)
+      await page.evaluate(() => window.store.openQmRunInTabs('move-test'))
+      await run.click()
+      expect(await page.evaluate(() => window.store.qmRunInTabsId)).toBe('move-test')
+      expect(await writes()).toHaveLength(4)
+      await setMoving(false)
+      await run.click()
+      await expect(run).toBeHidden()
+      await expect.poll(writes).toHaveLength(6)
     } finally {
       await app.close()
     }

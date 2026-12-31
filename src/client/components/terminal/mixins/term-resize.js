@@ -1,6 +1,7 @@
 import { logTerminalRender } from '../terminal-render-diagnostics.mjs'
 import { throttle } from 'lodash-es'
 import { resizeTerm } from '../terminal-apis.js'
+import { pendingTabMoves } from '../../common/ref.js'
 import { minTerminalFontSize } from '../../../common/constants.js'
 // platform.js rather than constants.js: the latter pulls in PNG assets at the
 // top level, and this flag is all that is needed here.
@@ -37,6 +38,9 @@ export const resizeMixin = {
     if (!this.term || !this.fitAddon || this.onClose) {
       return
     }
+    // A focus or WebGL callback can arrive during asynchronous screen
+    // replay. Keep the source grid until attachSession fits the new pane.
+    if (pendingTabMoves.has(this.props.tab)) return
     if (!this.isElementVisible()) {
       return
     }

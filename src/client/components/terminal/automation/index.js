@@ -32,7 +32,7 @@ export function createTriggerManager ({ attachAddon, send, getTriggers, onFire }
     disposeTap = attachAddon.addDataTap((str) => {
       try {
         sync()
-        engine.push(str)
+        engine.push(str, attachAddon.socket?.moving)
       } catch (e) {
         console.error('[trigger-manager]', e)
       }

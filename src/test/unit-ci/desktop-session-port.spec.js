@@ -186,6 +186,68 @@ test('only an opted-in Ctrl+C asks the SSH worker to mark old output', async t =
   }
 })
 
+test('a move waits for xterm to drain and resumes the same port on cancellation', async t => {
+  const { socket, requests, attach } = await desktop()
+  const peer = await attach(0)
+  t.after(() => { socket.close(); peer.close() })
+  const open = once(socket, 'open')
+  peer.postMessage({ type: 'open' })
+  await open
+  const order = []
+  socket.onmessage = event => order.push(event.data)
+  const drain = new Promise(resolve => { socket.onTerminalDrain = resolve })
+  const request = once(peer, 'message')
+  const suspended = socket.suspendForMove().then(ok => order.push(ok))
+  assert.equal(socket.suspendForMove(), false)
+  assert.equal(socket.send('before suspend acknowledgement'), false)
+  assert.deepEqual(await request, [{ type: 'suspend' }])
+  peer.postMessage({ type: 'data', data: 'last output' })
+  peer.postMessage({ type: 'suspended' })
+  const parsed = await drain
+  await Promise.resolve()
+  assert.deepEqual(order, ['last output'])
+  assert.equal(socket.send('ignored'), false)
+  parsed()
+  await suspended
+  assert.deepEqual(order, ['last output', true])
+
+  const resume = once(peer, 'message')
+  socket.finishMove(false)
+  assert.deepEqual(await resume, [{ type: 'open' }])
+  assert.equal(socket.send('before resume acknowledgement'), false)
+  const restored = once(socket, 'reattached')
+  peer.postMessage({ type: 'open' })
+  await restored
+  const input = once(peer, 'message')
+  socket.send('live')
+  assert.deepEqual(await input, [{ type: 'data', data: 'live' }])
+  assert.equal(requests.length, 1)
+})
+
+test('a successful move closes only the renderer port, without terminating or reclaiming the shell', async t => {
+  const { socket, requests, attach } = await desktop()
+  const peer = await attach(0)
+  t.after(() => { socket.close(); peer.close() })
+  const open = once(socket, 'open')
+  peer.postMessage({ type: 'open' })
+  await open
+  const frames = []
+  peer.on('message', frame => frames.push(frame))
+  const request = once(peer, 'message')
+  const suspended = socket.suspendForMove()
+  await request
+  peer.postMessage({ type: 'suspended' })
+  assert.equal(await suspended, true)
+  socket.onclose = assert.fail
+  const closed = once(peer, 'close')
+  socket.finishMove(true)
+  socket.close()
+  await closed
+  assert.equal(socket.readyState, WebSocket.CLOSED)
+  assert.deepEqual(frames, [{ type: 'suspend' }])
+  assert.equal(requests.length, 1)
+})
+
 test('a dropped port reattaches the same socket and discards input typed in the gap', async () => {
   const { socket, requests, attach } = await desktop()
   let opens = 0

@@ -47,7 +47,8 @@ function validId (id) {
 
 function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageChannelMain, documents }) {
   const sessions = new Map()
-  // A shared SSH shell gets its own attachment capability in the same document.
+  // Shared SSH shells can move independently, even though the worker lives
+  // until the last shell closes. Each capability belongs to one document.
   const attachments = new Map()
   const workerEnv = Object.fromEntries(Object.entries(env)
     .filter(([, value]) => value != null)
@@ -110,7 +111,13 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
         if (session.stopTimer) return
         if (sessionType === 'ssh' && data?.type === 'ssh-shell-added') {
           session.shared = true
-          attachments.set(data.token, { session, pid: data.pid })
+          // The issuing tab can move while the worker is opening the new
+          // shell. Bind it to the document that actually asked for it.
+          if (documents.owner(data.documentId)) {
+            attachments.set(data.token, { session, pid: data.pid, documentId: data.documentId })
+          } else {
+            releaseShell(session, data.token, data.pid)
+          }
         } else if (data?.type === 'ssh-shell-closed') {
           for (const [key, entry] of attachments) {
             if (entry.session === session && entry.pid === data.pid) attachments.delete(key)
@@ -129,9 +136,9 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
         child.removeListener('exit', finish)
         reply(token, 'exit', { code })
       }
-      const session = { child, pid, sessionType, documentId, finish }
+      const session = { child, token, sessionType, finish }
       sessions.set(token, session)
-      attachments.set(token, { session, pid })
+      attachments.set(token, { session, pid, documentId })
       child.once('error', ignoreWorkerError)
       child.on('message', onMessage)
       child.once('exit', finish)
@@ -174,11 +181,22 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     }
   }
 
-  // Tie even connecting workers to the document that requested their creation.
-  // A local port can be replaced while that document is still current.
+  // A worker can still be connecting when its document goes away. Reap
+  // whole workers together, but leave other windows' SSH shells running.
   function revoke (documentId) {
-    const owned = [...sessions.values()].filter(session => session.documentId === documentId)
+    const owned = new Set()
+    const retained = new Set()
+    for (const entry of attachments.values()) {
+      if (entry.documentId === documentId) owned.add(entry.session)
+      else retained.add(entry.session)
+    }
+    for (const session of retained) owned.delete(session)
     requestCleanup(owned)
+    for (const [token, entry] of attachments) {
+      if (entry.documentId === documentId && retained.has(entry.session)) {
+        releaseShell(entry.session, token, entry.pid)
+      }
+    }
     for (const session of owned) stop(session)
   }
   documents.on('revoke', revoke)
@@ -201,25 +219,57 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
   backend.once('disconnect', shutdown)
   app.once('will-quit', shutdown)
 
-  function ownedSession (event, pid, token) {
+  function transfer (fromDocumentId, toDocumentId, endpoint) {
+    const entry = attachments.get(endpoint?.attachToken)
+    if (!entry || endpoint.pid !== entry.pid || entry.documentId !== fromDocumentId ||
+        fromDocumentId === toDocumentId || !documents.isAuthorized(fromDocumentId) ||
+        !documents.isAuthorized(toDocumentId) || !backend.connected || closed ||
+        entry.session.stopTimer || !sessionRoutes.get(entry.session.sessionType).includes('terminals')) {
+      return false
+    }
+    entry.documentId = toDocumentId
+    reply(entry.session.token, 'transfer', { pid: entry.pid, documentId: toDocumentId })
+    return !closed
+  }
+
+  function ownedAttachment (event, pid, token) {
     const entry = attachments.get(token)
-    const session = entry?.session
-    if (session && (pid !== entry.pid || documents.owner(session.documentId) !== event.sender)) {
+    if (entry && (pid !== entry.pid || documents.owner(entry.documentId) !== event.sender)) {
       throw new Error('Desktop session unavailable')
     }
-    return session
+    return entry
+  }
+
+  // An MCP background job belongs to one shell, even on shared SSH.
+  // Its owner changes on claim, independently of window focus.
+  function terminalOwner (pid) {
+    for (const entry of attachments.values()) {
+      if (entry.pid === pid && !entry.session.stopTimer && documents.isAuthorized(entry.documentId) &&
+          sessionRoutes.get(entry.session.sessionType).includes('terminals')) {
+        return documents.owner(entry.documentId)
+      }
+    }
+  }
+
+  function releaseShell (session, token, pid) {
+    attachments.delete(token)
+    try {
+      session.child.postMessage({ type: 'release-ssh-shell', pid })
+    } catch {
+      stop(session)
+    }
   }
 
   function release (event, { pid, attachToken }) {
-    const session = ownedSession(event, pid, attachToken)
+    const session = ownedAttachment(event, pid, attachToken)?.session
     if (session?.shared) {
-      attachments.delete(attachToken)
-      session.child.postMessage({ type: 'release-ssh-shell', pid })
+      releaseShell(session, attachToken, pid)
     } else if (session) stop(session)
   }
 
   function attach (event, { pid, attachToken, requestId, channel } = {}) {
-    const session = ownedSession(event, pid, attachToken)
+    const entry = ownedAttachment(event, pid, attachToken)
+    const session = entry?.session
     if (!session || session.stopTimer || !validId(requestId) ||
         !sessionRoutes.get(session.sessionType).includes(channel?.route) || !validId(channel.id)) {
       throw new Error('Desktop session unavailable')
@@ -236,13 +286,13 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     } catch (err) {
       port1.close()
       port2.close()
-      if (!session.attached) release(event, { pid, attachToken })
+      if (!entry.attached) release(event, { pid, attachToken })
       throw err
     }
-    session.attached = true
+    entry.attached = true
   }
 
-  return { attach, release }
+  return { attach, release, transfer, terminalOwner }
 }
 
 module.exports = { createDesktopSessionHost }

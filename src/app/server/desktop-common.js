@@ -28,7 +28,7 @@ function initDesktopCommon (parent, verify, dispatch) {
       documentId,
       // Workers survive a common-port interruption. RPC replies still use
       // this peer's s(), even if a replacement port opens before they finish.
-      currentSessionPeer: () => documentPeers.get(documentId),
+      currentSessionPeer: (owner = documentId) => documentPeers.get(owner),
       s: msg => {
         if (!closed) send(id, 'message', msg)
       },

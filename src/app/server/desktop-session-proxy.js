@@ -18,7 +18,13 @@ function createDesktopSessionProxy (parent) {
     const child = sessions.get(msg.token)
     if (!child) return
     if (msg.action === 'exit') exited(child, msg.code)
-    if (msg.action === 'message') child.emit('message', msg.data)
+    if (msg.action === 'transfer') child.sessionOwners.set(msg.pid, msg.documentId)
+    if (msg.action === 'message') {
+      const { data } = msg
+      if (data?.type === 'ssh-shell-added') child.sessionOwners.set(data.pid, data.documentId)
+      if (data?.type === 'ssh-shell-closed') child.sessionOwners.delete(data.pid)
+      child.emit('message', data)
+    }
   })
   parent.once('disconnect', () => {
     for (const child of sessions.values()) exited(child, 1)
@@ -29,6 +35,8 @@ function createDesktopSessionProxy (parent) {
     const child = new EventEmitter()
     const token = randomUUID()
     child.attachToken = token
+    // One SSH worker can serve shells in different desktop documents.
+    child.sessionOwners = new Map([[pid, documentId]])
     child.connected = true
     sessions.set(token, child)
     function send (action, payload) {

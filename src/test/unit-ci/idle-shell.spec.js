@@ -178,6 +178,39 @@ test('startup can verify an idle prompt without treating a running command as id
   assert.equal(await getIdleShellType('test', { duringStartup: true }), '')
 })
 
+test('a move preserves a tracked idle prompt without marking a submitted command idle', async t => {
+  const { getIdleShellType } = await moduleReady
+  const { Terminal } = require('@xterm/headless')
+  const { SerializeAddon } = require('@xterm/addon-serialize')
+  const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+  const { serializeForMove, restoreMovedScreen } = await import('../../client/components/terminal/terminal-move.js')
+  const create = () => {
+    const session = attach('/bin/bash', '')
+    const term = session.term = new Terminal({ allowProposedApi: true })
+    term.parent = session
+    term.loadAddon(session.cmdAddon = new CommandTrackerAddon())
+    session.attachAddon = new AttachAddon(term, { readyState: 1, send () {} })
+    t.after(() => { session.attachAddon.dispose(); term.dispose() })
+    return session
+  }
+  const source = create()
+  const serializer = new SerializeAddon()
+  source.term.loadAddon(serializer)
+  await new Promise(resolve => source.term.write('\x1b]633;A\x07Example$ \x1b]633;B\x07', resolve))
+  source.attachAddon.hasReceivedInitialData = true
+  source.attachAddon._lastInputTime = 0
+  assert.equal(await getIdleShellType('test'), 'bash')
+  for (const awaiting of [false, true]) {
+    source.attachAddon._awaitingOutput = awaiting
+    const target = create()
+    await restoreMovedScreen(target.term, serializeForMove(source.term, serializer))
+    target.cmdAddon.shellIntegrationActive = source.cmdAddon.shellIntegrationActive
+    target.attachAddon.restoreMoveInputState(source.attachAddon.getMoveInputState())
+    assert.equal(await getIdleShellType('test'), awaiting ? '' : 'bash')
+  }
+})
+
 test('a quick command invalidates an old visible prompt before the server echoes anything', async t => {
   const { getIdleShellType } = await moduleReady
   const { Terminal } = require('@xterm/headless')
@@ -411,6 +444,8 @@ test('requires a clean connected terminal and no text beyond the cursor', async 
     t => { t.attachAddon._pendingInputUnknown = true },
     t => { t.attachAddon._lastInputTime = 11 },
     t => { t.attachAddon.socket.readyState = 3 },
+    t => { t.attachAddon.socket.moving = true },
+    t => { t.attachAddon.socket.attached = false },
     t => { t.attachAddon.outputSuppressed = true },
     t => { t.startupQueue.running = true },
     t => { t.term.buffer.active.type = 'alternate' },
@@ -451,6 +486,7 @@ test('shares a successful SSH probe and checks the target again when it returns'
 
   for (const mutate of [
     t => { t.attachAddon._lineHasUnsubmittedInput = () => true },
+    t => { t.attachAddon.socket.moving = true },
     t => { t.attachAddon = { ...t.attachAddon } },
     t => { t.pid = 'reconnected' },
     () => { attach('', '$ ', true) }

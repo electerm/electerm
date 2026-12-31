@@ -1,7 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
-async function fixture (t) {
+async function fixture (t, accept = true) {
   const { default: Handler } = await import('../../client/components/file-transfer/remote2remote-handler.js')
   const jobs = []
   const removed = []
@@ -10,7 +10,7 @@ async function fixture (t) {
     pre: { tempDir: '/tmp' },
     fs: { rmrf: async path => removed.push(path) },
     // No transfer history is available.
-    store: { addTransferList: batch => jobs.push(...batch) }
+    store: { addTransferList: batch => accept && jobs.push(...batch) }
   }
   t.after(() => { delete global.window })
   const handler = new Handler({
@@ -24,10 +24,17 @@ async function fixture (t) {
   return { handler, jobs, removed, done }
 }
 
+test('a remote copy refused during handoff leaves no pending handler', async t => {
+  const { handler, jobs, done } = await fixture(t, false)
+  assert.deepEqual(jobs, [])
+  assert.deepEqual(done, [handler.id])
+})
+
 test('remote copies advance without transfer history and release the temporary file once', async t => {
   const { handler, jobs, removed, done } = await fixture(t)
   const [download] = jobs
   assert.equal(download.tabId, 'source')
+  assert.equal(download.targetTabId, 'destination')
   assert.equal(download.fromPath, '/src/a:b.txt')
   handler.onStepEnd(download.id, true)
   handler.onStepEnd(download.id, false) // completed queue row unmounted

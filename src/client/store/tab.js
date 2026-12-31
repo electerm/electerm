@@ -11,7 +11,7 @@ import {
   terminalRemoteType,
   maxHistory
 } from '../common/constants'
-import { refs, sharedSshRequests } from '../components/common/ref'
+import { refs, refsStatic, sharedSshRequests, pendingTabMoves } from '../components/common/ref'
 import message from '../components/common/message'
 import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
 import * as ls from '../common/safe-local-storage'
@@ -32,10 +32,38 @@ import { isTabInUse } from '../common/tab-in-use'
 import { tabsInDisplayOrder } from '../common/tab-order'
 import confirmCloseTabs from '../components/tabs/confirm-close-tabs'
 
-function captureSshSessionState (tab, config) {
+export function captureSshSessionState (tab, config) {
   return shouldCaptureTerminalReloadState(tab, config)
     ? refs.get(`term-${tab.id}`)?.getReloadState?.()
     : undefined
+}
+
+// The native Windows client runs independently. Processing would launch
+// a second mstsc instance when the replacement tab mounts.
+export function reopenedStatus (tab) {
+  return isNativeRdpTab(tab) ? statusMap.default : statusMap.processing
+}
+
+// Check at drop time, before loading the move code, and again after any
+// wait. A short command can finish while a new chunk or window loads.
+export function canMoveDuringCommands (tabId) {
+  const { store } = window
+  // Batch Operations keeps its target in this window between steps,
+  // including delays when neither a command nor a transfer is active.
+  const runner = refsStatic.get('batch-op-runner')
+  if (runner?.status === 'running' && runner.currentTabId === tabId) {
+    message.warning('Wait for the batch operation to finish before moving this tab.')
+    return false
+  }
+  if (store.hasMcpTerminalActivity(tabId)) {
+    message.warning('Wait for the current MCP command to finish before moving this tab.')
+    return false
+  }
+  if (store.hasQuickCommandActivity(tabId)) {
+    message.warning('Finish or stop the quick command or recording before moving this tab.')
+    return false
+  }
+  return true
 }
 
 export default Store => {
@@ -143,7 +171,7 @@ export default Store => {
       ...oldTab,
       tabCount: store.nextTabCount(),
       id: generate(), // Need to create new ID
-      status: isNativeRdpTab(oldTab) ? statusMap.default : statusMap.processing
+      status: reopenedStatus(oldTab)
     }
     delete newTab._reloadState
     // Keepalive is per-session runtime state (the toolbar heartbeat icon /
@@ -215,7 +243,7 @@ export default Store => {
       ...deepCopy(sourceTab),
       id: generate(),
       tabCount: store.nextTabCount(),
-      status: isNativeRdpTab(sourceTab) ? statusMap.default : statusMap.processing,
+      status: reopenedStatus(sourceTab),
       isTransporting: undefined
     }
     delete duplicatedTab._reloadState
@@ -238,50 +266,31 @@ export default Store => {
     publishTabEvent('tabOpen', duplicatedTab)
   }
 
-  const movingTabs = new Set()
-  Store.prototype.moveTabToNewWindow = async function (tabId, position) {
-    const { store } = window
-    const sourceTab = store.tabs.find(tab => tab.id === tabId)
-    if (!sourceTab || movingTabs.has(tabId)) {
-      return false
-    }
-    // A WebRTC peer belongs to its renderer. Reopening the URL in a new
-    // window would drop the peer and cannot reuse a one-time invitation.
-    const viewing = () => refs.get('remote-viewer-' + tabId)
-    if (viewing()) {
-      message.warning('Disconnect Electerm Remote before moving this tab to another window.')
-      return false
-    }
-    const sessionState = captureSshSessionState(sourceTab, store.config)
-    const movedTab = {
-      ...deepCopy(sourceTab),
-      id: generate(),
-      status: statusMap.processing
-    }
-    delete movedTab._reloadState
-    delete movedTab.keepaliveEnabled
-    delete movedTab.isTransporting
-    if (sessionState) {
-      movedTab._reloadState = sessionState
-    }
+  Store.prototype.moveTabToNewWindow = function (tabId, position) {
+    return window.store.moveTabToWindow(tabId, null, position)
+  }
+
+  Store.prototype.moveTabToWindow = async function (tabId, ticket, position) {
     try {
-      movingTabs.add(tabId)
-      const moved = await window.pre.runGlobalAsync(
-        'moveTabToNewWindow',
-        movedTab,
-        position
-      )
-      // The source can connect while the destination is waiting for login.
-      if (moved && !viewing() && store.tabs.some(tab => tab.id === tabId)) {
-        store.delTab(tabId)
-      }
-      return !!moved
+      if (!canMoveDuringCommands(tabId)) return ticket ? window.pre.runGlobalAsync('offerTab', ticket, null) : false
+      const { default: move } = await import('./tab-move.js')
+      return move(tabId, ticket, position)
     } catch (err) {
-      store.onError(err)
-      return false
-    } finally {
-      movingTabs.delete(tabId)
+      window.store.onError(err)
+      return ticket ? window.pre.runGlobalAsync('offerTab', ticket, null) : false
     }
+  }
+
+  Store.prototype.receiveTab = async function ({ ticket, tab, snapshot }, batch, targetId, after) {
+    const { store, pre } = window
+    if (store.tabs.some(t => t.id === tab.id)) return pre.runGlobalAsync('claimTab', ticket, false)
+    if (!snapshot && !await pre.runGlobalAsync('claimTab', ticket, true)) return false
+    const anchor = store.tabs.findIndex(t => t.id === targetId && t.batch === batch)
+    const index = anchor < 0 ? undefined : anchor + Number(!!after)
+    const id = store.addTab(tab, index, batch, snapshot && { ticket, snapshot })
+    if (!id && snapshot) return pre.runGlobalAsync('claimTab', ticket, false)
+    store.focus()
+    return !!id
   }
 
   // only toggles the flag: the tabs bar renders pinned tabs first,
@@ -378,32 +387,19 @@ export default Store => {
       }
     }
 
-    // If current tab was removed, we need to set a new one
-    if (currentIdNeedFix) {
-      // Try to find current batch's first tab
-      const currentTab = remainingTabs.find(t => t.id === store.activeTabId)
-      const currentBatch = currentTab ? currentTab.batch : store.currentLayoutBatch
-      const newCurrentId = batchFirstTabs[currentBatch] || batchFirstTabs[0] || ''
-
-      if (newCurrentId) {
-        store.activeTabId = newCurrentId
-        // Also update the batch-specific current tab id
-        store[`activeTabId${currentBatch}`] = newCurrentId
-      } else {
-        // No tabs left in any batch
-        store.activeTabId = ''
-      }
+    // Moving the only tab in a pane leaves that pane empty. Never point
+    // it at a tab in a different pane, or route keys to the departed tab.
+    const count = splitConfig[store.layout].children
+    for (let batch = 0; batch < count; batch++) {
+      const key = 'activeTabId' + batch
+      if (!store[key] || removedSet.has(store[key])) store[key] = batchFirstTabs[batch] || ''
     }
-
-    // Fix batch-specific current tab IDs
-    for (const batch in batchFirstTabs) {
-      const batchTabId = `activeTabId${batch}`
-      const currentBatchId = store[batchTabId]
-
-      // If the batch's current tab was removed or doesn't exist
-      if (removedSet.has(currentBatchId) || !currentBatchId) {
-        store[batchTabId] = batchFirstTabs[batch]
-      }
+    if (currentIdNeedFix) {
+      const batch = batchFirstTabs[store.currentLayoutBatch]
+        ? store.currentLayoutBatch
+        : remainingTabs[0]?.batch
+      if (batch === undefined) store.activeTabId = ''
+      else store.clickTab(store['activeTabId' + batch], batch)
     }
     store.focus()
   }
@@ -452,7 +448,7 @@ export default Store => {
     store[`activeTabId${batch}`] = id
   }
 
-  Store.prototype.addTab = function (newTab, index, batch) {
+  Store.prototype.addTab = function (newTab, index, batch, move) {
     const isFreshTab = newTab === undefined
     if (isFreshTab) {
       newTab = newTerm()
@@ -488,13 +484,12 @@ export default Store => {
     // open_tab, clone-to-layout) funnels through here, so strip it once:
     // a brand-new tab must not render as keepalive-on while its terminal
     // is not actually sending keepalives.
-    delete newTab.keepaliveEnabled
-    delete newTab.sshTunnelResults
-    // oscTitle/autoTitle are internal title state, not creation input: strip
-    // them so external callers can't bypass the OSC gate (autoTitle: fresh only)
-    delete newTab.oscTitle
-    if (!isFreshTab) {
-      delete newTab.autoTitle
+    if (!move) {
+      delete newTab.keepaliveEnabled
+      delete newTab.sshTunnelResults
+      // Only a live session may carry its internal OSC title between windows.
+      delete newTab.oscTitle
+      if (!isFreshTab) delete newTab.autoTitle
     }
     if (!newTab.id) {
       newTab.id = generate()
@@ -513,7 +508,12 @@ export default Store => {
     store[`activeTabId${batchNum}`] = newTab.id
     store.activeTabId = newTab.id
     store.currentLayoutBatch = batchNum
-    store.updateHistory(newTab)
+    if (move) {
+      // Never persist a transfer ticket or terminal contents in tab data.
+      pendingTabMoves.set(tabs.find(t => t.id === newTab.id), move)
+    } else {
+      store.updateHistory(newTab)
+    }
     publishTabEvent('tabOpen', newTab)
     return newTab.id
   }
@@ -818,13 +818,14 @@ export default Store => {
 
   // The header can remount during a layout change. Keep its lock and the
   // four-second activity signal read by MCP with the live session instead.
-  Store.prototype.notifyTabOnData = function (tabId) {
+  Store.prototype.notifyTabOnData = function (tabId, at = Date.now()) {
     const { tabActivity, tabs } = window.store
     const current = tabActivity.get(tabId)
-    if (current?.type === 'password' || !tabs.some(t => t.id === tabId)) return
+    const remaining = at + 4000 - Date.now()
+    if (remaining <= 0 || current?.type === 'password' || !tabs.some(t => t.id === tabId)) return
     clearTimeout(current?.timer)
-    const timer = setTimeout(() => tabActivity.delete(tabId), 4000)
-    tabActivity.set(tabId, { type: 'feed', timer })
+    const timer = setTimeout(() => tabActivity.delete(tabId), remaining)
+    tabActivity.set(tabId, { type: 'feed', timer, at })
   }
 
   // The terminal in a tab rang the bell (BEL) or sent a notification message

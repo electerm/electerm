@@ -48,6 +48,7 @@ const maxCarry = 1024
 export function createAnsiDecoder () {
   let carry = ''
   return {
+    get carry () { return carry },
     // returns the text of this chunk, colors already stripped
     push (s) {
       if (!s) {

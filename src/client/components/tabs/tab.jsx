@@ -21,27 +21,20 @@ import {
 } from 'antd'
 import message from '../common/message'
 import classnames from 'classnames'
-import { pick } from 'lodash-es'
 import Input from '../common/input-auto-focus'
 import formatSshTunnel, { sshTunnelStatusText } from '../../common/format-ssh-tunnel'
 import { statusMap } from '../../common/constants'
 import createName, { createTitleTag } from '../../common/create-title'
 import { getOscTitle } from '../../common/osc-title.js'
-import { addClass, removeClass } from '../../common/class'
 import isDark from '../../common/is-color-dark'
-import { startTabDrag, dropTab } from './on-tab-drop.js'
+import { startTabDrag, endTabDrag, dropTab } from './on-tab-drop.js'
 import iconsMap from '../sys-menu/icons-map.jsx'
 import { shortcutDescExtend } from '../shortcuts/shortcut-handler.js'
-import { isDropAfterHalf } from '../../common/drop-position'
-import isDragOutsideWindow from './detach-tab'
 import getSourceBookmark from '../../common/get-source-bookmark'
 import { terminalBellMode, terminalBellModes } from '../../common/tab-bell'
 import { showOutputIcon } from '../../common/tab-attention'
 
 const e = window.translate
-const onDragCls = 'ondrag-tab'
-const onDragOverCls = 'dragover-tab'
-const onDragOverAfterCls = 'dragover-tab-after'
 
 class Tab extends Component {
   constructor (props) {
@@ -78,15 +71,6 @@ class Tab extends Component {
   //   return !isEqual(pick(prevProps, pickKeys), pick(nextProps, pickKeys))
   // }
 
-  clearCls = () => {
-    document.querySelectorAll('.' + onDragOverCls).forEach((d) => {
-      removeClass(d, onDragOverCls)
-    })
-    document.querySelectorAll('.' + onDragOverAfterCls).forEach((d) => {
-      removeClass(d, onDragOverAfterCls)
-    })
-  }
-
   handleClick = (e) => {
     window.store.clickTab(this.props.tab.id, this.props.batch)
   }
@@ -106,7 +90,7 @@ class Tab extends Component {
       batch,
       currentBatchTabId
     } = this.props
-    if (document.querySelector('.' + onDragCls)) {
+    if (document.querySelector('.tab[data-dragging]')) {
       return
     }
     if (tab.id === currentBatchTabId) {
@@ -115,45 +99,12 @@ class Tab extends Component {
     window.store.clickTab(tab.id, batch)
   }
 
-  onDrag = () => {
-    addClass(this.tabRef.current, onDragCls)
+  handleDragStart = e => {
+    startTabDrag(e, this.props.tab)
+    e.currentTarget.dataset.dragging = ''
   }
 
-  onDragEnter = (e) => {
-    this.applyDragOverCls(e)
-  }
-
-  onDragExit = () => {
-    // debug('ondragexit')
-    // let {target} = e
-    // removeClass(target, 'sftp-dragover')
-  }
-
-  onDragLeave = e => {
-    // debug('ondragleave')
-    const { target } = e
-    removeClass(target, onDragOverCls)
-    removeClass(target, onDragOverAfterCls)
-  }
-
-  // Pick the before/after indicator based on which half of the tab
-  // the pointer is in, so the drop line shows where it will actually go.
-  applyDragOverCls = e => {
-    this.clearCls()
-    const insertAfter = isDropAfterHalf(e, this.tabRef.current, true)
-    addClass(this.tabRef.current, insertAfter ? onDragOverAfterCls : onDragOverCls)
-  }
-
-  onDragOver = e => {
-    // debug('ondragover')
-    // debug(e.target)
-    e.preventDefault()
-    this.applyDragOverCls(e)
-  }
-
-  onDragStart = e => startTabDrag(e, this.props.tab)
-
-  onDrop = e => dropTab(e, this.props.tab.batch, this.props.tab, true)
+  handleDrop = e => dropTab(e, this.props.tab.batch, this.props.tab, true)
 
   handleReloadTab = async (e) => {
     // stop propagation so the parent tab-title click doesn't re-activate
@@ -170,24 +121,9 @@ class Tab extends Component {
     window.store.reloadAllTabs()
   }
 
-  onDragEnd = async e => {
-    const shouldDetach = e && !window.et.isWebApp && isDragOutsideWindow(e, {
-      x: window.screenX,
-      y: window.screenY,
-      width: window.outerWidth,
-      height: window.outerHeight
-    })
-    const position = e && {
-      x: e.screenX,
-      y: e.screenY
-    }
-    removeClass(this.tabRef.current, onDragCls)
-    removeClass(this.tabRef.current, onDragOverAfterCls)
-    this.clearCls()
-    e && e.dataTransfer && e.dataTransfer.clearData()
-    if (shouldDetach) {
-      await window.store.moveTabToNewWindow(this.props.tab.id, position)
-    }
+  handleDragEnd = e => {
+    delete e.currentTarget.dataset.dragging
+    return endTabDrag(e, this.props.tab)
   }
 
   handleClose = () => {
@@ -493,17 +429,11 @@ class Tab extends Component {
           data-touch-drag='tab'
           ref={this.tabRef}
           data-id={id}
+          data-pinned={tab.isPinned || undefined}
           onMouseEnter={config?.switchTabOnHover ? this.onMouseEnter : undefined}
-          {...pick(this, [
-            'onDrag',
-            'onDragEnter',
-            'onDragExit',
-            'onDragLeave',
-            'onDragOver',
-            'onDragStart',
-            'onDrop',
-            'onDragEnd'
-          ])}
+          onDragStart={this.handleDragStart}
+          onDragEnd={this.handleDragEnd}
+          onDrop={this.props.isMobile ? this.handleDrop : undefined}
         >
           <Dropdown {...dropdownProps}>
             <div

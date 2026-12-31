@@ -133,14 +133,48 @@ class SessionPortSocket extends EventTarget {
     this.pendingInputBoundaries++
   }
 
+  suspendForMove () {
+    if (this.route !== 'terminals' || !this.attached || this.suspend || this.moving) return false
+    const port = this.port
+    this.moving = true
+    this.dispatchEvent(new Event('reattaching'))
+    return new Promise(resolve => {
+      const timeout = setTimeout(() => this.suspend?.(false), attachTimeout)
+      this.suspend = ok => {
+        clearTimeout(timeout)
+        this.suspend = null
+        resolve(ok && port === this.port)
+      }
+      port.postMessage({ type: 'suspend' })
+    })
+  }
+
+  finishMove (moved) {
+    if (moved) {
+      // Closing the transport normally would also terminate the worker.
+      this.onclose = null
+      this.finish(false)
+    } else if (this.readyState === WebSocket.OPEN && this.port) {
+      this.port.postMessage({ type: 'open' })
+    }
+  }
+
   receive (message) {
     if (message.type === 'open' && !this.attached) {
       clearTimeout(this.timer)
       this.attached = true
+      this.moving = false
       this.protocol = message.protocol || ''
       const first = this.readyState === WebSocket.CONNECTING
       this.readyState = WebSocket.OPEN
       this.dispatchEvent(new Event(first ? 'open' : 'reattached'))
+    } else if (message.type === 'suspended') {
+      this.attached = false
+      const done = this.suspend
+      if (done) {
+        if (this.onTerminalDrain) this.onTerminalDrain(() => done(true))
+        else done(true)
+      }
     } else if (message.type === 'close') {
       this.finish(false, message.code, message.reason)
     } else if (message.type === 'input-boundary' && this.pendingInputBoundaries) {
@@ -177,7 +211,7 @@ class SessionPortSocket extends EventTarget {
     }
     // Input typed while detached must never run later against a different
     // prompt. Returning false also keeps it out of the terminal broadcast.
-    if (!this.attached || this.readyState !== WebSocket.OPEN) return false
+    if (!this.attached || this.moving || this.readyState !== WebSocket.OPEN) return false
     if (ArrayBuffer.isView(data)) {
       const { buffer, byteOffset, byteLength } = data
       data = byteLength === buffer.byteLength ? buffer : buffer.slice(byteOffset, byteOffset + byteLength)
@@ -224,6 +258,7 @@ class SessionPortSocket extends EventTarget {
 
   finish (failed, code = failed ? 1006 : 1000, reason = '') {
     if (this.readyState === WebSocket.CLOSED) return
+    this.suspend?.(false)
     this.readyState = WebSocket.CLOSED
     this.attached = false
     clearTimeout(this.timer)

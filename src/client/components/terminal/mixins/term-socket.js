@@ -12,14 +12,14 @@ import {
 import getProxy from '../../../common/get-proxy.js'
 import { credentialsFromProvider, connectedToProvider } from '../../../common/credential-provider.jsx'
 import { credentialOptions } from '../../../common/credential-provider-utils.js'
-import { refs, sharedSshRequests } from '../../common/ref.js'
+import { refs, sharedSshRequests, pendingTabMoves } from '../../common/ref.js'
 import { createTerm, resizeTerm } from '../terminal-apis.js'
 import { ZmodemClient } from '../zmodem-client.js'
 import { TrzszClient } from '../trzsz-client.js'
 import { XmodemClient } from '../xmodem-client.js'
 import { loadAttachAddon, loadWebLinksAddon } from '../xterm-loader.js'
 import { isTerminalReport } from '../attach-addon-custom.js'
-import { openTerminalSocket, releaseSession } from '../terminal-transport.js'
+import { openTerminalSocket, ownSession, releaseSession } from '../terminal-transport.js'
 import { focusTerminalUnlessSearching } from '../terminal-render-recovery.mjs'
 import { KeywordHighlighterAddon } from '../highlight-addon.js'
 import {
@@ -102,13 +102,60 @@ export const socketMixin = {
     return `ws://${host}:${port}/terminals/${id}?token=${tokenElecterm}`
   },
 
+  cancelTabMove () {
+    const move = pendingTabMoves.get(this.props.tab)
+    if (!move) return
+    pendingTabMoves.delete(this.props.tab)
+    window.pre.runGlobalAsync('claimTab', move.ticket, false).catch(window.store.onError)
+    return true
+  },
+
+  async resumeTabMove (term, { ticket, snapshot }) {
+    const { tab } = this.props
+    const [{ restoreMovedScreen }] = await Promise.all([
+      import('../terminal-move.js'),
+      tab.enableSsh !== false && loadAttachAddon()
+    ])
+    if (this.onClose) return
+    if (snapshot.zoom) this.zoom(snapshot.zoom - term.options.fontSize)
+    // Restore at the original dimensions before fitting the new pane.
+    await restoreMovedScreen(term, snapshot)
+    if (this.onClose) return
+    // The widget may have started in a different window. Its next poll can
+    // reach this document as soon as the main process accepts the claim.
+    if (snapshot.backgroundTasks?.length) window.store.initMcpHandler()
+    const endpoint = await window.pre.runGlobalAsync('claimTab', ticket, true)
+    pendingTabMoves.delete(tab)
+    if (!endpoint) {
+      if (!this.onClose) window.store.delTab(tab.id)
+      return
+    }
+    if (this.onClose) return releaseSession(endpoint)
+    window.store.restoreMcpBackgroundTasks(tab.id, snapshot.backgroundTasks)
+    if (tab.enableSsh === false) {
+      this.fileSessionLifetime = new AbortController()
+      ownSession(endpoint, window.et, this.fileSessionLifetime.signal)
+    }
+    this.localShell = snapshot.localShell
+    this.initialCwd = snapshot.initialCwd
+    Object.assign(this.cmdAddon, snapshot.tracker)
+    Object.assign(this.startupQueue, snapshot.startup)
+    if (snapshot.tracker.cwd) this.setCwd(snapshot.tracker.cwd)
+    const { input, triggers, highlights } = snapshot
+    if (input) this.restoreOutputActivity(input)
+    return this.attachSession(term, endpoint, tab, { moved: true, input, triggers, highlights })
+  },
+
   async remoteInit (term = this.term) {
+    if (this.onClose) return
     this.oscTitleStopped = false
     this.setState({
       loading: true,
       terminalError: null,
       sessionStopped: false
     })
+    const move = pendingTabMoves.get(this.props.tab)
+    if (move) return this.resumeTabMove(term, move)
     const { cols, rows } = term
     const { config } = this.props
     const { logName } = this.props
@@ -117,7 +164,6 @@ export const socketMixin = {
       srcId, from = 'bookmarks',
       type,
       term: terminalType,
-      displayRaw,
       id
     } = tab
     const termType = type
@@ -222,7 +268,6 @@ export const socketMixin = {
     // xterm's lazy attach dependency ready before starting the session.
     if (desktop && opts.enableSsh !== false) await loadAttachAddon()
     if (this.onClose) return
-    const openSocket = session => openTerminalSocket(session, window.et, port => this.buildWsUrl(port))
     if (desktop && opts.enableSsh === false) this.fileSessionLifetime = new AbortController()
     const r = await openBookmarkSession(opts, window.store, () => createTerm(opts, this.fileSessionLifetime?.signal))
       .catch(err => {
@@ -239,7 +284,7 @@ export const socketMixin = {
         releaseSession(r)
       } else if (r?.port) {
         try {
-          const tmpSock = openSocket(r)
+          const tmpSock = openTerminalSocket(r, window.et, port => this.buildWsUrl(port))
           tmpSock.onopen = () => tmpSock.close()
         } catch (_e) {}
       }
@@ -261,6 +306,13 @@ export const socketMixin = {
       this.setState({ sessionStopped: true })
       return
     }
+    if (!source) connectedToProvider(tab, this.credentials)
+    return this.attachSession(term, r, tab, { executable: opts[execPropName] })
+  },
+
+  async attachSession (term, r, tab, { moved, input, triggers, highlights, executable }) {
+    const { id, displayRaw } = tab
+    const desktop = !!window.et.openSessionSocket
     this.supportsLocalCwd = r.supportsLocalCwd === true
     // Older servers support background cwd following but not the one-shot
     // startup query. Never send an unknown control frame into their PTY.
@@ -268,29 +320,34 @@ export const socketMixin = {
     this.port = r.port
     this.sessionEndpoint = r
     this.sshShareToken = r.shareToken
-    if (!source) connectedToProvider(tab, this.credentials)
     refs.get('sftp-' + id)?.initData(id, r.port, r)
     term.pid = id
     this.pid = id
-    if (opts.enableSsh === false) {
+    if (tab.enableSsh === false) {
       this.setState({ loading: false })
       this.setStatus(statusMap.success)
       if (desktop) return
     }
-    // A reused component (reload / auto reconnect) must not decide on the
-    // previous session's exit status or the previous session's input line.
-    this.clearUserTypeExit()
+    // The ticket has been consumed, but this pane cannot yet accept input.
+    this.resumingMove = !!moved
+    // Only a live move can carry a submitted logout. Keep its original
+    // deadline even if the remote shell is still running its exit hooks.
+    this.userTypeExitAt = input?.exitAt || 0
+    this.userTypeExit = !!this.userTypeExitAt
     this.resetTypedLine()
+    // The PTY still owns this input. Do not copy keystrokes or interpret
+    // Ctrl+D as an empty-line EOF until the user clears or submits the line.
+    if (input?.pending) this.typedLine.trusted = false
     this.sessionExit = null
     // Only SSH shells get a shareToken, and only desktop ports pace output.
     const flowControlled = desktop && !!r.shareToken
     term.displayRaw = displayRaw
     // The user may have edited the rules while the connection was opening.
     this.keywordAddon = new KeywordHighlighterAddon(
-      this.props.config.keywords, () => this.props.config.disableKeywordHighlight, flowControlled
+      this.props.config.keywords, () => this.props.config.disableKeywordHighlight, flowControlled, highlights
     )
     term.loadAddon(this.keywordAddon)
-    const socket = openSocket(r)
+    const socket = openTerminalSocket(r, window.et, port => this.buildWsUrl(port))
     socket.onclose = this.oncloseSocket
     socket.onerror = this.onerrorSocket
     this.socket = socket
@@ -301,6 +358,8 @@ export const socketMixin = {
       socket.addEventListener('reattaching', () => this.setState({ reattaching: true }))
       socket.addEventListener('reattached', () => {
         this.setState({ reattaching: false })
+        this.attachAddon?.flushMoveReports()
+        this.triggerManager?.engine.resumeMove()
         if (this.supportsLocalCwd) this.setLocalCwdFollow(this.props.sftpPathFollowSsh)
       })
     }
@@ -311,8 +370,15 @@ export const socketMixin = {
         await this.initAttachAddon()
         if (this.onClose || this.socket !== socket || socket.readyState !== WebSocket.OPEN) return
         if (this.supportsLocalCwd && this.props.sftpPathFollowSsh) this.setLocalCwdFollow(true)
-        this.startupQueue.runInitScript(opts[execPropName])
-        if (opts.enableSsh !== false) {
+        if (moved) {
+          this.attachAddon.restoreMoveInputState(input)
+          this.triggerManager?.engine.resumeMove(triggers)
+          if (tab.keepaliveEnabled) this.setKeepalive(true)
+          this.resumingMove = false
+        } else {
+          this.startupQueue.runInitScript(executable)
+        }
+        if (tab.enableSsh !== false) {
           this.setStatus(statusMap.success)
           // First focus follows the React commit that enables xterm input.
           this.setState({ loading: false }, () => {
@@ -360,6 +426,7 @@ export const socketMixin = {
   },
 
   handleError ({ message: errorMessage, from, srcId }) {
+    this.resumingMove = false
     this.setState({
       loading: false,
       terminalError: {
@@ -473,6 +540,7 @@ export const socketMixin = {
   },
 
   oncloseSocket () {
+    this.resumingMove = false
     if (this.onClose || this.props.tab.enableSsh === false) {
       return
     }

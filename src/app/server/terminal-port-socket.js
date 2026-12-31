@@ -21,6 +21,7 @@ class TerminalPortSocket extends EventEmitter {
     this.readyState = 1
     this.port = null
     this.opened = false
+    this.suspended = false
     this.replay = []
     this.replayBytes = 0
     this.truncated = false
@@ -45,6 +46,15 @@ class TerminalPortSocket extends EventEmitter {
       if (this.port !== port || !frame) return
       if (frame.type === 'close') {
         this.close()
+      } else if (frame.type === 'suspend' && this.opened) {
+        // Everything before this marker belongs in the source's screen.
+        // Buffer subsequent output for either a new port or a cancelled move.
+        this.opened = false
+        this.suspended = true
+        this.pauseOutput()
+        this.resetOutput()
+        this.waitForRenderer()
+        this.post({ type: 'suspended' })
       } else if (frame.type === 'open' && !this.opened) {
         // The renderer has installed its listeners. Queue the acknowledgement
         // ahead of every terminal byte, including output produced before open.
@@ -62,6 +72,8 @@ class TerminalPortSocket extends EventEmitter {
           this.replayBytes -= size
         }
         this.opened = true
+        this.suspended = false
+        this.resumeOutput()
         clearTimeout(this.expiry)
         this.expiry = null
         this.onOpen()
@@ -100,6 +112,8 @@ class TerminalPortSocket extends EventEmitter {
   }
 
   shouldDrain (bufferedBytes) {
+    // Keep the coalescing buffer smaller than the remaining replay space.
+    if (this.suspended && this.moveStreams) return bufferedBytes >= drainIntervalBytes
     return this.opened && this.outputStreams && this.outputBytes + bufferedBytes >= drainIntervalBytes
   }
 
@@ -146,7 +160,12 @@ class TerminalPortSocket extends EventEmitter {
     // Let the next batch travel while xterm parses the previous one.
     if (!this.post({ type: 'drain' })) return
     if (++this.pendingDrains < 2) return
-    for (const stream of this.outputStreams) {
+    this.pauseOutput()
+  }
+
+  pauseOutput (streams = this.outputStreams) {
+    if (this.pausedStreams.length) return
+    for (const stream of streams || []) {
       if (!stream?.pause || !stream.resume || stream.destroyed || stream.isPaused?.()) continue
       stream.pause()
       this.pausedStreams.push(stream)
@@ -156,7 +175,9 @@ class TerminalPortSocket extends EventEmitter {
   resetOutput () {
     this.outputBytes = 0
     this.pendingDrains = 0
-    this.resumeOutput()
+    // A deliberate handoff can replace or lose its port before reopening.
+    // Hold backpressure across that gap so replay cannot overflow.
+    if (!this.suspended) this.resumeOutput()
   }
 
   resumeOutput () {
@@ -215,6 +236,12 @@ class TerminalPortSocket extends EventEmitter {
     }
     this.replay.push({ data, size })
     this.replayBytes += size
+    // Let a short-lived PTY flush on exit. For sustained local, Telnet or
+    // serial output, stop reading with room for data already in flight.
+    if (this.suspended && this.moveStreams &&
+        (this.replayBytes >= maxReplayBytes / 2 || this.replay.length >= maxReplayFrames / 2)) {
+      this.pauseOutput(this.moveStreams)
+    }
   }
 
   // The shell has exited. Give an absent renderer the rest of its grace
@@ -229,6 +256,7 @@ class TerminalPortSocket extends EventEmitter {
   close () {
     if (this.readyState === 3) return
     this.readyState = 3
+    this.suspended = false
     clearTimeout(this.expiry)
     this.expiry = null
     this.releasePort()
