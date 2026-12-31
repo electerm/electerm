@@ -573,6 +573,7 @@ export default class SessionWrapper extends Component {
             min={reverse ? 100 - this.maxTerminalSize : 20}
             max={reverse ? 80 : this.maxTerminalSize}
             value={reverse ? 100 - terminal : terminal}
+            getSavedValue={() => reverse ? 100 - this.state.split.size : this.state.split.size}
             onResize={(value, finished) => this.updateSplit({ size: reverse ? 100 - value : value }, finished)}
           />
         )}

@@ -330,6 +330,40 @@ test('new-tab menu stays in the viewport with a wider saved desktop size', async
   }
 })
 
+test('a pinch during panel resize preserves the wider saved preference', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded)
+    await page.setViewportSize({ width: 760, height: 800 })
+    await page.waitForFunction(() => window.store.width === 760)
+    await page.evaluate(() => {
+      window.store.setRightSidePanelWidth(900)
+      window.store.rightPanelVisible = true
+    })
+    const handle = page.locator('.right-side-panel .panel-handle')
+    await handle.waitFor()
+    const { x, y, width, height } = await handle.boundingBox()
+    const first = { id: 1, x: x + width / 2, y: y + height / 2 }
+    const drag = { ...first, x: first.x + 80 }
+    const second = { id: 2, x: drag.x + 250, y: drag.y }
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 })
+    const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+    await touch('touchStart', first)
+    await touch('touchMove', drag)
+    await page.waitForFunction(() => window.store.rightPanelWidth < window.store.maxRightPanelWidth)
+    await touch('touchStart', drag, second)
+    await touch('touchMove', drag, { ...second, x: second.x + 30 })
+    await touch('touchEnd')
+    assert.ok(await page.evaluate(() => window.store.config.zoom > 1))
+    assert.equal(await page.evaluate(() => window.store._rightPanelWidth), 900)
+    assert.equal(await page.evaluate(() => window.localStorage.getItem('right-sidebar-width')), '900')
+  } finally {
+    await app.close()
+  }
+})
+
 test('keyboard resizing keeps side panel handles inside a narrow desktop window', async () => {
   const app = await electron.launch(appOptions)
   try {
