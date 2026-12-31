@@ -241,6 +241,30 @@ test('moving one shared SSH tab keeps its shell and connection after the source 
     await probe(target, id, 0, 'moved')
     expect(await tasks(source)).toEqual([])
     expect(await tasks(target)).toEqual(pending)
+    // A window that did not launch the widget must still respond to IPC
+    // when it takes over a job. No MCP server is running in this test.
+    const winId = await (await app.browserWindow(target)).evaluate(win => win.id)
+    const response = await app.evaluate(({ BrowserWindow, ipcMain }, { winId, id }) => {
+      const renderer = BrowserWindow.fromId(winId).webContents
+      return new Promise(resolve => {
+        const done = result => {
+          clearTimeout(timer)
+          ipcMain.removeListener('mcp-response', receive)
+          resolve(result)
+        }
+        const timer = setTimeout(() => done(null), 3000)
+        const receive = (event, reply) => {
+          if (event.sender === renderer && reply.requestId === 'moved-job') done(reply.result)
+        }
+        ipcMain.on('mcp-response', receive)
+        renderer.send('mcp-request', {
+          requestId: 'moved-job',
+          action: 'tool-call',
+          data: { toolName: 'get_terminal_output', args: { tabId: id } }
+        })
+      })
+    }, { winId, id })
+    expect(response).toMatchObject({ tabId: id, output: expect.stringContaining('moved') })
     expect(received[0].match(/one-reply/g)).toHaveLength(1)
     expect(received).toHaveLength(2)
 

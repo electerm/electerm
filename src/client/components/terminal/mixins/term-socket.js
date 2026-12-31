@@ -138,6 +138,9 @@ export const socketMixin = {
     // Restore at the original dimensions before fitting the new pane.
     await restoreMovedScreen(term, snapshot)
     if (this.onClose) return
+    // The widget may have started in a different window. Its next poll can
+    // reach this document as soon as the main process accepts the claim.
+    if (snapshot.backgroundTasks?.length) window.store.initMcpHandler()
     const endpoint = await window.pre.runGlobalAsync('claimTab', ticket, true)
     pendingTabMoves.delete(tab)
     if (!endpoint) {
