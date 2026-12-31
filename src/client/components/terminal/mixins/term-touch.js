@@ -86,20 +86,17 @@ export const touchMixin = {
     if (this.isInsideSelectText(e)) {
       return
     }
-    // Leave multi-touch to the page zoom handler and xterm scrolling.
-    if (e.touches.length !== 1) {
-      this.cancelTouchGesture()
-      return
-    }
     this.cancelTouchGesture()
+    if (e.touches.length !== 1) return
+    // A second finger can land outside this terminal. Cancel the pending
+    // tap, long press or selection before page zoom takes over touchmove.
+    window.addEventListener('touchstart', this.cancelTouchGesture, { capture: true, passive: true })
     const touch = e.touches[0]
     this.touchStartPos = {
       clientX: touch.clientX,
       clientY: touch.clientY,
       target: e.currentTarget
     }
-    this.longPressFired = false
-    clearTimeout(this.longPressTimer)
     this.longPressTimer = setTimeout(() => {
       this.handleLongPress()
     }, this.longPressThreshold)
@@ -140,8 +137,7 @@ export const touchMixin = {
     const startPos = this.touchStartPos
     const longPressed = this.longPressFired
 
-    clearTimeout(this.longPressTimer)
-    this.longPressTimer = null
+    this.cancelLongPress()
 
     // touchmove is coalesced to one update per frame, so flush the pending
     // frame here to make the final selection match where the finger lifted
@@ -159,9 +155,6 @@ export const touchMixin = {
     this.stopAutoScroll()
     this.dragSelect = null
     this.lastDragTouch = null
-    this.touchStartPos = null
-    this.longPressFired = false
-
     if (gesture) {
       if (gesture.moved && this.props.config.copyWhenSelect) {
         // mobile has no Ctrl+C — copy on release and skip the menu; the
@@ -512,6 +505,7 @@ export const touchMixin = {
   },
 
   cancelLongPress () {
+    window.removeEventListener('touchstart', this.cancelTouchGesture, { capture: true })
     clearTimeout(this.longPressTimer)
     this.longPressTimer = null
     this.touchStartPos = null

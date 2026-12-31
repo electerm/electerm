@@ -108,7 +108,7 @@ async function makeCtx (over = {}) {
 // on, plus a requestAnimationFrame that runs its frame synchronously so a
 // coalesced drag update is observable without waiting on a real frame.
 const setTouchDevice = (isTouchDevice) => {
-  global.window = global.window || {}
+  global.window = new EventTarget()
   global.window.store = { isTouchDevice }
   global.window.requestAnimationFrame = (fn) => {
     fn()
@@ -144,13 +144,26 @@ describe('term-touch: store.isTouchDevice gate', () => {
     clearTimeout(ctx.longPressTimer)
   })
 
-  test('a second finger aborts the gesture so xterm keeps pinch/scroll', async () => {
+  test('a second finger leaves pinch zoom and scrolling to their handlers', async () => {
     setTouchDevice(true)
     const ctx = await makeCtx()
     ctx.onTouchStart(touch(10, 20))
     ctx.onTouchStart({ touches: [{}, {}], currentTarget: {} })
     assert.equal(ctx.touchStartPos, null)
     assert.equal(ctx.longPressTimer, null)
+  })
+
+  test('a pinch starting in the terminal and ending elsewhere cannot paste or tap', async t => {
+    setTouchDevice(true)
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const ctx = await makeCtx({ props: { config: { rightClickBehavior: 'paste' } } })
+    ctx.onPaste = () => assert.fail('pinch pasted into the terminal')
+    ctx.onTouchStart(touch(250, 30))
+    // The second finger lands on the sidebar, outside the terminal's React tree.
+    window.dispatchEvent(Object.assign(new Event('touchstart'), { touches: [{}, {}] }))
+    t.mock.timers.tick(ctx.longPressThreshold + 1)
+    ctx.onTouchEnd(touch(280, 30))
+    assert.equal(ctx.tapCount, 0)
   })
 
   test('no handler does anything without a gesture in flight', async () => {

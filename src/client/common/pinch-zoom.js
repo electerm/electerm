@@ -70,7 +70,8 @@ export function installPinchZoom () {
   }
 
   function trackControl (e) {
-    ctrlDown = e.ctrlKey
+    // Control may already be held when the mouse enters this window.
+    if (!e.pointerType || e.pointerType === 'mouse') ctrlDown = e.ctrlKey
   }
 
   function reset () {
@@ -81,6 +82,8 @@ export function installPinchZoom () {
 
   window.addEventListener('keydown', trackControl, capture)
   window.addEventListener('keyup', trackControl, capture)
+  window.addEventListener('pointermove', trackControl, capture)
+  window.addEventListener('pointerdown', trackControl, capture)
   window.addEventListener('wheel', wheel, { ...capture, passive: false })
   window.addEventListener('touchstart', start, { ...capture, passive: true })
   window.addEventListener('touchend', e => {

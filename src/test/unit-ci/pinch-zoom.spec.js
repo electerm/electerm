@@ -64,6 +64,20 @@ test('plain scrolling, physical Ctrl and other modified wheels remain available 
   assert.equal(saved.length, 2)
 })
 
+test('a mouse reports Control held across window focus changes', async t => {
+  const { fire, zoom } = await fixture(t)
+  const wheel = () => fire('wheel', { ctrlKey: true, deltaMode: 0, deltaY: -100 })
+  for (const type of ['pointermove', 'pointerdown']) {
+    fire('blur')
+    fire('focus')
+    fire(type, { pointerType: 'mouse', ctrlKey: true })
+    assert.equal(wheel(), false)
+  }
+  assert.equal(zoom(), 1)
+  fire('pointermove', { pointerType: 'mouse', ctrlKey: false })
+  assert.ok(wheel())
+})
+
 test('touch pinches use screen distance and leave taps and parallel swipes alone', async t => {
   const { fire, store, saved, zoom } = await fixture(t)
   const touch = (type, ...positions) => fire(type, {
