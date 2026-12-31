@@ -224,7 +224,21 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
     if (!entry || endpoint.pid !== entry.pid || entry.documentId !== fromDocumentId ||
         fromDocumentId === toDocumentId || !documents.isAuthorized(fromDocumentId) ||
         !documents.isAuthorized(toDocumentId) || !backend.connected || closed ||
-        entry.session.stopTimer || !sessionRoutes.get(entry.session.sessionType).includes('terminals')) {
+        entry.session.stopTimer) {
+      return false
+    }
+    const { session } = entry
+    if (session.sessionType === 'ftp') {
+      // A reload can replace the file client while the destination mounts.
+      // Revoke the old ports before the new owner can attach to this worker.
+      if (!entry.ftpId || endpoint.ftpId !== entry.ftpId) return false
+      try {
+        session.child.postMessage({ type: 'detach-ftp' })
+      } catch {
+        return false
+      }
+      entry.ftpId = null
+    } else if (!sessionRoutes.get(session.sessionType).includes('terminals') || endpoint.ftpId) {
       return false
     }
     entry.documentId = toDocumentId
@@ -290,6 +304,7 @@ function createDesktopSessionHost (backend, env, { app, utilityProcess, MessageC
       throw err
     }
     entry.attached = true
+    if (session.sessionType === 'ftp' && route === 'sftp') entry.ftpId = id
   }
 
   return { attach, release, transfer, terminalOwner }

@@ -168,6 +168,7 @@ test('only authorized documents can transfer a live terminal attachment', async 
   assert.equal(transfer(to, from, request), false)
   assert.equal(transfer(from, to, { ...request, pid: 'forged' }), false)
   assert.equal(transfer(from, to, { ...request, attachToken: 'unknown' }), false)
+  assert.equal(transfer(from, to, { ...request, ftpId: 'files' }), false)
   assert.equal(transfer(from, to, { pid: 'desktop', attachToken: graphics.attachToken }), false)
   assert.throws(() => attach(other, request), /unavailable/)
   assert.equal(transfer(from, to, request), true)
@@ -189,6 +190,70 @@ test('only authorized documents can transfer a live terminal attachment', async 
   assert.equal(transfer(to, third, request), false)
   assert.equal(terminalOwner('one'), undefined)
   assert.ok(workers[0].killed)
+})
+
+test('an FTP move hands the same worker to the authorized destination before the source closes', async t => {
+  const { spawn, workers, attach, release, transfer, terminalOwner, owner, documents } = fixture(t)
+  const other = electronWindow()
+  const from = documents.current(owner.sender)
+  const to = documents.current(other.sender)
+  const proxy = spawn('ftp-tab', 'ftp')
+  const endpoint = { pid: 'ftp-tab', attachToken: proxy.attachToken, ftpId: 'files' }
+  const request = { ...endpoint, requestId: 'open', channel: { route: 'sftp', id: 'files' } }
+  await setImmediate()
+  const [worker] = workers
+  attach(owner, request)
+  documents.authorize(from)
+  assert.equal(transfer(from, to, endpoint), false)
+  documents.authorize(to)
+  assert.equal(terminalOwner(endpoint.pid), undefined)
+  assert.throws(() => attach(other, request), /unavailable/)
+  assert.equal(transfer(from, to, endpoint), true)
+  assert.equal(transfer(from, to, endpoint), false)
+  assert.equal(transfer(to, from, endpoint), false)
+  assert.throws(() => attach(owner, request), /unavailable/)
+  assert.throws(() => release(owner, endpoint), /unavailable/)
+  owner.sender.emit('destroyed')
+  await setImmediate()
+  assert.equal(proxy.sessionOwners.get(endpoint.pid), to)
+  assert.equal(terminalOwner(endpoint.pid), undefined)
+  attach(other, request)
+  assert.deepEqual(worker.messages.map(({ msg }) => msg.type), ['attach-session-port', 'detach-ftp', 'attach-session-port'])
+  assert.ok(!worker.killed)
+  release(other, endpoint)
+  assert.equal(worker.messages.at(-1).msg.type, 'stop-session')
+  const third = documents.current(electronWindow().sender)
+  documents.authorize(third)
+  assert.equal(transfer(to, third, endpoint), false)
+})
+
+test('an FTP move rejects unattached or replaced file clients and retains ownership if detach fails', async t => {
+  const { spawn, workers, attach, transfer, owner, documents } = fixture(t)
+  const other = electronWindow()
+  const from = documents.current(owner.sender)
+  const to = documents.current(other.sender)
+  documents.authorize(from)
+  documents.authorize(to)
+  const proxy = spawn('ftp-tab', 'ftp')
+  const endpoint = { pid: 'ftp-tab', attachToken: proxy.attachToken }
+  const request = { ...endpoint, requestId: 'open', channel: { route: 'sftp', id: 'files' } }
+  const initial = { ...endpoint, ftpId: 'files' }
+  await setImmediate()
+  const [worker] = workers
+  assert.equal(transfer(from, to, initial), false)
+  attach(owner, request)
+  assert.equal(transfer(from, to, endpoint), false)
+  attach(owner, { ...request, channel: { route: 'sftp', id: 'replacement' } })
+  assert.equal(transfer(from, to, initial), false)
+  assert.equal(worker.messages.length, 2)
+  const current = { ...endpoint, ftpId: 'replacement' }
+  const fail = t.mock.method(worker, 'postMessage', () => { throw new Error('Port closed') })
+  assert.equal(transfer(from, to, current), false)
+  fail.mock.restore()
+  await setImmediate()
+  assert.equal(proxy.sessionOwners.get(endpoint.pid), from)
+  assert.throws(() => attach(other, request), /unavailable/)
+  assert.equal(transfer(from, to, current), true)
 })
 
 test('SSH tabs share a worker with separate document-owned attachment tokens', async t => {

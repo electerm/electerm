@@ -10,23 +10,31 @@ import initWs from './ws'
 const transferKeys = Object.keys(transferTypeMap)
 
 class Sftp {
-  async init (terminalId, port, session) {
-    const id = generate()
+  async init (terminalId, port, session, resumeFtpId) {
+    const id = resumeFtpId || generate()
     const ws = await initWs('sftp', id, terminalId, undefined, port, session)
     this.ws = ws
     this.id = id
     this.terminalId = terminalId
     this.port = port
-    ws.s({
-      action: 'sftp-new',
-      id,
-      type: this.type,
-      terminalId
-    })
+    if (resumeFtpId) {
+      const uid = generate()
+      this.account = await new Promise((resolve, reject) => {
+        ws.once(reply => resolve(reply.data), uid, reject)
+        ws.s({ action: 'ftp-resume', uid })
+      })
+    } else {
+      ws.s({
+        action: 'sftp-new',
+        id,
+        type: this.type,
+        terminalId
+      })
+    }
     const th = this
-    this.ws = ws
     keys.forEach(func => {
       th[func] = async (...args) => {
+        if (this.moving) throw new Error('The FTP tab is moving. Try again after the move.')
         if (transferKeys.includes(func)) {
           return Transfer({
             sftpId: id,
@@ -76,9 +84,9 @@ class Sftp {
   }
 }
 
-export default async (terminalId, type = 'sftp', port, session) => {
+export default async (terminalId, type = 'sftp', port, session, resumeFtpId) => {
   const sftp = new Sftp()
   sftp.type = type
-  await sftp.init(terminalId, port, session)
+  await sftp.init(terminalId, port, session, resumeFtpId)
   return sftp
 }

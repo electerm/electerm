@@ -1,11 +1,14 @@
 const { _electron: electron, test, expect } = require('@playwright/test')
 const { Server, utils } = require('@electerm/ssh2')
+const FtpSrv = require('@electerm/ftp-srv')
+const { randomInt } = require('node:crypto')
 const { once } = require('node:events')
 const fs = require('node:fs')
 const http = require('node:http')
 const os = require('node:os')
 const path = require('node:path')
 const { isolatedAppOptions } = require('./common/isolated-app-options')
+const appOptions = require('./common/app-options')
 const { attachSftp } = require('../integration/lib/ssh-test-server')
 
 // Proxy one attachment so the test can interrupt the port independently of
@@ -211,6 +214,176 @@ test('desktop control, shells, SFTP and downloads work with network WebSockets b
     for (const client of clients) client.end()
     await new Promise(resolve => server.close(resolve))
     fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('FTP keeps its worker, account and folders on detach and drop into an existing window', async () => {
+  test.setTimeout(90000)
+  const local = path.join(appOptions.env.TEMP, 'local')
+  const remote = path.join(appOptions.env.TEMP, 'remote')
+  fs.mkdirSync(local)
+  fs.mkdirSync(path.join(remote, 'folder'), { recursive: true })
+  fs.writeFileSync(path.join(remote, 'folder', 'sample.txt'), 'sample')
+  fs.writeFileSync(path.join(remote, 'folder', 'other.txt'), 'other')
+  const pasv = randomInt(20000, 48000)
+  const server = new FtpSrv({
+    url: 'ftp://127.0.0.1:0',
+    pasv_url: '127.0.0.1',
+    pasv_min: pasv,
+    pasv_max: pasv + 32,
+    endOnProcessSignal: false,
+    log: { child () { return this }, info () {}, debug () {}, trace () {}, warn () {}, error () {} }
+  })
+  let logins = 0
+  let holdDownload = false
+  let resume
+  server.on('login', ({ username, password }, resolve, reject) => {
+    logins++
+    if (username !== 'tester' || password !== 'fixture') return reject(new Error('Invalid account'))
+    if (holdDownload) {
+      holdDownload = false
+      resume = () => resolve({ root: remote })
+    } else resolve({ root: remote })
+  })
+  await server.listen()
+  let app
+  try {
+    app = await electron.launch(appOptions)
+    const first = await app.firstWindow()
+    await first.waitForFunction(() => window.store?.configLoaded && window.et.wsOpened && window.store.activeTabId)
+    const id = await first.evaluate(port => window.store.addTab({
+      type: 'ftp', host: '127.0.0.1', port, user: 'tester', password: 'fixture', startDirectory: '/'
+    }), server.server.address().port)
+    const tab = `.v1 .tab[data-id="${id}"]`
+    const listing = page => page.locator('.session-current .file-list.remote')
+    await expect(listing(first).locator('.real-file-item[title="folder"]')).toBeVisible({ timeout: 15000 })
+    const token = await first.evaluate(async ({ id, local }) => {
+      const pane = window.refs.get('sftp-' + id)
+      await Promise.all([pane.localList(false, local), pane.remoteList(false, '/folder')])
+      // Only the worker still has the original credentials.
+      window.store.updateTab(id, { password: '' })
+      return pane.sessionEndpoint.attachToken
+    }, { id, local })
+    expect(token).toBeTruthy()
+    const check = async page => {
+      await expect(listing(page).locator('.real-file-item[title="sample.txt"]')).toBeVisible({ timeout: 15000 })
+      await expect(page.locator('.session-current .sftp-local-section .sftp-title input')).toHaveValue(local)
+      await expect(page.locator('.session-current .sftp-remote-section .sftp-title input')).toHaveValue('/folder')
+      expect(await page.evaluate(id => {
+        const pane = window.refs.get('sftp-' + id)
+        return [window.store.activeTabId, pane.props.tab.sftpCreated, pane.sessionEndpoint.attachToken]
+      }, id)).toEqual([id, true, token])
+    }
+    await check(first)
+    // A completed upload can still have a debounced refresh queued when
+    // its transfer leaves the queue. The snapshot must include that result.
+    fs.writeFileSync(path.join(remote, 'folder', 'uploaded.txt'), 'uploaded')
+    // A late editor save cannot start while the destination is claiming
+    // the tab. A rejected offer leaves the source's file channel usable.
+    const rejected = await first.evaluate(async id => {
+      const run = window.pre.runGlobalAsync
+      const pane = window.refs.get('sftp-' + id)
+      const confirm = pane.confirmDelete
+      let error
+      const listed = []
+      window.pre.runGlobalAsync = async (name, ...args) => {
+        if (name === 'offerTab' && args[1]) {
+          listed.push(args[1].snapshot.remoteFiles.some(file => file.name === 'uploaded.txt'))
+          await pane.sftp.writeFile('/late.txt', 'late')
+            .catch(err => { error = err.message })
+        }
+        return run(name, ...args)
+      }
+      try {
+        window.store.remoteList(id)
+        const moved = await window.store.moveTabToWindow(id, 'expired-ticket')
+        // Start another move during deletion, before its delayed refresh.
+        pane.confirmDelete = async () => true
+        const removing = pane.delFiles('remote', [pane.state.remote.find(f => f.name === 'uploaded.txt')])
+        await window.store.moveTabToWindow(id, 'expired-ticket')
+        await removing
+        return { moved, listed, error }
+      } finally {
+        pane.confirmDelete = confirm
+        window.pre.runGlobalAsync = run
+      }
+    }, id)
+    expect(rejected).toEqual({ moved: false, listed: [true, false], error: 'The FTP tab is moving. Try again after the move.' })
+    expect(fs.existsSync(path.join(remote, 'late.txt'))).toBe(false)
+    const read = page => page.evaluate(id => window.refs.get('sftp-' + id).sftp.readFile('/folder/sample.txt'), id)
+    expect(await read(first)).toBe('sample')
+    const hidden = await first.evaluate(id => {
+      const pane = window.refs.get('sftp-' + id)
+      const hidden = !pane.state.remoteShowHiddenFile
+      pane.toggleShowHiddenFile('remote')
+      pane.setState({ remoteKeyword: 'sample' })
+      return hidden
+    }, id)
+    const checkFilter = async page => {
+      await expect(page.locator('.session-current .sftp-remote-section .sftp-keyword-bar-text')).toHaveValue('sample')
+      await expect(listing(page).locator('.real-file-item[title="other.txt"]')).toHaveCount(0)
+      expect(await page.evaluate(id => window.refs.get('sftp-' + id).state.remoteShowHiddenFile, id)).toBe(hidden)
+    }
+    await checkFilter(first)
+
+    // FTP authenticates for each operation, including LIST. Moving the
+    // existing listing must not contact the server.
+    const beforeDetach = logins
+    const opened = app.waitForEvent('window')
+    expect(await first.evaluate(id => window.store.moveTabToNewWindow(id), id)).toBe(true)
+    const detached = await opened
+    await expect(first.locator(tab)).toHaveCount(0)
+    await check(detached)
+    await checkFilter(detached)
+    expect(logins).toBe(beforeDetach)
+
+    // Hold the real download in login while trying to move its tab again.
+    const toPath = path.join(local, 'download.txt')
+    holdDownload = true
+    await detached.evaluate(({ id, toPath }) => window.store.addTransferList([{
+      id: 'download',
+      tabId: id,
+      typeFrom: 'remote',
+      typeTo: 'local',
+      fromPath: '/folder/sample.txt',
+      toPath,
+      fromFile: { size: 6 }
+    }]), { id, toPath })
+    await expect.poll(() => !!resume).toBe(true)
+    expect(await detached.evaluate(id => window.store.moveTabToNewWindow(id), id)).toBe(false)
+    expect(app.windows()).toHaveLength(2)
+    resume()
+    await expect.poll(() => detached.evaluate(() => window.store.fileTransfers.length)).toBe(0)
+    expect(fs.readFileSync(toPath, 'utf8')).toBe('sample')
+
+    const beforeDrop = logins
+    const payload = await detached.locator(tab).evaluate(el => {
+      const dataTransfer = new window.DataTransfer()
+      el.dispatchEvent(new window.DragEvent('dragstart', { bubbles: true, dataTransfer }))
+      return dataTransfer.getData('fromTab')
+    })
+    expect(payload).not.toContain(token)
+    await first.locator('.v1 .tab').first().evaluate((el, payload) => {
+      const dataTransfer = new window.DataTransfer()
+      dataTransfer.setData('fromTab', payload)
+      el.dispatchEvent(new window.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }))
+    }, payload)
+    await expect(detached.locator(tab)).toHaveCount(0, { timeout: 15000 })
+    await check(first)
+    await checkFilter(first)
+    expect(logins).toBe(beforeDrop)
+    await first.locator('.session-current .sftp-remote-section .sftp-keyword-bar-text').press('Escape')
+    await expect(listing(first).locator('.real-file-item[title="other.txt"]')).toBeVisible()
+    const closed = detached.waitForEvent('close')
+    await detached.evaluate(() => { window.pre.runGlobalAsync('closeApp', 'exit') })
+    await closed
+    expect(await read(first)).toBe('sample')
+    fs.writeFileSync(path.join(remote, 'folder', 'new.txt'), 'new')
+    await first.evaluate(id => window.refs.get('sftp-' + id).remoteList(), id)
+    await expect(listing(first).locator('.real-file-item[title="new.txt"]')).toBeVisible()
+  } finally {
+    await app?.close()
+    await server.close()
   }
 })
 
