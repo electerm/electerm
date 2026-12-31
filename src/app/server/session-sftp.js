@@ -368,7 +368,7 @@ class Sftp extends TerminalBase {
   }
 
   /**
-   * touch a file
+   * create an empty file, fails when the name is already taken
    *
    * @param {String} remotePath
    * https://github.com/mscdex/ssh2/blob/master/SFTP.md
@@ -390,9 +390,14 @@ class Sftp extends TerminalBase {
 
   openFile = (remotePath) => {
     return new Promise((resolve, reject) => {
-      this.sftp.open(remotePath, 'w', (err, fd) => {
+      this.sftp.open(remotePath, 'wx', (err, fd) => {
         if (err) {
-          return reject(err)
+          // SFTP v3 has no status for a taken name, OpenSSH sends FAILURE (4).
+          if (err.code !== 4 && err.code !== 11) return reject(err)
+          return this.lstat(remotePath).then(
+            () => reject(new Error(`File already exists: ${remotePath}`)),
+            () => reject(err)
+          )
         }
         resolve(fd)
       })

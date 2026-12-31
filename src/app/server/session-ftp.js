@@ -198,7 +198,14 @@ class Ftp extends TerminalBase {
         this.push(null)
       }
     })
-    await this.withOperationClient(client => client.uploadFrom(emptyStream, remotePath))
+    await this.withOperationClient(async client => {
+      // STOR replaces an existing file and FTP has no exclusive create.
+      const list = await client.list(path.dirname(remotePath))
+      if (list.some(item => item.name === path.basename(remotePath))) {
+        throw new Error(`File already exists: ${remotePath}`)
+      }
+      await client.uploadFrom(emptyStream, remotePath)
+    })
     return 1
   }
 
