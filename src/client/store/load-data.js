@@ -318,9 +318,10 @@ export default (Store) => {
     const { store } = window
     store.initLoadingData = true
     try {
-      const startup = window.et.desktopStartup
+      const profile = observeProfile(store)
+      const preload = window.et.desktopStartup
       delete window.et.desktopStartup
-      const profile = observeProfile(store, startup)
+      const startup = preload && await preload.take()
       const names = profile ? desktopDbNames : dbNames
       // Dispatch init first to authorize this document. The DB read still
       // overlaps the common websocket handshake inside initApp.
