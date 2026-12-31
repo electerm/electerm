@@ -80,6 +80,36 @@ test('a move waits for a complete UTF-8 character and a complete ANSI sequence',
   assert.equal(line.getCell(2).getFgColor(), 1)
 })
 
+test('cursor queries parsed during a move reach the resuming shell exactly once', async t => {
+  const { Terminal } = require('@xterm/headless')
+  for (const cancel of [true, false]) {
+    const term = new Terminal({ allowProposedApi: true })
+    t.after(() => term.dispose())
+    const { addon, sent } = await expectTerminal(t, {}, term)
+    const reports = []
+    term.parent.sendControl = data => reports.push(data)
+    term.onData(addon.sendToServer)
+    addon.writeToTerminal('\x1b[6n')
+    addon._socket.moving = true
+    await new Promise(resolve => addon._drainOutput(resolve))
+    addon.sendToServer('ignored')
+    assert.deepEqual(sent, [])
+    assert.deepEqual(reports, [])
+    if (cancel) {
+      addon._socket.moving = false
+      addon.flushMoveReports()
+      addon.flushMoveReports()
+    } else {
+      const target = await expectTerminal(t)
+      target.addon.term.parent.sendControl = data => reports.push(data)
+      target.addon.restoreMoveInputState(addon.getMoveInputState())
+      target.addon.flushMoveReports()
+      assert.deepEqual(target.sent, [])
+    }
+    assert.deepEqual(reports, ['\x1b[1;1R'])
+  }
+})
+
 test('Expect finds literal text anywhere in a split, colored prompt', async t => {
   const { queue, addon, sent } = await expectTerminal(t)
   const result = queue.runExpectSteps({ prompt: '[Continue?]', response: 'yes' }, addon, () => {
@@ -997,6 +1027,52 @@ test('resizing with a pending drain preserves the acknowledgement and following 
   term.resize(term.cols + 1, term.rows)
   assert.equal(parsed.mock.callCount(), 1)
   assert.equal(term.buffer.active.getLine(0).translateToString(true), 'beforeafter')
+})
+
+test('moving waits for the last byte of a multibyte character without flushing the decoder', async t => {
+  for (const [encoding, bytes] of [
+    ['utf-16le', [0x41, 0]],
+    ['utf-16le', [0x3d, 0xd8, 0, 0xde]],
+    ['utf-16be', [0xd8, 0x3d, 0xde, 0]],
+    ['gbk', [0xd6, 0xd0]],
+    ['gb18030', [0x81, 0x30, 0x81, 0x30]],
+    ['big5', [0xa4, 0xa4]],
+    ['shift-jis', [0x82, 0xa0]],
+    ['euc-jp', [0xa4, 0xa2]],
+    ['euc-kr', [0xb0, 0xa1]]
+  ]) {
+    const { addon, written } = await makeAddon()
+    t.after(() => addon.dispose())
+    addon._socket.route = 'terminals'
+    addon.decoder = new TextDecoder(encoding)
+    const data = Uint8Array.from(bytes)
+    for (let i = 0; i < data.length; i++) {
+      addon.onMsg({ data: data.subarray(i, i + 1) })
+      assert.equal(addon.hasPartialOutput(), i < data.length - 1, encoding + ' byte ' + i)
+    }
+    addon.onMsg({ data })
+    assert.equal(addon.hasPartialOutput(), false)
+    assert.equal(written.join(''), new TextDecoder(encoding).decode(data).repeat(2))
+  }
+})
+
+test('an ISO-2022-JP shift blocks moves until an ASCII reset or a decoder change', async t => {
+  const { addon, written } = await makeAddon()
+  t.after(() => addon.dispose())
+  addon._socket.route = 'terminals'
+  addon.decoder = new TextDecoder('iso-2022-jp')
+  for (const part of ['\x1b$B', '$"', '\x1b', '(']) {
+    addon.onMsg({ data: Buffer.from(part) })
+    assert.equal(addon.hasPartialOutput(), true)
+  }
+  addon.onMsg({ data: Buffer.from('BA') })
+  assert.equal(addon.hasPartialOutput(), false)
+  assert.equal(written.join(''), 'あA')
+  addon.onMsg({ data: Buffer.from('\x1b$B') })
+  assert.equal(addon.hasPartialOutput(), true)
+  addon.decoder = new TextDecoder('windows-1250')
+  addon.onMsg({ data: Buffer.from('B') })
+  assert.equal(addon.hasPartialOutput(), false)
 })
 
 test('serial encoding replies separate in-flight bytes from newly encoded output', async () => {

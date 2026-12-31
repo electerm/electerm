@@ -25,9 +25,9 @@ import { KeywordHighlighterAddon } from '../highlight-addon.js'
 import {
   createTerminalReloadState,
   getAlternateBufferSnapshot,
-  serializeForMove,
   shouldCaptureTerminalReloadState
 } from '../ssh-reload-state.js'
+import { serializeForMove, restoreMovedScreen } from '../terminal-move.js'
 import { getStartupDirectory } from '../startup-directory.js'
 import { captureBroadcastTargets, broadcastToTargets } from '../startup-broadcast.js'
 import {
@@ -107,9 +107,7 @@ export const socketMixin = {
     // The same shell (including a full-screen application) will continue
     // writing, so preserve both buffers and modes, irrespective of reload prefs.
     return {
-      screen: serializeForMove(this.term, this.serializeAddon),
-      cols: this.term.cols,
-      rows: this.term.rows,
+      ...serializeForMove(this.term, this.serializeAddon),
       files: pick(refs.get('sftp-' + this.props.tab.id)?.state, ['localPath', 'remotePath']),
       initialCwd: this.initialCwd,
       localShell: this.localShell,
@@ -134,8 +132,7 @@ export const socketMixin = {
     if (tab.enableSsh !== false) await loadAttachAddon()
     if (this.onClose) return
     // Restore at the original dimensions before fitting the new pane.
-    term.resize(snapshot.cols, snapshot.rows)
-    if (snapshot.screen) await new Promise(resolve => term.write(snapshot.screen, resolve))
+    await restoreMovedScreen(term, snapshot)
     if (this.onClose) return
     const endpoint = await window.pre.runGlobalAsync('claimTab', ticket, true)
     pendingTabMoves.delete(tab)
@@ -364,6 +361,7 @@ export const socketMixin = {
       socket.addEventListener('reattaching', () => this.setState({ reattaching: true }))
       socket.addEventListener('reattached', () => {
         this.setState({ reattaching: false })
+        this.attachAddon?.flushMoveReports()
         if (this.supportsLocalCwd) this.setLocalCwdFollow(this.props.sftpPathFollowSsh)
       })
     }

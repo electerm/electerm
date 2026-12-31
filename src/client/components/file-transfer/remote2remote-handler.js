@@ -11,7 +11,7 @@ export default class Remote2RemoteHandler {
   }
 
   start () {
-    const { fromFile, sourceTabId, sourceHost, title, tabType } = this.props
+    const { fromFile, sourceTabId, targetTabId, sourceHost, title, tabType } = this.props
     this.downloadId = uid()
     window.store.addTransferList([{
       id: this.downloadId,
@@ -20,6 +20,8 @@ export default class Remote2RemoteHandler {
       fromPath: fileEntryPath(fromFile),
       toPath: this.tempPath,
       tabId: sourceTabId,
+      // The second stage still needs this tab in the current window.
+      targetTabId,
       host: sourceHost,
       title,
       tabType,

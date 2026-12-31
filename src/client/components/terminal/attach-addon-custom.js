@@ -40,6 +40,21 @@ function missingUtf8Bytes (bytes, previous) {
   return Math.max(0, size - (bytes.length - i))
 }
 
+const multibyteEncodings = new Set([
+  'utf-16le', 'utf-16be', 'gbk', 'gb18030', 'big5', 'euc-jp', 'euc-kr', 'shift_jis'
+])
+
+// ISO-2022-JP can stay shifted for many complete characters. Only an
+// explicit ESC ( B returns to the initial ASCII state, even across packets.
+function iso2022State (bytes, previous) {
+  const esc = bytes.lastIndexOf(0x1b)
+  let state = esc < 0 ? previous : 'escape'
+  let i = esc + 1
+  if (state === 'escape' && i < bytes.length) state = bytes[i++] === 0x28 ? 'parenthesis' : 'shifted'
+  if (state === 'parenthesis' && i < bytes.length) state = bytes[i] === 0x42 ? 0 : 'shifted'
+  return state
+}
+
 const CSI = `(?:${ESC}\\[|\x9b)`
 const SCREEN_SWITCH = new RegExp(`${CSI}\\?(?:[0-9]+;)*0*(?:47|1047|1049)(?:;[0-9]+)*[hl]`)
 // DECSC/DECRC and their aliases save more than the cursor. They also
@@ -944,11 +959,24 @@ export default class AttachAddonCustom {
         // would turn each partial fragment into U+FFFD instead of carrying the
         // trailing bytes over to the next chunk and reassembling the char.
         const bytes = new Uint8Array(data)
-        str = this.decoder.decode(bytes, { stream: true })
-        if (this._socket.route === 'terminals' && this.decoder.encoding === 'utf-8') {
-          const previous = this._utf8Decoder === this.decoder ? this._missingUtf8 : 0
-          this._missingUtf8 = missingUtf8Bytes(bytes, previous)
-          this._utf8Decoder = this.decoder
+        const { decoder } = this
+        const desktop = this._socket.route === 'terminals'
+        if (this._trackedDecoder !== decoder) {
+          this._decoderPending = 0
+          this._trackedDecoder = decoder
+        }
+        if (desktop && bytes.length && multibyteEncodings.has(decoder.encoding)) {
+          // Let the actual decoder decide if the last byte completes a
+          // character. Never flush it to check, which would lose its carry
+          // on cancellation. An invalid sequence is ambiguous, so wait.
+          const prefix = bytes.length > 1 ? decoder.decode(bytes.subarray(0, -1), { stream: true }) : ''
+          const last = decoder.decode(bytes.subarray(-1), { stream: true })
+          this._decoderPending = !last || last.includes('\ufffd')
+          str = prefix + last
+        } else {
+          str = decoder.decode(bytes, { stream: true })
+          if (desktop && decoder.encoding === 'utf-8') this._decoderPending = missingUtf8Bytes(bytes, this._decoderPending)
+          if (desktop && decoder.encoding === 'iso-2022-jp') this._decoderPending = iso2022State(bytes, this._decoderPending)
         }
       } catch (e) {
         str = ''
@@ -1218,7 +1246,15 @@ export default class AttachAddonCustom {
 
   sendToServer = (data) => {
     // A rejected Ctrl+C or Enter must not clear the guard on hidden input.
-    if (this._socket.moving) return false
+    if (this._socket.moving) {
+      // xterm can still answer a terminal query while draining the last
+      // write. Its response belongs to the same shell, whoever resumes it.
+      if (this._pendingWrite && isTerminalReport(data)) {
+        this.moveReports ??= []
+        this.moveReports.push(data)
+      }
+      return false
+    }
     // Keep upstream recognition of xterm reports so ConPTY is not blocked by the input gate.
     if (isTerminalReport(data)) {
       this._sendData(data, false, true)
@@ -1311,22 +1347,30 @@ export default class AttachAddonCustom {
   // sequence. Only move at a boundary where a new parser can take over.
   hasPartialOutput () {
     const parser = this.term?._core?._inputHandler?._parser
-    return (this._utf8Decoder === this.decoder && this._missingUtf8 > 0) ||
+    return (this._trackedDecoder === this.decoder && !!this._decoderPending) ||
       parser?.currentState !== parser?.initialState
   }
 
   // A redraw at another window size invalidates the old prompt baseline.
-  // Carry only the guard flags, never hidden keystrokes or a pending reply.
+  // Never copy hidden keystrokes or pending authentication replies.
   getMoveInputState () {
     return {
       pending: this._pendingInputUnknown || this._lineHasUnsubmittedInput() || this._isAuthPrompt(),
-      password: this._passwordPromptDetected
+      password: this._passwordPromptDetected,
+      reports: this.moveReports
     }
   }
 
-  restoreMoveInputState ({ pending, password }) {
+  flushMoveReports (reports = this.moveReports) {
+    this.moveReports = null
+    // Bypass input broadcast and command history for these terminal replies.
+    if (reports) for (const data of reports) this.term.parent.sendControl(data)
+  }
+
+  restoreMoveInputState ({ pending, password, reports }) {
     this._pendingInputUnknown = pending
     this._passwordPromptDetected = password
+    this.flushMoveReports(reports)
   }
 
   _checkKeepalive = () => {

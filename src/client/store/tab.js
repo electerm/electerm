@@ -42,14 +42,17 @@ function captureSshSessionState (tab, config) {
     : undefined
 }
 
-function confirmMoveReconnect (tab) {
+function confirmTabMove (tab, reconnect, editing) {
+  const warnings = []
+  if (reconnect) warnings.push('Moving this tab will disconnect the current session and reconnect in the other window.')
+  if (editing) warnings.push('Moving this tab stops syncing files opened in external editors. Save and close those files first, then reopen them in the new window.')
   return new Promise(resolve => {
     Modal.confirm({
       title: createTitle(tab),
       nativeDialog: true,
       focusCancel: true,
-      content: 'Moving this tab will disconnect the current session and reconnect in the other window.',
-      okText: 'Reconnect',
+      content: warnings.join(' '),
+      okText: reconnect ? 'Reconnect' : 'Move tab',
       cancelText: window.translate('cancel'),
       onOk: () => resolve(true),
       onCancel: () => resolve(false)
@@ -268,6 +271,7 @@ export default Store => {
     const cancel = () => ticket ? pre.runGlobalAsync('offerTab', ticket, null) : false
     if (!source || movingTabs.has(tabId) || pendingTabMoves.has(source)) return cancel()
 
+    const remoteEditors = () => refs.get('sftp-' + tabId)?.remoteEditors
     const canMove = () => {
       // WebRTC peers and active file transfers have renderer-local state.
       if (refs.get('remote-viewer-' + tabId)) {
@@ -278,7 +282,7 @@ export default Store => {
       // The selected files already belong to this renderer while it waits
       // for the remote command to start the transfer handshake.
       const clients = [term?.zmodemClient, term?.trzszClient, term?.xmodemClient]
-      if (store.fileTransfers.some(t => t.tabId === tabId || t.localTabId === tabId) ||
+      if (store.fileTransfers.some(t => t.tabId === tabId || t.localTabId === tabId || t.targetTabId === tabId) ||
           clients.some(c => c?.isActive || c?.pendingMcpSelection)) {
         message.warning('Wait for file transfers to finish before moving this tab.')
         return false
@@ -286,6 +290,7 @@ export default Store => {
       return store.tabs.includes(source)
     }
     let socket
+    let editors
     let moved = false
     movingTabs.add(tabId)
     try {
@@ -307,7 +312,10 @@ export default Store => {
       const needsReconnect = () => (remoteDesktopTypes.has(source.type) || source.type === terminalFtpType) &&
         isTabInUse(source)
       const reconnect = needsReconnect()
-      if (reconnect && (!await confirmMoveReconnect(source) || !canMove())) return cancel()
+      editors = remoteEditors()
+      const editing = editors?.hasEdits()
+      editors?.setMoving(true)
+      if ((reconnect || editing) && (!await confirmTabMove(source, reconnect, editing) || !canMove())) return cancel()
       if (!ticket) {
         ticket = await pre.runGlobalAsync('moveTabToNewWindow', position)
         // Login can take arbitrarily long. Keep typing and receiving output
@@ -332,6 +340,17 @@ export default Store => {
         socket = term.socket
         if (!await socket.suspendForMove() || !ready()) return cancel()
       }
+      // Login or draining the terminal may have given a new editor time to
+      // open. Never retire an unconfirmed watcher, even for a file-only tab.
+      if (editors !== remoteEditors()) {
+        editors?.setMoving(false)
+        editors = remoteEditors()
+        if (editors?.hasEdits()) {
+          message.warning('An external editor opened during the move. Try moving this tab again.')
+          return cancel()
+        }
+        editors?.setMoving(true)
+      }
       const tab = deepCopy(source)
       delete tab._reloadState
       delete tab.isTransporting
@@ -347,7 +366,7 @@ export default Store => {
         if (state) tab._reloadState = state
       }
       moved = await pre.runGlobalAsync('offerTab', ticket, offer)
-      if (!moved && reconnect) message.warning('The tab could not be moved. The original session is still open.')
+      if (!moved && (reconnect || editing)) message.warning('The tab could not be moved. The original session is still open.')
       if (moved) socket?.finishMove(true)
       if (moved && store.tabs.includes(source) && !refs.get('remote-viewer-' + tabId)) {
         // An SFTP-only tab's lifetime now belongs to the receiving window.
@@ -359,6 +378,7 @@ export default Store => {
       store.onError(err)
       return cancel()
     } finally {
+      if (!moved) editors?.setMoving(false)
       if (!moved) socket?.finishMove(false)
       movingTabs.delete(tabId)
     }

@@ -170,6 +170,27 @@ test('a save between the initial revision and the first poll reaches the server'
   assert.deepEqual(errors, [])
 })
 
+test('a pending tab move blocks new editors but keeps existing watchers alive on cancellation', async t => {
+  const { session, opened, writes, saved, errors } = await fixture(t)
+  assert.equal(session.hasEdits(), false)
+  const launching = session.open(file, 'code')
+  assert.equal(session.hasEdits(), true)
+  await launching
+  session.setMoving(true)
+  const other = { ...file, path: '/srv' }
+  await session.open(other, 'code')
+  assert.equal(opened.length, 1)
+  assert.match(errors[0].message, /finish moving/)
+  session.setMoving(false)
+  fs.writeFileSync(opened[0][0], 'saved after cancellation')
+  await until(() => saved.length)
+  assert.deepEqual(writes, [['/etc/config.txt', 'saved after cancellation', file.mode]])
+  await session.open(other, 'code')
+  assert.equal(opened.length, 2)
+  session.close()
+  assert.equal(session.hasEdits(), false)
+})
+
 test('opening and saving a UNC-like basename keep the remote directory', async t => {
   const { session, opened, writes, saved, errors } = await fixture(t)
   const name = '\\\\notes.txt'

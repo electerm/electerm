@@ -49,6 +49,7 @@ const e = window.translate
 export default class Sftp extends Component {
   constructor (props) {
     super(props)
+    const paths = pendingTabMoves.get(props.tab)?.snapshot.files
     this.state = {
       id: props.id || generate(),
       selectedFiles: new Set(),
@@ -57,7 +58,11 @@ export default class Sftp extends Component {
       lastClickedFile: null,
       onEditFile: false,
       ...this.defaultState(),
-      ...pendingTabMoves.get(props.tab)?.snapshot.files,
+      ...paths,
+      // Listing a restored path is a refresh, so the address fields need
+      // the committed paths before that first listing arrives.
+      localPathTemp: paths?.localPath || '',
+      remotePathTemp: paths?.remotePath || '',
       loadingSftp: false,
       synchronizedBrowsing: false,
       inited: false,

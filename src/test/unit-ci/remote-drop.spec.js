@@ -28,6 +28,7 @@ test('remote copies advance without transfer history and release the temporary f
   const { handler, jobs, removed, done } = await fixture(t)
   const [download] = jobs
   assert.equal(download.tabId, 'source')
+  assert.equal(download.targetTabId, 'destination')
   assert.equal(download.fromPath, '/src/a:b.txt')
   handler.onStepEnd(download.id, true)
   handler.onStepEnd(download.id, false) // completed queue row unmounted
