@@ -554,7 +554,8 @@ function initIpc () {
     // Quit must wait for cleanup if the window closes during a paste.
     stageChatImage: (documents, id, ...args) =>
       profile.enqueue(() => stageChatImage(documents, id, ...args)),
-    discardChatImage: (documents, id, name) => discardChatImage(id, name),
+    // Closing the panel can release its drafts while a send is still reading them.
+    discardChatImage: (documents, id, name) => profile.enqueue(() => discardChatImage(id, name)),
     saveAIChatImageTurn: (documents, id, row) => {
       if (!documents.isAuthorized(id)) throw new Error('auth required')
       return writeProfile(documents.owner(id), 'aiChatHistory', () => saveAIChatImageTurn(row, id))

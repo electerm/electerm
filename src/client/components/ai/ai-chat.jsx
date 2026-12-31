@@ -185,13 +185,13 @@ export default function AIChat (props) {
     if (added.length) setAttachments(arr => arr.concat(added))
   }
 
-  const handleSubmit = useCallback(async function (event) {
+  const submitMessage = useCallback(async function ({ prompt, attachments = [], event, fromComposer }) {
     const { store } = window
     if (store.aiConfigMissing()) {
       store.toggleAIConfig()
       return
     }
-    if (savingRef.current || submitDisabled || (isAgent && store.agentRunning)) return
+    if (savingRef.current || (fromComposer && submitDisabled) || (isAgent && store.agentRunning)) return
     if (!prompt.trim() && !attachments.length) return
 
     // Browsers need a user gesture, before any attachment saves or AI calls.
@@ -241,11 +241,17 @@ export default function AIChat (props) {
     // Reassign rather than push: the store only notifies on a property write,
     // and the transcript is keyed off the array identity.
     store.aiChatHistory = [...store.aiChatHistory, chatEntry].slice(-MAX_HISTORY)
-    setPrompt('')
-    discardPastedImages(pastedImages.current)
-    setAttachments([])
+    if (fromComposer) {
+      setPrompt('')
+      discardPastedImages(pastedImages.current)
+      setAttachments([])
+    }
     startChatRequest(chatEntry, requestConfig)
-  }, [prompt, attachments, mode, submitDisabled])
+  }, [mode, submitDisabled])
+
+  function handleSubmit (event) {
+    return submitMessage({ prompt, attachments, event, fromComposer: true })
+  }
 
   function renderHistory () {
     if (props.showChatSessions) {
@@ -341,12 +347,12 @@ export default function AIChat (props) {
     refsStatic.add('AIChat', {
       mode,
       setPrompt,
-      handleSubmit
+      submitExplanation: prompt => submitMessage({ prompt })
     })
     return () => {
       refsStatic.remove('AIChat')
     }
-  }, [handleSubmit, mode])
+  }, [submitMessage, mode])
 
   if (props.rightPanelTab !== 'ai') {
     return null

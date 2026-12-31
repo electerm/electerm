@@ -435,11 +435,9 @@ export default Store => {
       requestAgentNotificationPermission(refsStatic.get('AIChat')?.mode ?? ls.getItem(aiChatModeLsKey))
     }
     store.handleOpenAIPanel()
+    // Wait for the lazy panel without submitting the user's current draft.
     setTimeout(() => {
-      refsStatic.get('AIChat')?.setPrompt(`explain terminal output: ${txt}`)
-    }, 500)
-    setTimeout(() => {
-      refsStatic.get('AIChat')?.handleSubmit()
+      refsStatic.get('AIChat')?.submitExplanation(`explain terminal output: ${txt}`)
     }, 1200)
   }
 

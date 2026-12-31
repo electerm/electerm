@@ -22,6 +22,29 @@ describe('AI Config and Suggestions', function () {
     return (await readdir(path.join(testRoot, 'tmp'))).filter(name => name.startsWith('electerm-paste-'))
   }
 
+  // Dispatch paste events without changing the system clipboard.
+  function paste (input, image, text = 'clipboard text') {
+    const clipboardData = new window.DataTransfer()
+    if (text) clipboardData.setData('text/plain', text)
+    if (image) {
+      const bytes = Uint8Array.from(atob(image), c => c.charCodeAt(0))
+      clipboardData.items.add(new File([bytes], 'image.png', { type: 'image/png' }))
+    }
+    const event = new window.ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
+    input.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+
+  async function openChat () {
+    await ai.configure(client, { apiPathAI: '/images/chat/completions' })
+    await client.click('.terminal-footer-ai .ai-icon')
+    const chat = client.locator('.ai-chat-container')
+    await chat.locator('.new-chat-btn').click()
+    const composer = chat.getByRole('textbox', { name: 'Chat message' })
+    const send = chat.getByRole('button', { name: 'Send message' })
+    return { chat, composer, send }
+  }
+
   it.beforeEach(async () => {
     testRoot = await mkdtemp(path.join(tmpdir(), 'electerm-ai-chat-'))
     const options = isolatedAppOptions(testRoot)
@@ -42,24 +65,8 @@ describe('AI Config and Suggestions', function () {
   })
 
   it('pastes clipboard images as temporary attachments and leaves text paste alone', async () => {
-    await ai.configure(client, { apiPathAI: '/images/chat/completions' })
-    await client.click('.terminal-footer-ai .ai-icon')
-    const chat = client.locator('.ai-chat-container')
-    await chat.locator('.new-chat-btn').click()
-    const composer = chat.getByRole('textbox', { name: 'Chat message' })
+    const { chat, composer, send } = await openChat()
     await composer.fill('Explain this')
-    // Dispatch paste events without changing the system clipboard.
-    const paste = (input, image, text = 'clipboard text') => {
-      const clipboardData = new window.DataTransfer()
-      if (text) clipboardData.setData('text/plain', text)
-      if (image) {
-        const bytes = Uint8Array.from(atob(image), c => c.charCodeAt(0))
-        clipboardData.items.add(new File([bytes], 'image.png', { type: 'image/png' }))
-      }
-      const event = new window.ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
-      input.dispatchEvent(event)
-      return event.defaultPrevented
-    }
     expect(await composer.evaluate(paste, null)).toBe(false)
     expect(await composer.evaluate(paste, png)).toBe(true)
     // The input context menu must also offer Paste for an image-only clipboard.
@@ -75,7 +82,6 @@ describe('AI Config and Suggestions', function () {
     const tags = chat.locator('.ai-chat-attachments .ant-tag')
     await expect(tags).toHaveCount(2)
     await expect(composer).toHaveValue('Explain this')
-    const send = chat.getByRole('button', { name: 'Send message' })
     await expect(send).toBeEnabled()
     expect(await drafts()).toHaveLength(2)
     await tags.first().locator('.ant-tag-close-icon').click()
@@ -95,6 +101,53 @@ describe('AI Config and Suggestions', function () {
       { type: 'text', text: 'Explain this' },
       { type: 'image_url', image_url: { url: 'data:image/png;base64,' + png } }
     ]])
+  })
+
+  it('keeps a pasted draft out of Explain with AI', async () => {
+    const { chat, composer, send } = await openChat()
+    await composer.fill('Unsent draft')
+    await composer.evaluate(paste, png)
+    await expect(send).toBeEnabled()
+    await client.evaluate(() => { window.store.rightPanelTab = 'info' })
+    await expect(chat).toHaveCount(0)
+    await client.evaluate(() => window.store.explainWithAi('terminal text'))
+    await expect(chat.locator('.ai-answer-text')).toContainText('terminal text')
+    const turn = await client.evaluate(() => window.store.aiChatHistory.at(-1))
+    expect(JSON.parse(turn.response)).toEqual(['explain terminal output: terminal text'])
+    expect(turn.attachments).toEqual([])
+    await expect(composer).toHaveValue('Unsent draft')
+    await expect(chat.locator('.ai-attachment-name')).toHaveCount(1)
+    expect(await drafts()).toHaveLength(1)
+  })
+
+  it('finishes sending a pasted image when the panel closes during the save', async () => {
+    const { chat, composer, send } = await openChat()
+    await composer.evaluate(paste, png)
+    await expect(send).toBeEnabled()
+    // Pause the main process at the file read until the composer unmounts.
+    await electronApp.evaluate(({ app }) => {
+      const fs = process.getBuiltinModule('fs').promises
+      const read = fs.readFile
+      const resume = new Promise(resolve => { app.resumeRead = resolve })
+      fs.readFile = async (filename, ...args) => {
+        if (String(filename).includes('electerm-paste-')) {
+          fs.readFile = read
+          app.readStarted = true
+          await resume
+        }
+        return read(filename, ...args)
+      }
+    })
+    try {
+      await send.click()
+      await expect.poll(() => electronApp.evaluate(({ app }) => app.readStarted)).toBe(true)
+      await client.locator('.right-side-panel-close').click()
+      await expect(chat).toHaveCount(0)
+    } finally {
+      await electronApp.evaluate(({ app }) => app.resumeRead())
+    }
+    await expect.poll(() => client.evaluate(() => window.store.aiChatHistory.at(-1)?.response || '')).toContain(png)
+    await expect.poll(drafts).toHaveLength(0)
   })
 
   it('waits for an unfinished clipboard image to be removed when quitting', async () => {
