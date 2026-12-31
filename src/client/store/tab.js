@@ -963,13 +963,14 @@ export default Store => {
 
   // The header can remount during a layout change. Keep its lock and the
   // four-second activity signal read by MCP with the live session instead.
-  Store.prototype.notifyTabOnData = function (tabId) {
+  Store.prototype.notifyTabOnData = function (tabId, at = Date.now()) {
     const { tabActivity, tabs } = window.store
     const current = tabActivity.get(tabId)
-    if (current?.type === 'password' || !tabs.some(t => t.id === tabId)) return
+    const remaining = at + 4000 - Date.now()
+    if (remaining <= 0 || current?.type === 'password' || !tabs.some(t => t.id === tabId)) return
     clearTimeout(current?.timer)
-    const timer = setTimeout(() => tabActivity.delete(tabId), 4000)
-    tabActivity.set(tabId, { type: 'feed', timer })
+    const timer = setTimeout(() => tabActivity.delete(tabId), remaining)
+    tabActivity.set(tabId, { type: 'feed', timer, at })
   }
 
   // The terminal in a tab rang the bell (BEL) or sent a notification message

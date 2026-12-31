@@ -116,6 +116,8 @@ export const socketMixin = {
       encode: this.encode,
       input: this.attachAddon && {
         ...this.attachAddon.getMoveInputState(),
+        feedAt: window.store.tabActivity.get(this.props.tab.id)?.at,
+        nextFeedAt: this.nextFeedAt,
         exitAt: this.isUserTypeExit() ? this.userTypeExitAt : 0
       },
       triggers: this.triggerManager?.engine.getMoveState(),
@@ -164,6 +166,7 @@ export const socketMixin = {
     this.setState(snapshot.logging)
     if (snapshot.tracker.cwd) this.setCwd(snapshot.tracker.cwd)
     const { input, triggers, highlights } = snapshot
+    if (input) this.restoreOutputActivity(input)
     return this.attachSession(term, endpoint, tab, { moved: true, input, triggers, highlights })
   },
 

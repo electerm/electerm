@@ -9,6 +9,8 @@ import { isUnsafeFilename } from '../../../common/file-drop-utils.js'
 import { createCdCommand } from '../ssh-reload-state.js'
 import { serialEncodes, serialEncoding } from '../../bookmark-form/common/encodes.js'
 
+const feedDelay = 1000
+
 /**
  * Everything that writes to the session: the socket attach addon, encoding,
  * quick commands / batch input, and the automation trigger manager that runs
@@ -184,11 +186,35 @@ export const attachMixin = {
       store.unseenTabIds.add(id)
     }
     // Preserve the existing temporary icon and MCP activity signal.
+    if (this.timers.movedFeed) {
+      clearTimeout(this.timers.movedFeed)
+      this.timers.movedFeed = null
+    }
+    this.nextFeedAt = Date.now() + feedDelay
     if (!this._notifyOnDataDebounced) {
       this._notifyOnDataDebounced = debounce(() => {
+        this.nextFeedAt = 0
         window.store.notifyTabOnData(this.props.tab.id)
-      }, 1000)
+      }, feedDelay)
     }
     this._notifyOnDataDebounced()
+  },
+
+  // The previous feed can still be visible while a newer write awaits
+  // its trailing notification. Preserve both deadlines through the move.
+  restoreOutputActivity ({ feedAt, nextFeedAt, password }) {
+    if (password) return
+    const { id } = this.props.tab
+    if (feedAt) window.store.notifyTabOnData(id, feedAt)
+    if (!nextFeedAt) return
+    this.nextFeedAt = nextFeedAt
+    const notify = () => {
+      this.nextFeedAt = 0
+      this.timers.movedFeed = null
+      window.store.notifyTabOnData(id, nextFeedAt)
+    }
+    const remaining = nextFeedAt - Date.now()
+    if (remaining > 0) this.timers.movedFeed = setTimeout(notify, remaining)
+    else notify()
   }
 }

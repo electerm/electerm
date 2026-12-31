@@ -231,10 +231,27 @@ test('moving one shared SSH tab keeps its shell and connection after the source 
     await expect.poll(() => received[0]).toContain('one-reply')
     shells[0].write('cross-')
     await expect.poll(() => source.evaluate(tabId => window.store.mcpGetTerminalOutput({ tabId }).output, id)).toContain('cross-')
+    // Output paused mid-command. A wait in the new window must still see
+    // the original quiet period, even before more data reaches the socket.
+    const running = page => page.evaluate(id => window.store.mcpGetTerminalStatus({ tabId: id }).isRunning, id)
+    const feedAt = await source.evaluate(id => {
+      window.refs.get('term-' + id)._notifyOnDataDebounced.flush()
+      return window.store.tabActivity.get(id).at
+    }, id)
+    expect(await running(source)).toBe(true)
     const opened = app.waitForEvent('window')
     expect(await source.evaluate(id => window.store.moveTabToNewWindow(id), id)).toBe(true)
     await expect(mcpWrite('mcpSendTerminalCommand')).rejects.toThrow(/Tab not found/)
     const target = await opened
+    await target.waitForFunction(id => {
+      const pane = window.refs.get('term-' + id)
+      return pane?.socket?.attached && pane.attachAddon && !pane.resumingMove
+    }, id)
+    expect(await running(target)).toBe(true)
+    expect(await target.evaluate(id => window.store.tabActivity.get(id).at, id)).toBe(feedAt)
+    expect(await target.evaluate(id => window.store.mcpWaitForTerminalIdle({
+      tabId: id, timeout: 200, minWait: 0
+    }), id)).toMatchObject({ timedOut: true, output: expect.stringContaining('cross-') })
     shells[0].write('boundary send-once')
     await expect.poll(() => received[0]).toContain('split-reply')
     await probe(source, sibling, 1, 'still-here')
