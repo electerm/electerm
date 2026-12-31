@@ -15,8 +15,6 @@ import {
 import { showDesktopNotification } from '../../common/desktop-notification'
 import uid from '../../common/uid'
 
-const MAX_ITERATIONS = 150
-
 // A summary request that failed (provider hiccup, rate limit) must not be
 // retried on every following iteration -- that would turn a full window into a
 // call per tool result. Only try again once the estimate has grown by this
@@ -160,12 +158,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
       response: ''
     })
 
-    for (let iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
-      if (isAborted()) {
-        markStopped()
-        return
-      }
-
+    for (let iteration = 0; !isAborted(); iteration++) {
       publishContext(messages, config, lastUsage)
 
       // Auto compression, when the popover toggle is on: the request about to
@@ -348,10 +341,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming,
       }
     }
 
-    setIsStreaming(false)
-    updateChatEntry(chatEntry, {
-      response: accumulatedContent + '\n\n*(Agent reached maximum iterations)*'
-    })
+    markStopped()
   } finally {
     if (abortRef) {
       abortRef.requestId = null
