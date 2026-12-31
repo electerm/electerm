@@ -503,3 +503,21 @@ test('enabling SFTP follow after the initial drain checks the foreground job', a
   assert.match(sent[2], /ELECTERM_SHELL_INTEGRATION/)
   assert.equal(sent[3], '\r')
 })
+
+for (const prompt of ['user@host:/srv$ ', 'Switch(config)#']) {
+  test(`enabling SFTP follow after a move respects the previous session at ${prompt.trim()}`, async t => {
+    const source = await session(t)
+    source.addon.writeToTerminal(prompt)
+    if (prompt.endsWith('$ ')) {
+      source.addon.sendToServer('cat\r')
+      source.addon.writeToTerminal('cat\r\n')
+    }
+    const { addon, queue, sent } = await session(t)
+    addon.restoreMoveInputState(source.addon.getMoveInputState())
+    queue.hasStartupPrompt = async () => false
+    addon.startOutputSuppression = (_, done) => done(true)
+    queue.enqueueShellIntegration(true)
+    await t.waitFor(() => assert.equal(queue.running, false))
+    assert.equal(sent.length, 0)
+  })
+}

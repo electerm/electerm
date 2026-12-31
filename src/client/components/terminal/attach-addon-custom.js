@@ -1364,6 +1364,14 @@ export default class AttachAddonCustom {
       received: this.hasReceivedInitialData,
       prompt: !pending && !awaiting && !tracker?.currentCommand && tracker?.isAtTrackedPrompt(line) ? line : null,
       password: this._passwordPromptDetected,
+      // A challenge can start before suspension and finish after attachment.
+      outputLine: this._lastOutputLine,
+      truncated: this._outputLineTruncated,
+      authAbove: this._authPromptAbove,
+      // Shell integration can still be requested after startup. Preserve
+      // its foreground program and network device checks across the move.
+      pendingUserInput: this.term?.parent?.startupQueue?.pendingUserInput,
+      startupOutput: this._startupOutput,
       reports: this.moveReports
     }
   }
@@ -1374,11 +1382,20 @@ export default class AttachAddonCustom {
     if (reports) for (const data of reports) this.term.parent.sendControl(data)
   }
 
-  restoreMoveInputState ({ pending, awaiting, received, prompt, password, reports }) {
+  restoreMoveInputState ({
+    pending, awaiting, received, prompt, password, outputLine, truncated,
+    authAbove, pendingUserInput, startupOutput, reports
+  }) {
     this._pendingInputUnknown = pending
     this._awaitingOutput = awaiting
     this.hasReceivedInitialData = received
     this._passwordPromptDetected = password
+    this._lastOutputLine = outputLine
+    this._outputLineTruncated = truncated
+    this._authPromptAbove = authAbove
+    this._startupOutput = startupOutput
+    const queue = this.term?.parent?.startupQueue
+    if (queue) queue.pendingUserInput = pendingUserInput
     // The serialized screen omits OSC 633. Only recreate a marker for the
     // same idle, tracked prompt. Never infer readiness from a prompt shape.
     if (prompt && this._readInputLine()?.text.trimEnd() === prompt) {

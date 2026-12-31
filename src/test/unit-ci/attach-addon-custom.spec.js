@@ -1460,6 +1460,25 @@ describe('session keepalive', () => {
     }
   })
 
+  test('keepalive recognizes authentication prompts split across a move', async () => {
+    for (const [prefix, rest] of [['Pass', 'word: '], ['Verification ', 'code:\r\n']]) {
+      const { addon: source } = await makeKeepaliveAddon({ line: prefix })
+      const { addon, sent } = await makeKeepaliveAddon({ line: (prefix + rest).trimEnd() })
+      try {
+        source.writeToTerminal(prefix)
+        addon.restoreMoveInputState(source.getMoveInputState())
+        addon.writeToTerminal(rest)
+        goIdle(addon)
+        addon._checkKeepalive()
+        assert.deepEqual(sent, [])
+        assert.ok(addon._isAuthPrompt())
+      } finally {
+        source.dispose()
+        addon.dispose()
+      }
+    }
+  })
+
   test('delayed echo of history recall after moving is not mistaken for an idle prompt', async () => {
     const { addon: source } = await makeKeepaliveAddon({ line: '$ ' })
     const { addon, sent, state } = await makeKeepaliveAddon()
