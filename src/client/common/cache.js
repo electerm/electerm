@@ -2,7 +2,7 @@
 // keep limit items in cache
 // we persist cache to local storage, so we can keep cache after restart
 
-import { safeGetItem, safeSetItem } from './safe-local-storage.js'
+import { safeGetItem, safeSetItemOnce } from './safe-local-storage.js'
 import safeParse from './parse-json-safe.js'
 
 class MapCache {
@@ -43,7 +43,13 @@ class MapCache {
         value
       })
     }
-    safeSetItem(this.key, JSON.stringify(arr))
+    const data = JSON.stringify(arr)
+    try {
+      safeSetItemOnce(this.key, data)
+    } catch {
+      // Keep suggestions in memory if the write fails, including during
+      // startup when encrypting a trimmed legacy cache can increase its size.
+    }
     for (const listener of this.listeners) listener()
   }
 

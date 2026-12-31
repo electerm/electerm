@@ -32,3 +32,36 @@ test('loading a previously oversized cache keeps only the newest commands', asyn
   assert.deepEqual(cache.get('cmd149'), [149])
   assert.equal(entries().length, 100)
 })
+
+test('a cache that grows during encryption cannot evict terminal sessions or block startup', async t => {
+  const key = 'ai-cmd-suggestion-cache'
+  const saved = JSON.stringify(Array.from({ length: 101 }, (_, i) => ({ key: 'cmd' + i, value: [i] })))
+  const localStorage = {
+    [key]: saved,
+    'term:sess:keep': 'session',
+    getItem (id) { return this[id] },
+    removeItem (id) { delete this[id] },
+    setItem (id, value) {
+      if (value.length > saved.length) throw new DOMException('Storage full', 'QuotaExceededError')
+      this[id] = value
+    }
+  }
+  global.window = { localStorage, et: { isWebApp: false }, pre: { runSync: () => 'test-key' } }
+  t.after(() => { delete global.window })
+
+  const { aiSuggestionsCache: cache } = await import('../../client/common/cache.js?quota')
+  assert.equal(cache.getSize(), 81)
+  assert.deepEqual(cache.get('cmd100'), [100])
+  assert.equal(localStorage[key], saved)
+  assert.equal(localStorage['term:sess:keep'], 'session')
+
+  const sizes = []
+  cache.subscribe(() => sizes.push(cache.getSize()))
+  cache.set('cmd101', [101])
+  assert.deepEqual(sizes, [82])
+  assert.equal(localStorage['term:sess:keep'], 'session')
+  cache.clear()
+  assert.deepEqual(sizes, [82, 0])
+  const { aiSuggestionsCache: reloaded } = await import('../../client/common/cache.js?cleared')
+  assert.equal(reloaded.getSize(), 0)
+})
