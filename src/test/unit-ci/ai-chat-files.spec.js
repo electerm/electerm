@@ -3,7 +3,9 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs/promises')
 const path = require('node:path')
 const os = require('node:os')
-const { saveChatImageTurn, removeChatImageFiles, resolveChatImages, withChatFiles } = require('../../app/lib/ai-chat-files')
+const { EventEmitter } = require('node:events')
+const { createDesktopDocuments } = require('../../app/lib/desktop-documents')
+const { stageChatImage, discardChatImage, saveChatImageTurn, removeChatImageFiles, resolveChatImages, withChatFiles } = require('../../app/lib/ai-chat-files')
 
 async function tempDataFolder (t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'electerm-chat-files-'))
@@ -16,6 +18,61 @@ async function tempDataFolder (t) {
   })
   return root
 }
+
+test('pasted images belong to the document and survive a failed save until retry or reload', async t => {
+  await tempDataFolder(t)
+  const documents = createDesktopDocuments({ connected: true, send () {} })
+  t.after(() => documents.close())
+  const owner = new EventEmitter()
+  const id = documents.current(owner)
+  const other = documents.current(new EventEmitter())
+  const bytes = Uint8Array.of(1, 2, 3).buffer
+  const paste = () => stageChatImage(documents, id, 'image/webp', bytes)
+  await assert.rejects(paste(), /auth required/)
+  documents.authorize(id)
+  documents.authorize(other)
+  const tempImage = await paste()
+  const file = path.join(os.tmpdir(), tempImage)
+  const row = { chatSessionId: 'paste', attachments: [{ name: 'pasted.webp', tempImage }] }
+  discardChatImage(other, tempImage)
+  await assert.rejects(saveChatImageTurn(row, () => {}, other), /Invalid chat image/)
+  await assert.rejects(saveChatImageTurn(row, () => { throw new Error('DB failed') }, id), /DB failed/)
+  assert.deepEqual(await fs.readFile(file), Buffer.from(bytes))
+  if (process.platform !== 'win32') assert.equal((await fs.stat(file)).mode & 0o077, 0)
+  const saved = await saveChatImageTurn(row, () => {}, id)
+  assert.equal(saved.attachments[0].imageType, 'image/webp')
+  assert.ok(!('tempImage' in saved.attachments[0]))
+  owner.emit('did-navigate')
+  await assert.rejects(fs.stat(file), { code: 'ENOENT' })
+})
+
+test('pasted and picked images share the 5 MiB limit', async t => {
+  await tempDataFolder(t)
+  const documents = createDesktopDocuments({ connected: true, send () {} })
+  t.after(() => documents.close())
+  const id = documents.current(new EventEmitter())
+  documents.authorize(id)
+  const limit = 5 * 1024 * 1024
+  await assert.rejects(stageChatImage(documents, id, 'image/svg+xml', new ArrayBuffer(1)), /Invalid chat image/)
+  await assert.rejects(stageChatImage(documents, id, 'image/png', new ArrayBuffer(limit + 1)), /exceed 5 MiB/)
+  const tempImage = await stageChatImage(documents, id, 'image/png', new ArrayBuffer(limit))
+  const attachments = [{ dataUrl: 'data:image/png;base64,AQ==' }, { tempImage }]
+  await assert.rejects(saveChatImageTurn({ chatSessionId: 'mixed', attachments }, () => {}, id), /exceed 5 MiB/)
+  discardChatImage(id, tempImage)
+  await assert.rejects(fs.stat(path.join(os.tmpdir(), tempImage)), { code: 'ENOENT' })
+})
+
+test('a pasted image cannot silently change before send, even at the same size', async t => {
+  await tempDataFolder(t)
+  const documents = createDesktopDocuments({ connected: true, send () {} })
+  t.after(() => documents.close())
+  const id = documents.current(new EventEmitter())
+  documents.authorize(id)
+  const tempImage = await stageChatImage(documents, id, 'image/png', Uint8Array.of(1, 2, 3).buffer)
+  await fs.writeFile(path.join(os.tmpdir(), tempImage), Uint8Array.of(4, 5, 6))
+  const row = { chatSessionId: 'changed', attachments: [{ tempImage }] }
+  await assert.rejects(saveChatImageTurn(row, () => {}, id), /Pasted image has changed/)
+})
 
 test('chat image files survive a history round trip and belong to one turn', async t => {
   const root = await tempDataFolder(t)
@@ -43,8 +100,11 @@ test('chat image files survive a history round trip and belong to one turn', asy
 })
 
 test('opening legacy history migrates inline images once and deletes files with their turn', async t => {
+  // Release SQLite's Windows file locks before the temp directory teardown.
+  let db = null
+  t.after(() => db?.close())
   const root = await tempDataFolder(t)
-  const db = require('../../app/lib/sqlite').createDb(root, 'default_user')
+  db = require('../../app/lib/sqlite').createDb(root, 'default_user')
   const { dbAction } = withChatFiles(db.dbAction)
   const table = 'aiChatHistory'
   const id = { _id: 'old-turn' }

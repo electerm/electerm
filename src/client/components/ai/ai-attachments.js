@@ -47,10 +47,15 @@ function stripTrailingBadChars (str) {
   return str.slice(0, end)
 }
 
-export async function readAttachment (file, imageType) {
+export async function readAttachment (file, imageType, pasted = false) {
   if (imageType) {
     if (!Object.values(imageTypes).includes(imageType)) {
       throw new Error('Supported image formats are PNG, JPEG, WebP and GIF.')
+    }
+    if (pasted && !window.et.isWebApp) {
+      const tempImage = await window.pre.runGlobalAsync('stageChatImage', imageType, await file.arrayBuffer())
+      if (!tempImage) throw new Error('Could not save pasted image')
+      return { tempImage }
     }
     const dataUrl = await new Promise((resolve, reject) => {
       const reader = new FileReader()
@@ -87,7 +92,7 @@ export function buildAttachmentsBlock (attachments) {
   if (!attachments || !attachments.length) {
     return ''
   }
-  return attachments.filter(a => !a.dataUrl).map(a => {
+  return attachments.filter(a => !a.dataUrl && !a.tempImage).map(a => {
     const name = String(a.name).replace(/"/g, "'")
     const attr = a.truncated ? ' truncated="true"' : ''
     return `<file name="${name}"${attr}>\n${a.content}\n</file>`
