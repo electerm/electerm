@@ -99,6 +99,7 @@ export default memo(function RightSidePanel (
           min={400}
           max={maxRightPanelWidth}
           value={rightPanelWidth}
+          getSavedValue={() => window.store._rightPanelWidth}
           reverse
           onResize={width => window.store.setRightSidePanelWidth(width)}
         />

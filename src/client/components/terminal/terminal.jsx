@@ -292,14 +292,7 @@ class Term extends Component {
     clearNeedsInteractiveInput(this.props.tab.id)
     window.cancelAnimationFrame(this.timers.focusRefreshRaf)
     this.timers.focusRefreshRaf = null
-    clearTimeout(this.longPressTimer)
-    this.longPressTimer = null
-    this.touchStartPos = null
-    this.stopAutoScroll()
-    window.cancelAnimationFrame(this.dragFrame)
-    this.dragFrame = 0
-    this.dragSelect = null
-    this.lastDragTouch = null
+    this.cancelTouchGesture()
     this.lastTapPos = null
     if (window.store.activeTerminalId === this.props.tab.id) {
       window.store.activeTerminalId = ''
@@ -445,7 +438,8 @@ class Term extends Component {
       onContextMenu: this.onContextMenuInner,
       onTouchStart: this.onTouchStart,
       onTouchMove: this.onTouchMove,
-      onTouchEnd: this.onTouchEnd
+      onTouchEnd: this.onTouchEnd,
+      onTouchCancel: this.cancelTouchGesture
     }
     // const fileProps = {
     //   type: 'file',

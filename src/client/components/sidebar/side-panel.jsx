@@ -14,6 +14,7 @@ export default function SidePanel (props) {
           min={200}
           max={props.maxLeftSidePanelWidth}
           value={props.leftSidePanelWidth}
+          getSavedValue={() => window.store._leftSidePanelWidth}
           onResize={onResize}
         />
       )}

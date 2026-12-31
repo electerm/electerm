@@ -14,6 +14,8 @@ export default function DragHandle ({
   reverse = false,
   focusOnDrag = true,
   onResize,
+  getSavedValue,
+  onResizeCancel,
   onReset,
   className,
   ...props
@@ -46,9 +48,13 @@ export default function DragHandle ({
     // Keep the starting geometry even when the parent itself is resized.
     const start = event[coordinate]
     const scale = direction * (unit === '%' ? 100 / total : 1)
+    // A narrow viewport can hide part of a saved width. Capture it before
+    // the first live resize writes a smaller value.
+    const savedValue = getSavedValue?.() ?? value
     let position = start
     let frame = 0
     let lastValue = value
+    let previewed = false
     const pressedPens = new Set()
 
     function resize (finished) {
@@ -57,6 +63,7 @@ export default function DragHandle ({
       // Still commit a changed value if the last frame already previewed it.
       if (next === lastValue && (!finished || next === value)) return
       lastValue = next
+      if (!finished) previewed = true
       onResize(next, finished, total)
     }
 
@@ -82,6 +89,15 @@ export default function DragHandle ({
 
     function finish (event) {
       if (event.type !== 'blur' && event.pointerId !== pointerId) {
+        // A pinch changes client coordinates even for a stationary finger.
+        // Drop the drag and undo any preview before page zoom starts.
+        if (event.type === 'pointerdown' && pointerType === 'touch' && event.pointerType === 'touch') {
+          cleanup.current()
+          if (!previewed) return
+          if (onResizeCancel) onResizeCancel()
+          else onResize(savedValue, false, total)
+          return
+        }
         if (event.pointerType === 'pen') {
           if (event.type === 'pointerdown') pressedPens.add(event.pointerId)
           else pressedPens.delete(event.pointerId)

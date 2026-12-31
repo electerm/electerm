@@ -92,6 +92,7 @@ export default function AddBtnMenu ({
         min={min}
         max={max}
         value={width}
+        getSavedValue={() => addPanelWidth}
         reverse={reverse}
         onResize={setAddPanelWidth}
       />

@@ -24,7 +24,7 @@
  *                      auto-scrolling while the finger is past an edge
  *   release, dragged → copy (copyWhenSelect on) or open the menu
  *   release, no drag → open the menu, exactly as before
- *   two fingers      → left alone: xterm's own pinch/scroll handling
+ *   two fingers      → page pinch zoom or xterm scrolling
  *
  * Dragging out a selection is only ever an approximation of what a phone user
  * expects, so the menu also offers "select text" (see onSelectTextMode): it
@@ -86,21 +86,17 @@ export const touchMixin = {
     if (this.isInsideSelectText(e)) {
       return
     }
-    // two or more fingers mean zoom/scroll for xterm; abort whatever we were
-    // doing and stay out of the way
-    if (e.touches.length !== 1) {
-      this.cancelTouchGesture()
-      return
-    }
     this.cancelTouchGesture()
+    if (e.touches.length !== 1) return
+    // A second finger can land outside this terminal. Cancel the pending
+    // tap, long press or selection before page zoom takes over touchmove.
+    window.addEventListener('touchstart', this.cancelTouchGesture, { capture: true, passive: true })
     const touch = e.touches[0]
     this.touchStartPos = {
       clientX: touch.clientX,
       clientY: touch.clientY,
       target: e.currentTarget
     }
-    this.longPressFired = false
-    clearTimeout(this.longPressTimer)
     this.longPressTimer = setTimeout(() => {
       this.handleLongPress()
     }, this.longPressThreshold)
@@ -141,8 +137,7 @@ export const touchMixin = {
     const startPos = this.touchStartPos
     const longPressed = this.longPressFired
 
-    clearTimeout(this.longPressTimer)
-    this.longPressTimer = null
+    this.cancelLongPress()
 
     // touchmove is coalesced to one update per frame, so flush the pending
     // frame here to make the final selection match where the finger lifted
@@ -160,9 +155,6 @@ export const touchMixin = {
     this.stopAutoScroll()
     this.dragSelect = null
     this.lastDragTouch = null
-    this.touchStartPos = null
-    this.longPressFired = false
-
     if (gesture) {
       if (gesture.moved && this.props.config.copyWhenSelect) {
         // mobile has no Ctrl+C — copy on release and skip the menu; the
@@ -513,6 +505,7 @@ export const touchMixin = {
   },
 
   cancelLongPress () {
+    window.removeEventListener('touchstart', this.cancelTouchGesture, { capture: true })
     clearTimeout(this.longPressTimer)
     this.longPressTimer = null
     this.touchStartPos = null
