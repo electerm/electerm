@@ -36,6 +36,7 @@ import createTitle from '../common/create-title'
 import { isTabInUse } from '../common/tab-in-use'
 import { tabsInDisplayOrder } from '../common/tab-order'
 import confirmCloseTabs from '../components/tabs/confirm-close-tabs'
+import { offeredTabs, transferTabs } from './transfer-list'
 
 function captureSshSessionState (tab, config) {
   return shouldCaptureTerminalReloadState(tab, config)
@@ -290,7 +291,7 @@ export default Store => {
       // The selected files already belong to this renderer while it waits
       // for the remote command to start the transfer handshake.
       const clients = [term?.zmodemClient, term?.trzszClient, term?.xmodemClient]
-      if (store.fileTransfers.some(t => t.tabId === tabId || t.localTabId === tabId || t.targetTabId === tabId) ||
+      if (store.fileTransfers.some(t => transferTabs(t).includes(tabId)) ||
           clients.some(c => c?.isActive || c?.pendingMcpSelection)) {
         message.warning('Wait for file transfers to finish before moving this tab.')
         return false
@@ -374,6 +375,7 @@ export default Store => {
         const state = captureSshSessionState(source, store.config)
         if (state) tab._reloadState = state
       }
+      offeredTabs.add(tabId)
       moved = await pre.runGlobalAsync('offerTab', ticket, offer)
       if (!moved && confirm) message.warning('The tab could not be moved. The original session is still open.')
       if (moved) socket?.finishMove(true)
@@ -387,6 +389,7 @@ export default Store => {
       store.onError(err)
       return cancel()
     } finally {
+      offeredTabs.delete(tabId)
       if (!moved) editors?.setMoving(false)
       if (!moved) socket?.finishMove(false)
       movingTabs.delete(tabId)

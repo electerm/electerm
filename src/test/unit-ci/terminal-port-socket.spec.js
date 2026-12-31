@@ -139,6 +139,43 @@ test('an SSH interrupt reads only the paused backlog and leaves both drain credi
   assert.equal(socket.pendingDrains, 1)
 })
 
+test('a move keeps SSH backpressure until the original or replacement port is ready', async t => {
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  for (const moved of [true, false]) {
+    const chunks = Array.from({ length: 45 }, (_, i) => Buffer.alloc(32 * 1024, i))
+    const channel = Readable.from(chunks)
+    const socket = new TerminalPortSocket(() => {})
+    t.after(() => { socket.close(); channel.destroy() })
+    socket.outputStreams = [channel]
+    const source = new Port()
+    socket.attach(source)
+    source.receive({ type: 'open' })
+    channel.on('data', chunk => socket.sendOutput(chunk))
+    await tick()
+    assert.equal(channel.isPaused(), true)
+    source.receive({ type: 'suspend' })
+    await tick()
+    assert.equal(channel.isPaused(), true)
+    assert.equal(socket.replay.length, 0)
+    const target = moved ? new Port() : source
+    if (moved) {
+      source.close()
+      socket.attach(target)
+      await tick()
+      assert.equal(channel.isPaused(), true)
+    }
+    target.receive({ type: 'open' })
+    await tick()
+    while (socket.pendingDrains) {
+      target.receive({ type: 'drained' })
+      await tick()
+    }
+    const frames = moved ? source.sent.concat(target.sent) : source.sent
+    const bytes = frames.filter(f => f.type === 'data').map(f => Buffer.from(f.data)[0])
+    assert.deepEqual(bytes, chunks.map(chunk => chunk[0]))
+  }
+})
+
 test('suspending a tab separates its snapshot from output replayed on move or cancellation', () => {
   for (const moved of [true, false]) {
     const socket = new TerminalPortSocket(() => {})

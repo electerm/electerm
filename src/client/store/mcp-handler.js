@@ -1562,7 +1562,7 @@ export default Store => {
       transferItem.resolvePolicy = resolvePolicy
     }
 
-    store.addTransferList([transferItem])
+    if (!store.addTransferList([transferItem])) throw new Error('File transfer tab unavailable')
 
     return {
       success: true,
@@ -1613,7 +1613,7 @@ export default Store => {
       transferItem.resolvePolicy = resolvePolicy
     }
 
-    store.addTransferList([transferItem])
+    if (!store.addTransferList([transferItem])) throw new Error('File transfer tab unavailable')
 
     return {
       success: true,

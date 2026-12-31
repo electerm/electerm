@@ -21,6 +21,7 @@ class TerminalPortSocket extends EventEmitter {
     this.readyState = 1
     this.port = null
     this.opened = false
+    this.suspended = false
     this.replay = []
     this.replayBytes = 0
     this.truncated = false
@@ -49,6 +50,8 @@ class TerminalPortSocket extends EventEmitter {
         // Everything before this marker belongs in the source's screen.
         // Buffer subsequent output for either a new port or a cancelled move.
         this.opened = false
+        this.suspended = true
+        this.pauseOutput()
         this.resetOutput()
         this.waitForRenderer()
         this.post({ type: 'suspended' })
@@ -69,6 +72,8 @@ class TerminalPortSocket extends EventEmitter {
           this.replayBytes -= size
         }
         this.opened = true
+        this.suspended = false
+        this.resumeOutput()
         clearTimeout(this.expiry)
         this.expiry = null
         this.onOpen()
@@ -153,7 +158,12 @@ class TerminalPortSocket extends EventEmitter {
     // Let the next batch travel while xterm parses the previous one.
     if (!this.post({ type: 'drain' })) return
     if (++this.pendingDrains < 2) return
-    for (const stream of this.outputStreams) {
+    this.pauseOutput()
+  }
+
+  pauseOutput () {
+    if (this.pausedStreams.length) return
+    for (const stream of this.outputStreams || []) {
       if (!stream?.pause || !stream.resume || stream.destroyed || stream.isPaused?.()) continue
       stream.pause()
       this.pausedStreams.push(stream)
@@ -163,7 +173,9 @@ class TerminalPortSocket extends EventEmitter {
   resetOutput () {
     this.outputBytes = 0
     this.pendingDrains = 0
-    this.resumeOutput()
+    // A deliberate handoff can replace or lose its port before reopening.
+    // Keep SSH backpressure across that gap so replay cannot overflow.
+    if (!this.suspended) this.resumeOutput()
   }
 
   resumeOutput () {
@@ -236,6 +248,7 @@ class TerminalPortSocket extends EventEmitter {
   close () {
     if (this.readyState === 3) return
     this.readyState = 3
+    this.suspended = false
     clearTimeout(this.expiry)
     this.expiry = null
     this.releasePort()

@@ -147,6 +147,14 @@ test('moving one shared SSH tab keeps its shell and connection after the source 
     }, id)
     const cancelled = await cancelledWindow
     await source.waitForFunction(() => window.releaseOffer, null, { timeout: 15000 })
+    // A late file operation can originate on either side of a copy. The
+    // original window must not accept a new job for a departing file pane.
+    expect(await source.evaluate(({ id, sibling }) => {
+      const { store } = window
+      const attempts = ['tabId', 'localTabId', 'targetTabId'].map(key =>
+        store.addTransferList([{ tabId: sibling, [key]: id }]))
+      return [attempts, store.fileTransfers.length]
+    }, { id, sibling })).toEqual([[false, false, false], 0])
     shells[0].write('during-move')
     const closing = cancelled.waitForEvent('close')
     await (await app.browserWindow(cancelled)).evaluate(win => win.close())
