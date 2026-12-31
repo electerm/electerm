@@ -72,6 +72,13 @@ export default Store => {
     store.loadWorkspaceState(workspace)
   }
 
+  // Loading a workspace closes every open tab, so the menu asks first.
+  // Startup calls loadWorkspace or loadWorkspaceState, which never ask.
+  Store.prototype.switchWorkspace = function (workspaceId) {
+    const { store } = window
+    store.confirmClosing(store.tabs, () => store.loadWorkspace(workspaceId))
+  }
+
   Store.prototype.loadWorkspaceState = function (workspace) {
     const { store } = window
     if (!workspace || !Object.hasOwn(splitConfig, workspace.layout) || !workspace.tabsByBatch) {

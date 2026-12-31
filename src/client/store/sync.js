@@ -995,6 +995,7 @@ export default (Store) => {
       'cursorStyle',
       'terminalWordSeparator',
       'confirmBeforeExit',
+      'confirmBeforeCloseTab',
       'autoRefreshWhenSwitchToSftp',
       'addTimeStampToTermLog',
       'showHiddenFilesOnSftpStart',

@@ -188,7 +188,7 @@ class ShortcutControl extends React.PureComponent {
     e.stopPropagation()
     const { activeTabId } = window.store
     if (activeTabId) {
-      window.store.delTab(activeTabId)
+      window.store.closeTab(activeTabId)
     }
   }, 500)
 
@@ -200,7 +200,7 @@ class ShortcutControl extends React.PureComponent {
     if (tabElement) {
       const tabId = tabElement.getAttribute('data-id')
       if (tabId) {
-        window.store.delTab(tabId)
+        window.store.closeTab(tabId)
       }
     }
   }, 500)

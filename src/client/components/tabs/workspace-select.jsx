@@ -17,7 +17,7 @@ export default auto(function WorkspaceSelect (props) {
   const { workspaces } = store
 
   function handleLoadWorkspace (id) {
-    window.store.loadWorkspace(id)
+    window.store.switchWorkspace(id)
   }
 
   function handleDeleteWorkspace (id, ev) {

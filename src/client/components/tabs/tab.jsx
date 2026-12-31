@@ -191,7 +191,7 @@ class Tab extends Component {
   }
 
   handleClose = () => {
-    window.store.delTab(this.props.tab.id)
+    window.store.closeTab(this.props.tab.id)
   }
 
   handleDup = () => {

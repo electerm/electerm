@@ -827,6 +827,8 @@ export default class Sftp extends Component {
 
     const { tab, config, sessionOptions } = this.props
     this.setState({ loadingSftp: true })
+    // A reloaded or duplicated tab starts with the flag of its source.
+    if (tab.sftpCreated) this.props.editTab(tab.id, { sftpCreated: false })
     const connection = (async () => {
       const client = await Client(this.terminalId, this.type, this.port, this.sessionEndpoint)
       try {
