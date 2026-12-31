@@ -79,7 +79,8 @@ class Ftp extends TerminalBase {
     }
     await this.testConnection()
     globalState.setSession(this.pid, this)
-    return returnAccount ? { username: this.initOptions.user ?? 'anonymous', canOpenFile: true } : 'ok'
+    this.account = { username: this.initOptions.user ?? 'anonymous', canOpenFile: true }
+    return returnAccount ? this.account : 'ok'
   }
 
   kill () {

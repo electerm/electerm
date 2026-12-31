@@ -46,6 +46,7 @@ import { getAutoOpenCustomEditorCommand, openWatchedEditor } from '../text-edito
 import { refsStatic, refs, filesRef } from '../common/ref'
 import iconsMap from '../sys-menu/icons-map'
 import message from '../common/message'
+import { offeredTabs } from '../../store/transfer-list'
 import { chooseSaveDirectory } from '../../common/choose-save-folder'
 
 const e = window.translate
@@ -54,11 +55,12 @@ const fileItemCls = 'sftp-item'
 const onDragCls = 'sftp-ondrag'
 const onDragOverCls = 'sftp-dragover'
 const onMultiDragCls = 'sftp-dragover-multi'
+// The same draft can move to a new virtual row while its save is pending.
+const savingDrafts = new WeakSet()
 
 export default class FileSection extends React.Component {
   constructor (props) {
     super(props)
-    this.state = { draft: null }
     this.domRef = React.createRef()
     this.id = 'file-' + this.props.file.id
   }
@@ -68,7 +70,7 @@ export default class FileSection extends React.Component {
   }
 
   get file () {
-    return this.state.draft || this.props.file
+    return this.props.draft || this.props.file
   }
 
   componentWillUnmount () {
@@ -293,10 +295,16 @@ export default class FileSection extends React.Component {
     return this.props.selectedFiles.has(fileId)
   }
 
+  canStartFileAction = () => {
+    if (!offeredTabs.has(this.props.tab.id)) return true
+    message.warning('Wait for the tab to finish moving before opening or editing files.')
+    return false
+  }
+
   doRename = () => {
-    if (this.props.renameDisabled) return
-    this.props.modifier({ onEditFile: true })
-    this.setState({ draft: { ...this.file, nameTemp: this.file.name, isEditing: true } })
+    if (this.props.inlineEditDisabled || !this.canStartFileAction()) return
+    const { file } = this
+    this.props.modifier({ [file.type + 'Draft']: { ...file, nameTemp: file.name, isEditing: true } })
   }
 
   cancelClickRename = () => {
@@ -401,7 +409,7 @@ export default class FileSection extends React.Component {
       .then(() => true)
       .catch(window.store.onError)
     if (res) {
-      this.props.localList()
+      await this.props.localList()
     }
   }
 
@@ -500,27 +508,24 @@ export default class FileSection extends React.Component {
     )
   }
 
-  handleBlur = () => {
+  handleBlur = async () => {
     const { file } = this
+    if (savingDrafts.has(file)) return
     const { nameTemp, name, type, id } = file
     if (name === nameTemp) {
       // Edit ended without a change, so nothing will refresh the list and
       // clear the flag that turns off type-to-filter/Enter while editing.
-      if (!id) {
-        this.props.modifier({
-          onEditFile: false
-        })
-        return this.cancelNew(type)
-      }
-      this.props.modifier({
-        onEditFile: false
-      })
-      return this.setState({ draft: null })
+      this.props.modifier({ [type + 'Draft']: null })
+      if (!id) this.cancelNew(type)
+      return
     }
-    if (!id) {
-      return this.createNew(file)
+    if (!this.canStartFileAction()) return
+    savingDrafts.add(file)
+    try {
+      await this.props.trackFileAction(id ? this.rename(name, nameTemp) : this.createNew(file))
+    } finally {
+      savingDrafts.delete(file)
     }
-    this.rename(name, nameTemp)
   }
 
   rename = (oldname, newname) => {
@@ -533,7 +538,7 @@ export default class FileSection extends React.Component {
     const p1 = fileEntryPath({ type: typeMap.local, path: localPath, name: oldname })
     const p2 = fileInputPath(typeMap.local, localPath, newname)
     await window.fs.rename(p1, p2).catch(window.store.onError)
-    this.props.localList()
+    await this.props.localList()
   }
 
   remoteRename = async (oldname, newname) => {
@@ -542,16 +547,17 @@ export default class FileSection extends React.Component {
     const p2 = fileInputPath(typeMap.remote, remotePath, newname)
     try {
       await sftp.rename(p1, p2)
-      this.props.refreshAfterRemoval([{ path: remotePath, name: oldname }])
+      await this.props.refreshAfterRemoval([{ path: remotePath, name: oldname }])
     } catch (error) {
       window.store.onError(error)
-      this.props.remoteList()
+      await this.props.remoteList()
     }
   }
 
   handleChange = e => {
+    if (savingDrafts.has(this.file)) return
     const nameTemp = e.target.value
-    this.setState({ draft: { ...this.file, nameTemp } })
+    this.props.modifier({ [this.file.type + 'Draft']: { ...this.file, nameTemp } })
   }
 
   enterDirectory = (e, file = this.file) => {
@@ -569,9 +575,10 @@ export default class FileSection extends React.Component {
   }
 
   openFileWithDefaultApp = async () => {
+    if (!this.canStartFileAction()) return
     const { file } = this
     const filePath = fileEntryPath(file)
-    await this.props.sftp.openWithDefaultApp(filePath, file.name)
+    await this.props.trackFileAction(this.props.sftp.openWithDefaultApp(filePath, file.name))
       .catch(window.store.onError)
   }
 
@@ -678,17 +685,10 @@ export default class FileSection extends React.Component {
   }
 
   onSubmitEditFile = async (mode, type, path, text, noClose) => {
-    const r = typeMap.remote === type
-      ? await this.props.sftp.writeFile(
-        path,
-        text,
-        mode
-      ).catch(window.store.onError)
-      : await window.fs.writeFile(
-        path,
-        text,
-        mode
-      ).catch(window.store.onError)
+    if (!this.canStartFileAction()) return
+    const client = typeMap.remote === type ? this.props.sftp : window.fs
+    const r = await this.props.trackFileAction(client.writeFile(path, text, mode))
+      .catch(window.store.onError)
     const data = {
       loading: false
     }
@@ -707,6 +707,7 @@ export default class FileSection extends React.Component {
   editFile = async () => {
     const command = getAutoOpenCustomEditorCommand()
     if (!command) return this.editWithElecterm()
+    if (!this.canStartFileAction()) return
     const { file } = this
     try {
       if (file.type === typeMap.local) {
@@ -722,10 +723,12 @@ export default class FileSection extends React.Component {
   }
 
   editWithElecterm = () => {
+    if (!this.canStartFileAction()) return
     refs.add(this.id, this)
     // editor is lazy loaded, this will mount it on demand
     openTextEditor({
       id: this.id,
+      tabId: this.props.tab.id,
       file: this.file
     })
   }
@@ -897,6 +900,7 @@ export default class FileSection extends React.Component {
   }
 
   newItem = (isDirectory) => {
+    if (this.props.inlineEditDisabled || !this.canStartFileAction()) return
     const { type } = this.file
     const draft = {
       name: '',
@@ -907,7 +911,7 @@ export default class FileSection extends React.Component {
     }
     this.props.modifier({
       [type]: [draft, ...this.props[type]],
-      onEditFile: true
+      [type + 'Draft']: draft
     })
   }
 
@@ -1145,7 +1149,7 @@ export default class FileSection extends React.Component {
     if (isRealFile) {
       res.push({
         func: 'doRename',
-        disabled: this.props.renameDisabled,
+        disabled: this.props.inlineEditDisabled,
         icon: 'EditOutlined',
         text: e('rename')
       })
@@ -1158,11 +1162,13 @@ export default class FileSection extends React.Component {
     if (enableSsh !== false || isLocal) {
       res.push({
         func: 'newFile',
+        disabled: this.props.inlineEditDisabled,
         icon: 'FileAddOutlined',
         text: e('newFile')
       })
       res.push({
         func: 'newDirectory',
+        disabled: this.props.inlineEditDisabled,
         icon: 'FolderAddOutlined',
         text: e('newFolder')
       })

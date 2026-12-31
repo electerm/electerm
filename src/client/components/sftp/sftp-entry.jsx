@@ -42,6 +42,7 @@ import AddressBar from './address-bar'
 import KeywordBar from './keyword-bar'
 import getProxy from '../../common/get-proxy'
 import { createTerm } from '../terminal/terminal-apis'
+import { ownSession } from '../terminal/terminal-transport.js'
 import './sftp.styl'
 
 const e = window.translate
@@ -49,20 +50,19 @@ const e = window.translate
 export default class Sftp extends Component {
   constructor (props) {
     super(props)
-    const paths = pendingTabMoves.get(props.tab)?.snapshot.files
+    const restored = pendingTabMoves.get(props.tab)?.snapshot.files
     this.state = {
       id: props.id || generate(),
       selectedFiles: new Set(),
       selectedType: '',
       searchType: null,
       lastClickedFile: null,
-      onEditFile: false,
       ...this.defaultState(),
-      ...paths,
+      ...restored,
       // Listing a restored path is a refresh, so the address fields need
       // the committed paths before that first listing arrives.
-      localPathTemp: paths?.localPath || '',
-      remotePathTemp: paths?.remotePath || '',
+      localPathTemp: restored?.localPath || '',
+      remotePathTemp: restored?.remotePath || '',
       loadingSftp: false,
       synchronizedBrowsing: false,
       inited: false,
@@ -74,7 +74,8 @@ export default class Sftp extends Component {
     this.id = 'sftp-' + this.props.tab.id
     refs.add(this.id, this)
     if (this.props.isFtp) {
-      this.initFtpData()
+      this.ftpStarting = true
+      this.initFtpData().finally(() => { this.ftpStarting = false })
     }
     this.timer = setTimeout(() => {
       this.setState({
@@ -136,7 +137,7 @@ export default class Sftp extends Component {
     this.disposed = true
     this.closeRemote()
     this.localListDebounce.cancel()
-    this.remoteListDebounce.cancel()
+    this.refreshRemoteLater.cancel()
     clearTimeout(this.timer)
   }
 
@@ -145,6 +146,22 @@ export default class Sftp extends Component {
     this.type = 'ftp'
     const { tab } = this.props
     const { id } = tab
+    const move = pendingTabMoves.get(tab)
+    if (move) {
+      const endpoint = await window.pre.runGlobalAsync('claimTab', move.ticket, true)
+        .catch(window.store.onError)
+      pendingTabMoves.delete(tab)
+      if (!endpoint) {
+        if (!this.disposed) window.store.delTab(id)
+        return
+      }
+      const { ftpId, ...session } = endpoint
+      if (!ownSession(session, window.et, this.ftpLifetime.signal)) return
+      this.ftpResume = { ftpId, files: move.snapshot.remoteFiles }
+      this.sessionEndpoint = session
+      this.initLocalAll()
+      return this.resumeFtp()
+    }
     const opts = clone({
       tabId: id,
       uid: tab.id,
@@ -168,6 +185,22 @@ export default class Sftp extends Component {
       port
     } = r
     this.initData(undefined, port, r)
+  }
+
+  resumeFtp = async () => {
+    // The claim already retired the source window's port. Retry a lost
+    // attachment once, keeping the original account and listing for Reload.
+    const { files } = this.ftpResume
+    const client = await this.connectRemote()
+      .catch(() => !this.disposed && this.connectRemote())
+      .catch(err => {
+        if (this.disposed) return
+        this.props.editTab(this.props.tab.id, { sftpCreated: false })
+        window.store.onError(err)
+      })
+    if (client && !this.disposed && this.state.remotePath) {
+      this.showDirectory(typeMap.remote, this.state.remotePath, files, {})
+    }
   }
 
   getFileItemById = (id, type) => {
@@ -195,6 +228,7 @@ export default class Sftp extends Component {
         [k]: [],
         [`${k}FileTree`]: new Map(),
         [`${k}Loading`]: false,
+        [`${k}Draft`]: null,
         [`${k}ShowHiddenFile`]: def,
         [`${k}Path`]: '',
         [`${k}PathTemp`]: '',
@@ -216,8 +250,25 @@ export default class Sftp extends Component {
 
   filterInputs = { local: createRef(), remote: createRef() }
 
+  get editingFile () {
+    return !!(this.state.localDraft || this.state.remoteDraft)
+  }
+
+  // Direct saves and downloads bypass the transfer queue and may outlive
+  // the editor or file row that started them.
+  pendingFileActions = 0
+
+  trackFileAction = async task => {
+    this.pendingFileActions++
+    try {
+      return await task
+    } finally {
+      this.pendingFileActions--
+    }
+  }
+
   focusFilter = () => {
-    if (this.state.onEditFile || this.onDelete) return
+    if (this.editingFile || this.onDelete) return
     const type = this.getShortcutTarget(this.focusedType || this.hoverType)
     this.setState({ searchType: type }, () => {
       const input = this.filterInputs[type].current
@@ -262,7 +313,7 @@ export default class Sftp extends Component {
     if (
       e.type !== 'keydown' ||
       e.ctrlKey || e.metaKey || e.altKey || e.isComposing ||
-      this.state.onEditFile
+      this.editingFile
     ) {
       return false
     }
@@ -469,7 +520,7 @@ export default class Sftp extends Component {
     // A refresh already in flight may have captured the old name. Replace
     // that read immediately, but do not interrupt a move to another folder.
     if (request && request.path !== path) request.refreshOnFailure = true
-    else this.remoteList()
+    else return this.remoteList()
   }
 
   confirmDelete = (files) => {
@@ -496,19 +547,19 @@ export default class Sftp extends Component {
   delFiles = async (_type, files = this.getSelectedFiles()) => {
     if (!files.length) return
     this.onDelete = true
-    const confirm = await this.confirmDelete(files)
-    this.onDelete = false
-    if (!confirm) {
-      return
+    try {
+      if (!await this.confirmDelete(files)) return
+      const type = files[0]?.type || _type
+      const func = this[type + 'Del']
+      const removed = await Promise.all(files.map(f => func(f)))
+      if (type === typeMap.remote) {
+        await wait(500)
+        return this.refreshAfterRemoval(removed, files)
+      }
+      this[type + 'List']()
+    } finally {
+      this.onDelete = false
     }
-    const type = files[0]?.type || _type
-    const func = this[type + 'Del']
-    const removed = await Promise.all(files.map(f => func(f)))
-    if (type === typeMap.remote) {
-      await wait(500)
-      return this.refreshAfterRemoval(removed, files)
-    }
-    this[type + 'List']()
   }
 
   renderDelConfirmTitle (files = this.getSelectedFiles(), pureText) {
@@ -535,8 +586,8 @@ export default class Sftp extends Component {
   }
 
   enter = (type, e) => {
-    const { selectedFiles, onEditFile } = this.state
-    if (onEditFile || selectedFiles.size !== 1) {
+    const { selectedFiles } = this.state
+    if (this.editingFile || selectedFiles.size !== 1) {
       return
     }
     const fileId = Array.from(selectedFiles)[0]
@@ -582,6 +633,7 @@ export default class Sftp extends Component {
       this.closeRemote()
       this.setState(state => ({
         remote: [],
+        remoteDraft: null,
         remoteCursor: null,
         remoteServerOrder: false,
         remoteFileTree: new Map(),
@@ -834,12 +886,13 @@ export default class Sftp extends Component {
     const { tab, config, sessionOptions } = this.props
     this.setState({ loadingSftp: true })
     // A reloaded or duplicated tab starts with the flag of its source.
-    if (tab.sftpCreated) this.props.editTab(tab.id, { sftpCreated: false })
+    const resumeId = this.ftpResume?.ftpId
+    if (tab.sftpCreated && !resumeId) this.props.editTab(tab.id, { sftpCreated: false })
     const connection = (async () => {
-      const client = await Client(this.terminalId, this.type, this.port, this.sessionEndpoint)
+      const client = await Client(this.terminalId, this.type, this.port, this.sessionEndpoint, resumeId)
       try {
         if (this.connection !== connection) return
-        const connected = await client.connect(deepCopy({
+        const connected = client.account || await client.connect(deepCopy({
           ...tab,
           readyTimeout: config.sshReadyTimeout,
           terminalId: this.terminalId,
@@ -849,6 +902,7 @@ export default class Sftp extends Component {
         }), { returnAccount: true })
         if (this.connection !== connection) return
         if (connected) {
+          this.ftpResume = null
           this.canPage = connected.listPage
           client.canDiscardDirectory = connected.discardDirectory
           client.canOpenFile = connected.canOpenFile
@@ -962,7 +1016,24 @@ export default class Sftp extends Component {
 
   localList = (returnList, path) => this.listDirectory(typeMap.local, { returnList, path })
   remoteList = (returnList, path) => this.listDirectory(typeMap.remote, { returnList, path })
-  remoteListDebounce = debounce(this.remoteList, 1000)
+  // A completed upload schedules a refresh before it leaves the transfer
+  // queue. Wait for that listing before moving the FTP pane to a new window.
+  remoteListDebounce = () => {
+    this.remoteRefreshPending = true
+    this.refreshRemoteLater()
+  }
+
+  refreshRemoteLater = debounce(() => {
+    this.remoteRefreshPending = false
+    this.remoteList()
+  }, 1000)
+
+  get ftpBusy () {
+    // A deleted row stays visible until the delayed refresh starts.
+    return this.ftpStarting || this.connection || this.onDelete || this.remoteRefreshPending ||
+      this.state.remoteLoading || this.sftp?.ws.pending?.size
+  }
+
   localListDebounce = debounce(this.localList, 1000)
 
   navigate = (type, path, item) => this.listDirectory(type, { path, item, activate: true })
@@ -1168,9 +1239,9 @@ export default class Sftp extends Component {
     const update = {
       [type]: files,
       [type + 'FileTree']: this.buildTree(files, type, path),
+      [type + 'Draft']: null,
       [pathKey]: path,
-      inited: true,
-      onEditFile: false
+      inited: true
     }
     if (type === typeMap.remote) {
       // Preserve a user-requested global sort on refresh or retry. A new
@@ -1256,12 +1327,18 @@ export default class Sftp extends Component {
   onChange = (e, prop) => this.setState({ [prop]: e.target.value })
 
   handleReloadRemoteSftp = async () => {
+    if (this.ftpStarting || this.sftp?.moving) return
+    if (this.ftpResume) {
+      if (!this.connection) return this.resumeFtp()
+      return
+    }
     this.closeRemote()
     this.setState({
       remoteLoading: true,
       remoteCursor: null,
       remoteServerOrder: false,
       remote: [],
+      remoteDraft: null,
       remoteFileTree: new Map()
     }, () => {
       this.initRemoteAll()
@@ -1340,15 +1417,20 @@ export default class Sftp extends Component {
   goParent = type => this.browseDirectory(type)
 
   getFileProps = (file, type) => {
+    // Virtual scrolling can unmount the row before the input blurs.
+    const draft = this.state[type + 'Draft']
     return {
       ...this.props,
       file,
       type,
-      // A pending reorder can unmount the row and discard its rename draft.
-      renameDisabled: type === typeMap.remote && this.state.remoteReading && this.needsFullListing(this.reading),
+      draft: draft && draft.id === file.id ? draft : null,
+      // One draft per side. A pending reorder could also unmount the row.
+      inlineEditDisabled: !!draft ||
+        (type === typeMap.remote && this.state.remoteReading && this.needsFullListing(this.reading)),
       ...pick(this, [
         'sftp',
         'remoteEditors',
+        'trackFileAction',
         'modifier',
         'localList',
         'remoteList',

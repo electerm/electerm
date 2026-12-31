@@ -11,16 +11,16 @@ import message from '../components/common/message'
 import Modal from '../components/common/modal'
 import { refs, pendingTabMoves } from '../components/common/ref'
 import { serializeForMove } from '../components/terminal/terminal-move.js'
+import { hasTabEditor } from '../components/text-editor/open-text-editor'
 import { canMoveDuringCommands, captureSshSessionState, reopenedStatus } from './tab'
 import { offeredTabs, transferTabs } from './transfer-list'
 
 const movingTabs = new Set()
 
-function confirmTabMove (tab, reconnect, editing) {
+function confirmTabMove (tab, reconnect) {
   const warnings = []
   if (tab.type === terminalWebType) warnings.push('Moving this tab reopens its original URL. Unsaved changes and page navigation will be lost.')
   if (reconnect) warnings.push('Moving this tab will disconnect the current session and reconnect in the other window.')
-  if (editing) warnings.push('Moving this tab stops syncing files opened in external editors. Save and close those files first, then reopen them in the new window.')
   return new Promise(resolve => {
     Modal.confirm({
       title: createTitle(tab),
@@ -66,9 +66,23 @@ export default async function moveTabToWindow (tabId, ticket, position) {
   const cancel = () => ticket ? pre.runGlobalAsync('offerTab', ticket, null) : false
   if (!source || movingTabs.has(tabId) || pendingTabMoves.has(source)) return cancel()
 
-  const remoteEditors = () => refs.get('sftp-' + tabId)?.remoteEditors
+  const files = () => refs.get('sftp-' + tabId)
+  const isFtp = source.type === terminalFtpType
+  const liveFtp = () => {
+    const pane = isFtp && files()
+    return pane?.sessionEndpoint?.attachToken && pane.sftp?.ws.connected ? pane : null
+  }
   const canMove = () => {
     if (!canMoveDuringCommands(tabId)) return false
+    const pane = files()
+    if (hasTabEditor(tabId) || pane?.editingFile) {
+      message.warning('Finish editing files before moving this tab.')
+      return false
+    }
+    if (pane?.remoteEditors?.hasEdits()) {
+      message.warning('Save and close files in external editors, then reload the remote pane before moving this tab.', 6)
+      return false
+    }
     // WebRTC peers and active file transfers have renderer-local state.
     if (refs.get('remote-viewer-' + tabId)) {
       message.warning('Disconnect Electerm Remote before moving this tab to another window.')
@@ -84,7 +98,7 @@ export default async function moveTabToWindow (tabId, ticket, position) {
     // The selected files already belong to this renderer while it waits
     // for the remote command to start the transfer handshake.
     const clients = [term?.zmodemClient, term?.trzszClient, term?.xmodemClient]
-    if (term?.invalidateImagePaste || store.fileTransfers.some(t => transferTabs(t).includes(tabId)) ||
+    if (pane?.pendingFileActions || term?.invalidateImagePaste || store.fileTransfers.some(t => transferTabs(t).includes(tabId)) ||
         clients.some(c => c?.isActive || c?.pendingMcpSelection)) {
       message.warning('Wait for file transfers to finish before moving this tab.')
       return false
@@ -92,6 +106,7 @@ export default async function moveTabToWindow (tabId, ticket, position) {
     return store.tabs.includes(source)
   }
   let socket
+  let ftpClient
   let editors
   let moved = false
   movingTabs.add(tabId)
@@ -99,30 +114,33 @@ export default async function moveTabToWindow (tabId, ticket, position) {
     // A fresh tab can still be negotiating login or running a startup
     // script. Never open a second connection or discard its queued input.
     const starting = () => {
+      if (isFtp) return files()?.ftpBusy
       const term = refs.get('term-' + tabId)
       return term && !term.state.sessionStopped && !term.state.terminalError &&
         (term.state.loading || term.startupQueue.running || term.startupQueue.queue.length)
     }
-    for (let i = 0; i < 40 && starting(); i++) await wait(50)
-    if (starting()) {
-      message.warning('Wait for terminal startup to finish before moving this tab.')
-      return cancel()
-    }
     if (!canMove()) return cancel()
+    if (starting()) {
+      for (let i = 0; i < 40 && starting(); i++) await wait(50)
+      if (!canMove()) return cancel()
+      if (starting()) {
+        message.warning(isFtp
+          ? 'Wait for FTP operations to finish before moving this tab.'
+          : 'Wait for terminal startup to finish before moving this tab.')
+        return cancel()
+      }
+    }
     // These viewers cannot detach from their renderer. Ask before ending
     // a live connection, including one that finishes login during the drag.
-    const needsReconnect = () => (remoteDesktopTypes.has(source.type) || source.type === terminalFtpType) &&
+    const needsReconnect = () => (remoteDesktopTypes.has(source.type) || (isFtp && !liveFtp())) &&
       isTabInUse(source)
     const reconnect = needsReconnect()
-    editors = remoteEditors()
-    const editing = editors?.hasEdits()
-    editors?.setMoving(true)
-    const confirm = reconnect || editing || source.type === terminalWebType
+    const confirm = reconnect || source.type === terminalWebType
     if (confirm) {
       if (ticket && !await pre.runGlobalAsync('setTabMoveConfirming', ticket, true)) return cancel()
-      if (!await confirmTabMove(source, reconnect, editing)) return cancel()
+      if (!await confirmTabMove(source, reconnect)) return cancel()
       if (ticket && !await pre.runGlobalAsync('setTabMoveConfirming', ticket, false)) return cancel()
-      if (!canMove()) return cancel()
+      if (!canMove() || (isFtp && (starting() || (!reconnect && needsReconnect())))) return cancel()
     }
     if (!ticket) {
       ticket = await pre.runGlobalAsync('moveTabToNewWindow', position)
@@ -131,6 +149,7 @@ export default async function moveTabToWindow (tabId, ticket, position) {
       if (!ticket || !canMove() || starting() || (!reconnect && needsReconnect())) return cancel()
     }
     const term = refs.get('term-' + tabId)
+    const ftp = liveFtp()
     const endpoint = term?.sessionEndpoint
     const live = endpoint?.attachToken && (source.enableSsh === false || term.socket?.readyState === WebSocket.OPEN)
     if (live && source.enableSsh !== false) {
@@ -148,17 +167,6 @@ export default async function moveTabToWindow (tabId, ticket, position) {
       socket = term.socket
       if (!await socket.suspendForMove() || !ready()) return cancel()
     }
-    // Login or draining the terminal may have given a new editor time to
-    // open. Never retire an unconfirmed watcher, even for a file-only tab.
-    if (editors !== remoteEditors()) {
-      editors?.setMoving(false)
-      editors = remoteEditors()
-      if (editors?.hasEdits()) {
-        message.warning('An external editor opened during the move. Try moving this tab again.')
-        return cancel()
-      }
-      editors?.setMoving(true)
-    }
     const tab = deepCopy(source)
     delete tab._reloadState
     delete tab.isTransporting
@@ -166,7 +174,23 @@ export default async function moveTabToWindow (tabId, ticket, position) {
     delete tab.mcpStatus
     tab.status = reopenedStatus(source)
     const offer = { tab }
-    if (live) {
+    if (ftp) {
+      // LIST itself would authenticate again. Move the committed listing
+      // with its paths and leave the account in the worker.
+      offer.endpoint = { ...ftp.sessionEndpoint, ftpId: ftp.sftp.id }
+      offer.snapshot = {
+        files: pick(ftp.state, [
+          'localPath', 'localKeyword', 'localShowHiddenFile', 'sortProp.local', 'sortDirection.local',
+          'remotePath', 'remoteKeyword', 'remoteShowHiddenFile', 'sortProp.remote', 'sortDirection.remote',
+          'searchType'
+        ]),
+        remoteFiles: ftp.state.remote
+      }
+      // A late file operation would lose its reply when the claim closes
+      // the source port. Keep the old client paused even after success.
+      ftpClient = ftp.sftp
+      ftpClient.moving = true
+    } else if (live) {
       offer.endpoint = endpoint
       offer.snapshot = getMoveSnapshot(term)
       offer.snapshot.backgroundTasks = store.getMcpBackgroundTasks(tabId)
@@ -176,13 +200,16 @@ export default async function moveTabToWindow (tabId, ticket, position) {
       const state = captureSshSessionState(source, store.config)
       if (state) tab._reloadState = state
     }
+    editors = files()?.remoteEditors
+    editors?.setMoving(true)
     offeredTabs.add(tabId)
     moved = await pre.runGlobalAsync('offerTab', ticket, offer)
     if (!moved && confirm) message.warning('The tab could not be moved. The original session is still open.')
     if (moved) socket?.finishMove(true)
     if (moved && live) store.releaseMcpBackgroundTasks(tabId)
     if (moved && store.tabs.includes(source) && !refs.get('remote-viewer-' + tabId)) {
-      // An SFTP-only tab's lifetime now belongs to the receiving window.
+      // A file-only tab's lifetime now belongs to the receiving window.
+      if (ftp) ftp.ftpLifetime = null
       if (live) term.fileSessionLifetime = null
       store.delTab(tabId)
     }
@@ -193,6 +220,7 @@ export default async function moveTabToWindow (tabId, ticket, position) {
   } finally {
     offeredTabs.delete(tabId)
     if (!moved) editors?.setMoving(false)
+    if (!moved && ftpClient) ftpClient.moving = false
     if (!moved) socket?.finishMove(false)
     movingTabs.delete(tabId)
   }

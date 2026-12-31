@@ -30,12 +30,13 @@ test('drafts and directories stay first in both directions and FTP fallback time
     { id: 1, name: 'z', modifyTimeSortKey: 15, isDirectory: false },
     { id: 2, name: '.a', modifyTime: 10, isDirectory: false },
     { id: 3, name: 'b', modifyTime: 30, isDirectory: true },
-    { name: '', isDirectory: false }
+    { name: '', isDirectory: false, isEditing: true }
   ]
   const names = (...args) => view(files, ...args).map(f => f.name)
   assert.deepEqual(names(true, '', 'modifyTime', 'asc'), ['', 'b', '.a', 'z'])
   assert.deepEqual(names(true, '', 'modifyTime', 'desc'), ['', 'b', 'z', '.a'])
   assert.deepEqual(names(false, '', 'name', 'asc'), ['', 'b', 'z'])
+  assert.deepEqual(names(false, 'z', 'name', 'asc'), ['', 'z'])
   assert.deepEqual(files.map(f => f.name), ['z', '.a', 'b', ''])
 })
 

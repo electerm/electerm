@@ -49,6 +49,27 @@ function renameOnConflict (typeTo, toPath, sep) {
   return job.newPath
 }
 
+test('an FTP folder job stays active after one file fails until its siblings finish', async () => {
+  const { job } = createJob({})
+  const files = ['failed', 'pending', 'next batch'].map(name => ({ file: { name }, destination: name }))
+  let finish
+  const pending = new Promise(resolve => { finish = resolve })
+  const started = []
+  job.transferFileAsSubTransfer = async ({ toPath }) => {
+    started.push(toPath)
+    if (toPath === 'failed') throw new Error('failed download')
+    await pending
+  }
+  let done = false
+  const result = job.transferFiles(files, 2, { typeFrom: 'remote', fromPath: '/folder' })
+    .catch(err => err.message).finally(() => { done = true })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(done, false)
+  finish()
+  assert.equal(await result, 'failed download')
+  assert.deepEqual(started, ['failed', 'pending'])
+})
+
 test('a pasted copy of .bashrc or .env keeps its name and leading dot', async () => {
   for (const type of ['local', 'remote']) {
     assert.equal(await pasteCopy(type, '/home/me/.bashrc'), '/home/me/.bashrc(rename-ID)')
