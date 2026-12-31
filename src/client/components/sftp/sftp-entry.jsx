@@ -250,11 +250,21 @@ export default class Sftp extends Component {
 
   filterInputs = { local: createRef(), remote: createRef() }
 
-  // A refresh can replace an editing row before its save finishes.
-  pendingEdits = new Set()
-
   get editingFile () {
-    return this.state.localEditing || this.state.remoteEditing || this.pendingEdits.size > 0
+    return this.state.localEditing || this.state.remoteEditing
+  }
+
+  // Direct saves and downloads bypass the transfer queue and may outlive
+  // the editor or file row that started them.
+  pendingFileActions = 0
+
+  trackFileAction = async task => {
+    this.pendingFileActions++
+    try {
+      return await task
+    } finally {
+      this.pendingFileActions--
+    }
   }
 
   focusFilter = () => {
@@ -1414,7 +1424,7 @@ export default class Sftp extends Component {
       ...pick(this, [
         'sftp',
         'remoteEditors',
-        'pendingEdits',
+        'trackFileAction',
         'modifier',
         'localList',
         'remoteList',

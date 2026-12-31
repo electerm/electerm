@@ -226,8 +226,37 @@ test('desktop control, shells, SFTP and downloads work with network WebSockets b
     await expect(page.locator('.file-edit-form textarea')).toHaveValue('draft')
     expect(await page.evaluate(id => window.store.moveTabToNewWindow(id), shared)).toBe(false)
     await expect(page.locator('.file-edit-form textarea')).toHaveValue('draft')
-    await page.evaluate(() => window.refsStatic.get('text-editor').cancel())
-    await editWarning(page).locator('.message-close').click()
+    // Closing the dialog doesn't complete a pending save. Open also
+    // downloads outside the transfer queue. Hold each operation in turn.
+    for (const method of ['writeFile', 'openWithDefaultApp']) {
+      await page.evaluate(({ id, method }) => {
+        const pane = window.refs.get('sftp-' + id)
+        const client = pane.sftp
+        const original = client[method]
+        let finish
+        client[method] = () => new Promise(resolve => { finish = resolve })
+        const editor = window.refsStatic.get('text-editor')
+        const file = pane.state.remote.find(file => file.name === 'draft.txt')
+        const task = method === 'writeFile'
+          ? editor.handleSubmit({ text: 'changed' })
+          : window.filesRef.get('file-' + file.id).openFileWithDefaultApp()
+        if (method === 'writeFile') editor.cancel()
+        client[method] = original
+        window.finishAction = () => {
+          finish(true)
+          delete window.finishAction
+          return task
+        }
+      }, { id: shared, method })
+      await expect(page.locator('.file-edit-form')).toBeHidden()
+      if (method === 'writeFile') await editWarning(page).locator('.message-close').click()
+      expect(await page.evaluate(id => window.store.moveTabToWindow(id, 'expired-ticket'), shared)).toBe(false)
+      const warning = page.locator('.message-item.warning').filter({ hasText: 'Wait for file transfers' })
+      await expect(warning).toBeVisible()
+      await warning.locator('.message-close').click()
+      await page.evaluate(() => window.finishAction())
+      await page.waitForFunction(id => !window.refs.get('sftp-' + id).state.remoteLoading, shared)
+    }
     await page.evaluate(id => window.store.updateTab(id, { pane: 'terminal' }), shared)
 
     const files = await open('files', true)

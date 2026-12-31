@@ -23,8 +23,8 @@ export function createDirectoryView () {
       return result
     }
     const query = keyword.toLowerCase()
-    result = files.filter(({ name }) =>
-      (showHidden || !name.startsWith('.')) && (!query || name.toLowerCase().includes(query))
+    result = files.filter(({ name, isEditing }) =>
+      isEditing || ((showHidden || !name.startsWith('.')) && (!query || name.toLowerCase().includes(query)))
     )
     const order = direction === 'desc' ? -1 : 1
     // Keep server order while scrolling a partial directory. Sorting each
