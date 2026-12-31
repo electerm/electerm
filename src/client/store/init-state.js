@@ -96,6 +96,7 @@ export default () => {
     // common
     wsInited: false,
     configLoaded: false,
+    startupFailed: false,
     initLoadingData: false,
     loadTime: 0,
     lastDataUpdateTime: 0,

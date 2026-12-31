@@ -71,6 +71,14 @@ export default defineConfig({
           minSize: 150000,
           groups: [
             {
+              // basic.js installs window.pre before UI dependencies execute.
+              // Its table names must not drag in the shared React chunk.
+              name: 'db-names',
+              test: /client[\\/]common[\\/]db-names\.js$/,
+              minSize: 0,
+              priority: 21
+            },
+            {
               name: 'react-core',
               test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
               priority: 20

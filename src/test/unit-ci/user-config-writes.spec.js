@@ -39,6 +39,13 @@ test('desktop adds Remote once to default and customized sidebars on upgrade', a
   const { config } = await getConfig()
   assert.deepEqual(config.leftSideBarIcons, ['bookmarks', 'quickConnect', 'remoteHost', 'setting', 'settingSync', 'widgets'])
   assert.deepEqual(config.leftSideBarIcons, defaults.leftSideBarIcons)
+  const snapshot = Object.freeze({ ...await getDbConfig(), salt: 'salt', hashedPassword: 'hash' })
+  saved = {}
+  const startup = await getConfig(false, snapshot)
+  assert.deepEqual(startup.credentials, { salt: 'salt', hashedPassword: 'hash' })
+  assert.equal('salt' in startup.config, false)
+  assert.equal('hashedPassword' in startup.config, false)
+  assert.equal(snapshot.hashedPassword, 'hash')
   saved = { ...config, leftSideBarIcons: previous }
   assert.deepEqual((await getConfig()).config.leftSideBarIcons, previous)
 

@@ -9,8 +9,10 @@ const { createDesktopDocuments } = require('./desktop-documents')
 const globalState = require('./glob-state')
 
 module.exports = async (config, env, sysLocale) => {
+  const systemCAs = await createChildServer.loadSystemCAs(env)
+  if (globalState.get('quitting')) throw new Error('Application is quitting')
   return new Promise((resolve, reject) => {
-    const child = createChildServer(config, env, sysLocale, (backend, workerEnv) => {
+    const child = createChildServer(config, env, sysLocale, systemCAs, (backend, workerEnv) => {
       const documents = createDesktopDocuments(backend)
       globalState.set('desktopDocuments', documents)
       const common = createDesktopCommonHost(backend, documents)

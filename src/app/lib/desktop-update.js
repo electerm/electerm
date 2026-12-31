@@ -60,13 +60,11 @@ async function startDesktopUpdate ({ tag: requestedTag, mirror, proxy, language 
     display(messages.check)
     win.show()
     const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_USE_SYSTEM_CA: '1' }
-    const { needsExport } = require('../server/child-process')
-    if (!env.NODE_EXTRA_CA_CERTS && needsExport({ platform: process.platform, nodeVersion: process.versions.node })) {
-      const roots = require('./system-ca')()
-      if (roots) {
-        env.NODE_EXTRA_CA_CERTS = path.join(dir, 'system-ca.pem')
-        fs.writeFileSync(env.NODE_EXTRA_CA_CERTS, roots)
-      }
+    const roots = await require('../server/child-process').loadSystemCAs(env)
+    if (job.cancelled) return false
+    if (roots) {
+      env.NODE_EXTRA_CA_CERTS = path.join(dir, 'system-ca.pem')
+      fs.writeFileSync(env.NODE_EXTRA_CA_CERTS, roots)
     }
     const worker = fork(require.resolve('./desktop-update-worker'), [], {
       cwd: dir,

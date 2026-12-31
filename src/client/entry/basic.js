@@ -5,6 +5,7 @@ import '../css/basic.styl'
 import '../css/mobile.styl'
 import '../common/pre'
 import { installDesktopCommon } from './desktop-common.js'
+import { preloadDesktopProfile } from './desktop-startup.js'
 import { installSessionPort } from './session-port.js'
 
 installSessionPort(window)
@@ -62,6 +63,7 @@ async function load () {
   // Hosts using network sockets still need their worker initialized before
   // the app bundle runs. Desktop handles both control and data through IPC.
   const workerReady = window.et.openCommonChannel && window.et.openSessionSocket ? null : loadWorker()
+  preloadDesktopProfile(window)
   loadScript()
   await workerReady
 }

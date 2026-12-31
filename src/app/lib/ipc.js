@@ -166,11 +166,11 @@ const dialogLastDir = createDialogLastDir({
 
 let serverStart
 
-function initAppServer () {
+function initAppServer (startup) {
   // Two windows can open during the same launch. Keep one server and one
   // current settings object, even if the first window is still starting.
   if (!serverStart) {
-    serverStart = startServer().catch(err => {
+    serverStart = prepareServer(startup).catch(err => {
       serverStart = null
       throw err
     })
@@ -178,17 +178,25 @@ function initAppServer () {
   return serverStart
 }
 
-async function startServer () {
+async function prepareServer (startup) {
   const {
     credentials, config
-  } = await getConfig(globalState.get('serverInited'))
+  } = await getConfig(globalState.get('serverInited'), startup)
   // must happen before the server child is forked: it opens its own log level
   // from the inherited ELECTERM_DEBUG (see ../server/child-process.js)
   log.setDebugMode(!!config.debug)
   const sysLocale = getOsLocale()
   config.language = resolveLanguage(config.language, sysLocale)
+  if (!globalState.get('serverInited')) await initPassword(credentials)
+  // Create the native window while the backend starts. Only navigation
+  // depends on the child successfully binding its port.
+  const ready = startServer(config, sysLocale)
+  ready.catch(() => { serverStart = null })
+  return { ready }
+}
+
+async function startServer (config, sysLocale) {
   if (!globalState.get('serverInited')) {
-    await initPassword(credentials)
     const child = await initServer(config, {
       ...process.env,
       widgetRoot: getUserWidgetDir(),

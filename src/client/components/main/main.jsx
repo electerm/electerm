@@ -373,7 +373,7 @@ export default auto(function Index (props) {
               </Suspense>
             </LazyBoundary>
             )}
-        <TerminalInteractive />
+        {(window.et.isWebApp || store.wsInited) && <TerminalInteractive />}
         <UiTheme
           {...themeProps}
         />
@@ -398,10 +398,15 @@ export default auto(function Index (props) {
         <div
           id='outside-context'
         >
-          <TransferContext.Provider value={copiedTransfer}>
-            <Sidebar {...sidebarProps} />
-            <Layout store={store} />
-          </TransferContext.Provider>
+          {/* Desktop is still showing the splash while we restore the layout.
+              Avoid rendering the empty history panel or starting a terminal
+              before its command-line directory has been applied. */}
+          {(window.et.isWebApp || configLoaded || store.startupFailed) && (
+            <TransferContext.Provider value={copiedTransfer}>
+              <Sidebar {...sidebarProps} />
+              <Layout store={store} />
+            </TransferContext.Provider>
+          )}
         </div>
         <ConfirmModalStore
           transferToConfirm={transferToConfirm}

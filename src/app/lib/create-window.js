@@ -49,6 +49,23 @@ function safeSend (win, channel, data) {
   }
 }
 
+function backendFailed (err) {
+  if (globalState.get('quitting')) return
+  // Report both preparation errors and failures to bind a reserved port.
+  console.error('init app server failed:', err)
+  try {
+    dialog.showErrorBox(
+      'electerm',
+      `electerm could not start its local backend service.\n\n${err?.message || err}\n\n` +
+      'This is usually a port problem. On Windows a port can be reserved by ' +
+      'Hyper-V/WSL2/Docker Desktop, and security software can block it too.\n\n' +
+      'Try starting electerm with another port, e.g.\n' +
+      'electerm.exe -sp 40975'
+    )
+  } catch (_) {}
+  app.quit()
+}
+
 exports.createWindow = async function (userConfig, { initialTab = null, bounds: requestedBounds, slot, launch, restore } = {}) {
   const previousWindow = getFocusedWindow()
   const previous = previousWindow?.getNormalBounds()
@@ -64,6 +81,13 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds: 
   // regardless of the setting; useSystemTitleBar only decides the macOS/Linux
   // chrome.
   globalState.set('systemTitleBar', isWin || !!useSystemTitleBar)
+  let server
+  try {
+    server = await initAppServer(userConfig)
+  } catch (err) {
+    return backendFailed(err)
+  }
+  if (globalState.get('quitting')) return
   const win = new BrowserWindow({
     ...bounds,
     // Correct Windows frame/DPI rounding before the first visible rectangle.
@@ -126,28 +150,12 @@ exports.createWindow = async function (userConfig, { initialTab = null, bounds: 
 
   globalState.set('startupTheme', startupTheme)
 
-  // A backend that cannot bind its port used to leave this await pending
-  // forever: window created, nothing in it, no message, app just sits there.
-  // Say it out loud instead. The usual cause on Windows is the port landing in
-  // a reserved/excluded range (Hyper-V, WinNAT, WSL2, Docker Desktop) or being
-  // blocked by security software -- hence the -sp hint.
   try {
-    await initAppServer()
+    await server.ready
   } catch (err) {
-    console.error('init app server failed:', err)
-    try {
-      dialog.showErrorBox(
-        'electerm',
-        `electerm could not start its local backend service.\n\n${err?.message || err}\n\n` +
-        'This is usually a port problem. On Windows a port can be reserved by ' +
-        'Hyper-V/WSL2/Docker Desktop, and security software can block it too.\n\n' +
-        'Try starting electerm with another port, e.g.\n' +
-        'electerm.exe -sp 40975'
-      )
-    } catch (_) {}
-    app.quit()
-    return
+    return backendFailed(err)
   }
+  if (win.isDestroyed() || globalState.get('quitting')) return
   initIpc()
   const port = isDev
     ? process.env.devPort || 5570

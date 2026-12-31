@@ -44,7 +44,7 @@ describe('second instance .vv dispatch', () => {
     assert.strictEqual(findVvFile(['electerm.exe', 'root@example.com']), null)
   })
 
-  it('dispatches parsed and legacy second-instance events with the sender cwd', async t => {
+  function mockStartup (t, createWindow) {
     const { EventEmitter } = require('node:events')
     const Module = require('node:module')
     const noop = () => {}
@@ -60,7 +60,8 @@ describe('second instance .vv dispatch', () => {
       electron: { app },
       '../common/runtime-constants': { packInfo: { name: 'electerm' } },
       '../common/app-props': { isTest: true, packInfo: { version: '1' } },
-      './create-window': { createWindow: async (_, opts) => windows.push(opts) },
+      '../server/child-process': { loadSystemCAs: noop },
+      './create-window': { createWindow: createWindow || (async (_, opts) => windows.push(opts)) },
       './window-control': { waitForWindowWrites: noop, rememberOpenWindows },
       './on-close': { beforeQuit: noop },
       './get-config': { getDbConfig: () => ({}) },
@@ -75,8 +76,19 @@ describe('second instance .vv dispatch', () => {
     t.mock.method(Module, '_load', function (id, ...args) {
       return mocks[id] || load.call(this, id, ...args)
     })
-    await require('../../app/lib/create-app').createApp()
-    await new Promise(resolve => setImmediate(resolve))
+    const entry = require.resolve('../../app/lib/create-app')
+    t.after(() => { delete require.cache[entry] })
+    return { app, opened, forwarded, windows, rememberOpenWindows, createApp: require(entry).createApp }
+  }
+
+  it('propagates first-window failures to the application startup error handler', async t => {
+    const { createApp } = mockStartup(t, () => { throw new Error('window creation failed') })
+    await assert.rejects(createApp(), /window creation failed/)
+  })
+
+  it('dispatches parsed and legacy second-instance events with the sender cwd', async t => {
+    const { app, opened, forwarded, windows, rememberOpenWindows, createApp } = mockStartup(t)
+    await createApp()
     const cwd = path.resolve('second-launch')
     const emit = (argv, data) => app.emit('second-instance', {}, ['electerm', ...argv], cwd, data)
     emit(['--new-window', 'user@new.example'])

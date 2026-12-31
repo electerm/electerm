@@ -10,7 +10,7 @@ import { shortcutChecks } from '../components/shortcuts/shortcut-utils.js'
 
 // A refresh may race a local edit, a save already on the wire or a paused
 // import. Never install that snapshot over the editor's pending changes.
-export function observeProfile (store) {
+export function observeProfile (store, startup) {
   if (window.et.isWebApp) return
   const states = new Map()
   const shared = new Set([...dbNamesForSync, 'config'])
@@ -114,13 +114,15 @@ export function observeProfile (store) {
   // Listen before the first startup table is read. Changes arriving while
   // the app is loading are collected until the watchers have their baselines.
   window.et.profileRevision = 0
-  window.pre.ipcOnEvent('profile-change', (event, name) => {
+  function onChange (name) {
     if (shared.has(name)) window.et.profileRevision++
     const s = state(name)
     s.version++
     s.dirty = true
     refresh(name)
-  })
+  }
+  if (startup) startup.subscribe(onChange)
+  else window.pre.ipcOnEvent('profile-change', (event, name) => onChange(name))
 
   async function commit (name, change, tables) {
     if (shared.has(name)) window.et.profileRevision++

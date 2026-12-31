@@ -1,6 +1,7 @@
 /**
  * constants
  */
+import { settingNames } from './db-names.js'
 import { isMacJs } from './platform.js'
 import { defaultThemeId, defaultThemeLightId } from './theme-defaults.js'
 import logoPath1Ref from '@electerm/electerm-resource/res/imgs/electerm-round-128x128.png'
@@ -105,19 +106,7 @@ export const paneMap = buildConst([
   'fileManager'
 ])
 
-export const settingMap = buildConst([
-  'setting',
-  'bookmarks',
-  'terminalThemes',
-  'bookmarkGroups',
-  'quickCommands',
-  'addressBookmarks',
-  'profiles',
-  'widgets',
-  'aiConfigs',
-  'workspaces',
-  'triggers'
-])
+export const settingMap = buildConst(settingNames)
 
 export const staticNewItemTabs = new Set([
   'terminalThemes',

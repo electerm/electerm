@@ -48,10 +48,17 @@ exports.onClose = async function (e, win) {
     log.debug('Closing window')
     return
   }
-  if (globalState.get('serverInited')) {
+  // The first window may close while its backend is still binding the port.
+  const childPid = globalState.get('childPid')
+  if (childPid) {
     log.debug('Closing app')
-    const childPid = globalState.get('childPid')
-    childPid && process.kill(childPid)
+    try {
+      process.kill(childPid)
+    } catch (err) {
+      // A failed backend can exit before its exit event reaches main.
+      if (err.code !== 'ESRCH') throw err
+    }
+    globalState.set('childPid', null)
     globalState.set('serverInited', false)
     process.on('uncaughtException', function () {
       const childPid = globalState.get('childPid')

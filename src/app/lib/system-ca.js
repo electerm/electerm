@@ -6,7 +6,7 @@
  */
 
 const { promisify } = require('util')
-const { execFile, execFileSync } = require('child_process')
+const { execFile } = require('child_process')
 const { existsSync, readdirSync, readFileSync } = require('fs')
 const { join } = require('path')
 const os = require('os')
@@ -66,13 +66,15 @@ function buildWinArgs (script = WIN_CA_SCRIPT) {
   ]
 }
 
-function loadMacOS () {
+async function exportCertificates (command, args) {
   try {
-    return execFileSync('security', buildMacArgs(os.homedir()), {
+    const { stdout } = await run(command, args, {
+      windowsHide: true,
       encoding: 'utf8',
       timeout: 10000,
       maxBuffer: MAX_BUFFER
     })
+    return stdout
   } catch {
     return ''
   }
@@ -146,32 +148,19 @@ async function readWindowsIntermediates () {
   return new Set(stdout.trim().split(/\s+/).filter(Boolean))
 }
 
-function loadWindows () {
-  try {
-    return execFileSync('powershell.exe', buildWinArgs(), {
-      encoding: 'utf8',
-      timeout: 10000,
-      windowsHide: true,
-      maxBuffer: MAX_BUFFER
-    })
-  } catch {
-    return ''
-  }
-}
-
+// Cache the in-flight export too. The main process starts it after taking
+// the profile lock and the backend awaits the same result before forking.
 function getSystemCAs () {
-  if (_certs !== null) {
-    return _certs
-  }
+  if (_certs !== null) return _certs
   switch (os.platform()) {
     case 'darwin':
-      _certs = loadMacOS()
+      _certs = exportCertificates('security', buildMacArgs(os.homedir()))
       break
     case 'linux':
       _certs = loadLinux()
       break
     case 'win32':
-      _certs = loadWindows()
+      _certs = exportCertificates('powershell.exe', buildWinArgs())
       break
     default:
       _certs = ''

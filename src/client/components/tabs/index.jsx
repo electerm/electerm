@@ -45,6 +45,8 @@ export default class Tabs extends Component {
     refs.add('tab-bar-' + this.props.batch, this)
     this.resizeObserver = new ResizeObserver(this.updateOverflow)
     this.observeTabBar()
+    // A restored layout can already have overflowing tabs on first mount.
+    if (this.props.currentBatchTabId) this.adjustScroll()
   }
 
   componentDidUpdate (prevProps) {

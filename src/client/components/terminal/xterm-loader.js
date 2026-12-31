@@ -2,6 +2,27 @@ window.xtermAddons = window.xtermAddons || {}
 
 let terminalLoad
 
+export function loadTerminalDependencies (enableTerminalImage = false) {
+  return Promise.all([
+    loadTerminal(),
+    loadFitAddon(),
+    loadSerializeAddon(),
+    loadSearchAddon(),
+    loadLigaturesAddon(),
+    loadUnicode11Addon(),
+    enableTerminalImage ? loadImageAddon() : null
+  ])
+}
+
+export function preloadDefaultTerminal (store) {
+  if (window.et.isWebApp || !store.hasNodePty) return
+  const { initDefaultTabOnStart, restoreSessionOnStart, onStartSessions } = store._config
+  if (!initDefaultTabOnStart || restoreSessionOnStart || onStartSessions?.length) return
+  // Overlap chunk loading with the desktop handshake. The terminal still
+  // awaits its own imports and handles failures before opening the session.
+  return Promise.allSettled([loadTerminalDependencies(), loadAttachAddon()])
+}
+
 export async function loadTerminal () {
   if (window.xtermAddons.Terminal) return window.xtermAddons.Terminal
   // Concurrent restored sessions must all wait for the stylesheet before

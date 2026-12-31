@@ -65,13 +65,20 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     'autoRunWidgets'
   ]
 
-  // Create tables in appropriate databases
-  for (const table of tables) {
-    if (table === 'data') {
-      dataDb.exec(`CREATE TABLE IF NOT EXISTS \`${table}\` (_id TEXT PRIMARY KEY, data TEXT)`)
-    } else {
-      mainDb.exec(`CREATE TABLE IF NOT EXISTS \`${table}\` (_id TEXT PRIMARY KEY, data TEXT)`)
+  // A fresh profile should pay for one schema commit per database instead
+  // of a separate disk flush for every table. Existing tables are untouched.
+  try {
+    dataDb.exec('CREATE TABLE IF NOT EXISTS data (_id TEXT PRIMARY KEY, data TEXT)')
+    mainDb.exec('BEGIN')
+    for (const table of tables) {
+      if (table !== 'data') mainDb.exec(`CREATE TABLE IF NOT EXISTS \`${table}\` (_id TEXT PRIMARY KEY, data TEXT)`)
     }
+    mainDb.exec('COMMIT')
+  } catch (err) {
+    // Closing rolls back a partially created schema and releases both files.
+    mainDb.close()
+    dataDb.close()
+    throw err
   }
 
   // Helper function to get the appropriate database for a table

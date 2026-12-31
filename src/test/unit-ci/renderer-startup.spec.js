@@ -97,6 +97,55 @@ test('concurrent terminals wait for the stylesheet even when xterm JS is ready',
   assert.equal(window.xtermAddons.Terminal, Terminal)
 })
 
+test('only default desktop terminals preload xterm and still handle failed imports at mount', async t => {
+  global.window = { et: {}, xtermAddons: {} }
+  t.after(() => { delete global.window })
+  const requests = []
+  const exports = {
+    '@xterm/xterm': 'Terminal',
+    '@xterm/xterm/css/xterm.css': null,
+    '@xterm/addon-fit': 'FitAddon',
+    '@xterm/addon-serialize': 'SerializeAddon',
+    '@xterm/addon-search': 'SearchAddon',
+    '@xterm/addon-ligatures': 'LigaturesAddon',
+    '@xterm/addon-unicode11': 'Unicode11Addon'
+  }
+  const hook = registerHooks({
+    resolve (specifier, context, next) {
+      if (!specifier.startsWith('@xterm/')) return next(specifier, context)
+      requests.push(specifier)
+      if (specifier === '@xterm/addon-attach') throw new Error('attach unavailable')
+      const code = exports[specifier] ? `export class ${exports[specifier]} {}` : ''
+      return { shortCircuit: true, url: 'data:text/javascript,' + code }
+    }
+  })
+  t.after(() => hook.deregister())
+  const { preloadDefaultTerminal, loadAttachAddon, loadTerminalDependencies } = await import('../../client/components/terminal/xterm-loader.js')
+  const store = { hasNodePty: true, _config: { initDefaultTabOnStart: true } }
+  window.et.isWebApp = true
+  await preloadDefaultTerminal(store)
+  window.et.isWebApp = false
+  await preloadDefaultTerminal({ ...store, hasNodePty: false })
+  for (const options of [
+    { initDefaultTabOnStart: false },
+    { restoreSessionOnStart: true },
+    { onStartSessions: 'workspace' },
+    { onStartSessions: ['bookmark'] }
+  ]) {
+    await preloadDefaultTerminal({ ...store, _config: { ...store._config, ...options } })
+  }
+  assert.deepEqual(requests, [])
+  await preloadDefaultTerminal(store)
+  assert.deepEqual(requests.sort(), [...Object.keys(exports), '@xterm/addon-attach'].sort())
+  requests.length = 0
+  const constructors = await loadTerminalDependencies()
+  assert.deepEqual(constructors.map(C => C && C.name), [
+    'Terminal', 'FitAddon', 'SerializeAddon', 'SearchAddon', 'LigaturesAddon', 'Unicode11Addon', null
+  ])
+  assert.deepEqual(requests, [])
+  await assert.rejects(loadAttachAddon, /attach unavailable/)
+})
+
 test('timer fallback leaves iTerm themes unloaded and respects disabled updates', async t => {
   const { scheduleStartupTasks } = await import('../../client/store/startup-tasks.js')
   const { pending, calls, store } = setup(t)
@@ -106,4 +155,43 @@ test('timer fallback leaves iTerm themes unloaded and respects disabled updates'
   while (pending.length) pending.shift()()
   await Promise.resolve()
   assert.deepEqual(calls, ['fonts', 'widgets'])
+})
+
+test('desktop starts authorized reads once and hands pending profile changes to the store', async () => {
+  const { preloadDesktopProfile } = await import('../../client/entry/desktop-startup.js')
+  const calls = []
+  let notify
+  const pre = {
+    ipcOnEvent (event, cb) {
+      calls.push(event)
+      notify = name => cb(null, name)
+    },
+    async runGlobalAsync (name, names) {
+      calls.push(name)
+      if (name === 'loadInitData') {
+        assert.ok(names.includes('addressBookmarksLocal'))
+        notify('bookmarks')
+        throw new Error('read failure')
+      }
+      return name
+    }
+  }
+  const et = { openCommonChannel: () => {} }
+  preloadDesktopProfile({ et: {}, pre })
+  preloadDesktopProfile({ et: { ...et, isWebApp: true }, pre })
+  preloadDesktopProfile({ et, pre: { ...pre, requireAuth: true } })
+  assert.deepEqual(calls, [])
+  preloadDesktopProfile({ et, pre })
+  assert.deepEqual(calls, ['profile-change', 'init', 'loadInitData', 'windowStorage'])
+  notify('config')
+  notify('bookmarks')
+  await new Promise(resolve => setImmediate(resolve))
+  const { subscribe, init, tables, storage } = et.desktopStartup
+  assert.equal(await init, 'init')
+  assert.equal(await storage, 'windowStorage')
+  await assert.rejects(tables, /read failure/)
+  const changed = []
+  subscribe(name => changed.push(name))
+  notify('history')
+  assert.deepEqual(changed, ['bookmarks', 'config', 'history'])
 })
