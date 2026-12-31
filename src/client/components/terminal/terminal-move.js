@@ -134,6 +134,7 @@ export function serializeForMove (term, addon) {
     screen,
     cols: term.cols,
     rows: term.rows,
+    scrolledBack: term.buffer.active.baseY - term.buffer.active.viewportY,
     charsets: charset?.charsets,
     glevel: charset?.glevel,
     normal: bufferState(term, buffers?.normal),
@@ -157,6 +158,10 @@ export async function restoreMovedScreen (term, snapshot) {
   const buffers = term._core?.buffers
   restoreBuffer(buffers?.normal, snapshot.normal)
   restoreBuffer(buffers?.alt, snapshot.alternate)
+  if (snapshot.scrolledBack) {
+    // Use xterm's scroll API so new output won't snap back to the live tail.
+    term.scrollToLine(Math.max(0, term.buffer.active.baseY - snapshot.scrolledBack))
+  }
   // Restore DEC line drawing only after replaying the Unicode cells.
   const charset = term._core?._charsetService
   if (charset && snapshot.charsets) {

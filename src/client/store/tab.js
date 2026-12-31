@@ -296,6 +296,12 @@ export default Store => {
         return false
       }
       const term = refs.get('term-' + tabId)
+      // A paused view can be the last copy of lines already scrolled out
+      // of the live terminal. Keep that view and its selection intact.
+      if (term?.isViewPaused()) {
+        message.warning('Resume the paused terminal view before moving this tab.')
+        return false
+      }
       // The selected files already belong to this renderer while it waits
       // for the remote command to start the transfer handshake.
       const clients = [term?.zmodemClient, term?.trzszClient, term?.xmodemClient]

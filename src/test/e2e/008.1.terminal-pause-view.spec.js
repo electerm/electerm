@@ -52,13 +52,19 @@ test('pausing keeps the scrolled view while the live buffer advances', async () 
     expect(await pane.evaluate(p => p.getVisibleTerminal().getSelection())).toBe('before pause')
 
     const tabId = await pane.evaluate(p => p.props.tab.id)
-    await page.evaluate(() => window.store.addTab())
+    expect(await page.evaluate(id => window.store.moveTabToNewWindow(id), tabId)).toBe(false)
+    expect(await readPausedRow()).toBe(line)
+    expect(await pane.evaluate(p => p.getVisibleTerminal().getSelection())).toBe('before pause')
+    const other = await page.evaluate(() => window.store.addTab())
     await expect(button).toHaveCount(0)
     await page.locator(`.tabs .tab[data-id="${tabId}"]`).click()
     await expect(button).toHaveAttribute('aria-pressed', 'true')
     expect(await readPausedRow()).toBe(line)
     // The menu resume updates the footer through the pane's pause subscription.
     const pausedView = page.locator('.terminal-paused-view')
+    // Let the other terminal finish attaching before opening a menu that
+    // its initial focus and layout can dismiss.
+    await page.waitForFunction(id => window.refs.get('term-' + id)?.attachAddon?.hasReceivedInitialData, other)
     await pausedView.click({ button: 'right', position: { x: 15, y: 15 } })
     const resume = await page.evaluate(() => window.translate('resume'))
     await page.getByRole('menu').getByText(resume, { exact: true }).click({ timeout: 4000 })

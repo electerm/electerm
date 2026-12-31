@@ -23,7 +23,7 @@ export const viewPauseMixin = {
   },
 
   setViewPaused (viewPaused) {
-    if (!this.term || this.onClose) return
+    if (!this.term || this.onClose || this.socket?.moving) return
     if (viewPaused && window.store.termSearchOpen) {
       // Freeze the current search result before closing search can resume output.
       this.releaseSearchViewport?.(false)

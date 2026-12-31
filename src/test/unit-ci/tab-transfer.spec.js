@@ -10,7 +10,7 @@ const offer = { tab, snapshot, endpoint }
 
 const write = (term, text) => new Promise(resolve => term.write(text, resolve))
 
-async function moveScreen (t, setup) {
+async function moveScreen (t, setup, beforeMove) {
   const { Terminal } = require('@xterm/headless')
   const { SerializeAddon } = require('@xterm/addon-serialize')
   const { serializeForMove, restoreMovedScreen } = await import('../../client/components/terminal/terminal-move.js')
@@ -21,6 +21,7 @@ async function moveScreen (t, setup) {
   const addon = new SerializeAddon()
   source.loadAddon(addon)
   await write(source, setup)
+  beforeMove?.(source)
   await restoreMovedScreen(target, structuredClone(serializeForMove(source, addon)))
   return target
 }
@@ -36,6 +37,15 @@ test('a moved full-screen program keeps its mouse and keyboard input modes', asy
     await write(target, '\x1b[?' + mode + '$p')
     assert.equal(reply, '\x1b[?' + mode + ';1$y')
   }
+})
+
+test('a scrolled view stays on the same lines after moving and receiving output', async t => {
+  const lines = Array.from({ length: 48 }, (_, i) => 'line ' + i).join('\r\n')
+  const target = await moveScreen(t, lines, source => source.scrollLines(-20))
+  const view = target.buffer.active
+  assert.equal(view.viewportY, 18)
+  await write(target, '\r\nnext line')
+  assert.equal(view.getLine(view.viewportY).translateToString(true), 'line 18')
 })
 
 test('a moved editor keeps its cursor style, blink and theme notifications', async t => {
