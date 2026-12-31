@@ -29,6 +29,7 @@ import { bellAttention, bellNotifyAllowed } from '../common/tab-bell'
 import { showDesktopNotification } from '../common/desktop-notification'
 import createTitle from '../common/create-title'
 import { isTabInUse } from '../common/tab-in-use'
+import { tabsInDisplayOrder } from '../common/tab-order'
 import confirmCloseTabs from '../components/tabs/confirm-close-tabs'
 
 function captureSshSessionState (tab, config) {
@@ -44,16 +45,6 @@ export default Store => {
 
   Store.prototype.getTabs = function () {
     return window.store.tabs
-  }
-
-  Store.prototype.setOffline = function () {
-    const { store } = window
-    store.tabs.forEach(tab => {
-      if (tab.host && tab.status !== statusMap.error) {
-        tab.status = statusMap.error
-        publishTabEvent('tabStatusChange', tab)
-      }
-    })
   }
 
   Store.prototype.updateTabsStatus = function () {
@@ -77,13 +68,17 @@ export default Store => {
     return window.store.removeTabs({ id })
   }
 
-  // Run `onOk`, asking first when the setting is on and any of `closing` is in use.
-  Store.prototype.confirmClosing = function (closing, onOk) {
-    const inUse = window.store.config.confirmBeforeCloseTab ? closing.filter(isTabInUse) : []
-    if (inUse.length) {
-      return confirmCloseTabs(inUse, onOk)
+  Store.prototype.confirmClosing = function (getClosing, onOk) {
+    if (!window.store.config.confirmBeforeCloseTab) return onOk()
+    // Connections, transfers and IPC can change the list behind the dialog.
+    // Only ask again if the action would now end an unlisted session.
+    function check (confirmed = new Set()) {
+      const inUse = getClosing().filter(isTabInUse)
+      if (inUse.every(tab => confirmed.has(tab.id))) return onOk()
+      const listed = new Set(inUse.map(tab => tab.id))
+      confirmCloseTabs(inUse, () => check(listed))
     }
-    onOk()
+    check()
   }
 
   // The tab bar, session list, shortcuts and stopped-session overlay close tabs
@@ -94,7 +89,7 @@ export default Store => {
   Store.prototype.closeTabs = function (closing, nextId) {
     const { store } = window
     const ids = new Set(closing.map(t => t.id))
-    store.confirmClosing(closing, () => {
+    store.confirmClosing(() => closing, () => {
       const next = store.tabs.find(t => t.id === nextId)
       if (next) {
         for (const key of ['activeTabId', `activeTabId${next.batch}`]) {
@@ -112,13 +107,12 @@ export default Store => {
 
   Store.prototype.closeTabsRight = function (id) {
     const { store } = window
-    const { tabs } = store
+    const target = store.tabs.find(t => t.id === id)
+    if (!target) return
+    const pane = store.tabs.filter(t => t.batch === target.batch)
+    const tabs = tabsInDisplayOrder(pane, store.isMobile)
     const index = tabs.findIndex(t => t.id === id)
-    if (index === -1) {
-      return
-    }
-    const { batch } = tabs[index]
-    store.closeTabs(tabs.filter((t, i) => i > index && t.batch === batch), id)
+    store.closeTabs(tabs.slice(index + 1), id)
   }
 
   Store.prototype.reloadTab = function (tabId = window.store.activeTabId) {

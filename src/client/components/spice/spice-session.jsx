@@ -268,8 +268,6 @@ export default class SpiceSession extends PureComponent {
       return
     }
 
-    this.setStatus(statusMap.success)
-
     const { width, height } = this.calcCanvasSize()
     if (lifetime.signal.aborted) return
     const wsUrl = graphicsTarget(r, 'spice', { width, height },

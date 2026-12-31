@@ -117,7 +117,6 @@ export default auto(function Index (props) {
       e.preventDefault()
       e.stopPropagation()
     })
-    window.addEventListener('offline', store.setOffline)
     if (window.et.isWebApp) {
       window.onbeforeunload = store.beforeExit
     }

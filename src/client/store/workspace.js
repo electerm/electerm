@@ -76,7 +76,7 @@ export default Store => {
   // Startup calls loadWorkspace or loadWorkspaceState, which never ask.
   Store.prototype.switchWorkspace = function (workspaceId) {
     const { store } = window
-    store.confirmClosing(store.tabs, () => store.loadWorkspace(workspaceId))
+    store.confirmClosing(() => store.tabs, () => store.loadWorkspace(workspaceId))
   }
 
   Store.prototype.loadWorkspaceState = function (workspace) {
