@@ -215,7 +215,9 @@ export const suggestionsMixin = {
   },
 
   onData (d) {
-    if (this.sendingBatchInput) return
+    // This listener runs before the attach addon. A key rejected during
+    // handoff cannot submit a draft, record history or arm exit detection.
+    if (this.sendingBatchInput || this.socket?.moving || this.resumingMove) return
     this.handleInputEvent(d)
     if (window.store.qmRecording) {
       window.store.recordQuickCommandInput(this.props.tab.id, d)

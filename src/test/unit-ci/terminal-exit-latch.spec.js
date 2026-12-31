@@ -53,6 +53,27 @@ test('matches full and partial SSH echoes including repetitive input', async () 
 })
 
 describe('terminal exit latch', () => {
+  test('a rejected Enter during a move leaves the draft and exit latch alone', async t => {
+    const term = await fakeTerm('exit')
+    term.socket = { moving: true }
+    term.getCurrentInput = () => 'exit'
+    term.shouldUseManualHistory = () => true
+    term.canShowSuggestions = () => false
+    const history = []
+    const previous = window.store
+    t.after(() => { window.store = previous })
+    window.store = { addCmdHistory: cmd => history.push(cmd) }
+    term.onData('\r')
+    assert.equal(term.typedLine.text, 'exit')
+    assert.equal(term.isUserTypeExit(), false)
+    assert.deepEqual(history, [])
+
+    term.socket.moving = false
+    term.onData('\r')
+    assert.equal(term.isUserTypeExit(), true)
+    assert.deepEqual(history, ['exit'])
+  })
+
   test('a submitted exit explains a close right after it, not later', async () => {
     const { exitCloseWindow } = await loadMixin()
     const term = await fakeTerm('exit')

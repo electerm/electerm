@@ -995,13 +995,8 @@ export default Store => {
       throw new Error('enabled (boolean) is required')
     }
 
-    const tab = store.tabs.find(t => t.id === tabId)
-    if (!tab) {
-      throw new Error(`Tab not found: ${tabId}`)
-    }
-
-    const term = refs.get('term-' + tabId)
-    if (!term || typeof term.setKeepalive !== 'function') {
+    const { tab, term } = currentTerminal(tabId)
+    if (!term?.attachAddon || typeof term.setKeepalive !== 'function') {
       throw new Error(`Terminal not ready for tab "${tabId}"`)
     }
 

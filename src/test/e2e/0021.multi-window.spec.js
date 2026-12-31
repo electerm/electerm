@@ -179,6 +179,11 @@ test('dragging a tab between windows and then detaching keeps the running shell'
     await dragEnd(drag, 'move')
     await expect(first.locator(tab)).toHaveCount(0)
     await second.waitForFunction(() => window.openMovedPort)
+    await expect(second.evaluate(tabId =>
+      window.store.mcpSetTerminalKeepalive({ tabId, enabled: false }), id)).rejects.toThrow(/tab is moving/)
+    const heartbeat = second.locator('.session-current .keepalive-icon')
+    await heartbeat.dispatchEvent('click')
+    await expect(heartbeat).toHaveClass(/active/)
     expect(await second.evaluate(() => {
       const { store } = window
       const cmd = 'echo before-attach'
@@ -200,6 +205,8 @@ test('dragging a tab between windows and then detaching keeps the running shell'
     await checkShell(second, 'moved')
     expect(await output(second)).toContain('before-retained')
     expect(await second.evaluate(id => window.refs.get('term-' + id).getKeepalive(), id)).toBe(true)
+    await heartbeat.click()
+    await expect(heartbeat).not.toHaveClass(/active/)
 
     const detachedWindow = app.waitForEvent('window')
     await dragEnd(await dragStart(second), 'none')

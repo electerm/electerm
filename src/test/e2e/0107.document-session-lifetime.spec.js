@@ -196,14 +196,14 @@ test('moving one shared SSH tab keeps its shell and connection after the source 
       const send = addon?._sendData
       if (addon) addon._sendData = () => { throw new Error('Unexpected terminal input') }
       try {
-        return await window.store[method]({ tabId: id, command: 'true', timeoutMs: 0, minWait: 0 })
+        return await window.store[method]({ tabId: id, command: 'true', timeoutMs: 0, minWait: 0, enabled: true })
       } finally {
         if (addon) addon._sendData = send
       }
     }, { method, id })
     for (const method of [
       'mcpSendTerminalCommand', 'mcpCancelTerminalCommand', 'mcpRunBackgroundCommand',
-      'mcpExecuteCommandPty', 'mcpExecuteCommand', 'mcpWaitForTerminalIdle'
+      'mcpExecuteCommandPty', 'mcpExecuteCommand', 'mcpWaitForTerminalIdle', 'mcpSetTerminalKeepalive'
     ]) {
       await expect(mcpWrite(method)).rejects.toThrow(/tab is moving/)
     }
