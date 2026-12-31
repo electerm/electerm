@@ -39,6 +39,31 @@ test('a fully erased row before a wrapped continuation stays empty', async t => 
   assert.equal(buffer.getLine(1).isWrapped, true)
 })
 
+test('writing over a wide right margin with wrap disabled does not shift the prompt', async t => {
+  const edge = 'a'.repeat(18) + '中'
+  for (const prefix of ['', '\x1b[?1049h']) {
+    let original
+    const target = await moveScreen(t, prefix + '\x1b[?7l' + edge + 'X\r\n$ ', source => {
+      original = source.buffer.active
+    })
+    assert.equal(original.getLine(0).getCell(19).getChars(), 'X')
+    await write(target, 'echo test')
+    const buffer = target.buffer.active
+    assert.equal(buffer.getLine(0).translateToString(true), edge)
+    assert.equal(buffer.getLine(1).translateToString(true), '$ echo test')
+    assert.equal(buffer.getLine(2).translateToString(true), '')
+    assert.equal(target.modes.wraparoundMode, false)
+  }
+})
+
+test('erased rows keep their background in both buffers', async t => {
+  const target = await moveScreen(t, '\x1b[45m\x1b[2JX\x1b[?1049h\x1b[42m\x1b[2JY')
+  const last = () => target.buffer.active.getLine(target.rows - 1).getCell(0)
+  assert.equal(last().getBgColor(), 2)
+  await write(target, '\x1b[?1049l')
+  assert.equal(last().getBgColor(), 5)
+})
+
 test('a moved full-screen program keeps its mouse and keyboard input modes', async t => {
   for (const mode of [1006, 1016]) {
     const target = await moveScreen(t, '\x1b[?1049h\x1b[?1002h\x1b[?' + mode + 'h\x1b[?9001h')

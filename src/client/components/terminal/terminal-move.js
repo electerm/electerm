@@ -40,9 +40,9 @@ function linkState (term, buffer) {
   return [...links.values()]
 }
 
-// SerializeAddon omits DECSCA and can drop bold or dim when SGR 22 clears
-// both. xterm's attribute getters return the actual foreground/background
-// bits. Read just those words to avoid allocating cells across scrollback.
+// SerializeAddon omits DECSCA and trailing blank rows with a background.
+// SGR 22 can also drop bold or dim when it clears both. Read the attribute
+// words directly to avoid allocating cells across scrollback.
 function attributeRuns (term, buffer) {
   const runs = []
   const cell = term.buffer.active.getNullCell()
@@ -53,7 +53,7 @@ function attributeRuns (term, buffer) {
       cell.fg = line.getFg(x)
       cell.bg = line.getBg(x)
       const fg = cell.isBold()
-      const bg = cell.isDim() | cell.isProtected()
+      const bg = cell.isDim() || cell.isProtected() || (!cell.isBgDefault() && !line.hasContent(x)) ? cell.bg : 0
       if (!fg && !bg) continue
       if (run && run[2] === x && run[3] === fg && run[4] === bg) {
         run[2]++
@@ -128,7 +128,7 @@ function restoreBuffer (term, buffer, state) {
   if (state.attributeRuns?.length) {
     restoreRuns(buffer, term.buffer.active.getNullCell(), state.attributeRuns, (cell, fg, bg) => {
       cell.fg |= fg
-      cell.bg |= bg
+      if (bg) cell.bg = bg
     })
   }
   buffer.x = state.x
@@ -146,8 +146,36 @@ function restoreBuffer (term, buffer, state) {
   buffer.savedWraparoundMode = state.savedWraparoundMode
 }
 
+// With wrapping off, xterm can write into the second half of a wide
+// character at the right margin. SerializeAddon prints both cells and
+// wraps an extra line. Use a copy for the synchronous serialization only.
+function serializeScreen (term, addon) {
+  const originals = []
+  const { normal, alt } = term._core.buffers
+  try {
+    for (const { lines } of [normal, alt]) {
+      for (let y = 0; y < lines.length; y++) {
+        const line = lines.get(y)
+        let copy
+        for (let x = 0; x < line.length - 1; x++) {
+          if (line.getWidth(x) !== 2 || !line.getWidth(x + 1)) continue
+          copy ??= line.clone()
+          copy.setCellFromCodepoint(x + 1, 0, 0, line.loadCell(x, term.buffer.active.getNullCell()))
+        }
+        if (copy) {
+          originals.push([lines, y, line])
+          lines.set(y, copy)
+        }
+      }
+    }
+    return addon.serialize()
+  } finally {
+    for (const [lines, y, line] of originals) lines.set(y, line)
+  }
+}
+
 export function serializeForMove (term, addon) {
-  let screen = addon.serialize()
+  let screen = serializeScreen(term, addon)
   // SerializeAddon forces a wrap with temporary dashes, then erases them.
   // On a fully blank row its CSI 0C/0D move one column, leaving a dash.
   screen = screen.replaceAll(
