@@ -295,7 +295,7 @@ export default Store => {
       // The selected files already belong to this renderer while it waits
       // for the remote command to start the transfer handshake.
       const clients = [term?.zmodemClient, term?.trzszClient, term?.xmodemClient]
-      if (store.fileTransfers.some(t => transferTabs(t).includes(tabId)) ||
+      if (term?.invalidateImagePaste || store.fileTransfers.some(t => transferTabs(t).includes(tabId)) ||
           clients.some(c => c?.isActive || c?.pendingMcpSelection)) {
         message.warning('Wait for file transfers to finish before moving this tab.')
         return false

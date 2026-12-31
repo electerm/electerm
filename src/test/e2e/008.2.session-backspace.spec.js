@@ -84,11 +84,16 @@ test('detaching preserves keyboard and wrap settings without enabling broadcast'
     await source.getByRole('radio', { name: /^BS / }).click()
     await more.click()
     await source.getByRole('checkbox', { name: /disable wrap/i }).click()
+    await source.evaluate(() => window.refs.get('term-' + window.store.activeTabId).term.input('pending'))
     const opened = app.waitForEvent('window')
     const moved = await source.evaluate(() => window.store.moveTabToNewWindow(window.store.activeTabId))
     expect(moved).toBe(true)
     const target = await opened
     await target.waitForFunction(() => window.refs?.get('term-' + window.store?.activeTabId)?.socket?.attached)
+    await readKeys(target, 'Control+d')
+    expect(await target.evaluate(() => window.refs.get('term-' + window.store.activeTabId).isUserTypeExit())).toBe(false)
+    await readKeys(target, 'Control+c', 'Control+d')
+    expect(await target.evaluate(() => window.refs.get('term-' + window.store.activeTabId).isUserTypeExit())).toBe(true)
     expect(await readKeys(target, 'Backspace', 'Shift+Backspace')).toEqual(['\x08', '\x7f'])
     expect(await target.evaluate(() => window.refs.get('term-' + window.store.activeTabId).props.broadcastInput)).toBe(false)
     await target.locator('.session-current .session-more-toggle').click()
@@ -340,6 +345,21 @@ test('returning to a tab restores its pending password picker', async () => {
     await second.click()
     await first.click()
     await expect(picker).toBeHidden()
+
+    // B's password prompt belongs to the live shell even in another window.
+    const opened = app.waitForEvent('window')
+    expect(await page.evaluate(id => window.store.moveTabToNewWindow(id), tabB)).toBe(true)
+    const target = await opened
+    const lock = target.locator(`.tabs .tab[data-id="${tabB}"] .tab-terminal-feed.password`)
+    await expect(lock).toBeVisible()
+    const status = () => target.evaluate(tabId => {
+      const { hasPasswordPrompt, isIdle } = window.store.mcpGetTerminalStatus({ tabId })
+      return { hasPasswordPrompt, isIdle }
+    }, tabB)
+    expect(await status()).toEqual({ hasPasswordPrompt: true, isIdle: false })
+    await target.locator('.session-current .xterm-helper-textarea').press('Control+c')
+    await expect(lock).toBeHidden()
+    expect((await status()).hasPasswordPrompt).toBe(false)
   } finally {
     await app?.close()
     rmSync(root, { recursive: true, force: true })

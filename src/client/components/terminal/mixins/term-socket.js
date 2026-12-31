@@ -345,6 +345,9 @@ export const socketMixin = {
     // previous session's exit status or the previous session's input line.
     this.clearUserTypeExit()
     this.resetTypedLine()
+    // The PTY still owns this input. Do not copy keystrokes or interpret
+    // Ctrl+D as an empty-line EOF until the user clears or submits the line.
+    if (input?.pending) this.typedLine.trusted = false
     this.sessionExit = null
     // Only SSH shells get a shareToken, and only desktop ports pace output.
     const flowControlled = desktop && !!r.shareToken

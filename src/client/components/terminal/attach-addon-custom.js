@@ -1402,6 +1402,8 @@ export default class AttachAddonCustom {
       this.term.parent.cmdAddon.trackPrompt(true)
     }
     this._recordLineBaseline()
+    // The destination has its own tab activity map and password picker.
+    if (password) this.term?.parent?.onPasswordPromptDetected?.()
     this.flushMoveReports(reports)
   }
 

@@ -181,6 +181,7 @@ describe('terminal', function () {
         }, { id, path })
         await page.keyboard.press('Alt+v')
         await page.waitForFunction(() => !!window.finishUpload)
+        expect(await page.evaluate(id => window.store.moveTabToNewWindow(id), id)).toBe(false)
         await page.keyboard.press(key)
         if (key === 'Control+c') await page.keyboard.type('echo hello')
         await expect.poll(() => received).toBe(input)
