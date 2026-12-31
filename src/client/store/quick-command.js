@@ -31,7 +31,8 @@ const e = window.translate
 async function parseTemplates (cmd) {
   if (!cmd.includes('{{')) return cmd
 
-  // Process each template from templates.js
+  // Get the value of each template from templates.js
+  const values = {}
   for (const template of templates) {
     const placeholder = `{{${template}}}`
     if (cmd.includes(placeholder)) {
@@ -47,12 +48,14 @@ async function parseTemplates (cmd) {
       }
       // Add more conditions for any new templates as needed
 
-      // a function, so that `$$` or `$&` in the clipboard is not a pattern
-      cmd = cmd.replaceAll(placeholder, () => replacement)
+      values[placeholder] = replacement
     }
   }
 
-  return cmd
+  // one pass, so that `{{date}}` in the clipboard text is left as it is, and a
+  // function, so that `$$` or `$&` in it is not a pattern
+  const placeholders = new RegExp(templates.map(t => `{{${t}}}`).join('|'), 'g')
+  return cmd.replace(placeholders, placeholder => values[placeholder])
 }
 
 // running quick commands by tab id: a Set of { run, qm, index, total }.

@@ -54,12 +54,19 @@ test('{{clipboard}} sends the clipboard text unchanged', async t => {
       commands: [{ command: 'run {{clipboard}} end', enter: false, delay: 0 }]
     }]
   })
-  for (const text of ['kill $$', "awk '/a$/'", "grep 'x$' f", 'echo $&', 'pa$$w0rd', 'plain']) {
+  for (const text of ['kill $$', "awk '/a$/'", "grep 'x$' f", 'echo $&', 'pa$$w0rd', 'title: {{date}} {{time}}', '{{clipboard}}', 'plain']) {
     sent.length = 0
     window.clipboardText = text
     await store.runQuickCommandItem('qm1')
     assert.equal(sent.join(''), `run ${text} end`)
   }
+
+  // the command's own templates are still filled in, each time they appear
+  sent.length = 0
+  window.clipboardText = '{{time}}'
+  store.currentQuickCommands[0].commands[0].command = '{{time}} {{clipboard}} {{time}} {{other}}'
+  await store.runQuickCommandItem('qm1')
+  assert.match(sent.join(''), /^(\d+) {{time}} \1 {{other}}$/)
 })
 
 test('tab moves see runs before they appear in the UI and protect recordings', async t => {
