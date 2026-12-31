@@ -98,6 +98,7 @@ Electerm をご支援くださっている胜算云に感謝します。胜算�
 ## 機能
 
 - ターミナル/ファイルマネージャーとして、または ssh/sftp/ftp/telnet/シリアルポート/RDP/VNC/Spice クライアントとして動作
+- [Electerm Remote](electerm-remote.md) では、LAN やインターネット経由でデスクトップを共有し、マウスやキーボードを遠隔操作できます。`remote.electerm.org` とカスタムサーバーのどちらでも、パスワードで保護された使い切りのリンクと再利用可能なリンクを利用できます。
 - グローバルホットキーによるウィンドウ表示の切り替え(guake と同様、デフォルトは `ctrl + 2`)
 - 🇺🇸 🇨🇳 🇧🇷 🇷🇺 🇪🇸 🇫🇷 🇹🇷 🇭🇰 🇯🇵 🇸🇦 🇩🇪 🇰🇷 🇮🇩 🇵🇱 多言語対応([electerm-locales](https://github.com/electerm/electerm-locales)、貢献・修正を歓迎します)
 - ダブルクリックでリモートの(小さな)ファイルを直接編集
