@@ -11,6 +11,7 @@ import {
   remoteDesktopTypes,
   terminalFtpType,
   terminalRemoteType,
+  terminalWebType,
   maxHistory
 } from '../common/constants'
 import { refs, sharedSshRequests, pendingTabMoves } from '../components/common/ref'
@@ -42,8 +43,15 @@ function captureSshSessionState (tab, config) {
     : undefined
 }
 
+// The native Windows client runs independently. Processing would launch
+// a second mstsc instance when the replacement tab mounts.
+function reopenedStatus (tab) {
+  return isNativeRdpTab(tab) ? statusMap.default : statusMap.processing
+}
+
 function confirmTabMove (tab, reconnect, editing) {
   const warnings = []
+  if (tab.type === terminalWebType) warnings.push('Moving this tab reopens its original URL. Unsaved changes and page navigation will be lost.')
   if (reconnect) warnings.push('Moving this tab will disconnect the current session and reconnect in the other window.')
   if (editing) warnings.push('Moving this tab stops syncing files opened in external editors. Save and close those files first, then reopen them in the new window.')
   return new Promise(resolve => {
@@ -165,7 +173,7 @@ export default Store => {
       ...oldTab,
       tabCount: store.nextTabCount(),
       id: generate(), // Need to create new ID
-      status: isNativeRdpTab(oldTab) ? statusMap.default : statusMap.processing
+      status: reopenedStatus(oldTab)
     }
     delete newTab._reloadState
     // Keepalive is per-session runtime state (the toolbar heartbeat icon /
@@ -237,7 +245,7 @@ export default Store => {
       ...deepCopy(sourceTab),
       id: generate(),
       tabCount: store.nextTabCount(),
-      status: isNativeRdpTab(sourceTab) ? statusMap.default : statusMap.processing,
+      status: reopenedStatus(sourceTab),
       isTransporting: undefined
     }
     delete duplicatedTab._reloadState
@@ -315,7 +323,8 @@ export default Store => {
       editors = remoteEditors()
       const editing = editors?.hasEdits()
       editors?.setMoving(true)
-      if ((reconnect || editing) && (!await confirmTabMove(source, reconnect, editing) || !canMove())) return cancel()
+      const confirm = reconnect || editing || source.type === terminalWebType
+      if (confirm && (!await confirmTabMove(source, reconnect, editing) || !canMove())) return cancel()
       if (!ticket) {
         ticket = await pre.runGlobalAsync('moveTabToNewWindow', position)
         // Login can take arbitrarily long. Keep typing and receiving output
@@ -354,7 +363,7 @@ export default Store => {
       const tab = deepCopy(source)
       delete tab._reloadState
       delete tab.isTransporting
-      tab.status = statusMap.processing
+      tab.status = reopenedStatus(source)
       const offer = { tab }
       if (live) {
         offer.endpoint = endpoint
@@ -366,7 +375,7 @@ export default Store => {
         if (state) tab._reloadState = state
       }
       moved = await pre.runGlobalAsync('offerTab', ticket, offer)
-      if (!moved && (reconnect || editing)) message.warning('The tab could not be moved. The original session is still open.')
+      if (!moved && confirm) message.warning('The tab could not be moved. The original session is still open.')
       if (moved) socket?.finishMove(true)
       if (moved && store.tabs.includes(source) && !refs.get('remote-viewer-' + tabId)) {
         // An SFTP-only tab's lifetime now belongs to the receiving window.

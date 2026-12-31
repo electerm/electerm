@@ -1354,8 +1354,15 @@ export default class AttachAddonCustom {
   // A redraw at another window size invalidates the old prompt baseline.
   // Never copy hidden keystrokes or pending authentication replies.
   getMoveInputState () {
+    const tracker = this.term?.parent?.cmdAddon
+    const line = this._readInputLine()?.text.trimEnd()
+    const pending = this._pendingInputUnknown || this._lineHasUnsubmittedInput() || this._isAuthPrompt()
+    const awaiting = this._awaitingOutput || this._lastInputTime > this._lastDataTime
     return {
-      pending: this._pendingInputUnknown || this._lineHasUnsubmittedInput() || this._isAuthPrompt(),
+      pending,
+      awaiting,
+      received: this.hasReceivedInitialData,
+      prompt: !pending && !awaiting && !tracker?.currentCommand && tracker?.isAtTrackedPrompt(line) ? line : null,
       password: this._passwordPromptDetected,
       reports: this.moveReports
     }
@@ -1367,9 +1374,17 @@ export default class AttachAddonCustom {
     if (reports) for (const data of reports) this.term.parent.sendControl(data)
   }
 
-  restoreMoveInputState ({ pending, password, reports }) {
+  restoreMoveInputState ({ pending, awaiting, received, prompt, password, reports }) {
     this._pendingInputUnknown = pending
+    this._awaitingOutput = awaiting
+    this.hasReceivedInitialData = received
     this._passwordPromptDetected = password
+    // The serialized screen omits OSC 633. Only recreate a marker for the
+    // same idle, tracked prompt. Never infer readiness from a prompt shape.
+    if (prompt && this._readInputLine()?.text.trimEnd() === prompt) {
+      this.term.parent.cmdAddon.trackPrompt(true)
+    }
+    this._recordLineBaseline()
     this.flushMoveReports(reports)
   }
 

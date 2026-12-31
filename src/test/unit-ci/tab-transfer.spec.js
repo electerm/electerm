@@ -8,54 +8,58 @@ const snapshot = { screen: 'output' }
 const endpoint = { pid: tab.id, attachToken: 'private' }
 const offer = { tab, snapshot, endpoint }
 
-test('a moved full-screen program keeps its mouse and keyboard input modes', async () => {
+const write = (term, text) => new Promise(resolve => term.write(text, resolve))
+
+async function moveScreen (t, setup) {
   const { Terminal } = require('@xterm/headless')
   const { SerializeAddon } = require('@xterm/addon-serialize')
   const { serializeForMove, restoreMovedScreen } = await import('../../client/components/terminal/terminal-move.js')
-  const write = (term, text) => new Promise(resolve => term.write(text, resolve))
+  const options = { allowProposedApi: true, vtExtensions: { win32InputMode: true } }
+  const source = new Terminal({ ...options, cols: 20, rows: 10 })
+  const target = new Terminal(options)
+  t.after(() => { source.dispose(); target.dispose() })
+  const addon = new SerializeAddon()
+  source.loadAddon(addon)
+  await write(source, setup)
+  await restoreMovedScreen(target, structuredClone(serializeForMove(source, addon)))
+  return target
+}
+
+test('a moved full-screen program keeps its mouse and keyboard input modes', async t => {
   for (const mode of [1006, 1016]) {
-    const options = { allowProposedApi: true, vtExtensions: { win32InputMode: true } }
-    const source = new Terminal(options)
-    const target = new Terminal(options)
-    try {
-      const addon = new SerializeAddon()
-      source.loadAddon(addon)
-      await write(source, '\x1b[?1049h\x1b[?1002h\x1b[?' + mode + 'h\x1b[?9001h')
-      await restoreMovedScreen(target, structuredClone(serializeForMove(source, addon)))
-      assert.equal(target.buffer.active.type, 'alternate')
-      assert.equal(target.modes.mouseTrackingMode, 'drag')
-      assert.equal(target.modes.win32InputMode, true)
-      let reply = ''
-      target.onData(data => { reply += data })
-      await write(target, '\x1b[?' + mode + '$p')
-      assert.equal(reply, '\x1b[?' + mode + ';1$y')
-    } finally {
-      source.dispose()
-      target.dispose()
-    }
+    const target = await moveScreen(t, '\x1b[?1049h\x1b[?1002h\x1b[?' + mode + 'h\x1b[?9001h')
+    assert.equal(target.buffer.active.type, 'alternate')
+    assert.equal(target.modes.mouseTrackingMode, 'drag')
+    assert.equal(target.modes.win32InputMode, true)
+    let reply = ''
+    target.onData(data => { reply += data })
+    await write(target, '\x1b[?' + mode + '$p')
+    assert.equal(reply, '\x1b[?' + mode + ';1$y')
   }
 })
 
 test('a moved terminal preserves the current and saved cursor across scroll margins and origin mode', async t => {
-  const { Terminal } = require('@xterm/headless')
-  const { SerializeAddon } = require('@xterm/addon-serialize')
-  const { serializeForMove, restoreMovedScreen } = await import('../../client/components/terminal/terminal-move.js')
-  const write = (term, text) => new Promise(resolve => term.write(text, resolve))
   for (const [setup, restore] of [
     ['\x1b[?1049h\x1b[2;8r\x1b[4;4Habc', ''],
     ['\x1b[?6h\x1b[4;4Habc', ''],
     ['\x1b[4;4Habc\x1b7\x1b[2;2H', '\x1b8'],
     ['\x1b[4;4Habc\x1b[?1049h\x1b[2;2H', '\x1b[?1049l']
   ]) {
-    const source = new Terminal({ cols: 20, rows: 10, allowProposedApi: true })
-    const target = new Terminal({ allowProposedApi: true })
-    t.after(() => { source.dispose(); target.dispose() })
-    const addon = new SerializeAddon()
-    source.loadAddon(addon)
-    await write(source, setup)
-    await restoreMovedScreen(target, structuredClone(serializeForMove(source, addon)))
+    const target = await moveScreen(t, setup)
     await write(target, restore + 'z')
     assert.equal(target.buffer.active.getLine(3).translateToString(true), '   abcz')
+  }
+})
+
+test('line drawing, custom tabs and inactive scroll margins survive a move', async t => {
+  for (const [before, after, row, expected] of [
+    ['\x1b)0\x0eq', 'qqq', 0, '────'],
+    ['\x1b[3g\x1b[3G\x1bH\r', '\tX', 0, '  X'],
+    ['\x1b[4;8r\x1b[?1049htext', '\x1b[?1049l\x1b[8;1H\nZ', 7, 'Z']
+  ]) {
+    const target = await moveScreen(t, before)
+    await write(target, after)
+    assert.equal(target.buffer.active.getLine(row).translateToString(true), expected)
   }
 })
 

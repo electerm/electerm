@@ -49,6 +49,28 @@ test('the Electerm menu opens a window and Ctrl/Cmd+N still creates a bookmark',
   }
 })
 
+test('cancelling a web tab move keeps the original webview', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.store.activeTabId)
+    const id = await page.evaluate(() => window.store.addTab({
+      type: 'web', title: 'Web page', url: window.location.origin + '/favicon.ico'
+    }))
+    const view = await page.locator('.session-current webview').elementHandle()
+    const move = page.evaluate(id => window.store.moveTabToNewWindow(id), id)
+    const dialog = page.locator('dialog.custom-modal-wrap')
+    await expect(dialog).toContainText('Unsaved changes')
+    await dialog.locator('.custom-modal-cancel-btn').click()
+    expect(await move).toBe(false)
+    expect(await view.evaluate(el => el.isConnected)).toBe(true)
+    // Playwright also lists the guest webview as a page.
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
+  } finally {
+    await app.close()
+  }
+})
+
 test('dragging a tab between windows and then detaching keeps the running shell', async () => {
   const app = await electron.launch(appOptions)
   try {
