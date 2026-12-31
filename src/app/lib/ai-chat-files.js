@@ -1,15 +1,96 @@
 // Attachment filenames are generated here. Original filenames are display metadata.
-const fs = require('fs').promises
+const { promises: fs, rmSync } = require('fs')
+const { tmpdir } = require('os')
 const path = require('path')
-const { randomUUID, randomBytes, createCipheriv, createDecipheriv } = require('crypto')
+const { randomUUID, randomBytes, createCipheriv, createDecipheriv, createHash } = require('crypto')
 const { getDataDir } = require('../widgets/paths')
 
 const MAX_BYTES = 5 * 1024 * 1024
 const MAX_REQUEST_IMAGE_BYTES = 20 * 1024 * 1024
-const IMAGE_PREFIX = /^data:(image\/(?:png|jpeg|gif|webp));base64,/
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+const IMAGE_PREFIX = new RegExp(`^data:(${IMAGE_TYPES.join('|')});base64,`)
 const IV_SIZE = 12
 const TAG_SIZE = 16
 const FILE_ID = /^[a-f0-9-]{36}\.image$/
+
+// Clipboard images have no source file. Keep their temporary paths in the
+// main process and only accept references issued to the current document.
+const drafts = new Map()
+
+function imageDigest (data) {
+  return createHash('sha256').update(data).digest('hex')
+}
+
+function discardChatImage (id, name) {
+  const files = drafts.get(id)
+  const image = files?.get(name)
+  if (!image) return
+  rmSync(image.path, { force: true })
+  files.delete(name)
+}
+
+function documentDrafts (documents, id) {
+  if (drafts.has(id)) return drafts.get(id)
+  const files = new Map()
+  const revoke = revoked => {
+    if (revoked !== id) return
+    documents.off('revoke', revoke)
+    for (const name of files.keys()) {
+      try {
+        discardChatImage(id, name)
+      } catch (error) {
+        console.warn('Could not remove pasted image:', error.message)
+      }
+    }
+    drafts.delete(id)
+  }
+  documents.on('revoke', revoke)
+  drafts.set(id, files)
+  return files
+}
+
+async function stageChatImage (documents, id, type, data) {
+  if (!documents.isAuthorized(id)) throw new Error('auth required')
+  if (!IMAGE_TYPES.includes(type) || !(data instanceof ArrayBuffer) || !data.byteLength) {
+    throw new Error('Invalid chat image')
+  }
+  if (data.byteLength > MAX_BYTES) throw new Error('Image attachments exceed 5 MiB')
+  const name = `electerm-paste-${randomUUID()}.${type.slice(6)}`
+  const filename = path.join(tmpdir(), name)
+  const bytes = Buffer.from(data)
+  const file = await fs.open(filename, 'wx', 0o600)
+  try {
+    try {
+      await file.writeFile(bytes)
+    } finally {
+      await file.close()
+    }
+    if (!documents.isAuthorized(id)) throw new Error('Desktop document closed')
+    documentDrafts(documents, id).set(name, { path: filename, type, size: bytes.length, digest: imageDigest(bytes) })
+    return name
+  } catch (error) {
+    await fs.rm(filename, { force: true })
+    throw error
+  }
+}
+
+async function readChatImage (documentId, tempImage, dataUrl, remaining) {
+  if (tempImage) {
+    const draft = drafts.get(documentId)?.get(tempImage)
+    if (!draft) throw new Error('Invalid chat image')
+    if (draft.size > remaining) throw new Error('Image attachments exceed 5 MiB')
+    const stat = await fs.lstat(draft.path)
+    if (!stat.isFile() || stat.size !== draft.size) throw new Error('Pasted image has changed')
+    const data = await fs.readFile(draft.path)
+    if (imageDigest(data) !== draft.digest) throw new Error('Pasted image has changed')
+    return { imageType: draft.type, data }
+  }
+  const prefix = IMAGE_PREFIX.exec(dataUrl)
+  if (!prefix) throw new Error('Invalid chat image')
+  const encoded = dataUrl.slice(prefix[0].length)
+  if (Buffer.byteLength(encoded, 'base64') > remaining) throw new Error('Image attachments exceed 5 MiB')
+  return { imageType: prefix[1], data: Buffer.from(encoded, 'base64') }
+}
 
 function sessionDir (sessionId) {
   if (typeof sessionId !== 'string' || !/^[\w-]{1,128}$/.test(sessionId)) throw new Error('Invalid chat session ID')
@@ -47,7 +128,7 @@ async function openImageFile (dir, filename) {
 
 // Commit files before publishing their references. A failed DB write leaves
 // the original row intact during migration and rolls back the new files.
-async function saveChatImageTurn (row, persist) {
+async function saveChatImageTurn (row, persist, documentId) {
   const { chatSessionId } = row
   const dir = sessionDir(chatSessionId)
   const files = []
@@ -55,22 +136,20 @@ async function saveChatImageTurn (row, persist) {
   let total = 0
   try {
     for (const attachment of row.attachments) {
-      if (!attachment.dataUrl) {
+      if (!attachment.dataUrl && !attachment.tempImage) {
         attachments.push(attachment)
         continue
       }
-      const { dataUrl, ...metadata } = attachment
-      const prefix = IMAGE_PREFIX.exec(dataUrl)
-      if (!prefix) throw new Error('Invalid chat image')
-      total += Buffer.byteLength(dataUrl.slice(prefix[0].length), 'base64')
-      if (total > MAX_BYTES) throw new Error('Image attachments exceed 5 MiB')
+      const { dataUrl, tempImage, ...metadata } = attachment
+      const { imageType, data } = await readChatImage(documentId, tempImage, dataUrl, MAX_BYTES - total)
+      total += data.length
       const imageFile = randomUUID() + '.image'
       // The per-image key lives in the protected history row. The file
       // contains binary ciphertext, with 28 bytes of nonce and tag overhead.
       const key = randomBytes(32)
       const iv = randomBytes(IV_SIZE)
       const cipher = createCipheriv('aes-256-gcm', key, iv)
-      const bytes = cipher.update(dataUrl.slice(prefix[0].length), 'base64')
+      const bytes = cipher.update(data)
       const end = cipher.final()
       const file = await openImageFile(dir, imagePath(chatSessionId, imageFile))
       files.push(imageFile)
@@ -79,7 +158,7 @@ async function saveChatImageTurn (row, persist) {
       } finally {
         await file.close()
       }
-      attachments.push({ ...metadata, imageFile, imageType: prefix[1], imageKey: key.toString('base64') })
+      attachments.push({ ...metadata, imageFile, imageType, imageKey: key.toString('base64') })
     }
     const saved = { ...row, attachments }
     await persist(saved)
@@ -145,7 +224,7 @@ async function resolveChatImages (messages) {
 function withChatFiles (databaseAction) {
   const table = 'aiChatHistory'
   const migrations = new Map()
-  const saveAIChatImageTurn = row => saveChatImageTurn(row, saved => databaseAction(table, 'insert', saved))
+  const saveAIChatImageTurn = (row, documentId) => saveChatImageTurn(row, saved => databaseAction(table, 'insert', saved), documentId)
 
   async function migrate (row) {
     if (!migrations.has(row._id)) {
@@ -188,4 +267,4 @@ function withChatFiles (databaseAction) {
   return { dbAction, saveAIChatImageTurn }
 }
 
-module.exports = { saveChatImageTurn, removeChatImageFiles, resolveChatImages, withChatFiles }
+module.exports = { stageChatImage, discardChatImage, saveChatImageTurn, removeChatImageFiles, resolveChatImages, withChatFiles }

@@ -30,7 +30,8 @@ const ipcSyncFuncs = require('./ipc-sync')
 const { opaqueHex } = require('./startup-theme')
 const { getOverlayColors } = require('./title-bar')
 const { dbAction: databaseAction, tables } = require('./db')
-const { dbAction, saveAIChatImageTurn } = require('./ai-chat-files').withChatFiles(databaseAction)
+const { withChatFiles, stageChatImage, discardChatImage } = require('./ai-chat-files')
+const { dbAction, saveAIChatImageTurn } = withChatFiles(databaseAction)
 const { createLoadInitData } = require('./init-data')
 // The upgrade module owns the "a brand new db has to be seeded before anyone
 // reads it" rule, so the batched read asks it first. Called (not required)
@@ -539,8 +540,16 @@ function initIpc () {
     }),
     saveUserConfig: authorizedOwner((owner, patch) =>
       writeProfile(owner, 'config', () => saveUserConfig(patch))),
-    saveAIChatImageTurn: authorizedOwner((owner, row) =>
-      writeProfile(owner, 'aiChatHistory', () => saveAIChatImageTurn(row))),
+    pasteClipboard: authorizedOwner(owner => owner.paste()),
+    // Quit must wait for cleanup if the window closes during a paste.
+    stageChatImage: (documents, id, ...args) =>
+      profile.enqueue(() => stageChatImage(documents, id, ...args)),
+    // Closing the panel can release its drafts while a send is still reading them.
+    discardChatImage: (documents, id, name) => profile.enqueue(() => discardChatImage(id, name)),
+    saveAIChatImageTurn: (documents, id, row) => {
+      if (!documents.isAuthorized(id)) throw new Error('auth required')
+      return writeProfile(documents.owner(id), 'aiChatHistory', () => saveAIChatImageTurn(row, id))
+    },
     commitProfileChange: authorizedOwner(profile.commit),
     restoreProfile: authorizedOwner(profile.restore),
     readProfile: authorizedAction(name => profile.enqueue(() => {
