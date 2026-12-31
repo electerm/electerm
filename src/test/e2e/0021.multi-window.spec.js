@@ -5,6 +5,73 @@ const appOptions = require('./common/app-options')
 
 test.setTimeout(90000)
 
+test('the tab strip previews a reorder and accepts drops past the last title', async () => {
+  const app = await electron.launch(appOptions)
+  try {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => window.store?.configLoaded && window.store.activeTabId)
+    const ids = await page.evaluate(() => {
+      const { store } = window
+      return [store.activeTabId, store.addTab({ title: 'Two' }), store.addTab({ title: 'A longer tab title' })]
+    })
+    const strip = page.locator('.v1 .tabs-inner')
+    const tabs = strip.locator('.tab')
+    const order = () => tabs.evaluateAll(nodes => nodes.map(node => node.dataset.id))
+    await expect.poll(order).toEqual(ids)
+    const first = await tabs.first().boundingBox()
+    const last = await tabs.last().boundingBox()
+    const y = first.y + first.height / 2
+    const x = last.x + last.width + 10
+    await page.mouse.move(first.x + 15, y)
+    await page.mouse.down()
+    await page.mouse.move(x, y, { steps: 12 })
+    await expect(strip.locator('.tabs-row')).toHaveAttribute('data-preview', '3')
+    await expect.poll(async () => Math.round((await tabs.nth(1).boundingBox()).x)).toBe(Math.round(first.x))
+    expect(await order()).toEqual(ids)
+    await page.mouse.up()
+    await expect.poll(order).toEqual([ids[1], ids[2], ids[0]])
+    await expect(strip.locator('[data-preview], [data-dragging]')).toHaveCount(0)
+    expect(await tabs.evaluateAll(nodes => nodes.every(el => !el.style.transform))).toBe(true)
+
+    // After the animation the element under the finger is the dragged
+    // tab itself. Releasing must still commit the previewed position.
+    const next = await tabs.nth(1).boundingBox()
+    const touch = (type, x) => tabs.first().evaluate((el, { type, x, y }) => {
+      const finger = new window.Touch({ identifier: 1, target: el, clientX: x, clientY: y })
+      el.dispatchEvent(new window.TouchEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        touches: type === 'touchend' ? [] : [finger],
+        changedTouches: [finger]
+      }))
+    }, { type, x, y })
+    const releaseX = next.x + next.width - 10
+    await touch('touchstart', first.x + 15)
+    await expect(tabs.first()).toHaveClass(/touch-held/)
+    await touch('touchmove', releaseX)
+    await expect.poll(async () => Math.round((await tabs.nth(1).boundingBox()).x)).toBe(Math.round(first.x))
+    await touch('touchend', releaseX)
+    await expect.poll(order).toEqual([ids[2], ids[1], ids[0]])
+
+    // The second title is pinned but still follows the first in storage.
+    // A pin arriving from another pane belongs after the existing pin.
+    await page.evaluate(([moved, pinned]) => {
+      const { store } = window
+      store.setLayout('r2', false)
+      store.updateTab(moved, { batch: 1, isPinned: true })
+      store.pinTab(pinned)
+      store.fixActiveTabIds(2)
+    }, ids)
+    await expect.poll(order).toEqual([ids[1], ids[2]])
+    await page.locator('.v2 .tab').dragTo(tabs.last(), { targetPosition: { x: 95, y: 15 } })
+    await expect.poll(order).toEqual([ids[1], ids[0], ids[2]])
+    expect(await page.evaluate(() => performance.getEntriesByType('resource')
+      .some(entry => /\/(tab|terminal)-move-/.test(entry.name)))).toBe(false)
+  } finally {
+    await app.close()
+  }
+})
+
 test('a fresh window honors --init-folder even with session restore enabled', async () => {
   const app = await electron.launch(appOptions)
   try {
@@ -106,7 +173,9 @@ test('dragging a tab between windows and then detaching keeps the running shell'
       return { el, dataTransfer }
     })
     const dragEnd = (drag, effect) => drag.evaluate(({ el, dataTransfer }, effect) => {
-      dataTransfer.dropEffect = effect
+      // Chromium ignores the dropEffect setter on a constructed transfer.
+      // Supply the result the OS reports for this particular drag.
+      Object.defineProperty(dataTransfer, 'dropEffect', { value: effect })
       el.dispatchEvent(new window.DragEvent('dragend', {
         bubbles: true,
         dataTransfer,
@@ -135,6 +204,7 @@ test('dragging a tab between windows and then detaching keeps the running shell'
       store.fixActiveTabIds(2)
       store.updateTab(id, { password: 'private-drag-value', keepaliveEnabled: true, mcpStatus: 'done' })
       window.refs.get('term-' + id).setKeepalive(true)
+      window.refs.get('term-' + id).syncTermInfo({ saveTerminalLogToFile: true, logFileName: 'move.log' })
       return other.id
     }, id)
     const opened = app.waitForEvent('window')
@@ -143,6 +213,12 @@ test('dragging a tab between windows and then detaching keeps the running shell'
     await second.waitForFunction(() => window.store?.configLoaded && window.store.activeTabId)
     const anchor = await second.evaluate(() => window.store.activeTabId)
     await second.waitForFunction(id => window.refs?.get('term-' + id)?.term, anchor)
+    // A real drag starts in the foreground window. Merely focusing an
+    // xterm element in the background won't route native keystrokes to it.
+    const sourceWindow = await app.browserWindow(first)
+    const targetWindow = await app.browserWindow(second)
+    await sourceWindow.evaluate(win => win.focus())
+    await expect.poll(() => sourceWindow.evaluate(win => win.isFocused())).toBe(true)
     const drag = await dragStart(first)
     const payload = await drag.evaluate(({ dataTransfer }, id) => {
       const entries = dataTransfer.types.map(type => [type, dataTransfer.getData(type)])
@@ -162,6 +238,9 @@ test('dragging a tab between windows and then detaching keeps the running shell'
         if (this.parent?.props.tab.id !== id) return write.call(this, data, done)
         proto.write = write
         const pane = this.parent
+        // The Info panel reads these values on mount, even if the
+        // destination is still restoring a large screen.
+        window.logDuringMove = [pane.state.saveTerminalLogToFile, pane.state.logFileName]
         const fit = pane.fitAddon.fit.bind(pane.fitAddon)
         let replaying = true
         window.moveFits = []
@@ -201,6 +280,8 @@ test('dragging a tab between windows and then detaching keeps the running shell'
     await dragEnd(drag, 'move')
     await expect(first.locator(tab)).toHaveCount(0)
     await second.waitForFunction(() => window.openMovedPort)
+    expect(await second.evaluate(() => window.logDuringMove)).toEqual([true, 'move.log'])
+    await expect.poll(() => targetWindow.evaluate(win => win.isFocused())).toBe(true)
     await expect(second.evaluate(tabId =>
       window.store.mcpSetTerminalKeepalive({ tabId, enabled: false }), id)).rejects.toThrow(/tab is moving/)
     const heartbeat = second.locator('.session-current .keepalive-icon')

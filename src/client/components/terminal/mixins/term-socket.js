@@ -27,7 +27,6 @@ import {
   getAlternateBufferSnapshot,
   shouldCaptureTerminalReloadState
 } from '../ssh-reload-state.js'
-import { serializeForMove, restoreMovedScreen } from '../terminal-move.js'
 import { getStartupDirectory } from '../startup-directory.js'
 import { captureBroadcastTargets, broadcastToTargets } from '../startup-broadcast.js'
 import {
@@ -103,31 +102,6 @@ export const socketMixin = {
     return `ws://${host}:${port}/terminals/${id}?token=${tokenElecterm}`
   },
 
-  getMoveSnapshot () {
-    // The same shell (including a full-screen application) will continue
-    // writing, so preserve both buffers and modes, irrespective of reload prefs.
-    return {
-      ...serializeForMove(this.term, this.serializeAddon),
-      preferences: this.props.getMovePreferences(),
-      zoom: this.state.fontSizeChanged ? this.term.options.fontSize : null,
-      files: pick(refs.get('sftp-' + this.props.tab.id)?.state, ['localPath', 'remotePath']),
-      initialCwd: this.initialCwd,
-      localShell: this.localShell,
-      encode: this.encode,
-      input: this.attachAddon && {
-        ...this.attachAddon.getMoveInputState(),
-        feedAt: window.store.tabActivity.get(this.props.tab.id)?.at,
-        nextFeedAt: this.nextFeedAt,
-        exitAt: this.isUserTypeExit() ? this.userTypeExitAt : 0
-      },
-      triggers: this.triggerManager?.engine.getMoveState(),
-      highlights: this.keywordAddon?.getMoveState(),
-      tracker: pick(this.cmdAddon, ['cwd', 'shellIntegrationActive', 'powerShellVersion']),
-      startup: pick(this.startupQueue, ['shellInjected', 'shellType']),
-      logging: pick(this.state, ['saveTerminalLogToFile', 'addTimeStampToTermLog', 'logPath', 'logFileName', 'recording', 'recordingFilePath'])
-    }
-  },
-
   cancelTabMove () {
     const move = pendingTabMoves.get(this.props.tab)
     if (!move) return
@@ -138,7 +112,10 @@ export const socketMixin = {
 
   async resumeTabMove (term, { ticket, snapshot }) {
     const { tab } = this.props
-    if (tab.enableSsh !== false) await loadAttachAddon()
+    const [{ restoreMovedScreen }] = await Promise.all([
+      import('../terminal-move.js'),
+      tab.enableSsh !== false && loadAttachAddon()
+    ])
     if (this.onClose) return
     if (snapshot.zoom) this.zoom(snapshot.zoom - term.options.fontSize)
     // Restore at the original dimensions before fitting the new pane.
@@ -163,7 +140,6 @@ export const socketMixin = {
     this.initialCwd = snapshot.initialCwd
     Object.assign(this.cmdAddon, snapshot.tracker)
     Object.assign(this.startupQueue, snapshot.startup)
-    this.setState(snapshot.logging)
     if (snapshot.tracker.cwd) this.setCwd(snapshot.tracker.cwd)
     const { input, triggers, highlights } = snapshot
     if (input) this.restoreOutputActivity(input)

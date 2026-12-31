@@ -14,6 +14,7 @@ import {
   RightOutlined
 } from '@ant-design/icons'
 import Tab from './tab'
+import { clearTabPreview, dragOverStrip } from './tab-strip-drag.js'
 import LayoutMenu from './layout-menu'
 import './tabs.styl'
 import {
@@ -58,6 +59,7 @@ export default class Tabs extends Component {
   }
 
   componentWillUnmount () {
+    clearTabPreview(this.rowRef.current)
     refs.remove('tab-bar-' + this.props.batch)
     this.resizeObserver.disconnect()
     this.scrollByWheel.cancel()
@@ -249,6 +251,13 @@ export default class Tabs extends Component {
       <div
         className='tabs-inner'
         ref={this.domRef}
+        data-touch-drop-group='tab'
+        onDragOver={e => dragOverStrip(e, this.rowRef.current, this.props.batch)}
+        onDrop={e => dragOverStrip(e, this.rowRef.current, this.props.batch)}
+        onDragLeave={e => {
+          if (!e.currentTarget.contains(e.relatedTarget)) clearTabPreview(this.rowRef.current)
+        }}
+        onDragEnd={() => clearTabPreview(this.rowRef.current)}
       >
         <div
           className='tabs-wrapper relative'

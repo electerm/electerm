@@ -50,6 +50,7 @@
   width max-content
 .tabs-row
   --tab-curve 6px
+  position relative
   width max-content
   padding-left var(--tab-curve)
   white-space nowrap
@@ -59,7 +60,6 @@
   .tab.active
     z-index 1
     border-radius var(--tab-curve) var(--tab-curve) 0 0
-    // Keep ::after available for the drag insertion marker.
     &::before
       content ''
       position absolute
@@ -101,22 +101,25 @@
   &:hover
     .tab-close
       display block
-  &.dragover-tab::after
+// Native drag supplies the floating tab. Slide its neighbours into their
+// final positions without changing the boxes used to locate the drop.
+.tabs-row[data-preview]
+  .tab[data-dragging]
+    opacity .25
+  @media (prefers-reduced-motion: no-preference)
+    .tab
+      transition transform 120ms ease-out
+  &[data-insert]::after
     position absolute
     content ''
-    left -2px
-    top 0
-    width 1px
-    border 1px dashed var(--text-dark)
-    height 36px
-  &.dragover-tab-after::after
-    position absolute
-    content ''
-    right -2px
-    top 0
-    width 1px
-    border 1px dashed var(--text-dark)
-    height 36px
+    pointer-events none
+    z-index 2
+    left var(--insert-x)
+    top 4px
+    bottom 4px
+    width 3px
+    border-radius 2px
+    background var(--primary)
 @keyframes blink
   0%
     background-color #e0e0e0

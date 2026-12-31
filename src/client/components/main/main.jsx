@@ -1,6 +1,6 @@
 import { auto } from 'manate/react'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { dropTab, onTabDropRequest } from '../tabs/on-tab-drop.js'
+import { dropTab, isTabDrag, onTabDropRequest } from '../tabs/on-tab-drop.js'
 import Layout from '../layout/layout'
 import { dismissLoading } from '../../common/dismiss-loading'
 import FileInfoModalEntry from '../sftp/file-info-modal-entry'
@@ -116,14 +116,14 @@ export default auto(function Index (props) {
       ipcOnEvent('tab-drop', onTabDropRequest)
     }
     document.addEventListener('drop', function (e) {
-      if (!window.et.isWebApp && !e.defaultPrevented && e.dataTransfer?.types.includes('fromtab')) {
+      if (!window.et.isWebApp && !e.defaultPrevented && isTabDrag(e.dataTransfer)) {
         dropTab(e)
       }
       e.preventDefault()
       e.stopPropagation()
     })
     document.addEventListener('dragover', function (e) {
-      if (!window.et.isWebApp && e.dataTransfer?.types.includes('fromtab')) {
+      if (!window.et.isWebApp && isTabDrag(e.dataTransfer)) {
         e.dataTransfer.dropEffect = 'move'
       }
       e.preventDefault()

@@ -23,7 +23,6 @@ const {
   getWindows,
   setCloseAction
 } = require('./window-manager')
-const { createTabTransfers } = require('./tab-transfer')
 const { isSameOrigin } = require('./nav-guard')
 const log = require('../common/log')
 const ipcSyncFuncs = require('./ipc-sync')
@@ -521,7 +520,11 @@ function initIpc () {
     })
   }
   let lastAutoSync = 0
-  const transfers = createTabTransfers(() => globalState.get('desktopSessions'))
+  let tabTransfers
+  function transfers () {
+    tabTransfers ??= require('./tab-transfer').createTabTransfers(() => globalState.get('desktopSessions'))
+    return tabTransfers
+  }
   const documentGlobals = {
     autoSyncDue: authorizedAction(interval => {
       const sync = globalState.get('config').syncSetting
@@ -583,18 +586,24 @@ function initIpc () {
       if (!initial) return null
       const { finishTransfer } = getWindowState(win)
       if (!documents.isAuthorized(initial.from)) return finishTransfer(false)
-      return transfers.request(documents, initial.from, to, finishTransfer)
+      return transfers().request(documents, initial.from, to, finishTransfer)
     },
-    requestTabDrop: (documents, to, slot, dragId) => {
+    requestTabDrop: async (documents, to, slot, dragId) => {
       const source = getWindows().find(win => getWindowState(win).slot === slot)
       if (!source || typeof dragId !== 'string') return false
-      return transfers.request(documents, getWindowState(source).readyDocument, to, ticket => {
+      const offer = await transfers().request(documents, getWindowState(source).readyDocument, to, ticket => {
         source.webContents.send('tab-drop', { dragId, ticket })
       })
+      // DOM focus alone would leave keystrokes going to the source shell.
+      // Don't steal focus if the user switched away during a confirmation.
+      if (offer && BrowserWindow.getFocusedWindow() === source) {
+        getWindowByWebContents(documents.owner(to))?.focus()
+      }
+      return offer
     },
-    setTabMoveConfirming: transfers.setTabMoveConfirming,
-    offerTab: transfers.offerTab,
-    claimTab: transfers.claimTab,
+    setTabMoveConfirming: (...args) => transfers().setTabMoveConfirming(...args),
+    offerTab: (...args) => transfers().offerTab(...args),
+    claimTab: (...args) => transfers().claimTab(...args),
     // The backend port (hence the localStorage origin) can change on
     // restart. Keep each slot's encrypted workspace and UI state together.
     windowStorage: authorizedOwner((owner, snapshot) => {

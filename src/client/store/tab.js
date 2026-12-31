@@ -8,21 +8,16 @@ import {
   layoutLsKey,
   statusMap,
   paneMap,
-  remoteDesktopTypes,
-  terminalFtpType,
   terminalRemoteType,
-  terminalWebType,
   maxHistory
 } from '../common/constants'
 import { refs, refsStatic, sharedSshRequests, pendingTabMoves } from '../components/common/ref'
 import message from '../components/common/message'
-import Modal from '../components/common/modal'
 import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
 import * as ls from '../common/safe-local-storage'
 import deepCopy from 'json-deep-copy'
 import generate from '../common/id-with-stamp'
 import uid from '../common/uid'
-import wait from '../common/wait'
 import newTerm, { updateCount } from '../common/new-terminal.js'
 import { action } from 'manate'
 import { shouldCaptureTerminalReloadState } from '../components/terminal/ssh-reload-state.js'
@@ -36,9 +31,8 @@ import createTitle from '../common/create-title'
 import { isTabInUse } from '../common/tab-in-use'
 import { tabsInDisplayOrder } from '../common/tab-order'
 import confirmCloseTabs from '../components/tabs/confirm-close-tabs'
-import { offeredTabs, transferTabs } from './transfer-list'
 
-function captureSshSessionState (tab, config) {
+export function captureSshSessionState (tab, config) {
   return shouldCaptureTerminalReloadState(tab, config)
     ? refs.get(`term-${tab.id}`)?.getReloadState?.()
     : undefined
@@ -46,27 +40,30 @@ function captureSshSessionState (tab, config) {
 
 // The native Windows client runs independently. Processing would launch
 // a second mstsc instance when the replacement tab mounts.
-function reopenedStatus (tab) {
+export function reopenedStatus (tab) {
   return isNativeRdpTab(tab) ? statusMap.default : statusMap.processing
 }
 
-function confirmTabMove (tab, reconnect, editing) {
-  const warnings = []
-  if (tab.type === terminalWebType) warnings.push('Moving this tab reopens its original URL. Unsaved changes and page navigation will be lost.')
-  if (reconnect) warnings.push('Moving this tab will disconnect the current session and reconnect in the other window.')
-  if (editing) warnings.push('Moving this tab stops syncing files opened in external editors. Save and close those files first, then reopen them in the new window.')
-  return new Promise(resolve => {
-    Modal.confirm({
-      title: createTitle(tab),
-      nativeDialog: true,
-      focusCancel: true,
-      content: warnings.join(' '),
-      okText: reconnect ? 'Reconnect' : 'Move tab',
-      cancelText: window.translate('cancel'),
-      onOk: () => resolve(true),
-      onCancel: () => resolve(false)
-    })
-  })
+// Check at drop time, before loading the move code, and again after any
+// wait. A short command can finish while a new chunk or window loads.
+export function canMoveDuringCommands (tabId) {
+  const { store } = window
+  // Batch Operations keeps its target in this window between steps,
+  // including delays when neither a command nor a transfer is active.
+  const runner = refsStatic.get('batch-op-runner')
+  if (runner?.status === 'running' && runner.currentTabId === tabId) {
+    message.warning('Wait for the batch operation to finish before moving this tab.')
+    return false
+  }
+  if (store.hasMcpTerminalActivity(tabId)) {
+    message.warning('Wait for the current MCP command to finish before moving this tab.')
+    return false
+  }
+  if (store.hasQuickCommandActivity(tabId)) {
+    message.warning('Finish or stop the quick command or recording before moving this tab.')
+    return false
+  }
+  return true
 }
 
 export default Store => {
@@ -269,160 +266,18 @@ export default Store => {
     publishTabEvent('tabOpen', duplicatedTab)
   }
 
-  const movingTabs = new Set()
   Store.prototype.moveTabToNewWindow = function (tabId, position) {
     return window.store.moveTabToWindow(tabId, null, position)
   }
 
   Store.prototype.moveTabToWindow = async function (tabId, ticket, position) {
-    const { store, pre } = window
-    const source = store.tabs.find(tab => tab.id === tabId)
-    const cancel = () => ticket ? pre.runGlobalAsync('offerTab', ticket, null) : false
-    if (!source || movingTabs.has(tabId) || pendingTabMoves.has(source)) return cancel()
-
-    const remoteEditors = () => refs.get('sftp-' + tabId)?.remoteEditors
-    const canMove = () => {
-      // Batch Operations keeps its target in this window between steps,
-      // including delays when neither a command nor a transfer is active.
-      const runner = refsStatic.get('batch-op-runner')
-      if (runner?.status === 'running' && runner.currentTabId === tabId) {
-        message.warning('Wait for the batch operation to finish before moving this tab.')
-        return false
-      }
-      if (store.hasMcpTerminalActivity(tabId)) {
-        message.warning('Wait for the current MCP command to finish before moving this tab.')
-        return false
-      }
-      if (store.hasQuickCommandActivity(tabId)) {
-        message.warning('Finish or stop the quick command or recording before moving this tab.')
-        return false
-      }
-      // WebRTC peers and active file transfers have renderer-local state.
-      if (refs.get('remote-viewer-' + tabId)) {
-        message.warning('Disconnect Electerm Remote before moving this tab to another window.')
-        return false
-      }
-      const term = refs.get('term-' + tabId)
-      // A paused view can be the last copy of lines already scrolled out
-      // of the live terminal. Keep that view and its selection intact.
-      if (term?.isViewPaused()) {
-        message.warning('Resume the paused terminal view before moving this tab.')
-        return false
-      }
-      // The selected files already belong to this renderer while it waits
-      // for the remote command to start the transfer handshake.
-      const clients = [term?.zmodemClient, term?.trzszClient, term?.xmodemClient]
-      if (term?.invalidateImagePaste || store.fileTransfers.some(t => transferTabs(t).includes(tabId)) ||
-          clients.some(c => c?.isActive || c?.pendingMcpSelection)) {
-        message.warning('Wait for file transfers to finish before moving this tab.')
-        return false
-      }
-      return store.tabs.includes(source)
-    }
-    let socket
-    let editors
-    let moved = false
-    movingTabs.add(tabId)
     try {
-      // A fresh tab can still be negotiating login or running a startup
-      // script. Never open a second connection or discard its queued input.
-      const starting = () => {
-        const term = refs.get('term-' + tabId)
-        return term && !term.state.sessionStopped && !term.state.terminalError &&
-          (term.state.loading || term.startupQueue.running || term.startupQueue.queue.length)
-      }
-      for (let i = 0; i < 40 && starting(); i++) await wait(50)
-      if (starting()) {
-        message.warning('Wait for terminal startup to finish before moving this tab.')
-        return cancel()
-      }
-      if (!canMove()) return cancel()
-      // These viewers cannot detach from their renderer. Ask before ending
-      // a live connection, including one that finishes login during the drag.
-      const needsReconnect = () => (remoteDesktopTypes.has(source.type) || source.type === terminalFtpType) &&
-        isTabInUse(source)
-      const reconnect = needsReconnect()
-      editors = remoteEditors()
-      const editing = editors?.hasEdits()
-      editors?.setMoving(true)
-      const confirm = reconnect || editing || source.type === terminalWebType
-      if (confirm) {
-        if (ticket && !await pre.runGlobalAsync('setTabMoveConfirming', ticket, true)) return cancel()
-        if (!await confirmTabMove(source, reconnect, editing)) return cancel()
-        if (ticket && !await pre.runGlobalAsync('setTabMoveConfirming', ticket, false)) return cancel()
-        if (!canMove()) return cancel()
-      }
-      if (!ticket) {
-        ticket = await pre.runGlobalAsync('moveTabToNewWindow', position)
-        // Login can take arbitrarily long. Keep typing and receiving output
-        // in the original window until the destination actually asks for it.
-        if (!ticket || !canMove() || starting() || (!reconnect && needsReconnect())) return cancel()
-      }
-      const term = refs.get('term-' + tabId)
-      const endpoint = term?.sessionEndpoint
-      const live = endpoint?.attachToken && (source.enableSsh === false || term.socket?.readyState === WebSocket.OPEN)
-      if (live && source.enableSsh !== false) {
-        if (!term.attachAddon) return cancel()
-        // Flush held input and finish the current character or ANSI command
-        // before suspending. Recheck after draining data already in flight.
-        for (let i = 0; i < 40 && term.attachAddon && !term.attachAddon.canSuspendForMove(); i++) await wait(50)
-        const ready = () => {
-          if (!canMove() || !term.attachAddon || term.sessionEndpoint !== endpoint) return false
-          if (term.attachAddon.canSuspendForMove()) return true
-          message.warning('The terminal is still processing input or output. Try moving the tab again.')
-          return false
-        }
-        if (!ready()) return cancel()
-        socket = term.socket
-        if (!await socket.suspendForMove() || !ready()) return cancel()
-      }
-      // Login or draining the terminal may have given a new editor time to
-      // open. Never retire an unconfirmed watcher, even for a file-only tab.
-      if (editors !== remoteEditors()) {
-        editors?.setMoving(false)
-        editors = remoteEditors()
-        if (editors?.hasEdits()) {
-          message.warning('An external editor opened during the move. Try moving this tab again.')
-          return cancel()
-        }
-        editors?.setMoving(true)
-      }
-      const tab = deepCopy(source)
-      delete tab._reloadState
-      delete tab.isTransporting
-      // The source window owns the timer for transient command badges.
-      delete tab.mcpStatus
-      tab.status = reopenedStatus(source)
-      const offer = { tab }
-      if (live) {
-        offer.endpoint = endpoint
-        offer.snapshot = term.getMoveSnapshot()
-        offer.snapshot.backgroundTasks = store.getMcpBackgroundTasks(tabId)
-      } else {
-        // A stopped terminal or a renderer-owned viewer has no live port.
-        tab.id = generate()
-        const state = captureSshSessionState(source, store.config)
-        if (state) tab._reloadState = state
-      }
-      offeredTabs.add(tabId)
-      moved = await pre.runGlobalAsync('offerTab', ticket, offer)
-      if (!moved && confirm) message.warning('The tab could not be moved. The original session is still open.')
-      if (moved) socket?.finishMove(true)
-      if (moved && live) store.releaseMcpBackgroundTasks(tabId)
-      if (moved && store.tabs.includes(source) && !refs.get('remote-viewer-' + tabId)) {
-        // An SFTP-only tab's lifetime now belongs to the receiving window.
-        if (live) term.fileSessionLifetime = null
-        store.delTab(tabId)
-      }
-      return !!moved
+      if (!canMoveDuringCommands(tabId)) return ticket ? window.pre.runGlobalAsync('offerTab', ticket, null) : false
+      const { default: move } = await import('./tab-move.js')
+      return move(tabId, ticket, position)
     } catch (err) {
-      store.onError(err)
-      return cancel()
-    } finally {
-      offeredTabs.delete(tabId)
-      if (!moved) editors?.setMoving(false)
-      if (!moved) socket?.finishMove(false)
-      movingTabs.delete(tabId)
+      window.store.onError(err)
+      return ticket ? window.pre.runGlobalAsync('offerTab', ticket, null) : false
     }
   }
 

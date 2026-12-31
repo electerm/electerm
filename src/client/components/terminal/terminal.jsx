@@ -73,6 +73,7 @@ class Term extends Component {
   constructor (props) {
     super(props)
     applyMixins(this, mixins)
+    const snapshot = pendingTabMoves.get(props.tab)?.snapshot
     this.state = {
       loading: true,
       reattaching: false,
@@ -84,6 +85,8 @@ class Term extends Component {
       logFileName: '',
       recording: false,
       recordingFilePath: '',
+      // The Info panel can mount before a large screen finishes replaying.
+      ...snapshot?.logging,
       passType: 'password',
       lines: [],
       searchResults: [],
@@ -106,7 +109,7 @@ class Term extends Component {
     }
     this.id = `term-${this.props.tab.id}`
     // A user can change this override while the moved screen is restoring.
-    this.encode = pendingTabMoves.get(props.tab)?.snapshot.encode
+    this.encode = snapshot?.encode
     refs.add(this.id, this)
     this.currentInput = ''
     // Owns the shell integration injection + cd + runScripts sequence.

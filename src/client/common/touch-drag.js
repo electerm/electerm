@@ -100,7 +100,10 @@ export function installTouchDrag () {
     const { source } = press
     const kind = source.dataset.touchDrag
     const hit = document.elementFromPoint(clientX, clientY)
-    const target = hit?.closest(`[data-touch-drop="${kind}"],[data-touch-drag="${kind}"]`)
+    // Animated items can slide underneath a stationary finger between the
+    // last touchmove and touchend. Let their container own hit testing.
+    const target = hit?.closest(`[data-touch-drop-group="${kind}"]`) ||
+      hit?.closest(`[data-touch-drop="${kind}"],[data-touch-drag="${kind}"]`)
     return target === source ? null : target
   }
 
