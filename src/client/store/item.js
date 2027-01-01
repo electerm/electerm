@@ -13,7 +13,7 @@ import { normalizeIcon } from '../common/icon-value'
 import { upgradeSshBookmark } from '../common/ssh-auth-fields.js'
 
 // Bookmarks and bookmark groups can arrive from the form, a synced file or an
-// MCP/AI caller. Only the three shapes renderer/icon-value.js understands are
+// MCP/AI caller. Only the three shapes renderer/icon-value.ts understands are
 // kept, everything else is dropped here instead of being synced around.
 function normalizeItemIcon (obj) {
   if (obj && Object.prototype.hasOwnProperty.call(obj, 'icon')) {

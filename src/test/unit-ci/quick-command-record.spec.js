@@ -136,7 +136,7 @@ describe('recording quick commands', () => {
 
   test('recorded steps play back as the same bytes', async () => {
     const { recordedSteps } = await load()
-    const { quickCommandSteps } = await import('../../client/common/quick-command-steps.js')
+    const { quickCommandSteps } = await import('../../client/common/quick-command-steps.ts')
     const { runSteps } = await import('../../client/components/terminal/automation/step-runner.js')
     const input = [...typed('sh ru'), '\t', esc + '[A', esc + '[A', '\x03', ...typed('end'), '\r']
     const sent = []

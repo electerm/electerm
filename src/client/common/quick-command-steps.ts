@@ -15,39 +15,62 @@ export const maxStepNameLength = 100
 export const defaultStepDelay = 100
 export const defaultWaitTimeout = 10
 
-export function bookmarkCommandLabel (command, index, label) {
+interface SavedStep {
+  id?: string
+  name?: string
+  type?: 'command' | 'key' | 'wait' | 'prompt'
+  command?: string
+  key?: string
+  text?: string
+  delay?: number | string | null
+  timeout?: number | string | null
+  repeat?: number
+  enter?: boolean
+  hidden?: boolean
+}
+
+interface QuickCommand {
+  id?: string
+  name?: string
+  labels?: readonly string[]
+  command?: string
+  commands?: readonly (SavedStep | null | undefined)[]
+  inputOnly?: boolean
+}
+
+export function bookmarkCommandLabel (command: QuickCommand, index: number, label: string) {
   return command.name?.trim() || `${label} ${index + 1}`
 }
 
-export function waitTimeoutMs (step) {
+export function waitTimeoutMs (step: SavedStep) {
   const v = Number(step.timeout)
   return step.timeout === undefined || step.timeout === null || step.timeout === '' || !Number.isFinite(v)
     ? defaultWaitTimeout * 1000
     : Math.max(0, Math.round(v * 1000))
 }
 
-export function stepDelay (step) {
+export function stepDelay (step: SavedStep) {
   const v = Number(step.delay)
   return step.delay === undefined || step.delay === null || step.delay === '' || !Number.isFinite(v)
     ? defaultStepDelay
     : Math.max(0, Math.floor(v))
 }
 
-export function stepSendsEnter (step, qm = {}) {
+export function stepSendsEnter (step: SavedStep, qm: QuickCommand = {}) {
   return typeof step.enter === 'boolean' ? step.enter : !qm.inputOnly
 }
 
-export function quickCommandSteps (qm, { isWin = false } = {}) {
+export function quickCommandSteps (qm: QuickCommand | null | undefined, { isWin = false } = {}) {
   if (!qm) {
     return []
   }
   const list = qm.commands && qm.commands.length
     ? qm.commands
     : (qm.command ? [{ command: qm.command }] : [])
-  return list.filter(Boolean).map(step => {
+  return list.filter(step => !!step).map(step => {
     if (step.type === 'key') {
       return {
-        type: 'key',
+        type: 'key' as const,
         value: step.key || '',
         repeat: step.repeat,
         delay: stepDelay(step)
@@ -55,7 +78,7 @@ export function quickCommandSteps (qm, { isWin = false } = {}) {
     }
     if (step.type === 'wait') {
       return {
-        type: 'wait',
+        type: 'wait' as const,
         value: step.text || '',
         timeout: waitTimeoutMs(step),
         delay: stepDelay(step)
@@ -63,7 +86,7 @@ export function quickCommandSteps (qm, { isWin = false } = {}) {
     }
     if (step.type === 'prompt') {
       return {
-        type: 'prompt',
+        type: 'prompt' as const,
         value: step.text || '',
         hidden: step.hidden !== false,
         enter: step.enter !== false,
@@ -72,7 +95,7 @@ export function quickCommandSteps (qm, { isWin = false } = {}) {
     }
     const command = step.command || ''
     return {
-      type: 'text',
+      type: 'text' as const,
       value: isWin ? command.replace(/\n/g, '\n\r') : command,
       enter: stepSendsEnter(step, qm),
       delay: stepDelay(step)

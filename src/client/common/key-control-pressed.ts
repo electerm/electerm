@@ -4,7 +4,7 @@
 
 import { isMacJs } from './platform.js'
 
-export default e => {
+export default (e: Pick<globalThis.KeyboardEvent, 'ctrlKey' | 'metaKey'>) => {
   if (e.metaKey && e.ctrlKey) {
     return false
   }

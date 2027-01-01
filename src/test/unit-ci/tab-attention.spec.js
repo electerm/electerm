@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 async function load () {
-  return import('../../client/common/tab-attention.js')
+  return import('../../client/common/tab-attention.ts')
 }
 
 test('unknown or missing unseen output modes fall back to temporary', async () => {

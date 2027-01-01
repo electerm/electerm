@@ -31,7 +31,7 @@
 import {
   getRightClickBehavior,
   rightClickBehaviors
-} from '../../common/right-click-behavior.js'
+} from '../../common/right-click-behavior.ts'
 
 /**
  * Is the program in this terminal currently receiving mouse reports?

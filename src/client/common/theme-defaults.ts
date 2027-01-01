@@ -2,8 +2,8 @@
  * database default should init
  */
 
-function parsor (themeTxt) {
-  return themeTxt.split('\n').reduce((prev, line) => {
+function parsor (themeTxt: string) {
+  return themeTxt.split('\n').reduce<Record<string, string>>((prev, line) => {
     let [key = '', value = ''] = line.split('=')
     key = key.trim()
     value = value.trim()

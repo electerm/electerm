@@ -16,7 +16,7 @@ import { getBookmarkType } from '../../common/bookmark-export-filter'
 import { z } from '../../common/zod'
 import { validateBookmarkData } from '../bookmark-form/fix-bookmark-default'
 import encodes, { serialEncodes, serialEncoding, supportsTerminalEncoding, terminalEncodings } from '../bookmark-form/common/encodes'
-import { parseTelnetPrompt } from '../../common/telnet-prompt.mjs'
+import { parseTelnetPrompt } from '../../common/telnet-prompt.mts'
 import uid from '../../common/uid'
 
 export const bookmarkEditFieldsTool = {

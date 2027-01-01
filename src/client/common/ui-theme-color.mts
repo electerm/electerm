@@ -11,6 +11,9 @@
  * and that bit decides a rounded channel.
  */
 
+type Rgb = [red: number, green: number, blue: number]
+type Hsl = [hue: number, saturation: number, lightness: number]
+
 const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i
 
 /**
@@ -19,7 +22,7 @@ const HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i
  * @param {string} color
  * @return {Array|null}
  */
-function parseHex (color) {
+function parseHex (color: string): Rgb | null {
   const m = HEX_RE.exec(String(color).trim())
   if (!m) {
     return null
@@ -38,7 +41,7 @@ function parseHex (color) {
  * @param {Array} rgb [r, g, b] 0-255
  * @return {Array} [h, s, l]
  */
-function rgbToHsl ([r, g, b]) {
+function rgbToHsl ([r, g, b]: Rgb): Hsl {
   r /= 255
   g /= 255
   b /= 255
@@ -74,13 +77,13 @@ function rgbToHsl ([r, g, b]) {
  * @param {number} l percent
  * @return {Array} [r, g, b] 0-255
  */
-function hslToRgb (h, s, l) {
+function hslToRgb (h: number, s: number, l: number) {
   h /= 360
   s /= 100
   l /= 100
   const m2 = l <= 0.5 ? l * (s + 1) : l + s - l * s
   const m1 = l * 2 - m2
-  const hue = (x) => {
+  const hue = (x: number) => {
     if (x < 0) ++x
     if (x > 1) --x
     if (x * 6 < 1) return m1 + (m2 - m1) * x * 6
@@ -112,7 +115,7 @@ function hslToRgb (h, s, l) {
  * @param {number} percent positive lightens, negative darkens
  * @return {string} hex colour, or `color` unchanged when it is not hex
  */
-export function adjustLightness (color, percent) {
+export function adjustLightness (color: string, percent: number) {
   const rgb = parseHex(color)
   if (!rgb || !percent) {
     return color
@@ -131,6 +134,6 @@ export function adjustLightness (color, percent) {
  * @param {number} amount fraction: 0.3 = 30% darker, -0.3 = 30% lighter
  * @return {string} hex colour
  */
-export function darker (color, amount = 0.1) {
+export function darker (color: string, amount = 0.1) {
   return adjustLightness(color, -amount * 100)
 }

@@ -24,6 +24,35 @@ const key = (init = {}) => ({
   ...init
 })
 
+test('shortcut helpers match the physical key, event type and platform modifier', async () => {
+  const { default: keyPressed } = await import('../../client/common/key-pressed.ts')
+  const { default: shiftPressed } = await import('../../client/common/key-shift-pressed.ts')
+  const { default: controlPressed } = await import('../../client/common/key-control-pressed.ts')
+  const { isMacJs } = await import('../../client/common/platform.js')
+  const event = key({ key: 'V', shiftKey: true })
+  assert.equal(keyPressed(event, 'keyv', 'keydown'), true)
+  assert.equal(keyPressed(event, 'V'), false)
+  assert.equal(keyPressed(event, 'KeyV', 'keyup'), false)
+  assert.equal(keyPressed({ type: 'click' }, 'KeyV'), false)
+  assert.equal(keyPressed({ type: 'storage', key: 'v' }, 'KeyV'), false)
+  assert.equal(shiftPressed({ type: 'keydown', shiftKey: 'yes' }), false)
+  assert.equal(shiftPressed(event), true)
+  assert.equal(shiftPressed({ type: 'focus' }), false)
+  assert.equal(controlPressed(key({ metaKey: true })), isMacJs)
+  assert.equal(controlPressed(key({ ctrlKey: true })), !isMacJs)
+  assert.equal(controlPressed(key({ ctrlKey: true, metaKey: true })), false)
+})
+
+test('Shift inverts Backspace and Shift+Enter expands only supported escapes', async () => {
+  const { backspaceSequence, shiftEnterSequence } = await import('../../client/common/terminal-key-sequences.ts')
+  assert.equal(backspaceSequence('^H'), '\x08')
+  assert.equal(backspaceSequence('^H', true), '\x7f')
+  assert.equal(backspaceSequence('^?'), '\x7f')
+  assert.equal(backspaceSequence('^?', true), '\x08')
+  assert.equal(shiftEnterSequence(), '\n')
+  assert.equal(shiftEnterSequence('\\r\\n\\t\\\\n\\x41\\'), '\r\n\t\\n\\x41\\')
+})
+
 describe('getKeyCombo', () => {
   test('maps modifier + key to the config string', async () => {
     const { getKeyCombo } = await load()

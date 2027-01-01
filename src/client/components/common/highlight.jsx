@@ -4,7 +4,7 @@
  */
 
 import './highlight.styl'
-import { getHighlightRanges } from '../../common/search-keywords.js'
+import { getHighlightRanges } from '../../common/search-keywords.ts'
 
 export default (text, keyword) => {
   if (!keyword || !text) return text

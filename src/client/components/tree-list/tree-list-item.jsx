@@ -8,7 +8,7 @@ import classnames from 'classnames'
 import highlight from '../common/highlight'
 import ItemIcon from '../common/item-icon'
 import uid from '../../common/uid'
-import { parseSearchKeywords } from '../../common/search-keywords.js'
+import { parseSearchKeywords } from '../../common/search-keywords.ts'
 
 function areEqual (prevProps, nextProps) {
   const prevSelected = prevProps.selectedItemId === prevProps.item.id

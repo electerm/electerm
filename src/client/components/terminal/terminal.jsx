@@ -29,7 +29,7 @@ import { detectRemoteShell } from './shell-detect.js'
 import { hasStartupPrompt } from './idle-shell.js'
 import { TerminalComponent } from './mixins/index.js'
 import { clearNeedsInteractiveInput } from './interactive-prompt-state.js'
-import { shouldOpenContextMenu } from '../../common/right-click-behavior.js'
+import { shouldOpenContextMenu } from '../../common/right-click-behavior.ts'
 import { logTerminalRender } from './terminal-render-diagnostics.mjs'
 import {
   getWebglCircuitSnapshot,

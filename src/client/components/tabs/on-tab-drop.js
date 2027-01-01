@@ -1,5 +1,5 @@
 import { action } from 'manate'
-import { isDropAfterHalf } from '../../common/drop-position.js'
+import { isDropAfterHalf } from '../../common/drop-position.ts'
 import { isTouchDrag } from '../../common/touch-drag.js'
 import isDragOutsideWindow from './detach-tab.js'
 

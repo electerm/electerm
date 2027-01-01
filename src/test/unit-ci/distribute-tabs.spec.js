@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 async function load () {
-  const mod = await import('../../client/common/distribute-tabs.js')
+  const mod = await import('../../client/common/distribute-tabs.ts')
   return mod.distributeTabsEvenly
 }
 

@@ -1,7 +1,7 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const load = () => import('../../client/common/quick-command-groups.js')
+const load = () => import('../../client/common/quick-command-groups.ts')
 
 const qm = (id, labels) => ({ id, name: id, labels })
 const shape = groups => groups.map(g => [g.label, g.items.map(q => q.id)])

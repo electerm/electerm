@@ -1,4 +1,4 @@
-function expandShorthandColor (color) {
+function expandShorthandColor (color: string): string | undefined {
   if (color.length === 4) {
     return '#' + color[1] + color[1] + color[2] + color[2] + color[3] + color[3]
   }
@@ -16,9 +16,11 @@ function expandShorthandColor (color) {
   }
 }
 
-export default function isColorDark (_color) {
+export default function isColorDark (_color?: string | null) {
+  if (_color == null) return true
   try {
     let color = expandShorthandColor(_color)
+    if (color === undefined) return true
     if (color.charAt(0) === '#') {
       color = color.slice(1) // Remove the '#' if present
     }

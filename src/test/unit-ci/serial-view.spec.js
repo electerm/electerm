@@ -5,7 +5,7 @@ const { SerialView, createFramer } = require('../../app/server/serial-view')
 let parseSerialInput
 
 before(async () => {
-  const mod = await import('../../client/common/serial-input.js')
+  const mod = await import('../../client/common/serial-input.ts')
   parseSerialInput = mod.parseSerialInput
 })
 

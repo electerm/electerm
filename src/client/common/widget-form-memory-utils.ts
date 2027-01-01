@@ -21,25 +21,34 @@
  * versions, and a stale row must not become a ghost form value.
  */
 
+interface WidgetField {
+  name: string
+  type?: string
+  showGenerator?: boolean
+}
+
+type WidgetFields = readonly WidgetField[] | null | undefined
+type WidgetValues = Record<string, unknown>
+
 // The one key a widget's config lives under: the form memory writes it, and a
 // UI widget reads the same object through getConfig
 // (components/widgets/custom-widget-panel.jsx).
-export function widgetConfigKey (id) {
+export function widgetConfigKey (id: string) {
   return `widget-config-${id}`
 }
 
-export function isRemembered (config) {
+export function isRemembered (config: WidgetField | null | undefined) {
   return !!config && config.type !== 'password' && !config.showGenerator
 }
 
-function has (obj, key) {
+function has (obj: object, key: string): obj is WidgetValues {
   return Object.prototype.hasOwnProperty.call(obj, key)
 }
 
 // The remembered subset of `stored`, for the caller to lay over the manifest
 // defaults.
-export function pickRemembered (configs, stored) {
-  const res = {}
+export function pickRemembered (configs: WidgetFields, stored: unknown) {
+  const res: WidgetValues = {}
   if (!stored || typeof stored !== 'object') {
     return res
   }
@@ -58,11 +67,11 @@ export function pickRemembered (configs, stored) {
 // nothing in `values` is worth keeping. A merge, not a replace: the same key is
 // the config store a UI widget reads through getConfig
 // (components/widgets/custom-widget-panel.jsx), so its own state must survive.
-export function mergeRemembered (configs, values, stored) {
+export function mergeRemembered (configs: WidgetFields, values: unknown, stored: unknown) {
   if (!values || typeof values !== 'object') {
     return null
   }
-  const next = { ...(stored && typeof stored === 'object' ? stored : {}) }
+  const next: WidgetValues = { ...(stored && typeof stored === 'object' ? stored : {}) }
   let touched = false
   const list = configs || []
   list.forEach(config => {

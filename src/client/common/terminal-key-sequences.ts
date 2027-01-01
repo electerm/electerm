@@ -1,9 +1,9 @@
-export function backspaceSequence (mode, shiftKey = false) {
+export function backspaceSequence (mode?: string, shiftKey = false) {
   const sendBS = mode === '^H'
   return sendBS !== shiftKey ? '\x08' : '\x7f'
 }
 
-export function shiftEnterSequence (mode) {
+export function shiftEnterSequence (mode?: string) {
   const text = mode || '\\n'
   let result = ''
   for (let i = 0; i < text.length; i++) {

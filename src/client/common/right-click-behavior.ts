@@ -18,9 +18,19 @@ export const rightClickBehaviors = {
   context: 'context',
   paste: 'paste',
   passthrough: 'passthrough'
+} as const
+
+interface RightClickConfig {
+  rightClickBehavior?: unknown
+  pasteWhenContextMenu?: boolean
 }
 
 export const rightClickBehaviorList = Object.values(rightClickBehaviors)
+
+function isRightClickBehavior (value: unknown): value is typeof rightClickBehaviorList[number] {
+  const options: readonly unknown[] = rightClickBehaviorList
+  return options.includes(value)
+}
 
 /**
  * The old boolean `pasteWhenContextMenu` expressed the same choice (true =
@@ -29,9 +39,9 @@ export const rightClickBehaviorList = Object.values(rightClickBehaviors)
  * configs are migrated on load (see src/app/lib/get-config.js), so this only
  * matters until the next save.
  */
-export function getRightClickBehavior (config) {
+export function getRightClickBehavior (config?: RightClickConfig | null) {
   const behavior = config && config.rightClickBehavior
-  if (rightClickBehaviorList.includes(behavior)) {
+  if (isRightClickBehavior(behavior)) {
     return behavior
   }
   if (config && config.pasteWhenContextMenu) {
@@ -40,6 +50,6 @@ export function getRightClickBehavior (config) {
   return rightClickBehaviors.context
 }
 
-export function shouldOpenContextMenu (config) {
+export function shouldOpenContextMenu (config?: RightClickConfig | null) {
   return getRightClickBehavior(config) === rightClickBehaviors.context
 }

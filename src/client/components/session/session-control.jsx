@@ -310,7 +310,7 @@ export default auto(function SessionControl (props) {
    * visible way in: this icon, next to the fullscreen icon on the desktop
    * toolbar and next to the three-dot toggle in the mobile one (see below).
    * Hidden when there is no menu to open — right click behaviour 'paste' and
-   * 'passthrough' both drop the menu (see right-click-behavior.js), and the
+   * 'passthrough' both drop the menu (see right-click-behavior.ts), and the
    * setting only ever acts on the terminal pane.
    */
   function renderContextMenuIcon (inMobileBar) {

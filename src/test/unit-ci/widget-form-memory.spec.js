@@ -2,7 +2,7 @@ const { before, describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
 // The pure half of what a widget form remembers between visits
-// (client/common/widget-form-memory-utils.js). The storage glue next to it is a
+// (client/common/widget-form-memory-utils.ts). The storage glue next to it is a
 // thin read/write of the same rules, exercised by e2e/0100.widget-config-mode.
 
 let pickRemembered
@@ -17,7 +17,7 @@ const CONFIGS = [
 ]
 
 before(async () => {
-  const mod = await import('../../client/common/widget-form-memory-utils.js')
+  const mod = await import('../../client/common/widget-form-memory-utils.ts')
   pickRemembered = mod.pickRemembered
   mergeRemembered = mod.mergeRemembered
   widgetConfigKey = mod.widgetConfigKey

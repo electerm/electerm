@@ -2,7 +2,7 @@
  * Read and write what a widget form remembers between visits.
  *
  * The rules — which fields are remembered, and why a write merges — live in
- * ./widget-form-memory-utils.js; this file is only the local-storage half of it,
+ * ./widget-form-memory-utils.ts; this file is only the local-storage half of it,
  * keyed `widget-config-<id>` and stored through safe-local-storage like the rest
  * of the app's per-widget state.
  */

@@ -4,7 +4,7 @@
  */
 
 import { getRandomDefaultColor } from './rand-hex-color.js'
-import { normalizeIcon } from './icon-value.js'
+import { normalizeIcon } from './icon-value.ts'
 
 export function getColorFromCategory (bookmarkGroups, currentBookmarkGroupId) {
   if (!currentBookmarkGroupId || !bookmarkGroups) {

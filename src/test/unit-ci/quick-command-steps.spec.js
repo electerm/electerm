@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 
 const loadRunner = () => import('../../client/components/terminal/automation/step-runner.js')
 const loadKeys = () => import('../../client/components/terminal/automation/key-sequences.js')
-const loadSteps = () => import('../../client/common/quick-command-steps.js')
+const loadSteps = () => import('../../client/common/quick-command-steps.ts')
 
 const esc = '\x1b'
 

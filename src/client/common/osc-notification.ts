@@ -7,6 +7,8 @@
  * reduced to one short line of plain text before it leaves this module.
  */
 
+import type { IParser } from '@xterm/xterm'
+
 export const maxOscMessageLength = 200
 const maxFieldUnits = maxOscMessageLength * 10
 
@@ -16,17 +18,17 @@ const controlChars = /[\p{Cc}\p{Zl}\p{Zp}]/gu
 const hiddenChars = /(?![\u200c\u200d])[\p{Cf}\p{Cs}]/gu
 // Braille pattern blank is a spacing symbol, outside Unicode's whitespace classes.
 const visibleText = /[^\s\u2800\p{Default_Ignorable_Code_Point}]/u
-let graphemes
+let graphemes: Intl.Segmenter | undefined
 
-function wholeGraphemePrefix (text, limit) {
+function wholeGraphemePrefix (text: string, limit: number) {
   if (text.length <= limit) return text
   if (typeof Intl.Segmenter !== 'function') return text.slice(0, limit)
   graphemes ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-  const { index } = graphemes.segment(text).containing(limit)
-  return text.slice(0, index)
+  const segment = graphemes.segment(text).containing(limit)
+  return text.slice(0, segment?.index ?? limit)
 }
 
-function cleanPart (text, start = 0, end = text.length) {
+function cleanPart (text: string, start = 0, end = text.length) {
   // Two extra UTF-16 units let the segmenter see the code point after the cap.
   // Whitespace folding can bring that boundary into the displayed message.
   const sample = text.slice(start, Math.min(end, start + maxFieldUnits + 2))
@@ -39,7 +41,7 @@ function cleanPart (text, start = 0, end = text.length) {
   return visibleText.test(line) ? line : ''
 }
 
-function limitMessage (line) {
+function limitMessage (line: string) {
   if (line.length <= maxOscMessageLength) return line
   const chars = Array.from(line)
   if (chars.length <= maxOscMessageLength) return line
@@ -49,17 +51,17 @@ function limitMessage (line) {
   return visibleText.test(prefix) ? prefix + '…' : ''
 }
 
-export function cleanOscMessage (text) {
+export function cleanOscMessage (text: string) {
   return limitMessage(cleanPart(text))
 }
 
 // ConEmu gave OSC 9 numbered subcommands: 9;4 progress, 9;9 current directory,
 // 9;12 prompt start... None of them is a message.
-export function parseOsc9 (data) {
+export function parseOsc9 (data: string) {
   return /^\d+(;|$)/.test(data) ? '' : cleanOscMessage(data)
 }
 
-export function parseOsc777 (data) {
+export function parseOsc777 (data: string) {
   const prefix = 'notify;'
   if (!data.startsWith(prefix)) return ''
   // Only the first separator after "notify;" is structural. Leave the rest in the body.
@@ -73,8 +75,11 @@ export function parseOsc777 (data) {
  * Call onMessage with the text of every notification sequence. xterm accepts
  * both endings, BEL and ESC \, and does not report that BEL as a bell.
  */
-export function listenOscNotifications (term, onMessage) {
-  for (const [code, parse] of [[9, parseOsc9], [777, parseOsc777]]) {
+export function listenOscNotifications (
+  term: { parser: Pick<IParser, 'registerOscHandler'> },
+  onMessage: (message: string) => void
+) {
+  for (const [code, parse] of [[9, parseOsc9], [777, parseOsc777]] as const) {
     term.parser.registerOscHandler(code, data => {
       const message = parse(data)
       if (message) onMessage(message)

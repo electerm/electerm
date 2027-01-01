@@ -22,7 +22,7 @@ describe('terminal themes', function () {
 
   it('keeps a file-imported RGB background on restart', async () => {
     // File imports through the picker preserve CSS colors in the saved row.
-    const { defaultThemeLight } = await import('../../client/common/theme-defaults.js')
+    const { defaultThemeLight } = await import('../../client/common/theme-defaults.ts')
     const theme = defaultThemeLight()
     theme.uiThemeConfig.main = theme.themeConfig.background = 'rgb(237, 237, 237)'
     await checkLightStartup('imported', {

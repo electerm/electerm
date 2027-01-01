@@ -7,7 +7,7 @@ let matchesSearchKeywords
 let getHighlightRanges
 
 before(async () => {
-  const mod = await import('../../client/common/search-keywords.js')
+  const mod = await import('../../client/common/search-keywords.ts')
   parseSearchKeywords = mod.parseSearchKeywords
   hasSearchKeywords = mod.hasSearchKeywords
   getHighlightRanges = mod.getHighlightRanges

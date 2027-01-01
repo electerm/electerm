@@ -11,6 +11,15 @@ const tracked = (over = {}) => ({
   ...over
 })
 
+test('the current right click setting takes precedence over the legacy paste flag', async () => {
+  const { getRightClickBehavior, shouldOpenContextMenu } = await import('../../client/common/right-click-behavior.ts')
+  const legacy = { pasteWhenContextMenu: true }
+  assert.equal(shouldOpenContextMenu(), true)
+  assert.equal(shouldOpenContextMenu({ ...legacy, rightClickBehavior: 'context' }), true)
+  assert.equal(getRightClickBehavior({ ...legacy, rightClickBehavior: 'passthrough' }), 'passthrough')
+  assert.equal(getRightClickBehavior({ ...legacy, rightClickBehavior: 'invalid' }), 'paste')
+})
+
 describe('terminal right click report guard', () => {
   test('a click electerm opens the menu for is not reported to the program', async () => {
     const { shouldForwardRightClick } = await load()

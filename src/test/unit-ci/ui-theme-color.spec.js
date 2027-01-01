@@ -1,7 +1,7 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const MODULE = '../../../src/client/common/ui-theme-color.mjs'
+const MODULE = '../../../src/client/common/ui-theme-color.mts'
 
 // The expected values below were produced by stylus 0.64.0 -- `darken(c, 30%)`
 // / `lighten(c, 30%)` -- which is what built `--main-darker` / `--main-lighter`
@@ -32,7 +32,7 @@ describe('ui theme derived colours', () => {
 
   test('does not collapse a dark main to pure black', async () => {
     const { darker } = await import(MODULE)
-    // main of the shipped dark theme (src/client/common/theme-defaults.js)
+    // main of the shipped dark theme (src/client/common/theme-defaults.ts)
     assert.strictEqual(darker('#121214', 0.3), '#0d0d0e')
     // mains a user theme is likely to pick: dark, but not #000
     const mains = [

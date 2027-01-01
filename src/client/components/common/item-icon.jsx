@@ -1,7 +1,7 @@
 /**
  * Icon of a bookmark / bookmark group, or its colour when there is no icon.
  *
- * Rendering only ever touches three sources, see icon-value.js: a built-in
+ * Rendering only ever touches three sources, see icon-value.ts: a built-in
  * icon file, a local file, or the colour. A stored remote URL is not fetched.
  */
 

@@ -20,11 +20,11 @@
  *   4 -> 3 panes = 2/1/1      7 -> 3 panes = 3/2/2
  *   6 -> 4 panes = 2/2/1/1    2 -> 3 panes = 1/1/0
  *
- * @param {number} total number of tabs
- * @param {number} count number of panes
- * @returns {number[]} the pane index for each tab, in tab order
+ * @param total number of tabs
+ * @param count number of panes
+ * @returns the pane index for each tab, in tab order
  */
-export function distributeTabsEvenly (total, count) {
+export function distributeTabsEvenly (total: number, count?: number) {
   const panes = Math.max(1, Math.floor(Number(count)) || 1)
   const n = Math.max(0, Math.floor(Number(total)) || 0)
   const base = Math.floor(n / panes)
