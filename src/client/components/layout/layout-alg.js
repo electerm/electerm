@@ -1,4 +1,4 @@
-import { getPaneRects, getHandleRects } from './layout-splits.js'
+import { getPaneRects, getHandleRects } from './layout-splits.ts'
 
 // Panes are positioned with left/top/right/bottom rather than a width so the
 // first pane can still stretch to the window edge with a negative margin

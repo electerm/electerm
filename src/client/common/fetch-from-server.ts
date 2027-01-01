@@ -13,8 +13,10 @@ let opening: Promise<void> | undefined
 
 async function openCommonSocket () {
   const openDesktop = window.et.openCommonChannel
+  const token = openDesktop && window.store.config.tokenElecterm
+  if (openDesktop && typeof token !== 'string') throw new Error('Connection settings not loaded')
   const ws = await (openDesktop
-    ? openDesktop(window.store.config.tokenElecterm)
+    ? openDesktop(token!)
     : initWs('common', id, undefined, true))
   if (!ws) {
     return

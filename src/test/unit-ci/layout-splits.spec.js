@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 async function load () {
-  return import('../../client/components/layout/layout-splits.js')
+  return import('../../client/components/layout/layout-splits.ts')
 }
 
 const layouts = ['c1', 'c2', 'c3', 'r2', 'r3', 'c2x2', 'c1r2', 'r1c2']

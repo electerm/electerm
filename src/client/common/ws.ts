@@ -225,6 +225,11 @@ function onEvent (e: globalThis.MessageEvent<WorkerResponse>) {
 
 window.worker?.addEventListener('message', onEvent)
 
+// The store exists before the host publishes the connection settings.
+function hasSocketConfig (config: Partial<SocketConfig>): config is SocketConfig {
+  return typeof config.tokenElecterm === 'string'
+}
+
 export default <T extends Channel> (
   type: T, id: string, sftpId = '', persist?: boolean, port?: number, session?: FileSession
 ): Promise<ChannelSocket<T> | undefined> => {
@@ -234,7 +239,9 @@ export default <T extends Channel> (
     return window.et.openFileSocket(session, { route: type, id, query, protocols: [] })
   }
   if (!window.worker) return Promise.reject(new Error('Unsupported session channel: ' + type))
-  const opts = pick(window.store.config, [
+  const config = window.store.config
+  if (!hasSocketConfig(config)) return Promise.reject(new Error('Connection settings not loaded'))
+  const opts = pick(config, [
     'host',
     'port',
     'tokenElecterm',

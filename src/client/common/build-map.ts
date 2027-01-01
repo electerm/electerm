@@ -5,6 +5,8 @@
 
 interface BuildMap {
   <T extends { id: unknown }> (arr?: readonly T[], key?: 'id'): Map<T['id'], T>
+  // Before hydration a serialized row has no id and maps to undefined.
+  <T extends { id: unknown }> (arr: readonly (T | string)[], key?: 'id'): Map<T['id'] | undefined, T | string>
   <T, K extends keyof T> (arr: readonly T[] | undefined, key: K): Map<T[K], T>
 }
 

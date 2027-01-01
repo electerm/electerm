@@ -1,3 +1,4 @@
+import type { NewAIConfig } from '../types/platform'
 import type { SettingName } from './db-names'
 import { newBookmarkIdPrefix } from './constants/bookmark.ts'
 import { settingCommonId } from './constants/settings.ts'
@@ -10,7 +11,7 @@ const drafts = {
   bookmarks: () => ({ id: newBookmarkIdPrefix + ':' + Date.now(), title: '' }),
   setting: () => ({ id: settingCommonId, title: e('common') }),
   terminalThemes: () => buildNewTheme(),
-  aiConfigs: () => window.store.newAIConfig(),
+  aiConfigs: (): NewAIConfig => window.store.newAIConfig(),
   quickCommands: () => ({ id: '', name: e('newQuickCommand') }),
   triggers: () => ({ id: '', name: e('triggers') }),
   profiles: () => ({ id: '', name: e('profiles') }),

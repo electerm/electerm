@@ -21,7 +21,7 @@ import systemMenu from './system-menu.js'
 import tab from './tab.js'
 import tabLayout from './tab-layout.js'
 import tabActivity from './tab-activity.js'
-import layout from './layout.js'
+import layout from './layout.ts'
 import createTerminalThemeMethods from './terminal-theme.js'
 import uiTheme from './ui-theme.js'
 import transferHistory from './transfer-history.js'
@@ -31,6 +31,10 @@ import addressBookmark from './address-bookmark.js'
 import widgets from './widgets.js'
 import mcpHandler from './mcp-handler.js'
 import workspace from './workspace.js'
+
+// Only typed groups contribute to the global store. Inferring the JavaScript
+// groups from window.store here would make their own return types circular.
+export type StoreMethods = typeof layout
 
 // Compose once per renderer. Factories keep pending work private to a
 // feature, while ordinary method groups need no setup or store reference.

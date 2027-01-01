@@ -2,7 +2,8 @@ import type { ThemeStore } from '../common/online-themes'
 import type { BookmarkSessionActions } from '../common/bookmark-password'
 import type { CommonSocket, FileSession, FileSocket, SocketConfig } from './socket'
 import type { IpcBridge, PackageInfo, PlatformConstants, StartupTheme, SyncHelpers } from './ipc'
-import type { StoreTab, BookmarkGroup, BookmarkId, StoreRecord } from '../store/init-state.js'
+import type { StoreRecord } from '../store/init-state'
+import type { SettingName } from '../common/db-names'
 
 interface DialogOptions {
   title?: string
@@ -117,40 +118,34 @@ export interface ClientEnvironment extends IconPaths {
   openSessionSocket?(session: { pid: string, attachToken: string }, channel: SessionChannel, url?: string): unknown
 }
 
-// Reuse the store's record types. Loading the whole method registry
-// would make inference depend on window.store itself.
-export interface ClientStore extends BookmarkSessionActions, ThemeStore {
-  tabs: StoreTab[]
-  activeTabId: string
-  credentialProviderName: string
+export type NewAIConfig = Omit<typeof import('../components/ai/ai-config-props.js').aiConfigDefaults, 'languageAI'> & { languageAI: string | undefined }
+
+export interface StoreConfig extends SocketConfig {
+  activeAIConfigId?: string | number
+  useSystemTitleBar?: boolean
+  hideIP?: boolean
+  onlyShowTitleInTab?: boolean
+  enableGlobalProxy?: boolean
+  proxy?: unknown
+  language?: string
+  agentCompletionNotification?: boolean
+  syncSetting?: { githubGistId?: string, giteeGistId?: string }
+}
+
+// Keep the contracts used by typed callers while the corresponding method
+// groups are still implemented in JavaScript.
+export interface PendingStoreMethods extends BookmarkSessionActions, Omit<ThemeStore, 'terminalThemes'> {
   listWidgets(): Promise<import('../common/credential-provider-utils').ProviderWidget[]>
   getTerminalThemes(): readonly import('../common/terminal-theme').TerminalTheme[]
-  newAIConfig(): Omit<typeof import('../components/ai/ai-config-props.js').aiConfigDefaults, 'languageAI'> & { languageAI: string | undefined }
-  widgetTheme: ReturnType<typeof import('../common/resolve-theme').resolveTheme> | null
+  newAIConfig(): NewAIConfig
   delTab(id: string): void
-  bookmarks: (StoreRecord & { id: BookmarkId })[]
-  bookmarkGroups: (string | BookmarkGroup)[]
-  innerWidth: number
-  height: number
-  isMobile: boolean
-  isTouchDevice: boolean
-  appPath: string
-  wsInited: boolean
-  readonly currentTab: StoreTab | null
-  _config: { language?: string }
-  loadTime: number
-  installSrc: string
   getProxySetting(): string
-  readonly config: SocketConfig & {
-    hideIP?: boolean
-    onlyShowTitleInTab?: boolean
-    enableGlobalProxy?: boolean
-    proxy?: unknown
-    language?: string
-    agentCompletionNotification?: boolean
-    syncSetting?: { githubGistId?: string, giteeGistId?: string }
-  }
   onError(error: unknown): void
   triggerResize(): void
   zoom(level?: number, plus?: boolean, zoomOnly?: boolean): void
+  getThemeConfig(): Record<string, string>
+  getUiThemeConfig(): Record<string, string>
+  getSidebarList(tab: SettingName): StoreRecord[]
 }
+
+export type ClientStore = import('../store/store').ClientStore
