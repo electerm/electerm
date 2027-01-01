@@ -79,3 +79,8 @@ et.openSessionSocket?.(session, { route: 'terminals', id: 'tab', query: {}, prot
 et.openSessionSocket?.(session, { route: 'sftp' })
 // @ts-expect-error The preload requires a route, too.
 api?.requestSessionPort?.('tab', 'token', 'request', { id: 'tab' })
+
+const imageAvailable = pre.runSync('hasClipboardImage')
+imageAvailable satisfies boolean | null
+// @ts-expect-error A failed clipboard read produces a null reply.
+imageAvailable.valueOf()

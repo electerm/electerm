@@ -44,7 +44,7 @@ interface SyncCommands extends SyncHelpers {
   getLocale(language?: string): { language: string, lang: Dictionary }
   getStartupTheme(): StartupTheme | null
   shouldAuth(): boolean
-  hasClipboardImage(): boolean
+  hasClipboardImage(): boolean | null
   nodePtyCheck(): boolean
   isMaximized(): boolean
   isSystemTitleBar(): boolean
