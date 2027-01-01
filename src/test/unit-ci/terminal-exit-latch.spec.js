@@ -43,7 +43,7 @@ async function withClock (fn) {
 }
 
 test('matches full and partial SSH echoes including repetitive input', async () => {
-  const { echoedLength } = await import('../../client/components/terminal/typed-line.js')
+  const { echoedLength } = await import('../../client/components/terminal/typed-line.ts')
   assert.equal(echoedLength('$ cat ', 'cat '), 4)
   assert.equal(echoedLength('$ cat o', 'cat old'), 5)
   assert.equal(echoedLength('$ ababa', 'ababcd'), 3)

@@ -36,7 +36,7 @@ function load (code, store = {}, et = {}) {
     'lodash-es': require('lodash-es'),
     classnames: require('classnames'),
     './tab-switcher.ts': require('../../client/components/shortcuts/tab-switcher.ts'),
-    './startup-queue.js': { StartupQueue: class { dispose () {} } },
+    './startup-queue.ts': { StartupQueue: class { dispose () {} } },
     '../common/ref.ts': { refs: { add: refs.set.bind(refs), remove: refs.delete.bind(refs) }, refsStatic: new Map(), pendingTabMoves: new WeakMap() },
     '../common/ref': { refsTabs: { add () {} } },
     '../../common/constants.ts': { paneMap: { terminal: 'terminal' }, connectionMap: { serial: 'serial' } },

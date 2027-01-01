@@ -2,7 +2,7 @@ const { describe, test, before } = require('node:test')
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
 
-const load = () => import('../../client/components/terminal/pty-exec-wrapper.js')
+const load = () => import('../../client/components/terminal/pty-exec-wrapper.ts')
 
 // Shells that may not be installed everywhere: both real-shell suites below
 // skip instead of failing when the binary is missing.
@@ -24,7 +24,7 @@ const marker = '__ET_EXEC_abc1234__'
 describe('MCP and Agent terminal context', () => {
   test('prefers the launched shell and reads metadata without executing probes', async () => {
     const { getTerminalContext } = await import('../../client/components/terminal/terminal-context.js')
-    const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.js')
+    const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.ts')
     const cmdAddon = new CommandTrackerAddon()
     cmdAddon._handleOsc633('P;Cwd=C:\\work')
     cmdAddon._handleOsc633('P;PowerShellVersion=7.5.1')

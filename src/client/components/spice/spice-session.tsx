@@ -1,9 +1,8 @@
 import { PureComponent, createRef } from 'react'
 import type { RemoteControlOptions, RemoteSessionProps } from '../../types/remote-session'
-import type { FileSession } from '../../types/socket'
 import { createTerm } from '../terminal/terminal-apis'
 import { graphicsSessionOptions } from '../../models/session.ts'
-import { graphicsTarget } from '../terminal/terminal-transport.js'
+import { graphicsTarget } from '../terminal/terminal-transport.ts'
 import deepCopy from 'json-deep-copy'
 import { handleErr } from '../../common/fetch'
 import {
@@ -252,7 +251,7 @@ export default class SpiceSession extends PureComponent<RemoteSessionProps, Stat
     const opts = graphicsSessionOptions(tab, config, id)
 
     if (lifetime.signal.aborted) return
-    const r: FileSession | undefined = await createTerm(opts, lifetime.signal)
+    const r = await createTerm(opts, lifetime.signal)
       .catch(err => {
         const text = err.message
         handleErr({ message: text })

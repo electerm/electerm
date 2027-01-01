@@ -1,4 +1,20 @@
 import { isWin } from '../../common/platform.ts'
+import type { StartupHost } from '../../types/terminal-startup'
+import type { StartupQueue } from './startup-queue'
+
+export interface FirstPromptOptions {
+  quietMs?: number
+  timeoutMs?: number
+  acceptInitialData?: boolean
+}
+
+export interface SettleOptions {
+  timeoutMs?: number
+  idleMs?: number
+  usePrompt?: boolean
+}
+
+type SettleResult = 'prompt' | 'idle' | false
 
 // Pacing: `settleIdleMs` of silence counts as "the shell is done",
 // `settleTimeoutMs` caps the wait so a script that never returns can not
@@ -23,20 +39,20 @@ const settleTimeoutMs = 3000
  * Returns false when the terminal went away or the shell never settled, in
  * which case the caller must not type anything at all.
  */
-export function waitForFirstPrompt (queue, addon, {
+export function waitForFirstPrompt (queue: StartupQueue, addon: StartupHost['attachAddon'], {
   quietMs = queue.promptReadyQuietMs,
   timeoutMs = queue.promptReadyTimeoutMs,
   acceptInitialData = queue.isSsh() || (queue.isLocal() && !isWin)
-} = {}) {
+}: FirstPromptOptions = {}) {
   if (queue.isClosed() || !addon || addon.disposed) {
     return Promise.resolve(false)
   }
-  return new Promise((resolve) => {
+  return new Promise<boolean>((resolve) => {
     const startedAt = Date.now()
     let last = addon.getLastOutputTime ? addon.getLastOutputTime() : startedAt
     let sawOutput = false
     let done = false
-    const finish = (result) => {
+    const finish = (result: boolean) => {
       if (done) {
         return
       }
@@ -72,19 +88,24 @@ export function waitForFirstPrompt (queue, addon, {
  *  - no output for `idleMs`
  * Always resolves; `timeoutMs` caps it.
  */
-export function waitForSettle (queue, { timeoutMs = settleTimeoutMs, idleMs = settleIdleMs, usePrompt = true } = {}) {
+export function waitForSettle (queue: StartupQueue, {
+  timeoutMs = settleTimeoutMs,
+  idleMs = settleIdleMs,
+  usePrompt = true
+}: SettleOptions = {}) {
   const addon = queue.addon
   if (queue.isClosed() || !addon || !addon.waitForOutputIdle || addon.disposed) {
     return Promise.resolve(false)
   }
   const idle = addon.waitForOutputIdle({ idleMs, timeoutMs })
-  if (!usePrompt || !queue.cmdAddon || !queue.cmdAddon.onPrompt) {
+  const tracker = usePrompt && queue.cmdAddon
+  if (!tracker || !tracker.onPrompt) {
     return idle
   }
-  return new Promise((resolve) => {
+  return new Promise<SettleResult>((resolve) => {
     let done = false
-    let unsubscribe = null
-    const finish = (result) => {
+    let unsubscribe: (() => void) | null = null
+    const finish = (result: SettleResult) => {
       if (done) {
         return
       }
@@ -95,7 +116,7 @@ export function waitForSettle (queue, { timeoutMs = settleTimeoutMs, idleMs = se
       }
       resolve(result)
     }
-    unsubscribe = queue.cmdAddon.onPrompt(() => finish('prompt'))
+    unsubscribe = tracker.onPrompt(() => finish('prompt'))
     const capTimer = setTimeout(() => finish(false), timeoutMs + 200)
     queue.timers.add(capTimer)
     idle.then(quiet => finish(quiet ? 'idle' : false))

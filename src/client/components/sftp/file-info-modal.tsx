@@ -170,6 +170,7 @@ export default class FileMode extends React.PureComponent<{}, State> {
   }
 
   getRemoteExecPlatform = async () => {
+    if (!this.state.pid) return 'posix'
     if (this.remoteExecPid === this.state.pid && this.remoteExecPlatform) {
       return this.remoteExecPlatform
     }
@@ -195,6 +196,7 @@ export default class FileMode extends React.PureComponent<{}, State> {
   }
 
   calcRemoteWin = async (folder: string) => {
+    if (!this.state.pid) return 0
     const winFolder = this.normalizeRemoteWindowsPath(folder)
     const folderB64 = this.b64Folder(winFolder)
     const cmd = `powershell.exe -NoLogo -NonInteractive -NoProfile -Command "$result = Get-ChildItem -LiteralPath ([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${folderB64}'))) -Recurse -File | Measure-Object -Property Length -Sum; if ($null -eq $result.Sum) { 0 } else { [int64]$result.Sum }"`
@@ -215,6 +217,7 @@ export default class FileMode extends React.PureComponent<{}, State> {
   }
 
   calcRemote = async (folder: string) => {
+    if (!this.state.pid) return 0
     const platform = await this.getRemoteExecPlatform()
     if (platform === 'windows') {
       return this.calcRemoteWin(folder)

@@ -1,6 +1,6 @@
 import uid from '../common/uid.ts'
-import { runCmd } from '../components/terminal/terminal-apis.js'
-import { getIdleShellType } from '../components/terminal/idle-shell.js'
+import { runCmd } from '../components/terminal/terminal-apis.ts'
+import { getIdleShellType } from '../components/terminal/idle-shell.ts'
 import { isTerminalMoving } from './quick-command.ts'
 import { getMcpTerminalRef, setTabMcpStatus, setTabMcpStatusAuto, withTerminalActivity } from './mcp-activity.ts'
 import type { McpBackgroundTask } from '../types/tab-move'

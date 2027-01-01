@@ -1,6 +1,6 @@
 import { logTerminalRender } from '../terminal-render-diagnostics.mjs'
 import { throttle } from 'lodash-es'
-import { resizeTerm } from '../terminal-apis.js'
+import { resizeTerm } from '../terminal-apis.ts'
 import { pendingTabMoves } from '../../common/ref.ts'
 import { minTerminalFontSize } from '../../../common/constants.ts'
 // platform.js rather than constants.js: the latter pulls in PNG assets at the

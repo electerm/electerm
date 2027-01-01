@@ -1,4 +1,4 @@
-import { isRestorableTerminalTab, shellName, sanitizeTerminalCwd } from './ssh-reload-state.js'
+import { isRestorableTerminalTab, shellName, sanitizeTerminalCwd } from './ssh-reload-state.ts'
 
 // Reading status must never send a probe to a busy shell or a device CLI.
 // The launch shell is a hint: a user can enter a nested shell at any time.

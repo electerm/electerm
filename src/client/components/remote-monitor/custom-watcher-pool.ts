@@ -51,7 +51,7 @@ const IDLE_CLEANUP_MS = 5 * 60 * 1000
 let subscriptionSequence = 0
 
 async function executeRemoteCommand (sessionId: string, command: string, options: ExecOptions) {
-  const { execCmd } = await import('../terminal/terminal-apis.js')
+  const { execCmd } = await import('../terminal/terminal-apis')
   return execCmd(sessionId, command, options.timeoutMs, { silent: true })
 }
 

@@ -9,12 +9,12 @@ import { terminalSessionOptions } from '../../../models/session.ts'
 import { credentialsFromProvider, connectedToProvider } from '../../../common/credential-provider.tsx'
 import { credentialOptions } from '../../../common/credential-provider-utils.ts'
 import { refs, sharedSshRequests, pendingTabMoves, getSftpRef } from '../../common/ref.ts'
-import { createTerm, resizeTerm } from '../terminal-apis.js'
+import { createTerm, resizeTerm } from '../terminal-apis.ts'
 import { ZmodemClient } from '../zmodem-client.js'
 import { TrzszClient } from '../trzsz-client.js'
 import { XmodemClient } from '../xmodem-client.js'
 import { loadAttachAddon, loadWebLinksAddon } from '../xterm-loader.js'
-import { openTerminalSocket, ownSession, releaseSession, releaseUnusedSession } from '../terminal-transport.js'
+import { openTerminalSocket, ownSession, releaseSession, releaseUnusedSession } from '../terminal-transport.ts'
 import { bindTerminalSocket, installSocketSender, listenForSessionStatus } from '../terminal-socket-events.js'
 import { scheduleReconnect, cancelReconnect } from '../terminal-reconnect.js'
 import { KeywordHighlighterAddon } from '../highlight-addon.js'
@@ -22,9 +22,9 @@ import {
   createTerminalReloadState,
   getAlternateBufferSnapshot,
   shouldCaptureTerminalReloadState
-} from '../ssh-reload-state.js'
-import { getStartupDirectory } from '../startup-directory.js'
-import { captureBroadcastTargets, broadcastToTargets } from '../startup-broadcast.js'
+} from '../ssh-reload-state.ts'
+import { getStartupDirectory } from '../startup-directory.ts'
+import { captureBroadcastTargets, broadcastToTargets } from '../startup-broadcast.ts'
 import {
   needsInteractiveInput,
   clearNeedsInteractiveInput

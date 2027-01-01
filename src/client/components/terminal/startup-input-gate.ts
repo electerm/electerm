@@ -1,3 +1,14 @@
+import type { StartupHost, StartupInput } from '../../types/terminal-startup'
+import type { BroadcastTarget } from './startup-broadcast'
+
+type Connection = StartupHost['attachAddon']
+
+interface InputContext {
+  fromTerminal?: boolean
+  suppressBroadcast?: boolean
+  broadcastTargets?: BroadcastTarget[]
+}
+
 /**
  * Holds ordinary user input while a startup directory is being restored.
  *
@@ -15,7 +26,12 @@
  * captured a second time.
  */
 export class StartupInputGate {
-  constructor (onInterrupt) {
+  declare onInterrupt?: (addon: Connection) => void
+  declare addon: Connection
+  declare pending: StartupInput[]
+  declare contexts: (InputContext | undefined)[]
+
+  constructor (onInterrupt?: (addon: Connection) => void) {
     this.onInterrupt = onInterrupt
     this.addon = null
     this.pending = []
@@ -24,13 +40,13 @@ export class StartupInputGate {
 
   /** Start holding input for this connection. A new connection replaces the
    * old generation: its own stale input must not be replayed into it. */
-  begin (addon) {
+  begin (addon: Connection) {
     this.addon = addon
     this.pending = []
     this.contexts = []
   }
 
-  isActive (addon) {
+  isActive (addon: Connection) {
     return !!this.addon && addon === this.addon
   }
 
@@ -39,7 +55,7 @@ export class StartupInputGate {
    *   false when it should follow its normal path (no gate, another
    *   connection, or an explicitly bypassed write).
    */
-  capture (addon, data, bypass = false, context) {
+  capture (addon: Connection, data: StartupInput, bypass = false, context?: InputContext) {
     if (!this.isActive(addon)) return false
     const interrupt = data === '\x03' || (data instanceof Uint8Array && data.length === 1 && data[0] === 3)
     if (interrupt) {
@@ -56,7 +72,7 @@ export class StartupInputGate {
   }
 
   /** Replay everything captured, in order, then deactivate. */
-  release (addon, send) {
+  release (addon: Connection, send: (data: StartupInput, context?: InputContext) => void) {
     if (!this.isActive(addon)) {
       return 0
     }

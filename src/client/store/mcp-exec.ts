@@ -1,9 +1,9 @@
 import uid from '../common/uid.ts'
-import { execCmd } from '../components/terminal/terminal-apis.js'
+import { execCmd, type ExecOutput } from '../components/terminal/terminal-apis.ts'
 import {
   createPtyExecLine,
   createPtyExitMatcher
-} from '../components/terminal/pty-exec-wrapper.js'
+} from '../components/terminal/pty-exec-wrapper.ts'
 import { terminalContext } from './mcp-terminal.ts'
 import {
   getMcpTerminalRef,
@@ -25,13 +25,6 @@ interface PtyArgs {
   tabId?: string
   command: string
   timeoutMs: number
-}
-
-interface ExecOutput {
-  stdout: string
-  stderr: string
-  exitCode: number | null
-  timedOut: boolean
 }
 
 interface CommandResult extends ExecOutput {
@@ -191,7 +184,7 @@ export default {
       if (mode === 'exec') {
         // SSH always supports exec. Surface failures immediately so a dead
         // connection cannot fall through to polling the PTY until timeout.
-        const r = await execCmd(tabId, command, timeoutMs) as ExecOutput
+        const r = await execCmd(tabId, command, timeoutMs)
         result = {
           stdout: r.stdout || '',
           stderr: r.stderr || '',

@@ -7,7 +7,7 @@ import type { Endpoint } from '../../models/profile'
 import type { ConnectionStatus } from '../../common/constants/connection'
 import { createTerm } from '../terminal/terminal-apis'
 import { graphicsSessionOptions } from '../../models/session.ts'
-import { graphicsTarget } from '../terminal/terminal-transport.js'
+import { graphicsTarget } from '../terminal/terminal-transport.ts'
 import { pick } from 'lodash-es'
 import { handleErr } from '../../common/fetch'
 import { errorText } from '../../common/error-text'
@@ -220,7 +220,7 @@ export default class RdpSession extends PureComponent<RemoteSessionProps, RdpSta
     const opts = graphicsSessionOptions(tab, config, id)
 
     if (lifetime.signal.aborted) return
-    const r: FileSession | undefined = await createTerm(opts, lifetime.signal)
+    const r = await createTerm(opts, lifetime.signal)
       .catch((err: unknown) => {
         handleErr({ message: errorText(err) })
         return undefined

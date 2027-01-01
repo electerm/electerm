@@ -2,7 +2,7 @@ const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 const expectedPowerShellCd = require('./powershell-cd-expected')
 
-const load = () => import('../../client/components/terminal/ssh-reload-state.js')
+const load = () => import('../../client/components/terminal/ssh-reload-state.ts')
 
 // `cd <dir>` for the file panel's "go to folder in terminal". The path is
 // attacker-influenced (it can come out of an unpacked archive), so every branch

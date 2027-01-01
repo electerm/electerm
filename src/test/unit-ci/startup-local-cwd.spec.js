@@ -13,7 +13,7 @@ function makeSocket () {
   return socket
 }
 
-const load = () => import('../../client/components/terminal/startup-local-cwd.js')
+const load = () => import('../../client/components/terminal/startup-local-cwd.ts')
 
 test('requests native cwd over the control sender, never types a shell command', async () => {
   const { readStartupLocalCwd } = await load()

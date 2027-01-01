@@ -22,6 +22,7 @@
 // typed here for `pwsh` running as a *local* shell on macOS/Linux, where the
 // pty is not spawnable by us.
 import { getPowerShellIntegrationScript } from '../../common/powershell-integration.ts'
+import type { ExecOutput } from './terminal-apis'
 
 /**
  * Get inline shell integration command for bash (one-liner format)
@@ -147,7 +148,7 @@ function getShInlineIntegration () {
   ].join('; ')
 }
 
-export function detectShellType (shellStr) {
+export function detectShellType (shellStr?: string) {
   const shell = String(shellStr || '').trim().replace(/^"|"$/g, '')
   // PowerShell first: `pwsh` also contains no other shell name, but a path
   // such as `C:\Program Files\PowerShell\7\pwsh.exe` must not fall through to
@@ -180,10 +181,9 @@ export function detectShellType (shellStr) {
  * scrollback (issue #4610). '' means "could not tell", and the caller must
  * not inject anything.
  *
- * @param {string} output - raw stdout of `printf "%s\n" "$SHELL"`
- * @returns {string} 'bash' | 'zsh' | 'fish' | 'sh' | ''
+ * @param output - raw stdout of `printf "%s\n" "$SHELL"`
  */
-export function parseRemoteShell (output) {
+export function parseRemoteShell (output: unknown) {
   if (typeof output !== 'string') {
     return ''
   }
@@ -193,7 +193,7 @@ export function parseRemoteShell (output) {
   if (!raw.startsWith('/') || /[\s\p{Cc}]/u.test(raw)) {
     return ''
   }
-  const base = raw.split('/').pop().toLowerCase()
+  const base = raw.split('/').pop()!.toLowerCase()
   const supported = new Set([
     'bash', 'zsh', 'fish', 'sh', 'dash', 'ash', 'ksh', 'mksh',
     'powershell', 'pwsh'
@@ -211,7 +211,7 @@ export function parseRemoteShell (output) {
  * CLI error stays unknown; guessing `sh` is what injected a script into a
  * network device.
  */
-export function parseRemoteShellProbe (result) {
+export function parseRemoteShellProbe (result?: Partial<ExecOutput> | null) {
   if (!result || result.timedOut || result.exitCode !== 0 ||
       String(result.stderr || '').trim()) {
     return ''
@@ -224,7 +224,7 @@ export function parseRemoteShellProbe (result) {
  * @param {string} shellType - 'bash', 'zsh', 'fish', 'sh' or 'powershell'
  * @returns {string} Shell integration command to send
  */
-export function getInlineShellIntegration (shellType) {
+export function getInlineShellIntegration (shellType: string) {
   switch (shellType) {
     case 'bash':
       return getBashInlineIntegration()
@@ -260,7 +260,7 @@ export const shellIntegrationTypes = new Set([
  * @param {string} shellType - Shell type (unused, kept for API compatibility)
  * @returns {string} Command ready to send to terminal
  */
-export function wrapSilent (cmd, shellType) {
+export function wrapSilent (cmd: string, shellType?: string) {
   // Escape single quotes for embedding in single-quoted string
   const escaped = cmd.replace(/'/g, "'\\''")
   // The leading space prevents the command from being saved to history
