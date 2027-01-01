@@ -23,7 +23,7 @@ async function setup (t, interval = 0) {
   }
   const hook = registerHooks({
     resolve (name, context, next) {
-      if (/\/client\/store\/(profile-sync\.ts|sync(-settings)?\.js)$/.test(context.parentURL)) {
+      if (/\/client\/store\/(profile-sync\.ts|sync(-settings)?\.ts)$/.test(context.parentURL)) {
         if (stubs[name]) return { url: 'data:text/javascript,' + encodeURIComponent(stubs[name]), shortCircuit: true }
         if (name.startsWith('../common/')) return resolveClientImport(name, context, next)
       }
@@ -55,7 +55,7 @@ async function setup (t, interval = 0) {
     delete navigator.locks
     delete global.window
   })
-  const { default: createSyncMethods } = await import('../../client/store/sync.js')
+  const { default: createSyncMethods } = await import('../../client/store/sync.ts')
   const { observeProfile } = await import('../../client/store/profile-sync.ts')
   const store = window.store = createSyncMethods()
   store.config = { fontSize: 12, syncSetting: { autoSync: true, autoSyncInterval: interval, cloudGistId: 'id' } }
@@ -457,4 +457,48 @@ test('a failed profile refresh waits for another notification before retrying th
   await settle()
   assert.equal(store.config.fontSize, 18)
   assert.equal(window.upload.mock.callCount(), 1)
+})
+
+test('empty or malformed selections cannot transfer a status file alone or consume an interval', async t => {
+  const { store, ipc, locks } = await setup(t, 5)
+  for (const dataSyncSelected of [null, [], '', 'unknown']) {
+    locks.mock.resetCalls()
+    store.setConfig({ dataSyncSelected })
+    await store.runAutoSync(5)
+    await store.uploadSettingAction('cloud')
+    await store.downloadSettingAction('cloud')
+    assert.equal(window.upload.mock.callCount(), 0)
+    assert.equal(store.config.syncSetting.cloudLastSyncTime, undefined)
+    assert.ok(!ipc.mock.calls.some(call => call.arguments[0] === 'recordAutoSync'))
+  }
+  store.setConfig({ dataSyncSelected: 'settings' })
+  assert.equal(await store.uploadSettingAction('cloud', true), true)
+  assert.equal(window.upload.mock.callCount(), 1)
+  const { files } = window.upload.mock.calls[0].arguments[0].args[1]
+  assert.ok(files['userConfig.json'])
+})
+
+test('changing selected tables cancels downloads without consuming the auto-sync interval', async t => {
+  const { store, snapshot, changeConfig, ipc } = await setup(t, 5)
+  store.config.syncSetting.autoSyncDirection = 'download'
+  store.setItems = t.mock.fn()
+  const response = Promise.withResolvers()
+  window.upload.mock.mockImplementationOnce(() => response.promise)
+  const run = store.runAutoSync(5)
+  await settle()
+  changeConfig()
+  snapshot.resolve({ dataSyncSelected: 'settings' })
+  await settle()
+  const files = { 'bookmarks.json': { content: '[]' } }
+  response.resolve({ files })
+  assert.equal(await run, false)
+  assert.ok(!ipc.mock.calls.some(call => call.arguments[0] === 'recordAutoSync'))
+  assert.equal(store.onError.mock.callCount(), 0)
+
+  window.upload.mock.mockImplementationOnce(async () => {
+    store.setConfig({ dataSyncSelected: 'bookmarks' })
+    return { files }
+  })
+  await assert.rejects(store.downloadSettingAction('cloud'), /Local data changed/)
+  assert.equal(store.setItems.mock.callCount(), 0)
 })

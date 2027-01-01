@@ -3,7 +3,7 @@
  */
 
 import { bindWebdavCredentials } from '../common/webdav-origin'
-import { get, debounce, isPlainObject } from 'lodash-es'
+import { debounce } from 'lodash-es'
 import equal from 'fast-deep-equal'
 import copy from 'json-deep-copy'
 import { action } from 'manate'
@@ -21,12 +21,32 @@ import { confirmUnencryptedTransfer } from '../components/setting-sync/transfer-
 import { fixBookmarks } from '../common/db-fix'
 import { collectUncategorizedBookmarks } from '../common/bookmark-uncategorized'
 import dayjs from 'dayjs'
-import { upgradeBackupSettings, validBackupSettings } from './backup-settings.js'
+import { isPlainRecord, upgradeBackupSettings, validBackupSettings } from './backup-settings.ts'
 import parseJsonSafe from '../common/parse-json-safe'
+import { profileRows } from '../common/init-data.ts'
 import { runImportTask } from '../common/import-task'
-import { normalizeImportIds } from '../common/validate-import-ids.ts'
+import { normalizeImportIds, validateImportIds, type ImportRow } from '../common/validate-import-ids.ts'
 import { encodeSyncData, decryptSyncData, isJSONArray } from '../common/sync-data-codec'
-import syncSettings from './sync-settings.js'
+import syncSettings from './sync-settings.ts'
+
+import type { DataId, Identified } from '../common/bookmark-types'
+import type { dbNamesForSync } from '../common/db-names'
+import type { SyncType } from '../common/constants/sync'
+import type { ClientStore, StoreConfig, SyncSettings } from '../types/platform'
+import type { StoreState } from './init-state'
+
+type SyncName = typeof dbNamesForSync[number]
+type Config = Partial<StoreConfig>
+type ImportSource = { fileContent: string, fileName?: string, filePath?: string } | { fileContent?: undefined, filePath: string }
+type Backup = Partial<Record<SyncName, unknown[]>> & { config?: Config }
+type SyncFiles = Record<string, { content: string }>
+interface SyncResponse {
+  id?: string
+  html_url?: string
+  files?: SyncFiles
+  error?: unknown
+  storageWarning?: Parameters<typeof storageLimitMessage>[0]
+}
 
 const e = window.translate
 
@@ -36,12 +56,15 @@ const staleProfile = Symbol('stale profile')
 const syncLock = 'electerm-auto-sync'
 const pendingProfileMessage = 'Profile changes are pending. Close open editors or finish importing, then try syncing again.'
 
-function guardTransfer (transfer) {
-  return async (type, automatic = false) => {
-    const run = async () => {
+type Stale = typeof staleProfile
+type TransferResult = boolean | Stale | undefined
+
+function guardTransfer (transfer: (type: SyncType, automatic: boolean) => Promise<TransferResult>) {
+  return async (type: SyncType, automatic = false): Promise<TransferResult> => {
+    const run = async (): Promise<TransferResult> => {
       if (window.et?.profileBusy?.()) {
-        await window.et.waitForProfileSaves()
-        if (window.et.profileBusy()) {
+        await window.et.waitForProfileSaves?.()
+        if (window.et.profileBusy?.()) {
           if (automatic) return staleProfile
           throw new Error(pendingProfileMessage)
         }
@@ -86,18 +109,23 @@ const localConfigKeys = [
   'terminalDownloadDirectory'
 ]
 
-function stripLocalConfigKeys (conf) {
+function stripLocalConfigKeys (conf: Config) {
   if (!conf || typeof conf !== 'object') return conf
-  const safe = { ...conf }
+  const safe: Record<string, unknown> = { ...conf }
   for (const k of localConfigKeys) {
     delete safe[k]
   }
   return safe
 }
 
-async function applyImportedConfig (store, config, { fromBackup = false, names } = {}) {
+async function applyImportedConfig (
+  store: ClientStore,
+  config: Config | undefined,
+  { fromBackup = false, names }: { fromBackup?: boolean, names?: SyncName[] } = {}
+) {
+  if (names && !window.et.restoreProfile) throw new Error('Profile restore unavailable')
   if (!config || typeof config !== 'object') {
-    if (names) return window.et.restoreProfile(names, {})
+    if (names) return window.et.restoreProfile?.(names, {})
     return
   }
   const clean = store.importLegacyAIConfig(stripLocalConfigKeys(config))
@@ -108,9 +136,10 @@ async function applyImportedConfig (store, config, { fromBackup = false, names }
   // Only a full backup carries provider settings. Enabling auto sync from
   // a backup needs the same confirmation as turning on the switch.
   if (!fromBackup) delete clean.syncSetting
+  if (typeof clean.dataSyncSelected !== 'string') delete clean.dataSyncSelected
   const enableAutoSync = clean.syncSetting?.autoSync && !store.config.syncSetting?.autoSync
   if (enableAutoSync) clean.syncSetting = { ...clean.syncSetting, autoSync: false }
-  if (names) await window.et.restoreProfile(names, clean)
+  if (names) await window.et.restoreProfile?.(names, clean)
   else store.setConfig(clean)
   if (config.theme) {
     store.setTheme(config.theme)
@@ -118,26 +147,26 @@ async function applyImportedConfig (store, config, { fromBackup = false, names }
   if (enableAutoSync) return store.updateSyncSetting({ autoSync: true })
 }
 
-function prepareBackupFile (store, data, names) {
-  if (!isPlainObject(data)) return false
+function prepareBackupFile (store: ClientStore, data: unknown, names: SyncName[]): data is Backup {
+  if (!isPlainRecord(data)) return false
   const supplied = names.filter(name => Object.hasOwn(data, name))
   if (!supplied.every(name => Array.isArray(data[name]))) return false
   if (!Object.hasOwn(data, 'config')) return supplied.length > 0
   const { config } = data
-  if (!isPlainObject(config)) return false
+  if (!isPlainRecord(config)) return false
   upgradeBackupSettings(config)
   return validBackupSettings(stripLocalConfigKeys(config), store.aiConfigs, supplied.length > 0)
 }
 
-function prepareImportedItems (store, name, rows) {
-  rows = normalizeImportIds(rows, name)
+function prepareImportedItems (store: ClientStore, name: SyncName, input: unknown): Identified[] {
+  const rows = normalizeImportIds(input, name)
   if (name === settingMap.terminalThemes) return store.fixThemes(rows)
   if (name === settingMap.bookmarks) return fixBookmarks(rows)
   if (name === settingMap.bookmarkGroups) return store.prepareBookmarkGroups(rows)
   return rows
 }
 
-function checkCloudPayloadSize (type, gistData) {
+function checkCloudPayloadSize (type: SyncType, gistData: unknown) {
   if (type !== syncTypes.cloud && type !== syncTypes.custom) {
     return
   }
@@ -150,7 +179,13 @@ function checkCloudPayloadSize (type, gistData) {
   }
 }
 
-async function fetchData (type, func, args, token, proxy) {
+async function fetchData (
+  type: SyncType,
+  func: 'test' | 'upload' | 'download' | 'getOne' | 'update',
+  args: unknown[],
+  token?: string,
+  proxy?: string
+) {
   if (type === syncTypes.webdav && !token) throw new Error('Enter the WebDAV credentials for this server before syncing.')
   const data = {
     type,
@@ -160,16 +195,16 @@ async function fetchData (type, func, args, token, proxy) {
     token,
     proxy
   }
-  return fetch(data)
+  return fetch<SyncResponse>(data)
 }
 
-function updateSyncServerStatusFromGist (store, gist, type) {
-  const statusContent = get(gist, 'files["electerm-status.json"].content')
+function updateSyncServerStatusFromGist (store: ClientStore, gist: SyncResponse, type: SyncType) {
+  const statusContent = gist?.files?.['electerm-status.json']?.content
   const status = statusContent ? parseJsonSafe(statusContent) : undefined
-  store.syncServerStatus[type] = status
+  store.syncServerStatus[type] = isPlainRecord(status) ? status : undefined
 }
 
-function getUploadOptions (store, type) {
+function getUploadOptions (store: ClientStore, type: SyncType) {
   return {
     token: store.getSyncToken(type),
     gistId: store.getSyncGistId(type),
@@ -179,12 +214,47 @@ function getUploadOptions (store, type) {
   }
 }
 
-function autoUploadEnabled (store) {
+// Never send a status-only replacement or mark an empty transfer successful.
+function hasSyncData ({ names, syncConfig }: ReturnType<typeof syncSettings.getDataSyncNames>) {
+  return names.length > 0 || syncConfig
+}
+
+function autoUploadEnabled (store: ClientStore) {
   const settings = store.config.syncSetting
   return settings?.autoSync && settings.autoSyncDirection !== 'download'
 }
 
-async function replaceData (store, names, fixed, config) {
+// The order list can be much larger than the current page. Build it once
+// per table. Match findIndex for duplicate IDs and put missing IDs first.
+function applyOrder (items: Identified[], order: readonly unknown[] | undefined) {
+  if (!order?.length) return
+  const index = new Map<unknown, number>()
+  for (let i = order.length - 1; i >= 0; i--) index.set(order[i], i)
+  items.sort((a, b) => (index.get(a.id) ?? -1) - (index.get(b.id) ?? -1))
+}
+
+async function previewRows (content: string, pass: string | undefined, name: SyncName) {
+  let decoded: string
+  try {
+    decoded = await decryptSyncData(content, pass, name)
+  } catch (err) {
+    if (isJSONArray(content)) throw err
+    // Malformed plaintext can also reach this branch. Never display its bytes.
+    return { serverItems: [], encrypted: true }
+  }
+
+  // Keep decoded values out of the UI and JSON parser errors.
+  let serverItems: unknown
+  try {
+    serverItems = JSON.parse(decoded)
+  } catch {
+    throw new Error(`Invalid remote data for ${name}`)
+  }
+  validateImportIds(serverItems, name)
+  return { serverItems, encrypted: false }
+}
+
+async function replaceData (store: ClientStore, names: SyncName[], fixed: Map<SyncName, Identified[]>, config?: Config) {
   // Import replaces data sets, so the store has to end up holding exactly
   // `fixed`. Keep a copy of what it holds now: if the import is cancelled or
   // throws, this goes back, so the store and the watcher snapshots agree
@@ -219,12 +289,13 @@ async function replaceData (store, names, fixed, config) {
       // one chunked step per data set (bookmarks, groups, themes, ...),
       // so the progress bar advances per batch instead of per data set
       ...names.map((n) => {
-        const arr = fixed[n]
+        const arr = fixed.get(n) ?? []
         return {
           label: n,
           items: arr,
-          process: (chunk) => {
-            store[n].push(...chunk)
+          process: (chunk: Identified[]) => {
+            const table: (string | Identified)[] = store[n]
+            table.push(...chunk)
           }
         }
       }),
@@ -236,7 +307,7 @@ async function replaceData (store, names, fixed, config) {
         weight: 1,
         run: () => {
           action(() => {
-            collectUncategorizedBookmarks(store.bookmarks, store.bookmarkGroups)
+            collectUncategorizedBookmarks(store.bookmarks, profileRows(store, 'bookmarkGroups'))
           })()
         }
       }
@@ -260,10 +331,10 @@ async function replaceData (store, names, fixed, config) {
 }
 
 export default function createSyncMethods () {
-  let pendingAutoSyncEnable
-  const pendingTransfers = new Set()
+  let pendingAutoSyncEnable: ReturnType<typeof confirmUnencryptedTransfer>
+  const pendingTransfers = new Set<Promise<unknown>>()
 
-  async function trackTransfer (transfer) {
+  async function trackTransfer<T> (transfer: Promise<T>) {
     const { store } = window
     pendingTransfers.add(transfer)
     store.isSyncingSetting = true
@@ -275,10 +346,16 @@ export default function createSyncMethods () {
     }
   }
 
+  const updateLastDataUpdateTime: () => void = debounce(function () {
+    const { store } = window
+    store.lastDataUpdateTime = Date.now()
+    update('lastDataUpdateTime', store.lastDataUpdateTime)
+  }, 1000)
+
   return {
     ...syncSettings,
 
-    async updateSyncSetting (data, enteredWebdavOrigin) {
+    async updateSyncSetting (data: SyncSettings, enteredWebdavOrigin?: string) {
       const { store } = window
       if (data.autoSync === false) pendingAutoSyncEnable = undefined
       if (data.autoSync && !store.config.syncSetting?.autoSync) {
@@ -308,7 +385,7 @@ export default function createSyncMethods () {
       })
     },
 
-    async testSyncToken (type) {
+    async testSyncToken (type: SyncType, _gistId?: string): Promise<unknown> {
       const { store } = window
       store.isSyncingSetting = true
       const token = store.getSyncToken(type)
@@ -329,7 +406,7 @@ export default function createSyncMethods () {
 
     // A Web Lock is shared by the desktop windows on the app origin and
     // released automatically when its document closes, even during a sync.
-    async runAutoSync (interval) {
+    async runAutoSync (interval: number): Promise<boolean | undefined> {
       const { store } = window
       if (store.autoSyncReady === false || window.onSyncAll) return
       // A local edit may have invalidated an in-flight manual transfer.
@@ -339,6 +416,7 @@ export default function createSyncMethods () {
         const { autoSync, autoSyncInterval, autoSyncDirection } = store.config.syncSetting || {}
         if (!autoSync || autoSyncInterval !== interval || window.onSyncAll) return
         if (window.et.profileBusy?.()) return false
+        if (!hasSyncData(store.getDataSyncNames())) return
         const result = autoSyncDirection === 'download'
           ? await store.downloadSettingAll()
           : await store.uploadSettingAll()
@@ -347,7 +425,7 @@ export default function createSyncMethods () {
       if (window.et.isWebApp) return run()
       return navigator.locks.request(syncLock, { ifAvailable: !!interval }, async lock => {
         if (!lock) return
-        if (window.et.profileBusy()) return false
+        if (window.et.profileBusy?.()) return false
         if (interval && !await window.pre.runGlobalAsync('autoSyncDue', interval)) return
         const started = await run()
         // A busy or closed renderer must not consume an entire interval.
@@ -356,7 +434,7 @@ export default function createSyncMethods () {
       })
     },
 
-    async uploadSettingAll () {
+    async uploadSettingAll (): Promise<Stale | undefined> {
       const { store, onSyncAll } = window
       if (store.autoSyncReady === false) {
         return
@@ -366,10 +444,10 @@ export default function createSyncMethods () {
       }
       window.onSyncAll = true
       try {
-        for (const type of Object.keys(syncTypes)) {
+        for (const type of Object.keys(syncTypes) as SyncType[]) {
           if (!autoUploadEnabled(store)) break
           const destination = type === syncTypes.webdav
-            ? store.config.syncSetting.webdavServerUrl
+            ? store.config.syncSetting?.webdavServerUrl
             : store.getSyncGistId(type)
           if (destination && await store.uploadSetting(type, true) === staleProfile) return staleProfile
         }
@@ -378,7 +456,7 @@ export default function createSyncMethods () {
       }
     },
 
-    async downloadSettingAll () {
+    async downloadSettingAll (): Promise<Stale | undefined> {
       const { store, onSyncAll } = window
       if (store.autoSyncReady === false) {
         return
@@ -388,9 +466,9 @@ export default function createSyncMethods () {
       }
       window.onSyncAll = true
       try {
-        for (const type of Object.keys(syncTypes)) {
+        for (const type of Object.keys(syncTypes) as SyncType[]) {
           const destination = type === syncTypes.webdav
-            ? store.config.syncSetting.webdavServerUrl
+            ? store.config.syncSetting?.webdavServerUrl
             : store.getSyncGistId(type)
           if (destination && await store.downloadSetting(type, true) === staleProfile) return staleProfile
         }
@@ -399,11 +477,11 @@ export default function createSyncMethods () {
       }
     },
 
-    async uploadSetting (type, automatic = false) {
-      if (window[type + 'IsSyncing']) {
+    async uploadSetting (type: SyncType, automatic = false): Promise<TransferResult> {
+      if (window[`${type}IsSyncing`]) {
         return false
       }
-      window[type + 'IsSyncing'] = true
+      window[`${type}IsSyncing`] = true
       const { store } = window
       store.isSyncUpload = true
       try {
@@ -412,129 +490,74 @@ export default function createSyncMethods () {
         store.onError(err)
         return false
       } finally {
-        window[type + 'IsSyncing'] = false
+        window[`${type}IsSyncing`] = false
         store.isSyncUpload = false
       }
     },
 
-    async previewServerData (type) {
+    async previewServerData (type: SyncType) {
       const { store } = window
       const token = store.getSyncToken(type)
       const gistId = store.getSyncGistId(type)
 
-      // Handle WebDAV preview differently
-      if (type === syncTypes.webdav) {
-        const gist = await fetchData(
-          type,
-          'download',
-          [],
-          token,
-          store.getSyncProxy(type)
-        )
-        if (gist && gist.files) {
-          const statusContent = get(gist, 'files["electerm-status.json"].content')
-          const status = statusContent ? parseJsonSafe(statusContent) : undefined
-          store.syncServerStatus[type] = status
-        }
-        return gist
-      }
-
+      const webdav = type === syncTypes.webdav
       const gist = await fetchData(
         type,
-        'getOne',
-        [gistId],
+        webdav ? 'download' : 'getOne',
+        webdav ? [] : [gistId],
         token,
         store.getSyncProxy(type)
       )
-      updateSyncServerStatusFromGist(store, gist, type)
+      if (!webdav || gist?.files) updateSyncServerStatusFromGist(store, gist, type)
       return gist
     },
 
-    async previewServerDataWithCompare (type) {
+    async previewServerDataWithCompare (type: SyncType) {
       const { store } = window
-      const token = store.getSyncToken(type)
-      const gistId = store.getSyncGistId(type)
       const pass = store.getSyncPassword(type)
       const { names } = store.getDataSyncNames()
-
-      // Get server data
-      let serverGist
-      if (type === syncTypes.webdav) {
-        serverGist = await fetchData(
-          type,
-          'download',
-          [],
-          token,
-          store.getSyncProxy(type)
-        )
-      } else {
-        serverGist = await fetchData(
-          type,
-          'getOne',
-          [gistId],
-          token,
-          store.getSyncProxy(type)
-        )
-      }
-
-      // Update status
-      if (type === syncTypes.webdav) {
-        if (serverGist && serverGist.files) {
-          const statusContent = get(serverGist, 'files["electerm-status.json"].content')
-          const status = statusContent ? parseJsonSafe(statusContent) : undefined
-          store.syncServerStatus[type] = status
-        }
-      } else {
-        updateSyncServerStatusFromGist(store, serverGist, type)
+      const files = (await store.previewServerData(type))?.files || {}
+      // WebDAV can return an empty file map when every read failed. Never
+      // suggest writing over a destination without a readable snapshot.
+      if (names.length && !names.some(name => files[`${name}.json`]?.content)) {
+        throw new Error('No remote data available for comparison')
       }
 
       // Compare data
       const comparison = []
-      const localData = {}
-      const serverData = {}
+      const localData: Partial<Record<SyncName, Identified[]>> = {}
+      const serverData: Partial<Record<SyncName, ImportRow[]>> = {}
 
       for (const n of names) {
         // Get local data
-        const localItems = store.getItems(n)
+        const localItems = profileRows(store, n)
         localData[n] = localItems
 
         // Get server data
-        let serverStr
-        if (type === syncTypes.webdav) {
-          serverStr = get(serverGist, `files["${n}.json"].content`)
-        } else {
-          serverStr = get(serverGist, `files["${n}.json"].content`)
+        const content = files[`${n}.json`]?.content
+        // A missing file can also mean a failed read. Only an explicit
+        // empty array is evidence that there are no remote rows.
+        if (!content) {
+          comparison.push({ name: n, localCount: localItems.length, serverCount: null })
+          continue
         }
-
-        let serverItems = []
-        let encrypted = false
-        let serverPreview = ''
-        if (serverStr) {
-          try {
-            serverStr = await decryptSyncData(serverStr, pass, n)
-            serverItems = JSON.parse(serverStr)
-          } catch (e) {
-            console.error(`Failed to parse server data for ${n}:`, e)
-            // The server holds ciphertext we cannot read: no sync password
-            // configured here, or a different one. Reporting it as "0 items"
-            // reads as "the server is empty" and invites an upload that would
-            // overwrite the encrypted data — surface the ciphertext instead.
-            // (Plaintext JSON rejected by the fail-closed gate stays at 0.)
-            if (!isJSONArray(serverStr)) {
-              encrypted = true
-              serverPreview = serverStr.slice(0, 80)
-            }
-          }
-        }
+        const { serverItems, encrypted } = await previewRows(content, pass, n)
         serverData[n] = serverItems
 
-        // Find unique items
         const localIds = new Set(localItems.map(item => item.id))
-        const serverIds = new Set(serverItems.map(item => item.id))
-
+        // Match normalizeImportIds without copying rows or assigning new IDs.
+        const serverIds = new Set<DataId>()
+        const onlyServer: ImportRow[] = []
+        for (const item of serverItems) {
+          const id = item.id || item._id
+          if (id) {
+            if (serverIds.has(id)) throw new Error(`Duplicate ${n} ID`)
+            serverIds.add(id)
+            if (localIds.has(id)) continue
+          }
+          onlyServer.push(item)
+        }
         const onlyLocal = localItems.filter(item => !serverIds.has(item.id))
-        const onlyServer = serverItems.filter(item => !localIds.has(item.id))
-        const common = localItems.filter(item => serverIds.has(item.id))
 
         comparison.push({
           name: n,
@@ -542,11 +565,10 @@ export default function createSyncMethods () {
           serverCount: serverItems.length,
           onlyLocal: onlyLocal.length,
           onlyServer: onlyServer.length,
-          common: common.length,
+          common: localItems.length - onlyLocal.length,
           localItems: onlyLocal,
           serverItems: onlyServer,
-          encrypted,
-          serverPreview
+          encrypted
         })
       }
 
@@ -561,6 +583,7 @@ export default function createSyncMethods () {
       const { store } = window
       const revision = window.et?.profileRevision
       const options = getUploadOptions(store, type)
+      if (!hasSyncData(options)) return false
       const { token, gistId, proxy, pass, names, syncConfig } = options
       if (!gistId && type !== syncTypes.custom && type !== syncTypes.cloud && type !== syncTypes.webdav) {
         return false
@@ -569,17 +592,10 @@ export default function createSyncMethods () {
         const confirmed = await confirmUnencryptedTransfer({ type })
         if (!confirmed || !equal(options, getUploadOptions(store, type))) return false
       }
-      const objs = {}
+      const objs: SyncFiles = {}
       for (const n of names) {
-        const items = [...store.getItems(n)]
-        const order = await getData(`${n}:order`)
-        if (order && order.length) {
-          items.sort((a, b) => {
-            const ai = order.findIndex(r => r === a.id)
-            const bi = order.findIndex(r => r === b.id)
-            return ai - bi
-          })
-        }
+        const items = [...profileRows(store, n)]
+        applyOrder(items, await getData(`${n}:order`))
         objs[`${n}.json`] = {
           content: await encodeSyncData(items, pass, n)
         }
@@ -607,7 +623,7 @@ export default function createSyncMethods () {
 
       // Handle WebDAV upload differently
       if (type === syncTypes.webdav) {
-        const uploadData = {}
+        const uploadData: Record<string, string> = {}
         for (const [key, value] of Object.entries(objs)) {
           uploadData[key] = value.content
         }
@@ -663,7 +679,7 @@ export default function createSyncMethods () {
       return !!res
     }),
 
-    async downloadSetting (type, automatic = false) {
+    async downloadSetting (type: SyncType, automatic = false): Promise<TransferResult | void> {
       const { store } = window
       return trackTransfer(store.downloadSettingAction(type, automatic)).catch(store.onError)
     },
@@ -671,6 +687,14 @@ export default function createSyncMethods () {
     downloadSettingAction: guardTransfer(async (type, automatic) => {
       const { store } = window
       const revision = window.et?.profileRevision
+      const { dataSyncSelected } = store.config
+      const selection = store.getDataSyncNames()
+      const stale = () => revision !== window.et?.profileRevision || dataSyncSelected !== store.config.dataSyncSelected
+      const cancelStaleDownload = (): Stale => {
+        if (automatic) return staleProfile
+        throw new Error('Local data changed during download. Review the changes and try again.')
+      }
+      if (!hasSyncData(selection)) return false
       const token = store.getSyncToken(type)
       const gistId = store.getSyncGistId(type)
       // if (!gistId && type !== syncTypes.cloud && type !== syncTypes.custom) {
@@ -690,13 +714,14 @@ export default function createSyncMethods () {
         token,
         store.getSyncProxy(type)
       )
+      if (stale()) return cancelStaleDownload()
       if (webdav && !gist?.files) return
       // Validate the whole selection before replacing any local collection.
       // For example, groups can fail validation after bookmarks have decoded.
-      const { names, syncConfig } = store.getDataSyncNames()
-      const staged = new Map()
+      const { names, syncConfig } = selection
+      const staged = new Map<SyncName, Identified[]>()
       for (const n of names) {
-        let str = get(gist, `files["${n}.json"].content`)
+        let str = gist?.files?.[`${n}.json`]?.content
         if (!str) {
           if (n === settingMap.bookmarks) {
             throw new Error(webdav
@@ -708,27 +733,20 @@ export default function createSyncMethods () {
         }
         str = await decryptSyncData(str, pass, n)
         const arr = prepareImportedItems(store, n, JSON.parse(str))
-        let strOrder = get(gist, `files["${n}.order.json"].content`)
-        if (isJSONArray(strOrder)) {
-          strOrder = JSON.parse(strOrder)
-          arr.sort((a, b) => {
-            const ai = strOrder.findIndex(r => r === a.id)
-            const bi = strOrder.findIndex(r => r === b.id)
-            return ai - bi
-          })
+        const strOrder = gist?.files?.[`${n}.order.json`]?.content
+        if (strOrder && isJSONArray(strOrder)) {
+          const order: unknown = JSON.parse(strOrder)
+          if (Array.isArray(order)) applyOrder(arr, order)
         }
         staged.set(n, arr)
       }
-      if (revision !== window.et?.profileRevision) {
-        if (automatic) return staleProfile
-        throw new Error('Local data changed during download. Review the changes and try again.')
-      }
+      if (stale()) return cancelStaleDownload()
       // Suppress the echo only while the watchers apply the downloaded rows.
       // Edits made while waiting for the provider are still local saves.
       store.isSyncDownload = true
       try {
         action(() => {
-          for (const [name, rows] of staged) store.setItems(name, rows)
+          for (const [name, rows] of staged) store.setItems(name, rows as StoreState[SyncName])
           if (gist) updateSyncServerStatusFromGist(store, gist, type)
         })()
       } finally {
@@ -736,12 +754,12 @@ export default function createSyncMethods () {
       }
       if (syncConfig) {
         const userConfig = parseJsonSafe(
-          get(gist, 'files["userConfig.json"].content')
+          gist?.files?.['userConfig.json']?.content
         )
-        await applyImportedConfig(store, userConfig)
+        if (isPlainRecord(userConfig)) await applyImportedConfig(store, userConfig)
       }
 
-      const up = {
+      const up: SyncSettings = {
         [type + 'LastSyncTime']: Date.now()
       }
       if (!webdav && type !== syncTypes.custom) {
@@ -751,33 +769,22 @@ export default function createSyncMethods () {
         })
       }
       if (pass) {
-        up[type + 'SyncPassword'] = pass
+        up[`${type}SyncPassword`] = pass
       }
       store.updateSyncSetting(up)
     }),
 
-    /** @type {() => void} */
-    updateLastDataUpdateTime: debounce(function () {
-      const { store } = window
-      store.lastDataUpdateTime = Date.now()
-      update('lastDataUpdateTime', store.lastDataUpdateTime)
-    }, 1000),
+    updateLastDataUpdateTime,
 
     async handleExportAllData () {
       if (!await confirmUnencryptedTransfer({ exporting: true })) return false
       const { store } = window
-      const objs = {}
+      const objs: Partial<Record<SyncName, Identified[]>> & { config?: Config } = {}
       const { names } = store.getDataSyncNames(true)
       for (const n of names) {
-        objs[n] = [...store.getItems(n)]
-        const order = await getData(`${n}:order`)
-        if (order && order.length) {
-          objs[n].sort((a, b) => {
-            const ai = order.findIndex(r => r === a.id)
-            const bi = order.findIndex(r => r === b.id)
-            return ai - bi
-          })
-        }
+        const items = [...profileRows(store, n)]
+        applyOrder(items, await getData(`${n}:order`))
+        objs[n] = items
       }
       objs.config = store.config
       const text = JSON.stringify(objs)
@@ -785,10 +792,11 @@ export default function createSyncMethods () {
       return download(name, text)
     },
 
-    async importAll (file) {
+    async importAll (file: ImportSource) {
+      if (file.fileContent === undefined && !window.fs.readFile) throw new Error('File access unavailable')
       const txt = file.fileContent !== undefined
         ? file.fileContent
-        : await window.fs.readFile(file.filePath)
+        : await window.fs.readFile?.(file.filePath)
       const { store } = window
       const objs = parseJsonSafe(txt, {})
       const { names: allNames } = store.getDataSyncNames(true)
@@ -799,10 +807,10 @@ export default function createSyncMethods () {
       // Backups made before AI configurations had their own table only carry
       // the active configuration in settings. Keep other local configurations.
       const names = allNames.filter(n => n !== settingMap.aiConfigs || n in objs)
-      const fixed = {}
+      const fixed = new Map<SyncName, Identified[]>()
       try {
         for (const n of names) {
-          fixed[n] = prepareImportedItems(store, n, objs[n] ?? [])
+          fixed.set(n, prepareImportedItems(store, n, objs[n] ?? []))
         }
       } catch (err) {
         store.onError(err)
@@ -814,7 +822,7 @@ export default function createSyncMethods () {
         try {
           await replaceData(store, names, fixed, objs.config)
         } finally {
-          await window.et.waitForProfileSaves()
+          await window.et.waitForProfileSaves?.()
         }
       })
     }

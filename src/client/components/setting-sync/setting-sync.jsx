@@ -6,7 +6,7 @@ import { webdavOrigin } from '../../common/webdav-origin'
 import { Tabs, Spin } from 'antd'
 import { useEffect } from 'react'
 import SyncForm from './setting-sync-form'
-import { allowedSyncTypes, syncDataMaps } from '../../common/constants'
+import { allowedSyncTypes } from '../../common/constants'
 import DataTransport from './data-import'
 import DataSelect from './data-select'
 import { pick } from 'lodash-es'
@@ -82,14 +82,8 @@ export default auto(function SyncSettingEntry (props) {
       children: null
     }
   })
-  const {
-    dataSyncSelected
-  } = props.config
-  const arr = dataSyncSelected && dataSyncSelected !== 'all'
-    ? dataSyncSelected.split(',')
-    : Object.keys(syncDataMaps)
   const dataSelectProps = {
-    dataSyncSelected: arr
+    dataSyncSelected: store.getSyncGroups()
   }
   const dataImportProps = {
     config

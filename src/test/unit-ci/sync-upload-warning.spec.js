@@ -18,7 +18,7 @@ async function loadSyncStore () {
   }
   const hook = registerHooks({
     resolve (name, context, next) {
-      if (/\/client\/store\/sync(-settings)?\.js$/.test(context.parentURL)) {
+      if (/\/client\/store\/sync(-settings)?\.ts$/.test(context.parentURL)) {
         if (stubs[name]) return { url: 'data:text/javascript,' + encodeURIComponent(stubs[name]), shortCircuit: true }
         if (name.startsWith('../common/')) return resolveClientImport(name, context, next)
       }
@@ -26,7 +26,7 @@ async function loadSyncStore () {
     }
   })
   try {
-    const { default: createSyncMethods } = await import('../../client/store/sync.js')
+    const { default: createSyncMethods } = await import('../../client/store/sync.ts')
     return createSyncMethods()
   } finally {
     hook.deregister()

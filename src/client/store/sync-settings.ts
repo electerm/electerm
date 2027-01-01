@@ -1,82 +1,79 @@
-import { get, pick } from 'lodash-es'
+import { pick } from 'lodash-es'
 import { webdavOrigin } from '../common/webdav-origin.ts'
-import { syncTypes, syncDataMaps } from '../common/constants'
+import { syncTypes, syncDataMaps, type SyncType } from '../common/constants'
+import type { StoreConfig, SyncSettings } from '../types/platform'
+
+type SyncGroup = keyof typeof syncDataMaps
 
 export default {
-  getSyncToken (type) {
+  getSyncToken (type: SyncType) {
+    const settings = window.store.config.syncSetting
     if (type === syncTypes.custom || type === syncTypes.cloud) {
-      const arr = ['AccessToken', 'ApiUrl']
+      const fields = [settings?.[`${type}AccessToken`], settings?.[`${type}ApiUrl`]]
       if (type === syncTypes.custom) {
-        arr.push('GistId')
+        fields.push(settings?.customGistId)
       }
-      return arr.map(
-        p => {
-          return get(window.store.config, 'syncSetting.' + type + p)
-        }
-      ).join('####')
+      return fields.join('####')
     }
     if (type === syncTypes.webdav) {
       // WebDAV token format: serverUrl####username####password####skipVerify
-      const serverUrl = get(window.store.config, 'syncSetting.webdavServerUrl')
-      const boundOrigin = window.store.config.syncSetting?.webdavAuthOrigin
+      const serverUrl = settings?.webdavServerUrl
+      const boundOrigin = settings?.webdavAuthOrigin
       if (boundOrigin && boundOrigin !== webdavOrigin(serverUrl)) return ''
-      const username = get(window.store.config, 'syncSetting.webdavUsername')
-      const password = get(window.store.config, 'syncSetting.webdavPassword')
-      const skipVerify = get(window.store.config, 'syncSetting.webdavSkipVerify') || false
+      const username = settings?.webdavUsername
+      const password = settings?.webdavPassword
+      const skipVerify = settings?.webdavSkipVerify || false
       return [serverUrl, username, password, skipVerify].join('####')
     }
-    return get(window.store.config, 'syncSetting.' + type + 'AccessToken')
+    return settings?.[`${type}AccessToken`]
   },
 
-  getSyncPassword (type) {
-    return get(window.store.config, 'syncSetting.' + type + 'SyncPassword')
+  getSyncPassword (type: SyncType) {
+    return window.store.config.syncSetting?.[`${type}SyncPassword`]
   },
 
-  getSyncGistId (type) {
-    return get(window.store.config, 'syncSetting.' + type + 'GistId')
+  getSyncGistId (type: SyncType) {
+    return window.store.config.syncSetting?.[`${type}GistId`]
   },
 
-  getSyncProxy (type) {
-    return get(window.store.config, 'syncSetting.' + type + 'Proxy')
+  getSyncProxy (type: SyncType) {
+    return window.store.config.syncSetting?.[`${type}Proxy`]
   },
 
   async handleClearSyncSetting () {
     const { store } = window
-    const currentSyncType = store.syncType
-    const currentSettings = store.config.syncSetting || {}
-    // Create a new object without the current sync type's settings
-    const updatedSettings = Object.keys(currentSettings).reduce((acc, key) => {
-      if (!key.startsWith(currentSyncType)) {
-        acc[key] = currentSettings[key]
-      }
-      return acc
-    }, {})
-    store.setConfig({
-      syncSetting: updatedSettings
-    })
+    const { syncType } = store
+    const syncSetting = { ...store.config.syncSetting }
+    for (const key of Object.keys(syncSetting) as (keyof SyncSettings)[]) {
+      if (key.startsWith(syncType)) delete syncSetting[key]
+    }
+    store.setConfig({ syncSetting })
   },
 
-  onChangeEncrypt (v) {
+  onChangeEncrypt (v: boolean) {
     window.store.updateSyncSetting({
       syncEncrypt: v
     })
   },
 
-  handleAutoSync (v) {
+  handleAutoSync (v: boolean) {
     const { store } = window
     store.updateSyncSetting({
       autoSync: v
     })
   },
 
-  toggleDataSyncSelected (key) {
+  getSyncGroups (all = false): string[] {
+    const { dataSyncSelected } = window.store.config
+    if (all || dataSyncSelected === undefined || dataSyncSelected === 'all') return Object.keys(syncDataMaps)
+    // Never widen a malformed saved selection to every table.
+    if (typeof dataSyncSelected !== 'string' || !dataSyncSelected) return []
+    return dataSyncSelected.split(',')
+  },
+
+  toggleDataSyncSelected (key: SyncGroup) {
     const { store } = window
-    const {
-      dataSyncSelected = 'all'
-    } = store.config
-    let arr = dataSyncSelected && dataSyncSelected !== 'all'
-      ? dataSyncSelected.split(',')
-      : Object.keys(syncDataMaps)
+    let arr = store.getSyncGroups()
     if (arr.includes(key)) {
       arr = arr.filter(d => d !== key)
     } else {
@@ -87,18 +84,11 @@ export default {
     })
   },
 
-  getDataSyncNames (all) {
-    const { store } = window
-    const {
-      dataSyncSelected = 'all'
-    } = store.config
-    const syncAll = all || dataSyncSelected === 'all'
-    const keys = syncAll
-      ? Object.keys(syncDataMaps)
-      : dataSyncSelected.split(',')
+  getDataSyncNames (all?: boolean) {
+    const keys = window.store.getSyncGroups(all)
     const names = keys
-      .filter(d => d !== 'settings')
-      .flatMap(d => syncDataMaps[d] || [])
+      .filter((key): key is Exclude<SyncGroup, 'settings'> => key !== 'settings' && Object.hasOwn(syncDataMaps, key))
+      .flatMap(key => syncDataMaps[key])
     const syncConfig = keys.includes('settings')
     return {
       names,
@@ -160,7 +150,7 @@ export default {
       'terminalBackgroundTextSize',
       'terminalBackgroundTextColor',
       'terminalBackgroundTextFontFamily'
-    ]
+    ] as const satisfies readonly (keyof StoreConfig)[]
     return pick(store.config, configSyncKeys)
   }
 }

@@ -1,21 +1,36 @@
-import { syncTypes } from '../../common/constants'
-import { useState } from 'react'
+import { syncTypes, type SyncType } from '../../common/constants'
+import { useLayoutEffect, useState } from 'react'
 import { LoadingOutlined, ReloadOutlined, DiffOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import SyncDataCompare from './sync-data-compare'
 
 const e = window.translate
 
-export default function ServerDataStatus (props) {
+interface ServerStatus {
+  lastSyncTime?: number | string
+  electermVersion?: string
+  deviceName?: string
+}
+
+export default function ServerDataStatus (props: { type: SyncType, status?: ServerStatus, canCompare: boolean }) {
   const { store } = window
-  const { type, status } = props
+  const { type, status, canCompare } = props
   const [loading, setLoading] = useState(false)
   const [showCompare, setShowCompare] = useState(false)
   const token = store.getSyncToken(type)
   const gistId = store.getSyncGistId(type)
+  const proxy = store.getSyncProxy(type)
+  const password = store.getSyncPassword(type)
+  // A saved account or folder change invalidates the comparison even if
+  // the provider and the selected tables stayed the same.
+  useLayoutEffect(() => {
+    setShowCompare(false)
+  }, [type, token, gistId, proxy, password])
+
   const canSync = token && (gistId || type === 'custom' || type === 'cloud' || type === syncTypes.webdav)
 
   async function handleReload () {
+    setShowCompare(false)
     setLoading(true)
     await store.previewServerData(type)
       .catch(store.onError)
@@ -38,13 +53,15 @@ export default function ServerDataStatus (props) {
           className='pointer mg1r hover-black'
           onClick={handleReload}
         />
-        <span
-          className='pointer mg2l hover-black'
-          onClick={handleCompare}
-        >
-          <DiffOutlined className='mg1r' />
-          {e('compare') || 'compare'}
-        </span>
+        {canCompare && (
+          <span
+            className='pointer mg2l hover-black'
+            onClick={handleCompare}
+          >
+            <DiffOutlined className='mg1r' />
+            {e('compare') || 'compare'}
+          </span>
+        )}
       </span>
     )
   }
@@ -66,7 +83,7 @@ export default function ServerDataStatus (props) {
     )
   }
 
-  function renderStatus () {
+  function renderStatus (status: ServerStatus) {
     const {
       lastSyncTime,
       electermVersion,
@@ -83,7 +100,6 @@ export default function ServerDataStatus (props) {
           <b className='mg1r'>(v{electermVersion})</b>
           {renderReloadButton()}
         </p>
-        {showCompare && <SyncDataCompare syncType={type} />}
       </div>
     )
   }
@@ -92,9 +108,10 @@ export default function ServerDataStatus (props) {
     return renderNoCredentials()
   }
 
-  if (!status) {
-    return renderNoData()
-  }
-
-  return renderStatus()
+  return (
+    <>
+      {status ? renderStatus(status) : renderNoData()}
+      {canCompare && showCompare && <SyncDataCompare syncType={type} />}
+    </>
+  )
 }

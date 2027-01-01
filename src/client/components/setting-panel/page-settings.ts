@@ -1,35 +1,64 @@
 import enUS from 'antd/es/locale/en_US'
-import { rendererTypes, terminalTypes } from '../../common/constants'
+import type { DataId } from '../../common/bookmark-types'
+import { rendererTypes, terminalTypes } from '../../common/constants/terminal.ts'
 import {
   backspaceModes, backgroundOptions, commonSettingToggles, cursorStyles, keywordColors,
   terminalSettingToggles, uiThemes
-} from '../../common/setting-options'
-import isColorDark from '../../common/is-color-dark'
-import { leftSidebarIconOptions } from '../../common/left-sidebar-icon-defs'
-import { terminalDropOptions } from '../../common/terminal-drop-uploads'
-import { rightClickBehaviorList } from '../../common/right-click-behavior'
-import { terminalBellModes } from '../../common/tab-bell'
-import { unseenOutputModes } from '../../common/tab-attention'
+} from '../../common/setting-options.ts'
+import isColorDark from '../../common/is-color-dark.ts'
+import { leftSidebarIconOptions } from '../../common/left-sidebar-icon-defs.ts'
+import { terminalDropOptions } from '../../common/terminal-drop-uploads.ts'
+import { rightClickBehaviorList } from '../../common/right-click-behavior.ts'
+import { terminalBellModes } from '../../common/tab-bell.ts'
+import { unseenOutputModes } from '../../common/tab-attention.ts'
 
-export const bool = { type: 'boolean' }
-export const string = { type: 'string' }
-export const strings = { type: 'array of strings' }
-const number = (min, max) => ({ type: 'number', min, max })
-export const select = options => ({ ...string, options })
-export const namedOptions = items => items.map(({ id, name }) => ({ value: id, label: name }))
-export const defaultValidationMessages = enUS.Form.defaultValidateMessages
+type Option = string | { value: DataId, label: string | number, appearance?: 'dark' | 'light' }
+type Choices = readonly Option[] | (() => readonly Option[])
 
-export function validateKeywords (keywords, messages = defaultValidationMessages) {
+export interface SettingField {
+  type: 'boolean' | 'string' | 'number' | 'integer' | 'array of strings' | 'array of objects' | 'bookmarks or workspace'
+  min?: number
+  max?: number
+  maxLength?: number
+  options?: Choices
+  suggestions?: Choices
+  colors?: readonly string[]
+  description?: string
+  restartRequired?: boolean
+  reloadRequired?: boolean
+}
+
+interface ValidationMessages {
+  types: Record<'string' | 'boolean' | 'number' | 'integer' | 'array' | 'object' | 'regexp', string>
+  enum: string
+  number: { min: string, range: string }
+  string: { max: string }
+}
+
+export const bool = { type: 'boolean' } as const
+export const string = { type: 'string' } as const
+export const strings = { type: 'array of strings' } as const
+const number = (min: number, max?: number) => ({ type: 'number' as const, min, max })
+export const select = <T extends Choices>(options: T) => ({ ...string, options })
+export const namedOptions = <T extends DataId>(items: readonly { id: T, name: string }[]) =>
+  items.map(({ id, name }) => ({ value: id, label: name }))
+
+// Ant Design's generic locale type allows partial overrides. The bundled
+// English locale supplies string templates for all validation rules we use.
+export const defaultValidationMessages = enUS.Form!.defaultValidateMessages as ValidationMessages
+
+export function validateKeywords (keywords: readonly unknown[], messages = defaultValidationMessages) {
+  const colors: readonly unknown[] = keywordColors
   for (const [index, item] of keywords.entries()) {
     const label = `keywords[${index}]`
     if (!item || typeof item !== 'object' || Array.isArray(item) ||
         Object.keys(item).some(k => k !== 'keyword' && k !== 'color')) {
       throw new Error(`${label} · ${window.translate('examples')}: {"keyword":"error","color":"red"}`)
     }
-    if (typeof item.keyword !== 'string') {
+    if (!('keyword' in item) || typeof item.keyword !== 'string') {
       throw validationError(messages.types.string, { label: label + '.keyword', type: 'string' })
     }
-    if (!keywordColors.includes(item.color)) {
+    if (!('color' in item) || !colors.includes(item.color)) {
       throw validationError(messages.enum, { label: label + '.color', enum: keywordColors.join(', ') })
     }
     try {
@@ -40,6 +69,10 @@ export function validateKeywords (keywords, messages = defaultValidationMessages
   }
 }
 
+function fields<K extends string, T extends SettingField> (keys: readonly K[], field: T) {
+  return Object.fromEntries(keys.map(k => [k, field])) as Record<K, T>
+}
+
 export function pageSettings () {
   const { store, et, translate: e } = window
   const close = e('close')
@@ -48,15 +81,15 @@ export function pageSettings () {
     ...commonSettingToggles, ...terminalSettingToggles, 'enableGlobalProxy', 'restoreSessionOnStart',
     'initDefaultTabOnStart', 'saveTerminalLogToFile', 'addTimeStampToTermLog',
     'terminalBackgroundCoverMode', 'remoteMonitorBarEnabled'
-  ]
+  ] as const
   const textFields = [
     'customCss', 'keyword2FA', 'execWindows', 'execLinux', 'execMac', 'startDirectoryLocal',
     'terminalDownloadDirectory', 'terminalWordSeparator', 'shiftEnterMode', 'terminalBackgroundTextColor'
-  ]
+  ] as const
   const font = { ...string, description: 'Comma-separated font families', suggestions: () => et.fonts || [] }
   return {
-    ...Object.fromEntries(toggles.map(k => [k, bool])),
-    ...Object.fromEntries(textFields.map(k => [k, string])),
+    ...fields(toggles, bool),
+    ...fields(textFields, string),
     proxy: string,
     tabSwitchingOrder: select([
       { value: 'sequential', label: e('sequential') },
@@ -89,7 +122,7 @@ export function pageSettings () {
     },
     leftSideBarIcons: {
       ...strings,
-      options: leftSidebarIconOptions.map(o => ({ value: o.id, label: e(o.text) }))
+      options: leftSidebarIconOptions.map<Option>(o => ({ value: o.id, label: e(o.text) }))
     },
     hotkey: {
       ...string,
@@ -157,10 +190,10 @@ export function pageSettings () {
       colors: keywordColors
     },
     sessionLogPath: string
-  }
+  } satisfies Record<string, SettingField>
 }
 
-export function resolveField (definition) {
+export function resolveField<T extends SettingField> (definition: T) {
   const { options, suggestions, ...field } = definition
   return {
     ...field,
@@ -169,37 +202,38 @@ export function resolveField (definition) {
   }
 }
 
-export function validationError (template, variables) {
-  return new Error(template.replace(/\$\{(\w+)\}/g, (_, name) => variables[name]))
+export function validationError (template: string, variables: Record<string, string | number | undefined>) {
+  return new Error(template.replace(/\$\{(\w+)\}/g, (_, name: string) => String(variables[name])))
 }
 
-export function validateValue (key, value, field, uiMessages) {
+export function validateValue (key: string, value: unknown, field: SettingField, uiMessages?: ValidationMessages) {
   const messages = uiMessages || defaultValidationMessages
-  if (key === 'onStartSessions') {
+  if (key === 'onStartSessions' || field.type === 'bookmarks or workspace') {
     if (typeof value === 'string' || (Array.isArray(value) && value.every(id => typeof id === 'string'))) return
     throw new Error(`${key} · ${window.translate('examples')}: "workspace-id" / ["bookmark-id"]`)
   }
   const { type, min, max, maxLength, options } = field
-  const isArray = type.startsWith('array')
+  const isArray = type === strings.type || type === 'array of objects'
   const valueType = Number.isSafeInteger(value) && type === 'integer' ? 'integer' : typeof value
   const correctType = isArray
     ? Array.isArray(value) && (type !== strings.type || value.every(v => typeof v === 'string'))
     : valueType === type
   if (!correctType || (type === 'number' && !Number.isFinite(value))) {
-    const displayType = { 'array of strings': 'string[]', 'array of objects': 'object[]' }[type] || type
+    const displayType = isArray ? (type === strings.type ? 'string[]' : 'object[]') : type
     throw validationError(messages.types[isArray ? 'array' : type], { label: key, type: displayType })
   }
-  if (key === 'keywords') validateKeywords(value, messages)
-  if ((type === 'number' || type === 'integer') && (value < min || value > max)) {
+  if (key === 'keywords' && Array.isArray(value)) validateKeywords(value, messages)
+  if (typeof value === 'number' && ((min !== undefined && value < min) || (max !== undefined && value > max))) {
     const template = max === undefined ? messages.number.min : messages.number.range
     throw validationError(template, { label: key, min, max })
   }
-  if (maxLength && value.length > maxLength) {
+  if (maxLength && typeof value === 'string' && value.length > maxLength) {
     throw validationError(messages.string.max, { label: key, max: maxLength })
   }
   if (options) {
-    const allowed = new Set(options.map(o => o.value ?? o))
-    if (!(isArray ? value : [value]).every(v => allowed.has(v))) {
+    const values = typeof options === 'function' ? options() : options
+    const allowed = new Set<unknown>(values.map(o => typeof o === 'string' ? o : o.value))
+    if (!(Array.isArray(value) ? value : [value]).every(v => allowed.has(v))) {
       // Only the interactive editor displays a preview of configured choices.
       if (!uiMessages) throw new Error(`Invalid option for ${key}`)
       const choices = [...allowed].slice(0, 8)

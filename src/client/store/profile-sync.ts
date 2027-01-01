@@ -3,11 +3,10 @@ import { modals, settingMap, settingPasswordsId } from '../common/constants'
 import { dbNamesForSync } from '../common/db'
 import copy from 'json-deep-copy'
 import equal from 'fast-deep-equal'
-import { buildInitData } from '../common/init-data'
+import { buildInitData, profileRows } from '../common/init-data'
 import { upgradeSshBookmark } from '../common/ssh-auth-fields.ts'
 import { refsStatic } from '../components/common/ref'
 import { shortcutChecks } from '../components/shortcuts/shortcut-utils.js'
-import type { Identified } from '../common/bookmark-types'
 import type { DbName, SettingName } from '../common/db-names'
 import type { SyncType } from '../common/constants/sync'
 import type { StartupTables } from '../types/database'
@@ -30,11 +29,7 @@ interface RefreshState {
 type Config = Partial<StoreConfig>
 type Restore = [name: 'config', change: { replace: Config }, tables: ProfileTables]
 
-// The serialized bookmarkGroups placeholder is gone by the time the
-// watchers start. Keep the live arrays so Manate can track edits in place.
-export function profileRows<K extends DbName> (store: ClientStore, name: K) {
-  return store.getItems(name) as Extract<StoreState[K][number], Identified>[]
-}
+export { profileRows }
 
 function configPatch<T extends Config> (before: T, after: T) {
   const patch: Partial<T> = {}

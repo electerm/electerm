@@ -7,7 +7,10 @@
  */
 
 import { decObj } from './pass-enc.ts'
-import type { DataId } from './bookmark-types'
+import type { DataId, Identified } from './bookmark-types'
+import type { DbName } from './db-names'
+import type { StoreState } from '../store/init-state'
+import type { ClientStore } from '../store/store'
 
 export interface StoredRow {
   _id: DataId
@@ -89,4 +92,10 @@ export function buildInitData<Tables extends Partial<Record<string, InitTable | 
   }
   ext.lastDataUpdateTime = payload.lastDataUpdateTime || 0
   return ext as InitFields<Tables, Name>
+}
+
+// The serialized bookmarkGroups placeholder is gone by the time the
+// watchers start. Keep the live arrays so Manate can track edits in place.
+export function profileRows<K extends DbName> (store: ClientStore, name: K) {
+  return store.getItems(name) as Extract<StoreState[K][number], Identified>[]
 }
