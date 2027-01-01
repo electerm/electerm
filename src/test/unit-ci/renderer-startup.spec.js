@@ -43,7 +43,7 @@ function setup (t) {
 }
 
 test('idle startup work is staggered and a slow or failed job cannot block others', async t => {
-  const { scheduleStartupTasks } = await import('../../client/store/startup-tasks.js')
+  const { scheduleStartupTasks } = await import('../../client/store/startup-tasks.ts')
   const { pending, calls, store } = setup(t)
   window.requestIdleCallback = (fn, options) => {
     assert.ok(options.timeout > 0)
@@ -168,7 +168,7 @@ test('a failed speculative stylesheet load still reaches the first terminal', as
 })
 
 test('timer fallback leaves iTerm themes unloaded and respects disabled updates', async t => {
-  const { scheduleStartupTasks } = await import('../../client/store/startup-tasks.js')
+  const { scheduleStartupTasks } = await import('../../client/store/startup-tasks.ts')
   const { pending, calls, store } = setup(t)
   scheduleStartupTasks(store)
   store.config.checkUpdateOnStart = false
@@ -179,7 +179,7 @@ test('timer fallback leaves iTerm themes unloaded and respects disabled updates'
 })
 
 test('desktop starts authorized reads once and preserves their normal failure handling', async () => {
-  const { preloadDesktopProfile } = await import('../../client/entry/desktop-startup.js')
+  const { preloadDesktopProfile } = await import('../../client/entry/desktop-startup.ts')
   const calls = []
   const pre = {
     async runGlobalAsync (name, names) {
@@ -209,7 +209,7 @@ test('desktop starts authorized reads once and preserves their normal failure ha
 })
 
 test('desktop waits for a peer restore to finish and invalidates settings and tables together', async () => {
-  const { preloadDesktopProfile } = await import('../../client/entry/desktop-startup.js')
+  const { preloadDesktopProfile } = await import('../../client/entry/desktop-startup.ts')
   const { createProfileData } = require('../../app/lib/profile-data')
   const settings = Promise.withResolvers()
   const bookmarks = Promise.withResolvers()

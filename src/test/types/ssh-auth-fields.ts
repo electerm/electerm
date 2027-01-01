@@ -69,3 +69,9 @@ resolveSshAuth(editedSshAuthFields({}, { host: 21 }), [])
 resolveSshAuth(upgradeSshBookmark({ connectionHoppings: [{ host: 21 }] }), [])
 // @ts-expect-error Explicit identity lists must contain paths.
 mergeSshIdentity(null, { identityFiles: [1] })
+
+declare const checked: import('../../client/models/profile').Endpoint
+resolveSshAuth(upgradeSshBookmark(checked), [])
+declare const looseHops: Record<string, unknown>[]
+// @ts-expect-error The upgrade does not validate a hop imported from untyped JSON.
+resolveSshAuth(upgradeSshBookmark({ connectionHoppings: looseHops }), [])

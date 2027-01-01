@@ -1,7 +1,8 @@
+import type { ClientStore } from './store'
 import runIdle from '../common/run-idle.ts'
 
-export function scheduleStartupTasks (store) {
-  const tasks = [
+export function scheduleStartupTasks (store: Pick<ClientStore, 'loadFontList' | 'listWidgets' | 'config' | 'upgradeInfo' | 'onCheckUpdate' | 'onError'>) {
+  const tasks: (() => unknown)[] = [
     () => store.loadFontList(),
     () => store.listWidgets(),
     () => {

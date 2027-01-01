@@ -1,3 +1,4 @@
+import type { DataId } from '../common/bookmark-types'
 import type { DbName } from '../common/db-names'
 import type { Dictionary, SyncHelpers } from './ipc'
 import type { ClientEnvironment, ClientStore, HostApi, Preload } from './platform'
@@ -10,6 +11,8 @@ type DbWatchers = Partial<Record<`watch${DbName}`, {
   start(): void
   stop(): void
   reseed?(): void
+  skipExisting?: boolean
+  overwriteIds?: ReadonlySet<DataId>
 }>>
 
 declare global {
@@ -21,6 +24,9 @@ declare global {
 
   export interface Window extends DbWatchers {
     api?: HostApi
+    migrating?: boolean
+    initFolder?: string
+    langMap?: Dictionary
     pre: Preload
     et: ClientEnvironment
     fs: Partial<FileOperations> & FileCallbacks & typeof import('../services/filesystem/encoding.ts')

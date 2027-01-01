@@ -12,7 +12,11 @@ const credentials = [...credentialInputs, 'identityFiles', 'identitiesOnly', 'di
 type Previous = Endpoint | null | undefined
 type KeyFields = Pick<Endpoint, typeof keyInputs[number]>
 type ImportedFields = Record<string, unknown>
-type UpgradedHops<T> = T extends readonly unknown[] ? readonly UncheckedEndpoint[] : T
+type UpgradedHops<T> = T extends readonly unknown[]
+  ? T extends readonly Endpoint[]
+    ? unknown extends T[number]['host'] ? readonly UncheckedEndpoint[] : readonly Endpoint[]
+    : readonly UncheckedEndpoint[]
+  : T
 
 interface IdentityOptions {
   editIdentityFiles?: boolean

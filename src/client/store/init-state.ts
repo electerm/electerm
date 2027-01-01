@@ -267,7 +267,7 @@ export default function initState () {
     // batch input selected tab ids
     _batchInputSelectedTabIds: new Set<string>(),
     aiConfigs: [] as AIConfig[],
-    aiChatHistory: [] as StoreRecord[],
+    aiChatHistory: [] as (StoreRecord & Identified)[],
     agentRunning: false,
     // ask turns and the agent loop compact their conversation when the window
     // gets full; persisted here so the toggle survives a reload
@@ -427,7 +427,7 @@ export default function initState () {
     widgets: [] as StoreRecord[],
     widgetInstances: [] as StoreRecord[],
     widgetTheme: null as ReturnType<typeof resolveTheme> | null,
-    autoRunWidgets: [] as StoreRecord[],
+    autoRunWidgets: [] as (StoreRecord & Identified)[],
     // name of the installed password manager widget, '' without one (the
     // bookmark form shows "Ignore password manager" with one)
     credentialProviderName: '',

@@ -11,7 +11,7 @@ async function setup (t, request) {
       if (name === '../common/constants') {
         return { shortCircuit: true, url: 'data:text/javascript,export const settingMap = {terminalThemes:"terminalThemes"}, settingCommonId="", settingSyncId="", settingRemoteId="", modals={}' }
       }
-      if (context.parentURL?.endsWith('/store/setting.js') && name.startsWith('.') && !/[.][jt]s$/.test(name)) {
+      if (context.parentURL?.endsWith('/store/setting.ts') && name.startsWith('.') && !/[.][jt]s$/.test(name)) {
         return { shortCircuit: true, url: 'data:text/javascript,export default () => {}%3B export const requireTermOfUse=null' }
       }
       if (name === '../common/download') {
@@ -28,7 +28,7 @@ async function setup (t, request) {
   const { manage, exclude } = await import('manate')
   const { default: createTerminalThemeMethods } = await import('../../client/store/terminal-theme.ts')
   const { default: uiTheme } = await import('../../client/store/ui-theme.ts')
-  const { default: createSettingMethods } = await import('../../client/store/setting.js')
+  const { default: createSettingMethods } = await import('../../client/store/setting.ts')
   class Store {
     itermThemes = exclude([])
     _config = { theme: 'default' }

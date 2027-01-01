@@ -14,7 +14,7 @@ import {
   resolutionsLsKey,
   localAddrBookmarkLsKey,
   syncServerDataKey
-} from '../common/constants'
+} from '../common/constants/storage.ts'
 import * as ls from '../common/safe-local-storage'
 import { debounce, isEmpty } from 'lodash-es'
 import deepCopy from 'json-deep-copy'
@@ -23,14 +23,18 @@ import dataCompare from '../common/data-compare'
 import { widgetThemeHost } from '../common/widget-theme.ts'
 import * as appWindow from '../services/window.ts'
 import equal from 'fast-deep-equal'
+import { profileRows, type observeProfile } from './profile-sync.ts'
+import type { Identified } from '../common/bookmark-types'
+import type { DbName } from '../common/db-names'
+import type { ClientStore } from './store'
 
-export default (store, profile) => {
+export default (store: ClientStore, profile?: ReturnType<typeof observeProfile>) => {
   profile?.start()
   // Follow the live sessions, including bulk closes, reloads and layout
   // changes. Viewing a tab clears its marks but keeps its notification limit.
-  let previousIds = new Set()
+  let previousIds = new Set<string>()
   autoRun(() => {
-    const ids = new Set()
+    const ids = new Set<string>()
     for (const { id, batch } of store.tabs) {
       ids.add(id)
       if (store[`activeTabId${batch}`] === id) {
@@ -57,26 +61,28 @@ export default (store, profile) => {
     }
   }).start()
 
-  const names = profile ? [...dbNamesForWatch, 'addressBookmarksLocal'] : dbNamesForWatch
+  const names: DbName[] = profile ? [...dbNamesForWatch, 'addressBookmarksLocal'] : dbNamesForWatch
+  const syncNames: readonly DbName[] = dbNamesForSync
   for (const name of names) {
     // ai chat history changes on every streaming tick (200ms polls,
     // per-chunk agent updates); debounce to coalesce them into one
     // db write after the stream pauses
-    const schedule = name === 'aiChatHistory'
+    const schedule: Parameters<typeof autoRun>[1] = name === 'aiChatHistory'
       ? func => debounce(func, 1000)
       : undefined
-    const watcher = autoRun(async () => {
-      const n = store.getItems(name)
+    const watcher: NonNullable<typeof window[`watch${DbName}`]> = autoRun(async () => {
+      const bookmarks = name === 'bookmarks' ? profileRows(store, name) : undefined
+      const n = bookmarks ?? profileRows(store, name)
       if (window.migrating) {
         return
       }
-      const old = refsStatic.get('oldState-' + name)
+      const old: readonly Identified[] | undefined = refsStatic.get('oldState-' + name)
       const baseline = name === 'aiChatHistory' ? chatHistoryBaseline(old) : old
       // Explicit replacements are complete rows, even for an identical
       // local copy. Keep diffing unlisted bookmarks normally.
       const overwriteIds = profile && watcher.overwriteIds
       const { updated, added, removed } = dataCompare(overwriteIds
-        ? baseline.filter(item => !overwriteIds.has(item.id))
+        ? baseline?.filter(item => !overwriteIds.has(item.id))
         : baseline, n)
       const newOrder = (n || []).map(d => d.id)
       // with large collections (thousands of bookmarks) this autoRun fires
@@ -95,18 +101,19 @@ export default (store, profile) => {
       // causing NeDB unique constraint errors.
       const rows = deepCopy(n) || []
       refsStatic.add('oldState-' + name, rows)
-      if (name === 'bookmarks') {
-        store.bookmarksMap = new Map(n.map(d => [d.id, d]))
+      if (bookmarks) {
+        store.bookmarksMap = new Map(bookmarks.map(d => [d.id, d]))
       }
       if (profile) {
-        const previous = new Map(baseline.map(item => [item.id, item]))
+        const previous = new Map(baseline?.map(item => [item.id, item]))
         const saved = await profile.commit(name, {
           added,
           removed,
           skipExisting: watcher.skipExisting,
           overwrite: !!overwriteIds || store.isSyncDownload,
-          updates: updated.map(item => [previous.get(item.id), item]),
-          order: orderChanged ? { before: old.map(d => d.id), after: newOrder } : null
+          // dataCompare only reports updates for IDs found in the baseline.
+          updates: updated.map(item => [previous.get(item.id)!, item]),
+          order: orderChanged ? { before: old?.map(d => d.id) ?? [], after: newOrder } : null
         }).catch(store.onError)
         if (!saved) return
       } else {
@@ -118,7 +125,7 @@ export default (store, profile) => {
         if (orderChanged) await update(`${name}:order`, newOrder)
       }
       await store.updateLastDataUpdateTime()
-      if (!profile && dbNamesForSync.includes(name)) {
+      if (!profile && syncNames.includes(name)) {
         const { autoSync, autoSyncInterval } = store.config.syncSetting || {}
         if (autoSync && autoSyncInterval === 0) {
           await store.runAutoSync(0)
@@ -132,7 +139,7 @@ export default (store, profile) => {
     // restored to its pre-import state, and diffing that against the snapshot
     // taken before the import would be read as "every record was removed".
     watcher.reseed = () => {
-      refsStatic.add('oldState-' + name, deepCopy(store.getItems(name)) || [])
+      refsStatic.add('oldState-' + name, deepCopy(profileRows(store, name)) || [])
     }
     window[`watch${name}`] = watcher
     profile?.track(name, watcher)
@@ -164,7 +171,7 @@ export default (store, profile) => {
 
   // Observe edits, switches and previews. The base theme excludes widget
   // results, so committing a widget result cannot trigger another run.
-  let lastTheme
+  let lastTheme: ReturnType<ClientStore['getBaseTheme']> | undefined
   autoRun(() => {
     const theme = store.getBaseTheme()
     if (!equal(lastTheme, theme)) {

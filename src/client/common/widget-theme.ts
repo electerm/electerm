@@ -1,11 +1,12 @@
 import { defaultTheme } from './theme-defaults.ts'
 import { resolveTheme } from './resolve-theme.ts'
+import type { DataId } from './bookmark-types'
 
 export type WidgetSettings = Record<string, string | number | boolean>
 type Theme = ReturnType<typeof resolveTheme>
-type BaseTheme = Parameters<typeof resolveTheme>[0] & { id?: string }
+type BaseTheme = Parameters<typeof resolveTheme>[0] & { id?: DataId }
 type ThemePatch = Partial<Record<keyof Theme, Record<string, unknown>>>
-type ThemeDetail = Theme & { id?: string, settings: WidgetSettings }
+type ThemeDetail = Theme & { id?: DataId, settings: WidgetSettings }
 type Finish = (patch?: ThemePatch) => void
 
 interface ThemePort {

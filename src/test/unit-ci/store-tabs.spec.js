@@ -105,3 +105,11 @@ test('history matches the original row index and excludes one-use session data',
   assert.equal(store.tabs.at(-1).title, 'safe')
   assert.equal(Object.hasOwn(store.tabs.at(-1), 'runScripts'), false)
 })
+
+test('an IPC launch uses a string session ID even when options carry a numeric record ID', async () => {
+  const { store } = await setup()
+  const id = store.ipcOpenTab({ type: 'ssh', host: 'example.test', id: 42 })
+  assert.equal(typeof id, 'string')
+  assert.equal(store.tabs.at(-1).id, id)
+  assert.equal(store.ipcOpenTab({ id: 'session', type: 'ssh', host: 'example.test' }), 'session')
+})

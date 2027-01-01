@@ -1,3 +1,6 @@
+import type { CommandLine, PendingLaunch, StartupGlobals, WindowStorage } from './startup'
+import type { StoreConfig } from './platform'
+import type { ProfileName, ProfileTables, ProfileCommit, ProfileResult, ProfileSnapshot } from './profile-sync'
 import type { MoveEndpoint, MovePosition, TabMovePayload, TabOffer } from './tab-move'
 import type { WidgetSettings } from '../common/widget-theme'
 import type { Attachment, StartupTables } from './database'
@@ -109,6 +112,20 @@ export interface SerialPortInfo {
 }
 
 interface AsyncCommands {
+  init(): StartupGlobals
+  checkDbUpgrade(): false | { dbVersion: string, packVersion: string }
+  checkMigrate(): boolean
+  migrate(): unknown
+  doUpgrade(): unknown
+  initCommandLine(): CommandLine | false | undefined
+  loadSshConfig(): Record<string, unknown>[]
+  windowReady(): PendingLaunch[]
+  getPendingDeepLink(): Extract<PendingLaunch, { channel: 'open-tab' }>['data'] | undefined
+  getPendingVvFile(): CommandLine | undefined
+  saveUserConfig(config: Partial<StoreConfig>): unknown
+  readProfile(name: ProfileName): ProfileSnapshot
+  commitProfileChange(...args: ProfileCommit): ProfileResult
+  restoreProfile(tables: ProfileTables, patch: Partial<StoreConfig>): ProfileResult
   moveTabToNewWindow(position?: MovePosition): string | false
   offerTab(ticket: string, payload: TabMovePayload | null): boolean
   setTabMoveConfirming(ticket: string, waiting: boolean): boolean
@@ -156,10 +173,12 @@ type AcceptArgs<Fn> = Fn extends (...args: infer Args) => unknown ? (args: Args)
 type SharedArgs<Fn> = AcceptArgs<Fn> extends (args: infer Args extends unknown[]) => void ? Args : never
 
 interface Events {
+  'add-tab-from-command-line': [data: CommandLine]
+  'open-tab': [data: Extract<PendingLaunch, { channel: 'open-tab' }>['data']]
   'widget-assets': [instances: WidgetAsset[]]
   'widget-css': [payload: { id: string, css: string }]
   'confirm-exit': [action: ExitAction]
-  'profile-change': [name: string]
+  'profile-change': [name: ProfileName]
 }
 
 export type IpcListener<Name extends string> =
@@ -169,6 +188,7 @@ export interface IpcBridge {
   runSync<Name extends string>(
     name: Name, ...args: SharedArgs<Command<SyncCommands, NoInfer<Name>>>
   ): ReturnType<Command<SyncCommands, Name>>
+  runGlobalAsync(name: 'windowStorage'): Promise<WindowStorage | null | undefined>
   runGlobalAsync<Name extends string>(
     name: Name, ...args: SharedArgs<Command<AsyncCommands, NoInfer<Name>>>
   ): Promise<ReturnType<Command<AsyncCommands, Name>>>

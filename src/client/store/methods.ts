@@ -1,6 +1,6 @@
-import loadData from './load-data.js'
+import loadData from './load-data.ts'
 import event from './event.ts'
-import dbUpgrade from './db-upgrade.js'
+import dbUpgrade from './db-upgrade.ts'
 import createSyncMethods from './sync.js'
 import appUpgrade from './app-upgrade.ts'
 import bookmarkGroup from './bookmark-group.ts'
@@ -15,7 +15,7 @@ import item from './item.ts'
 import quickCommand from './quick-command.ts'
 import trigger from './trigger.ts'
 import session from './session.ts'
-import createSettingMethods from './setting.js'
+import createSettingMethods from './setting.ts'
 import sidebar from './sidebar.ts'
 import systemMenu from './system-menu.ts'
 import tab from './tab.ts'
@@ -40,7 +40,8 @@ export type StoreMethods = typeof layout & typeof common & typeof event & typeof
   ReturnType<typeof createTerminalThemeMethods> & typeof uiTheme &
   typeof tab & typeof tabLayout & typeof tabActivity & typeof workspace &
   typeof quickCommand & typeof commandHistory & typeof batchInputHistory &
-  typeof transferHistory & typeof transferList & typeof trigger
+  typeof transferHistory & typeof transferList & typeof trigger &
+  typeof loadData & typeof dbUpgrade & ReturnType<typeof createSettingMethods>
 
 // Compose once per renderer. Factories keep pending work private to a
 // feature, while ordinary method groups need no setup or store reference.
