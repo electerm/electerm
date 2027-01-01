@@ -61,7 +61,7 @@ export default function SyncDataCompare ({ syncType }: { syncType: SyncType }) {
     }
     if (item.encrypted) {
       return {
-        text: `${e('remote') || 'remote'}: ${displayName} 🔒 ${item.serverPreview}…`,
+        text: `${e('remote') || 'remote'}: ${displayName} 🔒`,
         hint: `${e('encrypt') || 'encrypt'} ${e('password') || 'password'}?`
       }
     }

@@ -418,6 +418,9 @@ describe('AI Config and Suggestions', function () {
       await compare.click()
       await expect(error).toContainText(e('error'))
       await expect(suggestion).toHaveCount(0)
+      await client.evaluate(() => window.store.setConfig({ dataSyncSelected: 'settings' }))
+      await expect(error).toHaveCount(0)
+      await expect(compare).toHaveCount(0)
     } finally {
       await webdav.close()
     }

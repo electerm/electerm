@@ -12,9 +12,9 @@ interface ServerStatus {
   deviceName?: string
 }
 
-export default function ServerDataStatus (props: { type: SyncType, status?: ServerStatus }) {
+export default function ServerDataStatus (props: { type: SyncType, status?: ServerStatus, canCompare: boolean }) {
   const { store } = window
-  const { type, status } = props
+  const { type, status, canCompare } = props
   const [loading, setLoading] = useState(false)
   const [showCompare, setShowCompare] = useState(false)
   const token = store.getSyncToken(type)
@@ -45,13 +45,15 @@ export default function ServerDataStatus (props: { type: SyncType, status?: Serv
           className='pointer mg1r hover-black'
           onClick={handleReload}
         />
-        <span
-          className='pointer mg2l hover-black'
-          onClick={handleCompare}
-        >
-          <DiffOutlined className='mg1r' />
-          {e('compare') || 'compare'}
-        </span>
+        {canCompare && (
+          <span
+            className='pointer mg2l hover-black'
+            onClick={handleCompare}
+          >
+            <DiffOutlined className='mg1r' />
+            {e('compare') || 'compare'}
+          </span>
+        )}
       </span>
     )
   }
@@ -101,7 +103,7 @@ export default function ServerDataStatus (props: { type: SyncType, status?: Serv
   return (
     <>
       {status ? renderStatus(status) : renderNoData()}
-      {showCompare && <SyncDataCompare syncType={type} />}
+      {canCompare && showCompare && <SyncDataCompare syncType={type} />}
     </>
   )
 }

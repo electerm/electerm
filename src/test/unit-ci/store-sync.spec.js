@@ -32,7 +32,7 @@ async function setup () {
     '../common/sync-data-codec': {
       ...require('../../client/common/sync-data-codec.ts'),
       async decryptSyncData (source) {
-        if (source !== 'encrypted-file') return source
+        if (source.startsWith('[')) return source
         if (!captured.decoded) throw new Error('Password required')
         return captured.decoded
       }
@@ -96,7 +96,10 @@ test('preview rejects malformed decoded data without displaying it or suggesting
   delete captured.decoded
   const { comparison: [unreadable] } = await store.previewServerDataWithCompare('github')
   assert.equal(unreadable.encrypted, true)
-  assert.equal(unreadable.serverPreview, file.content)
+  assert.equal(unreadable.serverPreview, undefined)
+  file.content = ' [{"id":"private"}]'
+  const { comparison } = await store.previewServerDataWithCompare('github')
+  assert.doesNotMatch(JSON.stringify(comparison), /private/)
   file.content = '[{"_id":42},{"id":"a"},{}]'
   const { comparison: [legacy] } = await store.previewServerDataWithCompare('github')
   assert.equal(legacy.serverCount, 3)
@@ -139,4 +142,12 @@ test('partial WebDAV reads leave missing tables unavailable and still compare th
     assert.equal(profiles.onlyLocal, undefined)
     assert.equal(serverData.profiles, undefined)
   }
+})
+
+test('a settings-only selection has no collection comparisons', async () => {
+  const { store, captured } = await setup()
+  store.getDataSyncNames = () => ({ names: [], syncConfig: true })
+  captured.reply.files = { 'userConfig.json': { content: '{}' } }
+  const { comparison } = await store.previewServerDataWithCompare('github')
+  assert.equal(comparison.length, 0)
 })

@@ -233,8 +233,8 @@ async function previewRows (content: string, pass: string | undefined, name: Syn
     decoded = await decryptSyncData(content, pass, name)
   } catch (err) {
     if (isJSONArray(content)) throw err
-    // An unreadable collection must not suggest uploading over an empty table.
-    return { serverItems: [], encrypted: true, serverPreview: content.slice(0, 80) }
+    // Malformed plaintext can also reach this branch. Never display its bytes.
+    return { serverItems: [], encrypted: true }
   }
 
   // Keep decoded values out of the UI and JSON parser errors.
@@ -245,7 +245,7 @@ async function previewRows (content: string, pass: string | undefined, name: Syn
     throw new Error(`Invalid remote data for ${name}`)
   }
   validateImportIds(serverItems, name)
-  return { serverItems, encrypted: false, serverPreview: '' }
+  return { serverItems, encrypted: false }
 }
 
 async function replaceData (store: ClientStore, names: SyncName[], fixed: Map<SyncName, Identified[]>, config?: Config) {
@@ -509,10 +509,10 @@ export default function createSyncMethods () {
       const { store } = window
       const pass = store.getSyncPassword(type)
       const { names } = store.getDataSyncNames()
-      const { files } = await store.previewServerData(type) || {}
+      const files = (await store.previewServerData(type))?.files || {}
       // WebDAV can return an empty file map when every read failed. Never
       // suggest writing over a destination without a readable snapshot.
-      if (!files || !names.some(name => files[`${name}.json`]?.content)) {
+      if (names.length && !names.some(name => files[`${name}.json`]?.content)) {
         throw new Error('No remote data available for comparison')
       }
 
@@ -534,7 +534,7 @@ export default function createSyncMethods () {
           comparison.push({ name: n, localCount: localItems.length, serverCount: null })
           continue
         }
-        const { serverItems, encrypted, serverPreview } = await previewRows(content, pass, n)
+        const { serverItems, encrypted } = await previewRows(content, pass, n)
         serverData[n] = serverItems
 
         const localIds = new Set(localItems.map(item => item.id))
@@ -561,8 +561,7 @@ export default function createSyncMethods () {
           common: localItems.length - onlyLocal.length,
           localItems: onlyLocal,
           serverItems: onlyServer,
-          encrypted,
-          serverPreview
+          encrypted
         })
       }
 

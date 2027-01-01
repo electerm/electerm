@@ -375,8 +375,10 @@ export default function SyncForm (props) {
       </FormItem>
     )
   }
+  const { names } = window.store.getDataSyncNames()
   const sprops = {
     type: syncType,
+    canCompare: names.length > 0,
     status: props.serverStatus
   }
   function createTokenItem () {
@@ -466,7 +468,7 @@ export default function SyncForm (props) {
           >{e('clear')}
           </Button>
         </p>
-        <ServerDataStatus key={syncType} {...sprops} />
+        <ServerDataStatus key={[syncType, ...names].join(',')} {...sprops} />
         <p>
           {e('lastSyncTime')}: {timeFormatted}
         </p>
