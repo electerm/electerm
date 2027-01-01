@@ -77,7 +77,10 @@ function matchesHostToken (token, candidates) {
 }
 
 function matchesKnownHostField (hostField, host, port) {
-  const candidates = getKnownHostCandidates(host, port)
+  return matchesHostCandidates(hostField, getKnownHostCandidates(host, port))
+}
+
+function matchesHostCandidates (hostField, candidates) {
   const tokens = hostField.split(',').map(token => token.trim()).filter(Boolean)
   let matched = false
   for (const token of tokens) {
@@ -159,27 +162,28 @@ async function checkKnownHosts (options) {
   const knownHosts = await readKnownHostsFile(knownHostsPath)
   const meta = getHostKeyMeta(hostKey)
   const allEntries = knownHosts.split(/\r?\n/).map(parseKnownHostsLine).filter(Boolean)
-  const matchingEntries = allEntries
-    .filter(entry => matchesKnownHostField(entry.hosts, host, port))
+  const candidates = getKnownHostCandidates(host, port)
+  const matchingEntries = allEntries.filter(entry => matchesHostCandidates(entry.hosts, candidates))
   const isSameType = entry => entry.marker !== '@cert-authority' &&
     entry.keyType === meta.keyType
   const isSameKey = entry => entry.keyData === meta.keyData
+  const isRevoked = entry => entry.marker === '@revoked'
+  // Include the requested port so a negated pattern can veto the fallback.
+  const fallbackCandidates = [...candidates, ...getKnownHostCandidates(host, 22)]
+  const matchesFallback = entry => isSameType(entry) && isSameKey(entry) &&
+    matchesHostCandidates(entry.hosts, fallbackCandidates)
+
+  // Revocation takes precedence over trust, regardless of line order.
+  if (matchingEntries.some(entry => isRevoked(entry) && isSameType(entry) && isSameKey(entry)) ||
+      allEntries.some(entry => isRevoked(entry) && matchesFallback(entry))) {
+    return { status: 'revoked', meta, knownHostsPath }
+  }
+  // Only rely on port 22 if this port has no entry of the same type.
   const sameTypeEntries = matchingEntries.filter(isSameType)
-  // As in OpenSSH, an entry of port 22 also vouches for the same key on another
-  // port without an entry of its own. A different key there is another server,
-  // such as a container or a forwarded port, not a changed key.
   const exactMatch = sameTypeEntries.length
-    ? sameTypeEntries.find(isSameKey)
-    : allEntries.find(entry => isSameType(entry) && isSameKey(entry) &&
-      matchesKnownHostField(entry.hosts, host, 22))
+    ? sameTypeEntries.some(isSameKey)
+    : allEntries.some(matchesFallback)
   if (exactMatch) {
-    if (exactMatch.marker === '@revoked') {
-      return {
-        status: 'revoked',
-        meta,
-        knownHostsPath
-      }
-    }
     return {
       status: 'match',
       meta,
@@ -243,7 +247,7 @@ async function removeKnownHost (options) {
     if (!entry) {
       return true
     }
-    if (entry.marker === '@cert-authority') {
+    if (entry.marker === '@cert-authority' || entry.marker === '@revoked') {
       return true
     }
     if (!matchesKnownHostField(entry.hosts, host, port)) {
