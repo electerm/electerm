@@ -80,7 +80,7 @@ test('the transcript tracks resolved arguments and keeps earlier tool states red
   const { entry, start, streaming } = await setup(t, async (method, messages) => {
     if (++requests === 1) {
       const { message } = checkItem(1)
-      message.content = 'Checking'
+      message.content = ['Check', { type: 'text', text: 'ing' }]
       return { message, usage: { promptTokens: 120, completionTokens: 10, totalTokens: 130 } }
     }
     assert.equal(window.store.aiContextInfo.measuredTokens, 120)

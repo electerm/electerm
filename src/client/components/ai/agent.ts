@@ -274,27 +274,27 @@ export async function runAgentLoop (
       publishContext(messages, config, lastUsage)
 
       const separator = accumulatedContent ? '\n\n' : ''
+      const replyText = agentReplyText(assistantMessage.content)
       if (!assistantMessage.tool_calls?.length) {
         // Keep the full text for conversation context. The transcript folds the
         // earlier narration only when the provider actually sends a final answer.
-        const finalText = agentReplyText(assistantMessage.content)
-        const hasAnswer = !!finalText.trim()
+        const hasAnswer = !!replyText.trim()
         if (abortRef?.onAnswered && !hasAnswer) {
           runErrored = true
           throw new Error('The provider finished without an answer.')
         }
         setIsStreaming(false)
         updateChatEntry(chatEntry, {
-          response: finalText ? accumulatedContent + separator + finalText : accumulatedContent,
-          finalResponseStart: finalText ? accumulatedContent.length + separator.length : 0
+          response: replyText ? accumulatedContent + separator + replyText : accumulatedContent,
+          finalResponseStart: replyText ? accumulatedContent.length + separator.length : 0
         })
         abortRef?.onAnswered?.()
         if (hasAnswer) notifyAgentCompletion(chatEntry)
         return
       }
 
-      if (assistantMessage.content) {
-        accumulatedContent += separator + assistantMessage.content
+      if (replyText) {
+        accumulatedContent += separator + replyText
         updateChatEntry(chatEntry, { response: accumulatedContent })
       }
 

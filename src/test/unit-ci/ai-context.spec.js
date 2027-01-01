@@ -106,6 +106,12 @@ describe('estimateMessagesTokens', () => {
     assert.equal(two, 12)
   })
 
+  it('counts plain strings alongside assistant text parts', () => {
+    const tokens = content => m.estimateMessagesTokens([{ role: 'assistant', content }])
+    const parts = ['Tool result', { type: 'output_text', text: 'continued' }]
+    assert.equal(tokens(parts), tokens([parts[1]]) + m.estimateTokens(parts[0]))
+  })
+
   it('counts tool call ids, names and arguments', () => {
     const bare = m.estimateMessagesTokens([
       { role: 'assistant', content: 'ok' }

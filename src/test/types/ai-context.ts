@@ -36,6 +36,13 @@ agent.push({
   reasoning_content: '',
   tool_calls: [{ id: 'call', type: 'function', function: { name: 'list_tabs', arguments: '{}' } }]
 })
+agent.push({
+  role: 'assistant',
+  tool_calls: [{ id: 'call-only', function: { name: 'list_tabs', arguments: '{}' } }]
+})
+agent.push({ role: 'assistant', content: ['All ', { type: 'output_text', text: 'checked' }] })
+// @ts-expect-error Only tool turns may omit content.
+agent.push({ role: 'assistant' })
 agent.push({ role: 'tool', tool_call_id: 'call', content: 'tabs' })
 // @ts-expect-error A tool result must identify the call it answers.
 agent.push({ role: 'tool', content: 'tabs' })
@@ -67,6 +74,11 @@ call.result = { output: 'done' }
 window.pre.runGlobalAsync('AIchatWithTools', agent, 'model', '', '', '', '', agentTools).then(reply => {
   reply.message?.role satisfies 'assistant' | undefined
   reply.usage?.promptTokens.toFixed()
+  const content = reply.message?.content
+  if (Array.isArray(content)) {
+    // @ts-expect-error A provider may mix strings with text blocks.
+    content[0].text.trim()
+  }
 })
 // @ts-expect-error The tool request takes a conversation.
 window.pre.runGlobalAsync('AIchatWithTools', turn.prompt)
