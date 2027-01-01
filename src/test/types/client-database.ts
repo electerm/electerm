@@ -1,4 +1,4 @@
-import { fetchInitDataAll, find, getData, insert, remove, saveChatImageTurn } from '../../client/common/db.ts'
+import { fetchInitDataAll, find, findOne, getData, insert, remove, saveChatImageTurn } from '../../client/common/db.ts'
 import { encodeSyncData } from '../../client/common/sync-data-codec.ts'
 
 fetchInitDataAll(['bookmarks', 'addressBookmarksLocal'])
@@ -20,3 +20,14 @@ const turn = await saveChatImageTurn({
 })
 turn.prompt.trim()
 turn.attachments[0].imageFile?.trim()
+
+// @ts-expect-error An array of primitive values is not a batch of rows.
+insert('bookmarks', [1, 2, 3])
+// @ts-expect-error Row IDs must be data IDs even inside a batch.
+insert('bookmarks', [{ id: false }])
+// @ts-expect-error An object is not a valid legacy ID.
+insert('bookmarks', [{ _id: {} }])
+// @ts-expect-error A supplied undefined id shadows _id in the per-table fallback.
+find('bookmarks').then(rows => rows[0].id.toString())
+// @ts-expect-error The single-row fallback has the same shadowing behavior.
+findOne('bookmarks', 1).then(row => row?.id.toString())

@@ -18,7 +18,7 @@ export interface StoredRow {
 
 // A supplied id wins the spread, even if undefined. Decoding can change
 // the password and remove the legacy flag.
-type Item<Row extends StoredRow> = Row extends StoredRow
+export type Item<Row extends StoredRow> = Row extends StoredRow
   ? Omit<Row, keyof StoredRow> & Pick<StoredRow, 'password' | 'passwordEncrypted'> & {
       id: 'id' extends keyof Row ? DataId | Row['id'] : DataId
     }

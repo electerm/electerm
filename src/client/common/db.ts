@@ -8,10 +8,10 @@ import handleError from './error-handler'
 import generate from './uid'
 import safeParse from './to-simple-obj'
 import { decObj } from './pass-enc'
-import { buildInitData } from './init-data'
+import { buildInitData, type Item } from './init-data'
 import type { DataId } from './bookmark-types'
 import type { DbName } from './db-names'
-import type { Attachment, ChatImageTurn, DatabaseCall, DatabaseResult, StartupTables } from '../types/database'
+import type { Attachment, ChatImageTurn, DatabaseCall, DatabaseResult, Row, StartupTables } from '../types/database'
 
 // The host dispatches these operations by name. A handled rejection returns undefined.
 const dbAction = <Call extends DatabaseCall> (...args: Call) => {
@@ -48,9 +48,9 @@ export function chatHistoryBaseline<T> (previous: readonly T[] | null | undefine
 /**
  * db insert
  */
-type NewRow<T extends object> = T & { id?: DataId, _id?: DataId }
-export function insert<T extends object> (dbName: DbName, inst: NewRow<T> | NewRow<T>[]) {
-  const rows: NewRow<T>[] = isArray(inst) ? inst : [inst]
+type NewRow = { id?: DataId, _id?: DataId, [key: string]: unknown }
+export function insert (dbName: DbName, inst: NewRow | NewRow[]) {
+  const rows: NewRow[] = isArray(inst) ? inst : [inst]
   const arr = rows.map(obj => {
     const { id, _id, ...rest } = obj
     return {
@@ -65,12 +65,9 @@ export function insert<T extends object> (dbName: DbName, inst: NewRow<T> | NewR
  * db delete
  */
 export async function remove (dbName: DbName, id: DataId | undefined) {
-  const q = id
-    ? {
-        _id: id
-      }
-    : {}
-  const multi = !id
+  // A falsy legacy ID must never turn a single delete into a collection wipe.
+  const multi = id == null
+  const q = multi ? {} : { _id: id }
   await dbAction(dbName, 'remove', q, { multi })
 }
 
@@ -97,7 +94,7 @@ export function update (_id: DataId, value: unknown, db: DbName | 'data' = 'data
 /**
  * get doc from db
  */
-export async function findOne (dbName: DbName, id: DataId) {
+export async function findOne (dbName: DbName, id: DataId): Promise<Item<Row> | null | undefined> {
   const res = await dbAction(dbName, 'findOne', {
     _id: id
   })
@@ -114,7 +111,7 @@ export async function findOne (dbName: DbName, id: DataId) {
 /**
  * Get all rows in a collection.
  */
-export async function find (dbName: DbName) {
+export async function find (dbName: DbName): Promise<Item<Row>[]> {
   const res = await dbAction(dbName, 'find', {}) || []
   return res.map(r => {
     const { _id, ...rest } = r
@@ -180,7 +177,7 @@ export async function fetchInitData (dbName: DbName) {
   if (order && order.length) {
     // index map instead of findIndex inside the comparator:
     // comparator sort is O(n²) with findIndex, O(n log n) with a map
-    const orderMap = new Map(order.map((id, i) => [id, i]))
+    const orderMap = new Map<DataId | undefined, number>(order.map((id, i) => [id, i]))
     res.sort((a, b) =>
       (orderMap.get(a.id) ?? -1) -
       (orderMap.get(b.id) ?? -1)

@@ -61,3 +61,22 @@ test('saved chat attachments are copied into exactly one subsequent watcher base
   assert.deepEqual(db.chatHistoryBaseline([]), [{ ...entry, attachments: [stored] }])
   assert.deepEqual(db.chatHistoryBaseline([]), [])
 })
+
+test('fallback readers preserve explicitly shadowed IDs', async () => {
+  const row = { _id: 1, id: undefined }
+  global.window = { pre: { runGlobalAsync: async (method, name, operation) => operation === 'find' ? [row] : row } }
+  assert.deepEqual(await db.findOne('bookmarks', 1), { id: undefined })
+  assert.deepEqual(await db.find('bookmarks'), [{ id: undefined }])
+})
+
+test('a zero or empty ID must never select every row for removal', async t => {
+  const runGlobalAsync = t.mock.fn(async () => {})
+  global.window = { pre: { runGlobalAsync } }
+  for (const id of [0, '', 7, undefined]) await db.remove('bookmarks', id)
+  assert.deepEqual(runGlobalAsync.mock.calls.map(call => call.arguments.slice(3)), [
+    [{ _id: 0 }, { multi: false }],
+    [{ _id: '' }, { multi: false }],
+    [{ _id: 7 }, { multi: false }],
+    [{}, { multi: true }]
+  ])
+})
