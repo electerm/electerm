@@ -7,8 +7,8 @@
  * into the very same form through `onChange`, so the user reviews/edits it in
  * the manual tab before saving.
  */
-import { useState, useEffect } from 'react'
-import { Button, Input, Space, Alert } from 'antd'
+import { useState, useEffect, type ComponentProps } from 'react'
+import { Button, Input, Space, Alert, type ButtonProps } from 'antd'
 import {
   RobotOutlined,
   LoadingOutlined
@@ -33,12 +33,19 @@ const e = window.translate
 
 const wiki = 'https://github.com/electerm/electerm/wiki/Create-quick-command-by-AI'
 
-/**
- * build the prompt that asks the AI for one quick command definition
- * @param {string} description
- * @return {string}
- */
-export function buildPrompt (description) {
+export interface GeneratedQuickCommand {
+  name: string
+  commands: { name: string, command: string, delay: number, type?: 'command' }[]
+  inputOnly: boolean
+  labels: string[]
+}
+
+interface Props {
+  onChange: (command: GeneratedQuickCommand) => void
+  onMissingAIConfig?: () => void
+}
+
+export function buildPrompt (description: string) {
   const lang = window.store.activeAIConfig?.languageAI || window.store.getLangName()
   const templateList = templates.map(t => `{{${t}}}`).join(', ')
   return `You are an electerm quick command generator. Based on the user's natural language description, generate ONE quick command definition in JSON format.
@@ -71,7 +78,7 @@ User description: ${description}
 Generate the quick command JSON:`
 }
 
-function stripFence (str) {
+function stripFence (str: string) {
   let s = str.trim()
   if (s.startsWith('```json')) {
     s = s.slice(7)
@@ -84,18 +91,20 @@ function stripFence (str) {
   return s.trim()
 }
 
+function isRecord (value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object'
+}
+
 /**
  * Normalize whatever the model returned into a quick command definition the
  * quick command form can consume. Tolerates markdown fences, prose around the
  * JSON, an array payload and string commands.
- * @param {string|object} raw
- * @return {object|null} {name, commands, inputOnly, labels}
  */
-export function normalizeQuickCommand (raw) {
+export function normalizeQuickCommand (raw: unknown): GeneratedQuickCommand | null {
   if (!raw) {
     return null
   }
-  let data = raw
+  let data: unknown = raw
   if (typeof data === 'string') {
     const txt = stripFence(data)
     try {
@@ -116,20 +125,22 @@ export function normalizeQuickCommand (raw) {
   if (Array.isArray(data)) {
     data = data[0]
   }
-  if (!data || typeof data !== 'object') {
+  if (!isRecord(data)) {
     return null
   }
-  const rawCommands = Array.isArray(data.commands)
+  const rawCommands: unknown[] = Array.isArray(data.commands)
     ? data.commands
     : (data.command ? [data] : [])
-  const commands = rawCommands.map(c => {
-    if (typeof c === 'string') {
+  const commands = rawCommands.map(value => {
+    if (typeof value === 'string') {
       return {
         name: '',
-        command: c,
+        command: value,
         delay: defaultDelay
       }
     }
+    if (value == null) throw new TypeError('Missing quick command step')
+    const c = isRecord(value) ? value : {}
     const delay = Number(c.delay)
     return {
       name: (c.name || '').toString(),
@@ -146,12 +157,15 @@ export function normalizeQuickCommand (raw) {
     commands,
     inputOnly: !!data.inputOnly,
     labels: Array.isArray(data.labels)
-      ? data.labels.map(l => l.toString()).filter(Boolean)
+      ? data.labels.map((label: unknown) => {
+        if (label == null) throw new TypeError('Missing quick command label')
+        return label.toString()
+      }).filter(Boolean)
       : []
   }
 }
 
-export default function QuickCommandAiEditor (props) {
+export default function QuickCommandAiEditor (props: Props) {
   const { onChange } = props
   const { ensureAIConfig, configModal } = useAIConfig(props.onMissingAIConfig)
   const [description, setDescription] = useState(() => getItem(STORAGE_KEY_DESC) || '')
@@ -167,9 +181,10 @@ export default function QuickCommandAiEditor (props) {
       return message.warning(e('description') + ' ' + e('required'))
     }
     if (!ensureAIConfig()) return
+    const config = window.store.activeAIConfig
+    if (!config) return
     setLoading(true)
     try {
-      const config = window.store.activeAIConfig
       const aiResponse = await window.pre.runGlobalAsync(
         'AIchat',
         buildPrompt(description),
@@ -195,13 +210,14 @@ export default function QuickCommandAiEditor (props) {
       message.success(e('finished'))
     } catch (err) {
       console.error('AI quick command generation error:', err)
-      message.error(`${e('quickCommand')} · ${err.message || e('error')}`)
+      const detail = err && typeof err === 'object' && 'message' in err && err.message
+      message.error(`${e('quickCommand')} · ${detail || e('error')}`)
     } finally {
       setLoading(false)
     }
   }
 
-  const textAreaProps = {
+  const textAreaProps: ComponentProps<typeof TextArea> = {
     value: description,
     onChange: ev => setDescription(ev.target.value),
     placeholder: e('description'),
@@ -209,7 +225,7 @@ export default function QuickCommandAiEditor (props) {
     disabled: loading
   }
 
-  const generateBtnProps = {
+  const generateBtnProps: ButtonProps = {
     type: 'primary',
     onClick: handleGenerate,
     disabled: !description.trim(),

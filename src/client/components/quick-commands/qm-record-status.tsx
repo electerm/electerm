@@ -2,6 +2,7 @@
  * footer chip while a tab is being recorded into a quick command, with save
  * and cancel, and the form that saves the recording
  */
+import type { ClientStore } from '../../types/platform'
 import { auto } from 'manate/react'
 import { CheckOutlined, CloseOutlined } from '@ant-design/icons'
 import QuickCommandCreateModal from './quick-command-create-modal'
@@ -11,7 +12,7 @@ import './qm.styl'
 
 const e = window.translate
 
-export default auto(function QmRecordStatus ({ store }) {
+export default auto(function QmRecordStatus ({ store }: { store: ClientStore }) {
   const rec = store.qmRecording
   const steps = store.qmRecordedSteps
   if (steps) {

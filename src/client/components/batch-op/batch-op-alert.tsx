@@ -1,4 +1,3 @@
-import React from 'react'
 import { Alert } from 'antd'
 import ExternalLink from '../common/external-link'
 

@@ -234,6 +234,7 @@ interface McpRequest {
 }
 
 interface Events {
+  'file-change': [text: string]
   'mcp-request': [request: McpRequest]
   'add-tab-from-command-line': [data: CommandLine]
   'open-tab': [data: Extract<PendingLaunch, { channel: 'open-tab' }>['data']]

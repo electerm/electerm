@@ -62,6 +62,37 @@ async function setWorkflow (client, workflow) {
 // ─── tests ────────────────────────────────────────────────────────────────────
 
 describe('batch-op', function () {
+  it('shows local progress and stops after a rejected step without sending later commands', async () => {
+    const app = await electron.launch(appOptions)
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.refs?.get('term-' + window.store.activeTabId)?.attachAddon)
+      await page.evaluate(() => {
+        // Exercise the editor and runner without writing to the shell.
+        const tabId = window.store.activeTabId
+        const pane = window.refs.get('term-' + tabId)
+        const runner = window.refsStatic.get('batch-op-runner')
+        runner._batchStepConnect = async () => ({ success: true, action: 'connect', tabId })
+        window.localBatchWrites = []
+        pane.runQuickCommand = command => window.localBatchWrites.push(command)
+        window.store.openWidgetsModal()
+      })
+      await clickWidgetByName(page, 'Batch Operation')
+      await page.locator('.batch-op-editor textarea').fill(JSON.stringify([
+        { name: 'Local', action: 'connect' },
+        { name: 'First', action: 'command', params: { command: 'one' } },
+        { name: 'Invalid', action: 'unknown' },
+        { name: 'Last', action: 'command', command: 'never' }
+      ]))
+      await page.getByRole('button', { name: 'Execute Workflow' }).first().click()
+      await expect(page.locator('.batch-op-log-entry.success .log-name')).toHaveText(['Local', 'First'])
+      await expect(page.locator('.batch-op-log-entry.error .log-name')).toHaveText('Invalid')
+      expect(await page.evaluate(() => window.localBatchWrites)).equal(['one'])
+    } finally {
+      await app.close()
+    }
+  })
+
   it('should run full example workflow and show log entries for every step', async function () {
     const electronApp = await electron.launch(appOptions)
     const client = await electronApp.firstWindow()

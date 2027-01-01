@@ -2,12 +2,13 @@
  * pick the terminals to run a quick command in, with the same picker the
  * command history uses
  */
+import type { ClientStore } from '../../types/platform'
 import { auto } from 'manate/react'
 import MultiTabRunModal from '../footer/multi-tab-run-modal'
 
 const e = window.translate
 
-export default auto(function QmRunInTabs ({ store }) {
+export default auto(function QmRunInTabs ({ store }: { store: ClientStore }) {
   const id = store.qmRunInTabsId
   const qm = id && store.currentQuickCommands.find(q => q.id === id)
   if (!qm) {

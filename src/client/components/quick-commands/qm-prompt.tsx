@@ -3,15 +3,17 @@
  * answer goes to the terminal and is not saved. Run in several terminals,
  * "send to all terminals" picks one dialog for all of them or one each.
  */
+import type { CommandPrompt } from '../../store/init-state'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
+import type { ClientStore } from '../../types/platform'
 import { auto } from 'manate/react'
 import { Input, Button, Checkbox } from 'antd'
 import Modal from '../common/modal'
 
 const e = window.translate
 
-function PromptForm ({ prompt }) {
+function PromptForm ({ prompt }: { prompt: CommandPrompt }) {
   const [value, setValue] = useState('')
   const InputElem = prompt.hidden ? Input.Password : Input
   function handleSubmit () {
@@ -78,7 +80,7 @@ function PromptForm ({ prompt }) {
   )
 }
 
-export default auto(function QmPrompt ({ store }) {
+export default auto(function QmPrompt ({ store }: { store: ClientStore }) {
   // one at a time: with a question per terminal they queue up here
   const prompt = store.qmPrompts[0]
   if (!prompt) {

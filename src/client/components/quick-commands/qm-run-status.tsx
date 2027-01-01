@@ -2,7 +2,8 @@
  * footer chip for the quick command running in the active tab, with a
  * stop button
  */
-import { useRef, useLayoutEffect } from 'react'
+import { useRef, useLayoutEffect, type RefObject, type TransitionEvent } from 'react'
+import type { ClientStore } from '../../types/platform'
 import { auto } from 'manate/react'
 import { LoadingOutlined, BorderOutlined } from '@ant-design/icons'
 import './qm.styl'
@@ -11,7 +12,7 @@ const e = window.translate
 
 // CSS can't animate a width that follows the text, so when the text
 // changes, set the old width, then the new one, and let the transition run
-function useWidthTransition (ref, text) {
+function useWidthTransition (ref: RefObject<globalThis.HTMLSpanElement | null>, text: string) {
   const last = useRef(0)
   useLayoutEffect(() => {
     const el = ref.current
@@ -36,14 +37,14 @@ function useWidthTransition (ref, text) {
   }, [text])
 }
 
-function clearWidth (ev) {
+function clearWidth (ev: TransitionEvent<globalThis.HTMLSpanElement>) {
   if (ev.target === ev.currentTarget && ev.propertyName === 'width') {
     ev.currentTarget.style.width = ''
   }
 }
 
-export default auto(function QmRunStatus ({ store }) {
-  const chipRef = useRef(null)
+export default auto(function QmRunStatus ({ store }: { store: ClientStore }) {
+  const chipRef = useRef<globalThis.HTMLSpanElement>(null)
   const run = store.runningQuickCommands[store.activeTabId]
   const progress = run ? `${Math.min(run.index + 1, run.total)}/${run.total}` : ''
   let waiting = ''

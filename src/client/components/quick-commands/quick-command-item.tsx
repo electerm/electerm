@@ -3,7 +3,7 @@
  */
 
 import {
-  PureComponent
+  PureComponent, type DragEventHandler
 } from 'react'
 import {
   Button,
@@ -15,11 +15,13 @@ import {
   CodeOutlined,
   EditOutlined
 } from '@ant-design/icons'
+import type { CommandStep, StoreState } from '../../store/init-state'
+import type { DataId } from '../../common/bookmark-types'
 import classNames from 'classnames'
 
 const e = window.translate
 
-function stepLabel (step) {
+function stepLabel (step: CommandStep) {
   if (step.type === 'key') {
     return e('key')
   }
@@ -32,25 +34,36 @@ function stepLabel (step) {
   return e('command')
 }
 
-function stepValue (step) {
+function stepValue (step: CommandStep) {
   if (step.type === 'key') {
-    return step.key + (step.repeat > 1 ? ' ×' + step.repeat : '')
+    return (step.key || '') + ((step.repeat ?? 1) > 1 ? ' ×' + step.repeat : '')
   }
   return step.type === 'wait' || step.type === 'prompt' ? step.text : step.command
 }
 
-export default class QuickCommandsItem extends PureComponent {
+interface Props {
+  item: StoreState['quickCommands'][number]
+  onSelect(id: DataId): void
+  draggable: boolean
+  handleDragOver: DragEventHandler
+  handleDragStart: DragEventHandler
+  handleDragEnter: DragEventHandler
+  handleDragLeave: DragEventHandler
+  handleDrop: DragEventHandler
+}
+
+export default class QuickCommandsItem extends PureComponent<Props, { menuOpen: boolean, tipOpen: boolean }> {
   state = {
     menuOpen: false,
     tipOpen: false
   }
 
   // the tooltip would otherwise sit on top of the right-click menu
-  handleMenuOpenChange = (menuOpen) => {
+  handleMenuOpenChange = (menuOpen: boolean) => {
     this.setState({ menuOpen, tipOpen: false })
   }
 
-  handleTipOpenChange = (tipOpen) => {
+  handleTipOpenChange = (tipOpen: boolean) => {
     this.setState({ tipOpen })
   }
 
@@ -60,7 +73,7 @@ export default class QuickCommandsItem extends PureComponent {
     )
   }
 
-  handleMenu = ({ key }) => {
+  handleMenu = ({ key }: { key: string }) => {
     const { id } = this.props.item
     if (key === 'run') {
       this.handleSelect()
@@ -121,7 +134,7 @@ export default class QuickCommandsItem extends PureComponent {
                       </code>
                     </div>
                     {
-                      c.delay > 0 && (
+                      Number(c.delay) > 0 && (
                         <div className='qm-tooltip-cmd-delay'>
                           <span className='qm-tooltip-label'>{e('delay')}:</span>
                           <span className='qm-tooltip-value'>{c.delay}ms</span>
@@ -172,6 +185,7 @@ export default class QuickCommandsItem extends PureComponent {
       className: cls,
       onClick: this.handleSelect,
       'data-id': id,
+      'data-numeric-id': typeof id === 'number' ? true : undefined,
       draggable,
       'data-touch-drag': draggable ? 'command' : undefined,
       'data-touch-menu': true,

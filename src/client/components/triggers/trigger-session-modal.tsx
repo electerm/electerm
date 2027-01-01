@@ -9,12 +9,16 @@
 import { auto } from 'manate/react'
 import { Modal, Tabs, Alert, Switch, Button, Empty, Tag } from 'antd'
 import { SettingOutlined } from '@ant-design/icons'
-import TriggerEditor, { matchSummary, actionSummary } from './trigger-editor.jsx'
+import TriggerEditor, { matchSummary, actionSummary } from './trigger-editor.tsx'
 import message from '../common/message'
+import type { ReactNode } from 'react'
+import type { Trigger } from '../../store/init-state'
+import type { TriggerInput } from '../../store/trigger'
+import type { ClientStore } from '../../types/platform'
 
 const e = window.translate
 
-function renderItemWrap (children) {
+function renderItemWrap (children: ReactNode) {
   return (
     <div
       className='trigger-item pd1x pd1y mg1b'
@@ -25,7 +29,7 @@ function renderItemWrap (children) {
   )
 }
 
-function renderMeta (t) {
+function renderMeta (t: Trigger) {
   return (
     <div className='mg1t small muted elli' title={matchSummary(t) + ' → ' + actionSummary(t)}>
       {matchSummary(t)} → {actionSummary(t)}
@@ -33,7 +37,7 @@ function renderMeta (t) {
   )
 }
 
-export default auto(function TriggerSessionModal (props) {
+export default auto(function TriggerSessionModal (props: { store: ClientStore }) {
   const { store } = props
   const open = !!store.triggerSessionOpen
   if (!open) {
@@ -45,7 +49,7 @@ export default auto(function TriggerSessionModal (props) {
   const predefined = store.triggers || []
   const overrides = (tab && tab.triggerOverrides) || {}
 
-  const handleSessionChange = (next) => {
+  const handleSessionChange = (next: TriggerInput[]) => {
     const errors = store.setSessionTriggers(tabId, next)
     if (errors && errors.length) {
       message.error(errors[0])
@@ -62,7 +66,7 @@ export default auto(function TriggerSessionModal (props) {
   }
 
   // global tab: switch = global on/off default (persisted)
-  const renderGlobalRow = (t) => {
+  const renderGlobalRow = (t: Trigger) => {
     return renderItemWrap(
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -82,7 +86,7 @@ export default auto(function TriggerSessionModal (props) {
   }
 
   // session tab: switch = on/off for this session only (memory)
-  const renderSessionRow = (t) => {
+  const renderSessionRow = (t: Trigger) => {
     const globalOn = t.enabled !== false
     const overridden = t.id in overrides
     const checked = overridden ? overrides[t.id] : globalOn

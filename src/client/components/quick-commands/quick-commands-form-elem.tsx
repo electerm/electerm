@@ -1,21 +1,23 @@
 import {
   Button,
   Form,
-  Select
+  Select,
+  type TabsProps
 } from 'antd'
 import { RobotOutlined } from '@ant-design/icons'
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import generate from '../../common/uid'
 import InputAutoFocus from '../common/input-auto-focus'
 import QuickCommandSteps from './quick-commands-list-form'
 import { defaultStepDelay, stepSendsEnter } from '../../common/quick-command-steps'
-import QuickCommandAiEditor from './quick-command-ai-editor'
+import QuickCommandAiEditor, { type GeneratedQuickCommand } from './quick-command-ai-editor'
 import ResponsiveTabs from '../common/responsive-tabs'
 import { isAIDisabled } from '../../common/ai-feature'
 import deepCopy from 'json-deep-copy'
 import templates from './templates'
 import HelpIcon from '../common/help-icon'
+import type { QuickCommand } from '../../store/init-state'
 
 const FormItem = Form.Item
 const { Option } = Select
@@ -23,7 +25,7 @@ const manualTab = 'qm-form-manual'
 const aiTab = 'qm-form-ai'
 const e = window.translate
 
-function getInitialValues (data) {
+function getInitialValues (data: QuickCommand): QuickCommand {
   let commands = data.commands
   if (!commands || (!commands.length && data.command)) {
     commands = [{
@@ -45,34 +47,33 @@ function getInitialValues (data) {
   }
 }
 
-/**
- * @param {{
- *   formData: import('../../store/init-state').QuickCommand,
- *   quickCommandTags?: readonly string[],
- *   onSave: (update: import('../../store/init-state').QuickCommand) => void,
- *   children?: import('react').ReactNode,
- *   requireCommand?: boolean,
- *   disableSubmit?: boolean,
- *   saveContainer?: HTMLElement | null,
- *   onMissingAIConfig?: () => void
- * }} props
- */
+interface Props {
+  formData: QuickCommand
+  quickCommandTags?: readonly string[]
+  onSave: (update: QuickCommand) => void
+  children?: ReactNode
+  requireCommand?: boolean
+  disableSubmit?: boolean
+  saveContainer?: globalThis.HTMLElement | null
+  onMissingAIConfig?: () => void
+}
+
 export default function QuickCommandForm ({
   formData, quickCommandTags = [], onSave, children, requireCommand, disableSubmit, saveContainer, onMissingAIConfig
-}) {
+}: Props) {
   const formId = useId()
-  const [form] = Form.useForm()
+  const [form] = Form.useForm<QuickCommand>()
   const [initialValues] = useState(() => getInitialValues(formData))
   const [tab, setTab] = useState(manualTab)
 
-  function handleSubmit (values) {
+  function handleSubmit (values: QuickCommand) {
     if (!disableSubmit) onSave(deepCopy({ ...values, inputOnly: false }))
   }
 
   // AI generated quick command: write it into the same form (so the user can
   // review/edit it) and jump back to the manual tab, where the save button is
-  function handleAiGenerated (data) {
-    const update = {
+  function handleAiGenerated (data: GeneratedQuickCommand) {
+    const update: QuickCommand = {
       name: data.name,
       commands: (data.commands || []).map(c => ({
         ...c,
@@ -144,7 +145,7 @@ export default function QuickCommandForm ({
       </p>
     </>
   )
-  const tabsProps = {
+  const tabsProps: TabsProps = {
     activeKey: tab,
     onChange: setTab,
     className: 'qm-form-tabs',

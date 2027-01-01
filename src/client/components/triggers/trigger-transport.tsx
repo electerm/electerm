@@ -8,19 +8,23 @@ import { runImportTask } from '../../common/import-task'
 import { normalizeImportIds } from '../../common/validate-import-ids.ts'
 import { normalizeTrigger } from '../../store/trigger'
 import { validateTriggers } from '../terminal/automation/trigger-engine'
+import type { SelectedFile } from '../common/upload'
+import type { ClientStore } from '../../types/platform'
 
 const e = window.translate
 
-export default class TriggerTransport extends BookmarkTransport {
-  name = 'triggers'
+export default class TriggerTransport extends BookmarkTransport<{ store: ClientStore }> {
+  name = 'triggers' as const
 
-  beforeUpload = async (file) => {
+  beforeUpload = async (file: SelectedFile) => {
     const { store } = this.props
     const txt = file.fileContent !== undefined
       ? file.fileContent
-      : await window.fs.readFile(file.filePath)
+      : await window.fs.readFile?.(file.filePath)
     try {
-      const arr = normalizeImportIds(JSON.parse(txt), this.name).map(normalizeTrigger)
+      if (txt === undefined) throw new Error(e('error'))
+      const parsed: unknown = JSON.parse(txt)
+      const arr = normalizeImportIds(parsed, this.name).map(normalizeTrigger)
       const errors = validateTriggers(arr)
       if (errors.length) {
         throw new Error(errors[0])

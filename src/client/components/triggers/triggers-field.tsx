@@ -3,7 +3,7 @@
  * Works as an antd Form field (value/onChange injected by Form.Item).
  */
 import { Form } from 'antd'
-import TriggerEditor from './trigger-editor.jsx'
+import TriggerEditor from './trigger-editor.tsx'
 
 const e = window.translate
 

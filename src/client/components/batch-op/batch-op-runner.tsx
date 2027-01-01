@@ -4,18 +4,64 @@ import { refsStatic, getTerminalRef } from '../common/ref'
 import { statusMap } from '../../common/constants'
 import { autoRun } from 'manate'
 import uid from '../../common/uid'
+import { errorText } from '../../common/error-text'
+import type { TransferHistory } from '../../models/transfer'
+import type { StoreTab } from '../../store/init-state'
+import type { BookmarkFormValues } from '../../types/bookmark-form'
+import type { McpSftpTransferArgs } from '../../types/mcp-transfer'
 
 const STATIC_KEY = 'batch-op-runner'
 
+type Connection = Pick<BookmarkFormValues,
+  'host' | 'port' | 'username' | 'password' | 'privateKey' | 'passphrase' | 'certificate' |
+  'authType' | 'identityFiles' | 'identitiesOnly' | 'privateKeyPath' | 'agentIdentity' | 'profile' |
+  'enableSftp' | 'enableSsh' | 'useSshAgent' | 'sshAgent' | 'agentForward' | 'term' | 'encode' |
+  'envLang' | 'setEnv' | 'startDirectory' | 'startDirectoryLocal' | 'proxy' | 'x11' | 'displayRaw' |
+  'sshTunnels' | 'connectionHoppings'>
+type Command = { command: string }
+type Paths = Pick<McpSftpTransferArgs, 'localPath' | 'remotePath'>
+
+// Both top-level fields and a nested params object are accepted by the runner.
+type StepFields<T> = T | { params: T }
+export type WorkflowStep = {
+  name?: string
+  prevDelay?: number
+  afterDelay?: number
+} & (
+  | { action: 'connect' } & Connection & { params?: Connection }
+  | { action: 'command' } & StepFields<Command>
+  | { action: 'sftp_upload' | 'sftp_download' } & StepFields<Paths>
+)
+
+function stepFields<T extends object> (step: StepFields<T>): T {
+  return 'params' in step ? { ...step, ...step.params } : step
+}
+
+type StepResult = { success: true } & (
+  | { action: 'connect', tabId: string } & Pick<Connection, 'host' | 'port'>
+  | { action: 'command', tabId: string } & Command
+  | { action: 'sftp_upload' | 'sftp_download', tabId: string | null, transferId: string } & Paths
+)
+type StepLog = { name?: string } & (
+  | { status: 'success', result: StepResult }
+  | { status: 'error', error: string }
+)
+
+export interface BatchOpProgress {
+  steps: StepLog[]
+  currentIndex: number
+  status: 'idle' | 'running' | 'completed' | 'error'
+  currentStep?: string | null
+}
+
 export default class BatchOpRunner extends Component {
-  constructor () {
-    super()
-    this.steps = []
-    this.currentIndex = 0
-    this.status = 'idle'
-    this.currentTabId = null
-    this.currentStep = null
-  }
+  steps: StepLog[] = []
+  currentIndex = 0
+  status: BatchOpProgress['status'] = 'idle'
+  currentTabId: string | null = null
+  currentStep: BatchOpProgress['currentStep'] = null
+  declare _refWait?: ReturnType<typeof autoRun>
+  declare _refTransferWait?: ReturnType<typeof autoRun>
 
   componentDidMount () {
     refsStatic.add(STATIC_KEY, this)
@@ -42,25 +88,26 @@ export default class BatchOpRunner extends Component {
     this.currentStep = null
   }
 
-  runBatchOpFromFile (filePath) {
+  runBatchOpFromFile (filePath: string) {
     return this._runBatchOpFromFile(filePath)
   }
 
-  executeWorkflow (workflows) {
+  executeWorkflow (workflows: readonly WorkflowStep[]) {
     return this._executeWorkflow(workflows)
   }
 
-  async _runBatchOpFromFile (filePath) {
+  async _runBatchOpFromFile (filePath: string) {
     try {
+      if (!window.fs.readFile) throw new Error('File reader unavailable')
       const content = await window.fs.readFile(filePath)
-      let workflows
+      let workflows: unknown
       try {
         workflows = JSON.parse(content)
         if (!Array.isArray(workflows)) {
           throw new Error('Workflow must be an array')
         }
       } catch (e) {
-        console.error('Invalid batch operation JSON:', e.message)
+        console.error('Invalid batch operation JSON:', errorText(e))
         return
       }
 
@@ -68,11 +115,11 @@ export default class BatchOpRunner extends Component {
       await this._executeWorkflow(workflows)
       console.log('Batch operation completed from file')
     } catch (e) {
-      console.error('Failed to run batch operation from file:', e.message)
+      console.error('Failed to run batch operation from file:', errorText(e))
     }
   }
 
-  async _executeWorkflow (workflows) {
+  async _executeWorkflow (workflows: readonly WorkflowStep[]) {
     if (!Array.isArray(workflows)) {
       throw new Error('Workflow must be an array')
     }
@@ -81,11 +128,11 @@ export default class BatchOpRunner extends Component {
     this.currentIndex = 0
     this.status = 'running'
 
-    const results = []
+    const results: StepResult[] = []
     const logsRef = refsStatic.get('batch-op-logs')
 
     for (let i = 0; i < workflows.length; i++) {
-      const step = workflows[i]
+      const step: WorkflowStep = workflows[i]
       this.currentIndex = i
       this.currentStep = step.name
 
@@ -99,9 +146,10 @@ export default class BatchOpRunner extends Component {
         console.log(`Batch op step ${i + 1} completed:`, step.name || 'unnamed')
       } catch (e) {
         console.log(e)
-        this.steps.push({ name: step.name, status: 'error', error: e.message })
+        const error = errorText(e)
+        this.steps.push({ name: step.name, status: 'error', error })
         logsRef?.setLogs(this.getState())
-        console.error(`Batch op step ${i + 1} failed:`, step.name || 'unnamed', e.message)
+        console.error(`Batch op step ${i + 1} failed:`, step.name || 'unnamed', error)
         this.status = 'error'
         logsRef?.setLogs(this.getState())
         throw e
@@ -113,46 +161,44 @@ export default class BatchOpRunner extends Component {
     logsRef?.setLogs(this.getState())
   }
 
-  async _executeStep (step, previousResults) {
+  async _executeStep (step: WorkflowStep, previousResults: readonly StepResult[]): Promise<StepResult> {
     const { action, prevDelay, afterDelay } = step
 
     if (!action) {
       throw new Error('Step must have an "action" field')
     }
 
-    if (prevDelay > 0) {
+    if (prevDelay !== undefined && prevDelay > 0) {
       await new Promise(resolve => setTimeout(resolve, prevDelay))
     }
-
-    const s = step.params ? { ...step, ...step.params } : step
 
     let result
     switch (action) {
       case 'connect':
-        result = await this._batchStepConnect(s)
+        result = await this._batchStepConnect(step.params ? { ...step, ...step.params } : step)
         this.currentTabId = result.tabId
         break
       case 'command':
-        result = await this._batchStepCommand(s)
+        result = await this._batchStepCommand(stepFields<Command>(step))
         break
       case 'sftp_upload':
-        result = await this._batchStepSftpUpload(s)
+        result = await this._batchStepSftpUpload(stepFields<Paths>(step))
         break
       case 'sftp_download':
-        result = await this._batchStepSftpDownload(s)
+        result = await this._batchStepSftpDownload(stepFields<Paths>(step))
         break
       default:
         throw new Error(`Unknown action: ${action}`)
     }
 
-    if (afterDelay > 0) {
+    if (afterDelay !== undefined && afterDelay > 0) {
       await new Promise(resolve => setTimeout(resolve, afterDelay))
     }
 
     return result
   }
 
-  async _batchStepConnect (step) {
+  async _batchStepConnect (step: Extract<WorkflowStep, { action: 'connect' }>) {
     const { store } = window
     const p = step.params || step
 
@@ -203,11 +249,11 @@ export default class BatchOpRunner extends Component {
       host: p.host,
       port: p.port,
       tabId
-    }
+    } as const
   }
 
-  _waitForConnection = async (tabId) => {
-    return new Promise((resolve, reject) => {
+  _waitForConnection = async (tabId: string) => {
+    return new Promise<StoreTab>((resolve, reject) => {
       const timeout = setTimeout(() => {
         if (this._refWait) {
           this._refWait.stop()
@@ -236,7 +282,7 @@ export default class BatchOpRunner extends Component {
     })
   }
 
-  async _batchStepCommand (step) {
+  async _batchStepCommand (step: Command) {
     const tabId = this.currentTabId
 
     if (!tabId) {
@@ -264,29 +310,29 @@ export default class BatchOpRunner extends Component {
       action: 'command',
       command: step.command,
       tabId
-    }
+    } as const
   }
 
-  async _batchStepSftpUpload (step) {
+  async _batchStepSftpUpload (step: Paths) {
     const tabId = this.currentTabId
     const { store } = window
-    const stepWithTabId = { ...step, tabId, conflictPolicy: 'mergeOrOverwriteAll' }
+    const stepWithTabId: McpSftpTransferArgs = { ...step, tabId: tabId ?? undefined, conflictPolicy: 'mergeOrOverwriteAll' }
     const { transferId } = await store.mcpSftpUpload(stepWithTabId)
     await this._batchWaitForTransfer(transferId)
-    return { success: true, action: 'sftp_upload', localPath: step.localPath, remotePath: step.remotePath, transferId, tabId }
+    return { success: true, action: 'sftp_upload', localPath: step.localPath, remotePath: step.remotePath, transferId, tabId } as const
   }
 
-  async _batchStepSftpDownload (step) {
+  async _batchStepSftpDownload (step: Paths) {
     const tabId = this.currentTabId
     const { store } = window
-    const stepWithTabId = { ...step, tabId, conflictPolicy: 'mergeOrOverwriteAll' }
+    const stepWithTabId: McpSftpTransferArgs = { ...step, tabId: tabId ?? undefined, conflictPolicy: 'mergeOrOverwriteAll' }
     const { transferId } = await store.mcpSftpDownload(stepWithTabId)
     await this._batchWaitForTransfer(transferId)
-    return { success: true, action: 'sftp_download', remotePath: step.remotePath, localPath: step.localPath, transferId, tabId }
+    return { success: true, action: 'sftp_download', remotePath: step.remotePath, localPath: step.localPath, transferId, tabId } as const
   }
 
-  async _batchWaitForTransfer (transferId) {
-    return new Promise((resolve, reject) => {
+  async _batchWaitForTransfer (transferId: string) {
+    return new Promise<TransferHistory>((resolve, reject) => {
       const timeout = setTimeout(() => {
         if (this._refTransferWait) {
           this._refTransferWait.stop()

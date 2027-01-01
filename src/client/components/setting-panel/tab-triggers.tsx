@@ -1,23 +1,13 @@
-import type { Trigger } from '../../store/init-state'
 import type { SettingsTabProps } from './setting-modal'
 import { Button, Form } from 'antd'
 import SettingCol from './col'
 import TriggerSettingList from '../triggers/trigger-setting-list'
-import TriggerForm, { buildTriggerFromFormValues } from '../triggers/trigger-form'
+import TriggerForm, { buildTriggerFromFormValues, type TriggerValues } from '../triggers/trigger-form'
 import { validateTriggers } from '../terminal/automation/trigger-engine'
 import message from '../common/message'
 import { settingMap } from '../../common/constants'
 
 const e = window.translate
-
-type TriggerValues = Pick<Trigger, 'name' | 'enabled' | 'mode' | 'sendEnter'> & {
-  matchType: Trigger['match']['type']
-  matchValue: string
-  caseSensitive: boolean
-  actionType: Trigger['action']['type']
-  actionValue?: string
-  cooldownMs?: number | null
-}
 
 export default function TabTriggers (props: SettingsTabProps) {
   const [form] = Form.useForm<TriggerValues>()
@@ -33,7 +23,7 @@ export default function TabTriggers (props: SettingsTabProps) {
   const handleSave = async () => {
     try {
       const v = await form.validateFields()
-      const next: Trigger = buildTriggerFromFormValues(settingItem, v)
+      const next = buildTriggerFromFormValues(settingItem, v)
       const errors = validateTriggers([next])
       if (errors.length) {
         message.error(errors[0])

@@ -2,7 +2,7 @@
  * Batch Operation Editor Component
  * Self-contained workflow editor: handles execute, external editors, and progress logs
  */
-import React, { useCallback, useState, useEffect } from 'react'
+import { type ChangeEvent, useCallback, useState, useEffect } from 'react'
 import { Button, Flex } from 'antd'
 import {
   PlayCircleOutlined
@@ -15,7 +15,10 @@ import BatchOpLogs from './batch-op-logs'
 import message from '../common/message'
 import { refsStatic } from '../common/ref'
 import generate from '../../common/uid'
+import { errorText } from '../../common/error-text'
 import { safeGetItem, safeSetItem } from '../../common/safe-local-storage'
+import type { IpcListener } from '../../types/ipc'
+import type { InstalledWidget } from '../../types/widgets'
 
 const batchOpEditorKey = 'batch-op-editor-content'
 // Remote paths live under their own directory and the download goes to a
@@ -85,18 +88,18 @@ const workflowExample = `[
   }
 ]`
 
-function getDefaultValue (widget) {
+function getDefaultValue () {
   const saved = safeGetItem(batchOpEditorKey)
   if (saved) return saved
   return workflowExample
 }
 
-export default function BatchOpEditor ({ widget }) {
-  const [value, setValue] = useState(() => getDefaultValue(widget))
+export default function BatchOpEditor ({ widget }: { widget: Pick<InstalledWidget, 'id'> }) {
+  const [value, setValue] = useState(getDefaultValue)
   const [executing, setExecuting] = useState(false)
 
   useEffect(() => {
-    const v = getDefaultValue(widget)
+    const v = getDefaultValue()
     if (v) setValue(v)
   }, [widget?.id])
 
@@ -111,20 +114,22 @@ export default function BatchOpEditor ({ widget }) {
     runner?.reset()
     refsStatic.get('batch-op-logs')?.setLogs({ steps: [], currentIndex: 0, status: 'running' })
     try {
-      let workflows
+      let workflows: unknown
       try {
         workflows = JSON.parse(value)
         if (!Array.isArray(workflows)) throw new Error('Workflow must be an array')
       } catch (e) {
-        message.error('Invalid workflow JSON: ' + e.message)
+        message.error('Invalid workflow JSON: ' + errorText(e))
         refsStatic.get('batch-op-logs')?.reset()
         return
       }
+      if (!runner) throw new Error('Workflow runner unavailable')
       await runner.executeWorkflow(workflows)
       message.success('Workflow execution completed')
     } catch (err) {
-      if (err.message !== 'Workflow aborted') {
-        message.error('Workflow execution failed: ' + err.message)
+      const reason = errorText(err)
+      if (reason !== 'Workflow aborted') {
+        message.error('Workflow execution failed: ' + reason)
       }
     } finally {
       setExecuting(false)
@@ -136,21 +141,23 @@ export default function BatchOpEditor ({ widget }) {
   }, [])
 
   const handleEditWithSystemEditor = useCallback(async () => {
+    if (!window.fs.writeFile || !window.fs.openFile) return
     const id = generate()
     const tempPath = window.pre.resolve(window.pre.tempDir, `electerm-batch-op-${id}.json`)
     await window.fs.writeFile(tempPath, value)
     window.pre.runGlobalAsync('watchFile', tempPath)
     window.fs.openFile(tempPath).catch(window.store.onError)
     window.pre.showItemInFolder(tempPath)
-    const onFileChange = (e, text) => {
+    const onFileChange: IpcListener<'file-change'> = (e, text) => {
       setValue(text)
       window.pre.ipcOffEvent('file-change', onFileChange)
-      window.fs.unlink(tempPath).catch(console.log)
+      window.fs.unlink?.(tempPath).catch(console.log)
     }
     window.pre.ipcOnEvent('file-change', onFileChange)
   }, [value])
 
-  const handleEditWithCustom = useCallback(async (editorCommand) => {
+  const handleEditWithCustom = useCallback(async (editorCommand: string) => {
+    if (!window.fs.writeFile) return
     const id = generate()
     const tempPath = window.pre.resolve(window.pre.tempDir, `electerm-batch-op-${id}.json`)
     await window.fs.writeFile(tempPath, value)
@@ -161,15 +168,15 @@ export default function BatchOpEditor ({ widget }) {
       window.store.onError(err)
       return
     }
-    const onFileChange = (e, text) => {
+    const onFileChange: IpcListener<'file-change'> = (e, text) => {
       setValue(text)
       window.pre.ipcOffEvent('file-change', onFileChange)
-      window.fs.unlink(tempPath).catch(console.log)
+      window.fs.unlink?.(tempPath).catch(console.log)
     }
     window.pre.ipcOnEvent('file-change', onFileChange)
   }, [value])
 
-  function handleChange (e) {
+  function handleChange (e: ChangeEvent<globalThis.HTMLTextAreaElement>) {
     setValue(e.target.value)
   }
 

@@ -10,6 +10,8 @@ import type { TransferTerminal } from '../../store/mcp-zmodem'
 import type { InfoTerminal } from '../../store/panels'
 import type { FilePane, TerminalPane } from '../../store/tab-move'
 import type { PendingTabMove, TerminalSnapshot } from '../../types/tab-move'
+import type BatchOpRunner from '../batch-op/batch-op-runner'
+import type { BatchOpLogsHandle } from '../batch-op/batch-op-logs'
 import type BookmarkFromHistoryModal from '../bookmark-form/bookmark-from-history-modal'
 import type { TerminalViewPane } from '../footer/terminal-view-button'
 import type { ConfirmTransfer } from '../setting-sync/transfer-confirmation'
@@ -78,11 +80,8 @@ interface StaticRefs {
   }
   'import-progress': ImportProgressModal
   'term-search': { clearSearch(): void, toggleSearch(): void }
-  'batch-op-runner': {
-    currentTabId: string | null
-    status: string
-    runBatchOpFromFile(path: string): void
-  }
+  'batch-op-runner': Pick<BatchOpRunner, 'currentTabId' | 'status' | 'runBatchOpFromFile' | 'reset' | 'executeWorkflow'>
+  'batch-op-logs': BatchOpLogsHandle
   unencryptedTransferConfirmation: ConfirmTransfer
   [key: `oldState-${string}`]: readonly Identified[]
 }

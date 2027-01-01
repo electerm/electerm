@@ -5,7 +5,10 @@ import {
   Checkbox,
   Button,
   Input,
-  Tooltip
+  Tooltip,
+  type FormInstance,
+  type FormListFieldData,
+  type FormListOperation
 } from 'antd'
 import {
   PlusOutlined,
@@ -21,7 +24,8 @@ import { isDropAfterHalf, setDropIndicator, clearDropIndicator } from '../../com
 import { keyOptions } from '../terminal/automation/key-sequences'
 import generate from '../../common/uid'
 import { defaultWaitTimeout, maxStepNameLength } from '../../common/quick-command-steps'
-import { useRef } from 'react'
+import { useRef, type DragEvent } from 'react'
+import type { CommandStep, QuickCommand } from '../../store/init-state'
 
 const FormItem = Form.Item
 const FormList = Form.List
@@ -32,24 +36,26 @@ const keySelectOptions = keyOptions.map(k => ({ value: k, label: k }))
 // the whole steps / recording / grouping guide, opened by the ? next to "steps"
 const helpLink = 'https://github.com/electerm/electerm/wiki/quick-commands'
 
-export function newStep (type = 'command') {
+type StepType = NonNullable<CommandStep['type']>
+
+export function newStep (type: StepType = 'command') {
   if (type === 'key') {
-    return { id: generate(), type: 'key', key: 'Enter', repeat: 1, delay: 0 }
+    return { id: generate(), type: 'key' as const, key: 'Enter', repeat: 1, delay: 0 }
   }
   if (type === 'wait') {
-    return { id: generate(), type: 'wait', text: '', timeout: defaultWaitTimeout, delay: 0 }
+    return { id: generate(), type: 'wait' as const, text: '', timeout: defaultWaitTimeout, delay: 0 }
   }
   if (type === 'prompt') {
-    return { id: generate(), type: 'prompt', text: '', hidden: true, enter: true, delay: 0 }
+    return { id: generate(), type: 'prompt' as const, text: '', hidden: true, enter: true, delay: 0 }
   }
-  return { id: generate(), type: 'command', command: '', enter: true, delay: 0 }
+  return { id: generate(), type: 'command' as const, command: '', enter: true, delay: 0 }
 }
 
 const waitForTextLabel = () => e('waitForText')
 const askForInputLabel = () => e('askForInput')
 
 // eye button for a prompt step: hide what the user types, as for a password
-function HideToggle ({ value, onChange }) {
+function HideToggle ({ value, onChange }: { value?: boolean, onChange?: (hidden: boolean) => void }) {
   const hidden = value !== false
   const title = hidden
     ? e('hide')
@@ -59,36 +65,53 @@ function HideToggle ({ value, onChange }) {
       <Button
         type='text'
         icon={hidden ? <EyeInvisibleOutlined /> : <EyeOutlined />}
-        onClick={() => onChange(!hidden)}
+        onClick={() => onChange?.(!hidden)}
       />
     </Tooltip>
   )
 }
 
+interface StepDrag {
+  start(ev: DragEvent, index: number): void
+  over(ev: DragEvent): void
+  leave(ev: DragEvent): void
+  drop(ev: DragEvent, index: number): void
+  end(ev: DragEvent): void
+}
+
+interface StepRowProps {
+  field: FormListFieldData
+  index: number
+  form: FormInstance<QuickCommand>
+  remove: FormListOperation['remove']
+  add: (step: CommandStep, index: number) => void
+  drag: StepDrag
+}
+
 // One step per row: type, name, command, key, text to wait for or question
 // to ask, then Enter, repeat or timeout, and the delay before the step. Rows are dragged by the handle only, so text in
 // the inputs can still be selected with the mouse.
-function StepRow (props) {
+function StepRow (props: StepRowProps) {
   const { field, index, form, remove, add, drag } = props
-  const type = Form.useWatch(['commands', field.name, 'type'], form)
+  const type: CommandStep['type'] = Form.useWatch(['commands', field.name, 'type'], form)
   const isKey = type === 'key'
   const isWait = type === 'wait'
   const isPrompt = type === 'prompt'
-  const typeOptions = [
+  const typeOptions: { value: StepType, label: string }[] = [
     { value: 'command', label: e('command') },
     { value: 'key', label: e('key') },
     { value: 'wait', label: waitForTextLabel() },
     { value: 'prompt', label: askForInputLabel() }
   ]
-  function onTypeChange (v) {
-    const step = form.getFieldValue(['commands', field.name]) || {}
+  function onTypeChange (v: StepType) {
+    const step: CommandStep = form.getFieldValue(['commands', field.name]) || {}
     const next = newStep(v)
     form.setFieldValue(['commands', field.name], {
       ...next,
       id: step.id || next.id,
       name: step.name,
       delay: step.delay
-    })
+    } satisfies CommandStep)
   }
   function renderValue () {
     if (isKey) {
@@ -162,7 +185,7 @@ function StepRow (props) {
             <InputNumber
               min={0}
               max={86400}
-              placeholder={defaultWaitTimeout}
+              placeholder={String(defaultWaitTimeout)}
               suffix='s'
               className='width-100'
             />
@@ -200,7 +223,7 @@ function StepRow (props) {
       </span>
       <span className='qm-step-index'>{index + 1}</span>
       <FormItem name={[field.name, 'type']} noStyle>
-        <Select
+        <Select<StepType>
           className='qm-step-type'
           options={typeOptions}
           onChange={onTypeChange}
@@ -229,7 +252,7 @@ function StepRow (props) {
           min={0}
           max={3600000}
           step={100}
-          placeholder={100}
+          placeholder='100'
           suffix='ms'
           className='qm-step-delay'
         />
@@ -262,10 +285,15 @@ function StepRow (props) {
   )
 }
 
-export default function QuickCommandSteps ({ form, requireCommand }) {
-  const dragIndexRef = useRef(null)
+interface Props {
+  form: FormInstance<QuickCommand>
+  requireCommand?: boolean
+}
 
-  const drag = {
+export default function QuickCommandSteps ({ form, requireCommand }: Props) {
+  const dragIndexRef = useRef<number | null>(null)
+
+  const drag: StepDrag = {
     start (ev, index) {
       dragIndexRef.current = index
       ev.dataTransfer.effectAllowed = 'move'
@@ -298,7 +326,7 @@ export default function QuickCommandSteps ({ form, requireCommand }) {
       }
       // bottom half of the row => insert after it, so the last
       // step can receive a drop (append to the end).
-      const commands = [...(form.getFieldValue('commands') || [])]
+      const commands: CommandStep[] = [...(form.getFieldValue('commands') || [])]
       const [item] = commands.splice(dragIndex, 1)
       let insertIndex = isDropAfterHalf(ev, row) ? index + 1 : index
       if (dragIndex < insertIndex) {
@@ -326,7 +354,7 @@ export default function QuickCommandSteps ({ form, requireCommand }) {
       <FormList
         name='commands'
         rules={[{
-          async validator (_, steps = []) {
+          async validator (_, steps: CommandStep[] = []) {
             if (requireCommand && !steps.length) {
               throw new Error(e('required'))
             }

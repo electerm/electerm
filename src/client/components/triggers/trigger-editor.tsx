@@ -26,7 +26,7 @@ import {
   CodeOutlined,
   ThunderboltOutlined
 } from '@ant-design/icons'
-import TriggerForm, { buildTriggerFromFormValues } from './trigger-form.jsx'
+import TriggerForm, { buildTriggerFromFormValues, type TriggerValues } from './trigger-form.tsx'
 import {
   triggerPresets,
   buildTriggerFromPreset,
@@ -34,17 +34,24 @@ import {
 } from '../terminal/automation/trigger-presets.ts'
 import { validateTriggers } from '../terminal/automation/trigger-engine.ts'
 import uid from '../../common/uid'
+import { errorText } from '../../common/error-text'
+import type { TriggerInput } from '../../store/trigger'
 
 const e = window.translate
 
-export function matchSummary (t) {
+interface Props {
+  value?: readonly TriggerInput[] | null
+  onChange?: (rules: TriggerInput[]) => void
+}
+
+export function matchSummary (t: TriggerInput) {
   const type = t.match?.type === 'regex' ? 're' : 'text'
   const v = t.match?.value || ''
   const short = v.length > 42 ? v.slice(0, 42) + '…' : v
   return `[${type}] ${short}`
 }
 
-export function actionSummary (t) {
+export function actionSummary (t: TriggerInput) {
   if (t.action?.type === 'notify') {
     return 'notify'
   }
@@ -53,27 +60,29 @@ export function actionSummary (t) {
   return `send ${short}${t.sendEnter === false ? '' : ' +⏎'}`
 }
 
-export default function TriggerEditor ({ value, onChange }) {
-  const list = Array.isArray(value) ? value : []
-  const [editing, setEditing] = useState(null)
+export default function TriggerEditor ({ value, onChange }: Props) {
+  const list: readonly TriggerInput[] = Array.isArray(value) ? value : []
+  const [editing, setEditing] = useState<TriggerInput | null>(null)
   const [jsonOpen, setJsonOpen] = useState(false)
   const [jsonText, setJsonText] = useState('')
-  const [form] = Form.useForm()
+  const [form] = Form.useForm<TriggerValues>()
 
-  const emit = (next) => {
+  const emit = (next: TriggerInput[]) => {
     onChange?.(next)
   }
 
-  const handleToggle = (id, enabled) => {
+  const handleToggle = (id: TriggerInput['id'], enabled: boolean) => {
     emit(list.map(t => t.id === id ? { ...t, enabled } : t))
   }
 
-  const handleDel = (id) => {
+  const handleDel = (id: TriggerInput['id']) => {
     emit(list.filter(t => t.id !== id))
   }
 
-  const handleDuplicate = (item) => {
-    const copy = { ...JSON.parse(JSON.stringify(item)), id: uid(), name: (item.name || '') + ' (copy)' }
+  const handleDuplicate = (item: TriggerInput) => {
+    const copy: TriggerInput = JSON.parse(JSON.stringify(item))
+    copy.id = uid()
+    copy.name = (item.name || '') + ' (copy)'
     emit([...list, copy])
   }
 
@@ -81,11 +90,11 @@ export default function TriggerEditor ({ value, onChange }) {
     setEditing(buildEmptyTrigger(uid))
   }
 
-  const openEdit = (item) => {
+  const openEdit = (item: TriggerInput) => {
     setEditing(JSON.parse(JSON.stringify(item)))
   }
 
-  const handlePreset = ({ key }) => {
+  const handlePreset = ({ key }: { key: string }) => {
     const preset = triggerPresets[Number(key)]
     if (!preset) {
       return
@@ -95,6 +104,7 @@ export default function TriggerEditor ({ value, onChange }) {
   }
 
   const handleSaveEdit = async () => {
+    if (!editing) return
     try {
       const v = await form.validateFields()
       const next = buildTriggerFromFormValues(editing, v)
@@ -117,20 +127,20 @@ export default function TriggerEditor ({ value, onChange }) {
   }
 
   const applyJson = () => {
-    let parsed
+    let parsed: unknown
     try {
       parsed = JSON.parse(jsonText)
     } catch (err) {
-      message.error('Invalid JSON: ' + err.message)
+      message.error('Invalid JSON: ' + errorText(err))
       return
     }
     if (!Array.isArray(parsed)) {
       message.error('JSON must be an array')
       return
     }
-    const normalized = parsed.map(t => ({
+    const normalized = parsed.map((t: TriggerInput | null) => ({
       ...t,
-      id: t.id || uid()
+      id: t?.id || uid()
     }))
     const errors = validateTriggers(normalized)
     if (errors.length) {

@@ -110,6 +110,41 @@ describe('quick commands', function () {
     }
   })
 
+  it('reorders commands with numeric and text IDs by dragging a nested label', async () => {
+    const app = await electron.launch(isolatedAppOptions(it.info().outputPath('profile')))
+    try {
+      const page = await app.firstWindow()
+      await page.waitForFunction(() => window.store?.configLoaded && window.store.inActiveTerminal)
+      await page.evaluate(() => {
+        const { store } = window
+        store.setItems('quickCommands', [
+          { id: 7, name: 'Numeric' },
+          { id: '7', name: 'Text' },
+          { id: 'last', name: 'Last' }
+        ])
+        store.setQuickCommandsInRightPanel(false)
+        store.qmSortByFrequency = false
+        store.qmGroupByLabel = false
+        store.openQuickCommandBar = true
+      })
+      const items = page.locator('.qm-wrap-tooltip .qm-item')
+      await expect(items).toHaveText(['Numeric', 'Text', 'Last'])
+      await items.evaluateAll(([first, , last]) => {
+        const dataTransfer = new window.DataTransfer()
+        const rect = last.getBoundingClientRect()
+        for (const [type, item] of [['dragstart', first], ['dragover', last], ['drop', last]]) {
+          const label = item.querySelector('span') || item
+          label.dispatchEvent(new window.DragEvent(type, {
+            bubbles: true, cancelable: true, dataTransfer, clientY: rect.bottom - 1
+          }))
+        }
+      })
+      await expect(items).toHaveText(['Text', 'Last', 'Numeric'])
+    } finally {
+      await app.close()
+    }
+  })
+
   it('stages multi-step edits to legacy commands in the bookmark form', async () => {
     const app = await electron.launch(appOptions)
     try {
