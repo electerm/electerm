@@ -317,9 +317,13 @@ class Sftp extends TerminalBase {
       .then(r => {
         return r
       })
-      .catch(err => {
+      .catch(async err => {
         console.error('rm -rf dir error', err)
-        return this.removeDirectoryRecursively(remotePath)
+        // Like rm -rf, remove a link to a folder and keep the folder's files.
+        const stat = await this.lstat(remotePath)
+        return stat.isSymbolicLink()
+          ? this.rm(remotePath)
+          : this.removeDirectoryRecursively(remotePath)
       })
   }
 
