@@ -1,3 +1,4 @@
+import type { DataId } from '../common/bookmark-types'
 import type { StoreTab } from '../store/init-state'
 import type { SftpCommands } from './sftp'
 import type { FileSession } from './socket'
@@ -125,7 +126,7 @@ export interface TerminalSnapshot {
   localShell?: string
   encode?: string
   input?: (MoveInput & { feedAt?: number, nextFeedAt?: number, exitAt: number }) | null
-  triggers?: { buf: string, base: number, carry: string, rules: [string, TriggerState][], deferred: [string, string][] }
+  triggers?: { buf: string, base: number, carry: string, rules: [DataId, TriggerState][], deferred: [DataId, string][] }
   highlights?: { color: string, buffer: number, savedColors: string[], controlPrefix: string, trailingMatch: string }
   tracker: { cwd: string, shellIntegrationActive: boolean, powerShellVersion: string | null }
   startup: { shellInjected: boolean, shellType: string | null }

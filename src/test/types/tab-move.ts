@@ -41,3 +41,11 @@ if (offer) {
   const claimed = await pre.runGlobalAsync('claimTab', offer.ticket, true)
   if (claimed && claimed !== true) claimed.attachToken.trim()
 }
+
+if (terminal.triggers) {
+  const { rules, deferred } = terminal.triggers
+  rules.push([3, rules[0][1]])
+  deferred.push([3, 'prompt'])
+  // @ts-expect-error A stored trigger key may be numeric.
+  rules[0][0].trim()
+}

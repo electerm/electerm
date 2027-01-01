@@ -32,3 +32,10 @@ store.removeTabs(() => 'yes')
 store.addTab(tab, undefined, 0, { ticket: 'opaque' })
 // @ts-expect-error A switch moves one tab in either direction.
 store.clickBioTab(3)
+
+// Older rows can be missing either value.
+store.history.push({ id: 'missing' }, { id: 'match', tab: { host: 'host' } })
+// @ts-expect-error Read the saved tab only when it exists.
+store.history[0].tab.host?.trim()
+// @ts-expect-error Timestamps are not guaranteed on imported history.
+store.history[0].time.toFixed()

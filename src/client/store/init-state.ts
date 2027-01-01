@@ -115,8 +115,8 @@ export interface StoreTab extends Bookmark {
 
 export interface HistoryEntry {
   id: DataId
-  tab: Partial<StoreTab>
-  time: number
+  tab?: Partial<StoreTab>
+  time?: number
   count?: number
 }
 
