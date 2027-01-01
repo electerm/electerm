@@ -45,3 +45,12 @@ const tree = mapBookmarkGroupTree(groups, {
   mapGroup: (group, children) => children.length ? { color: group.color, children } : null
 })
 tree[0].color.toUpperCase()
+
+const legacy = [{ id: 'a', title: 'group', bookmarkIds: [1, 2], bookmarkGroupIds: null }]
+const filtered = buildBookmarkExportPayload(bookmarks, legacy, [1]).bookmarkGroups[0]
+filtered.title.toUpperCase()
+filtered.bookmarkGroupIds satisfies (number | string)[]
+const tuples = [{ id: 'a', bookmarkIds: [2, 1] }] as const
+const retainedIds = buildBookmarkExportPayload(bookmarks, tuples, [1]).bookmarkGroups[0].bookmarkIds
+// @ts-expect-error Filtering can remove the original first ID.
+retainedIds[0] satisfies 2

@@ -318,6 +318,11 @@ export function describeBookmarkExportFilter (filter?: unknown) {
   return parts.join(', ')
 }
 
+type ExportedGroup<G> = Omit<G, 'bookmarkIds' | 'bookmarkGroupIds'> & {
+  bookmarkIds: DataId[]
+  bookmarkGroupIds: DataId[]
+}
+
 /**
  * The file contents: the selected bookmarks, plus the categories that hold
  * them (ancestors included, so the tree still nests on import).
@@ -355,7 +360,7 @@ export function buildBookmarkExportPayload<T extends Identified, G extends Bookm
     bookmarks: (bookmarks || []).filter((b): b is T => !!b && selected.has(b.id)),
     bookmarkGroups: groups
       .filter(group => keep.has(group.id))
-      .map(group => ({
+      .map<ExportedGroup<G>>(group => ({
         ...group,
         bookmarkIds: (group.bookmarkIds || []).filter(id => selected.has(id)),
         bookmarkGroupIds: (group.bookmarkGroupIds || []).filter(id => keep.has(id))
