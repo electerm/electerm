@@ -2,7 +2,7 @@ import { isPlainObject } from 'lodash-es'
 import type { Identified } from '../common/bookmark-types'
 import defaultSettings from '../common/default-setting.ts'
 import { getRightClickBehavior } from '../common/right-click-behavior.ts'
-import { aiConfigDefaults } from '../components/ai/ai-config-props.js'
+import { aiConfigDefaults } from '../components/ai/ai-config-props.ts'
 import { pageSettings, validateValue, bool, string, type SettingField } from '../components/setting-panel/page-settings.ts'
 
 export function isPlainRecord (value: unknown): value is Record<string, unknown> {

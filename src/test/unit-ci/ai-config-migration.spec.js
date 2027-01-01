@@ -2,8 +2,8 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 test('two startup snapshots migrate the same AI accounts and chat history only once', async t => {
-  const { default: aiConfigs } = await import('../../client/store/ai-configs.js')
-  const legacy = { baseURLAI: 'https://work.example', modelAI: 'work', apiKeyAI: 'key', apiPathAI: '/chat/completions' }
+  const { default: aiConfigs } = await import('../../client/store/ai-configs.ts')
+  const legacy = { baseURLAI: 'https://work.example', modelAI: 'work', apiKeyAI: 'key', proxyAI: 'http://proxy', apiPathAI: '/chat/completions' }
   let settings = { ...legacy, fontSize: 18 }
   let history = JSON.stringify([{ baseURLAI: 'https://home.example' }, legacy])
   const tables = { aiConfigs: { rows: [] }, aiChatHistory: { rows: [{ _id: 'chat', ...legacy }] } }
@@ -53,8 +53,16 @@ test('two startup snapshots migrate the same AI accounts and chat history only o
   assert.equal(history, null)
   for (const [tokenElecterm, app] of [['first', first], ['second', second]]) {
     assert.deepEqual(app.config, { tokenElecterm, fontSize: 18, activeAIConfigId: settings.activeAIConfigId })
-    assert.equal(app.aiConfigs.find(c => c.modelAI === legacy.modelAI).id, settings.activeAIConfigId)
+    const work = app.aiConfigs.find(c => c.modelAI === legacy.modelAI)
+    assert.equal(work.id, settings.activeAIConfigId)
+    assert.equal(work.apiKeyAI, legacy.apiKeyAI)
+    assert.equal(work.proxyAI, legacy.proxyAI)
+    assert.equal(work.nameAI, '')
+    assert.equal(work.languageAI, 'English')
+    assert.equal('fontSize' in work, false)
     assert.equal(app.aiChatHistory[0].aiConfigId, settings.activeAIConfigId)
+    assert.equal('apiKeyAI' in app.aiChatHistory[0], false)
+    assert.equal('proxyAI' in app.aiChatHistory[0], false)
   }
   const calls = ipc.mock.callCount()
   await window.store.migrateAIConfigs(second)

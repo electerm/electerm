@@ -1,7 +1,7 @@
-export default function getBrand (baseURLAI) {
+export default function getBrand (baseURLAI?: string | null) {
   // If no match, extract brand from URL
   try {
-    const url = new URL(baseURLAI)
+    const url = new URL(baseURLAI ?? '')
     const hostname = url.hostname
     const parts = hostname.split('.')
     let brand = parts[parts.length - 2] // Usually the brand name is the second-to-last part

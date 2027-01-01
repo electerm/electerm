@@ -2,7 +2,7 @@ import { requestNotificationPermission } from './desktop-notification.ts'
 import type { DataId } from './bookmark-types'
 
 // Widget offers are sanitized by the main process before reaching the UI.
-interface WidgetAIConfig {
+export interface WidgetAIConfig {
   baseURLAI: string
   nameAI?: string
   modelAI?: string

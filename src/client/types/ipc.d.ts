@@ -2,6 +2,8 @@ import type { CommandLine, PendingLaunch, StartupGlobals, WindowStorage } from '
 import type { StoreConfig } from './platform'
 import type { ProfileName, ProfileTables, ProfileCommit, ProfileResult, ProfileSnapshot } from './profile-sync'
 import type { MoveEndpoint, MovePosition, TabMovePayload, TabOffer } from './tab-move'
+import type { AIMessage } from '../components/ai/ai-context'
+import type { InstalledWidget, WidgetConfig, HostWidgetInstance } from './widgets'
 import type { WidgetSettings } from '../common/widget-theme'
 import type { Attachment, StartupTables } from './database'
 import type { DbName } from '../common/db-names'
@@ -111,6 +113,11 @@ export interface SerialPortInfo {
   serialNumber?: string
 }
 
+type AIReply =
+  | { error: string, stack?: string, isStream?: never, response?: never }
+  | { error?: never, isStream: true, response?: never, sessionId: string, hasMore: boolean, content: string }
+  | { error?: never, isStream: false, response: unknown, usage?: unknown }
+
 interface AsyncCommands {
   autoSyncDue(interval: number): boolean
   recordAutoSync(): void
@@ -136,9 +143,18 @@ interface AsyncCommands {
   claimTab(ticket: string, accept: boolean): boolean | MoveEndpoint | undefined
   listSerialPorts(): SerialPortInfo[]
   listItermThemes(id?: string): ItermThemeSource[]
+  listWidgets(): InstalledWidget[]
+  listWidgetInstances(): HostWidgetInstance[]
+  runWidget(widgetId: string, config?: WidgetConfig): unknown
+  runWidgetFunc(instanceId: string, funcName: string, ...args: unknown[]): unknown
+  stopWidget(instanceId: string): unknown
+  prepareMcpLaunch(hasMcpAutoRun: boolean): { notice: string, needsKey?: never } | { needsKey: boolean, notice?: never } | undefined
+  startPendingMcp(key?: string): void
   callWidgetFunc(id: string, method: string, ...args: unknown[]): unknown
   importWidgetFromRegistry(record: RegistryRecord, overwrite: boolean): InstallReply
   loadInitData(names: readonly DbName[]): StartupTables | undefined
+  AIchat(prompt: string, model?: string, role?: string, baseURL?: string, path?: string, apiKey?: string,
+    proxy?: string, stream?: boolean, authHeaderName?: string, messages?: readonly AIMessage[] | null, format?: string): AIReply
   saveAIChatImageTurn(row: { _id: string, chatSessionId: string, attachments: readonly Attachment[] }): { attachments: Attachment[] } | undefined
   windowStorage(snapshot?: Record<string, string | null>): unknown
   encryptAsync(data: string, pass: string): string

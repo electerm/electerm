@@ -1,5 +1,4 @@
 import type { DesktopStartup, StartupGlobals } from './startup'
-import type { StoreState } from '../store/init-state'
 import type { DbName } from '../common/db-names'
 import type { ProfileConfigChange, ProfileName } from './profile-sync'
 import type { McpBackgroundTask } from './tab-move'
@@ -91,6 +90,8 @@ export interface ClientEnvironment extends IconPaths {
   isDev: boolean
   isWebApp?: boolean
   AITermOfUse?: string
+  mandatoryGuardrails?: string
+  defaultAIPreset?: import('../components/ai/ai-presets').AIPreset
   SyncTermOfUse?: string
   hideLocalTerminal?: boolean
   saveTextNative?(filename: string, text: string): unknown
@@ -131,7 +132,7 @@ export interface ClientEnvironment extends IconPaths {
   openSessionSocket?(session: { pid: string, attachToken: string }, channel: SessionChannel, url?: string): unknown
 }
 
-export type NewAIConfig = Omit<typeof import('../components/ai/ai-config-props.js').aiConfigDefaults, 'languageAI'> & { languageAI: string | undefined }
+export type NewAIConfig = Omit<typeof import('../components/ai/ai-config-props.ts').aiConfigDefaults, 'languageAI'> & { languageAI: string | undefined }
 
 type Defaults = typeof import('../common/default-setting').default
 
@@ -174,13 +175,7 @@ export interface PendingStoreMethods {
   getMcpBackgroundTasks(tabId: string): McpBackgroundTask[]
   releaseMcpBackgroundTasks(tabId: string): void
   hasMcpTerminalActivity(tabId: string): boolean
-  listWidgets(): Promise<import('../common/credential-provider-utils').ProviderWidget[]>
-  newAIConfig(): NewAIConfig
-  migrateAIConfigs(data: Pick<StoreState, 'aiConfigs' | 'aiChatHistory'>): Promise<void>
-  startAutoRunWidgets(mcpLaunch?: boolean): Promise<void>
-  toggleAIConfig(openEditor?: boolean): void
-  importLegacyAIConfig(settings: Partial<StoreConfig>): Partial<StoreConfig>
-  refreshWidgetInstances(): Promise<void>
+  initMcpHandler(): void
 }
 
 export type ClientStore = import('../store/store').ClientStore

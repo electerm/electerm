@@ -39,7 +39,10 @@ import { exclude } from 'manate'
 import initSettingItem from '../common/init-setting-item'
 import { loadLayoutSplits } from './layout'
 import * as appWindow from '../services/window.ts'
-import type { getAIConfigName } from '../common/ai-feature'
+import type { AIConfig } from '../components/ai/ai-config-props'
+import type { AIContextInfo } from '../components/ai/ai-context'
+import type { ChatEntry } from './ai-chat'
+import type { InstalledWidget, WidgetInstance, AutoRunWidget } from '../types/widgets'
 import type { DataId, Identified } from '../common/bookmark-types'
 import type { SettingName } from '../common/db-names'
 import type { TriggerInput } from './trigger'
@@ -132,7 +135,6 @@ interface TabActivity {
   at?: number
 }
 
-type AIConfig = Parameters<typeof getAIConfigName>[0] & Identified & StoreRecord
 type SortSetting = Record<'local' | 'remote', { prop: string, direction: string }>
 type SyncStatus = Partial<Record<SyncType, StoreRecord>>
 
@@ -267,16 +269,16 @@ export default function initState () {
     // batch input selected tab ids
     _batchInputSelectedTabIds: new Set<string>(),
     aiConfigs: [] as AIConfig[],
-    aiChatHistory: [] as (StoreRecord & Identified)[],
+    aiChatHistory: [] as ChatEntry[],
     agentRunning: false,
     // ask turns and the agent loop compact their conversation when the window
     // gets full; persisted here so the toggle survives a reload
-    // (see components/ai/ai-compress.js)
+    // (see components/ai/ai-compress.ts)
     aiAutoCompress: ls.getItem(aiAutoCompressLsKey) === 'true',
     // live context accounting while an agent loop is running: the agent
     // carries tool schemas and tool results that the session history does
     // not, so it publishes its own figure here (see components/ai/agent.js)
-    aiContextInfo: null as StoreRecord | null,
+    aiContextInfo: null as AIContextInfo | null,
     showChatSessions: false,
 
     // sftp
@@ -424,10 +426,10 @@ export default function initState () {
     tabsHeight: 36,
 
     // widgets
-    widgets: [] as StoreRecord[],
-    widgetInstances: [] as StoreRecord[],
+    widgets: [] as InstalledWidget[],
+    widgetInstances: [] as WidgetInstance[],
     widgetTheme: null as ReturnType<typeof resolveTheme> | null,
-    autoRunWidgets: [] as (StoreRecord & Identified)[],
+    autoRunWidgets: [] as AutoRunWidget[],
     // name of the installed password manager widget, '' without one (the
     // bookmark form shows "Ignore password manager" with one)
     credentialProviderName: '',

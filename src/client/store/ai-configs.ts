@@ -1,25 +1,35 @@
-import { aiConfigDefaults as defaults, isAIConfigMissing } from '../components/ai/ai-config-props.js'
+import { aiConfigDefaults as defaults, isAIConfigMissing, type AIConfig, type AIConfigValues } from '../components/ai/ai-config-props.ts'
 import uid from '../common/uid.ts'
 import { safeGetItemJSON } from '../common/safe-local-storage.ts'
 import { buildInitData } from '../common/init-data.ts'
+import type { DataId } from '../common/bookmark-types'
+import type { ClientStore, NewAIConfig, StoreConfig } from '../types/platform'
+import type { StoreState } from './init-state'
 
-const fields = Object.keys(defaults)
+type AIData = Pick<StoreState, 'aiConfigs' | 'aiChatHistory'>
+type LegacyValues = { [K in keyof AIConfigValues]?: AIConfigValues[K] | null }
+type LegacySettings = Partial<StoreConfig> & LegacyValues
+
+const fields = Object.keys(defaults) as (keyof AIConfigValues)[]
 const historyKey = 'ai_config_history'
-const legacyTurn = entry => 'apiKeyAI' in entry || 'proxyAI' in entry
+const legacyTurn = (entry: AIData['aiChatHistory'][number]) => 'apiKeyAI' in entry || 'proxyAI' in entry
 
 // Older versions also wrote the shipped defaults to general settings on a
 // fresh install. Only an actual configuration should skip first-time setup.
-function hasLegacyConfig (values) {
+function hasLegacyConfig (values: LegacyValues) {
   return fields.some(key => values[key] != null && values[key] !== defaults[key])
 }
 
-function configValues (values, language) {
-  const initial = { ...defaults, languageAI: language }
+function configValues (values: LegacyValues, language: string | undefined) {
+  const initial: NewAIConfig = { ...defaults, languageAI: language }
   if (values.baseURLAI && values.baseURLAI !== defaults.baseURLAI) initial.nameAI = ''
-  return Object.fromEntries(fields.map(key => [key, values[key] ?? initial[key]]))
+  fields.forEach(<K extends keyof AIConfigValues>(key: K) => {
+    initial[key] = values[key] ?? initial[key]
+  })
+  return initial
 }
 
-function findOrAdd (configs, values, language) {
+function findOrAdd (configs: AIConfig[], values: LegacyValues, language: string | undefined) {
   const candidate = configValues(values, language)
   const existing = configs.find(conf => fields.every(key => conf[key] === candidate[key]))
   if (existing) return existing
@@ -28,7 +38,7 @@ function findOrAdd (configs, values, language) {
   return record
 }
 
-function migrateSettings (settings, configs, language, existing) {
+function migrateSettings (settings: LegacySettings, configs: AIConfig[], language: string | undefined, existing?: AIConfig): Partial<StoreConfig> {
   const clean = { ...settings }
   if (!clean.activeAIConfigId && hasLegacyConfig(clean)) {
     const profile = existing || findOrAdd(configs, clean, language)
@@ -39,7 +49,7 @@ function migrateSettings (settings, configs, language, existing) {
 }
 
 export default {
-  newAIConfig () {
+  newAIConfig (): NewAIConfig {
     return { ...defaults, languageAI: window.store.getLangName() }
   },
 
@@ -47,14 +57,14 @@ export default {
     return isAIConfigMissing(window.store.activeAIConfig)
   },
 
-  applyAIConfig (id) {
+  applyAIConfig (id: DataId) {
     const { store } = window
     if (store.aiConfigs.some(conf => conf.id === id)) {
       store.setConfig({ activeAIConfigId: id })
     }
   },
 
-  saveAIConfig (values) {
+  saveAIConfig (values: Partial<AIConfig>) {
     const { store } = window
     const record = { ...configValues(values, store.getLangName()), id: values.id || uid() }
     const first = !store.aiConfigs.length
@@ -67,7 +77,7 @@ export default {
     return record
   },
 
-  deleteAIConfig (id) {
+  deleteAIConfig (id: DataId) {
     const { store } = window
     const wasActive = store.activeAIConfig?.id === id
     store.delItem({ id }, 'aiConfigs')
@@ -76,7 +86,7 @@ export default {
     }
   },
 
-  importLegacyAIConfig (settings) {
+  importLegacyAIConfig (settings: LegacySettings) {
     const { store } = window
     // Old sync files omitted credentials and several provider fields.
     // Reuse a local account only when the endpoint and supplied fields match.
@@ -92,7 +102,7 @@ export default {
     return migrateSettings(settings, store.aiConfigs, store.getLangName(), existing)
   },
 
-  async migrateAIConfigs (ext) {
+  async migrateAIConfigs (ext: AIData): Promise<void> {
     const { store } = window
     const history = safeGetItemJSON(historyKey)
     if (window.et.isWebApp) return migrate(store, ext, history)
@@ -101,7 +111,7 @@ export default {
     // Two windows may both have read the pre-migration snapshot. Serialize
     // the entire migration and check all its sources again inside the lock.
     return navigator.locks.request('electerm-migrate-ai-configs', async () => {
-      const names = ['aiConfigs', 'aiChatHistory']
+      const names = ['aiConfigs', 'aiChatHistory'] as const
       const [settings, payload] = await Promise.all([
         window.pre.runGlobalAsync('readProfile', 'config'),
         window.pre.runGlobalAsync('loadInitData', names)
@@ -111,7 +121,7 @@ export default {
       Object.assign(ext, latest)
       // A peer may already have removed the old fields. Keep this window's
       // local connection settings while replacing the shared preferences.
-      const config = store.config
+      const config: LegacySettings = store.config
       for (const key of fields) delete config[key]
       delete config.activeAIConfigId
       store._config = { ...config, ...settings }
@@ -120,13 +130,13 @@ export default {
   }
 }
 
-async function migrate (store, ext, history) {
+async function migrate (store: ClientStore, ext: AIData, history: unknown) {
   const settings = store.config
   const language = store.getLangName()
   const configs = [...ext.aiConfigs]
   const clean = migrateSettings(settings, configs, language)
   if (Array.isArray(history)) {
-    for (const entry of history) {
+    for (const entry of history as (LegacyValues | null)[]) {
       if (entry?.baseURLAI) findOrAdd(configs, entry, language)
     }
   }
