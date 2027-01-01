@@ -159,6 +159,20 @@ test('copy checks the final name inside existing destination folders', async () 
   assert.deepEqual(writes, [])
 })
 
+test('directory-only paths must never turn into file copies', async () => {
+  const { ftp } = createFtp()
+  const copies = []
+  ftp.copyFile = async (from, to) => copies.push([from, to])
+  for (const suffix of ['/', '/.']) {
+    await assert.rejects(ftp.cp('/site/index.html', '/file.txt' + suffix), /directory/)
+    await assert.rejects(ftp.cp('/file.txt', '/missing' + suffix), /directory/)
+    await assert.rejects(ftp.cp('/file.txt' + suffix, '/new'), /directory/)
+  }
+  assert.deepEqual(copies, [])
+  await ftp.cp('/file.txt', '/site/.')
+  assert.deepEqual(copies, [['/file.txt', '/site/file.txt']])
+})
+
 test('merging a directory never follows a nested destination link', async () => {
   const { ftp, client } = createFtp()
   const list = client.list

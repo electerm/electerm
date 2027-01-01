@@ -13,6 +13,9 @@ const fileTypes = {
   [FileType.SymbolicLink]: 'l'
 }
 
+// path.resolve drops a final slash or "/.", even when the entry is a file.
+const directoryOnly = /(?:^|\/)\.?$/
+
 async function listedEntry (remotePath, client, optional = false) {
   const parent = path.dirname(remotePath)
   const name = path.basename(remotePath)
@@ -192,6 +195,9 @@ class Ftp extends TerminalBase {
         throw new Error(`Cannot copy ${source} into itself: ${dest}`)
       }
       const item = await listedEntry(source, sourceClient)
+      if (directoryOnly.test(from) && item.type !== FileType.Directory) {
+        throw new Error(`Cannot copy: expected a directory at ${from}`)
+      }
       // A real directory inside a linked folder is a valid source. Only
       // inspect the destination ancestors that could redirect a tree copy.
       let base = path.dirname(dest)
@@ -201,6 +207,9 @@ class Ftp extends TerminalBase {
       }
       let target = dest
       let existing = await copyDestination(base, dest, sourceClient)
+      if (directoryOnly.test(to) && (existing?.type ?? item.type) !== FileType.Directory) {
+        throw new Error(`Cannot copy: expected a directory at ${to}`)
+      }
       if (existing?.type === FileType.Directory) {
         target = path.join(dest, path.basename(source))
         if (target === source) throw new Error(`Cannot copy ${source} onto itself`)
