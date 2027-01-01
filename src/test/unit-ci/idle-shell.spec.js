@@ -90,7 +90,7 @@ test('Ctrl+C restores manual input at an unrecognized prompt without replaying s
   const { hasStartupPrompt } = await moduleReady
   const { Terminal } = require('@xterm/headless')
   const { StartupQueue } = await import('../../client/components/terminal/startup-queue.ts')
-  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.ts')
   global.document = { hidden: true }
   window.store = { triggerResize () {} }
   const session = attach('/bin/zsh', '')
@@ -183,7 +183,7 @@ test('a move preserves a tracked idle prompt without marking a submitted command
   const { Terminal } = require('@xterm/headless')
   const { SerializeAddon } = require('@xterm/addon-serialize')
   const { CommandTrackerAddon } = await import('../../client/components/terminal/command-tracker-addon.ts')
-  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.ts')
   const { serializeForMove, restoreMovedScreen } = await import('../../client/components/terminal/terminal-move.js')
   const create = () => {
     const session = attach('/bin/bash', '')
@@ -214,7 +214,7 @@ test('a move preserves a tracked idle prompt without marking a submitted command
 test('a quick command invalidates an old visible prompt before the server echoes anything', async t => {
   const { getIdleShellType } = await moduleReady
   const { Terminal } = require('@xterm/headless')
-  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.ts')
   const session = attach('/bin/bash', 'user@host:~$ ')
   session.startupQueue.running = true
   const terminal = new Terminal({ allowProposedApi: true })
@@ -242,7 +242,7 @@ async function startupSession (t, tab) {
   const { hasStartupPrompt } = await moduleReady
   const { Terminal } = require('@xterm/headless')
   const { StartupQueue } = await import('../../client/components/terminal/startup-queue.ts')
-  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.js')
+  const { default: AttachAddon } = await import('../../client/components/terminal/attach-addon-custom.ts')
   global.document = { hidden: true }
   window.store = { triggerResize () {} }
   const session = attach('/bin/zsh', '')

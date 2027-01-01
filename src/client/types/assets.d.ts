@@ -10,3 +10,5 @@ declare module '@electerm/electerm-resource/res/imgs/*.svg?raw' {
 }
 
 declare module '*.styl' {}
+
+declare module '@xterm/xterm/css/xterm.css' {}

@@ -17,12 +17,13 @@
  *   same `ctrlOrMetaOpenTerminalLink` switch as web links instead of inventing
  *   a second, different rule.
  */
+import type { ILink, ILinkProvider, Terminal } from '@xterm/xterm'
 import fs from '../../common/fs.ts'
 import {
   findPathCandidates,
   readLineCells,
   resolveLocalPath
-} from './local-path-links.js'
+} from './local-path-links.ts'
 
 // A pathological line (say, a column of dates with slashes) must not turn into
 // hundreds of existence checks on hover.
@@ -30,7 +31,24 @@ const maxCandidatesPerLine = 12
 const statCacheLimit = 400
 const statCacheTtl = 5000
 
-export class LocalPathLinkProvider {
+interface LinkOptions {
+  term: Pick<Terminal, 'buffer'>
+  getCwd(): string | undefined
+  openPath(path: string): void
+  shouldActivate?(event: MouseEvent): boolean
+  isWin?: boolean
+  statPath?(path: string): Promise<boolean>
+}
+
+export class LocalPathLinkProvider implements ILinkProvider {
+  declare term: LinkOptions['term']
+  declare getCwd: LinkOptions['getCwd']
+  declare openPath: LinkOptions['openPath']
+  declare shouldActivate: NonNullable<LinkOptions['shouldActivate']>
+  declare isWin: boolean
+  declare statPath: NonNullable<LinkOptions['statPath']>
+  declare cache: Map<string, { exists: boolean, time: number }>
+
   /**
    * @param {object} options
    * @param {object} options.term - the xterm instance
@@ -40,7 +58,7 @@ export class LocalPathLinkProvider {
    * @param {boolean} options.isWin
    * @param {function} [options.statPath] - injectable existence probe
    */
-  constructor ({ term, getCwd, openPath, shouldActivate, isWin = false, statPath }) {
+  constructor ({ term, getCwd, openPath, shouldActivate, isWin = false, statPath }: LinkOptions) {
     this.term = term
     this.getCwd = getCwd
     this.openPath = openPath
@@ -55,7 +73,7 @@ export class LocalPathLinkProvider {
    * same line on every hover, and a local file does not appear or vanish while
    * the pointer sits on it.
    */
-  exists (path) {
+  exists (path: string) {
     const hit = this.cache.get(path)
     if (hit && Date.now() - hit.time < statCacheTtl) {
       return Promise.resolve(hit.exists)
@@ -69,7 +87,7 @@ export class LocalPathLinkProvider {
     })
   }
 
-  provideLinks (bufferLineNumber, callback) {
+  provideLinks (bufferLineNumber: number, callback: Parameters<ILinkProvider['provideLinks']>[1]) {
     const line = this.term?.buffer?.active?.getLine(bufferLineNumber - 1)
     if (!line) {
       return callback(undefined)
@@ -91,7 +109,7 @@ export class LocalPathLinkProvider {
         })
       })
     ).then(list => {
-      const links = []
+      const links: ILink[] = []
       for (const item of list) {
         if (!item) {
           continue
@@ -135,7 +153,7 @@ export class LocalPathLinkProvider {
 // statAsync rejects for anything that is not there, which is exactly the answer
 // we want; `fs.stat` (the callback wrapper in common/fs.js) is not used because
 // it reports an error *and* then dereferences the missing stat object.
-function defaultStatPath (path) {
+function defaultStatPath (path: string) {
   try {
     if (!fs || typeof fs.statAsync !== 'function') {
       return Promise.resolve(false)

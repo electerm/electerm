@@ -3,17 +3,32 @@ export const webglCircuitStates = Object.freeze({
   tripped: 'TRIPPED'
 })
 
-export function createWebglCircuitBreaker ({ onListenerError = () => {} } = {}) {
-  let state = webglCircuitStates.healthy
+export type WebglCircuitState = typeof webglCircuitStates[keyof typeof webglCircuitStates]
+type CircuitEvent = 'tripped' | 'reset'
+type CircuitListener = (event: {
+  type: CircuitEvent
+  snapshot: { state: WebglCircuitState, generation: number, reason: string | null }
+}) => void
+
+declare global {
+  export interface Window {
+    __terminalWebglDiagnostic?: Readonly<{ circuitState: WebglCircuitState, generation: number }>
+  }
+}
+
+export function createWebglCircuitBreaker ({ onListenerError = () => {} }: {
+  onListenerError?(error: unknown): void
+} = {}) {
+  let state: WebglCircuitState = webglCircuitStates.healthy
   let generation = 0
-  let reason = null
-  const listeners = new Set()
+  let reason: string | null = null
+  const listeners = new Set<CircuitListener>()
 
   function getSnapshot () {
     return { state, generation, reason }
   }
 
-  function emit (type) {
+  function emit (type: CircuitEvent) {
     const event = { type, snapshot: getSnapshot() }
     for (const listener of [...listeners]) {
       try {
@@ -43,7 +58,7 @@ export function createWebglCircuitBreaker ({ onListenerError = () => {} } = {}) 
       emit('reset')
       return true
     },
-    subscribe (listener) {
+    subscribe (listener: CircuitListener) {
       listeners.add(listener)
       return {
         dispose: () => listeners.delete(listener)
@@ -58,21 +73,13 @@ const webglCircuit = createWebglCircuitBreaker({
 
 export const getWebglCircuitSnapshot = () => webglCircuit.getSnapshot()
 export const isWebglAllowed = () => webglCircuit.isWebglAllowed()
-export const tripWebglCircuit = reason => webglCircuit.trip(reason)
+export const tripWebglCircuit = (reason?: string) => webglCircuit.trip(reason)
 export const resetWebglCircuit = () => webglCircuit.reset()
-export const subscribeWebglCircuit = listener => webglCircuit.subscribe(listener)
+export const subscribeWebglCircuit = (listener: CircuitListener) => webglCircuit.subscribe(listener)
 
 if (typeof window !== 'undefined') {
-  const diagnostic = {}
-  Object.defineProperties(diagnostic, {
-    circuitState: {
-      enumerable: true,
-      get: () => getWebglCircuitSnapshot().state
-    },
-    generation: {
-      enumerable: true,
-      get: () => getWebglCircuitSnapshot().generation
-    }
+  window.__terminalWebglDiagnostic = Object.freeze({
+    get circuitState () { return getWebglCircuitSnapshot().state },
+    get generation () { return getWebglCircuitSnapshot().generation }
   })
-  window.__terminalWebglDiagnostic = Object.freeze(diagnostic)
 }

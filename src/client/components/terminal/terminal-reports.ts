@@ -1,6 +1,6 @@
 const ESC = String.fromCharCode(27)
 
-export function isTerminalReport (data) {
+export function isTerminalReport (data: unknown) {
   if (typeof data !== 'string' || !data.startsWith(ESC)) return false
   const report = data.slice(1)
   // xterm answers queries via onData while parsing the write. Match only
@@ -34,7 +34,7 @@ const MAX_OSC633_CARRY = 8192
 // what proves the prompt hook is live AND reporting a path. A lone prompt
 // marker (`A`) ends the hiding window (the hook is talking) but does not
 // confirm the injection - the two questions are deliberately separate.
-export function findOsc633Frame (buf) {
+export function findOsc633Frame (buf: string) {
   let start = -1
   let lastEnd = 0
   let hasCwd = false
@@ -74,7 +74,7 @@ export function findOsc633Frame (buf) {
 // rest has not arrived yet: an unterminated prefix, or a proper prefix of
 // the prefix itself (the chunk ended mid-`ESC]633;`). Carried into the next
 // chunk so a frame split at any byte boundary is still recognised.
-export function osc633PartialTail (buf) {
+export function osc633PartialTail (buf: string) {
   const i = buf.lastIndexOf(OSC633_PREFIX)
   if (i !== -1 && buf.length - i <= MAX_OSC633_CARRY) {
     return buf.slice(i)

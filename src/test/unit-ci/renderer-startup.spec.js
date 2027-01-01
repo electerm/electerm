@@ -84,7 +84,7 @@ test('concurrent terminals wait for the stylesheet even when xterm JS is ready',
     }
   })
   t.after(() => hook.deregister())
-  const { loadTerminal } = await import('../../client/components/terminal/xterm-loader.js')
+  const { loadTerminal } = await import('../../client/components/terminal/xterm-loader.ts')
   const first = loadTerminal()
   await js.promise
   const second = loadTerminal()
@@ -120,7 +120,7 @@ test('only default desktop terminals preload xterm and still handle failed impor
     }
   })
   t.after(() => hook.deregister())
-  const { preloadDefaultTerminal, loadAttachAddon, loadTerminalDependencies } = await import('../../client/components/terminal/xterm-loader.js?default-tab')
+  const { preloadDefaultTerminal, loadAttachAddon, loadTerminalDependencies } = await import('../../client/components/terminal/xterm-loader.ts?default-tab')
   const store = { hasNodePty: true, _config: { initDefaultTabOnStart: true } }
   window.et.isWebApp = true
   await preloadDefaultTerminal(store)
@@ -160,7 +160,7 @@ test('a failed speculative stylesheet load still reaches the first terminal', as
     }
   })
   t.after(() => hook.deregister())
-  const loader = await import('../../client/components/terminal/xterm-loader.js?failed-css')
+  const loader = await import('../../client/components/terminal/xterm-loader.ts?failed-css')
   await loader.preloadDefaultTerminal({ hasNodePty: true, _config: { initDefaultTabOnStart: true } })
   await assert.rejects(loader.loadTerminalDependencies(), /stylesheet failed/)
   assert.equal(styles, 1)

@@ -1,6 +1,28 @@
+import type { ClientStore } from '../../types/platform'
+
+// Keep the constructors optional until their individual lazy chunks resolve.
+interface XtermAddons {
+  Terminal?: typeof import('@xterm/xterm').Terminal
+  FitAddon?: typeof import('@xterm/addon-fit').FitAddon
+  AttachAddon?: typeof import('@xterm/addon-attach').AttachAddon
+  WebLinksAddon?: typeof import('@xterm/addon-web-links').WebLinksAddon
+  WebglAddon?: typeof import('@xterm/addon-webgl').WebglAddon
+  SearchAddon?: typeof import('@xterm/addon-search').SearchAddon
+  LigaturesAddon?: typeof import('@xterm/addon-ligatures').LigaturesAddon
+  Unicode11Addon?: typeof import('@xterm/addon-unicode11').Unicode11Addon
+  ImageAddon?: typeof import('@xterm/addon-image').ImageAddon
+  SerializeAddon?: typeof import('@xterm/addon-serialize').SerializeAddon
+}
+
+declare global {
+  export interface Window {
+    xtermAddons: XtermAddons
+  }
+}
+
 window.xtermAddons = window.xtermAddons || {}
 
-let terminalStyles
+let terminalStyles: Promise<unknown> | undefined
 
 export function loadTerminalDependencies (enableTerminalImage = false) {
   return Promise.all([
@@ -14,7 +36,7 @@ export function loadTerminalDependencies (enableTerminalImage = false) {
   ])
 }
 
-export function preloadDefaultTerminal (store) {
+export function preloadDefaultTerminal (store: Pick<ClientStore, 'hasNodePty' | '_config'>) {
   if (window.et.isWebApp || !store.hasNodePty) return
   const { initDefaultTabOnStart, restoreSessionOnStart, onStartSessions } = store._config
   if (!initDefaultTabOnStart || restoreSessionOnStart || onStartSessions?.length) return

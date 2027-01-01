@@ -1,4 +1,4 @@
-import { logTerminalRender } from '../terminal-render-diagnostics.mjs'
+import { logTerminalRender } from '../terminal-render-diagnostics.mts'
 import { throttle } from 'lodash-es'
 import { resizeTerm } from '../terminal-apis.ts'
 import { pendingTabMoves } from '../../common/ref.ts'
@@ -9,7 +9,7 @@ import { isMac } from '../../../common/platform.ts'
 import {
   invalidateWebglGlyphTextures,
   refreshTerminalAfterWindowFocus
-} from '../terminal-render-recovery.mjs'
+} from '../terminal-render-recovery.mts'
 
 /**
  * Sizing: fitting the terminal into its (possibly hidden) container, font

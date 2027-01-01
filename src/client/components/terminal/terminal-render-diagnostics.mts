@@ -1,7 +1,44 @@
 // The enum values come from the sibling modules instead of being restated
 // here, so they cannot drift. Both are import-free, so there is no cycle.
-import { rendererStates } from './terminal-render-lifecycle.mjs'
-import { webglCircuitStates } from './terminal-webgl-circuit-breaker.mjs'
+import { rendererStates, type RendererState } from './terminal-render-lifecycle.mts'
+import { webglCircuitStates, type WebglCircuitState } from './terminal-webgl-circuit-breaker.mts'
+import type { RendererAddon } from './terminal-render-recovery.mts'
+import type { Terminal } from '@xterm/xterm'
+
+interface RenderOwner {
+  term?: Pick<Terminal, 'rows' | 'cols'> & {
+    _core?: {
+      _renderService?: {
+        _renderer?: { value?: object }
+        _isPaused?: boolean
+        _needsFullRefresh?: boolean
+      }
+      coreService?: { decPrivateModes?: { synchronizedOutput?: boolean } }
+    }
+  }
+  domRef?: { current: globalThis.HTMLElement | null }
+  props?: { tab?: { id: string }, activeTabId?: string }
+  onClose?: boolean
+  rendererState?: RendererState
+  rendererGeneration?: number
+  webglCircuitState?: WebglCircuitState
+  webglAddon?: RendererAddon | null
+}
+
+const detailFlags = ['shouldFocus', 'invalidated', 'intentionalRelease'] as const
+type RenderDetails = Partial<Record<typeof detailFlags[number], boolean>> & { reason?: string }
+
+interface RenderRecord extends RenderDetails {
+  schema: number
+  build: string
+  run: string
+  seq: number
+  time: string
+  terminal: number | null
+  event: string
+  state: ReturnType<typeof snapshot> | { snapshotUnavailable: true }
+  errorType?: string
+}
 
 /**
  * Renderer diagnostics are a development aid, not telemetry.
@@ -28,12 +65,12 @@ const enabled = readDebugFlag()
 
 // Identifiers are only valid for this page lifetime and never carry a real
 // session id, host, command or terminal content.
-const ids = new WeakMap()
+const ids = new WeakMap<object, number>()
 let nextId = 0
 let sequence = 0
 const run = Date.now().toString(36)
-const number = value => Number.isFinite(value) ? value : null
-const flag = value => typeof value === 'boolean' ? value : null
+const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null
+const flag = (value: unknown) => typeof value === 'boolean' ? value : null
 // Only the fixed enums below are allowed through: a caller can never get an
 // arbitrary string of its own into a record.
 const allowedReasons = new Set([
@@ -55,16 +92,16 @@ const allowedReasons = new Set([
 ])
 // Same for the state fields: a hostname or an error message stuffed into one
 // of them still never reaches the log.
-const allowedRendererStates = new Set(Object.values(rendererStates))
-const allowedCircuitStates = new Set(Object.values(webglCircuitStates))
+const allowedRendererStates = new Set<RendererState | undefined>(Object.values(rendererStates))
+const allowedCircuitStates = new Set<WebglCircuitState | undefined>(Object.values(webglCircuitStates))
 
-function idFor (object) {
+function idFor (object?: object) {
   if (!object || typeof object !== 'object') return null
   if (!ids.has(object)) ids.set(object, ++nextId)
-  return ids.get(object)
+  return ids.get(object) ?? null
 }
 
-function snapshot (owner) {
+function snapshot (owner: RenderOwner) {
   const term = owner.term
   const renderer = owner.webglAddon?._renderer
   const gl = renderer?._gl
@@ -82,14 +119,14 @@ function snapshot (owner) {
     // Read this as rough progress only: the lifecycle's setState() does not
     // call back when the state is unchanged while generation still increments,
     // so it can lag one or two decisions (see invalidate() in
-    // terminal-render-lifecycle.mjs). rendererState / circuitState are always
+    // terminal-render-lifecycle.mts). rendererState / circuitState are always
     // accurate.
     rendererGeneration: number(owner.rendererGeneration),
     circuitState: allowedCircuitStates.has(owner.webglCircuitState) ? owner.webglCircuitState : null,
     active: owner.props?.tab?.id != null
       ? owner.props.tab.id === owner.props.activeTabId
       : null,
-    visible: !!(element?.clientWidth > 0 && element?.clientHeight > 0),
+    visible: !!element && element.clientWidth > 0 && element.clientHeight > 0,
     documentHidden: flag(doc?.hidden),
     documentFocused: doc?.hasFocus?.() ?? null,
     dpr: number(win?.devicePixelRatio),
@@ -116,7 +153,7 @@ function snapshot (owner) {
   }
 }
 
-const consoleSink = line => console.info(line)
+const consoleSink = (line: string) => console.info(line)
 
 /**
  * @param {object} owner the terminal component instance
@@ -126,7 +163,7 @@ const consoleSink = line => console.info(line)
  * @param {(line: string) => void} emit sink, overridable so tests can record
  *   without a build flag
  */
-export function logTerminalRender (owner, event, details = {}, emit = consoleSink) {
+export function logTerminalRender (owner: RenderOwner, event: string, details: RenderDetails & { error?: unknown } = {}, emit = consoleSink) {
   // A caller-supplied sink means "record this", which is how the unit tests
   // exercise the formatter on a non-dev build. The gate only applies to the
   // default console sink, so a production build exits here before taking any
@@ -135,13 +172,13 @@ export function logTerminalRender (owner, event, details = {}, emit = consoleSin
   // Diagnostics must never break a recovery path. Whitelisted fields only:
   // props and errors are never expanded.
   try {
-    let state
+    let state: RenderRecord['state']
     try {
       state = snapshot(owner)
     } catch (_) {
       state = { snapshotUnavailable: true }
     }
-    const record = {
+    const record: RenderRecord = {
       schema: 1,
       build: 'glyph-recovery-diag-1',
       run,
@@ -151,16 +188,18 @@ export function logTerminalRender (owner, event, details = {}, emit = consoleSin
       event,
       state
     }
-    for (const key of ['shouldFocus', 'invalidated', 'intentionalRelease']) {
+    for (const key of detailFlags) {
       if (typeof details[key] === 'boolean') record[key] = details[key]
     }
-    if (details.error) {
-      record.errorType = ['TypeError', 'RangeError', 'ReferenceError', 'Error'].includes(details.error.name)
-        ? details.error.name
+    const { error, reason } = details
+    if (error) {
+      const name = typeof error === 'object' && 'name' in error ? error.name : undefined
+      record.errorType = typeof name === 'string' && ['TypeError', 'RangeError', 'ReferenceError', 'Error'].includes(name)
+        ? name
         : 'Error'
     }
-    if (allowedReasons.has(details.reason)) {
-      record.reason = details.reason
+    if (reason && allowedReasons.has(reason)) {
+      record.reason = reason
     }
     emit('[terminal-render] ' + JSON.stringify(record))
   } catch (_) {}

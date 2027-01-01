@@ -1,7 +1,7 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const load = () => import('../../client/components/terminal/local-path-links.js')
+const load = () => import('../../client/components/terminal/local-path-links.ts')
 
 const win = { isWin: true }
 const posix = { isWin: false }
@@ -198,6 +198,19 @@ describe('terminal line cells', () => {
       }
       return null
     }
+  })
+
+  test('uses xterm columns for path offsets after emoji and combined characters', async () => {
+    const { findPathCandidates, readLineCells } = await load()
+    const line = makeLine([
+      { text: '😀', wide: true }, { text: 'e\u0301' }, { text: ' ' },
+      { text: '/' }, { text: 'a' }, { text: '😀', wide: true }, { text: 'b' }
+    ])
+    const { text, cells } = readLineCells(line)
+    const [candidate] = findPathCandidates(text)
+    assert.equal(candidate.text, '/a😀b')
+    assert.equal(cells[candidate.start], 4)
+    assert.equal(cells[candidate.end - 1], 8)
   })
 
   test('maps a character index back to its cell column', async () => {

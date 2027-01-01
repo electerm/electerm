@@ -30,11 +30,11 @@ import { hasStartupPrompt } from './idle-shell.ts'
 import { TerminalComponent } from './mixins/index.js'
 import { clearNeedsInteractiveInput } from './interactive-prompt-state.js'
 import { shouldOpenContextMenu } from '../../common/right-click-behavior.ts'
-import { logTerminalRender } from './terminal-render-diagnostics.mjs'
+import { logTerminalRender } from './terminal-render-diagnostics.mts'
 import {
   getWebglCircuitSnapshot,
   subscribeWebglCircuit
-} from './terminal-webgl-circuit-breaker.mjs'
+} from './terminal-webgl-circuit-breaker.mts'
 
 const e = window.translate
 

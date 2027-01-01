@@ -4,7 +4,7 @@ import { isWin, rendererTypes } from '../../../common/constants.ts'
 import {
   getWebglCircuitSnapshot,
   resetWebglCircuit
-} from '../terminal-webgl-circuit-breaker.mjs'
+} from '../terminal-webgl-circuit-breaker.mts'
 
 /**
  * Reacting to config changes that cannot be handled by a re-render: they need

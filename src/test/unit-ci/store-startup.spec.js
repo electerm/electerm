@@ -11,7 +11,7 @@ async function setup (pre = {}) {
   const window = { store, pre, et: {} }
   const { default: actions, addTabFromCommandLine } = await load.loadStoreModule('load-data', window, {
     '../common/constants': { infoTabs: { cmd: 'cmd' }, statusMap: { processing: 'processing' } },
-    '../components/terminal/xterm-loader.js': { preloadDefaultTerminal () {} },
+    '../components/terminal/xterm-loader.ts': { preloadDefaultTerminal () {} },
     '../common/fetch-from-server': { initWsCommon: async () => {} },
     '../common/id-with-stamp': () => 'new',
     '../common/parse-int10': require('../../client/common/parse-int10.ts').default,

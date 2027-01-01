@@ -1,7 +1,7 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const loadAddon = () => import('../../client/components/terminal/highlight-addon.js')
+const loadAddon = () => import('../../client/components/terminal/highlight-addon.ts')
 
 const RED = '\u001b[31m'
 const GREEN = '\u001b[32m'

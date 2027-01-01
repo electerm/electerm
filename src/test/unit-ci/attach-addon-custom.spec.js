@@ -9,7 +9,7 @@ global.window.store = { triggerResize () {} }
 // hand output to the terminal and read the buffer straight back.
 global.document = global.document || { hidden: true }
 
-const loadModule = () => import('../../client/components/terminal/attach-addon-custom.js')
+const loadModule = () => import('../../client/components/terminal/attach-addon-custom.ts')
 
 async function expectTerminal (t, tab = {}, term = { write (data, done) { done?.() } }) {
   const { default: AttachAddon } = await loadModule()
@@ -40,6 +40,19 @@ test('ConPTY reports leave idle input alone without clearing a history recall', 
   addon.sendToServer('\x1b[A')
   addon.sendToServer('\x1b[2;25R')
   assert.equal(addon._pendingInputUnknown, true)
+})
+
+test('xterm binary mouse reports reach the socket byte for byte', async t => {
+  const { default: AttachAddon } = await loadModule()
+  const term = new (require('@xterm/xterm').Terminal)()
+  const sent = []
+  const socket = Object.assign(new EventTarget(), { readyState: 1, send: data => sent.push(data) })
+  const addon = new AttachAddon(term, socket)
+  t.after(() => { addon.dispose(); term.dispose() })
+  await addon.activate()
+  term._core.coreService.triggerBinaryEvent('\x1b[M \x80\xff')
+  assert.deepEqual(sent, [Uint8Array.of(27, 91, 77, 32, 128, 255)])
+  assert.equal(addon._pendingInputLength, 0)
 })
 
 test('terminal query replies bypass the startup gate while ordinary commands stay buffered', async t => {
@@ -1000,7 +1013,7 @@ test('drain waits for queued writes and exit sends the final coalesced text', as
 test('a drain inside an OSC title does not highlight its continuation as screen text', async t => {
   const { Terminal } = require('@xterm/xterm')
   const { default: AttachAddon } = await loadModule()
-  const { KeywordHighlighterAddon } = await import('../../client/components/terminal/highlight-addon.js')
+  const { KeywordHighlighterAddon } = await import('../../client/components/terminal/highlight-addon.ts')
   const term = new Terminal()
   term.loadAddon(new KeywordHighlighterAddon([{ keyword: 'server' }], undefined, true))
   const addon = new AttachAddon(term, {})
@@ -1752,8 +1765,7 @@ describe('session keepalive', () => {
     const forwarded = []
     addon._sendData = (data) => forwarded.push(data)
     try {
-      // Mouse report in the default (X10) encoding, which xterm delivers
-      // through terminal.onBinary as a Uint8Array.
+      // The onBinary adapter forwards X10 mouse reports as byte arrays.
       const report = new Uint8Array([27, 91, 77, 32, 33, 33])
       assert.doesNotThrow(() => addon.sendToServer(report))
       assert.equal(forwarded.length, 1, 'the report must still reach the socket')

@@ -13,11 +13,11 @@ import { createTerm, resizeTerm } from '../terminal-apis.ts'
 import { ZmodemClient } from '../zmodem-client.js'
 import { TrzszClient } from '../trzsz-client.js'
 import { XmodemClient } from '../xmodem-client.js'
-import { loadAttachAddon, loadWebLinksAddon } from '../xterm-loader.js'
+import { loadAttachAddon, loadWebLinksAddon } from '../xterm-loader.ts'
 import { openTerminalSocket, ownSession, releaseSession, releaseUnusedSession } from '../terminal-transport.ts'
 import { bindTerminalSocket, installSocketSender, listenForSessionStatus } from '../terminal-socket-events.js'
 import { scheduleReconnect, cancelReconnect } from '../terminal-reconnect.js'
-import { KeywordHighlighterAddon } from '../highlight-addon.js'
+import { KeywordHighlighterAddon } from '../highlight-addon.ts'
 import {
   createTerminalReloadState,
   getAlternateBufferSnapshot,

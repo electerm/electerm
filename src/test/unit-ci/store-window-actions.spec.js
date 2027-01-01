@@ -49,7 +49,7 @@ test('focus recovers every pane and a modal receives selection exclusively', asy
     '../components/common/ref': {
       getTerminalRef: () => ({ term: { selectAll: () => calls.push('terminal') } })
     },
-    '../components/terminal/terminal-render-recovery.mjs': {
+    '../components/terminal/terminal-render-recovery.mts': {
       recoverVisibleTerminals: (ids, getRef, active) => calls.push([...ids, active])
     }
   }, { document })

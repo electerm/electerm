@@ -1,11 +1,19 @@
+export type DecoderPending = number | boolean | { shifted: boolean, prefix: string }
+
+export interface DecoderState {
+  decoder: TextDecoder
+  _trackedDecoder?: TextDecoder
+  _decoderPending?: DecoderPending
+}
+
 const ESC = String.fromCharCode(27)
 
 // A streaming TextDecoder does not expose its pending bytes. Track only
 // how many continuation bytes the trailing UTF-8 character still needs.
-function missingUtf8Bytes (bytes, previous) {
+function missingUtf8Bytes (bytes: Uint8Array, previous: DecoderPending = 0) {
   let i = bytes.length - 1
   while (i >= 0 && bytes.length - i <= 3 && (bytes[i] & 0xc0) === 0x80) i--
-  if (i < 0) return Math.max(0, previous - bytes.length)
+  if (i < 0) return Math.max(0, (typeof previous === 'number' ? previous : 0) - bytes.length)
   const lead = bytes[i]
   if (lead < 0xc2 || lead > 0xf4) return 0
   const size = lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4
@@ -19,8 +27,9 @@ const multibyteEncodings = new Set([
 // ISO-2022-JP stays shifted until ESC ( B. Keep the current shift while
 // waiting for a designation, since an unrelated ANSI escape leaves it intact.
 const ISO2022_SHIFTS = new Set(['\x1b(J', '\x1b(I', '\x1b$@', '\x1b$B'])
-function iso2022State (bytes, previous) {
-  let { shifted = false, prefix = '' } = previous
+function iso2022State (bytes: Uint8Array, previous?: DecoderPending) {
+  let shifted = typeof previous === 'object' && previous.shifted
+  let prefix = typeof previous === 'object' ? previous.prefix : ''
   for (let i = 0; i < bytes.length; i++) {
     if (!prefix) {
       i = bytes.indexOf(0x1b, i)
@@ -38,7 +47,7 @@ function iso2022State (bytes, previous) {
 // Track carry on the owner of this decoder. A live serial encoding
 // change replaces the decoder, so its predecessor's carry no longer applies.
 // Only desktop sessions can move a running terminal to another window.
-export function decodeTerminalBytes (data, state, desktop) {
+export function decodeTerminalBytes (data: ArrayBuffer | Uint8Array, state: DecoderState, desktop: boolean) {
   // Decode in streaming mode: slow SSH servers (e.g. embedded router
   // CLIs) often deliver a multi-byte UTF-8 char (CJK = 3 bytes) split
   // across TCP segments, and the server-side idle fast path may forward

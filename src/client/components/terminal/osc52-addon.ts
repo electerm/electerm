@@ -20,13 +20,18 @@
  *      this reason. See GHSA-wv8h-9mm4-9h33.
  */
 
-export class Osc52Addon {
+import type { IDisposable, ITerminalAddon, Terminal } from '@xterm/xterm'
+
+export class Osc52Addon implements ITerminalAddon {
+  declare terminal?: Terminal | null
+  declare _disposables: IDisposable[]
+
   constructor () {
     this.terminal = undefined
     this._disposables = []
   }
 
-  activate (terminal) {
+  activate (terminal: Terminal) {
     this.terminal = terminal
 
     if (terminal.parser && terminal.parser.registerOscHandler) {
@@ -50,7 +55,7 @@ export class Osc52Addon {
    * @param {string} data - The OSC data after "52;"
    * @returns {boolean} Whether the sequence was handled
    */
-  _handleOsc52 (data) {
+  _handleOsc52 (data: string) {
     if (!data) return false
 
     // Parse: Pc;Pd where Pc is selection target and Pd is payload
@@ -84,7 +89,7 @@ export class Osc52Addon {
    * Handle clipboard write request (ESC]52;c;<base64> BEL)
    * Decodes base64 content and writes to system clipboard
    */
-  _handleWriteRequest (base64Data) {
+  _handleWriteRequest (base64Data: string) {
     try {
       const text = this._decodeBase64(base64Data)
       if (text) {
@@ -99,7 +104,7 @@ export class Osc52Addon {
   /**
    * Decode a base64 string (handles UTF-8 properly)
    */
-  _decodeBase64 (base64) {
+  _decodeBase64 (base64: string) {
     const binary = atob(base64)
     const bytes = new Uint8Array(binary.length)
     for (let i = 0; i < binary.length; i++) {

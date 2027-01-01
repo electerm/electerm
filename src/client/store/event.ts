@@ -3,7 +3,7 @@
  */
 
 import { getTerminalRef } from '../components/common/ref'
-import { recoverVisibleTerminals } from '../components/terminal/terminal-render-recovery.mjs'
+import { recoverVisibleTerminals } from '../components/terminal/terminal-render-recovery.mts'
 import type { StoreState } from './init-state'
 
 type PaneKey = Extract<keyof StoreState, `activeTabId${number}`>

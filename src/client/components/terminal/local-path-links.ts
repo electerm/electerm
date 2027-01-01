@@ -19,6 +19,8 @@
 // would want to open: quotes, redirection, pipes, backticks. A quoted string is
 // one token, so `"C:\Program Files\a.ts"` survives its spaces - an *unquoted*
 // path with a space is ambiguous and is not guessed at.
+import type { IBufferLine } from '@xterm/xterm'
+
 const tokenRe = /"[^"]*"|'[^']*'|[^\s"'`<>|]+/g
 
 const trailingPunctuationRe = /[.,;:!?]+$/
@@ -34,7 +36,7 @@ const winAbsoluteRe = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/
 
 const winRootRelativeRe = /^[\\/](?![\\/])/
 
-function countChar (str, char) {
+function countChar (str: string, char: string) {
   let n = 0
   for (let i = 0; i < str.length; i++) {
     if (str[i] === char) n++
@@ -47,7 +49,7 @@ function countChar (str, char) {
  * `(src/a.ts)`, a sentence comma or full stop. A closing bracket is kept when
  * the token itself opened it, so `C:\Program Files (x86)` survives.
  */
-export function trimPathToken (token) {
+export function trimPathToken (token: string) {
   let out = token.replace(leadingBracketsRe, '').replace(trailingPunctuationRe, '')
   const pairs = [['(', ')'], ['[', ']'], ['{', '}']]
   let changed = true
@@ -73,7 +75,7 @@ export function trimPathToken (token) {
  * bare word is not a path, and linkifying every word of every line would make
  * the terminal unusable and cost one existence check per word.
  */
-export function isPathLike (token, { isWin = false } = {}) {
+export function isPathLike (token: string, { isWin = false } = {}) {
   // `~` needs shell expansion we do not have, on every platform
   if (!token || token.startsWith('~') || urlRe.test(token)) {
     return false
@@ -93,7 +95,7 @@ export function isPathLike (token, { isWin = false } = {}) {
  * Split a path into its root and its segments, keeping `.`/`..` for the caller
  * to collapse. Windows keeps the drive (`D:`) or the UNC prefix (`\\srv\share`).
  */
-function splitLocalPath (value, isWin) {
+function splitLocalPath (value: string, isWin: boolean) {
   if (isWin) {
     const uncMatch = /^\\\\+([^\\/]+)[\\/]+([^\\/]+)/.exec(value)
     if (uncMatch) {
@@ -127,7 +129,7 @@ function splitLocalPath (value, isWin) {
  * Only used to build the path we are about to stat/open, so the OS does the
  * final resolution; a path this cannot make sense of simply will not exist.
  */
-export function normalizeLocalPath (value, { isWin = false } = {}) {
+export function normalizeLocalPath (value: string, { isWin = false } = {}) {
   if (typeof value !== 'string' || !value) {
     return ''
   }
@@ -155,7 +157,7 @@ export function normalizeLocalPath (value, { isWin = false } = {}) {
   return body
 }
 
-export function isAbsoluteLocalPath (value, { isWin = false } = {}) {
+export function isAbsoluteLocalPath (value: string, { isWin = false } = {}) {
   if (typeof value !== 'string' || !value) {
     return false
   }
@@ -169,7 +171,7 @@ export function isAbsoluteLocalPath (value, { isWin = false } = {}) {
  * Absolute path for a token, or '' when it cannot be resolved (a relative path
  * with no cwd to resolve against - no shell integration, no start directory).
  */
-export function resolveLocalPath (token, cwd, { isWin = false } = {}) {
+export function resolveLocalPath (token: string, cwd: string, { isWin = false } = {}) {
   if (isAbsoluteLocalPath(token, { isWin })) {
     return normalizeLocalPath(token, { isWin })
   }
@@ -188,7 +190,7 @@ export function resolveLocalPath (token, cwd, { isWin = false } = {}) {
  * `file://server/share/a.ts` for a UNC share. Returns '' for anything else, so
  * a stray scheme never reaches the file manager.
  */
-export function fileUrlToPath (url, { isWin = false } = {}) {
+export function fileUrlToPath (url: string, { isWin = false } = {}) {
   if (typeof url !== 'string' || !/^file:\/\//i.test(url)) {
     return ''
   }
@@ -237,9 +239,9 @@ export function fileUrlToPath (url, { isWin = false } = {}) {
  * @param {object} line - an xterm IBufferLine
  * @returns {{text: string, cells: number[]}}
  */
-export function readLineCells (line) {
+export function readLineCells (line: IBufferLine) {
   const chars = []
-  const cells = []
+  const cells: number[] = []
   if (!line || typeof line.getCell !== 'function') {
     return { text: '', cells }
   }
@@ -256,7 +258,10 @@ export function readLineCells (line) {
     }
     const text = cell.getChars()
     chars.push(text || ' ')
+    // The regexp offsets are UTF-16 indices. An emoji or a combining
+    // sequence can span multiple indices inside a single xterm cell.
     cells.push(x)
+    for (let i = 1; i < text.length; i++) cells.push(x)
   }
   return {
     text: chars.join(''),
@@ -272,7 +277,7 @@ export function readLineCells (line) {
  * @param {object} options
  * @returns {Array<{text: string, start: number, end: number}>}
  */
-export function findPathCandidates (text, { isWin = false } = {}) {
+export function findPathCandidates (text: string, { isWin = false } = {}) {
   if (!text) {
     return []
   }

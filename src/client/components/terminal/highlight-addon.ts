@@ -1,3 +1,23 @@
+import type { ITerminalAddon, IUnicodeVersionProvider, Terminal } from '@xterm/xterm'
+import type { Keyword } from '../../common/keyword-presets.ts'
+import type { TerminalSnapshot } from '../../types/tab-move'
+
+type HighlightState = NonNullable<TerminalSnapshot['highlights']>
+type Rules = readonly Partial<Keyword>[]
+type UnicodeService = Pick<IUnicodeVersionProvider, 'wcwidth'>
+type Write = Terminal['write']
+
+interface HighlightTerminal extends Pick<Terminal, 'write' | 'resize'> {
+  displayRaw?: boolean
+  _core?: { unicodeService?: UnicodeService }
+}
+
+interface PendingResize {
+  cols: number
+  rows: number
+  writes: Parameters<Write>[]
+}
+
 // xterm checks its time budget only between writes. Split after formatting
 // so a busy pane cannot monopolize the renderer for an entire merged batch.
 const writeSize = 8 * 1024
@@ -43,13 +63,13 @@ const rgbPair = new RegExp('^(38' + rgb.source + ')(?:;48' + rgb.source + ')?$')
 // xterm keeps 32 parameters, 32 subparameters and clamps numbers to int32.
 // Normalize only long sequences. In a split control, retain a trailing separator
 // for overflow so the next fragment cannot extend the last accepted number.
-function controlBody (match, partial = false) {
+function controlBody (match: RegExpExecArray, partial = false) {
   const raw = match[0].slice((match[3] || match[4]).length)
   const body = hasEmbedded.test(raw) ? raw.replace(embedded, '') : raw
   return normalizeParams(body, partial)
 }
 
-function normalizeParams (body, partial = false) {
+function normalizeParams (body: string, partial = false) {
   if (body.length < 32 || (body.length <= 96 && !/^(?:[^:]*:){33}/.test(body) && !/\d{10}/.test(body))) return body
   if (!/^\??[\d;:]*!?$/.test(body)) return ' '
   const suffix = body.endsWith('!') ? '!' : ''
@@ -68,9 +88,10 @@ function normalizeParams (body, partial = false) {
   return params.join(';') + (partial && overflow ? ';' : '') + suffix
 }
 
-function nextColor (params, color) {
+function nextColor (params: string) {
   if (!params || params === '0') return defaultColor
   if (/^(3[0-79]|9[0-7])$/.test(params)) return params
+  let color: string | undefined
   const list = params.split(';', 32)
   for (let i = 0; i < list.length; i++) {
     const param = list[i]
@@ -96,7 +117,7 @@ function nextColor (params, color) {
 
 // The active xterm Unicode provider decides which marks occupy their own cell.
 // The fallback also supports standalone formatting without a terminal.
-function joinsCell (code, unicode) {
+function joinsCell (code: number | undefined, unicode?: UnicodeService | null) {
   if (code === undefined || code < 0xa0) return false
   if (code === 0xfeff || code === 0xad) return true
   if (unicode?.wcwidth) return unicode.wcwidth(code) === 0
@@ -106,11 +127,11 @@ function joinsCell (code, unicode) {
 // A restoring SGR clears xterm's preceding character, making an immediately
 // following REP a no-op. Seed it again in the program's color, then let xterm
 // handle the remaining count. Never expand the count into a string.
-function repeatAfterRestore (content, params, color, unicode) {
+function repeatAfterRestore (content: string, params: string, color: string, unicode?: UnicodeService | null) {
   if (!/^[\d;:]*$/.test(params)) return ''
   let last = ''
   for (const char of content) {
-    const code = char.codePointAt(0)
+    const code = char.codePointAt(0)!
     if (code === 0xad || code === 0xfeff || code === 0x7f) continue
     if (code < 32 || (code >= 0x80 && code < 0xa0)) last = ''
     else if (joinsCell(code, unicode)) last += char
@@ -122,8 +143,32 @@ function repeatAfterRestore (content, params, color, unicode) {
   return last + (count > 1 ? '\x1b[' + (count - 1) + 'b' : '\x1b[' + color + 'm')
 }
 
-export class KeywordHighlighterAddon {
-  constructor (keywords, isHighlightDisabled = () => false, flowControlled = false, stream) {
+export class KeywordHighlighterAddon implements ITerminalAddon {
+  declare flowControlled: boolean
+  declare isHighlightDisabled: () => boolean | undefined
+  declare keywords: Rules
+  declare compiledPatterns: { regex: RegExp, colorCode: string }[]
+  declare color: string
+  declare buffer: number
+  declare savedColors: string[]
+  declare controlPrefix: string
+  declare trailingMatch: string
+  declare maxHighlightLength: number
+  declare maxHighlightChunkLength: number
+  declare exhausted: boolean
+  declare remaining: number
+  declare deadline: number
+  declare terminal?: HighlightTerminal | null
+  declare unicode?: UnicodeService | null
+  declare originalWrite?: Write | null
+  declare originalResize?: Terminal['resize'] | null
+
+  constructor (
+    keywords?: Rules,
+    isHighlightDisabled: () => boolean | undefined = () => false,
+    flowControlled = false,
+    stream?: HighlightState
+  ) {
     this.flowControlled = flowControlled
     this.isHighlightDisabled = isHighlightDisabled
     this.setKeywords(keywords)
@@ -146,15 +191,15 @@ export class KeywordHighlighterAddon {
 
   // The screen contains our injected SGRs. Only the stream parser knows
   // the program's own colors and which character a following REP needs.
-  getMoveState () {
+  getMoveState (): HighlightState {
     const { color, buffer, savedColors, controlPrefix, trailingMatch } = this
     return { color, buffer, savedColors: [...savedColors], controlPrefix, trailingMatch }
   }
 
   // Config snapshots are deep copies. Compare only fields that affect matching,
   // and keep the current parser, writer and resize queue when the rules change.
-  setKeywords (keywords) {
-    const rules = Array.isArray(keywords) ? keywords : []
+  setKeywords (keywords?: Rules) {
+    const rules: Rules = Array.isArray(keywords) ? keywords : []
     if (this.keywords?.length === rules.length && rules.every((rule, i) =>
       rule?.keyword === this.keywords[i]?.keyword && rule?.color === this.keywords[i]?.color
     )) return
@@ -180,8 +225,8 @@ export class KeywordHighlighterAddon {
     return patterns
   }
 
-  getColorCode = (color) => {
-    const colorMap = {
+  getColorCode = (color: string) => {
+    const colorMap: Record<string, string> = {
       green: '\u001b[32m',
       yellow: '\u001b[33m',
       blue: '\u001b[34m',
@@ -193,18 +238,18 @@ export class KeywordHighlighterAddon {
     return colorMap[color] || colorMap.red
   }
 
-  containsDcsSequence = (text) => {
+  containsDcsSequence = (text: string) => {
     const ESC = String.fromCharCode(27)
     return text.includes(ESC + 'P')
   }
 
-  escape = str => {
+  escape = (str: string) => {
     return str.replace(/\\x1B/g, '\\x1B')
-      .replace(/\033/g, '\\033')
+      .replaceAll('\x1b', '\\033')
   }
 
   // xterm saves the foreground with the cursor, separately in each buffer.
-  trackControl (match, final) {
+  trackControl (match: RegExpExecArray, final: string) {
     if (match[1] || match[2]) return
     // Erase and movement controls are common in full-screen refreshes.
     if (match[3] && !'msuphl'.includes(final)) return
@@ -228,7 +273,7 @@ export class KeywordHighlighterAddon {
     }
     if (!match[3]) return
     if (final === 'm' && /^[\d;:]*$/.test(params)) {
-      this.color = nextColor(params, this.color)
+      this.color = nextColor(params) ?? this.color
     } else if (final === 's' && /^[\d;:]*$/.test(params)) {
       this.savedColors[this.buffer] = this.color
     } else if (final === 'u' && /^[\d;:]*$/.test(params)) {
@@ -246,7 +291,7 @@ export class KeywordHighlighterAddon {
     }
   }
 
-  highlightText (content, format) {
+  highlightText (content: string, format: boolean) {
     if (!content || (this.trailingMatch && /^[\ufeff\u00ad\x7f]+$/.test(content))) return content
     this.trailingMatch = ''
     if (!format || this.exhausted) return content
@@ -293,9 +338,9 @@ export class KeywordHighlighterAddon {
     return highlighted + content.slice(pos)
   }
 
-  highlightKeywords = text => this.highlightChunk(text)
+  highlightKeywords = (text: string) => this.highlightChunk(text)
 
-  trackUnformatted (text) {
+  trackUnformatted (text: string) {
     if (this.trailingMatch) this.highlightText(text, false)
     if (!possibleForeground.test(text)) return
     // Look back only as far as the most recent foreground change. Most
@@ -315,7 +360,7 @@ export class KeywordHighlighterAddon {
     }
   }
 
-  highlightChunk = (text, enabled = true) => {
+  highlightChunk = (text: string, enabled = true) => {
     if (!this.compiledPatterns.length || !enabled || text.length > this.maxHighlightChunkLength) {
       return this.highlightStream(text, false)
     }
@@ -347,7 +392,7 @@ export class KeywordHighlighterAddon {
 
   // Both kinds of terminal can split a control across writes. Forward each
   // fragment immediately, retaining only a string introducer or a short CSI.
-  highlightStream (data, format) {
+  highlightStream (data: string, format: boolean) {
     const prefix = this.controlPrefix
     if (!data) return data
     if (!prefix && !hasControl.test(data)) return this.highlightText(data, format)
@@ -394,7 +439,7 @@ export class KeywordHighlighterAddon {
     return format ? result : data
   }
 
-  activate (terminal) {
+  activate (terminal: HighlightTerminal) {
     this.terminal = terminal
     this.unicode = terminal._core?.unicodeService
     // Store the original write method properly bound to terminal
@@ -418,40 +463,42 @@ export class KeywordHighlighterAddon {
     }
   }
 
-  createPacedWriter (terminal) {
+  createPacedWriter (terminal: HighlightTerminal): Write {
     this.originalResize = terminal.resize
     // xterm's synchronous resize flush can replay completed slices or
     // interrupt an async image handler. Wait for the current writes, holding
     // later output behind the resize so a continuous stream cannot starve it.
     let pending = 0
-    let resize
+    let resize: PendingResize | null
     const finishResize = () => {
-      if (!this.terminal) return
+      if (!this.terminal || !resize) return
       const { cols, rows, writes } = resize
       try {
-        this.originalResize.call(terminal, cols, rows)
+        this.originalResize!.call(terminal, cols, rows)
       } finally {
         resize = null
         for (const [data, callback] of writes) write(data, callback)
       }
     }
     terminal.resize = (cols, rows) => {
-      if (!pending && !resize) return this.originalResize.call(terminal, cols, rows)
+      if (!pending && !resize) return this.originalResize!.call(terminal, cols, rows)
       resize = { cols, rows, writes: resize?.writes || [] }
     }
-    const writeSlices = (data, done) => {
-      if (typeof data !== 'string') return this.originalWrite(data, done)
+    const writeSlices: Write = (data, done) => {
+      // Resolve the bound writer per call so disposal can release it.
+      const originalWrite = this.originalWrite!
+      if (typeof data !== 'string') return originalWrite(data, done)
       let start = 0
       while (data.length - start > writeSize) {
         let end = start + writeSize
         const next = data.charCodeAt(end)
         if (next >= 0xdc00 && next <= 0xdfff) end--
-        this.originalWrite(data.slice(start, end))
+        originalWrite(data.slice(start, end))
         start = end
       }
-      return this.originalWrite(data.slice(start), done)
+      return originalWrite(data.slice(start), done)
     }
-    const write = (data, callback) => {
+    const write: Write = (data, callback) => {
       pending++
       let completed = false
       const finish = () => {
@@ -476,9 +523,10 @@ export class KeywordHighlighterAddon {
   }
 
   dispose () {
-    // Restore the original write method when disposing the addon
-    this.terminal.write = this.originalWrite
-    if (this.flowControlled) this.terminal.resize = this.originalResize
+    // xterm only disposes activated addons. Only a paced writer owns resize.
+    const terminal = this.terminal!
+    terminal.write = this.originalWrite!
+    if (this.flowControlled) terminal.resize = this.originalResize!
     this.originalResize = null
     this.originalWrite = null
     this.unicode = null
