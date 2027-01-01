@@ -2,7 +2,8 @@
  * load data from db
  */
 
-import { dbNames, fetchInitDataAll } from '../common/db'
+import { dbNames, desktopDbNames } from '../common/db-names.js'
+import { fetchInitDataAll } from '../common/db'
 import { dismissLoading } from '../common/dismiss-loading'
 import { resolveLaunchFile } from '../common/resolve.js'
 import deepCopy from 'json-deep-copy'
@@ -12,6 +13,7 @@ import { getItemJSON, safeGetItemJSON, restoreWindowStorage } from '../common/sa
 import { initWindowState } from './init-state'
 import generate from '../common/id-with-stamp'
 import { refsStatic } from '../components/common/ref'
+import { preloadDefaultTerminal } from '../components/terminal/xterm-loader.js'
 import defaultSettings from '../common/default-setting'
 import encodes from '../components/bookmark-form/common/encodes'
 import { initWsCommon } from '../common/fetch-from-server'
@@ -290,9 +292,9 @@ export default (Store) => {
   Store.prototype.confirmLoad = function () {
     window.store.configLoaded = true
   }
-  Store.prototype.initApp = async function () {
+  Store.prototype.initApp = async function (startup) {
     const { store } = window
-    const globs = window.et.globs || await window.pre.runGlobalAsync('init')
+    const globs = window.et.globs || await (startup?.init || window.pre.runGlobalAsync('init'))
     // Web hosts supply a map here. Desktop already has its startup dictionary.
     if (globs.langMap) window.langMap = globs.langMap
     store.installSrc = globs.installSrc
@@ -302,11 +304,11 @@ export default (Store) => {
     store.widgetLogPath = globs.widgetLogPath || ''
     window.et.restoreWindow = globs.restoreWindow
     store._config = globs.config
-    // A locked window may have been sitting at the password prompt while
-    // another window edited the profile.
-    if (window.et.globs && !window.et.isWebApp) {
+    // Preferences can change while loading the UI or waiting for login.
+    if ((window.et.globs || startup?.refreshConfig) && !window.et.isWebApp) {
       Object.assign(store._config, await window.pre.runGlobalAsync('readProfile', 'config'))
     }
+    preloadDefaultTerminal(store)
     window.et.menuAccelerators = globs.menuAccelerators || []
     window.et.langs = globs.langs
     store.zoom(store.config.zoom, false, true)
@@ -317,13 +319,16 @@ export default (Store) => {
     store.initLoadingData = true
     try {
       const profile = observeProfile(store)
-      const names = profile ? [...dbNames, 'addressBookmarksLocal'] : dbNames
+      const preload = window.et.desktopStartup
+      delete window.et.desktopStartup
+      const startup = preload && await preload.take()
+      const names = profile ? desktopDbNames : dbNames
       // Dispatch init first to authorize this document. The DB read still
       // overlaps the common websocket handshake inside initApp.
       const [, ext, snapshot] = await Promise.all([
-        store.initApp(),
-        fetchInitDataAll(names),
-        profile && window.pre.runGlobalAsync('windowStorage')
+        store.initApp(startup),
+        fetchInitDataAll(names, startup?.tables),
+        profile && (startup?.storage || window.pre.runGlobalAsync('windowStorage'))
       ])
       if (profile) {
         // A fresh window can reuse a closed window's slot. Reset both the
@@ -397,6 +402,7 @@ export default (Store) => {
       scheduleStartupTasks(store)
     } catch (err) {
       store.initLoadingData = false
+      store.startupFailed = true
       dismissLoading()
       store.onError(err)
     }

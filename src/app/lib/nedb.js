@@ -97,10 +97,25 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     const store = new Datastore({ filename: reso(table) })
     preserveNumericIds(store.persistence)
     db[table] = store
-    store.loadDatabase(err => {
-      if (err) throw err
-    })
   })
+
+  // Every load compacts a file and waits for disk flushes. Give preferences
+  // and window placement the first turn, then overlap the remaining files
+  // with backend and window creation. NeDB queues reads until load completes.
+  const first = ['data', 'lastStates']
+  let pending = first.length
+  function loaded (err) {
+    if (err) throw err
+  }
+  for (const name of first) {
+    db[name].loadDatabase(err => {
+      loaded(err)
+      if (--pending) return
+      for (const table of tables) {
+        if (!first.includes(table)) db[table].loadDatabase(loaded)
+      }
+    })
+  }
 
   /**
    * Encrypt a plain JSON string for storage.

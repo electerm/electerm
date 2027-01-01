@@ -21,6 +21,8 @@ app.get('/run', function (req, res) {
 if (process.env.desktopDocumentAuth === '1') {
   authorization.listen(process)
   initDesktopCommon(process, verifyWs, dispatchCommon)
+  // The main process can exit before the first window has a close handler.
+  process.once('disconnect', () => process.exit(0))
 } else {
   app.post('/auth', function (req, res) {
     if (req.body.token === process.env.requireAuth) globalState.authed = true

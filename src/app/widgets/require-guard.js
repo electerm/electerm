@@ -37,9 +37,6 @@ const BLOCKED = new Map([
 let installed = false
 let roots = null
 
-// Lazy: DATA_PATH is set after the app (or a test) starts, and this module is
-// required at load time from load-widget.js.
-//
 // Two spellings on purpose: node records a module's filename after resolving
 // symlinks (macOS /tmp -> /private/tmp, a data dir behind a link), while the
 // widgets root is whatever DATA_PATH / appProps says. Comparing only one of
@@ -134,6 +131,9 @@ function install () {
   if (installed) {
     return
   }
+  // Without DATA_PATH, resolving the widget directory requires app-props.
+  // Resolve it before wrapping Module._load so this lookup can't call itself.
+  widgetRoots()
   installed = true
   const load = Module._load
   Module._load = function (request, parent, isMain) {

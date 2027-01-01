@@ -71,6 +71,10 @@ exports.createApp = async function () {
     return app
   }
 
+  // Start the external certificate command only in the profile owner.
+  if (process.platform === 'darwin' || process.platform === 'win32') {
+    require('../server/child-process').loadSystemCAs(process.env)
+  }
   const { createWindow } = require('./create-window')
   const { waitForWindowWrites, rememberOpenWindows } = require('./window-control')
   const { getDbConfig } = require('./get-config')
@@ -82,7 +86,7 @@ exports.createApp = async function () {
     if (!event.defaultPrevented) rememberOpenWindows()
   })
   configureMcpLaunch()
-  app.whenReady().then(async () => {
+  const opening = app.whenReady().then(async () => {
     const startup = await getDbConfig()
     initWidgetProtocol()
     const saved = startup.restoreSessionOnStart && await require('./last-state').get('openWindowSlots')
@@ -90,9 +94,11 @@ exports.createApp = async function () {
       ? [...new Set(saved.filter(slot => Number.isSafeInteger(slot) && slot >= 0))]
       : []
     if (Array.isArray(saved) && !slots.length) {
-      await createWindow(startup, { slot: 0, restore: false })
+      if (!await createWindow(startup, { slot: 0, restore: false })) return
     } else {
-      for (const slot of slots.length ? slots : [0]) await createWindow(startup, { slot })
+      for (const slot of slots.length ? slots : [0]) {
+        if (!await createWindow(startup, { slot })) return
+      }
     }
     started = true
     launches.splice(0).forEach(routeLaunch)
@@ -104,5 +110,8 @@ exports.createApp = async function () {
       createWindow(globalState.get('config'))
     }
   })
+  // Let the entry point report a failed native window and exit even when
+  // the backend has already started and no window can run onClose.
+  await opening
   return app
 }

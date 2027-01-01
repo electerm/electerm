@@ -1,21 +1,37 @@
 window.xtermAddons = window.xtermAddons || {}
 
-let terminalLoad
+let terminalStyles
+
+export function loadTerminalDependencies (enableTerminalImage = false) {
+  return Promise.all([
+    loadTerminal(),
+    loadFitAddon(),
+    loadSerializeAddon(),
+    loadSearchAddon(),
+    loadLigaturesAddon(),
+    loadUnicode11Addon(),
+    enableTerminalImage ? loadImageAddon() : null
+  ])
+}
+
+export function preloadDefaultTerminal (store) {
+  if (window.et.isWebApp || !store.hasNodePty) return
+  const { initDefaultTabOnStart, restoreSessionOnStart, onStartSessions } = store._config
+  if (!initDefaultTabOnStart || restoreSessionOnStart || onStartSessions?.length) return
+  // Overlap chunk loading with the desktop handshake. The terminal still
+  // awaits its own imports and handles failures before opening the session.
+  return Promise.allSettled([loadTerminalDependencies(), loadAttachAddon()])
+}
 
 export async function loadTerminal () {
   if (window.xtermAddons.Terminal) return window.xtermAddons.Terminal
-  // Concurrent restored sessions must all wait for the stylesheet before
-  // opening and measuring the terminal, even when the JS is already cached.
-  if (!terminalLoad) {
-    terminalLoad = Promise.all([
-      import('@xterm/xterm'),
-      import('@xterm/xterm/css/xterm.css')
-    ]).then(([mod]) => {
-      window.xtermAddons.Terminal = mod.Terminal
-      return mod.Terminal
-    }).finally(() => { terminalLoad = null })
-  }
-  return terminalLoad
+  // Share the CSS result with every mount, including a failed preload.
+  // Vite skips a second request for the same href even when the first
+  // failed, which would let xterm measure and open without its stylesheet.
+  terminalStyles ||= import('@xterm/xterm/css/xterm.css')
+  const [mod] = await Promise.all([import('@xterm/xterm'), terminalStyles])
+  window.xtermAddons.Terminal = mod.Terminal
+  return mod.Terminal
 }
 
 export async function loadFitAddon () {

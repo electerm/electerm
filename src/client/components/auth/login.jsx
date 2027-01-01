@@ -83,26 +83,28 @@ export default function Login () {
         />
         <div className='pd3 aligncenter'>
           <LogoElem />
-          {recoveryFile && (
+          {!logined && recoveryFile && (
             <div role='alert' className='pd2'>
               Electerm could not read the app password file <code>{recoveryFile}</code>.
               {' '}Restore the file from a backup and reload, or quit all Electerm instances
               and launch Electerm with <code>--reset-app-password</code> to clear the local app password.
             </div>
           )}
-          <div className='pd3 aligncenter'>
-            <Password
-              value={pass}
-              readOnly={loading}
-              onChange={handlePassChange}
-              placeholder={e('password')}
-              suffix={renderAfter()}
-              onPressEnter={handleSubmit}
-            />
-          </div>
+          {!logined && (
+            <div className='pd3 aligncenter'>
+              <Password
+                value={pass}
+                readOnly={loading}
+                onChange={handlePassChange}
+                placeholder={e('password')}
+                suffix={renderAfter()}
+                onPressEnter={handleSubmit}
+              />
+            </div>
+          )}
           <div className='aligncenter'>
             <Spin
-              spinning={loading}
+              spinning={loading || logined}
             />
           </div>
         </div>
@@ -116,6 +118,7 @@ export default function Login () {
   return (
     <Main
       store={store}
+      startupFallback={window.pre.requireAuth && renderLogin()}
     />
   )
 }

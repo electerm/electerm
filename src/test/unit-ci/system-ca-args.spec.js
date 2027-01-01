@@ -2,6 +2,8 @@ process.env.NODE_ENV = 'development'
 
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
+const Module = require('node:module')
+const { promisify } = require('node:util')
 const { join } = require('path')
 
 const getSystemCAs = require('../../app/lib/system-ca')
@@ -104,6 +106,58 @@ describe('buildWinArgs', () => {
       assert.ok(WIN_CA_SCRIPT.includes(s), `missing store ${s}`)
     }
     assert.ok(WIN_CA_SCRIPT.includes('-----BEGIN CERTIFICATE-----'))
+  })
+})
+
+describe('asynchronous system CA export', () => {
+  // Each load gets a fresh certificate cache. Do not expose the real
+  // child_process module, even if a synchronous export is reintroduced.
+  function setup (t, platform) {
+    const pending = Promise.withResolvers()
+    const run = t.mock.fn(() => pending.promise)
+    const execFile = Object.assign(t.mock.fn(), { [promisify.custom]: run })
+    const file = require.resolve('../../app/lib/system-ca')
+    const loader = new Module(file)
+    loader.require = id => {
+      if (id === 'child_process' || id === 'node:child_process') return { execFile }
+      if (id === 'os' || id === 'node:os') return { platform: () => platform, homedir: () => '/Users/john doe' }
+      return require(id)
+    }
+    loader.load(file)
+    return { getCAs: loader.exports, run, pending }
+  }
+
+  for (const [platform, command, args] of [
+    ['darwin', 'security', buildMacArgs('/Users/john doe')],
+    ['win32', 'powershell.exe', buildWinArgs()]
+  ]) {
+    test(`${platform} startup and backend share one pending export and its result`, async t => {
+      const { getCAs, run, pending } = setup(t, platform)
+      const startup = getCAs()
+      const backend = getCAs()
+      assert.ok(startup instanceof Promise)
+      assert.equal(backend, startup)
+      assert.equal(run.mock.callCount(), 1)
+      const [exe, argv, options] = run.mock.calls[0].arguments
+      assert.equal(exe, command)
+      assert.deepEqual(argv, args)
+      assert.equal(options.timeout, 10000)
+      assert.equal(options.encoding, 'utf8')
+      pending.resolve({ stdout: 'test roots\n' })
+      assert.equal(await backend, 'test roots\n')
+      assert.equal(await getCAs(), 'test roots\n')
+      assert.equal(run.mock.callCount(), 1)
+    })
+  }
+
+  test('an export failure lets all waiting callers continue without extra roots', async t => {
+    const { getCAs, run, pending } = setup(t, 'darwin')
+    const startup = getCAs()
+    const backend = getCAs()
+    pending.reject(new Error('export timed out'))
+    assert.deepEqual(await Promise.all([startup, backend]), ['', ''])
+    assert.equal(await getCAs(), '')
+    assert.equal(run.mock.callCount(), 1)
   })
 })
 

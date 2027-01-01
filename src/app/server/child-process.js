@@ -55,11 +55,14 @@ function serverEnv (config, env, sysLocale, extraCaFile) {
   }
 }
 
-module.exports = (config, env, sysLocale, superviseSessions) => {
-  let extraCaFile
-  const systemCAs = !env.NODE_EXTRA_CA_CERTS &&
+function loadSystemCAs (env) {
+  return !env.NODE_EXTRA_CA_CERTS &&
     needsExport({ platform: process.platform, nodeVersion: process.versions.node }) &&
     getSystemCAs()
+}
+
+module.exports = (config, env, sysLocale, systemCAs, superviseSessions) => {
+  let extraCaFile
   if (systemCAs) {
     extraCaFile = join(tmpdir(), `electerm-system-ca-${Date.now()}.pem`)
     writeFileSync(extraCaFile, systemCAs)
@@ -88,5 +91,6 @@ module.exports = (config, env, sysLocale, superviseSessions) => {
   return child
 }
 
+module.exports.loadSystemCAs = loadSystemCAs
 module.exports.needsExport = needsExport
 module.exports.serverEnv = serverEnv

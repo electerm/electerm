@@ -166,11 +166,11 @@ const dialogLastDir = createDialogLastDir({
 
 let serverStart
 
-function initAppServer () {
+function initAppServer (startup) {
   // Two windows can open during the same launch. Keep one server and one
   // current settings object, even if the first window is still starting.
   if (!serverStart) {
-    serverStart = startServer().catch(err => {
+    serverStart = prepareServer(startup).catch(err => {
       serverStart = null
       throw err
     })
@@ -178,17 +178,25 @@ function initAppServer () {
   return serverStart
 }
 
-async function startServer () {
+async function prepareServer (startup) {
   const {
     credentials, config
-  } = await getConfig(globalState.get('serverInited'))
+  } = await getConfig(globalState.get('serverInited'), startup)
   // must happen before the server child is forked: it opens its own log level
   // from the inherited ELECTERM_DEBUG (see ../server/child-process.js)
   log.setDebugMode(!!config.debug)
   const sysLocale = getOsLocale()
   config.language = resolveLanguage(config.language, sysLocale)
+  if (!globalState.get('serverInited')) await initPassword(credentials)
+  // Create the native window while the backend starts. Only navigation
+  // depends on the child successfully binding its port.
+  const ready = startServer(config, sysLocale)
+  ready.catch(() => { serverStart = null })
+  return { ready }
+}
+
+async function startServer (config, sysLocale) {
   if (!globalState.get('serverInited')) {
-    await initPassword(credentials)
     const child = await initServer(config, {
       ...process.env,
       widgetRoot: getUserWidgetDir(),
@@ -230,9 +238,12 @@ function broadcastWidgetEvent (event, payload) {
   }
 }
 
+let profileRevision = 0
+
 // Only send the collection name. Each document reads the new snapshot
 // after authorization, so a locked or reloading window receives no data.
 function notifyProfileChange (name, except) {
+  profileRevision++
   for (const wc of appWindows()) {
     if (wc === except || !isSameOrigin(wc.getURL(), globalState.get('appOrigin'))) continue
     try {
@@ -272,10 +283,14 @@ function initIpc () {
     // A reload reuses the sender's WebContents and misses notifications
     // for its previous document's writes. Read after those saves drain.
     // Authorize first so the parallel startup reads can proceed.
-    const config = await profile.enqueue(() => globalState.get('config'))
+    const { config, revision } = await profile.enqueue(() => ({
+      config: globalState.get('config'),
+      revision: profileRevision
+    }))
     const { language, lang } = loadLocale(config.language)
     const win = getWindowByWebContents(documents.owner(documentId))
     const globs = {
+      profileRevision: revision,
       restoreWindow: getWindowState(win).restore,
       passwordRecoveryFile: recoveryFile,
       config: { ...config, language, requireAuth: locked, tokenElecterm: documentId },
@@ -532,6 +547,8 @@ function initIpc () {
     }),
     recordAutoSync: authorizedAction(() => { lastAutoSync = Date.now() }),
     init,
+    // Validate the preload after any writes queued while the UI was loading.
+    getProfileRevision: authorizedAction(() => profile.enqueue(() => profileRevision)),
     // The few direct writers (startup migrations and attachment storage)
     // participate in the same queue as ordinary watched changes.
     loadInitData: authorizedAction(names => profile.enqueue(() => loadInitData(names))),

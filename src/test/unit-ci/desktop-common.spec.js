@@ -192,19 +192,31 @@ test('closed common rejects outstanding requests, cancels open prompts and reope
   await assert.rejects(pending, /disconnected/i)
 })
 
-test('an existing SSH worker follows the document across common ports while RPC replies stay on their initiating port', { timeout: 15000 }, async t => {
+function startBackend (t) {
   const { fork } = require('node:child_process')
-  const { on } = require('node:events')
   const backend = fork(require.resolve('../../app/server/server.js'), {
     env: { ...process.env, desktopDocumentAuth: '1', ELECTERM_DESKTOP_SESSION_PORT: '1', electermHost: '127.0.0.1', electermPort: '0' },
     execArgv: [],
     stdio: ['ignore', 'ignore', 'inherit', 'ipc']
   })
+  t.after(() => backend.kill())
+  return backend
+}
+
+test('the desktop backend exits if main disconnects before opening a window', { timeout: 10000 }, async t => {
+  const backend = startBackend(t)
+  const [ready] = await once(backend, 'message')
+  assert.equal(ready.serverInited, true)
+  const exited = once(backend, 'exit')
+  backend.disconnect()
+  assert.deepEqual(await exited, [0, null])
+})
+
+test('an existing SSH worker follows the document across common ports while RPC replies stay on their initiating port', { timeout: 15000 }, async t => {
+  const { on } = require('node:events')
+  const backend = startBackend(t)
   const messages = on(backend, 'message')
-  t.after(() => {
-    messages.return()
-    backend.kill()
-  })
+  t.after(() => messages.return())
   const next = async () => (await messages.next()).value[0]
   const common = (id, action, data, documentId) => backend.send({ type: 'desktop-common', id, action, data, documentId })
   async function open (id, doc) {

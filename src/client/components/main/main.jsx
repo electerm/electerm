@@ -373,7 +373,7 @@ export default auto(function Index (props) {
               </Suspense>
             </LazyBoundary>
             )}
-        <TerminalInteractive />
+        {(window.et.isWebApp || store.wsInited) && <TerminalInteractive />}
         <UiTheme
           {...themeProps}
         />
@@ -398,10 +398,16 @@ export default auto(function Index (props) {
         <div
           id='outside-context'
         >
-          <TransferContext.Provider value={copiedTransfer}>
-            <Sidebar {...sidebarProps} />
-            <Layout store={store} />
-          </TransferContext.Provider>
+          {/* Wait for launch arguments before mounting terminals. Login has
+              already dismissed the splash, so keep its window controls. */}
+          {(window.et.isWebApp || configLoaded || store.startupFailed)
+            ? (
+              <TransferContext.Provider value={copiedTransfer}>
+                <Sidebar {...sidebarProps} />
+                <Layout store={store} />
+              </TransferContext.Provider>
+              )
+            : props.startupFallback}
         </div>
         <ConfirmModalStore
           transferToConfirm={transferToConfirm}

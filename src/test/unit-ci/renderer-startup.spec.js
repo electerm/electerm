@@ -97,6 +97,76 @@ test('concurrent terminals wait for the stylesheet even when xterm JS is ready',
   assert.equal(window.xtermAddons.Terminal, Terminal)
 })
 
+test('only default desktop terminals preload xterm and still handle failed imports at mount', async t => {
+  global.window = { et: {}, xtermAddons: {} }
+  t.after(() => { delete global.window })
+  const requests = []
+  const exports = {
+    '@xterm/xterm': 'Terminal',
+    '@xterm/xterm/css/xterm.css': null,
+    '@xterm/addon-fit': 'FitAddon',
+    '@xterm/addon-serialize': 'SerializeAddon',
+    '@xterm/addon-search': 'SearchAddon',
+    '@xterm/addon-ligatures': 'LigaturesAddon',
+    '@xterm/addon-unicode11': 'Unicode11Addon'
+  }
+  const hook = registerHooks({
+    resolve (specifier, context, next) {
+      if (!specifier.startsWith('@xterm/')) return next(specifier, context)
+      requests.push(specifier)
+      if (specifier === '@xterm/addon-attach') throw new Error('attach unavailable')
+      const code = exports[specifier] ? `export class ${exports[specifier]} {}` : ''
+      return { shortCircuit: true, url: 'data:text/javascript,' + code }
+    }
+  })
+  t.after(() => hook.deregister())
+  const { preloadDefaultTerminal, loadAttachAddon, loadTerminalDependencies } = await import('../../client/components/terminal/xterm-loader.js?default-tab')
+  const store = { hasNodePty: true, _config: { initDefaultTabOnStart: true } }
+  window.et.isWebApp = true
+  await preloadDefaultTerminal(store)
+  window.et.isWebApp = false
+  await preloadDefaultTerminal({ ...store, hasNodePty: false })
+  for (const options of [
+    { initDefaultTabOnStart: false },
+    { restoreSessionOnStart: true },
+    { onStartSessions: 'workspace' },
+    { onStartSessions: ['bookmark'] }
+  ]) {
+    await preloadDefaultTerminal({ ...store, _config: { ...store._config, ...options } })
+  }
+  assert.deepEqual(requests, [])
+  await preloadDefaultTerminal(store)
+  assert.deepEqual(requests.sort(), [...Object.keys(exports), '@xterm/addon-attach'].sort())
+  requests.length = 0
+  const constructors = await loadTerminalDependencies()
+  assert.deepEqual(constructors.map(C => C && C.name), [
+    'Terminal', 'FitAddon', 'SerializeAddon', 'SearchAddon', 'LigaturesAddon', 'Unicode11Addon', null
+  ])
+  assert.deepEqual(requests, [])
+  await assert.rejects(loadAttachAddon, /attach unavailable/)
+})
+
+test('a failed speculative stylesheet load still reaches the first terminal', async t => {
+  global.window = { et: {} }
+  t.after(() => { delete global.window })
+  let styles = 0
+  const hook = registerHooks({
+    resolve (specifier, context, next) {
+      if (!specifier.startsWith('@xterm/')) return next(specifier, context)
+      // Vite records the href even on failure. A second import resolves
+      // without issuing another stylesheet request.
+      if (specifier.endsWith('xterm.css') && ++styles === 1) throw new Error('stylesheet failed')
+      return { shortCircuit: true, url: 'data:text/javascript,export class Terminal {}' }
+    }
+  })
+  t.after(() => hook.deregister())
+  const loader = await import('../../client/components/terminal/xterm-loader.js?failed-css')
+  await loader.preloadDefaultTerminal({ hasNodePty: true, _config: { initDefaultTabOnStart: true } })
+  await assert.rejects(loader.loadTerminalDependencies(), /stylesheet failed/)
+  assert.equal(styles, 1)
+  assert.equal(window.xtermAddons.Terminal, undefined)
+})
+
 test('timer fallback leaves iTerm themes unloaded and respects disabled updates', async t => {
   const { scheduleStartupTasks } = await import('../../client/store/startup-tasks.js')
   const { pending, calls, store } = setup(t)
@@ -106,4 +176,68 @@ test('timer fallback leaves iTerm themes unloaded and respects disabled updates'
   while (pending.length) pending.shift()()
   await Promise.resolve()
   assert.deepEqual(calls, ['fonts', 'widgets'])
+})
+
+test('desktop starts authorized reads once and preserves their normal failure handling', async () => {
+  const { preloadDesktopProfile } = await import('../../client/entry/desktop-startup.js')
+  const calls = []
+  const pre = {
+    async runGlobalAsync (name, names) {
+      calls.push(name)
+      if (name === 'init') return { profileRevision: 1 }
+      if (name === 'getProfileRevision') return 1
+      if (name === 'loadInitData') {
+        assert.ok(names.includes('addressBookmarksLocal'))
+        throw new Error('read failure')
+      }
+      return name
+    }
+  }
+  const et = { openCommonChannel: () => {} }
+  preloadDesktopProfile({ et: {}, pre })
+  preloadDesktopProfile({ et: { ...et, isWebApp: true }, pre })
+  preloadDesktopProfile({ et, pre: { ...pre, requireAuth: true } })
+  assert.deepEqual(calls, [])
+  preloadDesktopProfile({ et, pre })
+  assert.deepEqual(calls, ['init', 'loadInitData', 'windowStorage'])
+  await new Promise(resolve => setImmediate(resolve))
+  const { init, tables, storage } = await et.desktopStartup.take()
+  assert.deepEqual(await init, { profileRevision: 1 })
+  assert.equal(await storage, 'windowStorage')
+  await assert.rejects(tables, /read failure/)
+  assert.deepEqual(calls, ['init', 'loadInitData', 'windowStorage', 'getProfileRevision'])
+})
+
+test('desktop waits for a peer restore to finish and invalidates settings and tables together', async () => {
+  const { preloadDesktopProfile } = await import('../../client/entry/desktop-startup.js')
+  const { createProfileData } = require('../../app/lib/profile-data')
+  const settings = Promise.withResolvers()
+  const bookmarks = Promise.withResolvers()
+  let revision = 0
+  const profile = createProfileData({
+    tables: ['bookmarks'],
+    dbAction: async (table, op) => op === 'find' ? [] : null,
+    getConfig: () => ({ onStartSessions: ['old'] }),
+    saveUserConfig: () => settings.promise,
+    notify (name) {
+      revision++
+      if (name === 'bookmarks') bookmarks.resolve()
+    }
+  })
+  const et = { openCommonChannel: () => {} }
+  const pre = {
+    runGlobalAsync (name) {
+      return profile.enqueue(() => name === 'init' ? { profileRevision: revision } : revision)
+    }
+  }
+  preloadDesktopProfile({ et, pre })
+  const restore = profile.restore({}, { bookmarks: [{ id: 'new', title: 'new' }] }, { onStartSessions: ['new'] })
+  await bookmarks.promise
+  const startup = et.desktopStartup.take()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(revision, 1)
+  settings.resolve()
+  await restore
+  assert.equal(revision, 2)
+  assert.deepEqual(await startup, { init: et.desktopStartup.init, refreshConfig: true })
 })

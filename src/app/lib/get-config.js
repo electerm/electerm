@@ -50,8 +50,10 @@ async function getDbConfig () {
 
 exports.getDbConfig = getDbConfig
 
-exports.getConfig = async (inited) => {
-  const userConfig = await getDbConfig()
+exports.getConfig = async (inited, startup) => {
+  // The first window already read and migrated these settings. Strip private
+  // fields from a copy so the launch snapshot stays valid for window restore.
+  const userConfig = startup ? { ...startup } : await getDbConfig()
   const credentials = { salt: userConfig.salt, hashedPassword: userConfig.hashedPassword }
   delete userConfig._id
   delete userConfig.host

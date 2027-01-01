@@ -821,10 +821,13 @@ it('restores a detached window on Linux without a drag and flushes each final mo
   const screen = createScreen([primary])
   const noop = () => {}
   let id = 0
+  const startup = []
+  const { promise: ready, resolve: listening } = Promise.withResolvers()
   class BrowserWindow extends EventEmitter {
     constructor ({ x, y, width, height }) {
       super()
       this.id = ++id
+      startup.push('window')
       // Simulate the native window manager adjusting a drop near its top bar.
       this.normal = { x, y: Math.max(24, y), width, height }
       this.webContents = Object.assign(new EventEmitter(), {
@@ -838,7 +841,7 @@ it('restores a detached window on Linux without a drag and flushes each final mo
     isMaximized () { return !!this.maximized }
     isMinimized () { return false }
     isFullScreen () { return !!this.fullscreen }
-    loadURL () {}
+    loadURL () { startup.push('navigate') }
     close () {
       this.emit('close')
       this.emit('closed')
@@ -854,11 +857,17 @@ it('restores a detached window on Linux without a drag and flushes each final mo
     '../common/log': { error: noop },
     './last-state': { get: key => states.get(key), set: async (key, value) => states.set(key, value) },
     './on-close': { onClose: noop },
-    './ipc': { initIpc: noop, initAppServer: noop },
+    './ipc': {
+      initIpc: () => startup.push('ipc'),
+      initAppServer: () => {
+        startup.push('start')
+        return { ready }
+      }
+    },
     './key-bind': {},
     './get-port': () => 5570,
     './webview-handler': { init: noop },
-    './nav-guard': { installNavGuard: noop },
+    './nav-guard': { installNavGuard: () => startup.push('guard') },
     './title-bar': { getTitleBarOptions: noop },
     './startup-theme': { getStartupTheme: () => ({}) }
   }
@@ -869,7 +878,12 @@ it('restores a detached window on Linux without a drag and flushes each final mo
   const { createWindow } = require('../../app/lib/create-window')
   const { getWindowSize, rememberOpenWindows } = require('../../app/lib/window-control')
   const bounds = { x: 310, y: 110, width: 1000, height: 700 }
-  const first = await createWindow({}, { bounds })
+  const opening = createWindow({}, { bounds })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(startup, ['start', 'window'])
+  listening()
+  const first = await opening
+  assert.deepEqual(startup, ['start', 'window', 'ipc', 'guard', 'navigate'])
   const detached = await createWindow({}, { initialTab: { id: 'tab' }, bounds: { ...bounds, x: 530, y: 5 } })
   assert.deepEqual(states.get('windowPos:1'), { x: 530, y: 24 })
   detached.close()
