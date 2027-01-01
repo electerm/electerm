@@ -71,3 +71,11 @@ subset.ssh.toUpperCase()
 const dynamic = buildConst([String('ssh')])
 // @ts-expect-error Even a fixed-length list may contain a dynamic string.
 dynamic.ftp.toUpperCase()
+
+const either = buildConst([Math.random() ? 'ssh' : 'ftp', 'web'])
+either.web satisfies 'web'
+// @ts-expect-error Only one of ssh and ftp is present.
+either.ssh.toUpperCase()
+const lists = buildConst(Math.random() ? ['ssh'] as const : ['ftp'] as const)
+// @ts-expect-error The selected list might not contain ftp.
+lists.ftp.toUpperCase()
