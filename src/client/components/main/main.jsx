@@ -398,15 +398,16 @@ export default auto(function Index (props) {
         <div
           id='outside-context'
         >
-          {/* Desktop is still showing the splash while we restore the layout.
-              Avoid rendering the empty history panel or starting a terminal
-              before its command-line directory has been applied. */}
-          {(window.et.isWebApp || configLoaded || store.startupFailed) && (
-            <TransferContext.Provider value={copiedTransfer}>
-              <Sidebar {...sidebarProps} />
-              <Layout store={store} />
-            </TransferContext.Provider>
-          )}
+          {/* Wait for launch arguments before mounting terminals. Login has
+              already dismissed the splash, so keep its window controls. */}
+          {(window.et.isWebApp || configLoaded || store.startupFailed)
+            ? (
+              <TransferContext.Provider value={copiedTransfer}>
+                <Sidebar {...sidebarProps} />
+                <Layout store={store} />
+              </TransferContext.Provider>
+              )
+            : props.startupFallback}
         </div>
         <ConfirmModalStore
           transferToConfirm={transferToConfirm}
