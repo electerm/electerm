@@ -1,4 +1,4 @@
-import * as appWindow from '../../services/window.js'
+import * as appWindow from '../../services/window.ts'
 
 export default function AppDrag (props) {
   function canOperate (e) {

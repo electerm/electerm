@@ -4,7 +4,7 @@ const assert = require('node:assert/strict')
 afterEach(() => { delete global.window })
 
 test('dialogs use the current host and preserve web uploads and save cancellation', async t => {
-  const dialogs = await import('../../client/services/dialogs.js')
+  const dialogs = await import('../../client/services/dialogs.ts')
   global.window = {}
   assert.equal(dialogs.hasOpenDialog(), false)
   const upload = Promise.resolve({ fileName: 'keys.txt', fileContent: '' })
@@ -25,7 +25,7 @@ test('dialogs use the current host and preserve web uploads and save cancellatio
 })
 
 test('window state and zoom stay synchronous, focus remains optional', async t => {
-  const appWindow = await import('../../client/services/window.js')
+  const appWindow = await import('../../client/services/window.ts')
   global.window = {}
   assert.equal(appWindow.focusWindow(), undefined)
   window.pre = {
@@ -43,7 +43,7 @@ test('window state and zoom stay synchronous, focus remains optional', async t =
 })
 
 test('window actions keep their arguments and exit confirmation uses the original listener', async t => {
-  const appWindow = await import('../../client/services/window.js')
+  const appWindow = await import('../../client/services/window.ts')
   const screen = Promise.resolve({ width: 800, height: 600 })
   const runGlobalAsync = t.mock.fn(() => screen)
   const ipcOnEvent = t.mock.fn()
@@ -69,7 +69,7 @@ test('window actions keep their arguments and exit confirmation uses the origina
 })
 
 test('Remote Desktop keeps host commands separate from peer IDs and returns the unsubscribe function', async t => {
-  const remote = await import('../../client/services/remote-desktop.js')
+  const remote = await import('../../client/services/remote-desktop.ts')
   const unsubscribe = t.mock.fn()
   const onRemoteDesktop = t.mock.fn(() => unsubscribe)
   const runGlobalAsync = t.mock.fn(async () => {})

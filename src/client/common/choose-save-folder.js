@@ -1,5 +1,5 @@
 import { getItem, setItem } from './safe-local-storage.js'
-import { openDialog } from '../services/dialogs.js'
+import { openDialog } from '../services/dialogs.ts'
 
 export const lastSaveFolderKey = 'last-save-folder'
 

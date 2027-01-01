@@ -14,7 +14,7 @@ import {
 } from 'antd'
 import { FileAddOutlined } from '@ant-design/icons'
 import fs from '../../../common/fs'
-import { openDialog } from '../../../services/dialogs.js'
+import { openDialog } from '../../../services/dialogs.ts'
 import { tailFormItemLayout } from '../../../common/form-layout'
 import { parseVv, describeVv } from '../../../common/parse-vv'
 

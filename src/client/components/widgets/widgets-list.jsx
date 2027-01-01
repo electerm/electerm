@@ -27,7 +27,7 @@ import message from '../common/message'
 import {
   settingPanelMobileBreakpoint
 } from '../../common/constants'
-import { openDialog } from '../../services/dialogs.js'
+import { openDialog } from '../../services/dialogs.ts'
 import {
   auto
 } from 'manate/react'

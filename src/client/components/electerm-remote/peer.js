@@ -1,6 +1,6 @@
 import { readNativeKeyLayout } from '../shortcuts/native-hotkey.js'
 import { captureConstraints, isQuality, videoQualityControl } from './video-quality.js'
-import * as remoteDesktop from '../../services/remote-desktop.js'
+import * as remoteDesktop from '../../services/remote-desktop.ts'
 
 // Keep live peer handles outside the UI store. A reconnect in the same tab
 // has a new id, so a stale disconnect action cannot close its replacement.

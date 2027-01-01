@@ -5,7 +5,7 @@ import { mobileBreakpoint, splitMap } from '../common/constants/layout.ts'
 import { settingSyncId } from '../common/constants/settings.ts'
 import { refsStatic, getTerminalRef } from '../components/common/ref'
 import { requireTermOfUse } from '../common/term-of-use'
-import * as appWindow from '../services/window.js'
+import * as appWindow from '../services/window.ts'
 
 const e = window.translate
 const { assign } = Object

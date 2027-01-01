@@ -5,7 +5,7 @@ import { Badge, Button, Input, InputNumber, Radio, Select, Space, Switch } from 
 import { CopyOutlined, PlayCircleOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
 import { copy } from '../../common/clipboard'
 import { maskIPv4 } from '../../common/is-ip.ts'
-import * as remoteDesktop from '../../services/remote-desktop.js'
+import * as remoteDesktop from '../../services/remote-desktop.ts'
 import { electermRemoteWikiLink, terminalRemoteLabel } from '../../common/constants'
 import HelpIcon from '../common/help-icon'
 import { SettingsHeader, SettingsSection } from '../setting-panel/settings-layout'

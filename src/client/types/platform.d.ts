@@ -1,6 +1,27 @@
 import type { IpcBridge, PackageInfo, PlatformConstants, StartupTheme, SyncHelpers } from './ipc'
 import type { StoreTab, BookmarkGroup, BookmarkId, StoreRecord } from '../store/init-state.js'
 
+interface DialogOptions {
+  title?: string
+  defaultPath?: string
+  buttonLabel?: string
+  message?: string
+  filters?: readonly { name: string, extensions: readonly string[] }[]
+  securityScopedBookmarks?: boolean
+}
+
+type DialogProperty = 'showHiddenFiles' | 'createDirectory' | 'treatPackageAsDirectory' | 'dontAddToRecent'
+export interface OpenDialogOptions extends DialogOptions {
+  noBrowserTransfer?: boolean
+  properties?: readonly (DialogProperty | 'openFile' | 'openDirectory' | 'multiSelections' | 'promptToCreate' | 'noResolveAliases')[]
+}
+
+export interface SaveDialogOptions extends DialogOptions {
+  nameFieldLabel?: string
+  showsTagField?: boolean
+  properties?: readonly (DialogProperty | 'showOverwriteConfirmation')[]
+}
+
 export type OpenDialogResult = string[] | { fileName: string, fileContent: string } | undefined
 export interface SaveDialogResult {
   canceled: boolean
@@ -31,8 +52,8 @@ export interface SessionChannel {
 // Desktop, browser and mobile hosts provide different parts of the bridge.
 export interface HostApi extends Partial<IpcBridge> {
   getPathForFile?(file: File): string | null
-  openDialog?(options: object): Promise<OpenDialogResult>
-  saveDialog?(options: object): Promise<SaveDialogResult>
+  openDialog?(options: OpenDialogOptions): Promise<OpenDialogResult>
+  saveDialog?(options: SaveDialogOptions): Promise<SaveDialogResult>
   fetch?(url: string, options?: globalThis.RequestInit): Promise<Response>
   requestCommonChannel?(requestId: string, token: string): void
   requestSessionPort?(pid: string, attachToken: string, requestId: string, channel: SessionChannel): Promise<unknown>

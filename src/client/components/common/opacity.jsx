@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import * as appWindow from '../../services/window.js'
+import * as appWindow from '../../services/window.ts'
 
 const opacityDomId = 'opacity-style'
 

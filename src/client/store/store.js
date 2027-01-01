@@ -27,7 +27,7 @@ import {
   theme
 } from 'antd'
 import { getTabRef } from '../components/common/ref'
-import * as appWindow from '../services/window.js'
+import * as appWindow from '../services/window.ts'
 
 class Store {
   constructor () {
