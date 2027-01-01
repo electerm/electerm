@@ -213,6 +213,30 @@ describe('terminal line cells', () => {
     assert.equal(cells[candidate.end - 1], 8)
   })
 
+  test('the full width of a final emoji is clickable, up to the last column', async t => {
+    const { Terminal } = require('@xterm/headless')
+    const { Unicode11Addon } = require('@xterm/addon-unicode11')
+    const { loadStoreModule } = require('../common/load-store-actions')
+    const { LocalPathLinkProvider } = await loadStoreModule('../components/terminal/local-path-link-provider', {}, {
+      './local-path-links.ts': await load()
+    })
+    for (const cols of [8, 4]) {
+      const term = new Terminal({ cols, rows: 2, allowProposedApi: true })
+      t.after(() => term.dispose())
+      term.loadAddon(new Unicode11Addon())
+      term.unicode.activeVersion = '11'
+      await new Promise(resolve => term.write(cols === 4 ? '/a😀' : '/a😀 x', resolve))
+      const provider = new LocalPathLinkProvider({
+        term,
+        getCwd: () => '/',
+        statPath: async path => path === '/a😀'
+      })
+      const [link] = await new Promise(resolve => provider.provideLinks(1, resolve))
+      assert.equal(link.range.start.x, 1)
+      assert.equal(link.range.end.x, 4)
+    }
+  })
+
   test('maps a character index back to its cell column', async () => {
     const { readLineCells } = await load()
     const line = makeLine([

@@ -93,6 +93,7 @@ export class LocalPathLinkProvider implements ILinkProvider {
       return callback(undefined)
     }
     const { text, cells } = readLineCells(line)
+    const width = line.length
     const candidates = findPathCandidates(text, { isWin: this.isWin })
     if (!candidates.length) {
       return callback(undefined)
@@ -116,14 +117,16 @@ export class LocalPathLinkProvider implements ILinkProvider {
         }
         const { path, candidate } = item
         const startCell = cells[candidate.start]
-        const endCell = cells[candidate.end - 1]
-        if (startCell === undefined || endCell === undefined) {
+        // The next zero-based column is the inclusive one-based end, even
+        // when the final character occupies two columns.
+        const end = cells[candidate.end] ?? width
+        if (startCell === undefined || end <= startCell) {
           continue
         }
         links.push({
           range: {
             start: { x: startCell + 1, y: bufferLineNumber },
-            end: { x: endCell + 1, y: bufferLineNumber }
+            end: { x: end, y: bufferLineNumber }
           },
           text: candidate.text,
           decorations: {
