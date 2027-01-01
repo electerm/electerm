@@ -55,7 +55,14 @@ interface SyncCommands extends SyncHelpers {
 }
 
 export type ExitAction = 'closeApp' | 'exit' | 'quit'
-export type WindowSize = { height: number } & ({ innerWidth: number } | { width: number })
+export interface WindowSize {
+  innerWidth: number
+  height: number
+  screenWidth: number
+  screenHeight: number
+  isMaximized?: boolean
+  isMobile?: boolean
+}
 
 interface AsyncCommands {
   getScreenSize(): { width: number, height: number }
@@ -84,6 +91,11 @@ type Command<Commands, Name extends string> = Name extends keyof Commands
   ? Commands[Name]
   : (...args: unknown[]) => unknown
 
+// If the name is a union, the arguments must fit every possible call.
+// Inference from a function parameter intersects the argument tuples.
+type AcceptArgs<Fn> = Fn extends (...args: infer Args) => unknown ? (args: Args) => void : never
+type SharedArgs<Fn> = AcceptArgs<Fn> extends (args: infer Args extends unknown[]) => void ? Args : never
+
 interface Events {
   'confirm-exit': [action: ExitAction]
   'profile-change': [name: string]
@@ -94,10 +106,10 @@ export type IpcListener<Name extends string> =
 
 export interface IpcBridge {
   runSync<Name extends string>(
-    name: Name, ...args: Parameters<Command<SyncCommands, Name>>
+    name: Name, ...args: SharedArgs<Command<SyncCommands, NoInfer<Name>>>
   ): ReturnType<Command<SyncCommands, Name>>
   runGlobalAsync<Name extends string>(
-    name: Name, ...args: Parameters<Command<AsyncCommands, Name>>
+    name: Name, ...args: SharedArgs<Command<AsyncCommands, NoInfer<Name>>>
   ): Promise<ReturnType<Command<AsyncCommands, Name>>>
   ipcOnEvent<Name extends string>(name: Name, listener: IpcListener<Name>): void
   ipcOffEvent<Name extends string>(name: Name, listener: IpcListener<Name>): void

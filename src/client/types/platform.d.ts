@@ -21,6 +21,13 @@ interface WebviewAuthRequest {
   isProxy: boolean
 }
 
+export interface SessionChannel {
+  route: 'terminals' | 'sftp' | 'transfer' | 'rdp' | 'vnc' | 'spice'
+  id: string
+  query?: Record<string, unknown>
+  protocols?: readonly string[]
+}
+
 // Desktop, browser and mobile hosts provide different parts of the bridge.
 export interface HostApi extends Partial<IpcBridge> {
   getPathForFile?(file: File): string | null
@@ -28,7 +35,7 @@ export interface HostApi extends Partial<IpcBridge> {
   saveDialog?(options: object): Promise<SaveDialogResult>
   fetch?(url: string, options?: globalThis.RequestInit): Promise<Response>
   requestCommonChannel?(requestId: string, token: string): void
-  requestSessionPort?(pid: string, attachToken: string, requestId: string, channel: object): Promise<unknown>
+  requestSessionPort?(pid: string, attachToken: string, requestId: string, channel: SessionChannel): Promise<unknown>
   releaseSession?(pid: string, attachToken: string): Promise<unknown>
   onRemoteDesktop?(listener: (event: RemoteDesktopEvent) => void): () => void
   onWebviewAuthRequest?(listener: (request: WebviewAuthRequest) => void): () => void
@@ -62,7 +69,7 @@ export interface ClientEnvironment {
   profileRevision?: number
   restoreWindow?: boolean
   openCommonChannel?(token: string): Promise<unknown>
-  openSessionSocket?(session: { pid: string, attachToken: string }, channel: object, url?: string): unknown
+  openSessionSocket?(session: { pid: string, attachToken: string }, channel: SessionChannel, url?: string): unknown
 }
 
 // Reuse the store's record types. Loading the whole method registry
