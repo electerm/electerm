@@ -21,6 +21,7 @@ import { reopenTab } from '../models/tab.ts'
 import newTerm, { updateCount } from '../common/new-terminal.ts'
 import { action } from 'manate'
 import { shouldCaptureTerminalReloadState } from '../components/terminal/ssh-reload-state.js'
+import { checkLaunchIdentity } from '../common/ssh-auth-fields.ts'
 import dangerousSessionFields from '../common/dangerous-session-fields'
 import { isNativeRdpTab } from '../components/rdp/native-rdp.js'
 import { publishTabEvent } from '../common/widget-tab-events'
@@ -507,6 +508,12 @@ export default {
   },
 
   ipcOpenTab (parsed: TabInput | ParsedQuickConnect | Endpoint): string | undefined {
+    try {
+      if (parsed.type === 'ssh' || parsed.connectionHoppings !== undefined) checkLaunchIdentity(parsed)
+    } catch (error) {
+      window.store.onError(error)
+      return
+    }
     const safeTab = Object.fromEntries(
       Object.entries(parsed).filter(([key]) => !dangerousSessionFields.includes(key))
     )

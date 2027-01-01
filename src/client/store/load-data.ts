@@ -24,7 +24,7 @@ import { scheduleStartupTasks } from './startup-tasks.ts'
 import { initWidgetAssets } from '../common/widget-assets.ts'
 import { parseQuickConnect } from '../common/parse-quick-connect'
 import { notifyNodePtyUnavailable } from '../common/node-pty-notification'
-import { cliSshAuthFields, mergeSshIdentity, upgradeSshBookmark } from '../common/ssh-auth-fields.ts'
+import { checkLaunchIdentity, cliSshAuthFields, mergeSshIdentity, upgradeSshBookmark } from '../common/ssh-auth-fields.ts'
 
 import type { ClientStore } from './store'
 import type { StoreState, StoredBookmarkGroup } from './init-state'
@@ -39,17 +39,6 @@ type ProfileData = Pick<StoreState, Exclude<typeof dbNames[number], 'bookmarkGro
   addressBookmarksLocal?: StoreState['addressBookmarksLocal']
   bookmarksMap?: StoreState['bookmarksMap']
   initLoadingData?: boolean
-}
-
-// The quick-connect parser permits JSON overrides. Check the login fields
-// before passing a connection to the SSH identity and path helpers.
-function isSshLaunch (tab: ParsedQuickConnect | Endpoint): tab is Endpoint & { type: 'ssh' } {
-  if (tab.type !== 'ssh') return false
-  for (const field of ['username', 'user', 'password', 'passphrase', 'privateKeyPath', 'certificatePath']) {
-    if (tab[field] != null && typeof tab[field] !== 'string') throw new Error('Invalid SSH option: ' + field)
-  }
-  if (tab.port != null && typeof tab.port !== 'string' && typeof tab.port !== 'number') throw new Error('Invalid SSH port')
-  return true
 }
 
 function hasOptions (input: unknown): input is Record<string, unknown> {
@@ -109,10 +98,14 @@ export async function addTabFromCommandLine (store: LaunchStore, opts?: CommandL
   const parsedOpts = options.opts && safeParse(options.opts)
   const overrides = hasOptions(parsedOpts) ? parsedOpts : {}
   function mergeCliOptions (base: ParsedQuickConnect): Endpoint | ParsedQuickConnect {
-    return isSshLaunch(base) ? mergeSshIdentity(base, overrides, { editIdentityFiles: true }) : { ...base, ...overrides }
+    if (base.type !== 'ssh') return { ...base, ...overrides }
+    checkLaunchIdentity(base)
+    checkLaunchIdentity(overrides)
+    return mergeSshIdentity(base, overrides, { editIdentityFiles: true })
   }
   function applyCliAuth (merged: Endpoint | ParsedQuickConnect) {
-    if (!isSshLaunch(merged)) return merged
+    if (merged.type !== 'ssh') return merged
+    checkLaunchIdentity(merged)
     return cliSshAuthFields(merged, options.privateKeyPath, cwd)
   }
   // Check if argv contains a protocol URL (e.g., ssh://user@host)

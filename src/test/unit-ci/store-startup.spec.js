@@ -122,3 +122,18 @@ test('a bare --title flag never becomes a boolean title', async () => {
     assert.equal(tabs.at(-1).title, 'Work')
   }
 })
+
+test('CLI launch rejects malformed jump hosts before creating a tab', async () => {
+  const { tabs, launch } = await setup()
+  for (const target of ['user@host.test', 'user@alias', 'ssh://user@host.test']) {
+    for (const connectionHoppings of ['jump', [null], [{ host: 4 }], [{ identityFiles: [4] }]]) {
+      await assert.rejects(launch({
+        argv: [target], options: { opts: JSON.stringify({ connectionHoppings }) }
+      }), /Invalid SSH/)
+    }
+  }
+  assert.equal(tabs.length, 0)
+  const connectionHoppings = [{ host: 'jump', identityFiles: ['key'] }]
+  await launch({ argv: ['user@host.test'], options: { opts: JSON.stringify({ connectionHoppings }) } })
+  assert.deepEqual(tabs[0].connectionHoppings, connectionHoppings)
+})
