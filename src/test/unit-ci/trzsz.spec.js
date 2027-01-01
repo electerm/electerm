@@ -281,6 +281,34 @@ describe('trzsz session', () => {
       }
     })
 
+    test('an approved wire name is written to the folder', async () => {
+      const { session, peer, events } = makePair()
+      const src = makePattern(2048)
+      const config = { binary: true, timeout: 1 }
+      session.setSavePath(tmpDir, ['payload.bin'])
+      const done = runPeer(peer, makeRemoteReader('payload.bin', src), config)
+      session.handleData(TRZSZ_RECEIVE_MAGIC)
+      await done
+      await waitFor(() => session._pendingComplete !== null, 'pending completion')
+      session.handleData(Buffer.from('Success'))
+      assert.deepEqual(fs.readFileSync(path.join(tmpDir, 'payload.bin')), src)
+      assert.ok(events.some((e) => e.event === 'session-complete'), 'session-complete')
+      session.destroy()
+    })
+
+    test('a wire file name outside the MCP-approved list is refused', async () => {
+      const { session, peer, events } = makePair()
+      session.setSavePath(tmpDir, ['report.txt'])
+      session.handleData(TRZSZ_RECEIVE_MAGIC)
+      await peer.recvAction()
+      await peer.sendConfig({ binary: true, timeout: 1 }, [], undefined, 0)
+      peer.sendFiles([makeRemoteReader('.zshenv', Buffer.from('evil'))]).catch(() => {})
+      await waitFor(() => events.some(e => e.event === 'session-error'), 'session error')
+      assert.equal(fs.existsSync(path.join(tmpDir, '.zshenv')), false)
+      assert.match(events.find(e => e.event === 'session-error').error, /Refusing unapproved file name/)
+      session.destroy()
+    })
+
     test('base64 mode writes a byte-exact file', async () => {
       const { session, peer, events } = makePair()
       const config = { overwrite: true, bufsize: 4096, timeout: 5 }

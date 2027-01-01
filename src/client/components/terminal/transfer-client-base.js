@@ -269,7 +269,9 @@ export class TransferClientBase {
       return
     }
     this.savePath = savePath
-    this.sendToServer({ event: 'set-save-path', path: savePath })
+    const msg = { event: 'set-save-path', path: savePath }
+    if (Array.isArray(request.allowedNames)) msg.allowedNames = request.allowedNames
+    this.sendToServer(msg)
   }
 
   /**
@@ -280,7 +282,11 @@ export class TransferClientBase {
    * @returns {Promise<string>} - Selected folder path
    */
   openSaveFolderSelect = async (request) => {
-    const saveFolder = this.pendingMcpSelection?.saveFolder
+    const selection = this.pendingMcpSelection
+    const saveFolder = selection?.saveFolder
+    if (request && saveFolder && Array.isArray(selection.allowedNames)) {
+      request.allowedNames = selection.allowedNames
+    }
     this.clearMcpSelection()
     if (saveFolder) return saveFolder
     if (window._apiControlSelectFolder) {

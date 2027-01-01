@@ -544,6 +544,34 @@ describe('zmodem session', () => {
       assert.ok(eventsOf('session-end').length === 1)
     })
 
+    test('a wire file name outside the MCP-approved list is refused', () => {
+      const wire = new Wire()
+      const s = makeSession(wire)
+      s.handleData(zrqinitFrame())
+      s.setSavePath(tmpDir, ['report.txt'])
+      s.handleFileStart('.zshenv', 6, 0)
+      assert.equal(fs.existsSync(path.join(tmpDir, '.zshenv')), false)
+      const errors = eventsOf('transfer-error')
+      assert.equal(errors.length, 1)
+      assert.match(errors[0].message, /Refusing unapproved file name/)
+      assert.strictEqual(s.isActive(), false)
+      s.destroy()
+    })
+
+    test('an approved wire name is written to the folder', async () => {
+      const s = makeSession(new Wire())
+      s.handleData(zrqinitFrame())
+      s.setSavePath(tmpDir, ['report.txt'])
+      s.handleFileStart('report.txt', 5, 0)
+      const closed = once(s.downloadStream, 'close')
+      s.handleFileData(Buffer.from('hello'))
+      s.handleFileComplete()
+      await closed
+      assert.equal(fs.readFileSync(path.join(tmpDir, 'report.txt'), 'utf8'), 'hello')
+      assert.equal(eventsOf('transfer-error').length, 0)
+      s.destroy()
+    })
+
     test('concurrent same-name downloads preserve both payloads', async () => {
       const contents = ['first payload', 'second payload']
       const downloads = contents.map((content) => {

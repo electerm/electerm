@@ -6,6 +6,7 @@ const { open } = require('fs/promises')
 const path = require('path')
 const log = require('../common/log')
 const sanitizeFilename = require('../common/sanitize-filename')
+const { createApprovedNames, consumeApprovedName } = require('../common/approved-file-names')
 
 const TRZSZ_STATE = {
   IDLE: 'idle',
@@ -104,6 +105,7 @@ class TrzszSession {
     this.transferredBytes = 0
     this.startTime = 0
     this.savePath = null
+    this.allowedNames = null
     this.pendingFiles = []
     this.fileReaders = []
     this.fileWriters = []
@@ -447,6 +449,9 @@ class TrzszSession {
       }
 
       const openSaveFile = async (saveParam, fileName, directory, overwrite) => {
+        if (!consumeApprovedName(this.allowedNames, fileName)) {
+          throw new Error(`Refusing unapproved file name: ${sanitizeFilename(fileName)}`)
+        }
         const writer = await this.openDownloadFile(downloadDir, fileName)
         if (this.transfer !== transfer) {
           await writer.deleteFile()
@@ -532,8 +537,9 @@ class TrzszSession {
     })
   }
 
-  setSavePath (savePath) {
+  setSavePath (savePath, allowedNames) {
     this.savePath = savePath
+    this.allowedNames = createApprovedNames(allowedNames)
     if (this._savePathResolve) {
       this._savePathResolve(savePath)
       this._savePathResolve = null
@@ -593,6 +599,7 @@ class TrzszSession {
     this.readingMagicLine = false
     this.actionEcho = null
     this.savePath = null
+    this.allowedNames = null
     this.completedFiles = []
     this.totalBytes = 0
     this.transferStartTime = 0
@@ -664,7 +671,7 @@ class TrzszManager {
     const session = this.getSession(pid, term, ws)
     switch (msg.event) {
       case 'set-save-path':
-        session.setSavePath(msg.path)
+        session.setSavePath(msg.path, msg.allowedNames)
         break
       case 'send-files':
         session.setSendFiles(msg.files)

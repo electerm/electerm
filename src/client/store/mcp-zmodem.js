@@ -69,13 +69,27 @@ export async function startZmodem (direction, args, policy) {
 
   const upload = direction === 'upload'
   const files = upload ? args.files : args.remoteFiles
-  for (const fromPath of files) {
+  const names = files.map(fromPath => fromPath.split(/[/\\]/).pop().trimStart())
+  if (upload) {
+    for (let i = 0; i < files.length; i++) {
+      if (Date.now() >= policy.expiresAt) throw new Error('Zmodem request timed out')
+      await store.mcpApproveTransfer({
+        direction,
+        fromPath: files[i],
+        toPath: './' + names[i],
+        host: tab.host
+      }, policy)
+    }
+  } else {
     if (Date.now() >= policy.expiresAt) throw new Error('Zmodem request timed out')
-    const name = fromPath.split(/[/\\]/).pop().trimStart()
+    // The remote peer, not remoteFiles, chooses the names that arrive on the
+    // wire. Review the destination folder as a whole (a folder transfer) and
+    // let the receiver accept only the names approved here.
     await store.mcpApproveTransfer({
       direction,
-      fromPath,
-      toPath: upload ? './' + name : saveFolder + '/' + name,
+      fromPath: files.join(', '),
+      toPath: saveFolder,
+      isDirectory: true,
       host: tab.host
     }, policy)
   }
@@ -92,7 +106,7 @@ export async function startZmodem (direction, args, policy) {
   if ([term.trzszClient, term.zmodemClient, term.xmodemClient].some(c => c?.isActive || c?.pendingMcpSelection)) {
     throw new Error('A transfer is already in progress')
   }
-  client.setMcpSelection(upload ? { files } : { saveFolder })
+  client.setMcpSelection(upload ? { files } : { saveFolder, allowedNames: names })
   try {
     term.runQuickCommand(policy.approvedCommand)
   } catch (err) {

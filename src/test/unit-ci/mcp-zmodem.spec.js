@@ -83,15 +83,25 @@ function setup (t) {
   return { term, sent, approvals }
 }
 
-test('download screens each destination and only the selected session consumes the folder once', async t => {
+test('download gates the destination folder once and hands the approved names to the selected session', async t => {
   const { term, sent, approvals } = setup(t)
   const args = { ...download, remoteFiles: ['/a/data', '/b/.profile'], protocol: 'trzsz' }
   const { tabId, command } = await prepareZmodem({ ...args, direction: 'download' })
-  const policy = { approvedCommand: command, strict: true, expiresAt: Date.now() + 30000 }
+  const policy = { approvedCommand: command, expiresAt: Date.now() + 30000 }
   window.store.activeTabId = 'two'
   await startZmodem('download', { ...args, tabId }, policy)
-  assert.deepEqual(approvals.map(a => a.spec.toPath), ['/downloads/data', '/downloads/.profile'])
+  assert.deepEqual(approvals.map(a => a.spec), [{
+    direction: 'download',
+    fromPath: '/a/data, /b/.profile',
+    toPath: '/downloads',
+    isDirectory: true,
+    host: 'example.org'
+  }])
   assert.ok(approvals.every(a => a.policy === policy))
+  assert.deepEqual(term.trzszClient.pendingMcpSelection, {
+    saveFolder: '/downloads',
+    allowedNames: ['data', '.profile']
+  })
   assert.deepEqual(sent, [command])
   assert.equal(await term.zmodemClient.openSaveFolderSelect(), 'manual')
   assert.equal(await term.trzszClient.openSaveFolderSelect(), '/downloads')

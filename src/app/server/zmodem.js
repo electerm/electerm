@@ -27,6 +27,7 @@ const path = require('path')
 const log = require('../common/log')
 const generate = require('../common/uid')
 const sanitizeFilename = require('../common/sanitize-filename')
+const { createApprovedNames, consumeApprovedName } = require('../common/approved-file-names')
 
 // Zmodem state constants
 const ZMODEM_STATE = {
@@ -118,6 +119,7 @@ class ZmodemSession {
     this.startTime = 0
     this.lastProgressUpdate = 0
     this.savePath = null
+    this.allowedNames = null
     this.pendingFiles = []
     this.currentFileIndex = 0
     this.fileReadPosition = 0
@@ -537,10 +539,13 @@ class ZmodemSession {
   /**
    * Set save path for receiving files, then replay buffered wire data
    * @param {string} savePath - Directory path to save files
+   * @param {string[]} [allowedNames] - Basenames approved by the caller, when
+   *   the receive was started through MCP
    */
-  setSavePath (savePath) {
+  setSavePath (savePath, allowedNames) {
     if (this.state !== ZMODEM_STATE.WAITING_SAVE_PATH) return
     this.savePath = savePath
+    this.allowedNames = createApprovedNames(allowedNames)
     this.state = ZMODEM_STATE.RECEIVING
     this.armWatchdog(WATCHDOG.TRANSFER)
 
@@ -697,6 +702,10 @@ class ZmodemSession {
    * @param {number} size
    */
   prepareReceiveFile (name, size) {
+    if (!consumeApprovedName(this.allowedNames, name)) {
+      this.failDownload(sanitizeFilename(name), new Error('Refusing unapproved file name'))
+      return
+    }
     let fd
     try {
       const file = openDownloadFile(this.savePath, name)
@@ -1154,6 +1163,7 @@ class ZmodemSession {
     this.pendingFiles = []
     this.currentFileIndex = 0
     this.savePath = null
+    this.allowedNames = null
     this.fileReadPosition = 0
     this.transferredBytes = 0
     this.transferSize = 0
@@ -1243,7 +1253,7 @@ class ZmodemManager {
 
     switch (msg.event) {
       case 'set-save-path':
-        session.setSavePath(msg.path)
+        session.setSavePath(msg.path, msg.allowedNames)
         break
       case 'send-files':
         session.setSendFiles(msg.files)
