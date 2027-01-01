@@ -27,7 +27,7 @@ export default function ProfileFormSsh (props: FieldsProps) {
       </FormItem>
       {renderAuth({ store: window.store, form, authType: 'password' })}
       {renderAuth({ store: window.store, form })}
-      <AgentIdentityField defaults={undefined} />
+      <AgentIdentityField />
     </>
   )
 }

@@ -14,7 +14,7 @@ import sessionConfig from './config/session-config'
 import renderForm from './render-form'
 import AIBookmarkForm from './ai-bookmark-form'
 import CopyBookmark from './copy-bookmark'
-import { bookmarkFormValues } from './common/init-values.js'
+import { bookmarkFormValues } from './common/init-values.ts'
 import { isAIDisabled } from '../../common/ai-feature'
 import './bookmark-form.styl'
 

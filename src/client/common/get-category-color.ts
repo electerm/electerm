@@ -12,12 +12,13 @@ interface Group extends Identified {
   icon?: unknown
 }
 
-export function getColorFromCategory (bookmarkGroups?: readonly Group[] | null, currentBookmarkGroupId?: DataId | null) {
+export function getColorFromCategory (bookmarkGroups?: readonly (Group | string)[] | null, currentBookmarkGroupId?: DataId | null) {
   if (!currentBookmarkGroupId || !bookmarkGroups) {
     return getRandomDefaultColor()
   }
 
-  const currentGroup = bookmarkGroups.find(group => group.id === currentBookmarkGroupId)
+  const currentGroup = bookmarkGroups.find((group): group is Group =>
+    typeof group !== 'string' && group.id === currentBookmarkGroupId)
 
   if (currentGroup && currentGroup.color) {
     return currentGroup.color
@@ -30,10 +31,11 @@ export function getColorFromCategory (bookmarkGroups?: readonly Group[] | null, 
  * The group's icon, inherited by a new bookmark. No icon is a valid answer:
  * it means "show the colour".
  */
-export function getIconFromCategory (bookmarkGroups?: readonly Group[] | null, currentBookmarkGroupId?: DataId | null) {
+export function getIconFromCategory (bookmarkGroups?: readonly (Group | string)[] | null, currentBookmarkGroupId?: DataId | null) {
   if (!currentBookmarkGroupId || !bookmarkGroups) {
     return ''
   }
-  const currentGroup = bookmarkGroups.find(group => group.id === currentBookmarkGroupId)
+  const currentGroup = bookmarkGroups.find((group): group is Group =>
+    typeof group !== 'string' && group.id === currentBookmarkGroupId)
   return normalizeIcon(currentGroup && currentGroup.icon)
 }

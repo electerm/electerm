@@ -2,7 +2,7 @@ const { describe, it, before } = require('node:test')
 const assert = require('node:assert/strict')
 
 // Client-side (ESM) only. .vv files are loaded by the bookmark form
-// (src/client/components/bookmark-form/common/vv-file-field.jsx), so
+// (src/client/components/bookmark-form/common/vv-file-field.tsx), so
 // src/client/common/parse-vv.ts is the sole implementation -- there is no
 // server-side (CJS) twin to keep in sync with.
 

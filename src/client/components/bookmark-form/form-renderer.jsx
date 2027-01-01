@@ -1,13 +1,13 @@
 /**
  * Generic form renderer driven by config (flattened path)
  */
-import { bookmarkFormValues } from './common/init-values.js'
+import { bookmarkFormValues } from './common/init-values.ts'
 import { syncSavedSshIdentity } from '../../common/ssh-auth-fields.ts'
 import { startTransition, useEffect, useLayoutEffect, useState, useRef } from 'react'
 import { Form, Tabs } from 'antd'
 import message from '../common/message'
 import { renderFormItem } from './common/fields'
-import { bookmarkEditFields, normalizeBookmark } from './common/edit-fields.js'
+import { bookmarkEditFields, normalizeBookmark } from './common/edit-fields.ts'
 import SubmitButtons from './common/submit-buttons'
 import { uniq } from 'lodash-es'
 import {

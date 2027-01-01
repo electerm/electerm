@@ -32,7 +32,7 @@ import {
 import { decideSessionEnd } from '../session-end.js'
 import { openBookmarkSession } from '../../../common/bookmark-password.ts'
 import getSourceBookmark from '../../../common/get-source-bookmark.ts'
-import { serialEncoding } from '../../bookmark-form/common/encodes.js'
+import { serialEncoding } from '../../bookmark-form/common/encodes.ts'
 
 const execKey = isWin ? 'execWindows' : isMac ? 'execMac' : 'execLinux'
 

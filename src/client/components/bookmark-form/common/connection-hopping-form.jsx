@@ -20,7 +20,7 @@ import {
 import { useState } from 'react'
 import { AgentIdentityField } from './ssh-agent'
 import { sshFormValues } from '../../../common/ssh-auth-fields.ts'
-import { authLabel } from './ssh-auth-type-selector.jsx'
+import { authLabel } from './ssh-auth-type-selector.tsx'
 import BookmarkSelect from './bookmark-select'
 
 const FormItem = Form.Item
