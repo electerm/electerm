@@ -16,9 +16,8 @@ before(async () => {
     translate: key => key,
     localStorage: { getItem: () => '', setItem: () => {} }
   }
-  // Skip the renderer's image imports and upload-only file helpers.
+  // Skip upload-only file helpers.
   const stubs = {
-    '../../common/constants.js': 'export const transferTypeMap = {}',
     '../sftp/file-read.js': 'export const getLocalFileInfo = () => {}'
   }
   const hook = registerHooks({

@@ -7,18 +7,8 @@
  * unit-testable, and it is shared by both entry points for a .vv file --
  * the bookmark form's "Load .vv file" button and a file handed to electerm
  * from outside (`electerm /path/to/console.vv`).
- *
- * Deliberately imports nothing: constants.js pulls in the logo .png files and
- * `window`, which would make this unimportable under `node --test`.
- * parse-quick-connect.js spells the type out for the same reason.
  */
-
-/**
- * The `spice` value of terminalSpiceType (src/client/common/constants.js).
- * A .vv file is a virt-viewer file, and the only type this client implements
- * is spice -- parse-vv.js rejects every other `type=` already.
- */
-const SPICE_TYPE = 'spice'
+import { terminalSpiceType as SPICE_TYPE } from './constants/connection.js'
 
 /**
  * Mirrors the Spice defaults in components/bookmark-form/config/spice.js

@@ -26,3 +26,4 @@ export const isMac = read('isMac')
 
 export const isMacJs = typeof navigator !== 'undefined' &&
   /Macintosh|Mac|Mac OS|MacIntel|MacPPC|Mac68K/gi.test(navigator.userAgent)
+export const ctrlOrCmd = isMacJs ? 'cmd' : 'ctrl'
