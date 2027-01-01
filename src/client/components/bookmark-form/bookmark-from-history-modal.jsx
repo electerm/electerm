@@ -2,7 +2,7 @@
  * Bookmark from history modal - used to create bookmark from history item
  */
 
-import { upgradeSshBookmark } from '../../common/ssh-auth-fields.js'
+import { upgradeSshBookmark } from '../../common/ssh-auth-fields.ts'
 import React, { lazy } from 'react'
 import { PanelSuspense } from '../common/lazy-boundary'
 import { Button } from 'antd'

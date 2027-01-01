@@ -10,7 +10,7 @@ import {
 import settingList from '../common/setting-list'
 import getInitItem from '../common/init-setting-item'
 import { normalizeIcon } from '../common/icon-value'
-import { upgradeSshBookmark } from '../common/ssh-auth-fields.js'
+import { upgradeSshBookmark } from '../common/ssh-auth-fields.ts'
 
 // Bookmarks and bookmark groups can arrive from the form, a synced file or an
 // MCP/AI caller. Only the three shapes renderer/icon-value.ts understands are

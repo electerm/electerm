@@ -19,7 +19,7 @@ import {
 } from '../../../common/constants'
 import { useState } from 'react'
 import { AgentIdentityField } from './ssh-agent'
-import { sshFormValues } from '../../../common/ssh-auth-fields.js'
+import { sshFormValues } from '../../../common/ssh-auth-fields.ts'
 import { authLabel } from './ssh-auth-type-selector.jsx'
 import BookmarkSelect from './bookmark-select'
 

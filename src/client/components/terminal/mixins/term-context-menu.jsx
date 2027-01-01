@@ -1,6 +1,6 @@
 import { Input } from 'antd'
 import Modal from '../../common/modal'
-import { readClipboardAsync, readClipboard, copy } from '../../../common/clipboard.js'
+import { readClipboardAsync, readClipboard, copy } from '../../../common/clipboard.ts'
 import createSftp from '../../../common/sftp.ts'
 import { inputToCursor } from '../typed-line.js'
 import message from '../../common/message'

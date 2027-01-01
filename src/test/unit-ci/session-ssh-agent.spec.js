@@ -1078,7 +1078,7 @@ describe('SSH agent auth', () => {
   test('reordering configured identity files preserves the first disk candidate', async t => {
     const old = generateKey({ dir: tmpDir, name: 'original' })
     const first = generateKey({ dir: tmpDir, name: 'preferred' })
-    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.ts')
     const bookmark = savedSshAuthFields({
       authType: 'privateKey', privateKeyPath: old.keyPath, identityFiles: [old.keyPath, first.keyPath]
     }, { identityFiles: [first.keyPath, old.keyPath] }, { editIdentityFiles: true })
@@ -1102,7 +1102,7 @@ describe('SSH agent auth', () => {
       onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offers.push(ctx.key.data) }
     })
     t.after(() => server.close())
-    const { cliSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+    const { cliSshAuthFields } = await import('../../client/common/ssh-auth-fields.ts')
     const { fixBookmarkData } = await import('../../client/components/bookmark-form/fix-bookmark-default.js')
     const options = {
       host: '127.0.0.1',
@@ -1130,7 +1130,7 @@ describe('SSH agent auth', () => {
     const legacy = legacyInlineBookmark(previous.privateKey)
     const agent = startAgent(previous.keyPath)
     t.after(() => agent.kill())
-    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.ts')
     const bookmark = savedSshAuthFields(legacy, { ...legacy, privateKeyPath: selected.keyPath })
     const offered = []
     const server = await startServer(selected.publicKey, {
@@ -1163,7 +1163,7 @@ describe('SSH agent auth', () => {
       'Host target', '  IdentitiesOnly yes', '  IdentityFile ' + previous.keyPath, '  CertificateFile ' + certFile
     ].join('\n'))
     const [original] = await require('../../app/lib/ssh-config')({ configPath, includeDefaultPaths: false })
-    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.ts')
     const edited = savedSshAuthFields(original, { ...original, privateKeyPath: selected.keyPath })
     const offers = []
     const retired = await startServer(previous.publicKey, {
@@ -1471,7 +1471,7 @@ describe('SSH agent auth', () => {
       onAuth: ctx => { if (ctx.method === 'publickey' && !ctx.signature) offers.push(ctx.key.data) }
     })
     t.after(() => server.close())
-    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.ts')
     const edited = savedSshAuthFields({ privateKeyPath: old.keyPath }, { privateKeyPath: rotated.keyPath })
     const reopened = JSON.parse(JSON.stringify(edited))
     const base = { host: '127.0.0.1', port: server.port, username: USERNAME, enableSsh: false, sshAgent: agent.env.SSH_AUTH_SOCK }
@@ -1768,7 +1768,7 @@ describe('SSH agent auth', () => {
     assert.ok(offered.length)
     assert.ok(offered.every(key => key.equals(parseKey(selected.publicKey).getPublicSSH())))
     offered.length = 0
-    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.js')
+    const { savedSshAuthFields } = await import('../../client/common/ssh-auth-fields.ts')
     const edited = savedSshAuthFields(bookmark, { ...bookmark, privateKeyPath: other.keyPath })
     bastionKeys.length = 0
     const direct = await session({

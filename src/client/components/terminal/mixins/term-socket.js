@@ -30,7 +30,7 @@ import {
   clearNeedsInteractiveInput
 } from '../interactive-prompt-state.js'
 import { decideSessionEnd } from '../session-end.js'
-import { openBookmarkSession } from '../../../common/bookmark-password.js'
+import { openBookmarkSession } from '../../../common/bookmark-password.ts'
 import getSourceBookmark from '../../../common/get-source-bookmark.ts'
 import { serialEncoding } from '../../bookmark-form/common/encodes.js'
 

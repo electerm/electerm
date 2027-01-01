@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { editedSshAuthFields } from '../../common/ssh-auth-fields.js'
+import { editedSshAuthFields } from '../../common/ssh-auth-fields.ts'
 import {
   Input
 } from 'antd'

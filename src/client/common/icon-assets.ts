@@ -18,16 +18,16 @@
 import fs from './fs'
 import { iconMimeType } from './icon-value'
 import { webUrl } from './web-url'
+import type { ClientEnvironment, Preload } from '../types/platform'
 
-const cache = new Map()
+const cache = new Map<string, Promise<string>>()
 
 /**
  * URL of a built-in icon (electerm-icons). `extIconPath` is injected by the app
  * (src/app/common/runtime-constants.js) and differs between dev and packaged
  * builds.
- * @param {string} name
  */
-export function builtinIconUrl (name) {
+export function builtinIconUrl (name: string) {
   const base = (window.et && window.et.extIconPath) ||
     (window.pre && window.pre.extIconPath) ||
     // last resort, only reached when the app injected no path at all: still
@@ -39,11 +39,10 @@ export function builtinIconUrl (name) {
 /**
  * Where the web build serves `<data dir>/icons` over http, and where that
  * folder is on disk. Empty in the desktop app.
- * @returns {{base: string, dir: string}|null}
  */
 function iconServe () {
-  const et = window.et || {}
-  const pre = window.pre || {}
+  const et: Partial<ClientEnvironment> = window.et || {}
+  const pre: Partial<Preload> = window.pre || {}
   const base = et.iconServePath || pre.iconServePath || ''
   const dir = et.iconDir || pre.iconDir || ''
   // both or neither: the url prefix is useless without knowing which files it
@@ -51,7 +50,7 @@ function iconServe () {
   return base && dir ? { base, dir } : null
 }
 
-function isWinPath (value) {
+function isWinPath (value: string) {
   return /^[a-zA-Z]:[\\/]/.test(value) || value.startsWith('\\\\')
 }
 
@@ -59,9 +58,8 @@ function isWinPath (value) {
  * Path in one shape for comparison: separators unified, trailing slash gone,
  * case folded on windows (where the app and the browser may spell it either
  * way, and the drive letter differs in case by origin).
- * @param {string} value
  */
-function normalizePath (value) {
+function normalizePath (value: string) {
   const raw = String(value || '')
   const unified = raw.replace(/\\/g, '/').replace(/\/+$/, '')
   return isWinPath(raw) ? unified.toLowerCase() : unified
@@ -76,10 +74,8 @@ function normalizePath (value) {
  * machine) working instead of turning it into a 404 that would render as "no
  * icon". The name comes from content addressing (a sha256 prefix), so the url
  * can be cached forever.
- * @param {string} filePath
- * @returns {string}
  */
-function servedIconUrl (filePath) {
+function servedIconUrl (filePath: string) {
   const serve = iconServe()
   if (!serve) {
     return ''
@@ -96,10 +92,8 @@ function servedIconUrl (filePath) {
 /**
  * Absolute local icon file as a data URL. Resolves to '' when the file cannot
  * be read, so the caller falls back to the colour.
- * @param {string} filePath
- * @returns {Promise<string>}
  */
-export function loadFileIcon (filePath) {
+export function loadFileIcon (filePath: string): Promise<string> {
   // a served icon needs no round trip and no cache entry: the url is cheap to
   // rebuild and the browser caches the bytes behind it
   const served = servedIconUrl(filePath)
@@ -107,8 +101,9 @@ export function loadFileIcon (filePath) {
     return Promise.resolve(served)
   }
   if (cache.has(filePath)) {
-    return cache.get(filePath)
+    return cache.get(filePath)!
   }
+  if (!fs.readFileAsBase64) return Promise.resolve('')
   const job = fs.readFileAsBase64(filePath)
     .then(content => {
       return content
@@ -130,8 +125,7 @@ export function loadFileIcon (filePath) {
 
 /**
  * Drop a cached file, e.g. after the user picked it again and replaced it.
- * @param {string} filePath
  */
-export function forgetFileIcon (filePath) {
+export function forgetFileIcon (filePath: string) {
   cache.delete(filePath)
 }

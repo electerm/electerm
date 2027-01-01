@@ -1,0 +1,46 @@
+// Compile-only checks for imported bookmarks, SSH editors and launch options.
+import { fixBookmarks } from '../../client/common/db-fix.ts'
+import parseBookmarkImport from '../../client/common/parse-bookmark-import.ts'
+import {
+  cliSshAuthFields, editedSshAuthFields, mergeSshIdentity, resolveSshAuth, savedSshAuthFields,
+  sshFormValues, syncSavedSshIdentity, upgradeSshBookmark, usesSshProfile
+} from '../../client/common/ssh-auth-fields.ts'
+
+declare const input: unknown
+fixBookmarks(parseBookmarkImport(input).bookmarks)[0].id satisfies string | number
+fixBookmarks([{ sshTunnel: 'dynamicForward', sshTunnelLocalPort: '1080', proxy: null }])
+const [imported] = fixBookmarks([{
+  id: 7,
+  color: 'blue',
+  proxy: { proxyType: 5, proxyIp: 'localhost', proxyPort: '1080' },
+  sshTunnel: { sshTunnel: 'dynamicForward', sshTunnelLocalPort: 1080 },
+  loginScript: 'pwd',
+  loginScriptDelay: null,
+  connectionHoppings: [null, false, [], { host: 'jump' }]
+}])
+imported.id.toFixed()
+imported.color.toUpperCase()
+imported.proxy.toUpperCase()
+imported.sshTunnels?.[0].sshTunnel?.toUpperCase()
+imported.runScripts?.[0].script?.toUpperCase()
+imported.connectionHoppings?.[0] satisfies Record<string, unknown> | undefined
+// @ts-expect-error The legacy script field is removed on migration.
+imported.loginScript.toUpperCase()
+
+const upgraded = upgradeSshBookmark({ ...imported, authType: 'agent' as const, password: 'old' })
+// @ts-expect-error Legacy auth modes may change during the upgrade.
+upgraded.authType satisfies 'agent'
+const active = resolveSshAuth(upgraded, [{ id: 7, identityFiles: ['team'] }] as const)
+// @ts-expect-error A profile can remove the bookmark password.
+active.password.toUpperCase()
+// @ts-expect-error A legacy hop can return the profile ID itself.
+usesSshProfile({ profile: 7 }) satisfies boolean
+
+const submitted = sshFormValues({ getFieldsValue: () => ({ privateKeyPath: 'key' }) }, {})
+const saved = savedSshAuthFields(submitted, { identityFiles: ['team'] }, { editIdentityFiles: true })
+syncSavedSshIdentity({ setFieldsValue: fields => fields.privateKeyPath?.trim() }, saved)
+cliSshAuthFields(saved, 'key', '/cwd').authType satisfies 'password' | 'privateKey' | 'profiles'
+// @ts-expect-error The import preview accepts arbitrary JSON and only checks the outer object.
+editedSshAuthFields(saved, input).host.toUpperCase()
+// @ts-expect-error Explicit identity lists must contain paths.
+mergeSshIdentity(null, { identityFiles: [1] })

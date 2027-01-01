@@ -13,7 +13,7 @@ import {
 } from '../../common/constants'
 import { action } from 'manate'
 import ProfileTabs from './profile-tabs'
-import { mergeSshIdentity, syncSavedSshIdentity } from '../../common/ssh-auth-fields.js'
+import { mergeSshIdentity, syncSavedSshIdentity } from '../../common/ssh-auth-fields.ts'
 
 const FormItem = Form.Item
 const e = window.translate

@@ -11,7 +11,7 @@ import {
   EditOutlined,
   HolderOutlined
 } from '@ant-design/icons'
-import { resolveSshAuth, savedSshAuthFields } from '../../../common/ssh-auth-fields.js'
+import { resolveSshAuth, savedSshAuthFields } from '../../../common/ssh-auth-fields.ts'
 import uid from '../../../common/uid'
 import {
   authTypeMap,

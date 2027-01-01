@@ -4,7 +4,7 @@ import { dbNamesForSync } from '../common/db'
 import copy from 'json-deep-copy'
 import equal from 'fast-deep-equal'
 import { buildInitData } from '../common/init-data'
-import { upgradeSshBookmark } from '../common/ssh-auth-fields.js'
+import { upgradeSshBookmark } from '../common/ssh-auth-fields.ts'
 import { refsStatic } from '../components/common/ref'
 import { shortcutChecks } from '../components/shortcuts/shortcut-utils.js'
 

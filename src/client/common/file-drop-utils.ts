@@ -5,12 +5,20 @@
 import { getFolderFromFilePath } from '../components/sftp/file-read'
 import { typeMap } from './constants/transfer.ts'
 
-/**
- * Safely get file path from dropped file
- * @param {File} file - File object from drop event
- * @returns {string} - File path
- */
-export const getFilePath = (file) => {
+interface DroppedFile {
+  type: keyof typeof typeMap
+  path: string
+  name: string
+  base?: string
+  ext?: string
+  id?: string
+  isDirectory?: boolean
+  tabId?: string
+  host?: string
+}
+
+// Earlier Electron releases exposed the path directly on the dropped File.
+export const getFilePath = (file: globalThis.File & { path?: string }) => {
   if (file.path) {
     return file.path
   }
@@ -21,22 +29,18 @@ export const getFilePath = (file) => {
   return file.name
 }
 
-/**
- * Process dropped files and return file list
- * @param {DataTransfer} dataTransfer - DataTransfer object from drop event
- * @returns {Array} - Array of file objects
- */
-export const getDropFileList = (dataTransfer) => {
+export const getDropFileList = (dataTransfer: globalThis.DataTransfer): DroppedFile[] => {
   const fromFile = dataTransfer.getData('fromFile')
   if (fromFile) {
-    const parsed = JSON.parse(fromFile)
+    // The file pane serializes the selection. Older versions sent a single row.
+    const parsed: DroppedFile | DroppedFile[] = JSON.parse(fromFile)
     return Array.isArray(parsed)
       ? parsed
       : [parsed]
   }
 
   const { files } = dataTransfer
-  const res = []
+  const res: DroppedFile[] = []
   for (let i = 0, len = files.length; i < len; i++) {
     const item = files[i]
     if (!item) {
@@ -44,6 +48,7 @@ export const getDropFileList = (dataTransfer) => {
     }
 
     const filePath = getFilePath(item)
+    if (filePath === null) continue
     const isRemote = false
     const fileObj = getFolderFromFilePath(filePath, isRemote)
     res.push({
@@ -54,11 +59,6 @@ export const getDropFileList = (dataTransfer) => {
   return res
 }
 
-/**
- * Check if filename contains unsafe characters
- * @param {string} filename - Filename to check
- * @returns {boolean} - True if unsafe
- */
-export const isUnsafeFilename = (filename) => {
+export const isUnsafeFilename = (filename: string) => {
   return /["'\n\r]/.test(filename)
 }

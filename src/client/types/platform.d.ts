@@ -67,12 +67,18 @@ export interface HostApi extends Partial<IpcBridge> {
   sendMcpResponse?(response: { requestId: string } & ({ result: unknown } | { error: string })): void
 }
 
-export interface Preload extends IpcBridge, PlatformConstants, SyncHelpers {
+interface IconPaths {
+  iconServePath?: string
+  iconDir?: string
+}
+
+export interface Preload extends IpcBridge, PlatformConstants, SyncHelpers, IconPaths {
+  readClipboardSync?(): string | null | Promise<string | null>
   versions: Partial<Record<string, string>>
   requireAuth: boolean
 }
 
-export interface ClientEnvironment {
+export interface ClientEnvironment extends IconPaths {
   version: string
   siteName: string
   isDev: boolean

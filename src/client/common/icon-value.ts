@@ -6,7 +6,7 @@
  *
  *   ''                       no icon
  *   'icon:ubuntu'            built-in icon shipped with electerm-icons
- *   '/home/u/logo.svg'       local file, read on demand by icon-assets.js
+ *   '/home/u/logo.svg'       local file, read on demand by icon-assets.ts
  *
  * A remote URL is never stored. The picker downloads it into
  * `<data dir>/icons` first (src/app/lib/icon-download.js), so rendering a
