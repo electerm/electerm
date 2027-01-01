@@ -6,11 +6,13 @@ import copy from 'json-deep-copy'
 import { maxBatchInput, batchInputLsKey } from '../common/constants'
 import { uniq } from 'lodash-es'
 import * as ls from '../common/safe-local-storage'
-import { action } from 'manate'
+import { action as manateAction, type writeEmitter } from 'manate'
 import { getBatchTerminals } from './quick-command'
 
+const action: typeof writeEmitter.action = manateAction
+
 export default {
-  addBatchInput (str) {
+  addBatchInput (str: string) {
     let batchInputs = copy(window.store.batchInputs)
     batchInputs.push(str)
     batchInputs = uniq(batchInputs)
@@ -27,14 +29,14 @@ export default {
     ls.setItemJSON(batchInputLsKey, [])
   },
 
-  runBatchInput (cmd, ids) {
+  runBatchInput (cmd: string, ids: Iterable<string>) {
     const targets = getBatchTerminals(ids)
     if (!targets) return false
     targets.forEach(term => term.batchInput(cmd))
     return true
   },
 
-  runCommandInTerminal (cmd) {
+  runCommandInTerminal (cmd: string) {
     getBatchTerminals(window.store.batchInputSelectedTabIds)?.forEach(term => term.runQuickCommand(cmd))
   },
 
@@ -45,8 +47,7 @@ export default {
     }
   },
 
-  /** @type {(id: string) => void} */
-  onSelectBatchInputSelectedTabId: action(function (id) {
+  onSelectBatchInputSelectedTabId: action(function (id: string) {
     const { store } = window
     const { _batchInputSelectedTabIds } = store
     if (_batchInputSelectedTabIds.has(id)) {
@@ -59,7 +60,6 @@ export default {
     }
   }),
 
-  /** @type {() => void} */
   filterBatchInputSelectedTabIds: action(function () {
     const { store } = window
     const { _batchInputSelectedTabIds, tabs } = store
@@ -84,7 +84,6 @@ export default {
     store._batchInputSelectedTabIds = new Set(tabs.map(tab => tab.id))
   },
 
-  /** @type {() => void} */
   selectNoneBatchInputTabs: action(function () {
     const { store } = window
     store._batchInputSelectedTabIds.clear()

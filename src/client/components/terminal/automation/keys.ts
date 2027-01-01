@@ -1,6 +1,6 @@
 // Expands control-char escapes typed by users, e.g. in trigger send text:
 // \n \t \r \\ \xHH hex bytes and ^X caret notation (^M = \r, ^C = \x03)
-export function expandControlChars (text) {
+export function expandControlChars (text: string) {
   if (!text) {
     return ''
   }
@@ -37,11 +37,11 @@ export function expandControlChars (text) {
   return result
 }
 
-export function escapeRegExp (s) {
+export function escapeRegExp (s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-export function toSafeRegExp (pattern, flags = '') {
+export function toSafeRegExp (pattern: string | RegExp, flags = '') {
   if (pattern instanceof RegExp) {
     return new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, '') + flags.replace(/[gy]/g, ''))
   }

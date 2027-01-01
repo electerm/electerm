@@ -1,4 +1,4 @@
-import { stripAnsi } from './automation/strip-ansi.js'
+import { stripAnsi } from './automation/strip-ansi.ts'
 
 // Passive screen fingerprints of network device CLIs. They are checked before
 // any injected script and never drive input or discovery: only output the

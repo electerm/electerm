@@ -163,9 +163,6 @@ export interface PendingStoreMethods {
   getMcpBackgroundTasks(tabId: string): McpBackgroundTask[]
   releaseMcpBackgroundTasks(tabId: string): void
   hasMcpTerminalActivity(tabId: string): boolean
-  hasQuickCommandActivity(tabId: string): boolean
-  stopQuickCommand(tabId?: string): void
-  stopQuickCommandRecording(save?: boolean): void
   listWidgets(): Promise<import('../common/credential-provider-utils').ProviderWidget[]>
   newAIConfig(): NewAIConfig
   openSettingModal(): void

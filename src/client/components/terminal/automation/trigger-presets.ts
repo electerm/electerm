@@ -1,5 +1,8 @@
 // Built-in trigger presets users can pick from.
 // send values support \n \t \r \\ \xHH and ^X caret notation.
+import type { Trigger } from '../../../store/init-state'
+
+type Preset = Omit<Trigger, 'id' | 'enabled'>
 export const triggerActionTypes = [
   { value: 'send', label: 'Send text' },
   { value: 'notify', label: 'Notify only' }
@@ -16,7 +19,7 @@ export const triggerModes = [
   { value: 'once', label: 'Once per session' }
 ]
 
-export const triggerPresets = [
+export const triggerPresets: Preset[] = [
   {
     name: 'Cisco pager: --More--',
     match: { type: 'text', value: '--More--', caseSensitive: false },
@@ -83,7 +86,7 @@ export const triggerPresets = [
   }
 ]
 
-export function buildTriggerFromPreset (preset, uid) {
+export function buildTriggerFromPreset (preset: Preset, uid: () => string): Trigger {
   return {
     id: uid(),
     name: preset.name,
@@ -96,7 +99,7 @@ export function buildTriggerFromPreset (preset, uid) {
   }
 }
 
-export function buildEmptyTrigger (uid) {
+export function buildEmptyTrigger (uid: () => string): Trigger {
   return {
     id: uid(),
     name: '',

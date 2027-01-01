@@ -10,14 +10,14 @@
 // replies the terminal sends on its own, such as cursor position reports and
 // focus events, and replaying those would be wrong.
 
-import { keyNames, keySequence } from './key-sequences.js'
+import { keyNames, keySequence } from './key-sequences.ts'
 
 const esc = '\x1b'
 const pasteStart = esc + '[200~'
 const pasteEnd = esc + '[201~'
 
 // bytes to key name, for both cursor key modes
-const sequenceKeys = new Map()
+const sequenceKeys = new Map<string, string>()
 for (const name of keyNames) {
   for (const applicationCursor of [false, true]) {
     const seq = keySequence(name, { applicationCursor })
@@ -28,8 +28,8 @@ for (const name of keyNames) {
 }
 
 // Splits one chunk into tokens: { text } or { key }
-export function tokenize (chunk) {
-  const tokens = []
+export function tokenize (chunk: string) {
+  const tokens: ({ text: string } | { key: string })[] = []
   const s = String(chunk).split(pasteStart).join('').split(pasteEnd).join('')
   let text = ''
   const flush = () => {
@@ -38,7 +38,7 @@ export function tokenize (chunk) {
       text = ''
     }
   }
-  const pushKey = key => {
+  const pushKey = (key: string) => {
     flush()
     tokens.push({ key })
   }
@@ -88,18 +88,23 @@ export function tokenize (chunk) {
   return tokens
 }
 
+type RecordedStep = { id: string, delay: number } & (
+  | { type: 'command', command: string, enter: boolean }
+  | { type: 'key', key: string, repeat: number }
+)
+
 // Builds steps as input arrives, one chunk at a time, so a long recording
 // stays cheap while it is being typed. Every step gets a 0 ms delay.
 // makeId is called once per step. count() includes the command being typed,
 // which is not a step yet.
 export function createRecorder (makeId = () => '') {
-  const steps = []
+  const steps: RecordedStep[] = []
   let buf = ''
-  const addCommand = enter => {
+  const addCommand = (enter: boolean) => {
     steps.push({ id: makeId(), type: 'command', command: buf, enter, delay: 0 })
     buf = ''
   }
-  const addKey = key => {
+  const addKey = (key: string) => {
     const last = steps[steps.length - 1]
     if (last && last.type === 'key' && last.key === key) {
       last.repeat = (last.repeat || 1) + 1
@@ -107,9 +112,9 @@ export function createRecorder (makeId = () => '') {
     }
     steps.push({ id: makeId(), type: 'key', key, repeat: 1, delay: 0 })
   }
-  function push (chunk) {
+  function push (chunk: string) {
     for (const t of tokenize(chunk)) {
-      if (t.text) {
+      if ('text' in t) {
         buf += t.text
       } else if (t.key === 'Backspace' && buf) {
         // drop the last character, keeping surrogate pairs whole
@@ -142,7 +147,7 @@ export function createRecorder (makeId = () => '') {
 }
 
 // Builds steps from the recorded chunks, for input recorded in one go.
-export function recordedSteps (chunks, makeId = () => '') {
+export function recordedSteps (chunks: Iterable<string>, makeId = () => '') {
   const recorder = createRecorder(makeId)
   for (const chunk of chunks) {
     recorder.push(chunk)

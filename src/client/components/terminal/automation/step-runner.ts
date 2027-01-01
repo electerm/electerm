@@ -16,27 +16,48 @@
 // terminal right there, like someone typing at the prompt: it is not saved
 // and later steps cannot use it. Cancelling the question ends the run with
 // status 'cancelled'.
-import { keySequence } from './key-sequences.js'
+import { keySequence } from './key-sequences.ts'
 
-function toCount (n, fallback) {
+import type { quickCommandSteps } from '../../../common/quick-command-steps'
+
+type Step = ReturnType<typeof quickCommandSteps>[number]
+export type PromptStep = Extract<Step, { type: 'prompt' }>
+export type AskInput = (step: PromptStep, index: number) => { answer: Promise<string | null>, cancel(): void }
+
+export type StepResult = { index: number } & (
+  | { status: 'error', error: unknown }
+  | { status: 'stopped' | 'done' | 'timeout' | 'closed' | 'cancelled' }
+)
+
+interface StepOptions {
+  send?(data: string): void
+  isAlive?(): boolean
+  resolveText?(text: string): string | Promise<string>
+  getKeyOptions?(): { applicationCursor?: boolean }
+  watchText?(text: string): { found: Promise<void>, cancel(): void }
+  askInput?: AskInput
+  onStep?(index: number, step: Step): void
+}
+
+function toCount (n: number | undefined, fallback: number) {
   const v = Math.floor(Number(n))
   return Number.isFinite(v) && v > 0 ? v : fallback
 }
 
-export function runSteps (steps, {
-  send,
+export function runSteps (steps: readonly Step[], {
+  send = () => { throw new Error('Sending a quick command requires a terminal') },
   isAlive = () => true,
   resolveText = text => text,
   getKeyOptions = () => ({}),
   watchText,
   askInput,
   onStep
-} = {}) {
+}: StepOptions = {}) {
   let stopped = false
-  let wake = null
+  let wake: (() => void) | null = null
 
-  function sleep (ms) {
-    return new Promise(resolve => {
+  function sleep (ms: number) {
+    return new Promise<void>(resolve => {
       const timer = setTimeout(done, ms)
       function done () {
         clearTimeout(timer)
@@ -48,16 +69,16 @@ export function runSteps (steps, {
   }
 
   // resolves true when the text shows up, false on timeout, stop or close
-  function waitText (text, timeout) {
-    return new Promise(resolve => {
-      const w = watchText(text)
-      const timer = timeout ? setTimeout(() => done(false), timeout) : null
+  function waitText (text: string, timeout: number, watch: NonNullable<StepOptions['watchText']>) {
+    return new Promise<boolean>(resolve => {
+      const w = watch(text)
+      const timer = timeout ? setTimeout(() => done(false), timeout) : undefined
       const alive = setInterval(() => {
         if (!isAlive()) {
           done(false)
         }
       }, 1000)
-      function done (found) {
+      function done (found: boolean) {
         clearTimeout(timer)
         clearInterval(alive)
         w.cancel()
@@ -70,16 +91,16 @@ export function runSteps (steps, {
   }
 
   // resolves with the answer, or null on cancel, stop or close
-  function ask (step, index) {
-    return new Promise(resolve => {
-      const a = askInput(step, index)
+  function ask (step: PromptStep, index: number, prompt: AskInput) {
+    return new Promise<string | null>(resolve => {
+      const a = prompt(step, index)
       let finished = false
       const alive = setInterval(() => {
         if (!isAlive()) {
           done(null)
         }
       }, 1000)
-      function done (value) {
+      function done (value: string | null) {
         if (finished) {
           return
         }
@@ -94,7 +115,7 @@ export function runSteps (steps, {
     })
   }
 
-  function stateAt (index) {
+  function stateAt (index: number): StepResult | null {
     if (stopped) {
       return { status: 'stopped', index }
     }
@@ -104,7 +125,7 @@ export function runSteps (steps, {
     return null
   }
 
-  function sendText (text, enter) {
+  function sendText (text: string, enter: boolean) {
     if (enter) {
       send(text + '\r')
       return
@@ -121,7 +142,7 @@ export function runSteps (steps, {
   }
 
   // returns why the run has to end, or nothing to go on
-  async function runStep (step, index) {
+  async function runStep (step: Step, index: number): Promise<'stopped' | 'timeout' | 'cancelled' | undefined> {
     if (step.type === 'text') {
       const text = await resolveText(step.value || '')
       // resolving templates can be async (clipboard), recheck before sending
@@ -140,11 +161,11 @@ export function runSteps (steps, {
         return
       }
       const timeout = Math.max(0, Math.floor(Number(step.timeout)) || 0)
-      if (!await waitText(step.value, timeout)) {
+      if (!await waitText(step.value, timeout, watchText)) {
         return 'timeout'
       }
     } else if (step.type === 'prompt' && askInput) {
-      const value = await ask(step, index)
+      const value = await ask(step, index, askInput)
       if (value === null || stopped || !isAlive()) {
         return 'cancelled'
       }
@@ -152,7 +173,7 @@ export function runSteps (steps, {
     }
   }
 
-  async function run () {
+  async function run (): Promise<StepResult> {
     const list = steps || []
     for (let i = 0; i < list.length; i++) {
       const step = list[i] || {}

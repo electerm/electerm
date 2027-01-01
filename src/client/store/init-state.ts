@@ -42,6 +42,8 @@ import * as appWindow from '../services/window.ts'
 import type { getAIConfigName } from '../common/ai-feature'
 import type { DataId, Identified } from '../common/bookmark-types'
 import type { SettingName } from '../common/db-names'
+import type { TriggerInput } from './trigger'
+import type { FileTransfer, TransferHistory, TransferTab } from '../models/transfer'
 import type { bookmarkCommandLabel, stepDelay } from '../common/quick-command-steps'
 import type { resolveTheme } from '../common/resolve-theme'
 import type { ItermTheme, StoredTheme } from '../common/terminal-theme'
@@ -76,19 +78,22 @@ export interface BookmarkGroup extends StoredBookmarkGroup {
 }
 
 type SavedCommand = Parameters<typeof bookmarkCommandLabel>[0]
-type CommandStep = Parameters<typeof stepDelay>[0]
+export type CommandStep = Parameters<typeof stepDelay>[0]
 
 // The store edits concrete steps. The runner also accepts sparse, readonly input.
-interface QuickCommand extends SavedCommand, StoreRecord {
+export interface QuickCommand extends SavedCommand {
   commands?: CommandStep[]
   labels?: string[]
   clickCount?: number
+  shortcut?: string
+  isRecorded?: boolean
 }
 
 export interface Bookmark extends Endpoint {
   id: BookmarkId
   hasHopping?: boolean
   quickCommands?: QuickCommand[]
+  triggers?: TriggerInput[]
 }
 
 // addTab normalizes these fields before a tab enters the store. Protocols
@@ -96,6 +101,7 @@ export interface Bookmark extends Endpoint {
 export interface StoreTab extends Bookmark {
   id: string
   batch: number
+  triggerOverrides?: Partial<Record<DataId, boolean>>
   tabCount: number
   from?: string
   srcId?: BookmarkId
@@ -130,7 +136,7 @@ type AIConfig = Parameters<typeof getAIConfigName>[0] & Identified & StoreRecord
 type SortSetting = Record<'local' | 'remote', { prop: string, direction: string }>
 type SyncStatus = Partial<Record<SyncType, StoreRecord>>
 
-interface RunningCommand {
+export interface RunningCommand {
   name?: string
   index: number
   total: number
@@ -139,7 +145,7 @@ interface RunningCommand {
   count: number
 }
 
-interface CommandPrompt {
+export interface CommandPrompt {
   id: string
   name?: string
   label: string
@@ -149,8 +155,8 @@ interface CommandPrompt {
   tabTitle: string
 }
 
-// The persisted shape produced by normalizeTrigger in trigger.js.
-interface Trigger extends Identified {
+// The persisted shape produced by normalizeTrigger in trigger.ts.
+export interface Trigger extends Identified {
   name: string
   enabled: boolean
   match: { type: 'regex' | 'text', value: string, caseSensitive: boolean }
@@ -161,7 +167,7 @@ interface Trigger extends Identified {
 }
 
 // Interfaces such as StoredTheme do not have an arbitrary string index.
-type SettingItem = (StoreRecord | StoredTheme | StoredBookmarkGroup | Trigger) & Partial<Identified>
+type SettingItem = (StoreRecord | StoredTheme | StoredBookmarkGroup | Trigger | QuickCommand) & Partial<Identified>
 
 function getDefaultBookmarkGroups (bookmarks: readonly Identified[]): (string | StoredBookmarkGroup)[] {
   return [
@@ -276,9 +282,9 @@ export default function initState () {
     // sftp
     splitPaneFocus: null as { id: string, pane: string } | null,
     fileOperation: fileOperationsMap.cp as keyof typeof fileOperationsMap,
-    transferTab: 'transfer',
-    transferHistory: [] as StoreRecord[],
-    fileTransfers: [] as StoreRecord[],
+    transferTab: 'transfer' as TransferTab,
+    transferHistory: [] as TransferHistory[],
+    fileTransfers: [] as FileTransfer[],
     transferToConfirm: {} as StoreRecord,
     resizeTrigger: 0,
     currentLayoutBatch: 0,
@@ -322,18 +328,18 @@ export default function initState () {
     },
 
     // quick commands
-    quickCommands: [] as QuickCommand[],
+    quickCommands: [] as (QuickCommand & Identified)[],
     // quick commands running longer than a moment, by tab id:
     runningQuickCommands: {} as Partial<Record<string, RunningCommand>>,
     // id of the quick command waiting in the "run in terminals" picker
-    qmRunInTabsId: '',
+    qmRunInTabsId: '' as DataId,
     // the tab being recorded into a quick command: { tabId, count }
     qmRecording: null as { tabId: string, count: number } | null,
     // recorded steps waiting in the save form
     qmRecordedSteps: null as CommandStep[] | null,
     // prompt steps waiting for an answer
     qmPrompts: [] as CommandPrompt[],
-    quickCommandId: '',
+    quickCommandId: '' as DataId,
     openQuickCommandBar: false,
     qmSortByFrequency: ls.getItem(qmSortByFrequencyKey) === 'yes',
     // label headings are opt-in: they make the panel taller, so off by default

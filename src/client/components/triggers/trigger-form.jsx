@@ -19,7 +19,7 @@ import {
   triggerMatchTypes,
   triggerModes,
   triggerPresets
-} from '../terminal/automation/trigger-presets.js'
+} from '../terminal/automation/trigger-presets.ts'
 import uid from '../../common/uid'
 
 const e = window.translate

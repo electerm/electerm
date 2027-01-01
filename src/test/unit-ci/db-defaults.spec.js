@@ -246,7 +246,7 @@ describe('default quick commands', () => {
   })
 
   it('never contains a quick command template placeholder', () => {
-    // store/quick-command.js rewrites {{clipboard}} / {{time}} / {{date}}
+    // store/quick-command.ts rewrites {{clipboard}} / {{time}} / {{date}}
     for (const list of [macOsCommands, linuxCommands, windowsCommands]) {
       for (const q of list) {
         for (const c of q.commands) {

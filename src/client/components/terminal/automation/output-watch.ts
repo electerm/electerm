@@ -9,14 +9,19 @@
 // Colors are stripped by createAnsiDecoder, which also joins escape
 // sequences split across chunks (ssh output often breaks a color code in
 // the middle).
-import { normalizeCR, createAnsiDecoder } from './strip-ansi.js'
+import { normalizeCR, createAnsiDecoder } from './strip-ansi.ts'
+
+interface Watcher {
+  text: string
+  resolve(): void
+}
 
 const maxBuffer = 65536
 
 export function createOutputWatch () {
   let buf = ''
   const decoder = createAnsiDecoder()
-  const watchers = new Set()
+  const watchers = new Set<Watcher>()
 
   function scan () {
     if (!watchers.size) {
@@ -35,7 +40,7 @@ export function createOutputWatch () {
   }
 
   return {
-    push (str) {
+    push (str: string) {
       if (!str) {
         return
       }
@@ -50,19 +55,20 @@ export function createOutputWatch () {
       decoder.reset()
     },
     // resolves when the text shows up, cancel() drops the watch
-    watch (text) {
-      const w = { text: normalizeCR(String(text || '')).toLowerCase() }
-      if (!w.text) {
+    watch (text: string) {
+      const needle = normalizeCR(String(text || '')).toLowerCase()
+      if (!needle) {
         // nothing to wait for: resolve at once instead of matching ''
         return {
           found: Promise.resolve(),
           cancel () {}
         }
       }
-      const found = new Promise(resolve => {
-        w.resolve = resolve
+      let w: Watcher
+      const found = new Promise<void>(resolve => {
+        w = { text: needle, resolve }
+        watchers.add(w)
       })
-      watchers.add(w)
       scan()
       return {
         found,

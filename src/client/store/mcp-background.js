@@ -2,7 +2,7 @@ import uid from '../common/uid.ts'
 import { getTerminalRef } from '../components/common/ref.js'
 import { runCmd } from '../components/terminal/terminal-apis.js'
 import { getIdleShellType } from '../components/terminal/idle-shell.js'
-import { isTerminalMoving } from './quick-command.js'
+import { isTerminalMoving } from './quick-command.ts'
 import { setTabMcpStatus, setTabMcpStatusAuto, withTerminalActivity } from './mcp-activity.js'
 
 const backgroundTasks = new Map()

@@ -1,5 +1,5 @@
 import { loadAttachAddon } from './xterm-loader.js'
-import { promptText, stripAnsi } from './automation/strip-ansi.js'
+import { promptText, stripAnsi } from './automation/strip-ansi.ts'
 import { decodeTerminalBytes } from './output-decoder.js'
 import { SCREEN_SWITCH, trailingModePrefix, trimBacklog } from './output-backlog.js'
 import { findOsc633Frame, isTerminalReport, osc633PartialTail } from './terminal-reports.js'

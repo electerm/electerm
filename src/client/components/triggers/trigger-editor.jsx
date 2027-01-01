@@ -31,8 +31,8 @@ import {
   triggerPresets,
   buildTriggerFromPreset,
   buildEmptyTrigger
-} from '../terminal/automation/trigger-presets.js'
-import { validateTriggers } from '../terminal/automation/trigger-engine.js'
+} from '../terminal/automation/trigger-presets.ts'
+import { validateTriggers } from '../terminal/automation/trigger-engine.ts'
 import uid from '../../common/uid'
 
 const e = window.translate
