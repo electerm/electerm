@@ -126,3 +126,17 @@ test('WebDAV preview needs readable data and accepts a collection without a stat
     await assert.rejects(store.previewServerDataWithCompare('webdav'), /No remote data/)
   }
 })
+
+test('partial WebDAV reads leave missing tables unavailable and still compare the ones returned', async () => {
+  const { store, captured } = await setup()
+  store.getSyncToken = () => 'fixture'
+  store.getDataSyncNames = () => ({ names: ['quickCommands', 'profiles'] })
+  for (const status of [undefined, { content: '{"lastSyncTime":1}' }]) {
+    captured.reply.files['electerm-status.json'] = status
+    const { comparison: [commands, profiles], serverData } = await store.previewServerDataWithCompare('webdav')
+    assert.equal(commands.common, 5)
+    assert.equal(profiles.serverCount, null)
+    assert.equal(profiles.onlyLocal, undefined)
+    assert.equal(serverData.profiles, undefined)
+  }
+})

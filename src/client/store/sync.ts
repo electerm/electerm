@@ -227,8 +227,7 @@ function applyOrder (items: Identified[], order: readonly unknown[] | undefined)
   items.sort((a, b) => (index.get(a.id) ?? -1) - (index.get(b.id) ?? -1))
 }
 
-async function previewRows (content: string | undefined, pass: string | undefined, name: SyncName) {
-  if (!content) return { serverItems: [], encrypted: false, serverPreview: '' }
+async function previewRows (content: string, pass: string | undefined, name: SyncName) {
   let decoded: string
   try {
     decoded = await decryptSyncData(content, pass, name)
@@ -513,7 +512,7 @@ export default function createSyncMethods () {
       const { files } = await store.previewServerData(type) || {}
       // WebDAV can return an empty file map when every read failed. Never
       // suggest writing over a destination without a readable snapshot.
-      if (!files || (!store.syncServerStatus[type] && !names.some(name => files[`${name}.json`]?.content))) {
+      if (!files || !names.some(name => files[`${name}.json`]?.content)) {
         throw new Error('No remote data available for comparison')
       }
 
@@ -529,6 +528,12 @@ export default function createSyncMethods () {
 
         // Get server data
         const content = files[`${n}.json`]?.content
+        // A missing file can also mean a failed read. Only an explicit
+        // empty array is evidence that there are no remote rows.
+        if (!content) {
+          comparison.push({ name: n, localCount: localItems.length, serverCount: null })
+          continue
+        }
         const { serverItems, encrypted, serverPreview } = await previewRows(content, pass, n)
         serverData[n] = serverItems
 

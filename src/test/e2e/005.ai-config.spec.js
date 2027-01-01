@@ -391,7 +391,8 @@ describe('AI Config and Suggestions', function () {
       webdav.files.set('/electerm/aiConfigs.json', '[{"id":"remote"}]')
       await client.evaluate(({ webdavServerUrl, status }) => {
         const { store } = window
-        store.setConfig({ dataSyncSelected: 'aiConfigs', syncSetting: { webdavServerUrl } })
+        store.setConfig({ dataSyncSelected: 'aiConfigs,quickCommands', syncSetting: { webdavServerUrl } })
+        store.setItems('quickCommands', [{ id: 'only-local', name: 'local', command: 'pwd' }])
         store.syncServerStatus.webdav = status
         store.syncServerStatus.custom = { ...status }
         store.syncType = 'webdav'
@@ -400,7 +401,9 @@ describe('AI Config and Suggestions', function () {
       const compare = client.locator('.setting-wrap').getByText(e('compare'), { exact: true })
       const suggestion = client.locator('.sync-suggest-action')
       await compare.click()
+      await expect(suggestion).toHaveCount(1)
       await expect(suggestion).toContainText(e('download'))
+      await expect(client.locator('.sync-diff-text')).toContainText(e('error'))
       await client.evaluate(() => { window.store.syncType = 'custom' })
       await expect(suggestion).toHaveCount(0)
       await client.evaluate(() => { window.store.syncType = 'webdav' })

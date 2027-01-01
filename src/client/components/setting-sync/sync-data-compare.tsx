@@ -32,7 +32,7 @@ export default function SyncDataCompare ({ syncType }: { syncType: SyncType }) {
   // Encrypted-but-unreadable server data counts as a difference: hiding it
   // behind "0 items" would suggest the server is empty and invite an upload
   // that overwrites the encrypted data.
-  const diffs = comp.filter(item => item.encrypted || item.onlyLocal > 0 || item.onlyServer > 0)
+  const diffs = comp.filter(item => item.serverCount === null || item.encrypted || item.onlyLocal > 0 || item.onlyServer > 0)
 
   if (diffs.length === 0) {
     return (
@@ -56,6 +56,9 @@ export default function SyncDataCompare ({ syncType }: { syncType: SyncType }) {
 
   const lines = diffs.map(item => {
     const displayName = nameMap[item.name] || item.name
+    if (item.serverCount === null) {
+      return { text: `${e('remote')}: ${displayName} · ${e('compare')} · ${e('error')}` }
+    }
     if (item.encrypted) {
       return {
         text: `${e('remote') || 'remote'}: ${displayName} 🔒 ${item.serverPreview}…`,
