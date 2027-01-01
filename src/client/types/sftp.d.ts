@@ -17,10 +17,11 @@ interface ConnectOptions {
   [option: string]: unknown
 }
 
+// Missing timestamps from the SSH fallback serialize as null over JSON.
 interface FileTimes {
-  modifyTime?: number
+  modifyTime?: number | null
   rawModifyTime?: string
-  accessTime?: number
+  accessTime?: number | null
 }
 
 interface RemoteEntry extends FileTimes {
@@ -43,8 +44,8 @@ interface RemoteStat extends FileTimes {
   mode?: number
   uid?: number
   gid?: number
-  atime?: number
-  mtime?: number
+  atime?: number | null
+  mtime?: number | null
   isDirectory?: boolean
 }
 
@@ -54,7 +55,7 @@ export interface TransferOptions {
   localPath: string
   remotePath: string
   isDirectory?: boolean
-  options?: { mode?: Mode }
+  options?: { mode?: Mode, chunkSize?: number, concurrency?: number }
   onData: (progress: number | { transferred: number, total: number | null }) => void
   onEnd: (result: { transferred?: number, size?: number, warnings?: string[] }) => void
   onError: (error: Error) => void

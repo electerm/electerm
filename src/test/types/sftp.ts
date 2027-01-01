@@ -10,6 +10,9 @@ const page = await listPage('/', null, true)
 page.items.at(0)
 if (!page.restart) {
   page.items[0].name.trim()
+  const { modifyTime } = page.items[0]
+  // @ts-expect-error Brief SSH directory listings can return null through JSON.
+  if (modifyTime !== undefined) modifyTime.toFixed()
   client.acceptDirectory(page.cursor) satisfies Promise<boolean>
 }
 const account = await client.connect({ terminalId: 'term' }, { returnAccount: true })
@@ -22,6 +25,7 @@ ftp.moving = true
 ftp.destroy() satisfies Promise<void>
 
 const transfer = await upload({
+  options: { chunkSize: 16384, concurrency: 4 },
   localPath: '/local',
   remotePath: '/remote',
   onData: data => (typeof data === 'number' ? data : data.transferred).toFixed(),
@@ -35,6 +39,8 @@ transfer.destroy()
 client.download('/remote')
 
 const metadata = await client.stat('/a')
+// @ts-expect-error Access time may be present but null.
+if (metadata.atime !== undefined) metadata.atime.toFixed()
 // @ts-expect-error An SSH server may omit the SIZE attribute.
 metadata.size.toFixed()
 // @ts-expect-error An SSH server may omit the PERMISSIONS attribute.
