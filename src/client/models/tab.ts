@@ -1,10 +1,10 @@
-import type { Overlay } from './overlay'
+import type { Overlay, Without } from './overlay'
 import type { DataId } from '../common/bookmark-types'
 import deepCopy from 'json-deep-copy'
 import { statusMap } from '../common/constants/connection.js'
 import { paneMap } from '../common/constants/layout.js'
 
-type LiveTab<T, Id extends DataId> = Omit<T, 'id' | 'status' | 'pane'> & {
+type LiveTab<T, Id extends DataId> = Without<T, 'id' | 'status' | 'pane'> & {
   id: Id
   status: typeof statusMap.processing
   pane: typeof paneMap.terminal
@@ -22,7 +22,7 @@ interface OpenOptions {
   sshSftpSplitView?: boolean
 }
 
-type BookmarkTab<T, Id extends DataId> = LiveTab<Omit<T, 'from' | 'srcId' | 'batch' | 'sshSftpSplitView'>, Id> & {
+type BookmarkTab<T, Id extends DataId> = LiveTab<Without<T, 'from' | 'srcId' | 'batch' | 'sshSftpSplitView'>, Id> & {
   from?: string
   srcId: T extends { id: infer Source } ? Source : DataId | undefined
   batch: number
@@ -58,7 +58,7 @@ export function tabFromBookmark<T extends object, Id extends DataId> (
   return tab as BookmarkTab<T, Id>
 }
 
-type Reopened<T, Changes, State> = Omit<Overlay<T, Changes>, keyof SessionFields> & {
+type Reopened<T, Changes, State> = Without<Overlay<T, Changes>, keyof SessionFields> & {
   _reloadState?: State
 }
 

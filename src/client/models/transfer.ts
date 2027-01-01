@@ -1,4 +1,4 @@
-import type { Overlay } from './overlay'
+import type { Overlay, Without } from './overlay'
 import deepCopy from 'json-deep-copy'
 import type { DataId, Identified } from '../common/bookmark-types'
 
@@ -18,9 +18,9 @@ interface Failed {
   error: string
 }
 
-type Finished<T> = Omit<T, 'finishTime'> & { finishTime: number }
-type FailureEntry<T, Reason> = Omit<Finished<T>, 'error'> & { error: Reason }
-type SuccessEntry<T, Result> = Omit<Overlay<Finished<T>, Result>, 'next'> & { next: null }
+type Finished<T> = Without<T, 'finishTime'> & { finishTime: number }
+type FailureEntry<T, Reason> = Without<Finished<T>, 'error'> & { error: Reason }
+type SuccessEntry<T, Result> = Without<Overlay<Finished<T>, Result>, 'next'> & { next: null }
 
 // Presence of the error key selects the failure path. An optional error
 // means both outcomes are possible, even if statistics are supplied.

@@ -1,3 +1,4 @@
+import type { Without } from './overlay'
 import { inferSshAuthType } from '../common/parse-quick-connect.ts'
 
 // Defaults for bookmark input only. Opening a stored bookmark must preserve
@@ -83,17 +84,25 @@ const requiredFields: Partial<Record<string, RequiredField[]>> = {
   connectionHoppingsItem: []
 }
 
-// Protocol options may be filled in or replaced when null. Preserve
-// application-specific fields without promising a default for every protocol.
-type FixedBookmark<T> = Omit<T, keyof Options | 'type' | 'hasHopping'> & {
-  [K in keyof Options]?: Options[K] | (K extends keyof T ? T[K] : never)
-} & {
-  type: string
-  hasHopping?: boolean
-}
+// Only known protocols fill nullish fields. Options not covered by the
+// selected protocol retain their original value, including null.
+type Protocol<P> = P extends null | undefined | '' ? 'ssh' : P
+type ProtocolOf<T> = 'type' extends keyof T ? Protocol<T['type']> : 'ssh'
+type DefaultsFor<P> = P extends keyof Defaults ? Defaults[P] : {}
+type Supplied<T, K> = K extends keyof T ? T[K] : never
+
+type FixedBookmark<T, D = DefaultsFor<ProtocolOf<T>>> =
+  Without<T, keyof Options | 'type' | 'hasHopping'> & {
+    [K in keyof D]: D[K] | NonNullable<Supplied<T, K>>
+  } & {
+    [K in Exclude<keyof Options, keyof D>]?: Options[K] | Supplied<T, K>
+  } & {
+    type: ProtocolOf<T>
+    hasHopping?: boolean
+  }
 
 interface FixBookmarkData {
-  <T extends object> (data: T & InputOptions): FixedBookmark<T>
+  <const T extends object> (data: T & InputOptions): FixedBookmark<T>
   <T extends string | number | boolean | null | undefined> (data: T): T
 }
 

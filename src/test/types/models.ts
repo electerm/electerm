@@ -1,3 +1,4 @@
+import { resolveConnection } from '../../client/models/connection.ts'
 import { fixBookmarkData, validateBookmarkData } from '../../client/models/bookmark.ts'
 import { tabFromBookmark, tabFromConnection, reopenTab } from '../../client/models/tab.ts'
 import { transferTabs, transferRefId, transferHistoryEntry } from '../../client/models/transfer.ts'
@@ -51,3 +52,16 @@ const history = transferHistoryEntry(job, 14, outcome)
 history.speed.toUpperCase()
 // @ts-expect-error A failed result keeps the pending next step.
 history.next satisfies null
+
+resolveConnection(tabFromConnection(fixed, 'implicit'), [])
+fixed.port.toFixed()
+fixBookmarkData({ type: 'ftp', port: null }).port.toFixed()
+fixBookmarkData({ type: 'serial', baudRate: null }).baudRate.toFixed()
+// @ts-expect-error Custom protocols do not get an SSH default.
+fixBookmarkData({ type: 'custom', port: null }).port.toFixed()
+const resolved = resolveConnection({ host: 'example' }, [])
+const active = tabFromConnection(resolved, 'active')
+active.host?.toUpperCase()
+const renamed = reopenTab(active, { title: 'renamed' })
+renamed.id.toUpperCase()
+renamed.host?.toUpperCase()
