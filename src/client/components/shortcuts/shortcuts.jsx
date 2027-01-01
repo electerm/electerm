@@ -1,5 +1,5 @@
 import { PureComponent } from 'react'
-import { readNativeKeyLayout } from './native-hotkey.js'
+import { readNativeKeyLayout } from './native-hotkey.ts'
 import ShortcutEdit from './shortcut-editor'
 import message from '../common/message'
 import deepCopy from 'json-deep-copy'

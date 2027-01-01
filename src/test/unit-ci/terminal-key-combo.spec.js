@@ -216,7 +216,8 @@ test('agent shortcut names round-trip through the keyboard handler', async () =>
 })
 
 test('native hotkey modifiers and punctuation identify the registered shortcut', async () => {
-  const { toAccelerator, fromAccelerator } = await import('../../client/components/shortcuts/native-hotkey.js')
+  const { toAccelerator, fromAccelerator } = await import('../../client/components/shortcuts/native-hotkey.ts')
+  assert.equal(toAccelerator('ctrl+'), undefined)
   assert.equal(fromAccelerator('CmdOrCtrl+2', { mac: true }), 'meta+2')
   assert.equal(fromAccelerator('CommandOrControl+2', { mac: false }), 'ctrl+2')
   assert.equal(fromAccelerator('Control+Plus'), 'ctrl+shift+=')
@@ -229,7 +230,7 @@ test('native hotkey modifiers and punctuation identify the registered shortcut',
 })
 
 test('native hotkeys and physical shortcuts agree on French AZERTY', async () => {
-  const { fromAccelerator, toAccelerator } = await import('../../client/components/shortcuts/native-hotkey.js')
+  const { fromAccelerator, toAccelerator } = await import('../../client/components/shortcuts/native-hotkey.ts')
   const layout = new Map([['KeyA', 'q'], ['KeyQ', 'a'], ['Semicolon', 'm'], ['KeyM', ','], ['Digit2', 'é']])
   assert.equal(fromAccelerator('Control+A', { layout }), 'ctrl+q')
   assert.equal(toAccelerator('ctrl+a', { layout }), 'Control+Q')
@@ -239,7 +240,7 @@ test('native hotkeys and physical shortcuts agree on French AZERTY', async () =>
 })
 
 test('native registration cannot substitute another physical key on German QWERTZ', async () => {
-  const { fromAccelerator, toAccelerator } = await import('../../client/components/shortcuts/native-hotkey.js')
+  const { fromAccelerator, toAccelerator } = await import('../../client/components/shortcuts/native-hotkey.ts')
   const layout = new Map([['Minus', 'ß'], ['Slash', '-']])
   assert.equal(toAccelerator('ctrl+shift+-', { layout }), undefined)
   assert.equal(toAccelerator('ctrl+shift+/', { layout }), 'Control+Shift+-')

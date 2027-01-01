@@ -332,7 +332,7 @@ describe('default terminal command history', () => {
 
 describe('built in seed items stay deletable', () => {
   const listSrc = fs.readFileSync(
-    path.join(clientDir, 'components/setting-panel/list.jsx'),
+    path.join(clientDir, 'components/setting-panel/list.tsx'),
     'utf8'
   )
 

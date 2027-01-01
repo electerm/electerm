@@ -11,7 +11,7 @@ import {
   CloseOutlined
 } from '@ant-design/icons'
 import { throttle } from 'lodash-es'
-import { readNativeKeyLayout } from './native-hotkey.js'
+import { readNativeKeyLayout } from './native-hotkey.ts'
 import { getKeyCombo } from './terminal-key-combo.js'
 
 export default class ShortcutEdit extends PureComponent {

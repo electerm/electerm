@@ -9,18 +9,12 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { Progress } from 'antd'
+import { errorText } from '../../common/error-text.ts'
 import Modal from './modal.tsx'
 import { refsStatic } from './ref'
 import { importProgressRefKey, cancelImportTask, type ImportProgress as ImportProgressState } from '../../common/import-task'
 
 const e = window.translate
-
-function errorText (error: unknown) {
-  if (error && typeof error === 'object' && 'message' in error && error.message) {
-    return String(error.message)
-  }
-  return String(error)
-}
 
 export default function ImportProgress () {
   const [state, setState] = useState<ImportProgressState | null>(null)

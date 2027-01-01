@@ -18,6 +18,9 @@ type DbWatchers = Partial<Record<`watch${DbName}`, {
 
 declare global {
   export interface Navigator {
+    readonly keyboard?: EventTarget & {
+      getLayoutMap(): Promise<ReadonlyMap<string, string>>
+    }
     readonly windowControlsOverlay?: {
       getTitlebarAreaRect(): globalThis.DOMRect
     }

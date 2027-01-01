@@ -73,7 +73,7 @@ async function fixture (t, launch) {
 }
 
 test('auto-open requires a desktop editor command and explicit opt-in', async t => {
-  const { getAutoOpenCustomEditorCommand: command } = await import('../../client/components/text-editor/custom-editor.js')
+  const { getAutoOpenCustomEditorCommand: command } = await import('../../client/components/text-editor/custom-editor.ts')
   const settings = { customEditorCommand: '  code --wait ' }
   global.window = { et: {}, localStorage: { getItem: key => settings[key] } }
   t.after(() => { delete global.window })
@@ -111,7 +111,7 @@ test('editor changes go to the watching window and stop on navigation or close',
 })
 
 test('failed manual Windows launches release only their own unchanged copies', { skip: process.platform !== 'win32' }, async t => {
-  const { openWatchedEditor } = await import('../../client/components/text-editor/custom-editor.js')
+  const { openWatchedEditor } = await import('../../client/components/text-editor/custom-editor.ts')
   const { openFileWithEditor } = require('../../app/lib/open-file-with-editor')
   const root = fs.mkdtempSync(join(tmpdir(), 'manual-editor-'))
   const local = join(root, 'local.txt')
