@@ -1,4 +1,4 @@
-import { statusMap } from '../../common/constants/connection.js'
+import { statusMap } from '../../common/constants/connection.ts'
 import { focusTerminalUnlessSearching } from './terminal-render-recovery.mjs'
 import { isTerminalReport } from './terminal-reports.js'
 

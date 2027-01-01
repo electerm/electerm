@@ -7,7 +7,7 @@
 import { throttle } from 'lodash-es'
 import { filesize } from 'filesize'
 import { TransferClientBase } from './transfer-client-base.js'
-import { transferTypeMap } from '../../common/constants/transfer.js'
+import { transferTypeMap } from '../../common/constants/transfer.ts'
 
 /**
  * XmodemClient class handles XMODEM UI and client-side logic

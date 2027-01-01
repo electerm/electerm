@@ -1,4 +1,4 @@
-import { typeMap } from '../../common/constants/transfer.js'
+import { typeMap } from '../../common/constants/transfer.ts'
 import { fileEntryPath, fileInputPath } from '../../common/resolve.js'
 import wait from '../../common/wait.js'
 

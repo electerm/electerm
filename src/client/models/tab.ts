@@ -1,8 +1,8 @@
 import type { Overlay, Without } from './overlay'
 import type { DataId } from '../common/bookmark-types'
 import deepCopy from 'json-deep-copy'
-import { statusMap } from '../common/constants/connection.js'
-import { paneMap } from '../common/constants/layout.js'
+import { statusMap } from '../common/constants/connection.ts'
+import { paneMap } from '../common/constants/layout.ts'
 
 type LiveTab<T, Id extends DataId> = Without<T, 'id' | 'status' | 'pane'> & {
   id: Id

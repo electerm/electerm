@@ -1,4 +1,4 @@
-import { typeMap } from '../../common/constants/transfer.js'
+import { typeMap } from '../../common/constants/transfer.ts'
 import generate from '../../common/uid.js'
 import sanitizeFilename from '../../common/sanitize-filename.ts'
 

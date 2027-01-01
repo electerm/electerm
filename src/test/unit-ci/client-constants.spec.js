@@ -2,8 +2,8 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 test('protocol and layout maps load without the renderer and preserve menu order', async () => {
-  const { connectionMap } = await import('../../client/common/constants/connection.js')
-  const { splitMap, splitMapDesc, splitConfig } = await import('../../client/common/constants/layout.js')
+  const { connectionMap } = await import('../../client/common/constants/connection.ts')
+  const { splitMap, splitMapDesc, splitConfig } = await import('../../client/common/constants/layout.ts')
   const protocols = ['ssh', 'telnet', 'serial', 'local', 'web', 'rdp', 'vnc', 'electerm-remote', 'ftp', 'spice']
   assert.deepEqual(Object.keys(connectionMap), protocols)
   assert.deepEqual(Object.values(connectionMap), protocols)
@@ -31,4 +31,16 @@ test('only window-specific storage keys get a slot suffix and participate in res
     assert.equal(storage.syncServerDataKey, 'sync-server-data')
     assert.equal(storage.connectionHoppingWarnKey, 'connectionHoppingWarnned')
   }
+})
+
+test('serial, renderer and transfer defaults load without a platform bridge', async () => {
+  const serial = await import('../../client/common/constants/serial.ts')
+  const { rendererTypes } = await import('../../client/common/constants/terminal.ts')
+  const { instSftpKeys, transferTypeMap, fileActions } = await import('../../client/common/constants/transfer.ts')
+  assert.equal(serial.commonLineEndings, serial.commonTxLineEndings)
+  assert.deepEqual(serial.commonTxLineEndings.map(item => item.value), ['\r', '\n', '\r\n'])
+  assert.deepEqual(Object.values(rendererTypes), ['dom', 'webGL'])
+  assert.equal(new Set(instSftpKeys).size, instSftpKeys.length)
+  assert.equal(transferTypeMap.compressAndDownload, 'compressAndDownload')
+  assert.equal(fileActions.mergeOrOverwriteAll, 'mergeOrOverwriteAll')
 })

@@ -1,4 +1,4 @@
-import { typeMap } from '../../common/constants/transfer.js'
+import { typeMap } from '../../common/constants/transfer.ts'
 
 // First page, refresh or navigation. Compute selection and the missing names
 // together so a partial restoration is never exposed to keyboard actions.

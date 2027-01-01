@@ -41,9 +41,14 @@ export const splitMapDesc = {
   c2x2: 'grid2x2',
   c1r2: 'twoRowsRight',
   r1c2: 'twoColumnsBottom'
-}
+} as const
 
-export const splitMap = buildConst(Object.keys(splitMapDesc))
+export type Pane = keyof typeof paneMap
+export type SplitLayout = keyof typeof splitMapDesc
+type SplitMap = { [K in SplitLayout]: K }
+
+// Every key comes from this local, complete table.
+export const splitMap = buildConst(Object.keys(splitMapDesc)) as SplitMap
 
 export const splitConfig = {
   c1: {
@@ -78,4 +83,4 @@ export const splitConfig = {
     children: 3,
     handle: 2
   }
-}
+} as const satisfies Record<SplitLayout, { children: number, handle: number }>

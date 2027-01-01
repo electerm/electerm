@@ -29,7 +29,7 @@ function socket (t, account) {
 }
 
 test('SFTP exposes the client allowlist and detached methods send correlated RPCs', async t => {
-  const { instSftpKeys, transferTypeMap } = await import('../../client/common/constants/transfer.js')
+  const { instSftpKeys, transferTypeMap } = await import('../../client/common/constants/transfer.ts')
   const { ws, sent, pending } = socket(t)
   const client = await createSftp('term', undefined, 22, session)
   const { id } = client

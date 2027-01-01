@@ -8,7 +8,7 @@
  * the bookmark form's "Load .vv file" button and a file handed to electerm
  * from outside (`electerm /path/to/console.vv`).
  */
-import { terminalSpiceType as SPICE_TYPE } from './constants/connection.js'
+import { terminalSpiceType as SPICE_TYPE } from './constants/connection.ts'
 import type { VvSession } from './parse-vv.ts'
 
 /**

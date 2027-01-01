@@ -1,7 +1,7 @@
 import handleError from '../common/error-handler'
 import Modal from '../components/common/modal'
 import { debounce } from 'lodash-es'
-import { mobileBreakpoint, splitMap } from '../common/constants/layout.js'
+import { mobileBreakpoint, splitMap } from '../common/constants/layout.ts'
 import { settingSyncId } from '../common/constants/settings.js'
 import { refsStatic, getTerminalRef } from '../components/common/ref'
 import { requireTermOfUse } from '../common/term-of-use'

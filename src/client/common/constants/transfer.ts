@@ -9,7 +9,7 @@ export const zmodemTransferPackSize = 1024 * 8
 export const fileTypeMap = {
   link: 'l',
   directory: 'd'
-}
+} as const
 
 export const typeMap = buildConst([
   'remote',
@@ -38,7 +38,7 @@ export const fileActions = {
   rename: 'rename',
   mergeOrOverwriteAll: 'mergeOrOverwriteAll',
   renameAll: 'renameAll'
-}
+} as const
 
 export const instSftpKeys = [
   'connect',
@@ -66,4 +66,8 @@ export const instSftpKeys = [
   'uploadClipboardImage',
   'writeFile',
   'openWithDefaultApp'
-]
+] as const
+
+export type FileAction = keyof typeof fileActions
+export type TransferType = keyof typeof transferTypeMap
+export type SftpOperation = typeof instSftpKeys[number]

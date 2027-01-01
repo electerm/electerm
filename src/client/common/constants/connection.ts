@@ -41,4 +41,8 @@ export const authTypeMap = buildConst([
   'profiles'
 ])
 
-export const remoteDesktopTypes = new Set([terminalRdpType, terminalVncType, terminalSpiceType, terminalRemoteType])
+export type ConnectionType = keyof typeof connectionMap
+export type ConnectionStatus = keyof typeof statusMap
+export type AuthType = keyof typeof authTypeMap
+
+export const remoteDesktopTypes: ReadonlySet<string> = new Set([terminalRdpType, terminalVncType, terminalSpiceType, terminalRemoteType])
