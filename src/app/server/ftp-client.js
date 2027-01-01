@@ -224,9 +224,9 @@ class FtpClientWrapper {
     return this.decodeString(result)
   }
 
-  async removeDir (path) {
+  async removeEmptyDir (path) {
     const encodedPath = this.encodeString(path)
-    return this.enqueue(() => this.client.removeDir(encodedPath))
+    return this.enqueue(() => this.client.removeEmptyDir(encodedPath))
   }
 
   async remove (path) {

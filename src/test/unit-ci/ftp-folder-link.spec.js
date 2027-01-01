@@ -44,7 +44,7 @@ function createFtp () {
     list: async path => folder(path) || [],
     lastMod: async () => undefined,
     remove: async path => { removed.push(path) },
-    removeDir: async path => { removed.push(path + '/') },
+    removeEmptyDir: async path => { removed.push(path + '/') },
     close: async () => {}
   }
   const ftp = new Ftp({}, null, true)
@@ -86,6 +86,207 @@ test('deleting a link to a folder keeps the files of that folder', async () => {
   assert.deepEqual(removed, ['/www'])
   await ftp.rmdir('/site')
   assert.deepEqual(removed.slice(1), ['/site/index.html', '/site/'])
+})
+
+test('a failed second listing during MCP deletion never traverses a link', async () => {
+  const { ftp, client, removed } = createFtp()
+  assert.equal((await ftp.stat('/www')).isDirectory, true)
+  const list = client.list
+  const error = new FTPError({ code: 450, message: 'Listing temporarily unavailable' })
+  client.list = async path => {
+    if (path === '/') throw error
+    return list(path)
+  }
+  await assert.rejects(ftp.rmdir('/www'), error)
+  assert.deepEqual(removed, [])
+})
+
+test('rmdir requires a confirmed directory or link in the parent listing', async () => {
+  const { ftp, client, removed } = createFtp()
+  const listed = []
+  client.list = async path => {
+    listed.push(path)
+    return [{ name: 'unknown', type: 0 }, { name: 'file', type: 1 }]
+  }
+  for (const path of ['/missing', '/unknown', '/file', '/', '/site/.', '/site/..']) {
+    await assert.rejects(ftp.rmdir(path))
+  }
+  assert.deepEqual(listed, ['/', '/', '/'])
+  assert.deepEqual(removed, [])
+})
+
+test('rmdir unlinks trailing-slash and relative links without probing their targets', async () => {
+  const { ftp, client, removed } = createFtp()
+  client.pwd = client.cd = client.lastMod = assert.fail
+  client.list = async path => {
+    assert.equal(path, '.')
+    return [{ name: 'www', type: 3 }]
+  }
+  await ftp.rmdir('www///')
+  assert.deepEqual(removed, ['www'])
+})
+
+test('copy refuses folder links before creating directories in the source', async () => {
+  const { ftp, client } = createFtp()
+  const created = []
+  client.ensureDir = async path => { created.push(path) }
+  for (const [from, to] of [
+    ['/www', '/site/www'],
+    ['/site', '/www'],
+    ['/site', '/site/copy'],
+    ['/site', '/www/copy'],
+    ['/site', 'site/copy'],
+    ['/site', '/www/../copy']
+  ]) {
+    await assert.rejects(ftp.cp(from, to), /Cannot copy/, from + ' to ' + to)
+  }
+  assert.deepEqual(created, [])
+})
+
+test('copy checks the final name inside existing destination folders', async () => {
+  const { ftp, client } = createFtp()
+  const writes = []
+  ftp.copyFile = client.ensureDir = async path => { writes.push(path) }
+  await assert.rejects(ftp.cp('/site/index.html', '/site/'), /onto itself/)
+  await assert.rejects(ftp.cp('/www/index.html', '/site/index.html'), /onto itself/)
+  const list = client.list
+  client.list = async path => {
+    if (path === '/') return [...await list(path), { name: 'dest', type: 2 }]
+    if (path === '/dest') return [{ name: 'site', type: 3, link: '/site' }]
+    return list(path)
+  }
+  await assert.rejects(ftp.cp('/site', '/dest'), /through an FTP link/)
+  assert.deepEqual(writes, [])
+})
+
+test('directory-only paths must never turn into file copies', async () => {
+  const { ftp } = createFtp()
+  const copies = []
+  ftp.copyFile = async (from, to) => copies.push([from, to])
+  for (const suffix of ['/', '/.']) {
+    await assert.rejects(ftp.cp('/site/index.html', '/file.txt' + suffix), /directory/)
+    await assert.rejects(ftp.cp('/file.txt', '/missing' + suffix), /directory/)
+    await assert.rejects(ftp.cp('/file.txt' + suffix, '/new'), /directory/)
+  }
+  assert.deepEqual(copies, [])
+  await ftp.cp('/file.txt', '/site/.')
+  assert.deepEqual(copies, [['/file.txt', '/site/file.txt']])
+})
+
+test('merging a directory never follows a nested destination link', async () => {
+  const { ftp, client } = createFtp()
+  const list = client.list
+  client.list = async path => {
+    if (path === '/') return [...await list(path), { name: 'dest', type: 2 }]
+    if (path === '/dest') return [{ name: 'site', type: 2 }]
+    if (path === '/dest/site') return [{ name: 'sub', type: 3, link: '/site' }]
+    if (path === '/site') return [{ name: 'sub', type: 2 }]
+    return list(path)
+  }
+  const created = []
+  client.ensureDir = async path => { created.push(path) }
+  await assert.rejects(ftp.cp('/site', '/dest'), /through an FTP link/)
+  assert.deepEqual(created, [])
+})
+
+test('a differently cased or unlisted alias cannot feed a copy back into its source', async () => {
+  for (const alias of ['/WWW', '/hidden']) {
+    const { ftp, client } = createFtp()
+    const list = client.list
+    const dirs = new Set(['/site'])
+    const resolve = path => path.replace(alias, '/site')
+    client.list = async path => {
+      if (path === '/') return list(path)
+      const prefix = resolve(path) + '/'
+      return [...dirs].filter(dir => dir.startsWith(prefix) && !dir.slice(prefix.length).includes('/'))
+        .map(dir => ({ name: dir.slice(prefix.length), type: 2 }))
+    }
+    client.cd = async path => {
+      if (path !== '/' && !dirs.has(resolve(path))) throw new FTPError({ code: 550, message: 'Missing' })
+    }
+    client.ensureDir = async path => {
+      assert.ok(dirs.size < 4, 'copy recursed into its own output')
+      dirs.add(resolve(path))
+    }
+    await assert.rejects(ftp.cp('/site', alias + '/copy'), /Cannot copy/)
+    assert.deepEqual([...dirs], ['/site'])
+  }
+})
+
+test('check nested source links before writing and preserve file links', async () => {
+  const { ftp, client } = createFtp()
+  const list = client.list
+  const cd = client.cd
+  const writes = []
+  client.list = async path => path === '/site'
+    ? [{ name: 'index.html', type: 1 }, { name: 'link', type: 3 }]
+    : list(path)
+  client.cd = async path => cd(path === '/site/link' ? '/site' : path)
+  client.ensureDir = async path => writes.push(path)
+  ftp.copyFile = async (from, to) => writes.push(to)
+  await assert.rejects(ftp.cp('/site', '/backup'), /directory link/)
+  assert.deepEqual(writes, [])
+  client.cd = cd
+  await ftp.cp('/site', '/backup')
+  assert.deepEqual(writes, ['/backup', '/backup/index.html', '/backup/link'])
+})
+
+test('copy still transfers file links as files', async () => {
+  const { ftp } = createFtp()
+  const copies = []
+  ftp.copyFile = async (from, to) => copies.push([from, to])
+  await ftp.cp('/link.txt', '/site')
+  assert.deepEqual(copies, [['/link.txt', '/site/link.txt']])
+})
+
+test('a file in an open linked folder can be copied without listing its ancestors', async () => {
+  const { ftp, client } = createFtp()
+  const list = client.list
+  client.list = async path => {
+    if (path === '/') throw new FTPError({ code: 550, message: 'Root listing denied' })
+    return list(path)
+  }
+  const copies = []
+  ftp.copyFile = async (from, to) => copies.push([from, to])
+  await ftp.cp('/www/index.html', '/backup/index.html')
+  await ftp.cp('/site/index.html', '/backup/other.html')
+  assert.deepEqual(copies, [
+    ['/www/index.html', '/backup/index.html'],
+    ['/site/index.html', '/backup/other.html']
+  ])
+})
+
+test('copy a real subfolder selected inside an open directory link', async () => {
+  const { ftp, client } = createFtp()
+  const list = client.list
+  client.list = async path => {
+    if (path === '/www') return [{ name: 'images', type: 2 }]
+    if (path === '/www/images') return [{ name: 'logo', type: 1 }]
+    return list(path)
+  }
+  const writes = []
+  client.ensureDir = async path => writes.push(path)
+  ftp.copyFile = async (from, to) => writes.push([from, to])
+  await ftp.cp('/www/images', '/backup')
+  assert.deepEqual(writes, ['/backup', ['/www/images/logo', '/backup/logo']])
+})
+
+test('directory copies require the immediate listings but tolerate restricted ancestors', async () => {
+  const { ftp, client } = createFtp()
+  const writes = []
+  const denied = new FTPError({ code: 550, message: 'Listing denied' })
+  client.list = async path => {
+    if (path === '/data') return [{ name: 'inbox', type: 2 }]
+    if (path === '/data/inbox') return [{ name: 'file', type: 1 }]
+    if (path === '/backup') return []
+    throw denied
+  }
+  client.ensureDir = async path => writes.push(path)
+  ftp.copyFile = async (from, to) => writes.push(to)
+  await assert.rejects(ftp.cp('/data/inbox', '/blocked/snapshot'), denied)
+  assert.deepEqual(writes, [])
+  await ftp.cp('/data/inbox', '/backup/snapshot')
+  assert.deepEqual(writes, ['/backup/snapshot', '/backup/snapshot/file'])
 })
 
 test('opening a link enters a folder and edits a file', async () => {
