@@ -42,6 +42,25 @@ interface WidgetInfo extends WidgetText {
   i18n?: WidgetI18n
 }
 
+// Localization can replace text literals. Preserve field-specific metadata,
+// required properties and the positions of each config and choice.
+type Translated<T> = string | Extract<T, undefined>
+type LocalizedChoice<T> = {
+  [K in keyof T]: K extends 'label' ? Translated<T[K]> : T[K]
+}
+type LocalizedChoices<T> = { [I in keyof T]: LocalizedChoice<T[I]> }
+
+type LocalizedConfig<T> = {
+  [K in keyof T]: K extends keyof ConfigText ? Translated<T[K]>
+    : K extends 'choices' ? LocalizedChoices<T[K]> : T[K]
+} & ConfigText
+type LocalizedConfigs<T> = { [I in keyof T]: LocalizedConfig<T[I]> }
+
+type LocalizedWidget<T> = {
+  [K in keyof T]: K extends keyof WidgetText ? Translated<T[K]>
+    : K extends 'configs' ? LocalizedConfigs<T[K]> : T[K]
+} & WidgetText
+
 interface RegistryText {
   name: string
   description: string
@@ -148,13 +167,13 @@ function translationFor (i18n: WidgetI18n | undefined, lang: string) {
 /** A copy: mutating a widget returned by the host would mutate the store. */
 export function localizeWidgetInfo<T extends WidgetInfo> (
   info: T, lang = currentLang()
-): Omit<T, keyof WidgetText | 'configs'> & WidgetInfo {
+): LocalizedWidget<T> {
   if (!info || typeof info !== 'object') {
     return info
   }
   const patch = translationFor(info.i18n, lang)
   if (!patch) {
-    return info
+    return info as LocalizedWidget<T>
   }
   const res = { ...info }
   for (const key of TEXT_KEYS) {
@@ -179,7 +198,7 @@ export function localizeWidgetInfo<T extends WidgetInfo> (
       return next
     })
   }
-  return res
+  return res as LocalizedWidget<T>
 }
 
 /** Registry rows only show name and description, not the config form. */

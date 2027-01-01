@@ -25,6 +25,31 @@ localized.id satisfies 'server'
 // @ts-expect-error The translated name can differ from the original literal.
 localized.name satisfies 'Server'
 
+const form = localizeWidgetInfo({
+  name: 'Example',
+  configs: [
+    {
+      type: 'file',
+      name: 'source',
+      label: 'Source',
+      default: 'demo.txt',
+      required: true,
+      filters: [{ name: 'Text', extensions: ['txt'] }]
+    },
+    { type: 'select', name: 'mode', choices: [{ value: 'all', label: 'All' }] }
+  ]
+} as const)
+form.name.trim()
+const [file, mode] = form.configs
+file.default.trim()
+file.required satisfies true
+file.filters[0].extensions[0] satisfies 'txt'
+mode.choices[0].value satisfies 'all'
+// @ts-expect-error Translated config labels may differ from their original literals.
+file.label satisfies 'Source'
+// @ts-expect-error Choice labels can also change.
+mode.choices[0].label satisfies 'All'
+
 const { widgets, revocations } = await loadWidgetRegistry()
 const widget = widgets[0]
 registrySourceUrl(widget).trim()
