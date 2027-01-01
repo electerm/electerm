@@ -1,3 +1,4 @@
+const { FTPError, FileType } = require('basic-ftp')
 const FtpClientWrapper = require('./ftp-client')
 const { RemoteFileCopies } = require('./open-remote-file')
 const { TerminalBase } = require('./session-base')
@@ -6,6 +7,11 @@ const { readRemoteFile, writeRemoteFile } = require('./ftp-file')
 const { Readable, PassThrough } = require('stream')
 const { posix: path } = require('path')
 const globalState = require('./global-state')
+
+const fileTypes = {
+  [FileType.Directory]: 'd',
+  [FileType.SymbolicLink]: 'l'
+}
 
 function getFileTimes (item, date = item.modifiedAt) {
   const ms = date?.getTime()
@@ -97,8 +103,12 @@ class Ftp extends TerminalBase {
   }
 
   async rmdir (remotePath) {
-    await this.withOperationClient(client => {
-      return this.removeDirectoryRecursively(remotePath, client)
+    await this.withOperationClient(async client => {
+      // Like rm -rf, remove a link to a folder and keep the folder's files.
+      const stat = await this.tryStat(remotePath, client)
+      return stat?.isSymbolicLink
+        ? this.rm(remotePath, client)
+        : this.removeDirectoryRecursively(remotePath, client)
     })
     return 1
   }
@@ -207,6 +217,19 @@ class Ftp extends TerminalBase {
     return 1
   }
 
+  // A listing names a link, but not whether it leads to a folder.
+  async isFolderLink (remotePath, client) {
+    const currentPath = await client.pwd()
+    try {
+      await client.cd(remotePath)
+    } catch (error) {
+      if (error instanceof FTPError) return false
+      throw error
+    }
+    await client.cd(currentPath)
+    return true
+  }
+
   async stat (remotePath, client) {
     return this.withOperationClient(async currentClient => {
       const pathParts = remotePath.split('/')
@@ -221,11 +244,15 @@ class Ftp extends TerminalBase {
       if (!item) {
         throw new Error(`stat failed: ${fileName} not found in ${parentPath}`)
       }
+      const isSymbolicLink = item.type === FileType.SymbolicLink
       return {
         size: item.size,
         ...getFileTimes(item, item.modifiedAt ?? await currentClient.lastMod(remotePath)),
         mode: 0o777, // Default permissions since FTP doesn't provide this
-        isDirectory: item.type === 2
+        isSymbolicLink,
+        isDirectory: isSymbolicLink
+          ? await this.isFolderLink(remotePath, currentClient)
+          : item.type === FileType.Directory
       }
     }, client)
   }
@@ -272,7 +299,7 @@ class Ftp extends TerminalBase {
     return this.withOperationClient(async currentClient => {
       const list = await currentClient.list(remotePath)
       return list.map(item => ({
-        type: item.type === 2 ? 'd' : '-',
+        type: fileTypes[item.type] || '-',
         name: item.name,
         size: item.size,
         ...getFileTimes(item),

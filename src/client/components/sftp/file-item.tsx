@@ -30,7 +30,7 @@ import {
   paneMap,
   isMacJs, maxEditFileSize, ctrlOrCmd
 } from '../../common/constants'
-import { getFolderFromFilePath } from './file-read'
+import { getFolderFromFilePath, getRemoteFileInfo } from './file-read'
 import { readClipboard, copy as copyToClipboard, hasFileInClipboardText } from '../../common/clipboard'
 import { getDropFileList } from '../../common/file-drop-utils'
 import { formatFileTime } from '../../common/time'
@@ -607,6 +607,14 @@ export default class FileSection extends React.Component<Props> {
     const isRemote = type === typeMap.remote
     if (isDirectory) {
       return this.enterDirectory(e)
+    }
+    // Asking for every link of an FTP listing would open a connection each,
+    // so ask when one is opened.
+    if (!edit && isRemote && this.props.isFtp && this.props.sftp && file.isSymbol) {
+      const target = await getRemoteFileInfo(this.props.sftp, fileEntryPath(file)).catch(() => null)
+      // another folder may have been opened meanwhile
+      if (!this.domRef.current) return
+      if (target?.isDirectory) return this.enterDirectory(e, file)
     }
     if (!edit && isLocal) {
       return this.openFile(this.file)
