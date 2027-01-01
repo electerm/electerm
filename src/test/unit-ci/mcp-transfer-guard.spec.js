@@ -279,7 +279,7 @@ describe('transfer wiring', () => {
     for (const rel of [
       'src/client/store/mcp-handler.ts',
       'src/client/store/mcp-sftp.ts',
-      'src/client/components/file-transfer/conflict-resolve.jsx'
+      'src/client/components/file-transfer/conflict-resolve.tsx'
     ]) {
       assert.ok(
         !read(rel).includes('_transferConflictPolicy'),

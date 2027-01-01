@@ -1,4 +1,4 @@
-import { transferRefId, type FileTransfer, type TransferDecision } from '../../models/transfer.ts'
+import { transferRefId, type FileTransfer, type TransferFile, type TransferDecision } from '../../models/transfer.ts'
 import type { DragEvent, MouseEvent } from 'react'
 import type { DataId, Identified } from '../../common/bookmark-types'
 import type { ImportProgressModal } from '../../common/import-task'
@@ -14,6 +14,11 @@ import type { ConfirmAgentTool } from '../ai/agent-approval'
 import type BatchOpRunner from '../batch-op/batch-op-runner'
 import type { BatchOpLogsHandle } from '../batch-op/batch-op-logs'
 import type BookmarkFromHistoryModal from '../bookmark-form/bookmark-from-history-modal'
+import type ConfirmModalStore from '../file-transfer/conflict-resolve'
+import type Remote2RemoteHandlers from '../file-transfer/remote2remote-handlers'
+import type Queue from '../file-transfer/transfer-queue'
+import type TextEditor from '../text-editor/text-editor'
+import type { EditorFile } from '../sftp/file-editor'
 import type TerminalInfoBase from '../terminal-info/base'
 import type { TerminalViewPane } from '../footer/terminal-view-button'
 import type { ConfirmTransfer } from '../setting-sync/transfer-confirmation'
@@ -32,7 +37,13 @@ type TerminalRef = TerminalPane & McpTerminalRef & TransferTerminal & InfoTermin
 }
 
 type FileSide = FileTransfer['typeFrom']
+type DirectoryListing = Promise<readonly (TransferFile & { name: string })[] | undefined>
 type SftpRef = FilePane & SftpPane & {
+  type?: string
+  terminalId?: string
+  forgetRemovedFiles(files: readonly { path: string, name: string }[]): void
+  localList(returnList: true, path: string): DirectoryListing
+  remoteList(returnList: true, path: string): DirectoryListing
   isActive(): boolean
   onDelete?: boolean
   movingSelection: boolean
@@ -58,6 +69,11 @@ interface TabRef {
 }
 
 interface FileRef {
+  fetchEditorText(path: string, type: FileSide): Promise<string>
+  onSubmitEditFile(mode: EditorFile['mode'], type: FileSide, path: string, text: string, noClose: boolean): Promise<void>
+  editWithSystemEditor(text: string): Promise<void>
+  editWithCustomEditor(text: string, editorCommand: string): Promise<void>
+  removeFileEditEvent(): void
   cancelClickRename(): void
   onClick(event: MouseEvent): void
   onDrop(event: DragEvent): void
@@ -80,9 +96,10 @@ interface StaticRefs {
   agentApproval: ConfirmAgentTool
   CmdHistory: { openPopover(): void }
   upgrade: { appUpdateCheck(manual?: boolean): void }
-  'transfer-queue': {
-    addToQueue(...args: ['moveTop' | 'delete', DataId] | ['update', DataId, Partial<FileTransfer>]): void
-  }
+  'transfer-queue': Pick<Queue, 'addToQueue'>
+  'transfer-conflict': Pick<ConfirmModalStore, 'addConflict'>
+  'remote2remote-handlers': Pick<Remote2RemoteHandlers, 'onStepEnd' | 'onRemote2RemoteDrop'>
+  'text-editor': Pick<TextEditor, 'state' | 'openEditor' | 'editWithSystemEditorDone' | 'setStateProxy'>
   'import-progress': ImportProgressModal
   'term-search': { clearSearch(): void, toggleSearch(): void }
   'batch-op-runner': Pick<BatchOpRunner, 'currentTabId' | 'status' | 'runBatchOpFromFile' | 'reset' | 'executeWorkflow'>
@@ -215,7 +232,7 @@ export function getTerminalInfoRef (tabId: string) {
   return refs.get(`term-info-${tabId}`)
 }
 
-export function getSftpRef (tabId: string) {
+export function getSftpRef (tabId: DataId) {
   return refs.get(`sftp-${tabId}`)
 }
 

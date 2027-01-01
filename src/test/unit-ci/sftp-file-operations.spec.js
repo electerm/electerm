@@ -1,9 +1,9 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { posix } = require('node:path')
-const actions = import('../../client/components/sftp/file-actions.js')
-const editor = import('../../client/components/sftp/file-editor.js')
-const transfers = import('../../client/components/sftp/file-transfers.js')
+const actions = import('../../client/components/sftp/file-actions.ts')
+const editor = import('../../client/components/sftp/file-editor.ts')
+const transfers = import('../../client/components/sftp/file-transfers.ts')
 
 test('only a confirmed remote rename forgets the old name before refreshing', async t => {
   const { renameEntry } = await actions

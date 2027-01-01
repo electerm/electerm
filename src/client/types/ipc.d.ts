@@ -149,6 +149,9 @@ type AgentReply =
 interface AsyncCommands {
   checkPassword(password: string): boolean
   getEnv(key: string): string | undefined | Dictionary
+  createRemoteEditorFile(name: string, text: string): string
+  closeRemoteEditorFile(path: string): void
+  remoteEditorSaved(path: string, version: string): void
   watchFile(path: string): unknown
   unwatchFile(path: string): unknown
   openFileWithEditor(path: string, command: string): unknown
@@ -265,6 +268,7 @@ interface McpRequest {
 interface Events {
   'tab-drop': [request: { dragId: string, ticket: string }]
   'file-change': [text: string]
+  'remote-editor-change': [path: string, version: string]
   'mcp-request': [request: McpRequest]
   'add-tab-from-command-line': [data: CommandLine]
   'open-tab': [data: Extract<PendingLaunch, { channel: 'open-tab' }>['data']]

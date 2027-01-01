@@ -4,7 +4,7 @@ import type { DataId, Identified } from '../common/bookmark-types'
 import type { FileAction, fileOperationsMap, typeMap } from '../common/constants/transfer'
 
 export type TransferTab = 'transfer' | 'history'
-type Side = keyof typeof typeMap
+export type Side = keyof typeof typeMap
 
 interface TransferPanes {
   tabId?: DataId | null
@@ -12,7 +12,7 @@ interface TransferPanes {
   targetTabId?: DataId | null
 }
 
-interface TransferFile {
+export interface TransferFile {
   id?: DataId
   type?: Side
   path?: string

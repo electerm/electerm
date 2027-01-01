@@ -1,7 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const paths = import('../../client/common/resolve.ts')
-const rows = import('../../client/components/sftp/file-read.js')
+const rows = import('../../client/components/sftp/file-read.ts')
 
 function localSeparator (t, sep) {
   global.window = { pre: { sep } }

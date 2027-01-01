@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const browsing = import('../../client/components/sftp/synchronized-browsing.js')
+const browsing = import('../../client/components/sftp/synchronized-browsing.ts')
 
 test('linked folders use matching entries under independent roots', async () => {
   const { synchronizedPaths } = await browsing

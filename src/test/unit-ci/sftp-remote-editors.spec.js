@@ -15,7 +15,7 @@ const hook = registerHooks({
 const main = require('../../app/lib/remote-editor-files')
 const watcher = require('../../app/lib/watch-file')
 hook.deregister()
-const editors = import('../../client/components/sftp/remote-editors.js')
+const editors = import('../../client/components/sftp/remote-editors.ts')
 const ipc = new EventEmitter()
 const file = { path: '/etc', name: 'config.txt', mode: 0o640 }
 

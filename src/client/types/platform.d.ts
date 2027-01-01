@@ -95,6 +95,7 @@ export interface ClientEnvironment extends IconPaths {
   sysMenus?: readonly string[]
   saveTextNative?(filename: string, text: string): unknown
   saveBlobNative?(filename: string, blob: Blob): unknown
+  hasNodePty?: boolean
   isMobileApp?: boolean
   isWin?: boolean
   isMac?: boolean

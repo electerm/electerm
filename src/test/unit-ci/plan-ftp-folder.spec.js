@@ -4,7 +4,7 @@ const FtpClient = require('../../app/server/ftp-client')
 
 let planFtpFolder
 before(async () => {
-  planFtpFolder = (await import('../../client/components/file-transfer/plan-ftp-folder.js')).default
+  planFtpFolder = (await import('../../client/components/file-transfer/plan-ftp-folder.ts')).default
 })
 
 test('FTP rejects colliding destinations across file batches and folders', () => {

@@ -646,14 +646,14 @@ export default {
     })()
   },
 
-  remoteList (tabId: string) {
+  remoteList (tabId: DataId) {
     const sftp = getSftpRef(tabId)
     if (sftp) {
       sftp.remoteListDebounce()
     }
   },
 
-  localList (tabId: string) {
+  localList (tabId: DataId) {
     const sftp = getSftpRef(tabId)
     if (sftp) {
       sftp.localListDebounce()
