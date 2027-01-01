@@ -1,6 +1,6 @@
 import { isEqual, pick } from 'lodash-es'
 import getProxy from './get-proxy.ts'
-import { resolveLaunchFile } from './resolve.js'
+import { resolveLaunchFile } from './resolve.ts'
 import { hasSshIdentity, inferSshAuthType } from './parse-quick-connect.ts'
 
 const keyInputs = ['privateKey', 'privateKeyPath', 'passphrase', 'certificate', 'certificatePath']

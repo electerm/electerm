@@ -17,7 +17,7 @@ import {
 import { refs, pendingTabMoves } from '../common/ref.js'
 import message from '../common/message'
 import NormalBuffer from './normal-buffer.jsx'
-import createDefaultLogPath from '../../common/default-log-path.js'
+import createDefaultLogPath from '../../common/default-log-path.ts'
 import SearchResultBar from './terminal-search-bar'
 import RemoteFloatControl from '../common/remote-float-control'
 import SessionStatusOverlay from './session-status-overlay.jsx'

@@ -4,7 +4,7 @@
  */
 import safeJoin from '../../common/safe-join.ts'
 import sanitizeFilename from '../../common/sanitize-filename.ts'
-import uid from '../../common/uid.js'
+import uid from '../../common/uid.ts'
 import { chooseSaveDirectory } from '../../common/choose-save-folder.js'
 
 const SIZE = 1

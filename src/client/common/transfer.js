@@ -2,7 +2,7 @@
  * transfer through ws
  */
 
-import generate from './uid.js'
+import generate from './uid.ts'
 import initWs from './ws.js'
 
 const keys = window.pre.transferKeys

@@ -1,5 +1,5 @@
 import deepCopy from 'json-deep-copy'
-import uid from '../common/uid.js'
+import uid from '../common/uid.ts'
 import { getSftpRef } from '../components/common/ref.js'
 import {
   getLocalFileInfo,

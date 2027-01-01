@@ -1,4 +1,4 @@
-import { fileSeparator, isWslDistroRoot, joinPosixEntry } from '../../common/resolve.js'
+import { fileSeparator, isWslDistroRoot, joinPosixEntry } from '../../common/resolve.ts'
 import safeJoin from '../../common/safe-join.ts'
 import sanitizeFilename from '../../common/sanitize-filename.ts'
 

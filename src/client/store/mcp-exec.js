@@ -1,4 +1,4 @@
-import uid from '../common/uid.js'
+import uid from '../common/uid.ts'
 import { getTerminalRef } from '../components/common/ref.js'
 import { execCmd } from '../components/terminal/terminal-apis.js'
 import {

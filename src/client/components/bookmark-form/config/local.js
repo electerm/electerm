@@ -1,4 +1,4 @@
-import { formItemLayout } from '../../../common/form-layout.js'
+import { formItemLayout } from '../../../common/form-layout.ts'
 import { terminalLocalType } from '../../../common/constants.ts'
 import {
   createBaseInitValues,

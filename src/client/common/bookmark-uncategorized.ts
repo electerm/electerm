@@ -14,9 +14,10 @@
  */
 
 import dayjs from 'dayjs'
+import type { BookmarkGroup, DataId } from './bookmark-types'
 // explicit extension so the module also loads under node in unit tests; the
 // common/ modules covered by src/test/unit-ci all do this
-import uid from './uid.js'
+import uid from './uid.ts'
 
 export const uncategorizedBookmarkGroupPrefix = 'uncategory-bookmarks-'
 
@@ -38,17 +39,17 @@ export function uncategorizedBookmarkStamp () {
  * @returns {Object|null} the created category, or null when nothing was stray
  */
 export function collectUncategorizedBookmarks (
-  bookmarks = [],
-  bookmarkGroups = [],
+  bookmarks: readonly ({ id?: DataId | null } | null | undefined)[] = [],
+  bookmarkGroups: BookmarkGroup[] = [],
   { stamp = uncategorizedBookmarkStamp() } = {}
 ) {
-  const assigned = new Set()
+  const assigned = new Set<DataId>()
   for (const group of bookmarkGroups) {
     for (const id of group.bookmarkIds || []) {
       assigned.add(id)
     }
   }
-  const orphanIds = []
+  const orphanIds: DataId[] = []
   for (const bookmark of bookmarks) {
     const id = bookmark && bookmark.id
     // the same id twice in the store is already a bug, but it must not turn
@@ -67,7 +68,7 @@ export function collectUncategorizedBookmarks (
     title: uncategorizedBookmarkGroupPrefix + stamp,
     color: '#0088cc',
     bookmarkIds: orphanIds,
-    bookmarkGroupIds: []
+    bookmarkGroupIds: [] as DataId[]
   }
   bookmarkGroups.push(group)
   return group

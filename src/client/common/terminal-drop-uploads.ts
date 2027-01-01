@@ -1,4 +1,4 @@
-import { fileEntryPath } from './resolve.js'
+import { fileEntryPath } from './resolve.ts'
 
 interface DropFile {
   name: string

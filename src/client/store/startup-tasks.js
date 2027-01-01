@@ -1,4 +1,4 @@
-import runIdle from '../common/run-idle.js'
+import runIdle from '../common/run-idle.ts'
 
 export function scheduleStartupTasks (store) {
   const tasks = [

@@ -4,7 +4,7 @@ const { dirname, join } = require('node:path')
 const { pathToFileURL } = require('node:url')
 
 async function fixture (t) {
-  const { installPinchZoom } = await import('../../client/common/pinch-zoom.js')
+  const { installPinchZoom } = await import('../../client/common/pinch-zoom.ts')
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let zoom = 1
   const saved = []

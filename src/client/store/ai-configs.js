@@ -1,5 +1,5 @@
 import { aiConfigDefaults as defaults, isAIConfigMissing } from '../components/ai/ai-config-props.js'
-import uid from '../common/uid.js'
+import uid from '../common/uid.ts'
 import { safeGetItemJSON } from '../common/safe-local-storage.js'
 import { buildInitData } from '../common/init-data.ts'
 

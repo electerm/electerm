@@ -20,7 +20,7 @@ function createRow (type, { dir = '/srv', sep = '/', clip } = {}) {
   const stubs = {
     react: require('react'),
     '../../common/uid': uid,
-    '../../common/uid.js': uid,
+    '../../common/uid.ts': uid,
     '../../common/clipboard': { readClipboard: () => clip },
     '../../common/constants': {
       typeMap: { local: 'local', remote: 'remote' },

@@ -5,7 +5,7 @@
 import { dbNames, desktopDbNames } from '../common/db-names.ts'
 import { fetchInitDataAll } from '../common/db'
 import { dismissLoading } from '../common/dismiss-loading'
-import { resolveLaunchFile } from '../common/resolve.js'
+import { resolveLaunchFile } from '../common/resolve.ts'
 import deepCopy from 'json-deep-copy'
 import parseInt10 from '../common/parse-int10'
 import { infoTabs, statusMap, defaultEnvLang, startupWorkspaceLsKey, localAddrBookmarkLsKey, windowStorageKeys } from '../common/constants'

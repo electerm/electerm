@@ -1,8 +1,8 @@
 import { pick } from 'lodash-es'
 import { ftpListTimeSortKey } from '../../common/file-modify-time-sort.ts'
 import { fileTypeMap, typeMap } from '../../common/constants/transfer.ts'
-import { fileEntryPath } from '../../common/resolve.js'
-import generate from '../../common/uid.js'
+import { fileEntryPath } from '../../common/resolve.ts'
+import generate from '../../common/uid.ts'
 import { getLocalFileInfo, getLocalFileInfoFromStat } from './file-read.js'
 
 export function remoteFiles (items, path) {

@@ -39,7 +39,7 @@
 import { lazy, useEffect, useState } from 'react'
 import { auto } from 'manate/react'
 import LazyBoundary, { PanelSuspense } from '../common/lazy-boundary'
-import { isMobileClient } from '../../common/mobile-client.js'
+import { isMobileClient } from '../../common/mobile-client.ts'
 import { watchShortcutKeyboard } from './shortcut-bar-keyboard.js'
 
 const ShortcutBar = lazy(() => import('./shortcut-bar'))

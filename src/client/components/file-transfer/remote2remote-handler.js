@@ -1,5 +1,5 @@
-import uid from '../../common/uid.js'
-import resolve, { fileEntryPath } from '../../common/resolve.js'
+import uid from '../../common/uid.ts'
+import resolve, { fileEntryPath } from '../../common/resolve.ts'
 
 // Keep the transfer queue serializable. The queue reports each stage by
 // ID, independently of whether the user records or clears transfer history.

@@ -5,13 +5,30 @@ const holdMs = 400
 const slop = 10
 // In-document gestures also emit dragend on cancellation, without screen
 // coordinates. They cannot represent a native drop outside the window.
-const touchDrags = new WeakSet()
-export const isTouchDrag = data => touchDrags.has(data)
+const touchDrags = new WeakSet<globalThis.DataTransfer>()
+export const isTouchDrag = (data: globalThis.DataTransfer | null) => data !== null && touchDrags.has(data)
 const controls = 'input,textarea,select,button,a,[contenteditable],[role="button"],.drag-handle,.list-item-actions,[data-touch-ignore]'
+
+type Point = Pick<globalThis.Touch, 'clientX' | 'clientY'>
+
+interface Press {
+  first: Point & { identifier: number }
+  last: Point
+  row: globalThis.Element
+  source: globalThis.HTMLElement | null
+  menu: globalThis.Element | null
+  timer: ReturnType<typeof setTimeout>
+  held?: boolean
+  data?: globalThis.DataTransfer
+  preview?: globalThis.HTMLDivElement
+  target?: globalThis.Element | null
+  frame?: number | null
+  scroller?: globalThis.Element
+}
 
 // Scroll the nearest list with room in the requested direction. This also
 // handles a horizontal tab strip and a list nested inside a scrollable panel.
-function scrollAtEdge ({ clientX, clientY }) {
+function scrollAtEdge ({ clientX, clientY }: Point) {
   const hit = document.elementFromPoint(clientX, clientY)
   for (let el = hit; el && el !== document.body; el = el.parentElement) {
     const vertical = el.scrollHeight > el.clientHeight
@@ -29,7 +46,7 @@ function scrollAtEdge ({ clientX, clientY }) {
   }
 }
 
-function edgeStep (position, start, end) {
+function edgeStep (position: number, start: number, end: number) {
   const margin = Math.min(36, (end - start) / 4)
   if (position < start + margin) return -Math.ceil((start + margin - position) / 4)
   if (position > end - margin) return Math.ceil((position - end + margin) / 4)
@@ -39,15 +56,15 @@ function edgeStep (position, start, end) {
 export function installTouchDrag () {
   const controller = new AbortController()
   const capture = { capture: true, signal: controller.signal }
-  let press
+  let press: Press | null
 
-  function send (type, el, touch, relatedTarget = null) {
+  function send (type: string, el: globalThis.Element, touch: Point, relatedTarget: globalThis.Element | null = null) {
     return el.dispatchEvent(new window.DragEvent(type, {
       bubbles: true,
       cancelable: true,
       clientX: touch.clientX,
       clientY: touch.clientY,
-      dataTransfer: press.data,
+      dataTransfer: press?.data,
       relatedTarget
     }))
   }
@@ -62,25 +79,26 @@ export function installTouchDrag () {
     row.classList.remove('touch-pressed', 'touch-held')
     preview?.remove()
     if (target) send('dragleave', target, last)
-    if (preview) send('dragend', source, last)
+    if (preview && source) send('dragend', source, last)
     press = null
   }
 
-  function start (e) {
+  function start (e: globalThis.TouchEvent) {
     cancel()
     if (e.touches.length !== 1) return
-    const source = e.target.closest?.('[data-touch-drag]')
-    const menu = e.target.closest?.('[data-touch-menu]')
+    const target = e.target as globalThis.Element
+    const source = target.closest?.<globalThis.HTMLElement>('[data-touch-drag]')
+    const menu = target.closest?.('[data-touch-menu]')
     const row = source || menu
     if (!row) return
-    const control = e.target.closest(controls)
+    const control = target.closest(controls)
     // A quick command is itself a button. Nested buttons keep their taps.
     if (control && control !== row) return
     // WebKit can update the original Touch object as the finger moves.
     const { clientX, clientY, identifier } = e.touches[0]
     const first = { clientX, clientY, identifier }
     const timer = setTimeout(() => {
-      if (!row.isConnected) return cancel()
+      if (!press || !row.isConnected) return cancel()
       press.held = true
       row.classList.add('touch-held')
     }, holdMs)
@@ -91,13 +109,13 @@ export function installTouchDrag () {
     window.addEventListener('touchend', end, { capture: true, passive: false })
   }
 
-  function moved (touch) {
-    const { clientX, clientY } = press.first
+  function moved (touch: Point, { clientX, clientY }: Point) {
     return Math.hypot(touch.clientX - clientX, touch.clientY - clientY) > slop
   }
 
-  function targetAt ({ clientX, clientY }) {
-    const { source } = press
+  function targetAt ({ clientX, clientY }: Point) {
+    const source = press?.source
+    if (!source) return null
     const kind = source.dataset.touchDrag
     const hit = document.elementFromPoint(clientX, clientY)
     // Animated items can slide underneath a stationary finger between the
@@ -107,54 +125,58 @@ export function installTouchDrag () {
     return target === source ? null : target
   }
 
-  function beginDrag () {
+  function beginDrag (press: Press) {
     const { source, first } = press
+    if (!source) return
     press.data = new window.DataTransfer()
     touchDrags.add(press.data)
-    if (!send('dragstart', source, first)) return false
+    if (!send('dragstart', source, first)) return
     const preview = document.createElement('div')
     preview.className = 'touch-drag-preview'
     preview.textContent = source.dataset.touchLabel || source.innerText.trim()
     document.body.appendChild(preview)
     press.preview = preview
     send('drag', source, first)
-    return true
+    return preview
   }
 
-  function move (e) {
+  function move (e: globalThis.TouchEvent) {
+    if (!press) return
     const touch = e.touches[0]
     if (e.touches.length !== 1 || touch.identifier !== press.first.identifier || !press.row.isConnected) {
       return cancel()
     }
     if (!press.held) {
-      if (moved(touch)) cancel()
+      if (moved(touch, press.first)) cancel()
       return
     }
     if (!e.cancelable) return cancel()
     e.preventDefault()
-    if (!press.preview) {
-      if (!moved(touch)) return
-      if (!press.source || !beginDrag()) return cancel()
+    let { preview } = press
+    if (!preview) {
+      if (!moved(touch, press.first)) return
+      preview = beginDrag(press)
+      if (!preview) return cancel()
     }
     press.last = { clientX: touch.clientX, clientY: touch.clientY }
-    const { preview } = press
     preview.style.transform = `translate(${touch.clientX}px,${touch.clientY}px) translate(-50%,-150%)`
-    updateTarget(touch)
+    updateTarget(press, touch)
     if (!press.frame) press.frame = window.requestAnimationFrame(scroll)
   }
 
   function scroll () {
+    if (!press) return
     press.frame = null
     if (!press.row.isConnected) return cancel()
     const scroller = scrollAtEdge(press.last)
     if (scroller) {
       press.scroller = scroller
-      updateTarget(press.last)
+      updateTarget(press, press.last)
       press.frame = window.requestAnimationFrame(scroll)
     }
   }
 
-  function updateTarget (touch) {
+  function updateTarget (press: Press, touch: Point) {
     const { target } = press
     const next = targetAt(touch)
     if (next !== target) {
@@ -165,7 +187,8 @@ export function installTouchDrag () {
     if (next) send('dragover', next, touch)
   }
 
-  function end (e) {
+  function end (e: globalThis.TouchEvent) {
+    if (!press) return
     const { row, menu, first, held, target, preview } = press
     const touch = e.changedTouches[0]
     if (!held || e.touches.length || touch?.identifier !== first.identifier || !row.isConnected) {
@@ -174,7 +197,7 @@ export function installTouchDrag () {
     // Suppress the compatibility click (e.g. executing a quick command).
     e.preventDefault()
     if (target && target === targetAt(touch)) send('drop', target, touch)
-    const openMenu = menu && !preview && !moved(touch)
+    const openMenu = menu && !preview && !moved(touch, first)
     cancel()
     if (openMenu) {
       menu.dispatchEvent(new window.MouseEvent('contextmenu', {
@@ -187,8 +210,8 @@ export function installTouchDrag () {
     }
   }
 
-  function preventNative (e) {
-    if (!press || !press.row.contains(e.target)) return
+  function preventNative (e: MouseEvent & { dataTransfer?: globalThis.DataTransfer | null }) {
+    if (!press || !press.row.contains(e.target as globalThis.Node | null)) return
     if (e.type === 'dragstart' && press.data && e.dataTransfer === press.data) return
     e.preventDefault()
     e.stopPropagation()
@@ -199,7 +222,7 @@ export function installTouchDrag () {
   window.addEventListener('contextmenu', preventNative, capture)
   window.addEventListener('dragstart', preventNative, capture)
   window.addEventListener('scroll', e => {
-    if (press && e.target !== press.scroller && e.target.contains?.(press.row)) cancel()
+    if (press && e.target !== press.scroller && (e.target as globalThis.Node).contains?.(press.row)) cancel()
   }, capture)
   window.addEventListener('blur', cancel, { signal: controller.signal })
   window.addEventListener('pagehide', cancel, { signal: controller.signal })

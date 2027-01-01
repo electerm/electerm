@@ -5,7 +5,7 @@ let clickRenameDelay
 let shouldArmClickRename
 
 before(async () => {
-  const mod = await import('../../client/common/click-rename.js')
+  const mod = await import('../../client/common/click-rename.ts')
   clickRenameDelay = mod.clickRenameDelay
   shouldArmClickRename = mod.shouldArmClickRename
 })

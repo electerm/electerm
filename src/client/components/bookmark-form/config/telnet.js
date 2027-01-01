@@ -1,4 +1,4 @@
-import { formItemLayout } from '../../../common/form-layout.js'
+import { formItemLayout } from '../../../common/form-layout.ts'
 import { terminalTelnetType, authTypeMap } from '../../../common/constants.ts'
 import defaultSettings from '../../../common/default-setting.ts'
 import {

@@ -1,4 +1,4 @@
-import { isMobileClient } from '../../common/mobile-client.js'
+import { isMobileClient } from '../../common/mobile-client.ts'
 
 // Typically smaller than a keyboard, larger than the browser address bar.
 const KEYBOARD_MIN = 120

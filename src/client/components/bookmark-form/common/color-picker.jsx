@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { Popover, ColorPicker as AntColorPicker } from 'antd'
-import { defaultColors, getRandomHexColor } from '../../../common/rand-hex-color.js'
+import { defaultColors, getRandomHexColor } from '../../../common/rand-hex-color.ts'
 import { HexInput } from './hex-input.jsx'
 import './color-picker.styl'
 

@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 async function load () {
-  return import('../../client/common/tab-bell.js')
+  return import('../../client/common/tab-bell.ts')
 }
 
 const none = { mark: false, desktop: false }

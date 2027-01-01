@@ -1,4 +1,4 @@
-import { fileEntryPath, fileSeparator, parentDirectory } from '../../common/resolve.js'
+import { fileEntryPath, fileSeparator, parentDirectory } from '../../common/resolve.ts'
 
 // Only the parent row/button can request a parent. A name supplied by a
 // server must be a single, literal directory entry on both filesystems.

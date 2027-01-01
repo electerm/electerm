@@ -2,7 +2,7 @@
  * bookmark
  */
 
-import uid from '../common/uid.js'
+import uid from '../common/uid.ts'
 import { publishWidgetEvent } from '../common/widget-tab-events.js'
 
 export default {

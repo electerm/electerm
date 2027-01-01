@@ -1,7 +1,7 @@
 const { describe, test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const load = () => import('../../client/common/resolve.js')
+const load = () => import('../../client/common/resolve.ts')
 
 describe('resolve with a backslash in a unix file name', () => {
   test('joins with a slash and keeps the name', async () => {

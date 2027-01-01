@@ -8,7 +8,7 @@ export interface PackageInfo {
   releases: string
 }
 
-// The preload sends versions as JSON. common/pre.js parses it before
+// The preload sends versions as JSON. common/pre.ts parses it before
 // publishing these constants on window.pre.
 export interface PlatformConstants {
   isWin: boolean
@@ -18,7 +18,7 @@ export interface PlatformConstants {
   isDev: boolean
   isTest: boolean
   packInfo: PackageInfo
-  sep: string
+  sep: '/' | '\\'
   tempDir: string
   homeOrTmp: string
   extIconPath: string

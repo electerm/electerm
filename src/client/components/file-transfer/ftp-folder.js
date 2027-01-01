@@ -1,5 +1,5 @@
 import { typeMap } from '../../common/constants/transfer.ts'
-import { fileEntryPath } from '../../common/resolve.js'
+import { fileEntryPath } from '../../common/resolve.ts'
 import { isMac, isWin } from '../../common/platform.ts'
 import planFtpFolder from './plan-ftp-folder.js'
 import { transferChannel } from './transfer-actions.js'

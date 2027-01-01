@@ -1,6 +1,6 @@
 import { typeMap } from '../../common/constants/transfer.ts'
-import { fileEntryPath, fileInputPath } from '../../common/resolve.js'
-import wait from '../../common/wait.js'
+import { fileEntryPath, fileInputPath } from '../../common/resolve.ts'
+import wait from '../../common/wait.ts'
 
 export async function createEntry (type, path, client, file, refresh) {
   const target = fileInputPath(type, path, file.nameTemp)

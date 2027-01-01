@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 test('native and web mobile clients opt in independently of window width', async t => {
-  const { isMobileClient } = await import('../../client/common/mobile-client.js')
+  const { isMobileClient } = await import('../../client/common/mobile-client.ts')
   global.window = { innerWidth: 320, et: {}, store: { isTouchDevice: true, isMobile: true } }
   t.after(() => { delete global.window })
   // Touch screens and a narrow window alone do not change Electron behavior.

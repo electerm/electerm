@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const paths = import('../../client/common/resolve.js')
+const paths = import('../../client/common/resolve.ts')
 const rows = import('../../client/components/sftp/file-read.js')
 
 function localSeparator (t, sep) {

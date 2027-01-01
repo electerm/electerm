@@ -1,5 +1,5 @@
 import { typeMap } from '../../common/constants/transfer.ts'
-import { fileEntryPath, parentDirectory } from '../../common/resolve.js'
+import { fileEntryPath, parentDirectory } from '../../common/resolve.ts'
 import normalizeRemotePath from '../../common/normalize-remote-path.ts'
 import { synchronizedPaths } from './synchronized-browsing.js'
 

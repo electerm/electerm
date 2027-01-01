@@ -27,7 +27,7 @@ import TreeListEditorOverlay from './tree-list-editor-overlay.jsx'
 import TreeSearch from './tree-search'
 import VirtualTreeList from './virtual-tree-list'
 import { buildVisibleTreeRows, getRowKey } from './tree-list-rows'
-import { getRandomDefaultColor } from '../../common/rand-hex-color.js'
+import { getRandomDefaultColor } from '../../common/rand-hex-color.ts'
 import {
   treeEditorRowHeight,
   treeGroupPaddingPx,

@@ -1,4 +1,4 @@
-import { fileEntryPath } from '../../common/resolve.js'
+import { fileEntryPath } from '../../common/resolve.ts'
 import sanitizeFilename from '../../common/sanitize-filename.ts'
 
 const changes = new Map()

@@ -1,3 +1,5 @@
+import type { ClientEnvironment } from '../types/platform'
+
 /**
  * Resolve a same-origin server path for the browser.
  *
@@ -12,7 +14,7 @@
  * @returns {string}
  */
 export function webUrl (path = '') {
-  const et = window.et || {}
+  const et: Partial<ClientEnvironment> = window.et || {}
   if (typeof et.url === 'function') {
     return et.url(path)
   }

@@ -5,7 +5,7 @@ import {
 import { lazy } from 'react'
 import { PanelSuspense } from '../common/lazy-boundary'
 import InputAutoFocus from '../common/input-auto-focus'
-import { getRandomDefaultColor } from '../../common/rand-hex-color.js'
+import { getRandomDefaultColor } from '../../common/rand-hex-color.ts'
 import { treeEditorRowHeight } from './tree-list-layout'
 
 // antd ColorPicker (~52 kB minified) is only reachable from this inline row

@@ -1,5 +1,7 @@
 import type { Dictionary, SyncHelpers } from './ipc'
 import type { ClientEnvironment, ClientStore, HostApi, Preload } from './platform'
+import type { FileOperations } from './filesystem'
+import type { FileCallbacks } from '../services/filesystem/callbacks'
 
 type PathHelpers = Pick<SyncHelpers, 'resolve' | 'join' | 'basename'>
 
@@ -14,6 +16,7 @@ declare global {
     api?: HostApi
     pre: Preload
     et: ClientEnvironment
+    fs: Partial<FileOperations> & FileCallbacks & typeof import('../services/filesystem/encoding.ts')
     store: ClientStore
     worker?: globalThis.Worker
     initLanguage: string

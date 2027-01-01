@@ -8,7 +8,7 @@ import { isWin, isMac, isMacJs, connectionMap } from '../../../common/constants.
 import iconsMap from '../../sys-menu/icons-map.jsx'
 import { refsStatic, getSftpRef } from '../../common/ref.js'
 import AIIcon from '../../icons/ai-icon.jsx'
-import { isAIDisabled } from '../../../common/ai-feature.js'
+import { isAIDisabled } from '../../../common/ai-feature.ts'
 import {
   getRightClickBehavior,
   rightClickBehaviors

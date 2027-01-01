@@ -7,7 +7,7 @@ let collectUncategorizedBookmarks
 before(async () => {
   const mod = await import('../../client/common/parse-bookmark-import.ts')
   parseBookmarkImport = mod.default
-  const uncategorized = await import('../../client/common/bookmark-uncategorized.js')
+  const uncategorized = await import('../../client/common/bookmark-uncategorized.ts')
   collectUncategorizedBookmarks = uncategorized.collectUncategorizedBookmarks
 })
 
