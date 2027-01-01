@@ -1,17 +1,13 @@
 import { loadAttachAddon } from './xterm-loader.js'
 import { promptText, stripAnsi } from './automation/strip-ansi.js'
+import { decodeTerminalBytes } from './output-decoder.js'
+import { SCREEN_SWITCH, trailingModePrefix, trimBacklog } from './output-backlog.js'
+import { findOsc633Frame, isTerminalReport, osc633PartialTail } from './terminal-reports.js'
 
-// Cursor-positioning sequences stripped from the head of surviving output
-// after a drop. These are either relative (ESC[nA rewinds n rows) or restore
-// state saved by content we just discarded (ESC[8 / CSI u); left in place
-// they yank the cursor back into already-rendered history and overwrite it.
-// Safe leading sequences (colours, erase, cursor visibility, etc.) are kept.
+export { stripLeadingCursorOps, truncateTerminalOutput } from './output-backlog.js'
+export { isTerminalReport } from './terminal-reports.js'
+
 const ESC = String.fromCharCode(27)
-const CURSOR_CSI_FINALS = new Set([
-  'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', '`', 'a', 'd', 'e', 'f', 's', 'u'
-])
-const CURSOR_ESC_FINALS = new Set(['7', '8', 'D', 'E', 'M'])
-
 // Upper bound on output buffered while suppression is active (UTF-16 code
 // units). Past this the rest of the hidden output is dropped instead of
 // growing the buffer without limit.
@@ -28,135 +24,6 @@ const WRITE_WINDOW = 32 * 1024
 const INTERRUPT_TAIL = 4096
 const INTERRUPT_BURST_MS = 250
 
-// A streaming TextDecoder does not expose its pending bytes. Track only
-// how many continuation bytes the trailing UTF-8 character still needs.
-function missingUtf8Bytes (bytes, previous) {
-  let i = bytes.length - 1
-  while (i >= 0 && bytes.length - i <= 3 && (bytes[i] & 0xc0) === 0x80) i--
-  if (i < 0) return Math.max(0, previous - bytes.length)
-  const lead = bytes[i]
-  if (lead < 0xc2 || lead > 0xf4) return 0
-  const size = lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4
-  return Math.max(0, size - (bytes.length - i))
-}
-
-const multibyteEncodings = new Set([
-  'utf-16le', 'utf-16be', 'gbk', 'gb18030', 'big5', 'euc-jp', 'euc-kr', 'shift_jis'
-])
-
-// ISO-2022-JP stays shifted until ESC ( B. Keep the current shift while
-// waiting for a designation, since an unrelated ANSI escape leaves it intact.
-const ISO2022_SHIFTS = new Set(['\x1b(J', '\x1b(I', '\x1b$@', '\x1b$B'])
-function iso2022State (bytes, previous) {
-  let { shifted = false, prefix = '' } = previous
-  for (let i = 0; i < bytes.length; i++) {
-    if (!prefix) {
-      i = bytes.indexOf(0x1b, i)
-      if (i < 0) break
-    }
-    prefix = bytes[i] === 0x1b ? ESC : prefix + String.fromCharCode(bytes[i])
-    if (prefix === ESC || prefix === '\x1b(' || prefix === '\x1b$') continue
-    if (prefix === '\x1b(B') shifted = false
-    else if (ISO2022_SHIFTS.has(prefix)) shifted = true
-    prefix = ''
-  }
-  return shifted || prefix ? { shifted, prefix } : 0
-}
-
-const CSI = `(?:${ESC}\\[|\x9b)`
-const SCREEN_SWITCH = new RegExp(`${CSI}\\?(?:[0-9]+;)*0*(?:47|1047|1049)(?:;[0-9]+)*[hl]`)
-// DECSC/DECRC and their aliases save more than the cursor. They also
-// capture charset, origin and wraparound, which depend on earlier output.
-const SAVED_CURSOR = new RegExp(`${ESC}[78]|${CSI}(?:[0-9;]*[su]|\\?(?:[0-9]+;)*0*1048(?:;[0-9]+)*[hl])`, 'g')
-const MODE_PREFIX = new RegExp(`(?:${ESC}[%()*+./-]?|${CSI}\\??[0-9;]*!?)$`)
-// Keep the state needed to interpret the next prompt. Match only known
-// controls, never arbitrary strings, queries or cursor save operations.
-const MODE_CHANGE = new RegExp([
-  `${CSI}(\\??)([0-9;]+)([hl])`,
-  `${ESC}c`, // reset to initial state
-  `${CSI}!p`, // soft reset
-  `${CSI}[0-9;]{0,16}r`, // scrolling margins
-  `${ESC}[=>]`, // keypad
-  `${ESC}[%()*+./-][0-~]`, // charset designation
-  `${ESC}[no|}~]|[\x0e\x0f]` // charset selection
-].join('|'), 'g')
-const PRIVATE_MODES = new Set([1, 6, 7, 9, 12, 25, 45, 47, 66, 1000, 1002, 1003, 1004, 1006, 1016, 1047, 1049, 2004, 2026, 2031, 9001])
-
-// Preserve the last change per mode, in order (mouse protocols and alternate
-// screens share state). A program's cleanup often precedes a large final log.
-function restoreModes (skipped) {
-  const modes = new Map()
-  const remember = (key, sequence) => {
-    modes.delete(key)
-    modes.set(key, sequence)
-  }
-  for (const [sequence, flag, params, action] of skipped.matchAll(MODE_CHANGE)) {
-    if (sequence === ESC + 'c') {
-      modes.clear()
-      remember('fullReset', sequence)
-    } else if (!params) {
-      if (sequence.endsWith('!p')) remember('reset', sequence)
-      else if (sequence.startsWith(ESC + '[') || sequence.startsWith('\x9b')) remember('margins', sequence)
-      else if (sequence.length === 3) remember('charset' + sequence[1], sequence)
-      else if (sequence === ESC + '=' || sequence === ESC + '>') remember('?66', sequence)
-      else remember('shift', sequence)
-    } else {
-      for (const value of params.split(';')) {
-        const code = Number(value)
-        // DECANM resets all four xterm charsets. Its inverse is a no-op.
-        if (flag && code === 2 && action === 'h') remember('defaultCharsets', ESC + '[?2h')
-        if (flag ? !PRIVATE_MODES.has(code) : code !== 4 && code !== 20) continue
-        const key = flag + code
-        remember(key, ESC + '[' + key + action)
-      }
-    }
-  }
-  return modes.size ? '\x18' + [...modes.values()].join('') : ''
-}
-
-function trimBacklog (text, limit, prefix, maxChars) {
-  // Never replay a restore at an invented cursor position. Parse through
-  // the last save/restore, then skip only the ordinary log that follows.
-  let keep = 0
-  for (const match of (prefix + text).matchAll(SAVED_CURSOR)) {
-    keep = match.index + match[0].length - prefix.length
-  }
-  // Continuous cursor animations may never have a safe log tail. Retain
-  // the existing hard cap for that case, independently of Ctrl+C.
-  if (text.length > maxChars && keep + limit > maxChars) keep = 0
-  const { output, dropped } = truncateTerminalOutput(text.slice(keep), limit)
-  if (!dropped) return { output: text, dropped }
-  const skipped = (keep ? '' : prefix) + text.slice(keep, keep + dropped)
-  return { output: text.slice(0, keep) + restoreModes(skipped) + output, dropped }
-}
-
-export function isTerminalReport (data) {
-  if (typeof data !== 'string' || !data.startsWith(ESC)) return false
-  const report = data.slice(1)
-  // xterm answers queries via onData while parsing the write. Match only
-  // complete replies so keys, pastes and mixed input still cancel Expect.
-  if (report.startsWith('[')) {
-    const csi = report.slice(1)
-    return /^(?:[IO]|0n|\??\d+;\d+R|\?(?:1;2|6)c|>\d+;\d+;\d+c)$/.test(csi) ||
-      /^(?:\??\d+;\d+\$y|\?997;\d+n|\?\d+u|[468];\d+;\d+t)$/.test(csi)
-  }
-  if (!report.endsWith(ESC + '\\')) return false
-  const payload = report.slice(0, -2)
-  return /^\](?:1[012]|4;\d+);rgb:[\da-f]{2,4}(?:\/[\da-f]{2,4}){2}$/i.test(payload) ||
-    /^P(?:>\|xterm\.js\([\w.-]+\)|0\$r|1\$r[\d; "]+[mpqr])$/.test(payload)
-}
-
-// OSC 633 frames are recognised as a stream, not per chunk: the pty splits
-// output at arbitrary byte boundaries, so the prefix, the payload and the
-// terminator (BEL or ST) can each land in a different chunk. A chunk-local
-// prefix search both missed valid frames split inside the prefix and accepted
-// an unterminated prefix as "integration confirmed".
-const OSC633_PREFIX = ESC + ']633;'
-// Bound on the partial-frame tail carried across chunks, and on how far ahead
-// a terminator is looked for. A "frame" longer than this is garbage, not a
-// cwd report; carrying it without limit would grow the buffer forever.
-const MAX_OSC633_CARRY = 8192
-
 function submitsInput (data) {
   return typeof data === 'string' && (data.endsWith('\r') || data.endsWith('\n') || data.endsWith('\x03'))
 }
@@ -165,132 +32,6 @@ function submitsInput (data) {
 // Both prompt detection and the input gate must see the same visible text.
 function visiblePromptText (raw) {
   return stripAnsi(promptText(raw).text).trim()
-}
-
-function ansiSequenceEnd (str, start) {
-  const type = str[start + 1]
-  if (!type) {
-    return -1
-  }
-  if (type === '[') {
-    for (let i = start + 2; i < str.length; i++) {
-      const code = str.charCodeAt(i)
-      if (code >= 0x40 && code <= 0x7e) {
-        return i + 1
-      }
-    }
-    return -1
-  }
-  if (type === ']' || type === 'P' || type === '^' || type === '_') {
-    for (let i = start + 2; i < str.length; i++) {
-      if (str.charCodeAt(i) === 7) {
-        return i + 1
-      }
-      if (str[i] === ESC && str[i + 1] === '\\') {
-        return i + 2
-      }
-    }
-    return -1
-  }
-  for (let i = start + 1; i < str.length; i++) {
-    const code = str.charCodeAt(i)
-    if (code >= 0x30 && code <= 0x7e) {
-      return i + 1
-    }
-    if (code < 0x20 || code > 0x2f) {
-      return start + 2
-    }
-  }
-  return -1
-}
-
-export function stripLeadingCursorOps (str) {
-  let index = 0
-  let safePrefix = ''
-  while (index < str.length) {
-    if (str[index] === '\r') {
-      index += 1
-      continue
-    }
-    if (str[index] !== ESC) {
-      break
-    }
-    const end = ansiSequenceEnd(str, index)
-    if (end < 0) {
-      break
-    }
-    const type = str[index + 1]
-    const final = str[end - 1]
-    const isCursorOp = type === '['
-      ? CURSOR_CSI_FINALS.has(final)
-      : CURSOR_ESC_FINALS.has(type)
-    if (!isCursorOp) {
-      safePrefix += str.slice(index, end)
-    }
-    index = end
-  }
-  return safePrefix + str.slice(index)
-}
-
-function startAfterPartialAnsi (str, start) {
-  if (start <= 0) {
-    return start
-  }
-  const esc = str.lastIndexOf(ESC, start - 1)
-  const newline = str.lastIndexOf('\n', start - 1)
-  if (esc <= newline) {
-    return start
-  }
-  const end = ansiSequenceEnd(str, esc)
-  return end < 0 || end > start ? Math.max(start, end < 0 ? str.length : end) : start
-}
-
-function truncationMarker (dropped) {
-  const kb = Math.round(dropped / 1024)
-  // Cancel unfinished controls, close any OSC 8 link and reset log colors
-  // before writing the marker and prompt. SGR 0 alone leaves links active.
-  return `\x18\x1b]8;;\x1b\\\x1b[0m\r\n...[electerm] output truncated, ${kb}K skipped...\r\n`
-}
-
-export function truncateTerminalOutput (str, maxChars) {
-  if (str.length <= maxChars) {
-    return { output: str, dropped: 0 }
-  }
-  if (maxChars < truncationMarker(str.length).length) {
-    return { output: '', dropped: str.length }
-  }
-  let marker = truncationMarker(str.length - maxChars)
-  let output = ''
-  let dropped = str.length
-  for (let i = 0; i < 3; i++) {
-    const payloadBudget = Math.max(0, maxChars - marker.length)
-    let start = Math.max(0, str.length - payloadBudget)
-    const newline = str.indexOf('\n', start)
-    if (newline >= 0 && newline < str.length - 1) {
-      start = newline + 1
-    } else {
-      start = startAfterPartialAnsi(str, start)
-      if (start > 0 && str.charCodeAt(start) >= 0xdc00 && str.charCodeAt(start) <= 0xdfff) {
-        start += 1
-      }
-    }
-    output = stripLeadingCursorOps(str.slice(start))
-    dropped = str.length - output.length
-    const nextMarker = truncationMarker(dropped)
-    if (nextMarker === marker && marker.length + output.length <= maxChars) {
-      break
-    }
-    marker = nextMarker
-  }
-  if (marker.length + output.length > maxChars) {
-    output = output.slice(marker.length + output.length - maxChars)
-    dropped = str.length - output.length
-    marker = truncationMarker(dropped)
-  }
-  return {
-    output: (marker + output).slice(0, maxChars),
-    dropped
-  }
 }
 
 export default class AttachAddonCustom {
@@ -830,66 +571,6 @@ export default class AttachAddonCustom {
     }
   }
 
-  // Find the first complete OSC 633 frame in `buf` - prefix, payload and
-  // terminator (BEL or ST). A bare prefix proves nothing: the sequence may be
-  // split across chunks, or never terminate at all. `hasCwd` is true only when
-  // some complete frame in `buf` carries a non-empty `P;Cwd=` payload: that is
-  // what proves the prompt hook is live AND reporting a path. A lone prompt
-  // marker (`A`) ends the hiding window (the hook is talking) but does not
-  // confirm the injection - the two questions are deliberately separate.
-  _findOsc633Frame = (buf) => {
-    let start = -1
-    let lastEnd = 0
-    let hasCwd = false
-    let at = buf.indexOf(OSC633_PREFIX)
-    while (at !== -1) {
-      const payloadStart = at + OSC633_PREFIX.length
-      const limit = Math.min(buf.length, payloadStart + MAX_OSC633_CARRY)
-      let end = -1
-      for (let i = payloadStart; i < limit; i++) {
-        const ch = buf[i]
-        if (ch === '\x07') {
-          end = i + 1
-          break
-        }
-        if (ch === ESC && buf[i + 1] === '\\') {
-          end = i + 2
-          break
-        }
-        // Control bytes aren't path data. In particular, ESC, CAN and SUB
-        // interrupt this OSC before a subsequent sequence's terminator.
-        if (ch < ' ' || (ch >= '\x7f' && ch <= '\x9f')) break
-      }
-      if (end !== -1) {
-        if (start === -1) start = at
-        lastEnd = end
-        const payload = buf.slice(payloadStart, end - (buf[end - 1] === '\\' ? 2 : 1))
-        if (payload.startsWith('P;Cwd=') && payload.length > 'P;Cwd='.length) {
-          hasCwd = true
-        }
-      }
-      at = buf.indexOf(OSC633_PREFIX, at + 1)
-    }
-    return start === -1 ? null : { start, lastEnd, hasCwd }
-  }
-
-  // The tail of `buf` that may be the beginning of an OSC 633 frame whose
-  // rest has not arrived yet: an unterminated prefix, or a proper prefix of
-  // the prefix itself (the chunk ended mid-`ESC]633;`). Carried into the next
-  // chunk so a frame split at any byte boundary is still recognised.
-  _osc633PartialTail = (buf) => {
-    const i = buf.lastIndexOf(OSC633_PREFIX)
-    if (i !== -1 && buf.length - i <= MAX_OSC633_CARRY) {
-      return buf.slice(i)
-    }
-    for (let n = Math.min(OSC633_PREFIX.length - 1, buf.length); n > 0; n--) {
-      if (buf.endsWith(OSC633_PREFIX.slice(0, n))) {
-        return buf.slice(buf.length - n)
-      }
-    }
-    return ''
-  }
-
   writeToTerminalDirect = (data) => {
     const { term } = this
     if (!term || term.parent?.onZmodem) {
@@ -920,7 +601,7 @@ export default class AttachAddonCustom {
     const prefix = this._modePrefix
     const text = prefix + data
     if (SCREEN_SWITCH.test(text)) this._screenWrite = parsed
-    this._modePrefix = text.slice(-64).match(MODE_PREFIX)?.[0] || ''
+    this._modePrefix = trailingModePrefix(text)
     this._inFlight += data.length
     this._pendingWrite = parsed
     try {
@@ -960,34 +641,7 @@ export default class AttachAddonCustom {
     let str = data
     if (typeof data !== 'string') {
       try {
-        // Decode in streaming mode: slow SSH servers (e.g. embedded router
-        // CLIs) often deliver a multi-byte UTF-8 char (CJK = 3 bytes) split
-        // across TCP segments, and the server-side idle fast path may forward
-        // the first segment immediately. Without { stream: true } the decoder
-        // would turn each partial fragment into U+FFFD instead of carrying the
-        // trailing bytes over to the next chunk and reassembling the char.
-        const bytes = new Uint8Array(data)
-        const { decoder } = this
-        const desktop = this._socket.route === 'terminals'
-        if (this._trackedDecoder !== decoder) {
-          this._decoderPending = 0
-          this._trackedDecoder = decoder
-        }
-        if (desktop && bytes.length && multibyteEncodings.has(decoder.encoding)) {
-          // Let the actual decoder decide if the last byte completes a
-          // character. Never flush it to check, which would lose its carry
-          // on cancellation. An invalid sequence is ambiguous, so wait.
-          const prefix = bytes.length > 1 ? decoder.decode(bytes.subarray(0, -1), { stream: true }) : ''
-          const last = decoder.decode(bytes.subarray(-1), { stream: true })
-          this._decoderPending = !last || last.includes('\ufffd')
-          str = prefix + last
-        } else {
-          // A split ANSI escape can make the ISO decoder throw even in
-          // nonfatal mode. Consume its prefix in the tracker either way.
-          if (desktop && decoder.encoding === 'iso-2022-jp') this._decoderPending = iso2022State(bytes, this._decoderPending)
-          str = decoder.decode(bytes, { stream: true })
-          if (desktop && decoder.encoding === 'utf-8') this._decoderPending = missingUtf8Bytes(bytes, this._decoderPending)
-        }
+        str = decodeTerminalBytes(data, this, this._socket.route === 'terminals')
       } catch (e) {
         str = ''
       }
@@ -1002,7 +656,7 @@ export default class AttachAddonCustom {
     if (interrupted && str.length >= WRITE_WINDOW && this._canInterruptOutput(str)) {
       // Decode the whole snapshot for automation and split UTF-8 characters,
       // but don't split millions of stale lines to find the latest prompt.
-      const prefix = (this._modePrefix + this._writeBuffer.join('')).slice(-64).match(MODE_PREFIX)?.[0] || ''
+      const prefix = trailingModePrefix(this._modePrefix + this._writeBuffer.join(''))
       const { output, dropped } = trimBacklog(str, INTERRUPT_TAIL, prefix, this._maxBufferChars)
       this._droppedChars += dropped
       str = output
@@ -1037,8 +691,8 @@ export default class AttachAddonCustom {
 
     if (this.suppressTimeout) {
       const buf = this._osc633Carry + str
-      const frame = this._findOsc633Frame(buf)
-      this._osc633Carry = this._osc633PartialTail(frame ? buf.slice(frame.lastEnd) : buf)
+      const frame = findOsc633Frame(buf)
+      this._osc633Carry = osc633PartialTail(frame ? buf.slice(frame.lastEnd) : buf)
       const wasHidden = this.outputSuppressed
       // Read the snapshot before stopOutputSuppression clears it.
       const promptLine = this._suppressionLine
